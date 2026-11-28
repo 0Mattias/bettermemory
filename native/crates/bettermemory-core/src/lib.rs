@@ -91,6 +91,10 @@
 //!   git-asking leaves (the log reads, why `git log HEAD` was refused,
 //!   the extension of a remembered history) and (`origin_dates::memo`)
 //!   the memoised read of a head's whole history;
+//! - [`origin_pathspecs`]: units origin-4 and origin-5 of `origin.py`:
+//!   a record's claimed paths as repository-root-relative pathspecs
+//!   (`resolve_repo_pathspecs`) and the pinned `-U0` patch stream of the
+//!   named commits (`commit_patch_stream`);
 //! - [`unicode`]: normalization, case mapping and the character classes,
 //!   XID_Start and XID_Continue (`unicode::xid`, `str.isidentifier`), the
 //!   names `\N{...}` reads (`unicode::names`), over tables generated from
@@ -619,6 +623,7 @@ pub mod origin_gitfiles;
 pub mod origin_history;
 pub mod origin_match;
 pub mod origin_model;
+pub mod origin_pathspecs;
 pub mod origin_reach;
 pub mod origin_remote;
 pub mod owner_prompt;

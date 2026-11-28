@@ -191,7 +191,12 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // Python 3.13 changed sort-run detection for partially ordered keys.
         "signed_key_sort_posix_python.jsonl" => &[Python],
         "origin_git_python.jsonl" => &[Python],
-        "origin_git_posix.jsonl" | "origin_match_posix.jsonl" => &[Platform],
+        "origin_git_posix.jsonl" | "origin_match_posix.jsonl" | "origin_pathspecs_posix.jsonl" => {
+            &[Platform]
+        }
+        // 3.13's `realpath` refuses a file with parts after it and leaves a
+        // loop met past a missing part unresolved (`gen_origin_pathspecs`).
+        "origin_pathspecs_posix_python.jsonl" => &[Python, Platform],
         // `find_control_tokens` past ASCII (`gen_handlers_verify`).
         "handlers_verify_args_unicode.jsonl" => &[Unicode],
         // `Path.resolve` meets a link loop: 3.11 and 3.12 raise RuntimeError.

@@ -101,6 +101,7 @@ from . import (
     gen_origin_gitfiles_machine,
     gen_origin_gitfiles_root,
     gen_origin_gitfiles_walk,
+    gen_origin_pathspecs,
     gen_gitconfig_wildmatch,
     gen_origin_remote,
     gen_owner_prompt,
@@ -653,6 +654,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "origin_gitfiles_root_posix": gen_origin_gitfiles_root.generate_posix,
     "origin_gitfiles_attrs_posix": gen_origin_gitfiles_attrs.generate_posix,
     "origin_gitfiles_walk_posix": gen_origin_gitfiles_walk.generate_posix,
+    "origin_pathspecs_posix": gen_origin_pathspecs.generate_posix,
+    "origin_pathspecs_posix_python": gen_origin_pathspecs.generate_posix_python,
     "ulid": gen_ulid.generate,
     "durability": gen_durability.generate,
     "durability_unicode": gen_durability.generate_unicode,
@@ -1149,6 +1152,11 @@ PYTHON_GATED = frozenset(
         "store_rows_leaves_python",
         "signed_key_sort_posix_python",
         "origin_git_python",
+        # A file with parts after it, and a link loop met past a missing
+        # part: 3.13's `realpath` refuses the one and leaves the other
+        # unresolved, 3.11 and 3.12 read past the first and refuse the
+        # second (`gen_origin_pathspecs`).
+        "origin_pathspecs_posix_python",
         "origin_gitfiles_leaves_python",
         "project_file_parse_python",
         "pyre_python",
@@ -1351,6 +1359,11 @@ PLATFORM = "darwin-arm64"
 PLATFORM_GATED = frozenset(
     {
         "origin_git_posix",
+        # Claimed paths spelled in another case anchor where the volume
+        # folds case (macOS) and are dropped where it does not, and the
+        # host's git writes the streams (`gen_origin_pathspecs`).
+        "origin_pathspecs_posix",
+        "origin_pathspecs_posix_python",
         "symbols_platform",
         "models_text_platform",
         "location_stamps_platform",
@@ -1511,6 +1524,10 @@ PLATFORM_GATED = frozenset(
 #: ``origin_reach_walk_posix`` walks such repositories through
 #: `commits_since_anchor`, the files beside the history stamped and the
 #: root found through the same check (`gen_origin_reach`).
+#: ``origin_pathspecs_posix`` and ``origin_pathspecs_posix_python`` ask the
+#: host's git the same way, resolve claimed paths through links, a loop and
+#: the home, and spell them as the host's ``Path`` does
+#: (`gen_origin_pathspecs`).
 #: ``store_rotation`` and ``store_rotation_python`` finish key rotations
 #: over links, hard links, mode-000 files and read-only folders
 #: (`gen_store_rotation`).
@@ -1642,6 +1659,8 @@ POSIX_ONLY = frozenset(
         "githead_signature",
         "origin_history_located",
         "origin_history_located_modes",
+        "origin_pathspecs_posix",
+        "origin_pathspecs_posix_python",
         "location_probe",
         "location_probe_python",
         "location_probe_errno",

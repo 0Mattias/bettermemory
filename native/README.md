@@ -38,6 +38,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `origin_history` | `origin_history.py`'s first unit: the pins, `HistoryUnread`, `unanswered`, `note_unread`, `read_lines`, `author_instant`, `author_dates`, `log_stdin`, `ReachableWalk.shas_touching`, the author-date memo (`recall`, `checked_cut`, `base_for`, `remember`, `remember_failure`) as a value with the clock an argument, the tally of walks; its second unit (`src/origin_history/located.rs`): `located_key`, `history_guard`, `cuts`, `shallow_file`, `cuts_in` | `origin_history.jsonl`, `origin_history_located.jsonl`, `origin_history_located_modes.jsonl`, `origin_history_cuts.jsonl` |
 | `origin_model` | `origin_model.py`'s `Origin` as captured: `CapturedOrigin`, the stored `records::Origin` with `_repo_url_alternates`, `git_indeterminate` and `git_refusal` beside it | `origin_model.jsonl` |
 | `origin_dates` | `origin_dates.py`'s git-asking leaves: `_read_author_timestamps`, `_hashed_seconds`, `_HEAD_PROBES`, `_refused_head`, `_unborn_or_broken`, `_unread_entry`, `_extended_author_timestamps`, `_marked_seconds`, over the `OriginGit` runner and the `DateFiles` leaves; `origin_dates::memo`: `_instant`, `commit_author_timestamps` and `_remember_dates` over the caller's `TimestampsMemo`, `MemoLeaves` and `ShallowHold` | `origin_dates_reads.jsonl`, `origin_dates_memo.jsonl` |
+| `origin_pathspecs` | Units origin-4 and origin-5 of `origin.py`: `resolve_repo_pathspecs` (its loop over a known root as `anchor_paths`, `Path.expanduser` and the strict and non-strict `Path.resolve` over `PathReads`), `MAX_PATCH_STREAM_COMMITS` (`verify::weak`'s) and `commit_patch_stream` with its pinned argv (`patch_stream_args`), over `OriginRunner` and `origin_reach::repo_toplevel` | `origin_pathspecs_posix.jsonl`, `origin_pathspecs_posix_python.jsonl` |
 | `origin_git` | The Git process and repository identity probes in `origin.py`. `OriginRunner` implements `origin_dates::OriginGit` and shares the calling thread’s counts with its other Git readers. |
 | `origin_reach` | Units origin-3a and origin-3b of `origin.py`: `repo_toplevel`, `repo_toplevel_and_head`, `toplevel_and_head_from_files`, `head_sha`, `commit_reachable` and `_walk_reachable`, over `OriginRunner` and the `Reads` trait (`RepositoryReads` over the ported readers); `origin_reach::walk`: the walk memo (`_WALK_MEMO`, `_WALK_TIMED_OUT`, `_clear_walk_memo`, `_timed_out_walk`, `_keep_timed_out_walk`), `commits_since_anchor` and `_held_anchor` (`WalkReads` adds the walk's signature reads) | `origin_reach.jsonl`, `origin_reach_posix.jsonl`, `origin_reach_walk.jsonl`, `origin_reach_walk_posix.jsonl` |
 | `unicode` | NFC/NFD/NFKC/NFKD, `str.lower`/`upper`/`casefold` (final sigma included), `unicodedata.category`/`combining`, `str.isalpha` and kin, `re`'s `\w` and `\d`; XID_Start, XID_Continue and `str.isidentifier` (`unicode::xid`); the names `\N{...}` reads, `getcode` of `unicodedata._ucnhash_CAPI` without named sequences (`unicode::names::lookup`, `stored`; unit claims-6) | `unicode.jsonl`, `unicode_sequences.jsonl`, `unicode_xid.jsonl`, `unicode_names.jsonl` |
@@ -13546,6 +13547,8 @@ that Unicode too.
 | `golden_origin_reach_walk_posix`: `walks_in_local_repositories` (unix; `origin_reach_walk_not_posix` records the gap off it as class os and pins the Windows flavour's decline) | `origin_reach_walk_posix.jsonl` | i |
 | `golden_origin_dates_reads`: `every_row`; `origin_dates_kills` (7), `origin_dates_robustness` (3) | `origin_dates_reads.jsonl` (the last two none) | i |
 | `golden_origin_dates_memo`: `every_row`; `origin_dates_memo_kills` (7), `origin_dates_memo_robustness` (2) | `origin_dates_memo.jsonl` (the last two none) | i |
+| `golden_origin_pathspecs_posix`: `every_query_in_local_repositories` (unix; `origin_pathspecs_not_posix` records the gap off it as class os); `origin_pathspecs_kills` (18, one of them POSIX only), `origin_pathspecs_robustness` (5) | `origin_pathspecs_posix.jsonl` (the last two none) | iii (platform) |
+| `golden_origin_pathspecs_posix`: `the_paths_whose_answer_follows_the_release` (unix) | `origin_pathspecs_posix_python.jsonl` | ii (Python), iii (platform) |
 | `golden_origin_history_located`: `origin_history_located_every_query`, `origin_history_located_modes_every_query` (unix; `golden_origin_history_located_not_posix` records the gap off it as class os); `origin_history_located_kills` (15), `origin_history_located_robustness` (7) | `origin_history_located.jsonl`, `origin_history_located_modes.jsonl` (the last two none) | i |
 | `golden_origin_history_cuts`: `origin_history_cuts_every_case`, `one_byte_over_the_cap_is_none`; `origin_history_cuts_kills` (11), `origin_history_cuts_robustness` (4) | `origin_history_cuts.jsonl` (the last two none) | i |
 | `golden_origin_model`: `origin_model_every_case` | `origin_model.jsonl` | i |
@@ -23784,6 +23787,208 @@ repositories, a refused entry, a Git ownership refusal, a missing
 directory and a regular file. The ownership probe checks the first
 stderr line against the one its Git executable actually wrote.
 
+## Claim pathspecs and the patch stream (`origin.py`)
+
+`origin_pathspecs` is units origin-4 and origin-5 of
+`src/bettermemory/origin.py` (line numbers at v9's 59ab7955, 1,860 lines),
+whose map of units is in "Repository roots, heads and the reachable walk":
+the two git-facing reads claim-anchored drift needs.
+
+| function | reference lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `resolve_repo_pathspecs` | 1591-1680 | `repo_toplevel` (git through `OriginRunner`, `origin_reach::Reads`) where no root is given; the home and the user table (`Path.expanduser`); the file system (`Path.resolve`, strict and not, and `relative_to_root`'s `stat`s); `os.getcwd()` for a relative root | built: `resolve_repo_pathspecs`, its loop `anchor_paths` |
+| `MAX_PATCH_STREAM_COMMITS` | 1683-1689 | none | built: `verify::weak::MAX_PATCH_STREAM_COMMITS`, used here (no second constant) |
+| `commit_patch_stream` | 1692-1830 | git through `OriginRunner` (standard input, the 5 s timeout, `empty_ok`); `repo_toplevel` where no root is given | built: `commit_patch_stream`, its argv `patch_stream_args` |
+
+**Outputs and their tiers.** No value either function makes is
+persisted or signed (no T1). The pathspecs and the stream feed verify's
+claim-anchored drift (`verify.py` 504, 733, 1015 and 1170), whose counts
+and bindings `memory_show`, `memory_search` and `memory_verify` report,
+so they are held to T2, the tier where they end up: a defect of the
+reference there is reproduced and reported, not corrected here (see
+"Reference findings"). Both are compared whole in
+`origin_pathspecs_posix.jsonl`, with None, an empty list and an empty
+stream kept apart. Git's argv (the pins, their order, the bytes on
+standard input) and the timeout are compared whole through a scripted
+runner in `origin_pathspecs_kills`.
+
+**What each function reproduces.**
+
+- `resolve_repo_pathspecs(runner, git_reads, reads, cwd, paths,
+  toplevel)`: None where `cwd` is None or, with no `toplevel`,
+  `repo_toplevel(cwd)` answers None; else a list (`anchor_paths`), in input
+  order with duplicates kept. A claimed path that is no `str` (None in the
+  iterator) or is empty is skipped before the reference's `try`. Each other
+  path is read as `PurePosixPath` reads it (the root empty, `/` or exactly
+  `//`; empty and `.` parts dropped, so `./~/x` has `~` as its first part);
+  `Path.expanduser` replaces a relative path's first part when it starts
+  with `~` by `os.path.expanduser`'s answer for that part
+  (`commit_anchors::expanduser` over the home and `pwd.getpwnam`), read as
+  a path; an answer that still starts with `~` (no such user, no home
+  known, a home spelled with `~`) is the RuntimeError and a name `pwd`
+  refuses (a NUL) the ValueError, both of which drop the path. A relative
+  path is joined onto the root, `realpath(strict=True)` resolves it, and
+  only a FileNotFoundError resolves it again without the strict read (a
+  missing claim, a dangling link, still anchors); a loop (ELOOP), a file
+  with parts after it (ENOTDIR), any other OSError and a ValueError (a
+  NUL, a code point `os.fsencode` refuses) drop it. `relative_to_root`
+  anchors it by spelling, else by the nearest parent that is the root's
+  directory on disk; its ValueError (the root cannot be read, no parent is
+  the root) drops it, and an answer with no parts (the root itself, in any
+  spelling) is dropped. Both read the `str` the reference holds, not its
+  bytes: a part the claimed path names keeps its code points (surrogate
+  escapes too, where their bytes spell UTF-8: `caf\udcc3\udca9.txt` stays
+  so, not `café.txt`), a part a link or `os.getcwd()` names is
+  `os.fsdecode`'s, and the root is compared part by part as text. The walk
+  is `fsdata::realpath`'s, carried on code points (`realpath_text`), and
+  the root check is `origin_gitfiles::machine::relative_to_root`'s rule
+  over text (`below_root`). The pathspec is those parts joined by `/`.
+- `commit_patch_stream(runner, git_reads, cwd, shas, pathspecs, toplevel)`:
+  None where `cwd` is None, `shas` or `pathspecs` is empty or more than
+  256 commits are named (no git is asked); then the root
+  (`repo_toplevel` where none is given); then `log_stdin(shas,
+  pathspecs)`, None where it refuses an element (after the root's git
+  call, in the reference's order); then `_git(toplevel, *args,
+  timeout=5.0, empty_ok=True, stdin=...)` as `OriginRunner::output`: the
+  six `-c` pins against `diff.noprefix`, `diff.srcPrefix`,
+  `diff.dstPrefix`, `diff.mnemonicPrefix`, `core.quotePath` and
+  `diff.interHunkContext`, `AS_STORED_PATHS`, `log`, `AS_STORED_DIFF`,
+  `--no-walk=unsorted -p --no-color --no-textconv --no-ext-diff -U0`,
+  `--format=` with `COMMIT_MARK` and `%H`, and `--stdin`. A failure is
+  None; a zero exit is git's output as `_git` trims it (`str.strip`), an
+  empty stream an answer and not None, its residually quoted headers
+  rewritten by `dequote_patch_headers`.
+
+**None, an empty list and an empty stream.** None from
+`resolve_repo_pathspecs` means git could not answer (no folder, no
+repository), and the caller falls back to the unfiltered count; an empty
+list means git answered and no claimed path anchors in this repository,
+so claim-anchored drift does not apply. None from `commit_patch_stream`
+means git failed or was not asked, and the caller counts per file; an
+empty stream means git answered and no named commit has a patch touching
+the pathspecs, one that touched them only in its merge diff, which `-p`
+leaves out, among them (the fixture's merge `m1` with `side.txt`).
+
+**Decisions.**
+
+- The path reads are `PathReads`: the file system (`Fs`), the process as
+  `commit_anchors::PathHost` (`os.name` and `os.getcwd()`), the home
+  (`$HOME`, else the running user's password entry, None where neither is
+  known) and `pwd.getpwnam` (`verify_candidates::scan::UserLookup`). No
+  trait gains a method.
+- A relative root (no caller passes one: `repo_toplevel`'s root and every
+  caller's are absolute) is read below the one folder `PathHost.cwd`
+  names: `realpath` joins the path onto it and `relative_to_root`'s `stat`
+  of the root is joined onto it too, as the reference's `os.getcwd()` and
+  `os.stat` of a relative path read the same folder. Where `os.getcwd()`
+  raises, a relative path is dropped, and the `stat` of the root is the
+  file system's own relative read, as `os.stat` asks no `getcwd`.
+- The error type is `origin_reach::Error`: what `repo_toplevel` lets out
+  passes through, the runner's errors as `Error::Git`, a raise of
+  `dequote_patch_headers` as `Error::Unquote`, and a decline as
+  `Error::NotPorted`. A root that `os.fsencode` cannot encode is the
+  runner's `UnicodeEncode` for the stream; for the pathspecs it drops every
+  path, as the reference's first `lstat` or `stat` of it raises a
+  ValueError each time.
+- `Path.expanduser` is the same in 3.11 to 3.14, and every raise of the
+  loop's body is caught, so no answer of the main fixture follows the
+  release. Two do, through `realpath`: a file with parts after it (3.13
+  raises ENOTDIR in the strict read and drops it, 3.11 and 3.12 take `..`
+  lexically and anchor what follows) and a link loop met after a missing
+  part (3.13 leaves the loop unresolved in the non-strict read and anchors
+  it, 3.11 and 3.12 raise RuntimeError and drop it). The port answers as
+  3.13.13 does, and those rows are `origin_pathspecs_posix_python.jsonl`.
+- No regular expression is read by these functions (none for the pyre
+  inventory).
+- Under the Windows flavour `Path.expanduser` and `Path.resolve` are not
+  ported (`commit_anchors::expanduser` and `fsdata::realpath` decline, the
+  crate's stated Windows gap, ENG-124): every claimed path that reaches the
+  reference's `try` answers `Error::NotPorted`, a list of skipped values
+  answers an empty list (an empty path is skipped before the decline, and
+  the decline comes before `~` is expanded), and the stream answers as on
+  POSIX where a root is given, the root encoded with `surrogatepass`, so a
+  lone surrogate in it reaches git where POSIX raises UnicodeEncodeError.
+  `AS_STORED_DIFF`'s `-O` follows the build target, not the flavour: a
+  Windows build's carries `-Onul`, any other `-O/dev/null`.
+  `origin_pathspecs_not_posix` records the fixtures' gap as class os and
+  pins the decline; `origin_pathspecs_kills` pins the flavour's order and
+  its stream on every host, the flavour being a parameter.
+
+**Known defects reached, reproduced.** ENG-274 (an unresolvable pathspec
+raising through `memory_show`): the `except` of the loop catches
+RuntimeError, so no raise leaves this function; the fixture's `~nouser`,
+`~tilde`, unset-home and `~elsewhere` rows answer an empty list. ENG-353
+(a git timeout while finding the root reads as no repository) is
+`repo_toplevel`'s None, which both functions turn into None. ENG-366 (an
+anchor's cost quadratic in the path's depth) is `relative_to_root`'s
+parent walk, reached and reproduced. ENG-269, ENG-300 and ENG-379 are the
+claim parser's: the stream keeps the TAB git appends to a header whose
+path holds a space (`--- a/sp ace.txt` followed by a TAB) as the
+reference returns it.
+
+**Fixtures.** `gen_origin_pathspecs.py` writes
+`origin_pathspecs_posix.jsonl` (POSIX_ONLY and platform-gated, as
+`origin_git_posix.jsonl`: 5 scenarios, 52 queries, 13 KB), from
+repositories it makes in a temporary directory with HOME and git's global
+and system config isolated as `gen_origin_reach` isolates them, each row
+carrying the steps that make it and each query its answer and the five
+tallies: no repository and no folder; absolute, relative, `~/`, `~user`
+and `./~/` paths with the home set per query (the repository, a scratch
+home, unset, empty, relative, spelled with `~`) and the user table
+scripted (the running user has no entry, so no row reads the host's
+homes); the root in several spellings, values that are no `str`, empty
+strings, duplicates, a path outside, a missing file and folder, a NUL, a
+dangling link, a loop, a file with parts after it, links to a folder, out
+of the tree and to the tree from outside, a path spelled in another case
+(anchored on macOS's folding volume, dropped elsewhere), surrogate
+escapes that spell `é` beside `é` itself (alone, in a file's name, after
+a link, before `..`: written as `{"path_cps": [...]}`, `text_field`),
+reads from a subdirectory and a given root with a trailing separator; and
+streams of one commit, two in either order, a root commit, a deletion, a
+rename, a binary file, names with a space, a tab, a quote and a non-ASCII
+letter, 256 and 257 commits (257 outside a repository too, where no git
+is asked, not even for the root), no commit, no pathspec, a hash git
+refuses, a
+revision `log_stdin` refuses, a merge seen only in its merge diff, and the
+same streams from a repository whose config sets each pinned key the
+other way (`diff.noprefix`, `diff.mnemonicPrefix`, `diff.srcPrefix`,
+`diff.dstPrefix`, `core.quotePath`, `color.ui`, `color.diff`,
+`diff.interHunkContext`, a textconv driver and an external diff), whose
+answers equal the plain ones. `origin_pathspecs_posix_python.jsonl`
+(also Python-gated) holds the two release-dependent rows above.
+`golden_origin_pathspecs_posix` replays every step and compares every
+query; `origin_pathspecs_kills` and `origin_pathspecs_robustness` hold
+the rest.
+
+### Stated differences
+
+None: every answer is the reference's.
+
+### Reference findings
+
+- A link loop met after a missing part anchors on CPython 3.13 and 3.14,
+  against the reference's own comment at `origin.py` 1658-1660 ("Resolve
+  strictly first so symlink loops decline on every Python version"):
+  the strict `realpath` raises FileNotFoundError at the missing part
+  before it reaches the loop, so the non-strict read runs, and 3.13's
+  leaves the loop's own path in place while 3.13's `Path.resolve` no
+  longer `stat`s the result (3.11 and 3.12's do, and raise RuntimeError
+  on ELOOP, which drops the path). Reproduction: a working tree holding
+  a link `loop` to `loop`, then `resolve_repo_pathspecs(repo,
+  ["missing/../loop", "missing/../loop/x"], toplevel=repo)`: `["loop",
+  "loop/x"]` under 3.13.13 and 3.14.10, `[]` under 3.11.15 and 3.12.13.
+  The value reaches T2 (the drift counts `memory_show` and
+  `memory_search` report), so this build reproduces 3.13.13 (rows:
+  `origin_pathspecs_posix_python.jsonl`, scenario `releases`, query 1;
+  a dangling link whose target is `missing/../loop` answers the same).
+  Filed as Linear ENG-435 and kept as contract ledger #23.
+
+**Left for later units.** `verify::weak`'s `DriftGit` over the real
+runner (its `resolve_repo_pathspecs` and `commit_patch_stream` methods,
+answered by callers' fakes until then; `Place` carries text, which the
+implementation encodes for these functions' `cwd`), and `origin_patch`'s
+local patch window over `commit_patch_stream`.
+
 ## Repository roots, heads and the reachable walk (`origin.py`)
 
 `origin_reach` is unit origin-3a of `src/bettermemory/origin.py` (line
@@ -23795,8 +24000,8 @@ built elsewhere (`origin_git`, `origin_match`, `origin_cache`) or left:
 | --- | --- | --- | --- |
 | origin-3a | `repo_toplevel` (1046-1065), `repo_toplevel_and_head` (1068-1100), `toplevel_and_head_from_files` (1103-1149), `head_sha` (1152-1162), `commit_reachable` (1165-1229), `_walk_reachable` (1507-1588) | git through `origin_git::OriginRunner`; discovery, HEAD, the repository's and the machine's config, `_spelled_as_git`, `Path.resolve` and the shallow cuts through `origin_reach::Reads` | built: `origin_reach` |
 | origin-3b | the walk memo (its comment, `_WALK_MEMO_CAP` to `_keep_timed_out_walk`, 1223-1336), `commits_since_anchor` (1342-1484), `_held_anchor` (1487-1504) | the walk of 3a, `walk_files_signature`, `directories_held`, the monotonic clock through `origin_reach::Reads` | built: `origin_reach::walk` |
-| origin-4 | `resolve_repo_pathspecs` (1591-1686) | 3a's `repo_toplevel`, `relative_to_root` | not built |
-| origin-5 | `MAX_PATCH_STREAM_COMMITS`, `commit_patch_stream` (1689-1860) | git, `_dequote_patch_headers` | not built |
+| origin-4 | `resolve_repo_pathspecs` (1591-1686) | 3a's `repo_toplevel`, `relative_to_root` | built: `origin_pathspecs` ("Claim pathspecs and the patch stream") |
+| origin-5 | `MAX_PATCH_STREAM_COMMITS`, `commit_patch_stream` (1689-1860) | git, `_dequote_patch_headers` | built: `origin_pathspecs` |
 | origin-1 | `capture`, `_resolved`, `capture_caller` and their cache wiring (120-500) | every probe above, the cache of `origin_cache` | not built |
 
 **What each function reproduces.** Each takes the runner (`_git` is
@@ -32743,9 +32948,10 @@ What the reference has and this build does not, by area:
 - Checkout capture still requires the orchestration in `origin.py`;
   `origin_match` holds its caller matching, `origin_git` its Git probes and
   `origin_cache` its signature and cache, `origin_reach` the root, head
-  and reachable-walk reads (origin-3a) and `origin_reach::walk` the walk
-  since an anchor with its memo (origin-3b), while registration and
-  lookup wiring stay with the capture's consumers.
+  and reachable-walk reads (origin-3a), `origin_reach::walk` the walk
+  since an anchor with its memo (origin-3b) and `origin_pathspecs` the
+  claim pathspecs and the patch stream (origin-4 and origin-5), while
+  registration and lookup wiring stay with the capture's consumers.
   Other work remains in `location.py` past its view continuity, the
   capture's filesystem leaves and its capture signature and cache
   (`continuity`, `view_state`, their helpers and unit 1's leaves in

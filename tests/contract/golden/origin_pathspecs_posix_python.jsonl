@@ -1,0 +1,2 @@
+{"scenarios":1,"tags":{"c1":"aec82ba11cf4bcf8dd2ceaf566e8d8d36397a676"}}
+["releases",[["git",".","init","-q","-b","trunk","repo"],["commit","repo","c1",{"a.txt":"a\n","keep.txt":"k\n"}],["link","repo/loop","loop"]],[["specs","repo",["a.txt/../keep.txt","a.txt/.."],"<root>/repo","<root>/home",[],[0,0,0,0,0]],["specs","repo",["missing/../loop","missing/../loop/x"],"<root>/repo","<root>/home",["loop","loop/x"],[0,0,0,0,0]]]]
