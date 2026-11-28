@@ -414,10 +414,11 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // tokenizer's fingerprint in a drift's warning, the digest's rows
         // (`gen_store_open_restore`, `gen_store_reopen`).
         "store_open_restore.jsonl" | "store_reopen.jsonl" => &[Unicode],
-        // A rekey payload or an anchor nested past where `json.loads` stops,
-        // and `sqlite3`'s OverflowError text
-        // (`gen_store_open_upkeep.python_cases`).
-        "store_open_upkeep_python.jsonl" => &[Python, Unicode],
+        // A `schema_steps` or a key ring binding nested past where
+        // `json.loads` stops (`gen_store_open.python_cases`); a rekey
+        // payload or an anchor nested so, and `sqlite3`'s OverflowError
+        // text (`gen_store_open_upkeep.python_cases`).
+        "store_open_python.jsonl" | "store_open_upkeep_python.jsonl" => &[Python, Unicode],
         // `sqlite3`'s OverflowError text, and a payload nested past where
         // `json.loads` stops, read by the owner's open and by a reopen
         // (`gen_store_open_restore.python_cases`,
@@ -445,7 +446,8 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "store_returned_posix.jsonl"
         | "store_membership.jsonl"
         | "store_rows_written.jsonl"
-        | "store_bulk.jsonl" => &[Unicode, Pydantic],
+        | "store_bulk.jsonl"
+        | "store_bulk_prune.jsonl" => &[Unicode, Pydantic],
         // The index text is the tokenizer's (`gen_store_membership`'s
         // native cases).
         "store_membership_native.jsonl" => &[Unicode],

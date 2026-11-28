@@ -136,7 +136,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `identity` | unit 1 of `identity.py`: `_clean`, `_strip_format_characters`, `_json_workspace`, `actor_matches`, `Actor.is_empty`/`to_record`, `Workspace.declared`, `registry_key`, `resolve` over a request given as data, the published caller (`publish`, `reset`, `current`, `bind`, `bind_transcript`, `current_actor`, `current_harness_session`) as a value the caller owns; unit 2: `_first_file_root` (with `unquote(errors="surrogateescape")`), `workspace_declaration` | `identity_caller.jsonl`, `identity_caller_unicode.jsonl`, `identity_roots.jsonl`, `identity_roots_python.jsonl` |
 | `session` | `session.py` whole: the constants, `_new_session_id`, `PendingUseToken`, `SessionState` and every method under its lock, `SessionSource`, `SessionRegistry` with its LRU (`for_request`, `_key_for_ctx`'s fallback, `known_keys`, `stats`), `get_default_registry`, `get_state`; the clock and the random source are `Effects` | `session.jsonl` |
 | `standing_guard` | `handlers/_guard.py` whole: `read_words`, `record`, `Held`, `check`, `guard` and the hints, over `GuardDeps` | `standing_guard.jsonl` |
-| `store` | a store file read without writing to it (`connect_read_only`), its admission (`admit_store`), the opening checks and the version contract (`_open_connected`, `check_versions`), meta, every table's rows, `store_rows`' memory, tombstone and episode readers (before model validation), the log walked in seq order and `verify_chain` on it, the key ring read from a keys directory, `query_candidates` and `ranked_rows`; the fold check (`store::fold`: `store_events.refold`, `log_verify`); the event reads (`store::event_reads`: `iter_events`, `iter_events_backward`, `capture_rows`, `events_of_kinds`, `session_events_of_kinds`, `events_since`, `_window_floor`, `NAMING_BOUND`, `log.CAPTURE_KINDS`); the event writes (`store::record_event`: `record_event` with `_primary_code`, `_busy`, `_time_left`, `_waiting_until` and `EVENT_RETRY_PAUSE_SECONDS`, `import_event`, `imported_event_keys`, `_named_payload`, `record_migration`, `record_capture`); a new store (`store::create`: `Store.create`, its digest from `store::digest`); the digest's questions (`store::digest_query`: `_mark`, `_share`, `digest_candidates`, `DigestShare`, `digest_shares`, `digest_memo`); an existing store opened for writing (`store::open`: `Store.open(allow_rekey=True)` in its plain states, the digest's record entries, ingest and build, and the upkeep with the key present: `_close_foreign_tail`, `_settle_origin`, `_record_origin`, `_name_origin_key`, `_forget_segments`; and with the key missing or foreign: `_open_connected`'s dispatch (117-143), `_reclaim`, `_open_rekeyed`, `_take_over_origin`, `KeyRing.create_key`; `restore_rows.settle` after each path's upkeep; another connection, `Store.reopen` as `WritableStore::reopen` with `Store.open(allow_rekey=False)` on a writing connection, `_tell_drift` and `_first_told`; `Store.store_orphans` as `store::create::store_orphans`); what a resolved caller is admitted to see (`store::caller`); the additive schema steps and their leaves (`store::schema`: `_add_membership_tables`, `_add_returned_marks`, `_add_proposals_index`, `_add_session_index`, `_add_path_targets`, `absent_text`, `orphan_names`, `refuse_unmigrated_v8`, `holds_v8_files`); `store_rows`' shared leaves (`store::rows`: `_iso_opt`, `_upsert_sql`, `_sync_links`, the membership specs, `_membership_values`, `_membership_key`, `_membership_spec`, `_membership_column`, `_MEMBERSHIP_BY_TABLE`, `_sort_rows`, `_known_columns`, `_verification_row`, `_event_from_columns`, `Store._event_from_raw`, the kind sets `MUTATION_KINDS`, `MEMBERSHIP_MUTATION_KINDS`, `CONTROL_KINDS`, `MEMBERSHIP_EVENT_KINDS` and `_NOT_TELEMETRY`); the membership tables' store methods (`store::membership`: `put_membership`, `delete_membership`, `_clear_native`, `record_membership`, `membership_rows`, `next_membership_id`, `next_membership_number`, `committed_seq`, `membership_log`, `wrote_record`, `reissue_membership_store_id`, `in_batch`, `membership_store_id`, with `store_native`'s `row_key`, `legacy_row`, `native_rows`, `matches` and `require_native_writer`); `store.py`'s connection leaves and its admitted reads (`store::reads`: `note_residue`, `error_code_name`, `retryable_code`, `Store.set_busy_timeout`, `Store.document_frequencies` outside the memo, `Store._term_masks`, `Store.scope_counts`, `Store.scopes_for`, `Store.category_rows`, `Store.brief_rows`, `StoreSource`, `DefaultStoreSource`); a committed key rotation finished (`store::rotation`: `finish_rotation`, `_finish_for_signing`, `_rename_read_attempts`, `_current_named`, `_bound_here_or_nowhere`, `write_key_once`, `pending_key_path`, `_signs_a_segment`, `KeysDirUnreadableError`'s text); the keys a store opened without writing keeps (`store::key_read::open_reader`: `_open_connected`'s dispatch (82-116), `_open_reader`'s read key (146-203), `Store.has_key`, `Store._verify_key`, `Store.can_verify`); the episode journal's reads (`store::journal`: `get_episode`, `iter_episodes`, `count_episodes`, `episodes_by_session`, `episodes_by_swarm`, `episode_session_ids`, `prunable_episode_sessions`, `episode_volume`) and the upgrade's proof (`store::upgrade`: `TRANSACTION_WRITER_REVISION`, `_prove_exclusive`); the plain reads over a connection (`store::index_reads`: `ranked_rows` with its limit, `_ranked_batches`, `newest_rows`, `rows_updated_since`, `inbound_links`; `store::record_reads`: `body_of`, `get_memory`, `has_memory`, `get_many`, `light_many`, `light_by_ids`, `memory_ids`, `count_memories`, `has_memories`, `filename_for`, `load_one`); a restore's late `store_restored` row (`store::restore_rows`, unit restore_rows-1a: `restore_record_path`, `pending`, `record_row`, `append_missing`, `append_for`, `settle`, with `_fill`, `_standing`, `_decide`, `_logged`, `_still_stands`, `_settle_one`, `_report_withheld`, `_said`, `_clock_reading`) | `store_files.jsonl`, `store_bases.json`, `store_admission.json`, `search.jsonl`'s `fts`, `fold.jsonl`, `fold_python.jsonl`, `store_event_reads.jsonl`, `store_event_reads_naive.jsonl`, `store_record_event_posix.jsonl` (POSIX only), `store_create.json`, `store_digest_query.jsonl`, `store_digest_query_sqlite.jsonl`, `store_open.jsonl`, `store_open_upkeep.jsonl` (POSIX only), `store_open_upkeep_python.jsonl` (POSIX only), `store_open_rekey.jsonl` (POSIX only), `store_open_rekey_python.jsonl` (POSIX only), `store_orphans.jsonl` (POSIX only), `store_open_restore.jsonl` (POSIX only), `store_reopen.jsonl` (POSIX only), `restore_rows.jsonl` (POSIX only), `restore_rows_python.jsonl` (POSIX only), `caller_admission.jsonl`, `store_schema_steps.jsonl`, `store_schema_posix.jsonl`, `store_rows_leaves.jsonl`, `store_rows_leaves_python.jsonl`, `store_rows_columns.jsonl`, `store_membership.jsonl`, `store_membership_native.jsonl` (POSIX only), `store_reads.jsonl`, `store_reads_python.jsonl`, `store_rotation.jsonl`, `store_rotation_python.jsonl`, `store_open_reader.jsonl`, `store_open_reader_python.jsonl`, `store_journal.jsonl`, `store_upgrade.jsonl`, `store_upgrade_posix.jsonl`, `store_reads_seams.jsonl`, `store_reads_seams_platform.jsonl`, `store_reads_seams_python.jsonl` |
+| `store` | a store file read without writing to it (`connect_read_only`), its admission (`admit_store`), the opening checks and the version contract (`_open_connected`, `check_versions`), meta, every table's rows, `store_rows`' memory, tombstone and episode readers (before model validation), the log walked in seq order and `verify_chain` on it, the key ring read from a keys directory, `query_candidates` and `ranked_rows`; the fold check (`store::fold`: `store_events.refold`, `log_verify`); the event reads (`store::event_reads`: `iter_events`, `iter_events_backward`, `capture_rows`, `events_of_kinds`, `session_events_of_kinds`, `events_since`, `_window_floor`, `NAMING_BOUND`, `log.CAPTURE_KINDS`); the event writes (`store::record_event`: `record_event` with `_primary_code`, `_busy`, `_time_left`, `_waiting_until` and `EVENT_RETRY_PAUSE_SECONDS`, `import_event`, `imported_event_keys`, `_named_payload`, `record_migration`, `record_capture`); a new store (`store::create`: `Store.create`, its digest from `store::digest`); the digest's questions (`store::digest_query`: `_mark`, `_share`, `digest_candidates`, `DigestShare`, `digest_shares`, `digest_memo`); an existing store opened for writing (`store::open`: `Store.open(allow_rekey=True)` in its plain states, the digest's record entries, ingest and build, and the upkeep with the key present: `_close_foreign_tail`, `_settle_origin`, `_record_origin`, `_name_origin_key`, `_forget_segments`; and with the key missing or foreign: `_open_connected`'s dispatch (117-143), `_reclaim`, `_open_rekeyed`, `_take_over_origin`, `KeyRing.create_key`; `restore_rows.settle` after each path's upkeep; another connection, `Store.reopen` as `WritableStore::reopen` with `Store.open(allow_rekey=False)` on a writing connection, `_tell_drift` and `_first_told`; `Store.store_orphans` as `store::create::store_orphans`); what a resolved caller is admitted to see (`store::caller`); the additive schema steps and their leaves (`store::schema`: `_add_membership_tables`, `_add_returned_marks`, `_add_proposals_index`, `_add_session_index`, `_add_path_targets`, `absent_text`, `orphan_names`, `refuse_unmigrated_v8`, `holds_v8_files`); the steps at the writing open (`store::steps`: `SCHEMA_STEPS_KEY`, `Step`, `STEPS`, `_read_versions`, `_whole`, `_step_entries`, `_record`, `_run_additive`, `run_steps`, `store_upgrade.quiescent`, with `check_versions`' call and step 1 at every open that is not read-only); `store_rows`' shared leaves (`store::rows`: `_iso_opt`, `_upsert_sql`, `_sync_links`, the membership specs, `_membership_values`, `_membership_key`, `_membership_spec`, `_membership_column`, `_MEMBERSHIP_BY_TABLE`, `_sort_rows`, `_known_columns`, `_verification_row`, `_event_from_columns`, `Store._event_from_raw`, the kind sets `MUTATION_KINDS`, `MEMBERSHIP_MUTATION_KINDS`, `CONTROL_KINDS`, `MEMBERSHIP_EVENT_KINDS` and `_NOT_TELEMETRY`); the membership tables' store methods (`store::membership`: `put_membership`, `delete_membership`, `_clear_native`, `record_membership`, `membership_rows`, `next_membership_id`, `next_membership_number`, `committed_seq`, `membership_log`, `wrote_record`, `reissue_membership_store_id`, `in_batch`, `membership_store_id`, with `store_native`'s `row_key`, `legacy_row`, `native_rows`, `matches` and `require_native_writer`); `store.py`'s connection leaves and its admitted reads (`store::reads`: `note_residue`, `error_code_name`, `retryable_code`, `Store.set_busy_timeout`, `Store.document_frequencies` outside the memo, `Store._term_masks`, `Store.scope_counts`, `Store.scopes_for`, `Store.category_rows`, `Store.brief_rows`, `StoreSource`, `DefaultStoreSource`); a committed key rotation finished (`store::rotation`: `finish_rotation`, `_finish_for_signing`, `_rename_read_attempts`, `_current_named`, `_bound_here_or_nowhere`, `write_key_once`, `pending_key_path`, `_signs_a_segment`, `KeysDirUnreadableError`'s text); the keys a store opened without writing keeps (`store::key_read::open_reader`: `_open_connected`'s dispatch (82-116), `_open_reader`'s read key (146-203), `Store.has_key`, `Store._verify_key`, `Store.can_verify`); the episode journal's reads (`store::journal`: `get_episode`, `iter_episodes`, `count_episodes`, `episodes_by_session`, `episodes_by_swarm`, `episode_session_ids`, `prunable_episode_sessions`, `episode_volume`, and the chunked `prune_episode_sessions` on the writable store) and the upgrade's proof (`store::upgrade`: `TRANSACTION_WRITER_REVISION`, `_prove_exclusive`); the plain reads over a connection (`store::index_reads`: `ranked_rows` with its limit, `_ranked_batches`, `newest_rows`, `rows_updated_since`, `inbound_links`; `store::record_reads`: `body_of`, `get_memory`, `has_memory`, `get_many`, `light_many`, `light_by_ids`, `memory_ids`, `count_memories`, `has_memories`, `filename_for`, `load_one`); a restore's late `store_restored` row (`store::restore_rows`, unit restore_rows-1a: `restore_record_path`, `pending`, `record_row`, `append_missing`, `append_for`, `settle`, with `_fill`, `_standing`, `_decide`, `_logged`, `_still_stands`, `_settle_one`, `_report_withheld`, `_said`, `_clock_reading`) | `store_files.jsonl`, `store_bases.json`, `store_admission.json`, `search.jsonl`'s `fts`, `fold.jsonl`, `fold_python.jsonl`, `store_event_reads.jsonl`, `store_event_reads_naive.jsonl`, `store_record_event_posix.jsonl` (POSIX only), `store_create.json`, `store_digest_query.jsonl`, `store_digest_query_sqlite.jsonl`, `store_open.jsonl`, `store_open_python.jsonl` (POSIX only), `store_open_upkeep.jsonl` (POSIX only), `store_open_upkeep_python.jsonl` (POSIX only), `store_open_rekey.jsonl` (POSIX only), `store_open_rekey_python.jsonl` (POSIX only), `store_orphans.jsonl` (POSIX only), `store_open_restore.jsonl` (POSIX only), `store_reopen.jsonl` (POSIX only), `restore_rows.jsonl` (POSIX only), `restore_rows_python.jsonl` (POSIX only), `caller_admission.jsonl`, `store_schema_steps.jsonl`, `store_schema_posix.jsonl`, `store_rows_leaves.jsonl`, `store_rows_leaves_python.jsonl`, `store_rows_columns.jsonl`, `store_membership.jsonl`, `store_membership_native.jsonl` (POSIX only), `store_reads.jsonl`, `store_reads_python.jsonl`, `store_rotation.jsonl`, `store_rotation_python.jsonl`, `store_open_reader.jsonl`, `store_open_reader_python.jsonl`, `store_journal.jsonl`, `store_bulk_prune.jsonl` (POSIX only), `store_upgrade.jsonl`, `store_upgrade_posix.jsonl`, `store_reads_seams.jsonl`, `store_reads_seams_platform.jsonl`, `store_reads_seams_python.jsonl` |
 | `store::docfreq` | the document frequency memo of `store_index.py`: `_memoised_document_frequencies`, `_current_inputs`, `_patched_masks`, `_admitted_mask`, `_keep_doc_freqs`, `_row_mask`, `_DocFreqInputs` and the grouping of `Store._read_doc_freq_inputs`, the memoised half of `Store.ranking_statistics`; the store's side is the trait `DocFreqSource`, implemented over a store connection by `store::docfreq_store` (`_memory_head`, `digest_mark(build=False)`, `digest_admission_rows`, `Store._read_doc_freq_inputs`'s reads, `Store._term_masks`, `Store.document_frequencies`, `Store.ranking_statistics`, and `_advanced_inputs` with `_HEAD_KINDS` and `_ADVANCE_ROWS`, which carries an entry over a moved head; the rows a request admits, decided through the memo: `admitted_rows`, `_admitter`, `ranked_admitted_rows`, `admitted_share`, `_admitted_rows_read` in `docfreq_store::admitted`, which `store::pool` draws its pool through, unit poolmemo) | `store_docfreq.jsonl`, `store_docfreq_store.jsonl`, `store_docfreq_store_b.jsonl`, `store_docfreq_advance.jsonl` |
 | `membership_records` | unit 1 of `membership_records.py`: `legacy_asks`, `_same_number`, and in `paths` `_same_path`, `_flavour`, `_path_under`, `_rebase`, `_basename`, `_common_by_pointer`, `_dir_key`, `_dir_below`; `gitfile_rule::hostpath::text`, `os.path` of both flavours over a `str` (`join`, `normpath`, `normcase`, `split`, `abspath`, `relpath`); units 2 and 3 in `records`: `Manifest.to_json`, `Manifest.from_json`, `manifest_match`, `HistoryReader` and `IndependentReader` (traits), `NeedIndependent`, `Specific`, `Machine`, `View`, `Checkout` (`token_superseded`, `lineage`, `token_refutes`, `views_on`, `newest_view`), `_live_key`, `Project`, `ProjectFile`, `Proposal`, `_found_token`; unit 4 in `identity`: `_strings`, `_flag`, `_FULL_SHA`, `PortableIdentity` (`to_json`, `from_json`, `digest`), `ImportedProject` and the bounds and import words, and in `outcomes`: `Declaration`, `Declared`, `Why`, `UnresolvedProject`, `Health`, `EpisodeRef`, `Handoff`, `RecallAdmission` | `membership_records_paths.jsonl`, `membership_records_paths_python.jsonl`, `membership_records_paths_platform.jsonl`, `membership_records_records.jsonl`, `membership_records_identity.jsonl`, `membership_records_identity_python.jsonl` |
 | `membership_shared` | unit 1 of `membership_shared.py`: its constants, `_shared_remint` and `_view_made` over carriers given as a closure, `_continues`, `_in_ticks`, `_carried_in_ticks`, `_ticked`, `_read_here`, `_moved_under`, `_read_as_now`, `_loose`, `_exact`, `_made_by`, `_same_files`, `_same_file`, `_asked_where`, `_decides`, `_declared_answer`, `_joined_silently_by_token`, `_by_declaration`, `_asks`; unit 2a in `membership::shared_heal`: `_carriers`, `_restamped`, `_healed`, `_chosen`, `retired_into`, `_folded`, and the `MembershipLog` trait; unit 2b in `membership::shared_ask`: `_ask_which`, `_retire_into`, `_asked_at`, `_asked_here`, `_unseen`, `_asked_plan` | `membership_shared.jsonl`, `membership_shared_python.jsonl`, `membership_shared_heal.jsonl`, `membership_shared_ask.jsonl` |
@@ -8123,10 +8123,8 @@ Left for later: the hook client (`_daemon_client.hook_main`) that calls
 `store::schema` holds the schema steps a writing open runs on a store an
 earlier build made, and four leaves of `store_schema.py`. Read from
 `src/bettermemory/store_schema.py` at the unit's base (lines as there).
-Nothing is wired into `open_for_writing` or `run_steps` yet: `store::open`
-still refuses a store a step would change (`NotPorted::MembershipStep`),
-and now reads its `wanted` list through `schema::wanted`, the one copy of
-it.
+`store::steps` runs them at the writing open (the next section), and
+`schema::wanted` is the one copy of the membership step's list.
 
 | function | reference | needs from the machine | status |
 | --- | --- | --- | --- |
@@ -8230,9 +8228,220 @@ Tests: `golden_store_schema`, `golden_store_schema_posix` (with
 `store_schema_robustness` (deep and wide orphan values, megabyte names,
 growth claims through `timing`).
 
-Left for later units: wiring the steps into the writing open and
-`run_steps` (`store_steps.py`), the log's warning itself (no `log.py`
-dependency here), and the engine cross-check of `_V8_MEMORY_NAME`.
+Built since: `run_steps` and the steps at the writing open, step 1 at
+every open that is not read-only, and the quiescent barrier (`store::steps`,
+units store-3c and store-prune, next section). A warning a step returns is
+`WritableStore::schema_logged` there, or the reopen's logged list. Left for
+later units: the log's warning itself (no `log.py` dependency here), and
+the engine cross-check of `_V8_MEMORY_NAME`.
+
+## The schema steps at the writing open, the quiescent barrier and the episode prune (units store-3c and store-prune)
+
+`store::steps` (`src/store/steps.rs`) runs `store_steps.py`'s schema steps
+at the writing open in place of refusing the store, and
+`WritableStore::prune_episode_sessions` (`store::journal`) is the episode
+prune as a chunked run. Read from `src/bettermemory` at 59ab7955 (lines as
+there).
+
+| function | reference | needs from the machine | status |
+| --- | --- | --- | --- |
+| `SCHEMA_STEPS_KEY`, `Step`, `STEPS` | `store_steps.py` 82-179 | nothing | built (`Apply` names each step's function in `store::schema`) |
+| `read_versions` (private) | 182-189 | the connection | built |
+| `whole` | 192-197 | nothing | built |
+| `step_entries` | 200-205 | nothing (`json::loads_detailed`) | built |
+| `record` (private) | 208-243 | the connection, the provider's wall clock and engine version | built |
+| `run_additive` (private) | 246-274 | the connection, the provider | built |
+| `_backup`, `_verified`, `_run_with_backup` | 277-357 | a backup bundle, its manifest's key | not built: no step of this build is other than additive, and one would be refused (`NotPorted`, nothing written) |
+| `run_steps` | 360-401 | the connection, the provider, the barrier | built |
+| `quiescent` | `store_upgrade.py` 51-67 | `restore_lock::held_here`, `acquire`, `upgrade::prove_exclusive_at` | built |
+| the steps in `check_versions` | `store_versions.py` 241-244 | as `run_steps` | built (`open_for_writing` and its forms, `WritableStore::reopen`) |
+| step 1 at every open that is not read-only | `store_open.py` 72-74 | `schema::add_membership_tables` | built |
+| `prune_episode_sessions` | `store_journal.py` 197-245 | a writing store; the provider's wall, log and monotonic clocks and its pause | built (`WritableStore::prune_episode_sessions`, `_hooked`) |
+
+What each reproduces:
+
+- The owner's open (`open_for_writing`, `open_for_writing_mut` and their
+  `_with` forms) decides first, as before: every state this build does not
+  port is refused with nothing written, also with steps pending. Then, in
+  the reference's order: step 2's pragmas and modes, `run_steps(writing=True)`,
+  `_record_engine`, step 1's membership objects, and on from the binding
+  ("The native order").
+- `run_steps`: the steps above meta's `schema_revision` as `_whole` reads
+  it (ASCII digits, nine at most, else 0), in order. Each is applied, then
+  recorded in a `BEGIN IMMEDIATE` transaction of its own when the revision
+  read again under that lock is still below its number: `schema_revision`
+  raised to the number, `min_reader_revision` and `min_writer_revision`
+  raised to the step's and never lowered (`str(max(...))`, so `05` is
+  written `5`), and an entry `{"applied", "backup": null, "by", "name",
+  "step"}` appended to `schema_steps` (a list kept, anything else read as
+  `[]`), dumped as `json.dumps(sort_keys=True)` spells it (`", "`, `": "`,
+  ASCII). `applied` is `isoformat_utc` of the provider's `wall_now`, `by`
+  its engine version. Every step of this build is additive (writers 1, 2,
+  2, 2, 5, 5; reader 1).
+- A record that fails with an OperationalError (the busy timeout run out,
+  a read-only file, a meta value another writer left that is not UTF-8)
+  is rolled back, leaves the step pending, gives the line the reference
+  logs at info, `store <path>: schema step <n> (<name>) not recorded
+  (<why>); the next writing open records it` (returned in
+  `WritableStore::schema_logged`; `<why>` is sqlite3's text, for a value
+  that is not UTF-8 `Could not decode to UTF-8 column '<column>' with
+  text '<text>'`, each byte past ASCII shown as U+FFFD), and stops the
+  runner, so no later step is applied or recorded above it; the open goes
+  on. An apply that raises propagates, the steps before it recorded.
+- An error the open raises once the steps or step 1 logged a line (a
+  failed record, a read-only store's warning) carries those lines in
+  order, as the reference logs each line and then raises:
+  `OpenError::SchemaLogged` wraps the error (its class and text the
+  error's, `OpenError::inner` the error itself, `OpenError::upkeep` what
+  the upkeep logged after), and `OpenError::schema_logged` gives them.
+  Among them the raises held until the steps are done, the key that
+  cannot be read and the nested binding (`steps_record_busy_key_unreadable`
+  in `store_open.jsonl`, `binding_nested_record_busy` in
+  `store_open_python.jsonl`). An error raised with no line logged comes
+  back as it is.
+- The barrier: when meta's minimum writer is below
+  `TRANSACTION_WRITER_REVISION` (5) and a pending step's writer is above
+  it, the steps run inside `quiescent`. The restore lock is borrowed when
+  this thread holds it, else acquired (`RESTORE_WAIT`, 10 s); not had:
+  StoreVersionError `"<path>" cannot be upgraded while another opener or
+  restore holds it; open it again`; a marker a restore left: `"<path>"
+  has an unfinished restore; finish it before upgrading`; then
+  `prove_exclusive` (its StoreVersionError when another connection has
+  the store open). The lock is released with its marker cleared only when
+  none was there.
+- A reader's open (`StoreFile::open`) runs no step. A reopen
+  (`WritableStore::reopen`: `allow_rekey=False`) runs
+  `run_steps(writing=False)`, which applies none (`query_only` only while
+  a step that is not additive is pending: none here), and adds what step 1
+  finds missing; a later writer's reopen is read-only, and step 1 is then
+  its warning. A later writer's owner open (meta's minimum writer above
+  6) is refused as not ported before any step, as before.
+- `KeyUnreadableError` (the key ring cannot be read), and RecursionError
+  out of a key ring binding nested past the JSON reader's depth
+  (`read_binding` catches ValueError, not RecursionError; `_unclaimed_fit`
+  reads it first), are raised by the reference out of `key_state`, after
+  step 2's pragmas and modes, the steps, `_record_engine` and step 1. The
+  native decision finds either first and holds it: those are written,
+  then the open refuses with it (a store with nothing for them to write
+  is left untouched: `store_open_robustness`).
+- `prune_episode_sessions(provider, ttl_days, keep_session_id, now,
+  session)`: a TTL of zero or less prunes none, with no clock read and no
+  lock. Else the cutoff is `(now or utcnow()) - timedelta(days=ttl)`
+  (OverflowError, with CPython's text: `Python int too large to convert
+  to C int` past 2,147,483,647 days, `days=<ttl>; must have magnitude <=
+  999999999` past 999,999,999, `date value out of range` before year 1),
+  and the
+  candidates `prunable_episode_sessions(ttl, now)` (without `now`, the
+  wall clock read a second time) less `keep_session_id`, run in chunks
+  (`in_chunks`: "Chunked runs"). Under its chunk's lock each session's
+  `MAX(created)` is read again: NULL or `str(newest) >= cutoff`, compared
+  as TEXT, keeps it; else its episode ids, by rowid, are deleted in a
+  nested transaction, one `episode_delete` row (`{"id": ...}`) each under
+  `session`. The ids pruned, once every chunk committed; a failure part way
+  returns the error and no ids, the chunks before it committed.
+
+Outputs by tier (UNIT RULE of 2026-11-27):
+
+- T1: the meta rows each step writes (`schema_revision`,
+  `min_reader_revision`, `min_writer_revision`, `schema_steps` with its
+  `applied`, `by` and `backup`), each step's DDL, step 1's objects and
+  store id, and their order against the open's other writes and refusals;
+  the prune's `episode_delete` rows, the episodes deleted and each chunk's
+  begin and commit. Compared byte for byte as whole states; the only
+  outcome rows are a `schema_steps` or a key ring binding nested past the
+  reader's depth (RecursionError, Linear ENG-306 for the first, in
+  `store_open_python.jsonl`) and `KeyUnreadableError`, whose text names
+  the host's error (class only).
+- T2: the barrier's two refusal texts; the pruned session ids.
+- T3: the line a failed record logs; the step numbers `run_steps`
+  returns; the prune's OverflowError text.
+
+Decisions:
+
+- The entries that share the provider (`open_for_writing`, its `_with`
+  and `_diagnostic` forms, `WritableStore::reopen`) hold it as `&dyn
+  Provider`: a step's stamp and step 1's id come through its shared
+  draws, `Provider::shared_wall_now` and
+  `Provider::shared_membership_store_id` (`steps::Shared`), the last two
+  methods of the trait. Both decline by default (`None`), and the open
+  then takes `create::System`'s draw, the system clock and the OS's
+  random bytes, as `datetime.now` and `secrets.token_hex` draw them;
+  `create::Fixed` answers its first clock reading and its membership
+  store id where it holds them, and declines otherwise; `create::Clocks`
+  and the tests' `Minting` forward both to the provider they wrap.
+  `open_for_writing_mut` draws through the provider's own `wall_now` and
+  `membership_store_id`; the fixture's cases with draws take it.
+- No boundary is added: the steps run between `Boundary::Connected` and
+  `Boundary::EngineRecorded`, which a kill at either already brackets.
+- `quiescent` takes its body as a closure, the release run on every path.
+
+Reference findings, reproduced:
+
+- Linear ENG-306: a `schema_steps` nested past `json.loads`' depth is
+  RecursionError out of `_step_entries` (which catches ValueError only),
+  after the step's apply: its DDL stays, unrecorded, and every writing
+  open fails the same way (`steps_list_nested`, 100,000 deep, in
+  `store_open_python.jsonl`: the depth where `json.loads` stops is the
+  interpreter's and the system's).
+- Linear ENG-434: a key ring binding nested past `json.loads`' depth is
+  RecursionError out of `key_state` (`read_binding` reads a binding that
+  is not JSON as none, and lets RecursionError through), after the steps,
+  `_record_engine` and step 1 have written, at every writing open
+  (`binding_nested_steps`, `binding_nested_barrier` and
+  `binding_nested_engine`, in `store_open_python.jsonl`).
+- Linear ENG-389: `wanted` finds `checkouts.unresolved_json` by a
+  case-sensitive word search and the ALTER set comes from `PRAGMA
+  table_info`, so a column renamed `Unresolved_JSON` fails the membership
+  step inside step 5 with `duplicate column name: unresolved_json`, at
+  every writing open (`steps_apply_raises`).
+- Linear ENG-404: the prune's recheck and its candidates compare `created`
+  as TEXT: `2001-02-07T23:00:00-02:00` is pruned against a cutoff of
+  `2001-02-08T00:00:00+00:00` and `2001-02-08T01:00:00+02:00` kept
+  (`episodes_offsets`), and a cutoff in `+05:00` moves the line
+  (`episodes_offset_cutoff`).
+- ENG-434 F1: the unfinished-restore refusal is reached only by a race:
+  the open's admission refuses a marker first, so a restore must leave one
+  between the admission and the barrier (`steps_barrier_marker` writes it
+  when the steps start).
+- ENG-434 F2: step 1 draws an id whenever anything is wanted, a dropped
+  index too, and `INSERT OR IGNORE` then keeps the stored one
+  (`membership_index_missing`).
+- ENG-434 F3: without `now` the prune's cutoff and its candidates come
+  from two clock readings (`episodes_wall_clock`).
+
+Fixtures: `store_open.jsonl` (`gen_store_open`, 94 cases, 199 KB) gains
+twenty step cases, among them another writer changing meta between the
+open's read and the steps (`steps_meanwhile_*`: the revision raised, the
+list rewritten, the minimums raised) and an op applied at each of two
+opens (`steps_marker_each_open`), reads `older_revision`,
+`membership_index_missing` and `membership_id_missing` as `same`, and
+holds `store_steps.STEPS` in its header (`steps`); `store_open_python.jsonl`
+(`generate_python`, Python-, Unicode-gated and POSIX only, 14 KB) holds
+`steps_list_nested` and the four nested bindings, the last after a
+failed record. A case may carry
+`draws` (the steps' clock and the minted ids, in order), `hold` (`open`:
+a second connection that has read the store; `write`: one holding its
+write lock), `at_steps` (an op applied when the steps start, at each
+writing open: by a hook at `Boundary::Connected` natively, by wrapping
+`run_steps` in the generator), `steps_logged` and `class_only`; a key
+ring text longer than 1024 UTF-8 bytes is compared by its sha256
+(`text_sha256`). `store_bulk_prune.jsonl` (`gen_store_bulk`,
+9 cases, 25 KB; Unicode and pydantic-core gated, POSIX only, as
+`store_bulk.jsonl`) holds the TTL's edge (a session at the cutoff kept),
+`keep_session_id`, the wall clock, no TTL, three chunks, a session that
+gains a recent episode at the first pause (`at_pause`, SQL another
+connection runs there), a lock at the first pause failing the second
+chunk then a rerun, and the offsets above.
+
+| test | what | class |
+| --- | --- | --- |
+| `golden_store_open` | every case of `store_open.jsonl` and `store_open_python.jsonl`, the step cases' draws drained and `steps_logged` compared (an open that raised gives its lines with the error); `STEPS` entry by entry against the header's | ii (Unicode; the nested cases also Python), POSIX |
+| `store_open_kills` (`steps`) | the spaced `schema_steps` dump, minimums kept, an apply that raises recorded nothing, a failed record stopping the later steps then recorded by the next open, a failed record rolled back and its sqlite3 text logged, the barrier exactly below revision 5 (and a later writer's refusal before any step), the restore lock cleared only without a marker, a restore lock another thread holds refusing the barrier at once, one this thread holds borrowed, a nested binding raised after the steps, a failed record's line kept by either held raise (and no wrapper without a line), the shared entries drawing through the caller's provider, a wrapped `Fixed` (`Clocks`, `Minting`) and a declined draw (the system's), a reopen adding step 1's index and applying no step, a reader's open writing nothing, `STEPS` and `whole` | i, POSIX |
+| `store_open_robustness` (`steps`) | `schema_steps` of any shape (junk, NaN, lone surrogates, NUL), of depths 1 to 1,000,000 as lists and objects (a list or RecursionError, nothing recorded), revisions and minimums in any spelling, a 20,000-entry list in linear time | i |
+| `golden_store_bulk_prune` | every case of `store_bulk_prune.jsonl` as `golden_store_bulk` replays its fixture | ii (Unicode, pydantic-core), POSIX |
+| `store_bulk_prune_not_posix` | the fixture's gap elsewhere | os |
+| `store_bulk_prune_kills` | TEXT against instant (`+02:00`, `-02:00`), a session that gained an episode within its chunk kept, no ids after a failure part way, nothing past the TTL writing nothing and taking no lock (another connection holding it), the cutoff's OverflowError texts, `keep_session_id`, two wall readings, one compact `episode_delete` row per episode in rowid order | i |
+| `store_bulk_prune_robustness` | hostile session ids and `created` texts pruned by TEXT order, blob and real values, cutoffs out of range (OverflowError, nothing written), 3,000 sessions, linear time in the sessions | i |
 
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 
@@ -8253,8 +8462,8 @@ in `src/bettermemory` at the unit's base.
 | `episode_volume`, `EpisodeVolume`, `DEFAULT_EPISODE_TTL_DAYS` | 248-268, `store_schema.py` 539-562 | the connection, the clock as above | built |
 | `TRANSACTION_WRITER_REVISION` | `store_upgrade.py` 23 | nothing | built |
 | `prove_exclusive`, `sqlite_class`, `refusal` | 26-47 | the connection (SQLite's file locks) | built |
-| `prune_episode_sessions` | `store_journal.py` 197-245 | a writing store | left for a later unit |
-| `quiescent` | `store_upgrade.py` 51-67 | `restore_lock.held_here`, `acquire` | left for unit store_steps-2 |
+| `prune_episode_sessions` | `store_journal.py` 197-245 | a writing store | built (unit store-prune: "The schema steps at the writing open, the quiescent barrier and the episode prune") |
+| `quiescent` | `store_upgrade.py` 51-67 | `restore_lock.held_here`, `acquire` | built (`store::steps::quiescent`, unit store-3c) |
 
 What each reproduces:
 
@@ -17025,7 +17234,12 @@ store file or its directory (`store_path`); every path is the caller's (no
 `~`, no default keys directory). `Provider` gives what the reference draws
 at random or reads from the clock, in its order (`store_id`, `key`,
 `membership_store_id`, `now` three times) and the engine version; tests pass
-`create::Fixed`. `create::System` is the operating system's, on every
+`create::Fixed`. Two draws at the end of the trait take `&self`, for the
+writing open's entries that hold the provider shared: `shared_wall_now`
+and `shared_membership_store_id` (a schema step's stamp and step 1's id:
+"The schema steps at the writing open"). Both decline by default
+(`None`), and the open then takes `create::System`'s; `Fixed` answers
+what it holds, and `Clocks` forwards both to the provider it wraps. `create::System` is the operating system's, on every
 platform: the clock, and random bytes from the `getrandom` crate (0.4.3,
 default features off; no feature is needed for these targets), which calls
 `getentropy(2)` on macOS, the `getrandom(2)` system call on Linux (falling
@@ -17379,21 +17593,26 @@ one place, the unclaimed check.
 
 Native reads every decision first, on the admitted connection, with
 nothing written (but see "What a refusal can change"): steps 3 to 8 as questions (the version contract, the
-membership step, the rotation, the key, the binding and the fit, the
+rotation, the key, the binding and the fit, the
 foreign tail, whether the upkeep raises, the restore record, the
 tokenizer). Any state for which the reference would write something this
 build does not port is `OpenError::NotPorted` (below), with nothing
 written. Then it writes, in the reference's order: step 2's pragmas and
-modes, `_record_engine`, the binding, step 7's upkeep with the key present
+modes, the schema steps (`run_steps`, and the quiescent barrier when an
+old writer could still be live), `_record_engine`, step 1's membership
+objects (`_add_membership_tables`), the binding, step 7's upkeep with the key present
 (`_close_foreign_tail`, then `_settle_origin`: below) or, with the key
 missing or foreign, `_reclaim` then `_settle_origin`, or the key retired,
 a new one written, the `rekey` row and `_take_over_origin` (below), the
-digest. A refusal of the reference's own (steps 1 to 4) is its
+digest. Step 6's own raises, `KeyUnreadableError` and RecursionError out
+of a binding nested past the JSON reader's depth, are decided first and
+raised after step 1's objects, where the reference raises them. A refusal
+of the reference's own (steps 1 to 4) is its
 class and text. The reference has by then switched the file to WAL and
 made it and its WAL siblings 0600 (`_connect` does both before meta is
 read). Native sets the same modes before such a refusal (a meta with no
-store id or key fingerprint, a later minimum reader, a key that cannot
-be read, a restore lock's `confirm`: `owner_only` in `open.rs`, Linear
+store id or key fingerprint, a later minimum reader, a restore lock's
+`confirm`: `owner_only` in `open.rs`, Linear
 ENG-414) when the file's header says WAL, as every store this build or
 the reference made does, and never the WAL switch (the modes on a
 `confirm` refusal are held by reading only: no test can make `confirm`
@@ -17412,8 +17631,6 @@ or other refusal of meta; "Not built yet").
 | state | the reference would | 
 | --- | --- |
 | `later_writer` (meta's minimum writer above 6) | open a reader (query_only, no claim) |
-| `schema_steps` (revision below 6) | apply and record steps (clock in meta) |
-| `membership_step` (an object, the membership id or a column missing) | create them, mint an id |
 | `rotation_pending` (`<id>.key.pending` is the key meta names) | rename it over the key |
 | `unclaimed` (no binding; the ring's anchor or head not carried by this file) | open a reader |
 | `bound_elsewhere` (the binding names another file that still holds this store id, or cannot be read to tell) | open a reader |
@@ -17704,7 +17921,10 @@ something was logged carries it (`OpenError::Logged`, or `Recursion`'s
 own list), so no warning is lost to a later error. `Logged` keeps the
 error's class and text, and `OpenError::inner` is the error itself, so a
 caller that matches a variant (a `NotPorted` to fall back on) matches
-`e.inner()`. The head checkpoint's warning after a commit
+`e.inner()`. The lines the schema steps and step 1 log are
+`WritableStore::schema_logged`, and an error raised after one of them
+carries them the same way (`OpenError::SchemaLogged`, around `Logged`
+when the upkeep logged too; `OpenError::schema_logged`). The head checkpoint's warning after a commit
 (`_move_head`: "head checkpoint for %s not written") goes to
 `Provider::checkpoint_warning`, as with the key present.
 
@@ -17989,6 +18209,16 @@ can change, and changes only:
 - an empty `-wal` (and its `-shm`) a reader left: removed at the close, as
   every close of a writing connection removes them.
 
+The schema steps are written before the refusals after them, each step
+committed in its own transaction, as in the reference: a refusal after
+the steps (the key ring unreadable, a binding nested past the JSON
+reader's depth, a binding won meanwhile, an upkeep's error) leaves the
+steps applied and recorded, `engine_version` and step 1's objects. An apply that raises leaves the steps before it recorded and
+its own additive DDL; a record that fails leaves its step's DDL, which
+the next writing open records. The barrier's refusals come before any
+step and leave the restore lock as it was (a marker it made removed). A
+not-ported refusal is decided before the steps and writes none.
+
 The fixture holds both sidecar states: `not_ported_live_wal` (a refusal
 beside a live WAL: nothing changes) and `not_ported_hot_journal` (a
 refusal beside a hot journal: exactly what rolling the journal back
@@ -18039,7 +18269,7 @@ connection holds the write lock for 1.5 s (the reference waits, about
 
 | test | class | what |
 | --- | --- | --- |
-| `golden_store_open` | ii (Unicode), POSIX | 74 cases of `store_open.jsonl`: same, refused (with the parts the reference's refusal changed: the modes), raises, not ported |
+| `golden_store_open` | ii (Unicode; the nested case also Python), POSIX | 88 cases of `store_open.jsonl` and 1 of `store_open_python.jsonl`: same, refused (with the parts the reference's refusal changed: the modes), raises, not ported; the schema steps' draws, holds and logged lines |
 | `golden_store_open_upkeep` | ii (Unicode; the nested and overflow cases also Python), POSIX | 38 cases of `store_open_upkeep.jsonl` and 12 of `store_open_upkeep_python.jsonl`: after-state (a text that is not UTF-8 spelled as its bytes), appended rows, warnings (on a raise too), the second open |
 | `store_open_upkeep_not_posix` | os | records those fixtures' gap off POSIX |
 | `golden_store_open_rekey` | ii (Unicode; the Python cases also Python), POSIX | 30 cases of `store_open_rekey.jsonl` and 12 of `store_open_rekey_python.jsonl`: after-state, appended rows, warnings (the head checkpoint's apart), keys drawn, the second open |
@@ -18049,7 +18279,7 @@ connection holds the write lock for 1.5 s (the reference waits, about
 | `store_open_rekey_robustness` | i, POSIX | two owners at once, a writer past the busy timeout in each path, 20,000 segments in linear time, payloads nested 100,000 and 1,000,000 deep, refusals with nothing written, no key byte outside its file, an error after a warning whose variant `inner` reaches |
 | `store_open_upkeep_kills` | i, POSIX | 82 kills at every boundary of four upkeep states and after the close; the upkeep's place after the binding |
 | `store_open_upkeep_robustness` | i, POSIX | two owners at once, a writer past the busy timeout, 20,000 rekey rows in linear time, payloads and anchors nested 100,000 and 1,000,000 deep, a megabyte name, a clock or warning callback that raises, a rekey row that stops reading before the lock, a held-back refusal |
-| `store_open_not_posix` | os | records the fixture's gap off POSIX |
+| `store_open_not_posix` | os | records the gap of `store_open.jsonl` and `store_open_python.jsonl` off POSIX |
 | `store_open_cross` | i, reference | both directions; the native digest equals the reference's |
 | `golden_store_open_restore` | ii (Unicode; the Python cases also Python), POSIX | 16 cases of `store_open_restore.jsonl` and 6 of `store_open_restore_python.jsonl`: after-state with the record, appended rows, warnings of both modules in order, keys drawn, the second open |
 | `store_open_restore_kills` | i, POSIX | kills at every boundary of two key-present states and from the anchor's step of a rekey and a reclaim, each settled as if never killed; the settle after the anchor's step on each path; a shared entry's refusal with nothing written; a caught failure opens, an uncaught one raises; a shared entry's second read (an entry written since the decision refuses, a nested record is said); a restore warning's arguments through `UpkeepWarning::args` |
@@ -18057,12 +18287,12 @@ connection holds the write lock for 1.5 s (the reference waits, about
 | `store_reopen_kills` | i, POSIX | no binding, no upkeep, the key withheld, no read key on the file alone, told once a process, said again for another minimum writer or another stored tokenizer, the owner's refusal of a ring bound elsewhere, a file gone, a NaN timeout, this connection's busy timeout taken by a reopen without one, the WAL checkpointed by the last close |
 | `store_reopen_robustness` | i, POSIX | eight reopened writers and the owner (one chain, every row verifies, one head), a reopen under a held lock, busy timeouts at 0, 1e9, 2^31 ms and past a float, the time against a log ten times as long |
 | `store_open_restore_not_posix`, `store_reopen_not_posix` | os | record those fixtures' gap off POSIX |
-| `store_open_kills` | i, reference, POSIX | 108 kills |
+| `store_open_kills` | i, reference, POSIX | 108 kills; the schema steps' rules ("The schema steps at the writing open") |
 | `store_open_spellings` | i, reference, POSIX | 504 binding spellings onto this file, a copy, another store and nothing: outcome and `.path` bytes equal the reference's |
 | `store_open_robustness` | i (two need the reference) | hostile files, refusals unchanged byte for byte, two openers, a binding race lost to a copy |
 | `digest::tests`, `open::tests` | unit | the computed digest fingerprint equals the pinned one; provenance, sentences, version order |
 
-`store_open.jsonl` (135 KB; `origin_missing` and `origin_unnamed` are opened
+`store_open.jsonl` (182 KB; `origin_missing` and `origin_unnamed` are opened
 natively since the upkeep unit), `store_open_upkeep.jsonl` (120 KB) and
 `store_open_upkeep_python.jsonl` (36 KB, Python-gated too) are
 Unicode-gated and POSIX only (their generators'
@@ -29810,8 +30040,7 @@ then `home::put_home(&mut tx, &row, session)?` after them (as
 &answer)?` / `home::put_standing_row`. Run in a `tx.scope(..)`, a refusal
 rolls back that scope only.
 
-Not ported, refused with nothing written: `prune_episode_sessions`
-(chunked, its own unit), and whatever a transaction refuses (membership
+Not ported, refused with nothing written: whatever a transaction refuses (membership
 kinds, a native-path origin, a rekeyed store). Not expressible:
 `write_episode` and `write_floor` take `now` as `Option<DateTime>`, so a
 falsy or non-datetime `now`, which the reference passes through `now or
@@ -29889,7 +30118,7 @@ meta's `returned_backfill` key. The other half is built elsewhere:
 | `backfill` | 301-368 | the writable store, its key ring, the clocks | built |
 | `ensure_backfilled` | 371-398 | the same, `has_key` given | built |
 | `_put_relinked` | `store_records.py` 706-741 | the transaction, the key ring | built (`store::writers::put_relinked`) |
-| wiring into the writing open | `Store.open` | | later (unit store-3c) |
+| the calls at an owner's start | `cli/_common.py` 294-300, `daemon.py` 1491-1497 (`Store.open` does not call it) | | later, with the entry-point openers |
 
 - `missing_links(conn)` reads every id (`str(id)`), every index row
   (`str()` of its source, type and target, the note as stored), then each
@@ -32161,7 +32390,9 @@ nothing here runs on Windows):
   `tombstone_delete` in a nested transaction, UnknownFieldsError skipped.
   Returns the ids pruned.
 - `store_journal.py:226` (`prune(sid)`, the episode prune) is a later
-  caller of `_in_chunks`, not built here.
+  caller of `_in_chunks`, built as `WritableStore::prune_episode_sessions`
+  ("The schema steps at the writing open, the quiescent barrier and the
+  episode prune").
 
 ### Findings
 
@@ -32228,6 +32459,7 @@ recorded in any fixture.
 | --- | --- | --- |
 | `golden_store_bulk.rs` | `store_bulk.jsonl` (39 cases, 59 calls, 138 KB; Unicode and pydantic-core gated, POSIX only, as `store_tx.jsonl`): runs of 0, 3, 4, 5 and 12 records (a chunk is four under the default monotonic schedule), removed ones too, onto an existing scope, the same scope, a prefix, invalid scopes, no match, an item raising in the first, a middle and the last chunk, prunes with and without `now`, an offset `now`, ties, nothing and everything, `batch` with one, several, nested, a failing nested batch caught, a failure and a refusal; a blob label (also a quote), filename and links in active and removed rows, filenames and links also with bytes no codec reads (filenames marked not ported; an undecodable label is held in `store_bulk_robustness.rs`, as its reason's backslashes read as a UNC path to the host-fact check); schedules of its own at the hold's edge (exactly 0.1 apart, just under, just over, still, backwards, past it at once: `>` for `>=` fails); a second connection's lock failing a later chunk's BEGIN (rename, prune) or COMMIT (rollback journal); a returned mark settled by each chunk (settling once at the end fails); per call every read of each clock, the mint and the monotonic clock, every pause and each chunk's begin and commit in order, the value or refusal, the rows (count, kinds, digest), the state (every table, schema, files present, head; not raw bytes, which name the SQLite library that wrote them and keep freed cells), FTS5; a refold per case | ii |
 | `store_bulk_not_posix.rs` | the fixture's gap elsewhere | os |
+| `golden_store_bulk_prune.rs`, `store_bulk_prune_not_posix.rs`, `store_bulk_prune_kills.rs`, `store_bulk_prune_robustness.rs` | the episode prune on the same chunks: `store_bulk_prune.jsonl` (9 cases, 25 KB, gated as `store_bulk.jsonl`), its gap elsewhere, its rules and hostile states ("The schema steps at the writing open, the quiescent barrier and the episode prune") | ii, os, i, i |
 | `store_bulk_cross.rs` | native's renames, prune and batch read by the reference equal to a twin it runs; the reference continues and native after it; the reverse; both sides on one fixed monotonic schedule with recorded pauses (no sleep), each call's chunk begins, commits and pauses asserted and equal to the reference's | i |
 | `store_bulk_kills.rs` | 152 kills at all 76 boundaries of a five-chunk rename and a two-chunk prune (abort in WAL, exit in rollback journal): the log holds exactly the chunks committed before the point, each whole; the reference opens, verifies and writes after each; at 58 sampled kills (every third point, each commit) the surviving log equals the reference's chunk placement for the same schedule | i |
 | `store_bulk_robustness.rs` | stored values nested 9,998 and 100,000 deep on a 512 KiB stack, a run of 100,000 items (and one failing at item 50,001), hostile scopes (empty, NUL, lone surrogates, 1 MiB), ages out of the calendar and a naive `now`; `put_plain` against `put_memory` over ten stored states | i |
@@ -32502,11 +32734,9 @@ What the reference has and this build does not, by area:
 - The store's writes past `create`, the writing open's plain states, the
   write transaction (`mutate`, `begin`, its `returned` marks),
   `put_memory`, `tombstone`, `delete_tombstone` and the row writers
-  (`store::home`, `store::tables`): the rest of the public record API
-  (the episode prune),
-  wiring the schema steps and `ensure_backfilled` (the returned marks'
-  backfill, built in `store::returned`) into the writing open (store-3c)
-  and `run_steps`, re-spelling the index, and `_connect`'s WAL switch and
+  (`store::home`, `store::tables`): the rest of the public record API,
+  the calls of `ensure_backfilled` (built in `store::returned`) at an
+  owner's start, re-spelling the index, and `_connect`'s WAL switch and
   modes before a refusal of a store whose journal mode is not WAL (the
   writing open decides before any pragma, so such a store refused keeps
   its rollback journal and its modes).

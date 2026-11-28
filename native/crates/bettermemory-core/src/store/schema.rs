@@ -7,8 +7,9 @@
 //! it and meta as the open read it; the membership store id comes from the
 //! [`Provider`], drawn only when something is wanted. The reference logs a
 //! read-only store's warning; here it is returned as a value, in order.
-//! Nothing here is wired into the writing open yet (`open.rs` still
-//! refuses such a store as `NotPorted::MembershipStep`).
+//! The schema steps (`store::steps`) run them at an owner's open, and the
+//! writing open and a reopen run `add_membership_tables` at every open
+//! that is not read-only (`store_open._open_connected`).
 
 use rusqlite::Connection;
 use std::io;

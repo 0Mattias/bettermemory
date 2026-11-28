@@ -202,7 +202,10 @@
 //! - [`store`]: a store file read without writing to it: the version
 //!   contract, the tables, the key ring from a keys directory, the chain
 //!   verified on disk, the FTS5 prefilter, the additive schema steps
-//!   with their leaves (`store::schema`), the digest's questions
+//!   with their leaves (`store::schema`), the steps run at the writing
+//!   open in order, each recorded in meta, inside the quiescent barrier
+//!   when an old writer could still be live (`store::steps`: `run_steps`,
+//!   `quiescent`), the digest's questions
 //!   (`store::digest_query`), the restore lock as a read
 //!   and a writing open meet it and a restore holds it
 //!   (`store::restore_lock`: `reading`, `admit`, `restore_state`,
@@ -221,7 +224,8 @@
 //!   keys a store opened without writing keeps
 //!   (`store::key_read::open_reader`: `_open_connected`'s dispatch,
 //!   `_open_reader`'s read key, `Store.can_verify`); the
-//!   episode journal's reads (`store::journal`); the upgrade's proof
+//!   episode journal's reads and its chunked prune (`store::journal`,
+//!   `WritableStore::prune_episode_sessions`); the upgrade's proof
 //!   that no other connection holds the store (`store::upgrade`); the
 //!   document frequency memo with the store's side as a trait
 //!   (`store::docfreq`) and that side over a store connection with

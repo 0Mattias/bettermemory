@@ -1,7 +1,7 @@
 //! `store_upgrade`: `TRANSACTION_WRITER_REVISION` and `_prove_exclusive`,
 //! the proof that no other connection holds a store open before a writer
 //! older connections cannot gate is introduced. `quiescent`, which takes
-//! the restore lock around the proof, is left for a later unit.
+//! the restore lock around the proof, is `store::steps::quiescent`.
 
 use rusqlite::{ffi, Connection};
 

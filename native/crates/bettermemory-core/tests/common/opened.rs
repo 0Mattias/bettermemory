@@ -136,6 +136,10 @@ pub fn setup(recipe: &[Value], case: &Path, store_id: &str) {
                 serde_json::to_string(&spelled).expect("json")
             );
             fs::write(case.join("keys").join(format!("{store_id}.path")), text).expect("bind");
+        } else if let Some(deep) = op.get("nested_binding") {
+            let deep = usize::try_from(deep.as_u64().expect("depth")).expect("depth");
+            let text = format!("{{\"path\": {}{}}}", "[".repeat(deep), "]".repeat(deep));
+            fs::write(case.join("keys").join(format!("{store_id}.path")), text).expect("bind");
         } else if let Some(rel) = op.get("copy_store") {
             let target = case.join(rel.as_str().expect("rel"));
             fs::create_dir_all(target.parent().expect("parent")).expect("dir");
@@ -156,6 +160,8 @@ pub fn setup(recipe: &[Value], case: &Path, store_id: &str) {
             fs::write(target, bytes).expect("file");
         } else if op.get("mkdir").is_some() {
             fs::create_dir_all(rel(op, "mkdir")).expect("mkdir");
+        } else if op.get("rmtree").is_some() {
+            fs::remove_dir_all(rel(op, "rmtree")).expect("rmtree");
         } else if op.get("symlink").is_some() {
             #[cfg(unix)]
             std::os::unix::fs::symlink(op["to"].as_str().expect("to"), rel(op, "symlink"))
@@ -212,6 +218,91 @@ fn cell(v: ValueRef<'_>, spell_not_utf8: bool) -> String {
 
 fn sha(text: &str) -> String {
     hex(&Sha256::digest(text.as_bytes()))
+}
+
+/// `gen_store_open._short`: a text cell of more than `LONG` (1024) UTF-8
+/// bytes as its length and sha256.
+fn short(cell: String) -> String {
+    if let Some((len, text)) = cell.strip_prefix('t').and_then(|r| r.split_once(':')) {
+        if len.parse::<usize>().is_ok_and(|n| n > 1024) {
+            return format!("t{len}:sha256={}", sha(text));
+        }
+    }
+    cell
+}
+
+/// What a case's open drew from the steps' clock and the membership step
+/// (`draws`), handed out once each in order; the engine is the fixture's.
+pub struct Draws {
+    pub wall: std::collections::VecDeque<bettermemory_core::datetime::DateTime>,
+    pub minted: std::collections::VecDeque<String>,
+}
+
+impl Draws {
+    pub fn of(case: &Value) -> Draws {
+        let list = |k: &str| -> Vec<String> {
+            case["draws"][k]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|v| v.as_str().expect("text").to_owned())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        Draws {
+            wall: list("clock")
+                .iter()
+                .map(|t| super::written::instant(t))
+                .collect(),
+            minted: list("minted").into(),
+        }
+    }
+    pub fn drained(&self) -> bool {
+        self.wall.is_empty() && self.minted.is_empty()
+    }
+}
+
+impl create::Provider for Draws {
+    fn store_id(&mut self) -> std::io::Result<String> {
+        Err(std::io::Error::other("an open draws no store id"))
+    }
+    fn key(&mut self) -> std::io::Result<Key> {
+        Err(std::io::Error::other("this open draws no key"))
+    }
+    fn membership_store_id(&mut self) -> std::io::Result<String> {
+        self.minted
+            .pop_front()
+            .ok_or_else(|| std::io::Error::other("a membership id drawn more often than fixed"))
+    }
+    fn now(&mut self) -> std::io::Result<bettermemory_core::datetime::DateTime> {
+        Err(std::io::Error::other("this open reads no log clock"))
+    }
+    fn wall_now(&mut self) -> std::io::Result<bettermemory_core::datetime::DateTime> {
+        self.wall
+            .pop_front()
+            .ok_or_else(|| std::io::Error::other("the steps' clock read more often than fixed"))
+    }
+    fn engine_version(&self) -> String {
+        ENGINE.to_owned()
+    }
+}
+
+/// `gen_store_open._hold`: a second connection that has read the store
+/// (`open`), or holds its write lock (`write`).
+pub fn hold(file: &Path, how: &str) -> Connection {
+    let other = Connection::open(file).expect("a second connection");
+    other
+        .query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+            r.get::<_, i64>(0)
+        })
+        .expect("read");
+    if how == "write" {
+        other
+            .execute_batch("BEGIN IMMEDIATE")
+            .expect("the write lock");
+    }
+    other
 }
 
 /// `gen_store_open._scrub`.
@@ -391,6 +482,10 @@ fn state_reading(
         let digest = sha(&canonical(&rows));
         lines.push_str(&format!("{name}\t{}\t{digest}\n", rows.len()));
         if name == "meta" || name == "digest_state" {
+            let rows: Vec<Vec<String>> = rows
+                .into_iter()
+                .map(|r| r.into_iter().map(short).collect())
+                .collect();
             out.insert(name.clone(), json!(rows));
         } else if ["log", "digest_records", "digest_tokens"].contains(&name.as_str()) {
             out.insert(

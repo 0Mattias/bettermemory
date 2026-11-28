@@ -8,7 +8,9 @@
 //! [`Transaction`], as the reference's `_transaction()` joins a `batch()`.
 //! README, "The store's row writers".
 //!
-//! Not ported: `prune_episode_sessions` (chunked, its own unit).
+//! `prune_episode_sessions`, the chunked episode prune, is in
+//! `store::journal` (README, "The schema steps at the writing open, the
+//! quiescent barrier and the episode prune").
 
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension};

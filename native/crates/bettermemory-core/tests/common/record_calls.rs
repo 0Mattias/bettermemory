@@ -190,7 +190,8 @@ pub fn call_b(
 }
 
 /// A provider whose ids are `01K` numbered from `next`, everything else
-/// `inner`'s: for tests that write several records through `write`.
+/// `inner`'s (its shared draws too): for tests that write several records
+/// through `write`.
 pub struct Minting<P> {
     pub inner: P,
     pub next: u64,
@@ -218,6 +219,12 @@ impl<P: Provider> Provider for Minting<P> {
     fn ulid(&mut self) -> std::io::Result<String> {
         self.next += 1;
         Ok(written::ulid(self.next, "01K"))
+    }
+    fn shared_wall_now(&self) -> Option<std::io::Result<bettermemory_core::datetime::DateTime>> {
+        self.inner.shared_wall_now()
+    }
+    fn shared_membership_store_id(&self) -> Option<std::io::Result<String>> {
+        self.inner.shared_membership_store_id()
     }
 }
 

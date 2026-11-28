@@ -1,7 +1,8 @@
-//! What the chunked-run tests share: `store_bulk.jsonl`'s cases, their
-//! setup steps and calls run natively as `gen_store_bulk` runs them, and a
-//! provider that replays every clock a call read and records the order of
-//! reads, pauses and chunk boundaries.
+//! What the chunked-run tests share: `store_bulk.jsonl`'s and
+//! `store_bulk_prune.jsonl`'s cases, their setup steps and calls run
+//! natively as `gen_store_bulk` runs them, and a provider that replays
+//! every clock a call read and records the order of reads, pauses and
+//! chunk boundaries.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -26,7 +27,12 @@ use super::{jsonl, opened, written};
 
 /// The header and the cases of `store_bulk.jsonl`.
 pub fn cases() -> (Value, Vec<Value>) {
-    let mut lines = jsonl("store_bulk.jsonl");
+    cases_of("store_bulk.jsonl")
+}
+
+/// The header and the cases of a fixture `gen_store_bulk` writes.
+pub fn cases_of(file: &str) -> (Value, Vec<Value>) {
+    let mut lines = jsonl(file);
     let header = lines.remove(0);
     (header, lines)
 }
@@ -48,6 +54,9 @@ pub struct Replay {
     pub lock: Option<(PathBuf, String)>,
     /// That connection, once it holds its lock.
     pub held: Option<rusqlite::Connection>,
+    /// The store's file and the SQL another connection runs at the first
+    /// pause (`at_pause`), taken when run.
+    pub at_pause: Option<(PathBuf, String)>,
 }
 
 impl Replay {
@@ -77,6 +86,7 @@ impl Replay {
             order: Rc::new(RefCell::new(Vec::new())),
             lock: None,
             held: None,
+            at_pause: None,
         }
     }
 
@@ -91,6 +101,7 @@ impl Replay {
             order: Rc::new(RefCell::new(Vec::new())),
             lock: None,
             held: None,
+            at_pause: None,
         }
     }
 
@@ -156,6 +167,10 @@ impl Provider for Replay {
             }
             self.held = Some(other);
         }
+        if let Some((file, sql)) = self.at_pause.take() {
+            let other = rusqlite::Connection::open(file).expect("a second connection");
+            other.execute_batch(&sql).expect("the pause's SQL");
+        }
     }
 }
 
@@ -208,6 +223,17 @@ pub fn setup(step: &Value, store: &mut WritableStore, at: DateTime) {
                         Some(removed),
                     )
                     .expect("setup tombstone");
+            }
+        }
+        "episodes" => {
+            for e in step["records"].as_array().expect("records") {
+                let text = serde_json::to_string(e).expect("episode");
+                let episode =
+                    bettermemory_core::records::Episode::from_payload(&written::payload(&text))
+                        .expect("a valid episode");
+                store
+                    .put_episode(&episode, Some("setup"), None, &mut p)
+                    .expect("setup episode");
             }
         }
         "sql" => {

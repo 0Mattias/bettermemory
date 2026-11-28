@@ -578,6 +578,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "store_digest_query": gen_store_digest_query.generate,
     "store_digest_query_sqlite": gen_store_digest_query.generate_sqlite,
     "store_open": gen_store_open.generate,
+    "store_open_python": gen_store_open.generate_python,
     "store_open_upkeep": gen_store_open_upkeep.generate,
     "store_open_upkeep_python": gen_store_open_upkeep.generate_python,
     "store_open_rekey": gen_store_open_rekey.generate,
@@ -796,6 +797,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "fs_realpath": gen_fs_realpath.generate,
     "fs_realpath_python": gen_fs_realpath.generate_python,
     "store_bulk": gen_store_bulk.generate,
+    "store_bulk_prune": gen_store_bulk.generate_prune,
     "fs_stat": gen_fs_stat.generate,
     "errno_class": gen_fs_stat.generate_errno_class,
     "fs_access": gen_fs_access.generate,
@@ -897,6 +899,7 @@ UNICODE_GATED = frozenset(
         "fold_python",
         "store_create",
         "store_open",
+        "store_open_python",
         "store_open_upkeep",
         "store_open_upkeep_python",
         # The owner's open settling a restore, a second connection
@@ -939,6 +942,7 @@ UNICODE_GATED = frozenset(
         # `render_text` (`gen_history_render`).
         "history_render_unicode",
         "store_bulk",
+        "store_bulk_prune",
         "gitsystem_record",
         "gitsystem_answers_unicode",
         "gitsystem_probe_names_unicode",
@@ -1223,6 +1227,9 @@ PYTHON_GATED = frozenset(
         # `Path.home()` of a home starting with `~`: 3.14 reads it as a
         # relative home where earlier releases raise (`gen_scope_match`).
         "scope_match_posix_python",
+        # A `schema_steps` or a key ring binding nested past where
+        # `json.loads` stops (`gen_store_open.python_cases`).
+        "store_open_python",
         # A rekey payload or an anchor nested past where `json.loads`
         # stops, and `sqlite3`'s OverflowError text
         # (`gen_store_open_upkeep.python_cases`).
@@ -1296,6 +1303,7 @@ PYDANTIC_GATED = frozenset(
         "store_provenance",
         "history_record",
         "store_bulk",
+        "store_bulk_prune",
     }
 )
 
@@ -1593,6 +1601,7 @@ POSIX_ONLY = frozenset(
         "settings_paths_python",
         "settings_create_posix",
         "store_open",
+        "store_open_python",
         "store_open_upkeep",
         "store_open_upkeep_python",
         "store_open_restore",
@@ -1683,6 +1692,7 @@ POSIX_ONLY = frozenset(
         "fs_realpath",
         "fs_realpath_python",
         "store_bulk",
+        "store_bulk_prune",
         "fs_stat",
         "errno_class",
         "fs_access",

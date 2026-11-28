@@ -132,6 +132,21 @@ pub trait Provider {
     ) -> Result<(), super::exception::StoreException> {
         Ok(())
     }
+    /// [`Provider::wall_now`] as an open that holds the provider shared
+    /// draws it (`open_for_writing`, its `_with` and `_diagnostic` forms,
+    /// `WritableStore::reopen`): a schema step's `applied` stamp. Declined
+    /// by default (`None`): the open then reads [`System`]'s clock, as
+    /// `datetime.now(timezone.utc)` reads it.
+    fn shared_wall_now(&self) -> Option<io::Result<DateTime>> {
+        None
+    }
+    /// [`Provider::membership_store_id`] as such an open draws it (the
+    /// membership step's `secrets.token_hex(16)`). Declined by default
+    /// (`None`): the open then draws [`System`]'s, the operating system's
+    /// random bytes.
+    fn shared_membership_store_id(&self) -> Option<io::Result<String>> {
+        None
+    }
 }
 
 /// A monotonic clock in seconds since its first reading in this process.
@@ -197,6 +212,16 @@ impl Provider for Fixed {
     fn engine_version(&self) -> String {
         self.engine_version.clone()
     }
+    /// The clock's first reading, every time (a shared hold reads without
+    /// advancing it); declined when it holds none.
+    fn shared_wall_now(&self) -> Option<io::Result<DateTime>> {
+        self.clock.first().copied().map(Ok)
+    }
+    /// The membership store id it holds; declined when it holds none
+    /// (empty).
+    fn shared_membership_store_id(&self) -> Option<io::Result<String>> {
+        (!self.membership_store_id.is_empty()).then(|| Ok(self.membership_store_id.clone()))
+    }
     /// Deterministic, and never called by the create and open fixtures:
     /// always the id of millisecond 0 and ten zero bytes,
     /// `00000000000000000000000000`. A test that mints ids replays them
@@ -208,7 +233,9 @@ impl Provider for Fixed {
 
 /// A provider whose wall clock ([`Provider::wall_now`]) is its own:
 /// `wall`'s readings in order, the last repeating; everything else is
-/// `inner`'s. For tests that set the two clocks apart.
+/// `inner`'s, the shared draws ([`Provider::shared_wall_now`],
+/// [`Provider::shared_membership_store_id`]) among them. For tests that
+/// set the two clocks apart.
 #[doc(hidden)]
 #[derive(Clone, Debug)]
 pub struct Clocks<P> {
@@ -257,6 +284,12 @@ impl<P: Provider> Provider for Clocks<P> {
     }
     fn pause(&mut self, seconds: f64) {
         self.inner.pause(seconds);
+    }
+    fn shared_wall_now(&self) -> Option<io::Result<DateTime>> {
+        self.inner.shared_wall_now()
+    }
+    fn shared_membership_store_id(&self) -> Option<io::Result<String>> {
+        self.inner.shared_membership_store_id()
     }
 }
 

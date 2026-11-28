@@ -28,6 +28,28 @@ U+001E. FTS5's own tables (the virtual table and its shadows) are left
 out: no writing open writes them, and their bytes are SQLite's
 (``store_create`` holds them).
 
+The schema steps (`store_steps.run_steps`) run at the open of a store
+whose ``schema_revision`` is below this build's. Their clock
+(``store_steps.datetime``, the ``applied`` stamp of each ``schema_steps``
+entry) and the membership step's draw (``store_schema.secrets``) are
+fixed, and what a case read of them is recorded (``draws``), for the
+native test to give its open. A case may hold a second connection open
+through the open (``hold``: ``open`` holds the store's WAL, ``write`` its
+write lock) or apply an op as the steps begin, at each writing open
+(``at_steps``: a restore marker written between the connection and the
+barrier, or SQL another writer runs there), and records the
+lines `store_steps` and `store_schema` logged (``steps_logged``). A
+refusal whose text is the interpreter's is recorded as its class alone
+(``class_only``: a key file that cannot be read, whose reason is the C
+library's), a meta value longer than 1024 UTF-8 bytes as its length
+and sha256, and a key ring text that long as its sha256 (``text_sha256``).
+The header holds `store_steps.STEPS` (``steps``: each step's number,
+name, additive flag, minimums and apply's name).
+`generate_python` writes ``store_open_python.jsonl``, gated
+on the Python release: a ``schema_steps`` (Linear ENG-306) or a key ring
+binding nested past where `json.loads` stops (RecursionError, its class
+alone), a depth the interpreter and the system decide.
+
 Gates. Unicode: the bytes depend on the tokenizer's fingerprint (a store
 whose index another tokenizer spelled is re-spelled at this open) and the
 digest's (its rows are the tokenizer's tokens and claim sizes). POSIX
@@ -36,9 +58,10 @@ the key ring's binding is written under a POSIX ``flock``; on Windows
 the reference's paths and locks differ. Not on the SQLite version: no
 FTS5 table is compared, the schema texts are the reference's own
 strings, and ``schema_version`` counts the open's DDL, which both builds
-issue alike. Not on the Python version: every refusal text compared is
-the product's own wording (`repr` of ASCII text only), and no case
-reaches a standard-library message.
+issue alike. Not on the Python version (``store_open.jsonl``): every
+refusal text compared is the product's own wording (`repr` of ASCII text
+only), and no case reaches a standard-library message or a recursion
+limit.
 """
 
 from __future__ import annotations
@@ -46,19 +69,27 @@ from __future__ import annotations
 import gc
 import hashlib
 import json
+import logging
 import os
 import shutil
 import sqlite3
 import stat
 import tempfile
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
 import bettermemory
+from bettermemory import store_schema, store_steps
 from bettermemory.store import Store
+from bettermemory.time_utils import isoformat_utc
+
+from ._common import captured_by
+from ._fixed import Ticker
 
 from . import gen_store_create
 from .gen_log import STORE_ID
@@ -84,6 +115,14 @@ _HEAD_TEXT = '{{"mac": "{mac}", "seq": {seq}, "ts": "2001-02-03T04:05:06Z"}}'
 
 #: A store id that is not the fixture's (`gen_log.STORE_ID`).
 OTHER_ID = "fedcba9876543210fedcba9876543210"
+
+#: The schema steps' clock: its first reading and its step.
+STEPS0 = datetime(2001, 2, 3, 7, 8, 9, 101010, tzinfo=timezone.utc)
+STEPS_STEP = timedelta(seconds=1, microseconds=1)
+#: What the membership step draws (`secrets.token_hex(16)`).
+MINT = "5e" * 16
+#: A meta value longer than this (UTF-8 bytes) is recorded by its digest.
+LONG = 1024
 
 
 _SPELLINGS = {
@@ -414,7 +453,6 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
             "older_revision",
             "intact",
             [sql("UPDATE meta SET value = '5' WHERE key = 'schema_revision';"), bind],
-            "not_ported:schema_steps",
         ),
         case(
             "later_writer",
@@ -429,13 +467,11 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
             "membership_index_missing",
             "intact",
             [sql("DROP INDEX log_corroborations;"), bind],
-            "not_ported:membership_step",
         ),
         case(
             "membership_id_missing",
             "intact",
             [sql("DELETE FROM meta WHERE key = 'membership_store_id';"), bind],
-            "not_ported:membership_step",
         ),
         case(
             "later_reader",
@@ -578,6 +614,211 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
             "rekeyed",
             [sql("UPDATE digest_state SET value = 'x' WHERE key = 'mac';"), bind],
         ),
+        *_step_cases(case, bind),
+    ]
+
+
+def _meta_sql(key: str, value: str | None) -> dict[str, Any]:
+    """meta's ``key`` set to ``value`` (None: removed)."""
+    if value is None:
+        return {"sql": f"DELETE FROM meta WHERE key = '{key}';"}
+    quoted = value.replace("'", "''")
+    return {
+        "sql": f"INSERT INTO meta(key, value) VALUES ('{key}', '{quoted}') "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value;"
+    }
+
+
+def python_cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
+    """The cases whose answer the interpreter decides: ``schema_steps``
+    nested 100,000 deep, which `_step_entries` reads with `json.loads`
+    after step 6's apply and does not catch (Linear ENG-306); and a key
+    ring binding nested as deep (``nested_binding``), which `key_state`
+    reads with `json.loads` (ValueError caught, RecursionError not) once
+    the steps, `_record_engine` and the membership step have written:
+    with a step pending, with the barrier's three, with only
+    ``engine_version`` and a membership index due, and after a record a
+    writer keeps from being written (the line logged before the raise)."""
+    del bases
+    deep = 100_000
+    nested = {
+        "sql": "INSERT INTO meta(key, value) VALUES ('schema_steps', "
+        f"replace(hex(zeroblob({deep})), '00', '[') || "
+        f"replace(hex(zeroblob({deep})), '00', ']'));"
+    }
+    binding = {"nested_binding": deep}
+
+    def raises(
+        name: str, recipe: list[dict[str, Any]], base: str = "intact", **kw: Any
+    ) -> dict[str, Any]:
+        return {
+            "case": name,
+            "base": base,
+            "recipe": recipe,
+            "native": "raises",
+            "class_only": True,
+            **kw,
+        }
+
+    return [
+        raises(
+            "steps_list_nested",
+            [
+                _meta_sql("schema_revision", "5"),
+                {"sql": "DROP INDEX log_by_session;"},
+                nested,
+                {"bind": "memory.sqlite"},
+            ],
+        ),
+        raises(
+            "binding_nested_steps",
+            [
+                _meta_sql("schema_revision", "5"),
+                {"sql": "DROP INDEX log_by_session;"},
+                binding,
+            ],
+        ),
+        raises(
+            "binding_nested_barrier",
+            [
+                _meta_sql("schema_revision", "3"),
+                _meta_sql("min_writer_revision", "2"),
+                binding,
+            ],
+        ),
+        raises(
+            "binding_nested_engine",
+            [
+                _meta_sql("engine_version", "8.0.0"),
+                {"sql": "DROP INDEX log_corroborations;"},
+                binding,
+            ],
+        ),
+        raises(
+            "binding_nested_record_busy",
+            [_meta_sql("schema_revision", "4"), binding],
+            "created",
+            hold="write",
+        ),
+    ]
+
+
+def _step_cases(case: Any, bind: dict[str, Any]) -> list[dict[str, Any]]:
+    """The schema steps from each revision, the barrier taken, refused by
+    a second connection, a marker or nothing, ``schema_steps`` of other
+    shapes, minimums kept, a record a writer keeps from being written, a
+    step that raises, and the reads the steps leave to the key."""
+    rev = lambda v: _meta_sql("schema_revision", v)  # noqa: E731
+    writer = lambda v: _meta_sql("min_writer_revision", v)  # noqa: E731
+    listed = lambda v: _meta_sql("schema_steps", v)  # noqa: E731
+    marker = {
+        "file": "memory.sqlite.restore-lock",
+        "hex": _hex('{"format": "bettermemory.restore-lock/1", "stage": "swapped"}'),
+    }
+    foreign = (
+        '[{"step": 9, "z": "\u00e9", "a": [1.5, 1e400, -0.0, 12345678901234567890]},'
+        ' "x", null, {"k": 1, "k": 2}]'
+    )
+    renamed = {
+        "sql": "ALTER TABLE checkouts RENAME COLUMN unresolved_json TO Unresolved_JSON;"
+    }
+    drop6 = {"sql": "DROP INDEX log_by_session;"}
+    return [
+        case("steps_no_revision", "intact", [rev(None), bind]),
+        case("steps_from_1", "intact", [rev("1"), writer("1"), bind]),
+        case("steps_from_4_old_writer", "intact", [rev("4"), writer("2"), bind]),
+        case(
+            "steps_barrier_held",
+            "intact",
+            [rev("4"), writer("2"), bind],
+            "refused",
+            hold="open",
+        ),
+        case(
+            "steps_barrier_marker",
+            "intact",
+            [rev("4"), writer("2"), bind],
+            "refused",
+            at_steps=marker,
+        ),
+        case(
+            "steps_barrier_empty_marker",
+            "intact",
+            [
+                rev("4"),
+                writer("2"),
+                {"file": "memory.sqlite.restore-lock", "hex": ""},
+                bind,
+            ],
+        ),
+        case(
+            "steps_no_barrier_held",
+            "intact",
+            [rev("4"), bind],
+            hold="open",
+        ),
+        case("steps_list_junk", "intact", [rev("5"), listed("not json"), bind]),
+        case("steps_list_object", "intact", [rev("5"), listed('{"step": 1}'), bind]),
+        case("steps_list_foreign", "intact", [rev("5"), listed(foreign), bind]),
+        case(
+            "steps_minimums_kept",
+            "intact",
+            [rev("5"), _meta_sql("min_reader_revision", "3"), writer("05"), bind],
+        ),
+        case("steps_record_busy", "created", [rev("4")], hold="write"),
+        # Another writer between the open's meta read and the steps: each
+        # record reads meta again under its lock, records a step only while
+        # the revision read there is below it, and appends to the list
+        # read there.
+        case(
+            "steps_meanwhile_recorded",
+            "intact",
+            [rev("5"), drop6, bind],
+            at_steps=rev("6"),
+        ),
+        case("steps_meanwhile_from_4", "intact", [rev("4"), bind], at_steps=rev("6")),
+        case(
+            "steps_meanwhile_list",
+            "intact",
+            [rev("5"), drop6, bind],
+            at_steps=listed('[{"x": 1}]'),
+        ),
+        case(
+            "steps_meanwhile_minimums",
+            "intact",
+            [rev("5"), drop6, bind],
+            at_steps={
+                "sql": "UPDATE meta SET value = '4' WHERE key = 'min_reader_revision'; "
+                "UPDATE meta SET value = '0009' WHERE key = 'min_writer_revision';"
+            },
+        ),
+        # The op is applied at each writing open: an empty marker the
+        # barrier clears at the first, kept at the second (no step left).
+        case(
+            "steps_marker_each_open",
+            "intact",
+            [rev("4"), writer("2"), bind],
+            at_steps={"file": "memory.sqlite.restore-lock", "hex": ""},
+            opens=2,
+        ),
+        case("steps_apply_raises", "intact", [rev("4"), renamed, bind], "raises"),
+        case(
+            "steps_key_unreadable",
+            "intact",
+            [rev("5"), {"rmtree": "keys"}, {"symlink": "keys", "to": "nowhere"}],
+            "raises",
+            class_only=True,
+        ),
+        # A record a writer keeps from being written, then the key that
+        # cannot be read: the line is logged before the open raises.
+        case(
+            "steps_record_busy_key_unreadable",
+            "created",
+            [rev("4"), {"rmtree": "keys"}, {"symlink": "keys", "to": "nowhere"}],
+            "raises",
+            hold="write",
+            class_only=True,
+        ),
     ]
 
 
@@ -632,8 +873,9 @@ def _hot_journal(store: Path, sql: str) -> None:
 def setup(recipe: list[dict[str, Any]], case: Path) -> None:
     """Apply a case's recipe: `gen_store_files.apply`'s ops, and this
     fixture's own (a binding to a file under the case, resolved or as
-    spelled, a store copy and SQL run on it, a live WAL, a hot journal, a
-    file, a directory, a symbolic link, a mode, no store)."""
+    spelled, or nested ``nested_binding`` lists deep, a store copy and
+    SQL run on it, a live WAL, a hot journal, a file, a directory made or
+    removed, a symbolic link, a mode, no store)."""
     keys = case / "keys"
     for op in recipe:
         if "bind" in op:
@@ -643,6 +885,11 @@ def setup(recipe: list[dict[str, Any]], case: Path) -> None:
         elif "bind_raw" in op:
             (keys / f"{STORE_ID}.path").write_text(
                 json.dumps({"path": f"{case}/{op['bind_raw']}"}), encoding="utf-8"
+            )
+        elif "nested_binding" in op:
+            deep = int(op["nested_binding"])
+            (keys / f"{STORE_ID}.path").write_text(
+                '{"path": ' + "[" * deep + "]" * deep + "}", encoding="utf-8"
             )
         elif "copy_store" in op:
             target = case / op["copy_store"]
@@ -660,6 +907,8 @@ def setup(recipe: list[dict[str, Any]], case: Path) -> None:
             target.write_bytes(bytes.fromhex(op["hex"]))
         elif "mkdir" in op:
             (case / op["mkdir"]).mkdir(parents=True)
+        elif "rmtree" in op:
+            shutil.rmtree(case / op["rmtree"])
         elif "symlink" in op:
             (case / op["symlink"]).symlink_to(op["to"])
         elif "chmod" in op:
@@ -706,6 +955,15 @@ def _cell(value: Any) -> str:
     if isinstance(value, str):
         return f"t{len(value.encode('utf-8'))}:{value}"
     return f"b{bytes(value).hex()}"
+
+
+def _short(value: Any) -> str:
+    """`_cell`, a text longer than `LONG` UTF-8 bytes spelled by its
+    length and sha256 (``schema_steps`` nested 100,000 deep)."""
+    if isinstance(value, str) and len(value.encode("utf-8")) > LONG:
+        data = value.encode("utf-8")
+        return f"t{len(data)}:sha256={hashlib.sha256(data).hexdigest()}"
+    return _cell(value)
 
 
 def _canonical(rows: list[tuple[Any, ...]]) -> str:
@@ -789,12 +1047,24 @@ def state(case: Path, root: Path) -> dict[str, Any]:
             digest = _sha(_canonical(rows))
             lines.append(f"{name}\t{len(rows)}\t{digest}\n")
             if name in ("meta", "digest_state"):
-                out[name] = [[_cell(v) for v in row] for row in rows]
+                out[name] = [[_short(v) for v in row] for row in rows]
             elif name in ("log", "digest_records", "digest_tokens"):
                 out[name] = {"count": len(rows), "sha256": digest}
         out["tables"] = _sha("".join(lines))
     finally:
         conn.close()
+    return out
+
+
+def _case_state(case: Path, root: Path) -> dict[str, Any]:
+    """`state`, a key ring text longer than `LONG` UTF-8 bytes spelled as
+    its sha256 (``text_sha256``: a binding nested 100,000 deep)."""
+    out = state(case, root)
+    for item in out.get("keys", []):
+        text = item.get("text")
+        if text is not None and len(text.encode("utf-8")) > LONG:
+            del item["text"]
+            item["text_sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
     return out
 
 
@@ -823,8 +1093,71 @@ def _changed(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     return sorted(parts)
 
 
-def _refusal(exc: BaseException, root: Path) -> dict[str, Any]:
+def _refusal(
+    exc: BaseException, root: Path, class_only: bool = False
+) -> dict[str, Any]:
+    if class_only:
+        return {"class": type(exc).__name__}
     return {"class": type(exc).__name__, "text": _scrub(str(exc), root)}
+
+
+class _Logged(logging.Handler):
+    """The lines `store_steps` and `store_schema` log, scrubbed."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(logging.DEBUG)
+        self.root = root
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.module in ("store_steps", "store_schema"):
+            self.lines.append(_scrub(record.getMessage(), self.root))
+
+
+@contextmanager
+def _steps_fixed(
+    case: Path, at_steps: dict[str, Any] | None, draws: dict[str, list[str]]
+) -> Iterator[None]:
+    """The steps' clock and the membership step's draw fixed, each read
+    recorded in ``draws``; ``at_steps`` applied as the steps begin."""
+    ticker = Ticker(STEPS0, STEPS_STEP)
+
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> Any:
+            got = ticker()
+            draws["clock"].append(isoformat_utc(got))
+            return got
+
+    def token_hex(n: int | None = None) -> str:
+        draws["minted"].append(MINT)
+        return MINT
+
+    real = store_steps.run_steps
+    pending = [at_steps] if at_steps is not None else []
+
+    def run_steps(*args: Any, **kwargs: Any) -> Any:
+        if pending and kwargs.get("writing"):
+            setup([pending.pop()], case)
+        return real(*args, **kwargs)
+
+    with ExitStack() as stack:
+        stack.enter_context(patch.object(store_steps, "datetime", _Clock))
+        stack.enter_context(
+            patch.object(store_schema, "secrets", SimpleNamespace(token_hex=token_hex))
+        )
+        stack.enter_context(patch.object(store_steps, "run_steps", run_steps))
+        yield
+
+
+def _hold(file: Path, how: str) -> sqlite3.Connection:
+    """A second connection through the open: ``open`` has read the store
+    (its WAL held), ``write`` holds the write lock."""
+    other = sqlite3.connect(file, isolation_level=None)
+    other.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    if how == "write":
+        other.execute("BEGIN IMMEDIATE")
+    return other
 
 
 def _close_left(root: Path) -> None:
@@ -847,7 +1180,7 @@ def run_case(c: dict[str, Any], bases: dict[str, Any]) -> dict[str, Any]:
         case = root / "c"
         _made(c["base"], bases, case)
         setup(c["recipe"], case)
-        before = state(case, root)
+        before = _case_state(case, root)
         rolled_back = None
         if any("hot_journal" in op for op in c["recipe"]):
             # What any connection that can write leaves at its first read.
@@ -858,11 +1191,20 @@ def run_case(c: dict[str, Any], bases: dict[str, Any]) -> dict[str, Any]:
                 conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
             finally:
                 conn.close()
-            rolled_back = state(copy, root)
+            rolled_back = _case_state(copy, root)
         outcome: dict[str, Any] = {"opened": True}
+        draws: dict[str, list[str]] = {"clock": [], "minted": []}
+        logged = _Logged(root)
+        held = _hold(case / "memory.sqlite", c["hold"]) if "hold" in c else None
         for _ in range(int(c.get("opens", 1))):
             try:
-                with _engine():
+                with (
+                    _engine(),
+                    _steps_fixed(case, c.get("at_steps"), draws),
+                    captured_by(
+                        logging.getLogger("bettermemory.store"), logged, logging.DEBUG
+                    ),
+                ):
                     store = Store.open(
                         case / "memory.sqlite", keys_dir=case / "keys", allow_rekey=True
                     )
@@ -871,16 +1213,27 @@ def run_case(c: dict[str, Any], bases: dict[str, Any]) -> dict[str, Any]:
                 ).fetchone()[0]
                 store.close()
             except Exception as exc:  # noqa: BLE001 - the refusal is the record
-                outcome = {"opened": False, "refusal": _refusal(exc, root)}
+                outcome = {
+                    "opened": False,
+                    "refusal": _refusal(exc, root, bool(c.get("class_only"))),
+                }
                 break
         if not outcome["opened"]:
             _close_left(root)
-        after = state(case, root)
+        if held is not None:
+            if held.in_transaction:
+                held.rollback()
+            held.close()
+        if logged.lines:
+            outcome["steps_logged"] = logged.lines
+        after = _case_state(case, root)
     record: dict[str, Any] = {
         **c,
         "before": {k: before.get(k) for k in ("master", "tables")},
         "outcome": outcome,
     }
+    if draws["clock"] or draws["minted"]:
+        record["draws"] = draws
     if rolled_back is not None:
         record["rolled_back"] = rolled_back
     if c["native"] == "raises":
@@ -892,20 +1245,50 @@ def run_case(c: dict[str, Any], bases: dict[str, Any]) -> dict[str, Any]:
     return record
 
 
-def generate() -> dict[str, bytes]:
-    bases = load_bases()
+def _steps_table() -> list[dict[str, Any]]:
+    """`store_steps.STEPS`, each step's fields and its apply's name."""
+    return [
+        {
+            "number": s.number,
+            "name": s.name,
+            "additive": s.additive,
+            "reader": s.reader,
+            "writer": s.writer,
+            "apply": s.apply.__name__,
+        }
+        for s in store_steps.STEPS
+    ]
+
+
+def _generate(
+    name: str,
+    case_list: list[dict[str, Any]],
+    bases: dict[str, Any],
+    header: dict[str, Any] | None = None,
+) -> dict[str, bytes]:
     lines = [
         {
-            "fixture": "store_open",
+            "fixture": name,
             "engine_version": ENGINE,
             "store_id": STORE_ID,
             "pragmas": list(PRAGMAS),
+            **(header or {}),
         }
     ]
-    lines += [run_case(c, bases) for c in cases(bases)]
+    lines += [run_case(c, bases) for c in case_list]
     text = "".join(
         json.dumps(line, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
         + "\n"
         for line in lines
     )
-    return {"store_open.jsonl": text.encode("ascii")}
+    return {f"{name}.jsonl": text.encode("ascii")}
+
+
+def generate() -> dict[str, bytes]:
+    bases = load_bases()
+    return _generate("store_open", cases(bases), bases, {"steps": _steps_table()})
+
+
+def generate_python() -> dict[str, bytes]:
+    bases = load_bases()
+    return _generate("store_open_python", python_cases(bases), bases)

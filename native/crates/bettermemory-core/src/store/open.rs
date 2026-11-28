@@ -41,6 +41,7 @@ use super::digest::{self, DigestError};
 use super::restore_lock;
 use super::restore_rows::{self, RestoreError};
 use super::schema;
+use super::steps;
 use super::versions::{self, DiagnosticError, VersionDiagnostic};
 use super::write::WriteError;
 use super::{keys, log_row, meta_get, sql_value, SqlValue, StoreError};
@@ -77,11 +78,6 @@ pub enum NotPorted {
     /// meta's `min_writer_revision` is above this build's: the reference
     /// opens for reading only (`PRAGMA query_only`, no key ring claim).
     LaterWriter(String),
-    /// Schema steps above the store's revision (`store_steps.run_steps`).
-    SchemaSteps { revision: i64 },
-    /// `_add_membership_tables` has something to add (an object, the
-    /// membership store id, an optional column).
-    MembershipStep(Vec<String>),
     /// A `key rotate` left `<id>.key.pending` (`finish_rotation`).
     RotationPending,
     /// The key ring is bound to no file, records a history, and this file
@@ -132,12 +128,6 @@ impl NotPorted {
     pub fn what(&self) -> String {
         match self {
             NotPorted::LaterWriter(reason) => format!("a reader's open ({reason})"),
-            NotPorted::SchemaSteps { revision } => {
-                format!("the schema steps above revision {revision}")
-            }
-            NotPorted::MembershipStep(wanted) => {
-                format!("the membership step ({})", wanted.join(", "))
-            }
             NotPorted::RotationPending => "finishing a key rotation".to_owned(),
             NotPorted::Unclaimed => "a key ring bound to no file whose history this file \
                                      does not carry (a reader's open)"
@@ -201,8 +191,6 @@ impl NotPorted {
     pub fn name(&self) -> &'static str {
         match self {
             NotPorted::LaterWriter(_) => "later_writer",
-            NotPorted::SchemaSteps { .. } => "schema_steps",
-            NotPorted::MembershipStep(_) => "membership_step",
             NotPorted::RotationPending => "rotation_pending",
             NotPorted::Unclaimed => "unclaimed",
             NotPorted::BoundElsewhere { .. } => "bound_elsewhere",
@@ -279,6 +267,15 @@ pub enum OpenError {
         error: Box<OpenError>,
         logged: Vec<UpkeepWarning>,
     },
+    /// Any error raised once the schema steps or the membership step
+    /// logged `logged` (a step whose record failed, a read-only store's
+    /// warnings: what [`WritableStore::schema_logged`] holds after an open
+    /// that succeeds), as the reference logs each line and then raises:
+    /// `error` is the error itself, with what the upkeep logged after.
+    SchemaLogged {
+        error: Box<OpenError>,
+        logged: Vec<String>,
+    },
 }
 
 impl OpenError {
@@ -286,17 +283,30 @@ impl OpenError {
     pub fn upkeep(&self) -> &[UpkeepWarning] {
         match self {
             OpenError::Recursion { logged, .. } | OpenError::Logged { logged, .. } => logged,
+            OpenError::SchemaLogged { error, .. } => error.upkeep(),
             _ => &[],
         }
     }
 
-    /// The error itself, seen through [`OpenError::Logged`]: a caller that
-    /// matches a variant (a `NotPorted` to fall back on, say) matches this,
-    /// since an error raised after the upkeep logged something comes back
-    /// wrapped with what it logged.
+    /// What the schema steps and the membership step logged before the
+    /// open raised ([`OpenError::SchemaLogged`]), in order.
+    pub fn schema_logged(&self) -> &[String] {
+        match self {
+            OpenError::SchemaLogged { logged, .. } => logged,
+            _ => &[],
+        }
+    }
+
+    /// The error itself, seen through [`OpenError::Logged`] and
+    /// [`OpenError::SchemaLogged`]: a caller that matches a variant (a
+    /// `NotPorted` to fall back on, say) matches this, since an error
+    /// raised after the upkeep or the schema steps logged something comes
+    /// back wrapped with what they logged.
     pub fn inner(&self) -> &OpenError {
         match self {
-            OpenError::Logged { error, .. } => error.inner(),
+            OpenError::Logged { error, .. } | OpenError::SchemaLogged { error, .. } => {
+                error.inner()
+            }
             other => other,
         }
     }
@@ -310,6 +320,18 @@ impl OpenError {
                 error: Box::new(error),
                 logged,
             },
+        }
+    }
+
+    /// `self` with what the schema steps and the membership step logged
+    /// before it was raised.
+    fn stepped(self, logged: Vec<String>) -> OpenError {
+        if logged.is_empty() {
+            return self;
+        }
+        OpenError::SchemaLogged {
+            error: Box::new(self),
+            logged,
         }
     }
 
@@ -348,7 +370,9 @@ impl OpenError {
             OpenError::Recursion { .. } => "RecursionError",
             OpenError::Decode(_) => "OperationalError",
             OpenError::Raised { class, .. } => class,
-            OpenError::Logged { error, .. } => error.class(),
+            OpenError::Logged { error, .. } | OpenError::SchemaLogged { error, .. } => {
+                error.class()
+            }
             OpenError::Write(e) => match &**e {
                 WriteError::Version(_) => "StoreVersionError",
                 WriteError::Refused { class, .. } => class,
@@ -385,7 +409,9 @@ impl std::fmt::Display for OpenError {
             OpenError::Recursion { text, .. } => f.write_str(text),
             OpenError::Decode(text) => f.write_str(text),
             OpenError::Raised { message, .. } => f.write_str(&json::utf8_text(message)),
-            OpenError::Logged { error, .. } => write!(f, "{error}"),
+            OpenError::Logged { error, .. } | OpenError::SchemaLogged { error, .. } => {
+                write!(f, "{error}")
+            }
             OpenError::Write(e) => write!(f, "{e}"),
         }
     }
@@ -493,7 +519,10 @@ pub enum Boundary {
     Checked,
     /// `_connect`'s pragmas set (WAL from here on) and the modes made 0600.
     Connected,
-    /// `engine_version` named in meta (`_record_engine`), when newer.
+    /// `check_versions` and the membership step done: the schema steps
+    /// above meta's revision applied and recorded (`run_steps`),
+    /// `engine_version` named in meta when newer (`_record_engine`), and
+    /// what step 1 finds missing added (`_add_membership_tables`).
     EngineRecorded,
     /// The key ring bound to this file, when it was not.
     Bound,
@@ -604,6 +633,7 @@ pub struct WritableStore {
     pub(super) version_diagnostic: Option<Box<VersionDiagnostic>>,
     bound: bool,
     upkeep: Vec<UpkeepWarning>,
+    schema_logged: Vec<String>,
 }
 
 impl std::fmt::Debug for WritableStore {
@@ -668,6 +698,12 @@ impl WritableStore {
     /// `restore_rows.settle`), in order.
     pub fn upkeep(&self) -> &[UpkeepWarning] {
         &self.upkeep
+    }
+    /// What the open's schema steps and membership step logged, in order:
+    /// a read-only store's warnings (`store_schema`) and a step whose
+    /// record failed (`store_steps._run_additive`'s info line).
+    pub fn schema_logged(&self) -> &[String] {
+        &self.schema_logged
     }
     /// `Store.close`.
     pub fn close(self) -> Result<(), rusqlite::Error> {
@@ -797,7 +833,7 @@ struct OpenDiagnostics {
 fn open_writer(
     path: &Path,
     keys_dir: &Path,
-    mut provider: Given<'_>,
+    provider: Given<'_>,
     hook: &mut dyn FnMut(Boundary),
     diagnostics: &mut OpenDiagnostics,
 ) -> Result<WritableStore, OpenError> {
@@ -852,10 +888,68 @@ fn open_writer(
     connect_pragmas(&conn, &file)?;
     drop(held);
     hook(Boundary::Connected);
-    if plan.record_engine {
-        record_engine(&conn, &provider.engine().engine_version());
+    // What the schema steps and the membership step log reaches the caller
+    // with the store, or with any error raised after them: the reference
+    // logs each line as it happens, then raises.
+    let mut schema_logged = Vec::new();
+    match written(
+        conn,
+        file,
+        keys_dir,
+        plan,
+        provider,
+        hook,
+        &mut schema_logged,
+    ) {
+        Ok(mut store) => {
+            store.schema_logged = schema_logged;
+            Ok(store)
+        }
+        Err(e) => Err(e.stepped(schema_logged)),
+    }
+}
+
+/// The owner's open from the schema steps on (`check_versions`'
+/// `run_steps` and `_record_engine`, `_add_membership_tables`, then the
+/// binding, the key, the upkeep and the digest), each line the steps and
+/// the membership step log pushed onto `schema_logged`.
+fn written(
+    conn: Connection,
+    file: PathBuf,
+    keys_dir: &Path,
+    plan: Plan,
+    mut provider: Given<'_>,
+    hook: &mut dyn FnMut(Boundary),
+    schema_logged: &mut Vec<String>,
+) -> Result<WritableStore, OpenError> {
+    // `check_versions`' `run_steps` and `_record_engine`, then
+    // `_add_membership_tables`. The entries that share the provider draw
+    // the steps' stamps and a membership store id through its shared
+    // draws (`steps::Shared`).
+    let mut meta = plan.meta;
+    {
+        let mut shared;
+        let draws: &mut dyn Provider = match &mut provider {
+            Given::Owned(p) => &mut **p,
+            Given::Shared(p) => {
+                shared = steps::Shared(*p);
+                &mut shared
+            }
+        };
+        steps::run_steps(&conn, &file, &mut meta, true, draws, schema_logged)?;
+        if plan.record_engine {
+            record_engine(&conn, &draws.engine_version());
+        }
+        let shown = steps::shown(&file);
+        schema_logged.extend(
+            schema::add_membership_tables(&conn, &shown, &mut meta, draws)
+                .map_err(steps::step_failure)?,
+        );
     }
     hook(Boundary::EngineRecorded);
+    if let Some(stop) = plan.stop {
+        return Err(stop);
+    }
     let bound = match &plan.bind {
         Some(resolved) => bind(keys_dir, &plan.store_id, resolved)?,
         None => false,
@@ -891,6 +985,7 @@ fn open_writer(
         version_diagnostic: None,
         bound,
         upkeep: Vec::new(),
+        schema_logged: Vec::new(),
     };
     let mut log = Vec::new();
     let upkept = match path {
@@ -1004,6 +1099,13 @@ struct Plan {
     /// tokenizer), held back when the upkeep raises first, as the
     /// reference's does: Ok when there is none.
     later: Result<(), OpenError>,
+    /// meta as the open read it, for the schema steps.
+    meta: Vec<(String, String)>,
+    /// What the reference raises once the steps, `engine_version` and the
+    /// membership step have written (`key_state`'s `KeyUnreadableError`,
+    /// or RecursionError out of a binding nested past the JSON reader's
+    /// depth): raised there, before the binding.
+    stop: Option<OpenError>,
 }
 
 /// `read_store_meta` under the admission deadline.
@@ -1035,7 +1137,7 @@ fn read_meta(
 }
 
 /// What `_open_connected` reads before the key ring: meta, the opening
-/// checks, `check_versions` and `_add_membership_tables`' question.
+/// checks and `check_versions`' verdict.
 struct Checked {
     meta: Vec<(String, String)>,
     store_id: String,
@@ -1073,14 +1175,6 @@ fn checks(
             .read_only_reason
             .unwrap_or_else(|| unicode::cps(&reason));
         read_only = Some((points, opened.verdict.min_writer));
-    } else if opened.verdict.revision < SCHEMA_REVISION {
-        return Err(not_ported(NotPorted::SchemaSteps {
-            revision: opened.verdict.revision,
-        }));
-    }
-    let wanted = membership_wanted(conn, &meta)?;
-    if !wanted.is_empty() {
-        return Err(not_ported(NotPorted::MembershipStep(wanted)));
     }
     Ok(Checked {
         meta,
@@ -1115,14 +1209,32 @@ fn decide(
     if rotation_to_finish(keys_dir, &store_id, &expected) {
         return Err(not_ported(NotPorted::RotationPending));
     }
-    let key = load_current(keys_dir, &store_id)?;
+    // What `key_state` raises once `check_versions` and the membership
+    // step have written: `KeyUnreadableError` out of `load_current`, then
+    // RecursionError out of the binding's read (`_unclaimed_fit` and
+    // `_claim_key_ring` read it with `json.loads`, ValueError caught).
+    let stopped = |stop| Plan {
+        store_id: store_id.clone(),
+        meta_fingerprint: expected.clone(),
+        record_engine,
+        key: None,
+        path: rekey::Dispatch::Present,
+        bind: None,
+        later: Ok(()),
+        meta: meta.clone(),
+        stop: Some(stop),
+    };
+    let key = match load_current(keys_dir, &store_id) {
+        Ok(key) => key,
+        Err(stop) => return Ok(stopped(stop)),
+    };
     let ring = keys::load_key_ring(keys_dir, &store_id)
         .map_err(|_| not_ported(NotPorted::Unreadable("the key ring")))?;
     let resolved = fs::canonicalize(file).map_err(|error| OpenError::Io {
         step: "resolve the store's path",
         error,
     })?;
-    let bind = planned_binding(keys_dir, &store_id, &resolved, || {
+    let planned = planned_binding(keys_dir, &store_id, &resolved, || {
         let origin = ring
             .read_origin()
             .map_err(|_| not_ported(NotPorted::Unreadable("the origin anchor")))?;
@@ -1133,7 +1245,11 @@ fn decide(
             return Err(not_ported(NotPorted::Unclaimed));
         }
         Ok(())
-    })?;
+    });
+    let bind = match planned {
+        Err(stop @ OpenError::BindingRecursion(_)) => return Ok(stopped(stop)),
+        planned => planned?,
+    };
     let key = match key {
         Some(key) if fingerprint(key.bytes()) == expected => key,
         // KEY_MISSING, KEY_FOREIGN: the dispatch (`chain_segments`, then
@@ -1167,6 +1283,8 @@ fn decide(
                 path,
                 bind,
                 later,
+                meta,
+                stop: None,
             });
         }
     };
@@ -1204,6 +1322,8 @@ fn decide(
         path: rekey::Dispatch::Present,
         bind,
         later,
+        meta,
+        stop: None,
     })
 }
 
@@ -1310,30 +1430,6 @@ fn settle(
     };
     log.extend(said.into_iter().map(UpkeepWarning::Restore));
     out
-}
-
-/// `_add_membership_tables`' `wanted` (`schema::wanted`) over this
-/// connection's `sqlite_master`.
-fn membership_wanted(
-    conn: &Connection,
-    meta: &[(String, String)],
-) -> Result<Vec<String>, OpenError> {
-    let master: Vec<(String, String)> = {
-        let mut statement =
-            conn.prepare("SELECT name, sql FROM sqlite_master WHERE name IS NOT NULL")?;
-        let mut rows = statement.query([])?;
-        let mut out = Vec::new();
-        while let Some(row) = rows.next()? {
-            let name = sql_value(row.get_ref(0)?)?.py_str();
-            let sql = match sql_value(row.get_ref(1)?)? {
-                SqlValue::Null => String::new(),
-                v => v.py_str(),
-            };
-            out.push((name, sql));
-        }
-        out
-    };
-    Ok(schema::wanted(&master, meta))
 }
 
 /// `_daemon_client.version_key`.

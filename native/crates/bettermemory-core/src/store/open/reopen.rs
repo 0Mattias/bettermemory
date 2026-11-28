@@ -43,6 +43,7 @@ use crate::store::key_read::{key_state_on, KeyLog, LogLevel, ReadError};
 use crate::store::key_state::{KeyStatus, StateError};
 use crate::store::provenance::ConnSource;
 use crate::store::{keys, reads, restore_lock, BUSY_TIMEOUT};
+use crate::store::{schema, steps};
 use crate::unicode::cps;
 
 /// `store_index._tell_drift`'s record for an open that does not re-spell
@@ -242,11 +243,27 @@ fn open_not_owning(
         &mut OpenDiagnostics::default(),
     )?;
     let shown = fsdecode(file.as_os_str());
+    let mut meta = checked.meta;
+    // A membership store id the step mints is the caller's provider's
+    // shared draw (`secrets.token_hex`).
+    let mut shared = steps::Shared(provider);
     if let Some((reason, min_writer)) = checked.read_only {
         conn.execute_batch("PRAGMA query_only = ON")?;
         if first_told(&READ_ONLY_TOLD, (shown.clone(), min_writer)) {
             logged.push(warning("%s", vec![reason]));
         }
+    } else {
+        // `run_steps(writing=False)`: no step is applied at a reopen.
+        let mut none = Vec::new();
+        steps::run_steps(&conn, file, &mut meta, false, &mut shared, &mut none)?;
+    }
+    // `_add_membership_tables`: a reopen of a writing store is not
+    // read-only, so it adds what the store lacks (a later writer's
+    // `query_only` makes that the read-only warning).
+    let added = schema::add_membership_tables(&conn, &steps::shown(file), &mut meta, &mut shared)
+        .map_err(steps::step_failure)?;
+    if let Some(said) = added {
+        logged.push(warning("%s", vec![cps(&said)]));
     }
     // `key_state(claim=False)`: the rotation finished, the key loaded, the
     // binding read and never written.
@@ -292,6 +309,7 @@ fn open_not_owning(
                 version_diagnostic: None,
                 bound: false,
                 upkeep: Vec::new(),
+                schema_logged: Vec::new(),
             })
         }
         // `_open_reader`; the owner's path is not an open that may not

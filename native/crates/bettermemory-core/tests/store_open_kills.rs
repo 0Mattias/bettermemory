@@ -470,3 +470,691 @@ fn a_refusal_sets_the_modes_only_past_the_wal_switch() {
         assert_eq!(mode_now.to_uppercase(), journal, "{name}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// The schema steps at the writing open: what a plausible wrong runner gets
+// wrong, each held by a test of its own.
+// ---------------------------------------------------------------------------
+
+mod steps {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+
+    use bettermemory_core::log::Key;
+    use bettermemory_core::store::create::{system_now, Clocks, Fixed, Provider, System};
+    use bettermemory_core::store::open::{
+        open_for_writing, open_for_writing_mut, open_for_writing_mut_with, Boundary, OpenError,
+        Reopened, WritableStore,
+    };
+    use bettermemory_core::store::restore_lock;
+    use bettermemory_core::store::steps::{whole, STEPS};
+    use bettermemory_core::store::StoreFile;
+    use serde_json::{json, Value};
+    use std::time::Duration;
+
+    use super::common::opened::{self, Draws};
+    use super::common::record_calls::Minting;
+    use super::common::stores::{scratch, store_id, Scratch};
+    use super::common::written;
+
+    const STAMP: &str = "2001-02-03T07:08:09.101010Z";
+
+    fn rev(v: &str) -> Value {
+        json!({"sql": format!(
+            "INSERT INTO meta(key, value) VALUES ('schema_revision', '{v}') \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value;"
+        )})
+    }
+
+    fn meta_sql(key: &str, v: &str) -> Value {
+        json!({"sql": format!("UPDATE meta SET value = '{v}' WHERE key = '{key}';")})
+    }
+
+    fn made(name: &str, recipe: &[Value]) -> (Scratch, PathBuf) {
+        let dir = scratch(&format!("steps-{name}"));
+        let c = dir.0.join("c");
+        opened::made("intact", &c);
+        let mut all = recipe.to_vec();
+        all.push(json!({"bind": "memory.sqlite"}));
+        opened::setup(&all, &c, &store_id());
+        (dir, c)
+    }
+
+    fn draws() -> Draws {
+        Draws {
+            wall: std::iter::repeat_n(written::instant(STAMP), 6).collect(),
+            minted: std::iter::repeat_n("5e".repeat(16), 6).collect(),
+        }
+    }
+
+    fn open(c: &Path) -> Result<WritableStore, OpenError> {
+        open_for_writing_mut(&c.join("memory.sqlite"), &c.join("keys"), &mut draws())
+    }
+
+    fn meta(c: &Path, key: &str) -> Option<String> {
+        let conn = rusqlite::Connection::open(c.join("memory.sqlite")).expect("open");
+        conn.query_row("SELECT value FROM meta WHERE key = ?", [key], |r| r.get(0))
+            .ok()
+    }
+
+    fn has_index(c: &Path, name: &str) -> bool {
+        let conn = rusqlite::Connection::open(c.join("memory.sqlite")).expect("open");
+        conn.query_row(
+            "SELECT count(*) FROM sqlite_master WHERE name = ?",
+            [name],
+            |r| r.get::<_, i64>(0),
+        )
+        .expect("master")
+            == 1
+    }
+
+    /// `json.dumps(entries, sort_keys=True)`: sorted keys, `", "` and
+    /// `": "`, ASCII, `null` for the backup. A compact dump fails.
+    #[test]
+    fn schema_steps_is_dumped_as_json_dumps_sorts_and_spaces_it() {
+        let (_d, c) = made("dump", &[rev("5")]);
+        open(&c).expect("open").close().expect("close");
+        assert_eq!(
+            meta(&c, "schema_steps").as_deref(),
+            Some(
+                "[{\"applied\": \"2001-02-03T07:08:09.101010Z\", \"backup\": null, \"by\": \
+                 \"9.0.0\", \"name\": \"the index of the log's rows by session\", \"step\": 6}]"
+            )
+        );
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("6"));
+    }
+
+    /// A minimum above the step's is kept; one spelled with a leading zero
+    /// is spelled again as the number (`str(max(...))`).
+    #[test]
+    fn a_minimum_is_never_lowered() {
+        let (_d, c) = made(
+            "minimums",
+            &[
+                rev("000005"),
+                meta_sql("min_reader_revision", "3"),
+                meta_sql("min_writer_revision", "05"),
+            ],
+        );
+        open(&c).expect("open").close().expect("close");
+        assert_eq!(meta(&c, "min_reader_revision").as_deref(), Some("3"));
+        assert_eq!(meta(&c, "min_writer_revision").as_deref(), Some("5"));
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("6"));
+    }
+
+    /// A step whose apply raises is not recorded, and no later step runs:
+    /// the record comes after the apply.
+    #[test]
+    fn a_step_whose_apply_raises_is_not_recorded() {
+        let renamed = json!({"sql":
+            "ALTER TABLE checkouts RENAME COLUMN unresolved_json TO Unresolved_JSON; \
+             DROP INDEX log_by_session;"});
+        let (_d, c) = made("apply-raises", &[rev("4"), renamed]);
+        let e = open(&c).expect_err("the apply raises");
+        assert_eq!(e.class(), "OperationalError");
+        assert_eq!(e.to_string(), "duplicate column name: unresolved_json");
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("4"));
+        assert_eq!(meta(&c, "schema_steps"), None);
+        assert!(!has_index(&c, "log_by_session"), "step 6 ran after a raise");
+    }
+
+    /// A record a writer keeps from being written (the busy timeout run
+    /// out) leaves the step pending and stops the runner: no later step is
+    /// recorded above it, the open goes on, and the next open records both.
+    #[test]
+    fn a_failed_record_stops_the_later_steps() {
+        let (_d, c) = made(
+            "busy",
+            &[rev("4"), json!({"sql": "DROP INDEX log_by_session;"})],
+        );
+        let held = opened::hold(&c.join("memory.sqlite"), "write");
+        let store = open(&c).expect("the open goes on");
+        let logged = store.schema_logged().to_vec();
+        store.close().expect("close");
+        held.execute_batch("ROLLBACK").expect("release");
+        drop(held);
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        assert!(
+            logged[0].contains(
+                "schema step 5 (the exact native strings of membership rows) not recorded \
+                 (database is locked); the next writing open records it"
+            ),
+            "{logged:?}"
+        );
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("4"));
+        assert_eq!(meta(&c, "schema_steps"), None);
+        assert!(
+            !has_index(&c, "log_by_session"),
+            "step 6 ran after a failed record"
+        );
+        open(&c).expect("open").close().expect("close");
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("6"));
+        assert!(has_index(&c, "log_by_session"));
+    }
+
+    /// The barrier is taken exactly when meta's minimum writer is below 5
+    /// and a pending step's writer is above it: a second connection on the
+    /// store then refuses the open, and otherwise is no matter. A later
+    /// writer's minimum (7) is still refused as not ported, before any step.
+    #[test]
+    fn the_barrier_is_taken_exactly_when_an_old_writer_could_be_live() {
+        for (revision, writer, want) in [
+            ("4", "5", "opens"),
+            ("5", "4", "barrier"),
+            ("4", "2", "barrier"),
+            ("1", "1", "barrier"),
+            ("6", "1", "opens"),
+            ("5", "6", "opens"),
+            ("5", "7", "NotPorted"),
+        ] {
+            let (_d, c) = made(
+                &format!("barrier-{revision}-{writer}"),
+                &[rev(revision), meta_sql("min_writer_revision", writer)],
+            );
+            let held = opened::hold(&c.join("memory.sqlite"), "open");
+            let got = open(&c);
+            drop(held);
+            let label = format!("{revision}/{writer}");
+            match got {
+                Ok(store) => {
+                    assert_eq!(want, "opens", "{label}: opened");
+                    store.close().expect("close");
+                    assert_eq!(meta(&c, "schema_revision").as_deref(), Some("6"), "{label}");
+                }
+                Err(e) if want == "barrier" => {
+                    assert_eq!(e.class(), "StoreVersionError", "{label}");
+                    assert!(
+                        e.to_string().contains("needs a newer writer"),
+                        "{label}: {e}"
+                    );
+                    assert_eq!(meta(&c, "schema_revision").as_deref(), Some(revision));
+                }
+                Err(e) => {
+                    assert_eq!(e.class(), want, "{label}: {e}");
+                    assert_eq!(meta(&c, "schema_revision").as_deref(), Some(revision));
+                }
+            }
+            assert!(!c.join("memory.sqlite.restore-lock").exists());
+        }
+    }
+
+    /// The restore lock is released with its marker cleared only when no
+    /// marker was there: an empty one is removed, one a restore wrote is
+    /// kept, and its open refuses.
+    #[test]
+    fn the_restore_lock_is_cleared_only_without_a_marker() {
+        let lock = |c: &Path| c.join("memory.sqlite.restore-lock");
+        let (_d, c) = made(
+            "empty-marker",
+            &[rev("4"), meta_sql("min_writer_revision", "2")],
+        );
+        fs::write(lock(&c), b"").expect("an empty marker");
+        open(&c).expect("open").close().expect("close");
+        assert!(!lock(&c).exists(), "an empty marker is cleared");
+        let (_d2, c) = made("marker", &[rev("4"), meta_sql("min_writer_revision", "2")]);
+        let marker = br#"{"format": "bettermemory.restore-lock/1", "stage": "swapped"}"#;
+        let mut hook = |b: Boundary| {
+            if b == Boundary::Connected {
+                fs::write(lock(&c), marker).expect("a marker");
+            }
+        };
+        let e = open_for_writing_mut_with(
+            &c.join("memory.sqlite"),
+            &c.join("keys"),
+            &mut draws(),
+            &mut hook,
+        )
+        .expect_err("an unfinished restore");
+        assert!(e
+            .to_string()
+            .ends_with(" has an unfinished restore; finish it before upgrading"));
+        assert_eq!(fs::read(lock(&c)).expect("kept"), marker);
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("4"));
+    }
+
+    /// A restore lock another thread of this process holds (a restore
+    /// running beside the open) is not borrowed and not waited for: the
+    /// barrier refuses at once, with nothing written and the lock left.
+    #[test]
+    fn a_restore_lock_held_elsewhere_refuses_the_barrier() {
+        use std::sync::mpsc;
+        let (_d, c) = made(
+            "held-elsewhere",
+            &[rev("4"), meta_sql("min_writer_revision", "2")],
+        );
+        let file = c.join("memory.sqlite");
+        let (held_tx, held_rx) = mpsc::channel::<()>();
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let mut done_rx = Some(done_rx);
+        let mut holder = None;
+        let mut hook = |b: Boundary| {
+            if b == Boundary::Connected {
+                let (file, held_tx) = (file.clone(), held_tx.clone());
+                let done_rx = done_rx.take().expect("once");
+                holder = Some(std::thread::spawn(move || {
+                    let lock = restore_lock::acquire(&file, Duration::ZERO)
+                        .expect("acquire")
+                        .expect("the lock");
+                    held_tx.send(()).expect("held");
+                    done_rx.recv().expect("done");
+                    lock.release(true);
+                }));
+                held_rx.recv().expect("held");
+            }
+        };
+        let got = open_for_writing_mut_with(&file, &c.join("keys"), &mut draws(), &mut hook);
+        done_tx.send(()).expect("done");
+        holder.take().expect("a holder").join().expect("the holder");
+        let e = got.expect_err("the lock is another's");
+        assert_eq!(e.class(), "StoreVersionError");
+        assert!(
+            e.to_string().ends_with(
+                " cannot be upgraded while another opener or restore holds it; open it again"
+            ),
+            "{e}"
+        );
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("4"));
+    }
+
+    /// A reopen (``allow_rekey`` False, not read-only) applies no step but
+    /// adds what the membership step finds missing, as `_open_connected`
+    /// does for every open that is not read-only; a later writer's reopen
+    /// warns instead. A reader's open writes neither.
+    #[test]
+    fn a_reopen_adds_the_membership_objects_and_applies_no_step() {
+        let (_d, c) = made("reopen", &[]);
+        let owner = open(&c).expect("the owner's open");
+        let conn = rusqlite::Connection::open(c.join("memory.sqlite")).expect("open");
+        conn.execute_batch(
+            "DROP INDEX log_corroborations; \
+             UPDATE meta SET value = '5' WHERE key = 'schema_revision';",
+        )
+        .expect("edit");
+        let mut logged = Vec::new();
+        let other = owner
+            .reopen(&opened::engine_provider(), None, &mut logged)
+            .expect("reopen");
+        assert!(matches!(other, Reopened::Writer(_)));
+        drop(other);
+        assert!(has_index(&c, "log_corroborations"));
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("5"));
+        conn.execute_batch(
+            "DROP INDEX log_corroborations; \
+             UPDATE meta SET value = '7' WHERE key = 'min_writer_revision';",
+        )
+        .expect("edit");
+        let mut logged = Vec::new();
+        let other = owner
+            .reopen(&opened::engine_provider(), None, &mut logged)
+            .expect("reopen");
+        drop(other);
+        assert!(!has_index(&c, "log_corroborations"));
+        let said: Vec<String> = logged
+            .iter()
+            .flat_map(|l| l.args.iter())
+            .map(|a| a.iter().filter_map(|&c| char::from_u32(c)).collect())
+            .collect();
+        assert!(
+            said.iter()
+                .any(|s| s.ends_with("is read-only; not added: log_corroborations")),
+            "{said:?}"
+        );
+        owner.close().expect("close");
+        conn.execute_batch("UPDATE meta SET value = '5' WHERE key = 'min_writer_revision';")
+            .expect("edit");
+        drop(conn);
+        drop(StoreFile::open(&c.join("memory.sqlite")).expect("a reader"));
+        assert!(!has_index(&c, "log_corroborations"));
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("5"));
+    }
+
+    fn upsert(key: &str, v: &str) -> Value {
+        json!({"sql": format!(
+            "INSERT INTO meta(key, value) VALUES ('{key}', '{v}') \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value;"
+        )})
+    }
+
+    /// A key ring binding nested past the JSON reader's depth is raised
+    /// where the reference raises it: once the steps (three, under the
+    /// barrier), `engine_version` and the membership step have written,
+    /// since `key_state` reads the binding after `check_versions` and
+    /// `_add_membership_tables`. The depth is staged here, 100,000 lists,
+    /// past the native reader's limit; `store_open_python.jsonl` holds the
+    /// reference's answer where its interpreter stops.
+    #[test]
+    fn a_nested_binding_is_raised_after_the_steps() {
+        let (_d, c) = made(
+            "nested-binding",
+            &[
+                rev("3"),
+                meta_sql("min_writer_revision", "2"),
+                upsert("engine_version", "8.0.0"),
+                json!({"sql": "DROP INDEX log_corroborations;"}),
+            ],
+        );
+        opened::setup(&[json!({"nested_binding": 100_000})], &c, &store_id());
+        let binding = c.join("keys").join(format!("{}.path", store_id()));
+        let written = fs::read(&binding).expect("the binding");
+        let mut d = draws();
+        let e = open_for_writing_mut(&c.join("memory.sqlite"), &c.join("keys"), &mut d)
+            .expect_err("the binding raises");
+        assert_eq!(e.class(), "RecursionError", "{e}");
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("6"));
+        assert_eq!(meta(&c, "min_writer_revision").as_deref(), Some("5"));
+        let entries: Value =
+            serde_json::from_str(&meta(&c, "schema_steps").expect("the entries")).expect("JSON");
+        let numbers: Vec<i64> = entries
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|e| e["step"].as_i64().expect("a step"))
+            .collect();
+        assert_eq!(numbers, [4, 5, 6]);
+        assert_eq!(meta(&c, "engine_version").as_deref(), Some("9.0.0"));
+        assert!(has_index(&c, "log_corroborations"), "the membership step");
+        assert_eq!(d.wall.len(), 3, "a clock reading per step");
+        assert!(!c.join("memory.sqlite.restore-lock").exists());
+        assert_eq!(fs::read(&binding).expect("kept"), written);
+    }
+
+    /// A restore lock this thread already holds is borrowed by the barrier
+    /// (`quiescent`'s `held_here`): neither taken again nor refused, and
+    /// left held, its marker kept, when the steps are done.
+    #[test]
+    fn the_barrier_borrows_a_restore_lock_held_here() {
+        let (_d, c) = made(
+            "borrowed",
+            &[rev("4"), meta_sql("min_writer_revision", "2")],
+        );
+        let file = c.join("memory.sqlite");
+        let lock = restore_lock::acquire(&file, Duration::ZERO)
+            .expect("acquire")
+            .expect("the lock");
+        let got = open(&c);
+        let held = restore_lock::held_here(&file).expect("held_here");
+        let kept = c.join("memory.sqlite.restore-lock").exists();
+        lock.release(true);
+        got.expect("the barrier borrows the lock")
+            .close()
+            .expect("close");
+        assert!(held, "the borrowed lock was let go");
+        assert!(kept, "the borrowed lock's marker was cleared");
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("6"));
+        assert!(!c.join("memory.sqlite.restore-lock").exists());
+    }
+
+    /// A record that fails after its BEGIN IMMEDIATE (another writer leaves
+    /// `schema_steps` not UTF-8 as the steps begin) is rolled back: the step
+    /// stays pending, the line logged names sqlite3's OperationalError as
+    /// sqlite3 words it, and the open goes on to name `engine_version` in a
+    /// transaction of its own, its connection in none after.
+    #[test]
+    fn a_failed_record_is_rolled_back() {
+        let (_d, c) = made(
+            "not-utf8",
+            &[
+                rev("5"),
+                json!({"sql": "DROP INDEX log_by_session;"}),
+                upsert("engine_version", "8.0.0"),
+            ],
+        );
+        let file = c.join("memory.sqlite");
+        let mut hook = |b: Boundary| {
+            if b == Boundary::Connected {
+                let other = rusqlite::Connection::open(&file).expect("another writer");
+                other
+                    .execute_batch(
+                        "INSERT INTO meta(key, value) VALUES ('schema_steps', \
+                         CAST(X'5BFF5D' AS TEXT)) \
+                         ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+                    )
+                    .expect("not UTF-8");
+            }
+        };
+        let store = open_for_writing_mut_with(&file, &c.join("keys"), &mut draws(), &mut hook)
+            .expect("the open goes on");
+        assert!(store.connection().is_autocommit(), "left in a transaction");
+        let logged = store.schema_logged().to_vec();
+        store.close().expect("close");
+        assert_eq!(
+            logged,
+            [format!(
+                "store {}: schema step 6 (the index of the log's rows by session) not \
+                 recorded (Could not decode to UTF-8 column 'value' with text \
+                 '[\u{fffd}]'); the next writing open records it",
+                file.display()
+            )]
+        );
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("5"));
+        assert_eq!(meta(&c, "engine_version").as_deref(), Some("9.0.0"));
+        assert!(has_index(&c, "log_by_session"), "the step's apply");
+    }
+
+    /// A failed record's line reaches the caller with an error the open
+    /// raises once the steps are done (`OpenError::SchemaLogged`), in the
+    /// reference's order: logged, then raised. Both raises the open holds
+    /// until then: the key that cannot be read (`KeyUnreadableError`) and
+    /// a binding nested past the JSON reader's depth (RecursionError). The
+    /// line is the reference's, read under 3.13.13.
+    #[test]
+    fn a_failed_records_line_is_kept_by_a_held_raise() {
+        let unreadable = vec![
+            json!({"rmtree": "keys"}),
+            json!({"symlink": "keys", "to": "nowhere"}),
+        ];
+        let nested = vec![json!({"nested_binding": 100_000})];
+        for (name, recipe, class) in [
+            ("key", unreadable, "KeyUnreadableError"),
+            ("binding", nested, "RecursionError"),
+        ] {
+            let dir = scratch(&format!("steps-held-{name}"));
+            let c = dir.0.join("c");
+            opened::made("intact", &c);
+            let mut all = vec![rev("5"), json!({"sql": "DROP INDEX log_by_session;"})];
+            all.extend(recipe);
+            opened::setup(&all, &c, &store_id());
+            let file = c.join("memory.sqlite");
+            let mut hook = |b: Boundary| {
+                if b == Boundary::Connected {
+                    let other = rusqlite::Connection::open(&file).expect("another writer");
+                    other
+                        .execute_batch(
+                            "INSERT INTO meta(key, value) VALUES ('schema_steps', \
+                             CAST(X'5BFF5D' AS TEXT)) \
+                             ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+                        )
+                        .expect("not UTF-8");
+                }
+            };
+            let e = open_for_writing_mut_with(&file, &c.join("keys"), &mut draws(), &mut hook)
+                .expect_err("the held raise");
+            assert!(matches!(e, OpenError::SchemaLogged { .. }), "{name}: {e:?}");
+            assert_eq!((e.class(), e.inner().class()), (class, class), "{name}");
+            assert!(e.upkeep().is_empty(), "{name}");
+            assert_eq!(
+                e.schema_logged(),
+                [format!(
+                    "store {}: schema step 6 (the index of the log's rows by session) not \
+                     recorded (Could not decode to UTF-8 column 'value' with text \
+                     '[\u{fffd}]'); the next writing open records it",
+                    file.display()
+                )],
+                "{name}"
+            );
+            assert_eq!(meta(&c, "schema_revision").as_deref(), Some("5"), "{name}");
+            assert!(has_index(&c, "log_by_session"), "{name}: the step's apply");
+        }
+    }
+
+    /// An error raised before the steps log anything, or after steps that
+    /// logged nothing, comes back as it is: no `OpenError::SchemaLogged`.
+    #[test]
+    fn a_raise_after_quiet_steps_is_not_wrapped() {
+        let dir = scratch("steps-held-quiet");
+        let c = dir.0.join("c");
+        opened::made("intact", &c);
+        opened::setup(
+            &[
+                rev("5"),
+                json!({"sql": "DROP INDEX log_by_session;"}),
+                json!({"rmtree": "keys"}),
+                json!({"symlink": "keys", "to": "nowhere"}),
+            ],
+            &c,
+            &store_id(),
+        );
+        let e = open(&c).expect_err("the held raise");
+        assert!(matches!(e, OpenError::KeyUnreadable { .. }), "{e:?}");
+        assert!(e.schema_logged().is_empty());
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("6"));
+    }
+
+    /// The entries that share the provider draw a step's stamp and the
+    /// membership store id through it (`shared_wall_now`,
+    /// `shared_membership_store_id`), the owner's open and a reopen alike;
+    /// a provider that wraps another (`create::Clocks`,
+    /// `common::record_calls::Minting`) forwards both to it.
+    #[test]
+    fn the_shared_entries_draw_through_the_callers_provider() {
+        let stamp = "2002-03-04T05:06:07.080910Z";
+        let fixed = |id: &str| Fixed {
+            store_id: String::new(),
+            membership_store_id: id.repeat(16),
+            key: Key::new(vec![0; 32]),
+            clock: vec![written::instant(stamp)],
+            engine_version: opened::ENGINE.to_owned(),
+        };
+        let clocks = |id: &str| Clocks {
+            inner: fixed(id),
+            wall: vec![written::instant("1999-01-01T00:00:00.000000Z")],
+        };
+        let minting = |id: &str| Minting {
+            inner: fixed(id),
+            next: 0,
+        };
+        // Each provider twice: the owner's open's ("ab") and the reopen's
+        // ("cd").
+        let providers: [(&str, [Box<dyn Provider>; 2]); 3] = [
+            ("Fixed", [Box::new(fixed("ab")), Box::new(fixed("cd"))]),
+            ("Clocks", [Box::new(clocks("ab")), Box::new(clocks("cd"))]),
+            (
+                "Minting",
+                [Box::new(minting("ab")), Box::new(minting("cd"))],
+            ),
+        ];
+        for (name, [owning, reopening]) in providers {
+            let (_d, c) = made(
+                "shared",
+                &[
+                    rev("5"),
+                    json!({"sql": "DELETE FROM meta WHERE key = 'membership_store_id';"}),
+                ],
+            );
+            let owner = open_for_writing(&c.join("memory.sqlite"), &c.join("keys"), &*owning)
+                .expect("open");
+            let entries: Value =
+                serde_json::from_str(&meta(&c, "schema_steps").expect("entries")).expect("JSON");
+            assert_eq!(entries[0]["applied"], stamp, "{name}");
+            assert_eq!(
+                meta(&c, "membership_store_id"),
+                Some("ab".repeat(16)),
+                "{name}"
+            );
+            let conn = rusqlite::Connection::open(c.join("memory.sqlite")).expect("open");
+            conn.execute_batch("DELETE FROM meta WHERE key = 'membership_store_id';")
+                .expect("edit");
+            let mut logged = Vec::new();
+            drop(
+                owner
+                    .reopen(&*reopening, None, &mut logged)
+                    .expect("reopen"),
+            );
+            assert_eq!(
+                meta(&c, "membership_store_id"),
+                Some("cd".repeat(16)),
+                "{name}"
+            );
+            owner.close().expect("close");
+        }
+    }
+
+    /// A provider that declines the shared draws (the trait's defaults,
+    /// `create::System`'s, and a `create::Fixed` that holds no clock
+    /// reading or membership store id) gets the system's: a stamp of now
+    /// and 32 lowercase hex digits.
+    #[test]
+    fn a_declined_shared_draw_is_the_systems() {
+        let empty = Fixed {
+            store_id: String::new(),
+            membership_store_id: String::new(),
+            key: Key::new(vec![0; 32]),
+            clock: Vec::new(),
+            engine_version: opened::ENGINE.to_owned(),
+        };
+        assert!(empty.shared_wall_now().is_none());
+        assert!(empty.shared_membership_store_id().is_none());
+        let system = System {
+            engine_version: opened::ENGINE.to_owned(),
+        };
+        assert!(system.shared_wall_now().is_none());
+        assert!(system.shared_membership_store_id().is_none());
+        let providers: [(&str, &dyn Provider); 2] = [("Fixed", &empty), ("System", &system)];
+        for (name, provider) in providers {
+            let (_d, c) = made(
+                "declined",
+                &[
+                    rev("5"),
+                    json!({"sql": "DELETE FROM meta WHERE key = 'membership_store_id';"}),
+                ],
+            );
+            let before = system_now();
+            let owner = open_for_writing(&c.join("memory.sqlite"), &c.join("keys"), provider)
+                .expect("open");
+            let entries: Value =
+                serde_json::from_str(&meta(&c, "schema_steps").expect("entries")).expect("JSON");
+            let applied = entries[0]["applied"].as_str().expect("applied");
+            assert!(
+                applied >= before.isoformat_utc().as_str()
+                    && applied <= system_now().isoformat_utc().as_str(),
+                "{name}: {applied}"
+            );
+            let id = meta(&c, "membership_store_id").expect("an id");
+            assert!(
+                id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+                "{name}: {id}"
+            );
+            owner.close().expect("close");
+        }
+    }
+
+    /// Every step is additive, numbered from 1 without a gap, and the
+    /// highest minimums are this build's (`MIN_READER_REVISION` 1,
+    /// `MIN_WRITER_REVISION` 5); `_whole` reads ASCII digits only, nine at
+    /// most.
+    #[test]
+    fn the_steps_and_whole_are_the_references() {
+        assert!(STEPS.iter().all(|s| s.additive));
+        assert!(STEPS
+            .iter()
+            .enumerate()
+            .all(|(i, s)| s.number == i as i64 + 1));
+        assert_eq!(STEPS.iter().map(|s| s.reader).max(), Some(1));
+        assert_eq!(STEPS.iter().map(|s| s.writer).max(), Some(5));
+        for (raw, want) in [
+            (None, 0),
+            (Some(""), 0),
+            (Some("6"), 6),
+            (Some("000000006"), 6),
+            (Some("0000000006"), 0),
+            (Some("999999999"), 999_999_999),
+            (Some(" 6"), 0),
+            (Some("+6"), 0),
+            (Some("-1"), 0),
+            (Some("\u{666}"), 0),
+            (Some("6.0"), 0),
+        ] {
+            assert_eq!(whole(raw), want, "{raw:?}");
+        }
+    }
+}

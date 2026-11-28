@@ -1,7 +1,8 @@
 //! The episode journal's reads (`store_journal.get_episode`,
 //! `iter_episodes`, `count_episodes`, `episodes_by_session`,
 //! `episodes_by_swarm`, `episode_session_ids`,
-//! `prunable_episode_sessions` and `episode_volume`) over a connection.
+//! `prunable_episode_sessions` and `episode_volume`) over a connection,
+//! and the chunked prune (`prune_episode_sessions`) on a writing store.
 //!
 //! Each statement is the reference's text: the episode select
 //! (`episode_select_prefix!`) with what the reference appends, so the
@@ -16,7 +17,12 @@ use crate::pyvalue::{PyStr, PyValue};
 use crate::records::rows;
 use crate::records::stored::select_rows_with;
 use crate::records::{Episode, RecordError};
+use crate::store::bulk::{Bulk, Hook};
+use crate::store::create::Provider;
+use crate::store::open::WritableStore;
 use crate::store::schema::{absent_text, Absent};
+use crate::store::write::WriteError;
+use crate::store::writers::{RecordWriteError, WriterNotPorted};
 use crate::store::{sql_value, SqlValue, StoreError};
 
 /// `store_schema.DEFAULT_EPISODE_TTL_DAYS`.
@@ -293,4 +299,125 @@ pub fn episode_volume(
         prunable_sessions: prunable.len() as i64,
         ttl_days,
     })
+}
+
+/// What the prune raises past its chunks: the journal's reads as the
+/// writers name them. The cutoff's OverflowError (`timedelta(days=)` or
+/// the subtraction, for `ttl_days`) carries CPython's text.
+fn journal_failure(e: JournalError, ttl_days: i64) -> RecordWriteError {
+    let refused = |class, text| RecordWriteError::Write(WriteError::Refused { class, text });
+    match e {
+        JournalError::Store(e) => e.into(),
+        JournalError::Date(e) => refused(e.name(), cutoff_text(e, ttl_days)),
+        JournalError::NotPorted(what) => RecordWriteError::NotPorted(WriterNotPorted::Blob(what)),
+        other => refused(other.class(), None),
+    }
+}
+
+/// CPython's text for the cutoff's OverflowError: `timedelta` refuses days
+/// past a C int, then days past its bound; else the date left the range.
+fn cutoff_text(e: DateError, ttl_days: i64) -> Option<String> {
+    match e {
+        DateError::OverflowError if ttl_days.unsigned_abs() > i32::MAX.unsigned_abs().into() => {
+            Some("Python int too large to convert to C int".to_owned())
+        }
+        DateError::OverflowError if ttl_days.unsigned_abs() > TIMEDELTA_MAX_DAYS.unsigned_abs() => {
+            Some(format!(
+                "days={ttl_days}; must have magnitude <= {TIMEDELTA_MAX_DAYS}"
+            ))
+        }
+        DateError::OverflowError => Some("date value out of range".to_owned()),
+        DateError::ValueError => None,
+    }
+}
+
+impl WritableStore {
+    /// `Store.prune_episode_sessions(ttl_days=, keep_session_id=, now=,
+    /// session=)` (`store_journal.py` 197-245): every episode of the
+    /// sessions past the TTL but `keep_session_id`, in chunks. A TTL of
+    /// zero or less prunes nothing and reads no clock. Without `now` the
+    /// wall clock is read twice, for the cutoff and for the candidates
+    /// (`prunable_episode_sessions`), as the reference reads `utcnow`. Each
+    /// session's newest `created` is read again under its chunk's lock and
+    /// compared with the cutoff as TEXT (`str(newest) >= cutoff` keeps it,
+    /// Linear ENG-404); its episodes, by rowid, are deleted in a nested
+    /// transaction (`episode_delete` under `session`). The ids pruned, once
+    /// every chunk committed; a failure part way is returned with the
+    /// chunks before it committed.
+    pub fn prune_episode_sessions(
+        &mut self,
+        provider: &mut dyn Provider,
+        ttl_days: i64,
+        keep_session_id: Option<&str>,
+        now: Option<DateTime>,
+        session: Option<&str>,
+    ) -> Result<Bulk<Vec<String>>, RecordWriteError> {
+        self.prune_episode_sessions_hooked(provider, ttl_days, keep_session_id, now, session, None)
+    }
+
+    /// [`WritableStore::prune_episode_sessions`] with `hook` shown each
+    /// boundary of each chunk.
+    #[doc(hidden)]
+    pub fn prune_episode_sessions_hooked(
+        &mut self,
+        provider: &mut dyn Provider,
+        ttl_days: i64,
+        keep_session_id: Option<&str>,
+        now: Option<DateTime>,
+        session: Option<&str>,
+        hook: Hook<'_>,
+    ) -> Result<Bulk<Vec<String>>, RecordWriteError> {
+        if ttl_days <= 0 {
+            return Ok(Bulk {
+                value: Vec::new(),
+                chunks: Vec::new(),
+            });
+        }
+        let mut read = || match now {
+            Some(t) => Ok(t),
+            None => provider.wall_now().map_err(WriteError::Clock),
+        };
+        let failure = |e| journal_failure(e, ttl_days);
+        let cutoff = cutoff(ttl_days, read()?).map_err(failure)?;
+        let at = read()?;
+        let candidates: Vec<String> =
+            prunable_episode_sessions(self.connection(), ttl_days, Some(at))
+                .map_err(failure)?
+                .into_iter()
+                .filter(|sid| Some(sid.as_str()) != keep_session_id)
+                .collect();
+        let mut pruned = Vec::new();
+        let chunks = self.in_chunks(provider, hook, &candidates, |tx, sid: &String| {
+            let conn = tx.connection();
+            let newest = conn.query_row(
+                "SELECT MAX(created) FROM episodes WHERE session_id = ?",
+                [sid],
+                |r| Ok(sql_value(r.get_ref(0)?)),
+            )??;
+            if newest == SqlValue::Null || newest.py_str() >= cutoff {
+                return Ok(());
+            }
+            let mut statement =
+                conn.prepare("SELECT id FROM episodes WHERE session_id = ? ORDER BY rowid")?;
+            let mut rows = statement.query([sid])?;
+            let mut ids = Vec::new();
+            while let Some(row) = rows.next()? {
+                ids.push(sql_value(row.get_ref(0)?)?.py_str());
+            }
+            drop(rows);
+            drop(statement);
+            tx.scope(|tx| {
+                ids.iter().try_for_each(|id| {
+                    let payload = PyValue::Dict(vec![(PyValue::str("id"), PyValue::str(id))]);
+                    tx.mutate("episode_delete", &payload, session).map(drop)
+                })
+            })?;
+            pruned.push(sid.clone());
+            Ok::<(), RecordWriteError>(())
+        })?;
+        Ok(Bulk {
+            value: pruned,
+            chunks,
+        })
+    }
 }

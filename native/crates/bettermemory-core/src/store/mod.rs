@@ -69,6 +69,7 @@ pub mod returned;
 pub mod rotation;
 pub mod rows;
 pub mod schema;
+pub mod steps;
 pub mod tables;
 pub mod tx;
 pub mod upgrade;

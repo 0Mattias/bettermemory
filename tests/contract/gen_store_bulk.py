@@ -39,6 +39,19 @@ into the payload as bytes the call is marked ``not_ported``. The
 ``lock_*`` cases have a second connection take a lock at the first pause
 (``lock``, recorded with the case), so a later chunk's BEGIN or COMMIT
 fails busy: sqlite3's OperationalError, its text None.
+
+``store_bulk_prune.jsonl`` (`generate_prune`) holds the episode prune,
+`prune_episode_sessions`, run the same way: its setup puts episodes
+(``episodes``), and its call reads the wall clock twice where no ``now``
+is given (the cutoff, then `prunable_episode_sessions`). Its cases: the
+TTL's cut (a newest stamp equal to the cutoff kept), a kept session, the
+wall clock, TTLs of 0 and -1 and none past it (no lock taken), three
+chunks, a session that gains a recent episode at the pause before its
+chunk (``at_pause``: SQL another connection runs there) and is kept, a
+lock failing the second chunk's BEGIN (the first committed, no ids
+returned), and stamps with UTC offsets compared as TEXT (Linear ENG-404:
+a session active an hour ago pruned, one idle past the TTL kept), against
+a cutoff in UTC and in +05:00. Same gates as ``store_bulk.jsonl``.
 """
 
 from __future__ import annotations
@@ -51,7 +64,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from bettermemory.models import Memory
+from bettermemory.models import Episode, Memory
 from bettermemory.store import Store
 
 from ._fixed import Ticker, fixed, ulid_mint
@@ -135,6 +148,35 @@ def rename(
 
 def prune(older_s: int, now: str | None = None, s: str | None = "s1") -> dict:
     return {"call": "prune", "older_s": older_s, "now": now, "session": s}
+
+
+def episode(n: int, sid: str, created: str) -> dict[str, Any]:
+    return {
+        "id": ulid(n, "01E"),
+        "session_id": sid,
+        "created": created,
+        "body": f"episode {n} of {sid}",
+    }
+
+
+def episodes(*spec: tuple[int, str, str]) -> dict[str, Any]:
+    """Episodes put, each ``(n, session, created)``."""
+    return {"edit": "episodes", "records": [episode(*e) for e in spec]}
+
+
+def eprune(
+    ttl: int,
+    now: str | None = None,
+    keep: str | None = None,
+    s: str | None = "s1",
+) -> dict[str, Any]:
+    return {
+        "call": "prune_episodes",
+        "ttl": ttl,
+        "now": now,
+        "keep": keep,
+        "session": s,
+    }
 
 
 def batch(*items: dict[str, Any]) -> dict[str, Any]:
@@ -458,6 +500,9 @@ def _setup(step: dict[str, Any], store: Store) -> None:
                 store.tombstone(
                     r["id"], "old", session="setup", now=datetime.fromisoformat(at)
                 )
+        elif step["edit"] == "episodes":
+            for e in step["records"]:
+                store.put_episode(Episode.model_validate(e), session="setup")
         elif step["edit"] == "sql":
             store.conn.execute(step["sql"])
             store.conn.commit()
@@ -498,6 +543,14 @@ def _call(store: Store, call: dict[str, Any]) -> Any:
         with store.batch():
             _batch_items(store, call["items"], session)
         return None
+    if what == "prune_episodes":
+        now = call["now"]
+        return store.prune_episode_sessions(
+            ttl_days=call["ttl"],
+            keep_session_id=call["keep"],
+            now=None if now is None else datetime.fromisoformat(now),
+            session=session,
+        )
     raise AssertionError(what)
 
 
@@ -543,6 +596,7 @@ def run_case(case_def: dict[str, Any]) -> dict[str, Any]:
         with _engine():
             store = Store.open(file, keys_dir=case / "keys", allow_rekey=True)
         lock = case_def.get("lock")
+        at_pause = case_def.get("at_pause")
         first_call = next(i for i, s in enumerate(case_def["steps"]) if "call" in s)
         try:
             opened = state(case, root)
@@ -577,10 +631,21 @@ def run_case(case_def: dict[str, Any]) -> dict[str, Any]:
 
                 held: list[sqlite3.Connection] = []
 
-                def sleep(seconds: float, reads: Any = reads, held: Any = held) -> None:
+                ran: list[str] = []
+
+                def sleep(
+                    seconds: float, reads: Any = reads, held: Any = held, ran: Any = ran
+                ) -> None:
                     reads.append(f"sleep {seconds!r}")
                     if lock is not None and not held and i == first_call:
                         held.append(_take(file, lock))
+                    if at_pause is not None and not ran and i == first_call:
+                        other = sqlite3.connect(file, isolation_level=None)
+                        try:
+                            other.execute(at_pause)
+                        finally:
+                            other.close()
+                        ran.append(at_pause)
 
                 def trace(statement: str, reads: Any = reads) -> None:
                     if statement == "BEGIN IMMEDIATE":
@@ -633,7 +698,7 @@ def run_case(case_def: dict[str, Any]) -> dict[str, Any]:
             }
         finally:
             store.close()
-    return {
+    out = {
         "case": case_def["name"],
         "mono": case_def.get("mono", MONO),
         "lock": case_def.get("lock"),
@@ -641,12 +706,98 @@ def run_case(case_def: dict[str, Any]) -> dict[str, Any]:
         "refold": refold,
         "steps": steps_out,
     }
+    if "at_pause" in case_def:
+        out["at_pause"] = case_def["at_pause"]
+    return out
+
+
+def prune_cases() -> list[dict[str, Any]]:
+    """The episode prune's cases (module docstring)."""
+    utc = "2001-03-10T00:00:00+00:00"
+    old = [
+        (1, "sA", "2001-01-01T00:00:00+00:00"),
+        (2, "sA", "2001-01-02T00:00:00+00:00"),
+    ]
+    cut = [
+        *old,
+        (3, "sB", "2001-01-05T00:00:00+00:00"),
+        (4, "sC", "2001-03-01T00:00:00+00:00"),
+        # Equal to the cutoff's text: not before it.
+        (5, "sD", "2001-02-08T00:00:00+00:00"),
+    ]
+    many = [(n, f"s{n:02d}", f"2001-01-{n:02d}T00:00:00+00:00") for n in range(1, 10)]
+    wait_none = sql("PRAGMA busy_timeout = 0")
+    return [
+        {
+            "name": "episodes_ttl",
+            "steps": [episodes(*cut), eprune(30, utc), eprune(30, utc)],
+        },
+        {
+            "name": "episodes_keep",
+            "steps": [episodes(*cut), eprune(30, utc, keep="sB", s=None)],
+        },
+        {"name": "episodes_wall_clock", "steps": [episodes(*cut), eprune(30)]},
+        {
+            "name": "episodes_no_ttl",
+            "steps": [
+                episodes(*cut),
+                eprune(0),
+                eprune(-1),
+                eprune(30, "2001-01-03T00:00:00+00:00"),
+            ],
+        },
+        {"name": "episodes_chunks", "steps": [episodes(*many), eprune(1, utc)]},
+        {
+            # s06 is in the second chunk; at the pause before it, another
+            # connection makes one of its episodes recent.
+            "name": "episodes_gained",
+            "at_pause": "UPDATE episodes SET created = '2001-03-09T00:00:00+00:00' "
+            f"WHERE id = '{ulid(6, '01E')}'",
+            "steps": [episodes(*many), eprune(1, utc)],
+        },
+        {
+            "name": "episodes_lock",
+            "lock": "write",
+            "steps": [episodes(*many), wait_none, eprune(1, utc), eprune(1, utc)],
+        },
+        {
+            # ENG-404: by instant, sM1 was active an hour after the cutoff
+            # and sM2 an hour before it; as TEXT the other way round.
+            "name": "episodes_offsets",
+            "steps": [
+                episodes(
+                    (1, "sM1", "2001-02-07T23:00:00-02:00"),
+                    (2, "sM2", "2001-02-08T01:00:00+02:00"),
+                    (3, "sU", "2001-02-07T23:00:00+00:00"),
+                ),
+                eprune(30, utc),
+            ],
+        },
+        {
+            "name": "episodes_offset_cutoff",
+            "steps": [
+                episodes(
+                    (1, "sU1", "2001-02-08T01:00:00+00:00"),
+                    (2, "sU2", "2001-02-07T23:00:00+00:00"),
+                ),
+                eprune(30, "2001-03-10T05:00:00+05:00"),
+            ],
+        },
+    ]
 
 
 def generate() -> dict[str, bytes]:
+    return _generate("store_bulk", cases())
+
+
+def generate_prune() -> dict[str, bytes]:
+    return _generate("store_bulk_prune", prune_cases())
+
+
+def _generate(fixture: str, case_defs: list[dict[str, Any]]) -> dict[str, bytes]:
     lines: list[dict[str, Any]] = [
         {
-            "fixture": "store_bulk",
+            "fixture": fixture,
             "engine_version": ENGINE,
             "store_id": STORE_ID,
             "pragmas": list(PRAGMAS),
@@ -654,7 +805,7 @@ def generate() -> dict[str, bytes]:
         }
     ]
     with world():
-        runs = [run_case(c) for c in cases()]
+        runs = [run_case(c) for c in case_defs]
     opened = runs[0]["opened"]
     for run in runs:
         if run.pop("opened") != opened:
@@ -666,4 +817,4 @@ def generate() -> dict[str, bytes]:
         + "\n"
         for line in lines
     )
-    return {"store_bulk.jsonl": text.encode("ascii")}
+    return {f"{fixture}.jsonl": text.encode("ascii")}

@@ -12,6 +12,7 @@
 //! write lock.
 
 mod common;
+mod timing;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -139,15 +140,54 @@ fn a_directory_at_the_store_name_is_no_store() {
     assert_eq!(got.class(), "FileNotFoundError");
 }
 
+/// `intact`'s engine (`9.0.0rc19`) made this build's: `_record_engine`
+/// then has nothing to write before the key is read.
+#[cfg(unix)]
+fn engine_current() -> Value {
+    json!({"sql": "UPDATE meta SET value = '9.0.0' WHERE key = 'engine_version';"})
+}
+
 /// POSIX: a path through a file is ENOTDIR, which `load_current` raises
 /// as an unreadable key. Windows answers "path not found", a missing key.
+/// The reference reads the key after `check_versions` and step 1, so a
+/// store with nothing for them to write is left untouched, and an older
+/// engine is recorded before the refusal (as `steps_key_unreadable` pins
+/// with a step pending).
 #[cfg(unix)]
 #[test]
 fn a_keys_directory_that_is_a_file_is_an_unreadable_key() {
-    let (_d, c) = set_up("open-keys-file", "intact", &[]);
+    let (_d, c) = set_up("open-keys-file", "intact", &[engine_current()]);
     fs::remove_dir_all(c.join("keys")).expect("rm");
     fs::write(c.join("keys"), b"not a directory").expect("file");
     refuses_untouched(&c, "KeyUnreadableError");
+    let (_d, c) = set_up("open-keys-file-engine", "intact", &[]);
+    fs::remove_dir_all(c.join("keys")).expect("rm");
+    fs::write(c.join("keys"), b"not a directory").expect("file");
+    let before = snapshot(&c);
+    assert_eq!(open(&c).expect_err("refused").class(), "KeyUnreadableError");
+    let after = snapshot(&c);
+    let conn = rusqlite::Connection::open(c.join("memory.sqlite")).expect("open");
+    let engine: String = conn
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'engine_version'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("engine");
+    assert_eq!(
+        engine, "9.0.0",
+        "the engine is recorded before the key is read"
+    );
+    let others = |m: &BTreeMap<PathBuf, Vec<u8>>| {
+        m.iter()
+            .filter(|(p, _)| !p.ends_with("memory.sqlite"))
+            .map(|(p, b)| (p.clone(), b.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        others(&after) == others(&before),
+        "the refusal wrote beside the store"
+    );
 }
 
 #[test]
@@ -217,7 +257,7 @@ mod unix {
         let (_d, c) = set_up(
             "open-key-0000",
             "intact",
-            &[json!({"bind": "memory.sqlite"})],
+            &[engine_current(), json!({"bind": "memory.sqlite"})],
         );
         let key = c
             .join("keys")
@@ -532,4 +572,193 @@ fn a_binding_won_meanwhile_by_a_copy_refuses_before_the_digest() {
     }
     assert_eq!(fs::read_to_string(&binding).expect("binding"), won);
     assert_eq!(digest_of(&c), before, "the digest was touched");
+}
+
+// ---------------------------------------------------------------------------
+// The schema steps: meta's texts of any shape, depth or size, and meta's
+// revisions in any spelling, end in an open or a typed error.
+// ---------------------------------------------------------------------------
+
+mod steps {
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    use super::common::opened;
+    use super::common::stores::{scratch, store_id, Scratch};
+    use super::open;
+    use super::timing;
+    use serde_json::json;
+
+    fn made(name: &str) -> (Scratch, PathBuf) {
+        let dir = scratch(&format!("steps-{name}"));
+        let c = dir.0.join("c");
+        opened::made("intact", &c);
+        opened::setup(&[json!({"bind": "memory.sqlite"})], &c, &store_id());
+        (dir, c)
+    }
+
+    fn set(c: &Path, key: &str, value: &str) {
+        let conn = rusqlite::Connection::open(c.join("memory.sqlite")).expect("open");
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES (?1, ?2) \
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        )
+        .expect("meta");
+    }
+
+    fn get(c: &Path, key: &str) -> Option<String> {
+        let conn = rusqlite::Connection::open(c.join("memory.sqlite")).expect("open");
+        conn.query_row("SELECT value FROM meta WHERE key = ?", [key], |r| r.get(0))
+            .ok()
+    }
+
+    /// Step 6 pending under `schema_steps` = `text`: the open records it
+    /// (the list kept and the entry appended, anything else replaced), or
+    /// refuses with the reference's `RecursionError` and records nothing.
+    fn under(name: &str, text: &str) -> Result<String, String> {
+        let (_d, c) = made(name);
+        set(&c, "schema_revision", "5");
+        set(&c, "schema_steps", text);
+        match open(&c) {
+            Ok(_) => {
+                assert_eq!(get(&c, "schema_revision").as_deref(), Some("6"), "{name}");
+                Ok(get(&c, "schema_steps").expect("recorded"))
+            }
+            Err(e) => {
+                assert_eq!(get(&c, "schema_revision").as_deref(), Some("5"), "{name}");
+                assert_eq!(get(&c, "schema_steps").as_deref(), Some(text), "{name}");
+                Err(e.class().to_owned())
+            }
+        }
+    }
+
+    #[test]
+    fn schema_steps_of_any_shape_never_panics() {
+        for (i, text) in [
+            "",
+            "null",
+            "{}",
+            "{\"step\": 6}",
+            "\"text\"",
+            "[",
+            "[1,",
+            "\u{0}",
+            "\u{feff}[]",
+            "[] []",
+            "NaN",
+            "[NaN, Infinity, -Infinity]",
+            "[1e999999]",
+            "[\"\\ud800\"]",
+            "[\"\\u0000\"]",
+            "[{\"step\": \"6\"}, 7, null, [[]]]",
+            "\u{fffd}\u{10ffff}",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let got = under(&format!("shape-{i}"), text);
+            let recorded = got.unwrap_or_else(|e| panic!("{text:?}: {e}"));
+            assert!(recorded.starts_with('['), "{text:?}: {recorded}");
+            assert!(recorded.ends_with("\"step\": 6}]"), "{text:?}: {recorded}");
+        }
+    }
+
+    #[test]
+    fn schema_steps_of_any_depth_is_a_list_or_a_recursion_error() {
+        for depth in [1usize, 100, 9_997, 9_998, 9_999, 10_000, 100_000, 1_000_000] {
+            for (shape, text) in [
+                (
+                    "lists",
+                    format!("{}{}", "[".repeat(depth), "]".repeat(depth)),
+                ),
+                (
+                    "objects",
+                    format!("[{}0{}]", "{\"a\": ".repeat(depth), "}".repeat(depth)),
+                ),
+            ] {
+                match under(&format!("depth-{shape}-{depth}"), &text) {
+                    Ok(recorded) => {
+                        assert!(depth < 100_000, "{shape} {depth}: read past the limit");
+                        assert!(recorded.ends_with("\"step\": 6}]"), "{shape} {depth}");
+                    }
+                    Err(class) => {
+                        assert!(depth > 1_000, "{shape} {depth}: {class}");
+                        assert_eq!(class, "RecursionError", "{shape} {depth}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn revisions_in_any_spelling_never_panic() {
+        for (i, (revision, writer)) in [
+            ("", "5"),
+            ("x", "5"),
+            ("-1", "5"),
+            ("06", "5"),
+            ("6 ", "5"),
+            ("\u{666}", "5"),
+            ("9999999999", "5"),
+            ("999999999", "5"),
+            ("1e3", "5"),
+            ("0", "0"),
+            ("0", ""),
+            ("0", "x"),
+            ("3", "-5"),
+            ("2", "4.9"),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let (_d, c) = made(&format!("revision-{i}"));
+            set(&c, "schema_revision", revision);
+            set(&c, "min_writer_revision", writer);
+            match open(&c) {
+                Ok(_) => {
+                    let after = get(&c, "schema_revision").expect("revision");
+                    assert!(
+                        after == *revision || after == "6",
+                        "{revision:?}: {after:?}"
+                    );
+                }
+                Err(e) => assert!(!e.class().is_empty(), "{revision:?}/{writer:?}"),
+            }
+            assert!(
+                !c.join("memory.sqlite.restore-lock").exists(),
+                "{revision:?}/{writer:?}: the barrier's lock left behind"
+            );
+        }
+    }
+
+    /// A `schema_steps` list ten times as long takes about ten times as
+    /// long to read, append to and write back: no step's record is
+    /// quadratic in the list.
+    #[test]
+    fn a_long_schema_steps_list_grows_linearly() {
+        let entry = "{\"applied\": \"2001-02-03T07:08:09.101010Z\", \"backup\": null, \
+                     \"by\": \"9.0.0\", \"name\": \"a step\", \"step\": 6}";
+        let size = |n: usize| -> Duration {
+            let (_d, c) = made(&format!("long-{n}"));
+            set(&c, "schema_revision", "5");
+            set(
+                &c,
+                "schema_steps",
+                &format!("[{}]", vec![entry; n].join(", ")),
+            );
+            let took = timing::wall(|| open(&c).expect("open"));
+            let recorded = get(&c, "schema_steps").expect("recorded");
+            assert_eq!(recorded.matches("\"step\": 6").count(), n + 1);
+            took
+        };
+        let mut small = || size(2_000);
+        let mut large = || size(20_000);
+        timing::grows_within(
+            "a long schema_steps list",
+            timing::TENFOLD,
+            &mut small,
+            &mut large,
+        );
+    }
 }
