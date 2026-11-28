@@ -187,6 +187,7 @@ from . import (
     gen_models,
     gen_origin_history,
     gen_origin_cache,
+    gen_origin_capture,
     gen_origin_dates_reads,
     gen_origin_dates_memo,
     gen_origin_history_located,
@@ -449,6 +450,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "origin_history": gen_origin_history.generate,
     "origin_cache": gen_origin_cache.generate,
     "origin_cache_posix": gen_origin_cache.generate_posix,
+    "origin_capture_posix": gen_origin_capture.generate_posix,
     "origin_dates_reads": gen_origin_dates_reads.generate,
     "origin_dates_memo": gen_origin_dates_memo.generate,
     "origin_history_located": gen_origin_history_located.generate,
@@ -1539,6 +1541,9 @@ PLATFORM_GATED = frozenset(
 #: host's git the same way, resolve claimed paths through links, a loop and
 #: the home, and spell them as the host's ``Path`` does
 #: (`gen_origin_pathspecs`).
+#: ``origin_capture_posix`` spells every scripted path as the host's
+#: ``Path`` does, which writes backslashes on Windows, and walks
+#: `posixpath.realpath` over scripted trees (`gen_origin_capture`).
 #: ``store_rotation`` and ``store_rotation_python`` finish key rotations
 #: over links, hard links, mode-000 files and read-only folders
 #: (`gen_store_rotation`).
@@ -1707,6 +1712,7 @@ POSIX_ONLY = frozenset(
         "origin_gitfiles_walk_posix",
         "origin_cache_posix",
         "origin_match_posix",
+        "origin_capture_posix",
         "gitsystem_record",
         "gitsystem_record_python",
         "gitsystem_probe",

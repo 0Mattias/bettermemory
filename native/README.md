@@ -120,6 +120,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `gitconfig::remote_rules` | where git's reader of remotes dies on a variable: `_remote_rule` with its worded reasons, `refname_valid`, `refspec_valid` | `gitconfig_remote_rules.jsonl` |
 | `origin_gitfiles` | units 1 to 3 of `origin_gitfiles.py`: the pure decoders (`_unquote_c_path`, `_quoted_header_path`, `_dequote_named_header`, `_dequote_patch_headers` with `claims.hunk_lines`, `_decode_varint`, `_gitmodules_entries`, `_shortening_refs`), the leaves that read the machine (`machine`: `_read_prefix`, `relative_to_root`, `_spelled_as_git`) and the config facts (`facts`: `_facts_of`, `_rev_parse_dies` and its tables, `_merge_word_dies`, `_git_is_at_least`, `_machine_config_dies`, `_machine_value_dies`, `_config_entries`, `_config_variable_names`, `_hold_directory`, `directories_held`, `_global_attributes_path`) and unit 4 (`root`: `_CONFIG_LIMIT`, `_config_facts` and its memo, `_worktree_config_facts`, `_config_moves_worktree`, `refused_worktree_root`, `first_not_a_directory`) and unit 6 (`attrs`: `attribute_files_signature`, `gitattributes_signature`, `_index_gitmodules` and its memo, `_gitdir_at_root`) and unit 7 (`walk`: `capture_files`, `walk_files_signature`, `located_head`, `files_held`), so the whole module | `origin_gitfiles_leaves.jsonl`, `origin_gitfiles_leaves_python.jsonl`, `origin_gitfiles_machine.jsonl`, `origin_gitfiles_machine_python.jsonl`, `origin_gitfiles_darwin.jsonl`, `origin_gitfiles_facts.jsonl`, `origin_gitfiles_facts_posix.jsonl`, `origin_gitfiles_root_posix.jsonl`, `origin_gitfiles_attrs_posix.jsonl`, `origin_gitfiles_walk_posix.jsonl` |
 | `origin_cache` | the directory signature and bounded capture cache from `origin.py`, with the two clock readings and filesystem inputs supplied by the caller | `origin_cache.jsonl`, `origin_cache_posix.jsonl` |
+| `origin_capture` | unit origin-1 of `origin.py`: `capture`, `_resolved` and `capture_caller` over the reads as a trait (`CaptureReads`, the production binding `Live`), the alternates' registry as a trait (`Registry`), and the process's origin cache (`process_origin_cache`, `clear_origin_cache`) | `origin_capture_posix.jsonl` |
 | `githead` | HEAD and the refs its chain names, from a git directory's files, as `githead.py`'s resolution half reads them: `head_bytes`, `_parse`, `_lookup`, `_packed`, `_resolve`, `head_sha`, `head_ref`, `head_unborn`, `packed_names`, `head_commit` up to the object read; the file system is a trait (`RefFs`: `read`, `lstat_is_dir`) with `StdFs` and `MemFs`; unit githead-1, `githead::discovery`: `stamp`, `find_gitdir`, `gitdir_at`, `locate`, `probed`, `across_filesystems`, `discovery_moved`, `_entry_above`, `_located` and their helpers over `fsdata::Fs`, membership's `Rule`, an `Env` and the owners (`Owners`); unit githead-2, `githead::signature`: `entry_above`, `_stops_at`, `_would_be_git_directory`, `_Undetermined`, `_ref_stamps`, `signature`, and `CtxRefs`, a `RefFs` over a `gitdir::Ctx` | `githead.jsonl`, `githead_posix.jsonl`, `githead_discovery.jsonl`, `githead_signature.jsonl` |
 | `location_probe` | the hook client's namespace probe (`_location_probe.py` 109-187): `_path_state`, `view_path`, `_hostname`, `probe`; unit ntreal, the Windows flavour (`view_path_windows`, `view_path_text`, `probe_windows`) over `fsdata::realpath`'s `FinalPath`, `nt_realpath` and `nt_abspath` (`ntpath.realpath` non-strict with `_readlink_deep` and `_getfinalpathname_nonstrict`, `ntpath.abspath`); the file system is `fsdata`'s `Fs`, the working directory an argument, the host a trait (`Host`: `gethostname`, `strerror` by an errno's name or number) with `StdHost`; `path_gone` and `path_missing` are `gitfile_rule::probe` | `location_probe.jsonl`, `location_probe_python.jsonl`, `location_probe_errno.jsonl`, `ntrealpath_python.jsonl` |
 | `location_caller` | a caller's resolution (`location.py` 1420-1997), unit locstate: the per-process state around a resolution: `process_machine`, `_recorded`, `_clear_machine` (`ProcessMachine`), `_Held`, `_LOCKS`, `_location_lock` (`Locks`, `lock_name`), `_cwd_of`, `_Stand`, `_STANDS`, `_keep_stand`, `_stand_of`, `forget_session`, `_clear_stands` (`Stands`), `_with_file_errors`, `_same_namespace`; every read of the machine a closure | `location_caller_state.jsonl` |
@@ -13877,6 +13878,8 @@ that Unicode too.
 | `origin_gitfiles_walk_kills` (5), `origin_gitfiles_walk_robustness` (3) | none | i |
 | `golden_origin_cache`, `golden_origin_cache_posix` | `origin_cache.jsonl`, `origin_cache_posix.jsonl` | i (repository scenarios on POSIX) |
 | `origin_cache_kills`, `origin_cache_robustness` | none | i |
+| `golden_origin_capture_posix`: `origin_capture_every_row` (POSIX only; `origin_capture_not_posix` records the gap as os) | `origin_capture_posix.jsonl` | i |
+| `origin_capture_kills` (29), `origin_capture_robustness` (10) | none | i |
 | `golden_capture_vocabulary`: `capture_vocabulary_every_case` | `capture_vocabulary.jsonl` | i |
 | `golden_capture_vocabulary`: `capture_vocabulary_python_every_case` | `capture_vocabulary_python.jsonl` | ii (Python) |
 | `capture_vocabulary_robustness` (5) | none | i |
@@ -19820,6 +19823,258 @@ moves and changes to machine configuration, repository configuration, legacy
 remotes, and competing ref names. The simulated filesystem tests also
 exercise a long macOS kernel path and Windows discovery.
 
+## Origin capture (`origin.py`)
+
+`origin_capture` is unit origin-1 of `src/bettermemory/origin.py` (lines
+read at 4b649982): `capture` (120-268), `_resolved` (271-289) and
+`capture_caller` (292-304), with the process's origin cache
+(`_ORIGIN_CACHE`, `_ORIGIN_CACHE_LOCK`, `_clear_origin_cache` and
+`_remember`, 445-462) wired to `origin_cache::OriginCache`, and the
+count `_UNANSWERED` (465-474) read through the runner. The probes
+are `origin_git`'s, the signature, the cache type and the hit test
+`origin_cache`'s, the alternates' registry `origin_match`'s and the
+declaration `identity`'s; this unit orders them as `capture` does.
+
+| function | reference lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `capture` | 120-268 | the declaration, the two clocks, the signature, the three probes, the could-not-run count, the cache, the registry | built: `origin_capture::capture` |
+| `_resolved` | 271-289 | `os.getcwd` (through `Path.cwd`), `os.path.realpath`, the host's `Path` | built: `origin_capture::resolved` |
+| `capture_caller` | 292-304 | what `capture` needs | built: `origin_capture::capture_caller` |
+| `_ORIGIN_CACHE`, `_ORIGIN_CACHE_LOCK`, `_clear_origin_cache`, `_remember` | 445-462 | none | built: `process_origin_cache`, `clear_origin_cache` (registered with `caches` as `origin._clear_origin_cache`), `OriginCache::remember` under the lock |
+
+### Origin capture (`origin_capture`, unit origin-1)
+
+**Outputs and their tiers.**
+
+- T1: the five stored fields of the returned origin (`cwd`, `repo`,
+  `branch`, `worktree_root`, `source`). They go into every write's
+  `origin_json` (the handlers' `capture_origin`) and the Stop audit's
+  event rows (`hook.py` 255, through `capture_caller`). Each is the
+  reference's text, code point for code point.
+- T2: the same origin as `memory_show` and `memory_write` render it, and
+  what the auto-scope filter of search and recall reads (`repo`,
+  `worktree_root`); the alternates registered decide `repos_match`.
+- T3: the three private fields (`repo_url_alternates`,
+  `git_indeterminate`, `git_refusal`), the cache's hit and keep, the
+  probes run and their order. No answer differs between a hit and a
+  miss, field for field.
+
+**What each function reproduces.**
+
+- `capture(cwd, source, reads, cache, matcher)`: `cwd` is `str(cwd)`,
+  None standing for the reference's `cwd is None`. Without a `cwd` the
+  declaration is read first; a declaration replaces both the directory
+  and the source (a passed source is dropped); with none and no source,
+  the source is `process-cwd`. An explicit `cwd` asks no declaration and
+  keeps the caller's source, None included. An unresolved directory
+  answers `Origin(source=source)` with every other field None and the
+  private state at its defaults, before any clock, signature or probe is
+  read. Then the monotonic and the wall clock, in that order; then the
+  entry, looked up under the lock and copied out; then the signature
+  with `reuse` true exactly when there is no entry (the order of
+  `origin.py` 194-196, ENG-207). A hit is `OriginEntry::matches` (at
+  least zero and under 600 seconds on both clocks, an equal signature):
+  the root, indeterminate flag, repository and branch of the cached
+  origin and the entry's alternates, no refusal, nothing kept, so a hit
+  never moves the entry's clocks. A miss reads the count, then
+  `probe_worktree_root`; only where it answered a root that is not
+  indeterminate, the remote (its unread flag joining the indeterminate
+  flag) and then the branch, the branch asked whatever the remote
+  answered. It is kept where it is not indeterminate, the count did not
+  move, and a second signature, read with `reuse` false, equals the
+  first; each test is read only where the one before held. The origin's
+  `cwd` is the resolved text and its source this call's, on a hit too.
+  Where it has a repository, its alternates are registered and carried
+  (`repo_url_alternates`), on a hit as on a miss. A kept capture is
+  remembered with a full copy of the origin, private fields included
+  (`model_copy`), and the clocks read at its start.
+- `resolved(cwd, reads)`: the text of `cwd`, else `str(Path.cwd())`
+  (`os.getcwd` spelled as the host's `Path` spells it); a NUL anywhere
+  in it is None before `realpath` is asked (ENG-277); else
+  `str(Path(os.path.realpath(path)))`. An OSError of either read (a
+  deleted process directory) or a ValueError (an unencodable path) is
+  None. The spelling is `verify_anchoring::attest::pure_text` under the
+  reads' flavour: on POSIX repeated separators and `.` segments go, a
+  trailing separator goes, and exactly two leading slashes stay two.
+- `capture_caller(cwd, ...)`: `capture()` without a `cwd`, else the
+  capture of `cwd` with the source `process-cwd`.
+- `process_origin_cache()` is the process's cache, a static
+  `LazyLock<Mutex<OriginCache>>` beside `origin_match::process_matcher`,
+  registered with `caches` on first use; `clear_origin_cache()` empties
+  it.
+
+**The reads.** `CaptureReads` has one method per read the reference
+makes: `declaration`, `process_cwd`, `realpath`, `flavour`, `monotonic`,
+`wall`, `signature`, `unanswered`, `probe_worktree_root`,
+`remote_url_and_alternates` and `branch`. Paths reach it as text (the
+`str` of the reference's `Path`). `Registry` takes the registration;
+`OriginMatcher` implements it with `register_caller_alternates`. `Live`
+is the production binding: `identity::workspace_declaration` over the
+published caller, an environment lookup and a `config::Fs`; `os.getcwd`
+as a function (`std_getcwd`); `host_realpath`, CPython 3.13.13's
+`posixpath.realpath` walk of a `str` (each candidate encoded with
+`os.fsencode` only for its `lstat` and `readlink`, the given text of
+every component that is no link kept, a link's target decoded as
+`os.fsdecode` decodes it, the links seen keyed by their text; a relative
+path read against `os.getcwd`; None where an `lstat` raises
+UnicodeEncodeError or ValueError, or `getcwd` raises); the clocks as
+functions (`std_monotonic`, seconds since the process first read it, and
+`std_wall`); `origin_cache::capture_signature` over discovery, the
+host's owners and the stamped config reads; and one `OriginRunner` for
+the probes and its `unanswered` count. A resolved path is encoded with
+the host's `os.fsencode` for the runner and the signature.
+
+**Decisions.**
+
+- The cache is held for the lookup and for the remember only, never
+  across a read: the reference reads the dict without its lock and
+  takes the lock to store. A poisoned lock is taken as it stands
+  (`PoisonError::into_inner`): neither the lookup nor the remember can
+  panic, so the cache is whole whatever panicked elsewhere.
+- The registry is a trait, not `&OriginMatcher`: the golden test logs
+  each registration beside the reads, which shows a hit registering, and
+  `origin_match.rs` is not edited.
+- An error of a read propagates as the reference's raise does: the
+  declaration's RuntimeError (no home), a probe's error
+  (`origin_git::Error`) and the signature's (`SignatureError`), each
+  before anything is kept or registered. `Error::NotPorted` is a read
+  this build does not have: the Windows flavour's `realpath`, and a path
+  `pure_text` cannot spell. A declared path holding a lone surrogate (a
+  `BETTERMEMORY_WORKSPACE` of non-UTF-8 bytes) is
+  `identity::workspace_declaration`'s decline, a `Raised` of class
+  `NotPorted` that reaches the caller as `Error::Declaration` (below,
+  under Gaps).
+- `host_realpath` walks the text, not the bytes. `fsdata::realpath`
+  walks `os.fsencode(path)`: decoding its answer turns a name spelled by
+  the escapes of valid UTF-8 (`/w/\udcc3\udca9`) into the decoded name
+  (`/w/é`) where the reference keeps the given text, and it keys the
+  links it saw by bytes where the reference keys them by text, so a loop
+  entered through such a spelling stops at another link in the reference
+  (row "realpath keys the links it saw by their text"). Over a text that
+  `os.fsdecode(os.fsencode(text))` gives back unchanged the two walks
+  agree, which `origin_capture_robustness` checks over random trees. The
+  walk is the one `verify_candidates::keys` writes for its absolute
+  paths, with a relative path read against `os.getcwd` and both
+  spellings kept in step, each name encoded once.
+  The walk is 3.13.13's, which 3.14 shares. CPython 3.11 and 3.12 walk
+  recursively and stop at a link loop, answering the rest of the path
+  unresolved through `abspath` (`/w/loop/../l`, `l` a link to `/w/v`,
+  answers `/w/l` there and `/w/v` here), so for a given or declared cwd
+  that runs on past a loop the reference's answer follows its release;
+  no golden row runs on past one.
+- No regular expression: the unit matches no pattern.
+
+**Windows.** `fsdata`'s Windows flavour does not port `realpath`
+(Linear ENG-124), so `host_realpath` declines there with
+`Error::NotPorted`, and a capture of any directory declines where the
+reference on Windows answers. The NUL guard answers before any read
+under either flavour. `origin_capture_not_posix` records both, with a
+resolved path spelled by `PureWindowsPath`, and the fixture's gap as
+class os.
+
+**Fixtures.** `gen_origin_capture.generate_posix` writes
+`origin_capture_posix.jsonl` (POSIX only: every path is spelled as the
+host's `Path` spells it; 57 rows, 30 KB). Nothing runs: the declaration,
+`Path.cwd`, `os.path.realpath`, both clocks, `_capture_signature`, the
+three probes and `_UNANSWERED.count` answer as each step says and log
+each read with its arguments. A step with a tree runs the real
+`posixpath.realpath` over that tree instead, `os.lstat`, `os.readlink`
+and `os.getcwd` scripted (each argument encoded by `os.fsencode` as the
+real calls encode it); the trees hold no loop a walk would `lstat`
+through, so 3.11, 3.12, 3.13 and 3.14 answer each alike. The cache is
+the real `_ORIGIN_CACHE`, cleared before each row, and
+`_register_caller_alternates` the real one over an empty registry, its
+calls logged. A row is a sequence of captures over one cache; each step
+records the calls in order, the origin (its five fields and three
+private ones) or the class raised, and the cache's change (each entry
+remembered, with its clocks as `repr`, alternates, signature token and
+origin, and each key evicted). The rows: a declaration with and without
+a passed source; no declaration with and without one; an explicit cwd
+with and without one, and beside a declaration; a NUL in an explicit, a
+declared and a process cwd; `realpath` raising OSError and ValueError; a
+deleted process cwd; the declaration raising; `realpath`'s and the
+process cwd's answers spelled by `Path` (`/w//a/./b/`, `//w/a`,
+`///w/a/`, an empty cwd); a relative declaration; a miss kept then a
+hit; two directories; the declared directory as the key; a hit taking
+this call's source; a hit never refreshing its entry; a hit at once, at
+599.9 seconds and a miss at 600 on each clock; each clock gone back; a
+changed signature; the second signature differing; no repository, kept;
+a refused root and a missing directory, never kept, with no remote or
+branch asked; an unread remote; a remote's alternates registered on a
+miss and a hit; a remote without alternates; the root, remote and branch
+probes each leaving the count moved; a probe and the signature raising;
+a surrogate-escaped cwd (ENG-267's case as the reference at 4b649982
+answers it); `realpath` over trees: a name spelled by the escapes of
+valid UTF-8 keeping its text where the tree has the folder and where it
+has none (and the decoded spelling a key of its own), a link's target
+that is no UTF-8, a link named through its escapes, a loop entered
+through them (the links seen keyed by text), a relative path in the
+process cwd and one above it, a relative path in a deleted directory, an
+unencodable name, a parent after a link, a relative link and a file on
+the way; both forms of `capture_caller`; and the cap: 257 directories,
+then a hit that does not save its entry from eviction, and two misses
+evicting in insertion order.
+
+**Tests.** `golden_origin_capture_posix` runs every row through scripted
+reads that log as the generator's do, a tree step through
+`host_realpath` over a `MemFs` of that tree, with a registry logging
+beside them, and checks the calls, the origin and, after each step, the
+cache under every key the row named so far (each step's cwd, the
+declared and process directories, every path a read was asked, the
+origin's cwd), so an entry kept where the reference keeps none fails.
+`origin_capture_kills` (29) holds the faults a plausible port has: the
+signature read before the entry (a reads that keeps an entry while the
+signature is read), a passed source kept under a declaration, an
+explicit cwd's missing source replaced, a hit refreshing its entry, a
+hit not registering, the remote asked for an indeterminate root, the
+second signature read where the count moved, an unread remote kept, an
+entry of 600 seconds or a clock gone back taken as a hit, the cache held
+across a read (every read checks the lock is free), the private fields
+lost in the kept copy, a hit taking the cached source, eviction by use,
+the NUL guard, the spelling of a resolved path, a capture with no root
+kept while indeterminate or unanswered, the process cache (registered
+with `caches` as `origin._clear_origin_cache`, emptied by
+`caches::clear_all` and by `clear_origin_cache`, whole and answering
+after a thread panicked holding its lock), and `host_realpath` over
+trees in memory (an escaped name's text, a link through its escapes,
+links keyed by text, a target decoded by `os.fsdecode`, a relative path
+against `getcwd`, an unencodable name and a NUL, parents and files on
+the way, a link gone before its `readlink`, `str.rindex`'s ValueError,
+the Windows flavour's decline).
+`origin_capture_robustness` (10): ten thousand captures over 300
+directories hold exactly the cap; a thousand and ten thousand captures
+grow within `TENFOLD`; a path of 100,000 code points with lone
+surrogates and one of 200,000 separators; clocks at NaN, the infinities,
+`f64::MAX` and minus zero; `host_realpath` against `fsdata::realpath`
+over 3,000 random trees, on every text that round-trips; and on unix
+`Live` over folders in the system's temporary directory, git's discovery
+bounded by `GIT_CEILING_DIRECTORIES` at the folder's parent: a folder
+that is no repository (the git on PATH says so, the capture is kept, and
+a second capture is a hit that runs no git), a declared `<dir>//sub/`
+spelled by `PosixPath`, a declared path holding a lone surrogate
+declining, a name spelled by its escapes over the host's file system,
+and `Live::signature` in a repository made by `git init` reusing a
+machine config read under `FRESH_SECONDS` before the clock's time and
+reading one marked earlier again.
+
+### Stated differences
+
+None: where this unit answers, it answers as the reference. It declines
+on one input it passes on (below).
+
+**Gaps.** A declared path holding a lone surrogate, a
+`BETTERMEMORY_WORKSPACE` of bytes that are no UTF-8 or a published
+caller's workspace holding one (ENG-267's case by the declared route,
+filed as Linear ENG-436), answers `Err(Error::Declaration)` with class `NotPorted`
+(`identity::workspace_declaration`, not this unit's code), where the
+reference captures it: `Origin(cwd='/w/caf\udce9', source='env', ...)`.
+Test: `origin_capture_robustness::live::a_declared_workspace_holding_a_lone_surrogate_declines`.
+
+**Left for later units.** The handlers' `capture_origin`, recall's and
+the hooks' `capture_caller` calls bind `Live` to the request's
+published caller and the process's runner; `resolve_repo_pathspecs` and
+`commit_patch_stream` are lane originspecs'.
+
 ## The repository files origin reads in-process (`origin_gitfiles.py`)
 
 `origin_gitfiles` ports `src/bettermemory/origin_gitfiles.py` (1,553
@@ -24281,7 +24536,7 @@ built elsewhere (`origin_git`, `origin_match`, `origin_cache`) or left:
 | origin-3b | the walk memo (its comment, `_WALK_MEMO_CAP` to `_keep_timed_out_walk`, 1223-1336), `commits_since_anchor` (1342-1484), `_held_anchor` (1487-1504) | the walk of 3a, `walk_files_signature`, `directories_held`, the monotonic clock through `origin_reach::Reads` | built: `origin_reach::walk` |
 | origin-4 | `resolve_repo_pathspecs` (1591-1686) | 3a's `repo_toplevel`, `relative_to_root` | built: `origin_pathspecs` ("Claim pathspecs and the patch stream") |
 | origin-5 | `MAX_PATCH_STREAM_COMMITS`, `commit_patch_stream` (1689-1860) | git, `_dequote_patch_headers` | built: `origin_pathspecs` |
-| origin-1 | `capture`, `_resolved`, `capture_caller` and their cache wiring (120-500) | every probe above, the cache of `origin_cache` | not built |
+| origin-1 | `capture`, `_resolved`, `capture_caller` and their cache wiring (120-500) | every probe above, the cache of `origin_cache` | built: `origin_capture` |
 
 **What each function reproduces.** Each takes the runner (`_git` is
 `OriginRunner::output`, `_git_result` is `result`, `_agreed` is `agreed`)
@@ -24537,8 +24792,7 @@ and no walk given up; row "root lookup timed out".
 **Left for later units.** Binding `verify_basis`'s `commits_since_anchor`
 seam, the response pass's walk closure and `health_stats` to this
 function, with the process's memo, is their units'. `resolve_repo_pathspecs`
-(origin-4), `commit_patch_stream` (origin-5) and `capture` (origin-1) are
-not built.
+(origin-4) and `commit_patch_stream` (origin-5) are not built.
 
 **Fixtures.** `gen_origin_reach.generate_walk` writes
 `origin_reach_walk.jsonl` (not gated, 47 KB): a header with the step
@@ -33305,13 +33559,16 @@ What the reference has and this build does not, by area:
   modes before a refusal of a store whose journal mode is not WAL (the
   writing open decides before any pragma, so such a store refused keeps
   its rollback journal and its modes).
-- Checkout capture still requires the orchestration in `origin.py`;
-  `origin_match` holds its caller matching, `origin_git` its Git probes and
-  `origin_cache` its signature and cache, `origin_reach` the root, head
-  and reachable-walk reads (origin-3a), `origin_reach::walk` the walk
-  since an anchor with its memo (origin-3b) and `origin_pathspecs` the
-  claim pathspecs and the patch stream (origin-4 and origin-5), while
-  registration and lookup wiring stay with the capture's consumers.
+- Checkout capture's orchestration in `origin.py` (`capture`,
+  `_resolved`, `capture_caller` and their cache wiring, origin-1) is built
+  in `origin_capture`, over `origin_match`'s caller matching, `origin_git`'s
+  Git probes, `origin_cache`'s signature and cache, `origin_reach`'s root,
+  head and reachable-walk reads (origin-3a), `origin_reach::walk`'s walk
+  since an anchor with its memo (origin-3b) and `origin_pathspecs`' claim
+  pathspecs and patch stream (origin-4 and origin-5). Binding its `Live`
+  reads is left: in the handlers' `capture_origin` and in recall's and the
+  hooks' `capture_caller`, while registration and lookup wiring stay with
+  the capture's consumers.
   Other work remains in `location.py` past its view continuity, the
   capture's filesystem leaves and its capture signature and cache
   (`continuity`, `view_state`, their helpers and unit 1's leaves in

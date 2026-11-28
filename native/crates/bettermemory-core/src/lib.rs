@@ -88,6 +88,10 @@
 //!   `head_sha`), `commit_reachable`, the reachable walk
 //!   (`_walk_reachable`) and (`origin_reach::walk`) its process-wide memo,
 //!   `commits_since_anchor` and `_held_anchor`;
+//! - [`origin_capture`]: unit origin-1 of `origin.py`: `capture`,
+//!   `_resolved` and `capture_caller`, the caller's origin answered from
+//!   the process's origin cache or the three git probes, with the reads a
+//!   trait and their production binding (`Live`);
 //! - [`origin_model`]: `Origin` as a caller captures it, the stored part
 //!   with the private capture state beside it;
 //! - [`origin_dates`]: the author dates a drift count is read off, its
@@ -622,6 +626,7 @@ pub mod mirror_format;
 pub mod models_text;
 pub mod native_text;
 pub mod origin_cache;
+pub mod origin_capture;
 pub mod origin_dates;
 pub mod origin_git;
 pub mod origin_gitfiles;
