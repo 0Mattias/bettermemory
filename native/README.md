@@ -26,7 +26,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `health_summary` | `health_summary.py` whole: `section_names`, `health_summary` (with `_empty`, `_attention`), `health_section`, `SUMMARY_IDS`, `HEADLINE_KEYS` | `health_summary.jsonl` |
 | `health_model` | units health_model-1 and health_model-2 of `health_model.py`: `_ENDORSEMENT_GRACE_DAYS`, `_freshest_touch_ts`, `_has_unresolved_contradiction`, `_is_dead_weight`, `is_hook_telemetry_event`, `applied_tier`, `endorsement_tier`, `TelemetryCoverage`, `_HOOKLESS_REASON`, `MemoryStats`, `MarkerStats`, `ScopeHealth`, `ActorSlice` (each `to_dict`), `explicit_ratio`, `_iso`; `round(x, 3)` through `search::num::round_digits`; unit 2 (`health_model::debt`): `ActorSlices`, `VerificationDebt`, `CommitDriftRow`, `CommitDriftDebt`, `CrossRepoDriftGroup`, `CrossRepoDrift`, `ColdEndorsementMemories`, `SilentMissStats`, `RecentSilentMiss` (each `to_dict`), `clamp_ratio_threshold`, `weakly_endorsed`, `_is_weakly_endorsed`, `unread_fields`, `_unread_dict` and the six caps; unit 3 (`health_model::report`): `Recommendation`, `ProvenanceRow`, `ProvenanceDebt`, `HealthReport` (each `to_dict`), `EpisodeVolume.to_dict` (`episode_volume_dict`), `RECOMMENDATION_KINDS` and the three caps | `health_model.jsonl`, `health_model_debt.jsonl`, `health_model_report.jsonl` |
 | `eval_model` | unit eval_model-1 of `eval_model.py`: `DEFAULT_SINCE_SPEC`, `DEFAULT_ENDORSEMENT_MIN_RETRIEVALS`, `DEFAULT_SILENT_MISS_LIMIT`, `_WILSON_Z`, `_SINCE_PATTERN` (on the engine), `_SINCE_UNIT_TO_SECONDS`, `_EARLIEST_START`, `EARLIER_RULES`, `RateCI` (`from_counts`, `to_dict`), `_wilson_interval`, `ColdEndorsementMemoriesRow` (`endorsement_ratio`, `to_dict`), `SilentMissCandidate`, `parse_since`, `parse_timestamp_utc`, `parse_window_bound` (`now` an argument), `resolve_window`, `_show_in_window`, `_canonical_top_hit_id`, `_silent_miss_from_event`; unit 2 (`eval_model::rules`): `ThresholdRule`, the rules v1 to v4 and w1, w2, `THRESHOLD_RULES`, `WIDENING_RULES`, `ThresholdSweepRow`, `_ReplayableAudits`, `_collect_replayable_audits`, `_probe_query_display`, `WideningFlaggedTurn`, `WideningMemoryRollup`, `WideningRuleDetail` (each `to_dict`); `_package_version` is the caller's argument; unit 1b (`eval_model::split`): `_with_rule_split` (`with_rule_split`), `surface_rule_split` with its `group_of` and `membership_delta` (`MembershipDelta`); unit 3 (`eval_model::tools`): `_TOOL_EVENT_KIND_TO_TOOL` (with `tool_of_kind`), `TOOLS_WITHOUT_TELEMETRY`, `_KNOWN_SIDE_EFFECT_KINDS`, `_IN_SESSION_SIDE_EFFECT_KINDS` (each with its membership test), `ToolUsageRow` (`to_dict`) | `eval_model.jsonl`, `eval_model_python.jsonl`, `eval_model_rules.jsonl`, `eval_model_split.jsonl`, `eval_model_tools.jsonl` |
-| `eval` | unit 1 of `eval.py`: `EvalReport` (the reference's fields and defaults, `NO_RATE`) and its `to_dict` | `eval_render.jsonl`, `eval_render_unicode.jsonl` |
+| `eval` | unit 1 of `eval.py`: `EvalReport` (the reference's fields and defaults, `NO_RATE`) and its `to_dict`; unit eval-1: `compute_eval` (`EvalOptions`), `_eval_report` (`eval_report`, with `whole_seconds`); unit eval-2a (`eval::sweep`): `ThresholdSweepReport` (`to_dict`), `_buffer_sweep_misses` (`SweepBuffer`, `SweepMiss`), `_resolve_sweep_buffer`, `_sweep_rows`, `compute_threshold_sweep` | `eval_render.jsonl`, `eval_render_unicode.jsonl`, `eval.jsonl`, `eval_unicode.jsonl` |
 | `eval_render` | unit eval_render-1 of `eval_render.py` (lines 49-384): `render_text`, `_text`, `_review_text_lines`, `_rate_from_dict`, `_SURFACE_RATES`, `_surface_text_lines`, `_rule_split_text_lines`, `_format_rate`, `_bar`, `_truncate`, `_humanize_seconds`, `_short_ts` | `eval_render.jsonl`, `eval_render_unicode.jsonl` |
 | `eval_rates` | `eval_rates.py` whole (unit eval_rates-1): `_EvalWalk` (`EvalWalk`, with `Counts`), `_AuditTally` (`AuditTally`, with `ModelCounts`), `_count_search`, `_count_use`, `_walk_eval_events`, `_resolve_audit_telemetry`, `_cold_endorsement_rows` (`ColdRows`); the scope test is the caller's callback | `eval_rates.jsonl`, `eval_rates_unicode.jsonl` |
 | `health_roots` | `health_roots.py` 21-73: `EstateProgress` (`ordered`, `attempt`), `_LAST_CHECKED_CAP`; `progress_for_store` is the open Store's own `EstateProgress` | `health_roots.jsonl` |
@@ -5050,7 +5050,9 @@ split; a negative `cold_endorsement_memories_total` with no rows prints
 the bucket's header with that total and no rows.
 
 Left for later: units eval_render-1b, eval_render-2 and eval_render-3
-as mapped above, and unit eval-1 (`compute_eval`, `_eval_report`).
+as mapped above. Unit eval-1 (`compute_eval`, `_eval_report`) and the
+sweep's `ThresholdSweepReport` are built: "The eval report and the
+threshold sweep (`eval.py`)".
 
 ## The eval walk and its counts (`eval_rates.py`)
 
@@ -5173,8 +5175,214 @@ raises TypeError whatever its ids; a naive window bound raises only once
 an event's stamp parses and the earlier comparison holds;
 `events_in_window` counts markers and rows the walk never reads.
 
-Left for later: unit eval-1 (`compute_eval` and `_eval_report`, which
-call these and build the `EvalReport`).
+Unit eval-1 (`compute_eval` and `_eval_report`, which call these and
+build the `EvalReport`) is built: "The eval report and the threshold
+sweep (`eval.py`)" below.
+
+## The eval report and the threshold sweep (`eval.py`)
+
+`eval.py` (1,589 lines) holds the eval family's report classes and the
+computations that fill them; its siblings hold the model (`eval_model`),
+the walk (`eval_rates`) and the renderers (`eval_render`). Unit 1
+(`EvalReport` and its `to_dict`) was built with the renderers. Units
+eval-1 and eval-2a are built here: `compute_eval` and `_eval_report` in
+`src/eval.rs`, the threshold sweep in `src/eval/sweep.rs` (a child module
+re-exported from `eval`), 530 lines of Rust with comments (238 added to
+`src/eval.rs`, 292 in `src/eval/sweep.rs`). Nothing here
+asks the machine: the records, the events, `now` (the reference's
+`datetime.now(timezone.utc)` default is the caller's), the window, the
+tombstones and the rules are arguments.
+
+| function | reference lines | needs | unit, status |
+| --- | --- | --- | --- |
+| `EvalReport` (`to_dict`) | 138-321 | `RateCI`, the row types, `HOOKLESS_REASON` | 1, built |
+| `_eval_report` | 329-396 | `compute_review_report`, `compute_surface_report`, `_with_rule_split`, `RateCI.from_counts` | eval-1, built (`eval_report`) |
+| `compute_eval` | 399-530 | `resolve_window`, `_walk_eval_events`, `_resolve_audit_telemetry`, `clamp_ratio_threshold`, `_cold_endorsement_rows`; the clock | eval-1, built, the clock an argument |
+| `ThresholdSweepReport` (`to_dict`) | 533-579 | `ThresholdSweepRow` | eval-2a, built |
+| `_buffer_sweep_misses` | 582-673 | `_parse_ts` | eval-2a, built |
+| `_resolve_sweep_buffer` | 674-696 | | eval-2a, built |
+| `_sweep_rows` | 697-741 | `ThresholdRule`, `ThresholdSweepRow` | eval-2a, built |
+| `compute_threshold_sweep` | 742-834 | `THRESHOLD_RULES`; the clock | eval-2a, built, the clock an argument |
+| `WideningPreviewReport` through `compute_widening_detail` | 837-1228 | `_collect_replayable_audits`, `WIDENING_RULES`, the widening detail types | eval-2b |
+| `ADMIN_RECORDED_EVENT_KINDS` through `compute_report` | 1231-1589 | the tool-usage tables, `ToolUsageRow`, the package version (an argument) | eval-3 |
+
+Outputs and their tiers. The `EvalReport` `compute_eval` returns and the
+`ThresholdSweepReport` `compute_threshold_sweep` returns are T3: only
+`cli/eval.py` reads them, to print them as text or as `json.dumps` of
+`to_dict`; no MCP tool, hook or HTTP answer carries them, and
+`cli_surface` pins no eval run. Nothing is written (T1: none) and the
+model sees none of it (T2: none). Each is compared whole: its `to_dict`
+and the SHA-256 of its `json.dumps` text, which pins the key order and
+the spelling of every float.
+
+**Unit eval-1, built.** `compute_eval(memories, events, now, options)`
+takes the records as any iterable of `records::Memory`, the log as a
+slice of `PyValue`s, and `EvalOptions` for the keyword arguments with the
+reference's defaults (no window, no scope, a floor of
+`DEFAULT_ENDORSEMENT_MIN_RETRIEVALS`, a limit of
+`DEFAULT_SILENT_MISS_LIMIT`, no tombstones, a ratio of 0.0); a bound is
+`eval_model::Bound`, a span in microseconds (a `timedelta`) or an
+absolute datetime. In the reference's order: the window from
+`resolve_window` (OverflowError out of the calendar); `by_id`, a later
+record of an id replacing an earlier one as a dict comprehension does;
+the scope test, which passes every id without a scope and with one only
+an id of `by_id` whose scopes hold it (an id the store lacks, tombstoned
+or made up, fails); the walk, the audit tally (no tombstones for None or
+an empty set), the floor `max(1, n)`, the ratio threshold through
+`clamp_ratio_threshold` (NaN and below 0 read 0.0, above 1 reads 1.0), the
+cold rows, and `eval_report`.
+
+`eval_report` (`_eval_report`) computes `window_seconds` first: None
+without a cutoff, else `int(((window_end or now) - cutoff)
+.total_seconds())`. The difference of two aware datetimes is of their
+instants, of two naive ones of their fields, and a naive one against an
+aware one is TypeError. `whole_seconds` reads `total_seconds` as CPython
+does, the span's microseconds divided by 10**6 as two ints divide
+(correctly rounded), and `int` truncates toward zero: so -1.5 seconds is
+-1, and past 2**53 microseconds the quotient rounds (a span one
+microsecond short of 283,980,988,800 seconds reads as that). Floor
+division and a float of the microseconds each answer otherwise on some
+spans (`eval_kills`). Then the review section, `compute_review_report`
+over the walk's review rows in `[cutoff, window_end)` as of `now`, as its
+`to_dict`, and the surfaces section, `compute_surface_report` over the
+walk's surface rows in the same window with `with_rule_split`; then the
+fields, `by_model` as each bucket's `pairs`, and the three rates:
+`memory_helped_rate` from the excerpt-bearing endorsements over the
+retrieval occurrences, `endorsement_rate` from the explicit applies over
+all applies, `silent_miss_rate` from the misses over the audited turns.
+The rows the sections read are cloned from the log (both take a slice of
+values, and `PyValue`'s clone is iterative).
+
+`review_counters` reads a naive datetime as UTC where the reference
+raises TypeError on the first comparison, and leaves its caller to
+answer that case; `review_section` here does. Every row stamp is aware,
+and once the walk and `window_seconds` have not raised, a naive bound can
+only meet rows without a readable stamp, so only `now` is left to meet an
+aware value, in two places: `build_chains` asks `deadline <= now` of each
+chain left unanswered (after the horizon `end + ANSWER_WINDOW`, whose
+OverflowError comes first, and the rows' own errors), and
+`judged_through` asks `min(now, end + ANSWER_WINDOW)` last. So a naive
+`now` is TypeError when a chain is left unanswered, or when `until` is
+set and is aware; an aware `now` with a naive `until` is TypeError there
+too. With a naive `now`, the chains are linked first
+(`review_counters::link_chains`) and the first one left unanswered
+decides, as the reference's loop does: OverflowError when its deadline
+leaves the calendar, else TypeError. No caller passes a naive `now`.
+
+Errors are `EvalRatesError`, the class of the exception the reference
+raises: TypeError for a naive datetime met by an aware one (through
+`PyError`), OverflowError from the window, the sweep's cutoff and the
+review section (its horizon, an answer window or a filing's week past
+year 9999, a score past the float range), through `EvalModelError` and
+`CountersError`.
+
+**Unit eval-2a, built.** `compute_threshold_sweep(events, rules, since,
+now)` takes `rules` as the reference's dict, `(name, ThresholdRule)`
+pairs in insertion order with distinct names, None or an empty slice
+meaning `THRESHOLD_RULES` (the reference's `rules or THRESHOLD_RULES`);
+`since` as a span in microseconds. The cutoff `now - since` comes first,
+OverflowError out of the calendar before any event is read (a span past
+`i64` microseconds leaves the calendar from any `now`); then:
+
+- `buffer_sweep_misses` (`_buffer_sweep_misses`): a value that is not a
+  dict is skipped before it is counted; every dict is scanned, and is in
+  the window without a cutoff, else when its `ts` reads and is not
+  before the cutoff (a naive cutoff, from a naive `now`, is TypeError at
+  the first readable stamp). A `silent_miss_cutoff` keeps the latest
+  readable `cutoff_ts`, replaced only by a strictly later one (the same
+  instant at another offset keeps the first), and is never buffered,
+  whatever its own stamp or the window. Only `search_miss` rows go on:
+  under a cutoff one whose stamp is unreadable or before it is dropped;
+  `top_hits` not a list gives a legacy row when `top_hit_ids` is a list
+  and nothing otherwise; a first or second hit that is not a dict gives a
+  legacy row (a third is not read); else the row keeps its hits and its
+  `recent_retrieval_count`, an `int` that is not a `bool` as its decimal
+  text of any size, else 0.
+- `resolve_sweep_buffer` (`_resolve_sweep_buffer`): under the latest
+  cutoff a row stamped before it or unreadable is dropped, legacy rows
+  too; a row stamped at it stays; the rest split into the replayable rows,
+  in order, and the legacy count.
+- `sweep_rows` (`_sweep_rows`): v1's count from the rule under the name
+  `v1_top1_high` (whatever its check), 0 without one; per rule in order
+  its count, `delta_from_v1`, and `delta_pct` as `would_flag / v1_count`
+  divided as two ints divide, None when v1 flags nothing; sorted with
+  `v1_top1_high` first, then by count descending, then by name in code
+  point order. A rule's check that raises ends the sweep with its error.
+- `ThresholdSweepReport` with `to_dict` in the reference's key order;
+  `window_seconds` is `whole_seconds(since)`, `v1_drift` the replayable
+  count less v1's.
+
+The two invalidation markers apply asymmetrically, as the reference
+documents: `silent_miss_cutoff` retracts what it covers from the replay
+and the legacy count alike, wherever the marker sits, while `miss_ack` is
+not read at all, since an acknowledged miss is the false positive a
+stricter rule is judged against.
+
+Patterns: none. The units match no regular expression.
+
+Fixtures: `tests/contract/gen_eval.py` writes `eval.jsonl` (not gated:
+ASCII scopes, bodies, excerpts and ids, and stamps every release from
+3.11 reads alike, none with an offset of seconds or a fraction; 80 rows
+and the draws, 70 KB) and `eval_unicode.jsonl` (`UNICODE_GATED`, mirrored
+in `gates_of`: excerpts whose `str.strip` meets whitespace past ASCII,
+bodies whose summary line strips it, a scope, a model and a rule past
+ASCII; 4 rows, 8 KB). The header holds the record table, the logs rows
+share by name and the reports rows are written against: no log's
+report, the full log's under the cases' defaults, and the sweep of no
+log. An `eval` row is a log, `now`, the bounds, the scope, the floor, the
+limit, the ratio (its `repr`), the tombstones and the records it passes,
+and its answer: the exception's class, or its `to_dict` as its
+difference from the header's base (a rule the generator writes once and
+the test applies the same way) with the SHA-256 of its `json.dumps`
+text. A `sweep` row is a log, `now`, the span and the rules by registry
+name, answered the same way against the sweep of no log. Cases: no window, since
+and until as spans and datetimes, a window ending before it starts,
+`window_seconds` truncated and past 2**53 microseconds, scopes (none, one
+no record has, records of one id in both orders, no records), floors 0,
+-5, 2 and 30, ratios -1.0, 0.5, 2.0, NaN, inf and -0.0, no hook
+telemetry, markers outside the window, tombstones (none, empty, two),
+limits 0, 1 and -1, models, review chains in and out of the window,
+surface rows with both rules, naive and aware values meeting at each
+place the reference compares them, OverflowError from the span and from
+the review horizon; in the sweep: values that are not dicts, the window's
+count, legacy shapes, hits that are not dicts, recent counts (bools,
+negatives, past 2**63, not ints), cutoffs out of order, at the same
+instant, malformed, in the future and outside the window, `miss_ack`,
+unreadable stamps with and without a window, rules None, empty, without
+v1, renamed and tied, the widening rules, spans 0, negative, truncated
+and past the calendar, a naive `now`, and scores of every number type.
+The last line is the draws: 600 eval cases and 1,500 sweep cases drawn
+from a seed, pinned by count and the SHA-256 of each answer's line.
+
+Tests: `golden_eval` (every row of both files, the header's bases, and
+both draws redrawn by the generator's rule); `eval_kills` (`by_id`
+keeping the first record of an id, the scope admitting an id it cannot
+find, the floor not clamped, the ratio not clamped, the review section
+over no window, a rate from the wrong pair, `window_seconds` by floor
+division or a float of the microseconds, a negative one floored; in the
+sweep a value that is not a dict counted, a cutoff marker buffered, `>=`
+for the latest cutoff, `<=` where a row meets it, a legacy row kept past
+it, `miss_ack` honoured, an empty rules dict read as no rules,
+`delta_pct` 0.0 for None, v1 sorted by its count, the window counted with
+`>`; and a naive `now` met by an aware value answered without raising:
+each was applied to the port and failed a test); `eval_robustness`
+(3,000 drawn cases of hostile logs, records, windows at the integer
+bounds, floors, limits, ratios and rules; 100,000 events within
+`TENFOLD` of 10,000; a sweep of 200,000 misses within `TENFOLD` of
+20,000; 10,000 rules sorted within `TENFOLD` of 1,000; a miss of
+1,000,000 hits, a recent count of 5,000 digits, hits nested 100,000
+deep, and `whole_seconds` at the ends of `i128`).
+
+Reference observations, reproduced: `compute_eval` takes a `since` later
+than `now` (the command line's parse refuses one) and reports a negative
+`window_seconds`; an `until` of 30 minutes or less before the end of
+year 9999 is OverflowError from the review horizon; the sweep's
+`events_in_window` counts markers and rows it never replays, and a third
+hit that is not a dict leaves a row replayable.
+
+Left for later: units eval-2b (the widening preview and detail,
+837-1228) and eval-3 (the admin-recorded kinds, the tool usage and the
+report document, 1231-1589), and `cli/eval.py` over these (cli_eval-1).
 
 ## The recall surface's counters (`recall_counters.py`)
 
@@ -16672,7 +16880,11 @@ and the horizon are arguments. The module has no regular expression.
   makes it, so an overflow is raised as there), and stops at the first
   closer past the window, as every later one is too. Then an undecided
   chain is unanswered when `issued[-1].ts + ANSWER_WINDOW <= now`, else
-  pending. `ReviewChain` holds its rows by value; a closed chain's
+  pending, the chains judged in the order their first rows were met.
+  Everything before that loop is `link_chains` (crate-visible), which the
+  eval report reads to answer a naive `now` in the reference's order;
+  `build_chains` is `link_chains`, the loop and the sort by root time.
+  `ReviewChain` holds its rows by value; a closed chain's
   `decided` is a copy of the closer's row, which the reference shares.
 - **`chains_in_window`** reads rows up to `end + ANSWER_WINDOW` and keeps
   the chains not absorbed whose root falls in `[start, end)`, each side

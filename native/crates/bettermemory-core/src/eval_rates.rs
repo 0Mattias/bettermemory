@@ -209,7 +209,7 @@ fn first_truthy<'a>(ev: &'a PyValue, keys: &[&str]) -> Option<&'a PyValue> {
 }
 
 /// `_parse_ts(value)`: a `str` that parses, stamped UTC when naive.
-fn parse_ts(value: Option<&PyValue>) -> Option<DateTime> {
+pub(crate) fn parse_ts(value: Option<&PyValue>) -> Option<DateTime> {
     match value {
         Some(PyValue::Str(text)) => parse_event_ts(text),
         _ => None,

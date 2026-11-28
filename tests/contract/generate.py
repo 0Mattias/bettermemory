@@ -152,6 +152,7 @@ from . import (
     gen_eval_model,
     gen_eval_render,
     gen_eval_rates,
+    gen_eval,
     gen_lexicon,
     gen_verify_candidates,
     gen_scope_match,
@@ -364,6 +365,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "eval_render_unicode": gen_eval_render.generate_unicode,
     "eval_rates": gen_eval_rates.generate,
     "eval_rates_unicode": gen_eval_rates.generate_unicode,
+    "eval": gen_eval.generate,
+    "eval_unicode": gen_eval.generate_unicode,
     "log_chain": gen_log.generate,
     "ring_binding_paths": gen_ring_binding_paths.generate,
     "ring_binding_path_codecs": gen_ring_binding_paths.generate_codecs,
@@ -889,6 +892,9 @@ UNICODE_GATED = frozenset(
         # `str.strip` of excerpts and the summary line of bodies past ASCII
         # (`gen_eval_rates`).
         "eval_rates_unicode",
+        # The same through `compute_eval`, and a scope past ASCII
+        # (`gen_eval`).
+        "eval_unicode",
         "machine_facts_unicode",
         "durability_unicode",
         # IGNORECASE folding, `\b`, `\w`, `\s` and `\d` past ASCII in the

@@ -11,6 +11,8 @@
 //! is read as UTC here where the reference raises TypeError on the first
 //! comparison. `ts + ANSWER_WINDOW` moves the wall-clock fields and keeps
 //! the offset, so past 9999-12-31 it is OverflowError, as in Python.
+//! `build_chains` is `link_chains` and then the deadline loop (`judge`),
+//! split so that `eval` can answer a naive `now` in the reference's order.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -191,6 +193,19 @@ pub fn build_chains(
     now: &DateTime,
     horizon: Option<&DateTime>,
 ) -> Answer<Vec<ReviewChain>> {
+    let mut chains = link_chains(events, horizon)?;
+    judge(&mut chains, now)?;
+    chains.sort_by_key(|c| at(c.issued_at()));
+    Ok(chains)
+}
+
+/// `build_chains` up to its states: the chains in the order their first
+/// rows were met (the reference's dict order), answered and closed, the
+/// ones left unanswered not yet judged against `now`.
+pub(crate) fn link_chains(
+    events: &[PyValue],
+    horizon: Option<&DateTime>,
+) -> Answer<Vec<ReviewChain>> {
     let within = |ts: &DateTime| horizon.is_none_or(|h| at(ts) <= at(h));
     let mut issued_rows: Vec<IssuedRow> = Vec::new();
     let mut decided_rows: Vec<DecidedRow> = Vec::new();
@@ -324,8 +339,15 @@ pub fn build_chains(
         }
     }
 
+    Ok(chains)
+}
+
+/// The reference's last loop: each chain left unanswered, in `chains`'
+/// order, judged by its deadline against `now`; the first deadline past
+/// year 9999 raises OverflowError.
+fn judge(chains: &mut [ReviewChain], now: &DateTime) -> Answer<()> {
     let now = at(now);
-    for chain in &mut chains {
+    for chain in chains.iter_mut() {
         if chain.decided.is_some() {
             continue;
         }
@@ -336,8 +358,7 @@ pub fn build_chains(
             ChainState::Pending
         };
     }
-    chains.sort_by_key(|c| at(c.issued_at()));
-    Ok(chains)
+    Ok(())
 }
 
 /// `_in_window`: `start <= ts < end`, a side open when None.
