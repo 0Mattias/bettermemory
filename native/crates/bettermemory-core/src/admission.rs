@@ -1,13 +1,19 @@
-//! `admission.py` 59-127: the vocabulary around one request's admission
-//! that `store::caller` does not already hold. `NO_RESOLUTION` and
-//! `Admission` (with `admits_row`) live in `store::caller` and are
-//! re-exported here, not redefined.
+//! `admission.py` 59-163: the vocabulary around one request's admission
+//! that `store::caller` does not already hold, and `recorded_caller`, the
+//! caller a store recorded at a path. `NO_RESOLUTION` and `Admission`
+//! (with `admits_row`) live in `store::caller` and are re-exported here,
+//! not redefined.
 
 use std::collections::HashSet;
 
+use crate::fsdata::Flavour;
+use crate::gitfile_rule::hostpath::text::{normpath, sep};
 use crate::in_force::RecordView;
+use crate::membership::vocab::SILENT;
+use crate::membership::{Error, Membership, MembershipStore};
 use crate::pyvalue::PyStr;
-use crate::store::caller::ModelError;
+use crate::store::caller::{ModelError, Resolution};
+use crate::unicode::cps;
 
 pub use crate::store::caller::NO_RESOLUTION;
 
@@ -68,6 +74,85 @@ pub const EVERY_RECORD: EveryRecord = EveryRecord;
 /// was admitted nothing.
 pub fn admitted_nothing(outcome: &str) -> String {
     format!("admitted nothing: {outcome}")
+}
+
+/// `recorded_caller(model, path)` with the host's `os.path`.
+pub fn recorded_caller<S: MembershipStore>(
+    model: &mut Membership<S>,
+    path: &[u32],
+) -> Result<Option<Resolution>, Error<S::Error>> {
+    recorded_caller_on(model, path, Flavour::host())
+}
+
+/// `recorded_caller(model, path)` with `os.path` (and `os.sep`) of
+/// `flavour`: the checkout with a recorded view at `path` or at the
+/// nearest directory above it, both read through `normpath`; of equal
+/// roots the view of the higher order, and of a tie in both the first in
+/// the model's order. Its project with merges followed (the recorded id
+/// when `canonical` answers nothing or an empty text), that project's
+/// chain and tenant (None for a project the model does not hold), outcome
+/// SILENT, rule `recorded_view`. None when no view matched. The model's
+/// errors pass through; only the missing project's KeyError is caught.
+pub fn recorded_caller_on<S: MembershipStore>(
+    model: &mut Membership<S>,
+    path: &[u32],
+    flavour: Flavour,
+) -> Result<Option<Resolution>, Error<S::Error>> {
+    let wanted = normpath(flavour, path);
+    let sep = sep(flavour);
+    let mut found: Option<(usize, i64, PyStr, PyStr)> = None;
+    for k in model.checkouts(None)? {
+        for v in &k.views {
+            let root = normpath(flavour, &v.path);
+            if !at_or_below(&wanted, &root, sep) {
+                continue;
+            }
+            // `len(root)`: code points, as a `PyStr` holds them.
+            let better = found
+                .as_ref()
+                .is_none_or(|(len, order, _, _)| (root.len(), v.order) > (*len, *order));
+            if better {
+                found = Some((root.len(), v.order, k.id.clone(), k.project.clone()));
+            }
+        }
+    }
+    let Some((_, _, checkout, recorded)) = found else {
+        return Ok(None);
+    };
+    let project = match model.canonical(Some(&recorded))? {
+        Some(p) if !p.is_empty() => p,
+        _ => recorded,
+    };
+    let tenant = match model.project(&project) {
+        Ok(p) => p.tenant,
+        Err(Error::Raised(r)) if r.class == "KeyError" => None,
+        Err(e) => return Err(e),
+    };
+    let chain = model.chain_of(Some(&project))?;
+    Ok(Some(Resolution {
+        outcome: cps(SILENT),
+        project: Some(project),
+        checkout: Some(checkout),
+        rule: cps("recorded_view"),
+        proposal: None,
+        candidates: Vec::new(),
+        witnesses: Vec::new(),
+        chain,
+        tenant,
+        lines: Vec::new(),
+        rows: Vec::new(),
+        remint_token: false,
+    }))
+}
+
+/// `wanted == root or wanted.startswith(root.rstrip(sep) + sep)`: only
+/// `os.sep` is read, never `os.altsep`.
+fn at_or_below(wanted: &[u32], root: &[u32], sep: u32) -> bool {
+    if wanted == root {
+        return true;
+    }
+    let end = root.iter().rposition(|&c| c != sep).map_or(0, |i| i + 1);
+    wanted.len() > end && wanted[..end] == root[..end] && wanted[end] == sep
 }
 
 #[cfg(test)]

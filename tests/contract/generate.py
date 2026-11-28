@@ -634,6 +634,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "attribution_unicode": gen_attribution.generate_unicode,
     "hook_leaf": gen_hook_leaf.generate,
     "caller_admission": gen_caller_admission.generate,
+    "admission_recorded": gen_caller_admission.generate_recorded,
     "gitconfig_wildmatch": gen_gitconfig_wildmatch.generate,
     "origin_remote": gen_origin_remote.generate,
     "origin_remote_unicode": gen_origin_remote.generate_unicode,
@@ -772,6 +773,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "membership_lines_python": gen_membership_lines.generate_python,
     "membership_migrate_report": gen_membership_migrate_report.generate,
     "membership_migrate_report_python": gen_membership_migrate_report.generate_python,
+    "membership_migrate_leaves": gen_membership_migrate_report.generate_leaves,
+    "membership_migrate_leaves_posix": gen_membership_migrate_report.generate_leaves_posix,
     "membership_queries": gen_membership_queries.generate,
     "membership_legacy": gen_membership_legacy.generate,
     "membership_why": gen_membership_why.generate,
@@ -1461,6 +1464,8 @@ PLATFORM_GATED = frozenset(
 #: its directories spelled by ``posixpath.realpath`` (`gen_gitobjects_files`);
 #: ``location_leaves_posix`` resolves local remote keys and git paths
 #: through links on disk (`gen_location_leaves`);
+#: ``membership_migrate_leaves_posix`` resolves the migration's local
+#: remote keys through links on disk (`gen_membership_migrate_report`);
 #: ``location_git_readers_posix`` walks refs and trees with links and mode-000
 #: entries (`gen_location_git_readers`); ``location_view_posix`` builds
 #: repositories with links and a mode-000 folder (`gen_location_view`);
@@ -1688,6 +1693,7 @@ POSIX_ONLY = frozenset(
         "location_view_posix",
         "location_discovery",
         "location_leaves_posix",
+        "membership_migrate_leaves_posix",
         "location_cache_posix",
         "origin_gitfiles_machine",
         "origin_gitfiles_machine_python",

@@ -39,19 +39,42 @@ case folding has not changed since Unicode 3.0), on `json`, `repr` and
 three callers, on how many log rows a resolution writes and the ids it
 mints, which no platform, git version or SQLite version changes. No
 ranking, no FTS5, no float arithmetic.
+
+`generate_recorded` writes ``admission_recorded.jsonl``:
+`admission.recorded_caller`, the caller a store recorded at a path. Each
+model is `membership.Membership` over `gen_membership_core._Stub` (canned
+rows, a failure injected at a chosen call), a fresh one for every path
+asked. The header holds the base rows (`gen_membership_rows`' project,
+checkout and view) and `Resolution`'s field names; a model line spells
+each row as the columns it sets over its base (``[column, value]``,
+values as `gen_membership_rows.enc` spells them) and ``[column]`` for a
+column it leaves out. Each path (``p``, spelled by ``enc`` too, so a
+text holding a backslash is code points) is asked with admission's
+``os.path`` and ``os.sep`` set to `posixpath` (``posix``) and to `ntpath`
+(``nt``), both pure Python off their own system; an answer is null, the
+resolution's fields in order, or ``{"raised": [class, text]}``. A model
+holding the root ``//`` is asked under ``posix`` only: `ntpath.normpath`
+of a bare double separator keeps both under 3.12 and later and one under
+3.11. Not gated otherwise: every path is ASCII or a character whose
+length in code points no release changes, and no answer reads the
+machine.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import json
+import ntpath
+import posixpath
 import sqlite3
 import tempfile
+import types
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
-from bettermemory import location
+from bettermemory import admission, location
 from bettermemory.admission import Admission
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.membership import SURFACES, Membership, Resolution
@@ -60,6 +83,8 @@ from bettermemory.store_membership import membership_rows
 
 from ._common import jsonl
 from ._sandbox import Scrubber, World, world
+from .gen_membership_core import _now, _raised, _Stub
+from .gen_membership_rows import _CHECKOUT, _PROJECT, _VIEW, enc
 from .gen_store_path import _repo
 
 _MINTED = "2026-06-01T12:00:00Z"
@@ -844,3 +869,324 @@ def generate() -> dict[str, bytes]:
         for case in _cases():
             records.extend(_case_records(tmp, case, header_sql))
     return {"caller_admission.jsonl": jsonl(records)}
+
+
+# ---------------------------------------------------------------------------
+# recorded_caller (admission_recorded.jsonl)
+# ---------------------------------------------------------------------------
+
+_RECORDED = "admission_recorded.jsonl"
+_INIT = {"now": ["2026-03-04T05:06:07.123456", 60], "session": None, "given": False}
+#: A column a row leaves out.
+_DROP = object()
+_FLAVOURS = {"posix": posixpath, "nt": ntpath}
+
+
+def _pr(pid: str, **kw: Any) -> dict[str, Any]:
+    return {"id": pid, "name": pid.lower(), **kw}
+
+
+def _ko(kid: str, project: str, **kw: Any) -> dict[str, Any]:
+    return {"id": kid, "project": project, **kw}
+
+
+def _vo(kid: str, path: str, order: int, **kw: Any) -> dict[str, Any]:
+    return {"checkout": kid, "path": path, "seen_order": order, **kw}
+
+
+#: (model, projects, checkouts, views, fail, flavours, paths asked); each
+#: row the columns it sets over its base.
+_RecordedCase = tuple[
+    str,
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    list[dict[str, Any]],
+    Any,
+    tuple[str, ...],
+    list[str],
+]
+
+_BOTH = ("posix", "nt")
+
+
+def _recorded_cases() -> list[_RecordedCase]:
+    return [
+        (
+            # Nested roots, a trailing separator, a view at a spelling
+            # normpath shortens, a prefix shared without the separator, a
+            # backslash (a name under posixpath, a separator under ntpath),
+            # case kept, relative and empty paths.
+            "nested",
+            [
+                _pr("P1", tenant="T1"),
+                _pr("P2", parent="P1"),
+                _pr("P3", merged_into="P1"),
+            ],
+            [_ko("K1", "P1"), _ko("K2", "P2"), _ko("K3", "P3")],
+            [
+                _vo("K1", "/w/a", 1),
+                _vo("K2", "/w/a/b", 1),
+                _vo("K3", "/w/a/b/c/", 1),
+                _vo("K1", "/w/a//x/./y", 2),
+            ],
+            None,
+            _BOTH,
+            [
+                "/w/a/b/c/d",
+                "/w/a/b",
+                "/w/a/b/",
+                "/w/a/bc",
+                "/w/a/b/./x/../y",
+                "/w/a/x/y/z",
+                "/w/a/b\\c",
+                "\\w\\a\\b\\c",
+                "/W/A/B",
+                "/w",
+                "/w/ab",
+                "w/a/b",
+                "",
+            ],
+        ),
+        (
+            # Equal roots: the higher order wins, and of a tie in both the
+            # first checkout in the model's order stays; a view on another
+            # machine and an unresolved checkout are read like any other.
+            "ties",
+            [_pr("P1"), _pr("P2"), _pr("P3")],
+            [
+                _ko("K1", "P1"),
+                _ko("K2", "P2"),
+                _ko("K3", "P1"),
+                _ko("K4", "P2"),
+                _ko("K5", "P1", machine="M2"),
+                _ko("K6", "P3", kind="unresolved"),
+            ],
+            [
+                _vo("K1", "/t/r", 1),
+                _vo("K2", "/t/r/", 1),
+                _vo("K3", "/t//s", 2),
+                _vo("K4", "/t/s", 1),
+                _vo("K5", "/t/u", 1, machine="M2"),
+                _vo("K6", "/t/u/", 3),
+            ],
+            None,
+            _BOTH,
+            ["/t/r/x", "/t/r", "/t/s/x", "/t/u", "/t"],
+        ),
+        (
+            # A root of the separator matches every path that starts with it.
+            "rooted",
+            [_pr("P1"), _pr("P2")],
+            [_ko("K1", "P1"), _ko("K2", "P2")],
+            [_vo("K1", "/", 1), _vo("K2", "/srv", 1)],
+            None,
+            _BOTH,
+            ["/anything", "/srv/x", "/srv", "/", "rel", "C:\\x", "\\x"],
+        ),
+        (
+            # posixpath keeps exactly two leading slashes, so ``//`` is a
+            # root of length 2 that matches every absolute path; lengths are
+            # code points (a two-point root against a three-byte and a
+            # three-unit one), compared before the order.
+            "double",
+            [_pr("P1"), _pr("P2"), _pr("P3"), _pr("P4")],
+            [_ko("K1", "P1"), _ko("K2", "P2"), _ko("K3", "P3"), _ko("K4", "P4")],
+            [
+                _vo("K1", "//", 5),
+                _vo("K2", "/\U0001d11e", 1),
+                _vo("K3", "/\u00e9", 1),
+                _vo("K4", "///", 9),
+            ],
+            None,
+            ("posix",),
+            ["/\U0001d11e/x", "/\u00e9/x", "/z", "//z", "/\u00e9"],
+        ),
+        (
+            # Drives and a share: ntpath reads them, posixpath reads names.
+            "drives",
+            [_pr("P1"), _pr("P2"), _pr("P3"), _pr("P4"), _pr("P5")],
+            [
+                _ko("K1", "P1"),
+                _ko("K2", "P2"),
+                _ko("K3", "P3"),
+                _ko("K4", "P4"),
+                _ko("K5", "P5"),
+            ],
+            [
+                _vo("K1", "C:", 1),
+                _vo("K2", "C:\\", 1),
+                _vo("K3", "C:\\w\\", 1),
+                _vo("K4", "c:/w/x", 1),
+                _vo("K5", "\\\\srv\\share\\p", 1),
+            ],
+            None,
+            _BOTH,
+            [
+                "C:\\w\\x\\y",
+                "C:/w/z",
+                "C:x",
+                "C:",
+                "c:\\w\\x\\q",
+                "\\\\srv\\share\\p\\q",
+                "//srv/share/p/q",
+            ],
+        ),
+        (
+            # Merges followed; a merge into an empty id falls back to the
+            # recorded project; a cycle; a merge into global; a project the
+            # model does not hold (its KeyError caught: no tenant).
+            "merges",
+            [
+                _pr("P1", tenant="T1"),
+                _pr("P2", merged_into="P1"),
+                _pr("P3", merged_into="", tenant="T3"),
+                _pr("P4", merged_into="P5"),
+                _pr("P5", merged_into="P4", tenant="T5"),
+                _pr("P6", parent="P1", tenant="T6"),
+                _pr("P7", merged_into="global"),
+            ],
+            [
+                _ko("K2", "P2"),
+                _ko("K3", "P3"),
+                _ko("K4", "P4"),
+                _ko("K6", "P6"),
+                _ko("K7", "P7"),
+                _ko("K8", "PZ"),
+            ],
+            [
+                _vo("K2", "/m/2", 1),
+                _vo("K3", "/m/3", 1),
+                _vo("K4", "/m/4", 1),
+                _vo("K6", "/m/6", 1),
+                _vo("K7", "/m/7", 1),
+                _vo("K8", "/m/8", 1),
+            ],
+            None,
+            _BOTH,
+            ["/m/2", "/m/3/x", "/m/4", "/m/6", "/m/7", "/m/8"],
+        ),
+        (
+            "empty",
+            [_pr("P1")],
+            [],
+            [],
+            None,
+            _BOTH,
+            ["/x"],
+        ),
+        (
+            # The checkouts read fails.
+            "fail_checkouts",
+            [_pr("P1")],
+            [_ko("K1", "P1")],
+            [_vo("K1", "/f", 1)],
+            ["rows", 1],
+            _BOTH,
+            ["/f/x"],
+        ),
+        (
+            # The projects read fails: raised after a match, not reached
+            # without one.
+            "fail_projects",
+            [_pr("P1")],
+            [_ko("K1", "P1")],
+            [_vo("K1", "/f", 1)],
+            ["rows", 3],
+            _BOTH,
+            ["/f/x", "/g"],
+        ),
+        (
+            # A checkout row without its project, a project row without its
+            # tenant: KeyErrors the reference does not catch.
+            "malformed_checkout",
+            [_pr("P1")],
+            [{"id": "K1", "project": _DROP}],
+            [_vo("K1", "/f", 1)],
+            None,
+            _BOTH,
+            ["/f"],
+        ),
+        (
+            "malformed_project",
+            [_pr("P1", tenant=_DROP)],
+            [_ko("K1", "P1")],
+            [_vo("K1", "/f", 1)],
+            None,
+            _BOTH,
+            ["/f", "/g"],
+        ),
+    ]
+
+
+def _over(base: dict[str, Any], sets: dict[str, Any]) -> dict[str, Any]:
+    row = dict(base)
+    for k, v in sets.items():
+        if v is _DROP:
+            row.pop(k, None)
+        else:
+            row[k] = v
+    return row
+
+
+def _spelled_sets(sets: dict[str, Any]) -> list[Any]:
+    return [[k] if v is _DROP else [k, enc(v)] for k, v in sets.items()]
+
+
+def _recorded_answer(
+    tables: dict[str, list[Any]], fail: Any, path: str, flavour: Any
+) -> Any:
+    stub = _Stub(tables, fail, False)
+    model = Membership(stub, "M1", now=lambda: _now(_INIT["now"]))  # type: ignore[arg-type]
+    shim = types.SimpleNamespace(path=flavour, sep=flavour.sep)
+    with mock.patch.object(admission, "os", shim):
+        try:
+            got = admission.recorded_caller(model, path)
+        except Exception as e:  # noqa: BLE001
+            return _raised(e)
+    if got is None:
+        return None
+    return [enc(getattr(got, f.name)) for f in dataclasses.fields(got)]
+
+
+def generate_recorded() -> dict[str, bytes]:
+    """``admission_recorded.jsonl``: not gated."""
+    lines: list[Any] = []
+    asked = 0
+    for name, projects, checkouts, views, fail, flavours, paths in _recorded_cases():
+        tables = {
+            "projects": [_over(_PROJECT, p) for p in projects],
+            "checkouts": [_over(_CHECKOUT, k) for k in checkouts],
+            "checkout_views": [_over(_VIEW, v) for v in views],
+        }
+        asks = []
+        for path in paths:
+            ask: dict[str, Any] = {"p": enc(path)}
+            for key in flavours:
+                ask[key] = _recorded_answer(tables, fail, path, _FLAVOURS[key])
+            asks.append(ask)
+        asked += len(asks)
+        lines.append(
+            {
+                "model": name,
+                "projects": [_spelled_sets(p) for p in projects],
+                "checkouts": [_spelled_sets(k) for k in checkouts],
+                "checkout_views": [_spelled_sets(v) for v in views],
+                "fail": fail,
+                "flavours": list(flavours),
+                "asks": asks,
+            }
+        )
+    fields = [f.name for f in dataclasses.fields(Resolution)]
+    header = {
+        "fixture": "admission_recorded",
+        "fields": fields,
+        "bases": {
+            "projects": enc(_PROJECT),
+            "checkouts": enc(_CHECKOUT),
+            "checkout_views": enc(_VIEW),
+        },
+        "init": _INIT,
+        "models": len(lines),
+        "asks": asked,
+    }
+    return {_RECORDED: jsonl([header, *lines])}

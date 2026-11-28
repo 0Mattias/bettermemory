@@ -22,7 +22,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | --- | --- | --- |
 | `json` | `json.dumps` as each call site spells values (`log.canonical_payload` and nine more forms, `review.canonical_json`), `json.loads` | `canonical_json.jsonl`, `json_edges.jsonl` |
 | `in_force` | `in_force.py` whole: `InForce` (with `history`), `in_force` and its inner `newest`, `newest_head`, `admitted_sources`, `head`; the store's reads and the admission are traits (`LinkReader`, `RecordView`) | `in_force.jsonl` |
-| `admission` | `admission.py` 59-127 beside `store::caller`'s `Admission` and `NO_RESOLUTION` (re-exported): `DriftScope`, `CountedRecords`, `EveryRecord` (with `admits_row`), `EVERY_RECORD`, `admitted_nothing` | unit tests |
+| `admission` | `admission.py` 59-163 beside `store::caller`'s `Admission` and `NO_RESOLUTION` (re-exported): `DriftScope`, `CountedRecords`, `EveryRecord` (with `admits_row`), `EVERY_RECORD`, `admitted_nothing`, and (unit admission-1) `recorded_caller` | unit tests, `admission_recorded.jsonl` |
 | `health_summary` | `health_summary.py` whole: `section_names`, `health_summary` (with `_empty`, `_attention`), `health_section`, `SUMMARY_IDS`, `HEADLINE_KEYS` | `health_summary.jsonl` |
 | `health_model` | units health_model-1 and health_model-2 of `health_model.py`: `_ENDORSEMENT_GRACE_DAYS`, `_freshest_touch_ts`, `_has_unresolved_contradiction`, `_is_dead_weight`, `is_hook_telemetry_event`, `applied_tier`, `endorsement_tier`, `TelemetryCoverage`, `_HOOKLESS_REASON`, `MemoryStats`, `MarkerStats`, `ScopeHealth`, `ActorSlice` (each `to_dict`), `explicit_ratio`, `_iso`; `round(x, 3)` through `search::num::round_digits`; unit 2 (`health_model::debt`): `ActorSlices`, `VerificationDebt`, `CommitDriftRow`, `CommitDriftDebt`, `CrossRepoDriftGroup`, `CrossRepoDrift`, `ColdEndorsementMemories`, `SilentMissStats`, `RecentSilentMiss` (each `to_dict`), `clamp_ratio_threshold`, `weakly_endorsed`, `_is_weakly_endorsed`, `unread_fields`, `_unread_dict` and the six caps; unit 3 (`health_model::report`): `Recommendation`, `ProvenanceRow`, `ProvenanceDebt`, `HealthReport` (each `to_dict`), `EpisodeVolume.to_dict` (`episode_volume_dict`), `RECOMMENDATION_KINDS` and the three caps | `health_model.jsonl`, `health_model_debt.jsonl`, `health_model_report.jsonl` |
 | `eval_model` | unit eval_model-1 of `eval_model.py`: `DEFAULT_SINCE_SPEC`, `DEFAULT_ENDORSEMENT_MIN_RETRIEVALS`, `DEFAULT_SILENT_MISS_LIMIT`, `_WILSON_Z`, `_SINCE_PATTERN` (on the engine), `_SINCE_UNIT_TO_SECONDS`, `_EARLIEST_START`, `EARLIER_RULES`, `RateCI` (`from_counts`, `to_dict`), `_wilson_interval`, `ColdEndorsementMemoriesRow` (`endorsement_ratio`, `to_dict`), `SilentMissCandidate`, `parse_since`, `parse_timestamp_utc`, `parse_window_bound` (`now` an argument), `resolve_window`, `_show_in_window`, `_canonical_top_hit_id`, `_silent_miss_from_event`; unit 2 (`eval_model::rules`): `ThresholdRule`, the rules v1 to v4 and w1, w2, `THRESHOLD_RULES`, `WIDENING_RULES`, `ThresholdSweepRow`, `_ReplayableAudits`, `_collect_replayable_audits`, `_probe_query_display`, `WideningFlaggedTurn`, `WideningMemoryRollup`, `WideningRuleDetail` (each `to_dict`); `_package_version` is the caller's argument; unit 1b (`eval_model::split`): `_with_rule_split` (`with_rule_split`), `surface_rule_split` with its `group_of` and `membership_delta` (`MembershipDelta`); unit 3 (`eval_model::tools`): `_TOOL_EVENT_KIND_TO_TOOL` (with `tool_of_kind`), `TOOLS_WITHOUT_TELEMETRY`, `_KNOWN_SIDE_EFFECT_KINDS`, `_IN_SESSION_SIDE_EFFECT_KINDS` (each with its membership test), `ToolUsageRow` (`to_dict`) | `eval_model.jsonl`, `eval_model_python.jsonl`, `eval_model_rules.jsonl`, `eval_model_split.jsonl`, `eval_model_tools.jsonl` |
@@ -147,7 +147,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
 | `printable`, `membership_lines` | `_printable.printable`, `quoted`; `membership_lines`' `folder_said`, `run_in`, `_named`, `_answer`, L1 to L10, `line_unresolved`, `line_restated` with `REASON_SAID`, and the lines without a number (the whole module); a question's row as `_proposal_from` and `_restatement` read it for the restated line | `membership_lines.jsonl`, `membership_lines_python.jsonl`, `membership_lines_unicode.jsonl` |
-| `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl` |
+| `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl` |
 | `store_refusal` | `_store_refusal.py` whole: `bundle_refusal`, `_may_be_bundle_manifest`, `restore_state`, `_record_lock_held`, `_restore_marker`, `_restore_marker_at`, `_describe_restore`, `restore_refusal`, `store_refusal` and the constants; `json::loads_bytes` (`json.loads` of bytes) | `store_refusal.jsonl`, `store_refusal_posix.jsonl` |
 | `cli::common::read_only_path` (POSIX) | `cli._common.read_only_store_path`, `Config.resolved_directory` with the physical filesystem | `cli_read_only_path.jsonl`, `cli_read_only_path_posix.jsonl` |
 | `store::key_directory` (POSIX) | `log.default_keys_dir`, `store_schema.resolve_keys_dir` and the explicit key-directory selection in `store_open._open_connected` | `key_directory_posix.jsonl` |
@@ -3974,7 +3974,7 @@ roots and the times are arguments.
 | `admission.DriftScope`, `CountedRecords` | 65-89 | nothing | built |
 | `admission.EveryRecord`, `EVERY_RECORD` | 106-121 | nothing | built |
 | `admission.admitted_nothing` | 124-126 | nothing | built |
-| `admission.recorded_caller` | 129-163 | the membership model | later |
+| `admission.recorded_caller` | 129-163 | the membership model; the host's `os.path` | built (unit admission-1) |
 | `health_summary._empty`, `_attention` | 34-50 | nothing | built |
 | `section_names`, `health_summary` | 53-68 | `json.dumps(default=str)` | built |
 | `health_section` | 71-85 | nothing | built |
@@ -4042,9 +4042,76 @@ roots, attempts past the cap, asks a million commas, and holds growth
 claims through `tests/timing`. The admission vocabulary has unit tests in
 its module.
 
-Left for later: `admission.recorded_caller` and `admits_row` on
-`RecordView`, with their first reader; wiring `EstateProgress` into the
-Store.
+Left for later: `admits_row` on `RecordView`, with its first reader;
+wiring `EstateProgress` into the Store; the reader of `recorded_caller`
+(`recall_review.py` 220, the recall review's replay, and the parity
+bench).
+
+### The recorded caller (unit admission-1)
+
+`recorded_caller(model, path)` replays the caller a store recorded at
+`path`, read without writing a row, for the recall review and the parity
+bench. `recorded_caller_on(model, path, flavour)` takes `os.path` (and
+`os.sep`) as data, and `recorded_caller` passes the host's
+(`Flavour::host()`). It takes the `membership::Membership` over any
+`MembershipStore` and answers `Result<Option<Resolution>, Error<_>>`.
+
+Its output is T3: the `Resolution` reaches no stored row, no signed log
+payload and no tool text; the recall review's replay and the parity bench
+read it. It is compared whole, all twelve fields, under both flavours.
+
+- The path match. `path` and every view's path go through `normpath` of
+  the flavour (`gitfile_rule::hostpath::text`, CPython 3.13's
+  `posixpath` and `ntpath`). A view matches when the two are equal or
+  when the path starts with the root less its trailing `os.sep` and then
+  one `os.sep`: only `os.sep` is read, never `os.altsep`. So `/a/bc` is
+  not below `/a/b`; a root of `/` (and under `posixpath` the root `//`,
+  which `normpath` keeps) matches every path that starts with the
+  separator (under `ntpath` not a drive path such as `C:` and a
+  separator); under `posixpath` a backslash is a character of a name
+  (ENG-294 is the paths helpers' reading, not this one), and under
+  `ntpath` `normpath` has already made both slashes a backslash. No case
+  is folded under either flavour.
+- The tie. Of the matching views, the one with the longest root wins,
+  then the highest order; a candidate replaces the one found only when
+  `(length, order)` is strictly greater, so of a tie in both the first
+  view in the model's order stays (the checkouts as the store answers
+  them, each one's views by order). The length is `len(root)`, code
+  points: `//` and `/` followed by one astral character tie at two.
+  Every checkout is read, those of other machines and unresolved ones
+  included.
+- The project. `canonical` of the recorded project, or the recorded id
+  where it answers None or an empty text (a project merged into `""`);
+  the tenant is that project's own (`project(...).tenant`), None where
+  the model holds no such project, which is the one KeyError caught;
+  the chain is `chain_of` of it. Every other error, the store's and a
+  KeyError of a malformed row in `checkouts` or `canonical`, passes
+  out. The projects are read only after a view matched.
+- The other fields are the reference's defaults: outcome `silent`, rule
+  `recorded_view`, no proposal, candidates, witnesses, lines or rows,
+  `remint_token` false.
+- No regular expression is involved.
+
+Fixtures and tests: `gen_caller_admission.generate_recorded` writes
+`admission_recorded.jsonl` (ungated, 11 models, 50 paths): each model is
+`Membership` over `gen_membership_core`'s recording stub, a fresh one for
+every path, and every path is asked with `admission`'s `os` set to
+`posixpath` and to `ntpath` (both pure Python off their own system). The
+model holding the root `//` is asked under `posixpath` only, since
+`ntpath.normpath` of a bare double separator keeps both under 3.12 and
+later and one under 3.11. `golden_admission_recorded` rebuilds each model
+over `common::membership_core`'s fake and compares every answer;
+`admission_recorded_kills` holds the faults a plausible port makes (the
+later view winning a tie, a prefix without the separator, the alternate
+separator, an empty canonical kept, the missing project's KeyError
+raised or a KeyError of `canonical` caught, bytes or UTF-16 units for
+the length, the host's flavour where the call names another and another
+where `recorded_caller` reads the host's, case folded, the projects read
+before a match, the order before the length);
+`admission_recorded_robustness` reads 40,000 views,
+a root of a million code points, the order's integer bounds and lone
+surrogates and NUL, with growth claims through `tests/timing` over a
+store of its own that indexes its reads.
 
 ## The report model of health (`health_model.py`)
 
@@ -27583,7 +27650,8 @@ involved stable from Unicode 14 to 16):
 membership model onto it: it probes each recorded root, homes every
 record, opens the `legacy` questions and reports what it did. Unit 1
 (`src/membership_migrate`) holds what needs nothing from the store or
-the machine.
+the machine; unit 1b (`src/membership_migrate/leaves.rs`) the shapes and
+counting functions the run reads.
 
 | Function | Reference lines | Needs from the machine | Status |
 | --- | --- | --- | --- |
@@ -27592,7 +27660,7 @@ the machine.
 | `MigrationReport` (`homed`, `to_dict`, `lines`) | 206-311 | nothing | unit 1 (`report.rs`) |
 | `_basename` | 464-465 | the host's `os.path` flavour | unit 1 (`helpers.rs`) |
 | `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list` | 468-517 | nothing | unit 1 (`helpers.rs`) |
-| `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere` | 520-621 | the store's rows; `_remote_keys` needs the local branch of `location.remote_key`, which `capture/remote.rs` leaves out | later, with `_Run`, their one caller |
+| `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere` | 518-619 | `_remote_keys`: the file system for a local key (`location::leaves::local_key`) | built (unit 1b, `leaves.rs`) |
 | `unhomed`, `migrate`, `_Run` and the rest | 314-461, 622 on | the store, the probes, the clock | later |
 
 What unit 1 reproduces, and how:
@@ -27663,6 +27731,86 @@ module; no golden row holds such a text.
 
 Tests: `golden_membership_migrate_report`,
 `membership_migrate_report_kills`, `membership_migrate_report_robustness`.
+
+### The run's leaves (unit 1b)
+
+`membership_migrate::leaves` holds the shapes `_Run` keeps and the five
+functions it counts with. Their values are T1 through the next unit:
+`_remote_keys`' keys become `project_remote` rows and the checkout's
+`remotes_json`, `_move_targets`' count becomes the `moved_records` of a
+`checkout_view_added` event, and the counts and sets decide `_Run`'s
+homes, its witnesses and its `legacy` questions (`_Decision.held`,
+`asks`). Here they are compared whole; the rows are unit
+membership_migrate-2's. No tool answer reads them (no T2 output).
+
+- The shapes. `Record` (`_Record`: id, kind, table, the origin as
+  `_origin` reads it, first, last, and the strong and weak commit sets),
+  `Decision` (`_Decision`: path, state, project, checkout, rule, and
+  `recorded` 0, `held` empty and `asks` false as `new` makes it), `Live`
+  (`_Live`: checkout, path, a shared `HistoryReader` or None) and
+  `Probe` (`_Probe`: state, and a `Capture` or None). A Python dict is
+  `session::OrderedMap` (insertion order, an assignment to a present key
+  kept in place), the `Counter` of moves an `OrderedMap` over its
+  `(from, to)` pairs, a set a `BTreeSet`.
+- `move_targets` counts each move out of `root` itself (another root's,
+  `root` spelled otherwise included, is not counted) to the checkout of
+  the root it moved into when that root is decided LIVE (`live`, as
+  spelled) with a checkout, else to the checkout of a live path equal to
+  it; a decided root that is not LIVE falls to the live path. The counts
+  are in the order the moves first reach each checkout, a count of zero
+  still makes an entry (`targets[k] += 0`), and sums are `i128`, so no
+  sum of `i64` counts overflows.
+- `commit_sets` is the union of the strong sets and the union of the weak
+  ones less every strong commit. `held_counts` adds the size of every
+  holder set to its checkout, `by_strong` first, each map's projects and
+  checkouts in their order, an empty set included; `held_anywhere` is the
+  union of every holder set of both maps.
+- `remote_keys` reads `_text(origin, "repo")` of each record and keys it
+  through the built `capture::remote::remote_key` (hosted and scp forms)
+  and `location::leaves::local_key` (`local:` and the real path, a
+  relative path taken from the root, `realpath` on the `Fs` given);
+  absent and blank texts give no key, and so do non-text values. The
+  Windows flavour resolves no path (ENG-124), so a local key declines
+  there with `Unresolved::NotPorted`, at the first record that has one;
+  hosted keys answer under both flavours. Three reference defects reach
+  this leaf through the built key and are reproduced: a record whose
+  origin names no repository gives no key, which `_Run`'s settlement
+  then reads as all the evidence (ENG-265); an scp form with a port-like
+  first segment (`github.com:22/acme/app`) keys `github.com/22/acme/app`
+  where the URL form keys `github.com/acme/app` (ENG-346); a scheme
+  starting with U+017F or U+212A reads as a scheme under `IGNORECASE`
+  (ENG-355).
+- Set order. The two sets `_Run` iterates where a value reaches a row
+  are read sorted there: `sorted(keys - carried)` for `project_remote`
+  (membership_migrate.py 1236), `sorted(set(remotes))` for the legacy
+  checkout's `remotes_json` (1308), `sorted(strong - held_anywhere)` for
+  the witnesses (1230) and `history.holds(sorted(commits))` (1177); every
+  other use is a membership test or an intersection. No row follows
+  Python's string hash. The order that does reach a row is `held`'s:
+  `dict(held)` keeps `_held_counts`' order, which follows `_Run`'s live
+  checkouts (`self.live`), for unit membership_migrate-2 to pin.
+- No regular expression is written here: `remote_key`'s `_SCHEME_URL`
+  and `_SCP_URL` are those of `capture::remote`.
+
+Fixtures: `gen_membership_migrate_report.generate_leaves` writes
+`membership_migrate_leaves.jsonl` (ungated, 48 cases: the shapes'
+fields and defaults, one case building each shape from distinct
+positional arguments, `_Decision` with and without a checkout, and
+reading every field back by name, 18 move cases, 7
+commit cases, 7 holder cases and 14 key cases over hosted URLs, scp
+forms and blanks, none reading the file system) and
+`generate_leaves_posix` writes `membership_migrate_leaves_posix.jsonl`
+(`POSIX_ONLY`, 20 cases of file URLs and local paths over links, each in
+a fresh scratch folder written `@`). Tests:
+`golden_membership_migrate_leaves` (the key cases under both flavours;
+the shapes' field names written through an exhaustive destructuring, so
+a field the struct adds, drops or renames fails to compile),
+`golden_membership_migrate_leaves_posix` (unix),
+`membership_migrate_leaves_not_posix` (off unix: the Windows flavour
+declines a local key and answers a hosted one; class os),
+`membership_migrate_leaves_kills`, `membership_migrate_leaves_robustness`
+(400,000 moves, 400,000 commits, 100,000 holders, 50,000 records, a URL
+of a million code points, counts at `i64::MAX` and `i64::MIN`).
 
 ## Membership health on the command line
 
@@ -33197,9 +33345,9 @@ What the reference has and this build does not, by area:
   (`RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals`,
   `MigrationReport` with `homed`, `to_dict` and `lines`) and its text
   helpers (`_basename`, `_origin`, `_text`, `_id_order`,
-  `_repository_name`, `_shas`, `_json_list`), which are built in
-  `membership_migrate`: `_Record` through `_held_anywhere`, `unhomed`,
-  `migrate` and `_Run`.
+  `_repository_name`, `_shas`, `_json_list`) and the run's leaves
+  (`_Record` through `_held_anywhere`, membership_migrate-1b), which are
+  built in `membership_migrate`: `unhomed`, `migrate` and `_Run`.
 - The store's own `MembershipLog`, which yields the membership log row by
   row (store_membership-3). Until it lands `Membership.why` reads the log
   whole, so when one row raises and a later row cannot be read, the error

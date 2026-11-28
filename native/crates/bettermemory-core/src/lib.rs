@@ -24,7 +24,8 @@
 //!   the supersession head, the newest extender, the held slot;
 //! - [`admission`]: `admission.py`'s vocabulary beside `store::caller`'s
 //!   `Admission`: `DriftScope`, `CountedRecords`, `EveryRecord`,
-//!   `admitted_nothing`;
+//!   `admitted_nothing`, and `recorded_caller`, the caller a store
+//!   recorded at a path, read without writing a row;
 //! - [`health_summary`]: `health_summary.py` whole: the default health
 //!   answer and the answer naming sections;
 //! - [`health_model`]: the report model of `health.py`, whole in three
@@ -473,9 +474,11 @@
 //!   gates of `handlers/verify.py`);
 //! - [`printable`] and [`membership_lines`]: text made safe to show, and
 //!   the lines shown about which project a folder belongs to;
-//! - [`membership_migrate`]: the migration to the membership model, its
-//!   first unit (the constants, the report types with `to_dict` and
-//!   `lines`, and the pure text helpers);
+//! - [`membership_migrate`]: the migration to the membership model, units
+//!   1 and 1b (the constants, the report types with `to_dict` and
+//!   `lines`, the pure text helpers, and the run's leaves: the record,
+//!   decision, live-checkout and probe shapes and the five counting
+//!   functions `_Run` reads);
 //! - [`entry`] and [`cli`]: the process entry's hook-word routing, and
 //!   the CLI's shared leaves (`cli::common`: the refusals, the
 //!   key-unreadable line, the migration line, the ISO cutoff parser) and
