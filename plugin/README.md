@@ -6,10 +6,10 @@ layer between an agent and its own past: every retrieved fact carries
 a staleness verdict, every use an attribution, and whether it helped
 is measured rather than assumed.
 
-The plugin bundles six things:
+The plugin bundles five things:
 
 1. **MCP server registration** ([`.mcp.json`](.mcp.json)) — spawns
-   `uvx bettermemory` as a stdio MCP server. 18 of the 27 tools
+   `uvx --from 'bettermemory>=8,<9' bettermemory` as a stdio MCP server. 18 of the 27 tools
    register by default; the curation/power-user tools sit behind
    `[behavior] full_tool_surface = true` (see
    [docs/api.md](../docs/api.md)).
@@ -19,11 +19,11 @@ The plugin bundles six things:
    The server's own `instructions` block carries a short summary;
    Claude Code truncates that block at ~1.8 KB, the skill has no cap.
 3. **Stop hook** ([`hooks/hooks.json`](hooks/hooks.json)) — runs
-   `uvx bettermemory audit-turn --quiet` at each turn end to log
+   `uvx --from 'bettermemory>=8,<9' bettermemory audit-turn --quiet` at each turn end to log
    silent retrieval misses. Always exits 0, so a transient failure
    never surfaces as a hook-error banner.
 4. **SessionStart hook** (same file) — runs
-   `uvx bettermemory session-start` when a conversation opens and
+   `uvx --from 'bettermemory>=8,<9' bettermemory session-start` when a conversation opens and
    prints the per-scope memory counts for the current repository.
    Claude Code injects a SessionStart hook's stdout into the model's
    context, so the session begins knowing what is stored without
@@ -39,23 +39,13 @@ The plugin bundles six things:
    local ambient memories collapsed to one "verify to restore
    delivery" line.
 5. **UserPromptSubmit hook** (same file) — runs
-   `uvx bettermemory prompt-recall` on each prompt submission. Probes
+   `uvx --from 'bettermemory>=8,<9' bettermemory prompt-recall` on each prompt submission. Probes
    the prompt with the same silent-miss predicate the Stop hook
    audits with; on the ~2% of prompts that clear it, prints a one-hit
    pointer block (memory id + scopes + snippet — never a body) that
    Claude Code injects into context, and records a `prompt_recall`
    event the audit counts as retrieval. `[behavior]
    prompt_recall = false` disables it. Always exits 0.
-6. **SessionEnd hook** (same file) — runs `uvx bettermemory session-end`
-   when a session ends. With `[capture] enabled = true` (default off)
-   it starts a background capture of the session's transcript: the
-   model the session was talking to, on your own Claude Code login,
-   distils dated memories from it and writes them through the same
-   gates as `memory_write`, tagged `session-capture`. Two more capture
-   moments ride the hooks above: the Stop hook starts a checkpoint
-   capture of a long open session, and the SessionStart hook starts one
-   for sessions that went quiet without ending (a crash, a closed
-   laptop). With capture off it does nothing. Always exits 0.
 
 ## Install
 
@@ -66,7 +56,7 @@ The plugin bundles six things:
 
 Requires [`uv`](https://docs.astral.sh/uv/) on `$PATH`; `uvx` fetches
 bettermemory from PyPI on first run. To use a pre-installed binary
-instead, `uv tool install bettermemory` and edit `.mcp.json` to
+instead, `uv tool install 'bettermemory>=8,<9'` and edit `.mcp.json` to
 `"command": "bettermemory"`.
 
 ## Verify
@@ -80,7 +70,7 @@ lands in `~/.claude-memory/` without a confirmation round trip.
 ## Troubleshooting
 
 ```sh
-uvx bettermemory doctor
+uvx --from 'bettermemory>=8,<9' bettermemory doctor
 ```
 
 Checks the install end to end (binary, config, storage, event log,

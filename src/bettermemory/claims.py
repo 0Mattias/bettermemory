@@ -100,6 +100,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .origin import _unquote_c_path, is_network_path
+
 __all__ = [
     "MAX_CLAIMS",
     "MAX_CLAIM_LEN",
@@ -257,6 +259,8 @@ def parse_claim(raw: str) -> Claim:
         raise ValueError(f"claim {text!r} has no path before '::'")
     if "\\" in path_part:
         raise ValueError(f"claim path {path_part!r} must use forward slashes")
+    if is_network_path(path_part):
+        raise ValueError(f"claim path {path_part!r} must be relative to the worktree")
     if absent:
         if sep:
             raise ValueError(
@@ -714,6 +718,7 @@ def build_binding_index(diff_text: str) -> dict[str, Any]:
     changed_text: dict[str, dict[str, set[str]]] = {}
     changed_fragments: dict[str, dict[str, set[str]]] = {}
     deleted: set[str] = set()
+    presence_changes: dict[str, set[str]] = {}
     files: set[str] = set()
     commits: set[str] = set()
     hunks = 0
@@ -730,6 +735,22 @@ def build_binding_index(diff_text: str) -> dict[str, Any]:
             sha = line[1:].strip()
             commits.add(sha)
             path = ""
+            continue
+        if line.startswith(":"):
+            # --raw --no-renames records both sides of a rename separately,
+            # and names an added/deleted file even when its patch has no hunks.
+            metadata, sep, raw_path = line.partition("\t")
+            if sep and metadata.endswith((" A", " D")):
+                name = (
+                    _unquote_c_path(raw_path) if raw_path.startswith('"') else raw_path
+                )
+                if name is None:
+                    mismatches += 1
+                else:
+                    files.add(name)
+                    presence_changes.setdefault(name, set()).add(sha)
+                    if metadata.endswith(" D"):
+                        deleted.add(name)
             continue
         if line.startswith("diff --git "):
             path = ""
@@ -821,6 +842,7 @@ def build_binding_index(diff_text: str) -> dict[str, Any]:
         "changed_text": changed_text,
         "changed_fragments": changed_fragments,
         "deleted": deleted,
+        "presence_changes": presence_changes,
         "files": files,
         "commits": len(commits),
         "hunks": hunks,
@@ -919,9 +941,8 @@ def claim_level_drift(cite: Claim, index: dict[str, Any]) -> dict[str, Any]:
     # `binding_shas` / `anchor_shas` are additive keys the product's
     # commit counting reads (`verify.resolve_commit_drift_count` unions
     # them into an exact distinct-commit count); the bench scores only
-    # the original keys. A path claim carries neither — the caller
-    # attributes a gone path to the post-since commits touching it,
-    # since the deletion commit's identity never entered this index.
+    # the original keys. The caller reads the SHAs of path creations and
+    # deletions from presence_changes, independently of changed lines.
     return {
         "cite_commits": len(entry["commits"]) + anchor_commits,
         "cite_edit_lines": entry["edit_lines"],

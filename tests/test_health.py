@@ -34,6 +34,41 @@ from bettermemory.models import (
 )
 
 
+def test_cross_repo_drift_skips_network_worktrees_before_disk_access() -> None:
+    from unittest.mock import patch
+
+    from bettermemory.health import MemoryStats, _compute_cross_repo_drift
+
+    root = "//server.invalid/share"
+    stamp = _utc(2026, 1, 1)
+    stats = MemoryStats(
+        id="record",
+        scopes=[],
+        summary="",
+        created=stamp,
+        updated=stamp,
+        last_verified_at=stamp,
+    )
+    with (
+        patch("os.stat") as stat,
+        patch("os.path.isdir") as isdir,
+        patch("bettermemory.health.capture") as capture,
+    ):
+        result = _compute_cross_repo_drift(
+            by_id={stats.id: stats},
+            origin_repo_by_id={stats.id: "repo"},
+            origin_worktree_by_id={stats.id: root},
+            anchor_paths_by_id={stats.id: ("src/local.py",)},
+            claims_by_id=None,
+            caller_origin=None,
+        )
+    assert result is not None
+    assert [row["reason"] for row in result.skipped] == ["network worktree not probed"]
+    stat.assert_not_called()
+    isdir.assert_not_called()
+    capture.assert_not_called()
+
+
 def _utc(year: int, month: int, day: int) -> datetime:
     return datetime(year, month, day, tzinfo=timezone.utc)
 

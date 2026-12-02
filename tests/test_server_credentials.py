@@ -117,6 +117,31 @@ async def test_warning_response_redacts_secret(
     assert "[redacted:aws-access-key-id]" in snippet
 
 
+@pytest.mark.parametrize("field", ["body", "takeaway"])
+async def test_episode_credential_refused_before_persistence(
+    server_with_events: tuple[Any, Path], field: str
+) -> None:
+    server, memory_dir = server_with_events
+    fields = {
+        "body": "Checked the documentation.",
+        "takeaway": "Use the public example.",
+    }
+    fields[field] = f"The public tutorial gives {_AWS}."
+    res = await _call(server, "episode_write", **fields)
+
+    assert res["status"] == "credential_warning"
+    assert [(m["kind"], m["field"]) for m in res["markers"]] == [
+        ("aws-access-key-id", field)
+    ]
+    assert _AWS not in str(res)
+    assert not list((memory_dir / "episodes").rglob("*.md"))
+    events = [e for e in iter_events(memory_dir) if e["kind"] == "episode_write"]
+    assert len(events) == 1
+    assert events[0]["credential_fields"] == [field]
+    assert events[0]["credential_kinds"] == ["aws-access-key-id"]
+    assert _AWS not in str(list(iter_events(memory_dir)))
+
+
 # ---------------------------------------------------------------------------
 # The raw secret must never reach the event log
 # ---------------------------------------------------------------------------

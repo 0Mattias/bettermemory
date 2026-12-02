@@ -1153,6 +1153,70 @@ def _all_shas(cwd: Path) -> list[str]:
 
 
 @pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
+@pytest.mark.parametrize("content", ["", "binary\0content", "ordinary text\n"])
+def test_rename_and_other_edit_count_each_claimed_path(
+    tmp_path: Path, content: str
+) -> None:
+    from bettermemory.claims import parse_claims
+    from bettermemory.verify import _weak_tier_evaluation
+
+    _init_repo(tmp_path)
+    old, new = "old name[1].txt", "new name[1].txt"
+    when = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    _commit_file(tmp_path, old, content=content, when=when)
+    _commit_file(tmp_path, "config.py", content="COUNT = 1\n", when=when)
+    _git_out(tmp_path, "mv", old, new)
+    subprocess.run(
+        ["git", "commit", "-m", "rename"],
+        cwd=tmp_path,
+        env=_git_env(when),
+        check=True,
+        capture_output=True,
+    )
+    rename = _git_out(tmp_path, "rev-parse", "HEAD")
+    _commit_file(tmp_path, "config.py", content="COUNT = 2\n", when=when)
+    edit = _git_out(tmp_path, "rev-parse", "HEAD")
+    claims = [old, f"!{new}", "config.py::COUNT=1"]
+    names, implicated = _weak_tier_evaluation(
+        tmp_path,
+        [edit, rename],
+        [old, new, "config.py"],
+        parse_claims(claims),
+        tmp_path,
+    )
+    assert names == claims
+    assert implicated == {rename, edit}
+
+
+def test_patch_read_pins_git_programs_and_pathspecs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def check_run(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        assert argv[:3] == ["git", "-c", "log.showSignature=false"]
+        assert {"--no-textconv", "--no-ext-diff", "--no-color"} <= set(argv)
+        assert kwargs["env"]["GIT_LITERAL_PATHSPECS"] == "1"
+        assert kwargs["env"]["GIT_NO_LAZY_FETCH"] == "1"
+        assert "GIT_GLOB_PATHSPECS" not in kwargs["env"]
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setenv("GIT_GLOB_PATHSPECS", "1")
+    monkeypatch.setattr(subprocess, "run", check_run)
+    assert commit_patch_stream(tmp_path, ["a" * 40], ["file"], toplevel=tmp_path) == ""
+
+
+def test_git_read_treats_an_unrepresentable_argument_as_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bettermemory.origin import _git_result
+
+    def invalid_argument(*args: Any, **kwargs: Any) -> None:
+        raise ValueError("invalid argument")
+
+    monkeypatch.setattr(subprocess, "run", invalid_argument)
+    assert _git_result(tmp_path, "log", "--", "file") is None
+
+
+@pytest.mark.skipif(not _GIT_AVAILABLE, reason="git not on PATH")
 def test_commit_patch_stream_pins_prefixes_against_noprefix_config(
     tmp_path: Path,
 ) -> None:
@@ -1272,6 +1336,7 @@ def test_commit_patch_stream_dequotes_embedded_quote_path(tmp_path: Path) -> Non
 
     index = build_binding_index(stream)
     assert name in index["deleted"]
+    assert index["presence_changes"][name] == set(_all_shas(tmp_path))
 
 
 def test_dequote_patch_headers_rewrites_only_complete_prefixed_headers() -> None:

@@ -116,6 +116,7 @@ from .origin import (
     commit_author_timestamps_touching_pathspecs,
     commit_patch_stream,
     commits_since_anchor,
+    is_network_path,
     repo_toplevel,
     repo_toplevel_and_head,
     repos_match,
@@ -916,7 +917,7 @@ def _check_anchored_attestations(
             if normalized is None or not _resolves_under(normalized, root):
                 return None
             return normalized
-        return _normalize_candidate(str(root / rel))
+        return _join_under(root, rel)
 
     # Built from the ANCHORED form, not from `_normalize_attestations`:
     # that helper runs the bare relative path through `_normalize_candidate`,
@@ -1007,6 +1008,8 @@ def _worktree_root_is_live(worktree_root: str | Path) -> bool:
     `Path` symbol, which the suite patches wholesale when exercising the
     stat-failure path (same reasoning as `_is_multi_segment_routelike`).
     """
+    if is_network_path(str(worktree_root)):
+        return False
     try:
         return os.path.isdir(os.path.expanduser(str(worktree_root)))
     except (OSError, ValueError):
@@ -1127,7 +1130,7 @@ def _check_anchored_citations(
         cited = match.group(1)
         if not _is_checkable_citation(cited):
             continue
-        resolved = _normalize_candidate(str(root / cited))
+        resolved = _join_under(root, cited)
         if resolved is None:
             continue
         norm = _normalize_for_compare(resolved)
@@ -1245,7 +1248,7 @@ def unverifiable_attestations(
         elif root is not None:
             # Anchor before validating, for the reason `_anchored` gives:
             # `_normalize_candidate` is itself the relative-path gate.
-            resolved = _normalize_candidate(str(root / stripped))
+            resolved = _join_under(root, stripped)
         else:
             continue
         if resolved is None:
@@ -1444,6 +1447,39 @@ def _extract_candidates(body: str) -> list[tuple[str, bool, bool]]:
     return candidates
 
 
+def _refused_spelling(path: str) -> bool:
+    """Reject network and device namespaces in either slash style before I/O."""
+    return is_network_path(path) or "\0" in path or "://" in path
+
+
+def _escapes_root(relative: str) -> bool:
+    """Check relative containment lexically with both Windows and POSIX separators."""
+    folded = relative.replace("\\", "/")
+    if (
+        _refused_spelling(relative)
+        or folded.startswith("/")
+        or re.match(r"^[A-Za-z]:", folded)
+    ):
+        return True
+    depth = 0
+    for part in folded.split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            depth -= 1
+            if depth < 0:
+                return True
+        else:
+            depth += 1
+    return False
+
+
+def _join_under(root: Path, relative: str) -> str | None:
+    if _escapes_root(relative):
+        return None
+    return _normalize_candidate(str(root / relative))
+
+
 def _normalize_candidate(raw: str) -> str | None:
     """Trim trailing punctuation and validate. Returns None if the
     candidate doesn't look like a real path.
@@ -1499,7 +1535,7 @@ def _normalize_candidate(raw: str) -> str | None:
     if not s or len(s) > _MAX_PATH_LENGTH:
         return None
 
-    if "://" in s:
+    if _refused_spelling(s):
         return None
 
     # SSH-style remote: `user@host:path` shouldn't be treated as a path
@@ -1593,11 +1629,6 @@ def _normalize_candidate(raw: str) -> str | None:
         if len(s) <= 2:
             return None
         return None if _is_placeholder_path(s) else s
-    if s.startswith("//"):
-        # `//host/share` is SMB/CIFS mount-source notation (mount_smbfs,
-        # fstab smbfs/cifs entries, smbclient) — a network-share spec,
-        # never a local filesystem claim. Mirrors the `://` URL exclusion.
-        return None
     if s.startswith("/"):
         # `/x` is too short to be a meaningful claim; `/` alone is the root.
         if len(s) < 3:
@@ -2298,6 +2329,11 @@ def commit_drift_anchor_paths(
     seen: set[str] = set()
 
     def _add(candidate: str) -> None:
+        spelled = candidate.strip()
+        if _refused_spelling(spelled) or (
+            not _is_absolute_attestation(spelled) and _escapes_root(spelled)
+        ):
+            return
         key = _normalize_for_compare(candidate)
         if not key or key in seen:
             return
@@ -2358,15 +2394,10 @@ def _weak_tier_evaluation(
 
     Implication is per-claim: a weak-fired symbol/literal claim
     implicates the commits that touched its binding (plus content-anchor
-    hits for literals); a weak-fired path or absent claim implicates
-    every post-`since` commit whose diff carried lines for that path
-    (the deletion's own sha never entered the index, so per-line
-    attribution is the closest exact stand-in — and for an absent claim
-    the re-creating commit's added lines ARE in the index). A fired
-    claim that implicates nothing at all — a deleted binary, an
-    all-blank-line file — attributes the whole window rather than
-    silently contributing zero to a count whose `weak` verdict just
-    said "drifted".
+    hits for literals). The raw Git statuses identify the commits that
+    created or deleted a path, even when the file has no text hunks.
+    A weak-fired path or absent claim also implicates every post-`since`
+    commit whose diff carried indexed lines for that path.
     """
     if len(shas) > MAX_PATCH_STREAM_COMMITS:
         return [], None
@@ -2399,6 +2430,8 @@ def _weak_tier_evaluation(
         drifted.append(claim.render())
         claim_shas: set[str] = set(result["binding_shas"])
         claim_shas |= set(result["anchor_shas"])
+        if claim.kind in ("path", "absent") or claim.rel_path in index["deleted"]:
+            claim_shas |= index["presence_changes"].get(claim.rel_path, set())
         if claim.kind in ("path", "absent"):
             for sha_set in index["changed_text"].get(claim.rel_path, {}).values():
                 claim_shas |= sha_set

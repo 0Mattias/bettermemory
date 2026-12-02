@@ -133,6 +133,11 @@ def test_parse_claim_refusal_names_the_defect() -> None:
         parse_claim("src\\mod.py")
 
 
+def test_synced_network_claim_is_dropped_before_git() -> None:
+    claims = load_claims(["//server.invalid/share/module.py::handler", "src/local.py"])
+    assert [claim.rel_path for claim in claims] == ["src/local.py"]
+
+
 def test_parse_claims_deduplicates_after_normalization() -> None:
     claims = parse_claims(["m.py::X=30", "m.py::X=0x1e", "m.py"])
     # 30 and 0x1e are the same literal in repr space — one claim.

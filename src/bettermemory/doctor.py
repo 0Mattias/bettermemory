@@ -1545,9 +1545,9 @@ def _check_audit_turn_cadence(directory: Path) -> Diagnosis:
 
 # The substring that identifies OUR SessionStart binding inside a hook
 # command line. Matching on the subcommand rather than on the full
-# command string is deliberate: the plugin ships `uvx bettermemory
-# session-start || true`, a `uv tool install` user writes
-# `bettermemory session-start`, and a venv user writes an absolute path
+# command string is deliberate: the plugin uses uvx with a version range,
+# a `uv tool install` user writes `bettermemory session-start`, and a
+# venv user writes an absolute path
 # — all three are correctly wired, and pinning any one spelling would
 # warn at the other two.
 _SESSION_START_HOOK_MARKER = "bettermemory session-start"
@@ -1956,14 +1956,13 @@ def _session_start_hook_broken_path(
     The shape it does judge is the one that actually rots, and it is
     always a HAND-WRITTEN one: nothing this project ships writes a hook
     at all. `bettermemory init` patches `mcpServers` and stops there, and
-    the plugin's `hooks/hooks.json` binds `uvx bettermemory session-start
-    || true` — the launcher form above, deliberately unjudged. A pinned
+    the plugin's `hooks/hooks.json` runs the command through uvx. A pinned
     path gets into a config when someone runs `uv tool install` and wires
     the answer `command -v bettermemory` gave (this check's own `fix_hint`
     offers exactly that), or pastes a venv path. It then goes stale the
     way the MCP client's binary path does when an environment is rebuilt
     or moved, and it goes stale QUIETLY: the documented bindings all end
-    in `|| true` and a hand-written one usually copies that, so the
+    in `; exit 0` and a hand-written one usually copies that, so the
     missing binary exits 0 and nothing anywhere reports it.
 
     Locates the executable as the token BEFORE `session-start` rather than
@@ -1990,7 +1989,7 @@ def _session_start_hook_broken_path(
     # mode keeps backslashes but also keeps the quotes around a quoted
     # token, hence the strip.
     try:
-        tokens = shlex.split(command, posix=not is_windows)
+        tokens = shlex.split(command.removesuffix("; exit 0"), posix=not is_windows)
     except ValueError:
         # Unbalanced quotes in a foreign, hand-edited file. Not our
         # business to adjudicate.
@@ -2179,7 +2178,7 @@ def _check_session_start_hook_wired(
                 f"the binary it names does not exist or is not executable: "
                 f"{first['unrunnable_path']}. {scope}. "
                 f"The documented bindings all end in "
-                f"`|| true` and a hand-written one usually copies that, so "
+                f"`; exit 0` and a hand-written one usually copies that, so "
                 f"the failure exits 0 — the hook is configured, contributes "
                 f"nothing, and says nothing."
             ),
@@ -2188,8 +2187,8 @@ def _check_session_start_hook_wired(
                 "`bettermemory init --client claude-code` refreshes "
                 "the MCP command path but NOT hook commands, so this "
                 "one is edited by hand. `command -v bettermemory` "
-                "gives a current path; `uvx bettermemory "
-                "session-start || true` avoids pinning one at all."
+                "gives a current path. A launcher-based hook can use "
+                "`uvx --from 'bettermemory>=8,<9' bettermemory session-start; exit 0`."
             ),
             # `first` is spread flat AND repeated inside `stale_bindings`:
             # the flat `wired_in` / `command` / `unrunnable_path` keys are
@@ -2238,8 +2237,8 @@ def _check_session_start_hook_wired(
         fix_hint=(
             "Install the plugin (`/plugin install bettermemory@bettermemory`), "
             "which ships the binding in `hooks/hooks.json`; or add a "
-            "SessionStart hook running `uvx bettermemory session-start "
-            "|| true` to `~/.claude/settings.json`."
+            "SessionStart hook running `uvx --from 'bettermemory>=8,<9' "
+            "bettermemory session-start; exit 0` to `~/.claude/settings.json`."
         ),
         details=info,
     )

@@ -55,6 +55,7 @@ from .origin import (
     capture,
     commit_author_timestamps,
     commits_since_anchor,
+    is_network_path,
     repo_toplevel_and_head,
     repos_match,
 )
@@ -2993,6 +2994,15 @@ def _compute_cross_repo_drift(
                     "repo": repo,
                     "worktree_root": worktree,
                     "reason": "past the per-run root cap",
+                }
+            )
+            continue
+        if is_network_path(worktree):
+            skipped.append(
+                {
+                    "repo": repo,
+                    "worktree_root": worktree,
+                    "reason": "network worktree not probed",
                 }
             )
             continue

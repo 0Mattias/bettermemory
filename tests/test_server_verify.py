@@ -45,6 +45,26 @@ async def _call(server: Any, name: str, **kwargs: Any) -> Any:
     return await _mcp_call(server, name, kwargs)
 
 
+async def test_synced_worktree_cannot_be_probed_for_a_new_claim() -> None:
+    from unittest.mock import Mock, patch
+
+    from bettermemory.handlers.verify import memory_verify
+
+    deps = Mock()
+    snapshot = deps.store.load_one.return_value
+    snapshot.origin = Origin(worktree_root="//server.invalid/share")
+    snapshot.verified_paths = []
+    with (
+        patch("bettermemory.handlers.verify._advance_turn"),
+        patch("os.path.isdir") as isdir,
+        patch.object(Path, "resolve") as resolve,
+        pytest.raises(ValueError, match="none to check against"),
+    ):
+        await memory_verify(deps, "record", claims=["src/local.py"])
+    isdir.assert_not_called()
+    resolve.assert_not_called()
+
+
 async def test_preserving_reverify_refuses_vanished_stored_attestation(
     memory_dir: Path, tmp_path: Path
 ) -> None:

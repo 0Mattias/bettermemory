@@ -6347,8 +6347,10 @@ def _hook_settings_with_command(path: Path, command: str) -> Path:
     return path
 
 
+@pytest.mark.parametrize("guard", [" || true", "; exit 0"])
 def test_session_start_hook_warns_when_its_binary_path_is_stale(
     tmp_path: Path,
+    guard: str,
 ) -> None:
     """The assertion whose absence made the check a wiring test.
 
@@ -6358,7 +6360,7 @@ def test_session_start_hook_warns_when_its_binary_path_is_stale(
     root = _store_with_one_memory(tmp_path)
     gone = tmp_path / "deleted-venv" / "bin" / "bettermemory"
     settings = _hook_settings_with_command(
-        tmp_path / "cfg" / "settings.json", f"{gone} session-start || true"
+        tmp_path / "cfg" / "settings.json", f"{gone} session-start{guard}"
     )
 
     diag = _check_session_start_hook_wired(root, [settings])

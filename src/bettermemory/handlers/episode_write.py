@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from ..credentials import find_credential_markers
 from ._shared import (
     Context,
     _advance_turn,
@@ -65,7 +66,9 @@ DESC_EPISODE_WRITE = (
     "Both caps guard one thing: takeaway and scopes serialise into "
     "the YAML frontmatter (64 KB ceiling), so an over-cap value "
     "corrupts the file and the episode vanishes from every read "
-    "surface despite the write returning `committed`."
+    "surface despite the write returning `committed`.\n\n"
+    "A credential-shaped value in the body or takeaway returns "
+    "`credential_warning`. Remove the value and retry."
 )
 
 
@@ -127,6 +130,25 @@ async def episode_write(
     # list is valid (handoff keys on session_id), so no min-count check.
     if scopes is not None:
         _validate_scope_count(scopes, deps.config.behavior.max_scopes_per_write)
+
+    markers = [
+        {**deps.responses.credential_to_dict(hit), "field": field}
+        for field, text in (("body", body), ("takeaway", takeaway))
+        if text
+        for hit in find_credential_markers(text)
+    ]
+    if markers:
+        deps.recorder.record(
+            "episode_write",
+            status="credential_warning",
+            credential_kinds=list(dict.fromkeys(m["kind"] for m in markers)),
+            credential_fields=list(dict.fromkeys(m["field"] for m in markers)),
+        )
+        return {
+            "status": "credential_warning",
+            "markers": markers,
+            "hint": "Remove the credential-shaped value and write the episode again.",
+        }
 
     origin = _h.capture_origin()
     # The recorder's session_id is the canonical per-process id that's

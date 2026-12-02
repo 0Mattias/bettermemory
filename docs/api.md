@@ -412,6 +412,8 @@ Append a new episode for the current session.
 
 Returns `{status: "committed", id, session_id, created, scopes, takeaway, swarm_id, pruned_sessions: [<sid>...]}`. `session_id` is auto-captured from the recorder; `origin` (cwd / repo / branch / worktree_root) is captured the same way as `memory_write`. `pruned_sessions` lists any session directories that hit the TTL on this write.
 
+If the body or takeaway contains a credential-shaped value, the tool returns `{status: "credential_warning", markers, hint}` before saving the episode. Each redacted marker identifies its field. Remove the value and retry.
+
 Size caps: `body` enforces `max_content_bytes` (default 1 MB, same cap `memory_write` / `memory_update` enforce); `takeaway` enforces `max_takeaway_bytes` (default 4 KB). The takeaway cap is separate because takeaways serialize into the YAML frontmatter region (64 KB ceiling) — an over-cap takeaway would silently corrupt the frontmatter, the loader would raise on every subsequent read, and the episode would vanish from `episode_search` / `episode_handoff` / `episode_promote` despite the write returning `status="committed"`.
 
 ### `episode_handoff(prior_session_id?, max_episodes?, include_bodies?)`

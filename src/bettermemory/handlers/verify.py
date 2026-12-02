@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from .._response import isoformat, isoformat_optional
 from ..claims import check_claim, claim_reason_is_indeterminate, load_claims
-from ..origin import head_sha, repos_match
+from ..origin import head_sha, is_network_path, repos_match
 from ..store import ConcurrentUpdateError, MemoryNotFoundError, TombstonedError
 from ..symbols import check_symbol_citations
 from ..verify import (
@@ -393,6 +393,10 @@ async def memory_verify(
             and repos_match(snapshot.origin.repo, caller.repo)
         ):
             origin_root = caller.worktree_root
+    # A synced origin can name a network share. Treat it as an unavailable
+    # checkout for the path, claim, symbol and HEAD checks below.
+    if origin_root is not None and is_network_path(origin_root):
+        origin_root = None
     if verified_paths:
         # A RELATIVE attestation is judged against the memory's recorded
         # worktree, and a root this machine cannot see cannot say a
