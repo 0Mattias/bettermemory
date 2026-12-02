@@ -32,8 +32,12 @@ patch propagates — see ``handlers/_shared.py`` for the contract.
 from __future__ import annotations
 
 import copy
+import functools
 import logging
-from typing import Any
+from collections.abc import Awaitable, Callable, Coroutine
+from typing import Any, ParamSpec, TypeVar
+
+from mcp.server.mcpserver.exceptions import ToolError
 
 from . import handlers as _handlers_pkg
 from ._response import ResponseBuilder
@@ -338,6 +342,31 @@ def load_search_candidates(
 # ---------------------------------------------------------------------------
 
 
+class RefusedError(ToolError, ValueError):
+    """A handler refusal whose message the MCP SDK can send to the client."""
+
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
+
+
+def _refusals_as_tool_errors(
+    fn: Callable[_P, Awaitable[_R]],
+) -> Callable[_P, Coroutine[Any, Any, _R]]:
+    # MCP 2.1+ preserves ToolError messages. Direct callers of these methods
+    # also rely on ValueError, and the SDK derives each tool schema from fn.
+    @functools.wraps(fn)
+    async def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R:
+        try:
+            return await fn(*args, **kwargs)
+        except ToolError:
+            raise
+        except ValueError as exc:
+            raise RefusedError(str(exc)) from exc
+
+    return wrapper
+
+
 class ToolHandlers:
     """One instance per server, captures the dependencies every handler
     needs.
@@ -463,6 +492,7 @@ class ToolHandlers:
     # the SDK's `inspect.signature` introspection produces the same
     # JSON schema as the pre-Round-2 shape.
 
+    @_refusals_as_tool_errors
     async def memory_search(
         self,
         query: str,
@@ -491,10 +521,12 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def memory_show(self, id: str, ctx: Context | None = None) -> dict[str, Any]:
         deps = self.for_request(ctx)
         return await _handlers_pkg.memory_show(deps, id, ctx=ctx)
 
+    @_refusals_as_tool_errors
     async def memory_write(
         self,
         content: str,
@@ -535,18 +567,21 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def memory_write_confirm(
         self, pending_id: str, ctx: Context | None = None
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
         return await _handlers_pkg.memory_write_confirm(deps, pending_id, ctx=ctx)
 
+    @_refusals_as_tool_errors
     async def memory_write_cancel(
         self, pending_id: str, ctx: Context | None = None
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
         return await _handlers_pkg.memory_write_cancel(deps, pending_id, ctx=ctx)
 
+    @_refusals_as_tool_errors
     async def episode_write(
         self,
         body: str,
@@ -565,6 +600,7 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def episode_handoff(
         self,
         prior_session_id: str | None = None,
@@ -581,6 +617,7 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def episode_search(
         self,
         scopes: list[str] | None = None,
@@ -607,6 +644,7 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def episode_promote(
         self,
         episode_id: str,
@@ -629,6 +667,7 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def episode_patterns(
         self,
         promote: str | None = None,
@@ -659,6 +698,7 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def memory_conflicts(
         self,
         scan: bool = False,
@@ -679,6 +719,7 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def memory_proposals(
         self,
         action: str = "list",
@@ -705,6 +746,7 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def memory_update(
         self,
         id: str,
@@ -735,6 +777,7 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def memory_list(
         self,
         scopes: list[str] | None = None,
@@ -753,12 +796,14 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def memory_remove(
         self, id: str, reason: str, ctx: Context | None = None
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
         return await _handlers_pkg.memory_remove(deps, id, reason, ctx=ctx)
 
+    @_refusals_as_tool_errors
     async def memory_list_tombstones(
         self,
         scopes: list[str] | None = None,
@@ -767,12 +812,14 @@ class ToolHandlers:
         deps = self.for_request(ctx)
         return await _handlers_pkg.memory_list_tombstones(deps, scopes=scopes, ctx=ctx)
 
+    @_refusals_as_tool_errors
     async def memory_restore(
         self, id: str, ctx: Context | None = None
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
         return await _handlers_pkg.memory_restore(deps, id, ctx=ctx)
 
+    @_refusals_as_tool_errors
     async def memory_health(
         self,
         window_days: int = 30,
@@ -789,6 +836,7 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def memory_curate(
         self,
         dry_run: bool = True,
@@ -800,6 +848,7 @@ class ToolHandlers:
             deps, dry_run=dry_run, window_days=window_days, ctx=ctx
         )
 
+    @_refusals_as_tool_errors
     async def memory_record_use(
         self,
         memory_ids: list[str],
@@ -818,6 +867,7 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def memory_verify(
         self,
         id: str,
@@ -842,6 +892,7 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def memory_scope_overview(
         self,
         auto_scope: bool = True,
@@ -852,18 +903,21 @@ class ToolHandlers:
             deps, auto_scope=auto_scope, ctx=ctx
         )
 
+    @_refusals_as_tool_errors
     async def memory_scope_disable(
         self, scope: str, ctx: Context | None = None
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
         return await _handlers_pkg.memory_scope_disable(deps, scope, ctx=ctx)
 
+    @_refusals_as_tool_errors
     async def memory_scope_enable(
         self, scope: str, ctx: Context | None = None
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
         return await _handlers_pkg.memory_scope_enable(deps, scope, ctx=ctx)
 
+    @_refusals_as_tool_errors
     async def memory_rename_scope(
         self,
         old_scope: str,
@@ -880,6 +934,7 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def memory_audit_turn(
         self,
         user_message: str,
@@ -896,6 +951,7 @@ class ToolHandlers:
             ctx=ctx,
         )
 
+    @_refusals_as_tool_errors
     async def memory_acknowledge_miss(
         self,
         event_id: str,

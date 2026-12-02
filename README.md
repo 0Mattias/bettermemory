@@ -1,112 +1,117 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/0Mattias/bettermemory/main/docs/assets/banner.svg" alt="bettermemory: memory that is checked before it is believed" width="100%">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/0Mattias/bettermemory/main/docs/assets/banner-night.svg">
+    <img src="https://raw.githubusercontent.com/0Mattias/bettermemory/main/docs/assets/banner.svg" alt="bettermemory" width="100%">
+  </picture>
 </p>
 
 <p align="center">
   <a href="https://pypi.org/project/bettermemory/"><img src="https://img.shields.io/pypi/v/bettermemory.svg" alt="PyPI"></a>
   <a href="https://github.com/0Mattias/bettermemory/actions/workflows/ci.yml"><img src="https://github.com/0Mattias/bettermemory/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.11%E2%80%933.14-blue.svg" alt="Python 3.11-3.14"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT"></a>
   <a href="https://glama.ai/mcp/servers/0Mattias/bettermemory"><img src="https://glama.ai/mcp/servers/0Mattias/bettermemory/badges/score.svg" alt="bettermemory MCP server"></a>
 </p>
 
 <!-- mcp-name: io.github.0Mattias/bettermemory -->
 
-An MCP memory server for coding agents. Stored facts get checked against
-the filesystem and git *before* the model relies on them, so a memory
-that has rotted is flagged instead of quoted back at you.
+<h3 align="center">Your AI agent forgets everything when the chat ends.<br>bettermemory makes it remember, and never trust a memory that's gone out of date.</h3>
 
 ## Install
 
-Claude Code — two slash commands, zero config:
+Paste this into Claude Code, Cursor, Claude Desktop, Cline, or any other AI agent:
 
-```
-/plugin marketplace add 0Mattias/bettermemory
-/plugin install bettermemory@bettermemory
-```
-
-Anything else that speaks MCP:
-
-```sh
-uv tool install bettermemory
-bettermemory init --client claude-desktop   # or cursor / cline / claude-code / hermes
+```text
+Install bettermemory for me: https://github.com/0Mattias/bettermemory
 ```
 
-Restart the client. `bettermemory doctor` exits 0 when it's wired
-correctly and prints a one-line fix for anything that isn't.
+That's it. Your agent sets everything up, then asks you to restart it.
 
-Try it without installing: `uvx bettermemory try` writes a memory
-citing a file, deletes the file, and shows the next search flagging it.
-Offline, throwaway store.
+## Why you'll want it
 
-## What it does
+- **It remembers.** Your preferences, your decisions, how your project
+  works, where you left off yesterday. No more explaining it all again.
+- **It doesn't make things up from old notes.** Before your agent uses
+  a memory, bettermemory checks it against your actual code. If a file
+  moved or changed, the agent is told, instead of confidently telling
+  you something that stopped being true.
+- **It stays out of your way.** Nothing to learn, no commands, no
+  dashboard. Keep working the way you already do.
+- **It's yours.** Plain files on your own computer. No account, no
+  cloud, no subscription. Free and open source.
 
-- Checks memory before believing it. Every hit carries a staleness
-  verdict: calendar age, whether the paths it cites still exist, the
-  commits landed since it was last confirmed, and how the record
-  entered the store (written here, pulled, or placed by hand).
-  Declared claims
-  (`path`, `path::symbol`, `path::NAME=literal`) are re-checked
-  against the working tree; a claim that stops being true blocks the
-  stamp instead of riding along.
-- Retrieval is deliberate. Memory is a tool call, not an
-  injection. Write gates bounce transient state, secret-shaped tokens
-  and near-duplicates; claims about *you* are labelled as inferences,
-  so they stay distinguishable and correctable.
-- The code is the model. Search is deterministic lexical ranking —
-  keyword + BM25, fused — over your own vocabulary. No embedding
-  models, no downloads, nothing to warm up, same answer every time.
-- Plain files. One markdown file per memory. Greppable,
-  git-syncable, no cloud, no account. The SQLite index beside the
-  files is a derived cache you can delete; `bettermemory reindex`
-  rebuilds it.
-- Rot gets acted on, not accumulated. Episodes journal per-session
-  run-state without polluting durable search; health telemetry and
-  curation tools surface what drifted, what went cold, and what
-  contradicts what.
-- Receipts, not adjectives. The claims above are measured by
-  preregistered benchmarks whose frozen result artifacts — misses
-  included — live in [bench/][bench] (`results/*.json`, each carrying
-  the declared terms it was scored under), and `bettermemory eval`
-  scores whether memory actually helped against your own log ([ours
-  is published][eval-results]).
+## Using it
 
-## For agents
+Just work. Your agent decides what's worth keeping and brings it back
+when it matters. A few things you can say if you like:
 
-You were likely handed this link with "set this up." On Claude Code,
-the two plugin commands above are the whole install — skip to step 3.
-Everywhere else, steps are idempotent and safe to re-run:
+- *"Remember that I prefer short answers."*
+- *"What do you remember about this project?"*
+- *"Forget what you saved about the old login flow."*
 
-1. `uv tool install bettermemory` — or `pipx install bettermemory`,
-   or `pip install bettermemory` into a venv. Python 3.11–3.14.
-2. `bettermemory init --client claude-code` — likewise
-   `claude-desktop`, `cursor`, `cline`, `hermes`. For any other MCP host, plain
-   `bettermemory init` prints the canonical `mcpServers` JSON snippet
-   plus known config locations. (Continue needs a hand-written YAML
-   entry — see [docs/clients.md][clients-continue].)
-3. `bettermemory doctor` — exit 0 means correctly wired; every failed
-   check prints a one-line fix.
-4. Have the user restart the client so the server loads, then confirm
-   by asking the model *"what memory tools do you have?"*
+Curious how it catches a stale memory? Ask your agent to run
+`uvx bettermemory try` and show you.
 
-Your operating contract — tool signatures, retrieval discipline,
-write gates — is [docs/api.md][api]; the server's
-`instructions` block delivers the core policy automatically. For the
-long-form policy in your system prompt: `bettermemory init
---with-addendum`. Migrating from Claude Code's built-in auto-memory:
-`bettermemory ingest` imports those files once.
+---
 
-## Everything else
+## For the agent doing the install
 
-The rest is written down: mechanics, storage format, the full tool
-surface, CLI, configuration and limitations in
-[internals][internals]; per-client setup in [clients][clients] and
-[installation][installation]; eval methodology in [eval][eval];
-postmortems in [incidents][incidents]; release history in
-[CHANGELOG][changelog]; dev setup and the compatibility contract in
+The user asked you to set this up. Do every step yourself; each one is
+safe to run again. The user only needs to act where a step says so.
+
+1. **Claude Code.** Install the plugin and skip to step 4:
+
+   ```sh
+   claude plugin marketplace add 0Mattias/bettermemory
+   claude plugin install bettermemory@bettermemory
+   ```
+
+   If the `claude` command isn't available to you, have the user type
+   `/plugin marketplace add 0Mattias/bettermemory` and then
+   `/plugin install bettermemory@bettermemory`.
+
+2. **Any other client.** Make sure [`uv`](https://docs.astral.sh/uv/) is
+   installed (`uv --version`). If it isn't, install it:
+   `curl -LsSf https://astral.sh/uv/install.sh | sh` on macOS and Linux,
+   `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+   on Windows. Then:
+
+   ```sh
+   uv tool install bettermemory
+   ```
+
+   uv fetches a suitable Python by itself. `pipx install bettermemory`
+   also works (Python 3.11 to 3.14).
+
+3. **Connect it to the client:**
+
+   ```sh
+   bettermemory init --client <client>
+   ```
+
+   where `<client>` is `claude-desktop`, `cursor`, `cline`, `claude-code` or `hermes`.
+   For any other MCP client, plain `bettermemory init` prints the config
+   snippet and where it usually goes. Continue needs a hand-written entry,
+   see [docs/clients.md][clients-continue].
+
+4. **Check it:** `bettermemory doctor` exits 0 when everything is wired
+   up, and prints a one-line fix for anything that isn't.
+
+5. **Have the user restart the client**, then confirm by checking that
+   tools starting with `memory_` are available to you.
+
+Coming from Claude Code's built-in auto-memory? `bettermemory ingest`
+imports those notes once. How to use the tools well is delivered to you
+by the server itself; the full contract is in [docs/api.md][api].
+
+## More
+
+How it works, the storage format, every tool and setting:
+[internals][internals]. Per-client setup: [clients][clients] and
+[installation][installation]. Measured results: [eval results][eval-results]
+and [bench][bench]. Release notes: [CHANGELOG][changelog]. Contributing:
 [CONTRIBUTING][contributing].
 
-MIT licensed — see [LICENSE][license].
+MIT licensed, see [LICENSE][license].
 
 [api]: https://github.com/0Mattias/bettermemory/blob/main/docs/api.md
 [bench]: https://github.com/0Mattias/bettermemory/tree/main/bench
@@ -114,9 +119,7 @@ MIT licensed — see [LICENSE][license].
 [clients]: https://github.com/0Mattias/bettermemory/blob/main/docs/clients.md
 [clients-continue]: https://github.com/0Mattias/bettermemory/blob/main/docs/clients.md#continue-legacy-shape--see-caveat
 [contributing]: https://github.com/0Mattias/bettermemory/blob/main/CONTRIBUTING.md
-[eval]: https://github.com/0Mattias/bettermemory/blob/main/docs/eval.md
 [eval-results]: https://github.com/0Mattias/bettermemory/blob/main/docs/eval-results.md
-[incidents]: https://github.com/0Mattias/bettermemory/blob/main/docs/incidents/
 [installation]: https://github.com/0Mattias/bettermemory/blob/main/docs/installation.md
 [internals]: https://github.com/0Mattias/bettermemory/blob/main/docs/internals.md
 [license]: https://github.com/0Mattias/bettermemory/blob/main/LICENSE

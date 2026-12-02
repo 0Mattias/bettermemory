@@ -9,7 +9,7 @@ is measured rather than assumed.
 The plugin bundles five things:
 
 1. **MCP server registration** ([`.mcp.json`](.mcp.json)) — spawns
-   `uvx bettermemory` as a stdio MCP server. 18 of the 27 tools
+   `uvx --from 'bettermemory>=8,<9' bettermemory` as a stdio MCP server. 18 of the 27 tools
    register by default; the curation/power-user tools sit behind
    `[behavior] full_tool_surface = true` (see
    [docs/api.md](../docs/api.md)).
@@ -19,11 +19,11 @@ The plugin bundles five things:
    The server's own `instructions` block carries a short summary;
    Claude Code truncates that block at ~1.8 KB, the skill has no cap.
 3. **Stop hook** ([`hooks/hooks.json`](hooks/hooks.json)) — runs
-   `uvx bettermemory audit-turn --quiet` at each turn end to log
+   `uvx --from 'bettermemory>=8,<9' bettermemory audit-turn --quiet` at each turn end to log
    silent retrieval misses. Always exits 0, so a transient failure
    never surfaces as a hook-error banner.
 4. **SessionStart hook** (same file) — runs
-   `uvx bettermemory session-start` when a conversation opens and
+   `uvx --from 'bettermemory>=8,<9' bettermemory session-start` when a conversation opens and
    prints the per-scope memory counts for the current repository.
    Claude Code injects a SessionStart hook's stdout into the model's
    context, so the session begins knowing what is stored without
@@ -39,7 +39,7 @@ The plugin bundles five things:
    local ambient memories collapsed to one "verify to restore
    delivery" line.
 5. **UserPromptSubmit hook** (same file) — runs
-   `uvx bettermemory prompt-recall` on each prompt submission. Probes
+   `uvx --from 'bettermemory>=8,<9' bettermemory prompt-recall` on each prompt submission. Probes
    the prompt with the same silent-miss predicate the Stop hook
    audits with; on the ~2% of prompts that clear it, prints a one-hit
    pointer block (memory id + scopes + snippet — never a body) that
@@ -56,7 +56,7 @@ The plugin bundles five things:
 
 Requires [`uv`](https://docs.astral.sh/uv/) on `$PATH`; `uvx` fetches
 bettermemory from PyPI on first run. To use a pre-installed binary
-instead, `uv tool install bettermemory` and edit `.mcp.json` to
+instead, `uv tool install 'bettermemory>=8,<9'` and edit `.mcp.json` to
 `"command": "bettermemory"`.
 
 ## Verify
@@ -70,7 +70,7 @@ lands in `~/.claude-memory/` without a confirmation round trip.
 ## Troubleshooting
 
 ```sh
-uvx bettermemory doctor
+uvx --from 'bettermemory>=8,<9' bettermemory doctor
 ```
 
 Checks the install end to end (binary, config, storage, event log,

@@ -7,6 +7,32 @@ breaking changes, minor for additive features, patch for fixes. The
 [compatibility contract](CONTRIBUTING.md#versioning-and-the-compatibility-contract)
 spells out exactly what's stable.
 
+## 8.0.1 - 2026-12-02
+
+### Changed
+
+- The README is rewritten for people new to bettermemory: what it is,
+  why to install it, and a one-line install that the agent carries out.
+
+### Fixed
+
+- MCP clients receive the reason a tool refused a request on MCP SDK
+  2.3.0. This restores the instructions a caller needs to correct its input.
+- Claim freshness now accounts for file creation, deletion and renames
+  when a commit also touches other claimed files. Git history checks use
+  literal paths and skip external diff drivers and signature display.
+- The Claude Code plugin requests an 8.x wheel for its server and all
+  three hooks. Hook commands also parse under Windows PowerShell 5.1.
+
+### Security
+
+- Credential scanning handles long inputs with repeated token prefixes
+  without repeatedly scanning the same text. Episode writes check both
+  the body and takeaway for credentials before saving either field.
+- Path verification and worktree checks skip network paths in stored
+  records before probing the filesystem, including mixed separators on
+  Windows.
+
 ## 8.0.0 - 2026-09-24
 
 A major by the [compatibility contract](CONTRIBUTING.md#versioning-and-the-compatibility-contract),

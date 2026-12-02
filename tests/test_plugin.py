@@ -19,6 +19,9 @@ config when working *in* the bettermemory repo itself.
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -155,8 +158,8 @@ def test_plugin_mcp_config_registers_bettermemory_under_canonical_name() -> None
     )
     entry = servers["bettermemory"]
     assert entry.get("type") == "stdio"
-    assert entry.get("command")
-    assert isinstance(entry.get("args"), list)
+    assert entry["command"] == "uvx"
+    assert entry["args"] == ["--from", "bettermemory>=8,<9", "bettermemory"]
     assert isinstance(entry.get("env"), dict)
 
 
@@ -317,6 +320,50 @@ def test_stop_hook_calls_audit_turn() -> None:
     )
 
 
+@pytest.mark.parametrize("shell_name", ["sh", "bash", "pwsh", "powershell"])
+def test_hook_launcher_passes_the_package_range_and_ignores_failure(
+    shell_name: str, tmp_path: Path
+) -> None:
+    if sys.platform == "win32" and shell_name in ("sh", "bash"):
+        pytest.skip("the shell on PATH may be a WSL launcher")
+    shell = shutil.which(shell_name)
+    if shell is None:
+        pytest.skip(f"{shell_name} unavailable")
+    # Print the launcher's actual arguments, then return the CLI's usage-error status.
+    launcher = tmp_path / "launcher.py"
+    launcher.write_text(
+        "import json, sys\nprint(json.dumps(sys.argv[1:]))\nsys.exit(2)\n"
+    )
+    powershell = shell_name in ("pwsh", "powershell")
+    program = ("& " if powershell else "") + f'"{sys.executable}" "{launcher}"'
+    shell_args = ["-NoProfile", "-NonInteractive", "-Command"] if powershell else ["-c"]
+    hooks = json.loads(PLUGIN_HOOKS_PATH.read_text(encoding="utf-8"))["hooks"]
+    expected = {
+        "Stop": ["audit-turn", "--quiet"],
+        "SessionStart": ["session-start"],
+        "UserPromptSubmit": ["prompt-recall"],
+    }
+    assert set(hooks) == set(expected)
+    for event, args in expected.items():
+        [entry] = hooks[event]
+        [hook] = entry["hooks"]
+        command = hook["command"]
+        assert command.startswith("uvx ")
+        run = subprocess.run(
+            [shell, *shell_args, program + command[len("uvx") :]],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert run.returncode == 0, run.stderr
+        assert json.loads(run.stdout) == [
+            "--from",
+            "bettermemory>=8,<9",
+            "bettermemory",
+            *args,
+        ]
+
+
 def test_stop_hook_has_reasonable_timeout() -> None:
     """The hook fires on every Stop event. A missing or huge timeout
     would block turn completion if the CLI ever wedged. Pin a
@@ -371,7 +418,7 @@ def test_plugin_ships_session_start_hook() -> None:
     """The SessionStart binding exists and calls the right subcommand.
 
     Pin the exact subcommand: a rename would otherwise degrade silently
-    into "the hook runs, argparse exits 2, `|| true` swallows it" — a
+    into "the hook runs, argparse exits 2, `; exit 0` swallows it" — a
     feature that ships and never fires."""
     body = json.loads(PLUGIN_HOOKS_PATH.read_text(encoding="utf-8"))
     assert "SessionStart" in body["hooks"], "SessionStart event binding missing"
@@ -391,11 +438,11 @@ def test_plugin_ships_session_start_hook() -> None:
         f"none of the SessionStart command hooks call `bettermemory "
         f"session-start`; got: {[h.get('command') for h in command_hooks]}"
     )
-    # `|| true` is why an older published wheel without the subcommand
+    # `; exit 0` is why an older published wheel without the subcommand
     # (argparse exits 2) can't surface as a hook-error banner.
     for hook in matched:
-        assert "|| true" in hook["command"], (
-            f"SessionStart hook drops the `|| true` guard: {hook['command']!r}"
+        assert "; exit 0" in hook["command"], (
+            f"SessionStart hook drops the `; exit 0` guard: {hook['command']!r}"
         )
 
 
@@ -448,7 +495,7 @@ def test_session_start_hook_has_reasonable_timeout() -> None:
 # runs the same silent-miss predicate the Stop hook audits with and prints
 # a one-hit pointer block only on the ~2% of prompts that clear it; empty
 # stdout — the common case — adds nothing to context. The four guards
-# below mirror the SessionStart set: exact-subcommand pin, `|| true`,
+# below mirror the SessionStart set: exact-subcommand pin, `; exit 0`,
 # matcher discipline, timeout window. UserPromptSubmit differs from
 # SessionStart on the matcher axis — the hooks reference defines NO
 # matcher values for it at all — so where the SessionStart guard checks
@@ -461,7 +508,7 @@ def test_session_start_hook_has_reasonable_timeout() -> None:
 
 def test_plugin_ships_prompt_recall_hook() -> None:
     """The UserPromptSubmit binding exists and calls the right
-    subcommand, with the `|| true` guard that keeps an older published
+    subcommand, with the `; exit 0` guard that keeps an older published
     wheel (argparse exit 2) from surfacing as a hook-error banner on
     every single prompt — the same degradation the SessionStart pin
     guards, but per-prompt instead of per-session."""
@@ -484,8 +531,8 @@ def test_plugin_ships_prompt_recall_hook() -> None:
         f"prompt-recall`; got: {[h.get('command') for h in command_hooks]}"
     )
     for hook in matched:
-        assert "|| true" in hook["command"], (
-            f"UserPromptSubmit hook drops the `|| true` guard: {hook['command']!r}"
+        assert "; exit 0" in hook["command"], (
+            f"UserPromptSubmit hook drops the `; exit 0` guard: {hook['command']!r}"
         )
 
 

@@ -316,6 +316,11 @@ def _spellings_match(memory_repo: str, current_repo: str) -> bool:
     return a == b
 
 
+def is_network_path(path: str) -> bool:
+    """Recognize network and device namespace prefixes without filesystem I/O."""
+    return len(path) >= 2 and path[0] in "/\\" and path[1] in "/\\"
+
+
 def worktrees_match(memory_worktree: str | None, caller_worktree: str | None) -> bool:
     """True if a memory whose origin.worktree_root is `memory_worktree`
     belongs to a caller currently in `caller_worktree`.
@@ -438,6 +443,9 @@ def _worktree_root_is_gone(worktree: str) -> bool:
     and a cache would freeze the first answer — including a transient
     failure — for the rest of the process.
     """
+    # A synced record can name a remote share. Its existence is unknown here.
+    if is_network_path(worktree):
+        return False
     try:
         os.stat(worktree)
     except ValueError:
@@ -593,10 +601,21 @@ def _git_result(
     (missing binary, timeouts) reach the log at WARNING while the
     per-call non-zero exits, which `_git` logs at DEBUG, stay out of it.
     """
+    env = os.environ.copy()
+    # These would conflict with literal claim paths or change the patch shape.
+    for key in (
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_DIFF_OPTS",
+    ):
+        env.pop(key, None)
+    env.update(GIT_LITERAL_PATHSPECS="1", GIT_NO_LAZY_FETCH="1")
     try:
         return subprocess.run(
-            ["git", *args],
+            ["git", "-c", "log.showSignature=false", *args],
             cwd=str(cwd),
+            env=env,
             capture_output=True,
             # Git emits UTF-8 (paths especially, and unconditionally so
             # under the core.quotePath=false pin in commit_patch_stream).
@@ -621,7 +640,7 @@ def _git_result(
             cwd,
         )
         return None
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         log.warning("git invocation failed in %s: %s", cwd, exc)
         return None
 
@@ -1115,7 +1134,7 @@ def resolve_repo_pathspecs(
     # for the legacy composition below.
     pathspecs: list[str] = []
     for raw in paths:
-        if not isinstance(raw, str) or not raw:
+        if not isinstance(raw, str) or not raw or is_network_path(raw):
             continue
         try:
             candidate = Path(raw).expanduser()
@@ -1564,8 +1583,16 @@ def commit_patch_stream(
         "diff.mnemonicPrefix=false",
         "-c",
         "core.quotePath=false",
+        "-c",
+        "diff.interHunkContext=0",
         "log",
         "--no-walk=unsorted",
+        # Raw statuses also name creations/deletions without text hunks.
+        "--raw",
+        "--no-renames",
+        "--no-textconv",
+        "--no-ext-diff",
+        "--no-color",
         "-p",
         "-U0",
         f"--format={COMMIT_MARK}%H",

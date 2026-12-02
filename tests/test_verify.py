@@ -60,6 +60,56 @@ from .conftest import set_git_discovery_ceiling
 _GIT_AVAILABLE = shutil.which("git") is not None
 
 
+@pytest.mark.parametrize("prefix", ["//", "/\\", "\\/", "\\\\"])
+def test_share_spellings_are_never_local_candidates(prefix: str) -> None:
+    # Pure lexical checks: neither candidate selection nor anchor collection
+    # needs to consult a filesystem for a network spelling.
+    spelled = prefix + "server.invalid/share/notes.txt"
+    assert _normalize_candidate(spelled) is None
+    assert commit_drift_anchor_paths("", [spelled]) == ()
+    decorated = f"{spelled}:17,"
+    with patch("bettermemory.verify._path_exists") as exists:
+        assert not detect_path_drift(f"See `{decorated}`").checked
+        assert not commit_drift_anchor_paths("", [decorated])
+    exists.assert_not_called()
+
+
+def test_stored_share_skips_worktree_and_pathspec_probes() -> None:
+    from bettermemory.origin import (
+        _worktree_root_is_gone,
+        is_network_path,
+        resolve_repo_pathspecs,
+    )
+
+    root = "//server.invalid/share"
+    assert not is_network_path("C:/projects")
+    assert not is_network_path(r"C:\projects")
+    with (
+        patch("os.stat") as stat,
+        patch("os.path.isdir") as isdir,
+        patch.object(Path, "resolve") as resolve,
+    ):
+        assert not _worktree_root_is_gone(root)
+        assert detect_path_drift("", worktree_root=root).checked == ()
+        assert resolve_repo_pathspecs(Path("."), [root], toplevel=Path(".")) == []
+    stat.assert_not_called()
+    isdir.assert_not_called()
+    resolve.assert_not_called()
+
+
+def test_relative_attestations_stay_inside_the_recorded_root(tmp_path: Path) -> None:
+    from bettermemory.verify import unverifiable_attestations
+
+    root = tmp_path / "checkout"
+    root.mkdir()
+    outside = "../another-checkout/notes.md"
+    inside = "notes.md"
+    assert unverifiable_attestations([outside, inside], worktree_root=root) == [
+        str(root / inside)
+    ]
+    assert commit_drift_anchor_paths("", [outside, inside]) == (inside,)
+
+
 def _init_repo_with_remote(path: Path, *, remote: str) -> None:
     subprocess.run(
         ["git", "init", "--initial-branch=main"],

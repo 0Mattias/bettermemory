@@ -164,23 +164,39 @@ jobs:
         # moved without anyone having to reproduce it locally.
         run: uv pip list --python /tmp/constraint-venv/bin/python
 
-      # The import is the whole point: the mcp 2.0.0 breakage was a
-      # module-level `ModuleNotFoundError`, so merely resolving and
-      # installing cleanly would still have shipped it. `build_server()`
-      # goes one step further and exercises the SDK surface we actually
-      # call (tool registration), which is where a subtler upstream
-      # change would land. `BETTERMEMORY_DIR` keeps it hermetic — the
-      # smoke test must not depend on, or create, a real user store.
-      - name: Smoke test (import + build the server + CLI entry point)
+      # Verify a refusal through the installed server and the resolved SDK.
+      # MCP 2.1 changed how tool exceptions reach clients even though
+      # importing and registering every tool still succeeded.
+      - name: Smoke test the CLI and a refusal over stdio
         env:
           BETTERMEMORY_DIR: /tmp/constraint-smoke-store
         run: |
-          /tmp/constraint-venv/bin/python -c "
-          import bettermemory
-          from bettermemory import build_server
-          build_server()
-          print('import + build_server OK:', bettermemory.__version__)
-          "
+          /tmp/constraint-venv/bin/python - <<'PY'
+          import asyncio
+          import os
+          import sys
+          from importlib.metadata import version
+
+          from mcp import ClientSession, StdioServerParameters, stdio_client
+
+          async def check_refusal():
+              params = StdioServerParameters(
+                  command=sys.executable,
+                  args=["-m", "bettermemory"],
+                  env={"BETTERMEMORY_DIR": os.environ["BETTERMEMORY_DIR"]},
+              )
+              async with stdio_client(params) as (reader, writer):
+                  async with ClientSession(reader, writer) as client:
+                      hello = await client.initialize()
+                      assert hello.server_info.version == version("bettermemory"), hello.server_info
+                      result = await client.call_tool("memory_write", {"content": "x", "scopes": []})
+                      assert result.is_error, result
+                      messages = [getattr(block, "text", "") for block in result.content]
+                      assert any("scopes must contain at least one entry" in msg for msg in messages), result
+                      print(f"BetterMemory {hello.server_info.version}, MCP {version('mcp')}: {messages[0]}")
+
+          asyncio.run(asyncio.wait_for(check_refusal(), timeout=30))
+          PY
           /tmp/constraint-venv/bin/bettermemory --version
 
   typecheck-pyright:

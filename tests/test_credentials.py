@@ -64,6 +64,34 @@ def test_empty_body_no_markers() -> None:
     assert find_credential_markers("") == []
 
 
+@pytest.mark.parametrize(
+    ("label", "fixture", "kind"),
+    [
+        ("sk-documentation", _OPENAI, "openai-anthropic-key"),
+        ("xoxb-documentation", _SLACK, "slack-token"),
+        ("xapp-example", _shaped("xapp-", "1234-EXAMPLEAPP"), "slack-token"),
+        ("eyJexample", _JWT, "jwt"),
+    ],
+)
+def test_ordinary_label_before_token_is_kept_in_redaction(
+    label: str, fixture: str, kind: str
+) -> None:
+    from bettermemory.credentials import _redact_all
+
+    text = f"{label}: {fixture}"
+    assert [m.kind for m in find_credential_markers(text)] == [kind]
+    assert _redact_all(text) == f"{label}: [redacted:{kind}]"
+
+
+@pytest.mark.parametrize("suffix", ["12345", "-12345", "_12345", "١٢٣٤٥"])
+def test_numbered_placeholder_stays_unmasked(suffix: str) -> None:
+    from bettermemory.credentials import _redact_all
+
+    text = f"password=changeme{suffix}"
+    assert find_credential_markers(text) == []
+    assert _redact_all(text) == text
+
+
 def test_durable_prose_no_markers() -> None:
     body = (
         "The auth service uses JWT with rotating refresh tokens. The access "

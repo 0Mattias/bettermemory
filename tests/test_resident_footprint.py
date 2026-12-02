@@ -262,9 +262,10 @@ class Footprint(NamedTuple):
 # episode_promote, per-row in `_DESC_BASELINE`), and +266 this row had not
 # recorded since 2026-09-16 — memory_list +243 and memory_scope_overview
 # +23, both already re-measured in `_DESC_BASELINE` and left behind here.
+# 8.0.1 adds 109 characters for the episode credential warning.
 _FOOTPRINT_BASELINE = Footprint(
     instructions=1_592,
-    descriptions=24_886,
+    descriptions=24_995,
     input_schemas=6_031,
     output_schemas=1_077,
     skill_frontmatter=759,

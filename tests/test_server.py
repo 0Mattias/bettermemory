@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp.server.mcpserver.exceptions import ToolError
 
 from bettermemory.config import Config, StorageConfig
 from bettermemory.server import build_server
@@ -4029,10 +4030,12 @@ async def test_handoff_floor_written_before_handoff_event_recorded(
 
     # The handoff call raises (mimicking a crash after the floor
     # write succeeded but during/before the event-record stage).
-    # The SDK wraps the underlying RuntimeError in a ToolError —
-    # `_call` propagates whichever shape lands.
-    with pytest.raises(Exception, match=crash_msg):
+    # Both supported SDK behaviors chain the original crash. From MCP 2.1
+    # onward, the wire message omits the unexpected exception's details.
+    with pytest.raises(ToolError) as excinfo:
         await _call(server, "episode_handoff")
+    assert isinstance(excinfo.value.__cause__, RuntimeError)
+    assert str(excinfo.value.__cause__) == crash_msg
 
     # CRITICAL: the floor exists on disk. If it doesn't, the ordering
     # invariant is violated and the fix doesn't help under the most
@@ -6559,7 +6562,8 @@ _DESC_BASELINE = {
     # NOT the plan's pre-measurement "~28 KB -> ~1 KB" estimate, which
     # this comment carried until the fixture existed to contradict it.
     "episode_search": 2015,
-    "episode_write": 1915,
+    # 8.0.1 adds 109 characters for the episode credential warning.
+    "episode_write": 2024,
     # Re-measured 2026-07-31: 822 -> 798 (-24), the clause " through the MCP
     # channel" removed as false. The shipped Stop hook dispatches the CLI
     # (`plugin/hooks/hooks.json` runs `uvx bettermemory audit-turn --quiet`),
