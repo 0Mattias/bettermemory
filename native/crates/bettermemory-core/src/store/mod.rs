@@ -55,6 +55,7 @@ pub mod key_read;
 pub mod key_state;
 pub mod keys;
 pub mod membership;
+pub mod membership_binding;
 pub mod mint;
 pub mod open;
 pub mod pool;

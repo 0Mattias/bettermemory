@@ -24,9 +24,18 @@
 //! `_tx_returns.setdefault(id, (id, session))`), and runs its own body in
 //! a [`Transaction::scope`], so a typed error it returns rolls back what it
 //! wrote and nothing else.
+//!
+//! A caller that holds a transaction across calls of its own (the
+//! membership model's binding, `store::membership_binding`) takes a
+//! [`Held`] one: [`WritableStore::begin_owned`] moves the store and its
+//! provider into it, [`Held::commit`] and [`Held::roll_back`] hand them
+//! back, and a nested entry opened and closed across calls is
+//! [`Transaction::enter`] and [`Transaction::leave`], the two halves of
+//! [`Transaction::scope`].
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+use std::ops::{Deref, DerefMut};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 use rusqlite::{Connection, OptionalExtension};
@@ -107,12 +116,94 @@ pub struct Committed {
     pub head: Option<HeadMove>,
 }
 
+/// A store or a provider as a transaction holds it: borrowed from the
+/// caller of [`WritableStore::begin`], or owned (`begin_owned`). `Gone`
+/// stands only after the parts were handed back, which consumes the
+/// transaction, so no read of it can follow.
+enum Part<'s, T: ?Sized> {
+    Borrowed(&'s mut T),
+    Owned(Box<T>),
+    Gone,
+}
+
+impl<T: ?Sized> Deref for Part<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        match self {
+            Part::Borrowed(t) => t,
+            Part::Owned(t) => t,
+            Part::Gone => unreachable!("a transaction's part was read after it was handed back"),
+        }
+    }
+}
+
+impl<T: ?Sized> DerefMut for Part<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        match self {
+            Part::Borrowed(t) => t,
+            Part::Owned(t) => t,
+            Part::Gone => unreachable!("a transaction's part was read after it was handed back"),
+        }
+    }
+}
+
+/// The store and the provider a [`Held`] transaction owned, handed back
+/// where it ends.
+pub struct Parts {
+    pub store: WritableStore,
+    pub provider: Box<dyn Provider>,
+}
+
+/// A transaction that owns its store and provider
+/// ([`WritableStore::begin_owned`]), for a caller that keeps it open
+/// across calls of its own. It reads and writes as a [`Transaction`];
+/// it ends only by [`Held::commit`] or [`Held::roll_back`], which hand the
+/// parts back, or rolled back when dropped.
+pub struct Held(Transaction<'static>);
+
+impl Deref for Held {
+    type Target = Transaction<'static>;
+    fn deref(&self) -> &Transaction<'static> {
+        &self.0
+    }
+}
+
+impl DerefMut for Held {
+    fn deref_mut(&mut self) -> &mut Transaction<'static> {
+        &mut self.0
+    }
+}
+
+impl Held {
+    /// [`Transaction::commit`], the parts handed back whatever it answers.
+    pub fn commit(self) -> (Result<Committed, WriteError>, Parts) {
+        let mut tx = self.0;
+        let committed = tx.finish(|provider, path, error| provider.checkpoint_warning(path, error));
+        (committed, tx.hand_back())
+    }
+
+    /// The transaction rolled back (`_roll_back`), the parts handed back.
+    pub fn roll_back(self) -> Parts {
+        self.0.hand_back()
+    }
+}
+
+/// A nested entry of [`Transaction::enter`], open until
+/// [`Transaction::leave`]: its savepoint and what its failure puts back.
+#[derive(Debug)]
+pub struct Entry {
+    name: String,
+    last: Option<LogRow>,
+    returns: Pending,
+    kept: usize,
+}
+
 /// A write transaction on a [`WritableStore`] (`Store._transaction`'s
 /// outermost entry). Begun by [`WritableStore::begin`]; ends by
 /// [`Transaction::commit`], or rolled back when dropped.
 pub struct Transaction<'s> {
-    store: &'s mut WritableStore,
-    provider: &'s mut dyn Provider,
+    store: Part<'s, WritableStore>,
+    provider: Part<'s, dyn Provider + 's>,
     hook: Option<&'s mut dyn FnMut(WriteBoundary)>,
     /// `_tx_depth`: 1 in the outermost scope.
     depth: usize,
@@ -246,29 +337,43 @@ impl WritableStore {
         provider: &'s mut dyn Provider,
         hook: Option<&'s mut dyn FnMut(WriteBoundary)>,
     ) -> Result<Transaction<'s>, WriteError> {
+        self.lock()?;
+        let mut tx = Transaction::new(Part::Borrowed(self), Part::Borrowed(provider), hook);
+        tx.check_writer()?;
+        Ok(tx)
+    }
+
+    /// [`WritableStore::begin`] for a transaction held across calls: the
+    /// store and `provider` move into it, and come back with the error
+    /// where it cannot begin (the write lock not taken, the writer
+    /// refused), as from its end.
+    pub fn begin_owned(
+        mut self,
+        provider: Box<dyn Provider>,
+    ) -> Result<Held, Box<(WriteError, Parts)>> {
+        if let Err(e) = self.lock() {
+            let parts = Parts {
+                store: self,
+                provider,
+            };
+            return Err(Box::new((e, parts)));
+        }
+        let mut tx = Transaction::new(Part::Owned(Box::new(self)), Part::Owned(provider), None);
+        match tx.check_writer() {
+            Ok(()) => Ok(Held(tx)),
+            Err(e) => Err(Box::new((e, tx.hand_back()))),
+        }
+    }
+
+    /// The outermost entry's lock: a residue rolled back
+    /// (`_clear_residue`), then `BEGIN IMMEDIATE`.
+    fn lock(&mut self) -> Result<(), WriteError> {
         self.version_diagnostic = None;
         if !self.conn.is_autocommit() {
             self.conn.execute_batch("ROLLBACK")?;
         }
         self.conn.execute_batch("BEGIN IMMEDIATE")?;
-        let mut tx = Transaction {
-            store: self,
-            provider,
-            hook,
-            depth: 1,
-            last: None,
-            returns: Pending::new(),
-            rows: Vec::new(),
-            lost_first: None,
-            refused: None,
-            open: true,
-        };
-        tx.passed(WriteBoundary::Begun);
-        require_current_writer(&tx.store.conn, tx.store.path()).map_err(|e| {
-            tx.store.version_diagnostic = e.version;
-            e.error
-        })?;
-        Ok(tx)
+        Ok(())
     }
 
     /// `Store.batch()` (`store.py` 1314-1321): one transaction around
@@ -348,7 +453,62 @@ impl WritableStore {
     }
 }
 
+impl<'s> Transaction<'s> {
+    fn new(
+        store: Part<'s, WritableStore>,
+        provider: Part<'s, dyn Provider + 's>,
+        hook: Option<&'s mut dyn FnMut(WriteBoundary)>,
+    ) -> Self {
+        Transaction {
+            store,
+            provider,
+            hook,
+            depth: 1,
+            last: None,
+            returns: Pending::new(),
+            rows: Vec::new(),
+            lost_first: None,
+            refused: None,
+            open: true,
+        }
+    }
+}
+
+impl Transaction<'static> {
+    /// The end of a [`Held`] transaction: rolled back unless committed,
+    /// then its owned parts taken out.
+    fn hand_back(mut self) -> Parts {
+        self.roll_back_if_open();
+        self.open = false;
+        let store = std::mem::replace(&mut self.store, Part::Gone);
+        let provider = std::mem::replace(&mut self.provider, Part::Gone);
+        match (store, provider) {
+            (Part::Owned(store), Part::Owned(provider)) => Parts {
+                store: *store,
+                provider,
+            },
+            _ => unreachable!("only begin_owned makes a held transaction"),
+        }
+    }
+}
+
 impl Transaction<'_> {
+    /// After `BEGIN IMMEDIATE`: the boundary shown, the writer checked.
+    fn check_writer(&mut self) -> Result<(), WriteError> {
+        self.passed(WriteBoundary::Begun);
+        require_current_writer(&self.store.conn, self.store.path()).map_err(|e| {
+            self.store.version_diagnostic = e.version;
+            e.error
+        })
+    }
+
+    /// `_roll_back` where the transaction is still this one's to end.
+    fn roll_back_if_open(&mut self) {
+        if self.open && !self.store.conn.is_autocommit() {
+            let _ = self.store.conn.execute_batch("ROLLBACK");
+        }
+    }
+
     fn passed(&mut self, b: WriteBoundary) {
         if let Some(hook) = self.hook.as_mut() {
             hook(b);
@@ -393,7 +553,7 @@ impl Transaction<'_> {
     /// an I/O error).
     fn require_open(&self) -> Result<(), WriteError> {
         if self.store.conn.is_autocommit() {
-            return Err(rolled_back(self.store));
+            return Err(rolled_back(&self.store));
         }
         Ok(())
     }
@@ -708,26 +868,48 @@ impl Transaction<'_> {
         name: &str,
         body: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
-        self.require_open()?;
-        let (last, returns, kept) = (self.last.clone(), self.returns.clone(), self.rows.len());
-        self.store
-            .conn
-            .execute_batch(&format!("SAVEPOINT {name}"))
-            .map_err(WriteError::from)?;
-        self.depth += 1;
+        let entry = self.entered(name.to_owned())?;
         let out = catch_unwind(AssertUnwindSafe(|| {
             let v = body(self)?;
-            self.store
-                .conn
-                .execute_batch(&format!("RELEASE {name}"))
-                .map_err(|e| E::from(WriteError::from(e)))?;
+            self.release(&entry)?;
             Ok(v)
         }));
+        self.closed(entry, matches!(out, Ok(Ok(_))));
+        out.unwrap_or_else(|interrupt| resume_unwind(interrupt))
+    }
+
+    /// A savepoint's opening: `_require_open`, what a failure puts back,
+    /// `SAVEPOINT`, the depth one more.
+    fn entered(&mut self, name: String) -> Result<Entry, WriteError> {
+        self.require_open()?;
+        let entry = Entry {
+            name,
+            last: self.last.clone(),
+            returns: self.returns.clone(),
+            kept: self.rows.len(),
+        };
+        self.store
+            .conn
+            .execute_batch(&format!("SAVEPOINT {}", entry.name))?;
+        self.depth += 1;
+        Ok(entry)
+    }
+
+    fn release(&mut self, entry: &Entry) -> Result<(), WriteError> {
+        let name = &entry.name;
+        Ok(self.store.conn.execute_batch(&format!("RELEASE {name}"))?)
+    }
+
+    /// A savepoint's close: the depth one less, and where its body or its
+    /// release failed (`kept` false) the last row, the named records and
+    /// the rows put back and the transaction rolled back to it.
+    fn closed(&mut self, entry: Entry, kept: bool) {
         self.depth -= 1;
-        if !matches!(out, Ok(Ok(_))) {
-            self.last = last;
-            self.returns = returns;
-            self.rows.truncate(kept);
+        if !kept {
+            let name = entry.name;
+            self.last = entry.last;
+            self.returns = entry.returns;
+            self.rows.truncate(entry.kept);
             if !self.store.conn.is_autocommit() {
                 let back = self
                     .store
@@ -743,7 +925,6 @@ impl Transaction<'_> {
                 }
             }
         }
-        out.unwrap_or_else(|interrupt| resume_unwind(interrupt))
     }
 
     /// A nested entry of `_transaction` (`_joined`): `body` under the
@@ -757,6 +938,24 @@ impl Transaction<'_> {
     ) -> Result<T, E> {
         let name = format!("nested_{}", self.depth);
         self.savepoint(&name, body)
+    }
+
+    /// The opening half of [`Transaction::scope`], for a body that runs
+    /// between two calls: the savepoint `nested_<depth>` taken, the entry
+    /// open until [`Transaction::leave`].
+    pub fn enter(&mut self) -> Result<Entry, WriteError> {
+        let name = format!("nested_{}", self.depth);
+        self.entered(name)
+    }
+
+    /// The closing half of [`Transaction::scope`]: where the body
+    /// succeeded (`kept`), the savepoint released, its error answered and
+    /// the entry taken back as on a failure where the release fails; where
+    /// it failed, the entry taken back and the transaction goes on.
+    pub fn leave(&mut self, entry: Entry, kept: bool) -> Result<(), WriteError> {
+        let released = if kept { self.release(&entry) } else { Ok(()) };
+        self.closed(entry, kept && released.is_ok());
+        released
     }
 
     /// Name `record_id` for the commit's `settle`, with the record whose
@@ -816,12 +1015,25 @@ impl Transaction<'_> {
             &super::exception::StoreException,
         ) -> Result<(), super::exception::StoreException>,
     ) -> Result<Committed, WriteError> {
+        self.finish(warn)
+    }
+
+    /// The commit itself; a transaction it leaves open is rolled back as
+    /// it is dropped or handed back.
+    fn finish(
+        &mut self,
+        warn: impl FnOnce(
+            &mut dyn Provider,
+            &std::path::Path,
+            &super::exception::StoreException,
+        ) -> Result<(), super::exception::StoreException>,
+    ) -> Result<Committed, WriteError> {
         if let Some(why) = self.refused.clone() {
             return Err(WriteError::NotPorted(why));
         }
         self.require_open()?;
         let pending = std::mem::take(&mut self.returns);
-        let (puts, deletes) = settle(&self.store.conn, &pending, self.provider)?;
+        let (puts, deletes) = settle(&self.store.conn, &pending, &mut *self.provider)?;
         for (payload, session) in &puts {
             self.write_row("returned_put", payload, session.as_deref())?;
         }
@@ -842,14 +1054,15 @@ impl Transaction<'_> {
                 // either the subsequent checkpoint or its warning raises.
                 self.store.head = Some((row.seq, row.mac.clone()));
                 let hook = &mut self.hook;
-                let moved = move_head(&path, &row, self.provider, &mut |b| {
+                let moved = move_head(&path, &row, &mut *self.provider, &mut |b| {
                     if let Some(h) = hook.as_mut() {
                         h(b);
                     }
                 })?;
                 self.passed(WriteBoundary::HeadMoved);
                 if let HeadMove::Failed(error) = &moved {
-                    warn(self.provider, self.store.path(), error).map_err(WriteError::Callback)?;
+                    warn(&mut *self.provider, self.store.path(), error)
+                        .map_err(WriteError::Callback)?;
                 }
                 Some(moved)
             }
@@ -866,8 +1079,6 @@ impl Drop for Transaction<'_> {
     /// connection is still in it; a rollback that fails leaves a residue
     /// the next `begin` rolls back first.
     fn drop(&mut self) {
-        if self.open && !self.store.conn.is_autocommit() {
-            let _ = self.store.conn.execute_batch("ROLLBACK");
-        }
+        self.roll_back_if_open();
     }
 }

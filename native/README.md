@@ -139,7 +139,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `identity` | unit 1 of `identity.py`: `_clean`, `_strip_format_characters`, `_json_workspace`, `actor_matches`, `Actor.is_empty`/`to_record`, `Workspace.declared`, `registry_key`, `resolve` over a request given as data, the published caller (`publish`, `reset`, `current`, `bind`, `bind_transcript`, `current_actor`, `current_harness_session`) as a value the caller owns; unit 2: `_first_file_root` (with `unquote(errors="surrogateescape")`), `workspace_declaration` | `identity_caller.jsonl`, `identity_caller_unicode.jsonl`, `identity_roots.jsonl`, `identity_roots_python.jsonl` |
 | `session` | `session.py` whole: the constants, `_new_session_id`, `PendingUseToken`, `SessionState` and every method under its lock, `SessionSource`, `SessionRegistry` with its LRU (`for_request`, `_key_for_ctx`'s fallback, `known_keys`, `stats`), `get_default_registry`, `get_state`; the clock and the random source are `Effects` | `session.jsonl` |
 | `standing_guard` | `handlers/_guard.py` whole: `read_words`, `record`, `Held`, `check`, `guard` and the hints, over `GuardDeps` | `standing_guard.jsonl` |
-| `store` | a store file read without writing to it (`connect_read_only`), its admission (`admit_store`), the opening checks and the version contract (`_open_connected`, `check_versions`), meta, every table's rows, `store_rows`' memory, tombstone and episode readers (before model validation), the log walked in seq order and `verify_chain` on it, the key ring read from a keys directory, `query_candidates` and `ranked_rows`; the fold check (`store::fold`: `store_events.refold`, `log_verify`); the event reads (`store::event_reads`: `iter_events`, `iter_events_backward`, `capture_rows`, `events_of_kinds`, `session_events_of_kinds`, `events_since`, `_window_floor`, `NAMING_BOUND`, `log.CAPTURE_KINDS`); the event writes (`store::record_event`: `record_event` with `_primary_code`, `_busy`, `_time_left`, `_waiting_until` and `EVENT_RETRY_PAUSE_SECONDS`, `import_event`, `imported_event_keys`, `_named_payload`, `record_migration`, `record_capture`); a new store (`store::create`: `Store.create`, its digest from `store::digest`); the digest's questions (`store::digest_query`: `_mark`, `_share`, `digest_candidates`, `DigestShare`, `digest_shares`, `digest_memo`); an existing store opened for writing (`store::open`: `Store.open(allow_rekey=True)` in its plain states, the digest's record entries, ingest and build, and the upkeep with the key present: `_close_foreign_tail`, `_settle_origin`, `_record_origin`, `_name_origin_key`, `_forget_segments`; and with the key missing or foreign: `_open_connected`'s dispatch (117-143), `_reclaim`, `_open_rekeyed`, `_take_over_origin`, `KeyRing.create_key`; `restore_rows.settle` after each path's upkeep; another connection, `Store.reopen` as `WritableStore::reopen` with `Store.open(allow_rekey=False)` on a writing connection, `_tell_drift` and `_first_told`; `Store.store_orphans` as `store::create::store_orphans`); what a resolved caller is admitted to see (`store::caller`); the additive schema steps and their leaves (`store::schema`: `_add_membership_tables`, `_add_returned_marks`, `_add_proposals_index`, `_add_session_index`, `_add_path_targets`, `absent_text`, `orphan_names`, `refuse_unmigrated_v8`, `holds_v8_files`); the steps at the writing open (`store::steps`: `SCHEMA_STEPS_KEY`, `Step`, `STEPS`, `_read_versions`, `_whole`, `_step_entries`, `_record`, `_run_additive`, `run_steps`, `store_upgrade.quiescent`, with `check_versions`' call and step 1 at every open that is not read-only); `store_rows`' shared leaves (`store::rows`: `_iso_opt`, `_upsert_sql`, `_sync_links`, the membership specs, `_membership_values`, `_membership_key`, `_membership_spec`, `_membership_column`, `_MEMBERSHIP_BY_TABLE`, `_sort_rows`, `_known_columns`, `_verification_row`, `_event_from_columns`, `Store._event_from_raw`, the kind sets `MUTATION_KINDS`, `MEMBERSHIP_MUTATION_KINDS`, `CONTROL_KINDS`, `MEMBERSHIP_EVENT_KINDS` and `_NOT_TELEMETRY`); the membership tables' store methods (`store::membership`: `put_membership`, `delete_membership`, `_clear_native`, `record_membership`, `membership_rows`, `next_membership_id`, `next_membership_number`, `committed_seq`, `membership_log`, `wrote_record`, `reissue_membership_store_id`, `in_batch`, `membership_store_id`, with `store_native`'s `row_key`, `legacy_row`, `native_rows`, `matches` and `require_native_writer`); `store.py`'s connection leaves and its admitted reads (`store::reads`: `note_residue`, `error_code_name`, `retryable_code`, `Store.set_busy_timeout`, `Store.document_frequencies` outside the memo, `Store._term_masks`, `Store.scope_counts`, `Store.scopes_for`, `Store.category_rows`, `Store.brief_rows`, `StoreSource`, `DefaultStoreSource`); a committed key rotation finished (`store::rotation`: `finish_rotation`, `_finish_for_signing`, `_rename_read_attempts`, `_current_named`, `_bound_here_or_nowhere`, `write_key_once`, `pending_key_path`, `_signs_a_segment`, `KeysDirUnreadableError`'s text); the keys a store opened without writing keeps (`store::key_read::open_reader`: `_open_connected`'s dispatch (82-116), `_open_reader`'s read key (146-203), `Store.has_key`, `Store._verify_key`, `Store.can_verify`); the episode journal's reads (`store::journal`: `get_episode`, `iter_episodes`, `count_episodes`, `episodes_by_session`, `episodes_by_swarm`, `episode_session_ids`, `prunable_episode_sessions`, `episode_volume`, and the chunked `prune_episode_sessions` on the writable store) and the upgrade's proof (`store::upgrade`: `TRANSACTION_WRITER_REVISION`, `_prove_exclusive`); the plain reads over a connection (`store::index_reads`: `ranked_rows` with its limit, `_ranked_batches`, `newest_rows`, `rows_updated_since`, `inbound_links`; `store::record_reads`: `body_of`, `get_memory`, `has_memory`, `get_many`, `light_many`, `light_by_ids`, `memory_ids`, `count_memories`, `has_memories`, `filename_for`, `load_one`); a restore's late `store_restored` row (`store::restore_rows`, unit restore_rows-1a: `restore_record_path`, `pending`, `record_row`, `append_missing`, `append_for`, `settle`, with `_fill`, `_standing`, `_decide`, `_logged`, `_still_stands`, `_settle_one`, `_report_withheld`, `_said`, `_clock_reading`) | `store_files.jsonl`, `store_bases.json`, `store_admission.json`, `search.jsonl`'s `fts`, `fold.jsonl`, `fold_python.jsonl`, `store_event_reads.jsonl`, `store_event_reads_naive.jsonl`, `store_record_event_posix.jsonl` (POSIX only), `store_create.json`, `store_digest_query.jsonl`, `store_digest_query_sqlite.jsonl`, `store_open.jsonl`, `store_open_python.jsonl` (POSIX only), `store_open_upkeep.jsonl` (POSIX only), `store_open_upkeep_python.jsonl` (POSIX only), `store_open_rekey.jsonl` (POSIX only), `store_open_rekey_python.jsonl` (POSIX only), `store_orphans.jsonl` (POSIX only), `store_open_restore.jsonl` (POSIX only), `store_reopen.jsonl` (POSIX only), `restore_rows.jsonl` (POSIX only), `restore_rows_python.jsonl` (POSIX only), `caller_admission.jsonl`, `store_schema_steps.jsonl`, `store_schema_posix.jsonl`, `store_rows_leaves.jsonl`, `store_rows_leaves_python.jsonl`, `store_rows_columns.jsonl`, `store_membership.jsonl`, `store_membership_native.jsonl` (POSIX only), `store_reads.jsonl`, `store_reads_python.jsonl`, `store_rotation.jsonl`, `store_rotation_python.jsonl`, `store_open_reader.jsonl`, `store_open_reader_python.jsonl`, `store_journal.jsonl`, `store_bulk_prune.jsonl` (POSIX only), `store_upgrade.jsonl`, `store_upgrade_posix.jsonl`, `store_reads_seams.jsonl`, `store_reads_seams_platform.jsonl`, `store_reads_seams_python.jsonl` |
+| `store` | a store file read without writing to it (`connect_read_only`), its admission (`admit_store`), the opening checks and the version contract (`_open_connected`, `check_versions`), meta, every table's rows, `store_rows`' memory, tombstone and episode readers (before model validation), the log walked in seq order and `verify_chain` on it, the key ring read from a keys directory, `query_candidates` and `ranked_rows`; the fold check (`store::fold`: `store_events.refold`, `log_verify`); the event reads (`store::event_reads`: `iter_events`, `iter_events_backward`, `capture_rows`, `events_of_kinds`, `session_events_of_kinds`, `events_since`, `_window_floor`, `NAMING_BOUND`, `log.CAPTURE_KINDS`); the event writes (`store::record_event`: `record_event` with `_primary_code`, `_busy`, `_time_left`, `_waiting_until` and `EVENT_RETRY_PAUSE_SECONDS`, `import_event`, `imported_event_keys`, `_named_payload`, `record_migration`, `record_capture`); a new store (`store::create`: `Store.create`, its digest from `store::digest`); the digest's questions (`store::digest_query`: `_mark`, `_share`, `digest_candidates`, `DigestShare`, `digest_shares`, `digest_memo`); an existing store opened for writing (`store::open`: `Store.open(allow_rekey=True)` in its plain states, the digest's record entries, ingest and build, and the upkeep with the key present: `_close_foreign_tail`, `_settle_origin`, `_record_origin`, `_name_origin_key`, `_forget_segments`; and with the key missing or foreign: `_open_connected`'s dispatch (117-143), `_reclaim`, `_open_rekeyed`, `_take_over_origin`, `KeyRing.create_key`; `restore_rows.settle` after each path's upkeep; another connection, `Store.reopen` as `WritableStore::reopen` with `Store.open(allow_rekey=False)` on a writing connection, `_tell_drift` and `_first_told`; `Store.store_orphans` as `store::create::store_orphans`); what a resolved caller is admitted to see (`store::caller`); the additive schema steps and their leaves (`store::schema`: `_add_membership_tables`, `_add_returned_marks`, `_add_proposals_index`, `_add_session_index`, `_add_path_targets`, `absent_text`, `orphan_names`, `refuse_unmigrated_v8`, `holds_v8_files`); the steps at the writing open (`store::steps`: `SCHEMA_STEPS_KEY`, `Step`, `STEPS`, `_read_versions`, `_whole`, `_step_entries`, `_record`, `_run_additive`, `run_steps`, `store_upgrade.quiescent`, with `check_versions`' call and step 1 at every open that is not read-only); `store_rows`' shared leaves (`store::rows`: `_iso_opt`, `_upsert_sql`, `_sync_links`, the membership specs, `_membership_values`, `_membership_key`, `_membership_spec`, `_membership_column`, `_MEMBERSHIP_BY_TABLE`, `_sort_rows`, `_known_columns`, `_verification_row`, `_event_from_columns`, `Store._event_from_raw`, the kind sets `MUTATION_KINDS`, `MEMBERSHIP_MUTATION_KINDS`, `CONTROL_KINDS`, `MEMBERSHIP_EVENT_KINDS` and `_NOT_TELEMETRY`); the membership tables' store methods (`store::membership`: `put_membership`, `delete_membership`, `_clear_native`, `record_membership`, `membership_rows`, `next_membership_id`, `next_membership_number`, `committed_seq`, `membership_log`, `wrote_record`, `reissue_membership_store_id`, `in_batch`, `membership_store_id`, with `store_native`'s `row_key`, `legacy_row`, `native_rows`, `matches` and `require_native_writer`); the membership model over the store (`store::membership_binding`: `Store.batch` held across the model's calls, `Store.in_batch`, `Store.declared_scopes`, `Store.membership_log` read row by row, with `WritableStore::begin_owned`); `store.py`'s connection leaves and its admitted reads (`store::reads`: `note_residue`, `error_code_name`, `retryable_code`, `Store.set_busy_timeout`, `Store.document_frequencies` outside the memo, `Store._term_masks`, `Store.scope_counts`, `Store.scopes_for`, `Store.category_rows`, `Store.brief_rows`, `StoreSource`, `DefaultStoreSource`); a committed key rotation finished (`store::rotation`: `finish_rotation`, `_finish_for_signing`, `_rename_read_attempts`, `_current_named`, `_bound_here_or_nowhere`, `write_key_once`, `pending_key_path`, `_signs_a_segment`, `KeysDirUnreadableError`'s text); the keys a store opened without writing keeps (`store::key_read::open_reader`: `_open_connected`'s dispatch (82-116), `_open_reader`'s read key (146-203), `Store.has_key`, `Store._verify_key`, `Store.can_verify`); the episode journal's reads (`store::journal`: `get_episode`, `iter_episodes`, `count_episodes`, `episodes_by_session`, `episodes_by_swarm`, `episode_session_ids`, `prunable_episode_sessions`, `episode_volume`, and the chunked `prune_episode_sessions` on the writable store) and the upgrade's proof (`store::upgrade`: `TRANSACTION_WRITER_REVISION`, `_prove_exclusive`); the plain reads over a connection (`store::index_reads`: `ranked_rows` with its limit, `_ranked_batches`, `newest_rows`, `rows_updated_since`, `inbound_links`; `store::record_reads`: `body_of`, `get_memory`, `has_memory`, `get_many`, `light_many`, `light_by_ids`, `memory_ids`, `count_memories`, `has_memories`, `filename_for`, `load_one`); a restore's late `store_restored` row (`store::restore_rows`, unit restore_rows-1a: `restore_record_path`, `pending`, `record_row`, `append_missing`, `append_for`, `settle`, with `_fill`, `_standing`, `_decide`, `_logged`, `_still_stands`, `_settle_one`, `_report_withheld`, `_said`, `_clock_reading`) | `store_files.jsonl`, `store_bases.json`, `store_admission.json`, `search.jsonl`'s `fts`, `fold.jsonl`, `fold_python.jsonl`, `store_event_reads.jsonl`, `store_event_reads_naive.jsonl`, `store_record_event_posix.jsonl` (POSIX only), `store_create.json`, `store_digest_query.jsonl`, `store_digest_query_sqlite.jsonl`, `store_open.jsonl`, `store_open_python.jsonl` (POSIX only), `store_open_upkeep.jsonl` (POSIX only), `store_open_upkeep_python.jsonl` (POSIX only), `store_open_rekey.jsonl` (POSIX only), `store_open_rekey_python.jsonl` (POSIX only), `store_orphans.jsonl` (POSIX only), `store_open_restore.jsonl` (POSIX only), `store_reopen.jsonl` (POSIX only), `restore_rows.jsonl` (POSIX only), `restore_rows_python.jsonl` (POSIX only), `caller_admission.jsonl`, `store_schema_steps.jsonl`, `store_schema_posix.jsonl`, `store_rows_leaves.jsonl`, `store_rows_leaves_python.jsonl`, `store_rows_columns.jsonl`, `store_membership.jsonl`, `store_membership_native.jsonl` (POSIX only), `store_membership_model.jsonl` (POSIX only), `store_reads.jsonl`, `store_reads_python.jsonl`, `store_rotation.jsonl`, `store_rotation_python.jsonl`, `store_open_reader.jsonl`, `store_open_reader_python.jsonl`, `store_journal.jsonl`, `store_bulk_prune.jsonl` (POSIX only), `store_upgrade.jsonl`, `store_upgrade_posix.jsonl`, `store_reads_seams.jsonl`, `store_reads_seams_platform.jsonl`, `store_reads_seams_python.jsonl` |
 | `store::docfreq` | the document frequency memo of `store_index.py`: `_memoised_document_frequencies`, `_current_inputs`, `_patched_masks`, `_admitted_mask`, `_keep_doc_freqs`, `_row_mask`, `_DocFreqInputs` and the grouping of `Store._read_doc_freq_inputs`, the memoised half of `Store.ranking_statistics`; the store's side is the trait `DocFreqSource`, implemented over a store connection by `store::docfreq_store` (`_memory_head`, `digest_mark(build=False)`, `digest_admission_rows`, `Store._read_doc_freq_inputs`'s reads, `Store._term_masks`, `Store.document_frequencies`, `Store.ranking_statistics`, and `_advanced_inputs` with `_HEAD_KINDS` and `_ADVANCE_ROWS`, which carries an entry over a moved head; the rows a request admits, decided through the memo: `admitted_rows`, `_admitter`, `ranked_admitted_rows`, `admitted_share`, `_admitted_rows_read` in `docfreq_store::admitted`, which `store::pool` draws its pool through, unit poolmemo) | `store_docfreq.jsonl`, `store_docfreq_store.jsonl`, `store_docfreq_store_b.jsonl`, `store_docfreq_advance.jsonl` |
 | `membership_records` | unit 1 of `membership_records.py`: `legacy_asks`, `_same_number`, and in `paths` `_same_path`, `_flavour`, `_path_under`, `_rebase`, `_basename`, `_common_by_pointer`, `_dir_key`, `_dir_below`; `gitfile_rule::hostpath::text`, `os.path` of both flavours over a `str` (`join`, `normpath`, `normcase`, `split`, `abspath`, `relpath`); units 2 and 3 in `records`: `Manifest.to_json`, `Manifest.from_json`, `manifest_match`, `HistoryReader` and `IndependentReader` (traits), `NeedIndependent`, `Specific`, `Machine`, `View`, `Checkout` (`token_superseded`, `lineage`, `token_refutes`, `views_on`, `newest_view`), `_live_key`, `Project`, `ProjectFile`, `Proposal`, `_found_token`; unit 4 in `identity`: `_strings`, `_flag`, `_FULL_SHA`, `PortableIdentity` (`to_json`, `from_json`, `digest`), `ImportedProject` and the bounds and import words, and in `outcomes`: `Declaration`, `Declared`, `Why`, `UnresolvedProject`, `Health`, `EpisodeRef`, `Handoff`, `RecallAdmission` | `membership_records_paths.jsonl`, `membership_records_paths_python.jsonl`, `membership_records_paths_platform.jsonl`, `membership_records_records.jsonl`, `membership_records_identity.jsonl`, `membership_records_identity_python.jsonl` |
 | `membership_shared` | unit 1 of `membership_shared.py`: its constants, `_shared_remint` and `_view_made` over carriers given as a closure, `_continues`, `_in_ticks`, `_carried_in_ticks`, `_ticked`, `_read_here`, `_moved_under`, `_read_as_now`, `_loose`, `_exact`, `_made_by`, `_same_files`, `_same_file`, `_asked_where`, `_decides`, `_declared_answer`, `_joined_silently_by_token`, `_by_declaration`, `_asks`; unit 2a in `membership::shared_heal`: `_carriers`, `_restamped`, `_healed`, `_chosen`, `retired_into`, `_folded`, and the `MembershipLog` trait; unit 2b in `membership::shared_ask`: `_ask_which`, `_retire_into`, `_asked_at`, `_asked_here`, `_unseen`, `_asked_plan` | `membership_shared.jsonl`, `membership_shared_python.jsonl`, `membership_shared_heal.jsonl`, `membership_shared_ask.jsonl` |
@@ -9458,7 +9458,12 @@ of `Membership` and reproduces:
   `MembershipStore`; it is the trait `MembershipLog` (a subtrait, so the
   store's error is one type), `membership_log(kinds, checkout)` answering
   the rows in log order. `_healed`, `_chosen`, `retired_into` and
-  `_folded` are bound on it; `_carriers` and `_restamped` are not.
+  `_folded` are bound on it; `_carriers` and `_restamped` are not. Its
+  last method, `membership_log_each(kinds, checkout, each)`, hands the
+  rows on one at a time where the store reads them so (its default
+  declines); `retired_into`, `_folded` and `_chosen`'s
+  `_joined_silently_by_token` take it first and read the rows whole only
+  where it declines (unit store_membership-3).
 - **`_carriers`** reads `membership_rows("checkouts", column_in=("token",
   sorted(set(tokens))))` and each row through `checkout_from(row, ())`,
   whose refusal passes through. Unit 1's `continues` is given these.
@@ -9740,9 +9745,11 @@ the store trait for `Store.membership_log`. `merge` and the
   `&self` and the model holds the store in an `Rc`, so `call` can hold a
   batch while the closure it runs uses the model. `batch` is atomic: an
   error inside rolls back every put, and `call` relies on that, as `_call`
-  relies on `store_membership.batch`. `membership_log` is not in the trait
-  yet. Nothing here touches `src/store/`; store_membership-1 implements
-  the trait.
+  relies on `store_membership.batch`. `Store.membership_log` is the
+  subtrait `MembershipLog` (unit 2a of `membership_shared.py`). Nothing
+  here touches `src/store/`; `store::membership_binding` (unit
+  store_membership-3) implements the store's seams over the native
+  writing store.
 - `_witness_query` also passes `order_by`, so `Query` carries it.
 - The liveness is a seam: `LivenessSeam::Default { one, many }` stands for
   `location.path_liveness` with `path_liveness_many` (283-285) and
@@ -10243,7 +10250,8 @@ raises its text to T2).
   is no dict is passed over. The kept rows keep the order the log answers
   them in, which the store's log gives by sequence number; a double that
   answers them out of that order is listed as answered. The log is read
-  whole (the second gap below).
+  row by row where the store reads it so (`membership_log_each`, unit
+  store_membership-3), and whole only where the store declines.
 - `decides` (`_decides`) reads the body under the kind less `_put` only
   for a kind ending in `_put` (`_put` alone reads the key `""`). A
   mapping body decides by kind (`home_put` by `record_id`,
@@ -10303,7 +10311,7 @@ of a home in a project names the project through
 imitate a closing quote); the global and no-home texts name no project.
 
 Declines and gaps. No reference defect is corrected here. The port
-answers as the reference on every input but these two, each pinned by a
+answers as the reference on every input but this one, pinned by a
 test:
 
 - A decline. A home whose checkout is neither a str nor None answers
@@ -10315,15 +10323,13 @@ test:
   text, so through the SQLite store only a BLOB could reach it, and no
   writer puts one. Test:
   `membership_why_kills::a_home_checkout_that_is_no_str_declines`.
-- A gap of `MembershipLog`. The trait answers the log whole, where the
-  reference's store reads it through a generator over a cursor
-  (`store_membership.membership_log`). Only which error surfaces first
-  differs, when one row raises in `_decides` and a later row cannot be
-  read (a payload that is not valid UTF-8, a corrupt store): the store's
-  error here, TypeError in the reference. It closes when the store's
-  `MembershipLog` lands (unit store_membership-3) and yields its rows
-  lazily. Test:
-  `membership_why_kills::a_failed_log_read_comes_before_a_row_that_raises`.
+
+The gap of `MembershipLog` this unit stated (the log read whole, so a
+later row that cannot be read failed `why` before an earlier row's raise
+in `_decides`) is closed: `why` reads the log through
+`membership_log_each` (unit store_membership-3), and a row that raises
+comes first, TypeError as in the reference. Test:
+`membership_why_kills::a_row_that_raises_comes_before_a_later_row_that_cannot_be_read`.
 
 Fixtures: `tests/contract/gen_membership_why.py` runs the reference over
 the recording store of `gen_membership_queries` (`_Scoped`) with a
@@ -10356,8 +10362,7 @@ i64's bounds). A payload nested to the decoder's limit is left out of the
 fixtures: where `json.loads` stops recursing follows the release and the
 system. Left for later units: `portable_export` (`membership_portable`'s
 unit), the `membership_declare` bindings and `merge` (that module's
-units), the `project why` command (a CLI unit), and a store that
-implements `MembershipLog`.
+units), and the `project why` command (a CLI unit).
 
 ## The resolution ladder (`membership_resolve.py`)
 
@@ -11134,7 +11139,11 @@ rows exist or more than one batch ran. The sort reuses `store::rows`'
 columns, a text value spelled so that byte order is code point order with
 lone surrogates included. A statement parameter binds as `sqlite3` binds
 it: an int past 64 bits is OverflowError, a list, dict, tuple or path is
-ProgrammingError. `next_membership_number` reads `int()` of each native
+ProgrammingError. Each row is read as the reference's `for` reads it
+(unit store_membership-3): its columns fetched, the statement stepped one
+row ahead, then its `_json` columns parsed, so a step that fails, on a
+page SQLite cannot read, comes before that row's own JSONDecodeError.
+`next_membership_number` reads `int()` of each native
 value (`'12'` is 12, `5.5` is 5, other text ValueError with the
 reference's words) and `int(value or 0)` of the SQL maximum.
 `committed_seq` is the row before the first a transaction appended and
@@ -11282,6 +11291,10 @@ the one a caller stops at is never read: a later row whose TEXT column is
 not UTF-8 fails only a read that reaches it (OperationalError), as it
 fails only the reference's caller that iterates that far
 (`membership_alias._first_remotes`, for one, stops at its first match).
+As `sqlite3`'s cursor steps to the next row before it yields one, the
+statement is stepped one row ahead (unit store_membership-3): a step
+that fails, on a page SQLite cannot read, is answered before the row
+fetched before it reaches the visitor.
 `membership_log` is `list(...)` of it, every row or the first error.
 Rows written between two reads are seen as SQLite's statement sees them.
 
@@ -11348,9 +11361,237 @@ without its savepoint. The answers were read from the reference under
 CPython 3.13.13. A port that binds the kinds unsorted answers every row the
 same (the statement orders by `seq`), so no test can tell it apart.
 
-No regular expression is involved. Left for later units: binding the
-membership model's seams (`MembershipStore`, `MembershipLog`,
-`ScopeReader`) to the store (store_membership-3).
+No regular expression is involved. The membership model's seams
+(`MembershipStore`, `MembershipLog`, `ScopeReader`) are bound to the
+store by `store::membership_binding` (unit store_membership-3, the next
+section).
+
+## The membership model over the store (`store::membership_binding`)
+
+`store::membership_binding::MembershipBinding`
+(`src/store/membership_binding.rs`, unit store_membership-3) answers the
+membership model's three seams, `MembershipStore`, `MembershipLog` and
+`ScopeReader`, over a `WritableStore` and its `Provider`, as the
+reference's `Store` answers `membership.py`, so `Membership` runs over the
+native writing store. Line ranges were checked against the source as it
+is now.
+
+| Function | Reference | Needs from the machine | Status |
+| --- | --- | --- | --- |
+| `Store.batch` | `store.py` 1314-1322, with `_transaction` 1185-1240 and `_joined` 1252-1284 | the store (write transaction), the log clock | built |
+| `Store.in_batch` | `store.py` 1603-1607 | the store | built |
+| `Store.declared_scopes` | `store_index.py` 842-861 | the store (reads) | built (`store::membership::declared_scopes`) |
+| `Store.membership_log`, read as a generator | `store_membership.py` 265-304 | the store (reads) | built (`MembershipLog::membership_log_each`) |
+| `put_membership`, `delete_membership`, `record_membership`, `membership_rows`, `next_membership_id`, `next_membership_number` | `store_membership.py` 47-246 | the store | bound (`store::membership`) |
+
+The unit's outputs and their tiers. T1: the membership tables' rows and
+the log rows a call commits or rolls back, and the ids and numbers stored
+in them. T2: `declared_scopes`, which `Membership.homes` and
+`admit_recall` read a global record's projects from (recall's and
+search's admission). T3: `in_batch` and the lazy log's read order (which
+error surfaces first).
+
+The held transaction (`src/store/tx.rs`). A `Transaction`'s store and
+provider are each borrowed or owned. `WritableStore::begin_owned(provider)`
+moves both into a `Held` transaction, which reads and writes as a
+`Transaction` and ends only by `Held::commit` or `Held::roll_back`; each
+hands the parts back (`Parts { store, provider }`), as does a begin that
+fails (the write lock not taken, a later writer), beside its error. A
+`Held` dropped is rolled back. `Transaction::enter` and
+`Transaction::leave(entry, kept)` are the two halves of
+`Transaction::scope`, for a body that runs between two calls: the
+savepoint `nested_<depth>` taken, and at the end released, or rolled back
+to with the last row, the named records and the rows put back. The
+borrowed path (`begin`, `begin_with`, `scope`, `commit`) answers as
+before, its statements in the same order. No unsafe code.
+
+The binding.
+
+- Its state is `Idle(parts)` or `Open(held)` in a `RefCell` behind an
+  `Rc`. The model's calls take `&self`; a clone of the binding answers
+  for the same store, so a caller can hold a batch around the model's
+  calls, as `with store.batch():` does. No borrow of the state is held
+  while a batch's closure runs.
+- `batch` with none held begins one (`begin_owned`, refused with the
+  store left usable), runs the closure, commits when it returns Ok (the
+  commit's own error answered as the store's) and rolls back when it
+  returns an error, which it answers. A closure that panics is rolled
+  back and the panic goes on. With one held, `batch` joins it
+  (`_joined`): `enter`, the closure, `leave`, so a joined batch that
+  fails takes back only its own writes and the transaction goes on, and
+  nothing commits before the outermost batch does. At most
+  `JOINED_LIMIT` (100) batches join one inside another: the next raises
+  RecursionError before it takes its savepoint, and every batch around
+  it rolls back as it propagates, where the reference nests to its
+  recursion limit (about 990 levels for a caller whose recursion takes
+  one frame a level) and then raises RecursionError. Each joined batch
+  holds the caller's frames and the binding's on the stack, so without
+  the limit a thread with a two MiB stack overflowed (an abort, not an
+  error) between 100 and 200 levels in a debug build and near 990 in a
+  release one (T3: the unit rule does not hold CPython's recursion
+  limits; test
+  `store_membership_model_robustness::batches_joined_past_the_limit_raise_recursion_error_without_overflowing`).
+- `in_batch` is whether a transaction is held (`bool(self._tx_depth)`).
+- A put, delete or record goes into the held transaction
+  (`Transaction::put_membership`, `delete_membership`,
+  `record_membership`), or with none held into a transaction of its own
+  (`WritableStore`'s), as `Store`'s mutating calls take their own
+  `_transaction`. A row that is no mapping is TypeError, as `dict(row)`;
+  the model passes only dicts. The row, key or payload is checked (its
+  kind, its columns) before the session is, so an invalid row raises
+  its own ValueError or KeyError, as the reference's does before it
+  signs, also where the session would be declined (test
+  `store_membership_model_kills::an_invalid_row_raises_its_own_error_before_the_session_is_declined`).
+- `membership_rows`, `next_membership_id`, `next_membership_number`,
+  `membership_log` and `declared_scopes` read through the one connection,
+  inside the held transaction where one is open, so a read inside a call
+  sees the call's own writes.
+- A log reader's closure runs while the state is borrowed: it may read
+  through the binding and may not write. The model's readers only read.
+
+The lazy log. `MembershipLog::membership_log_each(kinds, checkout, each)`
+is the last method of the trait, `each` answering `ControlFlow`. Its
+default body declines (`None`), so every test store keeps answering as
+before. The binding answers it through
+`store::membership::membership_log_each`: one statement whose rows reach
+`each` as SQLite steps them, and which stops where `each` breaks. The
+four readers (`retired_into`, `_folded`, `_joined_silently_by_token` for
+`_chosen`, and `why`) call it first and, where the store declines, read
+`membership_log` whole as before. A raise inside `each` stops the read
+and is answered before any error of the read, and a row the read cannot
+decode surfaces only when the reader reaches it, as the reference's
+loop over the generator does: a row that raises in `_decides` before a
+later row whose `ts` cannot be read answers TypeError, and the reversed
+order answers the store's OperationalError.
+`_joined_silently_by_token` stops at the first row a declaration wrote
+(`_by_declaration`), as the reference's `return False` does. As
+`sqlite3`'s cursor does (`pysqlite_cursor_iternext`), the statement is
+stepped to the next row before a row is handed on, so a step that fails
+(a page SQLite cannot read) is answered before the row fetched before it
+reaches the reader, while a column that cannot be decoded fails only when
+its own row is fetched.
+
+`declared_scopes` (`store::membership::declared_scopes`). The ids are
+taken once each in their first places (`dict.fromkeys`), then for
+`memories` and then `episodes`, in batches of `_PROVENANCE_BATCH` (500),
+`SELECT id, scopes_json`. `scopes_json` is read through `_load_json(text,
+None)`: NULL is None, a BLOB is decoded as `json.loads` decodes bytes,
+text that is not JSON raises JSONDecodeError, JSON nested past the
+decoder raises RecursionError, and a text that is not valid UTF-8 raises
+OperationalError, as `sqlite3` does when it decodes the column. Only a
+list is kept, each scope spelled by `str()` (`pyvalue::py_str_limited`:
+ValueError for an int past 4,300 digits, RecursionError past the
+decoder's depth), keyed by `str()` of the row's id; an episode's list
+replaces a memory's of the same id, and an id in neither table is
+absent. An id holding a lone surrogate raises UnicodeEncodeError at
+binding, before its batch is read. Each row is read as the reference's
+`for` over the cursor reads it (`stepped_ahead`, as the log is): its
+columns fetched, the statement stepped to the next row, then its
+`scopes_json` parsed and spelled, so a step that fails (a page SQLite
+cannot read) raises before that row's own JSONDecodeError or ValueError.
+`store::membership::membership_rows`, which the binding passes through,
+reads its rows the same way, as `store_membership.membership_rows`'s
+`for` does: a row's `_json` columns are parsed only after the step past
+it (tests
+`store_membership_model_kills::declared_scopes_step_to_the_next_row_before_they_parse_one`
+and `membership_rows_step_to_the_next_row_before_they_parse_one`).
+
+Declines. A model whose session holds a lone surrogate answers NotPorted
+for a valid row before anything is written, where the reference raises
+UnicodeEncodeError while it signs the row and rolls back; the session is
+the model's own, from the hook. `next_membership_number` past 64 bits
+answers NotPorted (the trait answers an `i64`; the reference answers
+9223372036854775808 after a column holding `i64::MAX`), never a wrapped
+number (test
+`store_membership_model_kills::a_next_number_past_64_bits_is_declined`).
+A batch begun over a store whose meta requires a later writer is
+refused before the closure runs, its parts handed back (test
+`store_membership_model_kills::a_batch_over_a_store_that_requires_a_later_writer_writes_nothing`).
+
+Reference findings, reproduced. A call made inside an outer batch takes
+no savepoint of its own (`Membership._call` yields when `in_batch`), so a
+call that fails there keeps the rows it wrote before its raise, and they
+commit with the outer batch when the caller goes on (T1;
+`store_membership_model.jsonl`, case `calls` step 16 and case `batches`
+step 1; test
+`store_membership_model_kills::a_call_inside_an_outer_batch_keeps_its_writes_when_it_fails`).
+A failed call leaves the model's projects as the call left them, a
+project it minted and the store rolled back among them, until the next
+call reads them again (ENG-392; case `calls` steps 3 to 6).
+`declared_scopes` keys by `str()` of the row's id, which in a TEXT
+column is the asked text (ENG-387). ENG-333 does not reach the held
+path: every membership write enters `_transaction`, whose nested entry
+(`_joined`) calls `_require_open`, so a write after SQLite ended the
+transaction inside a joined batch is refused (OperationalError), the
+outer batch raises at its commit and nothing is kept, here as there;
+the autocommit write ENG-333 names needs `_mutate` called at the
+outermost level, which no membership write makes (test
+`store_membership_model_kills::a_write_after_sqlite_ended_the_held_transaction_is_refused`).
+No stated difference.
+
+Fixtures: `tests/contract/gen_store_membership_model.py` runs the
+reference `Membership` (machine `M1`, session `s1`, liveness `missing`,
+`now` pinned) over a reference `Store` opened as `store_membership.jsonl`'s
+cases open theirs, every clock and mint fixed per step, and writes
+`store_membership_model.jsonl` (4 cases, 79 steps, 102,605 bytes). Each
+step is one op (a call, a batch, a try, the model's writes and reads, the
+store's reads, statements run on the connection); a row, key, payload or
+`where` it passes is spelled as `gen_store_write.decode` reads it, an
+int past 64 bits as `{"$int": digits}`, which the Rust side reads
+through `written::decode`, since serde_json without arbitrary precision
+reads one as a float. Each step records its answer
+or the class it raised, the clocks and mints read in order, the log rows
+it committed and the membership tables after it. `calls`: calls that
+commit, raise after their puts (a scripted raise, ValueError for an
+unknown kind, KeyError for a row without its columns) and nest under a
+try, and an event whose payload holds `10**20` (logged as that int) and
+a `where` holding it (OverflowError). `batches`: three batches one inside another, a failed joined batch, a
+failed call inside a batch, a batch that rolls back after reading the
+next ids and numbers. `log`: `retired_into`, `_folded`, `why` and
+`_joined_silently_by_token` over the log, with rows that raise in
+`_decides` before and after a row whose `ts` was made undecodable.
+`scopes`: `declared_scopes` over memories and episodes of the same id,
+NULL, non-list, invalid and BLOB `scopes_json`, non-text scopes,
+repeated and removed ids, 1,400 ids asked twice over (three batches,
+1,300 of them present), a text that is not valid UTF-8, and `homes` over
+it. No text an interpreter words is recorded: a raise is its
+class. Gated as `store_membership.jsonl`: Unicode, pydantic-core, POSIX
+only.
+
+Tests: `golden_store_membership_model.rs` (each case's store made and
+opened as the fixture's, the opened state compared, then every step),
+`store_membership_model_kills.rs` (31; among them a log whose third row's
+overflow page points past the file, and a memories and a machines table
+whose second row's does, read as the reference reads them; the ids'
+dedup and the batch of 500; a joined batch whose RELEASE fails, a batch
+whose transaction SQLite ended and a joined batch that panics; a write
+after SQLite ended the held transaction; the first raise of a reader;
+the eager log's kinds; an invalid row before a declined session; a
+later writer's refusal at the owned begin; a next number past 64 bits),
+`store_membership_model_robustness.rs` (9: ten
+thousand puts in one batch, a thousand within `timing::TENFOLD` (sixty
+times plus 50 ms) of the time of a hundred; a hundred batches joined one
+inside another commit once; batches joined past `JOINED_LIMIT` on a
+two MiB stack RecursionError, no overflow; 5,000 declared ids within `timing::TENFOLD`
+(sixty times plus 50 ms) of the time of 500, and 40,000 copies of one;
+scopes nested 100,000 deep RecursionError, 100,000 wide, and a 1 MiB id;
+a reader that stops at the first row within twice (plus 50 ms) the time
+over 200,000 rows as over 20,000; `_folded` over 100,000 retired rows
+within `timing::TENFOLD` (sixty times plus 50 ms) of the time of 10,000;
+a payload nested past the decoder RecursionError from `_folded`; and a
+lazy read to the end of 100,000 rows, the binding's and
+`_joined_silently_by_token`'s, holding at its peak no more heap bytes on
+its thread than one of 1,000, counted by the allocator, where the eager
+read holds every row), and `store_membership_model_not_posix.rs` (the
+gap, class os). Each timed part reads the database file, so it is timed
+by the wall clock; the flat memory is counted, not timed.
+`membership_why_kills::a_row_that_raises_comes_before_a_later_row_that_cannot_be_read`
+replaces the test that pinned the log read whole. The answers were read
+from the reference under CPython 3.13.13.
+
+No regular expression is involved. Left for later units: the model's
+callers over the store (membership_migrate-2, location-4, the questions
+handlers and recall's admission).
 
 ## The search pool, by caller
 
@@ -14222,6 +14463,8 @@ that Unicode too.
 | `store_rows_kills` (14), `store_rows_robustness` (5) | none | i |
 | `golden_store_membership`: `every_membership_call_answers_as_the_reference` | `store_membership.jsonl` | ii (Unicode, pydantic-core); os on Windows (`store_membership_not_posix`) |
 | `store_membership_kills` (7), `store_membership_robustness` (3) | none | i; os on Windows |
+| `golden_store_membership_model`: `every_model_call_over_the_store_answers_as_the_reference` | `store_membership_model.jsonl` | ii (Unicode, pydantic-core); os on Windows (`store_membership_model_not_posix`) |
+| `store_membership_model_kills` (31), `store_membership_model_robustness` (9) | none | i; os on Windows |
 | `golden_store_create`: `a_native_create_equals_the_references`, `every_refusal_is_the_references`, `stale_sidecars_end_as_the_references` | `store_create.json` | ii (Unicode); modes: os on Windows |
 | `golden_store_create`: `the_pinned_digest_fingerprint_is_the_committed_fixtures` | `store_create.json` as committed | i |
 | `store_create_cross`, `store_create_kills` | `store_create.json` as input; the reference Python (set aside, class i, when `BM_REFERENCE_PYTHON` cannot import `bettermemory`) | i |
@@ -19135,6 +19378,16 @@ A later writer: `let mut tx = store.begin(provider)?;` then
 `tx.scope(|tx| { /* read through tx.connection() */ tx.mutate(..)?;
 tx.name_returned(..); Ok(..) })?;` then `tx.commit()?`. Its own typed
 error converts from `WriteError` and rolls back its scope only.
+
+A caller that keeps a transaction open across calls of its own (the
+membership binding, `store::membership_binding`) takes
+`WritableStore::begin_owned(provider)`: the store and the provider move
+into a `Held` transaction, which reads and writes as a `Transaction` and
+ends by `Held::commit` or `Held::roll_back`, each handing the parts back
+(`Parts`), as a begin that fails does beside its error.
+`Transaction::enter` and `Transaction::leave(entry, kept)` are the two
+halves of `scope` for a body that runs between two calls; `scope` is
+`enter`, the body and `leave`, its statements in the order they had.
 
 Refused with nothing written (the transaction can then only be rolled
 back; `commit` returns the refusal): `NotPorted::Kind` (every membership
@@ -33791,9 +34044,9 @@ a defect.
 
 What the reference has and this build does not, by area:
 
-- The store's writes past `create`, the writing open's plain states, the
-  write transaction (`mutate`, `begin`, its `returned` marks),
-  `put_memory`, `tombstone`, `delete_tombstone` and the row writers
+- The store's writes past `create`, the writing open's plain states
+  (the write transaction, `mutate`, `begin` and its `returned` marks,
+  is built in `store::tx`), `put_memory`, `tombstone`, `delete_tombstone` and the row writers
   (`store::home`, `store::tables`): the rest of the public record API,
   the calls of `ensure_backfilled` (built in `store::returned`) at an
   owner's start, re-spelling the index, and `_connect`'s WAL switch and
@@ -33846,11 +34099,6 @@ What the reference has and this build does not, by area:
   `_repository_name`, `_shas`, `_json_list`) and the run's leaves
   (`_Record` through `_held_anywhere`, membership_migrate-1b), which are
   built in `membership_migrate`: `unhomed`, `migrate` and `_Run`.
-- The store's own `MembershipLog`, which yields the membership log row by
-  row (store_membership-3). Until it lands `Membership.why` reads the log
-  whole, so when one row raises and a later row cannot be read, the error
-  that surfaces first is not the reference's (the gap is stated in the
-  membership why section).
 - Each hit's signals and drift report: `claims.py` past its leaves,
   its literal reader, its drift index, its module tokenizer (unit
   5a) and that tokenizer's f-string modes (unit 5b, first part) (the

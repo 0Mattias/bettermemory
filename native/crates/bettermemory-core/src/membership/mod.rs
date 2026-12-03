@@ -65,8 +65,10 @@ pub struct Query {
 ///
 /// `batch` is atomic: when `f` returns an error, every put, delete and
 /// membership row written inside it is rolled back, and the error is
-/// returned. `Membership::call` relies on this: a call that fails leaves
-/// no partial writes.
+/// returned. `Membership::call` relies on this: a call that fails outside
+/// a batch leaves no partial writes; one made while a batch is open takes
+/// no batch of its own (`_call` yields when `in_batch`), so what it wrote
+/// before it failed stays in the open batch and commits with it.
 pub trait MembershipStore {
     /// The store's own failure.
     type Error;

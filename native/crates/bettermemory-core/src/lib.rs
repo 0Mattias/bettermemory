@@ -229,7 +229,11 @@
 //!   native writes beside its legacy projection, the batched reads over
 //!   legacy and native rows, the membership log, the id counters,
 //!   `committed_seq`, `in_batch`, `wrote_record`, the store id and its
-//!   reissue);
+//!   reissue); the membership model over the store
+//!   (`store::membership_binding`: the model's three seams over the
+//!   writing store, `Store.batch` held across the model's calls on a
+//!   transaction that owns its store, `declared_scopes`, and the
+//!   membership log read row by row);
 //!   `store.py`'s connection leaves and its admitted reads (`store::reads`);
 //!   the finish of a committed key rotation (`store::rotation`); the
 //!   keys a store opened without writing keeps

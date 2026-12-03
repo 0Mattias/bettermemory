@@ -8,9 +8,14 @@
 //! [`MembershipLog`] trait, which `_healed`, `_chosen`, `retired_into`
 //! and `_folded` are bound on. A log row's payload that `json.loads`
 //! refuses with ValueError is passed over; RecursionError propagates, as
-//! the reference's `except ValueError` lets it.
+//! the reference's `except ValueError` lets it. The log is read row by
+//! row where the store provides it (`membership_log_each`), as the
+//! reference's `for` reads the store's generator, so a reader that stops
+//! or raises at a row never reads past it; a store that reads its log
+//! only whole is read through `membership_log`, as before.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::ControlFlow;
 
 use super::{key_error, Error, Membership, MembershipStore, Query, Result2};
 use crate::capture::location::Location;
@@ -34,6 +39,70 @@ pub trait MembershipLog: MembershipStore {
         kinds: Option<&[&str]>,
         checkout: Option<&[u32]>,
     ) -> Result<Vec<LogRow>, Self::Error>;
+
+    /// The rows of [`MembershipLog::membership_log`] as the reference's
+    /// generator yields them: each handed to `each` once it is read, the
+    /// next read only after `each` answers `Continue`, so a row past the
+    /// one `each` stops at is never read (and an error reading it never
+    /// surfaces). None where the store does not provide it (the default):
+    /// the caller then reads the log whole. `each` reads nothing of the
+    /// store.
+    fn membership_log_each(
+        &self,
+        kinds: Option<&[&str]>,
+        checkout: Option<&[u32]>,
+        each: &mut dyn FnMut(LogRow) -> ControlFlow<()>,
+    ) -> Option<Result<(), Self::Error>> {
+        let _ = (kinds, checkout, each);
+        None
+    }
+}
+
+/// Each log row `kinds` and `checkout` select through `step`, in log
+/// order, until it stops or raises, as the reference's `for` over
+/// `Store.membership_log`: row by row where the store provides it, so a
+/// raise of `step` comes before the store's error at a later row; else
+/// None, and the caller reads the log whole.
+fn lazily<S: MembershipLog>(
+    store: &S,
+    kinds: Option<&[&str]>,
+    checkout: Option<&[u32]>,
+    mut step: impl FnMut(LogRow) -> Result2<ControlFlow<()>, S::Error>,
+) -> Option<Result2<(), S::Error>> {
+    let mut raised = None;
+    let read = store.membership_log_each(kinds, checkout, &mut |row| match step(row) {
+        Ok(flow) => flow,
+        Err(e) => {
+            raised = Some(e);
+            ControlFlow::Break(())
+        }
+    })?;
+    Some(match raised {
+        Some(e) => Err(e),
+        None => read.map_err(Error::Store),
+    })
+}
+
+/// [`lazily`], or where the store declines, `step` over every row of
+/// `membership_log` until it stops or raises.
+pub(crate) fn log_each<S: MembershipLog>(
+    store: &S,
+    kinds: Option<&[&str]>,
+    checkout: Option<&[u32]>,
+    mut step: impl FnMut(LogRow) -> Result2<ControlFlow<()>, S::Error>,
+) -> Result2<(), S::Error> {
+    if let Some(read) = lazily(store, kinds, checkout, &mut step) {
+        return read;
+    }
+    for row in store
+        .membership_log(kinds, checkout)
+        .map_err(Error::Store)?
+    {
+        if step(row)?.is_break() {
+            break;
+        }
+    }
+    Ok(())
 }
 
 fn raised<T, E>(class: &'static str) -> Result2<T, E> {
@@ -226,12 +295,45 @@ impl<S: MembershipLog> Membership<S> {
             Ok(false) => {}
             Err(e) => return row_error(e),
         }
-        let log = self
-            .store()
-            .membership_log(Some(&NAMING), Some(&later.id))
-            .map_err(Error::Store)?;
-        let silent = ms::joined_silently_by_token(&later.id, &log).map_err(py)?;
-        Ok(!silent)
+        Ok(!self.joined_silently_by_token(&later.id)?)
+    }
+
+    /// `_joined_silently_by_token(self, checkout)` over the log rows
+    /// `membership_log(_NAMING, checkout=checkout)` reads: row by row,
+    /// stopping at the first a declaration wrote, where the store reads
+    /// so; else the rows read whole, as `membership_shared` reads them.
+    pub fn joined_silently_by_token(&self, checkout: &[u32]) -> Result2<bool, S::Error> {
+        let (mut registered, mut declared) = (false, false);
+        let read = lazily(self.store(), Some(&NAMING), Some(checkout), |row| {
+            let Some(p) = payload(&row)? else {
+                return Ok(ControlFlow::Continue(()));
+            };
+            if !matches!(&p, PyValue::Dict(_))
+                || !matches!(p.get("checkout"), Some(PyValue::Str(c)) if c.as_slice() == checkout)
+            {
+                return Ok(ControlFlow::Continue(()));
+            }
+            if ms::by_declaration(&p).map_err(py)? {
+                declared = true;
+                return Ok(ControlFlow::Break(()));
+            }
+            if row.kind == "checkout_registered" {
+                // The row alone: its registration, as the loop sets it.
+                registered = ms::joined_silently_by_token(checkout, std::slice::from_ref(&row))
+                    .map_err(py)?;
+            }
+            Ok(ControlFlow::Continue(()))
+        });
+        match read {
+            Some(read) => read.map(|()| registered && !declared),
+            None => {
+                let log = self
+                    .store()
+                    .membership_log(Some(&NAMING), Some(checkout))
+                    .map_err(Error::Store)?;
+                ms::joined_silently_by_token(checkout, &log).map_err(py)
+            }
+        }
     }
 
     /// `retired_into(self, k)` (784-804): the `into` of `k`'s latest
@@ -242,20 +344,20 @@ impl<S: MembershipLog> Membership<S> {
             return Ok(None);
         }
         let mut into = None;
-        let rows = self
-            .store()
-            .membership_log(Some(&["checkout_retired"]), Some(&k.id))
-            .map_err(Error::Store)?;
-        for row in &rows {
-            let Some(p) = payload(row)? else { continue };
-            if !matches!(p, PyValue::Dict(_)) {
-                continue;
-            }
-            into = match p.get("into").filter(|v| truthy(v)) {
-                Some(v) => Some(py_str(v).map_err(py)?).filter(|s| !s.is_empty()),
-                None => None,
-            };
-        }
+        log_each(
+            self.store(),
+            Some(&["checkout_retired"]),
+            Some(&k.id),
+            |row| {
+                if let Some(p @ PyValue::Dict(_)) = payload(&row)? {
+                    into = match p.get("into").filter(|v| truthy(v)) {
+                        Some(v) => Some(py_str(v).map_err(py)?).filter(|s| !s.is_empty()),
+                        None => None,
+                    };
+                }
+                Ok(ControlFlow::Continue(()))
+            },
+        )?;
         Ok(into)
     }
 
@@ -263,17 +365,12 @@ impl<S: MembershipLog> Membership<S> {
     /// `checkout`, and into those, and so on.
     pub fn folded(&self, checkout: &[u32]) -> Result2<BTreeSet<PyStr>, S::Error> {
         let mut into: BTreeMap<PyStr, BTreeSet<PyStr>> = BTreeMap::new();
-        let rows = self
-            .store()
-            .membership_log(Some(&["checkout_retired"]), None)
-            .map_err(Error::Store)?;
-        for row in &rows {
-            let Some(p) = payload(row)? else { continue };
-            if !matches!(p, PyValue::Dict(_)) {
-                continue;
-            }
+        log_each(self.store(), Some(&["checkout_retired"]), None, |row| {
+            let Some(p @ PyValue::Dict(_)) = payload(&row)? else {
+                return Ok(ControlFlow::Continue(()));
+            };
             let Some(target) = p.get("into").filter(|v| truthy(v)) else {
-                continue;
+                return Ok(ControlFlow::Continue(()));
             };
             let target = py_str(target).map_err(py)?;
             let Some(c) = p.get("checkout") else {
@@ -284,7 +381,8 @@ impl<S: MembershipLog> Membership<S> {
             };
             let c = py_str(c).map_err(py)?;
             into.entry(target).or_default().insert(c);
-        }
+            Ok(ControlFlow::Continue(()))
+        })?;
         let mut out: BTreeSet<PyStr> = BTreeSet::new();
         let mut todo = vec![checkout.to_vec()];
         while let Some(next) = todo.pop() {

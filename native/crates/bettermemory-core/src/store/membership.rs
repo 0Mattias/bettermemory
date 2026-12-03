@@ -417,7 +417,10 @@ fn hashable(v: &PyValue) -> Result<(), WriteError> {
 }
 
 /// `Store.membership_rows(table, where=, column_in=, order_by=)`. Each row
-/// is a dict, a `_json` column parsed back to its value.
+/// is a dict, a `_json` column parsed back to its value. Each row is read
+/// as the reference's `for` reads it ([`stepped_ahead`]): its columns
+/// fetched, the statement stepped to the next row, then its `_json`
+/// columns parsed, so a step that fails comes before the row's own error.
 pub fn membership_rows(
     conn: &Connection,
     table: &str,
@@ -513,11 +516,16 @@ pub fn membership_rows(
             .collect::<Result<Vec<_>, _>>()?;
         let mut statement = conn.prepare(&sql)?;
         let mut rows = statement.query(rusqlite::params_from_iter(values))?;
-        while let Some(r) = rows.next()? {
+        let fetch = |r: &rusqlite::Row<'_>| {
+            (0..spec.columns.len())
+                .map(|i| -> Result<SqlValue, WriteError> {
+                    sql_value(r.get_ref(i)?).map_err(|_| sqlite_failed("OperationalError"))
+                })
+                .collect::<Result<Vec<_>, _>>()
+        };
+        let _: ControlFlow<()> = stepped_ahead(&mut rows, fetch, |raws| {
             let mut items = Vec::with_capacity(spec.columns.len());
-            for (i, column) in spec.columns.iter().enumerate() {
-                let raw =
-                    sql_value(r.get_ref(i)?).map_err(|_| sqlite_failed("OperationalError"))?;
+            for (column, raw) in spec.columns.iter().zip(raws) {
                 let value = if column.ends_with("_json") {
                     load_json(&raw, PyValue::None).map_err(|e| WriteError::Refused {
                         class: e.class(),
@@ -529,7 +537,8 @@ pub fn membership_rows(
                 items.push((PyValue::str(column), value));
             }
             out.push(PyValue::Dict(items));
-        }
+            Ok(ControlFlow::Continue(()))
+        })?;
     }
     if !native.is_empty() {
         let mut kept = Vec::with_capacity(out.len());
@@ -768,7 +777,10 @@ fn unencodable(s: &[u32]) -> Option<WriteError> {
 /// answered `Continue` for the one before, so a row past the one where
 /// `each` answers `Break` is never read: one there that cannot be read (a
 /// TEXT column that is not UTF-8) fails nothing, as it fails nothing for
-/// the reference's caller that leaves its `for` loop first. The checks of
+/// the reference's caller that leaves its `for` loop first. As `sqlite3`'s
+/// cursor does, the statement is stepped to the next row before a row is
+/// handed on, so a step that fails (a page SQLite cannot read) is
+/// answered before the row before it reaches `each`. The checks of
 /// `kinds` and `checkout` come before any row, as the generator's first
 /// `next` makes them. Answers the `Break`, or `Continue` past the last
 /// row.
@@ -822,32 +834,60 @@ pub fn membership_log_each<B>(
     );
     let mut statement = conn.prepare(&sql)?;
     let mut rows = statement.query(rusqlite::params_from_iter(params))?;
-    while let Some(r) = rows.next()? {
-        let read = |i| sql_value(r.get_ref(i)?).map_err(|_| sqlite_failed("OperationalError"));
-        let text = |i| read(i).map(|v| v.py_str());
-        let seq = match read(0)? {
-            SqlValue::Integer(i) => i,
-            other => i64::try_from(py_int(&sql_py(other)?)?)
-                .map_err(|_| WriteError::NotPorted(WriteNotPorted::Value("an int past 64 bits")))?,
-        };
-        let session = match read(2)? {
-            SqlValue::Null => None,
-            other => Some(other.py_str()),
-        };
-        let row = LogRow {
-            seq,
-            ts: text(1)?,
-            session,
-            kind: text(3)?,
-            payload: text(4)?,
-            prev_mac: text(5)?,
-            mac: text(6)?,
-        };
-        if let ControlFlow::Break(b) = each(row) {
+    stepped_ahead(&mut rows, log_row, |row| Ok(each(row)))
+}
+
+/// The rows of `rows` as a `for` over a `sqlite3` cursor reaches them
+/// (`pysqlite_cursor_iternext`): each row's columns fetched by `fetch` (a
+/// column that cannot be decoded fails there), then the statement stepped
+/// to the next row, so a step that fails (a page SQLite cannot read)
+/// drops the row fetched before it, and only then `body` over that row.
+/// Stops where `body` answers `Break` or raises, and answers its `Break`,
+/// or `Continue` past the last row.
+fn stepped_ahead<T, B>(
+    rows: &mut rusqlite::Rows<'_>,
+    mut fetch: impl FnMut(&rusqlite::Row<'_>) -> Result<T, WriteError>,
+    mut body: impl FnMut(T) -> Result<ControlFlow<B>, WriteError>,
+) -> Result<ControlFlow<B>, WriteError> {
+    let Some(first) = rows.next()? else {
+        return Ok(ControlFlow::Continue(()));
+    };
+    let mut row = fetch(first)?;
+    loop {
+        let ahead = rows.next()?;
+        if let ControlFlow::Break(b) = body(row)? {
             return Ok(ControlFlow::Break(b));
         }
+        match ahead {
+            Some(r) => row = fetch(r)?,
+            None => return Ok(ControlFlow::Continue(())),
+        }
     }
-    Ok(ControlFlow::Continue(()))
+}
+
+/// One log row fetched as `LogRow(int(raw[0]), str(raw[1]), ...)`; a
+/// column that is not UTF-8 is OperationalError, as `sqlite3` fetches it.
+fn log_row(r: &rusqlite::Row<'_>) -> Result<LogRow, WriteError> {
+    let read = |i| sql_value(r.get_ref(i)?).map_err(|_| sqlite_failed("OperationalError"));
+    let text = |i| read(i).map(|v| v.py_str());
+    let seq = match read(0)? {
+        SqlValue::Integer(i) => i,
+        other => i64::try_from(py_int(&sql_py(other)?)?)
+            .map_err(|_| WriteError::NotPorted(WriteNotPorted::Value("an int past 64 bits")))?,
+    };
+    let session = match read(2)? {
+        SqlValue::Null => None,
+        other => Some(other.py_str()),
+    };
+    Ok(LogRow {
+        seq,
+        ts: text(1)?,
+        session,
+        kind: text(3)?,
+        payload: text(4)?,
+        prev_mac: text(5)?,
+        mac: text(6)?,
+    })
 }
 
 /// `list(Store.membership_log(kinds, since_seq=, checkout=))`: every row
@@ -865,6 +905,65 @@ pub fn membership_log(
         out.push(row);
         ControlFlow::Continue(())
     })?;
+    Ok(out)
+}
+
+/// `Store.declared_scopes(record_ids)` (`store_index.py` 842-861): `{id:
+/// scopes}` for the memories, then the episodes, of `record_ids` (each
+/// once, in its first place), read in batches of `_PROVENANCE_BATCH`.
+/// `scopes_json` is read as `_load_json(text, None)` (a text that is not
+/// JSON raises), only a list is kept, each scope as its `str()`, and an
+/// episode's list replaces a memory's of the same id; an id in neither
+/// table is absent. An id holding a lone surrogate fails its batch's
+/// binding, as `sqlite3` binds it. Each row is read as the reference's
+/// `for` reads it ([`stepped_ahead`]): its columns fetched, the statement
+/// stepped to the next row, then its `scopes_json` parsed and spelled, so
+/// a step that fails comes before the row's own error.
+pub fn declared_scopes(
+    conn: &Connection,
+    record_ids: &[PyStr],
+) -> Result<std::collections::HashMap<PyStr, Vec<PyStr>>, WriteError> {
+    let mut seen = std::collections::HashSet::new();
+    let wanted: Vec<&PyStr> = record_ids.iter().filter(|id| seen.insert(*id)).collect();
+    let mut out = std::collections::HashMap::new();
+    for table in ["memories", "episodes"] {
+        for batch in wanted.chunks(BATCH) {
+            if let Some(e) = batch.iter().find_map(|id| unencodable(id)) {
+                return Err(e);
+            }
+            let marks = vec!["?"; batch.len()].join(",");
+            let mut statement = conn.prepare(&format!(
+                "SELECT id, scopes_json FROM {table} WHERE id IN ({marks})"
+            ))?;
+            let params = batch
+                .iter()
+                .map(|id| unicode::to_string(id).unwrap_or_default());
+            let mut rows = statement.query(rusqlite::params_from_iter(params))?;
+            let fetch = |r: &rusqlite::Row<'_>| {
+                let read =
+                    |i| sql_value(r.get_ref(i)?).map_err(|_| sqlite_failed("OperationalError"));
+                Ok((read(0)?, read(1)?))
+            };
+            let _: ControlFlow<()> = stepped_ahead(&mut rows, fetch, |(id, text)| {
+                let scopes = load_json(&text, PyValue::None).map_err(|e| WriteError::Refused {
+                    class: e.class(),
+                    text: None,
+                })?;
+                if let PyValue::List(items) = &scopes {
+                    let spelled = items
+                        .iter()
+                        .map(crate::pyvalue::py_str_limited)
+                        .collect::<Result<Vec<_>, _>>()
+                        .map_err(|e| WriteError::Refused {
+                            class: e.name(),
+                            text: None,
+                        })?;
+                    out.insert(unicode::cps(&id.py_str()), spelled);
+                }
+                Ok(ControlFlow::Continue(()))
+            })?;
+        }
+    }
     Ok(out)
 }
 
@@ -900,7 +999,10 @@ fn reissue(
 }
 
 /// The payload `put_membership` logs, checked: `{kind: dict(row)}`.
-fn put_payload(kind: &[u32], row: &Items) -> Result<(&'static Spec, PyValue), WriteError> {
+pub(super) fn put_payload(
+    kind: &[u32],
+    row: &Items,
+) -> Result<(&'static Spec, PyValue), WriteError> {
     let spec = membership_spec(kind).map_err(failed)?;
     let row = PyValue::Dict(row.to_vec());
     membership_values(spec, &row).map_err(failed)?;
@@ -908,7 +1010,10 @@ fn put_payload(kind: &[u32], row: &Items) -> Result<(&'static Spec, PyValue), Wr
 }
 
 /// The key `delete_membership` logs, checked: its key columns.
-fn delete_payload(kind: &[u32], key: &Items) -> Result<(&'static Spec, PyValue), WriteError> {
+pub(super) fn delete_payload(
+    kind: &[u32],
+    key: &Items,
+) -> Result<(&'static Spec, PyValue), WriteError> {
     let spec = membership_spec(kind).map_err(failed)?;
     let given = PyValue::Dict(key.to_vec());
     let mut items = Vec::new();
@@ -923,7 +1028,10 @@ fn delete_payload(kind: &[u32], key: &Items) -> Result<(&'static Spec, PyValue),
     Ok((spec, payload))
 }
 
-fn record_payload(kind: &[u32], payload: &Items) -> Result<(String, PyValue), WriteError> {
+pub(super) fn record_payload(
+    kind: &[u32],
+    payload: &Items,
+) -> Result<(String, PyValue), WriteError> {
     match unicode::to_string(kind).filter(|k| MEMBERSHIP_EVENT_KINDS.contains(&k.as_str())) {
         Some(kind) => Ok((kind, PyValue::Dict(payload.to_vec()))),
         None => Err(refused(

@@ -3,19 +3,26 @@
 //! the rows reordered, a payload that is no dict kept, an unhashable value
 //! read as absent (a first home of a record without a checkout among
 //! them), the two sentences of a moved home swapped, the projects read
-//! once for good, and the short circuits of the reference's `or`; and
-//! two answers of this build's shape: the log read whole, and the sorted
-//! checkouts `decides` asserts in a debug build.
+//! once for good, the short circuits of the reference's `or`, and the log
+//! read whole where its store reads it row by row (a later row's error
+//! before an earlier row's raise); and an answer of this build's shape:
+//! the sorted checkouts `decides` asserts in a debug build.
 
 mod common;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::ControlFlow;
 
-use bettermemory_core::membership::{decides, Error};
+use bettermemory_core::log::LogRow;
+use bettermemory_core::membership::queries::ScopeReader;
+use bettermemory_core::membership::shared_heal::MembershipLog;
+use bettermemory_core::membership::{
+    decides, Error, LivenessSeam, Membership, MembershipStore, Options, Query, Written,
+};
 use bettermemory_core::membership_records::outcomes::Why;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::unicode::{cps, to_string};
-use common::membership_core::Model;
+use common::membership_core::{Fake, Model};
 use common::membership_why::{home, log_row, project, question, why_model, LOG_ROWS};
 
 fn s(t: &str) -> PyValue {
@@ -599,27 +606,151 @@ fn a_home_checkout_that_is_no_str_declines() {
     assert_eq!(class(&mut m, "R1"), "NotPorted");
 }
 
+/// The fake's store with its log read row by row, as the native store's
+/// binding reads it: a read that reaches its `fail`-th row fails there,
+/// whole or row by row.
+struct Lazy {
+    fake: Fake,
+    fail: usize,
+}
+
+impl MembershipStore for Lazy {
+    type Error = PyStr;
+    fn in_batch(&self) -> bool {
+        self.fake.in_batch()
+    }
+    fn batch<T>(&self, f: &mut dyn FnMut() -> Result<T, Error<PyStr>>) -> Result<T, Error<PyStr>> {
+        self.fake.batch(f)
+    }
+    fn put_membership(&self, k: &[u32], r: &PyValue, s: Option<&[u32]>) -> Result<Written, PyStr> {
+        self.fake.put_membership(k, r, s)
+    }
+    fn delete_membership(
+        &self,
+        k: &[u32],
+        r: &PyValue,
+        s: Option<&[u32]>,
+    ) -> Result<Written, PyStr> {
+        self.fake.delete_membership(k, r, s)
+    }
+    fn record_membership(
+        &self,
+        k: &[u32],
+        p: &PyValue,
+        s: Option<&[u32]>,
+    ) -> Result<Written, PyStr> {
+        self.fake.record_membership(k, p, s)
+    }
+    fn membership_rows(&self, table: &str, q: &Query) -> Result<Vec<PyValue>, PyStr> {
+        self.fake.membership_rows(table, q)
+    }
+    fn next_membership_id(&self, table: &str, prefix: &str) -> Result<PyStr, PyStr> {
+        self.fake.next_membership_id(table, prefix)
+    }
+    fn next_membership_number(&self, table: &str, column: &str) -> Result<i64, PyStr> {
+        self.fake.next_membership_number(table, column)
+    }
+}
+
+impl ScopeReader for Lazy {
+    fn declared_scopes(&self, ids: &[PyStr]) -> Result<HashMap<PyStr, Vec<PyStr>>, PyStr> {
+        self.fake.declared_scopes(ids)
+    }
+}
+
+impl MembershipLog for Lazy {
+    fn membership_log(
+        &self,
+        kinds: Option<&[&str]>,
+        checkout: Option<&[u32]>,
+    ) -> Result<Vec<LogRow>, PyStr> {
+        let rows = self.fake.membership_log(kinds, checkout)?;
+        if rows.len() >= self.fail {
+            return Err(cps("a row that cannot be read"));
+        }
+        Ok(rows)
+    }
+    fn membership_log_each(
+        &self,
+        kinds: Option<&[&str]>,
+        checkout: Option<&[u32]>,
+        each: &mut dyn FnMut(LogRow) -> ControlFlow<()>,
+    ) -> Option<Result<(), PyStr>> {
+        let rows = match self.fake.membership_log(kinds, checkout) {
+            Ok(rows) => rows,
+            Err(e) => return Some(Err(e)),
+        };
+        for (i, row) in rows.into_iter().enumerate() {
+            if i + 1 == self.fail {
+                return Some(Err(cps("a row that cannot be read")));
+            }
+            if each(row).is_break() {
+                break;
+            }
+        }
+        Some(Ok(()))
+    }
+}
+
+fn lazy_class(tables: BTreeMap<String, Vec<PyValue>>, fail: usize) -> String {
+    let fake = Fake(std::cell::RefCell::new(
+        why_model(tables, None).store().0.borrow().clone(),
+    ));
+    let mut m = Membership::new(
+        Lazy { fake, fail },
+        cps("M1"),
+        Options {
+            liveness: LivenessSeam::Given(Box::new(|_, _| cps("live"))),
+            token_writer: None,
+            now: Box::new(|| {
+                bettermemory_core::datetime::DateTime::from_isoformat(&cps(
+                    "2026-03-04T05:06:07+00:00",
+                ))
+                .expect("a time")
+            }),
+            session: None,
+        },
+    );
+    match m.why(&cps("R1")) {
+        Err(Error::Raised(r)) => r.class.to_string(),
+        Err(Error::Store(_)) => "store".into(),
+        Ok(w) => panic!("answered {:?}", text(&w)),
+    }
+}
+
 #[test]
-fn a_failed_log_read_comes_before_a_row_that_raises() {
-    // `MembershipLog` answers the log whole, so a read that fails (as the
-    // store's does at a row it cannot read) raises the store's error even
-    // where an earlier row raises TypeError in `_decides`. The reference
-    // reads the store's generator and raises TypeError first; the two
-    // agree once the store's `MembershipLog` yields its rows lazily.
-    let log = [(
-        "checkout_moved",
-        r#"{"checkout": "KX", "proposal": ["Q1"]}"#,
-    )];
+fn a_row_that_raises_comes_before_a_later_row_that_cannot_be_read() {
+    // The reference tests each row as its store's generator yields it, so
+    // a row that raises TypeError in `_decides` raises before a later row
+    // that cannot be read is reached; a store that reads its log row by
+    // row (`membership_log_each`, as the native store's binding does)
+    // answers the same.
+    let log = [
+        (
+            "checkout_moved",
+            r#"{"checkout": "KX", "proposal": ["Q1"]}"#,
+        ),
+        ("checkout_moved", r#"{"checkout": "K1"}"#),
+    ];
     let mut m = over(r1("K1"), imports(), &log);
     assert_eq!(class(&mut m, "R1"), "TypeError");
-    let rows = vec![log_row(1, log[0].0, log[0].1)];
+    let rows: Vec<PyValue> = log
+        .iter()
+        .enumerate()
+        .map(|(i, (k, p))| log_row(i as i64 + 1, k, p))
+        .collect();
     let tables = BTreeMap::from([
         ("projects".to_string(), projects()),
         ("homes".to_string(), r1("K1")),
         ("proposals".to_string(), imports()),
         (LOG_ROWS.to_string(), rows),
     ]);
-    // The folded checkouts' read is the first, the log's own the second.
+    assert_eq!(lazy_class(tables.clone(), 2), "TypeError");
+    // A row that cannot be read before the one that raises fails first.
+    assert_eq!(lazy_class(tables.clone(), 1), "store");
+    // A store that reads its log only whole fails at the later row before
+    // any row is tested (the folded checkouts' read is the first, the
+    // log's own the second).
     let mut m = why_model(tables, Some(("log".to_string(), 2)));
     assert_eq!(class(&mut m, "R1"), "store");
 }

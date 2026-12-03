@@ -7,12 +7,11 @@
 //! [`MembershipLog`] (for `_folded` and the log itself); nothing is
 //! written. A log row's payload that `json.loads` refuses with ValueError
 //! is passed over, and RecursionError propagates, as the reference's
-//! `except ValueError` lets it. The log is read whole, as
-//! [`MembershipLog`] answers a list, where the reference tests each row as
-//! the store's generator yields it: the two differ only in which error
-//! comes first when a row raises in `_decides` and a later row cannot be
-//! read (the store's error here, TypeError there). That is a gap of the
-//! trait, closed when the store's `MembershipLog` lands.
+//! `except ValueError` lets it. Each row is tested as the store reads it
+//! (`membership_log_each`), as the reference tests each row its store's
+//! generator yields, so a row that raises in `_decides` raises before a
+//! later row that cannot be read; a store that reads its log only whole
+//! answers the later row's error first.
 //!
 //! `in` over a set of str (the proposals, the projects) hashes its value
 //! first, so a list or a dict raises TypeError there; `in` over the
@@ -20,11 +19,12 @@
 //! a value of any other type is never in either.
 
 use std::collections::{BTreeSet, HashSet};
+use std::ops::ControlFlow;
 
 use super::queries::ScopeReader;
-use super::shared_heal::MembershipLog;
+use super::shared_heal::{log_each, MembershipLog};
 use super::vocab::GLOBAL;
-use super::{column, key_error, raise, str_of, Error, Membership, Query, Result2};
+use super::{column, key_error, raise, str_of, Membership, Query, Result2};
 use crate::events::truthy;
 use crate::json;
 use crate::log::LogRow;
@@ -220,20 +220,16 @@ impl<S: ScopeReader + MembershipLog> Membership<S> {
         };
         let proposals = self.proposals(&checkouts, &projects)?;
         let mut rows: Vec<(LogRow, PyValue)> = Vec::new();
-        for row in self
-            .store()
-            .membership_log(None, None)
-            .map_err(Error::Store)?
-        {
-            let Some(payload @ PyValue::Dict(_)) = loaded(&row)? else {
-                continue;
-            };
-            if decides_sorted(
-                &row.kind, &payload, record_id, &checkouts, &proposals, &projects,
-            )? {
-                rows.push((row, payload));
+        log_each(self.store(), None, None, |row| {
+            if let Some(payload @ PyValue::Dict(_)) = loaded(&row)? {
+                if decides_sorted(
+                    &row.kind, &payload, record_id, &checkouts, &proposals, &projects,
+                )? {
+                    rows.push((row, payload));
+                }
             }
-        }
+            Ok(ControlFlow::Continue(()))
+        })?;
         let text = if is_global(&project) {
             let mut t = record_id.to_vec();
             push(
