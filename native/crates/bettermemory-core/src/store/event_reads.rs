@@ -117,21 +117,33 @@ fn walk<T>(
     conn: &Connection,
     sql: &str,
     params: &[&dyn ToSql],
-    mut each: impl FnMut(&rusqlite::Row<'_>) -> Result<Option<T>, EventReadError>,
+    each: impl FnMut(&rusqlite::Row<'_>) -> Result<Option<T>, EventReadError>,
 ) -> Read<T> {
-    let mut out = Read::empty();
+    let mut items = Vec::new();
+    let error = walk_each(conn, sql, params, each, &mut |item| items.push(item));
+    Read { items, error }
+}
+
+/// Walks `sql` with `params`, each row through `each` (None skips it) and
+/// what it gives to `sink` as it is read; the raise that stopped the walk.
+fn walk_each<T>(
+    conn: &Connection,
+    sql: &str,
+    params: &[&dyn ToSql],
+    mut each: impl FnMut(&rusqlite::Row<'_>) -> Result<Option<T>, EventReadError>,
+    sink: &mut dyn FnMut(T),
+) -> Option<EventReadError> {
     let run = (|| -> Result<(), EventReadError> {
         let mut stmt = conn.prepare_cached(sql)?;
         let mut rows = stmt.query(params)?;
         while let Some(row) = rows.next()? {
             if let Some(item) = each(row)? {
-                out.items.push(item);
+                sink(item);
             }
         }
         Ok(())
     })();
-    out.error = run.err();
-    out
+    run.err()
 }
 
 /// `Store._event_from_raw` of a fetched row: `sqlite3` decodes every
@@ -152,17 +164,34 @@ fn raw_event(row: &rusqlite::Row<'_>) -> Result<Option<PyValue>, EventReadError>
 /// is `str()` of the column, so a number is read as its digits.
 pub fn iter_events(conn: &Connection, since_seq: i64) -> Read<PyValue> {
     let sql = format!("{LOG_SELECT} WHERE seq > ? ORDER BY seq");
-    walk(conn, &sql, &[&since_seq], |row| {
-        let r: LogRow = log_row(row).map_err(EventReadError::Store)?;
-        let session = r.session.as_deref().map(unicode::cps);
-        event_from_columns(
-            &unicode::cps(&r.ts),
-            session.as_deref(),
-            &unicode::cps(&r.kind),
-            &SqlValue::Text(r.payload),
-        )
-        .map_err(EventReadError::Record)
-    })
+    walk(conn, &sql, &[&since_seq], telemetry_event)
+}
+
+/// [`iter_events`] one event at a time, as the reference's generator is
+/// advanced: `visit` sees each event as it is read and none is kept, and
+/// the raise that stopped the walk, if any, is returned after the events
+/// before it were visited.
+pub fn visit_events(
+    conn: &Connection,
+    since_seq: i64,
+    visit: &mut dyn FnMut(PyValue),
+) -> Option<EventReadError> {
+    let sql = format!("{LOG_SELECT} WHERE seq > ? ORDER BY seq");
+    walk_each(conn, &sql, &[&since_seq], telemetry_event, visit)
+}
+
+/// One row of [`iter_events`]: None for a kind that is not telemetry or
+/// a payload that is not a JSON object.
+fn telemetry_event(row: &rusqlite::Row<'_>) -> Result<Option<PyValue>, EventReadError> {
+    let r: LogRow = log_row(row).map_err(EventReadError::Store)?;
+    let session = r.session.as_deref().map(unicode::cps);
+    event_from_columns(
+        &unicode::cps(&r.ts),
+        session.as_deref(),
+        &unicode::cps(&r.kind),
+        &SqlValue::Text(r.payload),
+    )
+    .map_err(EventReadError::Record)
 }
 
 /// `iter_events_backward`: the telemetry rows newest first.

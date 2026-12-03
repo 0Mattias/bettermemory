@@ -66,7 +66,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `verify_status`, `attribution` | `verify_status.py` whole (`compute_verification_status`, `remote_verification_status`, `VerificationStatus.to_dict`, the three recommendations) and `attribution.py` whole (`attribute_uses`, `_candidate_sentences`, `_normalize`, `_content_token_set`, `_sentence_matches`, the three patterns) | `verify_status.jsonl`, `attribution.jsonl`, `attribution_unicode.jsonl` |
 | `response_rows` | `_response.py` unit resphit: `SIMILAR_HITS_SHOWN`, `ResponseBuilder.__init__`, `hit_to_dict`, `summary_to_dict`, `tombstone_summary_to_dict` | `response_hits.jsonl` |
 | `response_write` | `_response.py` unit respwrite: `ResponseBuilder.committed`, `review`, `roster`, `similar_to_dict`, `add_similar`, `transient_to_dict`, `credential_to_dict`, `origin_to_dict`, `actor_to_dict` (free functions) | `response_write.jsonl`, `response_write_posix.jsonl` |
-| `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion` | `handler_search_request.jsonl` |
+| `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl` |
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree` | `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl` |
 | `verify_anchoring` | units 1a and 1b of `verify_anchoring.py`: `_config_switch`, the index constants, `_index_varint`, `_parse_skip_index`, `_SkipIndex` (`skips`, `_holds`, `_any_below`); `_sparse_enabled`, `_parts_below`, `_SKIP_MEMO_CAP`, `_SKIP_MEMO` (`SkipMemo`), `_clear_skip_memo`, `_skip_index`, `_absent_by_sparsity`; unit 2a: `PathDriftReport`, the anchoring vocabulary, `ClaimAnchor`, `Anchoring`; unit attest: `_is_absolute_attestation`, `_join_under`, `_resolves_under`, `_worktree_root_is_live`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations`; unit passes: `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations`, `_check_anchored_attestations`, `_is_checkable_citation`, `_check_anchored_citations`; unit detect: `holds_commit`, `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead` (`report`), `_detect_anchored` | `verify_anchoring_sparse.jsonl`, `verify_anchoring_skip.jsonl`, `verify_anchoring_anchor.jsonl`, `verify_anchoring_attest.jsonl`, `verify_anchoring_attest_unicode.jsonl`, `verify_anchoring_attest_posix.jsonl`, `verify_anchoring_passes.jsonl`, `verify_anchoring_passes_unicode.jsonl`, `verify_anchoring_detect.jsonl` |
 | `commit_anchors` | `commit_anchors.py` whole (unit commit_anchors-1): `UNMAPPED_ANCHOR`, `UNMAPPED_REASON`, `relative_under`, `expected_home`, `CommitAnchors`, `project_commit_anchors`, and `HostPaths` (`verify_anchoring`'s `AnchorPaths` over them) | `commit_anchors.jsonl`, `commit_anchors_posix.jsonl` |
@@ -1902,6 +1902,203 @@ counts at their original precision.
 Left for h_verify-2: `_stamp`, `_load_verify_snapshot` and the handler
 `h_memory_verify` (lines 323-386 and 438-885), with the JSON layer that
 fills `Arg`.
+
+## The search handler's ranking front (`handlers/search.py`, unit searchfront)
+
+`src/bettermemory/handlers/search.py` (1123 lines) is the `memory_search`
+tool. Its map, by function:
+
+| Function | Reference lines | Needs from the machine | Status |
+|---|---|---|---|
+| `DESC_MEMORY_SEARCH` | 88-95 | nothing | later (the tool surface) |
+| `Hydrator`, `SearchPool` | 98-142 | the store | built (`handlers::search_request`, `store::pool`) |
+| `MAX_SEARCH_RESULTS`, `POOL_SIZE`, `_FIRST_READ`, `clamp_search_width` | 148-185 | nothing | built (`store::pool`) |
+| `resolve_search_pool`, `_admitted_candidates`, `_admit_predicate`, `_corpus_stats_provider` | 187-380 | the store | built (`store::pool`) |
+| `memory_search` 405-466 but 427-428 | 405-466 | the store, the session, the recorder, the clock | built (searchfront: `front::front`) |
+| `memory_search` 427-428 | 427-428 | the caller's directory, git | the caller's (`capture_origin`, then `caller_anchoring`) |
+| `memory_search` 467-531 | 467-531 | the passes below | unit searchhits |
+| `_TopExpansion`, `_request_width_and_mode` | 533-562 | nothing | built (`handlers::search_request`) |
+| `_prior_session_boundary` | 565-596 | the store's events, the recorder, the harness session | built (searchfront: `front::prior_session_boundary`) |
+| `health_stats.find_prior_session_boundary` | `health_stats.py` 1703-1748 | nothing | built (searchfront: `prior`) |
+| `_candidate_pool` | 599-651 | the store | built (searchfront, inside `front`) |
+| `_rank_pool` | 654-704 | the anchoring, the drift read | built (searchfront, inside `front`) |
+| `_attach_hit_signals`, `_attach_hit_relations` | 707-838 | the store, git, the origin | unit searchhits |
+| `_expand_unread`, `_apply_expanded_drift`, `_expand_top_hit` | 841-1029 | the store, git | unit searchexpand |
+| `_record_search` | 1032-1111 | the recorder | built (searchfront: `event`) |
+
+### What searchfront reproduces
+
+- `prior::find_prior_session_boundary(events, current, harness)`: the
+  latest event timestamp of another session. The events are a closure,
+  called only when the current session id is truthy (the reference's
+  generator is never advanced otherwise), that hands each row to a
+  visitor in order, one at a time, and keeps none (as the generator keeps
+  none: memory does not grow with the log); a read error the closure
+  returns after them is raised once they are walked. The front walks the
+  store's log through `store::event_reads::visit_events`, `iter_events`
+  one event at a time. A row that is not a dict is skipped; the session is `session`
+  when truthy, else `session_id`; a session that is not a `str`, or is the
+  current or the harness session, is skipped, and so is a `ts` that is
+  not a `str` or does not parse (`parse_event_ts`, naive read as UTC).
+  The latest instant wins; of equal instants the first is kept, with its
+  own offset.
+- `front::front(deps, request, admission, table, host)`: lines 405-466 of
+  `memory_search` but 427-428, in the reference's order: the session for
+  the request and its turn (`advance_turn`, before any argument is
+  checked), the width and mode (`width::request_width_and_mode` with the
+  config's two defaults), `validate_scope` over a non-empty `scopes` and
+  `exclude_scopes` (an empty list is kept as given), the excluded set
+  (the session's disabled scopes and the exclusions), the surface, the
+  boundary (`front::prior_session_boundary`: the recorder's request
+  session first, then the events), the pool, the ranking, the side map of
+  records (`Hydrator::replaced` over the pool: each hit's record as the
+  full read gives it, every other record as the pool's light read gave
+  it) and `hit_to_dict` of each hit at the clock's second read. `Front` carries the state, the dicts,
+  the hits, the side map, the legs, the surface, the boundary, the width,
+  the mode, the validated scope lists, the excluded set and `now`.
+- `_candidate_pool`: without `since_prior_session` the pool is
+  `PoolReader::resolve_search_pool(query, filters, POOL_SIZE,
+  Some(digest::fingerprint()))`; with it and a boundary, the rows of
+  `rows_updated_since(boundary)` through `PoolReader::since_pool` (the
+  tokenizer stamp read first, as `index_spelled_here()` is, its errors
+  passed up, then the light read), kept where `updated` is strictly after
+  the boundary; with it and no boundary, an empty pool and no read. The
+  since pool is read with no filter: the ranking's admission, its
+  excluded set (the session's disabled scopes and the exclusions), its
+  scope filter and its writer filters are what keep another project's
+  record, an excluded or disabled scope and another writer's record out
+  of the hits, as in the reference (`run_search` over an unfiltered
+  slice).
+- `_rank_pool`: `search::outer::search` over the pool's records with the
+  request's scopes, the excluded set, the admission, the writer filters,
+  the width, the mode, the config's half-life and lane, no rescue leg,
+  `allow_empty_query` for `since_prior_session` (the browse), the pool's
+  statistics as the provider where the pool is priced, `matched_leg_out`,
+  the anchoring and `hydrate` from one `Hydrator` over the store's
+  connection. A statistics read that fails, or a hydrate read, is raised
+  after the ranking returns, ahead of any ranking error.
+- `event::record_search(recorder, out, hits, event)`: the `search` row's
+  keywords in the reference's order (`query`, `scopes_filter`,
+  `client_filter`, `model_filter`, `max_results`, `returned`,
+  `relevance`, `relevance_v2`, `scores`, `match_counts`, `matched_leg`,
+  `query_unique`, `expand_top`, the four expansion values,
+  `auto_scope`, `membership_surface`, `membership` only when the
+  admission's `nothing` is set, `since_prior_session`,
+  `prior_session_boundary` as `isoformat_utc`, `exclude_scopes` last and
+  only for a non-empty list), every value None included (the recorder
+  decides what it writes). A served row without `id`, `relevance`,
+  `score` or `match_terms` records nothing (KeyError).
+
+What comes in as arguments: the caller's anchoring, the anchor's path
+checks and the drift read (`Host`: `Anchoring` as `RecordAnchors`,
+`HostPaths`, `detect_path_drift` over `verify_anchoring::detect::Effects`;
+the snippet memo and `hydrate` the front makes itself); the admission
+twice over, `search::outer::Admission` for the ranking and the
+`store::pool::Admission` table for the pool's filters, which the caller
+builds from one handle on `front::surface(auto_scope)`; the caller's
+origin and `(Anchoring, Resolution)` (`h__shared-3` is not built);
+`config.behavior`'s four values; the clock; the recorder (`UseLog`); the
+session source with its registry key and effects; the declared harness
+session. memory_search calls `capture_origin` before `caller_anchoring`;
+memory_show calls them the other way round (recorded for h_search-2 and
+handlers-2b).
+
+### Outputs and their tiers
+
+| Output | Where it ends up | Tier |
+|---|---|---|
+| the `search` event row (`event::record_search`) | a signed log payload | T1 |
+| the hits' dicts and their order (`Front::out`) | the tool response | T2 |
+| the pool, the boundary, the ranking order | the hits | T2 through the hits |
+| the turn's recorder rows | a signed log payload (`advance_turn`, built) | T1 |
+| the second light read of the pool (`SearchPool::memories`) | nothing | T3 |
+
+### What differs
+
+- The pool keeps the models its one light read made beside the ranker's
+  records (`SearchPool::memories`), as the reference keeps the models it
+  read: the ranking and the side map see the same read.
+- The since path inherits the pool's reading of a record's tokens
+  (`store::pool`, `resolve_search_pool`): the reference reads the slice
+  with `light_many(..., seed_tokens=index_spelled_here())`, so under a
+  matching tokenizer stamp, and only when the process-wide token cache
+  holds no entry for the record, it ranks the record from its row's
+  `body_fts`; this build tokenizes the body. The two agree on every row
+  the reference writes (`body_fts` is the tokenizer's output of the
+  body); they differ only on a row whose `body_fts` was spelled otherwise
+  under a matching stamp, which takes a hand-edited store. Then the hits
+  (T2) and the event (T1) differ, on the default path as on the since
+  path. Recorded for the pool's owner, not changed here.
+- A scope in the excluded set or the scope filter that holds a lone
+  surrogate is dropped before the pool and the ranking compare: no
+  validated record scope can equal it.
+- A statistics read that fails is raised after the ranking returns where
+  the reference raises at once; the ranking's own effects (the drift
+  reads, `hydrate`) may have run. The answer is the same exception.
+- The front's errors are by step (`FrontError`); the reference's are its
+  exceptions.
+
+### Stated differences
+
+None. The reference's `prior_session_boundary` keeps an offset boundary's
+own offset (`isoformat_utc` replaces `+00:00` only); this build records
+the same text (a T1 value, reported, not changed).
+
+### Fixtures and tests
+
+`tests/contract/gen_handler_search_front.py` writes two files.
+`handler_search_front.jsonl` (ungated) holds the 18 `prior` rows over
+scripted events. `handler_search_front_platform.jsonl` holds the 45
+`front` rows and is gated as `search_store.jsonl` and
+`search_outer.jsonl` are: `UNICODE_GATED`, `SQLITE_GATED` and
+`PLATFORM_GATED` in `generate.py`, `[Unicode, Platform]` in `gates_of`
+(the hits and the event carry score bits, which follow the platform's
+`log`, `exp` and `log1p` and SQLite's `bm25()`; a query and records past
+ASCII reach the tokenizer; the stores are rebuilt by the reference's
+SQLite). Its golden test compares through a `Ledger`, so on another
+platform a differing row is set aside and named. The `front` rows run
+over `search_store.jsonl`'s main and big stores, rebuilt from that
+file's header (the main one with five telemetry rows added by the
+header's recipe, and a row naming `sql` on its own copy with those
+statements after it), opened read only, with the
+admission a double that answers from the data `search_store.jsonl` pins
+and reads homes from the store, a caller with no repository (no record
+anchored), and the clock at the fixture's `_NOW`: widths, modes, the
+config's defaults, scopes, an empty scope list, exclusions, disabled
+scopes, a writer filter, stopwords and an empty query, the unscoped
+surface, `nothing` set, an expansion carried, the rescue leg left off (a
+query whose expansion would reorder the hits), three refusals, and
+`since_prior_session` with legacy, naive and offset boundaries, a
+harness session, no prior session and an empty session, and over the
+post-boundary slice another project's record, an excluded and a
+disabled scope, a scope filter, a client and a model filter, and an
+`updated` stored without an offset (read as UTC). Each row pins
+the turn's recorder rows, the width, mode, surface, excluded set,
+boundary, the side map's ids, the dicts, the legs and the event.
+`golden_handler_search_front.rs` checks every row (the harness is
+`tests/common/search_front.rs`); `handler_search_front_kills.rs` holds
+the strict cut at a boundary a record's `updated` equals, the events read
+only for a truthy session, a read error after the rows, the store's
+events visited as `iter_events` reads them and its raise after them,
+equal instants, the turn bumped before the width is refused, a bad scope
+refused before the pool, disabled scopes excluded, the since slice
+kept from another project's record, an excluded, disabled or unasked
+scope and another writer's record by the ranking alone (ids only, so
+strict on every platform), the pricing by path
+and the side read's order, each hit's full record and every other
+record's light one in the side map, a statistics read that fails and a
+tokenizer stamp that cannot be read on the since path (both raised), the
+dicts made at the clock's second read, and the event's optional keys and
+their places;
+`handler_search_front_robustness.rs` holds the boundary's linear growth
+over 10,000 and 100,000 events (the thread's clock), nested, surrogate
+and boundary-year values, a page of 100,000 rows, and hostile queries
+and widths. No regular expression is involved.
+
+Left for later units: the passes after the dicts (`_attach_hit_signals`,
+`_attach_hit_relations`, `_attach_use_tokens`, `render_hit`: searchhits),
+the expansion (searchexpand), the commit legs' passes (showhandler's
+drift host) and the forwarder (handlers-2b).
 
 ## External signed-chain anchor files (`anchor.py`)
 
@@ -35480,6 +35677,16 @@ What the reference has and this build does not, by area:
   machine's local time).
 - `handlers/verify.py` past its pure gates: `_stamp`,
   `_load_verify_snapshot` and the handler itself (h_verify-2).
+- `handlers/search.py` past its ranking front (`memory_search` 405-466
+  except 427-428, `_prior_session_boundary`, `_candidate_pool`,
+  `_rank_pool`, `_record_search` and
+  `health_stats.find_prior_session_boundary` are built in
+  `handlers::search_request`): `memory_search` 427-428 and its
+  composition after the hits' dicts (`_attach_hit_signals`,
+  `_attach_hit_relations`, `_attach_use_tokens`, the call of
+  `render_hit`, lines 467-531; searchhits), the top hit's expansion
+  (`_expand_unread`, `_apply_expanded_drift`, `_expand_top_hit`;
+  searchexpand) and the forwarder.
 - `symbols.py` past its checker: `extract_symbol_citations` with
   `_SYMBOL_IN_MODULE` and `_SUPPRESSING_PROSE` (symbols-1b), and
   `_top_level_names` and `_all_names` with the Python parser.

@@ -77,7 +77,7 @@ use super::{index_reads, record_reads, sql_value, SqlValue, StoreError, StoreFil
 use crate::datetime::DateTime;
 use crate::pyvalue::{PyError, PyValue};
 use crate::records::rows;
-use crate::records::RecordError;
+use crate::records::{Memory, RecordError};
 use crate::search::{Corpus, CorpusStats, Hit, Mode, Options, Record, SearchError};
 use crate::{json, unicode};
 
@@ -566,16 +566,23 @@ impl<'s> PoolReader<'s> {
     /// statement per batch, the text `Store.light_many` sends for as many
     /// rows, with no attestation payload), each into the model and then
     /// into the ranker's record, in the order asked; unknown row numbers
-    /// skipped.
-    fn light_many(&self, rowids: &[i64]) -> Result<Vec<Record>, PoolError> {
-        super::record_reads::light_many_with(self.store.connection(), rowids, |row| {
-            let memory = rows::memory(row).map_err(PoolError::Record)?;
-            memory
-                .to_search_record()
-                .ok_or(PoolError::Store(StoreError::Py(
-                    PyError::UnicodeEncodeError,
-                )))
-        })
+    /// skipped. The models are kept beside the records, as the reference
+    /// keeps the models it read.
+    fn light_many(&self, rowids: &[i64]) -> Result<(Vec<Memory>, Vec<Record>), PoolError> {
+        let pairs = super::record_reads::light_many_with::<_, PoolError>(
+            self.store.connection(),
+            rowids,
+            |row| {
+                let memory = rows::memory(row).map_err(PoolError::Record)?;
+                let record = memory
+                    .to_search_record()
+                    .ok_or(PoolError::Store(StoreError::Py(
+                        PyError::UnicodeEncodeError,
+                    )))?;
+                Ok((memory, record))
+            },
+        )?;
+        Ok(pairs.into_iter().unzip())
     }
 
     /// `resolve_search_pool(store, query, ...)` with the pool size `size`
@@ -641,11 +648,30 @@ impl<'s> PoolReader<'s> {
         // a pool's records, an empty pool's too: the tokenizer the log
         // names. Its answer is not used here (the module's notes).
         super::fold::stored_fingerprint(conn)?;
-        let records = self.light_many(&rows)?;
+        let (memories, records) = self.light_many(&rows)?;
         Ok(SearchPool {
-            source,
+            source: Some(source),
             filters: *filters,
             rowids: rows,
+            memories,
+            records,
+        })
+    }
+
+    /// `_candidate_pool`'s path for `since_prior_session`: the records at
+    /// `rowids` (`rows_updated_since(boundary)`, which the caller reads
+    /// first) through `light_many(rowids, seed_tokens=index_spelled_here())`,
+    /// the stamp read first and its errors passed up, in the order asked.
+    /// The pool carries no statistics: a ranking over it prices it with
+    /// its own ([`SearchPool::priced`] is false).
+    pub fn since_pool<'r>(&'r self, rowids: &[i64]) -> Result<SearchPool<'r, 's>, PoolError> {
+        super::fold::stored_fingerprint(self.store.connection())?;
+        let (memories, records) = self.light_many(rowids)?;
+        Ok(SearchPool {
+            source: None,
+            filters: Filters::default(),
+            rowids: rowids.to_vec(),
+            memories,
             records,
         })
     }
@@ -715,10 +741,13 @@ impl DocFreqSource for PoolSource<'_, '_> {
 
 /// A drawn pool: its records in pool order, and what prices them.
 pub struct SearchPool<'r, 's> {
-    source: PoolSource<'r, 's>,
+    /// None for a pool that carries no statistics (`since_pool`).
+    source: Option<PoolSource<'r, 's>>,
     filters: Filters<'r>,
     /// The pool's row numbers, in pool order.
     pub rowids: Vec<i64>,
+    /// The models of the pool's rows, in pool order.
+    memories: Vec<Memory>,
     /// The pool's records as a ranking reads them, in pool order.
     pub records: Vec<Record>,
 }
@@ -731,12 +760,15 @@ impl SearchPool<'_, '_> {
     /// outside a transaction; inside one the uncached read, with no
     /// average. None for no term or nothing admitted.
     pub fn statistics(&self, terms: &[String]) -> Result<Option<CorpusStats>, PoolError> {
+        let Some(source) = &self.source else {
+            return Ok(None);
+        };
         let refused = Cell::new(false);
         let mut admit = self.filters.predicate(&refused);
         let found = docfreq_store::ranking_statistics_from(
-            &self.source,
-            &self.source.inner,
-            self.source.reader.memo,
+            source,
+            &source.inner,
+            source.reader.memo,
             terms,
             &mut admit,
         )?;
@@ -755,6 +787,19 @@ impl SearchPool<'_, '_> {
     /// The pool's record ids, in pool order.
     pub fn ids(&self) -> Vec<&str> {
         self.records.iter().map(|r| r.id.as_str()).collect()
+    }
+
+    /// Whether a ranking prices this pool with its statistics (the
+    /// reference's `corpus_stats_provider` is not None).
+    pub fn priced(&self) -> bool {
+        self.source.is_some()
+    }
+
+    /// The pool's records as the model holds them, in pool order: the
+    /// models the pool's one light read made, from which its ranker
+    /// records were built (the reference's `SearchPool.memories`).
+    pub fn memories(&self) -> &[Memory] {
+        &self.memories
     }
 
     /// `_rank_pool`'s `search.search` over this pool, priced with its
@@ -796,7 +841,7 @@ impl SearchPool<'_, '_> {
             conversational: true,
             rescue_expansion: false,
             allow_empty_query: false,
-            corpus_stats_provider: Some(&provider),
+            corpus_stats_provider: if self.priced() { Some(&provider) } else { None },
             ..Options::default()
         };
         let hits = corpus.search(&unicode::cps(query), now, &opts);

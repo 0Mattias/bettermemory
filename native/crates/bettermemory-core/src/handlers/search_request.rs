@@ -1,5 +1,13 @@
-//! Request arguments and per-request record hydration from `handlers/search.py`.
+//! Request arguments and per-request record hydration from `handlers/search.py`,
+//! and the ranking front of `memory_search`: [`front`] (the request
+//! through the hits' dicts, with `_prior_session_boundary`,
+//! `_candidate_pool` and `_rank_pool`), [`prior`]
+//! (`health_stats.find_prior_session_boundary`) and [`event`]
+//! (`_record_search`).
 
+pub mod event;
+pub mod front;
+pub mod prior;
 pub mod width;
 
 use crate::pyvalue::PyStr;

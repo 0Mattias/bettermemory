@@ -59,6 +59,7 @@ pub mod response_objections;
 pub mod response_write;
 pub mod rows;
 pub mod schema_steps;
+pub mod search_front;
 pub mod search_hit;
 pub mod session;
 pub mod settings_create;

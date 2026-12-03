@@ -123,6 +123,7 @@ from . import (
     gen_gitsystem_sources,
     gen_handler_checks,
     gen_handler_search_request,
+    gen_handler_search_front,
     gen_git_read_budget,
     gen_git_run,
     gen_gitsystem_probe,
@@ -783,6 +784,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "gitsystem_sources": gen_gitsystem_sources.generate,
     "handler_checks": gen_handler_checks.generate,
     "handler_search_request": gen_handler_search_request.generate,
+    "handler_search_front": gen_handler_search_front.generate,
+    "handler_search_front_platform": gen_handler_search_front.generate_platform,
     "git_read_budget": gen_git_read_budget.generate,
     "git_run": gen_git_run.generate,
     "gitsystem_sources_python": gen_gitsystem_sources.generate_python,
@@ -895,6 +898,9 @@ UNICODE_GATED = frozenset(
         "search_ranker",
         # The ranker's terms around `search.search` (`gen_search_hit`).
         "search_outer",
+        # memory_search's front over search_store's stores, the tokenizer
+        # past ASCII among its queries (`gen_handler_search_front`).
+        "handler_search_front_platform",
         "search_dedup_unicode",
         # `str.lower`, `str.split`, `str.isdigit`, `\b`, `\d` and the tokenizer
         # past ASCII (`gen_supersession_features`).
@@ -1009,6 +1015,9 @@ SQLITE_GATED = frozenset(
         "store",
         "store_path",
         "store_files",
+        # memory_search's front over stores the reference SQLite rebuilds,
+        # ranked through its FTS5 and ``bm25()`` (`gen_handler_search_front`).
+        "handler_search_front_platform",
         "mcp",
         "hooks",
         "models_stores",
@@ -1421,6 +1430,9 @@ PLATFORM_GATED = frozenset(
         "search_ranker",
         # The ranker's score bits around `search.search` (`gen_search_hit`).
         "search_outer",
+        # The hits' and the search event's score bits of memory_search's
+        # front (`gen_handler_search_front`).
+        "handler_search_front_platform",
         "store",
         "store_path",
         "store_files",

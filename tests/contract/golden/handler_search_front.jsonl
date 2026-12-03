@@ -1,0 +1,19 @@
+{"fixture":"handler_search_front","front":"handler_search_front_platform.jsonl"}
+{"boundary":null,"current":null,"events":[{"session":"b","ts":"2026-01-01T00:00:00Z"}],"harness":null,"kind":"prior","label":"no session"}
+{"boundary":null,"current":"","events":[{"session":"b","ts":"2026-01-01T00:00:00Z"}],"harness":null,"kind":"prior","label":"empty session"}
+{"boundary":null,"current":"a","events":[],"harness":null,"kind":"prior","label":"no events"}
+{"boundary":null,"current":"a","events":[{"session":"a","ts":"2026-01-01T00:00:00Z"}],"harness":null,"kind":"prior","label":"only current"}
+{"boundary":"2026-01-02T00:00:00+00:00","current":"a","events":[{"session":"a","ts":"2026-01-01T00:00:00Z"},{"session":"b","ts":"2026-01-02T00:00:00Z"},{"session":"a","ts":"2026-01-03T00:00:00Z"}],"harness":null,"kind":"prior","label":"other wins"}
+{"boundary":"2026-01-05T00:00:00+00:00","current":"a","events":[{"session":"b","ts":"2026-01-05T00:00:00Z"},{"session":"c","ts":"2026-01-02T00:00:00Z"}],"harness":null,"kind":"prior","label":"latest not last"}
+{"boundary":"2026-01-02T00:00:00+00:00","current":"a","events":[{"session":"b","ts":"2026-01-02T00:00:00Z"},{"session":"h","ts":"2026-01-09T00:00:00Z"}],"harness":"h","kind":"prior","label":"harness skipped"}
+{"boundary":"2026-01-09T00:00:00+00:00","current":"a","events":[{"session":"h","ts":"2026-01-09T00:00:00Z"}],"harness":null,"kind":"prior","label":"harness none"}
+{"boundary":"2026-01-04T00:00:00+00:00","current":"a","events":[{"session_id":"b","ts":"2026-01-04T00:00:00Z"}],"harness":null,"kind":"prior","label":"legacy field"}
+{"boundary":"2026-01-05T00:00:00+00:00","current":"a","events":[{"session":"","session_id":"b","ts":"2026-01-04T00:00:00Z"},{"session":0,"session_id":"c","ts":"2026-01-05T00:00:00Z"},{"session":false,"session_id":"a","ts":"2026-01-06T00:00:00Z"},{"session":null,"session_id":null,"ts":"2026-01-07T00:00:00Z"}],"harness":null,"kind":"prior","label":"falsy session falls back"}
+{"boundary":null,"current":"a","events":[{"session":"a","session_id":"b","ts":"2026-01-04T00:00:00Z"}],"harness":null,"kind":"prior","label":"truthy session wins over legacy"}
+{"boundary":"2026-01-03T00:00:00+00:00","current":"a","events":[{"session":7,"ts":"2026-01-04T00:00:00Z"},{"session":["b"],"ts":"2026-01-05T00:00:00Z"},{"session":{"b":1},"ts":"2026-01-06T00:00:00Z"},{"session":"b","ts":"2026-01-03T00:00:00Z"}],"harness":null,"kind":"prior","label":"session not a str"}
+{"boundary":"2026-01-03T00:00:00+00:00","current":"a","events":[["ts","session"],"b",null,3,{"session":"b","ts":"2026-01-03T00:00:00Z"}],"harness":null,"kind":"prior","label":"rows not dicts"}
+{"boundary":"2026-01-03T00:00:00+00:00","current":"a","events":[{"session":"b","ts":"2026-01-03T00:00:00"},{"session":"c","ts":"2026-01-02T23:00:00Z"}],"harness":null,"kind":"prior","label":"naive read as utc"}
+{"boundary":"2026-01-03T05:00:00+06:00","current":"a","events":[{"session":"b","ts":"2026-01-03T05:00:00+06:00"},{"session":"c","ts":"2026-01-02T20:00:00-02:00"}],"harness":null,"kind":"prior","label":"offsets by instant"}
+{"boundary":"2026-01-03T06:00:00+06:00","current":"a","events":[{"session":"b","ts":"2026-01-03T06:00:00+06:00"},{"session":"c","ts":"2026-01-03T00:00:00Z"},{"session":"d","ts":"2026-01-02T22:00:00-02:00"}],"harness":null,"kind":"prior","label":"equal instants keep the first"}
+{"boundary":"2026-01-01T00:00:00+00:00","current":"a","events":[{"session":"b","ts":"garbage"},{"session":"b","ts":1767225600},{"session":"b","ts":null},{"session":"b"},{"session":"b","ts":""},{"session":"b","ts":"2026-01-01T00:00:00ZZ"},{"session":"c","ts":"2026-01-01"}],"harness":null,"kind":"prior","label":"malformed and missing ts"}
+{"boundary":"2026-01-01T00:00:00.123456+00:00","current":"a","events":[{"session":"b","ts":"2026-01-01T00:00:00.123456Z"},{"session":"c","ts":"2026-01-01T00:00:00.123455+00:00"}],"harness":null,"kind":"prior","label":"fractions and z"}
