@@ -7,6 +7,46 @@ breaking changes, minor for additive features, patch for fixes. The
 [compatibility contract](CONTRIBUTING.md#versioning-and-the-compatibility-contract)
 spells out exactly what's stable.
 
+## 8.0.2 - 2026-12-03
+
+### Changed
+
+- The README leads with "Memory for your coding agent" and the agents
+  bettermemory works with: Claude Code, Codex, Cursor, Gemini, Copilot
+  and Cline.
+
+### Fixed
+
+- `bettermemory init` now updates a client config that is a symbolic
+  link (for example a dotfiles-managed `~/.claude.json` or
+  `claude_desktop_config.json`) where the link points, instead of
+  replacing the link with a separate file. The file keeps its
+  permissions. A link into a read-only location, or to a folder that
+  doesn't exist, is refused with a clear message and nothing changes.
+- `bettermemory init` and `bettermemory doctor` respect
+  `CLAUDE_CONFIG_DIR`. With it set, init registers the server in
+  `$CLAUDE_CONFIG_DIR/.claude.json`, the file Claude Code reads, and
+  doctor checks hooks, plugins and the registration in that folder.
+
+### Security
+
+- Search queries written to the event log have every credential shape
+  the write gate recognises redacted, not only the five token patterns
+  redacted before.
+- `memory_remove` refuses a removal reason that contains a
+  credential-shaped value with `credential_warning`, as `memory_write`
+  does for bodies; tombstone reasons are stored and synced. Pass
+  `acknowledge_credential=True` to keep a documented example; the event
+  log then records the reason with the value redacted.
+- `bettermemory health` and `bettermemory eval` escape control
+  characters in text from the store or the event log, so a stored value
+  cannot send escape sequences to your terminal. The `eval --report`
+  markdown also escapes the model name inside its table cell. `--json`
+  output is unchanged.
+- The development lockfile moves anyio, certifi, cryptography,
+  opentelemetry-api, pyjwt, python-multipart and starlette past their
+  open security advisories.
+
 ## 8.0.1 - 2026-12-02
 
 ### Changed
