@@ -5,6 +5,17 @@
   </picture>
 </p>
 
+<h1 align="center">Memory for your coding agent</h1>
+
+<p align="center">Local, Lightweight, Free</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/0Mattias/bettermemory/main/docs/assets/works-with-night.svg">
+    <img src="https://raw.githubusercontent.com/0Mattias/bettermemory/main/docs/assets/works-with.svg" alt="Works with Claude Code, Codex, Cursor, Gemini, Copilot and Cline" width="620">
+  </picture>
+</p>
+
 <p align="center">
   <a href="https://pypi.org/project/bettermemory/"><img src="https://img.shields.io/pypi/v/bettermemory.svg" alt="PyPI"></a>
   <a href="https://github.com/0Mattias/bettermemory/actions/workflows/ci.yml"><img src="https://github.com/0Mattias/bettermemory/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -14,9 +25,6 @@
 </p>
 
 <!-- mcp-name: io.github.0Mattias/bettermemory -->
-
-An MCP memory server for coding agents. Memories are checked against your
-files and git history on every read, and stale ones come back flagged.
 
 ## Install
 
