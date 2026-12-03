@@ -38,10 +38,12 @@ exists, the data backing it never reached disk.
   compressed output in memory just to reach this helper would defeat
   the streaming). It already performs its own before-rename fchmod.
   The plain callers that pass neither mode
-  — `config.py`'s default-config writer, `init.py`'s MCP-client-config
-  writer, `cli/export.py`'s `-o` output writer, and `sync.py`'s
-  `.gitignore` writer — inherit `NamedTemporaryFile`'s 0o600 default,
-  which is strictly safe (owner-only) for these owner-scoped files.
+  — `config.py`'s default-config writer, `cli/export.py`'s `-o` output
+  writer, and `sync.py`'s `.gitignore` writer — inherit
+  `NamedTemporaryFile`'s 0o600 default, which is strictly safe
+  (owner-only) for these owner-scoped files. `init.py`'s client-config
+  writer passes `mode_before_rename` with the mode the file had, so a
+  patched config keeps its mode; a new one is created 0o600.
   `mode` itself currently has no callers; it's retained as the
   documented chmod-after-rename affordance for a future genuinely
   world-readable output writer.
@@ -213,10 +215,12 @@ def atomic_write_bytes(
       chmod-after-rename affordance for a non-private payload that wants
       an explicit world- or group-readable bit: the world-readable
       instant between rename and chmod is harmless when the bytes aren't
-      private. Currently has no callers — the config/init/export/sync
+      private. Currently has no callers — the config/export/sync
       writers inherit the tmp's 0o600 default (strictly safe for those
-      owner-scoped files); the parameter is retained as a documented
-      affordance.
+      owner-scoped files); init's client-config writer passes
+      ``mode_before_rename`` with the mode the file had, and a new
+      config gets the 0o600 default. The parameter is retained as a
+      documented affordance.
     * ``mode_before_rename`` — applied via ``os.fchmod`` on the tmp file
       descriptor BEFORE the rename, plus a defensive post-rename
       ``os.chmod`` fallback. Use for privacy-critical payloads (the
