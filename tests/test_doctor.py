@@ -6800,6 +6800,63 @@ def test_hook_candidates_skip_a_cache_dir_the_manifest_no_longer_lists(
     assert installed.is_file()  # still on disk, just not installed
 
 
+def test_claude_code_files_are_read_where_claude_config_dir_points(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Claude Code keeps its settings, its plugins and its global config in
+    ``$CLAUDE_CONFIG_DIR`` when that is set; doctor read ``~/.claude`` and
+    ``~/.claude.json`` whatever it said, so it judged files that Claude
+    Code never reads. The home layout here carries a wired settings file,
+    an installed plugin and a registered server; the directory the variable
+    names is the one doctor reads, and its fix hint names that directory's
+    settings file. (Ported from 9.0's ENG-176.)"""
+    from bettermemory.init import _claude_code_paths
+
+    home = _claude_home(tmp_path, monkeypatch)
+    home_settings = _hook_settings(home / ".claude" / "settings.json", wired=True)
+    home_plugins, home_installed, _catalogue = _plugin_trees(home)
+    _write_installed_plugins(home_plugins, home_installed.parent.parent)
+    registered = {"mcpServers": {"bettermemory": {"command": "bettermemory"}}}
+    (home / ".claude.json").write_text(json.dumps(registered), encoding="utf-8")
+
+    work = tmp_path / "claude-work"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(work))
+    proj = tmp_path / "proj"
+    assert _session_start_hook_config_candidates(cwd=proj) == []
+
+    work_settings = _hook_settings(work / "settings.json", wired=True)
+    work_plugins = work / "plugins"
+    work_installed = _write_hooks_manifest(
+        work_plugins / "cache" / "mkt" / "hinter" / "1.0.0" / "hooks",
+        _LIVE_HOOK_COMMAND,
+    )
+    _write_installed_plugins(work_plugins, work_installed.parent.parent)
+    found = _session_start_hook_config_candidates(cwd=proj)
+    assert work_settings in found
+    assert work_installed in found
+    assert home_settings not in found
+    assert home_installed not in found
+
+    monkeypatch.setattr(
+        "bettermemory.doctor.KNOWN_CLIENTS", {"claude-code": _claude_code_paths}
+    )
+    monkeypatch.setattr("bettermemory.doctor.find_binary", lambda: "bettermemory")
+    monkeypatch.chdir(tmp_path)
+    assert _check_mcp_client_configs().status == "warn"
+    (work / ".claude.json").write_text(json.dumps(registered), encoding="utf-8")
+    diag = _check_mcp_client_configs()
+    assert diag.status == "ok", diag
+    assert [f["config_path"] for f in diag.details["findings"]] == [
+        str(work / ".claude.json")
+    ]
+
+    root = _store_with_one_memory(tmp_path)
+    unwired = _hook_settings(work / "settings.json", wired=False)
+    diag = _check_session_start_hook_wired(root, [unwired])
+    assert diag.status == "warn"
+    assert str(work / "settings.json") in (diag.fix_hint or "")
+
+
 @pytest.mark.parametrize(
     "manifest_body",
     [

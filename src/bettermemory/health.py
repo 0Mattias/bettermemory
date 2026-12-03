@@ -39,6 +39,7 @@ import bisect
 import json
 import os
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -3243,9 +3244,36 @@ def _compute_commit_drift_debt(
 # ---------------------------------------------------------------------------
 
 
+def printable(text: str) -> str:
+    """`text` made safe to print on one terminal line: control and format
+    characters (category Cc and Cf: escapes, line breaks, bidi controls,
+    zero-width characters) are written as their Python escape (``\\x1b``,
+    ``\\n``, ``\\u202e``), as is a lone surrogate (Cs, which a
+    ``\\ud800`` escape in stored JSON decodes to and which a strict UTF-8
+    stdout refuses to write); a tab is kept. The text comes from the
+    store or the event log, which an editor of the file or a client's
+    stamp may have written; a raw escape sequence in a summary or a scope
+    must not reach the terminal as one. The stand-in is ASCII, so it
+    encodes in every code page, and a backslash is left alone, so a second
+    pass over escaped text changes nothing."""
+    return "".join(
+        ch.encode("unicode_escape").decode("ascii")
+        if ch != "\t" and unicodedata.category(ch) in ("Cc", "Cf", "Cs")
+        else ch
+        for ch in text
+    )
+
+
+def _scopes(scopes: Iterable[str]) -> str:
+    """A row's scopes, comma-joined and escaped."""
+    return printable(",".join(scopes))
+
+
 def render_text(report: HealthReport) -> str:
     """Pretty-print the report for the CLI subcommand. Plain text — no
-    colour codes — so it pipes cleanly to a file."""
+    colour codes — so it pipes cleanly to a file. Store- and log-sourced
+    strings are escaped (`printable`); `render_json` is not, since
+    JSON escapes them itself."""
     lines: list[str] = []
     lines.append(
         f"Memory health — generated {_iso(report.generated_at)}, "
@@ -3289,7 +3317,8 @@ def render_text(report: HealthReport) -> str:
             lines.append(f"  NOT MEASURED: {coverage.reason}")
     for s in report.dead_weight[:20]:
         lines.append(
-            f"  {s.id} [retrievals={s.retrieval_count}] {','.join(s.scopes)}: {s.summary}"
+            f"  {printable(s.id)} [retrievals={s.retrieval_count}] "
+            f"{_scopes(s.scopes)}: {printable(s.summary)}"
         )
     if len(report.dead_weight) > 20:
         lines.append(f"  ... and {len(report.dead_weight) - 20} more")
@@ -3302,7 +3331,7 @@ def render_text(report: HealthReport) -> str:
     if not report.cold_memories:
         lines.append("  (none)")
     for s in report.cold_memories[:20]:
-        lines.append(f"  {s.id} {','.join(s.scopes)}: {s.summary}")
+        lines.append(f"  {printable(s.id)} {_scopes(s.scopes)}: {printable(s.summary)}")
     if len(report.cold_memories) > 20:
         lines.append(f"  ... and {len(report.cold_memories) - 20} more")
 
@@ -3316,10 +3345,10 @@ def render_text(report: HealthReport) -> str:
         # where exp=0 with non-zero auto is the "ranker keeps surfacing
         # this but the model never deliberately endorses it" pattern.
         lines.append(
-            f"  {s.id} [applied={s.applied_count} "
+            f"  {printable(s.id)} [applied={s.applied_count} "
             f"(auto={s.auto_applied_count} "
             f"exp={s.explicit_applied_count})] "
-            f"{','.join(s.scopes)}: {s.summary}"
+            f"{_scopes(s.scopes)}: {printable(s.summary)}"
         )
 
     lines.append("")
@@ -3328,7 +3357,8 @@ def render_text(report: HealthReport) -> str:
         lines.append("  (none)")
     for s in report.contradicted:
         lines.append(
-            f"  {s.id} [contradicted={s.contradicted_count}] {','.join(s.scopes)}: {s.summary}"
+            f"  {printable(s.id)} [contradicted={s.contradicted_count}] "
+            f"{_scopes(s.scopes)}: {printable(s.summary)}"
         )
 
     lines.append("")
@@ -3338,7 +3368,7 @@ def render_text(report: HealthReport) -> str:
     for m in report.marker_stats:
         rate_pct = round(m.override_rate * 100, 1)
         lines.append(
-            f"  {m.marker:<24} fires={m.fire_count}  "
+            f"  {printable(m.marker):<24} fires={m.fire_count}  "
             f"overrides={m.override_count}  rate={rate_pct}%"
         )
 
@@ -3348,7 +3378,7 @@ def render_text(report: HealthReport) -> str:
         lines.append("  (none)")
     for sh in report.scope_health:
         lines.append(
-            f"  {sh.scope:<28} active={sh.active:<3} dead={sh.dead:<3} "
+            f"  {printable(sh.scope):<28} active={sh.active:<3} dead={sh.dead:<3} "
             f"cold={sh.cold:<3} contradicted={sh.contradicted:<3} "
             f"applied={sh.applied_total}"
         )
@@ -3361,11 +3391,11 @@ def render_text(report: HealthReport) -> str:
     for sl in slices.declared:
         spellings = ""
         if sl.models:
-            spellings += f"  models={','.join(sorted(sl.models))}"
+            spellings += f"  models={printable(','.join(sorted(sl.models)))}"
         if sl.principals:
-            spellings += f"  principals={','.join(sorted(sl.principals))}"
+            spellings += f"  principals={printable(','.join(sorted(sl.principals)))}"
         lines.append(
-            f"  {(sl.client or ''):<20} memories={sl.memories:<5} "
+            f"  {printable(sl.client or ''):<20} memories={sl.memories:<5} "
             f"in-window={sl.memories_in_window:<5} events={sl.events:<6} "
             f"searches={sl.searches:<5} applies={sl.applies}{spellings}"
         )
@@ -3388,7 +3418,7 @@ def render_text(report: HealthReport) -> str:
     if not report.rare_scopes:
         lines.append("  (none)")
     for scope in report.rare_scopes:
-        lines.append(f"  {scope}")
+        lines.append(f"  {printable(scope)}")
 
     if report.orphan_use_events:
         lines.append("")
@@ -3418,7 +3448,9 @@ def render_text(report: HealthReport) -> str:
             "checkable first, then oldest):"
         )
         for s in debt.never_verified:
-            lines.append(f"    {s.id} {','.join(s.scopes)}: {s.summary}")
+            lines.append(
+                f"    {printable(s.id)} {_scopes(s.scopes)}: {printable(s.summary)}"
+            )
         if debt.never_verified_total > len(debt.never_verified):
             lines.append(
                 f"    ... and {debt.never_verified_total - len(debt.never_verified)} more"
@@ -3430,7 +3462,8 @@ def render_text(report: HealthReport) -> str:
         for s in debt.stale:
             verified = _iso(s.last_verified_at) or "?"
             lines.append(
-                f"    {s.id} [verified={verified}] {','.join(s.scopes)}: {s.summary}"
+                f"    {printable(s.id)} [verified={verified}] "
+                f"{_scopes(s.scopes)}: {printable(s.summary)}"
             )
         if debt.stale_total > len(debt.stale):
             lines.append(f"    ... and {debt.stale_total - len(debt.stale)} more")
@@ -3446,9 +3479,9 @@ def render_text(report: HealthReport) -> str:
         )
         for s in ce.rows:
             lines.append(
-                f"  {s.id} [retrievals={s.retrieval_count} "
+                f"  {printable(s.id)} [retrievals={s.retrieval_count} "
                 f"auto_applied={s.auto_applied_count}] "
-                f"{','.join(s.scopes)}: {s.summary}"
+                f"{_scopes(s.scopes)}: {printable(s.summary)}"
             )
         if ce.total > len(ce.rows):
             lines.append(f"  ... and {ce.total - len(ce.rows)} more")
@@ -3493,7 +3526,7 @@ def render_text(report: HealthReport) -> str:
     if cd is not None:
         lines.append("")
         lines.append(
-            f"Commit drift — anchor={cd.current_repo or '?'}  "
+            f"Commit drift — anchor={printable(cd.current_repo or '?')}  "
             f"drifted={cd.total_drifted}:"
         )
         if not cd.rows:
@@ -3503,8 +3536,9 @@ def render_text(report: HealthReport) -> str:
             for row in cd.rows:
                 verified = _iso(row.last_verified_at) or "?"
                 lines.append(
-                    f"    {row.id} [+{row.commits_since_verify} commits, "
-                    f"verified={verified}] {','.join(row.scopes)}: {row.summary}"
+                    f"    {printable(row.id)} [+{row.commits_since_verify} commits, "
+                    f"verified={verified}] {_scopes(row.scopes)}: "
+                    f"{printable(row.summary)}"
                 )
             if cd.total_drifted > len(cd.rows):
                 lines.append(f"    ... and {cd.total_drifted - len(cd.rows)} more")
@@ -3524,14 +3558,15 @@ def render_text(report: HealthReport) -> str:
         for group in xr.groups:
             state = f"{group.total_drifted} drifted" if group.total_drifted else "clean"
             lines.append(
-                f"  {group.repo} [{group.worktree_root}]: {state} of "
-                f"{group.candidates} candidate(s)"
+                f"  {printable(group.repo)} [{printable(group.worktree_root)}]: "
+                f"{state} of {group.candidates} candidate(s)"
             )
             for row in group.rows:
                 verified = _iso(row.last_verified_at) or "?"
                 lines.append(
-                    f"    {row.id} [+{row.commits_since_verify} commits, "
-                    f"verified={verified}] {','.join(row.scopes)}: {row.summary}"
+                    f"    {printable(row.id)} [+{row.commits_since_verify} commits, "
+                    f"verified={verified}] {_scopes(row.scopes)}: "
+                    f"{printable(row.summary)}"
                 )
             if group.total_drifted > len(group.rows):
                 lines.append(
@@ -3539,11 +3574,15 @@ def render_text(report: HealthReport) -> str:
                 )
         for skip in xr.skipped:
             lines.append(
-                f"  (skipped {skip['repo']} [{skip['worktree_root']}]: "
-                f"{skip['reason']})"
+                f"  (skipped {printable(str(skip['repo']))} "
+                f"[{printable(str(skip['worktree_root']))}]: "
+                f"{printable(str(skip['reason']))})"
             )
 
-    return "\n".join(lines) + "\n"
+    # Every line through `printable` once more, as doctor ends its report:
+    # a field above that was not escaped still cannot reach the terminal
+    # raw, and the fields that were come through unchanged.
+    return "\n".join(printable(line) for line in lines) + "\n"
 
 
 def render_json(report: HealthReport) -> str:
@@ -4569,6 +4608,7 @@ __all__ = [
     "compute_health",
     "curation_counts",
     "is_hook_telemetry_event",
+    "printable",
     "render_text",
     "render_json",
     "report_for_directory",

@@ -798,10 +798,20 @@ class ToolHandlers:
 
     @_refusals_as_tool_errors
     async def memory_remove(
-        self, id: str, reason: str, ctx: Context | None = None
+        self,
+        id: str,
+        reason: str,
+        acknowledge_credential: bool = False,
+        ctx: Context | None = None,
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
-        return await _handlers_pkg.memory_remove(deps, id, reason, ctx=ctx)
+        return await _handlers_pkg.memory_remove(
+            deps,
+            id,
+            reason,
+            acknowledge_credential=acknowledge_credential,
+            ctx=ctx,
+        )
 
     @_refusals_as_tool_errors
     async def memory_list_tombstones(

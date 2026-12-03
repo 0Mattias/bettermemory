@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from ..credentials import find_credential_markers, secret_spans
 from ..store import MemoryNotFoundError, TombstonedError
 from ._shared import Context, _advance_turn
 
@@ -19,17 +20,57 @@ DESC_MEMORY_REMOVE = (
     "are surfaced as `removed_matches` on memory_write when a new "
     "body looks similar to a previously-removed fact, so the "
     "lesson encoded in the removal reason isn't lost. Use "
-    "memory_restore(id) to undo an accidental removal."
+    "memory_restore(id) to undo an accidental removal.\n\n"
+    "A credential-shaped reason returns `credential_warning`; "
+    "describe the secret instead, or pass acknowledge_credential=True."
 )
 
 
 async def memory_remove(
-    deps: ToolHandlers, id: str, reason: str, ctx: Context | None = None
+    deps: ToolHandlers,
+    id: str,
+    reason: str,
+    acknowledge_credential: bool = False,
+    ctx: Context | None = None,
 ) -> dict[str, Any]:
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
     if not reason or not reason.strip():
         raise ValueError("reason must be a non-empty string")
+    # Credential gate — the reason lands in the tombstone's
+    # `removed_reason`, in the `remove` event, in `sync`'s pushes and in
+    # every later `removed_matches` hit, so a secret pasted into it leaks
+    # exactly as one in a body would. Same refusal and escape hatch as
+    # memory_write's CredentialGate and memory_update's body gate: the
+    # warning and the event carry only the detector kind and a redacted
+    # snippet, never the value. Checked before the store is touched.
+    credential_hits = find_credential_markers(reason)
+    if credential_hits and not acknowledge_credential:
+        deps.recorder.record(
+            "remove",
+            id=id,
+            status="credential_warning",
+            credential_kinds=[h.kind for h in credential_hits],
+        )
+        return {
+            "status": "credential_warning",
+            "markers": [deps.responses.credential_to_dict(h) for h in credential_hits],
+            "hint": (
+                "The removal reason contains a secret-shaped token (API "
+                "key, private-key PEM, JWT, or a `password=…`-style "
+                "assignment). The reason is stored in the tombstone and "
+                "`sync` pushes it across hosts via git — describe the "
+                "secret without embedding it, or pass "
+                "acknowledge_credential=True if the value is a documented "
+                "public/example credential. The value is redacted from "
+                "this warning and the event log regardless."
+            ),
+        }
+    # Kind only, never the value: the same override-rate signal the write
+    # and update paths record as `credentials_acknowledged`.
+    credentials_acknowledged = (
+        [h.kind for h in credential_hits] if acknowledge_credential else []
+    )
     try:
         tombstone_path = deps.store.tombstone(id, reason, session_id=state.session_id)
     except TombstonedError as exc:
@@ -78,7 +119,20 @@ async def memory_remove(
             f"frontmatter, or memory_update with a shorter body — then retry the "
             f"removal. ({exc})"
         ) from exc
-    deps.recorder.record("remove", id=id, reason=reason)
+    if credentials_acknowledged:
+        # The tombstone keeps the acknowledged reason as given; the event
+        # log gets it with every secret span redacted, as the hint says.
+        logged = reason
+        for start, end, kind in reversed(secret_spans(reason)):
+            logged = f"{logged[:start]}[redacted:{kind}]{logged[end:]}"
+        deps.recorder.record(
+            "remove",
+            id=id,
+            reason=logged,
+            credentials_acknowledged=credentials_acknowledged,
+        )
+    else:
+        deps.recorder.record("remove", id=id, reason=reason)
     return {
         "removed": id,
         "tombstone_path": str(tombstone_path),

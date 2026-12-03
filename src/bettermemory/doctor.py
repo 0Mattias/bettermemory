@@ -51,7 +51,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, cast
 
-from . import search
+from . import claude_paths, search
 from .config import Config, TelemetryConfig, _coerce_search_mode, load_config
 from .durability import sentence_around
 from .eval import is_admin_recorded_event
@@ -1501,7 +1501,7 @@ def _check_audit_turn_cadence(directory: Path) -> Diagnosis:
             status="warn",
             message=message,
             fix_hint=(
-                "Check `~/.claude/settings.json` (or your hooks config) "
+                f"Check `{claude_paths.user_settings_path()}` (or your hooks config) "
                 "for a Stop binding to `bettermemory audit-turn`. The "
                 "plugin's `hooks/hooks.json` does this automatically "
                 "when the plugin is installed; manual setups need to "
@@ -1803,7 +1803,10 @@ def _session_start_hook_config_candidates(cwd: Path | None = None) -> list[Path]
     neither of which is authoritative on its own:
 
     * Claude Code settings files (user- and project-scope, plus the
-      `.local` overrides) — where a manual wiring lands.
+      `.local` overrides) — where a manual wiring lands. The user-scope
+      files, like the plugins below, live in Claude Code's configuration
+      directory: `~/.claude`, or `$CLAUDE_CONFIG_DIR` when that is set
+      (`claude_paths`).
     * `hooks.json` manifests inside plugins INSTALLED for `cwd` and not
       switched off there — where a *plugin* install's hooks live. This is
       the load-bearing half: a plugin user never edits settings.json, so
@@ -1830,17 +1833,17 @@ def _session_start_hook_config_candidates(cwd: Path | None = None) -> list[Path]
     even a Claude Code install?" probe — an empty list means we have
     nothing to judge and the check stays silent rather than guessing.
     """
-    home = Path.home()
+    # The user-scope files and the plugins move with CLAUDE_CONFIG_DIR
+    # (`claude_paths`); the project files do not.
     base = cwd if cwd is not None else Path.cwd()
     candidates = [
-        home / ".claude" / "settings.json",
-        home / ".claude" / "settings.local.json",
-        base / ".claude" / "settings.json",
-        base / ".claude" / "settings.local.json",
+        claude_paths.user_settings_path(),
+        claude_paths.user_local_settings_path(),
+        *claude_paths.project_settings_paths(base),
     ]
     found = [p for p in candidates if p.is_file()]
 
-    plugins_root = home / ".claude" / "plugins"
+    plugins_root = claude_paths.plugins_dir()
     if plugins_root.is_dir():
         # `found` holds the settings files and nothing else at this point
         # — the plugin manifests are appended below — so it is exactly the
@@ -2238,7 +2241,8 @@ def _check_session_start_hook_wired(
             "Install the plugin (`/plugin install bettermemory@bettermemory`), "
             "which ships the binding in `hooks/hooks.json`; or add a "
             "SessionStart hook running `uvx --from 'bettermemory>=8,<9' "
-            "bettermemory session-start; exit 0` to `~/.claude/settings.json`."
+            "bettermemory session-start; exit 0` to "
+            f"`{claude_paths.user_settings_path()}`."
         ),
         details=info,
     )
