@@ -26,7 +26,7 @@ const LINE: i32 = 3;
 const ELSE: i32 = 4;
 /// An indented block's statements past the same block on the head's line
 /// (`NEWLINE INDENT statements DEDENT`): 6 per level of nested `if`.
-const INDENTED: i32 = 3;
+pub(super) const INDENTED: i32 = 3;
 /// A later element of a `for` target, and a starred one.
 const LATER_TARGET: i32 = 2;
 /// A `with` item after the first, and an item's target past its item.
@@ -104,8 +104,8 @@ impl Open {
 
 /// `ast.parse(source)` of a module of statements in blocks: the tree (its
 /// `body` the module's statements), or why it is not read. Type
-/// parameters, `match` and `type` statements are declined (`statement`)
-/// where every statement before them parses. The 5c1 entry
+/// parameters and `type` statements are declined (`statement`) where
+/// every statement before them parses. The 5c1 entry
 /// [`super::parse_module`] declines every compound statement.
 pub fn parse_module_blocks(text: &[u32]) -> Res<Tree> {
     parse_with(text, |p| p.blocks(), STATEMENT_PASS)
@@ -143,6 +143,12 @@ impl Parser<'_> {
     /// counted.
     fn statement(&mut self, opens: &mut Vec<Open>) -> Res<()> {
         self.near()?;
+        // `NEWLINE INDENT case_block+ DEDENT`: a `match` block holds
+        // nothing else.
+        if opens.last().is_some_and(|o| o.kind == "Match") {
+            let open = self.case_head()?;
+            return self.proceed(open, opens, false);
+        }
         let open = match (self.kw(0), self.kw(1)) {
             (Some("if" | "while" | "for" | "with"), _) | (Some("async"), Some("for" | "with")) => {
                 self.head()?

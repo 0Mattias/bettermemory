@@ -17,10 +17,10 @@ is POSIX only, and its generator declines on a host whose limit is not
 A case row holds ``t``, the source, spelled as `gen_pysyntax` spells
 texts; ``parse``, ``ok`` or the class ``ast.parse`` raises; and for an
 accepted source ``all``, ``top``, ``ids`` and ``shape`` as
-`gen_pysyntax_stmt` writes them. The port declines a `match` or `type`
-statement and type parameters after a definition's name (`_declined`):
-``want`` is ``D`` on such a row, where everything the port reads before
-it parses. A row with
+`gen_pysyntax_stmt` writes them. The port declines a `type` statement
+and type parameters after a definition's name (`_declined`): ``want`` is
+``D`` on such a row, where everything the port reads before it parses.
+A `match` statement is read (`gen_pysyntax_match`). A row with
 ``band`` true lies where the port's estimate of the parser's depth does
 not decide: the port answers as the reference or declines.
 
@@ -73,23 +73,21 @@ from .gen_pysyntax_stmt import _ids, _Lcg, _names, _type_alias, _windows_differs
 REPRODUCES = "3.13.13"
 
 _OPS = set(tokenize.EXACT_TOKEN_TYPES.values())
-#: The keywords whose line holds a head's `:` before a block on its line.
+#: The keywords whose line holds a head's `:` before a block on its line
+#: (`case` a soft one, whose block a `match` statement's block holds).
 _HEADS = {
     "if", "elif", "else", "while", "for", "with", "async", "def", "class", "try",
-    "except", "finally",
+    "except", "finally", "case",
 }  # fmt: skip
 _NONE = "\uff2e\uff4f\uff4e\uff45"
 
 
 def _definition(toks: list[tuple[str, str]]) -> tuple[int, str] | None:
     """Where the port declines a logical line's statement, and the text
-    that completes what lies before it to a statement it reads: `match`
-    with its `:` last at the line's start (``pass``), type parameters at
-    the `[` after a definition's name (an empty parameter list and
-    block)."""
+    that completes what lies before it to a statement it reads: type
+    parameters at the `[` after a definition's name (an empty parameter
+    list and block). A `match` statement is read since unit claims-5c2c."""
     head = toks[0]
-    if head == ("NAME", "match") and toks[-1] == ("OP", ":"):
-        return 0, "pass\n"
     i = 1 if head == ("NAME", "async") else 0
     if (
         len(toks) > i + 2

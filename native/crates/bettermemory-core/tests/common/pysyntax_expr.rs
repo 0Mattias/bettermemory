@@ -264,7 +264,10 @@ pub fn ids(t: &Tree) -> String {
                 let asname = node.asname.as_deref().map(ident).unwrap_or_default();
                 out.push(format!("alias {} {asname}", name()));
             }
-            "Global" | "Nonlocal" => out.push(format!("{} {}", node.kind, name())),
+            // The name a pattern captures, a mapping's `rest`, a class
+            // pattern's keyword names and a singleton's value.
+            "Global" | "Nonlocal" | "MatchAs" | "MatchStar" | "MatchMapping" | "MatchClass"
+            | "MatchSingleton" => out.push(format!("{} {}", node.kind, name())),
             _ => {}
         }
         stack.extend(t.kids(n).iter().rev());

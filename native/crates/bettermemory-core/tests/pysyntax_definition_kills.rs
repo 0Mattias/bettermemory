@@ -285,10 +285,11 @@ fn type_parameters_are_declined() {
         "if x:\n    class C[T]: pass\n",
         "def f[](): pass",
         "def f(): type X = int",
-        "def f():\n    match x:\n        case 1: pass\n",
     ] {
         assert_eq!(read(s).err(), statement, "{s:?}");
     }
+    // `match` is read (unit claims-5c2c).
+    assert!(read("def f():\n    match x:\n        case 1: pass\n").is_ok());
     // What the port reads before comes first.
     for s in [
         format!("def {NONE}[T](): pass"),

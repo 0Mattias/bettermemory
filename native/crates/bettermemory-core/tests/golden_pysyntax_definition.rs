@@ -33,6 +33,7 @@ const STATEMENTS: &[&str] = &[
     "If",
     "With",
     "AsyncWith",
+    "Match",
     "Raise",
     "Try",
     "TryStar",

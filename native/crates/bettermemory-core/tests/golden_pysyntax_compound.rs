@@ -226,7 +226,8 @@ fn pysyntax_compound_every_case() {
             accepted > 150 && refused > 200,
             "accepted {accepted}, refused {refused}"
         );
-        assert!(statements >= 4, "declined {statements}");
+        // The `type` statements: `match` is read since unit claims-5c2c.
+        assert!(statements >= 3, "declined {statements}");
         assert!(
             banded >= 60 && band_declined <= banded,
             "band {banded}, declined {band_declined}"

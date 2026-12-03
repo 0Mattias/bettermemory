@@ -115,10 +115,12 @@ def _windows_differs(tree: ast.AST | None) -> bool:
 
 
 def _ids(tree: ast.AST) -> str:
-    """The identifiers and numbers of statements no shape holds, in the
-    shape's preorder: ``AnnAssign.simple``, ``ImportFrom``'s module and
-    level, an ``alias``'s name and asname, a ``Global``'s or
-    ``Nonlocal``'s names."""
+    """The identifiers and numbers of statements and patterns no shape
+    holds, in the shape's preorder: ``AnnAssign.simple``, ``ImportFrom``'s
+    module and level, an ``alias``'s name and asname, a ``Global``'s or
+    ``Nonlocal``'s names, the name a ``MatchAs`` or ``MatchStar`` captures,
+    a ``MatchMapping``'s ``rest``, a ``MatchClass``'s ``kwd_attrs`` and a
+    ``MatchSingleton``'s value."""
     out: list[str] = []
     stack: list[ast.AST] = [tree]
     while stack:
@@ -131,6 +133,14 @@ def _ids(tree: ast.AST) -> str:
             out.append(f"alias {x.name} {x.asname or ''}")
         elif isinstance(x, (ast.Global, ast.Nonlocal)):
             out.append(f"{type(x).__name__} {','.join(x.names)}")
+        elif isinstance(x, (ast.MatchAs, ast.MatchStar)):
+            out.append(f"{type(x).__name__} {x.name or ''}")
+        elif isinstance(x, ast.MatchMapping):
+            out.append(f"MatchMapping {x.rest or ''}")
+        elif isinstance(x, ast.MatchClass):
+            out.append(f"MatchClass {','.join(x.kwd_attrs)}")
+        elif isinstance(x, ast.MatchSingleton):
+            out.append(f"MatchSingleton {x.value!r}")
         stack.extend(reversed(list(ast.iter_child_nodes(x))))
     return ";".join(out)
 

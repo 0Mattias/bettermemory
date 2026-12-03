@@ -17,8 +17,9 @@ A case row holds what a `gen_pysyntax_compound` row holds (``t``,
 statement, handler, ``arg`` and ``keyword`` in the shape's preorder with
 its class, its identifier (a definition's or a handler's name, an arg's or
 a keyword's) and its span, ``line:column-line:column`` with columns in code
-points of the line (`_marks`). The port declines type parameters, `match`
-and `type` statements as `gen_pysyntax_compound._declined` says.
+points of the line (`_marks`). The port declines type parameters and
+`type` statements as `gen_pysyntax_compound._declined` says, and reads
+`match` statements since unit claims-5c2c.
 
 The depth rows hold no tree a host converts differently: each slot's first
 source the parser's stack refuses (by bisection over the interpreter,
@@ -284,9 +285,10 @@ _PLACES = [
     "class C(metaclass=M,\n        **kw): pass", "def f(\n    *,\n    a: int,\n) -> None:\n    ...\n",
 ]  # fmt: skip
 
-#: Type parameters, `match` and `type` statements, declined after what the
-#: port reads before them, inside a `try` block with no clause yet
-#: included, or refused where a statement before them is.
+#: Type parameters and `type` statements, declined after what the port
+#: reads before them, inside a `try` block with no clause yet included, or
+#: refused where a statement before them is; and `match` statements in
+#: the same places, read since unit claims-5c2c.
 _DECLINED = [
     "def f[T](): pass", "async def f[T](): pass", "class C[T]: pass", "class C[T](a): pass",
     "@d\ndef f[T](): pass", "if x:\n    def f[T](): pass\n", "def f(): pass\ndef g[T](): pass",

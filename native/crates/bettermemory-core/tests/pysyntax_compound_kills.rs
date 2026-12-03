@@ -5,9 +5,10 @@
 //! without its lookahead, the parenthesised `with` misread, `async for`
 //! refused, each slot's stack offset by one, the second pass's bound
 //! counted from the module's level, the forced `:` of `else` given a
-//! second pass, an `elif` chain read past the place bound, and the
-//! decline-only file answering anything else. Each answer is CPython
-//! 3.13.13's unless a test says it is a stated difference.
+//! second pass, an `elif` chain read past the place bound, and type
+//! parameters or a `type` statement answered instead of declined. Each
+//! answer is CPython 3.13.13's unless a test says it is a stated
+//! difference.
 
 mod common;
 #[path = "common/pysyntax_expr.rs"]
@@ -375,20 +376,21 @@ fn a_long_elif_chain_is_declined_near_the_stack() {
 }
 
 #[test]
-fn match_type_and_type_parameters_are_declined() {
+fn type_and_type_parameters_are_declined() {
     let statement = Some(ExprError::Declined("statement"));
     for s in [
-        "match x:\n    case 1: pass\n",
         "type X = int",
-        "with a:\n    match y:\n        case 1: pass\n",
         "if x: type X = int",
         "def f[T](): pass",
         "if x: pass\nelse:\n    class C[T]: pass\n",
     ] {
         assert_eq!(read(s).err(), statement, "{s:?}");
     }
-    // Definitions, decorators and `try` are read (unit claims-5c2b).
+    // Definitions, decorators and `try` are read (unit claims-5c2b), and
+    // `match` (unit claims-5c2c).
     for s in [
+        "match x:\n    case 1: pass\n",
+        "with a:\n    match y:\n        case 1: pass\n",
         "def f(): pass",
         "async def f(): pass",
         "class C: pass",

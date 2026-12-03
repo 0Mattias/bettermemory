@@ -406,19 +406,19 @@
 {"parse":"SyntaxError","t":"def f[](): pass","want":"D"}
 {"parse":"ok","t":"class C[T]: type X = int","want":"D"}
 {"parse":"ok","t":"def f(): type X = int","want":"D"}
-{"parse":"ok","t":"def f():\n    match x:\n        case 1: pass\n","want":"D"}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-3:20;Match  2:4-3:20;Pass  3:16-3:20","parse":"ok","shape":"Module(FunctionDef(arguments,Match(Name(Load),match_case(MatchValue(Constant),Pass))))","t":"def f():\n    match x:\n        case 1: pass\n","top":["f"]}
 {"parse":"ok","t":"class C:\n    type X = int\n","want":"D"}
-{"parse":"ok","t":"try: pass\nexcept:\n    match x:\n        case 1: pass\n","want":"D"}
+{"all":[],"ids":"","marks":"Try  1:0-4:20;Pass  1:5-1:9;ExceptHandler  2:0-4:20;Match  3:4-4:20;Pass  4:16-4:20","parse":"ok","shape":"Module(Try(Pass,ExceptHandler(Match(Name(Load),match_case(MatchValue(Constant),Pass)))))","t":"try: pass\nexcept:\n    match x:\n        case 1: pass\n","top":[]}
 {"parse":"ok","t":"try: pass\nexcept: type X = int","want":"D"}
 {"parse":"SyntaxError","t":"def f(): match x:"}
 {"parse":"ok","t":"@d\n@e\nclass C[T]: pass","want":"D"}
 {"parse":"ok","t":"def f[T: int, *Ts, **P](a: T) -> T: pass","want":"D"}
 {"parse":"ok","t":"try:\n    def f[T](): pass\nexcept: pass\n","want":"D"}
-{"parse":"ok","t":"try:\n    match x:\n        case 1: pass\nexcept: pass\n","want":"D"}
+{"all":[],"ids":"","marks":"Try  1:0-4:12;Match  2:4-3:20;Pass  3:16-3:20;ExceptHandler  4:0-4:12;Pass  4:8-4:12","parse":"ok","shape":"Module(Try(Match(Name(Load),match_case(MatchValue(Constant),Pass)),ExceptHandler(Pass)))","t":"try:\n    match x:\n        case 1: pass\nexcept: pass\n","top":[]}
 {"parse":"ok","t":"try:\n    class C[T]: pass\nfinally: pass\n","want":"D"}
 {"parse":"ok","t":"if x:\n    try:\n        type X = int\n    except: pass\n","want":"D"}
 {"parse":"ok","t":"try: type X = int\nexcept: pass","want":"D"}
-{"parse":"ok","t":"try:\n    if x:\n        match y:\n            case 1: pass\nexcept: pass\n","want":"D"}
+{"all":[],"ids":"","marks":"Try  1:0-5:12;If  2:4-4:24;Match  3:8-4:24;Pass  4:20-4:24;ExceptHandler  5:0-5:12;Pass  5:8-5:12","parse":"ok","shape":"Module(Try(If(Name(Load),Match(Name(Load),match_case(MatchValue(Constant),Pass))),ExceptHandler(Pass)))","t":"try:\n    if x:\n        match y:\n            case 1: pass\nexcept: pass\n","top":[]}
 {"parse":"ok","t":"try:\n    try:\n        def f[T](): pass\n    except: pass\nexcept* E: pass\n","want":"D"}
 {"parse":"ok","t":"try:\n\t@d\n\tclass C[T]: pass\nfinally: pass\n","want":"D"}
 {"parse":"ok","t":"try:\n    pass\nfinally:\n    def f[T](): pass\n","want":"D"}

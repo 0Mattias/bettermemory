@@ -39,10 +39,10 @@ const DEL: i32 = 6;
 /// element (`match ` + `-` * 5968 + `x` parses, one more overflows), its
 /// second, the first of `star_named_expressions`, and each later one, in
 /// that gather's loop.
-const SUBJECT: [i32; 3] = [1, 3, 4];
+pub(super) const SUBJECT: [i32; 3] = [1, 3, 4];
 /// A starred element of the subject (`'*' bitwise_or`) against a named
 /// one: the six calls from `named_expression` to `bitwise_or` fewer.
-const SUBJECT_STAR: i32 = -6;
+pub(super) const SUBJECT_STAR: i32 = -6;
 /// The most a statement's second pass may go past what
 /// [`Parser::reach`] counts for an expression statement: `del`'s later
 /// targets after `;` (`DEL` + 2 + [`LATER`]).
@@ -405,7 +405,7 @@ impl Parser<'_> {
 
     /// Whether a NAME whose identifier is `print` or `exec`, and a token
     /// that may open `star_expressions` after it, lie before the cursor.
-    fn legacy_before(&self) -> bool {
+    pub(super) fn legacy_before(&self) -> bool {
         (0..self.pos).any(|i| {
             let t = &self.m.tokens[self.toks[i] as usize];
             t.kind == Kind::Lex(Tok::Name)

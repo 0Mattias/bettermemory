@@ -163,7 +163,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_nullable` | `builder_schema.jsonl` |
 | `claims`, `claim_drift` | units 1 to 3 of `claims.py`: `Claim.render`, `control_character`, `lone_surrogate`, `_IDENT_RE`, `claim_reason_is_indeterminate`, `path_key`, `_component_forms`, `spellings_capped`, `stored_spellings`, `claim_paths`, `_binding_token` (`_DEF_RE`, `_ASSIGN_RE`), `hunk_lines` (`_HUNK_RE`), `_MARK_HASH_RE`, `_header_path`, `_patch_header_path`; `parse_claim`, `parse_claims`, `load_claims`, `claim_is_addressable`, `governed_claim_paths`, `_rhs_repr`, `string_fragment`, `anchors_from_value` (`claims::literal`); `claim_drift`: `_Headers`, `build_binding_index`, `claim_level_drift`, the trait `LiteralLines` for the literal helpers | `claims.jsonl`, `claims_unicode.jsonl`, `claims_python.jsonl`, `claims_literal.jsonl`, `claim_drift.jsonl`, `claim_drift_unicode.jsonl`, `claim_drift_python.jsonl` |
 | `symbols` | unit symcheck of `symbols.py`: the bounds (`_MAX_*`, `_FILE_SUFFIXES`), `SymbolCitation`, `SymbolDriftReport` (`missing`, `__bool__`, `to_dict`), `check_symbol_citations` over citations already parsed, `_tier`, `_live_root`, `_resolve_module`, `_module_bindings`; `ast.parse` and the name walks are a trait (`ModuleNames`) | `symbols.jsonl`, `symbols_platform.jsonl` |
-| `pysyntax` | unit pylex: the eval-mode tokenizer `ast.literal_eval` meets (`lex::literal_tokens`, `lex::lex`): CPython 3.13.13's lines, names, numbers (with `int`'s 4,300-digit limit), string prefixes and escapes, brackets to 200; `\N{...}` and names past ASCII read since unit claims-6 (`verify_identifier` over the raw run, the parser's NFKC in `literal`). Unit pylit: `ast.literal_eval` over those tokens into a `Literal` and `claims._canonical_repr` (`literal::literal_eval`, `literal::canonical_repr`). Unit pymodlex: the module-mode tokenizer `ast.parse` meets (`module_lex::module_tokens`): logical lines, INDENT and DEDENT, the tab consistency check, the 100-level limit, NUL. Unit pyfstring (claims-5b, first part): its f-string modes (`fstring_lex`): FSTRING_START, FSTRING_MIDDLE and FSTRING_END, the tokens of each field, format specifications, nested f-strings to 149, the decode of literal parts. Unit pyexpr (claims-5b2): the expression grammar `ast.parse` reads over those tokens (`module_expr::parse_expression_module`, `Parser`): acceptance with the first pass's actions, the parser's stack limit and `ast2obj`'s depth, the node arena with the names `symbols._all_names` reads; statements declined. Unit pystmt (claims-5c1): the simple statements (`module_expr::parse_module`, `module_expr::stmt`): assignments, annotations and augmented assignments with their targets in Store context, `del` in Del, `return`, `raise`, `assert`, `yield`, `pass`, `break`, `continue`, `global`, `nonlocal`, `import` and `from` (`_PyPegen_checked_future_import`'s flag), each slot's stack offset, an annotated target read as `assignment`'s group commits, what the second pass reads past a refused target read for its ValueError, a `match` line's subject read first; compound statements and `type` declined. Unit pyblock (claims-5c2a): blocks and the compound statements (`module_expr::parse_module_blocks`, `module_expr::compound`): `if`, `elif`, `else`, `while`, `for`, `with`, `async for` and `async with`, INDENT and DEDENT to 99 levels with each level's and slot's stack offset, the IndentationError of a missing block, the forced `:` of `else`, the second pass counted from the deepest block, the parenthesised `with` tried first; `match` declined through `matching`. Unit claimsdefs (claims-5c2b): the definitions and `try` (`module_expr::definition`): `def` and `async def` with their parameters in `ast.arguments`' order, annotations, defaults and return annotation, `class` with its arguments read as a call's, decorators, and `try` with `except`, `except*`, `else` and `finally`, each slot's stack offset, the forced `:` of `try` and `finally`, each compound statement ending at its block's last token; type parameters declined | `pysyntax.jsonl`, `pysyntax_python.jsonl`, `pysyntax_literal.jsonl`, `pysyntax_literal_python.jsonl`, `pysyntax_module.jsonl`, `pysyntax_fstring.jsonl`, `pysyntax_expr.jsonl`, `pysyntax_expr_posix.jsonl`, `pysyntax_stmt.jsonl`, `pysyntax_stmt_posix.jsonl`, `pysyntax_compound.jsonl`, `pysyntax_compound_posix.jsonl`, `pysyntax_definition.jsonl` |
+| `pysyntax` | unit pylex: the eval-mode tokenizer `ast.literal_eval` meets (`lex::literal_tokens`, `lex::lex`): CPython 3.13.13's lines, names, numbers (with `int`'s 4,300-digit limit), string prefixes and escapes, brackets to 200; `\N{...}` and names past ASCII read since unit claims-6 (`verify_identifier` over the raw run, the parser's NFKC in `literal`). Unit pylit: `ast.literal_eval` over those tokens into a `Literal` and `claims._canonical_repr` (`literal::literal_eval`, `literal::canonical_repr`). Unit pymodlex: the module-mode tokenizer `ast.parse` meets (`module_lex::module_tokens`): logical lines, INDENT and DEDENT, the tab consistency check, the 100-level limit, NUL. Unit pyfstring (claims-5b, first part): its f-string modes (`fstring_lex`): FSTRING_START, FSTRING_MIDDLE and FSTRING_END, the tokens of each field, format specifications, nested f-strings to 149, the decode of literal parts. Unit pyexpr (claims-5b2): the expression grammar `ast.parse` reads over those tokens (`module_expr::parse_expression_module`, `Parser`): acceptance with the first pass's actions, the parser's stack limit and `ast2obj`'s depth, the node arena with the names `symbols._all_names` reads; statements declined. Unit pystmt (claims-5c1): the simple statements (`module_expr::parse_module`, `module_expr::stmt`): assignments, annotations and augmented assignments with their targets in Store context, `del` in Del, `return`, `raise`, `assert`, `yield`, `pass`, `break`, `continue`, `global`, `nonlocal`, `import` and `from` (`_PyPegen_checked_future_import`'s flag), each slot's stack offset, an annotated target read as `assignment`'s group commits, what the second pass reads past a refused target read for its ValueError, a `match` line's subject read first; compound statements and `type` declined. Unit pyblock (claims-5c2a): blocks and the compound statements (`module_expr::parse_module_blocks`, `module_expr::compound`): `if`, `elif`, `else`, `while`, `for`, `with`, `async for` and `async with`, INDENT and DEDENT to 99 levels with each level's and slot's stack offset, the IndentationError of a missing block, the forced `:` of `else`, the second pass counted from the deepest block, the parenthesised `with` tried first; `match` declined through `matching`. Unit claimsdefs (claims-5c2b): the definitions and `try` (`module_expr::definition`): `def` and `async def` with their parameters in `ast.arguments`' order, annotations, defaults and return annotation, `class` with its arguments read as a call's, decorators, and `try` with `except`, `except*`, `else` and `finally`, each slot's stack offset, the forced `:` of `try` and `finally`, each compound statement ending at its block's last token; type parameters declined. Unit pymatch (claims-5c2c): the `match` statement and its patterns (`module_expr::matching`): the subject and its walrus targets, the block of `case` heads, guards, every pattern form with the names it captures, the Attribute names of value, key and class patterns, each slot's stack offset, a pattern's span from the bracket before it; type parameters and `type` declined | `pysyntax.jsonl`, `pysyntax_python.jsonl`, `pysyntax_literal.jsonl`, `pysyntax_literal_python.jsonl`, `pysyntax_module.jsonl`, `pysyntax_fstring.jsonl`, `pysyntax_expr.jsonl`, `pysyntax_expr_posix.jsonl`, `pysyntax_stmt.jsonl`, `pysyntax_stmt_posix.jsonl`, `pysyntax_compound.jsonl`, `pysyntax_compound_posix.jsonl`, `pysyntax_definition.jsonl`, `pysyntax_match.jsonl` |
 | `store::mint` | the text of a record id as `models.generate_ulid` mints it from its milliseconds and ten random bytes, `int(time.time() * 1000)` and its 48-bit mask, `is_valid_ulid` and the milliseconds `review.ulid_time` reads | `ulid.jsonl` |
 | `store::restore_lock` | the reader's side (`reading`) and the writing open's admission: `_take`, `_file_key`, `_Target`, `_read_marker`, `read_marker`, `describe`, `RestoreLockedError` (running, unfinished and replaced wordings), `restore_state`, `_identity`, `_refuse_restored`, `_RecordCheck`, `_record_admission`, `admit`; on Windows `_open_store_handle`, `_behind_handle` (compiled there, untested); a restore's hold: `_HELD`, `_this_thread_holds`, `RestoreLock` (`mark`, `release`), `held_here`, `acquire`, `probe`, `_holder`, `unlock`, `state_finding` | `store_restore_lock.json`, `store_restore_lock_hold.json`, `store_restore_lock_hold_python.json`, `store_restore_lock_python.json` (POSIX only) |
 | `store::returned` | `store_returned.py`'s backfill half on the writable store: `missing_links`, `returned_rows`, `backfill`, `ensure_backfilled` (`has_key` given, its log lines returned); `Store._put_relinked` as `store::writers::put_relinked`; the `returned_put` row a backfill appends (`Transaction::mutate_returned_put`) | `store_returned.jsonl`, `store_returned_posix.jsonl` (POSIX only) |
@@ -30245,8 +30245,8 @@ none edits another's.
 | --- | --- | --- | --- |
 | `lex` | the eval-mode tokenizer (`Parser/lexer/lexer.c`'s `tok_get_normal_mode`), the newline translation of `_PyTokenizer_FromString`, the string decoders (`_PyUnicode_DecodeUnicodeEscapeInternal`, `_PyBytes_DecodeEscape`) and the number readers (`parsenumber`, `int`'s 4,300-digit limit) | nothing | built (unit pylex) |
 | `literal` | the eval-mode parser over `lex`'s tokens, `literal_eval`'s evaluation and `claims._canonical_repr` | nothing | built (unit pylit) |
-| `module_lex`, `fstring_lex` | the module-mode tokenizer for `ast.parse` at 672 (unit 5a) and its f-string modes (5b, first part); `match` (5c2c), type parameters (5c2d) and the top-level binding read (5d) follow | nothing | 5a built (unit pymodlex), 5b first part built (unit pyfstring) |
-| `module_expr` | the expression grammar of `ast.parse` over those tokens (5b2): acceptance, the first pass's actions, the parser's stack limit, `ast2obj`'s depth, and the tree with the names `symbols._all_names` reads; its child `stmt`, the simple statements (5c1): assignments, the keyword statements and imports, with Store and Del targets; its child `compound`, blocks and `if`, `while`, `for` and `with` with their async forms (5c2a); its child `definition`, `def`, `async def`, `class`, decorators and `try` (5c2b) | the C recursion limit of the host's CPython build (a `cfg` constant) | built (units pyexpr, pystmt, pyblock and claimsdefs); `match` and `type` declined |
+| `module_lex`, `fstring_lex` | the module-mode tokenizer for `ast.parse` at 672 (unit 5a) and its f-string modes (5b, first part); type parameters (5c2d) and the top-level binding read (5d) follow | nothing | 5a built (unit pymodlex), 5b first part built (unit pyfstring) |
+| `module_expr` | the expression grammar of `ast.parse` over those tokens (5b2): acceptance, the first pass's actions, the parser's stack limit, `ast2obj`'s depth, and the tree with the names `symbols._all_names` reads; its child `stmt`, the simple statements (5c1): assignments, the keyword statements and imports, with Store and Del targets; its child `compound`, blocks and `if`, `while`, `for` and `with` with their async forms (5c2a); its child `definition`, `def`, `async def`, `class`, decorators and `try` (5c2b); its child `matching`, `match` and its patterns (5c2c) | the C recursion limit of the host's CPython build (a `cfg` constant) | built (units pyexpr, pystmt, pyblock, claimsdefs and pymatch); type parameters and the `type` statement declined |
 | the XID tables | whether a name past ASCII is an identifier (`verify_identifier`) | Unicode tables (`unicode::xid`) | built (unit claims-6) |
 | `\N{...}` | the Unicode name table (`getcode`) | Unicode tables (`unicode::names`) | built (unit claims-6) |
 
@@ -31583,17 +31583,205 @@ more than its decline) and `compound.rs` grew by 96 (the clauses,
 `Open`'s and `Branch`'s fields, the end rule), 402 in all, within the
 600 planned.
 
+### The match statement and its patterns (`module_expr::matching`)
+
+`parse_module_blocks` reads the `match` statement as `ast.parse(source)`
+of CPython 3.13.13 reads it (unit claims-5c2c), the rules `match_stmt`,
+`subject_expr`, `case_block`, `guard`, `patterns`, `pattern`,
+`as_pattern`, `or_pattern`, `closed_pattern`, `literal_pattern`,
+`literal_expr`, `complex_number`, `signed_number`, `capture_pattern`,
+`pattern_capture_target`, `wildcard_pattern`, `value_pattern`,
+`name_or_attr`, `group_pattern`, `sequence_pattern`,
+`open_sequence_pattern`, `star_pattern`, `mapping_pattern`,
+`key_value_pattern`, `double_star_pattern`, `class_pattern`,
+`positional_patterns` and `keyword_patterns`, with `invalid_match_stmt`,
+`invalid_case_block`, `invalid_as_pattern` and `invalid_class_pattern`.
+`matching.rs` reads a `match` head up to its `:` and each `case` head up
+to its `:`, and hands each to `compound`'s stack (`Open`), whose
+`proceed` reads the block of `case` heads and each case's block as any
+block. Outputs, at tier T3 here and T2 through unit 5d: whether a module
+parses or is refused, and the class; the names `symbols._all_names` and
+`_top_level_names` read (a walrus target in the subject or a guard, and
+every name bound in a case's block, join both, the second where the
+`match` stands at the top level; the
+Attribute names of a value pattern, a mapping key and a class pattern's
+class join the first); each pattern's identifier as `_ids` prints it
+(the name a `MatchAs` or `MatchStar` captures, a mapping's `rest`, a
+class pattern's keyword names, a singleton's value); and each statement's
+and pattern's line and column. A capture is a pattern's string and no
+`Name`, so it joins no names list, as in the reference. Owed under
+pysyntax's narrowed scope (METHOD 1e): parse or not, the names, the ids
+and the spans; not owed: the refusal's message, which error a refused
+source raises, the depth limits past the pinned boundaries. As before,
+every rule was read from the interpreter and is held by
+`pysyntax_match.jsonl`.
+
+- The head. `match` is a soft keyword: a line opening with it and ending
+  in `:` is a `match` head where `subject_expr` (`star_named_expression
+  ',' star_named_expressions?` as a Tuple, else `named_expression`, a
+  lone starred element refused) reads up to that `:` and NEWLINE follows.
+  Anything else (`match = 1`, `match(x)`, `match.x: int`) is read again
+  from the line's start as `simple_stmts`, whose answer, a refusal
+  included, is the line's (`match.Ｎｏｎｅ:` is ValueError, `match x, y`
+  SyntaxError).
+- The block of a `match` holds `case` heads alone: a block on the
+  `match` line's own line, a statement other than `case`, or a `case`
+  outside a `match` block is SyntaxError, and a missing block is
+  IndentationError, as `compound`'s. A case's block lies on its head's
+  line or is indented, as any compound statement's.
+- Patterns, in `closed_pattern`'s order: a literal (a number, a signed
+  one, a complex number whose real part `_PyPegen_ensure_real` takes and
+  whose imaginary part `_PyPegen_ensure_imaginary` takes, so `1 + 2` and
+  `1j + 2j` are refused; strings and f-strings, read by the expression
+  layer as a primary that ends at the last string token, so a trailer
+  after them (`'a'.b`, `'a'[i]`) is refused at its first token), `None`, `True` and `False`,
+  the wildcard `_` (tried before a value or a class pattern, so `_.x` and
+  `_()` are refused), a capture (a NAME no `.`, `(` or `=` follows), a
+  value pattern (a dotted name), a group or a sequence in `(` or `[`, a
+  mapping, and a class pattern. `(x)` is a group, the pattern itself, and
+  `(x,)`, `()` and `[x]` are sequences; a star pattern stands only in a
+  sequence. `_` is refused as an `as` target and as a mapping's `**`
+  rest, and a mapping's rest is last. A NAME is an identifier once read,
+  so a constant's identifier (`case Ｎｏｎｅ:`) is ValueError wherever
+  the first pass reads it.
+- A class pattern's arguments: positional patterns, then `NAME '='
+  pattern`; a positional pattern after a keyword is refused once
+  `invalid_class_pattern` has read the positional patterns after it, and
+  a constant's identifier among them is the second pass's ValueError
+  (`C(k=1, a.Ｎｏｎｅ)`), answered as `stmt`'s `second_value` answers
+  one. A keyword named `_` right after a positional pattern is refused:
+  `positional_patterns` reads the `_` as the wildcard, which no
+  lookahead guards, and no alternative goes on at its `=` (`C(1, _=2)`
+  and `C(x, _=2, k=3)` are SyntaxError; `C(_=1)`, `C(k=1, _=2)` and
+  `C(1, k=2, _=3)` are read). After `as`, a token other than NAME is
+  refused once `invalid_as_pattern` has read an `expression` there.
+- What only the compiler refuses is read, as `ast.parse` reads it: an
+  irrefutable pattern before the last case, alternatives that bind
+  different names, two star patterns in one sequence, a mapping's
+  repeated keys and a class pattern's repeated keywords all parse
+  (`pysyntax_match.jsonl` holds a row of each).
+- Spans. A pattern that a group holds keeps its own span, and the
+  pattern around it starts at the group's `(` (`(a) | b` starts at the
+  `(`), as the reference's `EXTRA` starts at the rule's first token. The
+  patterns are read by one loop over an explicit stack of the brackets,
+  alternatives and argument lists open: nothing recurses.
+- The stack. Each slot's place past its statement's, bisected on a `-`
+  chain at the interpreter, exact and pinned by its first refused
+  source: the subject as `stmt` reads a `match` line's subject (1, `match
+  ` + `-` * 5968 + `x:` parses); a guard 2, each case's alike; the case
+  heads at the `match` statement's own place; a case's block on its
+  head's line 5 and an indented one 8, and nesting adds up (a `match` in
+  a case's block 8 a level, to 49 levels). No pattern reaches the stack
+  below the tokenizer's 200 brackets at a statement's place (6 to 10
+  calls a bracket level). The port declines (`stack bound`) where a
+  pattern's bracket levels at 12 calls each and its leaf at 20 come
+  within the second pass's margin of the stack, and a string pattern's
+  f-string field is read by the expression layer, whose own f-string
+  bound declines it 19 pieces below the reference's boundary at a
+  statement's place (`case f'{` + `-` * k + `x}'` parses to 5,950; the
+  port declines from 5,932, from 5,926 in a later alternative and from
+  5,914 in a sequence or a mapping one bracket deep, each pinned by
+  `a_pattern_string_near_the_stack_is_declined`).
+- The second pass and `ast2obj`'s depth are `compound`'s: a case head's
+  patterns count 20 past its place for `placed`, and a `match` and a case
+  are each a level above what they hold. A source refused for syntax just
+  after a case head is declined from the second pass's estimate (`case 1:`
+  then a line `-` * k + `x y` from 5,911 in an indented block and 5,905
+  on the head's line; `case y as ` + `-` * k + `x`, which the reference
+  refuses to 5,958, from 5,905, and from 5,867 one bracket deep),
+  pinned by `a_refused_source_after_a_case_head_is_declined_from_its_bound`.
+
+Which forms are exact: every slot above on a `-` chain at its boundary,
+nested to 49 levels, and patterns to 200 brackets deep (a refused one
+near 200 brackets is declined by the second pass's estimate, as an
+expression's is). Declined within
+the margin: a string pattern's f-string field near the stack, a
+pattern near the stack deep in a module, and a trailer after a string
+pattern near the stack (`case 'a'[` + `-` * k + `x]:` from 5,867,
+`case [1, 'a'.b(` + `-` * k + `x)]:` from 5,829): the reference refuses
+it at any depth, as its second pass reads no trailer there, while the
+second pass's estimate, which is the expression layer's, counts every
+line's depth.
+
+A source the reference refuses is refused, but not always with its
+class, and only where `stmt` and `compound` state it: a line that opens
+like a `match` head but is a simple statement (`match a Ｎｏｎｅ:`, or
+`case b'b' if Ｎｏｎｅ:` in a case's block) and a guard (`case 1 if a
+Ｎｏｎｅ:`, as `if a Ｎｏｎｅ:` before this unit) hold a constant's
+identifier only `invalid_legacy_expression` reads, SyntaxError here
+where the reference raises ValueError, and a constant's identifier the
+reference's parser meets before a later tokenizer refusal is the
+tokenizer's SyntaxError here (both `stmt`'s and `compound`'s stated
+difference). A constant's identifier among a class pattern's positional
+patterns after a keyword (`C(k=1, b.Ｎｏｎｅ)`) after a legacy `print`
+or `exec` line earlier in the module is declined (`second pass`, as
+`stmt`'s `second_value` declines a ValueError past a legacy line) where
+the reference's second pass raises SyntaxError at the `print` line,
+which `a_late_class_argument_after_a_legacy_print_is_declined` pins. A differential over 228,860 modules (the fixture's texts,
+40,000 drawn from its templates, 112,000 from a grammar-driven generator
+of `match` statements, part of them mutated, and every sequence of one
+to three pattern tokens, class arguments, mapping entries and sequence
+elements from fixed lists) met no other difference, and none in parse
+or not, the names, the ids or the statements' and patterns' spans.
+
+Fixtures: `tests/contract/gen_pysyntax_match.py` writes
+`pysyntax_match.jsonl`, gated on the Python release (the header alone
+under another interpreter), with no tree a host converts differently, so
+it is not split by platform. A row holds what a
+`pysyntax_definition.jsonl` row holds, `marks` placing each pattern too
+with the name it captures. The cases: the head with every subject form
+and each refused one, the block of cases and each misplaced line, a
+`match` inside each compound statement and a case's block, `match` and
+`case` as plain names, lines before a missing block that the second pass
+refuses, lines and columns (CRLF and CR, tabs, continuations, a form
+feed, a BOM, code points past ASCII), every pattern form with its near
+misses (each refused one a row of its own, the accepted ones six cases
+to a module), guards, type parameters and `type` inside a case
+(declined), and a sweep row pinning by count and SHA-256 the answers to
+4,000 modules drawn from `match` templates two levels deep, one in three
+with a token inserted, a character deleted or a line's indentation
+deepened or shallowed. `gen_pysyntax_stmt._ids` prints the pattern
+identifiers (`pysyntax_stmt.jsonl` is unchanged, as no row of it holds a
+`match`); `gen_pysyntax_compound.py` no longer declines `match` (one row
+answered and its sweep's digest renewed) and counts `case` among the
+heads with a block on their line; `gen_pysyntax_definition.py` answers
+its four `match` rows, and `pysyntax_compound_kills` and
+`pysyntax_definition_kills` expect `match` read. `golden_pysyntax_match`
+checks every row;
+`pysyntax_match_kills` (the block of cases, every pattern form refused
+or read, an open sequence's trailing comma before a guard, a keyword
+named `_` after a positional pattern, an irrefutable pattern before the
+last case, a constant's identifier in each slot, a capture against a
+bound name, walrus targets in the subject, a guard and an f-string,
+groups against sequences, a pattern's span from its group's `(`, each
+slot's offset by one, a string pattern near the stack and its decline
+point in each place, a refused source after a case head at its decline
+point, a late class argument after a legacy `print`, a pattern deep in
+an `elif` chain declined at the stack bound) and
+`pysyntax_match_robustness` (49 levels of nested `match` at the boundary
+and patterns 200 brackets deep on a 64 KiB thread, a million operators
+in five slots, 100,000 cases, alternatives, sequence elements, class
+arguments and mapping entries and 10,000 sibling `match` statements of
+four lines, each within `timing::TENFOLD` (sixty) times the time of a tenth
+of it, token soups and every truncation of a 20-level module without a
+panic) hold the rest.
+
+This unit states no difference.
+
+No regular expression is involved.
+
+Size: `matching.rs` is 557 lines of Rust source after `cargo fmt` (542
+more than its decline) and `compound.rs` grew by 6 (the dispatch of a
+`match` block's lines), 548 in all, within the 600 planned.
+
 ### Left for later units
 
 Unit 5d removes `LexError::NeedsIdentTable` and `NeedsNameTable`,
 `LiteralError`'s and `ModuleError`'s variants passing them on, and the
 branches of `module_lex` and `fstring_lex` that answer them: since unit
 claims-6 nothing produces them. For `module_lex`: the rest of the compound
-statements (units 5c2a and 5c2b read blocks, `if`, `while`, `for`,
-`with`, the definitions and `try`): 5c2c `match` and its patterns
-in `module_expr/matching.rs` (`match_stmt`, returning the head of a
-statement `compound`'s `proceed` reads the block of, an `Open`, as
-`definition` does); 5c2d type
+statements (units 5c2a, 5c2b and 5c2c read blocks, `if`, `while`, `for`,
+`with`, the definitions, `try` and `match`): 5c2d type
 parameters and the `type` statement, which `stmt`'s `simple` declines;
 and the reads of the parsed module (`parse_module_blocks`) by
 `check_claim` and `symbols` (5d, which also decides what
@@ -34495,8 +34683,8 @@ What the reference has and this build does not, by area:
 - Each hit's signals and drift report: `claims.py` past its leaves,
   its literal reader, its drift index, its module tokenizer (unit
   5a) and that tokenizer's f-string modes (unit 5b, first part) (the
-  declare-time oracle: the statement grammar's `match` (5c2c), 5c1,
-  the blocks 5c2a and the definitions and `try` 5c2b being built in
+  declare-time oracle: 5c1, the blocks 5c2a, the definitions and `try`
+  5c2b and the statement grammar's `match` 5c2c being built in
   `pysyntax::module_expr`, and the binding read 5d),
   `verify_candidates.py` past the validation of one candidate, its
   three extraction patterns (`_BACKTICK_RE`, `_BARE_RE`,
