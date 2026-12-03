@@ -5,6 +5,17 @@
   </picture>
 </p>
 
+<h1 align="center">Memory for your coding agent</h1>
+
+<p align="center">Local, Lightweight, Free</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/0Mattias/bettermemory/main/docs/assets/works-with-night.svg">
+    <img src="https://raw.githubusercontent.com/0Mattias/bettermemory/main/docs/assets/works-with.svg" alt="Works with Claude Code, Codex, Cursor, Gemini, Copilot and Cline" width="620">
+  </picture>
+</p>
+
 <p align="center">
   <a href="https://pypi.org/project/bettermemory/"><img src="https://img.shields.io/pypi/v/bettermemory.svg" alt="PyPI"></a>
   <a href="https://github.com/0Mattias/bettermemory/actions/workflows/ci.yml"><img src="https://github.com/0Mattias/bettermemory/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -14,11 +25,9 @@
 
 <!-- mcp-name: io.github.0Mattias/bettermemory -->
 
-<h3 align="center">Your AI agent forgets everything when the chat ends.<br>bettermemory makes it remember, and never trust a memory that's gone out of date.</h3>
-
 ## Install
 
-Paste this into Claude Code, Cursor, Claude Desktop, Cline, or any other AI agent:
+Paste this into Claude Code, Codex, Cursor, Gemini, Copilot, Cline, or any other AI agent:
 
 ```text
 Install bettermemory for me: https://github.com/0Mattias/bettermemory
