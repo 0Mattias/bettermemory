@@ -347,6 +347,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // `re`'s IGNORECASE, `\s`, `str.isalnum` and `str.lower` past ASCII,
         // through the scope mismatch detectors (`gen_scope_match_detect`).
         "scope_match_detect_unicode.jsonl" => &[Unicode],
+        // The body detectors past ASCII, through the write gates
+        // (`gen_write_gates`).
+        "write_gates_unicode.jsonl" => &[Unicode],
         // `Path.home()` of a home starting with `~`, which 3.14 reads as a
         // relative home (`gen_scope_match`).
         "scope_match_posix_python.jsonl" => &[Python],

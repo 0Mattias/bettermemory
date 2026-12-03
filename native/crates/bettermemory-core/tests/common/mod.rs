@@ -77,6 +77,7 @@ pub mod verify_anchoring_attest;
 pub mod verify_anchoring_detect;
 pub mod verify_anchoring_passes;
 pub mod verify_anchoring_skip;
+pub mod write_gates;
 pub mod written;
 
 use std::path::PathBuf;

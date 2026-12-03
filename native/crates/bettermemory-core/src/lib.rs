@@ -166,6 +166,9 @@
 //!   two detectors, `detect_scope_mismatch`, the collectors of the project
 //!   scopes and roots and the store read behind them (`ScopeStore`), on
 //!   POSIX;
+//! - [`write_gates`]: `handlers/write_gates.py`'s first unit: the gate
+//!   context and results, the gate trait, `GateDeps`, and the credential,
+//!   control-token, transient and scope-mismatch gates;
 //! - [`path_drift_steps`]: `_check_body_candidates`, the body-candidate
 //!   pass of path drift, its effects as closures;
 //! - [`attestation_paths`]: explicit path attestations compiled beside
@@ -730,3 +733,4 @@ pub mod verify_basis;
 pub mod verify_candidates;
 pub mod verify_status;
 pub mod witness_questions;
+pub mod write_gates;
