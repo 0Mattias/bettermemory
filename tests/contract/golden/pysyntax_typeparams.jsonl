@@ -1,0 +1,278 @@
+{"fixture":"pysyntax_typeparams","python":"3.13.13","rows":277}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:16;Pass  1:12-1:16;TypeVar T 1:6-1:7","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar))","t":"def f[T](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:17;Pass  1:13-1:17;TypeVar T 1:6-1:7","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar))","t":"def f[T,](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:19;Pass  1:15-1:19;TypeVar T 1:6-1:7;TypeVar U 1:9-1:10","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar,TypeVar))","t":"def f[T, U](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:20;Pass  1:16-1:20;TypeVar T 1:6-1:7;TypeVar U 1:9-1:10","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar,TypeVar))","t":"def f[T, U,](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:21;Pass  1:17-1:21;TypeVar T 1:6-1:12","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Name(Load))))","t":"def f[T: int](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:28;Pass  1:24-1:28;TypeVar T 1:6-1:19","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Tuple(Name(Load),Name(Load),Load))))","t":"def f[T: (int, str)](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:27;Pass  1:23-1:27;TypeVar T 1:6-1:18","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Name(Load),Name(Load))))","t":"def f[T: int = str](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:22;Pass  1:18-1:22;TypeVar T 1:6-1:13","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Name(Load))))","t":"def f[T = int](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:18;Pass  1:14-1:18;TypeVarTuple Ts 1:6-1:9","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVarTuple))","t":"def f[*Ts](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:32;Pass  1:28-1:32;TypeVarTuple Ts 1:6-1:23","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVarTuple(Starred(Subscript(Name(Load),Name(Load),Load),Load))))","t":"def f[*Ts = *tuple[int]](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:24;Pass  1:20-1:24;TypeVarTuple Ts 1:6-1:15","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVarTuple(Name(Load))))","t":"def f[*Ts = int](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:18;Pass  1:14-1:18;ParamSpec P 1:6-1:9","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,ParamSpec))","t":"def f[**P](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:31;Pass  1:27-1:31;ParamSpec P 1:6-1:22","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,ParamSpec(List(Name(Load),Name(Load),Load))))","t":"def f[**P = [int, str]](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:46;Pass  1:42-1:46;TypeVar T 1:6-1:18;TypeVarTuple Ts 1:20-1:28;ParamSpec P 1:30-1:37","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Name(Load),Name(Load)),TypeVarTuple(Starred(Name(Load),Load)),ParamSpec(Name(Load))))","t":"def f[T: int = str, *Ts = *b, **P = c](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:23;Pass  1:19-1:23;TypeVar T 1:6-1:11;TypeVar U 1:13-1:14","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Name(Load)),TypeVar))","t":"def f[T=int, U](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:24;Pass  1:20-1:24;TypeVarTuple Ts 1:6-1:12;TypeVar U 1:14-1:15","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVarTuple(Starred(Name(Load),Load)),TypeVar))","t":"def f[*Ts=*a, U](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:25;Pass  1:21-1:25;ParamSpec P 1:6-1:13;TypeVar T 1:15-1:16","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,ParamSpec(Name(Load)),TypeVar))","t":"def f[**P=int, T](): pass","top":["f"]}
+{"all":["a","f"],"ids":"","marks":"FunctionDef f 1:0-1:25;arg a 1:9-1:13;Pass  1:21-1:25;TypeVar T 1:6-1:7","parse":"ok","shape":"Module(FunctionDef(arguments(arg(Name(Load))),Pass,Name(Load),TypeVar))","t":"def f[T](a: T) -> T: pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:18;Pass  1:14-1:18;TypeVar T 1:7-1:8","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar))","t":"def f [T] (): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-4:9;Pass  4:5-4:9;TypeVar T 2:4-2:5;TypeVar U 3:4-3:10","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar,TypeVar(Name(Load))))","t":"def f[\n    T,\n    U: int,\n](): pass","top":["f"]}
+{"all":["b","d","f"],"ids":"","marks":"FunctionDef f 1:0-1:27;Pass  1:23-1:27;TypeVar T 1:6-1:18","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Attribute(Name(Load),Load),Attribute(Name(Load),Load))))","t":"def f[T: a.b = c.d](): pass","top":["f"]}
+{"all":["a","f"],"ids":"","marks":"FunctionDef f 1:0-1:26;Pass  1:22-1:26;TypeVar T 1:6-1:17","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(NamedExpr(Name(Store),Constant))))","t":"def f[T: (a := 1)](): pass","top":["f"]}
+{"all":["b","f"],"ids":"","marks":"FunctionDef f 1:0-1:27;Pass  1:23-1:27;TypeVar T 1:6-1:18","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(NamedExpr(Name(Store),Constant))))","t":"def f[T = (b := 2)](): pass","top":["f"]}
+{"all":["f","k"],"ids":"","marks":"FunctionDef f 1:0-1:24;Pass  1:20-1:24;TypeVar T 1:6-1:15;keyword k 1:11-1:14","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Call(Name(Load),keyword(Constant)))))","t":"def f[T: f(k=1)](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:27;Pass  1:23-1:27;TypeVar T 1:6-1:18","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Lambda(arguments,Constant))))","t":"def f[T: lambda: 1](): pass","top":["f"]}
+{"all":["f","x"],"ids":"","marks":"FunctionDef f 1:0-1:30;Pass  1:26-1:30;TypeVar T 1:6-1:21;arg x 1:17-1:18","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Lambda(arguments(arg),Name(Load)))))","t":"def f[T = lambda x: x](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:25;Pass  1:21-1:25;TypeVar T 1:6-1:16","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Yield)))","t":"def f[T: (yield)](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:31;Pass  1:27-1:31;TypeVar T 1:6-1:22","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(IfExp(Name(Load),Name(Load),Name(Load)))))","t":"def f[T: a if b else c](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:25;Pass  1:21-1:25;TypeVar T 1:6-1:16","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Subscript(Name(Load),Name(Load),Load))))","t":"def f[T: list[T]](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:24;Pass  1:20-1:24;TypeVar T 1:6-1:15","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(BinOp(UnaryOp(USub,Name(Load)),BitOr,Name(Load)))))","t":"def f[T: -a | b](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:28;Pass  1:24-1:28;TypeVarTuple Ts 1:6-1:19","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVarTuple(Starred(Tuple(Name(Load),Name(Load),Load),Load))))","t":"def f[*Ts = *(a, b)](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:27;Pass  1:23-1:27;TypeVarTuple Ts 1:6-1:18","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVarTuple(Starred(BinOp(Name(Load),BitOr,Name(Load)),Load))))","t":"def f[*Ts = *a | b](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:26;Pass  1:22-1:26;TypeVarTuple Ts 1:6-1:17","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVarTuple(Tuple(Starred(Name(Load),Load),Load))))","t":"def f[*Ts = (*a,)](): pass","top":["f"]}
+{"all":["a","b","f"],"ids":"","marks":"FunctionDef f 1:0-1:44;arg a 1:22-1:26;arg b 1:28-1:32;Pass  1:40-1:44;TypeVar T 1:6-1:12;TypeVar U 1:14-1:20","parse":"ok","shape":"Module(FunctionDef(arguments(arg(Name(Load)),arg(Name(Load))),Pass,Name(Load),TypeVar(Name(Load)),TypeVar(Name(Load))))","t":"def f[T: int, U: str](a: T, b: U) -> T: pass","top":["f"]}
+{"all":["a","b","c","d","f"],"ids":"","marks":"FunctionDef f 1:0-1:34;arg a 1:9-1:10;arg b 1:16-1:17;arg c 1:19-1:20;arg d 1:26-1:27;Pass  1:30-1:34;TypeVar T 1:6-1:7","parse":"ok","shape":"Module(FunctionDef(arguments(arg,arg,arg,Constant,arg),Pass,TypeVar))","t":"def f[T](a, /, *b, c=1, **d): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"AsyncFunctionDef f 1:0-1:22;Pass  1:18-1:22;TypeVar T 1:12-1:13","parse":"ok","shape":"Module(AsyncFunctionDef(arguments,Pass,TypeVar))","t":"async def f[T](): pass","top":["f"]}
+{"all":["a","f"],"ids":"","marks":"AsyncFunctionDef f 1:0-1:55;arg a 1:36-1:40;Expr  1:48-1:55;TypeVar T 1:12-1:24;TypeVarTuple Ts 1:26-1:29;ParamSpec P 1:31-1:34","parse":"ok","shape":"Module(AsyncFunctionDef(arguments(arg(Name(Load))),Expr(Await(Name(Load))),Name(Load),TypeVar(Name(Load),Name(Load)),TypeVarTuple,ParamSpec))","t":"async def f[T: int = str, *Ts, **P](a: T) -> T: await a","top":["f"]}
+{"all":["C"],"ids":"","marks":"ClassDef C 1:0-1:16;Pass  1:12-1:16;TypeVar T 1:8-1:9","parse":"ok","shape":"Module(ClassDef(Pass,TypeVar))","t":"class C[T]: pass","top":["C"]}
+{"all":["C"],"ids":"","marks":"ClassDef C 1:0-1:17;Pass  1:13-1:17;TypeVar T 1:8-1:9","parse":"ok","shape":"Module(ClassDef(Pass,TypeVar))","t":"class C[T,]: pass","top":["C"]}
+{"all":["C"],"ids":"","marks":"ClassDef C 1:0-1:18;Pass  1:14-1:18;TypeVar T 1:8-1:9","parse":"ok","shape":"Module(ClassDef(Pass,TypeVar))","t":"class C[T](): pass","top":["C"]}
+{"all":["C","k"],"ids":"","marks":"ClassDef C 1:0-1:24;keyword k 1:14-1:17;Pass  1:20-1:24;TypeVar T 1:8-1:9","parse":"ok","shape":"Module(ClassDef(Name(Load),keyword(Constant),Pass,TypeVar))","t":"class C[T](a, k=1): pass","top":["C"]}
+{"all":["C","metaclass"],"ids":"","marks":"ClassDef C 1:0-1:68;keyword metaclass 1:50-1:61;Pass  1:64-1:68;TypeVar T 1:8-1:20;TypeVarTuple Ts 1:22-1:30;ParamSpec P 1:32-1:39","parse":"ok","shape":"Module(ClassDef(Subscript(Name(Load),Name(Load),Load),keyword(Name(Load)),Pass,TypeVar(Name(Load),Name(Load)),TypeVarTuple(Starred(Name(Load),Load)),ParamSpec(Name(Load))))","t":"class C[T: int = str, *Ts = *b, **P = c](Base[T], metaclass=M): pass","top":["C"]}
+{"all":["C","x"],"ids":"AnnAssign 1","marks":"ClassDef C 1:0-1:27;AnnAssign  1:14-1:27;TypeVarTuple Ts 1:8-1:11","parse":"ok","shape":"Module(ClassDef(AnnAssign(Name(Store),Subscript(Name(Load),Tuple(Starred(Name(Load),Load),Load),Load)),TypeVarTuple))","t":"class C[*Ts]: x: tuple[*Ts]","top":["C"]}
+{"all":["C","a","args","f","self"],"ids":"","marks":"ClassDef C 1:0-2:33;FunctionDef f 2:4-2:33;arg self 2:10-2:14;arg a 2:17-2:26;Pass  2:29-2:33;ParamSpec P 1:8-1:11","parse":"ok","shape":"Module(ClassDef(FunctionDef(arguments(arg,arg(Attribute(Name(Load),Load))),Pass),ParamSpec))","t":"class C[**P]:\n    def f(self, *a: P.args): pass\n","top":["C"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:12","parse":"ok","shape":"Module(TypeAlias(Name(Store),Name(Load)))","t":"type X = int","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:10","parse":"ok","shape":"Module(TypeAlias(Name(Store),Constant))","t":"type X = 1","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:19;TypeVar T 1:7-1:8","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar,Subscript(Name(Load),Name(Load),Load)))","t":"type X[T] = list[T]","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:14;TypeVar T 1:7-1:8","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar,Name(Load)))","t":"type X[T,] = T","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:18;TypeVar T 1:7-1:13","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar(Name(Load)),Name(Load)))","t":"type X[T: int] = T","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:25;TypeVar T 1:7-1:20","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar(Tuple(Name(Load),Name(Load),Load)),Name(Load)))","t":"type X[T: (int, str)] = T","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:19;TypeVar T 1:7-1:14","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar(Name(Load)),Name(Load)))","t":"type X[T = int] = T","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:24;TypeVarTuple Ts 1:7-1:10","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVarTuple,Subscript(Name(Load),Tuple(Starred(Name(Load),Load),Load),Load)))","t":"type X[*Ts] = tuple[*Ts]","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:20;TypeVarTuple Ts 1:7-1:15","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVarTuple(Starred(Name(Load),Load)),Constant))","t":"type X[*Ts = *a] = 1","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:21;TypeVarTuple Ts 1:7-1:16","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVarTuple(Name(Load)),Constant))","t":"type X[*Ts = int] = 1","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:30;ParamSpec P 1:7-1:10","parse":"ok","shape":"Module(TypeAlias(Name(Store),ParamSpec,Subscript(Name(Load),Tuple(Name(Load),Name(Load),Load),Load)))","t":"type X[**P] = Callable[P, int]","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:23;ParamSpec P 1:7-1:18","parse":"ok","shape":"Module(TypeAlias(Name(Store),ParamSpec(List(Name(Load),Load)),Constant))","t":"type X[**P = [int]] = 1","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:25;TypeVar T 1:7-1:10;TypeVarTuple Ts 1:12-1:15;ParamSpec P 1:17-1:20","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar(Constant),TypeVarTuple,ParamSpec,Constant))","t":"type X[T=1, *Ts, **P] = 1","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:21;TypeVarTuple Ts 1:7-1:13;TypeVar U 1:15-1:16","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVarTuple(Starred(Name(Load),Load)),TypeVar,Constant))","t":"type X[*Ts=*a, U] = 1","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:16","parse":"ok","shape":"Module(TypeAlias(Name(Store),Yield))","t":"type X = (yield)","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:18","parse":"ok","shape":"Module(TypeAlias(Name(Store),Lambda(arguments,Constant)))","t":"type X = lambda: 1","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:22","parse":"ok","shape":"Module(TypeAlias(Name(Store),IfExp(Name(Load),Constant,Constant)))","t":"type X = 1 if a else 2","top":["X"]}
+{"all":["X","x"],"ids":"","marks":"TypeAlias  1:0-1:23","parse":"ok","shape":"Module(TypeAlias(Name(Store),ListComp(Name(Load),comprehension(Name(Store),Name(Load)))))","t":"type X = [x for x in y]","top":["X","x"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:16","parse":"ok","shape":"Module(TypeAlias(Name(Store),Await(Name(Load))))","t":"type X = await y","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:14","parse":"ok","shape":"Module(TypeAlias(Name(Store),UnaryOp(Not,Name(Load))))","t":"type X = not a","top":["X"]}
+{"all":["X","attr","k"],"ids":"","marks":"TypeAlias  1:0-1:20;keyword k 1:11-1:14","parse":"ok","shape":"Module(TypeAlias(Name(Store),Attribute(Call(Name(Load),keyword(Constant)),Load)))","t":"type X = f(k=1).attr","top":["X"]}
+{"all":["X","a"],"ids":"","marks":"TypeAlias  1:0-1:17","parse":"ok","shape":"Module(TypeAlias(Name(Store),NamedExpr(Name(Store),Constant)))","t":"type X = (a := 1)","top":["X","a"]}
+{"all":["X","a","b"],"ids":"","marks":"TypeAlias  1:0-1:30;TypeVar T 1:7-1:18","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar(NamedExpr(Name(Store),Constant)),NamedExpr(Name(Store),Constant)))","t":"type X[T: (a := 1)] = (b := 2)","top":["X","a","b"]}
+{"all":["X","b","d","f"],"ids":"","marks":"TypeAlias  1:0-1:26;TypeVar T 1:7-1:19","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar(Attribute(Name(Load),Load),Attribute(Name(Load),Load)),Attribute(Name(Load),Load)))","t":"type X[T: a.b = c.d] = e.f","top":["X"]}
+{"all":["type"],"ids":"","marks":"TypeAlias  1:0-1:13","parse":"ok","shape":"Module(TypeAlias(Name(Store),Constant))","t":"type type = 1","top":["type"]}
+{"all":["match"],"ids":"","marks":"TypeAlias  1:0-1:14","parse":"ok","shape":"Module(TypeAlias(Name(Store),Constant))","t":"type match = 1","top":["match"]}
+{"all":["case"],"ids":"","marks":"TypeAlias  1:0-1:13","parse":"ok","shape":"Module(TypeAlias(Name(Store),Constant))","t":"type case = 1","top":["case"]}
+{"all":["_"],"ids":"","marks":"TypeAlias  1:0-1:10","parse":"ok","shape":"Module(TypeAlias(Name(Store),Constant))","t":"type _ = 1","top":["_"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:10","parse":"ok","shape":"Module(TypeAlias(Name(Store),Constant))","t":"type\tX = 1","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-5:3;TypeVar T 2:2-2:3;TypeVarTuple Ts 3:2-3:5","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar,TypeVarTuple,Constant))","t":"type X[\n  T,\n  *Ts,\n] = \\\n  1","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:12","parse":"ok","shape":"Module(TypeAlias(Name(Store),Name(Load)))","t":"type X = int;","top":["X"]}
+{"all":["X","Y"],"ids":"","marks":"TypeAlias  1:0-1:12;TypeAlias  1:14-1:26","parse":"ok","shape":"Module(TypeAlias(Name(Store),Name(Load)),TypeAlias(Name(Store),Name(Load)))","t":"type X = int; type Y = str","top":["X","Y"]}
+{"all":["X","x","y"],"ids":"","marks":"Assign  1:0-1:5;TypeAlias  1:7-1:19;Assign  1:21-1:26","parse":"ok","shape":"Module(Assign(Name(Store),Constant),TypeAlias(Name(Store),Name(Load)),Assign(Name(Store),Constant))","t":"x = 1; type X = int; y = 2","top":["X","x","y"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:12;Assign  2:0-2:5","parse":"ok","shape":"Module(TypeAlias(Name(Store),Name(Load)),Assign(Name(Store),Constant))","t":"type X = int\nX = 2\n","top":["X"]}
+{"all":["X"],"ids":"","marks":"Assign  1:0-1:5;TypeAlias  2:0-2:12","parse":"ok","shape":"Module(Assign(Name(Store),Constant),TypeAlias(Name(Store),Name(Load)))","t":"X = 2\ntype X = int\n","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:12","parse":"ok","shape":"Module(TypeAlias(Name(Store),Name(Load)))","t":"type X = int  # c","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:35;TypeVar T 1:7-1:13;TypeVar U 1:15-1:21","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar(Name(Load)),TypeVar(Name(Load)),Subscript(Name(Load),Tuple(Name(Load),Name(Load),Load),Load)))","t":"type X[T: int, U: str] = dict[T, U]","top":["X"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 2:0-2:16;Pass  2:12-2:16;TypeVar T 2:6-2:7","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,Name(Load),TypeVar))","t":"@d\ndef f[T](): pass","top":["f"]}
+{"all":["C"],"ids":"","marks":"ClassDef C 3:0-3:16;Pass  3:12-3:16;TypeVar T 3:8-3:9","parse":"ok","shape":"Module(ClassDef(Pass,Name(Load),Name(Load),TypeVar))","t":"@d\n@e\nclass C[T]: pass","top":["C"]}
+{"all":["f"],"ids":"","marks":"AsyncFunctionDef f 2:0-2:22;Pass  2:18-2:22;TypeVar T 2:12-2:13","parse":"ok","shape":"Module(AsyncFunctionDef(arguments,Pass,Name(Load),TypeVar))","t":"@d\nasync def f[T](): pass","top":["f"]}
+{"all":["C","X","f","self"],"ids":"","marks":"ClassDef C 1:0-3:32;TypeAlias  2:4-2:16;FunctionDef f 3:4-3:32;arg self 3:16-3:20;Pass  3:28-3:32;TypeVar T 3:10-3:14","parse":"ok","shape":"Module(ClassDef(TypeAlias(Name(Store),Name(Load)),FunctionDef(arguments(arg),Pass,Name(Load),TypeVar(Name(Load)))))","t":"class C:\n    type X = int\n    def f[T: X](self) -> T: pass\n","top":["C"]}
+{"all":["C","D","X"],"ids":"","marks":"ClassDef C 1:0-3:33;ClassDef D 2:4-3:33;TypeAlias  3:8-3:33;TypeVar V 3:15-3:16;TypeVar U 2:12-2:16;TypeVar T 1:8-1:9","parse":"ok","shape":"Module(ClassDef(ClassDef(TypeAlias(Name(Store),TypeVar,Subscript(Name(Load),Tuple(Name(Load),Name(Load),Name(Load),Load),Load)),TypeVar(Name(Load))),TypeVar))","t":"class C[T]:\n    class D[U: T]:\n        type X[V] = dict[T, U, V]\n","top":["C"]}
+{"all":["X","f","g"],"ids":"","marks":"FunctionDef f 1:0-4:12;FunctionDef g 2:4-2:23;Pass  2:19-2:23;TypeVar U 2:10-2:14;TypeAlias  3:4-3:14;Return  4:4-4:12;TypeVar T 1:6-1:7","parse":"ok","shape":"Module(FunctionDef(arguments,FunctionDef(arguments,Pass,TypeVar(Name(Load))),TypeAlias(Name(Store),Name(Load)),Return(Name(Load)),TypeVar))","t":"def f[T]():\n    def g[U: T](): pass\n    type X = T\n    return g\n","top":["f"]}
+{"all":["X","f"],"ids":"","marks":"FunctionDef f 1:0-1:21;TypeAlias  1:9-1:21","parse":"ok","shape":"Module(FunctionDef(arguments,TypeAlias(Name(Store),Name(Load))))","t":"def f(): type X = int","top":["f"]}
+{"all":["C","X"],"ids":"","marks":"ClassDef C 1:0-1:22;TypeAlias  1:12-1:22;TypeVar T 1:8-1:9","parse":"ok","shape":"Module(ClassDef(TypeAlias(Name(Store),Name(Load)),TypeVar))","t":"class C[T]: type X = T","top":["C"]}
+{"all":["f"],"ids":"","marks":"If  1:0-2:20;FunctionDef f 2:4-2:20;Pass  2:16-2:20;TypeVar T 2:10-2:11","parse":"ok","shape":"Module(If(Name(Load),FunctionDef(arguments,Pass,TypeVar)))","t":"if x:\n    def f[T](): pass\n","top":["f"]}
+{"all":["X"],"ids":"","marks":"If  1:0-1:18;TypeAlias  1:6-1:18","parse":"ok","shape":"Module(If(Name(Load),TypeAlias(Name(Store),Name(Load))))","t":"if x: type X = int","top":["X"]}
+{"all":["X"],"ids":"","marks":"If  1:0-1:21;Expr  1:6-1:7;TypeAlias  1:9-1:21","parse":"ok","shape":"Module(If(Name(Load),Expr(Name(Load)),TypeAlias(Name(Store),Name(Load))))","t":"if x: y; type X = int","top":["X"]}
+{"all":["X","Y"],"ids":"","marks":"If  1:0-4:16;TypeAlias  2:4-2:16;TypeAlias  4:4-4:16","parse":"ok","shape":"Module(If(Name(Load),TypeAlias(Name(Store),Name(Load)),TypeAlias(Name(Store),Name(Load))))","t":"if x:\n    type X = int\nelse:\n    type Y = str\n","top":["X","Y"]}
+{"all":["X"],"ids":"","marks":"While  1:0-2:16;TypeAlias  2:4-2:16","parse":"ok","shape":"Module(While(Name(Load),TypeAlias(Name(Store),Name(Load))))","t":"while x:\n    type X = int\n","top":["X"]}
+{"all":["C","x"],"ids":"","marks":"For  1:0-2:20;ClassDef C 2:4-2:20;Pass  2:16-2:20;TypeVar T 2:12-2:13","parse":"ok","shape":"Module(For(Name(Store),Name(Load),ClassDef(Pass,TypeVar)))","t":"for x in y:\n    class C[T]: pass\n","top":["C","x"]}
+{"all":["X"],"ids":"","marks":"With  1:0-2:16;TypeAlias  2:4-2:16","parse":"ok","shape":"Module(With(withitem(Name(Load)),TypeAlias(Name(Store),Name(Load))))","t":"with a:\n    type X = int\n","top":["X"]}
+{"all":["f"],"ids":"","marks":"Try  1:0-3:12;FunctionDef f 2:4-2:20;Pass  2:16-2:20;TypeVar T 2:10-2:11;ExceptHandler  3:0-3:12;Pass  3:8-3:12","parse":"ok","shape":"Module(Try(FunctionDef(arguments,Pass,TypeVar),ExceptHandler(Pass)))","t":"try:\n    def f[T](): pass\nexcept: pass\n","top":["f"]}
+{"all":["C"],"ids":"","marks":"Try  1:0-3:13;ClassDef C 2:4-2:20;Pass  2:16-2:20;TypeVar T 2:12-2:13;Pass  3:9-3:13","parse":"ok","shape":"Module(Try(ClassDef(Pass,TypeVar),Pass))","t":"try:\n    class C[T]: pass\nfinally: pass\n","top":["C"]}
+{"all":["X"],"ids":"","marks":"Try  1:0-2:12;TypeAlias  1:5-1:17;ExceptHandler  2:0-2:12;Pass  2:8-2:12","parse":"ok","shape":"Module(Try(TypeAlias(Name(Store),Name(Load)),ExceptHandler(Pass)))","t":"try: type X = int\nexcept: pass","top":["X"]}
+{"all":["X"],"ids":"","marks":"Try  1:0-2:20;Pass  1:5-1:9;ExceptHandler  2:0-2:20;TypeAlias  2:8-2:20","parse":"ok","shape":"Module(Try(Pass,ExceptHandler(TypeAlias(Name(Store),Name(Load)))))","t":"try: pass\nexcept: type X = int","top":["X"]}
+{"all":["f"],"ids":"","marks":"Try  1:0-4:20;Pass  2:4-2:8;FunctionDef f 4:4-4:20;Pass  4:16-4:20;TypeVar T 4:10-4:11","parse":"ok","shape":"Module(Try(Pass,FunctionDef(arguments,Pass,TypeVar)))","t":"try:\n    pass\nfinally:\n    def f[T](): pass\n","top":["f"]}
+{"all":["f"],"ids":"","marks":"TryStar  1:0-5:15;Try  2:4-4:16;FunctionDef f 3:8-3:24;Pass  3:20-3:24;TypeVar T 3:14-3:15;ExceptHandler  4:4-4:16;Pass  4:12-4:16;ExceptHandler  5:0-5:15;Pass  5:11-5:15","parse":"ok","shape":"Module(TryStar(Try(FunctionDef(arguments,Pass,TypeVar),ExceptHandler(Pass)),ExceptHandler(Name(Load),Pass)))","t":"try:\n    try:\n        def f[T](): pass\n    except: pass\nexcept* E: pass\n","top":["f"]}
+{"all":["C"],"ids":"","marks":"Try  1:0-4:13;ClassDef C 3:1-3:17;Pass  3:13-3:17;TypeVar T 3:9-3:10;Pass  4:9-4:13","parse":"ok","shape":"Module(Try(ClassDef(Pass,Name(Load),TypeVar),Pass))","t":"try:\n\t@d\n\tclass C[T]: pass\nfinally: pass\n","top":["C"]}
+{"all":["X"],"ids":"","marks":"If  1:0-4:16;Try  2:4-4:16;TypeAlias  3:8-3:20;ExceptHandler  4:4-4:16;Pass  4:12-4:16","parse":"ok","shape":"Module(If(Name(Load),Try(TypeAlias(Name(Store),Name(Load)),ExceptHandler(Pass))))","t":"if x:\n    try:\n        type X = int\n    except: pass\n","top":["X"]}
+{"parse":"SyntaxError","t":"try:\n    pass\nx = 1\ndef f[T](): pass\n"}
+{"parse":"SyntaxError","t":"try:\n    try:\n        pass\n    def f[T](): pass\nexcept: pass\n"}
+{"parse":"SyntaxError","t":"try:\n    x $\n    def f[T](): pass\nexcept: pass\n"}
+{"all":["X","f"],"ids":"","marks":"Match  1:0-4:24;TypeAlias  3:8-3:20;FunctionDef f 4:8-4:24;Pass  4:20-4:24;TypeVar T 4:14-4:15","parse":"ok","shape":"Module(Match(Name(Load),match_case(MatchValue(Constant),TypeAlias(Name(Store),Name(Load)),FunctionDef(arguments,Pass,TypeVar))))","t":"match x:\n    case 1:\n        type X = int\n        def f[T](): pass\n","top":["X","f"]}
+{"all":["X"],"ids":"","marks":"Match  1:0-2:24;TypeAlias  2:12-2:24","parse":"ok","shape":"Module(Match(Name(Load),match_case(MatchValue(Constant),TypeAlias(Name(Store),Name(Load)))))","t":"match x:\n    case 1: type X = int\n","top":["X"]}
+{"all":["C"],"ids":"MatchAs a;MatchStar b","marks":"Match  1:0-3:27;ClassDef C 3:8-3:27;Pass  3:23-3:27;TypeVar T 3:16-3:20","parse":"ok","shape":"Module(Match(Name(Load),match_case(MatchSequence(MatchAs,MatchStar),ClassDef(Pass,TypeVar(Name(Load))))))","t":"match x:\n    case [a, *b]:\n        class C[T: a]: pass\n","top":["C"]}
+{"all":["f","g"],"ids":"","marks":"FunctionDef f 1:0-1:13;Pass  1:9-1:13;FunctionDef g 2:0-2:16;Pass  2:12-2:16;TypeVar T 2:6-2:7","parse":"ok","shape":"Module(FunctionDef(arguments,Pass),FunctionDef(arguments,Pass,TypeVar))","t":"def f(): pass\ndef g[T](): pass","top":["f","g"]}
+{"parse":"SyntaxError","t":"def f(): x $\ndef g[T](): pass"}
+{"all":["C","X"],"ids":"","marks":"ClassDef C 1:0-1:24;TypeAlias  1:12-1:24;TypeVar T 1:8-1:9","parse":"ok","shape":"Module(ClassDef(TypeAlias(Name(Store),Name(Load)),TypeVar))","t":"class C[T]: type X = int","top":["C"]}
+{"all":["type"],"ids":"","marks":"Assign  1:0-1:8","parse":"ok","shape":"Module(Assign(Name(Store),Constant))","t":"type = 1","top":["type"]}
+{"all":[],"ids":"","marks":"Expr  1:0-1:7","parse":"ok","shape":"Module(Expr(Call(Name(Load),Name(Load))))","t":"type(x)","top":[]}
+{"all":["x"],"ids":"","marks":"Assign  1:0-1:10","parse":"ok","shape":"Module(Assign(Attribute(Name(Load),Store),Constant))","t":"type.x = 1","top":[]}
+{"all":[],"ids":"","marks":"Assign  1:0-1:11","parse":"ok","shape":"Module(Assign(Subscript(Name(Load),Name(Load),Store),Constant))","t":"type[X] = 1","top":[]}
+{"all":[],"ids":"","marks":"Expr  1:0-1:7","parse":"ok","shape":"Module(Expr(Subscript(Name(Load),Name(Load),Load)))","t":"type[X]","top":[]}
+{"all":["X","type"],"ids":"","marks":"Assign  1:0-1:14","parse":"ok","shape":"Module(Assign(Tuple(Name(Store),Name(Store),Store),Tuple(Constant,Constant,Load)))","t":"type, X = 1, 2","top":["X","type"]}
+{"all":["X","type"],"ids":"","marks":"Assign  1:0-1:12","parse":"ok","shape":"Module(Assign(Name(Store),Name(Store),Constant))","t":"type = X = 1","top":["X","type"]}
+{"all":["x"],"ids":"","marks":"Assign  1:0-1:8","parse":"ok","shape":"Module(Assign(Name(Store),Name(Load)))","t":"x = type","top":["x"]}
+{"all":["type"],"ids":"AnnAssign 1","marks":"AnnAssign  1:0-1:13","parse":"ok","shape":"Module(AnnAssign(Name(Store),Name(Load),Constant))","t":"type: int = 1","top":["type"]}
+{"all":["type"],"ids":"","marks":"AugAssign  1:0-1:9","parse":"ok","shape":"Module(AugAssign(Name(Store),Add,Constant))","t":"type += 1","top":["type"]}
+{"all":[],"ids":"","marks":"Expr  1:0-1:8","parse":"ok","shape":"Module(Expr(BinOp(Name(Load),MatMult,Name(Load))))","t":"type @ X","top":[]}
+{"all":[],"ids":"","marks":"Expr  1:0-1:7","parse":"ok","shape":"Module(Expr(BinOp(Name(Load),Sub,Name(Load))))","t":"type -X","top":[]}
+{"all":[],"ids":"","marks":"Expr  1:0-1:8","parse":"ok","shape":"Module(Expr(BinOp(Name(Load),Mult,Name(Load))))","t":"type * X","top":[]}
+{"all":[],"ids":"","marks":"Expr  1:0-1:16","parse":"ok","shape":"Module(Expr(IfExp(Name(Load),Name(Load),Name(Load))))","t":"type if x else y","top":[]}
+{"all":[],"ids":"","marks":"Expr  1:0-1:4","parse":"ok","shape":"Module(Expr(Name(Load)))","t":"type\n","top":[]}
+{"all":[],"ids":"","marks":"Expr  1:0-1:4","parse":"ok","shape":"Module(Expr(Name(Load)))","t":"type;","top":[]}
+{"all":["type"],"ids":"","marks":"FunctionDef type 1:0-1:16;Pass  1:12-1:16","parse":"ok","shape":"Module(FunctionDef(arguments,Pass))","t":"def type(): pass","top":["type"]}
+{"all":["type"],"ids":"","marks":"ClassDef type 1:0-1:16;Pass  1:12-1:16","parse":"ok","shape":"Module(ClassDef(Pass))","t":"class type: pass","top":["type"]}
+{"all":["f","type"],"ids":"","marks":"FunctionDef f 1:0-1:17;arg type 1:6-1:10;Pass  1:13-1:17","parse":"ok","shape":"Module(FunctionDef(arguments(arg),Pass))","t":"def f(type): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:19;Pass  1:15-1:19;TypeVar type 1:6-1:10","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar))","t":"def f[type](): pass","top":["f"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:13","parse":"ok","shape":"Module(TypeAlias(Name(Store),Name(Load)))","t":"type X = type","top":["X"]}
+{"all":["type"],"ids":"","marks":"TypeAlias  1:0-1:22;TypeVar type 1:10-1:14","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar,Name(Load)))","t":"type type[type] = type","top":["type"]}
+{"all":["type"],"ids":"alias type ","marks":"Import  1:0-1:11","parse":"ok","shape":"Module(Import(alias))","t":"import type","top":["type"]}
+{"all":["type"],"ids":"ImportFrom type 0;alias type ","marks":"ImportFrom  1:0-1:21","parse":"ok","shape":"Module(ImportFrom(alias))","t":"from type import type","top":["type"]}
+{"all":["type"],"ids":"","marks":"For  1:0-1:19;Pass  1:15-1:19","parse":"ok","shape":"Module(For(Name(Store),Name(Load),Pass))","t":"for type in x: pass","top":["type"]}
+{"all":["type"],"ids":"","marks":"With  1:0-1:20;Pass  1:16-1:20","parse":"ok","shape":"Module(With(withitem(Name(Load),Name(Store)),Pass))","t":"with a as type: pass","top":["type"]}
+{"all":["type"],"ids":"","marks":"Expr  1:0-1:9;keyword type 1:2-1:8","parse":"ok","shape":"Module(Expr(Call(Name(Load),keyword(Constant))))","t":"f(type=1)","top":[]}
+{"all":["type"],"ids":"","marks":"Expr  1:0-1:17;arg type 1:7-1:11","parse":"ok","shape":"Module(Expr(Lambda(arguments(arg),Name(Load))))","t":"lambda type: type","top":[]}
+{"all":["type"],"ids":"","marks":"Expr  1:0-1:20","parse":"ok","shape":"Module(Expr(ListComp(Name(Load),comprehension(Name(Store),Name(Load)))))","t":"[type for type in x]","top":["type"]}
+{"all":[],"ids":"MatchAs type","marks":"Match  1:0-2:19;Pass  2:15-2:19","parse":"ok","shape":"Module(Match(Name(Load),match_case(MatchAs,Pass)))","t":"match type:\n    case type: pass\n","top":[]}
+{"all":["type"],"ids":"","marks":"Assign  1:0-1:22","parse":"ok","shape":"Module(Assign(Attribute(Name(Load),Store),Call(Name(Load),Name(Load))))","t":"type.type = type(type)","top":[]}
+{"all":["type"],"ids":"","marks":"Assign  1:0-1:10","parse":"ok","shape":"Module(Assign(Name(Store),Constant))","t":"(type) = 1","top":["type"]}
+{"all":[],"ids":"","marks":"If  1:0-1:13;Pass  1:9-1:13","parse":"ok","shape":"Module(If(Name(Load),Pass))","t":"if type: pass","top":[]}
+{"parse":"SyntaxError","t":"def f[](): pass"}
+{"parse":"SyntaxError","t":"class C[]: pass"}
+{"parse":"SyntaxError","t":"type X[] = 1"}
+{"parse":"SyntaxError","t":"def f[*Ts: int](): pass"}
+{"parse":"SyntaxError","t":"def f[**P: int](): pass"}
+{"parse":"SyntaxError","t":"class C[*Ts: a]: pass"}
+{"parse":"SyntaxError","t":"type X[*Ts: a] = 1"}
+{"parse":"SyntaxError","t":"def f[*Ts: a, b](): pass"}
+{"parse":"SyntaxError","t":"def f[*Ts: a]"}
+{"parse":"SyntaxError","t":"def f[*Ts:](): pass"}
+{"parse":"SyntaxError","t":"def f[T:](): pass"}
+{"parse":"SyntaxError","t":"def f[T=](): pass"}
+{"parse":"SyntaxError","t":"def f[,](): pass"}
+{"parse":"SyntaxError","t":"def f[T,,](): pass"}
+{"parse":"SyntaxError","t":"def f[T U](): pass"}
+{"parse":"SyntaxError","t":"def f[T: int: str](): pass"}
+{"parse":"SyntaxError","t":"def f[T = 1 = 2](): pass"}
+{"parse":"SyntaxError","t":"def f[1](): pass"}
+{"parse":"SyntaxError","t":"def f[(T)](): pass"}
+{"parse":"SyntaxError","t":"def f[*](): pass"}
+{"parse":"SyntaxError","t":"def f[**](): pass"}
+{"parse":"SyntaxError","t":"def f[***P](): pass"}
+{"parse":"SyntaxError","t":"def f[*(Ts)](): pass"}
+{"parse":"SyntaxError","t":"def f[T:=1](): pass"}
+{"parse":"SyntaxError","t":"def f[T=*a](): pass"}
+{"parse":"SyntaxError","t":"def f[**P=*a](): pass"}
+{"parse":"SyntaxError","t":"def f[T: *a](): pass"}
+{"parse":"SyntaxError","t":"def f[T: yield](): pass"}
+{"parse":"SyntaxError","t":"def f[T = yield](): pass"}
+{"parse":"SyntaxError","t":"def f[T: a := 1](): pass"}
+{"parse":"SyntaxError","t":"def f[T]: pass"}
+{"parse":"SyntaxError","t":"def f[T] pass"}
+{"parse":"SyntaxError","t":"def f[T]"}
+{"parse":"SyntaxError","t":"def f[T]("}
+{"parse":"SyntaxError","t":"def f[T"}
+{"parse":"SyntaxError","t":"def f["}
+{"parse":"SyntaxError","t":"def f[T]()"}
+{"parse":"IndentationError","t":"def f[T](): "}
+{"parse":"SyntaxError","t":"class C[T]"}
+{"parse":"SyntaxError","t":"class C[T] pass"}
+{"parse":"SyntaxError","t":"class C[T]("}
+{"parse":"SyntaxError","t":"class C["}
+{"parse":"SyntaxError","t":"class C[T: int"}
+{"parse":"SyntaxError","t":"class C[T][U]: pass"}
+{"parse":"SyntaxError","t":"def f[T][U](): pass"}
+{"parse":"SyntaxError","t":"type X = 1, 2"}
+{"parse":"SyntaxError","t":"type X = *a"}
+{"parse":"SyntaxError","t":"type X = yield"}
+{"parse":"SyntaxError","t":"type X = a := 1"}
+{"parse":"SyntaxError","t":"type X = x for x in y"}
+{"parse":"SyntaxError","t":"type X[T][U] = 1"}
+{"parse":"SyntaxError","t":"type x.y = 1"}
+{"parse":"SyntaxError","t":"type (X) = 1"}
+{"parse":"SyntaxError","t":"type X"}
+{"parse":"SyntaxError","t":"type X: int = 1"}
+{"parse":"SyntaxError","t":"type X; type Y = 2"}
+{"parse":"SyntaxError","t":"type if = 1"}
+{"parse":"SyntaxError","t":"type X = 1 = 2"}
+{"all":[],"ids":"","marks":"Expr  1:0-1:4","parse":"ok","shape":"Module(Expr(Name(Load)))","t":"type","top":[]}
+{"parse":"SyntaxError","t":"type X ="}
+{"parse":"SyntaxError","t":"type X[T] ="}
+{"parse":"SyntaxError","t":"type X[T]"}
+{"parse":"SyntaxError","t":"type X["}
+{"parse":"SyntaxError","t":"type X[T"}
+{"parse":"SyntaxError","t":"x = type X = 1"}
+{"parse":"SyntaxError","t":"(type X = 1)"}
+{"parse":"SyntaxError","t":"type *X = 1"}
+{"parse":"SyntaxError","t":"type X @= 1"}
+{"parse":"SyntaxError","t":"type X += 1"}
+{"parse":"IndentationError","t":"type X[T] = 1\n    y"}
+{"parse":"IndentationError","t":"type X = 1\n  y"}
+{"parse":"IndentationError","t":"if x:\n    type X = 1\n  y\n"}
+{"parse":"IndentationError","t":"def f[T]():\n"}
+{"parse":"IndentationError","t":"class C[T]:\n"}
+{"parse":"SyntaxError","t":"@d\ntype X = 1"}
+{"parse":"SyntaxError","t":"async type X = 1"}
+{"parse":"SyntaxError","t":"async def f[T]: pass"}
+{"parse":"SyntaxError","t":"def f[T]() -> : pass"}
+{"parse":"SyntaxError","t":"match(x)\ndef f[*Ts: a](): pass"}
+{"parse":"SyntaxError","t":"match(x)\ndef f[](): pass"}
+{"parse":"SyntaxError","t":"match(x)\ntype X[] = 1"}
+{"parse":"SyntaxError","t":"print x\ndef f[*Ts: a](): pass"}
+{"parse":"ValueError","t":"def f[\uff2e\uff4f\uff4e\uff45](): pass"}
+{"parse":"ValueError","t":"def f[T: \uff2e\uff4f\uff4e\uff45](): pass"}
+{"parse":"ValueError","t":"def f[T=\uff2e\uff4f\uff4e\uff45](): pass"}
+{"parse":"ValueError","t":"def f[*\uff2e\uff4f\uff4e\uff45](): pass"}
+{"parse":"ValueError","t":"def f[**\uff2e\uff4f\uff4e\uff45](): pass"}
+{"parse":"ValueError","t":"def f[*Ts=*\uff2e\uff4f\uff4e\uff45](): pass"}
+{"parse":"ValueError","t":"def f[*Ts=\uff2e\uff4f\uff4e\uff45](): pass"}
+{"parse":"ValueError","t":"def f[**P=\uff2e\uff4f\uff4e\uff45](): pass"}
+{"parse":"ValueError","t":"def f[*Ts: \uff2e\uff4f\uff4e\uff45](): pass"}
+{"parse":"ValueError","t":"def f[**P: \uff2e\uff4f\uff4e\uff45](): pass"}
+{"parse":"ValueError","t":"class C[\uff2e\uff4f\uff4e\uff45]: pass"}
+{"parse":"ValueError","t":"class \uff2e\uff4f\uff4e\uff45[T]: pass"}
+{"parse":"ValueError","t":"type \uff2e\uff4f\uff4e\uff45 = 1"}
+{"parse":"ValueError","t":"type X[\uff2e\uff4f\uff4e\uff45] = 1"}
+{"parse":"ValueError","t":"type X = \uff2e\uff4f\uff4e\uff45"}
+{"parse":"ValueError","t":"type X[*Ts: \uff2e\uff4f\uff4e\uff45] = 1"}
+{"parse":"ValueError","t":"type \uff2e\uff4f\uff4e\uff45"}
+{"parse":"ValueError","t":"type \uff2e\uff4f\uff4e\uff45: int"}
+{"parse":"ValueError","t":"type \uff2e\uff4f\uff4e\uff45 x"}
+{"parse":"ValueError","t":"x; type \uff2e\uff4f\uff4e\uff45"}
+{"parse":"ValueError","t":"if x: type \uff2e\uff4f\uff4e\uff45"}
+{"parse":"ValueError","t":"match(x)\ndef f[*Ts: \uff2e\uff4f\uff4e\uff45](): pass"}
+{"parse":"ValueError","t":"match(x)\nclass C[*Ts: \uff2e\uff4f\uff4e\uff45]: pass"}
+{"parse":"ValueError","t":"match(x)\ntype X[*Ts: \uff2e\uff4f\uff4e\uff45] = 1"}
+{"parse":"ValueError","t":"match(x)\ntype \uff2e\uff4f\uff4e\uff45"}
+{"parse":"SyntaxError","t":"print x\ndef f[*Ts: \uff2e\uff4f\uff4e\uff45](): pass"}
+{"parse":"SyntaxError","t":"print x\ntype \uff2e\uff4f\uff4e\uff45"}
+{"parse":"ValueError","t":"type \uff2e\uff4f\uff4e\uff45 = 1\nprint x"}
+{"parse":"SyntaxError","t":"def f[*Ts: int](): pass\nf() = \uff2e\uff4f\uff4e\uff45"}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:27;Pass  1:23-1:27;TypeVar T 1:6-1:18","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Name(Load),Name(Load))))","t":"def f[\uff34: \uff49\uff4e\uff54 = \uff53\uff54\uff52](): pass","top":["f"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:13;TypeVar T 1:7-1:8","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar,Name(Load)))","t":"type \uff38[\uff34] = \uff34","top":["X"]}
+{"all":["\u00c5"],"ids":"","marks":"ClassDef \u00c5 1:0-1:16;Pass  1:12-1:16;TypeVar fi 1:8-1:9","parse":"ok","shape":"Module(ClassDef(Pass,TypeVar))","t":"class \u212b[\ufb01]: pass","top":["\u00c5"]}
+{"parse":"SyntaxError","t":"\uff54\uff59\uff50\uff45 X = int"}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:12","parse":"ok","shape":"Module(TypeAlias(Name(Store),Name(Load)))","t":"type \uff38 = int","top":["X"]}
+{"all":["\u00e9","\u00fc"],"ids":"","marks":"Assign  1:0-1:5;TypeAlias  1:7-1:20;TypeVar \u00e4 1:14-1:15","parse":"ok","shape":"Module(Assign(Name(Store),Constant),TypeAlias(Name(Store),TypeVar,Name(Load)))","t":"\u00e9 = 1; type \u00fc[\u00e4] = \u00f6","top":["\u00e9","\u00fc"]}
+{"all":["X","Y"],"ids":"","marks":"TypeAlias  1:0-1:10;TypeAlias  2:0-2:13;TypeVar T 2:7-2:8","parse":"ok","shape":"Module(TypeAlias(Name(Store),Constant),TypeAlias(Name(Store),TypeVar,Name(Load)))","t":"type X = 1\r\ntype Y[T] = T\r\n","top":["X","Y"]}
+{"all":["X","f"],"ids":"","marks":"TypeAlias  1:0-1:10;FunctionDef f 2:0-2:16;Pass  2:12-2:16;TypeVar T 2:6-2:7","parse":"ok","shape":"Module(TypeAlias(Name(Store),Constant),FunctionDef(arguments,Pass,TypeVar))","t":"type X = 1\rdef f[T](): pass\r","top":["X","f"]}
+{"all":["X"],"ids":"","marks":"If  1:0-3:8;TypeAlias  2:1-3:8;TypeVar T 3:2-3:3","parse":"ok","shape":"Module(If(Name(Load),TypeAlias(Name(Store),TypeVar,Name(Load))))","t":"if x:\n\ttype X[\n\t\tT] = T\n","top":["X"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-2:16;Pass  2:12-2:16;TypeVar T 1:6-1:7;TypeVar U 2:6-2:7","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar,TypeVar))","t":"def f[T,\n      U](): pass\n","top":["f"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-2:11;Pass  2:7-2:11;TypeVar T 1:6-1:7;TypeVar U 2:1-2:2","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar,TypeVar))","t":"def f[T, \\\n U](): pass","top":["f"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:1-1:11","parse":"ok","shape":"Module(TypeAlias(Name(Store),Constant))","t":"\ftype X = 1","top":["X"]}
+{"all":["X","\u00e9"],"ids":"","marks":"Assign  1:0-1:5;TypeAlias  1:7-1:27;TypeVar \u00e4 1:14-1:22","parse":"ok","shape":"Module(Assign(Name(Store),Constant),TypeAlias(Name(Store),TypeVar(Name(Load),Name(Load)),Name(Load)))","t":"\u00e9 = 1; type X[\u00e4: \u00fc = \u00f6] = \u00e4\n","top":["X","\u00e9"]}
+{"all":["C"],"ids":"","marks":"ClassDef C 1:0-1:25;Pass  1:21-1:25;TypeVar \u00e4 1:8-1:9;TypeVarTuple \u00f6 1:11-1:13;ParamSpec \u00fc 1:15-1:18","parse":"ok","shape":"Module(ClassDef(Pass,TypeVar,TypeVarTuple,ParamSpec))","t":"class C[\u00e4, *\u00f6, **\u00fc]: pass","top":["C"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:12","parse":"ok","shape":"Module(TypeAlias(Name(Store),Name(Load)))","t":"type X = int; ","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-3:1;TypeVar T 1:7-1:8","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar,Name(Load)))","t":"type X[T] = (\n    T\n)\n","top":["X"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-3:10;Pass  3:6-3:10;TypeVar T 1:6-3:1","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar(Name(Load),Name(Load))))","t":"def f[T: int = (\n    str\n)](): pass","top":["f"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:16","parse":"ok","shape":"Module(TypeAlias(Name(Store),Constant))","t":"type X = 'a' 'b'","top":["X"]}
+{"all":["X"],"ids":"","marks":"TypeAlias  1:0-1:23;TypeVar T 1:7-1:13","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar(Constant),JoinedStr(FormattedValue(Name(Load)))))","t":"type X[T: 'a'] = f'{T}'","top":["X"]}
+{"count":10000,"sha256":"d523a380eeb68d36a4e4fe40391c3ee7c11fec5a985e81c913db8158ae5a76af","sweep":"typeparams_templates"}

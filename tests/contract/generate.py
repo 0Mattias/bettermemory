@@ -188,6 +188,7 @@ from . import (
     gen_pysyntax_compound,
     gen_pysyntax_definition,
     gen_pysyntax_match,
+    gen_pysyntax_typeparams,
     gen_models,
     gen_origin_history,
     gen_origin_cache,
@@ -823,6 +824,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "pysyntax_compound_posix": gen_pysyntax_compound.generate_posix,
     "pysyntax_definition": gen_pysyntax_definition.generate,
     "pysyntax_match": gen_pysyntax_match.generate,
+    "pysyntax_typeparams": gen_pysyntax_typeparams.generate,
     "gitfile_leaves": gen_gitfile_leaves.generate,
     "gitfile_leaves_posix": gen_gitfile_leaves.generate_posix,
     "store_provenance": gen_store_provenance.generate,
@@ -1100,7 +1102,9 @@ PYTHON_VERSION = "3.13.13"
 #: (`gen_pysyntax_compound`), ``pysyntax_definition`` of their
 #: definitions, decorators and `try` (`gen_pysyntax_definition`), and
 #: ``pysyntax_match`` of the `match` statement and its patterns
-#: (`gen_pysyntax_match`).
+#: (`gen_pysyntax_match`), and ``pysyntax_typeparams`` of type parameters
+#: and the `type` statement, whose defaults arrived in 3.13
+#: (`gen_pysyntax_typeparams`).
 #: ``location_stamps_platform`` holds `os.major` and `os.minor` of NODEV
 #: (-1) and of numbers past ``dev_t``. 3.11 truncates a number macOS's
 #: 32-bit ``dev_t`` cannot hold, where 3.12.13 and 3.13 raise; 3.11 and
@@ -1242,6 +1246,7 @@ PYTHON_GATED = frozenset(
         "pysyntax_compound_posix",
         "pysyntax_definition",
         "pysyntax_match",
+        "pysyntax_typeparams",
         "capture_vocabulary_python",
         "fs_realpath_python",
         "fs_realpath_strict_python",

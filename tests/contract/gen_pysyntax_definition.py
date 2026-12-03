@@ -17,9 +17,9 @@ A case row holds what a `gen_pysyntax_compound` row holds (``t``,
 statement, handler, ``arg`` and ``keyword`` in the shape's preorder with
 its class, its identifier (a definition's or a handler's name, an arg's or
 a keyword's) and its span, ``line:column-line:column`` with columns in code
-points of the line (`_marks`). The port declines type parameters and
-`type` statements as `gen_pysyntax_compound._declined` says, and reads
-`match` statements since unit claims-5c2c.
+points of the line (`_marks`), type parameters placed too with their
+names. The port reads `match` statements since unit claims-5c2c, and type
+parameters and `type` statements since unit claims-5c2d.
 
 The depth rows hold no tree a host converts differently: each slot's first
 source the parser's stack refuses (by bisection over the interpreter,
@@ -56,13 +56,16 @@ from .gen_pysyntax_stmt import _ids, _Lcg, _names, _windows_differs
 REPRODUCES = "3.13.13"
 
 _NONE = "\uff2e\uff4f\uff4e\uff45"
+#: The class of type parameters, which arrived in 3.12 (the file is gated
+#: on 3.13.13, so no older interpreter marks anything with it).
+_TYPE_PARAM: Any = getattr(ast, "type_param", ())
 #: The nodes `_marks` places.
-_MARKED = (ast.stmt, ast.excepthandler, ast.arg, ast.keyword)
+_MARKED = (ast.stmt, ast.excepthandler, ast.arg, ast.keyword, _TYPE_PARAM)
 
 
 def _marks(tree: ast.AST, text: str) -> str:
-    """Each statement, handler, arg and keyword in preorder: its class, its
-    identifier and its span, columns in code points of the translated
+    """Each statement, handler, arg, keyword and type parameter in preorder:
+    its class, its identifier and its span, columns in code points of the translated
     line (``col_offset`` counts UTF-8 bytes)."""
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
@@ -285,11 +288,10 @@ _PLACES = [
     "class C(metaclass=M,\n        **kw): pass", "def f(\n    *,\n    a: int,\n) -> None:\n    ...\n",
 ]  # fmt: skip
 
-#: Type parameters and `type` statements, declined after what the port
-#: reads before them, inside a `try` block with no clause yet included, or
-#: refused where a statement before them is; and `match` statements in
+#: Type parameters and `type` statements in definitions, classes, blocks
+#: and `try` blocks, read since unit claims-5c2d, and `match` statements in
 #: the same places, read since unit claims-5c2c.
-_DECLINED = [
+_TYPES = [
     "def f[T](): pass", "async def f[T](): pass", "class C[T]: pass", "class C[T](a): pass",
     "@d\ndef f[T](): pass", "if x:\n    def f[T](): pass\n", "def f(): pass\ndef g[T](): pass",
     f"def {_NONE}[T](): pass", f"@{_NONE}\ndef f[T](): pass", "def f(): x $\ndef g[T](): pass",
@@ -540,7 +542,7 @@ def generate() -> dict[str, bytes]:
         return {name: jsonl([header])}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        texts = _DEFS + _CLASSES + _DECORATORS + _TRIES + _NAMES + _PLACES + _DECLINED
+        texts = _DEFS + _CLASSES + _DECORATORS + _TRIES + _NAMES + _PLACES + _TYPES
         rows = [_text_row(t) for t in texts + _earlier()]
         rows += _depth_rows()
         answers = [_line(t) for t in sweep_cases(10_000)]

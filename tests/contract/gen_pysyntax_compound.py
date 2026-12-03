@@ -17,10 +17,10 @@ is POSIX only, and its generator declines on a host whose limit is not
 A case row holds ``t``, the source, spelled as `gen_pysyntax` spells
 texts; ``parse``, ``ok`` or the class ``ast.parse`` raises; and for an
 accepted source ``all``, ``top``, ``ids`` and ``shape`` as
-`gen_pysyntax_stmt` writes them. The port declines a `type` statement
-and type parameters after a definition's name (`_declined`): ``want`` is
-``D`` on such a row, where everything the port reads before it parses.
-A `match` statement is read (`gen_pysyntax_match`). A row with
+`gen_pysyntax_stmt` writes them. The port declines no statement here:
+`match` is read since unit claims-5c2c (`gen_pysyntax_match`), type
+parameters and the `type` statement since unit claims-5c2d
+(`gen_pysyntax_typeparams`), so ``want`` is never ``D``. A row with
 ``band`` true lies where the port's estimate of the parser's depth does
 not decide: the port answers as the reference or declines.
 
@@ -51,7 +51,6 @@ from __future__ import annotations
 
 import functools
 import hashlib
-import tokenize
 import warnings
 from typing import Any
 
@@ -67,124 +66,18 @@ from .gen_pysyntax_expr import (
 )
 from .gen_pysyntax_fstring import _c_tokens, _Unjudged
 from .gen_pysyntax_module import _compact
-from .gen_pysyntax_stmt import _ids, _Lcg, _names, _type_alias, _windows_differs
+from .gen_pysyntax_stmt import _ids, _Lcg, _names, _windows_differs
 
 #: The interpreter whose answers the file holds.
 REPRODUCES = "3.13.13"
 
-_OPS = set(tokenize.EXACT_TOKEN_TYPES.values())
-#: The keywords whose line holds a head's `:` before a block on its line
-#: (`case` a soft one, whose block a `match` statement's block holds).
-_HEADS = {
-    "if", "elif", "else", "while", "for", "with", "async", "def", "class", "try",
-    "except", "finally", "case",
-}  # fmt: skip
 _NONE = "\uff2e\uff4f\uff4e\uff45"
 
 
-def _definition(toks: list[tuple[str, str]]) -> tuple[int, str] | None:
-    """Where the port declines a logical line's statement, and the text
-    that completes what lies before it to a statement it reads: type
-    parameters at the `[` after a definition's name (an empty parameter
-    list and block). A `match` statement is read since unit claims-5c2c."""
-    head = toks[0]
-    i = 1 if head == ("NAME", "async") else 0
-    if (
-        len(toks) > i + 2
-        and toks[i] in (("NAME", "def"), ("NAME", "class"))
-        and toks[i + 1][0] == "NAME"
-        and toks[i + 2] == ("OP", "[")
-    ):
-        return i + 2, "(): pass\n" if toks[i][1] == "def" else ": pass\n"
-    return None
-
-
-def _starts(toks: list[tuple[str, str]]) -> list[int]:
-    """Where each simple statement of a logical line starts: its first
-    token, past a head's `:` (one no `lambda` takes), and past each `;`,
-    at bracket depth 0."""
-    starts = [0]
-    depth, lambdas = 0, 0
-    head = toks[0][0] == "NAME" and toks[0][1] in _HEADS
-    for i, (typ, s) in enumerate(toks):
-        if typ == "OP" and s in ("(", "[", "{"):
-            depth += 1
-        elif typ == "OP" and s in (")", "]", "}"):
-            depth -= 1
-        elif depth == 0 and (typ, s) == ("NAME", "lambda"):
-            lambdas += 1
-        elif depth == 0 and (typ, s) == ("OP", ":") and head:
-            if lambdas:
-                lambdas -= 1
-            else:
-                head = False
-                starts.append(i + 1)
-        elif depth == 0 and (typ, s) == ("OP", ";"):
-            starts.append(i + 1)
-    return [s for s in starts if s < len(toks)]
-
-
-def _declined(translated: str) -> bool | None:
-    """True when the port declines a statement (`_definition`, a type
-    alias at any statement's start) before any statement it refuses,
-    False when it refuses first, None when no statement is one. Where it
-    declines, the module up to there, completed as `_definition` says (a
-    type alias by ``pass``), must parse once each `try` whose block holds
-    the statement and which has no clause yet is closed by ``finally:
-    pass`` at its own indentation: the port reads in order and declines
-    before it looks for a `try`'s clauses."""
-    try:
-        toks = _c_tokens(translated)
-    except _Unjudged:
-        return None
-    if toks is None:
-        return None
-    lines = translated.split("\n")
-    cur: list[tuple[str, str]] = []
-    where: list[tuple[int, int]] = []
-    # The block level, the level of the logical line read, and each `try`
-    # still in its block with no clause: its level and indentation.
-    level, at = 0, 0
-    tries: list[tuple[int, str]] = []
-    for t in toks:
-        name = "OP" if t.type in _OPS else tokenize.tok_name[t.type]
-        if name in ("NEWLINE", "ENDMARKER"):
-            if cur:
-                # A line at a `try`'s level or shallower ends its block:
-                # with a clause, or refused before anything is declined.
-                tries = [x for x in tries if x[0] < at]
-                if cur[0] == ("NAME", "try"):
-                    row, col = where[0]
-                    tries.append((at, lines[row - 1][:col]))
-                found = _definition(cur)
-                if found is None:
-                    alias = (s for s in _starts(cur) if _type_alias(cur[s:]))
-                    found = next(((s, "pass\n") for s in alias), None)
-                if found is not None:
-                    row, col = where[found[0]]
-                    prefix = "\n".join(lines[: row - 1] + [lines[row - 1][:col]])
-                    close = "".join(i + "finally: pass\n" for _, i in reversed(tries))
-                    return _parse(prefix + found[1] + close)[0] == "ok"
-            cur, where = [], []
-        elif name == "INDENT":
-            level += 1
-        elif name == "DEDENT":
-            level -= 1
-        elif name not in ("NL", "COMMENT"):
-            if not cur:
-                at = level
-            cur.append((name, t.string))
-            where.append(t.start)
-    return None
-
-
 def _answer(text: str) -> tuple[str, str, Any]:
-    """``(want, parse, tree)``: what the port answers (``ok``, ``E`` or
-    ``D``), the class ``ast.parse`` raises or ``ok``, and its tree."""
+    """``(want, parse, tree)``: what the port answers (``ok`` or ``E``),
+    the class ``ast.parse`` raises or ``ok``, and its tree."""
     parse, tree = _parse(text)
-    d = _declined(text.replace("\r\n", "\n").replace("\r", "\n"))
-    if d is not None:
-        return ("D" if d else "E"), parse, None
     return ("ok" if tree is not None else "E"), parse, tree
 
 
@@ -322,8 +215,8 @@ _FORMS = [
     "with (a as b,) as c: pass", "with ((a), b): pass", "with ((a), b) as c: pass",
     "async with a: pass", "async with (a, b): pass", "async with a as b, c: pass",
     "async with a\n", "async with (a as b): pass\n",
-    # Compound statements in blocks, and the statements this unit declines
-    # there.
+    # Compound statements in blocks, type parameters and `type` statements
+    # among them.
     "if x:\n    while y:\n        for z in w:\n            with v as u:\n                pass\n",
     "for x in y:\n    if x: break\n    else: continue\nelse:\n    pass\n",
     "while x:\n    with a as b, c:\n        d\n    e\n",

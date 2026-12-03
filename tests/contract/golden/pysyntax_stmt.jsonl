@@ -283,11 +283,11 @@
 {"all":["a","c"],"ids":"alias a ;ImportFrom b 0;alias c ","parse":"ok","shape":"Module(Import(alias),ImportFrom(alias))","t":"import a; from b import c","top":["a","c"]}
 {"parse":"SyntaxError","t":"x; if y: pass"}
 {"parse":"SyntaxError","t":"x; def f(): pass"}
-{"parse":"ok","t":"x; type X = int","want":"D"}
+{"all":["X"],"ids":"","parse":"ok","shape":"Module(Expr(Name(Load)),TypeAlias(Name(Store),Name(Load)))","t":"x; type X = int","top":["X"]}
 {"parse":"SyntaxError","t":"x $; type X = int"}
 {"parse":"SyntaxError","t":"x; type X"}
 {"parse":"SyntaxError","t":"x = 1; match x:"}
-{"parse":"ok","t":"x\\\n; type X = int","want":"D"}
+{"all":["X"],"ids":"","parse":"ok","shape":"Module(Expr(Name(Load)),TypeAlias(Name(Store),Name(Load)))","t":"x\\\n; type X = int","top":["X"]}
 {"parse":"SyntaxError","t":"(x;\n type X = int)"}
 {"parse":"SyntaxError","t":"x; else: pass"}
 {"all":["x","y"],"ids":"","parse":"ok","shape":"Module(Assign(Name(Store),Constant),Assign(Name(Store),Constant))","t":"x = 1\ny = 2\n","top":["x","y"]}
@@ -307,8 +307,8 @@
 {"parse":"SyntaxError","t":"elif x: pass"}
 {"parse":"SyntaxError","t":"except: pass"}
 {"parse":"SyntaxError","t":"finally: pass"}
-{"parse":"ok","t":"type X = int","want":"D"}
-{"parse":"ok","t":"type X[T] = list[T]","want":"D"}
+{"all":["X"],"ids":"","parse":"ok","shape":"Module(TypeAlias(Name(Store),Name(Load)))","t":"type X = int","top":["X"]}
+{"all":["X"],"ids":"","parse":"ok","shape":"Module(TypeAlias(Name(Store),TypeVar,Subscript(Name(Load),Name(Load),Load)))","t":"type X[T] = list[T]","top":["X"]}
 {"all":["type"],"ids":"","parse":"ok","shape":"Module(Assign(Name(Store),Constant))","t":"type = 1","top":["type"]}
 {"all":[],"ids":"","parse":"ok","shape":"Module(Expr(Call(Name(Load),Name(Load))))","t":"type(x)","top":[]}
 {"all":["x"],"ids":"","parse":"ok","shape":"Module(Assign(Attribute(Name(Load),Store),Constant))","t":"type.x = 1","top":[]}
@@ -353,7 +353,7 @@
 {"all":[],"ids":"","parse":"ok","shape":"Module(Expr(Name(Load)))","t":"\uff52\uff45\uff54\uff55\uff52\uff4e","top":[]}
 {"parse":"SyntaxError","t":"\uff4d\uff41\uff54\uff43\uff48 x:\n    case 1: pass\n"}
 {"parse":"SyntaxError","t":"\uff54\uff59\uff50\uff45 X = int"}
-{"parse":"ok","t":"type \uff38 = int","want":"D"}
+{"all":["X"],"ids":"","parse":"ok","shape":"Module(TypeAlias(Name(Store),Name(Load)))","t":"type \uff38 = int","top":["X"]}
 {"parse":"ValueError","t":"x.\uff2e\uff4f\uff4e\uff45 = 1"}
 {"parse":"ValueError","t":"f()=\uff2e\uff4f\uff4e\uff45"}
 {"parse":"ValueError","t":"a+1+=\uff2e\uff4f\uff4e\uff45"}
@@ -512,7 +512,7 @@
 {"all":["y"],"ids":"ImportFrom x 0;alias y ","parse":"ok","shape":"Module(ImportFrom(alias))","t":"from x import y","top":["y"]}
 {"parse":"ok","t":"async def f(): pass","want":"D"}
 {"parse":"ok","t":"match x:\n    case 1: pass\n","want":"D"}
-{"parse":"ok","t":"type X = int","want":"D"}
+{"all":["X"],"ids":"","parse":"ok","shape":"Module(TypeAlias(Name(Store),Name(Load)))","t":"type X = int","top":["X"]}
 {"all":["a","x"],"ids":"","parse":"ok","shape":"Module(Assign(Name(Store),Lambda(arguments(arg,Constant),Name(Load))))","t":"x = lambda a=1: a","top":["x"]}
 {"all":["a"],"ids":"","parse":"ok","shape":"Module(Expr(Lambda(arguments(arg,Constant),Name(Load))))","t":"lambda a=1: a","top":[]}
 {"all":["a","b","c"],"ids":"","parse":"ok","shape":"Module(Expr(Lambda(arguments(arg,arg,Lambda(arguments(arg,Constant),Name(Load))),Name(Load))))","t":"lambda a, b=lambda c=1: c: b","top":[]}
@@ -1163,4 +1163,4 @@
 {"parse":"RecursionError","t":{"r":[["x = x",1],["+x",10500],["\ny = 1\n",1]]}}
 {"parse":"RecursionError","t":{"r":[["x = x",1],["+x",10500],["; y = 1\n",1]]}}
 {"parse":"RecursionError","t":{"r":[["y = 1; x = x",1],["+x",10500],["\n",1]]}}
-{"count":20000,"sha256":"4ff1bb776f30006c3543dc3109a8d2bd69550719534aad0e8d8053ae6479898b","sweep":"stmt_templates"}
+{"count":20000,"sha256":"847749bbb45f7f9da78bf127eb47601dad5f0fd5f785c9329d4c77f2a88b7175","sweep":"stmt_templates"}

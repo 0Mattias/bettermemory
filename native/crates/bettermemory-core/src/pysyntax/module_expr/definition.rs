@@ -3,8 +3,8 @@
 //! handlers), as `ast.parse(source)` in `claims.check_claim` (`claims.py`
 //! 672) and `symbols._all_names` (`symbols.py` 480-507) read them:
 //! [`super::compound`] dispatches each head here and reads its block and
-//! clauses. Type parameters after a definition's name are declined
-//! (`statement`, unit claims-5c2d).
+//! clauses. Type parameters after a definition's name are
+//! [`super::typeparams`]'s.
 
 use super::compound::{Branch, Open};
 use super::*;
@@ -92,9 +92,11 @@ impl Parser<'_> {
             return syntax();
         }
         let name = Some(self.ident()?);
-        if self.is(0, "[") {
-            return Err(ExprError::Declined("statement"));
-        }
+        let params = if self.is(0, "[") {
+            self.type_params(0)?.0
+        } else {
+            Vec::new()
+        };
         let head = if kind == "ClassDef" {
             if self.is(0, "(") {
                 self.class_arguments()?
@@ -114,6 +116,9 @@ impl Parser<'_> {
             vec![args]
         };
         self.colon()?;
+        // `ast`'s field order: the decorators and the return annotation,
+        // then the type parameters.
+        tail.extend(params);
         let mut first = Branch::new(start, head);
         (first.tail, first.name) = (tail, name);
         Ok(Open::new(kind, self.place, DEF_LINE, first))

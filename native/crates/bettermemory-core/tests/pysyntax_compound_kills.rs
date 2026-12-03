@@ -6,7 +6,7 @@
 //! refused, each slot's stack offset by one, the second pass's bound
 //! counted from the module's level, the forced `:` of `else` given a
 //! second pass, an `elif` chain read past the place bound, and type
-//! parameters or a `type` statement answered instead of declined. Each
+//! parameters or a `type` statement declined instead of read. Each
 //! answer is CPython 3.13.13's unless a test says it is a stated
 //! difference.
 
@@ -375,16 +375,27 @@ fn a_long_elif_chain_is_declined_near_the_stack() {
     );
 }
 
+/// `type` statements and type parameters are read with their trees since
+/// unit claims-5c2d, in blocks and on a head's line alike.
 #[test]
-fn type_and_type_parameters_are_declined() {
-    let statement = Some(ExprError::Declined("statement"));
-    for s in [
-        "type X = int",
-        "if x: type X = int",
-        "def f[T](): pass",
-        "if x: pass\nelse:\n    class C[T]: pass\n",
+fn type_and_type_parameters_are_read() {
+    for (s, want) in [
+        ("type X = int", "Module(TypeAlias(Name(Store),Name(Load)))"),
+        (
+            "if x: type X = int",
+            "Module(If(Name(Load),TypeAlias(Name(Store),Name(Load))))",
+        ),
+        (
+            "def f[T](): pass",
+            "Module(FunctionDef(arguments,Pass,TypeVar))",
+        ),
+        (
+            "if x: pass\nelse:\n    class C[T]: pass\n",
+            "Module(If(Name(Load),Pass,ClassDef(Pass,TypeVar)))",
+        ),
     ] {
-        assert_eq!(read(s).err(), statement, "{s:?}");
+        let t = read(s).unwrap_or_else(|e| panic!("{s:?}: {e:?}"));
+        assert_eq!(shape(&t), want, "{s:?}");
     }
     // Definitions, decorators and `try` are read (unit claims-5c2b), and
     // `match` (unit claims-5c2c).
@@ -420,6 +431,7 @@ fn type_and_type_parameters_are_declined() {
         "with a: pass",
         "while x: pass",
     ] {
+        let statement = Some(ExprError::Declined("statement"));
         assert_eq!(parse_module(&cps(s)).err(), statement, "{s:?}");
     }
 }

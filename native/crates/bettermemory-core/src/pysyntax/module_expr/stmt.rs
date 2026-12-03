@@ -2,7 +2,8 @@
 //! over [`super`]'s expression parser, as `ast.parse(source)` in
 //! `claims.check_claim` (`claims.py` 672) reads a module of them: each
 //! logical line is statements joined by `;` (one may close it), each an
-//! assignment, an expression, or a keyword statement. A target is read as
+//! assignment, an expression, a keyword statement, or a type alias
+//! ([`super::typeparams`]). A target is read as
 //! an expression and then given Store or Del context where the grammar
 //! takes it as one. Where it is none the first pass fails there, and what
 //! the second pass's `invalid_assignment` and `invalid_del_stmt` read
@@ -68,8 +69,8 @@ const COMPOUND: [&str; 8] = ["if", "while", "for", "with", "try", "def", "class"
 
 /// `ast.parse(source)` of a module of simple statements: the tree (its
 /// `body` the statements), or why it is not read. A line opening a
-/// compound statement, a `match` statement or a `type` statement is
-/// declined (`statement`) where every line before it parses.
+/// compound statement or a `match` statement is declined (`statement`)
+/// where every line before it parses; a `type` statement is read.
 pub fn parse_module(text: &[u32]) -> Res<Tree> {
     parse_with(text, |p| p.statements(), STATEMENT_PASS)
 }
@@ -405,12 +406,29 @@ impl Parser<'_> {
 
     /// Whether a NAME whose identifier is `print` or `exec`, and a token
     /// that may open `star_expressions` after it, lie before the cursor.
+    /// A definition's or a class's name, the NAME after `def` or `class`,
+    /// is never read as an expression, and neither is an alias's name
+    /// before its `[`: the second pass reads `print[...]` from `type`, and
+    /// where its list is a list display, [`Parser::type_alias`] marks the
+    /// line it refuses.
     pub(super) fn legacy_before(&self) -> bool {
+        let raw = |i: usize, s: &str| {
+            let t = &self.m.tokens[self.toks[i] as usize];
+            t.kind == Kind::Lex(Tok::Name) && same(&self.m.source[t.start..t.end], s)
+        };
         (0..self.pos).any(|i| {
             let t = &self.m.tokens[self.toks[i] as usize];
+            let next = &self.m.tokens[self.toks[i + 1] as usize];
+            let named = i > 0
+                && (raw(i - 1, "def")
+                    || raw(i - 1, "class")
+                    || (raw(i - 1, "type")
+                        && next.kind == Kind::Lex(Tok::Op)
+                        && same(&self.m.source[next.start..next.end], "[")));
             t.kind == Kind::Lex(Tok::Name)
+                && !named
                 && ["print", "exec"].iter().any(|w| same(&self.m.name(t), w))
-                && self.opens_operand(&self.m.tokens[self.toks[i + 1] as usize])
+                && self.opens_operand(next)
         })
     }
 
@@ -428,11 +446,21 @@ impl Parser<'_> {
 
     /// One `simple_stmt`, `at` calls past the line's place.
     fn simple(&mut self, at: i32) -> Res<u32> {
-        // `type`, a name and `=` or `[`: a type alias, unit 5c2's.
-        if self.soft("type") && self.name(1) && (self.is(2, "=") || self.is(2, "[")) {
-            return Err(ExprError::Declined("statement"));
-        }
         let start = self.t(0).start as u32;
+        // `type`, a name and `=` or `[`: a type alias. `assignment`, tried
+        // first, reads no line opening with `type` and a name, and
+        // `type_alias` makes that name an identifier whatever follows it.
+        if self.soft("type") && self.name(1) {
+            if self.is(2, "=") || self.is(2, "[") {
+                return self.type_alias(start, at);
+            }
+            self.pos += 1;
+            let constant = self.constant_name();
+            self.pos -= 1;
+            if constant {
+                return Err(ExprError::Refused("value"));
+            }
+        }
         let kw = self.kw(0);
         let leaf = match kw {
             Some("pass") => Some("Pass"),

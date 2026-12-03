@@ -209,7 +209,9 @@ fn pysyntax_stmt_every_case() {
             accepted > 450 && refused > 400,
             "accepted {accepted}, refused {refused}"
         );
-        assert!(statements >= 20, "compound {statements}");
+        // The 18 compound lines: type aliases are read since unit
+        // claims-5c2d.
+        assert!(statements >= 18, "compound {statements}");
         assert!(
             banded >= 50 && band_declined <= banded,
             "band {banded}, declined {band_declined}"

@@ -393,35 +393,35 @@
 {"all":["f"],"ids":"","marks":"AsyncFunctionDef f 1:0-2:7;Pass  2:3-2:7","parse":"ok","shape":"Module(AsyncFunctionDef(arguments,Pass))","t":"async def f(\\\n): pass","top":["f"]}
 {"all":["C","metaclass"],"ids":"","marks":"ClassDef C 1:0-2:19;keyword metaclass 1:8-1:19;keyword  2:8-2:12;Pass  2:15-2:19","parse":"ok","shape":"Module(ClassDef(keyword(Name(Load)),keyword(Name(Load)),Pass))","t":"class C(metaclass=M,\n        **kw): pass","top":["C"]}
 {"all":["a","f"],"ids":"","marks":"FunctionDef f 1:0-5:7;arg a 3:4-3:10;Expr  5:4-5:7","parse":"ok","shape":"Module(FunctionDef(arguments(arg(Name(Load))),Expr(Constant),Constant))","t":"def f(\n    *,\n    a: int,\n) -> None:\n    ...\n","top":["f"]}
-{"parse":"ok","t":"def f[T](): pass","want":"D"}
-{"parse":"ok","t":"async def f[T](): pass","want":"D"}
-{"parse":"ok","t":"class C[T]: pass","want":"D"}
-{"parse":"ok","t":"class C[T](a): pass","want":"D"}
-{"parse":"ok","t":"@d\ndef f[T](): pass","want":"D"}
-{"parse":"ok","t":"if x:\n    def f[T](): pass\n","want":"D"}
-{"parse":"ok","t":"def f(): pass\ndef g[T](): pass","want":"D"}
+{"all":["f"],"ids":"","marks":"FunctionDef f 1:0-1:16;Pass  1:12-1:16;TypeVar T 1:6-1:7","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,TypeVar))","t":"def f[T](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"AsyncFunctionDef f 1:0-1:22;Pass  1:18-1:22;TypeVar T 1:12-1:13","parse":"ok","shape":"Module(AsyncFunctionDef(arguments,Pass,TypeVar))","t":"async def f[T](): pass","top":["f"]}
+{"all":["C"],"ids":"","marks":"ClassDef C 1:0-1:16;Pass  1:12-1:16;TypeVar T 1:8-1:9","parse":"ok","shape":"Module(ClassDef(Pass,TypeVar))","t":"class C[T]: pass","top":["C"]}
+{"all":["C"],"ids":"","marks":"ClassDef C 1:0-1:19;Pass  1:15-1:19;TypeVar T 1:8-1:9","parse":"ok","shape":"Module(ClassDef(Name(Load),Pass,TypeVar))","t":"class C[T](a): pass","top":["C"]}
+{"all":["f"],"ids":"","marks":"FunctionDef f 2:0-2:16;Pass  2:12-2:16;TypeVar T 2:6-2:7","parse":"ok","shape":"Module(FunctionDef(arguments,Pass,Name(Load),TypeVar))","t":"@d\ndef f[T](): pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"If  1:0-2:20;FunctionDef f 2:4-2:20;Pass  2:16-2:20;TypeVar T 2:10-2:11","parse":"ok","shape":"Module(If(Name(Load),FunctionDef(arguments,Pass,TypeVar)))","t":"if x:\n    def f[T](): pass\n","top":["f"]}
+{"all":["f","g"],"ids":"","marks":"FunctionDef f 1:0-1:13;Pass  1:9-1:13;FunctionDef g 2:0-2:16;Pass  2:12-2:16;TypeVar T 2:6-2:7","parse":"ok","shape":"Module(FunctionDef(arguments,Pass),FunctionDef(arguments,Pass,TypeVar))","t":"def f(): pass\ndef g[T](): pass","top":["f","g"]}
 {"parse":"ValueError","t":"def \uff2e\uff4f\uff4e\uff45[T](): pass"}
 {"parse":"ValueError","t":"@\uff2e\uff4f\uff4e\uff45\ndef f[T](): pass"}
 {"parse":"SyntaxError","t":"def f(): x $\ndef g[T](): pass"}
-{"parse":"SyntaxError","t":"def f[](): pass","want":"D"}
-{"parse":"ok","t":"class C[T]: type X = int","want":"D"}
-{"parse":"ok","t":"def f(): type X = int","want":"D"}
+{"parse":"SyntaxError","t":"def f[](): pass"}
+{"all":["C","X"],"ids":"","marks":"ClassDef C 1:0-1:24;TypeAlias  1:12-1:24;TypeVar T 1:8-1:9","parse":"ok","shape":"Module(ClassDef(TypeAlias(Name(Store),Name(Load)),TypeVar))","t":"class C[T]: type X = int","top":["C"]}
+{"all":["X","f"],"ids":"","marks":"FunctionDef f 1:0-1:21;TypeAlias  1:9-1:21","parse":"ok","shape":"Module(FunctionDef(arguments,TypeAlias(Name(Store),Name(Load))))","t":"def f(): type X = int","top":["f"]}
 {"all":["f"],"ids":"","marks":"FunctionDef f 1:0-3:20;Match  2:4-3:20;Pass  3:16-3:20","parse":"ok","shape":"Module(FunctionDef(arguments,Match(Name(Load),match_case(MatchValue(Constant),Pass))))","t":"def f():\n    match x:\n        case 1: pass\n","top":["f"]}
-{"parse":"ok","t":"class C:\n    type X = int\n","want":"D"}
+{"all":["C","X"],"ids":"","marks":"ClassDef C 1:0-2:16;TypeAlias  2:4-2:16","parse":"ok","shape":"Module(ClassDef(TypeAlias(Name(Store),Name(Load))))","t":"class C:\n    type X = int\n","top":["C"]}
 {"all":[],"ids":"","marks":"Try  1:0-4:20;Pass  1:5-1:9;ExceptHandler  2:0-4:20;Match  3:4-4:20;Pass  4:16-4:20","parse":"ok","shape":"Module(Try(Pass,ExceptHandler(Match(Name(Load),match_case(MatchValue(Constant),Pass)))))","t":"try: pass\nexcept:\n    match x:\n        case 1: pass\n","top":[]}
-{"parse":"ok","t":"try: pass\nexcept: type X = int","want":"D"}
+{"all":["X"],"ids":"","marks":"Try  1:0-2:20;Pass  1:5-1:9;ExceptHandler  2:0-2:20;TypeAlias  2:8-2:20","parse":"ok","shape":"Module(Try(Pass,ExceptHandler(TypeAlias(Name(Store),Name(Load)))))","t":"try: pass\nexcept: type X = int","top":["X"]}
 {"parse":"SyntaxError","t":"def f(): match x:"}
-{"parse":"ok","t":"@d\n@e\nclass C[T]: pass","want":"D"}
-{"parse":"ok","t":"def f[T: int, *Ts, **P](a: T) -> T: pass","want":"D"}
-{"parse":"ok","t":"try:\n    def f[T](): pass\nexcept: pass\n","want":"D"}
+{"all":["C"],"ids":"","marks":"ClassDef C 3:0-3:16;Pass  3:12-3:16;TypeVar T 3:8-3:9","parse":"ok","shape":"Module(ClassDef(Pass,Name(Load),Name(Load),TypeVar))","t":"@d\n@e\nclass C[T]: pass","top":["C"]}
+{"all":["a","f"],"ids":"","marks":"FunctionDef f 1:0-1:40;arg a 1:24-1:28;Pass  1:36-1:40;TypeVar T 1:6-1:12;TypeVarTuple Ts 1:14-1:17;ParamSpec P 1:19-1:22","parse":"ok","shape":"Module(FunctionDef(arguments(arg(Name(Load))),Pass,Name(Load),TypeVar(Name(Load)),TypeVarTuple,ParamSpec))","t":"def f[T: int, *Ts, **P](a: T) -> T: pass","top":["f"]}
+{"all":["f"],"ids":"","marks":"Try  1:0-3:12;FunctionDef f 2:4-2:20;Pass  2:16-2:20;TypeVar T 2:10-2:11;ExceptHandler  3:0-3:12;Pass  3:8-3:12","parse":"ok","shape":"Module(Try(FunctionDef(arguments,Pass,TypeVar),ExceptHandler(Pass)))","t":"try:\n    def f[T](): pass\nexcept: pass\n","top":["f"]}
 {"all":[],"ids":"","marks":"Try  1:0-4:12;Match  2:4-3:20;Pass  3:16-3:20;ExceptHandler  4:0-4:12;Pass  4:8-4:12","parse":"ok","shape":"Module(Try(Match(Name(Load),match_case(MatchValue(Constant),Pass)),ExceptHandler(Pass)))","t":"try:\n    match x:\n        case 1: pass\nexcept: pass\n","top":[]}
-{"parse":"ok","t":"try:\n    class C[T]: pass\nfinally: pass\n","want":"D"}
-{"parse":"ok","t":"if x:\n    try:\n        type X = int\n    except: pass\n","want":"D"}
-{"parse":"ok","t":"try: type X = int\nexcept: pass","want":"D"}
+{"all":["C"],"ids":"","marks":"Try  1:0-3:13;ClassDef C 2:4-2:20;Pass  2:16-2:20;TypeVar T 2:12-2:13;Pass  3:9-3:13","parse":"ok","shape":"Module(Try(ClassDef(Pass,TypeVar),Pass))","t":"try:\n    class C[T]: pass\nfinally: pass\n","top":["C"]}
+{"all":["X"],"ids":"","marks":"If  1:0-4:16;Try  2:4-4:16;TypeAlias  3:8-3:20;ExceptHandler  4:4-4:16;Pass  4:12-4:16","parse":"ok","shape":"Module(If(Name(Load),Try(TypeAlias(Name(Store),Name(Load)),ExceptHandler(Pass))))","t":"if x:\n    try:\n        type X = int\n    except: pass\n","top":["X"]}
+{"all":["X"],"ids":"","marks":"Try  1:0-2:12;TypeAlias  1:5-1:17;ExceptHandler  2:0-2:12;Pass  2:8-2:12","parse":"ok","shape":"Module(Try(TypeAlias(Name(Store),Name(Load)),ExceptHandler(Pass)))","t":"try: type X = int\nexcept: pass","top":["X"]}
 {"all":[],"ids":"","marks":"Try  1:0-5:12;If  2:4-4:24;Match  3:8-4:24;Pass  4:20-4:24;ExceptHandler  5:0-5:12;Pass  5:8-5:12","parse":"ok","shape":"Module(Try(If(Name(Load),Match(Name(Load),match_case(MatchValue(Constant),Pass))),ExceptHandler(Pass)))","t":"try:\n    if x:\n        match y:\n            case 1: pass\nexcept: pass\n","top":[]}
-{"parse":"ok","t":"try:\n    try:\n        def f[T](): pass\n    except: pass\nexcept* E: pass\n","want":"D"}
-{"parse":"ok","t":"try:\n\t@d\n\tclass C[T]: pass\nfinally: pass\n","want":"D"}
-{"parse":"ok","t":"try:\n    pass\nfinally:\n    def f[T](): pass\n","want":"D"}
+{"all":["f"],"ids":"","marks":"TryStar  1:0-5:15;Try  2:4-4:16;FunctionDef f 3:8-3:24;Pass  3:20-3:24;TypeVar T 3:14-3:15;ExceptHandler  4:4-4:16;Pass  4:12-4:16;ExceptHandler  5:0-5:15;Pass  5:11-5:15","parse":"ok","shape":"Module(TryStar(Try(FunctionDef(arguments,Pass,TypeVar),ExceptHandler(Pass)),ExceptHandler(Name(Load),Pass)))","t":"try:\n    try:\n        def f[T](): pass\n    except: pass\nexcept* E: pass\n","top":["f"]}
+{"all":["C"],"ids":"","marks":"Try  1:0-4:13;ClassDef C 3:1-3:17;Pass  3:13-3:17;TypeVar T 3:9-3:10;Pass  4:9-4:13","parse":"ok","shape":"Module(Try(ClassDef(Pass,Name(Load),TypeVar),Pass))","t":"try:\n\t@d\n\tclass C[T]: pass\nfinally: pass\n","top":["C"]}
+{"all":["f"],"ids":"","marks":"Try  1:0-4:20;Pass  2:4-2:8;FunctionDef f 4:4-4:20;Pass  4:16-4:20;TypeVar T 4:10-4:11","parse":"ok","shape":"Module(Try(Pass,FunctionDef(arguments,Pass,TypeVar)))","t":"try:\n    pass\nfinally:\n    def f[T](): pass\n","top":["f"]}
 {"parse":"SyntaxError","t":"try:\n    pass\nx = 1\ndef f[T](): pass\n"}
 {"parse":"SyntaxError","t":"try:\n    try:\n        pass\n    def f[T](): pass\nexcept: pass\n"}
 {"parse":"SyntaxError","t":"try:\n    x $\n    def f[T](): pass\nexcept: pass\n"}

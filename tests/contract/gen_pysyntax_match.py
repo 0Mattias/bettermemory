@@ -39,6 +39,7 @@ from typing import Any
 from ._common import jsonl
 from .gen_pysyntax import _spelled
 from .gen_pysyntax_compound import _answer, _tokenizer_refuses
+from .gen_pysyntax_definition import _TYPE_PARAM
 from .gen_pysyntax_expr import _parse, _running, _shape
 from .gen_pysyntax_stmt import _ids, _Lcg, _names, _windows_differs
 
@@ -47,7 +48,14 @@ REPRODUCES = "3.13.13"
 
 _NONE = "\uff2e\uff4f\uff4e\uff45"
 #: The nodes `_marks` places.
-_MARKED = (ast.stmt, ast.excepthandler, ast.arg, ast.keyword, ast.pattern)
+_MARKED = (
+    ast.stmt,
+    ast.excepthandler,
+    ast.arg,
+    ast.keyword,
+    ast.pattern,
+    _TYPE_PARAM,
+)
 
 
 def _marks(tree: ast.AST, text: str) -> str:

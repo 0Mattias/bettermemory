@@ -4,7 +4,7 @@
 //! `finally`, `except` and `except*` mixed, a parameter without a default
 //! after one with one, a decorated definition placed at its decorator, a
 //! handler's alias or a class keyword's name not bound, type parameters
-//! read instead of declined, each slot's stack offset by one, a class
+//! out of `ast`'s field order, each slot's stack offset by one, a class
 //! argument's decline band ending a piece too deep, the second pass's
 //! bound inside a definition's parentheses, a forced
 //! `:` given a second pass or a plain one denied it, a class's bare
@@ -273,21 +273,43 @@ fn a_handlers_alias_and_a_class_keywords_name_are_bound() {
     assert_eq!(names(&t), [vec!["a", "b", "c", "f"], vec!["f"]]);
 }
 
+/// Type parameters after a definition's or a class's name, and a `type`
+/// statement in a definition, are read with their trees since unit
+/// claims-5c2d (`ast`'s field order: a definition's type parameters after
+/// its decorators and return annotation); an empty list is refused.
 #[test]
-fn type_parameters_are_declined() {
-    let statement = Some(ExprError::Declined("statement"));
-    for s in [
-        "def f[T](): pass",
-        "async def f[T](): pass",
-        "class C[T]: pass",
-        "class C[T](a): pass",
-        "@d\ndef f[T](): pass",
-        "if x:\n    class C[T]: pass\n",
-        "def f[](): pass",
-        "def f(): type X = int",
+fn type_parameters_are_read() {
+    for (s, want) in [
+        (
+            "def f[T](): pass",
+            "Module(FunctionDef(arguments,Pass,TypeVar))",
+        ),
+        (
+            "async def f[T](): pass",
+            "Module(AsyncFunctionDef(arguments,Pass,TypeVar))",
+        ),
+        ("class C[T]: pass", "Module(ClassDef(Pass,TypeVar))"),
+        (
+            "class C[T](a): pass",
+            "Module(ClassDef(Name(Load),Pass,TypeVar))",
+        ),
+        (
+            "@d\ndef f[T](): pass",
+            "Module(FunctionDef(arguments,Pass,Name(Load),TypeVar))",
+        ),
+        (
+            "if x:\n    class C[T]: pass\n",
+            "Module(If(Name(Load),ClassDef(Pass,TypeVar)))",
+        ),
+        (
+            "def f(): type X = int",
+            "Module(FunctionDef(arguments,TypeAlias(Name(Store),Name(Load))))",
+        ),
     ] {
-        assert_eq!(read(s).err(), statement, "{s:?}");
+        let t = read(s).unwrap_or_else(|e| panic!("{s:?}: {e:?}"));
+        assert_eq!(shape(&t), want, "{s:?}");
     }
+    assert_eq!(read("def f[](): pass").err(), SYNTAX);
     // `match` is read (unit claims-5c2c).
     assert!(read("def f():\n    match x:\n        case 1: pass\n").is_ok());
     // What the port reads before comes first.

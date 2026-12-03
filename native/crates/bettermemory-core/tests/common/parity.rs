@@ -260,6 +260,8 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "pysyntax_definition.jsonl"
         // Its `match` statement and patterns (`gen_pysyntax_match`).
         | "pysyntax_match.jsonl"
+        // Its type parameters and `type` statement (`gen_pysyntax_typeparams`).
+        | "pysyntax_typeparams.jsonl"
         | "machine_identity_python.jsonl"
         | "store_rotation_python.jsonl"
         // A reader's origin anchor or rekey payload nested past where

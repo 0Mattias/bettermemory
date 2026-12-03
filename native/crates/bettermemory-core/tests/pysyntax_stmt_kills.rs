@@ -8,8 +8,13 @@
 //! its parenthesised first part, what the second pass reads past a target
 //! it refuses, a SyntaxError the second pass meets before it (in a
 //! `match` line's subject too), a `match` line's subject read before the
-//! line and its memo, a MemoryError past the subject's tokens, and the
-//! module's depth taken from its deepest statement.
+//! line and its memo, a MemoryError past the subject's tokens, the
+//! module's depth taken from its deepest statement, and a type alias
+//! declined instead of read.
+
+mod common;
+#[path = "common/pysyntax_expr.rs"]
+mod expr;
 
 use bettermemory_core::pysyntax::module_expr::{
     parse_expression_module, parse_module, Ctx, ExprError, Tree, C_RECURSION_LIMIT,
@@ -776,8 +781,10 @@ fn the_barry_future_import_turns_the_operator() {
     assert!(parse_expression_module(&cps("1 != 2\n")).is_ok());
 }
 
+/// A compound line is declined; a type alias is read with its tree since
+/// unit claims-5c2d, after `;` too.
 #[test]
-fn compound_statements_and_type_aliases_are_declined() {
+fn compound_statements_are_declined_and_type_aliases_read() {
     for s in [
         "if x: pass",
         "x = 1\nfor a in b: pass\n",
@@ -785,10 +792,19 @@ fn compound_statements_and_type_aliases_are_declined() {
         "async def f(): pass",
         "class C: pass",
         "match x:\n    case 1: pass\n",
-        "type X = int",
-        "x; type X[T] = list[T]",
     ] {
         assert_eq!(read(s).err(), Some(ExprError::Declined("statement")), "{s}");
+    }
+    for (s, want) in [
+        ("type X = int", "Module(TypeAlias(Name(Store),Name(Load)))"),
+        (
+            "x; type X[T] = list[T]",
+            "Module(Expr(Name(Load)),TypeAlias(Name(Store),TypeVar,\
+             Subscript(Name(Load),Name(Load),Load)))",
+        ),
+    ] {
+        let t = read(s).unwrap_or_else(|e| panic!("{s}: {e:?}"));
+        assert_eq!(expr::shape(&t), want, "{s}");
     }
     // A line before that is refused comes first; `match`, `type` and
     // `case` are names elsewhere.

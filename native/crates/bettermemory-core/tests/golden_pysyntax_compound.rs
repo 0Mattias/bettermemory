@@ -226,8 +226,9 @@ fn pysyntax_compound_every_case() {
             accepted > 150 && refused > 200,
             "accepted {accepted}, refused {refused}"
         );
-        // The `type` statements: `match` is read since unit claims-5c2c.
-        assert!(statements >= 3, "declined {statements}");
+        // Nothing is declined: `match` is read since unit claims-5c2c, type
+        // parameters and the `type` statement since unit claims-5c2d.
+        assert_eq!(statements, 0, "declined {statements}");
         assert!(
             banded >= 60 && band_declined <= banded,
             "band {banded}, declined {band_declined}"
@@ -260,7 +261,9 @@ fn pysyntax_stmt_read_as_blocks() {
         }
     }
     if ledger.strict() {
-        assert!(n.accepted > 450 && n.statements >= 20);
+        // The 18 compound lines `parse_module` declines; its type aliases
+        // are read since unit claims-5c2d.
+        assert!(n.accepted > 450 && n.statements >= 18);
     }
     ledger.finish(rows.len());
 }

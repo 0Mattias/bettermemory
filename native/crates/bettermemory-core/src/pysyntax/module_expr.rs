@@ -16,6 +16,7 @@ mod compound;
 mod definition;
 mod matching;
 mod stmt;
+mod typeparams;
 pub use compound::parse_module_blocks;
 pub use stmt::parse_module;
 
@@ -364,7 +365,8 @@ pub struct Parser<'m> {
     second: bool,
     /// A line before opens with `match_stmt`'s subject, which the second
     /// pass refuses (`invalid_match_stmt`, "expected ':'", or
-    /// `invalid_named_expression`): its SyntaxError comes first.
+    /// `invalid_named_expression`), or is a type alias whose parameters it
+    /// refuses: its SyntaxError comes first.
     match_head: bool,
     /// The place past [`BASE`] of the statement being read: its
     /// expressions' depths count from it (a statement in a block lies

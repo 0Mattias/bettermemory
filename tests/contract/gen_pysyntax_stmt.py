@@ -25,7 +25,8 @@ accepted source ``all`` and ``top``, the names ``symbols._all_names`` and
 no shape holds (`_ids`), and ``shape``, the tree in preorder by class
 (`gen_pysyntax_expr._shape`). The port declines a line that opens a
 compound statement (`_compound`): ``want`` is ``D`` on such a row, where
-every line before it parses. A row with ``band`` true lies where the
+every line before it parses. A `type` statement is read (unit claims-5c2d,
+`gen_pysyntax_typeparams`). A row with ``band`` true lies where the
 port's estimate of the parser's depth does not decide: the port answers
 as the reference or declines.
 
@@ -76,12 +77,6 @@ from .gen_pysyntax_module import _compact
 REPRODUCES = "3.13.13"
 
 _COMPOUND = {"if", "while", "for", "with", "try", "def", "class", "async"}
-_KEYWORDS = {
-    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class",
-    "continue", "def", "del", "elif", "else", "except", "finally", "for", "from",
-    "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass",
-    "raise", "return", "try", "while", "with", "yield",
-}  # fmt: skip
 _OPS = set(tokenize.EXACT_TOKEN_TYPES.values())
 
 #: The singletons ``ast2obj`` converts without counting a level.
@@ -153,22 +148,10 @@ def _compound(toks: list[tuple[str, str]]) -> bool:
     return (typ, s) == ("NAME", "match") and toks[-1] == ("OP", ":")
 
 
-def _type_alias(toks: list[tuple[str, str]]) -> bool:
-    """The port's test for a type alias at a statement's first token."""
-    return (
-        toks[0] == ("NAME", "type")
-        and len(toks) > 2
-        and toks[1][0] == "NAME"
-        and toks[1][1] not in _KEYWORDS
-        and toks[2] in (("OP", "="), ("OP", "["))
-    )
-
-
 def _declined(translated: str) -> bool | None:
-    """True when the port declines a compound line or a type alias before
-    any statement it refuses, False when it refuses first, None when no
-    statement is one. A type alias may follow `;`: what precedes it on its
-    line must parse too."""
+    """True when the port declines a compound line before any statement it
+    refuses, False when it refuses first, None when no line is one. A type
+    alias is read since unit claims-5c2d."""
     try:
         toks = _c_tokens(translated)
     except _Unjudged:
@@ -176,34 +159,20 @@ def _declined(translated: str) -> bool | None:
     if toks is None:
         return None
     lines = translated.split("\n")
-
-    def before(row: int, col: int) -> bool:
-        return (
-            _parse("\n".join(lines[: row - 1]) + "\n" + lines[row - 1][:col])[0] == "ok"
-        )
-
     cur: list[tuple[str, str]] = []
-    starts: list[tuple[int, int, int]] = []
-    depth = 0
+    row = 0
     for t in toks:
         name = "OP" if t.type in _OPS else tokenize.tok_name[t.type]
         if name in ("NEWLINE", "ENDMARKER"):
             if cur and _compound(cur):
-                return before(starts[0][1], 0)
-            for at, row, col in starts:
-                if _type_alias(cur[at:]):
-                    return before(row, col)
-            cur, starts, depth = [], [], 0
+                return _parse("\n".join(lines[: row - 1]) + "\n")[0] == "ok"
+            cur = []
         elif name in ("INDENT", "DEDENT"):
             if not cur:
                 return None
         elif name not in ("NL", "COMMENT"):
-            if not cur or (cur[-1] == ("OP", ";") and depth == 0):
-                starts.append((len(cur), *t.start))
-            if name == "OP" and t.string in ("(", "[", "{"):
-                depth += 1
-            elif name == "OP" and t.string in (")", "]", "}"):
-                depth -= 1
+            if not cur:
+                row = t.start[0]
             cur.append((name, t.string))
     return None
 

@@ -167,7 +167,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_nullable` | `builder_schema.jsonl` |
 | `claims`, `claim_drift` | units 1 to 3 of `claims.py`: `Claim.render`, `control_character`, `lone_surrogate`, `_IDENT_RE`, `claim_reason_is_indeterminate`, `path_key`, `_component_forms`, `spellings_capped`, `stored_spellings`, `claim_paths`, `_binding_token` (`_DEF_RE`, `_ASSIGN_RE`), `hunk_lines` (`_HUNK_RE`), `_MARK_HASH_RE`, `_header_path`, `_patch_header_path`; `parse_claim`, `parse_claims`, `load_claims`, `claim_is_addressable`, `governed_claim_paths`, `_rhs_repr`, `string_fragment`, `anchors_from_value` (`claims::literal`); `claim_drift`: `_Headers`, `build_binding_index`, `claim_level_drift`, the trait `LiteralLines` for the literal helpers | `claims.jsonl`, `claims_unicode.jsonl`, `claims_python.jsonl`, `claims_literal.jsonl`, `claim_drift.jsonl`, `claim_drift_unicode.jsonl`, `claim_drift_python.jsonl` |
 | `symbols` | unit symcheck of `symbols.py`: the bounds (`_MAX_*`, `_FILE_SUFFIXES`), `SymbolCitation`, `SymbolDriftReport` (`missing`, `__bool__`, `to_dict`), `check_symbol_citations` over citations already parsed, `_tier`, `_live_root`, `_resolve_module`, `_module_bindings`; `ast.parse` and the name walks are a trait (`ModuleNames`) | `symbols.jsonl`, `symbols_platform.jsonl` |
-| `pysyntax` | unit pylex: the eval-mode tokenizer `ast.literal_eval` meets (`lex::literal_tokens`, `lex::lex`): CPython 3.13.13's lines, names, numbers (with `int`'s 4,300-digit limit), string prefixes and escapes, brackets to 200; `\N{...}` and names past ASCII read since unit claims-6 (`verify_identifier` over the raw run, the parser's NFKC in `literal`). Unit pylit: `ast.literal_eval` over those tokens into a `Literal` and `claims._canonical_repr` (`literal::literal_eval`, `literal::canonical_repr`). Unit pymodlex: the module-mode tokenizer `ast.parse` meets (`module_lex::module_tokens`): logical lines, INDENT and DEDENT, the tab consistency check, the 100-level limit, NUL. Unit pyfstring (claims-5b, first part): its f-string modes (`fstring_lex`): FSTRING_START, FSTRING_MIDDLE and FSTRING_END, the tokens of each field, format specifications, nested f-strings to 149, the decode of literal parts. Unit pyexpr (claims-5b2): the expression grammar `ast.parse` reads over those tokens (`module_expr::parse_expression_module`, `Parser`): acceptance with the first pass's actions, the parser's stack limit and `ast2obj`'s depth, the node arena with the names `symbols._all_names` reads; statements declined. Unit pystmt (claims-5c1): the simple statements (`module_expr::parse_module`, `module_expr::stmt`): assignments, annotations and augmented assignments with their targets in Store context, `del` in Del, `return`, `raise`, `assert`, `yield`, `pass`, `break`, `continue`, `global`, `nonlocal`, `import` and `from` (`_PyPegen_checked_future_import`'s flag), each slot's stack offset, an annotated target read as `assignment`'s group commits, what the second pass reads past a refused target read for its ValueError, a `match` line's subject read first; compound statements and `type` declined. Unit pyblock (claims-5c2a): blocks and the compound statements (`module_expr::parse_module_blocks`, `module_expr::compound`): `if`, `elif`, `else`, `while`, `for`, `with`, `async for` and `async with`, INDENT and DEDENT to 99 levels with each level's and slot's stack offset, the IndentationError of a missing block, the forced `:` of `else`, the second pass counted from the deepest block, the parenthesised `with` tried first; `match` declined through `matching`. Unit claimsdefs (claims-5c2b): the definitions and `try` (`module_expr::definition`): `def` and `async def` with their parameters in `ast.arguments`' order, annotations, defaults and return annotation, `class` with its arguments read as a call's, decorators, and `try` with `except`, `except*`, `else` and `finally`, each slot's stack offset, the forced `:` of `try` and `finally`, each compound statement ending at its block's last token; type parameters declined. Unit pymatch (claims-5c2c): the `match` statement and its patterns (`module_expr::matching`): the subject and its walrus targets, the block of `case` heads, guards, every pattern form with the names it captures, the Attribute names of value, key and class patterns, each slot's stack offset, a pattern's span from the bracket before it; type parameters and `type` declined | `pysyntax.jsonl`, `pysyntax_python.jsonl`, `pysyntax_literal.jsonl`, `pysyntax_literal_python.jsonl`, `pysyntax_module.jsonl`, `pysyntax_fstring.jsonl`, `pysyntax_expr.jsonl`, `pysyntax_expr_posix.jsonl`, `pysyntax_stmt.jsonl`, `pysyntax_stmt_posix.jsonl`, `pysyntax_compound.jsonl`, `pysyntax_compound_posix.jsonl`, `pysyntax_definition.jsonl`, `pysyntax_match.jsonl` |
+| `pysyntax` | unit pylex: the eval-mode tokenizer `ast.literal_eval` meets (`lex::literal_tokens`, `lex::lex`): CPython 3.13.13's lines, names, numbers (with `int`'s 4,300-digit limit), string prefixes and escapes, brackets to 200; `\N{...}` and names past ASCII read since unit claims-6 (`verify_identifier` over the raw run, the parser's NFKC in `literal`). Unit pylit: `ast.literal_eval` over those tokens into a `Literal` and `claims._canonical_repr` (`literal::literal_eval`, `literal::canonical_repr`). Unit pymodlex: the module-mode tokenizer `ast.parse` meets (`module_lex::module_tokens`): logical lines, INDENT and DEDENT, the tab consistency check, the 100-level limit, NUL. Unit pyfstring (claims-5b, first part): its f-string modes (`fstring_lex`): FSTRING_START, FSTRING_MIDDLE and FSTRING_END, the tokens of each field, format specifications, nested f-strings to 149, the decode of literal parts. Unit pyexpr (claims-5b2): the expression grammar `ast.parse` reads over those tokens (`module_expr::parse_expression_module`, `Parser`): acceptance with the first pass's actions, the parser's stack limit and `ast2obj`'s depth, the node arena with the names `symbols._all_names` reads; statements declined. Unit pystmt (claims-5c1): the simple statements (`module_expr::parse_module`, `module_expr::stmt`): assignments, annotations and augmented assignments with their targets in Store context, `del` in Del, `return`, `raise`, `assert`, `yield`, `pass`, `break`, `continue`, `global`, `nonlocal`, `import` and `from` (`_PyPegen_checked_future_import`'s flag), each slot's stack offset, an annotated target read as `assignment`'s group commits, what the second pass reads past a refused target read for its ValueError, a `match` line's subject read first; compound statements and `type` declined. Unit pyblock (claims-5c2a): blocks and the compound statements (`module_expr::parse_module_blocks`, `module_expr::compound`): `if`, `elif`, `else`, `while`, `for`, `with`, `async for` and `async with`, INDENT and DEDENT to 99 levels with each level's and slot's stack offset, the IndentationError of a missing block, the forced `:` of `else`, the second pass counted from the deepest block, the parenthesised `with` tried first; `match` declined through `matching`. Unit claimsdefs (claims-5c2b): the definitions and `try` (`module_expr::definition`): `def` and `async def` with their parameters in `ast.arguments`' order, annotations, defaults and return annotation, `class` with its arguments read as a call's, decorators, and `try` with `except`, `except*`, `else` and `finally`, each slot's stack offset, the forced `:` of `try` and `finally`, each compound statement ending at its block's last token; type parameters declined. Unit pymatch (claims-5c2c): the `match` statement and its patterns (`module_expr::matching`): the subject and its walrus targets, the block of `case` heads, guards, every pattern form with the names it captures, the Attribute names of value, key and class patterns, each slot's stack offset, a pattern's span from the bracket before it. Unit pytypes (claims-5c2d): type parameter lists and the `type` statement (`module_expr::typeparams`): TypeVar, ParamSpec and TypeVarTuple with bounds and defaults after a definition's, a class's or an alias's name, the alias's name in Store context, the bound on `*Ts` or `**P` refused by the first pass, the second pass's reading of an alias's list as a subscript, each slot's stack offset | `pysyntax.jsonl`, `pysyntax_python.jsonl`, `pysyntax_literal.jsonl`, `pysyntax_literal_python.jsonl`, `pysyntax_module.jsonl`, `pysyntax_fstring.jsonl`, `pysyntax_expr.jsonl`, `pysyntax_expr_posix.jsonl`, `pysyntax_stmt.jsonl`, `pysyntax_stmt_posix.jsonl`, `pysyntax_compound.jsonl`, `pysyntax_compound_posix.jsonl`, `pysyntax_definition.jsonl`, `pysyntax_match.jsonl`, `pysyntax_typeparams.jsonl` |
 | `store::mint` | the text of a record id as `models.generate_ulid` mints it from its milliseconds and ten random bytes, `int(time.time() * 1000)` and its 48-bit mask, `is_valid_ulid` and the milliseconds `review.ulid_time` reads | `ulid.jsonl` |
 | `store::restore_lock` | the reader's side (`reading`) and the writing open's admission: `_take`, `_file_key`, `_Target`, `_read_marker`, `read_marker`, `describe`, `RestoreLockedError` (running, unfinished and replaced wordings), `restore_state`, `_identity`, `_refuse_restored`, `_RecordCheck`, `_record_admission`, `admit`; on Windows `_open_store_handle`, `_behind_handle` (compiled there, untested); a restore's hold: `_HELD`, `_this_thread_holds`, `RestoreLock` (`mark`, `release`), `held_here`, `acquire`, `probe`, `_holder`, `unlock`, `state_finding` | `store_restore_lock.json`, `store_restore_lock_hold.json`, `store_restore_lock_hold_python.json`, `store_restore_lock_python.json` (POSIX only) |
 | `store::returned` | `store_returned.py`'s backfill half on the writable store: `missing_links`, `returned_rows`, `backfill`, `ensure_backfilled` (`has_key` given, its log lines returned); `Store._put_relinked` as `store::writers::put_relinked`; the `returned_put` row a backfill appends (`Transaction::mutate_returned_put`) | `store_returned.jsonl`, `store_returned_posix.jsonl` (POSIX only) |
@@ -30814,8 +30814,8 @@ none edits another's.
 | --- | --- | --- | --- |
 | `lex` | the eval-mode tokenizer (`Parser/lexer/lexer.c`'s `tok_get_normal_mode`), the newline translation of `_PyTokenizer_FromString`, the string decoders (`_PyUnicode_DecodeUnicodeEscapeInternal`, `_PyBytes_DecodeEscape`) and the number readers (`parsenumber`, `int`'s 4,300-digit limit) | nothing | built (unit pylex) |
 | `literal` | the eval-mode parser over `lex`'s tokens, `literal_eval`'s evaluation and `claims._canonical_repr` | nothing | built (unit pylit) |
-| `module_lex`, `fstring_lex` | the module-mode tokenizer for `ast.parse` at 672 (unit 5a) and its f-string modes (5b, first part); type parameters (5c2d) and the top-level binding read (5d) follow | nothing | 5a built (unit pymodlex), 5b first part built (unit pyfstring) |
-| `module_expr` | the expression grammar of `ast.parse` over those tokens (5b2): acceptance, the first pass's actions, the parser's stack limit, `ast2obj`'s depth, and the tree with the names `symbols._all_names` reads; its child `stmt`, the simple statements (5c1): assignments, the keyword statements and imports, with Store and Del targets; its child `compound`, blocks and `if`, `while`, `for` and `with` with their async forms (5c2a); its child `definition`, `def`, `async def`, `class`, decorators and `try` (5c2b); its child `matching`, `match` and its patterns (5c2c) | the C recursion limit of the host's CPython build (a `cfg` constant) | built (units pyexpr, pystmt, pyblock, claimsdefs and pymatch); type parameters and the `type` statement declined |
+| `module_lex`, `fstring_lex` | the module-mode tokenizer for `ast.parse` at 672 (unit 5a) and its f-string modes (5b, first part); the top-level binding read (5d) follows | nothing | 5a built (unit pymodlex), 5b first part built (unit pyfstring) |
+| `module_expr` | the expression grammar of `ast.parse` over those tokens (5b2): acceptance, the first pass's actions, the parser's stack limit, `ast2obj`'s depth, and the tree with the names `symbols._all_names` reads; its child `stmt`, the simple statements (5c1): assignments, the keyword statements and imports, with Store and Del targets; its child `compound`, blocks and `if`, `while`, `for` and `with` with their async forms (5c2a); its child `definition`, `def`, `async def`, `class`, decorators and `try` (5c2b); its child `matching`, `match` and its patterns (5c2c); its child `typeparams`, type parameter lists and the `type` statement (5c2d) | the C recursion limit of the host's CPython build (a `cfg` constant) | built (units pyexpr, pystmt, pyblock, claimsdefs, pymatch and pytypes) |
 | the XID tables | whether a name past ASCII is an identifier (`verify_identifier`) | Unicode tables (`unicode::xid`) | built (unit claims-6) |
 | `\N{...}` | the Unicode name table (`getcode`) | Unicode tables (`unicode::names`) | built (unit claims-6) |
 
@@ -31640,10 +31640,12 @@ every rule was read from the interpreter and is held by
   places future imports.
 - Declined (`statement`, unit 5c2): a line opening with `if`, `while`,
   `for`, `with`, `try`, `def`, `class`, `async` or `@`, a line opening
-  with the soft keyword `match` (its raw text) and ending in `:`, and a
-  statement (after `;` too) opening with `type`, a name and `=` or `[`.
-  `match`, `type` and `case` are names elsewhere; `case x:` at module
-  level is read and refused.
+  with the soft keyword `match` (its raw text) and ending in `:`. Since
+  unit 5c2d a statement (after `;` too) opening with `type`, a name and
+  `=` or `[` is a type alias (`typeparams.rs`, below), and `type` and a
+  constant's identifier with anything else after it is the first pass's
+  ValueError. `match`, `type` and `case` are names elsewhere; `case x:`
+  at module level is read and refused.
 - The stack. Each slot's place past `BASE`, read by bisection on a `-`
   chain at the interpreter, is exact and pinned by its boundary pair:
   an assignment's value 2, an augmented value 2, an annotation -1, the
@@ -31805,7 +31807,7 @@ every rule was read from the interpreter and is held by
   and a `match` line ending in `:` (`matching.rs`), declined
   (`statement`) through one call; any other
   `async` and a compound keyword after `;` or on a head's line are
-  `simple_stmts`' SyntaxError, and `type` keeps `stmt`'s decline (5c2d).
+  `simple_stmts`' SyntaxError; `type` opens an alias (5c2d).
 - `block` is `NEWLINE INDENT statements DEDENT` or `simple_stmts` on the
   head's line, where no `match_stmt` is tried (`if x: match(*a)` reads no
   subject, so its second pass refuses nothing). `if` and each `elif`
@@ -32116,7 +32118,8 @@ only the second pass reads it, and after a `match` line it refuses),
 lines and columns
 (CRLF and CR, tabs, continuations, a form feed, code points past ASCII,
 a `;` closing a block), type parameters and `match` and `type` inside
-definitions and `try` blocks (declined), five lines opening with `match` (three whose
+definitions and `try` blocks (declined until units 5c2c and 5c2d read
+them), five lines opening with `match` (three whose
 subject the second pass refuses) before eight missing blocks, unexpected
 indents and refused `try` clauses, each slot's first refused source
 (38), each class argument's first refused source (`band`, six), twelve
@@ -32135,7 +32138,7 @@ declined inside a `try` block is declined there, as the port reads it;
 `pysyntax_definition_kills` (`else` after a definition or a `with`, a
 `try` with no clause, mixed handlers, a default's order, the field
 order, a decorated definition's start, an alias and a keyword bound, type
-parameters declined, each slot's offset by one, a class argument near
+parameters read (declined until unit 5c2d), each slot's offset by one, a class argument near
 the stack and the top of its band, the bound inside a definition's parentheses, the forced
 colons, a bare generator in a class, a statement's end at a `;`) and
 `pysyntax_definition_robustness` (99 levels of nested definitions and
@@ -32308,7 +32311,7 @@ refuses, lines and columns (CRLF and CR, tabs, continuations, a form
 feed, a BOM, code points past ASCII), every pattern form with its near
 misses (each refused one a row of its own, the accepted ones six cases
 to a module), guards, type parameters and `type` inside a case
-(declined), and a sweep row pinning by count and SHA-256 the answers to
+(declined until unit 5c2d), and a sweep row pinning by count and SHA-256 the answers to
 4,000 modules drawn from `match` templates two levels deep, one in three
 with a token inserted, a character deleted or a line's indentation
 deepened or shallowed. `gen_pysyntax_stmt._ids` prints the pattern
@@ -32345,6 +32348,139 @@ Size: `matching.rs` is 557 lines of Rust source after `cargo fmt` (542
 more than its decline) and `compound.rs` grew by 6 (the dispatch of a
 `match` block's lines), 548 in all, within the 600 planned.
 
+### Type parameters and the `type` statement (`module_expr::typeparams`)
+
+`parse_module_blocks` and `parse_module` read type parameter lists and
+the `type` statement as `ast.parse(source)` of CPython 3.13.13 reads
+them (unit claims-5c2d), the rules `type_params`, `type_param_seq`,
+`type_param`, `type_param_bound`, `type_param_default`,
+`type_param_starred_default` and `type_alias`, with
+`invalid_type_params` and `type_param`'s alternatives that raise. A list
+follows a `def`'s, an `async def`'s or a `class`'s name
+(`definition.rs`) or an alias's name; `stmt`'s `simple` reads an alias
+where `type` and a NAME open a statement (after `;` too) and `=` or `[`
+follows. Outputs, at tier T3 here and T2 through unit 5d: whether a
+module parses or is refused, and the class; the names
+`symbols._all_names` and `_top_level_names` read (the alias's name is a
+`Name` in Store context and joins both where it is bound; a TypeVar's,
+ParamSpec's or TypeVarTuple's name is the node's identifier and no
+`Name`, so it joins neither); the shape and each type parameter's
+identifier and span. The first literal assignment `claim_drift` reads
+stays at tier T1 and unchanged: an alias is a `TypeAlias`, no `Assign`.
+
+- The nodes, in `ast`'s field order: a `FunctionDef`'s and an
+  `AsyncFunctionDef`'s type parameters after its return annotation, a
+  `ClassDef`'s after its decorators, a `TypeAlias`'s name, parameters
+  and value. A TypeVar holds its bound then its default, a ParamSpec its
+  default, a TypeVarTuple its default, a `Starred` (Load) where it opens
+  with `*`. Each spans from its first token to its last; an alias spans
+  from `type` to its value's end.
+- What the first pass refuses: an empty list (`invalid_type_params`), a
+  missing name, anything but `,` or `]` after a parameter, a starred
+  default on a TypeVar or a ParamSpec, and an alias with no `=` after
+  its name or list. A bound on `*Ts` or `**P` is refused by the first
+  pass itself once it has read the bound (an alternative of
+  `type_param` whose action raises), so no second pass follows: a
+  constant's identifier in that bound is the first pass's ValueError,
+  after a `match(x)` line too. Defaults in any order parse; only the
+  compiler refuses a parameter without one after one with one.
+- `type` is a soft keyword: with no NAME after it, or a NAME and
+  neither `=` nor `[`, the line is read as any other (`type = 1`,
+  `type(x)`, `type.x = 1`, `type[X] = 1`). A constant's identifier after
+  `type` is the first pass's ValueError whatever follows it, since
+  `type_alias` makes the NAME an identifier before it looks further.
+- The second pass. On a line `type X[...] = ...` the second pass's
+  `invalid_legacy_expression` reads `NAME star_expressions` from `type`,
+  so the list is read as a subscript's `slices` with the error rules,
+  element by element: a bare TypeVar, one with a bound alone and a bare
+  TypeVarTuple are read on; `T = d` with `d` opening a `bitwise_or` (not
+  `not` or `lambda`) is `invalid_named_expression`'s SyntaxError and
+  `*Ts = d` with `d` not starred `invalid_starred_expression`'s;
+  anything else ends the reading. Where the list is refused so, the line
+  is marked as a refused `match` head is (`match_head`): when the first
+  pass refuses the module later, the class is SyntaxError before a later
+  IndentationError or ValueError. Where the alias's name is `print` or
+  `exec` and every parameter is a bare `T` or `*Ts`, the second pass's
+  `invalid_legacy_expression` at that name reads the list as a list
+  display and raises, so the line is marked the same way; with any other
+  list (`type print[**P] = 1`) it raises nothing there. A definition's or
+  a class's name is never read as an expression, so `def print[T]` and
+  `class print[T]` are no legacy statement (`stmt::legacy_before` skips
+  the NAME after `def` or `class`, and an alias's name before its `[`).
+- The stack. Each slot's place, read by bisection on a `-` chain at the
+  interpreter (`def f[T: ` and 5,965 `-` before `x](): pass` parses, one
+  more overflows): a first parameter's bound and default, and a
+  ParamSpec's default, 4 calls past the statement's place, each later
+  parameter's one further, a TypeVarTuple's plain default one further
+  than a TypeVar's, the operand of its starred default four nearer, and
+  an alias's value one call before a statement's own expression. No row
+  is a depth row (pysyntax's narrowed scope compares no stack limit);
+  `pysyntax_typeparams_kills::each_slot_lies_where_the_interpreter_puts_it`
+  pins each boundary pair.
+
+Where only the second pass reads a constant's identifier (a refused
+source on which the first pass meets none), the reference raises
+ValueError and the port SyntaxError, `stmt`'s stated difference; no row
+holds such a source. A differential over 80,000 modules drawn from a
+grammar of type parameters and aliases in every statement kind, part of
+them mutated, met no other difference, and none in parse or not, the
+names, the ids, the shape or the spans.
+
+Fixtures: `tests/contract/gen_pysyntax_typeparams.py` writes
+`pysyntax_typeparams.jsonl`, gated on the Python release (the header
+alone under another interpreter), with no tree a host converts
+differently, so it is not split by platform. A row holds what a
+`pysyntax_definition.jsonl` row holds, `marks` placing each type
+parameter with its identifier. The cases (276 and a sweep row): every
+form of list and alias with bounds, defaults and starred defaults, lists
+and aliases nested in classes, functions, every block, `try` and its
+clauses, `match` cases and under decorators, `type` as a plain name in
+33 places, 82 refused sources (empty lists, a bound on `*Ts` or `**P`,
+missing names, trailing tokens, aliases that are not, after `match(x)`
+and a legacy `print` line), a constant's identifier in each slot and
+names past ASCII, lines and columns (CRLF and CR, tabs, continuations,
+a form feed, code points past ASCII), and a sweep row pinning by count
+and SHA-256 the answers to 10,000 modules drawn from definition, class,
+alias, `if`, `try` and `match` templates three levels deep, one in three
+with a token inserted, a character deleted or a line's indentation
+deepened or shallowed. `gen_pysyntax_definition.py` and
+`gen_pysyntax_match.py` mark type parameters and answer their rows
+with type parameters and `type` (21 and 3 rows no longer declined);
+`gen_pysyntax_compound.py` no longer declines them (3 rows) and
+`gen_pysyntax_stmt.py` declines compound lines alone (6 rows answered);
+the four files' sweep digests are renewed, and
+`pysyntax_stmt_posix.jsonl` and `pysyntax_compound_posix.jsonl` are
+unchanged. `golden_pysyntax_definition`, `golden_pysyntax_match` and
+`golden_pysyntax_compound` expect no declined statement, and
+`golden_pysyntax_stmt` and `parse_module`'s rows in
+`golden_pysyntax_compound` at least 18 (the compound lines);
+`pysyntax_definition_kills`, `pysyntax_compound_kills` and
+`pysyntax_stmt_kills` expect type parameters and aliases read.
+`golden_pysyntax_typeparams` checks every row; `pysyntax_typeparams_kills`
+(a bound on `*Ts` or `**P` refused by the first pass, `type` a keyword
+only before a NAME and `=` or `[`, a parameter's name bound nowhere, the
+alias's name bound at the top, an empty list, defaults on every form in
+any order, the field order and spans, the alias's list read again as a
+subscript, a generic `print` or `exec` a legacy statement only as an
+alias whose list is a list display, a starred default opening with one
+`*` only, a bound on `*Ts` or `**P` past a line deep enough for the second
+pass to overflow still a SyntaxError, each slot's boundary pair) and
+`pysyntax_typeparams_robustness`
+(bounds and defaults 200 brackets deep in ten slots on a 64 KiB thread,
+a million operators in each, 100,000 type parameters in one list and
+10,000 aliases each within `timing::TENFOLD` (sixty) times the time of a
+tenth of it, token soups and every truncation of a generic module
+without a panic) hold the rest.
+
+This unit states no difference.
+
+No regular expression is involved.
+
+Size: `typeparams.rs` is 180 lines of Rust source after `cargo fmt`, and
+`stmt.rs`, `definition.rs`, `module_expr.rs` and `compound.rs` grew by
+16 lines net (the alias in `simple`, the list after a definition's
+name), 196 in all, within the 600 planned.
+
 ### Left for later units
 
 Unit 5d removes `LexError::NeedsIdentTable` and `NeedsNameTable`,
@@ -32352,9 +32488,8 @@ Unit 5d removes `LexError::NeedsIdentTable` and `NeedsNameTable`,
 branches of `module_lex` and `fstring_lex` that answer them: since unit
 claims-6 nothing produces them. For `module_lex`: the rest of the compound
 statements (units 5c2a, 5c2b and 5c2c read blocks, `if`, `while`, `for`,
-`with`, the definitions, `try` and `match`): 5c2d type
-parameters and the `type` statement, which `stmt`'s `simple` declines;
-and the reads of the parsed module (`parse_module_blocks`) by
+`with`, the definitions, `try` and `match`, and unit 5c2d type
+parameters and the `type` statement): the reads of the parsed module (`parse_module_blocks`) by
 `check_claim` and `symbols` (5d, which also decides what
 `Refused("stack")` becomes, since the reference raises MemoryError out
 of `check_claim`).
@@ -35258,8 +35393,9 @@ What the reference has and this build does not, by area:
   its literal reader, its drift index, its module tokenizer (unit
   5a) and that tokenizer's f-string modes (unit 5b, first part) (the
   declare-time oracle: 5c1, the blocks 5c2a, the definitions and `try`
-  5c2b and the statement grammar's `match` 5c2c being built in
-  `pysyntax::module_expr`, and the binding read 5d),
+  5c2b, the statement grammar's `match` 5c2c and type parameters with
+  the `type` statement 5c2d being built in `pysyntax::module_expr`, and
+  the binding read 5d),
   `verify_candidates.py` past the validation of one candidate, its
   three extraction patterns (`_BACKTICK_RE`, `_BARE_RE`,
   `_DOMAIN_ROUTE_RE`) and the candidate scan (`_normalize_for_compare`

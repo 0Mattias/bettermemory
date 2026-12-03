@@ -46,6 +46,7 @@ const STATEMENTS: &[&str] = &[
     "Pass",
     "Break",
     "Continue",
+    "TypeAlias",
 ];
 
 fn ident(v: &[u32]) -> String {
@@ -75,7 +76,15 @@ pub fn marks(t: &Tree, source: &[u32]) -> String {
         let node = &t.nodes[n as usize];
         let named = matches!(
             node.kind,
-            "FunctionDef" | "AsyncFunctionDef" | "ClassDef" | "ExceptHandler" | "arg" | "keyword"
+            "FunctionDef"
+                | "AsyncFunctionDef"
+                | "ClassDef"
+                | "ExceptHandler"
+                | "arg"
+                | "keyword"
+                | "TypeVar"
+                | "ParamSpec"
+                | "TypeVarTuple"
         );
         if named || STATEMENTS.contains(&node.kind) {
             let name = match (&node.name, named) {
@@ -383,7 +392,9 @@ fn pysyntax_definition_every_case() {
             accepted > 150 && refused > 300,
             "accepted {accepted}, refused {refused}"
         );
-        assert!(statements >= 12, "declined {statements}");
+        // Nothing is declined: type parameters and `type` statements are
+        // read since unit claims-5c2d.
+        assert_eq!(statements, 0, "declined {statements}");
         assert!(banded >= 20, "band {banded}");
     }
     ledger.finish(rows.len());

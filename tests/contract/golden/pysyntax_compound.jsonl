@@ -272,9 +272,9 @@
 {"all":["f"],"ids":"","parse":"ok","shape":"Module(If(Name(Load),FunctionDef(arguments,Pass,Name(Load))))","t":"if x:\n    @d\n    def f(): pass\n","top":["f"]}
 {"all":["f"],"ids":"","parse":"ok","shape":"Module(If(Name(Load),AsyncFunctionDef(arguments,Pass)))","t":"if x:\n    async def f(): pass\n","top":["f"]}
 {"all":[],"ids":"","parse":"ok","shape":"Module(If(Name(Load),Match(Name(Load),match_case(MatchValue(Constant),Pass))))","t":"if x:\n    match y:\n        case 1: pass\n","top":[]}
-{"parse":"ok","t":"if x:\n    type X = int\n","want":"D"}
-{"parse":"ok","t":"if x: type X = int","want":"D"}
-{"parse":"ok","t":"if x: y; type X = int","want":"D"}
+{"all":["X"],"ids":"","parse":"ok","shape":"Module(If(Name(Load),TypeAlias(Name(Store),Name(Load))))","t":"if x:\n    type X = int\n","top":["X"]}
+{"all":["X"],"ids":"","parse":"ok","shape":"Module(If(Name(Load),TypeAlias(Name(Store),Name(Load))))","t":"if x: type X = int","top":["X"]}
+{"all":["X"],"ids":"","parse":"ok","shape":"Module(If(Name(Load),Expr(Name(Load)),TypeAlias(Name(Store),Name(Load))))","t":"if x: y; type X = int","top":["X"]}
 {"parse":"SyntaxError","t":"if x: def f(): pass"}
 {"parse":"SyntaxError","t":"if x: class C: pass"}
 {"parse":"SyntaxError","t":"if x: match y:"}
@@ -880,4 +880,4 @@
 {"parse":"RecursionError","t":{"r":[["for x in x",1],["+x",10500],[": pass\n",1]]}}
 {"parse":"RecursionError","t":{"r":[["with x",1],["+x",10500],[": pass\n",1]]}}
 {"parse":"RecursionError","t":{"r":[["with a as b[x",1],["+x",10500],["]: pass\n",1]]}}
-{"count":20000,"sha256":"0edc5393577f41c70f08b3aa44b10f7a3d3595afbc52e71f8af24d399d235b83","sweep":"block_templates"}
+{"count":20000,"sha256":"5a740aa5f3d91ff286966146455f06b739e03482acbb9978d2d124b2a9589833","sweep":"block_templates"}

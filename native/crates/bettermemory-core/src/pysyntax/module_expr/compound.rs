@@ -103,10 +103,8 @@ impl Open {
 }
 
 /// `ast.parse(source)` of a module of statements in blocks: the tree (its
-/// `body` the module's statements), or why it is not read. Type
-/// parameters and `type` statements are declined (`statement`) where
-/// every statement before them parses. The 5c1 entry
-/// [`super::parse_module`] declines every compound statement.
+/// `body` the module's statements), or why it is not read. The 5c1
+/// entry [`super::parse_module`] declines every compound statement.
 pub fn parse_module_blocks(text: &[u32]) -> Res<Tree> {
     parse_with(text, |p| p.blocks(), STATEMENT_PASS)
 }

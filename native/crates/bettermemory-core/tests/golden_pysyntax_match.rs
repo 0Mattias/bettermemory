@@ -46,6 +46,7 @@ const MARKED: &[&str] = &[
     "Pass",
     "Break",
     "Continue",
+    "TypeAlias",
     "MatchValue",
     "MatchSingleton",
     "MatchSequence",
@@ -92,6 +93,9 @@ pub fn marks(t: &Tree, source: &[u32]) -> String {
                 | "keyword"
                 | "MatchAs"
                 | "MatchStar"
+                | "TypeVar"
+                | "ParamSpec"
+                | "TypeVarTuple"
         );
         if named || MARKED.contains(&node.kind) {
             let name = match (&node.name, named) {
@@ -306,7 +310,9 @@ fn pysyntax_match_every_case() {
             accepted > 80 && refused > 150,
             "accepted {accepted}, refused {refused}"
         );
-        assert!(statements >= 2, "declined {statements}");
+        // Nothing is declined: type parameters and `type` statements are
+        // read since unit claims-5c2d.
+        assert_eq!(statements, 0, "declined {statements}");
         assert_eq!(band_declined, 0, "a row declined");
     }
     ledger.finish(rows.len());
