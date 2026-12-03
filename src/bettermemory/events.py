@@ -34,8 +34,9 @@ need to reset the store, rotate or delete the whole file rather than editing.
 
 Privacy note: search queries are NOT recorded verbatim by default (since
 2.6.8). `query` / `probe_query` are redacted to `{hash, preview, len}` with a
-defense-in-depth strip of known secret shapes (Anthropic / OpenAI / GitHub /
-AWS tokens) before the line is written. The log is created 0o600 and lives in
+defense-in-depth strip of known secret shapes (every shape the write gate's
+credential detectors know, plus five legacy token patterns) before the line
+is written. The log is created 0o600 and lives in
 the same per-user directory as the memories themselves, which already contain
 user data — so it crosses no new trust boundary. Set `[telemetry]
 log_queries_verbatim = true` in `config.toml` to restore the legacy verbatim
@@ -60,6 +61,7 @@ from typing import Any, Iterable, Iterator
 
 from . import identity
 from ._fsutil import flock_excl, fsync_dir, fsync_file, replace_atomic
+from .credentials import secret_spans
 from .time_utils import parse_event_ts
 
 log = logging.getLogger("bettermemory.events")
@@ -104,6 +106,17 @@ _QUERY_HASH_PREFIX = 16
 # a shared bug report). Patterns are applied BEFORE the 32-char
 # truncation so the truncation never captures a partial secret.
 #
+# These five run first and keep their markers, so a query they strip
+# reads in the log exactly as it read before the second pass existed.
+# The second pass is the write gate's own detector list
+# (`credentials.secret_spans`), which covers what these five never knew
+# (`gho_`/`ghs_` tokens, `sk-proj-` keys, Stripe, Slack, Google, the
+# `password=…` assignment and the rest) and every shape it learns
+# later: the preview and the gate read one list. The five stay because
+# they are wider than the detectors in places a redaction can afford to
+# be (an all-lowercase `sk-` body, a masked `AKIA` run), and because
+# their markers are already in existing logs.
+#
 # Order matters: the more-specific Anthropic key pattern runs before
 # the generic `sk-` pattern so `sk-ant-…` is labelled correctly rather
 # than caught as a generic OpenAI key.
@@ -116,6 +129,12 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
+#: The marker the second pass splices in for a span the five patterns
+#: above left: the detector's own kind (`credentials.secret_spans`), in
+#: the five patterns' spelling.
+_DETECTOR_MARKER = "[REDACTED:{kind}]"
+
+
 def _strip_known_secrets(text: str) -> str:
     """Replace known secret token shapes with redaction markers.
 
@@ -124,10 +143,34 @@ def _strip_known_secrets(text: str) -> str:
     secret-stripped text so a repeated query with the same secret
     still correlates, but the secret bytes don't feed into the hash
     input either.
+
+    Two passes: the five legacy patterns with their markers, then every
+    span the write gate's detectors still see in what is left (see the
+    comment on `_SECRET_PATTERNS`). The second pass reads the first's
+    output, so a marker is never cut by a later splice, and a text in
+    which neither pass finds a shape comes back as the same string: its
+    hash, preview and length are what they were before the second pass
+    existed. A legacy marker alone does not read as a secret to the
+    second pass: the markers carry no digit, which the generic
+    assignment rule needs, and no vendor prefix.
+
+    The second pass joins the pieces once rather than splicing each span
+    into a fresh copy of the text: a query is as long as the transport
+    lets it be, and a copy per span would make a long query of tokens
+    cost time quadratic in its length.
     """
     for pattern, replacement in _SECRET_PATTERNS:
         text = pattern.sub(replacement, text)
-    return text
+    spans = secret_spans(text)
+    if not spans:
+        return text
+    pieces: list[str] = []
+    cursor = 0
+    for start, end, kind in spans:
+        pieces += (text[cursor:start], _DETECTOR_MARKER.format(kind=kind))
+        cursor = end
+    pieces.append(text[cursor:])
+    return "".join(pieces)
 
 
 # Plain-JSONL holding name used during rotation. The active log is
@@ -299,12 +342,12 @@ def redact_query(text: str) -> dict[str, Any]:
     rather than the full secret). The full text is not recoverable
     from the event log.
 
-    Known token shapes (Anthropic / OpenAI / GitHub / AWS) are
-    stripped to opaque markers BEFORE the 32-char preview is taken,
-    so the preview never carries a partial high-entropy secret. The
-    pre-strip text length is retained as ``len`` so downstream
-    triage can still see "this query was 87 chars" without seeing
-    what those chars were.
+    Known token shapes (every shape the write gate's credential
+    detectors know, plus the five legacy patterns) are stripped to
+    opaque markers BEFORE the 32-char preview is taken, so the preview
+    never carries a partial high-entropy secret. The pre-strip text
+    length is retained as ``len`` so downstream triage can still see
+    "this query was 87 chars" without seeing what those chars were.
     """
     original_len = len(text)
     stripped = _strip_known_secrets(text)
