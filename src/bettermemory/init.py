@@ -46,7 +46,7 @@ from typing import Any, Callable
 
 import yaml
 
-from . import _fsutil
+from . import _fsutil, claude_paths
 from .identity import ENV_CLIENT
 from .prompts import SYSTEM_PROMPT_ADDENDUM
 
@@ -84,16 +84,17 @@ class ClientPaths:
 
 
 def _claude_code_paths() -> ClientPaths:
-    # Claude Code reads `~/.claude.json` for user-scope MCP servers, and
-    # `./.mcp.json` (project root) for project-scope. We default to user
-    # scope on auto-patch — most strangers want "this works everywhere",
-    # not "this works in one repo".
+    # Claude Code reads its global config for user-scope MCP servers
+    # (`~/.claude.json`, or `$CLAUDE_CONFIG_DIR/.claude.json` when that is
+    # set: `claude_paths`), and `./.mcp.json` (project root) for
+    # project-scope. We default to user scope on auto-patch — most
+    # strangers want "this works everywhere", not "this works in one repo".
     return ClientPaths(
         name="claude-code",
         description="Claude Code CLI",
         paths=(
-            Path.home() / ".claude.json",
-            Path.cwd() / ".mcp.json",
+            claude_paths.global_config_path(),
+            claude_paths.project_mcp_path(Path.cwd()),
         ),
     )
 

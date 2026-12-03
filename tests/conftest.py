@@ -139,3 +139,17 @@ def event_log(tmp_path: Path) -> EventLog:
     ``tests/_event_helpers.py`` for the full rationale.
     """
     return EventLog(root=tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def no_claude_config_dir(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test inherits the CLAUDE_CONFIG_DIR of the shell running the
+    suite: init and doctor resolve Claude Code's files through it
+    (`claude_paths`), so a test that fakes only the home directory would
+    otherwise read, or patch, the developer's real Claude Code config. A
+    test of the variable sets it explicitly. The same holds for
+    CLAUDE_CODE_CUSTOM_OAUTH_URL, which renames the global config."""
+    from bettermemory.claude_paths import CLAUDE_CONFIG_DIR_ENV, CUSTOM_OAUTH_URL_ENV
+
+    monkeypatch.delenv(CLAUDE_CONFIG_DIR_ENV, raising=False)
+    monkeypatch.delenv(CUSTOM_OAUTH_URL_ENV, raising=False)
