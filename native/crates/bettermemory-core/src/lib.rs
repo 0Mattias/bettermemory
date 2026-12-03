@@ -461,6 +461,10 @@
 //! - [`response_write`]: `ResponseBuilder`'s write and review shapes
 //!   (`committed`, `review`, `roster`, the similar and transient rows, the
 //!   origin and actor dicts);
+//! - [`response_counts`]: the commit-drift stamps of a search's hits
+//!   (`apply_commit_drift_unread`, `apply_commit_drift_unchecked`,
+//!   `_stamp_hit_drift`, `count_hits` in `for_resume`'s order, and
+//!   `attach_commit_drift_counts` over the commit legs);
 //! - [`response_history`]: the location, key eligibility and whole-history reads of a drift pass;
 //! - [`response_drift`]: a drift pass's row keys, lookup and publication
 //!   (`_DriftKey`, the process's per-hit memo, `lookup`, `_key`,
@@ -668,6 +672,7 @@ pub mod recall_settle;
 pub mod recall_state;
 pub mod records;
 pub mod repository_history;
+pub mod response_counts;
 pub mod response_drift;
 pub mod response_history;
 pub mod response_links;

@@ -76,6 +76,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `verify_basis`, `verify::status` | `verify_basis.py` whole (`unread_recommendation`, `dates_since`, `date_count_uncertainty`, `_count_since_verify` over the `AnchorWalk` trait) and `verify.py`'s status leaves (`CommitDriftStatus`, `_drift_recommendation`, `_claim_drift_recommendation`, `ResolvedCommitDrift`, `_index_paths`, `_unreadable`, `_gated_claims`, `commit_drift_status`, `staleness_verdict_from_report`), and the claim-level narrowing (`_weak_tier_evaluation`, `_claim_legs`, `_resolve_reachable`, `_resolve_with_claims`, `resolve_commit_drift` over the `DriftGit` and `Spelling` traits, and `LiteralReader`, the `LiteralLines` of the built literal reader), the claim anchors (`commit_drift_anchor_paths`, `_anchor_paths`, `_attested_anchor`, `_RELATIVE_CITATION_RE` on the engine) and the count (`resolve_commit_drift_count`, `_quiescent_drift_applicable`, `_anchor_specs`, `applicable_unread`, `compute_commit_drift`, `_narrow_commit_drift` over the `CountGit` trait) | `verify_basis.jsonl`, `verify_weak.jsonl`, `verify_count.jsonl` |
 | `hook` | `hook.py`, unit hook-1a: `_read_payload`, `_payload_text`, `_pending_retrievals`, `_emit_hook_attributions` (the store, the recorder, the session join and the clock as arguments), `_ATTRIBUTION_LOOKBACK_SECONDS`, `_STDIN_PAYLOAD_CAP_BYTES` | `hook_leaf.jsonl` |
 | `response_render` | `_response.py`'s `ResponseBuilder.render_hit`, `render_show`, `_SHOW_DEFAULTS`, `_NATIVE_SEP`, `_slashed`, `_path_states`, `_compact_origin`, `_grouped_links` | `response_render.jsonl` |
+| `response_counts` | `_response.py`'s `ResponseBuilder.apply_commit_drift_unread`, `apply_commit_drift_unchecked`, `attach_commit_drift_counts` and `_stamp_hit_drift`, and `_response_commit_counts.count_hits` (unit response-9), over the trait `HitLegs`, which `SearchLegs` implements over `commit_legs::CommitLegs` | `response_counts.jsonl` |
 | `response_reason`, `response_trust` | `_response.py`'s `check_reason` (`_named`, `_REASON_PATHS`, `_rejection_note`), `_UNTRUSTED_PROVENANCE`, `_untrusted`, `verdict_and_reason`, `_row_reason`, `_claim_at_index`, `TRUST_UNAVAILABLE_RECOMMENDATION`, `ResponseBuilder.attach_provenance`, `apply_trust_unavailable`, `apply_trust`; `verdict.py`'s `_OBJECTED` and `with_objection` | `response_reason.jsonl` |
 | `verdict` | `verdict.py`'s `MemoryVerdict`, `UnresolvedVerdict`, `resolve_verdicts`, `memoised_verdicts`, `memory_verdict`, `_open_legs`, `_verdict` (the commit legs a trait, the path drift read and `unchecked_verdict` closures) | `verdict.jsonl` |
 | `search` | `search.search` over records in memory: the keyword scorer, BM25 and its corpus statistics, the fusion, the rescue-expansion leg, the conversational lane, the trim, each hit's score, relevance and match terms; `_query_biased_snippet` with its memos (`snippet`), `_memory_tokens`, `seed_memory_tokens` and their LRU (`token_cache`), `top_hit_leads_runner_up`; unit search-1b (`hit`): `_build_hit`, `_claim_anchors`; units search-2a and search-2b (`outer`): `search` and `rank` around the ranker, `_filter_candidates`, `candidate_admitted`, `_browse_hits`, `_ranked_hits`, `_query_tokens`, the leg sets, `_record_matched_legs`, `_matched_leg` | `search.jsonl`, `search_ranker.jsonl`, `search_snippet.jsonl`, `search_snippet_unicode.jsonl`, `search_hit.jsonl`, `search_outer.jsonl` |
@@ -2741,9 +2742,10 @@ read, the one anchoring shared with the verdict's reads, and one
 admission handle, whose clones share their state, given to both the
 legs and `DriftPasses` (the legs' `prime` reaches only their own; the
 same holds for response-9's wiring). `memory_search`'s
-counts (response-9: `_stamp_hit_drift` and `attach_commit_drift_counts`
-over these legs, `read_root` through `for_resume`, and the walk closure
-bound to `origin_reach::walk`), and health's use of
+counts over these legs (`_stamp_hit_drift`, `attach_commit_drift_counts`,
+`read_root` through `for_resume`) are built in `response_counts`; the
+search handler's call of them (h_search) and the walk closure bound to
+`origin_reach::walk` are not, nor is health's use of
 `names_a_repository` and `counted_at_caller` (health-1). Under the
 Windows flavour a record citing a path declines, as the anchors compare
 through `ntpath` (ENG-124).
@@ -3049,10 +3051,8 @@ No regular expression is matched here: the anchors come from
 
 ### Left for later units
 
-`_stamp_hit_drift` and `ResponseBuilder.attach_commit_drift_counts`
-(response-9), binding the pass's walk closure to
-`origin.commits_since_anchor` (built by origin-3b in
-`origin_reach::walk`), and the search and show wiring.
+Binding the pass's walk closure to `origin.commits_since_anchor` (built
+by origin-3b in `origin_reach::walk`), and the search and show wiring.
 
 ## The commit-drift bases and the status leaves of `verify.py` (`verify_basis.py`, `verify::status`)
 
@@ -3416,9 +3416,135 @@ None, rows or raising, and a sweep of 129,600 `check_reason` argument sets
 pinned as a count and SHA-256. Rust: `golden_response_reason.rs`,
 `response_reason_kills.rs`, `response_reason_robustness.rs`.
 
-Left for later units: `apply_commit_drift_unread` and
-`apply_commit_drift_unchecked` (the drift unit), `_SHOW_DEFAULTS` and the
-rest of `ResponseBuilder`.
+Left for later units: `_SHOW_DEFAULTS` and the rest of `ResponseBuilder`
+(`apply_commit_drift_unread` and `apply_commit_drift_unchecked` are
+`response_counts`').
+
+## The commit-drift stamps of a search (`_response.py`, `_response_commit_counts.py`)
+
+`src/response_counts.rs` (unit response-9) reproduces the fields
+`memory_search` adds to each hit from its commit leg:
+`ResponseBuilder.apply_commit_drift_unread` and
+`apply_commit_drift_unchecked`, `attach_commit_drift_counts` and
+`_stamp_hit_drift` (`_response.py`), and `count_hits`
+(`_response_commit_counts.py`). The legs themselves are
+`commit_legs::CommitLegs` (unit commit_legs-1); the search handler's call
+is h_search's.
+
+| function | reference lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `apply_commit_drift_unread` | `_response` 1384-1401 | nothing | built |
+| `apply_commit_drift_unchecked` | `_response` 1403-1423 | nothing | built |
+| `attach_commit_drift_counts` | `_response` 1459-1605 | the commit legs, as the trait `HitLegs` | built |
+| `_stamp_hit_drift` | `_response` 2343-2399 | nothing | built |
+| `count_hits` | `_response_commit_counts` 15-55 | the legs, and the read budget's owner through `HitLegs::owner` | built |
+
+Outputs and their tiers:
+
+- T2 (`memory_search`'s answer, which the model reads): `claim_drift`,
+  `commit_drift_count`, `commit_drift_basis`, `commit_drift_unread`,
+  `commit_drift_unchecked`, `staleness_verdict` and
+  `verification.recommendation` on each hit, with the place each key takes
+  in the row. The recommendations are `verify_basis`'s and `commit_legs`'
+  texts, reused, not restated.
+- T3: the order the hits are read in (`for_resume`'s rotation), which
+  changes no answer, and which calls reach the legs (`prime`, `read_root`,
+  `lookup`, `store`).
+- T1: none.
+
+Decisions:
+
+- A row is a `dict`'s pairs (`response_trust::Row`). An assignment
+  replaces the value of a key the row holds, in its place, or appends the
+  key, so the keys stand in the order the reference sets them. The
+  appliers' guard reads `row.get("verification")` as a dict whose
+  `status` is not the text `remote`, on a row whose `trust_unavailable`
+  is falsy by Python's truthiness.
+- `apply_commit_drift_unchecked` reads `row["staleness_verdict"]` after
+  setting the flag, so a row without one answers `KeyError` with the flag
+  set; `unchecked_verdict` compares with `==`, so only the text `fresh`
+  moves and any other value stands as it is. A why outside the four
+  answers `KeyError` after the verdict is set, as the dict lookup does.
+- `_stamp_hit_drift` sets `claim_drift` (only where `claims_checked` is
+  not zero, negative counts included), `commit_drift_count` and
+  `commit_drift_basis` before it reads `row["verification"]["status"]`,
+  so a row without them answers `KeyError` (`TypeError` where
+  `verification` is not a dict) with those three keys set. The verdict
+  is `verdict_from_signals` over the hit's own lists
+  (`path_drift_claim_anchored_missing_paths`,
+  `path_drift_missing_paths`, `path_drift_present_but_attested_absent`),
+  never the dict's `path_drift` block. A status that is not a `str`
+  matches nothing, as `==` and `in` read it, except that an unhashable
+  one raises `TypeError` where the ladder asks the frozenset of raise
+  statuses (an anchored or attested miss, or a count above zero).
+- The legs are the trait `HitLegs` (`active`, `prime`, `read_root`,
+  `lookup` with `resolve` true and the answered flag dropped, `store`,
+  and `owner`, the read budget's owner `for_resume` reads). `SearchLegs`
+  implements it over `commit_legs::CommitLegs` with the passes and the
+  `git_read_budget::Scope` of the call; `SearchLegs::open` builds the legs
+  as the reference does, not eager. It calls the legs' own methods, which
+  answer `Result`, so an error escapes at the call that raised it, as the
+  reference's raise does, and no later call reaches the legs; `Bound` and
+  its kept error (`take_error`) are the verdict's and are not used here.
+  The admission handed to `SearchLegs::open` and to the passes is one
+  handle whose clones share their state, as `CommitLegs::new` asks.
+- `attach_commit_drift_counts` takes the legs through a factory: an error
+  opening them, from `count_hits`, or from `store` comes back as
+  `CountError::Legs`; a row's `KeyError` or `TypeError` as
+  `CountError::Row`, before the store, as the reference raises out of the
+  loop.
+- `count_hits` keys the records by id, the last of a repeated id kept, as
+  the dict comprehension keeps it; pairs the rows with the hits up to the
+  shorter, as `zip` does; and asks `read_root` only where `for_resume`
+  does (a resume point is set on the owner), for each pending hit in
+  order, stopping at the first error. The rows keep their order.
+- `prime` takes the hits' ids as text (`String`), as
+  `admission::DriftScope::prime` and `VerdictMemory::id` hold them. A
+  store's ids are ULIDs, which pydantic checks on every row, so no hit
+  carries a lone surrogate; one that did would be primed with U+FFFD in
+  its place where the reference primes its own id, and would match no
+  record either way. Passing the id unchanged needs those two shared
+  types to hold code points, a crate-wide change outside this unit.
+- Each stamp reads and writes the row through `response_trust::get` and
+  `set`, which scan the row's pairs, so a stamp costs time in the number
+  of the row's keys where the reference's `dict` answers at once. A hit's
+  row holds about twenty keys; a row of 100,000 keys stamps about 70
+  times slower than the reference. The scan is the shared `Row`'s.
+- No regular expression is involved.
+
+Fixtures: `tests/contract/gen_response_counts.py` writes
+`response_counts.jsonl` (not gated; no path of the host, no error text):
+the appliers over rows with and without a `verification` dict, each
+status, `trust_unavailable` truthy and falsy, every unread and unchecked
+why and a why outside them, and the verdicts `unchecked_verdict` reads;
+`_stamp_hit_drift` over resolved legs (counts zero, positive and
+negative, claims checked and not, each basis), unread and unchecked legs,
+hits whose claim-anchored subset differs from the dict's block, and
+hostile rows; and `attach_commit_drift_counts` with
+`commit_legs.CommitLegs` replaced by a scripted double that logs `prime`,
+`read_root`, `lookup` and `store` (legs inactive, hits without a stamp,
+ids the search did not load, a repeated id, each leg, resume points that
+rotate the reads, hits whose stamps differ, and an error at each call).
+Dicts are written as their pairs so their order is pinned; a row after a
+call is written as its changes over the row before (each `[path,
+value]` an assignment, which the generator checks rebuilds the row with
+its keys in order), and each recommendation once in the header's
+`texts`, so the file stays under 60 KB (about 59 KB, 162 cases). Rust:
+`golden_response_counts.rs` (every row whole, rebuilt from its changes,
+through the double in `tests/response_counts_double`),
+`response_counts_kills.rs` (with `SearchLegs` over `CommitLegs` and stub
+passes: the hits primed into the admission, `read_root` and the read
+budget's owner rotating the lookups, each lookup resolved from its hit's
+own stamp), `response_counts_robustness.rs` (10,000 hits
+in linear time with and without a resume point, hostile rows, a
+verification nested 100,000 deep, counts at the integer bounds, an id
+holding a lone surrogate).
+
+No stated difference: the reference answers as its callers need on every
+input pinned here.
+
+Left for later units: the search handler's call (h_search-1 and -2) and
+the walk closure's binding to `origin_reach::walk`.
 
 ## One staleness verdict per memory (`verdict.py`)
 
@@ -34703,8 +34829,10 @@ What the reference has and this build does not, by area:
   `verify::hit` supplies the per-hit drift result. The response pass's
   walk closure still has to be bound to `commits_since_anchor` (built in
   `origin_reach::walk`). `commit_legs.py` is built whole
-  (`commit_legs`); its wiring into `memory_show` (h_show-1),
-  `memory_search`'s counts (response-9) and health (health-1) is not.
+  (`commit_legs`), and `memory_search`'s counts over it
+  (`_stamp_hit_drift`, `attach_commit_drift_counts`) are built in
+  `response_counts`; the search handler's call of them (h_search), its
+  wiring into `memory_show` (h_show-1) and health (health-1) are not.
   Of the response layer, `_response_links.py`, the drift memo,
   `check_reason`, `verdict_and_reason`, the trust appliers,
   the per-memory reads in `verdict.py`, `verdict.with_objection`, `render_hit`,
@@ -34713,9 +34841,10 @@ What the reference has and this build does not, by area:
   `hit_to_dict`, `summary_to_dict`, `tombstone_summary_to_dict`) and the
   write and review shapes (`committed`, `review`, `roster`,
   `similar_to_dict`, `add_similar`, `transient_to_dict`,
-  `credential_to_dict`, `origin_to_dict`, `actor_to_dict`) are built;
-  `ResponseBuilder`'s attach passes (`_stamp_hit_drift`,
-  `attach_commit_drift_counts`: response-9) are not.
+  `credential_to_dict`, `origin_to_dict`, `actor_to_dict`) are built,
+  as are `ResponseBuilder`'s commit-drift attach passes
+  (`_stamp_hit_drift`, `attach_commit_drift_counts`, the two appliers:
+  `response_counts`).
 - The write gates past the control tokens, the dedup and `credentials.py`
   (built whole, as is `durability.py`):
   the store-backed review chain and related-set construction. The review
