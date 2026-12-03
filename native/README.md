@@ -79,6 +79,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `response_render` | `_response.py`'s `ResponseBuilder.render_hit`, `render_show`, `_SHOW_DEFAULTS`, `_NATIVE_SEP`, `_slashed`, `_path_states`, `_compact_origin`, `_grouped_links` | `response_render.jsonl` |
 | `response_counts` | `_response.py`'s `ResponseBuilder.apply_commit_drift_unread`, `apply_commit_drift_unchecked`, `attach_commit_drift_counts` and `_stamp_hit_drift`, and `_response_commit_counts.count_hits` (unit response-9), over the trait `HitLegs`, which `SearchLegs` implements over `commit_legs::CommitLegs` | `response_counts.jsonl` |
 | `response_reason`, `response_trust` | `_response.py`'s `check_reason` (`_named`, `_REASON_PATHS`, `_rejection_note`), `_UNTRUSTED_PROVENANCE`, `_untrusted`, `verdict_and_reason`, `_row_reason`, `_claim_at_index`, `TRUST_UNAVAILABLE_RECOMMENDATION`, `ResponseBuilder.attach_provenance`, `apply_trust_unavailable`, `apply_trust`; `verdict.py`'s `_OBJECTED` and `with_objection` | `response_reason.jsonl` |
+| `response_objections` | `_response.py`'s `ResponseBuilder.attach_link_annotations`, `_admitted_ids` and `contradicting_ids` (unit objections), over the traits `ObjectionStore` and `ObjectionAdmission` | `response_objections.jsonl`, `response_objections_unicode.jsonl` |
 | `verdict` | `verdict.py`'s `MemoryVerdict`, `UnresolvedVerdict`, `resolve_verdicts`, `memoised_verdicts`, `memory_verdict`, `_open_legs`, `_verdict` (the commit legs a trait, the path drift read and `unchecked_verdict` closures) | `verdict.jsonl` |
 | `search` | `search.search` over records in memory: the keyword scorer, BM25 and its corpus statistics, the fusion, the rescue-expansion leg, the conversational lane, the trim, each hit's score, relevance and match terms; `_query_biased_snippet` with its memos (`snippet`), `_memory_tokens`, `seed_memory_tokens` and their LRU (`token_cache`), `top_hit_leads_runner_up`; unit search-1b (`hit`): `_build_hit`, `_claim_anchors`; units search-2a and search-2b (`outer`): `search` and `rank` around the ranker, `_filter_candidates`, `candidate_admitted`, `_browse_hits`, `_ranked_hits`, `_query_tokens`, the leg sets, `_record_matched_legs`, `_matched_leg` | `search.jsonl`, `search_ranker.jsonl`, `search_snippet.jsonl`, `search_snippet_unicode.jsonl`, `search_hit.jsonl`, `search_outer.jsonl` |
 | `search_dedup` | `search_dedup` whole: `_raw_content_token_set`, `_content_token_set`, `raw_content_tokens` and its LRU (a value the caller holds), `_pairwise_content_jaccard`, `similarity_bound`, `find_similar`, `find_similar_tombstones`, `find_similar_in` and `find_similar_tombstones_in` over a store trait, `models.snippet_for` | `search_dedup.jsonl`, `search_dedup_unicode.jsonl` |
@@ -3421,6 +3422,122 @@ pinned as a count and SHA-256. Rust: `golden_response_reason.rs`,
 Left for later units: `_SHOW_DEFAULTS` and the rest of `ResponseBuilder`
 (`apply_commit_drift_unread` and `apply_commit_drift_unchecked` are
 `response_counts`').
+
+## What a record's links object to (`_response.py`)
+
+`src/response_objections.rs` (unit objections) reproduces the reads that
+put a record's `supersedes` and `contradicts` links in front of the
+reader: `ResponseBuilder.attach_link_annotations`, which sets
+`superseded_by` and `contradicts` on a search hit, `_admitted_ids`, and
+`contradicting_ids`, which both surfaces read for the record's verdict.
+471 lines of source. The use-event half of the same reference range
+(`attach_recent_negative_outcomes`, `recent_rejections`) is the next
+unit, objections-2: the whole range came to 667 lines, past the unit's
+550-line bound.
+
+| function | reference lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `ResponseBuilder.attach_link_annotations` | `_response` 1607-1743 | the store and the admission, as traits | built |
+| `_admitted_ids` | `_response` 1897-1911 | the admission | built |
+| `contradicting_ids` | `_response` 1913-1992 | the store and the admission, as traits | built |
+| `ResponseBuilder.attach_recent_negative_outcomes` | `_response` 1745-1895 | nothing (`now` an argument) | objections-2, `src/response_rejections.rs` |
+| `recent_rejections` | `_response` 1994-2030 | the store (`negative_uses`, `events_of_kinds`) | objections-2, `src/response_rejections.rs` |
+
+Outputs and their tiers:
+
+- T2 (`memory_search`'s answer): `superseded_by` and `contradicts` on a
+  hit, each a list of entries with the keys `id`, `scopes`, `summary`
+  (`models_text::first_summary_line` at 80 characters) and `link_note`,
+  in that order, set only when not empty, at the row's own key place.
+- T1 (through the staleness verdict recorded in `memory_show`'s signed
+  show event): `contradicting_ids`' answer, the active, admitted records
+  outside the disabled scopes each id is in a `contradicts` link with.
+- T3: the link rows `attach_link_annotations` returns (reused by
+  `contradicting_ids`), and which read ran (the links table, the loads,
+  `records_linking_to`, `scopes_for`), with the admission's `prime` and
+  `admits_id` calls.
+
+Decisions:
+
+- The store is the trait `ObjectionStore`: `links_for_many`, `load_one`,
+  `records_linking_to` (with the admit filter as an `FnMut`),
+  `scopes_for`, and the two use-event reads `negative_uses` and
+  `events_of_kinds` that objections-2 calls (its `naming` an
+  `Option`, `None` for the reference's `naming=None`). Each answers
+  `Result<_, ReadError>`, whose classes are the ones the reference's
+  `except` clauses tell apart: `MemoryNotFound`, `Tombstoned`, `Os`,
+  `Sqlite`, and `Other` by name. Every error of `links_for_many` and
+  `records_linking_to` is caught; `load_one` skips the four named
+  classes and lets `Other` escape; `scopes_for` catches `Os` and
+  `Sqlite` alone. The store's implementation (the many-id link read, the
+  record scan of `records_linking_to`, `negative_uses`, and the binding
+  of `store::reads::scopes_for`, `store::record_reads::load_one` and
+  `store::event_reads::events_of_kinds`) belongs to the store binding.
+- A link row is `(type, other id, note)` as texts, the store's
+  `memory_links` columns (the type is free text there). The fallback
+  rows of `response_links::candidate_link_rows` are converted to it.
+  `LinkMap` keeps the dict's order. A store answer that names one id
+  twice, which the reference's dict cannot hold, is read as the dict
+  built from those pairs: the id at its first place with its last
+  rows, so the prime and the returned map hold it once; a map passed
+  to `contradicting_ids` is looked up the same way. A `scopes_for`
+  answer that names one id twice is read the same way: the id's last
+  scopes decide whether it is readable.
+- The admission is the trait `ObjectionAdmission`, whose `prime` and
+  `admits_id` answer `Result<_, AdmissionError>`; `None` stands for an
+  omitted admission. `admission::EveryRecord` implements it here; the
+  handle of `admission`'s later unit implements it with its own fallible
+  reads. Where the reference calls it outside any `try` (the prime after
+  the link rows are read, `admits_id` before each load in `_resolve`, and
+  in `contradicting_ids`' filter), an error escapes as
+  `Fault::Admission`; inside `records_linking_to`'s admit filter it
+  escapes that read and is swallowed with it.
+- Call order and laziness are the reference's: the admission is asked
+  before any load, so a refused record is never read; the prime covers
+  every linked id of every entry of the map, outbound before inbound;
+  `contradicting_ids` primes the candidates only when it read the links
+  itself and asks `scopes_for` only when a candidate is left. A failed
+  load is asked again for each edge that names it; a loaded record is
+  kept by the id the link names.
+- The bounds are `LinkBounds` (3 per hit, 10 in all, as `i64`, so a
+  bound at or below zero sets nothing); only a resolved entry counts.
+  `contradicts` takes outbound then inbound edges, the hit's own id
+  left out and each other id once, at its first edge (its note).
+  `superseded_by` reads the inbound edges alone and keeps repeats.
+- The candidates are kept by id in the dict's order: an id's first
+  place, the last memory given for it; a source `records_linking_to`
+  adds takes a place only when its id is new (`setdefault`).
+- No regular expression is involved here (the summary's pattern is
+  `models_text`').
+
+Fixtures: `tests/contract/gen_response_objections.py` writes
+`response_objections.jsonl` (not gated, 39 KB): every branch of both
+functions over hand-built memories (a link target with an excluded
+scope among others, and one with no scope), a scripted store whose every read
+answers, answers empty or raises each class (`MemoryNotFoundError`,
+`TombstonedError`, `OSError`, `sqlite3.OperationalError`,
+`RuntimeError`), and a scripted admission that admits, refuses, and
+raises at a chosen prime or `admits_id`; each row holds the answer, the
+rows as `neutral` values and the log of every call. A digest row pins
+2,000 seeded random graphs (a 64-bit LCG), each run through
+`attach_link_annotations` and `contradicting_ids`, by count and
+SHA-256. `response_objections_unicode.jsonl` (`UNICODE_GATED`, mirrored
+in `gates_of`) holds summaries past ASCII. Rust:
+`golden_response_objections.rs`, `response_objections_kills.rs`,
+`response_objections_robustness.rs` (bounds at the `i64` edges, a note of
+a million characters, a fallback over 20,000 candidates, and 1,000
+against 10,000 links in linear time).
+
+Left for objections-2 (`src/response_rejections.rs`, the same file
+plan): `attach_recent_negative_outcomes` and `recent_rejections`, with
+their fixtures (use events with scalar, nested and legacy `memory_ids`,
+auto and non-auto applied uses, offsets and the window's edge), the kill
+for `DateTime::isoformat_utc`'s `Z` in `most_recent_ts`, and 100,000
+events in linear time. The review of this unit covered neither the
+`most_recent_ts` spelling nor which rejections are found; objections-2's
+review covers both. Left for the store binding: the
+`ObjectionStore` implementation. Left for the search and show bindings:
+the calls.
 
 ## The commit-drift stamps of a search (`_response.py`, `_response_commit_counts.py`)
 
@@ -35173,7 +35290,10 @@ What the reference has and this build does not, by area:
   `credential_to_dict`, `origin_to_dict`, `actor_to_dict`) are built,
   as are `ResponseBuilder`'s commit-drift attach passes
   (`_stamp_hit_drift`, `attach_commit_drift_counts`, the two appliers:
-  `response_counts`).
+  `response_counts`) and the link objections
+  (`attach_link_annotations`, `_admitted_ids`, `contradicting_ids`:
+  `response_objections`). `ResponseBuilder.attach_recent_negative_outcomes`
+  and `recent_rejections` are not (objections-2).
 - The write gates past the control tokens, the dedup and `credentials.py`
   (built whole, as is `durability.py`):
   the store-backed review chain and related-set construction. The review

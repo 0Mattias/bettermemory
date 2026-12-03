@@ -497,6 +497,9 @@
 //! - [`response_reason`] and [`response_trust`]: the reason a row asks for
 //!   a check and the verdict with its objection, and the trust appliers
 //!   that rewrite a row's verdict from the store's trust rows;
+//! - [`response_objections`]: what a record's links object to a hit or a
+//!   shown record (`attach_link_annotations`, `_admitted_ids`,
+//!   `contradicting_ids`), the store and the admission as traits;
 //! - [`verdict`]: one staleness verdict per memory (`verdict.py`'s
 //!   `resolve_verdicts`, `memoised_verdicts`, `memory_verdict` and
 //!   `_verdict`), the commit legs a trait and the path drift read a
@@ -688,6 +691,7 @@ pub mod response_drift;
 pub mod response_history;
 pub mod response_links;
 pub mod response_memo;
+pub mod response_objections;
 pub mod response_reason;
 pub mod response_render;
 pub mod response_rows;

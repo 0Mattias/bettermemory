@@ -336,6 +336,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // Link loops, which 3.11 and 3.12's `realpath` resolve otherwise,
         // and `_ClaimKeys` at the recursion limit (`gen_verify_candidates`).
         "verify_candidates_keys_python.jsonl" => &[Python],
+        // `str.strip` and the sentence pattern of `first_summary_line` past
+        // ASCII (`gen_response_objections`).
+        "response_objections_unicode.jsonl" => &[Unicode],
         // `str.isalnum`, `str.isspace`, `str.lower` and `re`'s IGNORECASE
         // past ASCII, through the scope mismatch leaves (`gen_scope_match`).
         "scope_match_unicode.jsonl" => &[Unicode],

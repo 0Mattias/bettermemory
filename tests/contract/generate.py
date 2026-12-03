@@ -305,6 +305,7 @@ from . import (
     gen_response_write,
     gen_response_hits,
     gen_response_reason,
+    gen_response_objections,
     gen_verdict,
     gen_response_render,
     gen_response_counts,
@@ -688,6 +689,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "response_write_posix": gen_response_write.generate_posix,
     "response_hits": gen_response_hits.generate,
     "response_reason": gen_response_reason.generate,
+    "response_objections": gen_response_objections.generate,
+    "response_objections_unicode": gen_response_objections.generate_unicode,
     "verdict": gen_verdict.generate,
     "response_render": gen_response_render.generate,
     "response_counts": gen_response_counts.generate,
@@ -868,6 +871,9 @@ UNICODE_GATED = frozenset(
         "verify_candidates_scan_unicode",
         "verify_candidates_patterns_unicode",
         "verify_candidates_keys_unicode",
+        # `str.strip` and the sentence pattern of `first_summary_line` past
+        # ASCII (`gen_response_objections`).
+        "response_objections_unicode",
         # `str.isalnum`, `str.isspace`, `str.lower` and `re`'s IGNORECASE
         # past ASCII (`gen_scope_match`).
         "scope_match_unicode",
