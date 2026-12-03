@@ -6582,7 +6582,8 @@ _DESC_BASELINE = {
     # reports missing attested paths.
     "memory_list": 758,
     "memory_record_use": 1556,
-    "memory_remove": 463,
+    # 8.0.2: +124 for the reason's credential gate and its escape hatch.
+    "memory_remove": 587,
     "memory_scope_disable": 231,
     "memory_scope_enable": 55,
     # Re-measured 2026-09-05 with the 26,500 recalibration (rule 2): the

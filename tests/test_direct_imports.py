@@ -161,6 +161,7 @@ def test_handlers_remove_direct_import() -> None:
         ("deps", _MISSING),
         ("id", _MISSING),
         ("reason", _MISSING),
+        ("acknowledge_credential", False),
         ("ctx", None),
     ]
 

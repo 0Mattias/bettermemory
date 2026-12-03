@@ -135,10 +135,11 @@ Two producers set `supersedes` links without a `memory_update`: the `supersedes`
 
 ## Lifecycle
 
-### `memory_remove(id, reason)`
+### `memory_remove(id, reason, acknowledge_credential?)`
 
 - `id: str`. Required.
 - `reason: str`. Required, non-empty. Captured into the tombstone's `removed_reason` and surfaced by future `memory_write` calls whose new body overlaps.
+- `acknowledge_credential: bool = False`. Since 8.0.2 a reason carrying a credential-shaped token returns `{status: "credential_warning", markers, hint}` and nothing is removed, as `memory_write` does for a body; the markers and the `remove` event carry only the detector kind and a redacted snippet. Set this to store a documented public/example credential anyway; the tombstone keeps the reason as given, and the committed `remove` event names the kinds in `credentials_acknowledged` and logs the reason with each secret span redacted.
 
 ### `memory_restore(id)`
 
