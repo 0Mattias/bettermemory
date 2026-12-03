@@ -80,6 +80,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `response_render` | `_response.py`'s `ResponseBuilder.render_hit`, `render_show`, `_SHOW_DEFAULTS`, `_NATIVE_SEP`, `_slashed`, `_path_states`, `_compact_origin`, `_grouped_links` | `response_render.jsonl` |
 | `response_counts` | `_response.py`'s `ResponseBuilder.apply_commit_drift_unread`, `apply_commit_drift_unchecked`, `attach_commit_drift_counts` and `_stamp_hit_drift`, and `_response_commit_counts.count_hits` (unit response-9), over the trait `HitLegs`, which `SearchLegs` implements over `commit_legs::CommitLegs` | `response_counts.jsonl` |
 | `response_reason`, `response_trust` | `_response.py`'s `check_reason` (`_named`, `_REASON_PATHS`, `_rejection_note`), `_UNTRUSTED_PROVENANCE`, `_untrusted`, `verdict_and_reason`, `_row_reason`, `_claim_at_index`, `TRUST_UNAVAILABLE_RECOMMENDATION`, `ResponseBuilder.attach_provenance`, `apply_trust_unavailable`, `apply_trust`; `verdict.py`'s `_OBJECTED` and `with_objection` | `response_reason.jsonl` |
+| `response_rejections` | `_response.py`'s `ResponseBuilder.attach_recent_negative_outcomes` and `recent_rejections` (unit objections-2), over `response_objections`' `ObjectionStore` | `response_rejections.jsonl` |
 | `response_objections` | `_response.py`'s `ResponseBuilder.attach_link_annotations`, `_admitted_ids` and `contradicting_ids` (unit objections), over the traits `ObjectionStore` and `ObjectionAdmission` | `response_objections.jsonl`, `response_objections_unicode.jsonl` |
 | `verdict` | `verdict.py`'s `MemoryVerdict`, `UnresolvedVerdict`, `resolve_verdicts`, `memoised_verdicts`, `memory_verdict`, `_open_legs`, `_verdict` (the commit legs a trait, the path drift read and `unchecked_verdict` closures) | `verdict.jsonl` |
 | `search` | `search.search` over records in memory: the keyword scorer, BM25 and its corpus statistics, the fusion, the rescue-expansion leg, the conversational lane, the trim, each hit's score, relevance and match terms; `_query_biased_snippet` with its memos (`snippet`), `_memory_tokens`, `seed_memory_tokens` and their LRU (`token_cache`), `top_hit_leads_runner_up`; unit search-1b (`hit`): `_build_hit`, `_claim_anchors`; units search-2a and search-2b (`outer`): `search` and `rank` around the ranker, `_filter_candidates`, `candidate_admitted`, `_browse_hits`, `_ranked_hits`, `_query_tokens`, the leg sets, `_record_matched_legs`, `_matched_leg` | `search.jsonl`, `search_ranker.jsonl`, `search_snippet.jsonl`, `search_snippet_unicode.jsonl`, `search_hit.jsonl`, `search_outer.jsonl` |
@@ -3779,17 +3780,17 @@ reader: `ResponseBuilder.attach_link_annotations`, which sets
 `superseded_by` and `contradicts` on a search hit, `_admitted_ids`, and
 `contradicting_ids`, which both surfaces read for the record's verdict.
 471 lines of source. The use-event half of the same reference range
-(`attach_recent_negative_outcomes`, `recent_rejections`) is the next
-unit, objections-2: the whole range came to 667 lines, past the unit's
-550-line bound.
+(`attach_recent_negative_outcomes`, `recent_rejections`) is unit
+objections-2, `src/response_rejections.rs` (234 lines), described below:
+the whole range came to 667 lines, past the unit's 550-line bound.
 
 | function | reference lines | needs from the machine | status |
 | --- | --- | --- | --- |
 | `ResponseBuilder.attach_link_annotations` | `_response` 1607-1743 | the store and the admission, as traits | built |
 | `_admitted_ids` | `_response` 1897-1911 | the admission | built |
 | `contradicting_ids` | `_response` 1913-1992 | the store and the admission, as traits | built |
-| `ResponseBuilder.attach_recent_negative_outcomes` | `_response` 1745-1895 | nothing (`now` an argument) | objections-2, `src/response_rejections.rs` |
-| `recent_rejections` | `_response` 1994-2030 | the store (`negative_uses`, `events_of_kinds`) | objections-2, `src/response_rejections.rs` |
+| `ResponseBuilder.attach_recent_negative_outcomes` | `_response` 1745-1895 | nothing (`now` an argument) | built (objections-2), `src/response_rejections.rs` |
+| `recent_rejections` | `_response` 1994-2030 | the store (`negative_uses`, `events_of_kinds`) | built (objections-2), `src/response_rejections.rs` |
 
 Outputs and their tiers:
 
@@ -3876,16 +3877,102 @@ in `gates_of`) holds summaries past ASCII. Rust:
 a million characters, a fallback over 20,000 candidates, and 1,000
 against 10,000 links in linear time).
 
-Left for objections-2 (`src/response_rejections.rs`, the same file
-plan): `attach_recent_negative_outcomes` and `recent_rejections`, with
-their fixtures (use events with scalar, nested and legacy `memory_ids`,
-auto and non-auto applied uses, offsets and the window's edge), the kill
-for `DateTime::isoformat_utc`'s `Z` in `most_recent_ts`, and 100,000
-events in linear time. The review of this unit covered neither the
-`most_recent_ts` spelling nor which rejections are found; objections-2's
-review covers both. Left for the store binding: the
-`ObjectionStore` implementation. Left for the search and show bindings:
-the calls.
+Unit objections-2 (`src/response_rejections.rs`) reproduces the
+use-event half: `ResponseBuilder.attach_recent_negative_outcomes`, which
+sets `recent_negative_outcomes` on a search hit, and
+`recent_rejections`, the same entries by id for both surfaces' verdicts.
+
+Outputs and their tiers (objections-2):
+
+- T2 (`memory_search`'s answer): `recent_negative_outcomes` on a hit, a
+  list of at most two entries (`ignored` first, then `contradicted`),
+  each with the keys `outcome`, `most_recent_ts`, `count_in_window`,
+  `session_id`, `note` and `claim_excerpt` in that order, set only when
+  not empty.
+- T1 (through the staleness verdict recorded in `memory_show`'s signed
+  show event): `recent_rejections`' answer, the ids in code point order
+  with their entries.
+- T3: which reads ran (`negative_uses`, then `events_of_kinds` only when
+  a negative use names a wanted id) and the `since` and `naming` they
+  were given.
+
+Decisions (objections-2):
+
+- The two functions reuse what the crate holds: `events::event_id_items`
+  for `ids or memory_ids`, `response_reason::claim_at_index` for the
+  excerpt at an id's original index, `control_tokens::named_tokens` on
+  the note and the excerpt, `datetime::parse_event_ts` (always aware),
+  `health_model::timestamp` for `dt.timestamp()` (the microseconds since
+  the epoch over 10**6, rounded once, as CPython divides), and
+  `DateTime::isoformat_utc` for `most_recent_ts` (the reference's
+  `isoformat` is `time_utils.isoformat_utc`: `isoformat()` with each
+  `+00:00` replaced by `Z`, nothing converted, so `+02:00` stays and an
+  offset of `+00:00:30` spells `Z:30`).
+- The window: `cutoff = now.timestamp() - window_days * 86400` as Python
+  computes it (the product rounded to the nearest float, then
+  subtracted); an event is kept when its timestamp is not below it, so
+  the edge itself is kept. `window_days` is an `i64`; every value of it
+  is answered.
+- The timeline of a hit is its window's `use` events in the events'
+  order, each event once per hit id it names (a repeated id is skipped
+  at its later places), sorted stably by instant (two aware datetimes
+  order by their instant). Only an `applied` outcome whose `auto` is
+  falsy clears both buckets; `corrected`, any other value and a
+  non-`str` outcome are skipped. A hit named twice in `hits` gets the
+  same entries at each row.
+- `recent_rejections` computes `since = now - 30 days` first (an
+  OverflowError below year 1 escapes as `RejectionFault::Date`, before
+  any read), reads `negative_uses(since)`, and only when a negative use
+  names a wanted id reads `events_of_kinds(["use"], since, naming)` with
+  the rejected ids sorted by code point, each once. Every error of
+  either read escapes as `RejectionFault::Read`, as the reference
+  catches none.
+- A naive `now` (no offset) is declined where the reference reads it:
+  `now.timestamp()` reads a naive value in the host's local zone, so its
+  window follows the host. `attach_recent_negative_outcomes` answers
+  `Err(NaiveNowNotPorted)` and leaves `out` as it was once `out`, `hits`
+  and `events` are all non-empty (before that the reference returns on
+  every host, and so does this build); `recent_rejections` makes both
+  reads with the naive `since` and answers
+  `RejectionFault::NotPorted` only when the second read answered events.
+  Both callers of the reference (`handlers/search.py`,
+  `handlers/show.py`) pass an aware `utcnow()`, so no caller reaches the
+  decline. The host-zone reading is a reference finding on a T2 and a
+  T1 output, left to be decided, not a stated difference.
+- Inherited from `datetime`: `parse_event_ts` and `from_isoformat` keep
+  an offset of zero whole seconds with a non-zero fraction (the crate's
+  `datetime_offsets` difference D1, as CPython 3.14 and 3.13.18 keep it;
+  3.13.13 reads it as UTC). An event so stamped is placed by that
+  fraction in the window and the order, and its `most_recent_ts` (T2)
+  keeps the offset (`...Z:00.000001` where 3.13.13 writes `...Z`); a
+  `now` so stamped moves the `since` handed to the store the same way.
+  The unit's fixtures hold no such offset.
+- No regular expression is involved.
+
+Fixtures (objections-2): `tests/contract/gen_response_rejections.py`
+writes `response_rejections.jsonl` (not gated, 48 KB): every branch of
+both functions over hand-built use events (each `ts` spelling, the
+window's edge and a microsecond past it, an offset with seconds, equal
+instants in two zones, windows of 1, 0, -1 and 10**12 days, timestamps
+at the ends of the calendar; scalar, nested, empty and legacy
+`memory_ids`; each falsy and truthy `auto`; `session` falling to
+`session_id`; control tokens in a note and an excerpt; a naive `now`
+only where the reference answers the same on every host) and a scripted
+store whose reads answer, answer nothing, or raise `OSError`,
+`sqlite3.OperationalError` or `RuntimeError`, with `now` below year 1
+(OverflowError); each row holds the answer and the log of the reads. A
+digest row pins 600 seeded random cases (a 64-bit LCG) by count and
+SHA-256. Rust: `golden_response_rejections.rs`,
+`response_rejections_kills.rs` (the `Z` of `most_recent_ts`, the
+non-auto clear, a truthy `auto` that is not a bool, the edge, the order
+by instant, the reads, the decline of a naive `now`),
+`response_rejections_robustness.rs` (100,000 events against 10,000 in
+linear time, 10,000 hits against 1,000, one event naming 100,000 ids,
+windows at the `i64` edges, the widest window against the month that
+holds every event, and `now` at the ends of the calendar).
+
+Left for the store binding: the `ObjectionStore` implementation. Left
+for the search and show bindings: the calls.
 
 ## The commit-drift stamps of a search (`_response.py`, `_response_commit_counts.py`)
 
@@ -35776,8 +35863,10 @@ What the reference has and this build does not, by area:
   (`_stamp_hit_drift`, `attach_commit_drift_counts`, the two appliers:
   `response_counts`) and the link objections
   (`attach_link_annotations`, `_admitted_ids`, `contradicting_ids`:
-  `response_objections`). `ResponseBuilder.attach_recent_negative_outcomes`
-  and `recent_rejections` are not (objections-2).
+  `response_objections`) and the recent rejections
+  (`ResponseBuilder.attach_recent_negative_outcomes`, `recent_rejections`:
+  `response_rejections`). The `ObjectionStore` implementation (the store
+  binding) and the search and show bindings that call them are not.
 - The write gates past the scope mismatch gate (`credentials.py` and
   `durability.py` are built whole, and `write_gates.py`'s `GateContext`,
   `Reject`, `WriteGate`, `GateDeps`, `CredentialGate`, `ControlTokenGate`,

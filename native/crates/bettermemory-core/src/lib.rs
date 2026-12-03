@@ -500,6 +500,9 @@
 //! - [`response_reason`] and [`response_trust`]: the reason a row asks for
 //!   a check and the verdict with its objection, and the trust appliers
 //!   that rewrite a row's verdict from the store's trust rows;
+//! - [`response_rejections`]: the recent rejections of a hit or a shown
+//!   record (`attach_recent_negative_outcomes`, `recent_rejections`) over
+//!   the store's use-event reads;
 //! - [`response_objections`]: what a record's links object to a hit or a
 //!   shown record (`attach_link_annotations`, `_admitted_ids`,
 //!   `contradicting_ids`), the store and the admission as traits;
@@ -702,6 +705,7 @@ pub mod response_links;
 pub mod response_memo;
 pub mod response_objections;
 pub mod response_reason;
+pub mod response_rejections;
 pub mod response_render;
 pub mod response_rows;
 pub mod response_trust;

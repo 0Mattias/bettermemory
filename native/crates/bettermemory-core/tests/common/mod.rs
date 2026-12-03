@@ -56,6 +56,7 @@ pub mod record_calls;
 pub mod repository_history;
 pub mod response_leaf;
 pub mod response_objections;
+pub mod response_rejections;
 pub mod response_write;
 pub mod rows;
 pub mod schema_steps;
