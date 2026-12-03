@@ -306,6 +306,7 @@ from . import (
     gen_verify_anchoring_sparse,
     gen_verify_anchoring_anchor,
     gen_commit_anchors,
+    gen_commit_legs,
     gen_verify_anchoring_attest,
     gen_verify_anchoring_detect,
     gen_verify_anchoring_passes,
@@ -685,6 +686,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "verify_anchoring_anchor": gen_verify_anchoring_anchor.generate,
     "commit_anchors": gen_commit_anchors.generate,
     "commit_anchors_posix": gen_commit_anchors.generate_posix,
+    "commit_legs": gen_commit_legs.generate,
+    "commit_legs_posix": gen_commit_legs.generate_posix,
     "verify_anchoring_attest": gen_verify_anchoring_attest.generate,
     "verify_anchoring_attest_posix": gen_verify_anchoring_attest.generate_posix,
     "verify_anchoring_attest_unicode": gen_verify_anchoring_attest.generate_unicode,
@@ -1558,6 +1561,7 @@ PLATFORM_GATED = frozenset(
 #: ``commit_anchors_posix`` holds the rows that reach `ntpath.relpath`, which
 #: asks `nt._getfullpathname` on Windows, or expand a ``~`` path, which
 #: `ntpath.expanduser` reads from ``USERPROFILE`` (`gen_commit_anchors`);
+#: ``commit_legs_posix`` opens passes at ``str(Path(cwd))`` (`gen_commit_legs`);
 #: ``symbols_platform`` holds links, a FIFO and a mode-000 file
 #: (`gen_symbols`);
 #: ``project_file_parse_posix`` parses a real tree with a FIFO, links, a
@@ -1608,6 +1612,7 @@ POSIX_ONLY = frozenset(
         "verify_anchoring_attest_posix",
         "verify_anchoring_detect",
         "commit_anchors_posix",
+        "commit_legs_posix",
         # The anchors' compare form is the host's `Path` (`gen_verify_count`).
         "verify_count",
         "checkout_token_remint",

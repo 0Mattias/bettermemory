@@ -65,6 +65,7 @@ fn batch(n: usize) -> Vec<VerdictMemory> {
             last_verified_at: Some(lva),
             worktree_root: None,
             record: Record::default(),
+            ..VerdictMemory::default()
         })
         .collect()
 }

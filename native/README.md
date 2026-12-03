@@ -68,6 +68,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree` | `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl` |
 | `verify_anchoring` | units 1a and 1b of `verify_anchoring.py`: `_config_switch`, the index constants, `_index_varint`, `_parse_skip_index`, `_SkipIndex` (`skips`, `_holds`, `_any_below`); `_sparse_enabled`, `_parts_below`, `_SKIP_MEMO_CAP`, `_SKIP_MEMO` (`SkipMemo`), `_clear_skip_memo`, `_skip_index`, `_absent_by_sparsity`; unit 2a: `PathDriftReport`, the anchoring vocabulary, `ClaimAnchor`, `Anchoring`; unit attest: `_is_absolute_attestation`, `_join_under`, `_resolves_under`, `_worktree_root_is_live`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations`; unit passes: `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations`, `_check_anchored_attestations`, `_is_checkable_citation`, `_check_anchored_citations`; unit detect: `holds_commit`, `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead` (`report`), `_detect_anchored` | `verify_anchoring_sparse.jsonl`, `verify_anchoring_skip.jsonl`, `verify_anchoring_anchor.jsonl`, `verify_anchoring_attest.jsonl`, `verify_anchoring_attest_unicode.jsonl`, `verify_anchoring_attest_posix.jsonl`, `verify_anchoring_passes.jsonl`, `verify_anchoring_passes_unicode.jsonl`, `verify_anchoring_detect.jsonl` |
 | `commit_anchors` | `commit_anchors.py` whole (unit commit_anchors-1): `UNMAPPED_ANCHOR`, `UNMAPPED_REASON`, `relative_under`, `expected_home`, `CommitAnchors`, `project_commit_anchors`, and `HostPaths` (`verify_anchoring`'s `AnchorPaths` over them) | `commit_anchors.jsonl`, `commit_anchors_posix.jsonl` |
+| `commit_legs` | `commit_legs.py` whole (unit commit_legs-1): `UNCONFIRMED`, `NO_HISTORY`, `NO_HOME`, the four recommendations (`RECOMMENDATIONS`, `unchecked_recommendations`), `CommitLegUnchecked`, `unchecked_recommendation`, `unchecked_verdict`, `names_a_repository`, `counted_at_caller`, `_AtHome`, and `CommitLegs` (`active`, `prime`, `lookup`, `read_root`, `store`) over the `Passes` and `LegAnchoring` traits, with `DriftPasses` (`Passes` over `DriftPass`) and `Bound` (the verdict's `CommitLegs`) | `commit_legs.jsonl`, `commit_legs_posix.jsonl` |
 | `response_links`, `response_memo`, `verdict_signals` | `_response_links.py` whole (`candidate_link_rows`), `_response.py`'s drift memo (`_clear_drift_memo`, `_recall_drift`, `_remember_drift`, as the generic `DriftMemo`) and `verify.py`'s verdict ladder (`_commit_leg_escalates`, `verdict_from_signals`, `compute_staleness_verdict`, the verdict strings) | `response_leaf.jsonl` |
 | `response_history` | `_DriftPass` location, eligibility to key a row, and lazy whole-history reads in `_response.py` | `response_history.jsonl` |
 | `response_drift` | `_DriftPass`'s row half in `_response.py`: `_DriftKey`, the process's `_DRIFT_MEMO` instance with its `_caches` registration, `lookup` (under `git_read_budget.hit`), `_key`, `_owned`, `unstored`, `store`; `origin_history.Walked` | `response_drift.jsonl` (POSIX only) |
@@ -2258,6 +2259,245 @@ each linear by `timing::grows_within` at `TENFOLD`; 4,096 components; a
 million code points; every byte value at each place a separator, drive,
 `~` or dot is read).
 
+## The commit legs (`commit_legs.py`)
+
+`src/bettermemory/commit_legs.py` (405 lines, read at 4b649982) decides
+where one call reads each record's commit leg for one caller: in the
+caller's checkout where the caller's admission counts the record there
+and a history applies, and otherwise at the root `ClaimAnchor.commit_root`
+names for the record's home, or not at all, with the reason. It is built
+whole as unit commit_legs-1 (`src/commit_legs.rs`, 838 lines, 650 of
+them neither blank nor comment), with `verdict.rs`'s `VerdictMemory`
+gaining the three fields the legs read: `origin_repo`, `claims` (raw)
+and `verified_head`.
+
+### The map
+
+| function | reference lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `UNCONFIRMED`, `NO_HISTORY`, `NO_HOME` | 88-95 | nothing | built |
+| `_UNCHECKED_RECOMMENDATIONS`, `UNCHECKED_RECOMMENDATIONS` | 97-123 | nothing | built (`RECOMMENDATIONS` in the dict's order, `unchecked_recommendations`) |
+| `CommitLegUnchecked` | 129-136 | nothing | built |
+| `unchecked_recommendation` | 139-141 | nothing | built (None for the `KeyError`) |
+| `unchecked_verdict` | 144-147 | nothing | built |
+| `names_a_repository` | 150-156 | nothing | built |
+| `counted_at_caller` | 159-176 | the admission | built |
+| `_AtHome`, `_AT_HOME` | 179-190 | nothing | built (`AtHome`) |
+| `CommitLegs.__init__` | 210-235 | the passes (`_DriftPass`), `Path`'s flavour | built (`CommitLegs::new`) |
+| `active`, `prime` | 237-252 | the admission, the anchoring | built |
+| `lookup` | 254-320 | the passes, the anchoring, the budget, the home and the user table | built |
+| `read_root` | 322-340 | the admission, the anchoring | built |
+| `_caller_history_applies` | 342-350 | the caller's pass, the budget | built |
+| `_root_for` | 352-369 | the anchoring and its store reads | built |
+| `_at_root` | 371-397 | the passes, the budget | built |
+| `store` | 399-405 | the passes | built |
+
+### The outputs and their tiers
+
+- T2: `lookup`'s answer (whether it is answered, and the leg: a count, an
+  unread history, an unchecked why with its rule, or none) becomes
+  `memory_show`'s `staleness_verdict` and reason (`verdict.py` 75 and
+  276) and `memory_search`'s `commit_drift_count`, `commit_drift_unread`
+  and `commit_drift_unchecked` (response-9); the four recommendation
+  texts reach `memory_search`'s `verification.recommendation`
+  (`handlers/search.py` 73); `unchecked_verdict` is the verdict a row not
+  checked reads. The texts are pinned byte for byte by
+  `commit_legs.jsonl`.
+- T3: which passes open (the cwd as `Path` spells it, the caller's repo,
+  the admission, `at_home`), which records each pass is asked about and
+  in what order, the history read once per root, `read_root`'s answer
+  (the schedule `git_read_budget.for_resume` rotates by), and the order
+  `store` merges the passes into the drift memo. Pinned by the call logs
+  of `commit_legs_posix.jsonl`.
+- T1: none; nothing here is stored or signed.
+
+### What it reproduces, and the decisions
+
+- **Effects are arguments.** The passes are the trait `Passes` (`open`,
+  `cwd`, `lookup`, `timestamps`, `history_applies`, `store`, and the
+  home, the user table and the process `project_commit_anchors` reads);
+  each method takes the pass and the call's `git_read_budget::Scope`.
+  `DriftPasses` implements it over `response_drift::DriftPass` with the
+  call's borrowed `DriftReads` and `Resolve`, the memo every pass keys
+  through (the process's is `drift_memo()`), the caller's admission and
+  the `PathHost`. A caller's pass reads under `PassScope::Caller` (a
+  clone of `DriftPasses::admission`), a home's under `PassScope::AtHome`
+  (`_AT_HOME`). The reference reads one admission object in
+  `counted_at_caller`, `prime` and the caller's pass; here the legs hold
+  their own and the passes theirs, so only a handle whose clones share
+  their state, handed to both, gives that one object: `prime` reaches only
+  the admission it is called on. The record
+  reaches the pass as a `Row` (`origin_repo` whether it is not None, as
+  `Row` holds it) and the pass's `HitDrift` comes back as the leg
+  (`Some(Ok)` a count, `Some(Err)` an unread history, None none).
+  `caller_repo` is passed and read by nothing, as in the reference.
+- **The anchoring** is `LegAnchoring`: `verdict`'s `VerdictAnchoring`
+  answering a `ClaimAnchor`, and `commit_root` over the anchoring's
+  store reads. `Anchoring` implements it with its `holds` memo, which
+  answers as `holds_commit` does (each anchor it makes carries `holds`).
+- **The gates in the reference's order.** No stamp; no anchor
+  (`commit_drift_anchor_paths` over `commit_paths`) and no claim, the
+  claims parsed only where no anchor is (the `and` stops there);
+  `names_a_repository`; the record's anchor (`for_record` with its
+  recorded worktree root) and `project_commit_anchors`, an unmapped
+  anchor answering `UNMAPPED_ANCHOR` before any pass is asked; the
+  caller's branch (a caller's pass, an admission, a history not known not
+  to apply, `counted_at_caller`), whose answer stands where it is
+  unanswered, a leg, or `resolve` is False, and otherwise the caller's
+  `history_applies`, read once under `reading(cwd, home=False)`, ends
+  the row at None where it applies; no anchoring ends it at None;
+  `names_a_repository` again (true by then, kept for the order); then
+  `_root_for` asks `for_record` a second time: no home row is
+  `NO_HOME`, `global_record` has no leg, and a commit no root here holds
+  is `UNCONFIRMED` with the anchor's rule.
+- **One pass per root.** The roots are kept as `commit_root` spells
+  them, in a `Vec` in the order opened with a `HashMap` index, so `store`
+  merges the caller's pass first and then each root's in that order. A
+  pass opens at `str(Path(root))` with caller repo `''` and `_AT_HOME`;
+  its `history_applies` is read once per root, under `reading(root)`
+  with the root's own text, and `NO_HISTORY` is the answer where none
+  applies. Two roots `Path` spells alike are two passes (the fixture
+  pins `/w/r//`, `/w/r/` and `/w/r`). A pass that raises as it opens is
+  not kept, so the next row at its root opens one again; a deadline there
+  is the hit's fallback, as the reference opens it inside `lookup`.
+- **`Path`.** `CommitLegs::new` takes the flavour (`Flavour::host()` for
+  a caller); a cwd is spelled by `verify_anchoring::attest::pure_text`.
+  `read_root` answers the caller's pass's cwd, `str(Path(cwd))`, not the
+  origin's text, and the caller's history is read under that spelling.
+  An empty cwd opens a pass at `.` that no record is counted at.
+- **The budget.** `lookup` runs under `git_read_budget::read` with no
+  root, as `git_read_budget.hit` reads the legs (they have no `cwd` or
+  `at_home`), and a deadline answers `(true, CALL_BUDGET)`, whether it
+  meets the caller's or a root's lookup or a root's pass opening. A
+  deadline in a history read leaves it unread, so the next row asks
+  again. The constructor (the caller's pass opening, and `eager`'s
+  `timestamps`) and `store` run under no decorator: a deadline there is
+  `LegError::Deadline`.
+- **`eager`** reads the caller's history as the legs open; an absent
+  history leaves the legs inactive without an anchoring and keeps every
+  record from the caller's branch; an unread one applies.
+- **Errors.** What `commit_paths`, `commit_drift_anchor_paths`,
+  `load_claims`, `project_commit_anchors` and a pass raise comes out of
+  `lookup` as a `LegError`; a pass's error in its opening or in `eager`'s
+  `timestamps` comes out of `CommitLegs::new`, and in its `store` out of
+  `store`, which stores no pass after it. `Bound` (the legs with their
+  passes and scope) is `verdict::CommitLegs`, whose `lookup` has no
+  error channel: the first error is kept on the legs, that row and every
+  later one answers `(false, None)` and a store after it reads nothing,
+  until `CommitLegs::take_error` takes it, as `origin_git::OriginRunner`
+  keeps its error. Where the reference raises out of `resolve_verdicts`
+  or `memoised_verdicts`, the verdict here goes on: `resolve_verdicts`
+  answers `VerdictError::Unanswered` at that row, and `memoised_verdicts`
+  answers that row and every later one as an `UnresolvedVerdict`, each
+  row's anchor and path drift still read. So a caller of either over
+  `Bound` calls `take_error` before it reads any answer, and raises the
+  error it takes.
+- **A head that is no text.** `ClaimAnchor::commit_root` takes text, and
+  reads the commit only past a home checkout with a live root, which it
+  answers first. The head is spelled as text only for an anchor that
+  reads it (a 100,000-character head under `home_checkout` costs
+  nothing; under an anchor that reads it, a project stand-in, it is
+  converted on each `lookup` and `read_root`: 0.09 ms against the
+  reference's 0.007 ms, about 13x, on a head no store holds), and a
+  stamp's head holding a lone surrogate (no stored head does: it is a
+  full hex hash) stands as U+FFFD, since `commit_root` reads it only as
+  a commit a store is asked for and no store holds either spelling.
+- No regular expression of its own: `commit_drift_anchor_paths`'s
+  `_RELATIVE_CITATION_RE` is the built one on the engine.
+
+### Which pass reads which record
+
+A record counted at the caller (the caller stands in a repository with a
+remote, the record names one, the admission counts it) is read by the
+caller's pass, and where that pass answers None and no history applies
+in the caller's checkout, it falls through to its home. Every other
+record with an anchoring is read by the pass at its anchor's
+`commit_root`, opened once per root. Not checked: `UNMAPPED_ANCHOR` (a
+recorded path anchor not placed), `NO_HOME`, `UNCONFIRMED` (with the
+anchor's rule) and `NO_HISTORY`.
+
+### Fixtures
+
+`tests/contract/gen_commit_legs.py` writes `commit_legs.jsonl` (not
+gated, 111 cases: the whys, the recommendations and their set,
+`names_a_repository` over None, empty and set values, `counted_at_caller`
+over callers with None, empty and set cwd and repo and a logging
+admission, `unchecked_recommendation` for each why and two unknown ones,
+`unchecked_verdict`, `_AtHome`) and `commit_legs_posix.jsonl` (POSIX
+only, 44 cases: `str(Path(cwd))` is the host flavour's, and the anchors
+compare through the host's `Path`). A POSIX case builds `CommitLegs`
+with `_DriftPass` replaced by a scripted pass and the admission and the
+anchoring scripted, each logging its calls with the budget's root where
+a pass reads; the scripted pass raises what the case names after it
+logs the call, in its constructor and in `lookup`, `timestamps`,
+`history_applies` and `store`, and a case whose `CommitLegs` raises
+answers that raise and runs no step. The anchors are real `ClaimAnchor`
+values with their store reads scripted, and `commit_drift_anchor_paths`,
+`commit_paths`, `load_claims` and `project_commit_anchors` are the real
+ones. Cases: each gate alone and in order (a relative attestation,
+ENG-253, passes through), the caller answering unanswered, a leg, None
+with `resolve` True and False, its history applying or not, `NO_HOME`,
+global, `UNCONFIRMED` with its rule, the three `commit_root` roots, two
+records at one root, three roots and the store's order, `NO_HISTORY`
+asked once, `read_root` on each branch with cwds `Path` respells
+(`/w//a/`, `/w/./a`), roots spelled alike, empty and None cwd and repo,
+no admission, no anchoring, `eager` with an absent, a read and an
+unread history, `prime`, a scripted `ReadDeadline` in a lookup and in
+each history read, a pass's error; anchors the views project (an
+absolute path under the home's view and a recorded view's path, each
+reaching the caller's and the home's pass as `src/...`), a `~`
+attestation deduplicated against its expanded spelling and one projected
+through a recorded root under the generator's `$HOME`; and an error or a
+deadline in each place a pass is called: the caller's pass opening and
+`eager`'s `timestamps` (out of the constructor), a root's pass opening
+(opened again on the next row) and its lookup, and the caller's and a
+root's `store` (the later passes not stored).
+
+Tests: `golden_commit_legs`, `golden_commit_legs_posix` (POSIX only,
+through `tests/common/commit_legs.rs`) and `commit_legs_not_posix` (the
+gap recorded, the decline of a record citing a path checked, the Windows
+flavour's spellings of the passes and `read_root` pinned);
+`commit_legs_kills` (each gate's place, the unmapped anchor before the
+caller, the fall-through to the home, one pass and one history read per
+root, a row back at an earlier root reading that root's pass, `NO_HISTORY`,
+global and `NO_HOME`, the rule on `UNCONFIRMED`, the head handed to
+`commit_root` for a home checkout with no live root, an unresolved row
+reading no history, the store's order, roots spelled
+alike, the budget's roots, `read_root` under either flavour, `eager`,
+the deadline's fallback, an error reaching the caller from the caller's
+pass opening, `eager`'s history, a root's pass opening and lookup and
+either store, a deadline opening a root's pass, the anchors the views
+project reaching both passes, `Bound` keeping the first error and the
+verdict over it, `DriftPasses` over a real `DriftPass` with its history
+read as `eager` reads it: absent false, unread and dated true);
+`commit_legs_robustness` (10,000 records over 1,000 roots with each
+pass opened once and each history read once, linear by
+`timing::grows_within` at `TENFOLD`; empty, 100,000-character and
+lone-surrogate texts; a count at `i64::MAX`; a head that is no text,
+asked of a store as U+FFFD; 100,000 ids primed). `golden_verdict`, `verdict_kills` and
+`verdict_robustness` build their memories with the new fields defaulted.
+
+### Stated differences
+
+None.
+
+### Left for later
+
+`memory_show`'s handler wiring (h_show-1): the legs built with the
+caller's origin, admission and anchoring, `DriftPasses` over the POSIX
+readers with `drift_memo()`, `Bound` passed to `resolve_verdicts` (or
+`memoised_verdicts`) with `take_error` called before any answer is
+read, the one anchoring shared with the verdict's reads, and one
+admission handle, whose clones share their state, given to both the
+legs and `DriftPasses` (the legs' `prime` reaches only their own; the
+same holds for response-9's wiring). `memory_search`'s
+counts (response-9: `_stamp_hit_drift` and `attach_commit_drift_counts`
+over these legs, `read_root` through `for_resume`, and the walk closure
+bound to `origin_reach::walk`), and health's use of
+`names_a_repository` and `counted_at_caller` (health-1). Under the
+Windows flavour a record citing a path declines, as the anchors compare
+through `ntpath` (ENG-124).
+
 ## The response layer's leaves (`_response_links.py`, the drift memo, the verdict ladder)
 
 The response builder uses `response_links.rs`, `response_memo.rs` and
@@ -2952,9 +3192,11 @@ No regular expression is involved.
 
 ### What each reproduces
 
-- `commit_legs.CommitLegs` is unbuilt (commit_legs-1), so it is the trait
-  `CommitLegs` (`active`, `prime`, `lookup`, `store`), with
-  `CommitLegUnchecked` its associated type, opaque here. `lookup` answers
+- `commit_legs.CommitLegs` is the trait `CommitLegs` (`active`, `prime`,
+  `lookup`, `store`), with `CommitLegUnchecked` its associated type,
+  opaque here; `commit_legs::Bound` (the legs with their passes and
+  scope, unit commit_legs-1) implements it, and `VerdictMemory` carries
+  `origin_repo`, `claims` and `verified_head` for it. `lookup` answers
   (answered, `Resolved`): a `ResolvedCommitDrift`, a `CommitDriftUnread`,
   the unchecked leg or None. `open_legs` takes the constructor as a
   closure, since the caller's origin and admission reach only the legs,
@@ -3014,9 +3256,8 @@ function itself. Rust: `golden_verdict.rs`, `verdict_kills.rs`,
 
 ### Left for later
 
-The real `CommitLegs` (commit_legs-1), the bound `detect_path_drift`
-(verify_candidates unit 4), and `memory_show`'s call with the caller's
-origin and admission.
+The bound `detect_path_drift` (verify_candidates unit 4), and
+`memory_show`'s call with the caller's origin and admission.
 
 ## Limits and key material
 
@@ -33630,7 +33871,9 @@ What the reference has and this build does not, by area:
   drift-count readers (`verify::anchors`, `verify::count`).
   `verify::hit` supplies the per-hit drift result. The response pass's
   walk closure still has to be bound to `commits_since_anchor` (built in
-  `origin_reach::walk`).
+  `origin_reach::walk`). `commit_legs.py` is built whole
+  (`commit_legs`); its wiring into `memory_show` (h_show-1),
+  `memory_search`'s counts (response-9) and health (health-1) is not.
   Of the response layer, `_response_links.py`, the drift memo,
   `check_reason`, `verdict_and_reason`, the trust appliers,
   the per-memory reads in `verdict.py`, `verdict.with_objection`, `render_hit`,

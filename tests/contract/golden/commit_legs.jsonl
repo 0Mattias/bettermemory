@@ -1,0 +1,112 @@
+{"count":111,"k":"header"}
+{"f":"const","o":{"NO_HISTORY":"no_history","NO_HOME":"no_home","UNCONFIRMED":"unconfirmed","UNMAPPED_ANCHOR":"unmapped_anchor","all":["A recorded path anchor could not be placed in this memory's home repository, so the commits since verification were not counted. Spot-check the claim or restore its recorded checkout view before relying on the memory.","This memory has no home yet, so no checkout's commits were counted since it was verified. Spot-check a claim before relying on the memory.","This memory's home checkout has no live view on this machine, and the checkout you are in does not hold the commit it was verified at (a bare clone or a folder outside any checkout is not searched), so the commits since were not counted. Spot-check a claim before relying on the memory, or read it from a checkout of its project.","git reads no commit history at this memory's home checkout, so the commits since it was verified were not counted. Spot-check a claim before relying on the memory."],"recommendations":[["unmapped_anchor","A recorded path anchor could not be placed in this memory's home repository, so the commits since verification were not counted. Spot-check the claim or restore its recorded checkout view before relying on the memory."],["unconfirmed","This memory's home checkout has no live view on this machine, and the checkout you are in does not hold the commit it was verified at (a bare clone or a folder outside any checkout is not searched), so the commits since were not counted. Spot-check a claim before relying on the memory, or read it from a checkout of its project."],["no_history","git reads no commit history at this memory's home checkout, so the commits since it was verified were not counted. Spot-check a claim before relying on the memory."],["no_home","This memory has no home yet, so no checkout's commits were counted since it was verified. Spot-check a claim before relying on the memory."]]}}
+{"a":[null,null,null],"f":"nar","o":false}
+{"a":[null,null,""],"f":"nar","o":false}
+{"a":[null,null,"x"],"f":"nar","o":true}
+{"a":[null,"",null],"f":"nar","o":false}
+{"a":[null,"",""],"f":"nar","o":false}
+{"a":[null,"","x"],"f":"nar","o":true}
+{"a":[null,"x",null],"f":"nar","o":true}
+{"a":[null,"x",""],"f":"nar","o":true}
+{"a":[null,"x","x"],"f":"nar","o":true}
+{"a":["",null,null],"f":"nar","o":false}
+{"a":["",null,""],"f":"nar","o":false}
+{"a":["",null,"x"],"f":"nar","o":true}
+{"a":["","",null],"f":"nar","o":false}
+{"a":["","",""],"f":"nar","o":false}
+{"a":["","","x"],"f":"nar","o":true}
+{"a":["","x",null],"f":"nar","o":true}
+{"a":["","x",""],"f":"nar","o":true}
+{"a":["","x","x"],"f":"nar","o":true}
+{"a":["x",null,null],"f":"nar","o":true}
+{"a":["x",null,""],"f":"nar","o":true}
+{"a":["x",null,"x"],"f":"nar","o":true}
+{"a":["x","",null],"f":"nar","o":true}
+{"a":["x","",""],"f":"nar","o":true}
+{"a":["x","","x"],"f":"nar","o":true}
+{"a":["x","x",null],"f":"nar","o":true}
+{"a":["x","x",""],"f":"nar","o":true}
+{"a":["x","x","x"],"f":"nar","o":true}
+{"a":[" ",null,null],"f":"nar","o":true}
+{"a":[null,"\u0000",null],"f":"nar","o":true}
+{"a":[null,null,"0"],"f":"nar","o":true}
+{"caller":null,"deny":[],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":null,"deny":["m1"],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":null,"deny":[],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":null,"deny":["m1"],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":null,"deny":[],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":null,"deny":["m1"],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":null,"repo":null},"deny":[],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":null,"repo":null},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":null,"repo":null},"deny":[],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":null,"repo":null},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":null,"repo":null},"deny":[],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":null,"repo":null},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":null,"repo":""},"deny":[],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":null,"repo":""},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":null,"repo":""},"deny":[],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":null,"repo":""},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":null,"repo":""},"deny":[],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":null,"repo":""},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":null,"repo":"u"},"deny":[],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":null,"repo":"u"},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":null,"repo":"u"},"deny":[],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":null,"repo":"u"},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":null,"repo":"u"},"deny":[],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":null,"repo":"u"},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":"","repo":null},"deny":[],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":"","repo":null},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":"","repo":null},"deny":[],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":"","repo":null},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":"","repo":null},"deny":[],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":"","repo":null},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":"","repo":""},"deny":[],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":"","repo":""},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":"","repo":""},"deny":[],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":"","repo":""},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":"","repo":""},"deny":[],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":"","repo":""},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":"","repo":"u"},"deny":[],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":"","repo":"u"},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":"","repo":"u"},"deny":[],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":"","repo":"u"},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":"","repo":"u"},"deny":[],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":"","repo":"u"},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":"/w/c","repo":null},"deny":[],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":"/w/c","repo":null},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":"/w/c","repo":null},"deny":[],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":"/w/c","repo":null},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":"/w/c","repo":null},"deny":[],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":"/w/c","repo":null},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":"/w/c","repo":""},"deny":[],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":"/w/c","repo":""},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":"/w/c","repo":""},"deny":[],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":"/w/c","repo":""},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":"/w/c","repo":""},"deny":[],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":"/w/c","repo":""},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":"u"}
+{"caller":{"cwd":"/w/c","repo":"u"},"deny":[],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":"/w/c","repo":"u"},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":null}
+{"caller":{"cwd":"/w/c","repo":"u"},"deny":[],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":"/w/c","repo":"u"},"deny":["m1"],"f":"cac","log":[],"o":false,"repo":""}
+{"caller":{"cwd":"/w/c","repo":"u"},"deny":[],"f":"cac","log":[["admit","m1"]],"o":true,"repo":"u"}
+{"caller":{"cwd":"/w/c","repo":"u"},"deny":["m1"],"f":"cac","log":[["admit","m1"]],"o":false,"repo":"u"}
+{"f":"rec","o":"This memory's home checkout has no live view on this machine, and the checkout you are in does not hold the commit it was verified at (a bare clone or a folder outside any checkout is not searched), so the commits since were not counted. Spot-check a claim before relying on the memory, or read it from a checkout of its project.","rule":"","why":"unconfirmed"}
+{"f":"rec","o":"This memory's home checkout has no live view on this machine, and the checkout you are in does not hold the commit it was verified at (a bare clone or a folder outside any checkout is not searched), so the commits since were not counted. Spot-check a claim before relying on the memory, or read it from a checkout of its project.","rule":"project_checkout","why":"unconfirmed"}
+{"f":"rec","o":"git reads no commit history at this memory's home checkout, so the commits since it was verified were not counted. Spot-check a claim before relying on the memory.","rule":"","why":"no_history"}
+{"f":"rec","o":"git reads no commit history at this memory's home checkout, so the commits since it was verified were not counted. Spot-check a claim before relying on the memory.","rule":"project_checkout","why":"no_history"}
+{"f":"rec","o":"This memory has no home yet, so no checkout's commits were counted since it was verified. Spot-check a claim before relying on the memory.","rule":"","why":"no_home"}
+{"f":"rec","o":"This memory has no home yet, so no checkout's commits were counted since it was verified. Spot-check a claim before relying on the memory.","rule":"project_checkout","why":"no_home"}
+{"f":"rec","o":"A recorded path anchor could not be placed in this memory's home repository, so the commits since verification were not counted. Spot-check the claim or restore its recorded checkout view before relying on the memory.","rule":"","why":"unmapped_anchor"}
+{"f":"rec","o":"A recorded path anchor could not be placed in this memory's home repository, so the commits since verification were not counted. Spot-check the claim or restore its recorded checkout view before relying on the memory.","rule":"project_checkout","why":"unmapped_anchor"}
+{"f":"rec","o":{"raise":"KeyError"},"rule":"","why":"other"}
+{"f":"rec","o":{"raise":"KeyError"},"rule":"project_checkout","why":"other"}
+{"f":"rec","o":{"raise":"KeyError"},"rule":"","why":""}
+{"f":"rec","o":{"raise":"KeyError"},"rule":"project_checkout","why":""}
+{"f":"uv","o":"spot_check_recommended","v":"fresh"}
+{"f":"uv","o":"spot_check_recommended","v":"spot_check_recommended"}
+{"f":"uv","o":"spot_check_required","v":"spot_check_required"}
+{"f":"uv","o":"stale","v":"stale"}
+{"f":"uv","o":"","v":""}
+{"f":"uv","o":"Fresh","v":"Fresh"}
+{"f":"uv","o":"fresh ","v":"fresh "}
+{"counts":[true,true,true],"f":"at_home","ids":["","m1","m1"],"prime":null}

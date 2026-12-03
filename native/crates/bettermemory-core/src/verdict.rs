@@ -33,6 +33,12 @@ pub struct VerdictMemory {
     pub worktree_root: Option<PyStr>,
     /// The attestation fields `record_paths` reads.
     pub record: Record,
+    /// `memory.origin.repo`, None also where `origin` is None.
+    pub origin_repo: Option<PyStr>,
+    /// `memory.claims`, raw.
+    pub claims: Vec<PyStr>,
+    /// `memory.verified_head`.
+    pub verified_head: Option<PyStr>,
 }
 
 /// What `CommitLegs.lookup` resolves: a `ResolvedCommitDrift`, a

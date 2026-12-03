@@ -70,6 +70,7 @@ fn memory(m: &Value) -> VerdictMemory {
             verified_absent_path_targets: targets(&m["vat"]),
         },
         id,
+        ..VerdictMemory::default()
     }
 }
 

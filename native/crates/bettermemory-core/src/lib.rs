@@ -440,6 +440,10 @@
 //!   `expected_home`, `project_commit_anchors`, and `HostPaths`, the
 //!   anchors' path rules over them), the cwd, the home and the user
 //!   lookup arguments;
+//! - [`commit_legs`]: `commit_legs.py` whole (the unchecked whys and
+//!   their recommendations, `unchecked_verdict`, `names_a_repository`,
+//!   `counted_at_caller`, `_AtHome`, and `CommitLegs` over the drift
+//!   passes and the anchoring as traits, bound as the verdict's legs);
 //! - [`verify_status`] and [`attribution`]: a memory's verification
 //!   staleness, and phrase-match attribution of memories to a reply;
 //! - [`response_rows`]: `ResponseBuilder`'s search and list serializers
@@ -552,6 +556,7 @@ pub mod claim_drift;
 pub mod claims;
 pub mod cli;
 pub mod commit_anchors;
+pub mod commit_legs;
 pub mod config;
 pub mod conflicts;
 pub mod control_tokens;
