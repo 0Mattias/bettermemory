@@ -26,6 +26,9 @@
 //!   `Admission`: `DriftScope`, `CountedRecords`, `EveryRecord`,
 //!   `admitted_nothing`, and `recorded_caller`, the caller a store
 //!   recorded at a path, read without writing a row;
+//! - [`admission_handle`]: `admission.Admission` as one stateful handle:
+//!   the homes rows read once per id across clones and `on`, the
+//!   surface's memoized answers, and the crate's admission traits over it;
 //! - [`health_summary`]: `health_summary.py` whole: the default health
 //!   answer and the answer naming sections;
 //! - [`health_model`]: the report model of `health.py`, whole in three
@@ -557,6 +560,7 @@
 #![forbid(unsafe_code)]
 
 pub mod admission;
+pub mod admission_handle;
 pub mod anchor;
 pub mod argparse;
 pub mod attestation_paths;

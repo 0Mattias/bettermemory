@@ -4,6 +4,8 @@
 
 #![allow(dead_code)]
 
+pub mod admission_handle;
+pub mod admission_table;
 pub mod argparse;
 pub mod attestation_paths;
 pub mod audit_probe;

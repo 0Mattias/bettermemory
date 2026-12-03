@@ -23,6 +23,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `json` | `json.dumps` as each call site spells values (`log.canonical_payload` and nine more forms, `review.canonical_json`), `json.loads` | `canonical_json.jsonl`, `json_edges.jsonl` |
 | `in_force` | `in_force.py` whole: `InForce` (with `history`), `in_force` and its inner `newest`, `newest_head`, `admitted_sources`, `head`; the store's reads and the admission are traits (`LinkReader`, `RecordView`) | `in_force.jsonl` |
 | `admission` | `admission.py` 59-163 beside `store::caller`'s `Admission` and `NO_RESOLUTION` (re-exported): `DriftScope`, `CountedRecords`, `EveryRecord` (with `admits_row`), `EVERY_RECORD`, `admitted_nothing`, and (unit admission-1) `recorded_caller` | unit tests, `admission_recorded.jsonl` |
+| `admission_handle` | `admission.py` 166-385, `Admission` as one stateful handle (unit admissionhandle): `of` (`new`), `on`, `nothing`, `in_project`, `project_home`, `prime` (`try_prime`), `home`, `admits`, `admits_project`, `admits_row`, `admits_id` (`try_admits_id`), `admitted_ids`, `relation`, `same_project`, `drift_counts` (`try_drift_counts`), `counted`, `admitted_projects`, `admits_global`; the homes rows read through `HomesSource`; `search::outer::Admission`, `in_force::RecordView`, `admission::DriftScope` and `standing::Admission` over it; `pool_admission`, the search pool's table | `admission_handle.jsonl` |
 | `health_summary` | `health_summary.py` whole: `section_names`, `health_summary` (with `_empty`, `_attention`), `health_section`, `SUMMARY_IDS`, `HEADLINE_KEYS` | `health_summary.jsonl` |
 | `health_model` | units health_model-1 and health_model-2 of `health_model.py`: `_ENDORSEMENT_GRACE_DAYS`, `_freshest_touch_ts`, `_has_unresolved_contradiction`, `_is_dead_weight`, `is_hook_telemetry_event`, `applied_tier`, `endorsement_tier`, `TelemetryCoverage`, `_HOOKLESS_REASON`, `MemoryStats`, `MarkerStats`, `ScopeHealth`, `ActorSlice` (each `to_dict`), `explicit_ratio`, `_iso`; `round(x, 3)` through `search::num::round_digits`; unit 2 (`health_model::debt`): `ActorSlices`, `VerificationDebt`, `CommitDriftRow`, `CommitDriftDebt`, `CrossRepoDriftGroup`, `CrossRepoDrift`, `ColdEndorsementMemories`, `SilentMissStats`, `RecentSilentMiss` (each `to_dict`), `clamp_ratio_threshold`, `weakly_endorsed`, `_is_weakly_endorsed`, `unread_fields`, `_unread_dict` and the six caps; unit 3 (`health_model::report`): `Recommendation`, `ProvenanceRow`, `ProvenanceDebt`, `HealthReport` (each `to_dict`), `EpisodeVolume.to_dict` (`episode_volume_dict`), `RECOMMENDATION_KINDS` and the three caps | `health_model.jsonl`, `health_model_debt.jsonl`, `health_model_report.jsonl` |
 | `health_recommend` | `health_recommend.py` whole (unit health_recommend-1): `_recommend_from_buckets`, `_recommend_from_drift_and_scopes`, `_UNREAD_REMEDIES`, `_recommend_unread`, `_compute_recommendations` over `health_model`'s `HealthReport`; a total past `i64` declined (`NotPorted`) | `health_recommend.jsonl` |
@@ -4730,6 +4731,144 @@ before a match, the order before the length);
 a root of a million code points, the order's integer bounds and lone
 surrogates and NUL, with growth claims through `tests/timing` over a
 store of its own that indexes its reads.
+
+## One request's admission as a handle (`admission.py` 166-385, unit admissionhandle)
+
+`admission_handle::AdmissionHandle` is the reference's `Admission`
+object: one surface's admission for one caller, for one request, with
+the memos it keeps between calls. The decision itself is
+`store::caller`'s (`Admission::project_home`, `admitted`, `relation`,
+`Membership::named`), built before; this unit adds the state. About 510
+lines of Rust outside tests, documentation included.
+
+| function | reference lines | needs | status |
+| --- | --- | --- | --- |
+| `Admission.__init__`, `of` | 166-191 | the caller's resolution and model | built (`new`; `of` is `new` over a caller's two fields) |
+| `on` | 193-200 | nothing | built |
+| `nothing`, `in_project` | 204-223 | nothing | built |
+| `project_home` | 227-262 | the projects model | built |
+| `prime`, `home` | 264-280 | the homes rows (`HomesSource`) | built (`try_prime`, `home`) |
+| `admits`, `admits_project`, `admits_row` | 284-321 | the projects model | built |
+| `admits_id`, `admitted_ids` | 323-335 | the homes rows | built (`try_admits_id`) |
+| `relation`, `same_project` | 337-352 | the homes rows | built |
+| `drift_counts`, `counted` | 354-370 | the homes rows | built (`try_drift_counts`) |
+| `admitted_projects`, `admits_global` | 372-385 | the projects model | built |
+
+Outputs and their tiers. Every admit decision (`admits`,
+`admits_project`, `admits_row`, `admits_id`, `admitted_ids`,
+`admitted_projects`, `admits_global`, `same_project`, `drift_counts`,
+`counted`, `relation`, `nothing`, `in_project`) is T2: it decides which
+hits, links and objections `memory_search` and `memory_show` answer; it
+is T1 where it reaches the search or show event (membership,
+`staleness_verdict`). The memos, the read order and which ids a read
+asks are T3. The handle writes nothing.
+
+What each part reproduces, and why:
+
+- The model. The reference's `model` is one `Membership` that reads both
+  the projects and the homes rows. Here it is `Sources`: a read of the
+  project table into a `store::caller::Membership` (`ProjectsRead`, an
+  effect the caller hands in), and a `HomesSource`, the effect
+  `Membership.homes(record_ids)` is (implemented for
+  `membership::Membership<S>` over any `ScopeReader`, the store binding
+  among them; an error the model raises is its class, a store error its
+  debug text). The projects are read when first needed and kept until the
+  next homes read, which drops them as the reference's `Membership.homes`
+  sets `_projects = None` (whether or not the read raises), so a project
+  table changed during the request is read again where the reference
+  reads it again; a projects read that raised is not kept, so the next
+  answer reads again, as `_all_projects` does. A handle with no model (`None`) answers as the
+  reference's with `model=None`: `nothing` is `no_resolution`, nothing is
+  read, every record has no home, nothing is admitted.
+- The memos. `_record_homes`, `_project_homes` and `_named` sit behind one
+  `Rc<RefCell<..>>` that `on(surface)` shares, as the reference's `on`
+  shares its three dicts; `_by_project` (this surface's answers) behind
+  another that only a clone shares. A clone is the same object: it shares
+  both. `_by_home` is not kept: `admitted` reads only the home it is given,
+  so the memo changes no answer, and a key over a home's whole chain and
+  names costs more than the decision (a home of 100,000 chain entries and
+  names is decided in time linear in its size, every call).
+- `prime` asks the ids not read yet, first occurrences in order
+  (`dict.fromkeys`), in one `homes` read, and remembers an id with no row
+  as having none, so no id is read twice across clones and `on`. A read
+  that raises remembers nothing, so the next asks again, as the
+  reference's dict is left unchanged by the raise.
+- `admits_id` decides a global record whose row names projects (`named`
+  from its declared scopes, read by `homes`) with that home whole, and
+  every other record by its recorded project (`admits_project`, merges
+  followed by `project_home`); `drift_counts` is False for a record of
+  `global` even where it is admitted; `same_project` is False for a caller
+  admitted nothing without a read.
+- Errors. The fallible inherent methods answer `HandleError` (`Model`
+  for the projects' read, `Homes` for the homes rows) at the reference's
+  raise. `in_force::RecordView` and `admission::DriftScope` have
+  infallible `prime` and answers; there the first error ends the request,
+  as the reference's raise ends it: the error is kept for the request
+  (every clone and every `on` of the handle share it), and from then on
+  those views answer False and read nothing, so no later answer of the
+  request admits a record and a store that keeps failing is read once.
+  `error()` gives the kept error, and `checked(f)` runs `f` over the
+  handle and answers the error instead of `f`'s result when the request
+  failed before or during it: a caller of `in_force` or of a drift pass
+  over the handle goes through `checked`, so the request raises where the
+  reference's raises and no answer computed after the failure is used.
+  `search::outer::Admission` maps either to `EffectError` (the model's
+  class name, or the homes source's text); `standing::Admission`'s
+  `admits_row` reads no homes row and answers the `ModelError` itself.
+- `pool_admission(&handle, homes_projects, global_scope_lists)` is the
+  `store::pool::Admission` table the search pool's filters take: the
+  handle's `admits_project` of `global` and of each project the homes
+  table names, and its `admits_row` of a global record for each scope
+  list. Unlike `store::caller::Admission::pool_admission` it reads no
+  connection: the caller names the projects and lists.
+- An unknown surface name (the reference's ValueError) cannot be spelled:
+  the surface is `store::caller::Surface`, and `Surface::parse` answers
+  None where the reference raises.
+- No regular expression is involved. No stated difference: the reference
+  answered as its callers need on every input tried.
+
+Fixtures and tests: `tests/contract/gen_admission_handle.py` writes
+`admission_handle.jsonl` (ungated, ASCII names, 15 cases, about 65 KB).
+The reference's `Admission` runs over `membership.Membership` on the
+recording store of `gen_membership_queries` (`_Scoped`) with a table of
+seven projects (merged, parent, provisional, tenants), eleven homes rows
+(projects in and out of the caller's, global ones naming a project, one
+naming none, an unknown project) and a record with no row; twelve callers
+(a raised resolution, no model, `indeterminate`, `deferred`, no project,
+`global`, four in-project callers with chains and tenants, an
+unresolved project, an unknown one) and three failing stores (the first
+and the second scopes read raise, and the first homes rows read). Each case's steps go through clones
+(`alias`) and `on`, record every answer and the homes reads each made,
+and sweep `admits_id`, `same_project` and `drift_counts` of every id,
+`admits_project` of every recorded project, `admitted_projects` and
+`admits_global` on every surface (two surfaces for the callers admitted
+nothing), `admits_row` of thirty scope lists and homes on two, and the
+pool's table on `pool_prefilter`. A step that raised is the outcome
+`{"raised": [class, null]}`: the store's message is the store's.
+`golden_admission_handle` rebuilds each case over
+`common::membership_core`'s fake (`common::admission_handle`) and checks
+every step's answer and homes reads and every cell of the pool's table;
+`admission_handle_kills` holds the faults a plausible port makes (memos
+not shared by a clone or `on`, answers shared across surfaces, a missing
+row read again, ids asked twice or out of order, a failed read
+remembered, the first error lost or kept per surface, a request that
+reads on after its error, `checked` that misses an error, the projects
+not read again after a homes read, a named global home decided as
+`global`, the canonical project where the search asks the recorded one,
+a home decided without its tenant, chain or unresolved mark, the homes
+source's class and text, the pool without `global` or deciding a scope
+list as `global`); `admission_handle_robustness` primes and
+decides 100,000 ids, each asked twice, in one read, with growth claims
+through `tests/timing` (ten times the ids at most `TENFOLD` times as
+long, in one read and in reads of ten), ids of a million bytes, empty
+and NUL, a scope list of 100,000 scopes, a chain of 100,000 projects, a
+home of 100,000 chain entries and names decided 100 times (growth through
+`tests/timing`), and reads that always fail (one read, then the request
+is over).
+
+Left for later: wiring the handle into the server's request (the
+search front passes `pool_admission`'s table to `Filters`), and the
+caller anchoring (`h__shared-3`).
 
 ## The report model of health (`health_model.py`)
 
@@ -34791,7 +34930,9 @@ What the reference has and this build does not, by area:
   `_sources_once`, `_SYMBOLIC_HEAD`, `_ABOVE` and `_clear_above`.
 - Of the caller's resolution
   `prime_roots` and `middleware`, the MCP server's wire path (`identity`
-  resolves the rest; its admission is `store::caller`).
+  resolves the rest; its admission is `store::caller`, and the request's
+  admission handle is `admission_handle::AdmissionHandle`, whose wiring
+  into the request through `checked` is not built yet).
 - `conflicts.py`'s handler that lists and judges pairs (h_conflicts-1);
   the detection half (conflicts-1, `conflicts`) and the queue
   (conflicts-2, `conflicts::queue`) are built.
