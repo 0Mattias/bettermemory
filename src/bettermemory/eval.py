@@ -72,7 +72,7 @@ from typing import Any, Iterable
 
 from .health import _HOOKLESS_REASON  # one sentence, shared — see its comment
 from .health import applied_tier as _applied_tier
-from .health import is_hook_telemetry_event
+from .health import is_hook_telemetry_event, printable
 from .models import Memory, first_summary_line
 from .time_utils import isoformat_utc, parse_event_ts
 
@@ -967,7 +967,9 @@ def render_text(report: EvalReport) -> str:
         if report.window_seconds is None
         else _humanize_seconds(report.window_seconds)
     )
-    scope_part = f" · scope={report.scope_filter}" if report.scope_filter else ""
+    scope_part = (
+        f" · scope={printable(report.scope_filter)}" if report.scope_filter else ""
+    )
     lines.append(f"bettermemory eval — last {window}{scope_part}")
     lines.append("─" * 60)
     # Window-scoped, matching the "— last {window}" header above.
@@ -997,7 +999,7 @@ def render_text(report: EvalReport) -> str:
         for model in sorted(report.by_model):
             counts = report.by_model[model]
             lines.append(
-                f"  {model:<28s} audited={counts.get('audited', 0):<5d} "
+                f"  {printable(model):<28s} audited={counts.get('audited', 0):<5d} "
                 f"misses={counts.get('misses', 0):<4d} "
                 f"no_signal={counts.get('no_signal', 0)}"
             )
@@ -1010,10 +1012,11 @@ def render_text(report: EvalReport) -> str:
             f"{report.cold_endorsement_memories_total}"
         )
         for row in report.cold_endorsement_memories_rows[:10]:
-            scopes = ",".join(row.scopes) or "—"
+            scopes = printable(",".join(row.scopes)) or "—"
             lines.append(
-                f"  {row.id}  {scopes:<18s}  "
-                f'"{_truncate(row.summary, 50)}"  ({row.retrieval_count} retrievals)'
+                f"  {printable(row.id)}  {scopes:<18s}  "
+                f'"{printable(_truncate(row.summary, 50))}"  '
+                f"({row.retrieval_count} retrievals)"
             )
         if report.cold_endorsement_memories_total > 10:
             lines.append(f"  … plus {report.cold_endorsement_memories_total - 10} more")
@@ -1028,16 +1031,17 @@ def render_text(report: EvalReport) -> str:
         lines.append("")
         lines.append(f"Silent-miss candidates (last {len(report.silent_miss_recent)}):")
         for c in report.silent_miss_recent:
-            top = c.top_missed_id or "—"
-            rel = c.top_missed_relevance or "—"
+            top = printable(c.top_missed_id or "—")
+            rel = printable(c.top_missed_relevance or "—")
             lines.append(
-                f"  {_short_ts(c.ts)}  session={c.session_id[:12]}…  "
+                f"  {printable(_short_ts(c.ts))}  "
+                f"session={printable(c.session_id[:12])}…  "
                 f"missed={top} relevance={rel}"
             )
 
     if report.threshold_rule:
         lines.append("")
-        lines.append(f"Threshold rule: {report.threshold_rule}")
+        lines.append(f"Threshold rule: {printable(report.threshold_rule)}")
     if (
         report.memory_helped_rate.torn_read
         or report.endorsement_rate.torn_read
@@ -1050,7 +1054,16 @@ def render_text(report: EvalReport) -> str:
             "its retrieval aged out), or — less often — a log read mid-rotation. "
             "Re-run without --since to rule out the window edge."
         )
-    return "\n".join(lines) + "\n"
+    return _text(lines)
+
+
+def _text(lines: list[str]) -> str:
+    """The finished text: every line through `health.printable` once
+    more, as doctor ends its report, so a field a renderer did not escape
+    still cannot reach the terminal raw. `printable` writes ASCII escapes
+    and leaves a backslash alone, so the second pass changes nothing the
+    first one escaped."""
+    return "\n".join(printable(line) for line in lines) + "\n"
 
 
 # ---------------------------------------------------------------------------
@@ -1656,7 +1669,7 @@ def render_threshold_sweep_text(report: ThresholdSweepReport) -> str:
             "run with `--since all` if your recent window is empty, or "
             "wait until `memory_audit_turn` has fired a few times."
         )
-        return "\n".join(lines) + "\n"
+        return _text(lines)
     lines.append("")
     lines.append(f"{'rule':<32s} {'flagged':>7s}  {'Δ v1':>7s}  {'% v1':>6s}")
     for row in report.rows:
@@ -1670,7 +1683,7 @@ def render_threshold_sweep_text(report: ThresholdSweepReport) -> str:
     lines.append("Caveat: this is a *relative* sweep over events the v1 rule")
     lines.append("already flagged. Strictly looser rules replay over the")
     lines.append("turn_audited stream instead — see --widening-preview.")
-    return "\n".join(lines) + "\n"
+    return _text(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -2050,7 +2063,7 @@ def render_widening_preview_text(report: WideningPreviewReport) -> str:
             "`turn_audited` events carrying `top_hits` (3.14+); let the "
             "Stop hook run for a while and re-check."
         )
-        return "\n".join(lines) + "\n"
+        return _text(lines)
     lines.append("")
     lines.append(f"v1 baseline (replayed)      {report.v1_baseline_flagged:>5d}")
     lines.append("")
@@ -2070,7 +2083,7 @@ def render_widening_preview_text(report: WideningPreviewReport) -> str:
     lines.append("blind-spot cohort. Both sides exclude shielded turns but")
     lines.append("not the project-suppression arm (see compute docstring),")
     lines.append("so absolute counts are upper bounds; the delta is the signal.")
-    return "\n".join(lines) + "\n"
+    return _text(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -2458,7 +2471,7 @@ def render_widening_detail_text(report: WideningDetailReport) -> str:
             "`turn_audited` events carrying `top_hits` (3.14+); let the "
             "Stop hook run for a while and re-check."
         )
-        return "\n".join(lines) + "\n"
+        return _text(lines)
     for detail in report.rules:
         lines.append("")
         lines.append(
@@ -2478,12 +2491,13 @@ def render_widening_detail_text(report: WideningDetailReport) -> str:
             )
             scopes = ",".join(row.scopes or []) or "—"
             lines.append(
-                f"  {row.count:>4d}×  {row.memory_id}  {row.status:<10s} "
+                f"  {row.count:>4d}×  {printable(row.memory_id)}  "
+                f"{printable(row.status):<10s} "
                 f"{scores}  sessions={row.distinct_sessions}"
             )
             lines.append(
-                f"         [{_clip(scopes, 44)}] "
-                f"{_clip(row.summary or '(no summary)', 60)}"
+                f"         [{printable(_clip(scopes, 44))}] "
+                f"{printable(_clip(row.summary or '(no summary)', 60))}"
             )
         lines.append("")
         lines.append("  flagged turns (newest first):")
@@ -2504,16 +2518,17 @@ def render_widening_detail_text(report: WideningDetailReport) -> str:
                 else f" (+{t.probe_query_len - len(t.probe_query_preview)} chars)"
             )
             lines.append(
-                f"    {ts}  cov {cov:>6s}  v1={t.relevance_v1 or '?'}"
-                f"{marker}  → {t.top_hit_id[:10]}…"
+                f"    {printable(ts)}  cov {cov:>6s}  "
+                f"v1={printable(t.relevance_v1 or '?')}"
+                f"{marker}  → {printable(t.top_hit_id[:10])}…"
             )
-            lines.append(f'      "{_clip(preview, 70)}"{suffix}')
+            lines.append(f'      "{printable(_clip(preview, 70))}"{suffix}')
     lines.append("")
     lines.append("Label each turn: would inlining the top hit's body have")
     lines.append("helped this message? Concentration on one memory means a")
     lines.append("ranking problem, not a label problem — fix the memory or")
     lines.append("the rule, not the formula.")
-    return "\n".join(lines) + "\n"
+    return _text(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -3164,7 +3179,9 @@ def render_usage_replay_text(report: UsageReplayReport) -> str:
         "maintainer-held and not published in this repository."
     )
     lines.append("This surface measures; it never flips.")
-    return "\n".join(lines) + "\n"
+    # The change and violation rows quote ids and timestamps the log
+    # carried, so the finished lines are escaped like the other renderers'.
+    return _text(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -3605,8 +3622,10 @@ def render_tool_usage_text(report: ToolUsageReport) -> str:
         for kind, count in sorted(
             report.unmapped_event_kinds.items(), key=lambda kv: (-kv[1], kv[0])
         ):
-            lines.append(f"  {kind:<30s} {count:>7d}")
-    return "\n".join(lines) + "\n"
+            # An unmapped kind is whatever a log row named, so it is
+            # escaped like the other renderers' log-sourced strings.
+            lines.append(f"  {printable(kind):<30s} {count:>7d}")
+    return _text(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -3759,13 +3778,35 @@ def compute_report(
     )
 
 
+#: The characters that open markdown inline syntax or end a table cell:
+#: a backslash (it escapes what follows), the cell separator, code spans,
+#: emphasis and strikethrough, a link or an image, an autolink or inline
+#: HTML, and an entity. Each is written backslash-escaped, which CommonMark
+#: allows for every ASCII punctuation character.
+_MD_CELL_SPECIALS = frozenset("\\|`*_~[]!<>&")
+
+
 def _md_escape_cell(text: str) -> str:
-    """Escape the one character that breaks a hand-rolled markdown
-    table cell. Applied to the only non-static string the renderer
-    emits (model names, which come off logged `client_model` stamps —
-    the log is plaintext and hand-editable, so a stray ``|`` must not
-    be able to shift columns)."""
-    return text.replace("|", "\\|")
+    """`text` made inert in one markdown table cell. Applied to the only
+    non-static string the report emits (model names, which come off
+    logged `client_model` stamps; the log is plaintext and
+    hand-editable). A character that opens inline syntax or ends the
+    cell is backslash-escaped (`_MD_CELL_SPECIALS`), so a ``|`` cannot
+    shift columns, and a link or an image written in markdown syntax,
+    inline HTML or an entity cannot ride into the published report; a
+    line break and every other control or format character is written as
+    its Python escape (`health.printable`), so a newline cannot end the
+    row and start markdown of its own, and an escape sequence cannot
+    reach a terminal that prints the report. The backslashes are escaped
+    first, so the ones `printable` writes read as text.
+
+    Left as they are: a bare URL, a ``www.`` host and an email address,
+    which GFM's autolink extension still links, and an ``@name``, which
+    is a mention once the report is pasted into a GitHub issue. A
+    model name is a client's own stamp, so those carry no markup this
+    escaping would remove."""
+    escaped = "".join(f"\\{ch}" if ch in _MD_CELL_SPECIALS else ch for ch in text)
+    return printable(escaped)
 
 
 def _md_rate_cell(rate: RateCI, *, bold: bool = False) -> str:
