@@ -2,7 +2,9 @@
 //! `str(Path(cwd))`, which `WindowsPath` spells with backslashes, and its
 //! records' anchors are compared through the host's `Path`
 //! (`_normalize_for_compare`), whose Windows flavour the port declines
-//! (`CompareError::NotPorted`, the crate's stated Windows gap, ENG-124).
+//! (the crate's stated Windows gap, ENG-124). A record citing a path is
+//! declined before the compare, at `scan_candidates`
+//! (`ScanError::NotPorted`).
 //! `golden_commit_legs_posix.rs` runs on POSIX only; here the gap is
 //! recorded, the decline checked, and what the Windows flavour spells for
 //! the passes and `read_root` pinned.
@@ -15,7 +17,7 @@ use bettermemory_core::commit_legs::LegError;
 use bettermemory_core::fsdata::Flavour;
 use bettermemory_core::git_read_budget::Scope;
 use bettermemory_core::verify::anchors::AnchorError;
-use bettermemory_core::verify_candidates::scan::CompareError;
+use bettermemory_core::verify_candidates::scan::ScanError;
 use common::commit_legs::{memory, open, run, since};
 use serde_json::json;
 
@@ -46,9 +48,7 @@ fn a_record_citing_a_path_declines() {
     let got = legs.lookup(&mut passes, &mut scope, &m, Some(&since()), true);
     assert_eq!(
         got,
-        Err(LegError::Anchors(AnchorError::Compare(
-            CompareError::NotPorted
-        )))
+        Err(LegError::Anchors(AnchorError::Scan(ScanError::NotPorted)))
     );
 }
 
