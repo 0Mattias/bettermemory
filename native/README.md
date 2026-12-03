@@ -143,6 +143,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `session` | `session.py` whole: the constants, `_new_session_id`, `PendingUseToken`, `SessionState` and every method under its lock, `SessionSource`, `SessionRegistry` with its LRU (`for_request`, `_key_for_ctx`'s fallback, `known_keys`, `stats`), `get_default_registry`, `get_state`; the clock and the random source are `Effects` | `session.jsonl` |
 | `standing_guard` | `handlers/_guard.py` whole: `read_words`, `record`, `Held`, `check`, `guard` and the hints, over `GuardDeps` | `standing_guard.jsonl` |
 | `store` | a store file read without writing to it (`connect_read_only`), its admission (`admit_store`), the opening checks and the version contract (`_open_connected`, `check_versions`), meta, every table's rows, `store_rows`' memory, tombstone and episode readers (before model validation), the log walked in seq order and `verify_chain` on it, the key ring read from a keys directory, `query_candidates` and `ranked_rows`; the fold check (`store::fold`: `store_events.refold`, `log_verify`); the event reads (`store::event_reads`: `iter_events`, `iter_events_backward`, `capture_rows`, `events_of_kinds`, `session_events_of_kinds`, `events_since`, `_window_floor`, `NAMING_BOUND`, `log.CAPTURE_KINDS`); the event writes (`store::record_event`: `record_event` with `_primary_code`, `_busy`, `_time_left`, `_waiting_until` and `EVENT_RETRY_PAUSE_SECONDS`, `import_event`, `imported_event_keys`, `_named_payload`, `record_migration`, `record_capture`); a new store (`store::create`: `Store.create`, its digest from `store::digest`); the digest's questions (`store::digest_query`: `_mark`, `_share`, `digest_candidates`, `DigestShare`, `digest_shares`, `digest_memo`); an existing store opened for writing (`store::open`: `Store.open(allow_rekey=True)` in its plain states, the digest's record entries, ingest and build, and the upkeep with the key present: `_close_foreign_tail`, `_settle_origin`, `_record_origin`, `_name_origin_key`, `_forget_segments`; and with the key missing or foreign: `_open_connected`'s dispatch (117-143), `_reclaim`, `_open_rekeyed`, `_take_over_origin`, `KeyRing.create_key`; `restore_rows.settle` after each path's upkeep; another connection, `Store.reopen` as `WritableStore::reopen` with `Store.open(allow_rekey=False)` on a writing connection, `_tell_drift` and `_first_told`; `Store.store_orphans` as `store::create::store_orphans`); what a resolved caller is admitted to see (`store::caller`); the additive schema steps and their leaves (`store::schema`: `_add_membership_tables`, `_add_returned_marks`, `_add_proposals_index`, `_add_session_index`, `_add_path_targets`, `absent_text`, `orphan_names`, `refuse_unmigrated_v8`, `holds_v8_files`); the steps at the writing open (`store::steps`: `SCHEMA_STEPS_KEY`, `Step`, `STEPS`, `_read_versions`, `_whole`, `_step_entries`, `_record`, `_run_additive`, `run_steps`, `store_upgrade.quiescent`, with `check_versions`' call and step 1 at every open that is not read-only); `store_rows`' shared leaves (`store::rows`: `_iso_opt`, `_upsert_sql`, `_sync_links`, the membership specs, `_membership_values`, `_membership_key`, `_membership_spec`, `_membership_column`, `_MEMBERSHIP_BY_TABLE`, `_sort_rows`, `_known_columns`, `_verification_row`, `_event_from_columns`, `Store._event_from_raw`, the kind sets `MUTATION_KINDS`, `MEMBERSHIP_MUTATION_KINDS`, `CONTROL_KINDS`, `MEMBERSHIP_EVENT_KINDS` and `_NOT_TELEMETRY`); the membership tables' store methods (`store::membership`: `put_membership`, `delete_membership`, `_clear_native`, `record_membership`, `membership_rows`, `next_membership_id`, `next_membership_number`, `committed_seq`, `membership_log`, `wrote_record`, `reissue_membership_store_id`, `in_batch`, `membership_store_id`, with `store_native`'s `row_key`, `legacy_row`, `native_rows`, `matches` and `require_native_writer`); the membership model over the store (`store::membership_binding`: `Store.batch` held across the model's calls, `Store.in_batch`, `Store.declared_scopes`, `Store.membership_log` read row by row, with `WritableStore::begin_owned`); `store.py`'s connection leaves and its admitted reads (`store::reads`: `note_residue`, `error_code_name`, `retryable_code`, `Store.set_busy_timeout`, `Store.document_frequencies` outside the memo, `Store._term_masks`, `Store.scope_counts`, `Store.scopes_for`, `Store.category_rows`, `Store.brief_rows`, `StoreSource`, `DefaultStoreSource`); a committed key rotation finished (`store::rotation`: `finish_rotation`, `_finish_for_signing`, `_rename_read_attempts`, `_current_named`, `_bound_here_or_nowhere`, `write_key_once`, `pending_key_path`, `_signs_a_segment`, `KeysDirUnreadableError`'s text); the keys a store opened without writing keeps (`store::key_read::open_reader`: `_open_connected`'s dispatch (82-116), `_open_reader`'s read key (146-203), `Store.has_key`, `Store._verify_key`, `Store.can_verify`); the episode journal's reads (`store::journal`: `get_episode`, `iter_episodes`, `count_episodes`, `episodes_by_session`, `episodes_by_swarm`, `episode_session_ids`, `prunable_episode_sessions`, `episode_volume`, and the chunked `prune_episode_sessions` on the writable store) and the upgrade's proof (`store::upgrade`: `TRANSACTION_WRITER_REVISION`, `_prove_exclusive`); the plain reads over a connection (`store::index_reads`: `ranked_rows` with its limit, `_ranked_batches`, `newest_rows`, `rows_updated_since`, `inbound_links`; `store::record_reads`: `body_of`, `get_memory`, `has_memory`, `get_many`, `light_many`, `light_by_ids`, `memory_ids`, `count_memories`, `has_memories`, `filename_for`, `load_one`); a restore's late `store_restored` row (`store::restore_rows`, unit restore_rows-1a: `restore_record_path`, `pending`, `record_row`, `append_missing`, `append_for`, `settle`, with `_fill`, `_standing`, `_decide`, `_logged`, `_still_stands`, `_settle_one`, `_report_withheld`, `_said`, `_clock_reading`) | `store_files.jsonl`, `store_bases.json`, `store_admission.json`, `search.jsonl`'s `fts`, `fold.jsonl`, `fold_python.jsonl`, `store_event_reads.jsonl`, `store_event_reads_naive.jsonl`, `store_record_event_posix.jsonl` (POSIX only), `store_create.json`, `store_digest_query.jsonl`, `store_digest_query_sqlite.jsonl`, `store_open.jsonl`, `store_open_python.jsonl` (POSIX only), `store_open_upkeep.jsonl` (POSIX only), `store_open_upkeep_python.jsonl` (POSIX only), `store_open_rekey.jsonl` (POSIX only), `store_open_rekey_python.jsonl` (POSIX only), `store_orphans.jsonl` (POSIX only), `store_open_restore.jsonl` (POSIX only), `store_reopen.jsonl` (POSIX only), `restore_rows.jsonl` (POSIX only), `restore_rows_python.jsonl` (POSIX only), `caller_admission.jsonl`, `store_schema_steps.jsonl`, `store_schema_posix.jsonl`, `store_rows_leaves.jsonl`, `store_rows_leaves_python.jsonl`, `store_rows_columns.jsonl`, `store_membership.jsonl`, `store_membership_native.jsonl` (POSIX only), `store_membership_model.jsonl` (POSIX only), `store_reads.jsonl`, `store_reads_python.jsonl`, `store_rotation.jsonl`, `store_rotation_python.jsonl`, `store_open_reader.jsonl`, `store_open_reader_python.jsonl`, `store_journal.jsonl`, `store_bulk_prune.jsonl` (POSIX only), `store_upgrade.jsonl`, `store_upgrade_posix.jsonl`, `store_reads_seams.jsonl`, `store_reads_seams_platform.jsonl`, `store_reads_seams_python.jsonl` |
+| `digest_reads` | the store's lookups through the digest (`store_digest.py` 85, 550-575, 743-911): `_IN_CHUNK`, `digest_tokens_of`, `digest_scope_groups`, `digest_ambient_ids`, `digest_unanswered_ids`, `LightRecord`, `light_records`, `bodies_of`, over a connection with the mark from a `MarkSource`; `digest_memo` as the one `StoreDigestMemo` per store the three callers share (`lookup`, `keep`, `similar_memo`, `supersession_memo`, `scopes_memo`, `memo_mark`) | `store_digest_reads.jsonl` |
 | `store::docfreq` | the document frequency memo of `store_index.py`: `_memoised_document_frequencies`, `_current_inputs`, `_patched_masks`, `_admitted_mask`, `_keep_doc_freqs`, `_row_mask`, `_DocFreqInputs` and the grouping of `Store._read_doc_freq_inputs`, the memoised half of `Store.ranking_statistics`; the store's side is the trait `DocFreqSource`, implemented over a store connection by `store::docfreq_store` (`_memory_head`, `digest_mark(build=False)`, `digest_admission_rows`, `Store._read_doc_freq_inputs`'s reads, `Store._term_masks`, `Store.document_frequencies`, `Store.ranking_statistics`, and `_advanced_inputs` with `_HEAD_KINDS` and `_ADVANCE_ROWS`, which carries an entry over a moved head; the rows a request admits, decided through the memo: `admitted_rows`, `_admitter`, `ranked_admitted_rows`, `admitted_share`, `_admitted_rows_read` in `docfreq_store::admitted`, which `store::pool` draws its pool through, unit poolmemo) | `store_docfreq.jsonl`, `store_docfreq_store.jsonl`, `store_docfreq_store_b.jsonl`, `store_docfreq_advance.jsonl` |
 | `membership_records` | unit 1 of `membership_records.py`: `legacy_asks`, `_same_number`, and in `paths` `_same_path`, `_flavour`, `_path_under`, `_rebase`, `_basename`, `_common_by_pointer`, `_dir_key`, `_dir_below`; `gitfile_rule::hostpath::text`, `os.path` of both flavours over a `str` (`join`, `normpath`, `normcase`, `split`, `abspath`, `relpath`); units 2 and 3 in `records`: `Manifest.to_json`, `Manifest.from_json`, `manifest_match`, `HistoryReader` and `IndependentReader` (traits), `NeedIndependent`, `Specific`, `Machine`, `View`, `Checkout` (`token_superseded`, `lineage`, `token_refutes`, `views_on`, `newest_view`), `_live_key`, `Project`, `ProjectFile`, `Proposal`, `_found_token`; unit 4 in `identity`: `_strings`, `_flag`, `_FULL_SHA`, `PortableIdentity` (`to_json`, `from_json`, `digest`), `ImportedProject` and the bounds and import words, and in `outcomes`: `Declaration`, `Declared`, `Why`, `UnresolvedProject`, `Health`, `EpisodeRef`, `Handoff`, `RecallAdmission` | `membership_records_paths.jsonl`, `membership_records_paths_python.jsonl`, `membership_records_paths_platform.jsonl`, `membership_records_records.jsonl`, `membership_records_identity.jsonl`, `membership_records_identity_python.jsonl` |
 | `membership_shared` | unit 1 of `membership_shared.py`: its constants, `_shared_remint` and `_view_made` over carriers given as a closure, `_continues`, `_in_ticks`, `_carried_in_ticks`, `_ticked`, `_read_here`, `_moved_under`, `_read_as_now`, `_loose`, `_exact`, `_made_by`, `_same_files`, `_same_file`, `_asked_where`, `_decides`, `_declared_answer`, `_joined_silently_by_token`, `_by_declaration`, `_asks`; unit 2a in `membership::shared_heal`: `_carriers`, `_restamped`, `_healed`, `_chosen`, `retired_into`, `_folded`, and the `MembershipLog` trait; unit 2b in `membership::shared_ask`: `_ask_which`, `_retire_into`, `_asked_at`, `_asked_here`, `_unseen`, `_asked_plan` | `membership_shared.jsonl`, `membership_shared_python.jsonl`, `membership_shared_heal.jsonl`, `membership_shared_ask.jsonl` |
@@ -18817,7 +18818,7 @@ commits ask for, and which made a write's head move 23 times slower).
 | `digest_candidates` | 618-679 | a connection, the mark, the store's path | built |
 | `DigestShare`, `digest_shares` | 682-740 | as above | built |
 | `digest_mark`, `digest_sync`, `keeps_digest`, `_may_write` | 476-546 | the writing store | later (the `DigestStore` wiring) |
-| `digest_tokens_of` to `bodies_of` | 743-911 | a connection | later |
+| `digest_tokens_of` to `bodies_of` | 743-911 | a connection | built (`digest_reads`) |
 
 - **`mark(conn)`** is `_mark`: `"{seen}:{mac}"` when `_built` names the
   log's last record mutation (`_head`), else None; `mac` is the state's
@@ -18889,6 +18890,192 @@ the order of the early answers, where the floor raises, the containment
 bound, truncation, claims, the cached question, the warning, the memo)
 and `store_digest_query_robustness` (extreme floors, megabyte tokens,
 blob and huge columns, growth of a question with its token count).
+
+## The store's lookups through the digest (`store_digest.py` 743-911)
+
+`digest_reads` holds the reads a write's review, a session's start and
+the scope check make of the digest and of the record tables by id, and
+the one memo of answers a store keeps for its three callers. It is a
+top-level module beside `store`: it needs only `store::digest_query`'s
+`Answer` and `DigestMemo`, `store::sql_value`, `store::upgrade`'s class
+mapping and `records::rows::load_json`, and it binds to no store type.
+
+| Function | Lines | Needs | Status |
+| --- | --- | --- | --- |
+| `_IN_CHUNK` | 85 | nothing | built (`IN_CHUNK`) |
+| `digest_memo`, `_MEMO_ENTRIES` | 550-575 | the mark | built (`StoreDigestMemo`) |
+| `digest_tokens_of` | 743-760 | a connection | built |
+| `digest_scope_groups` | 763-777 | a connection, the mark (`build=True`), the store's path | built |
+| `digest_ambient_ids` | 805-821 | a connection, the mark (`build=False`), the store's path | built |
+| `digest_unanswered_ids` | 824-842 | a connection, the mark (`build=False`) | built |
+| `LightRecord`, `light_records` | 845-897 | a connection | built |
+| `bodies_of` | 900-911 | a connection | built |
+| `digest_admission_rows` | 780-802 | a connection, the mark | later (the ranking's statistics) |
+| `Store` bindings (`store.py` 1550-1565) | | the writing store | later (the digest wiring) |
+
+Outputs and their tiers:
+
+- `light_records` (T2): its records become the dedup's duplicate reply
+  (`SimilarHit`), so its fields and order reach the model.
+- `digest_scope_groups` (T2): its groups decide the scope mismatch
+  refusal and the roots its text names.
+- `digest_unanswered_ids` (T2): it sizes the standing backlog line.
+- `digest_tokens_of` and `bodies_of` (T1): supersession detection reads
+  them, and its supersedes links are stored (`links_json`).
+- `digest_ambient_ids` (T1 by way of `standing_candidate_ids`): it
+  bounds which records a standing answer is asked for.
+- The memo (T2 and T1 as its callers' answers): which answer a caller
+  gets back.
+- The warning `digest_scope_groups` and `digest_ambient_ids` log: none
+  of these (a log line), returned as data.
+
+Nothing here writes, and no pattern is matched (no regular expression).
+
+- **The mark is an argument.** `MarkSource::digest_mark(build)` answers
+  `Ok(Some(mark))`, `Ok(None)` for every failure the reference's
+  `digest_mark` catches, and `Err(MarkError)` for the OverflowError and
+  IndexError it lets out, which reach the read's caller as
+  `ReadError::Mark`. `digest_scope_groups` asks with `build` true,
+  `digest_ambient_ids` and `digest_unanswered_ids` with it false, and
+  `memo_mark` (what `digest_memo` asks) with it true; the other reads
+  take no `MarkSource`. The implementation over the writing store, and
+  the consumer traits (`search_dedup::DigestStore`,
+  `supersession::SupersessionStore`, `scope_match::ScopeStore`,
+  `standing::reads::StandingStore`), are the digest wiring's. Those
+  traits as declared return no error (`ScopeStore::digest_scope_groups`
+  answers `Option<Vec<ScopeGroup>>`, `DigestStore::light_records` a
+  `Vec`, the supersession reads a map), while the reference raises
+  through them (bad scopes JSON, the mark's OverflowError, a bad date in
+  a light record). The wiring carries `ReadError` through them as a
+  raise; it never answers None or an empty answer for one, which would
+  turn a raise into the scope check's "no groups" or an empty dedup.
+- **Errors.** Every raise is `ReadError` by the reference's class:
+  `Sqlite { class, message }` (the class by `store::upgrade::sqlite_class`;
+  a text that is not UTF-8 in any fetched column is the reference's
+  OperationalError at fetch, read before any conversion, as `sqlite3`
+  decodes a whole row), `Raised(class)` for the rest. Where the reference
+  catches `sqlite3.Error`, the port does at the same place: the group
+  and ambient reads answer None with the warning `store {path}: the
+  digest could not be read ({message})`, the message `str(exc)` as
+  `sqlite3` words it: SQLite's own message, or for a text that is not
+  UTF-8 `Could not decode to UTF-8 column '{name}' with text '{text}'`
+  (the result column's name, each byte past ASCII shown as U+FFFD,
+  `store::sqlite_text_error`); the unanswered read answers
+  None with no warning (a store without a `standing` table). A read with
+  no `try` raises.
+- **Chunks.** Ids are deduplicated in their first order
+  (`dict.fromkeys`) and read 500 to an `IN (...)` list, the statement's
+  text the reference's. `light_records` takes `&[PyStr]` and prepares a
+  chunk's statement before it binds its ids, so a missing table is
+  OperationalError before an id that holds a surrogate is
+  UnicodeEncodeError. That is the reference's order on a statement text
+  its connection has not run before. Python's `sqlite3` keeps prepared
+  statements by text per connection, and a cached statement binds
+  before SQLite finds the table gone, so on a connection that already
+  ran the same text (the same table and the same number of ids) the
+  reference raises UnicodeEncodeError there instead. The port keeps no
+  statement cache and does not reproduce that; both raise, the class is
+  a T3 error, and a store never drops `memories` or `tombstones` under
+  an open connection. The same cache, on a table that exists, makes the
+  reference raise an earlier statement's error for an id that does not
+  encode: stated difference D1 below. `digest_tokens_of` and `bodies_of` take the
+  supersession trait's `&[String]` and answer its maps.
+- **`str()` of a column.** A key, a token column, a body, a confidence,
+  a working directory or an id read as `str()`: a text as it is, an
+  integer in decimal, a real as `float.__repr__`, NULL as `None`, a blob
+  as `repr(bytes)` (`store::caller::bytes_repr`). Tokens are
+  `str.split()`, runs of `str.isspace`.
+- **Scope groups.** `list(_load_json(scopes, []))` of the column: NULL is
+  the default, `[]` a new list, anything else `json.loads` (a blob
+  through `json.detect_encoding`, a number TypeError, bad JSON
+  JSONDecodeError). `list()` of the value: a list's items, a dict's keys
+  in order, a text's characters, anything else TypeError. The items stay
+  `PyValue`s (`RawScopeGroup`): which of them a caller takes as scopes is
+  the wiring's. The conversions run after the read, outside the `try`,
+  row by row, so they raise. The count is the `COUNT(*)`.
+- **Light records.** `LightRecord` holds the raw fields: the id,
+  confidence and body as `str()`, the scopes as the column's JSON value
+  whatever its shape (`light_records` does not take `list()`), the dates
+  through `store_rows._dt` (a text read by `datetime::parse_record_dt`,
+  every `Z` as `+00:00` and naive as UTC; a blob TypeError; any other
+  value AttributeError, as `records::rows`' private `dt` maps them), and
+  the reason the raw column. Rows sort by rowid, or for tombstones by
+  `(str(removed), rowid)` descending: the removed column's text, so
+  `...Z` sorts after `...+05:00` whatever the instants. Fields convert
+  row by row in sorted order and in the reference's keyword order
+  (scopes, created, updated, removed), so the first raise is the
+  reference's. The conversion to `search_dedup::Candidate` (a typed
+  confidence, text scopes) and where it fails is the wiring's.
+- **The memo.** `StoreDigestMemo` is one `DigestMemo<DigestMemoKey,
+  DigestAnswer>` per store object: at most sixteen answers, shared by
+  `("similar", removed, body)`, `("supersession", body, exclude)` and
+  `("project scopes and roots",)`. A caller's `compute` takes the store
+  mutably, so the memo cannot run it while it sits in the store:
+  `lookup(mark, &key)` (a new mark drops what is held, a held key moves
+  to the end, no mark touches nothing) and `keep(mark, key, answer)`
+  (nothing without a mark; past sixteen the least recently used goes),
+  with the caller computing between them. `similar_memo`,
+  `supersession_memo` and `scopes_memo` do that for each caller over any
+  store type with an accessor to its memo, keeping only `Ok(Some(..))`:
+  an answer of None and an error are not kept. The mark is read once,
+  before `compute`, as the reference reads it.
+
+Fixtures: `gen_store_digest_reads.py` writes `store_digest_reads.jsonl`
+(ungated): a small store of bare tables (hostile types as written:
+integer, real, blob and undecodable ids, tokens, scopes, dates and
+reasons; a dict, a text, a number, null and bad JSON as scopes;
+tombstones whose removed texts tie and differ in their offsets) with 53
+calls, among them repeated and missing ids, a surrogate id, both
+passes, marks of None, OverflowError and IndexError, a dropped
+`standing`, `digest_records` and `tombstones` table; a store of 1,300
+records by rule with 12 calls over more than 1,000 ids, chunk edges and
+repeats past a chunk (answers past 1,500 characters as length and
+SHA-256); and four memo scripts (seventeen keys, a moved key, None and
+an error not kept, no mark, a raising mark, a mark change, the three
+callers sharing the sixteen), 54 steps. A third store (no `tombstones`
+table, real ids, tokens, confidences and bodies such as `1e+16`,
+`1e-05` and `-0.0`, repeated ids) has 8 calls: `str()` of a real by
+`float.__repr__`, the last row of a repeated key kept by the maps, and a
+surrogate id over the missing table answering OperationalError (the
+statement prepared before the ids bind), then D1's two calls. The file's
+header names the stated differences. The queries without ORDER BY
+(`digest_ambient_ids`, `digest_unanswered_ids`, and the maps) are pinned
+sorted, and the repeated key's two rows are read by a full scan of a
+bare table in rowid order, so no file is gated on SQLite. Every date reads alike under
+CPython 3.11 to 3.14. Tests: `golden_store_digest_reads`,
+`store_digest_reads_kills` (ids deduplicated, chunk edges, tombstone
+order, `str()` keys, `list()` of a dict and a text, the build flags, an
+overflow of the mark left as an error, the warnings and their text for a
+column that is not UTF-8, the raise order of
+a light record, the memo keeping neither None nor an error and shared by
+the three callers, D1) and `store_digest_reads_robustness` (50,000 ids,
+growth with the ids over indexed tables, megabyte token columns, scopes
+nested 100,000 deep, every type in every column).
+
+### Stated differences
+
+**D1**. Input: `light_records` with an id that does not encode as UTF-8
+(it holds a lone surrogate), on a connection that already ran the same
+statement text (the same table and the same number of ids) and holds an
+error from an earlier, unrelated statement. Reference: CPython 3.13.13's
+`sqlite3` (read on macOS; other releases not read) reuses the cached
+statement, its bind fails, and it raises the connection's last SQLite
+error instead of the bind's, OperationalError with the earlier
+statement's message (`no such table: nosuch`), although the table read
+exists; with no earlier error, or on a statement text the connection has
+not run, it raises UnicodeEncodeError. This build: UnicodeEncodeError
+whatever the connection ran before. Reason: the reference's answer names
+a statement that is not the one being run and follows the connection's
+error history, not the call; the error a caller catches is the bind's
+own. A real store's ids are SQLite text and never hold a surrogate. The
+row carries no reference answer, since that answer follows the history
+and the release's statement cache; the generator computes the corrected
+one in `d1_bind_error`. Rows: `store_digest_reads.jsonl`, difference D1
+(1 row). Test:
+`store_digest_reads_kills::d1_a_bind_error_is_not_an_earlier_statements_error`.
+
+Left for later: `digest_admission_rows`, and the `MarkSource` and
+consumer trait implementations over the writing store.
 
 ## Opening a store for writing
 
@@ -34887,6 +35074,7 @@ a defect.
 | unit | id | input | reference | this build | issue | commit |
 | --- | --- | --- | --- | --- | --- | --- |
 | datetime reader (`datetime`, `datetime::iso`) | D1 | an ISO text 3.14.10 and 3.15.2 read whose offset is zero with a non-zero fraction after its seconds (`+00:00:00.5`) | 3.11.15, 3.12.13, 3.13.13: UTC, the fraction dropped; 3.14.10, 3.15.2: the offset kept | the offset kept, as 3.14.10 and 3.15.2 keep it | contract ledger #11 | feat(native): keep a sub-second offset of zero whole seconds |
+| the store's lookups through the digest (`digest_reads`) | D1 | `light_records` with an id holding a lone surrogate, on a connection that already ran the same statement text and holds an error from an earlier, unrelated statement | CPython 3.13.13 (macOS): OperationalError with the earlier statement's message (`no such table: nosuch`) | UnicodeEncodeError, the bind's own error, whatever the connection ran before | none | feat(native): read the digest's lookups and share the store's memo |
 
 ## Not built yet
 
@@ -34990,7 +35178,8 @@ What the reference has and this build does not, by area:
   (built whole, as is `durability.py`):
   the store-backed review chain and related-set construction. The review
   tables, answer validation and decision policy are built. The dedup's
-  store side reads through a trait not yet wired to `store::digest`.
+  store side reads through a trait not yet wired to `store::digest`; the
+  reads it needs are built in `digest_reads`.
 - The regular expression engine (`pyre`) past its case folding and the
   parser (its tree, state, tokenizer, atoms, repeats, widths, groups,
   lookarounds, inline flags, alternatives and `parse`, and the refusal

@@ -276,6 +276,12 @@
 //!   `append_for`, `settle`); and the returned marks' backfill on the
 //!   writable store (`store::returned`: `missing_links`,
 //!   `returned_rows`, `backfill`, `ensure_backfilled`);
+//! - [`digest_reads`]: the store's lookups through the digest
+//!   (`store_digest.py` 743-911): `digest_tokens_of`,
+//!   `digest_scope_groups`, `digest_ambient_ids`, `digest_unanswered_ids`,
+//!   `LightRecord`, `light_records` and `bodies_of` over a connection with
+//!   the digest's mark from a `MarkSource`, and the one per-store memo of
+//!   sixteen answers the three callers share (`digest_memo`);
 //! - [`store_refusal`]: the stores a hook refuses before it starts a
 //!   daemon (`_store_refusal.py` whole: `bundle_refusal`, `restore_state`,
 //!   `restore_refusal`, `store_refusal`);
@@ -583,6 +589,7 @@ pub mod daemon_client;
 pub mod datetime;
 pub mod declare;
 pub mod difflib;
+pub mod digest_reads;
 pub mod durability;
 pub mod entry;
 pub mod eval;
