@@ -36,6 +36,9 @@
 //!   cold-endorsement predicate and bucket, and the silent-miss types;
 //!   unit 3 (`health_model::report`): the recommendation and provenance
 //!   types and `HealthReport` with its `to_dict`;
+//! - [`health_recommend`]: `health_recommend.py` whole: the
+//!   recommendations distilled from a finished `HealthReport`, each kind
+//!   at its floor with the reference's texts, counts and capped ids;
 //! - [`eval_model`]: the eval family's model (`eval_model.py`), its first
 //!   two units: the defaults, `RateCI` with the Wilson interval, the two
 //!   row types, the `--since` and `--until` parsing and the window, and
@@ -593,6 +596,7 @@ pub mod gitsystem;
 pub mod handler_checks;
 pub mod handlers;
 pub mod health_model;
+pub mod health_recommend;
 pub mod health_roots;
 pub mod health_summary;
 pub mod history;

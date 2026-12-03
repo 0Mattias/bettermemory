@@ -25,6 +25,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `admission` | `admission.py` 59-163 beside `store::caller`'s `Admission` and `NO_RESOLUTION` (re-exported): `DriftScope`, `CountedRecords`, `EveryRecord` (with `admits_row`), `EVERY_RECORD`, `admitted_nothing`, and (unit admission-1) `recorded_caller` | unit tests, `admission_recorded.jsonl` |
 | `health_summary` | `health_summary.py` whole: `section_names`, `health_summary` (with `_empty`, `_attention`), `health_section`, `SUMMARY_IDS`, `HEADLINE_KEYS` | `health_summary.jsonl` |
 | `health_model` | units health_model-1 and health_model-2 of `health_model.py`: `_ENDORSEMENT_GRACE_DAYS`, `_freshest_touch_ts`, `_has_unresolved_contradiction`, `_is_dead_weight`, `is_hook_telemetry_event`, `applied_tier`, `endorsement_tier`, `TelemetryCoverage`, `_HOOKLESS_REASON`, `MemoryStats`, `MarkerStats`, `ScopeHealth`, `ActorSlice` (each `to_dict`), `explicit_ratio`, `_iso`; `round(x, 3)` through `search::num::round_digits`; unit 2 (`health_model::debt`): `ActorSlices`, `VerificationDebt`, `CommitDriftRow`, `CommitDriftDebt`, `CrossRepoDriftGroup`, `CrossRepoDrift`, `ColdEndorsementMemories`, `SilentMissStats`, `RecentSilentMiss` (each `to_dict`), `clamp_ratio_threshold`, `weakly_endorsed`, `_is_weakly_endorsed`, `unread_fields`, `_unread_dict` and the six caps; unit 3 (`health_model::report`): `Recommendation`, `ProvenanceRow`, `ProvenanceDebt`, `HealthReport` (each `to_dict`), `EpisodeVolume.to_dict` (`episode_volume_dict`), `RECOMMENDATION_KINDS` and the three caps | `health_model.jsonl`, `health_model_debt.jsonl`, `health_model_report.jsonl` |
+| `health_recommend` | `health_recommend.py` whole (unit health_recommend-1): `_recommend_from_buckets`, `_recommend_from_drift_and_scopes`, `_UNREAD_REMEDIES`, `_recommend_unread`, `_compute_recommendations` over `health_model`'s `HealthReport`; a total past `i64` declined (`NotPorted`) | `health_recommend.jsonl` |
 | `eval_model` | unit eval_model-1 of `eval_model.py`: `DEFAULT_SINCE_SPEC`, `DEFAULT_ENDORSEMENT_MIN_RETRIEVALS`, `DEFAULT_SILENT_MISS_LIMIT`, `_WILSON_Z`, `_SINCE_PATTERN` (on the engine), `_SINCE_UNIT_TO_SECONDS`, `_EARLIEST_START`, `EARLIER_RULES`, `RateCI` (`from_counts`, `to_dict`), `_wilson_interval`, `ColdEndorsementMemoriesRow` (`endorsement_ratio`, `to_dict`), `SilentMissCandidate`, `parse_since`, `parse_timestamp_utc`, `parse_window_bound` (`now` an argument), `resolve_window`, `_show_in_window`, `_canonical_top_hit_id`, `_silent_miss_from_event`; unit 2 (`eval_model::rules`): `ThresholdRule`, the rules v1 to v4 and w1, w2, `THRESHOLD_RULES`, `WIDENING_RULES`, `ThresholdSweepRow`, `_ReplayableAudits`, `_collect_replayable_audits`, `_probe_query_display`, `WideningFlaggedTurn`, `WideningMemoryRollup`, `WideningRuleDetail` (each `to_dict`); `_package_version` is the caller's argument; unit 1b (`eval_model::split`): `_with_rule_split` (`with_rule_split`), `surface_rule_split` with its `group_of` and `membership_delta` (`MembershipDelta`); unit 3 (`eval_model::tools`): `_TOOL_EVENT_KIND_TO_TOOL` (with `tool_of_kind`), `TOOLS_WITHOUT_TELEMETRY`, `_KNOWN_SIDE_EFFECT_KINDS`, `_IN_SESSION_SIDE_EFFECT_KINDS` (each with its membership test), `ToolUsageRow` (`to_dict`) | `eval_model.jsonl`, `eval_model_python.jsonl`, `eval_model_rules.jsonl`, `eval_model_split.jsonl`, `eval_model_tools.jsonl` |
 | `eval` | unit 1 of `eval.py`: `EvalReport` (the reference's fields and defaults, `NO_RATE`) and its `to_dict`; unit eval-1: `compute_eval` (`EvalOptions`), `_eval_report` (`eval_report`, with `whole_seconds`); unit eval-2a (`eval::sweep`): `ThresholdSweepReport` (`to_dict`), `_buffer_sweep_misses` (`SweepBuffer`, `SweepMiss`), `_resolve_sweep_buffer`, `_sweep_rows`, `compute_threshold_sweep` | `eval_render.jsonl`, `eval_render_unicode.jsonl`, `eval.jsonl`, `eval_unicode.jsonl` |
 | `eval_render` | unit eval_render-1 of `eval_render.py` (lines 49-384): `render_text`, `_text`, `_review_text_lines`, `_rate_from_dict`, `_SURFACE_RATES`, `_surface_text_lines`, `_rule_split_text_lines`, `_format_rate`, `_bar`, `_truncate`, `_humanize_seconds`, `_short_ts` | `eval_render.jsonl`, `eval_render_unicode.jsonl` |
@@ -4655,9 +4656,10 @@ re-exported from it. It reproduces lines 1244-1567:
 
 - `Recommendation` (`new` with `memory_ids` empty and no scope) and its
   `to_dict`, `memory_ids` copied whole: the cap of ten ids is the caller's
-  (`health_recommend`), not `to_dict`'s. `_RECOMMENDATION_ROW_CAP`,
-  `_RECOMMENDATION_SIZE_FLOOR` and `RECOMMENDATION_KINDS` (the seven kinds
-  in the reference's order) are public for `health_recommend`.
+  (`health_recommend`, built as unit health_recommend-1), not
+  `to_dict`'s. `_RECOMMENDATION_ROW_CAP`, `_RECOMMENDATION_SIZE_FLOOR` and
+  `RECOMMENDATION_KINDS` (the seven kinds in the reference's order) are
+  public for `health_recommend`.
 - `ProvenanceRow`, `created` written through `_iso`
   (`isoformat_utc_optional`, which does not convert to UTC: an offset is
   kept, `+00:00` is written `Z` and a naive datetime has no offset), and
@@ -4724,6 +4726,148 @@ report of 10,000 rows per bucket and 1.66 s for 100,000, best of three on
 a loaded machine; the port's debug build passes the robustness file,
 growth claim included, in 31 s. The release time was not measured apart
 from the growth claim.
+
+## Health's recommendations (`health_recommend.py`)
+
+`health_recommend.py` (240 lines) distills a finished `HealthReport` into
+the curation suggestions `health.compute_health` sets as
+`report.recommendations` (`health.py` 1024 and 1853). It imports
+`health_model`'s `CommitDriftDebt`, `CrossRepoDriftGroup`, `HealthReport`,
+`Recommendation`, `_RECOMMENDATION_ROW_CAP` and
+`_RECOMMENDATION_SIZE_FLOOR`, all built (unit health_model-3). Nothing in
+it asks the machine. The module is one unit, health_recommend-1, built
+whole: `src/health_recommend.rs`, 305 lines of Rust outside tests.
+
+| function | reference lines | needs | status |
+| --- | --- | --- | --- |
+| `_recommend_from_buckets` (`recommend_from_buckets`) | 23-89 | nothing | built |
+| `_recommend_from_drift_and_scopes` (`recommend_from_drift_and_scopes`) | 92-168 | nothing | built |
+| `_UNREAD_REMEDIES` (`UNREAD_REMEDIES`) | 171-180 | nothing | built |
+| `_recommend_unread` (`recommend_unread`) | 183-223 | nothing | built |
+| `_compute_recommendations` (`compute_recommendations`) | 226-240 | nothing | built |
+
+Its outputs and their tiers: every field of each `Recommendation` (kind,
+summary, action, count, `memory_ids`, scope) and the order of the list are
+T2. `memory_health` answers them through `HealthReport.to_dict`
+(`recommendations`), the health summary's attention lines
+(`health_summary._attention`) read the kind, the count, the action, the
+ids and the scope, and the summary and action are texts the model sees.
+Nothing is stored or signed (no T1 value), and no T3 output stands beside
+them. `compute_health`, which calls this, is health-1's.
+
+What it reproduces, and why:
+
+- The seven kinds come in `RECOMMENDATION_KINDS` order:
+  `compute_recommendations` is `recommend_from_buckets` (dead weight,
+  contradicted, cold endorsements) then `recommend_from_drift_and_scopes`
+  (the caller's drift, the unread histories, the unaccounted records, the
+  typo scopes). The size-driven kinds fire at `RECOMMENDATION_SIZE_FLOOR`
+  (three) and over: `len(dead_weight)`, `cold_endorsement_memories.total`
+  (its total, not its rows: a total of two with five rows recommends
+  nothing, a total of 300 with no rows recommends with no ids) and
+  `commit_drift_debt.total_drifted` when the debt is not None. The per-row
+  kinds fire at one and over: a non-empty `contradicted`,
+  `provenance.unaccounted_total` when the provenance is not None (zero and
+  a negative total do not fire), a non-empty `rare_scopes`, and the unread
+  total.
+- Each count is the bucket's own number (its length or its total), never
+  the capped list's. `memory_ids` are the ids of the first ten rows
+  (`rows[:10]`, `RECOMMENDATION_ROW_CAP`), in order, repeats kept.
+  `fix_typo_scopes` carries no ids; its scope is the first ten rare scopes
+  joined by `", "` (a scope holding `", "` is joined as it is).
+- `recommend_unread` reads the caller's debt (when not None) and then every
+  estate group (when `cross_repo_drift` is not None). The total is the sum
+  of their `unread`, taken in `i128` so no partial sum wraps; below one
+  (a negative total too) nothing is recommended. Every bucket is then
+  read, one whose own `unread` is zero included: the causes are a
+  `Counter` updated with each bucket's mapping, so counts add and a zero or
+  negative count is kept, held as a `BTreeMap` of the cause's code points
+  to its `i128` sum; they are named (`"cause n"`, joined by `", "`) and
+  remedied in the code point order of their texts (`sorted`), which is not
+  UTF-16 order (U+FFFF before U+1F600). A remedy is appended only
+  for a cause `_UNREAD_REMEDIES` holds, matched by its exact code points
+  (`unconfirmed_cut` and `Timeout` have none); the action ends `"; "` and
+  the remedies and a full stop, or the full stop alone. The ids are each
+  bucket's in order with an id already taken skipped, within one bucket
+  as across them: `list.extend` over a generator sees what it has
+  appended. Only the first ten are answered, so the walk stops at ten.
+- The texts are the reference's f-strings, byte for byte: the em dashes
+  (U+2014), the backticks of `` `contradicted` ``, the double quotes of
+  `memory_admin(action="restore", ...)`, the counts written as Python's
+  `str(int)` (a negative `min_retrievals` writes `-7+ retrievals`), and an
+  empty cause or a cause or id holding a lone surrogate kept as given.
+- Counts. A Python int has no bound; here every count is a list's length
+  or an `i64` field of the report, except the unread total, which can pass
+  `i64` when several buckets are near its top. `Recommendation.count` is
+  an `i64` (health_model-3), so a total past it is declined with this
+  module's `Error::NotPorted` (the brief's open point, settled at its
+  default: widening `Recommendation.count` is health_model's). No store
+  reaches it. A total that passes `i64` in a partial sum and comes back
+  under it answers. The per-cause sums are written whole in the summary,
+  past `i64` included (`timeout 18446744073709551614`), as the reference
+  writes them.
+- A cause key repeated within one bucket, which a dict cannot hold, adds
+  as a second bucket's would; no reference value tells the two readings
+  apart.
+- No regular expression is involved.
+
+This unit states no difference from the reference.
+
+Fixtures and tests: `tests/contract/gen_health_recommend.py` writes
+`health_recommend.jsonl` (not gated: the texts are f-strings of ints and
+given texts, sorted by code point, and `json.dumps` escapes every
+non-ASCII code point the same under 3.11 to 3.14 on every system; 36 KB).
+The header holds the two caps, the kinds and `_UNREAD_REMEDIES`; 69 rows,
+each a named case spelling only the buckets the recommendations read
+(the ids of each list's rows, the cold bucket's floor, total and rows, the
+debt and each group's total, rows, unread count, causes and ids, the
+provenance's total and rows, the rare scopes), with the whole answer:
+each kind at its floor less one and at its floor, ten and eleven ids,
+counts larger than the capped lists, the cold bucket read by its total,
+rare scopes past ten and holding `", "`, the unread kind over the caller's
+debt only, groups only and both, a repeated id within one bucket and
+across buckets, ids past the cap after repeats, ten ids taken in the
+first bucket with later buckets' causes still added, causes added across
+buckets, zero and negative cause counts, causes summing to zero, unknown
+causes (no remedy) and a cause one code point off a known one, no cause at
+all (`()` and the bare stop), every known cause in order, empty and
+non-ASCII causes and ids, negative totals, a total at the top of `i64`,
+one past it (declined: the row keeps the reference's answer, and the test
+reads its count past `i64` as the decline), one back under it and cause
+sums past it. Two sweep rows follow, each the SHA-256 of one line per draw
+(`json.dumps([r.to_dict() for r in recommendations])`, or `NotPorted`
+where a count passes `i64`, counted in `declined`): 2,000 reports by
+`gen_health_model.draw_report` (17 declined) and 5,000 sets of buckets by
+the generator's own `draw_buckets` (67 declined), lists of up to 13 ids
+drawn with repeats, causes from the six `HistoryUnread` values and five
+others, and counts around each floor or at the ends of `i64`.
+`golden_health_recommend.rs` checks every row and both sweeps, drawing by
+the generators' rules; `draw_report` and the draws of units 1 and 2 moved
+from `golden_health_model_report.rs` into `tests/common/health_report.rs`,
+which both golden tests use. `health_recommend_kills.rs` holds the cases a
+plausible wrong port fails (the kinds out of order, a floor of three read
+as more than three or a per-row floor read as three, the count of the
+capped list, another cap, the cold bucket read by its rows, unread ids
+not deduplicated within a bucket or deduplicated through a set, a bucket
+of no unread skipped, causes sorted by count, insertion or UTF-16, a
+zero-count cause dropped, causes kept per bucket, the walk stopping at
+ten ids before later buckets' causes are added, a remedy for an unknown
+cause, the stop missing, a negative total recommending, the total wrapped
+or checked in `i64`, `fix_typo_scopes` with ids or joined past ten, each
+text); `health_recommend_robustness.rs` takes counts at both ends of `i64`
+in every bucket, 100,000 groups of `i64::MAX` unread (declined) and
+200,001 groups whose partial sums pass the top of `i64` and come back to
+one, cause sums past `i64`, texts of a million code points, and claims
+linear cost from 10,000 to 100,000 rows, ids and causes per bucket and
+from 10,000 to 100,000 groups through `tests/timing`.
+
+Known costs: the reference tests each unread id against every id it has
+taken (`memory_id not in ids`), so its cost grows with the square of the
+distinct ids: 186 ms for 5,000 distinct ids in each of three buckets,
+762 ms for 10,000 and 2.75 s for 20,000 (CPython 3.13.13, best of three on
+a loaded machine), and 49 ms for 100,000 repeats of one id. The port
+compares each id with at most the ten it keeps, and its causes cost a
+`BTreeMap` insertion each.
 
 ## The eval family's model (`eval_model.py`)
 
