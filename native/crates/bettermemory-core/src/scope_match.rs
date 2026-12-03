@@ -34,6 +34,8 @@ use crate::verify_candidates::keys::home_ignores_case;
 use crate::verify_candidates::scan::{normalize_for_compare, CompareError, HomeError, UserHome};
 use crate::verify_candidates::validate::fold_altsep;
 
+pub mod detect;
+
 const SLASH: u32 = '/' as u32;
 const TILDE: u32 = '~' as u32;
 const SPACE: u32 = ' ' as u32;

@@ -53,7 +53,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `mirror_format` | `mirror_format.py` whole: `TOMBSTONE_DIR`, `EPISODES_DIR`, `TOMBSTONE_SUFFIX`, `_ID_TOMBSTONE_RE` (by hand, `id_tombstone_stem`), `memory_filename`, `tombstone_filename`, `active_filename_for_tombstone`, `is_legacy_tombstone_name`, the four key tables, `memory_metadata`, `episode_metadata` | `mirror_format.jsonl` |
 | `lexicon` | `search_lexicon.tokenize`, `_tokenize_unstemmed`, `_strip_stopwords`, `fts_index_text`, `fts_match_query`, `_kebab_parts`, the diacritic fold, `tokenizer_fingerprint` | `lexicon.jsonl`, `lexicon_spelling_tables.json` |
 | `verify_candidates` | unit 1 of `verify_candidates.py`: the constants, `_normalize_candidate`, `_trim_candidate`, `_command_shaped`, `_anchored_candidate`, `_LINE_SUFFIX_RE`, `_is_placeholder_path`, `_is_single_segment_routelike`, `_refused_spelling`, `_escapes_root`, `_fold_altsep`, `_bounded_scan_text`, `str.islower` of one code point; unit 2: `_BACKTICK_RE`, `_BARE_RE`, `_DOMAIN_ROUTE_RE` under `finditer`; unit 3: `_normalize_for_compare` (POSIX), `_scan_candidates`, `_extract_candidates` without its memo; unit 4 (POSIX): `_claim_key`, `_ClaimKeys` (with its recursion limit), `_is_under_home`, `_home_ignores_case` (with `str.swapcase`), `_is_multi_segment_routelike`, `_path_exists` over the file-system trait | `verify_candidates.jsonl`, `verify_candidates_unicode.jsonl`, `verify_candidates_patterns.jsonl`, `verify_candidates_patterns_unicode.jsonl`, `verify_candidates_scan.jsonl`, `verify_candidates_scan_unicode.jsonl`, `verify_candidates_keys.jsonl`, `verify_candidates_keys_unicode.jsonl`, `verify_candidates_keys_python.jsonl` |
-| `scope_match` | unit scope_match-1 of `scope_match.py`: `_MAX_MATCHES`, `_NOISY_NAME_STOPLIST`, `ScopeMismatchEntry` (`to_dict`), `ScopeMismatchReport` (`has_mismatch`), `_roots_of`, `_drop_ancestor_roots`, `_home_alias`, `_boundary_after`, `_find_root_occurrence`, `_declared_root_spans`, `_declared_root_covers`, `_trim_evidence`, on POSIX, the home and the case probe arguments | `scope_match.jsonl`, `scope_match_posix.jsonl`, `scope_match_posix_python.jsonl`, `scope_match_unicode.jsonl`, `scope_match_volume.jsonl` |
+| `scope_match` | unit scope_match-1 of `scope_match.py`: `_MAX_MATCHES`, `_NOISY_NAME_STOPLIST`, `ScopeMismatchEntry` (`to_dict`), `ScopeMismatchReport` (`has_mismatch`), `_roots_of`, `_drop_ancestor_roots`, `_home_alias`, `_boundary_after`, `_find_root_occurrence`, `_declared_root_spans`, `_declared_root_covers`, `_trim_evidence`, on POSIX, the home and the case probe arguments; unit scope_match-2 (`scope_match::detect`): `_project_name_matches`, `_project_root_matches`, `detect_scope_mismatch`, `collect_project_scopes`, `collect_project_roots`, `project_scopes_and_roots` over a `ScopeStore` (`digest_scope_groups`, `digest_memo`, `load_all`) | `scope_match.jsonl`, `scope_match_posix.jsonl`, `scope_match_posix_python.jsonl`, `scope_match_unicode.jsonl`, `scope_match_volume.jsonl`, `scope_match_detect_posix.jsonl`, `scope_match_detect_unicode.jsonl` |
 | `path_drift_steps` | `path_drift_steps.py`: `_check_body_candidates`, its checks and keys as closures | `path_drift_steps.jsonl` |
 | `policy` | `policy.py` whole: `REFUSAL_STATUS`, `_FORCE_KEY`, `_ACKNOWLEDGE_KEY`, `_label`, `PolicyRefusal` (with `event_fields`), `_message`, `check_overrides` | `policy.jsonl` |
 | `attestation_paths` | `attestation_paths.py` whole: `LiteralPaths`/`ReferencePaths` (`Paths` and its `Kind`), `path_mode`, `interpret_path`, `_may_be_literal`, `joined_path`, `_REFERENCE_ROOT`, `absolute_spelling`, `literal_path`, `reference_path`, `placeholder_spelling`, `target_path`, `record_paths`, `commit_paths`, `compile_targets`, `unverifiable_inputs`, with `ntpath.splitdrive` and both `commonpath`s; the host (`os.name`, `expanduser`, `lstat`, `ntpath.normcase` on Windows) a trait | `attestation_paths.jsonl`, `attestation_paths_posix.jsonl` |
@@ -644,11 +644,11 @@ with such a scope. The module by function, at 652b94a9:
 | --- | --- | --- | --- |
 | `_MAX_MATCHES`, `_NOISY_NAME_STOPLIST` | 52, 60-78 | nothing | built (scope_match-1) |
 | `ScopeMismatchEntry` (`to_dict`), `ScopeMismatchReport` (`has_mismatch`) | 81-122 | nothing | built (scope_match-1) |
-| `_project_name_matches` | 125-192 | nothing (its pattern built from the scope's name) | scope_match-2 |
-| `_project_root_matches` | 195-297 | the probe | scope_match-2 |
-| `detect_scope_mismatch` | 300-346 | the probe, the home | scope_match-2 |
-| `collect_project_scopes`, `collect_project_roots` | 349-403 | records | scope_match-2 |
-| `project_scopes_and_roots` | 406-435 | the store's digest memo, or its records | scope_match-2 |
+| `_project_name_matches` | 125-192 | nothing (its pattern built from the scope's name) | built (scope_match-2) |
+| `_project_root_matches` | 195-297 | the probe | built (scope_match-2) |
+| `detect_scope_mismatch` | 300-346 | the probe, the home | built (scope_match-2) |
+| `collect_project_scopes`, `collect_project_roots` | 349-403 | records | built (scope_match-2) |
+| `project_scopes_and_roots` | 406-435 | the store's digest memo, or its records | built (scope_match-2) |
 | `_roots_of` | 438-470 | the home, the probe | built (scope_match-1) |
 | `_drop_ancestor_roots` | 473-517 | `os.sep` | built (scope_match-1) |
 | `_home_alias` | 520-571 | the home, the probe | built (scope_match-1) |
@@ -881,6 +881,255 @@ stays `~` (3.14 reads `~e` as a relative home). The port answers as
 the header; its bytes follow the volume, so it is gated on the platform
 (`PLATFORM_GATED`), and the test builds the same tree under its own
 scratch folder and probes through `StdFs`.
+
+### Unit 2, built (`scope_match::detect`)
+
+The two detectors, `detect_scope_mismatch`, the collectors and the store
+read, on POSIX, in `src/scope_match/detect.rs`, over unit 1's leaves. The
+effects are unit 1's (`home`, `probe`) and the store's: `ScopeStore` holds
+the three methods `project_scopes_and_roots` calls, by their reference
+names (`digest_scope_groups`, `digest_memo`, `load_all`), in the shape of
+`search_dedup::DigestStore`. The store's own `digest_scope_groups` and
+`digest_memo` (`store_digest.py`) are a store_digest unit's; the write
+gate that calls `detect_scope_mismatch` is h_write_gates-1a's, and the
+capture hook's read of the roots is `capture_hook`'s.
+
+**Outputs and their tiers.**
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| the report: each match's `to_dict` and the suggested scopes | `memory_write`'s `scope_mismatch` refusal (`write_gates.py`, `ScopeMismatchGate`) | T2 |
+| the matches' kinds and the suggested scopes | the gate's event fields `mismatch_kinds` and `suggested_scopes`, and the acknowledged kinds on a write's commit row (`write.py`) | T1 |
+| `project_scopes_and_roots`' roots | the capture hook's scope instruction (`capture_hook._project_scopes`) | T2 |
+| the memo's hits and the scan fallback | none: the answer is the same either way | T3 |
+
+- `project_name_matches` (`_project_name_matches`): the declared roots'
+  spans first (unit 1's `declared_root_spans`, which reads the home and
+  the probe only for a declared scope with a root, so it can raise before
+  any scope is read); then the project scopes sorted, each undeclared one
+  whose name (the text after the first `:`, empty without one) has three
+  code points or more and whose `str.lower` is not in the stoplist; the
+  first match of its pattern that no span holds (`lo <= start and end <=
+  hi`) is a `project_name` entry with its evidence trimmed. The cap is read
+  after each push, as the reference reads it, so a pass given five entries
+  adds one more.
+- `project_root_matches` (`_project_root_matches`): the declared roots
+  (non-empty), their folds and the lowered folds; over the roots sorted by
+  scope, each scope neither declared nor suggested with a non-empty root
+  whose fold is no declared fold, and whose lowered fold is no lowered
+  declared fold unless `probe(root)` answers False (asked only then); the
+  root's first occurrence, else its alias's (contracted), not covered by a
+  declared root (unit 1's `declared_root_covers`), is a `project_root`
+  entry. The alias reads the home, so an unknown one raises here for a
+  root the body does not cite as stored.
+- `detect_scope_mismatch`: an empty body is the empty report before
+  anything is read (no home, no probe); then pass 1, and pass 2 while the
+  matches are under five and the roots not empty; the suggested scopes
+  sorted.
+- `collect_project_scopes`: every scope that starts with `projects:` and
+  is longer than it, as a set. `collect_project_roots`: over the records
+  with a non-empty `origin.cwd`, each scope that starts with `projects:`
+  (the bare prefix too: no length test) counts that directory once per
+  listing, so a record that lists a scope twice counts twice; then unit
+  1's `roots_of`, which reads the home first.
+- `project_scopes_and_roots`: `digest_memo(ScopeMemoKey::ProjectScopesAndRoots,
+  compute)`, where `compute` answers None for no groups and otherwise
+  adds each group's count per scope that starts with `projects:` for a
+  non-empty cwd (the scopes longer than the prefix kept), in the groups'
+  order, then `roots_of`; a None from the memo scans `load_all` through
+  the two collectors. The memo's answer is cloned out, as the reference
+  copies it (`set`, `dict`).
+
+**Decisions.**
+
+- The collectors take `&records::Memory` and read only `scopes` and
+  `origin.cwd` (the brief's first open point, its default). The fixtures'
+  records hold only those two fields; the tests build each `Memory` with
+  the rest fixed.
+- The memo key is the store trait's own (`ScopeMemoKey`, one variant,
+  `as_str` spelling the reference's one-member tuple), so
+  `search_dedup::MemoKey` and `DigestStore` are untouched (the second open
+  point, its default). The key holds no home, as the reference's does not.
+- `ScopeStore::digest_memo` keeps neither a None answer nor an error,
+  as `Store.digest_memo` keeps no None and keeps nothing when `compute`
+  raises.
+- Sets are slices read as sets: the declared scopes and the project
+  scopes (a member listed twice is read once); `project_roots` is a dict's
+  items (a later key wins). The found set is a `BTreeSet`, so the
+  suggested scopes come out in code point order, `sorted`'s order.
+- A group's count is a `u64`, where the brief named `i64`: `COUNT(*)` of
+  the digest's rows is at least one, and the counts of a store sum to its
+  records' number, so neither a negative count nor a sum past `u64::MAX`
+  comes from a store. The sum saturates at the bound, a limit of the
+  integer type and not a stated difference: no store holds that many
+  records, and a count of zero creates its key with zero, as the
+  reference's `Counter` does.
+- Each scope's pattern is matched by a walk, not built
+  (`NameToken`, `NameBounds`). The token is one item per code point of
+  the name: each `-` is the class `[-_.]`, and each other code point one
+  literal (`re.escape` makes every code point of a segment one literal),
+  tested by `pyre::fold::Lit::new(c, IGNORECASE | UNICODE).matches`, the
+  engine's own test of a literal. The lookbehind reads the code point
+  before a start and the lookahead at most two after an end, so where
+  they hold depends on the body alone: `NameBounds` reads them once per
+  call, at the first scope searched, from each code point's
+  classes (`[A-Za-z0-9_.-]` before, `[A-Za-z0-9_-]`, `\.` and `\S` after,
+  `[-_.]`), each class parsed from the pattern's own text and compiled
+  once per process by the engine (`pyre::parse::parse`,
+  `pyre::charset::compile_class`, `pyre::fold::Lit` for `\.`) and tested
+  by its own one-code-point test (`Charset::contains`, `Lit::matches`), so
+  a code point costs the same whatever else the body holds.
+  `the_class_masks_answer_as_the_engine_for_every_code_point` holds each
+  code point's classes to the engine matching each class as a whole
+  pattern (`mask_by_engine`), over every code point. From each start the walk tries
+  the lookbehind, the items and the lookahead, as `_sre` tries them (the
+  pattern has no literal prefix, so `_sre` tries every start too), and
+  the next search starts at the match's end, where `finditer`'s does; it
+  stops at the first candidate outside the spans, as the reference does.
+  So a name of any length is answered, as the reference builds any
+  pattern; the engine's arena (`pyre::lower::MAX_NODES`, 4,096 nodes, a
+  name of about 4,084 code points) bounds only the oracle. The engine's
+  build of the same pattern (`name_pattern`, `name_spans_by_engine`) is
+  kept for the tests: `the_name_walk_answers_as_the_engine` holds the
+  walk's spans (`name_spans`) to the engine's `finditer` over 6,000 random
+  names and bodies (names of up to 4,084 code points, folds past ASCII,
+  every boundary class's edges), and
+  `the_name_walk_answers_as_finditer_over_the_sweep` over every draw of the
+  sweep.
+
+**Patterns.** `scope_match.py:_project_name_matches.pattern` (the builder
+family `project_name` of the inventory) is the reference's own text,
+`(?<![A-Za-z0-9_.-])` + the token + `(?![A-Za-z0-9_-]|\.(?=\S))`, the
+token each `-`-separated segment of the name through `re.escape` joined by
+`[-_.]`, under IGNORECASE. The name pass walks its items (above); the
+tests' oracle builds it through `pyre::regex::Regex::new`, with the
+segments through `pyre::atom::escape`. The five one-code-point classes
+the walk asks are parsed from the pattern's own class texts and compiled
+once per process (`pyre::parse::parse`, `pyre::charset::compile_class`,
+`pyre::fold::Lit`); their oracle in the tests (`mask_by_engine`) builds
+each as a whole pattern by `Regex::new_str`. The family was already in
+the engine's inventory (`gen_pyre_inventory.py`); nothing was added.
+
+**Stated differences.** None. The `u64` group count is a bound of the
+integer type (Decisions), not a stated difference. A name of any length
+is answered, past the engine's arena too, as the reference answers it
+(`scope_match_detect_posix.jsonl` holds names of 4,085 and 10,000 code
+points).
+
+### What the reference does that looks wrong (unit 2, not changed)
+
+- `detect_scope_mismatch`'s docstring says it never raises. An unknown
+  home (no `HOME` and no password entry, or a home that expands to a text
+  starting with `~` under 3.13) raises `RuntimeError` out of it wherever a
+  leaf reads the home: for a non-empty body whose declared scopes have a
+  root (the spans read its alias), or whose pass over the roots meets a
+  root the body does not cite as stored (its alias is tried). Not for an
+  empty body, nor for one that needs no home (`HOME` unset, `"see foo
+  here"` against `projects:foo` answers the match). The error reaches
+  `memory_write`'s answer (T2), so it is reproduced (`ScopeError::Home`)
+  and reported. Rows of `scope_match_detect_posix.jsonl` (the detect rows
+  under a null home, the collect and store rows under one).
+- `collect_project_roots` and `project_scopes_and_roots` keep a bare
+  `projects:` scope as a root key (a prefix test, no length test), while
+  `collect_project_scopes` drops it. `models._SCOPE_RE` refuses such a
+  scope at write and at load, so no store reaches it. A row each.
+- The boundary classes are ASCII, folded by IGNORECASE: a code point
+  that folds into them (the Kelvin sign, the long s, `İ`, `ı`) refuses a
+  match beside the name, and any other letter or digit does not (`éfoo`,
+  `fooé`, `foo٣` and `fooς` each report `projects:foo`). Rows of
+  `scope_match_detect_unicode.jsonl`; the port answers the same.
+- A `-` in the name matches `-`, `_` and `.` only, never a space or a
+  Unicode dash, and a name with consecutive dashes (`a--b`) asks for as
+  many separators.
+
+**Windows.** The two passes and `detect_scope_mismatch` on a non-empty
+body decline on a target that is not Unix (`ScopeError::NotPorted`), as
+do `collect_project_roots` and `project_scopes_and_roots` (through
+`roots_of`): the crate's Windows gap (ENG-124). An empty body is the
+empty report there too, and `collect_project_scopes` reads no separator
+and answers as everywhere. `scope_match_detect_not_posix` records the gap,
+class os, and checks the decline.
+
+**Time.** In release on this machine, best of three, the reference
+(CPython 3.13.13) against the port on the same inputs, answers equal:
+3,000 scopes against a body of 2,000 code points that cites one name
+where its boundaries refuse it, 0.58 s and 0.0087 s (the reference builds
+each scope's pattern, the port walks each name over bounds read once);
+10,000 scopes and 10,000 roots, 2.08 s and 0.043 s; two scopes over
+500,000 code points, 0.012 s and 0.0023 s; a body of 1,000,000 code
+points with three scopes and ten roots, 0.045 s and 0.012 s; a name of
+500 `a` in 20,000 `a` (the lookbehind refuses every start but the
+first), 0.00019 s and 0.00006 s; a name of 10,000 code points over
+1,010,106, each of a hundred near misses walked to its last code point,
+0.012 s and 0.0043 s; a name of 100,000 `a` cited once, 0.00089 s and
+0.0023 s (2.6 times, the widest ratio measured: the bounds are read over
+the whole body first). Bodies of many distinct code points past ASCII,
+each then citing ` foo ` against `projects:foo` (the port best of
+twenty), 2.4 times at most: every code point, 0.0127 s and 0.031 s; every
+code point from U+0080, 0.0197 s and 0.031 s; 20,000 distinct
+ideographs, 0.0003 s and 0.00058 s; 5,000 ideographs of which 3,000
+distinct, 0.000075 s and 0.00014 s. Until each class was compiled once
+per process and tested directly, a code point past ASCII was asked of the
+engine once per body, five matches each, and these took 0.357 s, 0.352
+s, 0.0061 s and 0.0009 s (12 to 28 times the reference), the widest
+ratios measured then. Pass 2 alone, as measured when it was built:
+10,000 roots against 2,300 code points, 0.069 s and 0.057 s; five roots
+over 600,000 code points, 0.014 s and 0.0034 s. Both grow linearly in
+the scopes for a fixed body and in the body for fixed scopes.
+
+### Tests (unit 2)
+
+| test | golden file | class |
+| --- | --- | --- |
+| `golden_scope_match_detect_posix` (POSIX): `scope_match_detect_posix_every_case` | `scope_match_detect_posix.jsonl` | i |
+| `golden_scope_match_detect_posix` (POSIX): `scope_match_detect_unicode_every_case` | `scope_match_detect_unicode.jsonl` | ii (Unicode) |
+| `golden_scope_match_detect_posix` (POSIX): `the_name_walk_answers_as_finditer_over_the_sweep` | `scope_match_detect_posix.jsonl` (the sweep's seed and count) | i |
+| `scope_match_detect_not_posix` (not POSIX) | the two POSIX files, recorded | os |
+| `scope_match_detect_kills` (17, POSIX) | none | i |
+| `scope_match_detect_robustness` (12, POSIX) | none | i |
+
+`gen_scope_match_detect.py` writes two files on `gen_scope_match`'s world
+(its helpers imported: `$HOME` set per row, the password entry unknown,
+`_home_ignores_case` a table logging each path asked). The probes are
+logged sorted, as the passes read the declared scopes as a set. Both
+files read `os.sep`, `os.altsep` and `Path.home()`, so both are POSIX only
+(`POSIX_ONLY`); `scope_match_detect_unicode.jsonl`, whose bodies run past
+ASCII, is gated on the Unicode data too. `scope_match_detect_posix.jsonl`
+pins `detect_scope_mismatch` over hand rows (an empty body under an
+unknown home, the raise and the non-raise of a non-empty one, names of
+two, three and stoplisted letters, the first `:`, dashed names against
+`_` and `.`, escaped names (a space, `#`, `~`, `&`), every lookbehind and lookahead edge, `foo.`
+at the end and `foo.bar`, a candidate inside a declared span and a later
+one outside, a span that starts where the candidate starts (a root that
+does not start with `/`), a name holding `:` that overlaps itself, a span
+over a re-cased citation with the probe both ways, names of 4,085 and
+10,000 code points cited and beside a short scope the body cites,
+five names leaving pass 2 out, three and two across the passes, a scope
+pass 1 suggested skipped by pass 2, the suggested order, the declared,
+empty, folded and re-cased roots, a duplicate key, the alias after the
+root, a cover plain and contracted, the evidence's trim), each pass with
+five and four entries already found, the collectors over records (no
+origin, no cwd, an empty cwd alone and beside a directory, ties, a scope
+listed twice, the bare prefix, the home dropped),
+`project_scopes_and_roots` over a recording store (no digest, so a scan
+each call, an empty cwd alone among the records; a memo hit; no mark, so
+nothing
+kept; an empty digest kept; ties, weights, an empty cwd group; an
+unknown home raising each call), and a seeded sweep of 2,000 draws
+(gen_scope_match's xorshift64*: up to five scopes from eight, up to four
+roots from eight, a body of up to fifteen pieces from twenty-eight, a
+random declared set and probe table, and one home in sixteen unknown)
+through `detect_scope_mismatch`, by count and SHA-256 of each draw's
+report and probes as compact JSON. A text of 1,000 code points or more
+is written as `{"runs": [[piece, count], ...]}` (the generator's
+`_runs`), which the test writes out before it compares, so the long
+names' rows stay short. `scope_match_detect_unicode.jsonl`
+holds the IGNORECASE folds (the Kelvin sign, the long s, `İ`, `ı`, `ß`
+against `ss`), two names past ASCII (no scope the grammar admits, but
+the engine builds their literals and folds them), the boundary classes past ASCII, `.` before Unicode
+whitespace, Unicode dashes, a lone surrogate, the evidence's Unicode
+whitespace, and pass 2's `str.isalnum` and re-cased roots past ASCII
+(`İ` lowered longer).
 
 ## Body candidates of path drift (`path_drift_steps.py`)
 
@@ -34282,8 +34531,6 @@ What the reference has and this build does not, by area:
   the store-backed review chain and related-set construction. The review
   tables, answer validation and decision policy are built. The dedup's
   store side reads through a trait not yet wired to `store::digest`.
-  `scope_match.py` past its types and leaves (built in `scope_match`):
-  the detectors and collectors (scope_match-2).
 - The regular expression engine (`pyre`) past its case folding and the
   parser (its tree, state, tokenizer, atoms, repeats, widths, groups,
   lookarounds, inline flags, alternatives and `parse`, and the refusal

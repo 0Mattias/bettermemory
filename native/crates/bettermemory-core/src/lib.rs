@@ -156,10 +156,13 @@
 //!   `_BARE_RE` and `_DOMAIN_ROUTE_RE` as hand matchers; the candidate
 //!   scan of a body; the claim keys and the reads of the home and the
 //!   disk, on POSIX);
-//! - [`scope_match`]: `scope_match.py`'s first unit: the report types and
-//!   the leaves the scope-mismatch detectors share (the roots, the home
-//!   alias, the boundary and occurrence tests, the declared-root spans
-//!   and cover, the evidence trim), on POSIX;
+//! - [`scope_match`]: `scope_match.py`'s first two units: the report
+//!   types and the leaves the scope-mismatch detectors share (the roots,
+//!   the home alias, the boundary and occurrence tests, the declared-root
+//!   spans and cover, the evidence trim), and in `scope_match::detect` the
+//!   two detectors, `detect_scope_mismatch`, the collectors of the project
+//!   scopes and roots and the store read behind them (`ScopeStore`), on
+//!   POSIX;
 //! - [`path_drift_steps`]: `_check_body_candidates`, the body-candidate
 //!   pass of path drift, its effects as closures;
 //! - [`attestation_paths`]: explicit path attestations compiled beside

@@ -157,6 +157,7 @@ from . import (
     gen_lexicon,
     gen_verify_candidates,
     gen_scope_match,
+    gen_scope_match_detect,
     gen_path_drift_steps,
     gen_policy,
     gen_attestation_paths,
@@ -350,6 +351,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "scope_match_posix_python": gen_scope_match.generate_posix_python,
     "scope_match_unicode": gen_scope_match.generate_unicode,
     "scope_match_volume": gen_scope_match.generate_volume,
+    "scope_match_detect_posix": gen_scope_match_detect.generate_posix,
+    "scope_match_detect_unicode": gen_scope_match_detect.generate_unicode,
     "canonical_json": gen_json.generate,
     "native_text": gen_native_text.generate,
     "daemon_client": gen_daemon_client.generate,
@@ -860,6 +863,9 @@ UNICODE_GATED = frozenset(
         # `str.isalnum`, `str.isspace`, `str.lower` and `re`'s IGNORECASE
         # past ASCII (`gen_scope_match`).
         "scope_match_unicode",
+        # `re`'s IGNORECASE, `\s`, `str.isalnum` and `str.lower` past ASCII,
+        # through the scope mismatch detectors (`gen_scope_match_detect`).
+        "scope_match_detect_unicode",
         "unicode",
         "models_text_unicode",
         "unicode_sequences",
@@ -1512,7 +1518,8 @@ PLATFORM_GATED = frozenset(
 #: and ``scope_match_volume``
 #: fold separators by ``os.sep`` and ``os.altsep`` and read the home through
 #: the host's ``Path``, whose Windows flavour answers otherwise
-#: (`gen_scope_match`);
+#: (`gen_scope_match`), and so do ``scope_match_detect_posix`` and
+#: ``scope_match_detect_unicode`` (`gen_scope_match_detect`);
 #: ``location_stamps`` and
 #: ``location_stamps_python`` name devices by ``os.major``, which Windows'
 #: ``os`` lacks (`gen_location_stamps`); ``location_probe``, ``location_probe_python``
@@ -1615,6 +1622,9 @@ POSIX_ONLY = frozenset(
         "scope_match_unicode",
         "verify_candidates_keys_python",
         "scope_match_volume",
+        # The same, through the detectors (`gen_scope_match_detect`).
+        "scope_match_detect_posix",
+        "scope_match_detect_unicode",
         "verify_anchoring_attest_posix",
         "verify_anchoring_detect",
         "commit_anchors_posix",
