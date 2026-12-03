@@ -30318,6 +30318,8 @@ binary; the literal reader needs decimal text. `pysyntax_robustness`
 holds ten times the digits under the bound for linear growth, which a
 quadratic conversion fails, and `pysyntax_kills` checks the split
 conversion against digit-at-a-time conversion across the split points.
+The conversion's time on a long hex or octal literal is filed as Linear
+ENG-437 (140x to 520x the reference's time; time only).
 
 ### Fixtures
 
