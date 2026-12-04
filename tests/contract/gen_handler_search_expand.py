@@ -428,7 +428,9 @@ def _scripted_cases() -> list[dict[str, Any]]:
             [_row()],
             v={"pd": _PD, "sv": "spot_check_recommended"},
         ),
-        _c("label arm, a second hit ahead", _pair({"score": 0.1}, {"score": 0.9}), v={}),
+        _c(
+            "label arm, a second hit ahead", _pair({"score": 0.1}, {"score": 0.9}), v={}
+        ),
         _c(
             "margin arm",
             _pair({"relevance": "low", "score": 1.0}, {"score": 0.5}),
