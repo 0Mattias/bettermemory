@@ -68,7 +68,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `verify_status`, `attribution` | `verify_status.py` whole (`compute_verification_status`, `remote_verification_status`, `VerificationStatus.to_dict`, the three recommendations) and `attribution.py` whole (`attribute_uses`, `_candidate_sentences`, `_normalize`, `_content_token_set`, `_sentence_matches`, the three patterns) | `verify_status.jsonl`, `attribution.jsonl`, `attribution_unicode.jsonl` |
 | `response_rows` | `_response.py` unit resphit: `SIMILAR_HITS_SHOWN`, `ResponseBuilder.__init__`, `hit_to_dict`, `summary_to_dict`, `tombstone_summary_to_dict` | `response_hits.jsonl` |
 | `response_write` | `_response.py` unit respwrite: `ResponseBuilder.committed`, `review`, `roster`, `similar_to_dict`, `add_similar`, `transient_to_dict`, `credential_to_dict`, `origin_to_dict`, `actor_to_dict` (free functions) | `response_write.jsonl`, `response_write_posix.jsonl` |
-| `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`) | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl` |
+| `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`); unit searchhits (`handlers::search_request::hits`): `memory_search` whole (lines 383-404 and 467-531, under `git_read_budget`'s call scope), `_attach_hit_signals`, `_attach_hit_relations`, with `ObjectionAdmission` for `AdmissionHandle` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl`, `handler_search.jsonl` |
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree` | `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl` |
 | `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`) | `handler_show.jsonl`, `handler_show_posix.jsonl` |
 | `verify_anchoring` | units 1a and 1b of `verify_anchoring.py`: `_config_switch`, the index constants, `_index_varint`, `_parse_skip_index`, `_SkipIndex` (`skips`, `_holds`, `_any_below`); `_sparse_enabled`, `_parts_below`, `_SKIP_MEMO_CAP`, `_SKIP_MEMO` (`SkipMemo`), `_clear_skip_memo`, `_skip_index`, `_absent_by_sparsity`; unit 2a: `PathDriftReport`, the anchoring vocabulary, `ClaimAnchor`, `Anchoring`; unit attest: `_is_absolute_attestation`, `_join_under`, `_resolves_under`, `_worktree_root_is_live`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations`; unit passes: `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations`, `_check_anchored_attestations`, `_is_checkable_citation`, `_check_anchored_citations`; unit detect: `holds_commit`, `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead` (`report`), `_detect_anchored` | `verify_anchoring_sparse.jsonl`, `verify_anchoring_skip.jsonl`, `verify_anchoring_anchor.jsonl`, `verify_anchoring_attest.jsonl`, `verify_anchoring_attest_unicode.jsonl`, `verify_anchoring_attest_posix.jsonl`, `verify_anchoring_passes.jsonl`, `verify_anchoring_passes_unicode.jsonl`, `verify_anchoring_detect.jsonl` |
@@ -2301,13 +2301,13 @@ tool. Its map, by function:
 | `resolve_search_pool`, `_admitted_candidates`, `_admit_predicate`, `_corpus_stats_provider` | 187-380 | the store | built (`store::pool`) |
 | `memory_search` 405-466 but 427-428 | 405-466 | the store, the session, the recorder, the clock | built (searchfront: `front::front`) |
 | `memory_search` 427-428 | 427-428 | the caller's directory, git | the caller's (`capture_origin`, then `caller_anchoring`) |
-| `memory_search` 467-531 | 467-531 | the passes below | unit searchhits |
+| `memory_search` 383-404, 467-531 | 383-404, 467-531 | the passes below | built (searchhits: `hits::memory_search`) |
 | `_TopExpansion`, `_request_width_and_mode` | 533-562 | nothing | built (`handlers::search_request`) |
 | `_prior_session_boundary` | 565-596 | the store's events, the recorder, the harness session | built (searchfront: `front::prior_session_boundary`) |
 | `health_stats.find_prior_session_boundary` | `health_stats.py` 1703-1748 | nothing | built (searchfront: `prior`) |
 | `_candidate_pool` | 599-651 | the store | built (searchfront, inside `front`) |
 | `_rank_pool` | 654-704 | the anchoring, the drift read | built (searchfront, inside `front`) |
-| `_attach_hit_signals`, `_attach_hit_relations` | 707-838 | the store, git, the origin | unit searchhits |
+| `_attach_hit_signals`, `_attach_hit_relations` | 707-838 | the store, git, the origin | built (searchhits: `hits`) |
 | `_expand_unread`, `_apply_expanded_drift`, `_expand_top_hit` | 841-1029 | the store, git | unit searchexpand |
 | `_record_search` | 1032-1111 | the recorder | built (searchfront: `event`) |
 
@@ -2480,10 +2480,168 @@ over 10,000 and 100,000 events (the thread's clock), nested, surrogate
 and boundary-year values, a page of 100,000 rows, and hostile queries
 and widths. No regular expression is involved.
 
-Left for later units: the passes after the dicts (`_attach_hit_signals`,
-`_attach_hit_relations`, `_attach_use_tokens`, `render_hit`: searchhits),
-the expansion (searchexpand), the commit legs' passes (showhandler's
-drift host) and the forwarder (handlers-2b).
+Left for later units: the commit legs' passes (showhandler's drift host)
+and the forwarder (handlers-2b). The passes after the dicts are
+searchhits' (below), the expansion searchexpand's.
+
+### memory_search whole (unit searchhits)
+
+`handlers::search_request::hits` composes `memory_search` (lines 383-404
+and 467-531, confirmed against the reference at this unit) from the
+front, the passes over its rows, the expansion, the use tokens, the event
+and the wire shape, and ports the two passes `_attach_hit_signals`
+(707-762) and `_attach_hit_relations` (765-838).
+
+| Function | Reference lines | Needs from the machine | Status |
+|---|---|---|---|
+| `memory_search` (`hits::memory_search`) | 383-404, 467-531 | everything below, as arguments | built |
+| `_attach_hit_signals` (`attach_matched_legs`, then `attach_commit_drift_counts` and `attach_provenance` in `memory_search`) | 707-762 | the commit legs' passes, the trust rows | built |
+| `_attach_hit_relations` (`attach_hit_relations`) | 765-838 | the store's link, use-event and standing reads | built |
+| `Admission.prime`, `Admission.admits_id` as a link read calls them (`ObjectionAdmission for AdmissionHandle`) | `admission.py` | the homes read | built |
+
+Outputs and their tiers:
+
+| Output | Where it ends up | Tier |
+|---|---|---|
+| the answer, each row after `render_hit`, in order | the tool response | T2 |
+| the `search` event (`event::record_search`, searchfront's) | a signed log payload | T1 |
+| the turn's recorder rows (`advance_turn`, searchfront's) | a signed log payload | T1 |
+| the working rows' keys (`matched_leg`, the drift stamps, `provenance`, `recent_negative_outcomes`, `superseded_by`, `contradicts`, `_contradicted_by`, `held`, the expansion's, `use_token`) | the event and the answer | T2 through them |
+| the order of the store reads and of the admission's calls | nothing | T3 |
+| what escapes (`SearchError`, by step) | out to the forwarder | T3 |
+
+What it reproduces:
+
+- The order of the passes: the front (`front::front`), the signals (each
+  row's leg, the commit-drift counts over `SearchLegs::open`, the
+  provenance), the relations (recent negative outcomes, the link
+  annotations, every row's `_contradicted_by`, the held flag), the
+  expansion (`expand::expand_top_hit` over `LegVerdict` and the store's
+  connection as `TopStore`), the use tokens, the `search` event, then
+  `render_hit` of each row. The whole runs inside
+  `git_read_budget::call` keyed by the store and
+  `bettermemory.handlers.search.memory_search`, as `async_call` opens it.
+- `matched_leg` is set only where the leg is truthy: an empty leg and a
+  hit the ranker gave none set nothing. The legs are read as the
+  reference's dict, the last value given for an id winning.
+- The relations read nothing for no row. The recent rejections are asked
+  for the hits' ids, the contradictions for the rows' ids. The link
+  annotations leave out the excluded set (the session's disabled scopes
+  and the caller's exclusions); only the disabled scopes keep a
+  contradicting record from objecting, so a contradiction from an
+  excluded scope still reaches the verdict through `_contradicted_by`,
+  which every row carries, an empty list included. The links map the
+  annotations read is handed to `contradicting_ids`, which then reads no
+  link row again. `held` is set only for an id `held_ids` answers, and
+  `held_ids` reads nothing while the review's thresholds are unset
+  (`tau_set`). A row's id is handed on as `str(row["id"])` but looked up
+  as the reference's dicts and sets look it up: a non-text id finds no
+  contradiction and no held flag, and an unhashable one raises TypeError
+  at the rejections, before any link read.
+- One links admission is used throughout: the caller builds it as
+  `handle.on(LINKS)` sharing the search admission's homes memos
+  (`Admissions::of`), and clones of it (which share its state) go to the
+  legs, the verdict and the link reads. The admission's `nothing` is read
+  once, for the event.
+- One anchoring is lent in turn to the ranking (`RecordAnchors`), the legs
+  (`Lent`, a `LegAnchoring` over the borrow) and the verdict, as the
+  reference hands its one object to each.
+- The provenance pass reads the response builder's `stale_after_days`,
+  the expansion's verdict `verification_stale_days`, as the reference
+  reads `deps.responses` and `deps.config.behavior` apart.
+- `ObjectionAdmission for AdmissionHandle` is the handle's fallible
+  `try_prime` and `try_admits_id`; a raise is passed up by its class
+  name (`AdmissionError`). An id holding a lone surrogate, which no
+  store id holds, stands as U+FFFD in the handle's memos, so two such ids
+  share one memo where the reference keys them apart.
+- An admission raise inside the commit legs or the expansion's verdict
+  ends the call, as the reference's `CommitLegs.prime` raise does. Those
+  two read the links admission through `DriftScope`, whose views cannot
+  fail: the handle keeps the error as the request's and answers False
+  from then on. `memory_search` reads the kept error (`KeptError`) right
+  after the counts and right after the expansion, and raises it
+  (`SearchError::Admission`) before the provenance, the link reads, the
+  tokens and the `search` event; where the legs also raised, the
+  admission's error is the one passed up, since it came first.
+- Known defects of the functions called pass through unchanged; each
+  reaches the tool's reply (T2), so each is reproduced and left to the
+  orchestrating session, and none lives in this unit's code. ENG-301 (the
+  expanded hit's `verification` block, searchexpand's). ENG-283
+  (`verify_candidates._normalize_for_compare` lets `Path.expanduser`'s
+  RuntimeError out on a stored `~name` absent target, so the commit legs'
+  anchor paths raise and the search fails with a tool error). ENG-292
+  (`git_read_budget.for_resume` rotates a deferred root's rows to the
+  front again when they surround another root's, so that root's hits stay
+  `commit_drift_unread` on every search). No difference is stated.
+- No regular expression is used.
+
+What comes in as arguments: the front's `Deps` and `Request` with
+`expand_top`; the search admission, its `nothing`, the links admission
+and the pool's table (`Admissions`); the passes, the read scope and
+progress with the store's key, the flavour, the caller's origin and
+anchoring (`capture_origin` before `caller_anchoring`, the caller's), the
+anchor's path checks, the ranking's drift read and the verdict's
+`detect_path_drift` (`Machine`); the store's relation reads through
+`ObjectionStore` and `StandingStore` with `tau_set` (`Relations`); the
+trust rows (`TrustRows`); `verification_stale_days`. Binding the
+`DriftPasses` and the real store reads is the forwarder's (handlers-2b).
+
+Under the Windows flavour the legs and the verdict resolve no path of
+this unit's own; a pass that must resolve one declines with the crate's
+stated Windows gap (ENG-124).
+
+### Fixtures and tests (searchhits)
+
+- `tests/contract/gen_handler_search.py` writes `handler_search.jsonl`
+  (ASCII, 24 rows), gated as `handler_search_front_platform.jsonl` is:
+  `UNICODE_GATED`, `SQLITE_GATED` and `PLATFORM_GATED` in `generate.py`,
+  `[Unicode, Platform]` in `gates_of`. Its fused scores are rounded
+  reciprocal ranks, whose bits follow no platform's `log` or `exp`, but
+  the ranks they come from are each leg's FTS5 `bm25()` order on the
+  runner's SQLite, the tokenizer reads bodies past ASCII, and the callers
+  resolve in git repositories made on the runner. The golden test
+  compares through a `Ledger`. The rows run the reference's
+  `memory_search` whole over `search_store.jsonl`'s main store, rebuilt
+  with the front's recipe and opened read only, in hybrid mode (a row
+  naming a `recipe` on its own copy with those statements after it).
+  The caller is outside any repository (no origin, no anchoring, so the
+  legs read nothing), the verdict's path drift read is the empty report,
+  the search admission is the front's double and its `on(LINKS)` a double
+  that hides the ids a row names. The relation reads answer from each
+  row's script by rules the Rust double repeats: link rows (supersedes,
+  contradicts both ways, a hidden source, an excluded and a disabled
+  scope), trust rows and a keyless store, negative and `use` events (one
+  cleared by a later applied use, one naming no hit), a held record and
+  the review off, a link to and from a record the store lacks (skipped,
+  as the store's `MemoryNotFoundError` is), and two records verified
+  sixty days back read with the response builder's 30 stale days and the
+  verdict's 90 (a synced hit, and the expanded top hit with a path a claim
+  cites reported missing, so the verdict's calendar status decides
+  between recommending and requiring a check). Each row pins the rendered answer or the error's
+  class, the recorder's rows, the reads in order and the admission's
+  calls. The fixture plan's POSIX file over a scratch git repository is
+  not written: every caller of the ungated file is outside a repository,
+  and the commit legs' stamps over passes are pinned by
+  `response_counts`' and searchexpand's own files; how the composition
+  hands the caller's origin and the links admission to them is pinned by
+  the kills tests below. The provenance pass's stale days reach only the
+  `verification` block of a synced row, which `render_hit` drops and the
+  event does not read, so no output of `memory_search` shows them.
+- Rust: `golden_handler_search.rs` (the harness is
+  `tests/common/handler_search.rs`), `handler_search_kills.rs` (the leg
+  only when truthy and the dict's last value, KeyError on a row without
+  an id, no read for no row, `_contradicted_by` on every row, the
+  excluded and the disabled scopes told apart, held only with the review
+  in force, a non-text id's lookups and an unhashable one's TypeError, the
+  passes' order and the wire shape's keys, the legs' and the verdict's
+  primes of the links admission for a caller in a repository, an
+  admission raise in either ending the call before the `search` event,
+  over a double and over the handle's failed homes read, the anchoring
+  lent whole, the verdict's own stale days, the handle's link reads with a homes and a projects raise
+  passed up by class, and a lone surrogate keyed as U+FFFD) and
+  `handler_search_robustness.rs` (the leg pass linear over
+  200,000 rows on the thread's clock, surrogate, ten million code point,
+  non-text and unhashable ids, 100,000 surrogate ids primed).
 
 ## The memory_show handler (`handlers/show.py`)
 
@@ -37200,9 +37358,11 @@ What the reference has and this build does not, by area:
   (`_stamp_hit_drift`, `attach_commit_drift_counts`) are built in
   `response_counts`; the search handler's top-hit expansion
   (`_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`) is built
-  in `handlers::search_request::expand`, while the `h_memory_search`
+  in `handlers::search_request::expand`, and the `memory_search`
   composition that binds the passes, scope, admission and anchoring and
-  calls it (h_search) and health (health-1) are not; `memory_show` is
+  calls it is built in `handlers::search_request::hits`; binding
+  `DriftPasses` and the real store reads into its forwarder
+  (handlers-2b) and health (health-1) are not; `memory_show` is
   built over them in `handlers::show`, all but its binding to the host's
   `caller_anchoring`, `capture_origin` and count reads.
   Of the response layer, `_response_links.py`, the drift memo,
@@ -37283,12 +37443,11 @@ What the reference has and this build does not, by area:
   except 427-428, `_prior_session_boundary`, `_candidate_pool`,
   `_rank_pool`, `_record_search` and
   `health_stats.find_prior_session_boundary` are built in
-  `handlers::search_request`): `memory_search` 427-428 and its
-  composition after the hits' dicts (`_attach_hit_signals`,
-  `_attach_hit_relations`, `_attach_use_tokens`, the call of
-  `render_hit`, lines 467-531; searchhits), the top hit's expansion
-  (`_expand_unread`, `_apply_expanded_drift`, `_expand_top_hit`;
-  searchexpand) and the forwarder.
+  `handlers::search_request`, and its composition after the hits'
+  dicts, lines 467-531, and the top hit's expansion in
+  `handlers::search_request::hits` and `::expand`): `memory_search`
+  427-428 (`capture_origin` and `caller_anchoring`, the caller's) and
+  the forwarder.
 - `symbols.py` past its checker: `extract_symbol_citations` with
   `_SYMBOL_IN_MODULE` and `_SUPPRESSING_PROSE` (symbols-1b), and
   `_top_level_names` and `_all_names` with the Python parser.

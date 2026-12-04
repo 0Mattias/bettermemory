@@ -543,8 +543,10 @@
 //!   (`handlers::search_request::front`: the session turn, the scope
 //!   checks, `_prior_session_boundary` with
 //!   `health_stats.find_prior_session_boundary`, `_candidate_pool`,
-//!   `_rank_pool`, the hits' dicts) with `_record_search`, and the
-//!   top-hit expansion (`handlers::search_request::expand`), and
+//!   `_rank_pool`, the hits' dicts) with `_record_search`, the
+//!   top-hit expansion (`handlers::search_request::expand`),
+//!   `memory_search` whole with `_attach_hit_signals` and
+//!   `_attach_hit_relations` (`handlers::search_request::hits`), and
 //!   `handlers/show.py` whole (`memory_show` over its store, objections,
 //!   session, recorder and commit legs as arguments);
 //! - `drift_host` (POSIX): the commit legs' drift passes over the host's

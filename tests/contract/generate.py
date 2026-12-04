@@ -124,6 +124,7 @@ from . import (
     gen_gitsystem_sources,
     gen_handler_checks,
     gen_handler_search_request,
+    gen_handler_search,
     gen_handler_search_expand,
     gen_handler_search_front,
     gen_handler_show,
@@ -808,6 +809,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "gitsystem_sources": gen_gitsystem_sources.generate,
     "handler_checks": gen_handler_checks.generate,
     "handler_search_request": gen_handler_search_request.generate,
+    "handler_search": gen_handler_search.generate,
     "handler_search_expand": gen_handler_search_expand.generate,
     "handler_search_expand_posix": gen_handler_search_expand.generate_posix,
     "handler_search_front": gen_handler_search_front.generate,
@@ -933,6 +935,9 @@ UNICODE_GATED = frozenset(
         # memory_search's front over search_store's stores, the tokenizer
         # past ASCII among its queries (`gen_handler_search_front`).
         "handler_search_front_platform",
+        # memory_search whole over the same store and queries: the hits'
+        # order and membership follow the tokenizer (`gen_handler_search`).
+        "handler_search",
         "search_dedup_unicode",
         # `str.lower`, `str.split`, `str.isdigit`, `\b`, `\d` and the tokenizer
         # past ASCII (`gen_supersession_features`).
@@ -1055,6 +1060,9 @@ SQLITE_GATED = frozenset(
         # memory_search's front over stores the reference SQLite rebuilds,
         # ranked through its FTS5 and ``bm25()`` (`gen_handler_search_front`).
         "handler_search_front_platform",
+        # memory_search whole over the same store: each leg's order is
+        # FTS5's ``bm25()`` on the runner's SQLite (`gen_handler_search`).
+        "handler_search",
         # quick_check's and FTS5's own words, and which damage quick_check
         # lists (FTS5's integrity method runs in it from SQLite 3.44)
         # (`gen_index_check`).
@@ -1475,6 +1483,11 @@ PLATFORM_GATED = frozenset(
         # The hits' and the search event's score bits of memory_search's
         # front (`gen_handler_search_front`).
         "handler_search_front_platform",
+        # memory_search whole over the same store: each leg's rank follows
+        # the platform's ``bm25()`` before the fusion rounds it, and the
+        # callers resolve in git repositories made on the runner
+        # (`gen_handler_search`).
+        "handler_search",
         "store",
         "store_path",
         "store_files",

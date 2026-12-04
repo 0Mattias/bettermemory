@@ -27,6 +27,7 @@ pub mod githead_discovery;
 pub mod gitobjects;
 pub mod gitobjects_files;
 pub mod gitobjects_reader;
+pub mod handler_search;
 pub mod handler_show;
 pub mod health_report;
 pub mod hook_settle;

@@ -8,6 +8,7 @@
 pub mod event;
 pub mod expand;
 pub mod front;
+pub mod hits;
 pub mod prior;
 pub mod width;
 
