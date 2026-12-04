@@ -470,6 +470,7 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "store_returned_posix.jsonl"
         | "store_membership.jsonl"
         | "store_membership_model.jsonl"
+        | "membership_migrate_run.jsonl"
         | "store_rows_written.jsonl"
         | "store_bulk.jsonl"
         | "store_bulk_prune.jsonl" => &[Unicode, Pydantic],

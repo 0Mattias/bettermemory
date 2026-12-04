@@ -156,7 +156,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
 | `printable`, `membership_lines` | `_printable.printable`, `quoted`; `membership_lines`' `folder_said`, `run_in`, `_named`, `_answer`, L1 to L10, `line_unresolved`, `line_restated` with `REASON_SAID`, and the lines without a number (the whole module); a question's row as `_proposal_from` and `_restatement` read it for the restated line | `membership_lines.jsonl`, `membership_lines_python.jsonl`, `membership_lines_unicode.jsonl` |
-| `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl` |
+| `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl` |
 | `store_refusal` | `_store_refusal.py` whole: `bundle_refusal`, `_may_be_bundle_manifest`, `restore_state`, `_record_lock_held`, `_restore_marker`, `_restore_marker_at`, `_describe_restore`, `restore_refusal`, `store_refusal` and the constants; `json::loads_bytes` (`json.loads` of bytes) | `store_refusal.jsonl`, `store_refusal_posix.jsonl` |
 | `cli::common::read_only_path` (POSIX) | `cli._common.read_only_store_path`, `Config.resolved_directory` with the physical filesystem | `cli_read_only_path.jsonl`, `cli_read_only_path_posix.jsonl` |
 | `store::key_directory` (POSIX) | `log.default_keys_dir`, `store_schema.resolve_keys_dir` and the explicit key-directory selection in `store_open._open_connected` | `key_directory_posix.jsonl` |
@@ -29806,7 +29806,12 @@ counting functions the run reads.
 | `_basename` | 464-465 | the host's `os.path` flavour | unit 1 (`helpers.rs`) |
 | `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list` | 468-517 | nothing | unit 1 (`helpers.rs`) |
 | `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere` | 518-619 | `_remote_keys`: the file system for a local key (`location::leaves::local_key`) | built (unit 1b, `leaves.rs`) |
-| `unhomed`, `migrate`, `_Run` and the rest | 314-461, 622 on | the store, the probes, the clock | later |
+| `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report` | 622-802, 978-1004, 1817-1868 | the store (its connection, its membership rows and log), the clock as an argument | built (unit 2a, `run.rs`, `reads.rs`) |
+| `prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project` | 804-976 | the probes, the file system, git | unit 2b |
+| `run` | 1006-1086 | all of the above | unit 2c |
+| `_live_root`, `_gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | 1088-1341 | the store, the histories | unit 3a |
+| `_legacy_questions` to `_resolved_at` | 1370-1815 | the store, the probes | unit 3b |
+| `unhomed`, `migrate`, `run_command`, `settle_at_open`, `ensure_migrated` | 317-461 | the store, the machine, the clock | unit 4 |
 
 What unit 1 reproduces, and how:
 
@@ -29956,6 +29961,158 @@ declines a local key and answers a hosted one; class os),
 `membership_migrate_leaves_kills`, `membership_migrate_leaves_robustness`
 (400,000 moves, 400,000 commits, 100,000 holders, 50,000 records, a URL
 of a million code points, counts at `i64::MAX` and `i64::MIN`).
+
+### The run's state, its store reads, its homes and its report (unit 2a)
+
+`membership_migrate::run` holds `_Run` (`Run<S>`) with every field its
+`__init__` sets, so the later units add only `impl` blocks, and the
+methods that read the store, write a home and build the report;
+`membership_migrate::reads` holds the seam its raw SQL goes through.
+
+The outputs and their tiers:
+
+| Output | Where it ends up | Tier |
+| --- | --- | --- |
+| `_home`'s row (`record_id`, `kind`, `project`, `checkout`, `rule` `migration:`+rule, `decided` the stamp) | a `homes` row and its signed `home_put` log row | T1 |
+| the rows `_put` and `_event` write | membership rows and their log rows (units 2b to 4 write through them) | T1 |
+| `MigrationTotals` (`_totals`) | the counts of the `membership_migrated` row unit 4 writes | T1 |
+| `homes_by_rule`, `homed`, `per_root` | the report's counts and, through unit 4, that row | T1 |
+| `RootDecision` (`_root_report`) | the report's lines (command-line text outside the contract), and the fields unit 4 copies into the log row | T3, T1 where copied |
+| `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_name`, `_canon`, `_count`, `_last_seq`, `_digest` | none directly; they decide the homes units 2b to 3b write | T3, compared whole |
+
+No tool answer or hook text reads any of them (no T2 output).
+
+What it reproduces, and how:
+
+- Construction. The reference builds `mb.Membership(store, identity.id,
+  now=now)` with the location's own liveness and stamps
+  `isoformat_utc(now().astimezone(timezone.utc))`. `Run::open` takes the
+  store, the `MachineIdentity`, `now` as one `Rc` closure shared by the
+  model's `Options` and the run's stamp, the `LivenessSeam` (no default
+  is built here; the tests pass `Given` doubles), `write_token` and
+  `strict`; `Run::new` takes a model already built. A naive `now`, which
+  the reference reads as local time, is declined (`NotPorted`), as
+  `Membership::stamp` declines it.
+- `_put` and `_event` write through `model.store()` with no session, as
+  `self.store.put_membership` and `self.store.record_membership` do: the
+  payload is the keyword dict as given, with no `_jsonable` pass (a
+  nested dict whose int keys sort otherwise as text is written in int
+  order, and one mixing int and text keys is refused with TypeError, as
+  the store's `sort_keys` refuses it), and the model's row list is left
+  untouched, so `Membership::call` never reads them.
+- The raw reads. `_unhomed`, `_evidence`, `_moves`, `_count`,
+  `_last_seq`, `_digest` and `_totals` run the reference's SQL text
+  unchanged through `RunReads::each_row`, which `MembershipBinding`
+  answers over its connection (`with_connection`, inside the held
+  transaction where one is open), so `src/store/` is not edited. A value
+  comes back as `sqlite3` hands it over (`Cell`: None, int, float, str,
+  bytes); a text that is not UTF-8 is OperationalError at its row, and
+  SQLite's own failure takes `sqlite3`'s class (`store::upgrade::
+  sqlite_class`). `str()` of a value is Python's: an int in decimal, a
+  float through `float_repr::repr`, bytes as `b'...'`, NULL as `None`,
+  so a `verify` row whose `$.id` is NULL keys the record `None`.
+  `_origin` of bytes decodes them as `json.loads` does
+  (`json::loads_bytes`); `_shas` and `_json_list` read only a `str`.
+- `_evidence` keys its records by id as a dict does, the last record of
+  an id winning (a memory and a tombstone sharing an id: the tombstone).
+- `_moves` keeps a memory's roots in log order, a root that is not a
+  non-empty `str` read as None, each root through `capture::paths::norm`;
+  a change from one non-empty root to another counts once per change, in
+  the order the changes are first met.
+- `_prior` reads `store.membership_log([MIGRATED])` row by row
+  (`shared_heal::log_each`): a payload `json.loads` refuses with
+  ValueError, one that is not an object, and one whose `machine` is not
+  this machine's text are passed over; RecursionError passes out.
+  `payload.get("roots") or ()` is iterated as Python iterates it: a list
+  by its items (a dict item with a `str` `path` kept, under its
+  normalized path, the last one for a path in the first one's place), a
+  text or a dict by characters or keys (none of which is a dict), a
+  false value not at all, and a true int, float or `True` raises
+  TypeError out of `_prior`.
+- `_known_view` reads this machine's views at the normalized path and
+  keeps the greatest `(int(seen_order), str(checkout))`, comparing the
+  ints as Python ints (`pyvalue::py_int`: a text, a float or a value past
+  `i64` read as `int()` reads it) and passing over an `unresolved`
+  checkout; a view naming no checkout raises KeyError, as
+  `model.checkout` does. Two values only a hand-edited or corrupt store
+  holds are declined where the reference answers, as the store's
+  membership rows (an earlier unit) read them: a `seen_order` past `i64`
+  (a REAL such as `1e20`, or a text SQLite stores as one) is refused when
+  `model.checkout` reads the checkout's views (`Refused`, stated there),
+  and a BLOB in any row of `checkout_views`, at this path or another, is
+  declined (`NotPorted`); the reference reads a blob `seen_order` `b'5'`
+  as 5 and looks a blob checkout up as `"b'K1'"`, raising KeyError.
+  Neither answers another checkout, and the reference's own writes
+  produce neither: its columns are TEXT and INTEGER, and `sqlite3`
+  refuses to bind an int past `i64`.
+- `_remotes` keys each remote by `_canon` of its project, in the order
+  the projects are first met; `_canon` and `_name` read `canonical(p) or
+  p`, so a merge into the empty id answers `p`; `_name` answers `p` for
+  any KeyError on the way, the read of the projects included, as the
+  reference's `try` covers both calls.
+- `_count("project_witnesses")` is `len(model.witness_commits())`, the
+  witnesses whose commit is a full id (ENG-193); every other table is
+  `COUNT(*)`.
+- `_digest` decides only whether a table is the same before and after
+  (its hex never leaves the run). The port hashes each row's values with
+  their type (int, float by its bits, text, bytes, NULL), so two reads
+  hash alike exactly when `repr` spells their rows alike: 1, 1.0 and
+  `'1'` differ, and -0.0 differs from 0.0. Its hex is not the
+  reference's.
+- `_totals` maps each changed log row's kind by `str(kind).rsplit("_",
+  1)[0]` (memories, tombstones, anything else episodes); a table is
+  rewritten 0 times when its digest is the same, else `max(1, distinct
+  changed ids)`. The counts subtract as Python ints in `i128`, and an
+  answer past `i64` is declined (`NotPorted`), as unit 1 declines a count
+  past `i64`; so is a counter `_home` would carry past `i64::MAX`. The
+  reference's evaluation order is kept, so the first of several errors
+  is the reference's.
+- `_home` writes the row, then counts `homes_by_rule[migration:+rule]`
+  and `homed[table]`; a row the store refuses counts nothing.
+- `_root_report` reads `decided[root]` (KeyError when absent), then
+  `per_root[root]`, which inserts an empty counter as the reference's
+  `defaultdict` does; a missing count reads 0 and inserts nothing, as a
+  `Counter` reads.
+- No regular expression is written. No path is resolved, so the
+  Windows flavour has no gap of its own here.
+
+Size: `run.rs` and `reads.rs` hold 780 lines of Rust outside tests
+(documentation included), past the 600 the unit was cut for.
+
+Fixtures: `gen_membership_migrate_run.py` writes
+`membership_migrate_run.jsonl` (gated as `store_membership_model.jsonl`
+is: Unicode, pydantic-core, POSIX only; 5 cases, 111 steps): a reference
+`_Run` over a store opened as that fixture's are, its records, views,
+remotes, witnesses and log rows written by hand (`sql`), each step's
+answer or raised class, its clocks, the log rows it committed and, after
+a write, the membership tables. Every `json_extract` input is
+well-formed JSON with numbers inside 64 bits and shallow nesting, which
+SQLite 3.50.4 and 3.54.1 read alike. Tests:
+`golden_membership_migrate_run` (unix), `membership_migrate_run_not_posix`
+(off unix: the gap, class os), `membership_migrate_run_kills` (NULL read
+as `None`, a digest that tells 1, 1.0, `'1'`, bytes, 0.0, -0.0 and NULL
+apart, a move counted each time it repeats, another machine's prior
+dropped, the newest view by `seen_order` before its checkout and as an
+int, an unresolved checkout passed over, the witnesses counted as the
+model reads them, the counters kept across writes, `_event`'s payload
+not passed through `_jsonable`, no model rows added, two negative
+`seen_order` values, an empty log's `_last_seq` 0, a project whose id is
+`global`, an int and a float with the same bits),
+`membership_migrate_run_robustness` (100,000 records and 100,000 log
+rows in linear time, counts at the bounds of `i64` declined, a corrupt
+view's `seen_order` declined, payloads nested 10,000 deep raising a
+class and never crashing: OperationalError from `json_extract` for a
+`memory_put` or `verify` row, RecursionError from `json.loads` for a
+`membership_migrated` row, the class the reference raises under CPython
+3.13 on macOS; a release whose `json.loads` reads that depth, such as
+3.14 on Linux, answers `{}` for the last, and the port keeps its own
+nesting limit, T3), and the library's own tests of `run.rs` (the int
+order and the digest's type tags), which run on every target where the
+fixture's tests run only on POSIX.
+
+Left for later units: the probes and the resolutions (2b), `run` (2c),
+the live and gone roots and the mints (3a), the legacy questions and the
+rootless homes (3b), and the module's entry points (4).
 
 ## Membership health on the command line
 
@@ -35822,8 +35979,15 @@ What the reference has and this build does not, by area:
   `MigrationReport` with `homed`, `to_dict` and `lines`) and its text
   helpers (`_basename`, `_origin`, `_text`, `_id_order`,
   `_repository_name`, `_shas`, `_json_list`) and the run's leaves
-  (`_Record` through `_held_anywhere`, membership_migrate-1b), which are
-  built in `membership_migrate`: `unhomed`, `migrate` and `_Run`.
+  (`_Record` through `_held_anywhere`, membership_migrate-1b) and
+  `_Run`'s state, its store reads, its homes and its report (`__init__`,
+  `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`,
+  `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`,
+  `_remotes`, `_home`, `_totals` and `_root_report`,
+  membership_migrate-2a), which are built in `membership_migrate`:
+  `unhomed`, `migrate` and the rest of `_Run` (its probes and
+  resolutions, `run`, the live and gone roots and mints, the legacy
+  questions and rootless homes; units 2b, 2c, 3a, 3b and 4).
 - Each hit's signals and drift report: `claims.py` past its leaves,
   its literal reader, its drift index, its module tokenizer (unit
   5a) and that tokenizer's f-string modes (unit 5b, first part) (the

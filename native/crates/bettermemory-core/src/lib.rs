@@ -520,10 +520,11 @@
 //! - [`printable`] and [`membership_lines`]: text made safe to show, and
 //!   the lines shown about which project a folder belongs to;
 //! - [`membership_migrate`]: the migration to the membership model, units
-//!   1 and 1b (the constants, the report types with `to_dict` and
-//!   `lines`, the pure text helpers, and the run's leaves: the record,
+//!   1, 1b and 2a (the constants, the report types with `to_dict` and
+//!   `lines`, the pure text helpers, the run's leaves: the record,
 //!   decision, live-checkout and probe shapes and the five counting
-//!   functions `_Run` reads);
+//!   functions `_Run` reads; and `_Run`'s state, its raw store reads
+//!   through `RunReads`, its homes and its report);
 //! - [`entry`] and [`cli`]: the process entry's hook-word routing, and
 //!   the CLI's shared leaves (`cli::common`: the refusals, the
 //!   key-unreadable line, the migration line, the ISO cutoff parser) and

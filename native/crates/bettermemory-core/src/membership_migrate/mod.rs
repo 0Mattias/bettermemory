@@ -2,13 +2,16 @@
 //! model), units 1 and 1b: the module's constants (89-123), the report
 //! types and their text (132-311), the pure text helpers (464-517) and
 //! the run's leaves (518-619: `_Record`, `_Decision`, `_Live`, `_Probe`
-//! and the five counting functions `_Run` reads). The run itself
-//! (`_Run` and the helpers that read the store and the machine) is left
-//! for later units.
+//! and the five counting functions `_Run` reads); unit 2a (`run`,
+//! `reads`): `_Run`'s state, its store reads, its homes and its report
+//! (622-802, 978-1004, 1817-1868). The probes, the resolutions and the
+//! steps of `run` are left for later units.
 
 pub mod helpers;
 pub mod leaves;
+pub mod reads;
 pub mod report;
+pub mod run;
 
 pub use helpers::{
     basename, basename_on, id_order, json_list, origin, repository_name, shas, text, HOST_NT,
@@ -17,7 +20,9 @@ pub use leaves::{
     commit_sets, held_anywhere, held_counts, move_targets, remote_keys, Decision, Holders, Live,
     Probe, Record,
 };
+pub use reads::{Cell, RunReads};
 pub use report::{LegacyQuestion, MigrationReport, MigrationTotals, RootDecision, RootlessHome};
+pub use run::{Counter, Now, Run};
 
 use crate::location_answer::PROBE_BUDGET as LOCATION_PROBE_BUDGET;
 use crate::location_resolve::FETCH_BUDGET;
