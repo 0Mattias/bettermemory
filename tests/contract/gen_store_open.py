@@ -33,7 +33,9 @@ whose ``schema_revision`` is below this build's. Their clock
 (``store_steps.datetime``, the ``applied`` stamp of each ``schema_steps``
 entry) and the membership step's draw (``store_schema.secrets``) are
 fixed, and what a case read of them is recorded (``draws``), for the
-native test to give its open. A case may hold a second connection open
+native test to give its open; so is the log's clock where a case's open
+appends a row on it (``log_clock``: the ``index_rebuilt`` row of a
+re-spelling, its stamps in ``draws.log``). A case may hold a second connection open
 through the open (``hold``: ``open`` holds the store's WAL, ``write`` its
 write lock) or apply an op as the steps begin, at each writing open
 (``at_steps``: a restore marker written between the connection and the
@@ -84,6 +86,7 @@ from typing import Any
 from unittest.mock import patch
 
 import bettermemory
+from bettermemory import log as blog
 from bettermemory import store_schema, store_steps
 from bettermemory.store import Store
 from bettermemory.time_utils import isoformat_utc
@@ -115,6 +118,11 @@ _HEAD_TEXT = '{{"mac": "{mac}", "seq": {seq}, "ts": "2001-02-03T04:05:06Z"}}'
 
 #: A store id that is not the fixture's (`gen_log.STORE_ID`).
 OTHER_ID = "fedcba9876543210fedcba9876543210"
+
+#: The log's clock where a case fixes it (``log_clock``): its first
+#: reading and its step.
+LOG0 = datetime(2001, 2, 3, 4, 5, 6, 123456, tzinfo=timezone.utc)
+LOG_STEP = timedelta(seconds=1)
 
 #: The schema steps' clock: its first reading and its step.
 STEPS0 = datetime(2001, 2, 3, 7, 8, 9, 101010, tzinfo=timezone.utc)
@@ -426,7 +434,8 @@ def cases(bases: dict[str, Any]) -> list[dict[str, Any]]:
                 ),
                 bind,
             ],
-            "not_ported:tokenizer_drift",
+            # Re-spelled at the open, on the log's clock (``log_clock``).
+            log_clock=True,
         ),
         case(
             "foreign_tail",
@@ -1150,6 +1159,16 @@ def _steps_fixed(
         yield
 
 
+@contextmanager
+def _log_fixed(clock: Ticker | None) -> Iterator[None]:
+    """The log's clock (`log._utcnow_iso`) read from `clock`, when given."""
+    if clock is None:
+        yield
+        return
+    with patch.object(blog, "_utcnow_iso", lambda: isoformat_utc(clock())):
+        yield
+
+
 def _hold(file: Path, how: str) -> sqlite3.Connection:
     """A second connection through the open: ``open`` has read the store
     (its WAL held), ``write`` holds the write lock."""
@@ -1194,12 +1213,16 @@ def run_case(c: dict[str, Any], bases: dict[str, Any]) -> dict[str, Any]:
             rolled_back = _case_state(copy, root)
         outcome: dict[str, Any] = {"opened": True}
         draws: dict[str, list[str]] = {"clock": [], "minted": []}
+        # The log's clock fixed where a case's open appends a row on it
+        # (a re-spelling's `index_rebuilt`), each reading recorded.
+        log_clock = Ticker(LOG0, LOG_STEP) if c.get("log_clock") else None
         logged = _Logged(root)
         held = _hold(case / "memory.sqlite", c["hold"]) if "hold" in c else None
         for _ in range(int(c.get("opens", 1))):
             try:
                 with (
                     _engine(),
+                    _log_fixed(log_clock),
                     _steps_fixed(case, c.get("at_steps"), draws),
                     captured_by(
                         logging.getLogger("bettermemory.store"), logged, logging.DEBUG
@@ -1232,7 +1255,9 @@ def run_case(c: dict[str, Any], bases: dict[str, Any]) -> dict[str, Any]:
         "before": {k: before.get(k) for k in ("master", "tables")},
         "outcome": outcome,
     }
-    if draws["clock"] or draws["minted"]:
+    if log_clock is not None:
+        draws["log"] = log_clock.stamps()
+    if draws["clock"] or draws["minted"] or draws.get("log"):
         record["draws"] = draws
     if rolled_back is not None:
         record["rolled_back"] = rolled_back

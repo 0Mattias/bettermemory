@@ -145,7 +145,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `identity` | unit 1 of `identity.py`: `_clean`, `_strip_format_characters`, `_json_workspace`, `actor_matches`, `Actor.is_empty`/`to_record`, `Workspace.declared`, `registry_key`, `resolve` over a request given as data, the published caller (`publish`, `reset`, `current`, `bind`, `bind_transcript`, `current_actor`, `current_harness_session`) as a value the caller owns; unit 2: `_first_file_root` (with `unquote(errors="surrogateescape")`), `workspace_declaration` | `identity_caller.jsonl`, `identity_caller_unicode.jsonl`, `identity_roots.jsonl`, `identity_roots_python.jsonl` |
 | `session` | `session.py` whole: the constants, `_new_session_id`, `PendingUseToken`, `SessionState` and every method under its lock, `SessionSource`, `SessionRegistry` with its LRU (`for_request`, `_key_for_ctx`'s fallback, `known_keys`, `stats`), `get_default_registry`, `get_state`; the clock and the random source are `Effects` | `session.jsonl` |
 | `standing_guard` | `handlers/_guard.py` whole: `read_words`, `record`, `Held`, `check`, `guard` and the hints, over `GuardDeps` | `standing_guard.jsonl` |
-| `store` | a store file read without writing to it (`connect_read_only`), its admission (`admit_store`), the opening checks and the version contract (`_open_connected`, `check_versions`), meta, every table's rows, `store_rows`' memory, tombstone and episode readers (before model validation), the log walked in seq order and `verify_chain` on it, the key ring read from a keys directory, `query_candidates` and `ranked_rows`; the fold check (`store::fold`: `store_events.refold`, `log_verify`); the event reads (`store::event_reads`: `iter_events`, `iter_events_backward`, `capture_rows`, `events_of_kinds`, `session_events_of_kinds`, `events_since`, `_window_floor`, `NAMING_BOUND`, `log.CAPTURE_KINDS`); the event writes (`store::record_event`: `record_event` with `_primary_code`, `_busy`, `_time_left`, `_waiting_until` and `EVENT_RETRY_PAUSE_SECONDS`, `import_event`, `imported_event_keys`, `_named_payload`, `record_migration`, `record_capture`); a new store (`store::create`: `Store.create`, its digest from `store::digest`); the digest's questions (`store::digest_query`: `_mark`, `_share`, `digest_candidates`, `DigestShare`, `digest_shares`, `digest_memo`); an existing store opened for writing (`store::open`: `Store.open(allow_rekey=True)` in its plain states, the digest's record entries, ingest and build, and the upkeep with the key present: `_close_foreign_tail`, `_settle_origin`, `_record_origin`, `_name_origin_key`, `_forget_segments`; and with the key missing or foreign: `_open_connected`'s dispatch (117-143), `_reclaim`, `_open_rekeyed`, `_take_over_origin`, `KeyRing.create_key`; `restore_rows.settle` after each path's upkeep; another connection, `Store.reopen` as `WritableStore::reopen` with `Store.open(allow_rekey=False)` on a writing connection, `_tell_drift` and `_first_told`; `Store.store_orphans` as `store::create::store_orphans`); what a resolved caller is admitted to see (`store::caller`); the additive schema steps and their leaves (`store::schema`: `_add_membership_tables`, `_add_returned_marks`, `_add_proposals_index`, `_add_session_index`, `_add_path_targets`, `absent_text`, `orphan_names`, `refuse_unmigrated_v8`, `holds_v8_files`); the steps at the writing open (`store::steps`: `SCHEMA_STEPS_KEY`, `Step`, `STEPS`, `_read_versions`, `_whole`, `_step_entries`, `_record`, `_run_additive`, `run_steps`, `store_upgrade.quiescent`, with `check_versions`' call and step 1 at every open that is not read-only); `store_rows`' shared leaves (`store::rows`: `_iso_opt`, `_upsert_sql`, `_sync_links`, the membership specs, `_membership_values`, `_membership_key`, `_membership_spec`, `_membership_column`, `_MEMBERSHIP_BY_TABLE`, `_sort_rows`, `_known_columns`, `_verification_row`, `_event_from_columns`, `Store._event_from_raw`, the kind sets `MUTATION_KINDS`, `MEMBERSHIP_MUTATION_KINDS`, `CONTROL_KINDS`, `MEMBERSHIP_EVENT_KINDS` and `_NOT_TELEMETRY`); the membership tables' store methods (`store::membership`: `put_membership`, `delete_membership`, `_clear_native`, `record_membership`, `membership_rows`, `next_membership_id`, `next_membership_number`, `committed_seq`, `membership_log`, `wrote_record`, `reissue_membership_store_id`, `in_batch`, `membership_store_id`, with `store_native`'s `row_key`, `legacy_row`, `native_rows`, `matches` and `require_native_writer`); the membership model over the store (`store::membership_binding`: `Store.batch` held across the model's calls, `Store.in_batch`, `Store.declared_scopes`, `Store.membership_log` read row by row, with `WritableStore::begin_owned`); `store.py`'s connection leaves and its admitted reads (`store::reads`: `note_residue`, `error_code_name`, `retryable_code`, `Store.set_busy_timeout`, `Store.document_frequencies` outside the memo, `Store._term_masks`, `Store.scope_counts`, `Store.scopes_for`, `Store.category_rows`, `Store.brief_rows`, `StoreSource`, `DefaultStoreSource`); a committed key rotation finished (`store::rotation`: `finish_rotation`, `_finish_for_signing`, `_rename_read_attempts`, `_current_named`, `_bound_here_or_nowhere`, `write_key_once`, `pending_key_path`, `_signs_a_segment`, `KeysDirUnreadableError`'s text); the keys a store opened without writing keeps (`store::key_read::open_reader`: `_open_connected`'s dispatch (82-116), `_open_reader`'s read key (146-203), `Store.has_key`, `Store._verify_key`, `Store.can_verify`); the episode journal's reads (`store::journal`: `get_episode`, `iter_episodes`, `count_episodes`, `episodes_by_session`, `episodes_by_swarm`, `episode_session_ids`, `prunable_episode_sessions`, `episode_volume`, and the chunked `prune_episode_sessions` on the writable store) and the upgrade's proof (`store::upgrade`: `TRANSACTION_WRITER_REVISION`, `_prove_exclusive`); the plain reads over a connection (`store::index_reads`: `ranked_rows` with its limit, `_ranked_batches`, `newest_rows`, `rows_updated_since`, `inbound_links`; `store::record_reads`: `body_of`, `get_memory`, `has_memory`, `get_many`, `light_many`, `light_by_ids`, `memory_ids`, `count_memories`, `has_memories`, `filename_for`, `load_one`); a restore's late `store_restored` row (`store::restore_rows`, unit restore_rows-1a: `restore_record_path`, `pending`, `record_row`, `append_missing`, `append_for`, `settle`, with `_fill`, `_standing`, `_decide`, `_logged`, `_still_stands`, `_settle_one`, `_report_withheld`, `_said`, `_clock_reading`) | `store_files.jsonl`, `store_bases.json`, `store_admission.json`, `search.jsonl`'s `fts`, `fold.jsonl`, `fold_python.jsonl`, `store_event_reads.jsonl`, `store_event_reads_naive.jsonl`, `store_record_event_posix.jsonl` (POSIX only), `store_create.json`, `store_digest_query.jsonl`, `store_digest_query_sqlite.jsonl`, `store_open.jsonl`, `store_open_python.jsonl` (POSIX only), `store_open_upkeep.jsonl` (POSIX only), `store_open_upkeep_python.jsonl` (POSIX only), `store_open_rekey.jsonl` (POSIX only), `store_open_rekey_python.jsonl` (POSIX only), `store_orphans.jsonl` (POSIX only), `store_open_restore.jsonl` (POSIX only), `store_reopen.jsonl` (POSIX only), `restore_rows.jsonl` (POSIX only), `restore_rows_python.jsonl` (POSIX only), `caller_admission.jsonl`, `store_schema_steps.jsonl`, `store_schema_posix.jsonl`, `store_rows_leaves.jsonl`, `store_rows_leaves_python.jsonl`, `store_rows_columns.jsonl`, `store_membership.jsonl`, `store_membership_native.jsonl` (POSIX only), `store_membership_model.jsonl` (POSIX only), `store_reads.jsonl`, `store_reads_python.jsonl`, `store_rotation.jsonl`, `store_rotation_python.jsonl`, `store_open_reader.jsonl`, `store_open_reader_python.jsonl`, `store_journal.jsonl`, `store_bulk_prune.jsonl` (POSIX only), `store_upgrade.jsonl`, `store_upgrade_posix.jsonl`, `store_reads_seams.jsonl`, `store_reads_seams_platform.jsonl`, `store_reads_seams_python.jsonl` |
+| `store` | a store file read without writing to it (`connect_read_only`), its admission (`admit_store`), the opening checks and the version contract (`_open_connected`, `check_versions`), meta, every table's rows, `store_rows`' memory, tombstone and episode readers (before model validation), the log walked in seq order and `verify_chain` on it, the key ring read from a keys directory, `query_candidates` and `ranked_rows`; the fold check (`store::fold`: `store_events.refold`, `log_verify`); the event reads (`store::event_reads`: `iter_events`, `iter_events_backward`, `capture_rows`, `events_of_kinds`, `session_events_of_kinds`, `events_since`, `_window_floor`, `NAMING_BOUND`, `log.CAPTURE_KINDS`); the event writes (`store::record_event`: `record_event` with `_primary_code`, `_busy`, `_time_left`, `_waiting_until` and `EVENT_RETRY_PAUSE_SECONDS`, `import_event`, `imported_event_keys`, `_named_payload`, `record_migration`, `record_capture`); a new store (`store::create`: `Store.create`, its digest from `store::digest`); the digest's questions (`store::digest_query`: `_mark`, `_share`, `digest_candidates`, `DigestShare`, `digest_shares`, `digest_memo`); an existing store opened for writing (`store::open`: `Store.open(allow_rekey=True)` in its plain states, the digest's record entries, ingest and build, and the upkeep with the key present: `_close_foreign_tail`, `_settle_origin`, `_record_origin`, `_name_origin_key`, `_forget_segments`; and with the key missing or foreign: `_open_connected`'s dispatch (117-143), `_reclaim`, `_open_rekeyed`, `_take_over_origin`, `KeyRing.create_key`; `restore_rows.settle` after each path's upkeep; another connection, `Store.reopen` as `WritableStore::reopen` with `Store.open(allow_rekey=False)` on a writing connection, `_tell_drift` and `_first_told`; `Store.store_orphans` as `store::create::store_orphans`); the index re-spelled at the owner's writing open and for `bettermemory index rebuild` (`store::respell`: `settle_tokenizer(owner=True)`, `rebuild_index`, `IndexRebuild`, `cannot_write`, `_tell_drift`, `drift_named`, `_first_told`, `_clear_drift_told`); the digest's method on the writing store (`store::digest_mark`: `digest_mark` with `build`, `digest_sync`, `_may_write`, and the open's `keeps_digest` body); what a resolved caller is admitted to see (`store::caller`); the additive schema steps and their leaves (`store::schema`: `_add_membership_tables`, `_add_returned_marks`, `_add_proposals_index`, `_add_session_index`, `_add_path_targets`, `absent_text`, `orphan_names`, `refuse_unmigrated_v8`, `holds_v8_files`); the steps at the writing open (`store::steps`: `SCHEMA_STEPS_KEY`, `Step`, `STEPS`, `_read_versions`, `_whole`, `_step_entries`, `_record`, `_run_additive`, `run_steps`, `store_upgrade.quiescent`, with `check_versions`' call and step 1 at every open that is not read-only); `store_rows`' shared leaves (`store::rows`: `_iso_opt`, `_upsert_sql`, `_sync_links`, the membership specs, `_membership_values`, `_membership_key`, `_membership_spec`, `_membership_column`, `_MEMBERSHIP_BY_TABLE`, `_sort_rows`, `_known_columns`, `_verification_row`, `_event_from_columns`, `Store._event_from_raw`, the kind sets `MUTATION_KINDS`, `MEMBERSHIP_MUTATION_KINDS`, `CONTROL_KINDS`, `MEMBERSHIP_EVENT_KINDS` and `_NOT_TELEMETRY`); the membership tables' store methods (`store::membership`: `put_membership`, `delete_membership`, `_clear_native`, `record_membership`, `membership_rows`, `next_membership_id`, `next_membership_number`, `committed_seq`, `membership_log`, `wrote_record`, `reissue_membership_store_id`, `in_batch`, `membership_store_id`, with `store_native`'s `row_key`, `legacy_row`, `native_rows`, `matches` and `require_native_writer`); the membership model over the store (`store::membership_binding`: `Store.batch` held across the model's calls, `Store.in_batch`, `Store.declared_scopes`, `Store.membership_log` read row by row, with `WritableStore::begin_owned`); `store.py`'s connection leaves and its admitted reads (`store::reads`: `note_residue`, `error_code_name`, `retryable_code`, `Store.set_busy_timeout`, `Store.document_frequencies` outside the memo, `Store._term_masks`, `Store.scope_counts`, `Store.scopes_for`, `Store.category_rows`, `Store.brief_rows`, `StoreSource`, `DefaultStoreSource`); a committed key rotation finished (`store::rotation`: `finish_rotation`, `_finish_for_signing`, `_rename_read_attempts`, `_current_named`, `_bound_here_or_nowhere`, `write_key_once`, `pending_key_path`, `_signs_a_segment`, `KeysDirUnreadableError`'s text); the keys a store opened without writing keeps (`store::key_read::open_reader`: `_open_connected`'s dispatch (82-116), `_open_reader`'s read key (146-203), `Store.has_key`, `Store._verify_key`, `Store.can_verify`); the episode journal's reads (`store::journal`: `get_episode`, `iter_episodes`, `count_episodes`, `episodes_by_session`, `episodes_by_swarm`, `episode_session_ids`, `prunable_episode_sessions`, `episode_volume`, and the chunked `prune_episode_sessions` on the writable store) and the upgrade's proof (`store::upgrade`: `TRANSACTION_WRITER_REVISION`, `_prove_exclusive`); the plain reads over a connection (`store::index_reads`: `ranked_rows` with its limit, `_ranked_batches`, `newest_rows`, `rows_updated_since`, `inbound_links`; `store::record_reads`: `body_of`, `get_memory`, `has_memory`, `get_many`, `light_many`, `light_by_ids`, `memory_ids`, `count_memories`, `has_memories`, `filename_for`, `load_one`); a restore's late `store_restored` row (`store::restore_rows`, unit restore_rows-1a: `restore_record_path`, `pending`, `record_row`, `append_missing`, `append_for`, `settle`, with `_fill`, `_standing`, `_decide`, `_logged`, `_still_stands`, `_settle_one`, `_report_withheld`, `_said`, `_clock_reading`) | `store_files.jsonl`, `store_bases.json`, `store_admission.json`, `search.jsonl`'s `fts`, `fold.jsonl`, `fold_python.jsonl`, `store_event_reads.jsonl`, `store_event_reads_naive.jsonl`, `store_record_event_posix.jsonl` (POSIX only), `store_create.json`, `store_digest_query.jsonl`, `store_digest_query_sqlite.jsonl`, `store_open.jsonl`, `store_respell.jsonl` (POSIX only), `store_open_python.jsonl` (POSIX only), `store_open_upkeep.jsonl` (POSIX only), `store_open_upkeep_python.jsonl` (POSIX only), `store_open_rekey.jsonl` (POSIX only), `store_open_rekey_python.jsonl` (POSIX only), `store_orphans.jsonl` (POSIX only), `store_open_restore.jsonl` (POSIX only), `store_reopen.jsonl` (POSIX only), `restore_rows.jsonl` (POSIX only), `restore_rows_python.jsonl` (POSIX only), `caller_admission.jsonl`, `store_schema_steps.jsonl`, `store_schema_posix.jsonl`, `store_rows_leaves.jsonl`, `store_rows_leaves_python.jsonl`, `store_rows_columns.jsonl`, `store_membership.jsonl`, `store_membership_native.jsonl` (POSIX only), `store_membership_model.jsonl` (POSIX only), `store_reads.jsonl`, `store_reads_python.jsonl`, `store_rotation.jsonl`, `store_rotation_python.jsonl`, `store_open_reader.jsonl`, `store_open_reader_python.jsonl`, `store_journal.jsonl`, `store_bulk_prune.jsonl` (POSIX only), `store_upgrade.jsonl`, `store_upgrade_posix.jsonl`, `store_reads_seams.jsonl`, `store_reads_seams_platform.jsonl`, `store_reads_seams_python.jsonl` |
 | `use_reads` | the store's reads of its `use` rows and its conflicts (`store_index.py` 863-1027): `pending_conflict_pairs`, `contradicted_at`, `_contradictions`, `_NEGATIVE_OUTCOMES`, `negative_uses`, with the per-store memo as the value `UseReads` | `store_use_reads.jsonl`, `store_use_reads_naive.jsonl` (POSIX only) |
 | `digest_reads` | the store's lookups through the digest (`store_digest.py` 85, 550-575, 743-911): `_IN_CHUNK`, `digest_tokens_of`, `digest_scope_groups`, `digest_ambient_ids`, `digest_unanswered_ids`, `LightRecord`, `light_records`, `bodies_of`, over a connection with the mark from a `MarkSource`; `digest_memo` as the one `StoreDigestMemo` per store the three callers share (`lookup`, `keep`, `similar_memo`, `supersession_memo`, `scopes_memo`, `memo_mark`) | `store_digest_reads.jsonl` |
 | `store::docfreq` | the document frequency memo of `store_index.py`: `_memoised_document_frequencies`, `_current_inputs`, `_patched_masks`, `_admitted_mask`, `_keep_doc_freqs`, `_row_mask`, `_DocFreqInputs` and the grouping of `Store._read_doc_freq_inputs`, the memoised half of `Store.ranking_statistics`; the store's side is the trait `DocFreqSource`, implemented over a store connection by `store::docfreq_store` (`_memory_head`, `digest_mark(build=False)`, `digest_admission_rows`, `Store._read_doc_freq_inputs`'s reads, `Store._term_masks`, `Store.document_frequencies`, `Store.ranking_statistics`, and `_advanced_inputs` with `_HEAD_KINDS` and `_ADVANCE_ROWS`, which carries an entry over a moved head; the rows a request admits, decided through the memo: `admitted_rows`, `_admitter`, `ranked_admitted_rows`, `admitted_share`, `_admitted_rows_read` in `docfreq_store::admitted`, which `store::pool` draws its pool through, unit poolmemo) | `store_docfreq.jsonl`, `store_docfreq_store.jsonl`, `store_docfreq_store_b.jsonl`, `store_docfreq_advance.jsonl` |
@@ -20077,7 +20077,7 @@ or other refusal of meta; "Not built yet").
 | `key_missing`, `key_foreign`, by the entries that share the provider only | write a new key and a `rekey` row, or reclaim (performed by `open_for_writing_mut`: "The open without a usable key") |
 | `foreign_tail` (the last `rekey` row names another key), by the entries that share the provider only | append a `rekey` row (performed by `open_for_writing_mut`) |
 | `restore_record` (a `store_restored` entry of the restore record for this store whose row is null: `restore_rows.pending`'s rule), by the entries that share the provider only | append `store_restored` rows (performed by `open_for_writing_mut`: "A restore's rows at the owner's open") |
-| `tokenizer_drift` | re-spell the index, append `index_rebuilt` |
+| `tokenizer_drift`, by the entries that share the provider only | re-spell the index, append `index_rebuilt` (performed by `open_for_writing_mut`: "Re-spelling the index at the owner's open") |
 | `unreadable` (a log row, head or payload that does not read here) | (varies) |
 
 The binding follows the reference's rule exactly (`bind_store`,
@@ -20547,7 +20547,7 @@ Reader(ReopenedReader) }`.
 | `_open_connected` with ``allow_rekey`` False | `store_open.py` 40-114 | `checks` (shared with the owner's `decide`), `key_read::key_state_on`, `open_reader::binding` | built |
 | `check_versions(writing=False)` | `store_versions.py` 187-247 | meta | built: a later minimum writer sets `query_only` and says the reason once a process (`_READ_ONLY_TOLD`); no `_record_engine` |
 | `_open_reader` | `store_open.py` 146-203 | `open_reader::reader_keys` (lane sopenreader) | built |
-| `settle_tokenizer(owner=False)`, `_tell_drift`, `_first_told`, `cannot_write` | `store_index.py` 1131-1225 | `store::stored_tokenizer` (`fold::stored_fingerprint`), the live fingerprint | built (the drift said, nothing re-spelled; what the read raises fails the reopen) |
+| `settle_tokenizer(owner=False)`, `_tell_drift`, `_first_told`, `cannot_write` | `store_index.py` 1131-1225 | `store::stored_tokenizer` (`fold::stored_fingerprint`), the live fingerprint | built (the drift said through `respell::tell_drift`, nothing re-spelled; what the read raises fails the reopen) |
 | `keeps_digest` without ``allow_rekey`` | `store_digest.py` 520-537 | nothing | built (`DigestOutcome::Untouched`) |
 | `Store.set_busy_timeout` | `store.py` 1074-1085 | `store::reads::set_busy_timeout` | built (already) |
 
@@ -20764,6 +20764,132 @@ lock, the writing open's side").
 Not ported here, and found on the way: the CLI's and the daemon's
 `ensure_backfilled` after the open (`store_returned.py:371`), which is not
 part of `Store.open`.
+
+## Re-spelling the index at the owner's open (`store::respell`, `store::digest_mark`)
+
+The owner's writing open re-spells a search index another tokenizer
+spelled, as `@reconciles_tokenizer` does under `@keeps_digest`
+(`store.py` 664-665): after the upkeep, after a restore's rows are
+settled and after the read held back behind them (`plan.later`), and
+before the digest is brought current. Only the entries that draw on the
+log's clock re-spell (`open_for_writing_mut`, `open_for_writing_mut_with`:
+`Given::Owned`); an entry that shares the provider cannot stamp the
+`index_rebuilt` row and still refuses the drift
+(`NotPorted::TokenizerDrift`). Reference: `store_index.py` and
+`store_digest.py` at bdb2e35a.
+
+| function | lines | Rust | status |
+| --- | --- | --- | --- |
+| the constants (`TOKENIZER_FINGERPRINT_KEY`, `REBUILT_FOR_*`, `INDEX_REBUILT`) | `store_index.py` 1030-1036 | `respell::*` | built |
+| `_DRIFT_TOLD`, `_clear_drift_told` | 1043-1050 | `respell::DRIFT_TOLD`, `clear_drift_told` (registered with `caches` as `store_index._clear_drift_told`) | built |
+| `IndexRebuild` | 1053-1068 | `respell::IndexRebuild`, `message` | built |
+| `tokenizer_drift` | 1107-1114 | `store::stored_tokenizer` against `lexicon::python_tokenizer_fingerprint` | built |
+| `cannot_write` | 1117-1128 | `respell::cannot_write(conn, read_only, has_key)` | built |
+| `_first_told` | 1131-1136 | `respell::first_told` | built |
+| `_DRIFT_SUBJECT`, `drift_named` | 1139-1159 | `respell::drift_named` (a guard; the subject is the thread's) | built |
+| `_tell_drift` | 1162-1187 | `respell::tell_drift` (the warning as a `KeyLog`) | built |
+| `settle_tokenizer` | 1190-1224 | `respell::settle_tokenizer` (crate-private), its answer kept as `WritableStore::respell()` | built at the owner's open |
+| `reconciles_tokenizer` | 1227-1249 | the open's call after `plan.later` | built |
+| `rebuild_index` | 1252-1344 | `respell::rebuild_index(store, provider, reason)` | built, both reasons |
+| `digest_mark` | `store_digest.py` 476-509 | `digest_mark::open_digest_mark` (the open's body, moved unchanged), `WritableStore::digest_mark(build)` | built |
+| `digest_sync` | 512-514 | `WritableStore::digest_sync` | built |
+| `_may_write` | 540-546 | `WritableStore::may_write` | built |
+
+Outputs and their tiers:
+
+- T1: the memories' `body_fts` and `scopes_fts` (only the rows whose text
+  changes are written); meta's `tokenizer_fingerprint`, which names the
+  reference's tokenizer (`python_tokenizer_fingerprint`), never the native
+  build's own; the `index_rebuilt` row, its payload (`memories`,
+  `new_fingerprint`, `old_fingerprint`, `reason`, `respelled`), its MAC and
+  its place in the chain, with the head file after it; the FTS5 index
+  rebuilt from the columns, pinned as query outcomes (every token's
+  matching rows); the digest's tables after the open and after each call
+  of the method.
+- T3: `IndexRebuild.seconds`; the info line (`IndexRebuild::message`,
+  which the caller of `rebuild_index` may log; nothing prints it) and the
+  warnings' texts (kept as `KeyLog` and `DigestWarning` data, compared by
+  format and arguments, an exception by its class); which opens re-spell;
+  `digest_sync`; `may_write`.
+
+What it reproduces:
+
+- `rebuild_index` runs in one write transaction (`store.begin`), stamped
+  by the log's clock: every memory's body and scopes spelled again
+  (`fts_index_text`, the scopes as `" ".join(json.loads(scopes_json))`
+  joins them: a list's items, an object's keys, a string's characters;
+  anything else `TypeError`, text that is not JSON `JSONDecodeError`;
+  nesting past the native JSON reader's own depth limit is
+  `RecursionError`, a limit of this build: the reference's limit and its
+  answer there follow the interpreter and the system, CPython 3.13 raising
+  `RecursionError` at a nesting of 100,000 and CPython 3.14 on Linux
+  reading it and failing on the join with `TypeError`), the changed rows
+  updated, `INSERT INTO memories_fts(memories_fts) VALUES ('rebuild')`,
+  meta upserted, one `index_rebuilt` row appended and committed. With
+  reason `tokenizer`, a log that already names this build's tokenizer when
+  read under the lock is left alone (None). Whatever fails rolls the
+  transaction back. A memory column whose text is not UTF-8 fails it with
+  `OperationalError` naming the column (`memories.body: Could not decode
+  to UTF-8`).
+- `settle_tokenizer(owner=True)` never fails the open: a failed rebuild (a
+  busy store, a row it cannot spell) is `Respell::Failed` with the warning
+  said once a process per path, stored and live tokenizer; the open goes
+  on to the digest. A drift the open may not repair is
+  `Respell::NotRespelled` with the drift said once.
+- `cannot_write` answers in the reference's order: read-only, then without
+  the key, then `PRAGMA query_only`. At the owner's open it always
+  answers None (the open is never read-only, holds the key, and has not
+  set `query_only`); the reopen and the digest's method ask it with their
+  own connection's state.
+- `tell_drift` names the subject under `drift_named` (the bundle or
+  snapshot a caller reads) and the store's path with the reason
+  otherwise; a subject set on one thread is not seen on another.
+- The digest's method catches what the reference's catches (an SQLite
+  error, a busy lock, a value it cannot read) as None with the warning
+  kept (`WritableStore::digest_warnings`), the warning naming the class
+  the reference's names: for a record that does not load, the class its
+  load raised (`JSONDecodeError`, `ValidationError`,
+  `UnicodeDecodeError`), with or without a build; an overflow of the
+  digest's seq (`OverflowError`) and a record column that is not there
+  (`IndexError`) leave it as they leave the reference's.
+- The open brings the digest current only where `_may_write` answers
+  True, as `keeps_digest` asks: a re-spelling whose writer check found a
+  later minimum writer committed after the open decided holds the
+  connection to reading, and the digest is then left as it stands
+  (`DigestOutcome::Untouched`), with no warning.
+
+Decisions:
+
+- The re-spelling replaces the `NotPorted::TokenizerDrift` refusal only on
+  the entries that draw on the log's clock; the shared-provider entries
+  keep refusing, because the reference's open would append a stamped row
+  they cannot stamp.
+- `rebuild_index` is public for `bettermemory index rebuild` (reason
+  `repair`, which re-spells a current store too).
+- `build=True` is not offered inside a held transaction
+  (`StoreDocFreq::of_transaction` marks with `build=False` only): a build
+  commits one transaction per batch of records, which a transaction held
+  by its caller cannot hold inside it.
+- The open's digest body moved from `store::open` to
+  `store::digest_mark` unchanged, so the open and the method share
+  `bring_current`.
+
+Left for later: log_verify's read-only open and `backup verify` are to
+call `tell_drift` (under `drift_named` for a bundle) when they read a store
+spelled by another tokenizer; the CLI's `bettermemory index rebuild`
+command over `rebuild_index`.
+
+Fixtures and tests: `store_respell.jsonl` (`gen_store_respell`, POSIX
+only and Unicode-gated, as `store_open.jsonl`) holds 33 cases over the
+`intact` and `fts` bases, 16 of them planting an older tokenizer as a
+signed `index_rebuilt` row (the others name another tokenizer, none or an
+empty one in the `store_created` row or meta, or run `rebuild_index` and
+the digest's method on a store this build's tokenizer spelled), and four
+`cannot_write` rows; `golden_store_respell` compares each case, the told
+set emptied before each as the generator empties it. `store_open.jsonl`'s `tokenizer_drift` case now
+re-spells. `store_respell_kills` holds the wrong ports, and
+`store_respell_robustness` 100,000 memories, a 10 MB body and scopes
+nested 100,000 deep. `store_respell_not_posix` records the Windows gap.
 
 ## Writing a record mutation
 
@@ -36204,7 +36330,7 @@ What the reference has and this build does not, by area:
   is built in `store::tx`), `put_memory`, `tombstone`, `delete_tombstone` and the row writers
   (`store::home`, `store::tables`): the rest of the public record API,
   the calls of `ensure_backfilled` (built in `store::returned`) at an
-  owner's start, re-spelling the index, and `_connect`'s WAL switch and
+  owner's start, and `_connect`'s WAL switch and
   modes before a refusal of a store whose journal mode is not WAL (the
   writing open decides before any pragma, so such a store refused keeps
   its rollback journal and its modes).

@@ -41,6 +41,7 @@ pub mod bulk;
 pub mod caller;
 pub mod create;
 pub mod digest;
+pub mod digest_mark;
 pub mod digest_query;
 pub mod docfreq;
 pub mod docfreq_store;
@@ -64,6 +65,7 @@ pub mod reads;
 pub mod record_event;
 pub mod record_reads;
 pub mod recorder;
+pub mod respell;
 pub mod restore_lock;
 pub mod restore_rows;
 pub mod returned;
@@ -251,7 +253,7 @@ fn bytes_repr(b: &[u8]) -> String {
     out
 }
 
-fn value_of(
+pub(crate) fn value_of(
     v: ValueRef<'_>,
     table: &'static str,
     column: &'static str,

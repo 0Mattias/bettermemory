@@ -23,6 +23,7 @@
 //! established; `WritableStore::reopen` (`open/reopen.rs`) opens another
 //! connection to the same file as `Store.reopen` does.
 
+use std::cell::RefCell;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -37,7 +38,9 @@ use super::create::{
     self, new_private_file, owner_only_dir, parent_of, store_path, sweep_temps, sync_dir,
     with_suffix, Provider, PAGE_SIZE,
 };
-use super::digest::{self, DigestError};
+use super::digest;
+use super::docfreq_store::DigestWarning;
+use super::respell::{self, Respell};
 use super::restore_lock;
 use super::restore_rows::{self, RestoreError};
 use super::schema;
@@ -58,7 +61,8 @@ mod rekey;
 mod reopen;
 mod upkeep;
 
-pub use reopen::{Reopened, ReopenedReader, TOKENIZER_DRIFT};
+pub use super::respell::TOKENIZER_DRIFT;
+pub use reopen::{Reopened, ReopenedReader};
 pub use upkeep::{Arg as UpkeepArg, Cause as UpkeepCause, Warning as UpkeepWarning};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -116,7 +120,9 @@ pub enum NotPorted {
     /// that share the provider; settled by [`open_for_writing_mut`].
     RestoreRecord,
     /// The index is spelled by another tokenizer (`settle_tokenizer`
-    /// re-spells it and appends `index_rebuilt`).
+    /// re-spells it and appends `index_rebuilt`, stamped by the log's
+    /// clock): refused by the entries that share the provider; re-spelled
+    /// by [`open_for_writing_mut`] (`store::respell`).
     TokenizerDrift { stored: Option<String> },
     /// A file the decision reads that does not read as the reference reads
     /// it (a head file with a seq past an int, a log row that is not one).
@@ -600,7 +606,8 @@ pub enum DigestOutcome {
     /// Built from the records, then brought to the log's head.
     Built,
     /// Not asked: a reopen leaves the digest as it stands (`keeps_digest`
-    /// brings it current for the owner's open only).
+    /// brings it current for the owner's open only), as does an owner's
+    /// open whose connection may not write it (`_may_write`).
     Untouched,
     /// Left as it stood: the reference's `digest_mark` answers None
     /// (another build took it over, a busy store, a record that does not
@@ -630,9 +637,11 @@ pub struct WritableStore {
     pub(super) head: Option<(i64, String)>,
     digest: DigestOutcome,
     digest_reason: Option<PyStr>,
+    pub(super) digest_warnings: RefCell<Vec<DigestWarning>>,
     pub(super) version_diagnostic: Option<Box<VersionDiagnostic>>,
     bound: bool,
     upkeep: Vec<UpkeepWarning>,
+    respell: Box<Respell>,
     schema_logged: Vec<String>,
 }
 
@@ -698,6 +707,15 @@ impl WritableStore {
     /// `restore_rows.settle`), in order.
     pub fn upkeep(&self) -> &[UpkeepWarning] {
         &self.upkeep
+    }
+    /// What the open's `settle_tokenizer` did: the index re-spelled, or
+    /// the re-spelling's failure with its warning (said once a process).
+    pub fn respell(&self) -> &Respell {
+        &self.respell
+    }
+    /// `Store.busy_timeout`, in seconds.
+    pub fn busy_timeout_seconds(&self) -> f64 {
+        self.busy_timeout_seconds
     }
     /// What the open's schema steps and membership step logged, in order:
     /// a read-only store's warnings (`store_schema`) and a step whose
@@ -982,9 +1000,11 @@ fn written(
         head: None,
         digest: DigestOutcome::Current,
         digest_reason: None,
+        digest_warnings: RefCell::default(),
         version_diagnostic: None,
         bound,
         upkeep: Vec::new(),
+        respell: Box::default(),
         schema_logged: Vec::new(),
     };
     let mut log = Vec::new();
@@ -1037,9 +1057,27 @@ fn written(
     // raising first, when it did not (another opener changed the log or
     // the anchor in between).
     plan.later.map_err(|e| e.after(store.upkeep.clone()))?;
+    // `reconciles_tokenizer` with ``owner`` True: the index re-spelled on
+    // the log's clock, before `keeps_digest`. The entries that cannot
+    // draw refused a drift when the open decided.
+    if let Some(clock) = provider.clock() {
+        let shown = respell::shown(&store.path);
+        *store.respell = respell::settle_tokenizer(&mut store, clock, &shown)
+            .map_err(|e| OpenError::from(e).after(store.upkeep.clone()))?;
+    }
+    // `keeps_digest`: only where `_may_write` (a re-spelling whose writer
+    // check found a later minimum writer left the connection held to
+    // reading, and the digest is then left as it stands, unsaid).
     let mut digest_reason = None;
-    let outcome = digest_mark(&store.conn, &store.path, hook, &mut digest_reason)
-        .map_err(|e| e.after(store.upkeep.clone()))?;
+    let may_write = respell::cannot_write(&store.conn, false, true)
+        .map_err(|e| OpenError::from(e).after(store.upkeep.clone()))?
+        .is_none();
+    let outcome = if may_write {
+        super::digest_mark::open_digest_mark(&store.conn, &store.path, hook, &mut digest_reason)
+            .map_err(|e| e.after(store.upkeep.clone()))?
+    } else {
+        DigestOutcome::Untouched
+    };
     if let DigestOutcome::Left(text) = &outcome {
         digest_reason.get_or_insert_with(|| unicode::cps(text));
     }
@@ -1327,9 +1365,10 @@ fn decide(
     })
 }
 
-/// The refusals of the steps after the upkeep: a restore record to settle
-/// (`restore_rows.settle`), by the entries that cannot draw on the log's
-/// clock; an index another tokenizer spelled (`reconciles_tokenizer`).
+/// The refusals of the steps after the upkeep, by the entries that cannot
+/// draw on the log's clock: a restore record to settle
+/// (`restore_rows.settle`), an index another tokenizer spelled
+/// (`reconciles_tokenizer`).
 /// What the tokenizer's read raises is the reference's own exception,
 /// raised once the open's writes are done ([`raised_after_writes`]).
 fn after_upkeep(
@@ -1342,7 +1381,11 @@ fn after_upkeep(
         return Err(not_ported(NotPorted::RestoreRecord));
     }
     let stored = stored_tokenizer(conn)?;
-    if stored.as_deref() != Some(unicode::cps(&lexicon::python_tokenizer_fingerprint()).as_slice())
+    // An entry that draws on the log's clock re-spells it after the
+    // upkeep (`respell::settle_tokenizer`).
+    if !may_draw
+        && stored.as_deref()
+            != Some(unicode::cps(&lexicon::python_tokenizer_fingerprint()).as_slice())
     {
         return Err(not_ported(NotPorted::TokenizerDrift {
             stored: stored.map(|s| json::utf8_text(&s)),
@@ -2090,143 +2133,6 @@ fn current_writer_value(conn: &Connection, key: &str) -> Result<Option<String>, 
         })?
         .py_str();
     Ok(Some(raw))
-}
-
-/// `Store._transaction` around `body`: `BEGIN IMMEDIATE`, the writer
-/// check, the body, `COMMIT`; any failure rolled back.
-fn transaction<T>(
-    conn: &Connection,
-    path: &Path,
-    source: &mut Option<Box<VersionDiagnostic>>,
-    body: impl FnOnce(&Connection) -> Result<T, DigestError>,
-) -> Result<T, DigestError> {
-    conn.execute_batch("BEGIN IMMEDIATE")?;
-    let out = require_current_writer(conn, path)
-        .map_err(|e| {
-            *source = e.version;
-            DigestError::Writer(e.error)
-        })
-        .and_then(|()| body(conn))
-        .and_then(|v| conn.execute_batch("COMMIT").map(|()| v).map_err(Into::into));
-    if out.is_err() && !conn.is_autocommit() {
-        let _ = conn.execute_batch("ROLLBACK");
-    }
-    out
-}
-
-/// `digest_mark()` as `keeps_digest` calls it (`build=True`): nothing when
-/// the digest is current; else, in one transaction, the record mutations
-/// after its mark applied; or, where it has to be rebuilt, `_build` (its
-/// own transactions, one per batch) and then the mutations after the
-/// build's start. Every failure is what `digest_mark` catches: the digest
-/// is left as its last committed transaction left it.
-fn digest_mark(
-    conn: &Connection,
-    path: &Path,
-    hook: &mut dyn FnMut(Boundary),
-    exact_reason: &mut Option<PyStr>,
-) -> Result<DigestOutcome, OpenError> {
-    // An overflow is not among what `digest_mark` catches: it leaves the
-    // open.
-    let mut source = None;
-    let mut left = |e: DigestError, version: Option<Box<VersionDiagnostic>>| match e {
-        DigestError::Overflow => Err(OpenError::Overflow),
-        e => {
-            let text = match &e {
-                DigestError::Writer(error) => {
-                    version.map_or_else(|| error.message_points(), |e| e.exact_message)
-                }
-                other => unicode::cps(&other.to_string()),
-            };
-            let legacy = versions::legacy_text(&text);
-            *exact_reason = Some(text);
-            Ok(DigestOutcome::Left(legacy))
-        }
-    };
-    match digest::current(conn) {
-        Ok(true) => return Ok(DigestOutcome::Current),
-        Ok(false) => {}
-        Err(e) => return left(e, source),
-    }
-    let ingested = transaction(conn, path, &mut source, |conn| {
-        let state = digest::state(conn)?;
-        match digest::built(conn, state.as_deref())? {
-            Some(seen) => digest::ingest(conn, seen).map(|()| true),
-            None => Ok(false),
-        }
-    });
-    match ingested {
-        Ok(true) => {
-            hook(Boundary::DigestIngested);
-            return Ok(DigestOutcome::Ingested);
-        }
-        Ok(false) => {}
-        Err(e) => return left(e, source),
-    }
-    // `_build`: its name is never a final byte (the last transaction
-    // removes it).
-    let token = format!(
-        "{:08x}{:08x}",
-        std::process::id(),
-        COUNTER.fetch_add(1, Ordering::Relaxed)
-    );
-    let start = match transaction(conn, path, &mut source, |conn| {
-        digest::build_begin(conn, &token)
-    }) {
-        Ok(start) => start,
-        Err(e) => return left(e, source),
-    };
-    hook(Boundary::BuildBegun);
-    for removed in [false, true] {
-        let mut after = 0;
-        loop {
-            let batch = transaction(conn, path, &mut source, |conn| {
-                if !digest::build_owns(conn, &token)? {
-                    return Ok(None);
-                }
-                digest::build_batch(conn, removed, after).map(Some)
-            });
-            match batch {
-                Ok(Some((last, full))) => {
-                    hook(Boundary::BuildBatch);
-                    if !full {
-                        break;
-                    }
-                    after = last;
-                }
-                Ok(None) => {
-                    return Ok(DigestOutcome::Left("another build took it over".to_owned()))
-                }
-                Err(e) => return left(e, source),
-            }
-        }
-    }
-    let ended = transaction(conn, path, &mut source, |conn| {
-        if !digest::build_owns(conn, &token)? {
-            return Ok(false);
-        }
-        digest::build_end(conn, start).map(|()| true)
-    });
-    match ended {
-        Ok(true) => hook(Boundary::BuildEnded),
-        Ok(false) => return Ok(DigestOutcome::Left("another build took it over".to_owned())),
-        Err(e) => return left(e, source),
-    }
-    let caught = transaction(conn, path, &mut source, |conn| {
-        let state = digest::state(conn)?;
-        match digest::built(conn, state.as_deref())? {
-            Some(seen) => digest::ingest(conn, seen).map(|()| true),
-            None => Ok(false),
-        }
-    });
-    match caught {
-        Ok(true) => {
-            hook(Boundary::DigestIngested);
-            Ok(DigestOutcome::Built)
-        }
-        Ok(false) => Ok(DigestOutcome::Left("the build was not current".to_owned())),
-        Err(e) => left(e, source),
-    }
 }
 
 #[cfg(test)]

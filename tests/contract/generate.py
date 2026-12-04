@@ -242,6 +242,7 @@ from . import (
     gen_store_open_reader,
     gen_store_key_state,
     gen_store_open,
+    gen_store_respell,
     gen_store_open_upkeep,
     gen_store_open_rekey,
     gen_store_open_restore,
@@ -610,6 +611,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "store_digest_reads": gen_store_digest_reads.generate,
     "store_open": gen_store_open.generate,
     "store_open_python": gen_store_open.generate_python,
+    "store_respell": gen_store_respell.generate,
     "store_open_upkeep": gen_store_open_upkeep.generate,
     "store_open_upkeep_python": gen_store_open_upkeep.generate_python,
     "store_open_rekey": gen_store_open_rekey.generate,
@@ -965,6 +967,7 @@ UNICODE_GATED = frozenset(
         "fold_python",
         "store_create",
         "store_open",
+        "store_respell",
         "store_open_python",
         "store_open_upkeep",
         "store_open_upkeep_python",
@@ -1490,7 +1493,8 @@ PLATFORM_GATED = frozenset(
 #: resolved POSIX path under a POSIX ``flock`` (``store_open_upkeep`` and
 #: its Python-gated sibling record the same state after the upkeep,
 #: ``store_open_restore`` and its sibling after a restore's rows settled,
-#: ``store_reopen`` and its sibling after a second connection opened;
+#: ``store_reopen`` and its sibling after a second connection opened,
+#: ``store_respell`` after the owner's open re-spelled the index;
 #: ``store_open_rekey`` and its sibling after a reclaim or a rekey, and
 #: ``store_orphans`` names files by POSIX rules); ``store_write`` records the
 #: same state after each write, ``store_tx`` after each transaction,
@@ -1716,6 +1720,7 @@ POSIX_ONLY = frozenset(
         "settings_paths_python",
         "settings_create_posix",
         "store_open",
+        "store_respell",
         "store_open_python",
         "store_open_upkeep",
         "store_open_upkeep_python",

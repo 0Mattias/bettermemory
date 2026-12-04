@@ -19,6 +19,7 @@ use bettermemory_core::store::open::{
     open_for_writing, open_for_writing_mut, NotPorted, OpenError, UpkeepArg, UpkeepWarning,
     WritableStore,
 };
+use bettermemory_core::store::respell::Respell;
 use common::opened;
 use common::stores::{scratch, store_id};
 use common::written::instant;
@@ -269,8 +270,8 @@ fn nested_payloads_raise_recursion_before_any_key_moves() {
 }
 
 /// The entries that share the provider refuse a missing or a foreign key
-/// with nothing written; a later step's refusal (an index another
-/// tokenizer spelled) refuses the drawing open whole, before a key moves.
+/// with nothing written, and an index another tokenizer spelled; the
+/// drawing open rekeys and then re-spells it.
 #[test]
 fn refusals_write_nothing() {
     for (name, recipe) in [
@@ -306,14 +307,35 @@ fn refusals_write_nothing() {
             )}),
         ],
     );
+    // The entry that cannot draw refuses with nothing written: the missing
+    // key, which its decision reads before the drift.
     let before = opened::state(&c, &dir.0, &store_id(), &[]);
-    let e = open(&c, DRAWN).expect_err("refused");
-    assert!(matches!(
-        e,
-        OpenError::NotPorted(NotPorted::TokenizerDrift { .. })
-    ));
+    let e = open_for_writing(&c.join("memory.sqlite"), &c.join("keys"), &provider(DRAWN))
+        .expect_err("refused");
+    assert!(
+        matches!(e, OpenError::NotPorted(NotPorted::KeyMissing)),
+        "{e:?}"
+    );
     let after = opened::state(&c, &dir.0, &store_id(), &[]);
     assert!(opened::differing(&before, &after).is_empty());
+    // The drawing open rekeys, then re-spells the index on the log's
+    // clock: one `index_rebuilt` row after the `rekey` row.
+    let store = open(&c, DRAWN).expect("rekeyed and re-spelled");
+    assert!(
+        matches!(store.respell(), Respell::Rebuilt(r) if r.reason == "tokenizer"),
+        "{:?}",
+        store.respell()
+    );
+    store.close().expect("close");
+    let kinds: Vec<String> = Connection::open(c.join("memory.sqlite"))
+        .expect("open")
+        .prepare("SELECT kind FROM log WHERE seq > 8 ORDER BY seq")
+        .expect("prepare")
+        .query_map([], |r| r.get(0))
+        .expect("kinds")
+        .collect::<Result<_, _>>()
+        .expect("kinds");
+    assert_eq!(kinds, ["rekey", "index_rebuilt"]);
 }
 
 /// A provider that records whether its key was drawn.

@@ -524,6 +524,7 @@ mod steps {
         Draws {
             wall: std::iter::repeat_n(written::instant(STAMP), 6).collect(),
             minted: std::iter::repeat_n("5e".repeat(16), 6).collect(),
+            log: Default::default(),
         }
     }
 

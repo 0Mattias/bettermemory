@@ -26,8 +26,10 @@ use bettermemory_core::recall_prompt::PyException;
 use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::exception::{ExceptionFamily, StoreException};
 use bettermemory_core::store::open::{
-    open_for_writing_mut, open_for_writing_mut_with, Boundary, NotPorted, OpenError, UpkeepWarning,
+    open_for_writing_mut, open_for_writing_mut_with, open_for_writing_with, Boundary, NotPorted,
+    OpenError, UpkeepWarning,
 };
+use bettermemory_core::store::respell::Respell;
 use bettermemory_core::store::write::WriteError;
 use common::opened;
 use common::stores::{scratch, store_id};
@@ -480,13 +482,12 @@ fn a_rekey_row_that_does_not_read_under_the_lock_is_logged() {
     assert_eq!(last_seq(&c), 10);
 }
 
-/// A refusal of a step after the upkeep (an index another tokenizer
-/// spelled) is held back while the decision reads the upkeep as raising
-/// first (a nested anchor), and still refuses when the upkeep does not
-/// raise after all: here another writer put a readable anchor back once
-/// the ring was bound.
+/// An index another tokenizer spelled is re-spelled by the open that
+/// draws on the log's clock, after a held-back read of the upkeep (a
+/// nested anchor, put back once the ring was bound); the entry that
+/// cannot draw still refuses it.
 #[test]
-fn a_held_back_refusal_still_refuses_when_the_upkeep_does_not_raise() {
+fn a_drift_held_back_behind_the_upkeep_is_re_spelled_or_refused() {
     let dir = scratch("upkeep-later");
     let c = store(
         &dir.0,
@@ -498,7 +499,28 @@ fn a_held_back_refusal_still_refuses_when_the_upkeep_does_not_raise() {
     );
     let anchor = c.join("keys").join(format!("{}.origin", store_id()));
     let readable = fs::read(&anchor).expect("the anchor");
-    fs::write(&anchor, format!("{{\"seq\": {}}}", nested(100_000))).expect("nested");
+    let nest = || fs::write(&anchor, format!("{{\"seq\": {}}}", nested(100_000))).expect("nested");
+    nest();
+    let refused = open_for_writing_with(
+        &c.join("memory.sqlite"),
+        &c.join("keys"),
+        &opened::engine_provider(),
+        &mut |b| {
+            if b == Boundary::Bound {
+                fs::write(&anchor, &readable).expect("put back");
+            }
+        },
+    );
+    assert!(
+        matches!(
+            refused,
+            Err(OpenError::NotPorted(NotPorted::TokenizerDrift { .. }))
+        ),
+        "{:?}",
+        refused.map(|_| ())
+    );
+    nest();
+    let before = last_seq(&c);
     let got = open_for_writing_mut_with(
         &c.join("memory.sqlite"),
         &c.join("keys"),
@@ -509,12 +531,12 @@ fn a_held_back_refusal_still_refuses_when_the_upkeep_does_not_raise() {
             }
         },
     );
+    let store = got.expect("re-spelled");
     assert!(
-        matches!(
-            got,
-            Err(OpenError::NotPorted(NotPorted::TokenizerDrift { .. }))
-        ),
+        matches!(store.respell(), Respell::Rebuilt(r) if r.seq == before + 1),
         "{:?}",
-        got.map(|_| ())
+        store.respell()
     );
+    store.close().expect("close");
+    assert_eq!(last_seq(&c), before + 1);
 }

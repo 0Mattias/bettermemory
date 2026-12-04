@@ -434,6 +434,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // The tokenizer's fingerprint decides a re-spelling; the digest's
         // rows are its tokens.
         "store_open.jsonl" | "store_open_upkeep.jsonl" | "store_open_rekey.jsonl" => &[Unicode],
+        // The re-spelled index text and the tokenizer's fingerprint
+        // (`gen_store_respell`).
+        "store_respell.jsonl" => &[Unicode],
         // The created store's open and a second connection to it: the
         // tokenizer's fingerprint in a drift's warning, the digest's rows
         // (`gen_store_open_restore`, `gen_store_reopen`).

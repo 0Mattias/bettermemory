@@ -284,12 +284,22 @@ const TOMBSTONE_ROW: &str = "SELECT tombstones.*, (SELECT payload FROM log WHERE
      tombstones.log_mac AND kind = 'tombstone_put' LIMIT 1) AS attestation_payload \
      FROM tombstones WHERE id = ?";
 
-/// The class `_row_to_memory` or `_row_to_tombstone` raised for the first
-/// record `_ingest` after the digest's seq does not load (ValidationError,
-/// JSONDecodeError, ...): read again, after the rollback.
-fn record_class(conn: &Connection) -> Option<&'static str> {
-    let seen = digest::built(conn, digest::state(conn).ok()?.as_deref()).ok()??;
-    record_class_of(conn, &digest::mutated_ids(conn, seen).ok()?.0)
+/// The class, and SQLite code, of what `digest_mark` caught when
+/// bringing the digest current failed with `e`, read on `conn` after the
+/// rollback: a record that does not load names the class its load raised,
+/// a payload the class `_mutated_ids` raised.
+pub(super) fn caught_class(conn: &Connection, e: &DigestError) -> (&'static str, Option<i64>) {
+    match e {
+        DigestError::Sqlite(s) | DigestError::Writer(WriteError::Sqlite(s)) => sqlite_class(s),
+        DigestError::Writer(WriteError::Version(_)) => ("StoreVersionError", None),
+        DigestError::Writer(_) => ("OperationalError", None),
+        DigestError::Record { class, .. } => (class, None),
+        DigestError::Unreadable(what @ ("a payload" | "a payload's id")) => {
+            (payload_class(conn).unwrap_or(unreadable_class(what)), None)
+        }
+        DigestError::Unreadable(what) => (unreadable_class(what), None),
+        DigestError::Overflow => ("OverflowError", None),
+    }
 }
 
 /// The class the first of `ids` whose record does not load raised.
@@ -463,24 +473,7 @@ impl<'c> StoreDocFreq<'c> {
             Err(DigestError::Overflow) => return Err(DocFreqError::Py(PyError::OverflowError)),
             // sqlite3.Row's IndexError, which `digest_mark` does not catch.
             Err(DigestError::Unreadable("a record column")) => return Err(source("IndexError")),
-            Err(e) => {
-                let named = match &e {
-                    DigestError::Sqlite(s) | DigestError::Writer(WriteError::Sqlite(s)) => {
-                        sqlite_class(s)
-                    }
-                    DigestError::Writer(WriteError::Version(_)) => ("StoreVersionError", None),
-                    DigestError::Writer(_) => ("OperationalError", None),
-                    DigestError::Unreadable("a memory" | "a tombstone") => {
-                        (record_class(conn).unwrap_or("ValidationError"), None)
-                    }
-                    DigestError::Unreadable(what @ ("a payload" | "a payload's id")) => {
-                        (payload_class(conn).unwrap_or(unreadable_class(what)), None)
-                    }
-                    DigestError::Unreadable(what) => (unreadable_class(what), None),
-                    DigestError::Overflow => ("OverflowError", None),
-                };
-                (named, e.to_string())
-            }
+            Err(e) => (caught_class(conn, &e), e.to_string()),
         };
         self.warn(WarningKind::NotCurrent, class, code, text);
         Ok(None)

@@ -231,11 +231,13 @@ fn short(cell: String) -> String {
     cell
 }
 
-/// What a case's open drew from the steps' clock and the membership step
-/// (`draws`), handed out once each in order; the engine is the fixture's.
+/// What a case's open drew from the steps' clock, the membership step and
+/// the log's clock (`draws`), handed out once each in order; the engine is
+/// the fixture's.
 pub struct Draws {
     pub wall: std::collections::VecDeque<bettermemory_core::datetime::DateTime>,
     pub minted: std::collections::VecDeque<String>,
+    pub log: std::collections::VecDeque<bettermemory_core::datetime::DateTime>,
 }
 
 impl Draws {
@@ -256,10 +258,14 @@ impl Draws {
                 .map(|t| super::written::instant(t))
                 .collect(),
             minted: list("minted").into(),
+            log: list("log")
+                .iter()
+                .map(|t| super::written::instant(t))
+                .collect(),
         }
     }
     pub fn drained(&self) -> bool {
-        self.wall.is_empty() && self.minted.is_empty()
+        self.wall.is_empty() && self.minted.is_empty() && self.log.is_empty()
     }
 }
 
@@ -276,7 +282,9 @@ impl create::Provider for Draws {
             .ok_or_else(|| std::io::Error::other("a membership id drawn more often than fixed"))
     }
     fn now(&mut self) -> std::io::Result<bettermemory_core::datetime::DateTime> {
-        Err(std::io::Error::other("this open reads no log clock"))
+        self.log
+            .pop_front()
+            .ok_or_else(|| std::io::Error::other("the log's clock read more often than fixed"))
     }
     fn wall_now(&mut self) -> std::io::Result<bettermemory_core::datetime::DateTime> {
         self.wall

@@ -3,7 +3,7 @@
 //! keys_dir=keys_dir, allow_rekey=False)` on a writing connection
 //! (`_connect`, `store_open._open_connected` with ``allow_rekey`` False,
 //! `_open_reader`), wrapped as the reference's is: `reconciles_tokenizer`
-//! with ``owner`` False (a drift said once a process, `_tell_drift`) and
+//! with ``owner`` False (a drift said once a process, `respell::tell_drift`) and
 //! `keeps_digest`, which does nothing for it.
 //!
 //! Such an open claims nothing and repairs nothing: no binding written
@@ -42,23 +42,14 @@ use crate::store::key_read::open_reader::{binding, reader_keys, Binding, ReaderK
 use crate::store::key_read::{key_state_on, KeyLog, LogLevel, ReadError};
 use crate::store::key_state::{KeyStatus, StateError};
 use crate::store::provenance::ConnSource;
+use crate::store::respell::{self, cannot_write, tell_drift};
 use crate::store::{keys, reads, restore_lock, BUSY_TIMEOUT};
 use crate::store::{schema, steps};
 use crate::unicode::cps;
 
-/// `store_index._tell_drift`'s record for an open that does not re-spell
-/// the index: the store, the tokenizer its log names, this build's, why.
-pub const TOKENIZER_DRIFT: &str = "store %s: its search index is spelled by tokenizer %s and this \
-build's is %s; this open does not re-spell it (%s), so a search may miss memories until the \
-owner's next writing open does (the daemon's start, any writing command, or `bettermemory index \
-rebuild`)";
-
 /// `store_versions._READ_ONLY_TOLD`: the (path, minimum writer) pairs a
 /// later writer's warning was said for in this process.
 static READ_ONLY_TOLD: Mutex<BTreeSet<(PyStr, i64)>> = Mutex::new(BTreeSet::new());
-/// `store_index._DRIFT_TOLD`: the (path, stored, live) a drift was said
-/// for in this process.
-static DRIFT_TOLD: Mutex<BTreeSet<[PyStr; 3]>> = Mutex::new(BTreeSet::new());
 
 /// Whether `told` is new to `set`, which then holds it (`_first_told`).
 fn first_told<T: Ord>(set: &Mutex<BTreeSet<T>>, told: T) -> bool {
@@ -154,7 +145,7 @@ impl Reopened {
             Reopened::Reader(r) => r.busy_timeout_seconds,
         }
     }
-    fn set_busy_timeout(&mut self, seconds: f64) -> Result<(), OpenError> {
+    pub(crate) fn set_busy_timeout(&mut self, seconds: f64) -> Result<(), OpenError> {
         reads::set_busy_timeout(self.connection(), seconds).map_err(|e| match e {
             reads::ReadError::Worded(class, text) => OpenError::Raised {
                 class,
@@ -306,9 +297,11 @@ fn open_not_owning(
                 head,
                 digest: DigestOutcome::Untouched,
                 digest_reason: None,
+                digest_warnings: Default::default(),
                 version_diagnostic: None,
                 bound: false,
                 upkeep: Vec::new(),
+                respell: Default::default(),
                 schema_logged: Vec::new(),
             })
         }
@@ -347,29 +340,9 @@ fn open_not_owning(
     let stored = stored_tokenizer(store.connection())?;
     let live = cps(&lexicon::python_tokenizer_fingerprint());
     if stored.as_deref() != Some(live.as_slice()) {
-        let query_only: i64 = store
-            .connection()
-            .query_row("PRAGMA query_only", [], |r| r.get(0))?;
-        let why = if !store.has_key() {
-            "it was opened without the store's key"
-        } else if query_only != 0 {
-            "this build may only read the store"
-        } else {
-            "not the owner's writing open"
-        };
-        let stored = stored.unwrap_or_default();
-        if first_told(&DRIFT_TOLD, [shown.clone(), stored.clone(), live.clone()]) {
-            let named = if stored.is_empty() {
-                cps("none")
-            } else {
-                stored
-            };
-            let lead = |t: &[u32]| t[..t.len().min(16)].to_vec();
-            logged.push(warning(
-                TOKENIZER_DRIFT,
-                vec![shown, lead(&named), lead(&live), cps(why)],
-            ));
-        }
+        let why = cannot_write(store.connection(), false, store.has_key())?
+            .unwrap_or(respell::NOT_THE_OWNER);
+        logged.extend(tell_drift(&shown, stored.as_deref(), &live, why));
     }
     // `keeps_digest`: nothing without ``allow_rekey``.
     Ok(store)

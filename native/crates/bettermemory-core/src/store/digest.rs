@@ -290,8 +290,16 @@ pub enum DigestError {
     /// A transaction refused its writer before the digest body ran.
     Writer(super::write::WriteError),
     Sqlite(rusqlite::Error),
-    /// A payload, record or value the reference would raise on.
+    /// A payload or value the reference would raise on.
     Unreadable(&'static str),
+    /// A record (`what`: "a memory", "a tombstone") that does not load
+    /// through the model: the class `_row_to_memory` or
+    /// `_row_to_tombstone` raised (ValidationError, JSONDecodeError,
+    /// UnicodeDecodeError, ...).
+    Record {
+        what: &'static str,
+        class: &'static str,
+    },
     /// `digest_state.seq` past an SQLite INTEGER: the reference's
     /// `OverflowError`, which `digest_mark` does not catch and which leaves
     /// `Store.open`.
@@ -309,7 +317,9 @@ impl std::fmt::Display for DigestError {
         match self {
             DigestError::Writer(e) => write!(f, "{e}"),
             DigestError::Sqlite(e) => write!(f, "{e}"),
-            DigestError::Unreadable(what) => write!(f, "{what} does not read"),
+            DigestError::Unreadable(what) | DigestError::Record { what, .. } => {
+                write!(f, "{what} does not read")
+            }
             DigestError::Overflow => write!(f, "{OVERFLOW_TEXT}"),
         }
     }
@@ -608,7 +618,10 @@ pub fn read_entry(conn: &Connection, removed: bool, id: &str) -> Res<Option<Entr
     } else {
         (rows::memory(&row).map(|m| m.fields), "a memory")
     };
-    let fields = fields.map_err(|_| DigestError::Unreadable(what))?;
+    let fields = fields.map_err(|e| DigestError::Record {
+        what,
+        class: e.class(),
+    })?;
     let column = |name: &str| -> Res<SqlValue> {
         row.get(name)
             .cloned()
