@@ -67,13 +67,16 @@ fn fastest(conn: &Connection) -> Duration {
 
 #[test]
 fn a_history_grows_linearly_with_the_log() {
+    // Four times the rows: linear time is about four times as long and
+    // quadratic about sixteen, so a bound of eight separates them with room
+    // for a loaded CI runner.
     let small = log(20_000);
-    let large = log(40_000);
+    let large = log(80_000);
     assert_eq!(history(&small), 20_000);
-    let (n, n2) = (fastest(&small), fastest(&large));
+    let (n, n4) = (fastest(&small), fastest(&large));
     assert!(
-        n2 < n * 4 + Duration::from_millis(200),
-        "20,000 rows {n:?}, 40,000 rows {n2:?}"
+        n4 < n * 8 + Duration::from_millis(500),
+        "20,000 rows {n:?}, 80,000 rows {n4:?}"
     );
 }
 
