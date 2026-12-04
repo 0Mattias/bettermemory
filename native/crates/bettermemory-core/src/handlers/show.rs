@@ -1,0 +1,559 @@
+//! `handlers/show.py` whole (unit h_show-1): `memory_show` (34-77, under
+//! `git_read_budget.async_call`), `_apply_objection` (80-101),
+//! `_show_verdict` (104-141), `_show_response` (144-188),
+//! `_apply_show_trust_and_standing` (191-236) and `_links_payload`
+//! (239-291), with `DESC_MEMORY_SHOW`.
+//!
+//! Effects are arguments ([`Show`]): the store's reads through
+//! [`ShowStore`] and `standing::reads::StandingStore`, the objections
+//! (`_response.contradicting_ids` and `recent_rejections`) through
+//! [`ShowObjections`], the recorder as a `UseLog`, the session's clock and
+//! random source, the call's budget scope, the caller ([`ShowCaller`]:
+//! `caller_anchoring`, `Admission.of` and `capture_origin`, called once
+//! the record is loaded, as `_show_verdict` calls them), the commit legs'
+//! passes (built from the admission the caller resolved, so the legs, the
+//! passes and the objections read one object), the path-drift read, and
+//! the clock as two reads in the reference's order (the verdict's
+//! `utcnow`, then `recent_rejections`').
+
+use std::collections::BTreeSet;
+use std::hash::Hash;
+
+use crate::admission::DriftScope;
+use crate::claims::literal::parse_claim;
+use crate::commit_legs::{unchecked_verdict, Bound, CommitLegs, LegAnchoring, LegError, Passes};
+use crate::datetime::DateTime;
+use crate::fsdata::Flavour;
+use crate::git_read_budget::{self, Progresses, Scope};
+use crate::in_force::RecordView;
+use crate::pyvalue::{PyStr, PyValue};
+use crate::records::{Memory, Origin};
+use crate::response_counts::{apply_commit_drift_unchecked, apply_commit_drift_unread};
+use crate::response_reason::{verdict_and_reason, Raised};
+use crate::response_render::{render_show, ClaimRejected, Fault, PathDriftLists};
+use crate::response_trust::{
+    apply_trust, apply_trust_unavailable, get, set, Row, TRUST_UNAVAILABLE_RECOMMENDATION,
+};
+use crate::response_write::{actor_to_dict, origin_to_dict, UnicodeEncodeError};
+use crate::session::{Effects, SessionState};
+use crate::standing::{answers, asking, held_ids, question, ReadError, StandingStore};
+use crate::store::provenance::TrustRow;
+use crate::unicode::cps;
+use crate::use_tokens::{advance_turn, UseLog, UseTokenError};
+use crate::verdict::{memory_verdict, PathDriftFn, Reads, VerdictError, VerdictMemory};
+use crate::verify_anchoring::anchor::ClaimAnchor;
+use crate::verify_anchoring::report::{DictField, PathDriftReport, ZipLengthError};
+
+/// `DESC_MEMORY_SHOW`.
+pub const DESC_MEMORY_SHOW: &str = concat!(
+    "One memory in full: body, links both ways, verification and drift. A ",
+    "staleness_verdict other than fresh: act on what `reason` names first."
+);
+
+/// The name `async_call` opens the call's budget scope under.
+pub const QUALIFIED: &str = "bettermemory.handlers.show.memory_show";
+
+/// What `Store.links_with_status(id)` answers that the show reads: the
+/// inbound rows `(type, source_id, note)` as stored, and the trust row.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ShowLinks {
+    pub inbound: Vec<(PyValue, PyValue, PyValue)>,
+    pub trust: Option<TrustRow>,
+}
+
+/// The store's reads the show makes besides the standing ones.
+pub trait ShowStore {
+    /// What a read raises (`MemoryNotFoundError`, `TombstonedError`, the
+    /// links query's errors), passed up as it is.
+    type Error;
+    /// `Store.load_one(id)`.
+    fn load_one(&mut self, id: &[u32]) -> Result<Memory, Self::Error>;
+    /// `Store.links_with_status(id)`.
+    fn links_with_status(&mut self, id: &str) -> Result<ShowLinks, Self::Error>;
+    /// `Store.has_key`.
+    fn has_key(&mut self) -> bool;
+}
+
+/// `_response.contradicting_ids` and `recent_rejections` for one record.
+pub trait ShowObjections<D> {
+    type Error;
+    /// `contradicting_ids(store, [id], admission=, excluded_scopes=)
+    /// .get(id, [])`.
+    fn contradicting_ids(
+        &mut self,
+        id: &str,
+        admission: &mut D,
+        excluded: &BTreeSet<PyStr>,
+    ) -> Result<Vec<PyValue>, Self::Error>;
+    /// `recent_rejections(store, [id], now=)`: the entries of `id`, or
+    /// None where the dict is empty.
+    fn recent_rejections(
+        &mut self,
+        id: &str,
+        now: &DateTime,
+    ) -> Result<Option<PyValue>, Self::Error>;
+}
+
+/// The caller `_show_verdict` resolves once the record is loaded: its
+/// anchoring and LINKS admission, then its origin. `E` is what the
+/// resolution raises, the store's errors (`caller_anchoring` reads the
+/// store), passed up as it is.
+pub trait ShowCaller<E> {
+    /// A handle whose clones share their state: the legs hold one clone
+    /// and the verdict's path-drift read the other.
+    type Anchoring: LegAnchoring + Clone;
+    /// A handle whose clones share their state: the legs, the passes and
+    /// the objections read one object.
+    type Admission: DriftScope + RecordView + Clone;
+    /// `caller_anchoring(store, config)`, then `Admission.of(LINKS,
+    /// caller)`.
+    fn resolve(&mut self) -> Result<(Self::Anchoring, Self::Admission), E>;
+    /// `_handlers.capture_origin()`.
+    fn capture_origin(&mut self) -> Option<Origin>;
+}
+
+/// What escapes `memory_show`, each where the reference raises it.
+#[derive(Debug)]
+pub enum ShowError<S, O, L> {
+    UseToken(UseTokenError),
+    Store(S),
+    /// What resolving the caller raises (`caller_anchoring`), after the
+    /// record is loaded.
+    Caller(S),
+    Legs(LegError<L>),
+    Verdict(VerdictError),
+    /// `PathDriftReport.to_dict`'s `zip(strict=True)`.
+    Drift(ZipLengthError),
+    /// `origin_to_dict` of an origin holding a lone surrogate (ENG-305).
+    Origin(UnicodeEncodeError),
+    Standing(ReadError),
+    Objections(O),
+    /// What a response applier or `render_show` raises.
+    Render(Fault),
+}
+
+impl<S, O, L> From<Raised> for ShowError<S, O, L> {
+    fn from(r: Raised) -> Self {
+        ShowError::Render(Fault::from(r))
+    }
+}
+
+/// The budget scope `async_call` opens around the call: the scope the
+/// caller holds, the process's progress table and the store it is keyed
+/// on.
+pub struct Budget<'c, K> {
+    pub scope: &'c mut Scope,
+    pub progresses: &'c Progresses<K>,
+    pub store: &'c git_read_budget::Store<K>,
+}
+
+/// One call's effects. The caller is resolved inside the call, after the
+/// record is loaded (`caller`); `passes` builds the legs' passes from the
+/// admission it resolved (`drift_host::drift_passes` over the host), as
+/// the reference passes one object to the legs, the passes and the
+/// objections.
+pub struct Show<'c, C, P> {
+    pub state: &'c SessionState,
+    pub fx: &'c mut dyn Effects,
+    pub log: &'c mut dyn UseLog,
+    pub caller: C,
+    pub passes: P,
+    pub flavour: Flavour,
+    pub path_drift: &'c mut PathDriftFn<'c, ClaimAnchor>,
+    /// `models.utcnow`, read twice: the verdict's, then the rejections'.
+    pub now: &'c mut dyn FnMut() -> DateTime,
+    /// `config.behavior.verification_stale_days`, also the builder's.
+    pub stale_after_days: i64,
+    /// `review.current_tau() is not None`.
+    pub tau_set: bool,
+}
+
+/// What `memory_show` answers.
+pub type Shown<S, O, X> = Result<Row, ShowError<S, O, X>>;
+
+/// `memory_show(deps, id)`: the rendered response, inside the call's
+/// budget scope.
+#[allow(clippy::type_complexity)]
+pub fn memory_show<S, O, C, P, X, K>(
+    budget: Budget<'_, K>,
+    call: Show<'_, C, P>,
+    store: &mut S,
+    objections: &mut O,
+    id: &[u32],
+) -> Shown<S::Error, O::Error, X::Error>
+where
+    S: ShowStore + StandingStore,
+    C: ShowCaller<S::Error>,
+    O: ShowObjections<C::Admission>,
+    P: FnOnce(C::Admission) -> X,
+    X: Passes,
+    K: Hash + Eq + Clone,
+{
+    let Budget {
+        scope,
+        progresses,
+        store: keyed,
+    } = budget;
+    git_read_budget::call(scope, progresses, keyed, QUALIFIED, |scope| {
+        show(scope, call, store, objections, id)
+    })
+}
+
+/// The record's fields the verdict reads.
+pub fn verdict_memory(memory: &Memory) -> VerdictMemory {
+    let f = &memory.fields;
+    let origin = f.origin.as_ref();
+    VerdictMemory {
+        id: text(&f.id),
+        body: f.body.clone(),
+        last_verified_at: f.last_verified_at,
+        worktree_root: origin.and_then(|o| o.worktree_root.clone()),
+        record: crate::attestation_paths::Record {
+            verified_paths: f.verified_paths.clone(),
+            verified_absent_paths: f.verified_absent_paths.clone(),
+            verified_path_targets: f.verified_path_targets.clone(),
+            verified_absent_path_targets: f.verified_absent_path_targets.clone(),
+        },
+        origin_repo: origin.and_then(|o| o.repo.clone()),
+        claims: f.claims.clone(),
+        verified_head: f.verified_head.clone(),
+    }
+}
+
+/// A ULID's text (the stored ids are ASCII).
+fn text(id: &[u32]) -> String {
+    id.iter()
+        .map(|&c| char::from_u32(c).unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
+}
+
+fn strs(items: &[PyStr]) -> PyValue {
+    PyValue::List(items.iter().cloned().map(PyValue::Str).collect())
+}
+
+/// `PathDriftReport.to_dict()` as the state holds it.
+pub fn drift_dict(report: &PathDriftReport) -> Result<PyValue, ZipLengthError> {
+    let s = |t: &String| PyValue::str(t);
+    let pairs = report.to_dict()?.into_iter().map(|(key, field)| {
+        let value = match field {
+            DictField::Paths(p) => PyValue::List(p.iter().map(s).collect()),
+            DictField::Text(t) => s(&t),
+            DictField::Unconfirmed(u) => PyValue::List(
+                u.iter()
+                    .map(|(a, b)| PyValue::Tuple(vec![s(a), s(b)]))
+                    .collect(),
+            ),
+        };
+        (PyValue::str(key), value)
+    });
+    Ok(PyValue::Dict(pairs.collect()))
+}
+
+/// The fields of the report `render_show` reads.
+pub fn drift_lists(report: &PathDriftReport) -> PathDriftLists {
+    let c = |v: &Vec<String>| v.iter().map(|t| cps(t)).collect();
+    PathDriftLists {
+        missing: c(&report.missing),
+        claim_anchored_missing: c(&report.claim_anchored_missing),
+        verified: c(&report.verified),
+        expected_absent: c(&report.expected_absent),
+        present_but_attested_absent: c(&report.present_but_attested_absent),
+        unconfirmed: c(&report.unconfirmed),
+        unconfirmed_reasons: c(&report.unconfirmed_reasons),
+        dropped_as_route: c(&report.dropped_as_route),
+        checked: c(&report.checked),
+        anchor: report.anchor.as_deref().map(cps),
+    }
+}
+
+/// `_links_payload`'s answer: the forward and reverse links (each left
+/// out when empty), the trust row's label, this host's stamp, and whether
+/// the store holds no key.
+pub struct IndexReads {
+    pub links: Option<PyValue>,
+    pub provenance: Option<String>,
+    pub trust_unavailable: bool,
+    pub verified_locally_at: Option<String>,
+    pub reverse_links: Option<PyValue>,
+}
+
+/// `_links_payload(deps, memory)`: the record's own links, then
+/// `links_with_status` and `has_key`, a self link left out of the reverse.
+pub fn links_payload<S: ShowStore>(store: &mut S, memory: &Memory) -> Result<IndexReads, S::Error> {
+    let links = (!memory.links.is_empty()).then(|| {
+        let entry = |l: &crate::records::MemoryLink| {
+            let mut e = vec![
+                (PyValue::str("type"), PyValue::str(l.link_type.value())),
+                (PyValue::str("target_id"), PyValue::Str(l.target_id.clone())),
+            ];
+            if let Some(note) = &l.note {
+                e.push((PyValue::str("note"), PyValue::Str(note.clone())));
+            }
+            PyValue::Dict(e)
+        };
+        PyValue::List(memory.links.iter().map(entry).collect())
+    });
+    let found = store.links_with_status(&text(&memory.fields.id))?;
+    let trust_unavailable = !store.has_key();
+    let own = PyValue::Str(memory.fields.id.clone());
+    let reverse: Vec<PyValue> = found
+        .inbound
+        .into_iter()
+        .filter(|(_, source, _)| *source != own)
+        .map(|(ltype, source, note)| {
+            let mut e = vec![
+                (PyValue::str("type"), ltype),
+                (PyValue::str("source_id"), source),
+            ];
+            if note != PyValue::None {
+                e.push((PyValue::str("note"), note));
+            }
+            PyValue::Dict(e)
+        })
+        .collect();
+    let (provenance, verified_locally_at) = match found.trust {
+        Some(t) => (Some(t.label), t.verified_at),
+        None => (None, None),
+    };
+    Ok(IndexReads {
+        links,
+        provenance,
+        trust_unavailable,
+        verified_locally_at,
+        reverse_links: (!reverse.is_empty()).then_some(PyValue::List(reverse)),
+    })
+}
+
+fn opt_str(value: Option<&str>) -> PyValue {
+    value.map_or(PyValue::None, PyValue::str)
+}
+
+/// The held record's hint, verbatim.
+pub fn held_hint(id: &[u32]) -> PyValue {
+    let mut hint = cps(concat!(
+        "This standing memory came back into force and is held out of ",
+        "force, not delivered and on no roster, until it is read against ",
+        "the standing roster: memory_update(id=\""
+    ));
+    hint.extend_from_slice(id);
+    hint.extend(cps("\", standing=<0 to 1>) shows it the roster."));
+    PyValue::Str(hint)
+}
+
+/// The body of `memory_show` inside its budget scope.
+fn show<S, O, C, P, X>(
+    scope: &mut Scope,
+    call: Show<'_, C, P>,
+    store: &mut S,
+    objections: &mut O,
+    id: &[u32],
+) -> Shown<S::Error, O::Error, X::Error>
+where
+    S: ShowStore + StandingStore,
+    C: ShowCaller<S::Error>,
+    O: ShowObjections<C::Admission>,
+    P: FnOnce(C::Admission) -> X,
+    X: Passes,
+{
+    let Show {
+        state,
+        fx,
+        log,
+        mut caller,
+        passes,
+        flavour,
+        path_drift,
+        now,
+        stale_after_days,
+        tau_set,
+    } = call;
+    advance_turn(state, log, None, fx).map_err(ShowError::UseToken)?;
+    let memory = store.load_one(id).map_err(ShowError::Store)?;
+    let record_id = text(&memory.fields.id);
+    // `_show_verdict`: the caller resolved once, its origin, the clock,
+    // then the caller's legs over the one record.
+    let (anchoring, mut admission) = caller.resolve().map_err(ShowError::Caller)?;
+    let caller_origin = caller.capture_origin();
+    let at = (now)();
+    let mut built = passes(admission.clone());
+    let passes = &mut built;
+    let vm = verdict_memory(&memory);
+    let mut legs = CommitLegs::new(
+        passes,
+        scope,
+        flavour,
+        caller_origin,
+        Some(admission.clone()),
+        Some(anchoring.clone()),
+        false,
+    )
+    .map_err(ShowError::Legs)?;
+    let mut read_at = anchoring;
+    let mut reads = Reads {
+        anchoring: Some(&mut read_at),
+        path_drift,
+        unchecked_verdict: &|v: &str| unchecked_verdict(v),
+    };
+    let found = memory_verdict(
+        &vm,
+        || Bound {
+            legs: &mut legs,
+            passes,
+            scope,
+        },
+        at,
+        stale_after_days,
+        &mut reads,
+    );
+    if let Some(e) = legs.take_error() {
+        return Err(ShowError::Legs(e));
+    }
+    let shown = found.map_err(ShowError::Verdict)?;
+    let index_reads = links_payload(store, &memory).map_err(ShowError::Store)?;
+    let token = {
+        let mut st = state.lock();
+        let issued = st.issue_use_tokens(std::slice::from_ref(&memory.fields.id), fx);
+        issued
+            .get(&memory.fields.id)
+            .cloned()
+            .expect("a token for the shown id")
+    };
+    // `_show_response`: the state's keys in the reference's order.
+    let f = &memory.fields;
+    let mut row: Row = vec![
+        (PyValue::str("id"), PyValue::Str(f.id.clone())),
+        (PyValue::str("scopes"), strs(&f.scopes)),
+        (
+            PyValue::str("confidence"),
+            PyValue::str(f.confidence.value()),
+        ),
+        (PyValue::str("source"), PyValue::str(f.source.value())),
+        (
+            PyValue::str("category"),
+            opt_str(f.category.map(|c| c.value())),
+        ),
+        (
+            PyValue::str("created"),
+            PyValue::str(&f.created.isoformat_utc()),
+        ),
+        (
+            PyValue::str("updated"),
+            PyValue::str(&f.updated.isoformat_utc()),
+        ),
+        (
+            PyValue::str("last_verified_at"),
+            opt_str(f.last_verified_at.map(|d| d.isoformat_utc()).as_deref()),
+        ),
+        (PyValue::str("verification"), shown.verification.to_dict()),
+        (
+            PyValue::str("staleness_verdict"),
+            PyValue::str(&shown.staleness_verdict),
+        ),
+        (
+            PyValue::str("provenance"),
+            opt_str(index_reads.provenance.as_deref()),
+        ),
+        (PyValue::str("body"), PyValue::Str(f.body.clone())),
+    ];
+    let origin = origin_to_dict(f.origin.as_ref()).map_err(ShowError::Origin)?;
+    set(&mut row, "origin", origin.unwrap_or(PyValue::None));
+    let actor = actor_to_dict(f.actor.as_ref()).unwrap_or(PyValue::None);
+    set(&mut row, "actor", actor);
+    let drift = &shown.path_drift;
+    let path_drift_value = if drift.should_report() {
+        drift_dict(drift).map_err(ShowError::Drift)?
+    } else {
+        PyValue::None
+    };
+    set(&mut row, "path_drift", path_drift_value);
+    let commit = &shown.commit_drift;
+    set(
+        &mut row,
+        "commit_drift",
+        commit.as_ref().map_or(PyValue::None, |c| c.to_dict()),
+    );
+    set(&mut row, "use_token", PyValue::str(&token));
+    for (key, value) in [
+        ("links", &index_reads.links),
+        ("reverse_links", &index_reads.reverse_links),
+    ] {
+        if let Some(v) = value {
+            set(&mut row, key, v.clone());
+        }
+    }
+    if let Some(why) = shown.commit_drift_unread {
+        apply_commit_drift_unread(&mut row, why);
+    } else if let Some(why) = &shown.commit_drift_unchecked {
+        apply_commit_drift_unchecked(&mut row, why)?;
+    }
+    // `_apply_show_trust_and_standing`.
+    if index_reads.trust_unavailable {
+        apply_trust_unavailable(&mut row, TRUST_UNAVAILABLE_RECOMMENDATION);
+    } else {
+        apply_trust(
+            &mut row,
+            index_reads.provenance.as_deref(),
+            index_reads.verified_locally_at.as_deref(),
+            stale_after_days,
+        );
+    }
+    let ids = [record_id.clone()];
+    if asking(tau_set) {
+        let given = answers(store, &ids).map_err(ShowError::Standing)?;
+        let answered = given.iter().any(|(i, p)| *i == record_id && p.is_some());
+        if !answered {
+            set(&mut row, "standing_question", question(&f.id));
+        }
+    }
+    let held = held_ids(store, Some(&ids), tau_set).map_err(ShowError::Standing)?;
+    if !held.is_empty() {
+        set(&mut row, "held", PyValue::Bool(true));
+        set(&mut row, "held_hint", held_hint(&f.id));
+    }
+    // `_apply_objection`.
+    let excluded = state.lock().disabled_scopes.clone();
+    let contradicted = objections
+        .contradicting_ids(&record_id, &mut admission, &excluded)
+        .map_err(ShowError::Objections)?;
+    set(&mut row, "_contradicted_by", PyValue::List(contradicted));
+    let later = (now)();
+    let rejections = objections
+        .recent_rejections(&record_id, &later)
+        .map_err(ShowError::Objections)?;
+    if let Some(entries) = rejections {
+        set(&mut row, "recent_negative_outcomes", entries);
+    }
+    // The show event, its keywords in the reference's order.
+    let count = |v: &Vec<String>| PyValue::Int(v.len().to_string());
+    let status = match get(&row, "verification") {
+        Some(PyValue::Dict(v)) => get(v, "status").cloned().ok_or(Raised::KeyError)?,
+        _ => return Err(Raised::TypeError.into()),
+    };
+    let (verdict, _) = verdict_and_reason(&row)?;
+    log.record(
+        "show",
+        vec![
+            (PyValue::str("id"), PyValue::Str(f.id.clone())),
+            (PyValue::str("path_drift_checked"), count(&drift.checked)),
+            (PyValue::str("path_drift_missing"), count(&drift.missing)),
+            (PyValue::str("verification_status"), status),
+            (PyValue::str("staleness_verdict"), verdict),
+            (
+                PyValue::str("commit_drift_status"),
+                opt_str(commit.as_ref().map(|c| c.status.as_str())),
+            ),
+            (
+                PyValue::str("commits_since_verify"),
+                commit.as_ref().map_or(PyValue::None, |c| {
+                    PyValue::Int(c.commits_since_verify.to_string())
+                }),
+            ),
+        ],
+    );
+    let mut parse = |raw: &[u32]| {
+        parse_claim(raw)
+            .map(|c| (cps(c.kind.name()), c.rel_path))
+            .map_err(|_| ClaimRejected)
+    };
+    render_show(&row, &memory, &drift_lists(drift), &mut parse).map_err(ShowError::Render)
+}

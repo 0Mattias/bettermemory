@@ -217,6 +217,9 @@ pub struct HitArgs<'a> {
     pub claims: &'a [Claim],
     pub since: &'a DateTime,
     pub verified_head: Option<&'a [u32]>,
+    /// The budget scope `git_read_budget.hit` bound around the lookup:
+    /// the git a resolution runs reads its deadline and root.
+    pub scope: &'a Scope,
 }
 
 /// One row's resolution, given the pass's walked map and its lazy
@@ -474,6 +477,9 @@ impl<'m, S: DriftScope> DriftPass<'m, S> {
         }
         let (failed, timed_out) = reads.calls();
         let located = self.history.located(reads, scope).map_err(lift)?.cloned();
+        // The hit's binding, as the resolution's git reads it: the
+        // history's reads below bind and restore their own.
+        let bound = scope.clone();
         let hit = HitArgs {
             cwd: &cwd,
             located: located.as_ref(),
@@ -481,6 +487,7 @@ impl<'m, S: DriftScope> DriftPass<'m, S> {
             claims: &parsed,
             since: &since,
             verified_head: row.verified_head,
+            scope: &bound,
         };
         let history = &mut self.history;
         let mut timestamps = || history.timestamps(reads, scope);

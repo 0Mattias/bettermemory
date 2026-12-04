@@ -126,6 +126,7 @@ from . import (
     gen_handler_search_request,
     gen_handler_search_expand,
     gen_handler_search_front,
+    gen_handler_show,
     gen_git_read_budget,
     gen_git_run,
     gen_gitsystem_probe,
@@ -801,6 +802,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "handler_search_expand_posix": gen_handler_search_expand.generate_posix,
     "handler_search_front": gen_handler_search_front.generate,
     "handler_search_front_platform": gen_handler_search_front.generate_platform,
+    "handler_show": gen_handler_show.generate,
+    "handler_show_posix": gen_handler_show.generate_posix,
     "git_read_budget": gen_git_read_budget.generate,
     "git_run": gen_git_run.generate,
     "gitsystem_sources_python": gen_gitsystem_sources.generate_python,
@@ -1667,6 +1670,9 @@ POSIX_ONLY = frozenset(
         # The gates resolve paths through `posixpath`; `ntpath` asks Windows.
         "handlers_verify_gates",
         "handlers_verify_gates_python",
+        # Passes opened at `str(Path(cwd))`, anchors read through the host's
+        # `Path`, `_NATIVE_SEP`, and `os.fsencode` of an origin (ENG-305).
+        "handler_show_posix",
         "symbols_platform",
         "checkout_token_read",
         "checkout_token_read_posix",

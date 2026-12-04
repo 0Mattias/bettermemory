@@ -527,7 +527,13 @@
 //!   checks, `_prior_session_boundary` with
 //!   `health_stats.find_prior_session_boundary`, `_candidate_pool`,
 //!   `_rank_pool`, the hits' dicts) with `_record_search`, and the
-//!   top-hit expansion (`handlers::search_request::expand`);
+//!   top-hit expansion (`handlers::search_request::expand`), and
+//!   `handlers/show.py` whole (`memory_show` over its store, objections,
+//!   session, recorder and commit legs as arguments);
+//! - `drift_host` (POSIX): the commit legs' drift passes over the host's
+//!   readers, the process's per-hit memo and the walk bound to
+//!   `origin.commits_since_anchor`, which both tools that read a commit
+//!   leg open;
 //! - [`printable`] and [`membership_lines`]: text made safe to show, and
 //!   the lines shown about which project a folder belongs to;
 //! - [`membership_migrate`]: the migration to the membership model, units
@@ -617,6 +623,8 @@ pub mod datetime;
 pub mod declare;
 pub mod difflib;
 pub mod digest_reads;
+#[cfg(unix)]
+pub mod drift_host;
 pub mod durability;
 pub mod entry;
 pub mod eval;

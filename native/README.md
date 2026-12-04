@@ -69,6 +69,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `response_write` | `_response.py` unit respwrite: `ResponseBuilder.committed`, `review`, `roster`, `similar_to_dict`, `add_similar`, `transient_to_dict`, `credential_to_dict`, `origin_to_dict`, `actor_to_dict` (free functions) | `response_write.jsonl`, `response_write_posix.jsonl` |
 | `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`) | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl` |
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree` | `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl` |
+| `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`) | `handler_show.jsonl`, `handler_show_posix.jsonl` |
 | `verify_anchoring` | units 1a and 1b of `verify_anchoring.py`: `_config_switch`, the index constants, `_index_varint`, `_parse_skip_index`, `_SkipIndex` (`skips`, `_holds`, `_any_below`); `_sparse_enabled`, `_parts_below`, `_SKIP_MEMO_CAP`, `_SKIP_MEMO` (`SkipMemo`), `_clear_skip_memo`, `_skip_index`, `_absent_by_sparsity`; unit 2a: `PathDriftReport`, the anchoring vocabulary, `ClaimAnchor`, `Anchoring`; unit attest: `_is_absolute_attestation`, `_join_under`, `_resolves_under`, `_worktree_root_is_live`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations`; unit passes: `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations`, `_check_anchored_attestations`, `_is_checkable_citation`, `_check_anchored_citations`; unit detect: `holds_commit`, `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead` (`report`), `_detect_anchored` | `verify_anchoring_sparse.jsonl`, `verify_anchoring_skip.jsonl`, `verify_anchoring_anchor.jsonl`, `verify_anchoring_attest.jsonl`, `verify_anchoring_attest_unicode.jsonl`, `verify_anchoring_attest_posix.jsonl`, `verify_anchoring_passes.jsonl`, `verify_anchoring_passes_unicode.jsonl`, `verify_anchoring_detect.jsonl` |
 | `commit_anchors` | `commit_anchors.py` whole (unit commit_anchors-1): `UNMAPPED_ANCHOR`, `UNMAPPED_REASON`, `relative_under`, `expected_home`, `CommitAnchors`, `project_commit_anchors`, and `HostPaths` (`verify_anchoring`'s `AnchorPaths` over them) | `commit_anchors.jsonl`, `commit_anchors_posix.jsonl` |
 | `commit_legs` | `commit_legs.py` whole (unit commit_legs-1): `UNCONFIRMED`, `NO_HISTORY`, `NO_HOME`, the four recommendations (`RECOMMENDATIONS`, `unchecked_recommendations`), `CommitLegUnchecked`, `unchecked_recommendation`, `unchecked_verdict`, `names_a_repository`, `counted_at_caller`, `_AtHome`, and `CommitLegs` (`active`, `prime`, `lookup`, `read_root`, `store`) over the `Passes` and `LegAnchoring` traits, with `DriftPasses` (`Passes` over `DriftPass`) and `Bound` (the verdict's `CommitLegs`) | `commit_legs.jsonl`, `commit_legs_posix.jsonl` |
@@ -2376,6 +2377,164 @@ Left for later units: the passes after the dicts (`_attach_hit_signals`,
 the expansion (searchexpand), the commit legs' passes (showhandler's
 drift host) and the forwarder (handlers-2b).
 
+## The memory_show handler (`handlers/show.py`)
+
+`src/bettermemory/handlers/show.py` (291 lines) is the `memory_show`
+tool: one record in full, its verdict over the caller's commit legs, its
+links both ways, its trust and standing, its objections, and the `show`
+event. Unit h_show-1 ports it whole as `handlers::show`
+(`src/handlers/show.rs`, 559 lines, 455 of code) and adds `drift_host`
+(`src/drift_host.rs`, POSIX only, 214 lines, 149 of code), the
+constructor of the legs' `DriftPasses` over the host.
+
+| Function | Reference lines | Rust | Status |
+|---|---|---|---|
+| `DESC_MEMORY_SHOW` | 27-30 | `DESC_MEMORY_SHOW` | built |
+| `memory_show` (under `git_read_budget.async_call`) | 34-77 | `memory_show`, `Budget`, `Show` | built |
+| `_apply_objection` | 80-101 | the tail of `show` over `ShowObjections` | built |
+| `_show_verdict` | 104-141 | `ShowCaller`, `CommitLegs::new`, `memory_verdict`, `take_error` | built |
+| `_show_response` | 144-188 | the row in `show`, `drift_dict`, `drift_lists` | built |
+| `_apply_show_trust_and_standing` | 191-236 | `show`, `held_hint` | built |
+| `_links_payload` | 239-291 | `links_payload`, `IndexReads` | built |
+
+### The outputs and their tiers
+
+- T1: the `show` event row (its keywords in the reference's order: id,
+  the path-drift counts, the verification status, the verdict, the
+  commit-drift status and count), `w` of both fixtures.
+- T2: the answer, the rendered response with every key in the
+  reference's order, or the class of what the call raised, `o` of both
+  fixtures.
+- T3: the order of the reads (the store's, the admission's, the
+  anchoring's, the passes', the path-drift read's, the objections' and
+  the clock's), `log` of both fixtures.
+
+### What it reproduces, and the decisions
+
+- Every effect is an argument (`Show`): the session state and its clock
+  and random source, the recorder (`UseLog`), the caller (`ShowCaller`:
+  `caller_anchoring` with `Admission.of`, then `capture_origin`), the
+  builder of the commit legs' passes, the path-drift read, and `utcnow`
+  as two reads in the reference's order (the verdict's, then the
+  rejections'). The store's reads are the trait `ShowStore` beside
+  `standing::StandingStore`; the objections are `ShowObjections`.
+- The caller is resolved inside the call, after the record is loaded, as
+  `_show_verdict` resolves it: an unknown or removed id raises having
+  resolved no caller (no checkout token written, no origin captured),
+  and a caller that raises does so after the turn advanced. What it
+  raises is `ShowError::Caller`, of the store's error type.
+- `memory_show` opens the call's budget scope through
+  `git_read_budget::call` under the qualified name `async_call` uses,
+  over a `Budget` (the scope, the progress table, the keyed store).
+- The order is the reference's: the turn advances before the record is
+  read, the caller is resolved and its origin captured, the clock is
+  read, the legs are built, the verdict reads them through `Bound`, and
+  `take_error` is called before any answer is read; then the links, the
+  use token, the state's keys, `origin_to_dict`, the actor, the drift
+  reports, the token, the links, the unread or unchecked applier, the
+  trust rule, the standing question, the held hint, the contradicting
+  ids, the second clock read, the rejections, the event and
+  `render_show`.
+- The anchoring and the admission are handles whose clones share their
+  state (`ShowCaller::Anchoring: LegAnchoring + Clone`,
+  `ShowCaller::Admission: DriftScope + RecordView + Clone`), because the
+  reference passes one object to the legs and to the verdict's reads,
+  and one admission to the legs, the caller's pass and the objections.
+  The passes are built inside the call from the admission the caller
+  resolved (`Show::passes`, a builder the binding gives as
+  `|admission| drift_passes(.., admission, ..)`), so no other admission
+  can reach them. The binding wraps the real `Anchoring` in a shared
+  cell.
+- Unread wins over unchecked: only one commit-drift applier runs. A
+  keyless store applies `trust_unavailable` and never the trust rule.
+  The standing question rides a record only while the review is on and
+  the record holds no answer; a held record gets `held` and the hint
+  verbatim.
+- A self link is left out of the reverse links; each link list is left
+  out when empty, and a note only when present.
+- `drift_host::HostWalk` binds the walk to
+  `origin_reach::commits_since_anchor` over the process's walk memo and
+  the pass's walked map, with the located root and head given, so git is
+  not asked for them again. Each walk builds its `OriginRunner` from
+  `RunnerParts` over the budget scope of the hit being resolved, which
+  `DriftPass::lookup` binds (`git_read_budget.hit`) and hands the
+  resolution in `HitArgs::scope`: the walk's git spends the hit's
+  budget and records its root. The runner's `ReadDeadline` answers
+  `WeakError::ReadDeadline`, which the hit catches as `(True,
+  CALL_BUDGET)`, as the reference's `_DriftPass.lookup` does. Any other
+  walk error (`origin_reach::Error`) has no `WeakError`; `HostWalk`
+  keeps the first one and answers `STAND_IN`, which is never the
+  deadline, and `settle` puts the kept error back in the stand-in's
+  place only. `drift_passes` takes the host's `DriftReads` and
+  a resolver (`HostResolver`, `verify::hit`'s resolution with that walk)
+  and keys the passes through `drift_memo()`.
+- The count leg's git runs under the same hit scope as the walk:
+  `HostResolver` holds a `ScopedCountGit` and asks it, once per hit, for
+  the `CountGit` under `HitArgs::scope`, so the pathspecs, the commits
+  touching them by author date, the paths in history and the patch
+  stream read the hit's active budget and root, as the reference's
+  `origin._git` reads `_ACTIVE` and `_ROOT` inside `_DriftPass.lookup`.
+  A count read past the deadline reports it through
+  `DriftGit::deadline`, and the hit answers `(True, CALL_BUDGET)`.
+- No host `ScopedCountGit` exists yet, and the golden rows run the legs
+  over scripted passes, not over a git repository.
+- Known defects are reproduced, not corrected: ENG-305 (on POSIX,
+  `origin_to_dict` raises UnicodeEncodeError for an origin holding a
+  lone surrogate, after the use token is issued; on Windows
+  `os.fsencode` encodes it and the show answers), ENG-401 (in `render_show`), and
+  ENG-274 and ENG-283, which pass up from the legs as their errors.
+- No regular expression is used here; claims are read by
+  `claims::literal::parse_claim`.
+
+### Fixtures and tests
+
+- `tests/contract/gen_handler_show.py` writes `handler_show.jsonl` (not
+  gated: 36 cases over the record's fields, links, trust, standing,
+  objections, path drift (among them two reports `should_report`
+  rejects: one holding only claim-anchored missing paths, which stay out
+  of the reason, and one with uneven unconfirmed pairs, which raises
+  only in the render, after the show event), the auto-commit of a
+  re-shown id and each raise) and `handler_show_posix.jsonl` (POSIX only: 21 cases whose
+  legs open passes at the caller's path, compare anchors through the
+  host's `Path` and encode origins with `os.fsencode`, one of them two
+  shows over one clock, the first raising between its two reads). The
+  caller's three effects are logged, so every case pins where they run.
+- Rust: `golden_handler_show.rs`, `golden_handler_show_posix.rs` (unix),
+  both through `tests/common/handler_show.rs`; `handler_show_not_posix.rs`
+  (records the gaps, class os); `handler_show_kills.rs` (the second
+  clock read goes to the rejections, the turn advances before the read,
+  the caller is resolved only once the record is loaded, a legs error
+  stops before the links, the origin raises after the links and before
+  the objections (POSIX only), the self link, the standing question, the
+  held hint, the keyless trust); `handler_show_robustness.rs` (a
+  1,400,000 character body, ids no store holds (the empty id, an
+  unknown one, one of U+10FFFF and a NUL), 20,000 drifted paths and
+  contradicting ids, and the links' growth over ten times the inbound
+  rows); `drift_host_kills.rs` (unix: the anchor at the head walks
+  nothing and asks no git, an anchor that is no full sha walks nothing,
+  a walk error is kept and answered as the stand-in, a spent budget
+  answers the deadline with no git, the walk spends the budget it is
+  given, a failed walk replays from the walked map with no git and is
+  counted again, the first of two errors is kept, `settle` puts the
+  kept error back only for the stand-in, the whole path through
+  `DriftPass::lookup` and `HostResolver` answers CALL_BUDGET when the
+  walk meets the deadline and when a count read meets it with no walk,
+  the count leg's git is built once per hit under the hit's root and
+  active budget, and a live budget counts on).
+
+### Stated differences
+
+None.
+
+### Left for later
+
+The tool's JSON layer and its registration (handlers-2b), the store's
+real `ShowStore` and `ShowObjections` (the SQLite reads), the host's
+`ScopedCountGit` that `HostResolver` reads, and the binding
+that implements `ShowCaller` over `caller_anchoring` and
+`capture_origin` and hands `memory_show` a builder of `drift_passes`. The search handler's
+use of `drift_host` is h_search's.
+
 ## External signed-chain anchor files (`anchor.py`)
 
 `anchor::load_anchors` reads a regular file through
@@ -3210,18 +3369,16 @@ None.
 
 ### Left for later
 
-`memory_show`'s handler wiring (h_show-1): the legs built with the
-caller's origin, admission and anchoring, `DriftPasses` over the POSIX
-readers with `drift_memo()`, `Bound` passed to `resolve_verdicts` (or
-`memoised_verdicts`) with `take_error` called before any answer is
-read, the one anchoring shared with the verdict's reads, and one
-admission handle, whose clones share their state, given to both the
-legs and `DriftPasses` (the legs' `prime` reaches only their own; the
-same holds for response-9's wiring). `memory_search`'s
+`memory_show`'s handler wiring is built (h_show-1, `handlers::show` and
+`drift_host`: the legs over `DriftPasses` with `drift_memo()`, the walk
+bound to `origin_reach::commits_since_anchor`, `take_error` before any
+answer is read, one admission handle shared by the legs and the
+objections); its real binding is not: `caller_anchoring` and
+`capture_origin` behind `ShowCaller`, and the host's count reads that
+`HostResolver` takes. `memory_search`'s
 counts over these legs (`_stamp_hit_drift`, `attach_commit_drift_counts`,
 `read_root` through `for_resume`) are built in `response_counts`; the
-search handler's call of them (h_search) and the walk closure bound to
-`origin_reach::walk` are not, nor is health's use of
+search handler's call of them (h_search) is not, nor is health's use of
 `names_a_repository` and `counted_at_caller` (health-1). Under the
 Windows flavour a record citing a path declines, as the anchors compare
 through `ntpath` (ENG-124).
@@ -36408,17 +36565,18 @@ What the reference has and this build does not, by area:
   narrowing (`_weak_tier_evaluation`, `_claim_legs`, `_resolve_reachable`,
   `_resolve_with_claims`, `resolve_commit_drift`), and its anchor and
   drift-count readers (`verify::anchors`, `verify::count`).
-  `verify::hit` supplies the per-hit drift result. The response pass's
-  walk closure still has to be bound to `commits_since_anchor` (built in
-  `origin_reach::walk`). `commit_legs.py` is built whole
+  `verify::hit` supplies the per-hit drift result, and the response
+  pass's walk is bound to `commits_since_anchor` in
+  `drift_host::HostWalk`. `commit_legs.py` is built whole
   (`commit_legs`), and `memory_search`'s counts over it
   (`_stamp_hit_drift`, `attach_commit_drift_counts`) are built in
   `response_counts`; the search handler's top-hit expansion
   (`_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`) is built
   in `handlers::search_request::expand`, while the `h_memory_search`
   composition that binds the passes, scope, admission and anchoring and
-  calls it (h_search), the wiring into `memory_show` (h_show-1) and
-  health (health-1) are not.
+  calls it (h_search) and health (health-1) are not; `memory_show` is
+  built over them in `handlers::show`, all but its binding to the host's
+  `caller_anchoring`, `capture_origin` and count reads.
   Of the response layer, `_response_links.py`, the drift memo,
   `check_reason`, `verdict_and_reason`, the trust appliers,
   the per-memory reads in `verdict.py`, `verdict.with_objection`, `render_hit`,

@@ -3,4 +3,5 @@
 //! the handler calls out to) reach it as arguments.
 
 pub mod search_request;
+pub mod show;
 pub mod verify;
