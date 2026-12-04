@@ -394,6 +394,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "eval_rates_unicode": gen_eval_rates.generate_unicode,
     "eval": gen_eval.generate,
     "eval_unicode": gen_eval.generate_unicode,
+    "eval_usage": gen_eval.generate_usage,
     "log_chain": gen_log.generate,
     "ring_binding_paths": gen_ring_binding_paths.generate,
     "ring_binding_path_codecs": gen_ring_binding_paths.generate_codecs,

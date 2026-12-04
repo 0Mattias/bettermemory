@@ -52,10 +52,12 @@
 //!   surfaces' split on each show's rule with the membership delta, and
 //!   unit 3 (`eval_model::tools`): the tool-usage tables and
 //!   `ToolUsageRow`;
-//! - [`eval`]: `eval.py`, its first three units: `EvalReport` with its
+//! - [`eval`]: `eval.py`, its first four units: `EvalReport` with its
 //!   `to_dict`; `compute_eval` and `_eval_report`, the report from the
-//!   walk, the audit tally and the cold rows; and (`eval::sweep`) the
-//!   threshold sweep, the logged misses replayed under each rule;
+//!   walk, the audit tally and the cold rows; (`eval::sweep`) the
+//!   threshold sweep, the logged misses replayed under each rule; and
+//!   (`eval::usage`) the admin-recorded classification, the tool-usage
+//!   rollup and the report document;
 //! - [`eval_render`]: the eval family's renderers (`eval_render.py`), its
 //!   first unit: `render_text` for the rate trio with the review and
 //!   surfaces sections and the helpers it calls;

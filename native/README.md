@@ -28,7 +28,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `health_model` | units health_model-1 and health_model-2 of `health_model.py`: `_ENDORSEMENT_GRACE_DAYS`, `_freshest_touch_ts`, `_has_unresolved_contradiction`, `_is_dead_weight`, `is_hook_telemetry_event`, `applied_tier`, `endorsement_tier`, `TelemetryCoverage`, `_HOOKLESS_REASON`, `MemoryStats`, `MarkerStats`, `ScopeHealth`, `ActorSlice` (each `to_dict`), `explicit_ratio`, `_iso`; `round(x, 3)` through `search::num::round_digits`; unit 2 (`health_model::debt`): `ActorSlices`, `VerificationDebt`, `CommitDriftRow`, `CommitDriftDebt`, `CrossRepoDriftGroup`, `CrossRepoDrift`, `ColdEndorsementMemories`, `SilentMissStats`, `RecentSilentMiss` (each `to_dict`), `clamp_ratio_threshold`, `weakly_endorsed`, `_is_weakly_endorsed`, `unread_fields`, `_unread_dict` and the six caps; unit 3 (`health_model::report`): `Recommendation`, `ProvenanceRow`, `ProvenanceDebt`, `HealthReport` (each `to_dict`), `EpisodeVolume.to_dict` (`episode_volume_dict`), `RECOMMENDATION_KINDS` and the three caps | `health_model.jsonl`, `health_model_debt.jsonl`, `health_model_report.jsonl` |
 | `health_recommend` | `health_recommend.py` whole (unit health_recommend-1): `_recommend_from_buckets`, `_recommend_from_drift_and_scopes`, `_UNREAD_REMEDIES`, `_recommend_unread`, `_compute_recommendations` over `health_model`'s `HealthReport`; a total past `i64` declined (`NotPorted`) | `health_recommend.jsonl` |
 | `eval_model` | unit eval_model-1 of `eval_model.py`: `DEFAULT_SINCE_SPEC`, `DEFAULT_ENDORSEMENT_MIN_RETRIEVALS`, `DEFAULT_SILENT_MISS_LIMIT`, `_WILSON_Z`, `_SINCE_PATTERN` (on the engine), `_SINCE_UNIT_TO_SECONDS`, `_EARLIEST_START`, `EARLIER_RULES`, `RateCI` (`from_counts`, `to_dict`), `_wilson_interval`, `ColdEndorsementMemoriesRow` (`endorsement_ratio`, `to_dict`), `SilentMissCandidate`, `parse_since`, `parse_timestamp_utc`, `parse_window_bound` (`now` an argument), `resolve_window`, `_show_in_window`, `_canonical_top_hit_id`, `_silent_miss_from_event`; unit 2 (`eval_model::rules`): `ThresholdRule`, the rules v1 to v4 and w1, w2, `THRESHOLD_RULES`, `WIDENING_RULES`, `ThresholdSweepRow`, `_ReplayableAudits`, `_collect_replayable_audits`, `_probe_query_display`, `WideningFlaggedTurn`, `WideningMemoryRollup`, `WideningRuleDetail` (each `to_dict`); `_package_version` is the caller's argument; unit 1b (`eval_model::split`): `_with_rule_split` (`with_rule_split`), `surface_rule_split` with its `group_of` and `membership_delta` (`MembershipDelta`); unit 3 (`eval_model::tools`): `_TOOL_EVENT_KIND_TO_TOOL` (with `tool_of_kind`), `TOOLS_WITHOUT_TELEMETRY`, `_KNOWN_SIDE_EFFECT_KINDS`, `_IN_SESSION_SIDE_EFFECT_KINDS` (each with its membership test), `ToolUsageRow` (`to_dict`) | `eval_model.jsonl`, `eval_model_python.jsonl`, `eval_model_rules.jsonl`, `eval_model_split.jsonl`, `eval_model_tools.jsonl` |
-| `eval` | unit 1 of `eval.py`: `EvalReport` (the reference's fields and defaults, `NO_RATE`) and its `to_dict`; unit eval-1: `compute_eval` (`EvalOptions`), `_eval_report` (`eval_report`, with `whole_seconds`); unit eval-2a (`eval::sweep`): `ThresholdSweepReport` (`to_dict`), `_buffer_sweep_misses` (`SweepBuffer`, `SweepMiss`), `_resolve_sweep_buffer`, `_sweep_rows`, `compute_threshold_sweep` | `eval_render.jsonl`, `eval_render_unicode.jsonl`, `eval.jsonl`, `eval_unicode.jsonl` |
+| `eval` | unit 1 of `eval.py`: `EvalReport` (the reference's fields and defaults, `NO_RATE`) and its `to_dict`; unit eval-1: `compute_eval` (`EvalOptions`), `_eval_report` (`eval_report`, with `whole_seconds`); unit eval-2a (`eval::sweep`): `ThresholdSweepReport` (`to_dict`), `_buffer_sweep_misses` (`SweepBuffer`, `SweepMiss`), `_resolve_sweep_buffer`, `_sweep_rows`, `compute_threshold_sweep`; unit eval-3 (`eval::usage`): `ADMIN_RECORDED_EVENT_KINDS` (`admin_recorded_event_kinds`), `ADMIN_RECORDED_ATTRIBUTION_PREFIX`, `is_admin_recorded_event`, `ToolUsageReport` (`to_dict`), `compute_tool_usage` (`tool_counters`, `usage_rows`), `ReportDocument`, `compute_report` (`ReportOptions`) | `eval_render.jsonl`, `eval_render_unicode.jsonl`, `eval.jsonl`, `eval_unicode.jsonl`, `eval_usage.jsonl` |
 | `eval_render` | unit eval_render-1 of `eval_render.py` (lines 49-384): `render_text`, `_text`, `_review_text_lines`, `_rate_from_dict`, `_SURFACE_RATES`, `_surface_text_lines`, `_rule_split_text_lines`, `_format_rate`, `_bar`, `_truncate`, `_humanize_seconds`, `_short_ts` | `eval_render.jsonl`, `eval_render_unicode.jsonl` |
 | `eval_rates` | `eval_rates.py` whole (unit eval_rates-1): `_EvalWalk` (`EvalWalk`, with `Counts`), `_AuditTally` (`AuditTally`, with `ModelCounts`), `_count_search`, `_count_use`, `_walk_eval_events`, `_resolve_audit_telemetry`, `_cold_endorsement_rows` (`ColdRows`); the scope test is the caller's callback | `eval_rates.jsonl`, `eval_rates_unicode.jsonl` |
 | `health_roots` | `health_roots.py` 21-73: `EstateProgress` (`ordered`, `attempt`), `_LAST_CHECKED_CAP`; `progress_for_store` is the open Store's own `EstateProgress` | `health_roots.jsonl` |
@@ -7093,13 +7093,16 @@ sweep (`eval.py`)" below.
 computations that fill them; its siblings hold the model (`eval_model`),
 the walk (`eval_rates`) and the renderers (`eval_render`). Unit 1
 (`EvalReport` and its `to_dict`) was built with the renderers. Units
-eval-1 and eval-2a are built here: `compute_eval` and `_eval_report` in
-`src/eval.rs`, the threshold sweep in `src/eval/sweep.rs` (a child module
-re-exported from `eval`), 530 lines of Rust with comments (238 added to
-`src/eval.rs`, 292 in `src/eval/sweep.rs`). Nothing here
-asks the machine: the records, the events, `now` (the reference's
-`datetime.now(timezone.utc)` default is the caller's), the window, the
-tombstones and the rules are arguments.
+eval-1, eval-2a and eval-3 are built here: `compute_eval` and
+`_eval_report` in `src/eval.rs`, the threshold sweep in
+`src/eval/sweep.rs` and the admin-recorded classification, the tool usage
+and the report document in `src/eval/usage.rs` (child modules re-exported
+from `eval`), 853 lines of Rust with comments (241 added to
+`src/eval.rs`, 292 in `src/eval/sweep.rs`, 320 in `src/eval/usage.rs`).
+Nothing here asks the machine: the records, the events, `now` (the
+reference's `datetime.now(timezone.utc)` default is the caller's), the
+window, the tombstones, the rules and the package version are
+arguments.
 
 | function | reference lines | needs | unit, status |
 | --- | --- | --- | --- |
@@ -7112,7 +7115,12 @@ tombstones and the rules are arguments.
 | `_sweep_rows` | 697-741 | `ThresholdRule`, `ThresholdSweepRow` | eval-2a, built |
 | `compute_threshold_sweep` | 742-834 | `THRESHOLD_RULES`; the clock | eval-2a, built, the clock an argument |
 | `WideningPreviewReport` through `compute_widening_detail` | 837-1228 | `_collect_replayable_audits`, `WIDENING_RULES`, the widening detail types | eval-2b |
-| `ADMIN_RECORDED_EVENT_KINDS` through `compute_report` | 1231-1589 | the tool-usage tables, `ToolUsageRow`, the package version (an argument) | eval-3 |
+| `ADMIN_RECORDED_EVENT_KINDS`, `ADMIN_RECORDED_ATTRIBUTION_PREFIX` | 1231-1256 | `_KNOWN_SIDE_EFFECT_KINDS`, `_IN_SESSION_SIDE_EFFECT_KINDS` | eval-3, built |
+| `is_admin_recorded_event` | 1259-1289 | the two above | eval-3, built |
+| `ToolUsageReport` (`to_dict`) | 1292-1325 | `ToolUsageRow` | eval-3, built |
+| `compute_tool_usage` | 1328-1404 | `_TOOL_EVENT_KIND_TO_TOOL`, `TOOLS_WITHOUT_TELEMETRY`, `_parse_ts`, `is_settlement`; the clock | eval-3, built, the clock an argument |
+| `ReportDocument` | 1435-1459 | the four reports | eval-3, built |
+| `compute_report` | 1462-1546 | `compute_eval`, `compute_threshold_sweep`, `compute_tool_usage`, `is_admin_recorded_event`; the clock and `_package_version()` | eval-3, built, the clock and the version arguments |
 
 Outputs and their tiers. The `EvalReport` `compute_eval` returns and the
 `ThresholdSweepReport` `compute_threshold_sweep` returns are T3: only
@@ -7288,9 +7296,125 @@ year 9999 is OverflowError from the review horizon; the sweep's
 `events_in_window` counts markers and rows it never replays, and a third
 hit that is not a dict leaves a row replayable.
 
-Left for later: units eval-2b (the widening preview and detail,
-837-1228) and eval-3 (the admin-recorded kinds, the tool usage and the
-report document, 1231-1589), and `cli/eval.py` over these (cli_eval-1).
+**Unit eval-3, built.** Outputs and their tiers: the classification
+`is_admin_recorded_event` answers is T2, contract-exact: `health_stats`
+binds it for the session count `memory_health` reports, and that
+response is a contract surface, so the classification is compared here
+over every kind, every attribution shape and every event that is not a
+dict, with no difference allowed. The `ToolUsageReport` and the
+`ReportDocument` are T3: only `cli/eval.py` reads the two reports (as
+text, as `json.dumps` of `to_dict`, or through the markdown renderer).
+Nothing is written (T1: none).
+
+- `ADMIN_RECORDED_EVENT_KINDS` is `admin_recorded_event_kinds()`,
+  computed from `eval_model::tools`' two rosters as `_KNOWN - _IN_SESSION`
+  (`capture_grade`, `recall_grade`, `review_grade`,
+  `silent_miss_cutoff`), never listed by hand: the reference's
+  `TestAdminRecordedParity` refuses a fork of the roster, and the port
+  keeps one source too.
+- `is_admin_recorded_event(ev)`: `ev.get("kind") in` the set is
+  `frozenset` membership, so a `str` kind answers by membership, None,
+  an `int`, a float and a bool are absent, and a list or a dict (or a
+  tuple holding one) is TypeError, unhashable, before the attribution is
+  read; else a `str` `attribution` starting with `cli_`, case and all
+  (`CLI_x`, `cli` and a non-`str` attribution are in-session). Its
+  domain is a dict: on any other value (a list, a `str`, None, an `int`)
+  the reference's `ev.get` raises AttributeError, and the port answers
+  `EvalModelError::AttributeError` with the value's type, never False.
+  No caller passes one today (`compute_report` and `health_stats` read
+  only dicts).
+- `compute_tool_usage(events, since, now)`: the cutoff `now - since`
+  first, OverflowError out of the calendar (a span past `i64`
+  microseconds from any `now`); the counters over the map's tools in the
+  order its values are first met, then `TOOLS_WITHOUT_TELEMETRY` (empty);
+  a value that is not a dict is skipped before it is counted; every dict
+  is scanned; under a cutoff a dict whose `ts` does not read or is before
+  it leaves (a naive cutoff is TypeError at the first readable stamp, as
+  in the sweep); `events_in_window` is counted next, before the kind is
+  read, so it counts non-`str` kinds and settlements and no event outside
+  the window; a non-`str` kind is then skipped, then a settlement
+  (`recall_state::is_settlement`, TypeError for an unhashable `surface` on
+  a `use` row); a mapped kind is a call of its tool, a known side-effect
+  kind is skipped, any other kind is unmapped, tallied in the order first
+  met (a map from kind to position, so 100,000 distinct kinds stay
+  linear). `share` is `count / total` as two ints divide (`int_true_div`,
+  correctly rounded past 2**53), None when nothing was called; rows sort
+  by count descending, then tool in code point order; `window_seconds`
+  is `whole_seconds(since)`, `int(since.total_seconds())`: a float
+  division, so past 2**34 seconds it rounds up to the next second
+  (17,200,000,000,999,999 microseconds is 17,200,000,001 seconds), in
+  `compute_report` too.
+- `compute_report(memories, events, now, options)`: the records are taken
+  once; `compute_eval` all-time with the tombstones and the ratio; the
+  window's `compute_eval` with `Bound::Span(since)` only when `since` is
+  set; `window_eval` is None otherwise, standing for the reference's
+  identity (`window_eval is alltime_eval`), and `ReportDocument::window`
+  gives the column either way; then the sweep and the tool usage over the
+  whole log, and the distinct sessions: each dict that is not
+  admin-recorded (whose TypeError ends the report) with `session_id or
+  session` a non-empty `str`, Python truthiness on `session_id` (an empty
+  one, a 0 or an empty list falls to `session`; a truthy non-`str`, such
+  as 5, hides it). The errors come in the reference's order: the all-time
+  report's, the window's, the sweep's, the usage's, the sessions'.
+  `total_events` is the all-time report's scanned count, `version` the
+  caller's (the reference's `_package_version()`).
+
+Patterns: none. The unit matches no regular expression.
+
+Fixtures: `gen_eval.generate_usage` writes `eval_usage.jsonl` (not gated:
+ASCII kinds, tools, attributions and sessions; stamps without an offset of
+seconds or a fraction; 108 rows and the draws, 39 KB). Its header holds
+the record table of `eval.jsonl`, the logs rows name (`full`, `usage`) and
+the version every report row passes. An `admin` row is an event and its
+classification or class; a `usage` row is a log, `now` and a span, with
+the `to_dict` whole and the SHA-256 of its `json.dumps`; a `report` row
+adds the tombstones, the ratio and the records passed, and pins the
+document's scalar fields, `window_is_alltime` and the SHA-256 of each
+sub-report's `json.dumps`. Cases: every known side-effect kind and every
+tool kind, unknown kinds, None, ints, a float, bools, list and dict kinds,
+the kind read before the attribution, attributions `cli_`, `CLI_`, `cli`,
+` cli_x` and non-`str` ones, events that are not dicts (AttributeError);
+an empty log, since 0 (a stamp at `now` counts), negative, truncated,
+past 2**34 seconds (rounded up, in the usage and the report), past 64
+bits and past either end of the calendar, a naive `now` with and without a window, values that are not
+dicts, unreadable stamps with and without a window, settlements, an
+unhashable surface on a `use` and on a `show` row, side-effect and
+unmapped kinds in first-seen order, ties, shares of seven calls, non-`str`
+kinds in the window, the window against the scanned count; reports of no
+log, the full log with and without a window, tombstones and a ratio,
+sessions under admin rows and falsy ids, a list kind, an unhashable
+surface, a span past the calendar and a naive `now`. The last line is the
+draws: 1,000 logs drawn from a seed (kinds, stamps, attributions,
+sessions and surfaces, each one of a list or absent), each answered with
+the classification of every dict, the tool usage under a drawn window
+and the report's summary, pinned by count and the SHA-256 of the
+answers' lines.
+
+Tests: `golden_eval_usage` (every row, and the draws redrawn by the
+generator's rule); `eval_usage_kills` (an unmapped tally that takes in a
+side-effect kind, a settlement counted as a call, the scanned count
+taken after the window, the window's count taken after the kind check,
+a share from a float of each count, rows sorted by count alone, unmapped
+kinds sorted, the window's report computed again without a window, an
+admin row's session counted, `session` read only when `session_id` is
+absent, a list kind answered False, an event that is not a dict answered
+False, `window_seconds` truncated from the microseconds instead of
+rounded as `total_seconds`: each was applied to the port and failed a
+test; and the prefix read without case); `eval_usage_robustness`
+(200,000 events within `TENFOLD` of 20,000, 100,000 distinct unmapped
+kinds within `TENFOLD` of 10,000, counts near `i64::MAX`, spans at the
+ends of `i128`, a kind nested 100,000 deep).
+
+Reference observations, reproduced: a truthy `session_id` that is not a
+`str` hides a `session` beside it, so that event counts no session; the
+tool usage counts a `use` row whose `surface` is None or unknown as a
+call of `memory_record_use`; `compute_report` raises TypeError on a list
+kind from its all-time `compute_eval` before the sessions are read.
+
+Left for later: unit eval-2b (the widening preview and detail,
+837-1228), the renderers of these reports (`render_tool_usage_text`,
+`render_report_markdown`: eval_render-2 and -3), `cli/eval.py` over them
+(cli_eval-1), and `health_stats`' binding of `is_admin_recorded_event`.
 
 ## The recall surface's counters (`recall_counters.py`)
 

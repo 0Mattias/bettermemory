@@ -1,8 +1,9 @@
-//! `eval.py`, its first three units: the report `compute_eval` returns,
+//! `eval.py`, its first four units: the report `compute_eval` returns,
 //! `EvalReport`, with its `to_dict` (unit 1); its computation,
 //! [`compute_eval`] and [`eval_report`] (`_eval_report`, unit eval-1);
-//! and the threshold sweep ([`sweep`], unit eval-2a). The widening preview
-//! and the tool-usage report follow in later units.
+//! the threshold sweep ([`sweep`], unit eval-2a); and the admin-recorded
+//! classification, the tool-usage rollup and the report document
+//! ([`usage`], unit eval-3). The widening preview follows in a later unit.
 //!
 //! Counts are `i64`, as `eval_model`'s are. `review` and `surfaces` are
 //! the `dict[str, Any]` the reference's `ReviewReport.to_dict()` and
@@ -39,7 +40,9 @@ use crate::time_utils::isoformat_utc_optional;
 use crate::unicode;
 
 mod sweep;
+mod usage;
 pub use sweep::*;
+pub use usage::*;
 
 type Answer<T> = Result<T, EvalRatesError>;
 

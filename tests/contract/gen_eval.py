@@ -1,5 +1,8 @@
 """Fixtures: the eval report's computation and the threshold sweep, units
-eval-1 and eval-2a of ``eval.py`` (``eval.jsonl``, ``eval_unicode.jsonl``).
+eval-1 and eval-2a of ``eval.py`` (``eval.jsonl``, ``eval_unicode.jsonl``),
+and the admin-recorded classification, the tool usage and the report
+document, unit eval-3 (``eval_usage.jsonl``, described where
+`generate_usage` is written).
 
 The native build reads them in ``native/crates/bettermemory-core/src/eval.rs``
 and ``src/eval/sweep.rs``. This pins it to `eval.compute_eval` (with
@@ -1168,3 +1171,527 @@ def generate_unicode() -> dict[str, bytes]:
     rows = _rows(_unicode_cases(), UNICODE_MEMORIES)
     header = _header("eval_unicode", len(rows), UNICODE_MEMORIES, [], ["empty"])
     return {"eval_unicode.jsonl": jsonl([header, *rows])}
+
+
+# ---------------------------------------------------------------------------
+# the admin-recorded classification, the tool usage and the report:
+# eval_usage.jsonl
+# ---------------------------------------------------------------------------
+#
+# The first line is a header: ``count``, the rows that follow it before
+# the draws; ``memories``, the record table of ``eval.jsonl``; ``logs``,
+# the logs rows name (``full`` and ``usage``); ``version``, the version
+# every report row passes.
+#
+# - ``k`` ``admin``: ``name``; ``ev``, the event. The answer is ``r``,
+#   `is_admin_recorded_event(ev)`, or ``x``, the exception's class.
+# - ``k`` ``usage``: ``name``; ``events``; ``now``; ``since``, a span in
+#   microseconds or null. The answer is ``x``, or ``r``, the
+#   `ToolUsageReport`'s `to_dict` whole, and ``sha256``, the SHA-256 of
+#   its `json.dumps` text.
+# - ``k`` ``report``: ``name``; ``events``; ``now``; ``since``; ``tomb``,
+#   the tombstoned ids or null; ``ratio``, the ratio threshold's `repr`;
+#   ``mems``, the positions of the records passed (all when absent). The
+#   answer is ``x``, or ``r``, `report_summary` of the `ReportDocument`:
+#   its scalar fields, ``window_is_alltime`` (``window_eval is
+#   alltime_eval``) and the SHA-256 of `json.dumps` of each sub-report's
+#   `to_dict`.
+#
+# The last line is the draws: ``usage``, ``[seed, count, sha256]``, the
+# logs drawn from ``seed`` by `draw_usage` and the SHA-256 of each
+# answer's line in turn (`usage_draw_answer`, `json.dumps`, a newline).
+#
+# Not gated: the kinds, tools, attributions and sessions are ASCII, and the
+# stamps are forms every release from 3.11 reads alike.
+
+USAGE_SEED = 20261203
+USAGE_COUNT = 1000
+VERSION = "9.0.0.dev0"
+
+USAGE = [
+    {"kind": "search", "ts": T(2)},
+    {"kind": "search", "ts": T(3)},
+    {"kind": "show", "ts": T(4)},
+    {"kind": "use", "ts": T(5), "surface": "brief"},
+    {"kind": "use", "ts": T(6), "session_id": "s1"},
+    {"kind": "use", "ts": T(16), "surface": "recall"},
+    {"kind": "episode_write", "ts": T(16)},
+    {"kind": "episode_handoff", "ts": "bad"},
+    {"kind": "restore", "ts": T(17), "attribution": "cli_tombstones_restore"},
+    {"kind": "capture_grade", "ts": T(17)},
+    {"kind": "search_miss", "ts": T(18)},
+    {"kind": "mystery", "ts": T(18)},
+    {"kind": "mystery"},
+    {"kind": "Search", "ts": T(19)},
+    {"kind": None, "ts": T(19)},
+    {"kind": 3, "ts": T(19)},
+    {"ts": T(19)},
+    "junk",
+    None,
+    {"kind": "write", "ts": T(19, 12)},
+]
+
+USAGE_LOGS: dict[str, list[Any]] = {"full": FULL, "usage": USAGE}
+
+
+def _usage_events(c: dict[str, Any]) -> list[Any]:
+    events = c["events"]
+    return USAGE_LOGS[events] if isinstance(events, str) else events
+
+
+def _dumps_sha(d: dict[str, Any]) -> str:
+    return _sha(json.dumps(d))
+
+
+def admin_answer(event: Any) -> Any:
+    """`is_admin_recorded_event` of an event: the answer, or the class."""
+    try:
+        return ev.is_admin_recorded_event(event)
+    except Exception as exc:  # the class is the answer
+        return type(exc).__name__
+
+
+def usage_report(events: list[Any], now: str, since: int | None) -> Any:
+    try:
+        return ev.compute_tool_usage(
+            events,
+            since=None if since is None else timedelta(microseconds=since),
+            now=_dt(now),
+        ).to_dict()
+    except Exception as exc:  # the class is the answer
+        return {"x": type(exc).__name__}
+
+
+def report_summary(doc: ev.ReportDocument) -> dict[str, Any]:
+    return {
+        "generated_at": doc.generated_at.isoformat(),
+        "window_seconds": doc.window_seconds,
+        "version": doc.version,
+        "active_memory_count": doc.active_memory_count,
+        "total_events": doc.total_events,
+        "distinct_session_count": doc.distinct_session_count,
+        "window_is_alltime": doc.window_eval is doc.alltime_eval,
+        "window_eval": _dumps_sha(doc.window_eval.to_dict()),
+        "alltime_eval": _dumps_sha(doc.alltime_eval.to_dict()),
+        "sweep": _dumps_sha(doc.sweep.to_dict()),
+        "tool_usage": _dumps_sha(doc.tool_usage.to_dict()),
+    }
+
+
+def report_answer(
+    events: list[Any],
+    now: str,
+    since: int | None,
+    tomb: list[str] | None,
+    ratio: str,
+    mems: list[int] | None,
+) -> Any:
+    picked = range(len(MEMORIES)) if mems is None else mems
+    try:
+        doc = ev.compute_report(
+            [memory(MEMORIES[i]) for i in picked],
+            events,
+            now=_dt(now),
+            since=None if since is None else timedelta(microseconds=since),
+            tombstoned_ids=None if tomb is None else set(tomb),
+            version=VERSION,
+            cold_endorsement_ratio_threshold=float(ratio),
+        )
+    except Exception as exc:  # the class is the answer
+        return {"x": type(exc).__name__}
+    return report_summary(doc)
+
+
+_USAGE_ROWS: list[dict[str, Any]] = []
+
+
+def admin_case(name: str, event: Any) -> None:
+    got = admin_answer(event)
+    answer = {"x": got} if isinstance(got, str) else {"r": got}
+    _USAGE_ROWS.append({"k": "admin", "name": name, "ev": event, **answer})
+
+
+def usage_case(
+    name: str, events: list[Any] | str, *, now: str = NOW, since: int | None = None
+) -> None:
+    got = usage_report(_usage_events({"events": events}), now, since)
+    answer = got if "x" in got else {"r": got, "sha256": _dumps_sha(got)}
+    _USAGE_ROWS.append(
+        {
+            "k": "usage",
+            "name": name,
+            "events": events,
+            "now": now,
+            "since": since,
+            **answer,
+        }
+    )
+
+
+def report_case(
+    name: str,
+    events: list[Any] | str,
+    *,
+    now: str = NOW,
+    since: int | None = None,
+    tomb: list[str] | None = None,
+    ratio: str = "0.0",
+    mems: list[int] | None = None,
+) -> None:
+    got = report_answer(
+        _usage_events({"events": events}), now, since, tomb, ratio, mems
+    )
+    row: dict[str, Any] = {
+        "k": "report",
+        "name": name,
+        "events": events,
+        "now": now,
+        "since": since,
+        "tomb": tomb,
+        "ratio": ratio,
+    }
+    if mems is not None:
+        row["mems"] = mems
+    answer = got if "x" in got else {"r": got}
+    _USAGE_ROWS.append({**row, **answer})
+
+
+def _admin_cases() -> None:
+    from bettermemory.eval_model import (
+        _KNOWN_SIDE_EFFECT_KINDS,
+        _TOOL_EVENT_KIND_TO_TOOL,
+    )
+
+    for kind in sorted(_KNOWN_SIDE_EFFECT_KINDS):
+        admin_case(f"the side-effect kind {kind}", {"kind": kind})
+    for kind in _TOOL_EVENT_KIND_TO_TOOL:
+        admin_case(f"the tool kind {kind}", {"kind": kind})
+    for kind in ["other", "", "Capture_grade", "capture_grade "]:
+        admin_case(f"the kind {kind!r}", {"kind": kind})
+    admin_case("no kind", {})
+    for other in [None, 0, 1, 1.5, True, False]:
+        admin_case(f"a kind of {other!r} is absent from the set", {"kind": other})
+    admin_case("a list kind is unhashable", {"kind": []})
+    admin_case("a dict kind is unhashable", {"kind": {}})
+    admin_case("a list of an admin kind is unhashable", {"kind": ["capture_grade"]})
+    admin_case(
+        "the kind is read before the attribution",
+        {"kind": [], "attribution": "cli_restore"},
+    )
+    admin_case(
+        "an admin kind under a model attribution",
+        {"kind": "capture_grade", "attribution": "model"},
+    )
+    for attribution in [
+        "cli_tombstones_restore",
+        "cli_",
+        "CLI_restore",
+        "cli",
+        "xcli_",
+        " cli_x",
+        "model",
+        "hook",
+        "",
+    ]:
+        admin_case(
+            f"attribution {attribution!r} on restore",
+            {"kind": "restore", "attribution": attribution},
+        )
+    for value in [5, None, True, ["cli_"], {"cli_": 1}]:
+        admin_case(
+            f"a non-str attribution {value!r} is in-session",
+            {"kind": "use", "attribution": value},
+        )
+    admin_case("an unhashable attribution on no kind", {"attribution": ["cli_"]})
+    events: list[Any] = [
+        [1],
+        "cli_",
+        "capture_grade",
+        None,
+        7,
+        [{"kind": "capture_grade"}],
+    ]
+    for event in events:
+        admin_case(f"the event {event!r} has no get", event)
+
+
+def _usage_cases() -> None:
+    usage_case("an empty log", [])
+    usage_case("an empty log since 0", [], since=0)
+    usage_case("the usage log all-time", "usage")
+    usage_case("the usage log over five days", "usage", since=5 * DAY)
+    usage_case("since 0: a stamp at now counts", "usage", since=0, now=T(19))
+    usage_case("a negative since: the cutoff after now", "usage", since=-DAY, now=T(18))
+    usage_case("since truncated toward zero", [], since=1_500_000)
+    usage_case("a negative since truncated toward zero", [], since=-1_500_000)
+    usage_case(
+        "since past 2**34 seconds rounds up as total_seconds",
+        [],
+        since=17_200_000_000_999_999,
+    )
+    usage_case("since past 64 bits", [], since=10**19)
+    usage_case("since back past year 1", [], since=800_000 * DAY)
+    usage_case("a negative since past year 9999", [], since=-3_000_000 * DAY)
+    usage_case("a naive now all-time", "usage", now=NAIVE_NOW)
+    usage_case(
+        "a naive now under a window meets an aware stamp",
+        "usage",
+        now=NAIVE_NOW,
+        since=DAY,
+    )
+    usage_case(
+        "a naive now under a window and no readable stamp",
+        [
+            {"kind": "search", "ts": "bad"},
+            {"kind": "search"},
+            {"kind": "show", "ts": 5},
+        ],
+        now=NAIVE_NOW,
+        since=DAY,
+    )
+    usage_case(
+        "values that are not dicts only", [None, "search", 3, [{"kind": "search"}]]
+    )
+    usage_case(
+        "unreadable stamps count all-time",
+        [{"kind": "search", "ts": "bad"}, {"kind": "show"}, {"kind": "write", "ts": 3}],
+    )
+    usage_case(
+        "unreadable stamps leave the window",
+        [
+            {"kind": "search", "ts": "bad"},
+            {"kind": "show"},
+            {"kind": "write", "ts": T(19)},
+        ],
+        since=DAY,
+    )
+    usage_case(
+        "settlements are no tool call",
+        [
+            {"kind": "use", "surface": "brief"},
+            {"kind": "use", "surface": "recall"},
+            {"kind": "use", "surface": "other"},
+            {"kind": "use", "surface": None},
+            {"kind": "show", "surface": "brief"},
+        ],
+    )
+    usage_case("an unhashable surface on a use row", [{"kind": "use", "surface": []}])
+    usage_case(
+        "an unhashable surface on a show row",
+        [{"kind": "show", "surface": []}, {"kind": "use", "surface": ["brief"]}],
+    )
+    usage_case(
+        "side-effect kinds are skipped, the rest unmapped in first-seen order",
+        [
+            {"kind": "zeta"},
+            {"kind": "capture_grade"},
+            {"kind": "alpha"},
+            {"kind": "turn_audited"},
+            {"kind": "zeta"},
+            {"kind": "Search"},
+            {"kind": ""},
+            {"kind": "silent_miss_cutoff"},
+        ],
+    )
+    usage_case(
+        "ties sorted by tool name",
+        [{"kind": "write"}, {"kind": "show"}, {"kind": "search"}],
+    )
+    usage_case(
+        "shares of seven calls",
+        [
+            {"kind": k}
+            for k in [
+                "use",
+                "use",
+                "use",
+                "restore",
+                "miss_ack",
+                "episode_handoff",
+                "verify",
+            ]
+        ],
+    )
+    usage_case(
+        "non-str kinds count in the window only",
+        [{"kind": None}, {"kind": 1}, {"kind": True}, {"kind": []}, {"kind": {}}, {}],
+    )
+    usage_case(
+        "the window against the scanned count",
+        [
+            {"kind": "search", "ts": T(1)},
+            {"kind": "search", "ts": T(19)},
+            {"kind": 7, "ts": T(19)},
+            {"kind": "use", "surface": "brief", "ts": T(19)},
+            {"kind": "zeta", "ts": T(2)},
+            {"kind": "zeta", "ts": "2026-10-19T02:00:00+02:00"},
+        ],
+        since=2 * DAY,
+    )
+
+
+SESSIONS = [
+    {"kind": "search", "session_id": "s1"},
+    {"kind": "show", "session_id": "s1"},
+    {"kind": "search", "session_id": "s2"},
+    {"kind": "session_brief", "session": "c1"},
+    {"kind": "capture_grade", "session_id": "s9"},
+    {"kind": "restore", "session_id": "s8", "attribution": "cli_tombstones_restore"},
+    {"kind": "restore", "session_id": "s7", "attribution": "model"},
+    {"kind": "use", "session_id": "", "session": "c2"},
+    {"kind": "use", "session_id": 0, "session": "c3"},
+    {"kind": "use", "session_id": 5, "session": "c4"},
+    {"kind": "use", "session_id": [], "session": "c5"},
+    {"kind": "use", "session_id": ["x"], "session": "c6"},
+    {"kind": "use", "session_id": None, "session": ""},
+    {"kind": "use", "session": 3},
+    "s10",
+]
+
+
+def _report_cases() -> None:
+    report_case("an empty log and no records", [], mems=[])
+    report_case("an empty log since 0", [], since=0)
+    report_case("the full log all-time", "full")
+    report_case("the full log over ten days", "full", since=10 * DAY)
+    report_case(
+        "tombstones and a ratio reach both columns",
+        "full",
+        since=10 * DAY,
+        tomb=["a"],
+        ratio="0.5",
+    )
+    report_case("the usage log", "usage", since=3 * DAY)
+    report_case("sessions under admin rows and falsy ids", SESSIONS)
+    report_case("a list kind", [{"kind": []}])
+    report_case("an unhashable surface on a use row", [{"kind": "use", "surface": []}])
+    report_case("since past the calendar", [], since=800_000 * DAY)
+    report_case("a naive now all-time", "usage", now=NAIVE_NOW)
+    report_case("a naive now under a window", "usage", now=NAIVE_NOW, since=DAY)
+    report_case("since truncated", [], since=-1_500_000)
+    report_case(
+        "since past 2**34 seconds rounds up as total_seconds",
+        [],
+        since=17_200_000_000_999_999,
+    )
+
+
+U_KINDS: list[Any] = [
+    "search",
+    "show",
+    "use",
+    "use",
+    "write",
+    "episode_write",
+    "restore",
+    "rename_scope",
+    "miss_ack",
+    "capture_grade",
+    "recall_grade",
+    "silent_miss_cutoff",
+    "search_miss",
+    "session_brief",
+    "turn_audited",
+    "other",
+    "zeta",
+    "Search",
+    None,
+    3,
+    True,
+]
+U_STAMPS = [
+    "2026-10-02T00:00:00Z",
+    "2026-10-12T00:00:00+02:00",
+    "2026-10-16T00:00:00",
+    "2026-10-19T23:00:00Z",
+    "2026-10-20T00:00:00Z",
+    "bad",
+]
+U_ATTRS: list[Any] = ["model", "hook", "cli_restore", "CLI_restore", "cli", 5]
+U_SIDS: list[Any] = ["s1", "s2", "", None, 0]
+U_SESSIONS = ["c1", "s1", ""]
+U_SURFACES = ["brief", "recall", "other"]
+U_NOWS = [NOW, NOW, "2026-10-14T00:00:00+02:00", NAIVE_NOW]
+U_SPANS: list[int | None] = [None, None, 0, 5 * DAY, 12 * DAY, -DAY]
+U_TOMBS: list[list[str] | None] = [None, ["a"]]
+
+
+def _maybe(d: _Draw, options: list[Any]) -> tuple[bool, Any]:
+    i = d.pick(len(options) + 1)
+    return (i < len(options), options[i] if i < len(options) else None)
+
+
+def draw_usage_event(d: _Draw) -> Any:
+    """One event of the usage draws; the native test draws it by the same
+    steps. Each field is one of its options or absent."""
+    if d.pick(25) == 0:
+        return [None, "s", 3, [1]][d.pick(4)]
+    out: dict[str, Any] = {}
+    for key, options in (
+        ("kind", U_KINDS),
+        ("ts", U_STAMPS),
+        ("attribution", U_ATTRS),
+        ("session_id", U_SIDS),
+        ("session", U_SESSIONS),
+    ):
+        has, value = _maybe(d, options)
+        if has:
+            out[key] = value
+    if out.get("kind") == "use":
+        has, value = _maybe(d, U_SURFACES)
+        if has:
+            out["surface"] = value
+    return out
+
+
+def draw_usage(d: _Draw) -> dict[str, Any]:
+    events = [draw_usage_event(d) for _ in range(d.pick(16))]
+    return {
+        "events": events,
+        "now": U_NOWS[d.pick(len(U_NOWS))],
+        "since": U_SPANS[d.pick(len(U_SPANS))],
+        "tomb": U_TOMBS[d.pick(len(U_TOMBS))],
+    }
+
+
+def usage_draw_answer(c: dict[str, Any]) -> dict[str, Any]:
+    """A drawn log's answer: `is_admin_recorded_event` of each dict (null
+    for any other value), the tool usage under the drawn window, and the
+    report's summary."""
+    events = c["events"]
+    return {
+        "admin": [admin_answer(e) if isinstance(e, dict) else None for e in events],
+        "usage": usage_report(events, c["now"], c["since"]),
+        "report": report_answer(events, c["now"], c["since"], c["tomb"], "0.0", None),
+    }
+
+
+def usage_draws_digest(seed: int, count: int) -> str:
+    d = _Draw(seed)
+    digest = hashlib.sha256()
+    for _ in range(count):
+        line = json.dumps(usage_draw_answer(draw_usage(d)))
+        digest.update((line + "\n").encode("ascii"))
+    return digest.hexdigest()
+
+
+def generate_usage() -> dict[str, bytes]:
+    """`is_admin_recorded_event`, `compute_tool_usage` and
+    `compute_report` (unit eval-3)."""
+    _USAGE_ROWS.clear()
+    _admin_cases()
+    _usage_cases()
+    _report_cases()
+    rows = [enc(r) for r in _USAGE_ROWS]
+    header = {
+        "fixture": "eval_usage",
+        "count": len(rows),
+        "memories": [list(m) for m in MEMORIES],
+        "logs": {name: enc(log) for name, log in USAGE_LOGS.items()},
+        "version": VERSION,
+    }
+    draws = {
+        "k": "draws",
+        "usage": [USAGE_SEED, USAGE_COUNT, usage_draws_digest(USAGE_SEED, USAGE_COUNT)],
+    }
+    return {"eval_usage.jsonl": jsonl([header, *rows, draws])}
