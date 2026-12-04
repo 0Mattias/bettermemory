@@ -369,7 +369,7 @@ _CD = ["drift", 3, "three commits", 2, [CLAIM], "reachability"]
 
 
 def _below() -> tuple[int, int]:
-    """An int runner-up past 2**53 and an int top one below the float the
+    """An int second hit past 2**53 and an int top one below the float the
     margin scales it to, where that int rounds to the float itself: an
     exact compare says no, a compare through `float` says yes."""
     for n in itertools.count(2**53):
@@ -388,25 +388,25 @@ _AT_61 = 61 * (1.0 + EXPAND_TOP_SCORE_MARGIN)
 
 def _mixed_score_cases() -> list[dict[str, Any]]:
     """The margin arm over a float beside an int or a bool, zero and NaN:
-    `next_score <= 0.0` is False for a NaN runner-up, and every compare
-    with the NaN it scales to is False, so a NaN runner-up never fires."""
+    `next_score <= 0.0` is False for a NaN second hit, and every compare
+    with the NaN it scales to is False, so a NaN second hit never fires."""
     nan = float("nan")
     pairs: list[tuple[str, Any, Any]] = [
-        ("a NaN runner-up", 1.0, nan),
-        ("an int top over a NaN runner-up", 1, nan),
-        ("a bool top over a NaN runner-up", True, nan),
-        ("a NaN top over a runner-up at zero", nan, 0),
-        ("an infinite top over a NaN runner-up", float("inf"), nan),
-        ("a float top at zero over an int runner-up at zero", 0.0, 0),
-        ("an int top at zero over an int runner-up at zero", 0, 0),
-        ("an int top over a negative float runner-up", 1, -0.5),
-        ("a float top at the margin over an int runner-up", _AT_61, 61),
+        ("a NaN second hit", 1.0, nan),
+        ("an int top over a NaN second hit", 1, nan),
+        ("a bool top over a NaN second hit", True, nan),
+        ("a NaN top over a second hit at zero", nan, 0),
+        ("an infinite top over a NaN second hit", float("inf"), nan),
+        ("a float top at zero over an int second hit at zero", 0.0, 0),
+        ("an int top at zero over an int second hit at zero", 0, 0),
+        ("an int top over a negative float second hit", 1, -0.5),
+        ("a float top at the margin over an int second hit", _AT_61, 61),
         (
-            "a float top a hair under the margin over an int runner-up",
+            "a float top a hair under the margin over an int second hit",
             math.nextafter(_AT_61, 0.0),
             61,
         ),
-        ("an int top over an infinite runner-up", 10**400, float("inf")),
+        ("an int top over an infinite second hit", 10**400, float("inf")),
     ]
     return [
         _c(
@@ -428,7 +428,7 @@ def _scripted_cases() -> list[dict[str, Any]]:
             [_row()],
             v={"pd": _PD, "sv": "spot_check_recommended"},
         ),
-        _c("label arm, a runner-up ahead", _pair({"score": 0.1}, {"score": 0.9}), v={}),
+        _c("label arm, a second hit ahead", _pair({"score": 0.1}, {"score": 0.9}), v={}),
         _c(
             "margin arm",
             _pair({"relevance": "low", "score": 1.0}, {"score": 0.5}),
@@ -445,7 +445,7 @@ def _scripted_cases() -> list[dict[str, Any]]:
             v={},
         ),
         _c(
-            "margin arm, runner-up at zero",
+            "margin arm, second hit at zero",
             _pair({"relevance": "low", "score": 0.2}, {"score": 0.0}),
             v={},
         ),
@@ -455,7 +455,7 @@ def _scripted_cases() -> list[dict[str, Any]]:
             v={},
         ),
         _c(
-            "margin arm, negative runner-up",
+            "margin arm, negative second hit",
             _pair({"relevance": "low", "score": -1.0}, {"score": -2.0}),
             v={},
         ),
@@ -470,27 +470,27 @@ def _scripted_cases() -> list[dict[str, Any]]:
             v={},
         ),
         _c(
-            "margin arm, an int runner-up past the float range",
+            "margin arm, an int second hit past the float range",
             _pair({"relevance": "low", "score": 1.0}, {"score": 10**400}),
             v={},
         ),
         _c(
-            "margin arm, a text top over an overflowing runner-up",
+            "margin arm, a text top over an overflowing second hit",
             _pair({"relevance": "low", "score": "x"}, {"score": 10**400}),
             v={},
         ),
         _c(
-            "margin arm, a text top over a runner-up at zero",
+            "margin arm, a text top over a second hit at zero",
             _pair({"relevance": "low", "score": "x"}, {"score": 0}),
             v={},
         ),
         _c(
-            "margin arm, an int top one below the scaled runner-up",
+            "margin arm, an int top one below the scaled second hit",
             _pair({"relevance": "low", "score": _BELOW[0]}, {"score": _BELOW[1]}),
             v={},
         ),
         _c(
-            "margin arm, an int top at the scaled runner-up",
+            "margin arm, an int top at the scaled second hit",
             _pair({"relevance": "low", "score": _BELOW[0] + 1}, {"score": _BELOW[1]}),
             v={},
         ),
@@ -504,13 +504,13 @@ def _scripted_cases() -> list[dict[str, Any]]:
             v={},
         ),
         _c(
-            "score missing on runner-up",
+            "score missing on second hit",
             _pair({"relevance": "low"}, {"score": _DROP}),
             v={},
         ),
         _c("score a text", _pair({"relevance": "low", "score": "1.0"}, {}), v={}),
         _c(
-            "score None on runner-up",
+            "score None on second hit",
             _pair({"relevance": "low"}, {"score": None}),
             v={},
         ),
