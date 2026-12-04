@@ -307,6 +307,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // IGNORECASE folding, `\b`, `\w`, `\s` and `\d` past ASCII in the
         // capture rules (`gen_durability`).
         "durability_capture_unicode.jsonl" => &[Unicode],
+        // IGNORECASE folding, `\b`, `\w`, `\s`, `\d` and `str.strip` past
+        // ASCII in the user-claim patterns (`gen_user_claims`).
+        "user_claims_unicode.jsonl" => &[Unicode],
         "lexicon.jsonl"
         | "verify_candidates_unicode.jsonl"
         // `str.isalpha` of the drive test over every code point.

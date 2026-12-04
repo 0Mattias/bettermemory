@@ -1,0 +1,57 @@
+{"cases":56,"k":"header"}
+{"k":"spans","o":[[0,4],[5,8]],"t":"One.\u00a0Two"}
+{"k":"spans","o":[[0,4],[5,8]],"t":"One.\u3000Two"}
+{"k":"spans","o":[[0,4],[5,8]],"t":"One.\u2028Two"}
+{"k":"spans","o":[[0,7]],"t":"One\u2028Two"}
+{"k":"spans","o":[[0,4],[5,8]],"t":"One.\u0085Two"}
+{"k":"spans","o":[[0,8]],"t":"One\u3002 Two"}
+{"k":"spans","o":[[0,4],[5,8]],"t":"\u00e9.g. one"}
+{"k":"spans","o":[[0,5],[6,9]],"t":"x\u00e9.g. one"}
+{"k":"find","o":[["\u0130 prefer","\u0130 prefer tabs"]],"t":"\u0130 prefer tabs"}
+{"k":"find","o":[["\u0131 prefer","\u0131 prefer tabs"]],"t":"\u0131 prefer tabs"}
+{"k":"find","o":[],"t":"I pre\u017fer tabs"}
+{"k":"find","o":[["I li\u212ae","I li\u212ae tabs"]],"t":"I li\u212ae tabs"}
+{"k":"find","o":[["I u\u017fe","I u\u017fe vim"]],"t":"I u\u017fe vim"}
+{"k":"find","o":[],"t":"W\u00e9 use Rust"}
+{"k":"find","o":[],"t":"\u017fe use Rust"}
+{"k":"find","o":[["the u\u017fer prefers","the u\u017fer prefers tabs"]],"t":"the u\u017fer prefers tabs"}
+{"k":"find","o":[["THE USER'\u017f editor is","THE USER'\u017f editor is vim"]],"t":"THE USER'\u017f editor is vim"}
+{"k":"find","o":[["James prefer\u017f","James prefer\u017f tabs"]],"t":"James prefer\u017f tabs"}
+{"k":"find","o":[["James PREFER\u017f","James PREFER\u017f tabs"]],"t":"James PREFER\u017f tabs"}
+{"k":"find","o":[],"t":"Jame\u017f prefers tabs"}
+{"k":"find","o":[],"t":"\u212aate prefers tabs"}
+{"k":"find","o":[],"t":"\uff2aames prefers tabs"}
+{"k":"find","o":[],"t":"\u00c9mile prefers tabs"}
+{"k":"find","o":[],"t":"Zo\u00eb prefers tabs"}
+{"k":"find","o":[],"t":"\u00d6laf prefers tabs"}
+{"k":"find","o":[["James\u00a0prefers","James\u00a0prefers tabs"]],"t":"James\u00a0prefers tabs"}
+{"k":"find","o":[["James\u2003always\u3000prefers","James\u2003always\u3000prefers tabs"]],"t":"James\u2003always\u3000prefers tabs"}
+{"k":"find","o":[],"t":"I\u00a0prefer tabs"}
+{"k":"find","o":[],"t":"\u00e9I prefer tabs"}
+{"k":"find","o":[["I prefer","I prefer tabs\u00e9"]],"t":"I prefer tabs\u00e9"}
+{"k":"find","o":[],"t":"I want\u00a0you"}
+{"k":"find","o":[["my\u00a0editor is","my\u00a0editor is vim"]],"t":"my\u00a0editor is vim"}
+{"k":"find","o":[["my \u00e9diteur is","my \u00e9diteur is vim"]],"t":"my \u00e9diteur is vim"}
+{"k":"find","o":[["my a \u00e9 c d is","my a \u00e9 c d is vim"]],"t":"my a \u00e9 c d is vim"}
+{"k":"find","o":[["the user's\u2003\u00e9diteur is","the user's\u2003\u00e9diteur is vim"]],"t":"the user's\u2003\u00e9diteur is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"\u0661. my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"\u0661\u0662\u0663) my editor is vim"}
+{"k":"find","o":[],"t":"\u0661\u0662\u0663\u0664) my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"\uff15. my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"-\u00a0my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":">\u3000my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"\u3000my editor is vim\u3000"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"\u00a0\u00a0my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"x.\u00a0my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"x.\u2028my editor is vim"}
+{"k":"find","o":[],"t":"x\u2028my editor is vim"}
+{"k":"find","o":[],"t":"x\u0085my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"Notes\n\u00a0my editor is vim"}
+{"k":"find","o":[],"t":"Notes\n\u00e9 my editor is vim"}
+{"k":"find","o":[],"t":"Notes\n\u0661. x"}
+{"k":"find","o":[["I prefer","I prefer\u200btabs"]],"t":"I prefer\u200btabs"}
+{"k":"find","o":[["I prefer","\u180eI prefer tabs"]],"t":"\u180eI prefer tabs"}
+{"k":"find","o":[],"t":"\u00a0\u00a0\"I prefer tabs\" x"}
+{"k":"find","o":[],"t":"\u3000\u3000\"I prefer tabs\" x"}
+{"ack":false,"cat":"fact","hits":[["\u0130 prefer","\u0130 prefer tabs"]],"k":"gate","r":{"event":[["status","user_claim_warning"],["scopes",["global"]],["forced",false],["category","fact"],["claim_phrases",["\u0130 prefer"]]],"response":{"dict":[["status","user_claim_warning"],["markers",[{"dict":[["phrase","\u0130 prefer"],["sentence","\u0130 prefer tabs"]]}]],["hint","The body reads as a claim ABOUT THE USER but was filed as `fact`, which would store it as an established fact. Re-issue with category='user-inference' \u2014 it commits the same way, labelled as an inference about the user so it stays distinguishable and correctable. Pass acknowledge_user_claim=True when the subject is someone or something else (a teammate, a tool that 'prefers' a setting)."]]}},"scopes":["global"],"t":"\uff2aames prefers. \u0130 prefer tabs"}
+{"bodies":623,"count":2000,"hits":728,"k":"sweep","most":14,"seed":20261204,"seps":[" ","\u00a0","\u2003",". ",".\u3000","\n","\u2028","\u0085"],"sha":"2c4ee74110f243a0d7a000d719fc68c1ccf7e3ed977b8c6f03d59a865b16ceba","words":["I","\u0130","\u0131","we","wE","my","mY","\u017f","\uff2dy","the","u\u017fer","user\u2019s","\u00c9mile","Zo\u00eb","\u00d6laf","prefer","prefer\u017f","like","li\u212ae","is","i\u017f","using","editor","x","\u0661.","\u0663)","\u00a0","\u3000","\u00e9","\u0130 pre\u017fer","my \u00e9diteur i\u017f","the u\u017fer liKes","Jame\u017f\u00a0prefers","wE\u2003use"]}

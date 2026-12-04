@@ -1,0 +1,230 @@
+{"cases":229,"k":"header"}
+{"f":32,"id":"_SENTENCE_SPLIT_RE","k":"pat","p":"(?<!\\be\\.g\\.)(?<!\\bi\\.e\\.)(?<=[.!?])\\s+|\\n+"}
+{"f":32,"id":"_HARD_WRAP_RE","k":"pat","p":"(?<![.!?:\\n])\\n(?=\\S)(?![-*+\u2022>])(?!\\d{1,3}[.)]\\s)"}
+{"f":32,"id":"_LIST_PREFIX_RE","k":"pat","p":"^(?:[-*+\u2022]\\s+|\\d{1,3}[.)]\\s+|>\\s+)+"}
+{"f":34,"id":"_PREFERENCE_RE","k":"pat","p":"\\b(i (?:prefer|like|love|hate|avoid|always|never|usually|use)\\b|i (?:want|need)\\b(?!\\s+you\\b)|i(?:'?m| am) using|i(?:'?ve| have) been using|we (?:use|prefer|avoid|always|never)\\b|we(?:'?re| are) using|we(?:'?ve| have) been using|^(?:my|our)\\s+(?:\\w+\\s+){0,4}?(?:is|are|was|were|prefers?|uses?|runs?|lives)\\b)"}
+{"f":32,"id":"_USER_CLAIM_RE","k":"pat","p":"(?i:\\bthe user\\b)\\s+(?:(?:always|never|usually|typically|generally)\\s+)?(?i:(?:prefers|likes|dislikes|loves|hates|avoids|wants|needs|uses|runs|works|lives|is|was|has)\\b)|(?i:\\bthe user's\\s+(?:\\w+\\s+){0,4}?(?:is|are|was|were|prefers?|uses?|runs?|lives)\\b)|\\b[A-Z][a-z]+(?<!ly)\\b\\s+(?:(?:always|never|usually|typically|generally)\\s+)?(?i:(?:prefers|likes|dislikes|loves|hates|avoids)\\b)"}
+{"k":"spans","o":[[0,0]],"t":""}
+{"k":"spans","o":[[0,4]],"t":"One."}
+{"k":"spans","o":[[0,4],[5,8]],"t":"One. Two"}
+{"k":"spans","o":[[0,4],[6,10],[11,17],[18,22]],"t":"One.  Two!\tThree?\nFour"}
+{"k":"spans","o":[[0,7]],"t":"One.Two"}
+{"k":"spans","o":[[0,8]],"t":"e.g. one"}
+{"k":"spans","o":[[0,10]],"t":"x e.g. one"}
+{"k":"spans","o":[[0,8]],"t":"i.e. one"}
+{"k":"spans","o":[[0,4],[5,8]],"t":"I.E. one"}
+{"k":"spans","o":[[0,7],[8,11]],"t":"free.g. one"}
+{"k":"spans","o":[[0,12]],"t":"foo.e.g. one"}
+{"k":"spans","o":[[0,5],[6,9]],"t":"xi.e. one"}
+{"k":"spans","o":[[0,3],[6,9]],"t":"One\n\n\nTwo"}
+{"k":"spans","o":[[0,4],[6,9]],"t":"One.\n\nTwo"}
+{"k":"spans","o":[[0,4],[7,10]],"t":"One. \n Two"}
+{"k":"spans","o":[[0,0],[1,4],[5,5]],"t":"\nOne\n"}
+{"k":"spans","o":[[0,3],[5,5]],"t":"...  "}
+{"k":"spans","o":[[0,4],[5,14]],"t":"One.\u001cTwo\u001fThree"}
+{"k":"spans","o":[[0,9]],"t":"One.\u2014 Two"}
+{"k":"spans","o":[[0,2],[3,4]],"t_cps":[55296,46,32,57343]}
+{"k":"find","o":[],"t":""}
+{"k":"find","o":[],"t":"   "}
+{"k":"find","o":[],"t":"\n\n"}
+{"k":"find","o":[],"t":"A plain fact about the hook."}
+{"k":"find","o":[["I prefer","I prefer tabs."]],"t":"I prefer tabs."}
+{"k":"find","o":[["i like","i like rust"]],"t":"i like rust"}
+{"k":"find","o":[["I love","I love it"]],"t":"I love it"}
+{"k":"find","o":[["I hate","I hate it"]],"t":"I hate it"}
+{"k":"find","o":[["I avoid","I avoid it"]],"t":"I avoid it"}
+{"k":"find","o":[["I always","I always do it"]],"t":"I always do it"}
+{"k":"find","o":[["I never","I never do it"]],"t":"I never do it"}
+{"k":"find","o":[["I usually","I usually do it"]],"t":"I usually do it"}
+{"k":"find","o":[["I use","I use vim"]],"t":"I use vim"}
+{"k":"find","o":[],"t":"I user vim"}
+{"k":"find","o":[],"t":"I preferred tabs"}
+{"k":"find","o":[["I want","I want tabs"]],"t":"I want tabs"}
+{"k":"find","o":[],"t":"I want you to stop"}
+{"k":"find","o":[],"t":"I want  you to stop"}
+{"k":"find","o":[["I want","I want yourself"]],"t":"I want yourself"}
+{"k":"find","o":[],"t":"I need you"}
+{"k":"find","o":[],"t":"I need\tyou"}
+{"k":"find","o":[["I need","I need tabs"]],"t":"I need tabs"}
+{"k":"find","o":[["I'm using","I'm using zsh"]],"t":"I'm using zsh"}
+{"k":"find","o":[["Im using","Im using zsh"]],"t":"Im using zsh"}
+{"k":"find","o":[["I am using","I am using zsh"]],"t":"I am using zsh"}
+{"k":"find","o":[["I'm using","I'm using zsh"]],"t":"I\u2019m using zsh"}
+{"k":"find","o":[["I'm using","I'm using zsh"]],"t":"I\u2018m using zsh"}
+{"k":"find","o":[],"t":"I'mm using zsh"}
+{"k":"find","o":[["I've been using","I've been using zsh"]],"t":"I've been using zsh"}
+{"k":"find","o":[["Ive been using","Ive been using zsh"]],"t":"Ive been using zsh"}
+{"k":"find","o":[["I have been using","I have been using zsh"]],"t":"I have been using zsh"}
+{"k":"find","o":[["I've been using","I've been using zsh"]],"t":"I\u2019ve been using zsh"}
+{"k":"find","o":[["We use","We use Rust"]],"t":"We use Rust"}
+{"k":"find","o":[["we prefer","we prefer Rust"]],"t":"we prefer Rust"}
+{"k":"find","o":[["We avoid","We avoid Rust"]],"t":"We avoid Rust"}
+{"k":"find","o":[["we always","we always ship"]],"t":"we always ship"}
+{"k":"find","o":[["We never","We never ship"]],"t":"We never ship"}
+{"k":"find","o":[],"t":"We useful"}
+{"k":"find","o":[["We're using","We're using Rust"]],"t":"We're using Rust"}
+{"k":"find","o":[["Were using","Were using Rust"]],"t":"Were using Rust"}
+{"k":"find","o":[["we are using","we are using Rust"]],"t":"we are using Rust"}
+{"k":"find","o":[["We're using","We're using Rust"]],"t":"We\u2019re using Rust"}
+{"k":"find","o":[["We've been using","We've been using Rust"]],"t":"We've been using Rust"}
+{"k":"find","o":[["We have been using","We have been using Rust"]],"t":"We have been using Rust"}
+{"k":"find","o":[["My editor is","My editor is vim"]],"t":"My editor is vim"}
+{"k":"find","o":[["Our build runs","Our build runs fast"]],"t":"Our build runs fast"}
+{"k":"find","o":[["our builds run","our builds run fast"]],"t":"our builds run fast"}
+{"k":"find","o":[["my a b c d is","my a b c d is x"]],"t":"my a b c d is x"}
+{"k":"find","o":[],"t":"my a b c d e is x"}
+{"k":"find","o":[["My editor prefers","My editor prefers tabs"]],"t":"My editor prefers tabs"}
+{"k":"find","o":[["My laptop lives","My laptop lives here"]],"t":"My laptop lives here"}
+{"k":"find","o":[],"t":"Myeditor is vim"}
+{"k":"find","o":[],"t":"The note says my editor is vim"}
+{"k":"find","o":[["my is","my is x"]],"t":"my is x"}
+{"k":"find","o":[["MY EDITOR IS","MY EDITOR IS VIM"]],"t":"MY EDITOR IS VIM"}
+{"k":"find","o":[],"t":"AI prefer it"}
+{"k":"find","o":[],"t":"Hi like it"}
+{"k":"find","o":[],"t":"XI like it"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"- my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"* my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"+ my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"\u2022 my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"> my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"1. my editor is vim"}
+{"k":"find","o":[["My editor is","My editor is vim"]],"t":"12) My editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"123. my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"1234. my editor is vim"}
+{"k":"find","o":[],"t":"1.my editor is vim"}
+{"k":"find","o":[],"t":"-my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"* - > 1. my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"  -   my editor is vim  "}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"- \n- my editor is vim"}
+{"k":"find","o":[],"t":"-"}
+{"k":"find","o":[],"t":"- "}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"x\n- my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"x\n1. my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"x\n1) my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"x\n10. my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"x\n> my editor is vim"}
+{"k":"find","o":[],"t":"x\n\u2022my editor is vim"}
+{"k":"find","o":[],"t":"Notes on the build\nmy editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"Notes on the build.\nmy editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"Notes on the build:\nmy editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"Notes on the build!\nmy editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"Notes on the build\n my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"Notes on the build\n\nmy editor is vim"}
+{"k":"find","o":[],"t":"Notes\r\nmy editor is vim"}
+{"k":"find","o":[],"t":"Notes\nmy\neditor\nis vim"}
+{"k":"find","o":[],"t":"Notes\n1.5 is my editor"}
+{"k":"find","o":[],"t":"Notes\n1.x my editor is"}
+{"k":"find","o":[],"t":"Notes\n1234. x"}
+{"k":"find","o":[["I prefer","I prefer tabs."],["James prefers","James prefers spaces."]],"t":"Fine. I prefer tabs. James prefers spaces."}
+{"k":"find","o":[["I prefer","We saw it, e.g. I prefer tabs"]],"t":"We saw it, e.g. I prefer tabs"}
+{"k":"find","o":[["I prefer","We saw it, i.e. I prefer tabs"]],"t":"We saw it, i.e. I prefer tabs"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"A free.g. my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"Done! my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"Done? my editor is vim"}
+{"k":"find","o":[],"t":"Done.my editor is vim"}
+{"k":"find","o":[["my editor is","my editor is vim"]],"t":"Done.\u001cmy editor is vim"}
+{"k":"find","o":[],"t":"One sentence: my editor is vim"}
+{"k":"find","o":[],"t":"\"I prefer tabs\" said the owner."}
+{"k":"find","o":[["I prefer","\"I prefer tabs\" and I prefer spaces"]],"t":"\"I prefer tabs\" and I prefer spaces"}
+{"k":"find","o":[],"t":"\u201cI prefer tabs\u201d said the owner."}
+{"k":"find","o":[["I prefer","\u201cI prefer tabs\u201c said the owner."]],"t":"\u201cI prefer tabs\u201c said the owner."}
+{"k":"find","o":[["I prefer","'I prefer tabs' said the owner."]],"t":"\u2018I prefer tabs\u2019 said the owner."}
+{"k":"find","o":[],"t":"\"I prefer\ntabs\" said the owner."}
+{"k":"find","o":[["I prefer","\"I prefer"]],"t":"\"I prefer\n\ntabs\" said the owner."}
+{"k":"find","o":[],"t":"He said \"the rule. I prefer tabs\" in the end."}
+{"k":"find","o":[["I prefer","I prefer tabs in the end."]],"t":"He said \"the rule. I prefer tabs in the end."}
+{"k":"find","o":[],"t":"- \"I prefer tabs\" x"}
+{"k":"find","o":[["I prefer","\"I prefer tabs"]],"t":"\"I prefer tabs"}
+{"k":"find","o":[["I prefer","I prefer tabs\""]],"t":"I prefer tabs\""}
+{"k":"find","o":[["I prefer","\"x\" I prefer tabs"]],"t":"\"x\" I prefer tabs"}
+{"k":"find","o":[["The user prefers","\"The user prefers tabs\" said nobody."]],"t":"\"The user prefers tabs\" said nobody."}
+{"k":"find","o":[["the user prefers","\"I prefer tabs\" and the user prefers spaces"]],"t":"\"I prefer tabs\" and the user prefers spaces"}
+{"k":"find","o":[],"t":"\"I prefer tabs\" \"I like it\""}
+{"k":"find","o":[],"t":"\"my editor is vim\""}
+{"k":"find","o":[],"t":"\u000b\u000b\"I prefer tabs\" x"}
+{"k":"find","o":[],"t":"\f\f\"I prefer tabs\" x"}
+{"k":"find","o":[],"t":"\u001c\u001c\"I prefer tabs\" x"}
+{"k":"find","o":[],"t":"\u001f\u001e\"I prefer tabs\" x"}
+{"k":"find","o":[["I prefer","\"I prefer tabs\" and I prefer spaces"]],"t":"\u000b\f\u001d\"I prefer tabs\" and I prefer spaces"}
+{"k":"find","o":[["The user prefers","The user prefers tabs"]],"t":"The user prefers tabs"}
+{"k":"find","o":[["the user always uses","the user always uses vim"]],"t":"the user always uses vim"}
+{"k":"find","o":[["THE USER IS","THE USER IS here"]],"t":"THE USER IS here"}
+{"k":"find","o":[["The User Hates","The User Hates it"]],"t":"The User Hates it"}
+{"k":"find","o":[["the user  never  works","the user  never  works late"]],"t":"the user  never  works late"}
+{"k":"find","o":[["the user has","the user has a dog"]],"t":"the user has a dog"}
+{"k":"find","o":[],"t":"the user had a dog"}
+{"k":"find","o":[],"t":"the users prefer tabs"}
+{"k":"find","o":[["the user typically\tlikes","the user typically\tlikes it"]],"t":"the user typically\tlikes it"}
+{"k":"find","o":[],"t":"theuser prefers tabs"}
+{"k":"find","o":[["The user's editor is","The user's editor is vim"]],"t":"The user's editor is vim"}
+{"k":"find","o":[],"t":"The user's favourite text editor of all is vim"}
+{"k":"find","o":[],"t":"The user's a b c d e is vim"}
+{"k":"find","o":[["the user's editor prefers","the user's editor prefers tabs"]],"t":"the user's editor prefers tabs"}
+{"k":"find","o":[["The user's  editor  runs","The user's  editor  runs fast"]],"t":"The user's  editor  runs fast"}
+{"k":"find","o":[["The user's is","The user's is"]],"t":"The user's is"}
+{"k":"find","o":[["James prefers","James prefers tabs"]],"t":"James prefers tabs"}
+{"k":"find","o":[["James always prefers","James always prefers tabs"]],"t":"James always prefers tabs"}
+{"k":"find","o":[["James PREFERS","James PREFERS tabs"]],"t":"James PREFERS tabs"}
+{"k":"find","o":[],"t":"james prefers tabs"}
+{"k":"find","o":[],"t":"JAMES prefers tabs"}
+{"k":"find","o":[],"t":"Allegedly hates dark mode"}
+{"k":"find","o":[],"t":"Holly likes dark mode"}
+{"k":"find","o":[["Ly likes","Ly likes dark mode"]],"t":"Ly likes dark mode"}
+{"k":"find","o":[],"t":"CI prefers it"}
+{"k":"find","o":[],"t":"GitHub prefers it"}
+{"k":"find","o":[["Black prefers","Black prefers double quotes"]],"t":"Black prefers double quotes"}
+{"k":"find","o":[],"t":"Postgres runs on 5433"}
+{"k":"find","o":[],"t":"Docker needs the daemon"}
+{"k":"find","o":[["James generally  dislikes","James generally  dislikes it"]],"t":"James generally  dislikes it"}
+{"k":"find","o":[],"t":"James seldom likes it"}
+{"k":"find","o":[["James loves","x-James loves it"]],"t":"x-James loves it"}
+{"k":"find","o":[],"t":"James_x loves it"}
+{"k":"find","o":[],"t":"James lovesx it"}
+{"k":"find","o":[["I like","The user prefers x and I like y"]],"t":"The user prefers x and I like y"}
+{"k":"find","o":[["James likes","James likes x and the user prefers y"]],"t":"James likes x and the user prefers y"}
+{"k":"find","o":[["James hates","The user said that James hates it"]],"t":"The user said that James hates it"}
+{"k":"find","o":[["I prefer","I prefer tabs and I like spaces."],["We use","We use both."],["The user is","The user is here"]],"t":"I prefer tabs and I like spaces. We use both.\nThe user is here"}
+{"k":"find","o":[["My editor is","My editor is vim."],["the user prefers","the user prefers tabs"]],"t":"Line one\nline two. My editor is vim.\n\n- the user prefers tabs"}
+{"k":"find","o":[["I prefer",{"cps":[55296,32,73,32,112,114,101,102,101,114,32,116,97,98,115]}]],"t_cps":[55296,32,73,32,112,114,101,102,101,114,32,116,97,98,115]}
+{"k":"find","o":[["I prefer",{"cps":[73,32,112,114,101,102,101,114,32,57343,46]}],["James likes",{"cps":[74,97,109,101,115,32,108,105,107,101,115,32,55296]}]],"t_cps":[73,32,112,114,101,102,101,114,32,57343,46,32,74,97,109,101,115,32,108,105,107,101,115,32,55296]}
+{"k":"find","o":[],"t_cps":[34,55296,32,73,32,112,114,101,102,101,114,34]}
+{"ack":false,"cat":"fact","hits":[],"k":"gate","r":"continue","scopes":["projects:demo"],"t":"A plain fact about the hook."}
+{"ack":false,"cat":"fact","hits":[["James prefers","James prefers tabs."]],"k":"gate","r":{"event":[["status","user_claim_warning"],["scopes",["projects:demo"]],["forced",false],["category","fact"],["claim_phrases",["James prefers"]]],"response":{"dict":[["status","user_claim_warning"],["markers",[{"dict":[["phrase","James prefers"],["sentence","James prefers tabs."]]}]],["hint","The body reads as a claim ABOUT THE USER but was filed as `fact`, which would store it as an established fact. Re-issue with category='user-inference' \u2014 it commits the same way, labelled as an inference about the user so it stays distinguishable and correctable. Pass acknowledge_user_claim=True when the subject is someone or something else (a teammate, a tool that 'prefers' a setting)."]]}},"scopes":["projects:demo"],"t":"James prefers tabs."}
+{"ack":false,"cat":"ambient","hits":[["James prefers","James prefers tabs."]],"k":"gate","r":{"event":[["status","user_claim_warning"],["scopes",["projects:demo"]],["forced",false],["category","ambient"],["claim_phrases",["James prefers"]]],"response":{"dict":[["status","user_claim_warning"],["markers",[{"dict":[["phrase","James prefers"],["sentence","James prefers tabs."]]}]],["hint","The body reads as a claim ABOUT THE USER but was filed as `ambient`, which would store it as an established fact. Re-issue with category='user-inference' \u2014 it commits the same way, labelled as an inference about the user so it stays distinguishable and correctable. Pass acknowledge_user_claim=True when the subject is someone or something else (a teammate, a tool that 'prefers' a setting)."]]}},"scopes":["projects:demo"],"t":"James prefers tabs."}
+{"ack":true,"cat":"fact","hits":[["James prefers","James prefers tabs."]],"k":"gate","r":"continue","scopes":["projects:demo"],"t":"James prefers tabs."}
+{"ack":false,"cat":"user-inference","hits":[["pre","pre"]],"k":"gate","r":"continue","scopes":["projects:demo"],"t":"James prefers tabs."}
+{"ack":true,"cat":"user-inference","hits":[["pre","pre"]],"k":"gate","r":"continue","scopes":["projects:demo"],"t":"James prefers tabs."}
+{"ack":false,"cat":"user-inference","hits":[["pre","pre"]],"k":"gate","r":"continue","scopes":["projects:demo"],"t":"A plain fact."}
+{"ack":false,"cat":"fact","hits":[],"k":"gate","r":"continue","scopes":["projects:demo"],"t":""}
+{"ack":true,"cat":"ambient","hits":[],"k":"gate","r":"continue","scopes":[],"t":"A plain fact."}
+{"ack":false,"cat":"fact","hits":[["I prefer","I prefer tabs."],["The user's editor is","The user's editor is vim."],["we use","we use Rust"]],"k":"gate","r":{"event":[["status","user_claim_warning"],["scopes",["projects:demo","global","projects:demo"]],["forced",false],["category","fact"],["claim_phrases",["I prefer","The user's editor is","we use"]]],"response":{"dict":[["status","user_claim_warning"],["markers",[{"dict":[["phrase","I prefer"],["sentence","I prefer tabs."]]},{"dict":[["phrase","The user's editor is"],["sentence","The user's editor is vim."]]},{"dict":[["phrase","we use"],["sentence","we use Rust"]]}]],["hint","The body reads as a claim ABOUT THE USER but was filed as `fact`, which would store it as an established fact. Re-issue with category='user-inference' \u2014 it commits the same way, labelled as an inference about the user so it stays distinguishable and correctable. Pass acknowledge_user_claim=True when the subject is someone or something else (a teammate, a tool that 'prefers' a setting)."]]}},"scopes":["projects:demo","global","projects:demo"],"t":"I prefer tabs. The user\u2019s editor is vim.\n- we use Rust"}
+{"ack":false,"cat":"fact","hits":[],"k":"gate","r":"continue","scopes":["global"],"t":"\"I prefer tabs\" said the owner."}
+{"ack":false,"cat":"fact","hits":[["The user prefers","\"The user prefers tabs\" said nobody."]],"k":"gate","r":{"event":[["status","user_claim_warning"],["scopes",[]],["forced",false],["category","fact"],["claim_phrases",["The user prefers"]]],"response":{"dict":[["status","user_claim_warning"],["markers",[{"dict":[["phrase","The user prefers"],["sentence","\"The user prefers tabs\" said nobody."]]}]],["hint","The body reads as a claim ABOUT THE USER but was filed as `fact`, which would store it as an established fact. Re-issue with category='user-inference' \u2014 it commits the same way, labelled as an inference about the user so it stays distinguishable and correctable. Pass acknowledge_user_claim=True when the subject is someone or something else (a teammate, a tool that 'prefers' a setting)."]]}},"scopes":[],"t":"\"The user prefers tabs\" said nobody."}
+{"ack":false,"cat":"ambient","hits":[["I'm using",{"cps":[73,39,109,32,117,115,105,110,103,32,122,115,104,32,55296]}]],"k":"gate","r":{"event":[["status","user_claim_warning"],["scopes",[{"cps":[112,114,111,106,101,99,116,115,58,57343]}]],["forced",false],["category","ambient"],["claim_phrases",["I'm using"]]],"response":{"dict":[["status","user_claim_warning"],["markers",[{"dict":[["phrase","I'm using"],["sentence",{"cps":[73,39,109,32,117,115,105,110,103,32,122,115,104,32,55296]}]]}]],["hint","The body reads as a claim ABOUT THE USER but was filed as `ambient`, which would store it as an established fact. Re-issue with category='user-inference' \u2014 it commits the same way, labelled as an inference about the user so it stays distinguishable and correctable. Pass acknowledge_user_claim=True when the subject is someone or something else (a teammate, a tool that 'prefers' a setting)."]]}},"scopes":[{"cps":[112,114,111,106,101,99,116,115,58,57343]}],"t_cps":[73,8217,109,32,117,115,105,110,103,32,122,115,104,32,55296]}
+{"head":"","k":"rep","n":27,"o":[["I prefer","I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer"]],"tail":"","unit":"I prefer "}
+{"head":"","k":"rep","n":222,"o":[["I prefer","I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer I prefer"]],"tail":"","unit":"I prefer "}
+{"head":"","k":"rep","n":19,"o":[],"tail":"","unit":"\"I prefer x\" "}
+{"head":"","k":"rep","n":153,"o":[],"tail":"","unit":"\"I prefer x\" "}
+{"head":"my ","k":"rep","n":125,"o":[],"tail":"is","unit":"a "}
+{"head":"my ","k":"rep","n":1000,"o":[],"tail":"is","unit":"a "}
+{"head":"the user's ","k":"rep","n":125,"o":[],"tail":" is","unit":"a "}
+{"head":"the user's ","k":"rep","n":1000,"o":[],"tail":" is","unit":"a "}
+{"head":"","k":"rep","n":31,"o":[["James prefers","James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James prefers"]],"tail":"prefers","unit":"James "}
+{"head":"","k":"rep","n":250,"o":[["James prefers","James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James James prefers"]],"tail":"prefers","unit":"James "}
+{"head":"","k":"rep","n":50,"o":[["I prefer","e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. I prefer"]],"tail":"I prefer","unit":"e.g. "}
+{"head":"","k":"rep","n":400,"o":[["I prefer","e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. e.g. I prefer"]],"tail":"I prefer","unit":"e.g. "}
+{"head":"","k":"rep","n":250,"o":[],"tail":"","unit":"\n"}
+{"head":"","k":"rep","n":2000,"o":[],"tail":"","unit":"\n"}
+{"head":"x","k":"rep","n":250,"o":[],"tail":"x","unit":"\n"}
+{"head":"x","k":"rep","n":2000,"o":[],"tail":"x","unit":"\n"}
+{"head":"","k":"rep","n":125,"o":[],"tail":"","unit":". "}
+{"head":"","k":"rep","n":1000,"o":[],"tail":"","unit":". "}
+{"head":"","k":"rep","n":125,"o":[["my x is","my x is y"]],"tail":"my x is y","unit":"- "}
+{"head":"","k":"rep","n":1000,"o":[["my x is","my x is y"]],"tail":"my x is y","unit":"- "}
+{"head":"","k":"rep","n":83,"o":[["my x is","my x is y"]],"tail":"my x is y","unit":"1. "}
+{"head":"","k":"rep","n":666,"o":[["my x is","my x is y"]],"tail":"my x is y","unit":"1. "}
+{"head":"","k":"rep","n":250,"o":[],"tail":"","unit":"\""}
+{"head":"","k":"rep","n":2000,"o":[],"tail":"","unit":"\""}
+{"head":"","k":"rep","n":125,"o":[],"tail":"","unit":"x\n"}
+{"head":"","k":"rep","n":1000,"o":[],"tail":"","unit":"x\n"}
+{"bodies":2013,"count":5000,"hits":2533,"k":"sweep","most":14,"seed":20261203,"seps":[" "," "," "," ",". ","\n","\n\n",", ","! ",":\n"],"sha":"43d0624e3be78605709e32e11757330007a58da95d3666009a15eb5471674b33","words":["I","i","we","We","my","My","our","the","The","user","user's","user\u2019s","James","Holly","CI","prefer","prefers","like","likes","love","hate","avoid","always","never","usually","use","uses","want","need","you","is","are","was","runs","lives","has","works","using","I'm","I\u2019m","We're","been","have","editor","tabs","vim","x","e.g.","i.e.","-","*","\u2022",">","1.","12)","\"","\u201c","\u201d","\u2018","\u2019","\u2014","I prefer","I want you","we use","the user","the user's editor","James always prefers","my editor is","I\u2019ve been using"]}

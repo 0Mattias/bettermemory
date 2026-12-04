@@ -290,6 +290,7 @@ from . import (
     gen_recall_state,
     gen_ulid,
     gen_durability,
+    gen_user_claims,
     gen_unicode,
     gen_unicode_xid,
     gen_unicode_names,
@@ -699,6 +700,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "durability_markers_unicode": gen_durability.generate_markers_unicode,
     "durability_capture": gen_durability.generate_capture,
     "durability_capture_unicode": gen_durability.generate_capture_unicode,
+    "user_claims": gen_user_claims.generate,
+    "user_claims_unicode": gen_user_claims.generate_unicode,
     "verify_status": gen_verify_status.generate,
     "response_write": gen_response_write.generate,
     "response_write_posix": gen_response_write.generate_posix,
@@ -966,6 +969,9 @@ UNICODE_GATED = frozenset(
         # IGNORECASE folding, `\b`, `\w`, `\s` and `\d` past ASCII in the
         # capture rules (`gen_durability`).
         "durability_capture_unicode",
+        # IGNORECASE folding, `\b`, `\w`, `\s`, `\d` and `str.strip` past
+        # ASCII in the user-claim patterns (`gen_user_claims`).
+        "user_claims_unicode",
         "fold",
         "fold_python",
         "store_create",

@@ -390,6 +390,9 @@
 //!   engine, the anchored `the new` and `find_transient_markers`), and its
 //!   third, the capture rules (`CaptureRuleHit`, `find_capture_rule_hits`
 //!   and their patterns on the engine);
+//! - [`user_claims`]: the user-claim detector of `handlers/write_gates.py`
+//!   (`_find_user_claims` with its sentence, list and claim patterns on
+//!   the engine) and `UserClaimGate`'s decision, refusal and event fields;
 //! - [`gitconfig`]: the text of a git config file as the reference reads it;
 //! - [`git_read_budget`] and [`git_calls`]: the shared deadline of a
 //!   call's history reads (`git_read_budget.py` whole), and `_git.py`'s
@@ -750,6 +753,7 @@ pub mod transcript;
 pub mod unicode;
 pub mod use_reads;
 pub mod use_tokens;
+pub mod user_claims;
 pub mod verdict;
 pub mod verdict_signals;
 pub mod verify;

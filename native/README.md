@@ -176,6 +176,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `store::restore_lock` | the reader's side (`reading`) and the writing open's admission: `_take`, `_file_key`, `_Target`, `_read_marker`, `read_marker`, `describe`, `RestoreLockedError` (running, unfinished and replaced wordings), `restore_state`, `_identity`, `_refuse_restored`, `_RecordCheck`, `_record_admission`, `admit`; on Windows `_open_store_handle`, `_behind_handle` (compiled there, untested); a restore's hold: `_HELD`, `_this_thread_holds`, `RestoreLock` (`mark`, `release`), `held_here`, `acquire`, `probe`, `_holder`, `unlock`, `state_finding` | `store_restore_lock.json`, `store_restore_lock_hold.json`, `store_restore_lock_hold_python.json`, `store_restore_lock_python.json` (POSIX only) |
 | `store::returned` | `store_returned.py`'s backfill half on the writable store: `missing_links`, `returned_rows`, `backfill`, `ensure_backfilled` (`has_key` given, its log lines returned); `Store._put_relinked` as `store::writers::put_relinked`; the `returned_put` row a backfill appends (`Transaction::mutate_returned_put`) | `store_returned.jsonl`, `store_returned_posix.jsonl` (POSIX only) |
 | `durability` | unit 1 of `durability.py`: `canonical_marker`, `quoted_spans`, `in_quoted_span`, `TransientMatch`, `_snippet_around`, `_at_sentence_start`, `_is_titlecase_name` with `str.istitle`, `sentence_around`. Unit 2 (`durability::markers`): `TRANSIENT_PHRASE_MARKERS`, `_TITLECASE_SKIP_MARKERS`, `_AS_OF_DATE_RE`, `_IN_FLIGHT_WORK_OBJECT`, `_PATTERN_OVERRIDES` and `_PHRASE_REGEXES` (on the engine), `_anchored_new_reference`, `find_transient_markers`. Unit 3 (`durability::capture`): `CaptureRuleHit` with `to_dict`, the capture patterns and word lists (`_SAYING_VERBS` to `_SUITE_WORD_RE`, on the engine), `_first_unquoted`, `_unanchored_test_total`, `find_capture_rule_hits` | `durability.jsonl`, `durability_unicode.jsonl`, `durability_markers.jsonl`, `durability_markers_unicode.jsonl`, `durability_capture.jsonl`, `durability_capture_unicode.jsonl` |
+| `user_claims` | unit userclaims of `handlers/write_gates.py`: `_SENTENCE_SPLIT_RE`, `_HARD_WRAP_RE`, `_LIST_PREFIX_RE`, `_PREFERENCE_RE`, `_USER_CLAIM_RE` (on the engine), `_SMART_APOSTROPHES` (`translate_apostrophes`), `_sentence_spans`, `_first_unquoted` (`first_unquoted_preference`), `_find_user_claims`, `UserClaimGate.evaluate` (`user_claim_gate`, with the hint) | `user_claims.jsonl`, `user_claims_unicode.jsonl` |
 
 Two tokenizer fingerprints are available: `python_tokenizer_fingerprint()`
 is the reference's digest (the one the golden header pins), and
@@ -1149,13 +1150,13 @@ bdb2e35a:
 
 | function | lines | needs from the machine | status |
 | --- | --- | --- | --- |
-| `_SENTENCE_SPLIT_RE`, `_HARD_WRAP_RE`, `_LIST_PREFIX_RE`, `_SMART_APOSTROPHES`, `_PREFERENCE_RE` | 50-73 | nothing | the userclaims unit |
+| `_SENTENCE_SPLIT_RE`, `_HARD_WRAP_RE`, `_LIST_PREFIX_RE`, `_SMART_APOSTROPHES`, `_PREFERENCE_RE` | 46-70 | nothing | built (userclaims, `user_claims`) |
 | `GateContext`, `Continue`, `Reject`, `GateResult`, `WriteGate` | 76-153 | nothing | built (h_write_gates-1a) |
 | `CredentialGate` | 156-207 | nothing | built (h_write_gates-1a) |
 | `_CONTROL_TOKEN_HINT`, `ControlTokenGate` | 210-253 | nothing | built (h_write_gates-1a) |
 | `TransientGate` | 256-318 | nothing | built (h_write_gates-1a) |
-| `_USER_CLAIM_RE`, `UserClaimHit`, `_sentence_spans`, `_first_unquoted`, `_find_user_claims` | 321-433 | nothing | the userclaims unit (`UserClaimHit` is held here, for the context) |
-| `UserClaimGate` | 436-495 | nothing | h_write_gates-2 |
+| `_USER_CLAIM_RE`, `UserClaimHit`, `_sentence_spans`, `_first_unquoted`, `_find_user_claims` | 321-433 | nothing | built (userclaims, `user_claims`; `UserClaimHit` is held in `write_gates`, for the context) |
+| `UserClaimGate` | 436-495 | nothing | decision, refusal and event built (userclaims, `user_claim_gate`); its place in the chain h_write_gates-2 |
 | `ScopeMismatchGate` | 498-540 | the store, the home, the probe | built (h_write_gates-1a, POSIX) |
 | `DedupActiveGate`, `DedupTombstoneGate` | 543-623 | the store's digest | h_write_gates-2 |
 | `CaptureRulesGate`, `PreviouslyUndoneGate` | 626-697 | the store, the capture batch | h_write_gates-2 |
@@ -1288,6 +1289,111 @@ mismatch over held hits, an acknowledged write with no mismatch
 keeping the held hits, and an unknown home raising out of the store's
 read; each row also pins the store's calls and the paths probed. Its
 forms are ones `scope_match_detect_posix.jsonl` pins, so it is POSIX only.
+
+### Unit userclaims, built (`user_claims`)
+
+In `src/user_claims.rs`: the user-claim detector and `UserClaimGate`'s
+decision, refusal and event fields (reference lines 47-67 and 321-495 at
+bdb2e35a). It imports `UserClaimHit` and `Reject` from `write_gates` and
+defines neither again. Text is code points.
+
+**Outputs and their tiers.**
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| the refusal's `markers` (each hit's `phrase` and `sentence`) and `hint` | `memory_write`'s `user_claim_warning` answer to the model | T2 |
+| the refusal's event fields `status`, `scopes`, `forced` (False), `category`, `claim_phrases`, in that order | the `write` event row of the signed log | T1 |
+| the hits stored on the context (`user_claim_hits`) | the commit row's acknowledged phrases (`write.py`) | T1 |
+| `_sentence_spans`, the quotation test, the pass or the refusal | the gate chain's next step | T3 |
+
+- `PATTERNS`: the five patterns by their inventory ids, each the
+  reference's text and flags (`SENTENCE_SPLIT_RE`, `HARD_WRAP_RE`,
+  `LIST_PREFIX_RE`, `PREFERENCE_RE` under IGNORECASE, `USER_CLAIM_RE`
+  with its scoped `(?i:)` groups), compiled once on first use.
+- `translate_apostrophes`: `_SMART_APOSTROPHES`, U+2018 and U+2019 to
+  `'`, one code point for one.
+- `sentence_spans`: `_sentence_spans`, the gaps between
+  `_SENTENCE_SPLIT_RE.finditer` matches as half-open offsets.
+- `first_unquoted_preference`: `_first_unquoted` as the reference applies
+  it, to `_PREFERENCE_RE` only: the first `finditer` match not wholly
+  inside a quoted span, tested at the sentence's offset in the text.
+- `find_user_claims`: `_find_user_claims`. The body is translated, then
+  `_HARD_WRAP_RE.sub(" ", ...)`; both keep its length, so the quoted spans
+  (`durability::quoted_spans`) measured on that text index the content.
+  Per sentence: the lead is the `lstrip` of the raw segment, plus what
+  `_LIST_PREFIX_RE.sub("", ...)` cut from the stripped segment, plus the
+  `lstrip` of what remains (reference lines 419-424); an empty sentence is
+  skipped; the first unquoted `_PREFERENCE_RE` match is taken, else the
+  first `_USER_CLAIM_RE` `search` match, quoted or not. A hit's `phrase`
+  is group 0 and its `sentence` the stripped sentence, both from the
+  normalised text (a curly apostrophe reads back straight).
+- `user_claim_gate`: `UserClaimGate.evaluate` over the category
+  (`records::Category`), the body, `payload["scopes"]` as a `PyValue`
+  carried into the event as it is, and `acknowledge_user_claim`. It
+  answers `UserClaimVerdict`: `hits` None for `user-inference`, which
+  passes before the detector and leaves the context's list as it was,
+  else the hits the context stores; `reject` only when there are hits and
+  the flag is not set. `user_claim_hint` is the hint's f-string,
+  verbatim (`USER_CLAIM_HINT` holds the text around the category's value).
+- `UserClaimError` (`Pattern`, `Call`, `Replace`): a pattern the engine
+  does not build or a call that answers no value. None is reachable from
+  the reference's patterns; each is a fault of the port, never a panic.
+
+**Decisions.**
+
+- The gate is a free function, not a `WriteGate` implementation: the
+  chain's order and `GateBundle` are h_write_gates-2's, which wraps it.
+  `hits` is an `Option` so the wrapper can keep the reference's
+  behaviour of leaving `gc.user_claim_hits` untouched on `user-inference`.
+- The quotation test is a binary search over the spans, which
+  `quoted_spans` gives in text order and disjoint: the last span opening
+  at or before the match's start is the only one that can hold it, so it
+  answers as `in_quoted_span`'s scan (pinned against it over every offset
+  in `user_claims_kills`) and keeps a body of many quoted claims linear.
+- `str.strip` is `unicode::py_strip`; `str.lstrip` is written here over
+  `unicode::is_space`.
+
+**Patterns.** All five are on the engine (decision rule 1; rule 4 names
+`_PREFERENCE_RE` and `_USER_CLAIM_RE` as never written by hand), built
+from the reference's text and flags and called as the reference calls
+them: `_SENTENCE_SPLIT_RE.finditer`, `_HARD_WRAP_RE.sub` and
+`_LIST_PREFIX_RE.sub` with a literal, `_PREFERENCE_RE.finditer`,
+`_USER_CLAIM_RE.search`. Each is in the engine's inventory
+(`pyre_inventory.jsonl`, and `pyre_unicode.jsonl` for the three that read
+past ASCII), and `user_claims.jsonl` pins each text and flags by its
+inventory id; the golden test builds each.
+
+**Windows.** Nothing here reads a path or the machine; the answers are
+the same on every system.
+
+No difference from the reference is stated (ENG-408, D1 item 6: ported as
+is).
+
+#### Tests
+
+| test | golden file | class |
+| --- | --- | --- |
+| `golden_user_claims`: `user_claims_every_case`, `the_event_keys_are_in_the_reference_s_order` | `user_claims.jsonl` | i |
+| `golden_user_claims`: `user_claims_unicode_every_case` | `user_claims_unicode.jsonl` | ii (Unicode) |
+| `user_claims_kills` (9) | none | i |
+| `user_claims_robustness` (4) | none | i |
+
+`gen_user_claims.py` writes `user_claims.jsonl` (ungated): the five
+patterns' texts and flags; `_sentence_spans` over the split's exceptions;
+`_find_user_claims` over every branch of both patterns, the list and quote
+markers, the hard wrap, quotations straight and curly (exempting the
+first-person leg only, a quotation the split cuts through, one joined by
+the hard wrap), case where the claim pattern holds it, several sentences
+and lone surrogates; `UserClaimGate.evaluate` for each category with and
+without the flag, an empty body, repeated scopes, over a context whose
+list is set first, so a row shows whether the gate replaced it, the
+event's pairs in order; hostile bodies at 250 and 2,000 characters; and a
+digest over 5,000 seeded bodies. `user_claims_unicode.jsonl` (gated on the
+Unicode data) holds case folding (`İ`, `ı`, `ſ`, the Kelvin sign),
+`\b`, `\w`, `\s`, `\d` and `str.strip` past ASCII, and a digest over 2,000
+seeded bodies. The ungated file's texts are ASCII, U+2014, U+2018,
+U+2019, U+201C, U+201D, U+2022 and lone surrogates; no answer follows the
+Python release or the platform.
 
 ## Body candidates of path drift (`path_drift_steps.py`)
 
@@ -36597,8 +36703,11 @@ What the reference has and this build does not, by area:
 - The write gates past the scope mismatch gate (`credentials.py` and
   `durability.py` are built whole, and `write_gates.py`'s `GateContext`,
   `Reject`, `WriteGate`, `GateDeps`, `CredentialGate`, `ControlTokenGate`,
-  `TransientGate` and `ScopeMismatchGate` are built): the user-claim,
-  dedup, capture-rules and previously-undone gates, `_WRITE_GATES`,
+  `TransientGate` and `ScopeMismatchGate` are built, and so are the
+  user-claim detector with its patterns and `UserClaimGate`'s decision,
+  refusal and event fields): `UserClaimGate`'s `WriteGate` impl and its
+  place in the chain, the dedup, capture-rules and previously-undone
+  gates, `_WRITE_GATES`,
   `GateBundle` and `apply_write_gates`, and the store-backed review chain
   and related-set construction. The review
   tables, answer validation and decision policy are built. The dedup's
