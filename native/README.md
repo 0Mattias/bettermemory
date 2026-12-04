@@ -27,6 +27,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `health_summary` | `health_summary.py` whole: `section_names`, `health_summary` (with `_empty`, `_attention`), `health_section`, `SUMMARY_IDS`, `HEADLINE_KEYS` | `health_summary.jsonl` |
 | `health_model` | units health_model-1 and health_model-2 of `health_model.py`: `_ENDORSEMENT_GRACE_DAYS`, `_freshest_touch_ts`, `_has_unresolved_contradiction`, `_is_dead_weight`, `is_hook_telemetry_event`, `applied_tier`, `endorsement_tier`, `TelemetryCoverage`, `_HOOKLESS_REASON`, `MemoryStats`, `MarkerStats`, `ScopeHealth`, `ActorSlice` (each `to_dict`), `explicit_ratio`, `_iso`; `round(x, 3)` through `search::num::round_digits`; unit 2 (`health_model::debt`): `ActorSlices`, `VerificationDebt`, `CommitDriftRow`, `CommitDriftDebt`, `CrossRepoDriftGroup`, `CrossRepoDrift`, `ColdEndorsementMemories`, `SilentMissStats`, `RecentSilentMiss` (each `to_dict`), `clamp_ratio_threshold`, `weakly_endorsed`, `_is_weakly_endorsed`, `unread_fields`, `_unread_dict` and the six caps; unit 3 (`health_model::report`): `Recommendation`, `ProvenanceRow`, `ProvenanceDebt`, `HealthReport` (each `to_dict`), `EpisodeVolume.to_dict` (`episode_volume_dict`), `RECOMMENDATION_KINDS` and the three caps | `health_model.jsonl`, `health_model_debt.jsonl`, `health_model_report.jsonl` |
 | `health_recommend` | `health_recommend.py` whole (unit health_recommend-1): `_recommend_from_buckets`, `_recommend_from_drift_and_scopes`, `_UNREAD_REMEDIES`, `_recommend_unread`, `_compute_recommendations` over `health_model`'s `HealthReport`; a total past `i64` declined (`NotPorted`) | `health_recommend.jsonl` |
+| `health_render` | `health_render.py` whole (unit health_render-1): `_scopes`, `_header_lines`, `_bucket_lines`, `_marker_and_scope_lines`, `_actor_lines`, `_verification_debt_lines`, `_silent_miss_lines`, `_drift_lines`, `render_text`, `render_json` over `health_model`'s `HealthReport` | `health_render.jsonl` |
 | `eval_model` | unit eval_model-1 of `eval_model.py`: `DEFAULT_SINCE_SPEC`, `DEFAULT_ENDORSEMENT_MIN_RETRIEVALS`, `DEFAULT_SILENT_MISS_LIMIT`, `_WILSON_Z`, `_SINCE_PATTERN` (on the engine), `_SINCE_UNIT_TO_SECONDS`, `_EARLIEST_START`, `EARLIER_RULES`, `RateCI` (`from_counts`, `to_dict`), `_wilson_interval`, `ColdEndorsementMemoriesRow` (`endorsement_ratio`, `to_dict`), `SilentMissCandidate`, `parse_since`, `parse_timestamp_utc`, `parse_window_bound` (`now` an argument), `resolve_window`, `_show_in_window`, `_canonical_top_hit_id`, `_silent_miss_from_event`; unit 2 (`eval_model::rules`): `ThresholdRule`, the rules v1 to v4 and w1, w2, `THRESHOLD_RULES`, `WIDENING_RULES`, `ThresholdSweepRow`, `_ReplayableAudits`, `_collect_replayable_audits`, `_probe_query_display`, `WideningFlaggedTurn`, `WideningMemoryRollup`, `WideningRuleDetail` (each `to_dict`); `_package_version` is the caller's argument; unit 1b (`eval_model::split`): `_with_rule_split` (`with_rule_split`), `surface_rule_split` with its `group_of` and `membership_delta` (`MembershipDelta`); unit 3 (`eval_model::tools`): `_TOOL_EVENT_KIND_TO_TOOL` (with `tool_of_kind`), `TOOLS_WITHOUT_TELEMETRY`, `_KNOWN_SIDE_EFFECT_KINDS`, `_IN_SESSION_SIDE_EFFECT_KINDS` (each with its membership test), `ToolUsageRow` (`to_dict`) | `eval_model.jsonl`, `eval_model_python.jsonl`, `eval_model_rules.jsonl`, `eval_model_split.jsonl`, `eval_model_tools.jsonl` |
 | `eval` | unit 1 of `eval.py`: `EvalReport` (the reference's fields and defaults, `NO_RATE`) and its `to_dict`; unit eval-1: `compute_eval` (`EvalOptions`), `_eval_report` (`eval_report`, with `whole_seconds`); unit eval-2a (`eval::sweep`): `ThresholdSweepReport` (`to_dict`), `_buffer_sweep_misses` (`SweepBuffer`, `SweepMiss`), `_resolve_sweep_buffer`, `_sweep_rows`, `compute_threshold_sweep`; unit eval-3 (`eval::usage`): `ADMIN_RECORDED_EVENT_KINDS` (`admin_recorded_event_kinds`), `ADMIN_RECORDED_ATTRIBUTION_PREFIX`, `is_admin_recorded_event`, `ToolUsageReport` (`to_dict`), `compute_tool_usage` (`tool_counters`, `usage_rows`), `ReportDocument`, `compute_report` (`ReportOptions`) | `eval_render.jsonl`, `eval_render_unicode.jsonl`, `eval.jsonl`, `eval_unicode.jsonl`, `eval_usage.jsonl` |
 | `eval_render` | unit eval_render-1 of `eval_render.py` (lines 49-384): `render_text`, `_text`, `_review_text_lines`, `_rate_from_dict`, `_SURFACE_RATES`, `_surface_text_lines`, `_rule_split_text_lines`, `_format_rate`, `_bar`, `_truncate`, `_humanize_seconds`, `_short_ts` | `eval_render.jsonl`, `eval_render_unicode.jsonl` |
@@ -6323,6 +6324,151 @@ distinct ids: 186 ms for 5,000 distinct ids in each of three buckets,
 a loaded machine), and 49 ms for 100,000 repeats of one id. The port
 compares each id with at most the ten it keeps, and its causes cost a
 `BTreeMap` insertion each.
+
+## Health's renderers (`health_render.py`)
+
+`health_render.py` (416 lines) writes a finished `HealthReport` as the
+plain text `bettermemory health` prints (`render_text`; `cli/health_cmd.py`
+88-132 appends the membership section after it) and as indented JSON
+(`render_json`, which no command or tool calls: `health` re-exports it,
+and the CLI's `--json` writes `report.to_dict()` itself). It reads only the
+report (`health_model`, built) and `history.printable` (`printable`,
+built). Nothing in it asks the machine. The module is one unit,
+health_render-1, built whole: `src/health_render.rs`, 598 lines of Rust
+outside tests (the brief's estimate was about 400; the bound of 600 is
+met).
+
+| function | reference lines | needs | status |
+| --- | --- | --- | --- |
+| `_scopes` (`scopes`) | 31-33 | nothing | built |
+| `_header_lines` (`header_lines`) | 36-65 | nothing | built |
+| `_bucket_lines` (`bucket_lines`) | 68-129 | nothing | built |
+| `_marker_and_scope_lines` (`marker_and_scope_lines`) | 132-163 | nothing | built |
+| `_actor_lines` (`actor_lines`) | 166-195 | nothing | built |
+| `_verification_debt_lines` (`verification_debt_lines`) | 198-239 | nothing | built |
+| `_silent_miss_lines` (`silent_miss_lines`) | 242-280 | nothing | built |
+| `_drift_lines` (`commit_drift_lines`, `cross_repo_lines`) | 283-353 | nothing | built |
+| `render_text` (with `cold_endorsement_lines`) | 356-412 | nothing | built |
+| `render_json` | 415-416 | nothing | built |
+
+Its outputs and their tiers: `render_text` is T3, the command-line output
+of `bettermemory health`, outside `cli_surface.json` (which pins only the
+help); `render_json` is T3, with no caller in the CLI or a tool. No value
+is stored or signed (no T1 value) and no text reaches the model
+(`memory_health` answers `to_dict` through its handler, not this): no T2
+text.
+
+What it reproduces, and why:
+
+- Every literal byte of the reference's f-strings: the em dashes
+  (U+2014), the backticks, `>=`, the `=` rule of seventy, the plurals
+  (`session` for exactly one, `memory` for exactly one distinct memory,
+  so `-1` and `0` take the plural), the `(none)` lines, and a final line
+  break after the last line.
+- The left-aligned fields (`:<24` marker, `:<28` scope, `:<20` actor,
+  `:<3`, `:<5`, `:<6` counts) pad with spaces to a count of code points
+  of the text after `printable` (an escape such as `\x1b` counts four), as
+  Rust's `{:<n}` pads by `char`; a field wider than its width is written
+  whole. `{vol.bytes:,}` groups by three after the sign (`-1,234,567`, the
+  `i64` minimum included).
+- The two rates: `round(m.override_rate * 100, 1)` over `MarkerStats::
+  override_rate` as built, and `round(sm.miss_total / sm.audited_total *
+  100, 1)`, the division one correctly rounded int-by-int division
+  (`search::num::int_true_div`) and never two conversions to double, which
+  differ past 2**53 (`2**53 + 1` misses of 3 audits print
+  `3.002399751580331e+17`, two doubles `3.00239975158033e+17`); then
+  `round_digits` (half to even on the exact double: 1/16 prints `6.2`) and
+  `float_repr::repr` (`-0.0` for a tiny negative share). A marker's rate
+  is never NaN or infinite: it divides two ints and is 0.0 for a total
+  that is not positive.
+- The caps: dead weight and cold memories print their first twenty rows
+  and `... and N more` past twenty; verification debt, cold endorsements,
+  commit drift and each cross-repo group print every row they hold and
+  `... and N more` where their total passes the rows (taken in `i128`).
+  Heavily used and contradicted print every row.
+- Python's truthiness where the reference writes a bare `if` or `or`:
+  episode prunable sessions, orphan events, a debt's or a group's unread
+  and drifted counts and the unanchorable count print when nonzero,
+  negative included; `cd.current_repo or '?'` and `sl.client or ''` read
+  an empty text as missing; `_iso(x) or '?'` and `or 'unknown'` read only
+  None (`_iso` of a datetime is never empty); a skipped entry's
+  `last_checked_at` reads `events::truthy` (`""`, `0`, `0.0`, `[]` and
+  None print `unknown`). The NOT MEASURED line prints only for an empty
+  dead-weight list under a coverage that suppresses it, and writes
+  `None` for a missing reason.
+- `sorted(sl.models)` and `sorted(sl.principals)` in code point order (a
+  `Vec<u32>` order, so U+FFFF before U+1F600, not UTF-16's order).
+- The skipped entries of the cross-repo drift are free values: an entry
+  that is not a dict is TypeError; `repo`, `worktree_root` and `reason` are
+  subscripts, read in that order, each through `str()`
+  (`pyvalue::py_str_limited`: a list or dict by its `repr`, an int past
+  CPython's 4,300 digits ValueError, a value nested past the reference's
+  recursion limit RecursionError) and `printable`, a missing one KeyError
+  at the point the reference meets it; `last_checked_at` is read through
+  `.get`.
+- `printable`: every store- or log-sourced text where the reference
+  calls it. The reference's final pass over every line changes only the
+  two fields it does not escape itself (the coverage's reason and the
+  unread causes), because `printable` maps each code point on its own and
+  leaves its own output unchanged; those two are escaped where they are
+  written, which gives the same text.
+- `render_json` is `json::dumps` of `HealthReport::to_dict` with
+  `indent=2` and `json.dumps`'s separators under an indent (`","` between
+  items, `": "` after a key), and a final line break. Its errors are
+  `to_dict`'s TypeError and `json.dumps`'s (a datetime among the skipped
+  values is TypeError).
+- Errors are typed: `HealthRenderError::KeyError`, `Py(PyError)` and
+  `Model(HealthModelError)`, each with the class name.
+- No regular expression is involved.
+
+This unit states no difference from the reference.
+
+Fixtures and tests: `tests/contract/gen_health_render.py` writes
+`health_render.jsonl` (not gated: the escaped characters are C0, C1, DEL,
+U+2028, U+2029, a lone surrogate and Cf characters every Unicode release
+since 4.0 holds, U+00AD, U+200B and U+FEFF; `str()` of a skipped value
+spells ASCII and stable letters only; the one int past the digit limit
+raises ValueError under 3.11 to 3.14 alike; 90 KB). It imports
+`gen_health_model`'s `_report_in`, `_report`, `_Draw` and `draw_report`.
+Its 84 hand cases (an empty report, each section at zero, one, twenty and
+twenty-one rows, episode volume with and without prunable sessions and at
+one session, the coverage suppressing dead weight with a reason, none, an
+escaped and an empty one, marker rates of 0, 1/3, 1, negative, tiny and
+huge counts, widths overflowing, actors with and without models and
+principals, verification debt and cold endorsements capped and with rows
+past their totals, silent misses with no audits, no misses and misses,
+past 2**53 and at the ends of `i64`, commit drift with unread causes and
+none, cross-repo groups clean, drifted and unread, and skipped entries
+holding non-str values or missing a key or not dicts) are packed into 23
+reports (`_merged`: a case joins the first report whose sections it does
+not touch; the empty report and each raising case stand alone), each row
+with the whole of `render_text` and the SHA-256 of `render_json` (the
+first two with its whole text). A sweep row pins 2,000 reports drawn by
+`draw_report` (each even draw's skipped entries given their repo as
+`worktree_root`) by the SHA-256 of their texts and of their JSON.
+`golden_health_render.rs` checks every row and the sweep, building each
+report through `tests/common/health_report.rs`, where the report readers
+of `golden_health_model_report.rs` moved (`report_of` and the readers it
+calls). `health_render_kills.rs` holds the cases a plausible wrong port
+fails (padding by UTF-8 bytes, the cap read as more than twenty, no
+separator on a negative count, round half up, the miss rate divided as
+two doubles, the final escape skipped, `(none)` for a bucket with rows,
+NOT MEASURED without suppression, models unsorted or by UTF-16, `or` read
+as `is None`, a bare `if` read as `> 0`, the skipped keys out of order,
+the JSON separated by `", "`); `health_render_robustness.rs` takes
+100,000 rows in every bucket, summaries of a million escaped code points,
+every count at both ends of `i64`, a skipped value nested 100,000 deep,
+claims linear cost from 3,000 to 30,000 rows per bucket through
+`tests/timing`, for the text and the JSON, and claims that the JSON of
+three million `\u001b` escapes takes at most twice the time of the same
+output in plain letters (`json::dumps` writes each escape in place).
+
+Known costs: the reference takes 7.6 s of processor time for
+`render_text` and 5.0 s for `render_json` over 100,000 rows in every
+bucket, 1.9 s and 1.2 s over 30,000 (CPython 3.13.13, best of three on a
+loaded machine). Over one summary, one coverage reason and one rare scope
+of a million U+001B each, the reference's `render_json` takes 0.009 s and
+the release build 0.029 s.
 
 ## The eval family's model (`eval_model.py`)
 

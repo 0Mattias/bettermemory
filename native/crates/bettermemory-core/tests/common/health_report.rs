@@ -5,7 +5,9 @@
 //! `_Draw`; each `draw_*` makes its draws in the order the generator's
 //! statements read, over the pools of units 1 and 2 (`texts`, `BIG`,
 //! `KINDS`, `CAUSES`). `COUNTS` and `count_slot` name `MemoryStats`'
-//! counts for the readers too.
+//! counts for the readers too. `report_of` and the readers it calls build
+//! a report from `gen_health_model._report_in`'s spelling, for
+//! `golden_health_model_report.rs` and `golden_health_render.rs`.
 
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::health_model as hm;
@@ -14,6 +16,9 @@ use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::records::Category;
 use bettermemory_core::store::journal::EpisodeVolume;
 use bettermemory_core::unicode;
+use serde_json::Value;
+
+use super::{neutral, text_field};
 
 pub const COUNTS: [&str; 10] = [
     "retrieval_count",
@@ -432,6 +437,407 @@ pub fn draw_report(d: &mut Draw, i: usize, t: &[PyStr]) -> hm::HealthReport {
             prunable_sessions: draw_count(d),
             ttl_days: draw_count(d),
         });
+    }
+    r
+}
+
+// ---------------------------------------------------------------------------
+// Readers of a report as `gen_health_model._report_in` spells it, shared by
+// `golden_health_model_report.rs` and `golden_health_render.rs`.
+// ---------------------------------------------------------------------------
+
+pub fn dt(v: &Value) -> DateTime {
+    let f = v.as_array().expect("datetime fields");
+    let u = |i: usize| f[i].as_u64().expect("a field") as u32;
+    DateTime::new(
+        f[0].as_i64().expect("year"),
+        u(1),
+        u(2),
+        u(3),
+        u(4),
+        u(5),
+        u(6),
+        f[7].as_i64(),
+    )
+    .expect("a datetime")
+}
+
+pub fn opt_dt(v: &Value) -> Option<DateTime> {
+    (!v.is_null()).then(|| dt(v))
+}
+
+pub fn i64_of(v: &Value) -> i64 {
+    v.as_i64().expect("an i64")
+}
+
+pub fn int_or_zero(i: &Value, name: &str) -> i64 {
+    i.get(name).map_or(0, i64_of)
+}
+
+/// An optional text field: null is None, else `text_field`.
+pub fn opt_text(i: &Value, name: &str) -> Option<PyStr> {
+    (!i.get(name).is_some_and(Value::is_null)).then(|| text_field(i, name))
+}
+
+pub fn texts_of(v: Option<&Value>) -> Vec<PyStr> {
+    v.map_or_else(Vec::new, |v| {
+        v.as_array()
+            .expect("texts")
+            .iter()
+            .map(|s| text_field(s, "v"))
+            .collect()
+    })
+}
+
+pub fn pairs(v: Option<&Value>) -> Vec<(PyStr, i64)> {
+    v.map_or_else(Vec::new, |v| {
+        v.as_array()
+            .expect("pairs")
+            .iter()
+            .map(|p| (text_field(&p[0], "v"), i64_of(&p[1])))
+            .collect()
+    })
+}
+
+pub fn category(v: &Value) -> Option<Category> {
+    v.as_str().map(|s| {
+        Category::MEMBERS
+            .iter()
+            .find(|(t, _)| *t == s)
+            .expect("a category")
+            .1
+    })
+}
+
+/// A `MemoryStats` from unit 1's spelling (`_memory_in`).
+pub fn memory_of(i: &Value) -> hm::MemoryStats {
+    let mut m = hm::MemoryStats::new(
+        text_field(i, "id"),
+        texts_of(i.get("scopes")),
+        text_field(i, "summary"),
+        dt(&i["created"]),
+        dt(&i["updated"]),
+    );
+    for name in COUNTS {
+        if let Some(v) = i.get(name) {
+            *count_slot(&mut m, name) = i64_of(v);
+        }
+    }
+    let opt = |name: &str| i.get(name).and_then(opt_dt);
+    m.last_used_at = opt("last_used_at");
+    m.last_contradicted_at = opt("last_contradicted_at");
+    m.last_verified_at = opt("last_verified_at");
+    m.last_corroborated = opt("last_corroborated");
+    if let Some(c) = i.get("category") {
+        m.category = category(c);
+    }
+    if let Some(t) = i.get("resolution_timeline") {
+        let PyValue::List(ref items) = neutral(t) else {
+            panic!("a timeline list")
+        };
+        m.resolution_timeline = items.clone();
+    }
+    m
+}
+
+pub fn memories(v: Option<&Value>) -> Vec<hm::MemoryStats> {
+    v.map_or_else(Vec::new, |v| {
+        v.as_array().expect("rows").iter().map(memory_of).collect()
+    })
+}
+
+pub fn actor_of(i: &Value) -> hm::ActorSlice {
+    hm::ActorSlice {
+        client: opt_text(i, "client"),
+        memories: int_or_zero(i, "memories"),
+        memories_in_window: int_or_zero(i, "memories_in_window"),
+        events: int_or_zero(i, "events"),
+        searches: int_or_zero(i, "searches"),
+        applies: int_or_zero(i, "applies"),
+        models: pairs(i.get("models")),
+        principals: pairs(i.get("principals")),
+    }
+}
+
+pub fn drift_row_of(i: &Value) -> hm::CommitDriftRow {
+    let mut r = hm::CommitDriftRow::new(
+        text_field(i, "id"),
+        texts_of(i.get("scopes")),
+        text_field(i, "summary"),
+        opt_dt(&i["last_verified_at"]),
+        i64_of(&i["commits_since_verify"]),
+    );
+    if i.get("basis").is_some() || i.get("basis_cps").is_some() {
+        r.basis = text_field(i, "basis");
+    }
+    r
+}
+
+pub fn drift_rows(v: Option<&Value>) -> Vec<hm::CommitDriftRow> {
+    v.map_or_else(Vec::new, |v| {
+        v.as_array()
+            .expect("rows")
+            .iter()
+            .map(drift_row_of)
+            .collect()
+    })
+}
+
+pub fn group_of(i: &Value) -> hm::CrossRepoDriftGroup {
+    let mut g = hm::CrossRepoDriftGroup::new(text_field(i, "repo"), text_field(i, "worktree_root"));
+    g.rows = drift_rows(i.get("rows"));
+    g.total_drifted = int_or_zero(i, "total_drifted");
+    g.candidates = int_or_zero(i, "candidates");
+    g.unread = int_or_zero(i, "unread");
+    g.unread_causes = pairs(i.get("unread_causes"));
+    g.unread_ids = texts_of(i.get("unread_ids"));
+    g.last_checked_at = i.get("last_checked_at").and_then(opt_dt);
+    g
+}
+
+/// Whether a text field is spelled, as text or as code points.
+pub fn has_text(i: &Value, name: &str) -> bool {
+    i.get(name).is_some() || i.get(format!("{name}_cps")).is_some()
+}
+
+pub fn rec_of(i: &Value) -> hm::Recommendation {
+    let mut r = hm::Recommendation::new(
+        text_field(i, "kind"),
+        text_field(i, "summary"),
+        text_field(i, "action"),
+        i64_of(&i["count"]),
+    );
+    r.memory_ids = texts_of(i.get("memory_ids"));
+    if has_text(i, "scope") {
+        r.scope = opt_text(i, "scope");
+    }
+    r
+}
+
+pub fn prow_of(i: &Value) -> hm::ProvenanceRow {
+    hm::ProvenanceRow {
+        id: text_field(i, "id"),
+        scopes: texts_of(i.get("scopes")),
+        summary: text_field(i, "summary"),
+        created: dt(&i["created"]),
+    }
+}
+
+pub fn pdebt_of(i: &Value) -> hm::ProvenanceDebt {
+    let mut p = hm::ProvenanceDebt::new(pairs(i.get("counts")), i64_of(&i["unaccounted_total"]));
+    if let Some(rows) = i.get("unaccounted") {
+        p.unaccounted = rows.as_array().expect("rows").iter().map(prow_of).collect();
+    }
+    p
+}
+
+pub fn list_of<T>(v: Option<&Value>, f: impl Fn(&Value) -> T) -> Vec<T> {
+    v.map_or_else(Vec::new, |v| {
+        v.as_array().expect("a list").iter().map(f).collect()
+    })
+}
+
+/// An optional bucket: absent keeps the default (None), null is None.
+pub fn optional<T>(i: &Value, name: &str, f: impl Fn(&Value) -> T) -> Option<Option<T>> {
+    i.get(name).map(|v| (!v.is_null()).then(|| f(v)))
+}
+
+pub fn marker_of(i: &Value) -> hm::MarkerStats {
+    hm::MarkerStats {
+        marker: text_field(i, "marker"),
+        fire_count: int_or_zero(i, "fire_count"),
+        override_count: int_or_zero(i, "override_count"),
+    }
+}
+
+pub fn scope_of(i: &Value) -> hm::ScopeHealth {
+    hm::ScopeHealth {
+        scope: text_field(i, "scope"),
+        active: int_or_zero(i, "active"),
+        dead: int_or_zero(i, "dead"),
+        cold: int_or_zero(i, "cold"),
+        contradicted: int_or_zero(i, "contradicted"),
+        applied_total: int_or_zero(i, "applied_total"),
+    }
+}
+
+pub fn actors_of(i: &Value) -> hm::ActorSlices {
+    let mut a = hm::ActorSlices {
+        declared: list_of(i.get("declared"), actor_of),
+        ..Default::default()
+    };
+    if let Some(u) = i.get("undeclared") {
+        a.undeclared = actor_of(u);
+    }
+    a
+}
+
+pub fn vdebt_of(i: &Value) -> hm::VerificationDebt {
+    let mut v = hm::VerificationDebt::new(i64_of(&i["stale_after_days"]));
+    v.never_verified = memories(i.get("never_verified"));
+    v.never_verified_total = int_or_zero(i, "never_verified_total");
+    v.stale = memories(i.get("stale"));
+    v.stale_total = int_or_zero(i, "stale_total");
+    v.fresh_count = int_or_zero(i, "fresh_count");
+    v.never_verified_checkable = int_or_zero(i, "never_verified_checkable");
+    v.stale_checkable = int_or_zero(i, "stale_checkable");
+    v
+}
+
+pub fn ddebt_of(i: &Value) -> hm::CommitDriftDebt {
+    let mut d = hm::CommitDriftDebt::new(opt_text(i, "current_repo"), opt_text(i, "current_cwd"));
+    d.rows = drift_rows(i.get("rows"));
+    d.total_drifted = int_or_zero(i, "total_drifted");
+    d.unconfirmed = int_or_zero(i, "unconfirmed");
+    d.unread = int_or_zero(i, "unread");
+    d.unread_causes = pairs(i.get("unread_causes"));
+    d.unread_ids = texts_of(i.get("unread_ids"));
+    d
+}
+
+pub fn cross_of(i: &Value) -> hm::CrossRepoDrift {
+    let mut c = hm::CrossRepoDrift {
+        groups: list_of(i.get("groups"), group_of),
+        ..Default::default()
+    };
+    if let Some(s) = i.get("skipped") {
+        let PyValue::List(ref items) = neutral(s) else {
+            panic!("a skipped list")
+        };
+        c.skipped = items.clone();
+    }
+    c.total_drifted = int_or_zero(i, "total_drifted");
+    c.unanchorable = int_or_zero(i, "unanchorable");
+    c
+}
+
+pub fn silent_of(i: &Value) -> hm::SilentMissStats {
+    hm::SilentMissStats {
+        audited_total: int_or_zero(i, "audited_total"),
+        miss_total: int_or_zero(i, "miss_total"),
+        unique_miss_memories: int_or_zero(i, "unique_miss_memories"),
+        no_signal_total: int_or_zero(i, "no_signal_total"),
+    }
+}
+
+pub fn recent_of(i: &Value) -> hm::RecentSilentMiss {
+    hm::RecentSilentMiss {
+        event_id: opt_text(i, "event_id"),
+        top_hit_id: opt_text(i, "top_hit_id"),
+        query_preview: opt_text(i, "query_preview"),
+        ts: opt_text(i, "ts"),
+    }
+}
+
+pub fn cold_of(i: &Value) -> hm::ColdEndorsementMemories {
+    let mut c = hm::ColdEndorsementMemories::new(i64_of(&i["min_retrievals"]));
+    c.rows = memories(i.get("rows"));
+    c.total = int_or_zero(i, "total");
+    c
+}
+
+pub fn coverage_of(i: &Value) -> hm::TelemetryCoverage {
+    let mut c = hm::TelemetryCoverage::new(
+        i64_of(&i["hook_telemetry_events"]),
+        i["covered"].as_bool().expect("covered"),
+        i["dead_weight_suppressed"].as_bool().expect("suppressed"),
+    );
+    if let Some(b) = i.get("cold_endorsement_suppressed") {
+        c.cold_endorsement_suppressed = b.as_bool().expect("bool");
+    }
+    if has_text(i, "reason") {
+        c.reason = opt_text(i, "reason");
+    }
+    c
+}
+
+pub fn volume_of(i: &Value) -> EpisodeVolume {
+    EpisodeVolume {
+        sessions: i64_of(&i["sessions"]),
+        episodes: i64_of(&i["episodes"]),
+        bytes: i64_of(&i["bytes"]),
+        prunable_sessions: i64_of(&i["prunable_sessions"]),
+        ttl_days: i64_of(&i["ttl_days"]),
+    }
+}
+
+/// A `HealthReport` from the fields a row sets; the rest keep the
+/// constructor's defaults.
+pub fn report_of(i: &Value) -> hm::HealthReport {
+    let mut r = hm::HealthReport::new(
+        dt(&i["generated_at"]),
+        i64_of(&i["window_days"]),
+        i64_of(&i["total_active_memories"]),
+        i64_of(&i["total_events"]),
+        i64_of(&i["distinct_sessions"]),
+    );
+    let known = [
+        "generated_at",
+        "window_days",
+        "total_active_memories",
+        "total_events",
+        "distinct_sessions",
+        "dead_weight",
+        "cold_memories",
+        "heavily_used",
+        "contradicted",
+        "marker_stats",
+        "scope_distribution",
+        "scope_health",
+        "rare_scopes",
+        "actor_slices",
+        "orphan_use_events",
+        "verification_debt",
+        "commit_drift_debt",
+        "cross_repo_drift",
+        "provenance",
+        "silent_misses",
+        "recent_silent_misses",
+        "cold_endorsement_memories",
+        "recommendations",
+        "telemetry_coverage",
+        "episode_volume",
+    ];
+    for k in i.as_object().expect("fields").keys() {
+        assert!(known.contains(&k.as_str()), "unknown field {k}");
+    }
+    r.dead_weight = memories(i.get("dead_weight"));
+    r.cold_memories = memories(i.get("cold_memories"));
+    r.heavily_used = memories(i.get("heavily_used"));
+    r.contradicted = memories(i.get("contradicted"));
+    r.marker_stats = list_of(i.get("marker_stats"), marker_of);
+    r.scope_distribution = pairs(i.get("scope_distribution"));
+    r.scope_health = list_of(i.get("scope_health"), scope_of);
+    r.rare_scopes = texts_of(i.get("rare_scopes"));
+    if let Some(a) = i.get("actor_slices") {
+        r.actor_slices = actors_of(a);
+    }
+    r.orphan_use_events = int_or_zero(i, "orphan_use_events");
+    if let Some(v) = i.get("verification_debt") {
+        r.verification_debt = vdebt_of(v);
+    }
+    if let Some(v) = optional(i, "commit_drift_debt", ddebt_of) {
+        r.commit_drift_debt = v;
+    }
+    if let Some(v) = optional(i, "cross_repo_drift", cross_of) {
+        r.cross_repo_drift = v;
+    }
+    if let Some(v) = optional(i, "provenance", pdebt_of) {
+        r.provenance = v;
+    }
+    if let Some(v) = i.get("silent_misses") {
+        r.silent_misses = silent_of(v);
+    }
+    r.recent_silent_misses = list_of(i.get("recent_silent_misses"), recent_of);
+    if let Some(v) = i.get("cold_endorsement_memories") {
+        r.cold_endorsement_memories = cold_of(v);
+    }
+    r.recommendations = list_of(i.get("recommendations"), rec_of);
+    if let Some(v) = optional(i, "telemetry_coverage", coverage_of) {
+        r.telemetry_coverage = v;
+    }
+    if let Some(v) = optional(i, "episode_volume", volume_of) {
+        r.episode_volume = v;
     }
     r
 }

@@ -120,8 +120,13 @@ fn push(out: &mut PyStr, text: &str) {
     out.extend(text.bytes().map(u32::from));
 }
 
+/// `\u` and four lowercase hex digits, written in place: a string
+/// formatted per escape made a megabyte of control characters cost several
+/// times its plain bytes.
 fn push_hex4(out: &mut PyStr, unit: u32) {
-    push(out, &format!("\\u{unit:04x}"));
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    out.extend([u32::from(b'\\'), u32::from(b'u')]);
+    out.extend([12, 8, 4, 0].map(|shift| u32::from(HEX[((unit >> shift) & 0xF) as usize])));
 }
 
 fn encode_str(out: &mut PyStr, text: &[u32], ensure_ascii: bool) {

@@ -42,6 +42,9 @@
 //! - [`health_recommend`]: `health_recommend.py` whole: the
 //!   recommendations distilled from a finished `HealthReport`, each kind
 //!   at its floor with the reference's texts, counts and capped ids;
+//! - [`health_render`]: `health_render.py` whole: `render_text`, the
+//!   report as the plain text `bettermemory health` prints, and
+//!   `render_json`, its dict as indented JSON;
 //! - [`eval_model`]: the eval family's model (`eval_model.py`), its first
 //!   two units: the defaults, `RateCI` with the Wilson interval, the two
 //!   row types, the `--since` and `--until` parsing and the window, and
@@ -665,6 +668,7 @@ pub mod handler_checks;
 pub mod handlers;
 pub mod health_model;
 pub mod health_recommend;
+pub mod health_render;
 pub mod health_roots;
 pub mod health_summary;
 pub mod history;
