@@ -7,6 +7,12 @@
 //! a self link is left out of the reverse links, the standing question
 //! rides only an unanswered record while the review is on, the held hint
 //! is verbatim, and a keyless open never applies the trust rule.
+//!
+//! POSIX only: off Unix the commit legs' anchor scan declines
+//! (`NotPorted`), so every show here whose legs run raises there;
+//! `handler_show_not_posix.rs` records the gap.
+
+#![cfg(unix)]
 
 mod common;
 
