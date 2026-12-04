@@ -67,7 +67,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `verify_status`, `attribution` | `verify_status.py` whole (`compute_verification_status`, `remote_verification_status`, `VerificationStatus.to_dict`, the three recommendations) and `attribution.py` whole (`attribute_uses`, `_candidate_sentences`, `_normalize`, `_content_token_set`, `_sentence_matches`, the three patterns) | `verify_status.jsonl`, `attribution.jsonl`, `attribution_unicode.jsonl` |
 | `response_rows` | `_response.py` unit resphit: `SIMILAR_HITS_SHOWN`, `ResponseBuilder.__init__`, `hit_to_dict`, `summary_to_dict`, `tombstone_summary_to_dict` | `response_hits.jsonl` |
 | `response_write` | `_response.py` unit respwrite: `ResponseBuilder.committed`, `review`, `roster`, `similar_to_dict`, `add_similar`, `transient_to_dict`, `credential_to_dict`, `origin_to_dict`, `actor_to_dict` (free functions) | `response_write.jsonl`, `response_write_posix.jsonl` |
-| `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl` |
+| `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`) | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl` |
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree` | `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl` |
 | `verify_anchoring` | units 1a and 1b of `verify_anchoring.py`: `_config_switch`, the index constants, `_index_varint`, `_parse_skip_index`, `_SkipIndex` (`skips`, `_holds`, `_any_below`); `_sparse_enabled`, `_parts_below`, `_SKIP_MEMO_CAP`, `_SKIP_MEMO` (`SkipMemo`), `_clear_skip_memo`, `_skip_index`, `_absent_by_sparsity`; unit 2a: `PathDriftReport`, the anchoring vocabulary, `ClaimAnchor`, `Anchoring`; unit attest: `_is_absolute_attestation`, `_join_under`, `_resolves_under`, `_worktree_root_is_live`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations`; unit passes: `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations`, `_check_anchored_attestations`, `_is_checkable_citation`, `_check_anchored_citations`; unit detect: `holds_commit`, `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead` (`report`), `_detect_anchored` | `verify_anchoring_sparse.jsonl`, `verify_anchoring_skip.jsonl`, `verify_anchoring_anchor.jsonl`, `verify_anchoring_attest.jsonl`, `verify_anchoring_attest_unicode.jsonl`, `verify_anchoring_attest_posix.jsonl`, `verify_anchoring_passes.jsonl`, `verify_anchoring_passes_unicode.jsonl`, `verify_anchoring_detect.jsonl` |
 | `commit_anchors` | `commit_anchors.py` whole (unit commit_anchors-1): `UNMAPPED_ANCHOR`, `UNMAPPED_REASON`, `relative_under`, `expected_home`, `CommitAnchors`, `project_commit_anchors`, and `HostPaths` (`verify_anchoring`'s `AnchorPaths` over them) | `commit_anchors.jsonl`, `commit_anchors_posix.jsonl` |
@@ -1976,6 +1976,129 @@ names from the returned row to locate its signed payload.
 Ranking candidates retain the full signed `Memory` when one is available.
 The `TopExpansion` event fields preserve Python code points and both integer
 counts at their original precision.
+
+### Top-hit expansion (`handlers/search.py` 841-1029, unit searchexpand)
+
+`handlers::search_request::expand` expands `memory_search`'s top hit in
+place and returns the `TopExpansion` the search event records. The line
+ranges were confirmed against the reference at this unit.
+
+| Function | Reference lines | Needs from the machine | Status |
+|---|---|---|---|
+| `_expand_unread` (`expand_unread`) | 841-870 | nothing | built |
+| `_apply_expanded_drift` (`apply_expanded_drift`) | 873-902 | nothing | built |
+| `_expand_top_hit` (`expand_top_hit`) | 905-1029 | the store's `load_one` (`TopStore`), `memory_verdict` (`TopVerdict`) | built |
+
+Outputs and their tiers:
+
+- The expanded hit's keys, their values and their order (`body`,
+  `path_drift_checked`, `path_drift_missing`, `path_drift`,
+  `commit_drift`, `commit_drift_count`, `commit_drift_basis`,
+  `claim_drift`, `commit_drift_unread`, `commit_drift_unchecked`,
+  `staleness_verdict` and `verification.recommendation`): T2, the
+  `memory_search` response.
+- `TopExpansion`'s `expanded_id`, `drift_missing`, `commit_drift_status`
+  and `commits_since_verify`: T1, through the signed `search` event.
+- What the expansion raises (the class only): T3, out to the handler.
+
+What it reproduces:
+
+- The gate: `expand_top` and a non-empty `out`, then the label arm
+  (`relevance == "high"`, any other value or type is not high), then the
+  margin arm only with a runner-up, through
+  `search::snippet::top_hit_leads_runner_up`. A missing `relevance` or
+  `score` is KeyError, both read before either is compared. The scores
+  are compared as Python compares its numbers: a float, an int or a bool;
+  anything else is TypeError, the runner-up's read first. The runner-up
+  is tested `next_score <= 0.0` as written, which is False for NaN, so a
+  NaN runner-up goes on to the scaled compare, where every comparison is
+  False and the arm does not fire, whatever the top's kind. An int is
+  compared with a float exactly (`pyvalue::cmp_int_float`), and the runner-up's
+  `next_score * (1.0 + margin)` takes `float(int)`, which raises
+  OverflowError past the float range (`ExpandError::Overflow`) before the
+  top is read. `hits[0].id` read with no hit is IndexError, after the
+  gate fired.
+- The store is the trait `TopStore`, whose `load_one` answers `Ok(None)`
+  for every class the reference's two `except` clauses catch:
+  MemoryNotFoundError, TombstonedError, the OSError family and the
+  sqlite3.Error family (`caught`, over `ReadError`). `&Connection`
+  implements it over `store::record_reads::load_one` and hands the
+  verdict the record's fields (`verdict_memory`). Any other class
+  (a record that fails validation, a declined read) is returned, except a
+  declined read of a tombstone's reason (a BLOB, which
+  `record_reads::py_text` does not format): an id with a tombstone and
+  no memory row raises TombstonedError in the reference whatever the
+  reason holds, so it answers `Ok(None)` too.
+- The body is on the row when the verdict raises, as in the reference,
+  which sets it before it asks the verdict. The verdict does not read the
+  row, so the port reads the verdict first and then moves the loaded body
+  into the row without a copy, before the verdict's error is raised.
+- Cost: the row is a list of pairs (`response_trust::Row`), so each of
+  the expansion's pops, gets and sets scans it, linear in the row's keys
+  where the reference's dict is constant; a response row holds a fixed
+  handful of keys.
+- The verdict is the trait `TopVerdict`. `LegVerdict` implements it as the
+  reference calls `memory_verdict`: `CommitLegs(caller_origin, admission,
+  anchoring)` (not eager) over the call's `Passes` (the composition's
+  `DriftPasses`) and `git_read_budget::Scope`, bound by
+  `commit_legs::Bound`, with `unchecked_verdict` and the composition's
+  path drift read. The one anchoring is shared by the legs and the
+  verdict through a `RefCell`, as the reference hands one object to both.
+  The legs' kept error is taken (`take_error`) before any answer, so a
+  pass that raises raises here and is not read as the verdict's
+  `Unanswered`. The admission is taken by the first verdict; the
+  expansion asks one. The caller's `Resolution` is not read here: the
+  reference's expansion reads only its `Anchoring`.
+- `_apply_expanded_drift` and `_expand_unread` pop and set the keys in the
+  reference's order over the row's `dict` pairs, so a popped key set
+  again moves to the end. `apply_commit_drift_unread` and
+  `apply_commit_drift_unchecked` are `response_counts`'. The earlier flag's
+  recommendation is replaced only where it is one of `verify_basis`'s
+  UNREAD texts or `commit_legs`' UNCHECKED texts, an unhashable one
+  raising TypeError as the frozenset's `in` does.
+- `PathDriftReport.to_dict` raising ValueError (unequal unconfirmed lists)
+  leaves the two counts set, as the reference does.
+- The top's `staleness_verdict` is replaced only where its
+  `verification.status` is not `remote` and `trust_unavailable` is falsy;
+  a `verification` that is not a dict (None included) is AttributeError.
+- ENG-301 is reproduced: the expanded hit keeps the `verification` block
+  the search built, also where the loaded record's stamp has been cleared
+  since. It is a T2 text, reported and not changed here.
+- No regular expression is used.
+
+No difference is stated.
+
+### Fixtures and tests (searchexpand)
+
+- `tests/contract/gen_handler_search_expand.py` writes
+  `handler_search_expand.jsonl` (not gated, ASCII: hand-built rows, every
+  gate arm and its errors, each caught and uncaught store class, every leg
+  over a scripted `memory_verdict`, the trust guards and ENG-301; the
+  margin arm over floats beside ints and bools, zero and NaN, a float
+  that JSON cannot spell or a reader may round written `{"float":
+  repr}`) and
+  `handler_search_expand_posix.jsonl` (POSIX only: the real
+  `memory_verdict` and `CommitLegs` over `gen_commit_legs`' scripted
+  passes, admission and anchoring, with counted, unread and unchecked legs
+  at the caller and at home, the legs' raises, a deadline, and ENG-301 on
+  the real verdict). The passes are scripted, not a scratch git
+  repository: the Rust test then runs the same `CommitLegs` over
+  `common::commit_legs`, where a real repository would pin only git's
+  answers, which `commit_legs`' and `response_drift`'s own fixtures hold.
+  The file is POSIX only because a pass opens at `str(Path(cwd))`.
+- Rust: `golden_handler_search_expand.rs`,
+  `golden_handler_search_expand_posix.rs` (unix),
+  `handler_search_expand_not_posix.rs` (records the gap, class os; under
+  the Windows flavour the legs resolve no path of this unit's own, and
+  the crate's Windows gap is ENG-124), `handler_search_expand_kills.rs`
+  (the real `&Connection` store among them) and
+  `handler_search_expand_robustness.rs` (200,000 keys, a million-deep
+  recommendation, ten million code points, a million rows and paths, and
+  every float and integer boundary of a score), with the shared double
+  `tests/search_expand_double`.
+
+Left for later units: the `h_memory_search` composition that binds the
+passes, the scope, the admission and the anchoring, and calls this.
 
 ### What h_verify-1 reproduces (`handlers::verify`)
 
@@ -36012,8 +36135,12 @@ What the reference has and this build does not, by area:
   `origin_reach::walk`). `commit_legs.py` is built whole
   (`commit_legs`), and `memory_search`'s counts over it
   (`_stamp_hit_drift`, `attach_commit_drift_counts`) are built in
-  `response_counts`; the search handler's call of them (h_search), its
-  wiring into `memory_show` (h_show-1) and health (health-1) are not.
+  `response_counts`; the search handler's top-hit expansion
+  (`_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`) is built
+  in `handlers::search_request::expand`, while the `h_memory_search`
+  composition that binds the passes, scope, admission and anchoring and
+  calls it (h_search), the wiring into `memory_show` (h_show-1) and
+  health (health-1) are not.
   Of the response layer, `_response_links.py`, the drift memo,
   `check_reason`, `verdict_and_reason`, the trust appliers,
   the per-memory reads in `verdict.py`, `verdict.with_objection`, `render_hit`,

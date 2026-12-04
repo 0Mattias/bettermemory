@@ -123,6 +123,7 @@ from . import (
     gen_gitsystem_sources,
     gen_handler_checks,
     gen_handler_search_request,
+    gen_handler_search_expand,
     gen_handler_search_front,
     gen_git_read_budget,
     gen_git_run,
@@ -791,6 +792,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "gitsystem_sources": gen_gitsystem_sources.generate,
     "handler_checks": gen_handler_checks.generate,
     "handler_search_request": gen_handler_search_request.generate,
+    "handler_search_expand": gen_handler_search_expand.generate,
+    "handler_search_expand_posix": gen_handler_search_expand.generate_posix,
     "handler_search_front": gen_handler_search_front.generate,
     "handler_search_front_platform": gen_handler_search_front.generate_platform,
     "git_read_budget": gen_git_read_budget.generate,
@@ -1623,6 +1626,8 @@ PLATFORM_GATED = frozenset(
 #: asks `nt._getfullpathname` on Windows, or expand a ``~`` path, which
 #: `ntpath.expanduser` reads from ``USERPROFILE`` (`gen_commit_anchors`);
 #: ``commit_legs_posix`` opens passes at ``str(Path(cwd))`` (`gen_commit_legs`);
+#: ``handler_search_expand_posix`` opens the same scripted passes
+#: (`gen_handler_search_expand`);
 #: ``symbols_platform`` holds links, a FIFO and a mode-000 file
 #: (`gen_symbols`);
 #: ``project_file_parse_posix`` parses a real tree with a FIFO, links, a
@@ -1679,6 +1684,7 @@ POSIX_ONLY = frozenset(
         "verify_anchoring_detect",
         "commit_anchors_posix",
         "commit_legs_posix",
+        "handler_search_expand_posix",
         # The anchors' compare form is the host's `Path` (`gen_verify_count`).
         "verify_count",
         "checkout_token_remint",

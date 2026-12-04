@@ -512,11 +512,12 @@
 //!   closure;
 //! - [`handlers`]: the MCP tool handlers, their first unit (the pure
 //!   gates of `handlers/verify.py`), and of `handlers/search.py` the
-//!   request's width and mode, the `Hydrator`, and the ranking front
+//!   request's width and mode, the `Hydrator`, the ranking front
 //!   (`handlers::search_request::front`: the session turn, the scope
 //!   checks, `_prior_session_boundary` with
 //!   `health_stats.find_prior_session_boundary`, `_candidate_pool`,
-//!   `_rank_pool`, the hits' dicts) with `_record_search`;
+//!   `_rank_pool`, the hits' dicts) with `_record_search`, and the
+//!   top-hit expansion (`handlers::search_request::expand`);
 //! - [`printable`] and [`membership_lines`]: text made safe to show, and
 //!   the lines shown about which project a folder belongs to;
 //! - [`membership_migrate`]: the migration to the membership model, units
