@@ -480,6 +480,8 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "store_rows_written.jsonl"
         | "store_bulk.jsonl"
         | "store_bulk_prune.jsonl" => &[Unicode, Pydantic],
+        // quick_check's and FTS5's own words (`gen_index_check`).
+        "index_check_sqlite.jsonl" => &[Sqlite],
         // The index text is the tokenizer's (`gen_store_membership`'s
         // native cases).
         "store_membership_native.jsonl" => &[Unicode],

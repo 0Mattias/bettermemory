@@ -295,6 +295,15 @@
 //!   conflicts (`store_index.py` 863-1027): `pending_conflict_pairs`, and
 //!   `contradicted_at` and `negative_uses` through the per-store memo
 //!   `UseReads`;
+//! - [`doctor_model`]: the model of `bettermemory doctor`
+//!   (`doctor_model.py` whole): the statuses with their rank and exit
+//!   codes, `Finding`, `Check`, the context a later check reads,
+//!   `_not_checked`, `_worst` and `_from_findings`;
+//! - [`index_check`]: the integrity and optimize half of
+//!   `store_index.py` (1107-1114, 1347-1686): `quick_check`,
+//!   `fts_integrity`, `tokenizer_drift`, `index_report`,
+//!   `index_problems`, doctor's index check (`doctor_check`) and
+//!   `PRAGMA optimize` for the daemon (`optimize`, `optimize_apart`);
 //! - [`store_refusal`]: the stores a hook refuses before it starts a
 //!   daemon (`_store_refusal.py` whole: `bundle_refusal`, `restore_state`,
 //!   `restore_refusal`, `store_refusal`);
@@ -626,6 +635,7 @@ pub mod datetime;
 pub mod declare;
 pub mod difflib;
 pub mod digest_reads;
+pub mod doctor_model;
 #[cfg(unix)]
 pub mod drift_host;
 pub mod durability;
@@ -665,6 +675,7 @@ pub mod hook_stop;
 pub mod hook_stop_side;
 pub mod identity;
 pub mod in_force;
+pub mod index_check;
 pub mod install_hints;
 pub mod json;
 pub mod lexicon;

@@ -150,6 +150,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `use_reads` | the store's reads of its `use` rows and its conflicts (`store_index.py` 863-1027): `pending_conflict_pairs`, `contradicted_at`, `_contradictions`, `_NEGATIVE_OUTCOMES`, `negative_uses`, with the per-store memo as the value `UseReads` | `store_use_reads.jsonl`, `store_use_reads_naive.jsonl` (POSIX only) |
 | `digest_reads` | the store's lookups through the digest (`store_digest.py` 85, 550-575, 743-911): `_IN_CHUNK`, `digest_tokens_of`, `digest_scope_groups`, `digest_ambient_ids`, `digest_unanswered_ids`, `LightRecord`, `light_records`, `bodies_of`, over a connection with the mark from a `MarkSource`; `digest_memo` as the one `StoreDigestMemo` per store the three callers share (`lookup`, `keep`, `similar_memo`, `supersession_memo`, `scopes_memo`, `memo_mark`) | `store_digest_reads.jsonl` |
 | `store::docfreq` | the document frequency memo of `store_index.py`: `_memoised_document_frequencies`, `_current_inputs`, `_patched_masks`, `_admitted_mask`, `_keep_doc_freqs`, `_row_mask`, `_DocFreqInputs` and the grouping of `Store._read_doc_freq_inputs`, the memoised half of `Store.ranking_statistics`; the store's side is the trait `DocFreqSource`, implemented over a store connection by `store::docfreq_store` (`_memory_head`, `digest_mark(build=False)`, `digest_admission_rows`, `Store._read_doc_freq_inputs`'s reads, `Store._term_masks`, `Store.document_frequencies`, `Store.ranking_statistics`, and `_advanced_inputs` with `_HEAD_KINDS` and `_ADVANCE_ROWS`, which carries an entry over a moved head; the rows a request admits, decided through the memo: `admitted_rows`, `_admitter`, `ranked_admitted_rows`, `admitted_share`, `_admitted_rows_read` in `docfreq_store::admitted`, which `store::pool` draws its pool through, unit poolmemo) | `store_docfreq.jsonl`, `store_docfreq_store.jsonl`, `store_docfreq_store_b.jsonl`, `store_docfreq_advance.jsonl` |
+| `doctor_model`, `index_check` | doctor's model (`doctor_model.py` whole: `Status` with the rank and exit codes, `Finding`, `Check`, `Context`, `not_checked`, `worst`, `from_findings`) and the integrity and optimize half of `store_index.py` (`quick_check`, `fts_integrity`, `tokenizer_drift`, `index_report`, `_more`, `doctor_check`, `index_problems`, `optimize`, `optimize_apart`) | `index_check.jsonl`, `index_check_sqlite.jsonl`, `index_check_plain.jsonl` |
 | `membership_records` | unit 1 of `membership_records.py`: `legacy_asks`, `_same_number`, and in `paths` `_same_path`, `_flavour`, `_path_under`, `_rebase`, `_basename`, `_common_by_pointer`, `_dir_key`, `_dir_below`; `gitfile_rule::hostpath::text`, `os.path` of both flavours over a `str` (`join`, `normpath`, `normcase`, `split`, `abspath`, `relpath`); units 2 and 3 in `records`: `Manifest.to_json`, `Manifest.from_json`, `manifest_match`, `HistoryReader` and `IndependentReader` (traits), `NeedIndependent`, `Specific`, `Machine`, `View`, `Checkout` (`token_superseded`, `lineage`, `token_refutes`, `views_on`, `newest_view`), `_live_key`, `Project`, `ProjectFile`, `Proposal`, `_found_token`; unit 4 in `identity`: `_strings`, `_flag`, `_FULL_SHA`, `PortableIdentity` (`to_json`, `from_json`, `digest`), `ImportedProject` and the bounds and import words, and in `outcomes`: `Declaration`, `Declared`, `Why`, `UnresolvedProject`, `Health`, `EpisodeRef`, `Handoff`, `RecallAdmission` | `membership_records_paths.jsonl`, `membership_records_paths_python.jsonl`, `membership_records_paths_platform.jsonl`, `membership_records_records.jsonl`, `membership_records_identity.jsonl`, `membership_records_identity_python.jsonl` |
 | `membership_shared` | unit 1 of `membership_shared.py`: its constants, `_shared_remint` and `_view_made` over carriers given as a closure, `_continues`, `_in_ticks`, `_carried_in_ticks`, `_ticked`, `_read_here`, `_moved_under`, `_read_as_now`, `_loose`, `_exact`, `_made_by`, `_same_files`, `_same_file`, `_asked_where`, `_decides`, `_declared_answer`, `_joined_silently_by_token`, `_by_declaration`, `_asks`; unit 2a in `membership::shared_heal`: `_carriers`, `_restamped`, `_healed`, `_chosen`, `retired_into`, `_folded`, and the `MembershipLog` trait; unit 2b in `membership::shared_ask`: `_ask_which`, `_retire_into`, `_asked_at`, `_asked_here`, `_unseen`, `_asked_plan` | `membership_shared.jsonl`, `membership_shared_python.jsonl`, `membership_shared_heal.jsonl`, `membership_shared_ask.jsonl` |
 | `membership_rows` | `membership_rows.py` whole: `_key_columns`, `_key_from`, `TICKS_KEY`, `_stamps_from`, `_ticks_from`, `_stamps_json`, `_view_from`, `_checkout_from`, `_checkout_row`, `_project_from`, `_project_row`, `_proposal_from`, `_proposal_row`, `_jsonable`, `_signature` (with `Location.root_file`), `_unwritten`, `_Tally`; `dict()` of a value in `membership_lines` (`dict_of`) | `membership_rows.jsonl`, `membership_rows_python.jsonl` |
@@ -9649,6 +9650,250 @@ pools through one memo; pool sizes 0 and `usize::MAX`), over copies of
 `golden_search_store` and `golden_caller_admission` answer unchanged.
 
 No regular expression is used.
+
+## Doctor's index check and the store's optimize (`store_index.py` 1107-1686, `doctor_model.py`)
+
+Unit indexcheck. Two modules: `doctor_model` (`doctor_model.py` whole)
+and `index_check` (the integrity and optimize half of `store_index.py`).
+Neither lives under `store/`; the store items they read are
+`store::stored_tokenizer` (`stored_fingerprint`),
+`lexicon::python_tokenizer_fingerprint`, `store::reads::set_busy_timeout`
+and `failure_of`, and `event_hook::BusyTimeout`.
+
+### Map
+
+| Function | Reference lines | Needs from the machine | Status |
+| --- | --- | --- | --- |
+| `OK`, `WARN`, `FAIL`, `_RANK`, `EXIT_CODES` | doctor_model.py 25-32 | nothing | `doctor_model::Status` (`as_str`, `rank`, `exit_code`) |
+| `Finding`, `Check` and their `to_dict` | doctor_model.py 35-69 | nothing | `doctor_model::{Finding, Check}`; `to_dict` is an ordered `PyValue` dict |
+| `_Context` | doctor_model.py 72-85 | nothing | `doctor_model::Context` |
+| `_not_checked`, `_worst`, `_from_findings` | doctor_model.py 88-112 | nothing | built |
+| `tokenizer_drift` | store_index.py 1107-1114 | a connection | built |
+| `QUICK_CHECK_MESSAGES`, `_FTS_DEFINITION`, `_FTS_SHADOWS`, the three repairs, `IndexReport` | 1347-1391 | nothing | built |
+| `quick_check` | 1394-1404 | a connection | built |
+| `fts_integrity` | 1407-1473 | a connection; a scratch connection in memory | built |
+| `index_report` | 1476-1488 | a connection; the monotonic clock as an argument | built |
+| `_more` | 1491-1492 | nothing | built |
+| `doctor_check` | 1495-1593 | what is at the path, whether it is a bundle's file, the read-only open: three closures | built (`doctor_check`, its decision `doctor_decision`) |
+| `index_problems` | 1596-1631 | a connection; the clock | built (`index_problems`, `problems_of`) |
+| `OPTIMIZE_MASK`, `optimize` | 1634-1665 | the store's side as `OptimizeSide` (`BusyTimeout` plus connection and path); the clock | built |
+| `optimize_apart` | 1668-1686 | the reopen and the close as closures | built |
+
+### Outputs and their tiers
+
+All T3. Doctor's `index` check and its `--json` details are command-line
+output outside `cli_surface.json` (the contract fixture holds only
+`doctor`'s help); `index_problems` is backup verify's report; `optimize`
+writes only SQLite's own `sqlite_stat1`. Nothing here is a T1 value or a
+T2 text, and nothing writes a row the reference's validators read.
+
+| Output | Where it ends up | Tier |
+| --- | --- | --- |
+| `IndexReport` (pages, fts, tokenizer, memories, seconds) | doctor's details, backup verify's problems | T3 |
+| `Check.to_dict` of the index check, its findings and repairs | `bettermemory doctor` and `--json` | T3 |
+| `index_problems` rows | `backup verify`'s report | T3 |
+| `optimize`'s answer and its log line | the daemon's log | T3 |
+| the statuses, ranks and exit codes | doctor's exit status | T3 |
+
+### Decisions
+
+- `_FTS_DEFINITION` is the engine's: `pyre::Regex` built from the
+  reference's pattern text under `IGNORECASE`, called through `match`
+  (`definition_match`). The pattern was already in the engine's site
+  inventory (`store_index.py:_FTS_DEFINITION`, engine, `match/1`);
+  `index_check.jsonl`'s `definitions` row pins the unit's own use of it
+  over twenty-one texts (case folding with the long s in each of
+  `memorieſ_ftſ`, `ftſ5`, `EXIſTS` and `uſing`, where it matches; the
+  Kelvin sign, which no letter of the pattern folds to, only where it
+  cannot match; the quoted names, a missing parenthesis).
+- `fts_integrity` makes the store's definition again as `sqlite3`'s
+  `execute` makes one statement (`make_again`, after
+  `pysqlite_statement_create` of CPython 3.11 to 3.14), never with
+  `execute_batch`: the definition is the file editor's text, and a
+  trailing `ATTACH` would write a file on the host. rusqlite's own
+  `prepare` differs from `sqlite3` three ways: it hands SQLite the text's
+  length, and SQLite reads it only up to a NUL, where `sqlite3` refuses a
+  text holding a NUL ("the query contains a null character"); it judges
+  what follows the first statement by preparing it, so it runs a tail of
+  empty statements (`...);;`) that `sqlite3` refuses, and refuses a tail
+  SQLite cannot read (a C comment left open, `;/*`) that `sqlite3` skips;
+  and it refuses a tail in SQLite's words where `sqlite3` says "You can
+  only execute one statement at a time.". So the NUL is refused first,
+  the first statement is prepared through `rusqlite::Batch`, its end is
+  read from its own text (`expanded_sql`, which a statement without
+  parameters gives back as written), and what follows is judged by
+  `lstrip_sql` ported: white space (space, tab, form feed, newline,
+  carriage return), line comments and C comments, a comment that reaches
+  the end ending the text; anything else refuses. A text that holds no
+  statement (empty, white space, comments, empty statements, a C comment
+  left open over the whole text) runs as nothing, and a statement that
+  returns rows is stepped once, as `sqlite3` steps it: an error on its
+  first row refuses, one past it is not seen. The `makes` row pins
+  forty-two texts with whether each is made, the files attached, the
+  table made, and the refusal's words where they are `sqlite3`'s own.
+- What the reference catches is mapped by the sqlite3 class
+  `store::reads::failure_of` gives an error: `sqlite3.DatabaseError` is
+  every class but `MemoryError` and `InterfaceError`; `sqlite3.Error`
+  every class but `MemoryError`; an error rusqlite raises before SQLite
+  runs is `ProgrammingError`, as `sqlite3` raises it. A text column that
+  is not UTF-8 is `sqlite3`'s OperationalError with its words (the column
+  and the text up to its first NUL, each byte past ASCII written U+FFFD,
+  a valid UTF-8 sequence included, as CPython 3.11 to 3.14 write it).
+- The memory rows are read one row ahead, as `sqlite3`'s cursor reads
+  them: it steps to the next row before it hands over the current one,
+  so a step that fails (a damaged leaf partway through the table) loses
+  the row already read, and `copied` (doctor's `memories`) counts the
+  rows before it.
+- `doctor_check` spells the store's path as `directory / STORE_FILENAME`
+  does under the host's `pathlib` flavour (`store_path`), as CPython
+  3.13's `pathlib` makes it: the directory's text joined with the name by
+  `posixpath.join` or `ntpath.join`, then read by `config::pure_path`
+  (`.` segments, repeated separators and a trailing separator dropped).
+  Under Windows a drive without a root (`C:`) takes the name without a
+  separator, and an incomplete UNC drive (`//a`) takes the name as its
+  share and gains a root (`\\a\memory.sqlite\`).
+- The drift read's `sqlite3.DatabaseError` (an SQLite error, a text not
+  UTF-8) answers no drift; anything else `stored_tokenizer` raises (a
+  TypeError of a payload that is a number, a RecursionError) is
+  `index_report`'s answer, as the reference catches only
+  `sqlite3.DatabaseError`.
+- The front of `doctor_check` takes its effects as closures: `found`
+  (`is_file`, else `exists`), `is_bundle` (`backup.bundle_manifest_beside`,
+  unit backup-3) and `open_report` (the read-only open and `index_report`
+  on it; `Unopened` says which refusal). The binding over
+  `store::StoreFile::open` is doctor_store-1's, one call.
+- `round(seconds, 6)` is the correctly rounded decimal read back
+  (`format!("{:.6}")`), which is what Python's `round` gives.
+- `optimize` takes the store as `OptimizeSide<E>`: the
+  `BusyTimeout<E>` that `event_hook::within_hook_budget` takes, plus the
+  connection and the path, so one implementation serves both.
+  `WritableStore` implements it here. The timeout is set to 0 and
+  restored after the pragma whether it ran or not; a restore that fails
+  is the answer over the pragma's own error, as a `finally` clause's
+  exception replaces the one in flight. `E: Caught` says whether the
+  reference catches an error (`sqlite3.Error`, `ValueError`) and its text.
+  A store that holds no timeout (no implementation does) runs with its
+  timeout untouched. The log line is returned as data (`Logged`).
+- `optimize_apart` takes the reopen (`WritableStore::reopen` with busy
+  timeout `Some(0.0)`) and the close as closures; a reopen that fails
+  answers `Reopen::Skipped` with its text or `Reopen::Raised`. A
+  `Reopened` has no `BusyTimeout` of its own yet (its setter is private
+  to `store/`): the daemon's unit adds it there.
+
+### The fixtures
+
+`tests/contract/gen_index_check.py` makes each `store` case from the
+store `Store.create` makes under `store_create.json`'s fixed values, runs
+the case's script on it (memories inserted through the triggers, a body
+changed with the update trigger dropped, an index entry or a shadow row
+deleted, the FTS5 table made again by another text, `sqlite_master`
+edited, a tokenizer planted in the log, the log made unreadable) and
+checks it on a plain or a read-only connection. The Rust test makes the
+same store through `store::create` and runs the same script.
+
+`index_check.jsonl` (POSIX only) holds outcome rows: SQLite's words and
+the interpreter's are left out (`gen_index_check._outcome`, applied the
+same way in `golden_index_check.rs`): quick_check as listed or not, the
+integrity-check's answer as None, the reference's own text, the prefix
+it puts before SQLite's words followed by `<sqlite>`, or `<check>` for
+the check's own words; an optimize log line's SQLite words after
+`skipped: ` as `<sqlite>`. It also holds doctor's check over scripted
+reports and every front branch (the path spelled `<root>`), the
+`from_findings` cases, the model, and `optimize` and `optimize_apart`
+on a store free, busy, read-only, holding a timeout that does not set,
+and with its reopen refused.
+
+`index_check_sqlite.jsonl` (POSIX only, SQLite gated) holds the same
+store cases with SQLite's words whole, the cases whose answers follow how
+the release reads a malformed `sqlite_master`, the cases whose
+quick_check lists what FTS5's own integrity method finds (SQLite 3.44
+and later run it in quick_check), and three damaged copies: the third
+page overwritten, the middle leaf of 200 memories overwritten (the scan
+fails partway; `copied` counts one row fewer than the rows before the
+leaf, as `sqlite3`'s cursor does), and the second half of every
+memories leaf overwritten (quick_check lists the twenty problems it is
+asked for).
+
+`index_check_plain.jsonl` (no gate) holds the cases a connection in
+memory carries: the memories' three columns and an FTS5 table over
+them, the definition keeping no docsize table (D1), a `sqlite_master`
+whose name is not UTF-8 (D2), and the definition followed by a NUL,
+which `sqlite3` refuses to make. It has no path, no
+key ring and no words of SQLite's or the interpreter's (the outcome
+reduction), so every system and every Python makes it the same, and the
+stated differences sit here. The integrity-check's own words are compared as their
+outcome: the reference reads them after `sqlite3` resets the statement,
+which under SQLite 3.50.4 leaves the code's generic words ("database
+disk image is malformed"), and the port's SQLite (3.54.1, bundled by
+rusqlite 0.43) keeps FTS5's ("fts5: checksum mismatch for table ...").
+
+Tests: `golden_index_check` (POSIX), `golden_index_check_plain`
+(everywhere, with every stated difference answered otherwise than the
+reference), `index_check_not_posix` (the Windows gap, class os),
+`index_check_kills` (the plain integrity-check form, a copy made with
+this build's text, the native fingerprint, a damaged page that warns,
+the first finding instead of the first of the worst, a timeout not
+restored, a trailing `ATTACH` run, a TypeError read as no drift, backup
+verify's page detail, `PRAGMA optimize` without 0x10000 on a table
+grown tenfold, an `InterfaceError` read as a `DatabaseError`, the
+definition made as rusqlite makes it, a statement-less text or a row
+refused, a text not UTF-8 worded with its valid sequences kept, the
+store's path spelled as given or joined after a Windows drive without
+its separator)
+and `index_check_robustness`
+(50,000 memories and the copy's growth from 5,000, a definition of
+2 MB, 2 MB texts through the pattern and the statement scan, seconds at
+the float bounds, 100,000 findings).
+
+### Stated differences
+
+**D1**. Input: a store whose own FTS5 definition keeps no shadow table of
+one of the four kinds (`columnsize=0` keeps no `memories_fts_docsize`),
+its index matching its rows or not. Reference: `fts_integrity` deletes
+from and reads the table the copy does not have, fails, and answers "the
+index could not be read: no such table: memories_fts_docsize"; doctor
+warns that the index does not match its memories and backup verify
+reports `index_drift` for a store whose index may be whole; and since
+`backup._only_self_signed` holds only when `manifest_self_signed` is
+the one problem, `backup restore --trust-bundle-key` refuses a
+self-signed bundle of such a store, which this build restores. This build:
+a shadow table the store's own definition does not make in the copy is
+not copied, and the integrity-check runs (None when the index matches
+its rows, FTS5's words when it does not). Reason: the check is made
+with the store's own definition so that a store is checked as it was
+built (the reference's docstring), and such a store has no such table to
+copy. Rows: `index_check_plain.jsonl`, difference D1 (2 rows). Test:
+`golden_index_check_plain.rs::index_check_plain_every_case`,
+`golden_index_check_plain.rs::every_stated_difference_answers_otherwise_than_the_reference`.
+
+**D2**. Input: a store on which SQLite words an error in bytes that are
+not UTF-8, as a damaged `sqlite_master` whose table name is not UTF-8
+makes it ("malformed database schema (junk" and the byte 0xFF). Reference:
+`sqlite3` builds the exception from SQLite's message decoded strictly
+(`PyUnicode_FromString` in `_pysqlite_seterror`), so it raises
+UnicodeDecodeError, a ValueError that `quick_check`, `fts_integrity`
+and `index_report` do not catch; read under CPython 3.13.13 (SQLite
+3.50.4) and 3.14 (SQLite 3.53.1). Backup verify then answers a single
+`snapshot_unreadable` holding the codec's words, and doctor an error
+check. This build: the message is read with U+FFFD (rusqlite's reading)
+and the error is the `sqlite3.DatabaseError` it is: `quick_check` lists
+it as a damaged page, `fts_integrity` answers that the index could not
+be read, backup verify reports `snapshot_unreadable` and `index_drift`,
+and doctor fails the check. Reason: the reference's own docstring says
+a file too damaged to answer reads as the error SQLite gave; the store is
+damaged either way, and both answers refuse a restore. Rows:
+`index_check_plain.jsonl`, difference D2 (1 row). Test:
+`golden_index_check_plain.rs::d2_an_error_worded_in_bytes_not_utf8_reads_as_damage`.
+
+### Left for later units
+
+- The binding of `doctor_check`'s front over `store::StoreFile::open`
+  and `backup.bundle_manifest_beside` (doctor_store-1, backup-3).
+- `BusyTimeout` and `OptimizeSide` for `store::open::Reopened`, and the
+  daemon's schedule that calls `optimize_apart`.
+- On Windows only `index_check_plain.jsonl` has cases; the code runs
+  there unchanged (`golden_index_check_plain` and
+  `index_check_robustness` run everywhere).
 
 ## The restore lock, the writing open's side (`restore_lock.py`)
 
@@ -36583,6 +36828,8 @@ a defect.
 | --- | --- | --- | --- | --- | --- | --- |
 | datetime reader (`datetime`, `datetime::iso`) | D1 | an ISO text 3.14.10 and 3.15.2 read whose offset is zero with a non-zero fraction after its seconds (`+00:00:00.5`) | 3.11.15, 3.12.13, 3.13.13: UTC, the fraction dropped; 3.14.10, 3.15.2: the offset kept | the offset kept, as 3.14.10 and 3.15.2 keep it | contract ledger #11 | feat(native): keep a sub-second offset of zero whole seconds |
 | the store's lookups through the digest (`digest_reads`) | D1 | `light_records` with an id holding a lone surrogate, on a connection that already ran the same statement text and holds an error from an earlier, unrelated statement | CPython 3.13.13 (macOS): OperationalError with the earlier statement's message (`no such table: nosuch`) | UnicodeEncodeError, the bind's own error, whatever the connection ran before | none | feat(native): read the digest's lookups and share the store's memo |
+| doctor's index check (`index_check`) | D1 | `fts_integrity` on a store whose own FTS5 definition keeps no shadow table of one kind, e.g. `columnsize=0` (no `memories_fts_docsize`) | the index could not be read: no such table: memories_fts_docsize; doctor warns of an index drift and backup verify reports `index_drift` | the shadow table the copy lacks is skipped; the integrity-check answers None when the index matches the rows, or FTS5's own words when it does not | none | feat(native): check a store's pages, index and tokenizer for doctor |
+| doctor's index check (`index_check`) | D2 | a store on which SQLite words an error in bytes that are not UTF-8 (a damaged `sqlite_master` whose table name holds the byte 0xFF) | UnicodeDecodeError, which `quick_check`, `fts_integrity` and `index_report` do not catch; backup verify answers a single `snapshot_unreadable` and doctor an error check | the message read with U+FFFD and the error kept as `sqlite3.DatabaseError`: `quick_check` lists a damaged page, `fts_integrity` answers that the index could not be read, backup verify reports `snapshot_unreadable` and `index_drift`, doctor fails the check | none | feat(native): check a store's pages, index and tokenizer for doctor |
 
 ## Not built yet
 
@@ -36597,6 +36844,11 @@ What the reference has and this build does not, by area:
   modes before a refusal of a store whose journal mode is not WAL (the
   writing open decides before any pragma, so such a store refused keeps
   its rollback journal and its modes).
+- Of doctor's index check and the store's optimize (`index_check`), the
+  binding of `doctor_check`'s front over `StoreFile::open` and
+  `backup.bundle_manifest_beside` (doctor_store-1, backup-3), and
+  `BusyTimeout` and `OptimizeSide` for `store::open::Reopened` with the
+  daemon's schedule calling `optimize_apart`.
 - Checkout capture's orchestration in `origin.py` (`capture`,
   `_resolved`, `capture_caller` and their cache wiring, origin-1) is built
   in `origin_capture`, over `origin_match`'s caller matching, `origin_git`'s

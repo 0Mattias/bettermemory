@@ -216,6 +216,7 @@ from . import (
     gen_search_hit,
     gen_store,
     gen_store_docfreq,
+    gen_index_check,
     gen_store_docfreq_store,
     gen_store_schema,
     gen_store_journal,
@@ -414,6 +415,9 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "log_replaced_store": gen_log_segments.generate_store,
     "store": gen_store.generate,
     "store_docfreq": gen_store_docfreq.generate,
+    "index_check": gen_index_check.generate,
+    "index_check_sqlite": gen_index_check.generate_sqlite,
+    "index_check_plain": gen_index_check.generate_plain,
     "store_docfreq_store": gen_store_docfreq_store.generate,
     "store_docfreq_store_b": gen_store_docfreq_store.generate_b,
     "store_docfreq_advance": gen_store_docfreq_store.generate_advance,
@@ -1048,6 +1052,10 @@ SQLITE_GATED = frozenset(
         # memory_search's front over stores the reference SQLite rebuilds,
         # ranked through its FTS5 and ``bm25()`` (`gen_handler_search_front`).
         "handler_search_front_platform",
+        # quick_check's and FTS5's own words, and which damage quick_check
+        # lists (FTS5's integrity method runs in it from SQLite 3.44)
+        # (`gen_index_check`).
+        "index_check_sqlite",
         "mcp",
         "hooks",
         "models_stores",
@@ -1750,6 +1758,10 @@ POSIX_ONLY = frozenset(
         "store_docfreq_store",
         "store_docfreq_store_b",
         "store_docfreq_advance",
+        # Stores made in a scratch folder by the create, which writes and
+        # checks the key ring's modes (`gen_index_check`).
+        "index_check",
+        "index_check_sqlite",
         "store_records",
         "store_records_b",
         "store_records_c",

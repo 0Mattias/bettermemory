@@ -272,7 +272,7 @@ fn posix_splitroot(p: &str) -> (&str, &str) {
 
 /// `ntpath.splitroot` of a path whose separators are already `\`:
 /// (drive, root, rest).
-fn windows_splitroot(p: &str) -> (&str, &str, &str) {
+pub(crate) fn windows_splitroot(p: &str) -> (&str, &str, &str) {
     if let Some(after) = p.strip_prefix('\\') {
         if after.starts_with('\\') {
             let unc = p.len() >= 8 && p.as_bytes()[..8].eq_ignore_ascii_case(b"\\\\?\\UNC\\");
