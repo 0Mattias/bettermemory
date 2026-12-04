@@ -73,6 +73,7 @@ pub mod tool_handlers;
 pub mod transcript;
 pub mod transcript_owner;
 pub mod txs;
+pub mod use_reads;
 pub mod use_tokens;
 pub mod verify_anchoring_attest;
 pub mod verify_anchoring_detect;

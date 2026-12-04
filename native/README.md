@@ -146,6 +146,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `session` | `session.py` whole: the constants, `_new_session_id`, `PendingUseToken`, `SessionState` and every method under its lock, `SessionSource`, `SessionRegistry` with its LRU (`for_request`, `_key_for_ctx`'s fallback, `known_keys`, `stats`), `get_default_registry`, `get_state`; the clock and the random source are `Effects` | `session.jsonl` |
 | `standing_guard` | `handlers/_guard.py` whole: `read_words`, `record`, `Held`, `check`, `guard` and the hints, over `GuardDeps` | `standing_guard.jsonl` |
 | `store` | a store file read without writing to it (`connect_read_only`), its admission (`admit_store`), the opening checks and the version contract (`_open_connected`, `check_versions`), meta, every table's rows, `store_rows`' memory, tombstone and episode readers (before model validation), the log walked in seq order and `verify_chain` on it, the key ring read from a keys directory, `query_candidates` and `ranked_rows`; the fold check (`store::fold`: `store_events.refold`, `log_verify`); the event reads (`store::event_reads`: `iter_events`, `iter_events_backward`, `capture_rows`, `events_of_kinds`, `session_events_of_kinds`, `events_since`, `_window_floor`, `NAMING_BOUND`, `log.CAPTURE_KINDS`); the event writes (`store::record_event`: `record_event` with `_primary_code`, `_busy`, `_time_left`, `_waiting_until` and `EVENT_RETRY_PAUSE_SECONDS`, `import_event`, `imported_event_keys`, `_named_payload`, `record_migration`, `record_capture`); a new store (`store::create`: `Store.create`, its digest from `store::digest`); the digest's questions (`store::digest_query`: `_mark`, `_share`, `digest_candidates`, `DigestShare`, `digest_shares`, `digest_memo`); an existing store opened for writing (`store::open`: `Store.open(allow_rekey=True)` in its plain states, the digest's record entries, ingest and build, and the upkeep with the key present: `_close_foreign_tail`, `_settle_origin`, `_record_origin`, `_name_origin_key`, `_forget_segments`; and with the key missing or foreign: `_open_connected`'s dispatch (117-143), `_reclaim`, `_open_rekeyed`, `_take_over_origin`, `KeyRing.create_key`; `restore_rows.settle` after each path's upkeep; another connection, `Store.reopen` as `WritableStore::reopen` with `Store.open(allow_rekey=False)` on a writing connection, `_tell_drift` and `_first_told`; `Store.store_orphans` as `store::create::store_orphans`); what a resolved caller is admitted to see (`store::caller`); the additive schema steps and their leaves (`store::schema`: `_add_membership_tables`, `_add_returned_marks`, `_add_proposals_index`, `_add_session_index`, `_add_path_targets`, `absent_text`, `orphan_names`, `refuse_unmigrated_v8`, `holds_v8_files`); the steps at the writing open (`store::steps`: `SCHEMA_STEPS_KEY`, `Step`, `STEPS`, `_read_versions`, `_whole`, `_step_entries`, `_record`, `_run_additive`, `run_steps`, `store_upgrade.quiescent`, with `check_versions`' call and step 1 at every open that is not read-only); `store_rows`' shared leaves (`store::rows`: `_iso_opt`, `_upsert_sql`, `_sync_links`, the membership specs, `_membership_values`, `_membership_key`, `_membership_spec`, `_membership_column`, `_MEMBERSHIP_BY_TABLE`, `_sort_rows`, `_known_columns`, `_verification_row`, `_event_from_columns`, `Store._event_from_raw`, the kind sets `MUTATION_KINDS`, `MEMBERSHIP_MUTATION_KINDS`, `CONTROL_KINDS`, `MEMBERSHIP_EVENT_KINDS` and `_NOT_TELEMETRY`); the membership tables' store methods (`store::membership`: `put_membership`, `delete_membership`, `_clear_native`, `record_membership`, `membership_rows`, `next_membership_id`, `next_membership_number`, `committed_seq`, `membership_log`, `wrote_record`, `reissue_membership_store_id`, `in_batch`, `membership_store_id`, with `store_native`'s `row_key`, `legacy_row`, `native_rows`, `matches` and `require_native_writer`); the membership model over the store (`store::membership_binding`: `Store.batch` held across the model's calls, `Store.in_batch`, `Store.declared_scopes`, `Store.membership_log` read row by row, with `WritableStore::begin_owned`); `store.py`'s connection leaves and its admitted reads (`store::reads`: `note_residue`, `error_code_name`, `retryable_code`, `Store.set_busy_timeout`, `Store.document_frequencies` outside the memo, `Store._term_masks`, `Store.scope_counts`, `Store.scopes_for`, `Store.category_rows`, `Store.brief_rows`, `StoreSource`, `DefaultStoreSource`); a committed key rotation finished (`store::rotation`: `finish_rotation`, `_finish_for_signing`, `_rename_read_attempts`, `_current_named`, `_bound_here_or_nowhere`, `write_key_once`, `pending_key_path`, `_signs_a_segment`, `KeysDirUnreadableError`'s text); the keys a store opened without writing keeps (`store::key_read::open_reader`: `_open_connected`'s dispatch (82-116), `_open_reader`'s read key (146-203), `Store.has_key`, `Store._verify_key`, `Store.can_verify`); the episode journal's reads (`store::journal`: `get_episode`, `iter_episodes`, `count_episodes`, `episodes_by_session`, `episodes_by_swarm`, `episode_session_ids`, `prunable_episode_sessions`, `episode_volume`, and the chunked `prune_episode_sessions` on the writable store) and the upgrade's proof (`store::upgrade`: `TRANSACTION_WRITER_REVISION`, `_prove_exclusive`); the plain reads over a connection (`store::index_reads`: `ranked_rows` with its limit, `_ranked_batches`, `newest_rows`, `rows_updated_since`, `inbound_links`; `store::record_reads`: `body_of`, `get_memory`, `has_memory`, `get_many`, `light_many`, `light_by_ids`, `memory_ids`, `count_memories`, `has_memories`, `filename_for`, `load_one`); a restore's late `store_restored` row (`store::restore_rows`, unit restore_rows-1a: `restore_record_path`, `pending`, `record_row`, `append_missing`, `append_for`, `settle`, with `_fill`, `_standing`, `_decide`, `_logged`, `_still_stands`, `_settle_one`, `_report_withheld`, `_said`, `_clock_reading`) | `store_files.jsonl`, `store_bases.json`, `store_admission.json`, `search.jsonl`'s `fts`, `fold.jsonl`, `fold_python.jsonl`, `store_event_reads.jsonl`, `store_event_reads_naive.jsonl`, `store_record_event_posix.jsonl` (POSIX only), `store_create.json`, `store_digest_query.jsonl`, `store_digest_query_sqlite.jsonl`, `store_open.jsonl`, `store_open_python.jsonl` (POSIX only), `store_open_upkeep.jsonl` (POSIX only), `store_open_upkeep_python.jsonl` (POSIX only), `store_open_rekey.jsonl` (POSIX only), `store_open_rekey_python.jsonl` (POSIX only), `store_orphans.jsonl` (POSIX only), `store_open_restore.jsonl` (POSIX only), `store_reopen.jsonl` (POSIX only), `restore_rows.jsonl` (POSIX only), `restore_rows_python.jsonl` (POSIX only), `caller_admission.jsonl`, `store_schema_steps.jsonl`, `store_schema_posix.jsonl`, `store_rows_leaves.jsonl`, `store_rows_leaves_python.jsonl`, `store_rows_columns.jsonl`, `store_membership.jsonl`, `store_membership_native.jsonl` (POSIX only), `store_membership_model.jsonl` (POSIX only), `store_reads.jsonl`, `store_reads_python.jsonl`, `store_rotation.jsonl`, `store_rotation_python.jsonl`, `store_open_reader.jsonl`, `store_open_reader_python.jsonl`, `store_journal.jsonl`, `store_bulk_prune.jsonl` (POSIX only), `store_upgrade.jsonl`, `store_upgrade_posix.jsonl`, `store_reads_seams.jsonl`, `store_reads_seams_platform.jsonl`, `store_reads_seams_python.jsonl` |
+| `use_reads` | the store's reads of its `use` rows and its conflicts (`store_index.py` 863-1027): `pending_conflict_pairs`, `contradicted_at`, `_contradictions`, `_NEGATIVE_OUTCOMES`, `negative_uses`, with the per-store memo as the value `UseReads` | `store_use_reads.jsonl`, `store_use_reads_naive.jsonl` (POSIX only) |
 | `digest_reads` | the store's lookups through the digest (`store_digest.py` 85, 550-575, 743-911): `_IN_CHUNK`, `digest_tokens_of`, `digest_scope_groups`, `digest_ambient_ids`, `digest_unanswered_ids`, `LightRecord`, `light_records`, `bodies_of`, over a connection with the mark from a `MarkSource`; `digest_memo` as the one `StoreDigestMemo` per store the three callers share (`lookup`, `keep`, `similar_memo`, `supersession_memo`, `scopes_memo`, `memo_mark`) | `store_digest_reads.jsonl` |
 | `store::docfreq` | the document frequency memo of `store_index.py`: `_memoised_document_frequencies`, `_current_inputs`, `_patched_masks`, `_admitted_mask`, `_keep_doc_freqs`, `_row_mask`, `_DocFreqInputs` and the grouping of `Store._read_doc_freq_inputs`, the memoised half of `Store.ranking_statistics`; the store's side is the trait `DocFreqSource`, implemented over a store connection by `store::docfreq_store` (`_memory_head`, `digest_mark(build=False)`, `digest_admission_rows`, `Store._read_doc_freq_inputs`'s reads, `Store._term_masks`, `Store.document_frequencies`, `Store.ranking_statistics`, and `_advanced_inputs` with `_HEAD_KINDS` and `_ADVANCE_ROWS`, which carries an entry over a moved head; the rows a request admits, decided through the memo: `admitted_rows`, `_admitter`, `ranked_admitted_rows`, `admitted_share`, `_admitted_rows_read` in `docfreq_store::admitted`, which `store::pool` draws its pool through, unit poolmemo) | `store_docfreq.jsonl`, `store_docfreq_store.jsonl`, `store_docfreq_store_b.jsonl`, `store_docfreq_advance.jsonl` |
 | `membership_records` | unit 1 of `membership_records.py`: `legacy_asks`, `_same_number`, and in `paths` `_same_path`, `_flavour`, `_path_under`, `_rebase`, `_basename`, `_common_by_pointer`, `_dir_key`, `_dir_below`; `gitfile_rule::hostpath::text`, `os.path` of both flavours over a `str` (`join`, `normpath`, `normcase`, `split`, `abspath`, `relpath`); units 2 and 3 in `records`: `Manifest.to_json`, `Manifest.from_json`, `manifest_match`, `HistoryReader` and `IndependentReader` (traits), `NeedIndependent`, `Specific`, `Machine`, `View`, `Checkout` (`token_superseded`, `lineage`, `token_refutes`, `views_on`, `newest_view`), `_live_key`, `Project`, `ProjectFile`, `Proposal`, `_found_token`; unit 4 in `identity`: `_strings`, `_flag`, `_FULL_SHA`, `PortableIdentity` (`to_json`, `from_json`, `digest`), `ImportedProject` and the bounds and import words, and in `outcomes`: `Declaration`, `Declared`, `Why`, `UnresolvedProject`, `Health`, `EpisodeRef`, `Handoff`, `RecallAdmission` | `membership_records_paths.jsonl`, `membership_records_paths_python.jsonl`, `membership_records_paths_platform.jsonl`, `membership_records_records.jsonl`, `membership_records_identity.jsonl`, `membership_records_identity_python.jsonl` |
@@ -12304,6 +12305,156 @@ three writers that is rolled back or committed. POSIX only, as
 the kills and robustness tests run everywhere.
 
 `store::recorder::StoreEventSink` connects the recorder to `WritableStore`.
+
+## The use reads (`store_index.py`, `use_reads`)
+
+Three of the store's reads serve the recall surface and the search reply.
+`store_index.py` holds them at these lines (bound on `Store` at
+`store.py` 1664-1666):
+
+| function | lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `pending_conflict_pairs` | 863-872 | the store (reads) | built |
+| `contradicted_at` | 875-891 | the store (reads) | built |
+| `_contradictions` | 894-947 | the store (reads) | built |
+| `_NEGATIVE_OUTCOMES`, `negative_uses` | 951-1027 | the store (reads); local time for a naive `since` | built |
+
+The module is `use_reads`, a top-level module beside `store` (the store's
+own files are another unit's), built whole in one unit of about 350 lines.
+Each read takes a `&Connection` (the reference's `self._conn`). The memo
+the reference keeps on the store object (`_contradicted_held`,
+`_negative_held` in its `__dict__`) is `UseReads`, a value the store's
+owner holds beside its connection, as it holds the document frequency
+memo: `contradicted_at(&mut self, conn, ids)` and
+`negative_uses(&mut self, conn, since, local_offset)`.
+`pending_conflict_pairs(conn)` is a plain read.
+
+Outputs and tiers:
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| `pending_conflict_pairs`' triples | recall's `(disputed)` marks in the brief and the prompt line | T2 |
+| `contradicted_at`'s stamps by id | a contradicted record held back from the brief; `contradicting_ids` in search replies | T2 |
+| `negative_uses`' events | `memory_search`'s rejection note | T2 |
+| which `use` rows a call reads (`UseReads::last_read`) | nothing outside the process | T3 |
+
+What each reproduces:
+
+- `pending_conflict_pairs`: the reference's statement, each column `str()`
+  of what `sqlite3` fetched (`SqlValue::py_str`: `None`, a number's digits
+  or repr, a blob's `b'...'`), by id as SQLite orders mixed types. A
+  missing table and a text that is not UTF-8 raise OperationalError
+  (`EventReadError::class`).
+- The head of both reads is `(int(seq), str(mac))`. The store's `seq` is
+  a rowid alias and so always an integer; over a `log` table whose `seq`
+  has no integer affinity, `int()` is Python's: a null raises TypeError,
+  a real is truncated (an infinite one raises OverflowError), a text or
+  an ASCII blob is read as decimal digits (ValueError otherwise), and a
+  whole number past SQLite's integer raises OverflowError where it is
+  bound, after the memo's MAC check.
+- `_contradictions`: the head; no head answers nothing
+  and keeps the memo. A held seq whose row still carries the held MAC
+  answers the held map when it is the head, else the read starts after it
+  with the held map; otherwise the read starts after 0 (a row at seq 0 or
+  below is never read, as in the reference; a real log starts at 1). The
+  statement is the reference's text, so SQLite's `json_valid` and
+  `json_extract` decide which rows are fetched: a repeated `outcome` is
+  selected by its first value, and the decoded dict, which keeps the last,
+  then drops it. Each payload is `json.loads`' (`json::loads_detailed`, a
+  blob through `loads_bytes`): a ValueError skips the row, RecursionError
+  and the TypeError of a number raise. A dict with outcome `contradicted`
+  takes its ids from `ids`, or from `memory_ids` when `ids` is false by
+  Python's `bool()` (an empty list, `0`, `""`, null, absent): the
+  reference's `or`. Ids that are not a list skip the row. The stamp is
+  `_dt(str(ts))` (`datetime::parse_record_dt`): a stamp that does not
+  parse skips the row. The stamps are the datetime reader's, so an offset
+  of zero whole seconds with a non-zero fraction is kept, as the datetime
+  reader's D1 reads it (CPython 3.14 keeps it; 3.13.13 reads UTC with the
+  fraction dropped). Each `str` id keeps the later instant; an equal
+  instant in another offset does not replace the first. The map and the
+  head are held only when the read ran out: a raise keeps the memo as it
+  was.
+- `contradicted_at`: the held entries for the asked ids, a set, so
+  repeats collapse; an empty ask answers nothing without reading.
+- `negative_uses`: the head first (an empty log answers nothing before the
+  cut is made, so a `since` that would overflow raises only when the log
+  has rows), then the cut, `store::event_reads::window_cut` with the
+  caller's `local_offset` (a naive `since` is local time; the read
+  declines with `native:not_ported` only when the callback answers None),
+  cut to nineteen characters. A held window whose cut is at or before the
+  new cut and whose seq's row keeps its MAC is filtered on each event's
+  `str(ts)[:19] >= cut`, answered and re-held with the new cut when its
+  seq is the head, else read on after its seq. Otherwise the read starts
+  at `window_floor(cut, head_seq) - 1`, nothing when there is no floor.
+  The floor less one is bound as SQLite's integer: a floor at the lowest
+  seq raises OverflowError, as `sqlite3`'s bind does. Each fetched row
+  goes through `store::rows::event_from_raw`; outcomes are `ignored` and
+  `contradicted` (`NEGATIVE_OUTCOMES`), filtered in SQL only. The events
+  are `Arc<PyValue>` shared between the answer and the memo, as the
+  reference's lists share their dicts: an answer from the memo copies
+  pointers, not events. The held window is replaced only when a call
+  answers; a read that raises keeps it as it was.
+
+Decisions:
+
+- The memo is an explicit value and not a process-wide map: the reference
+  keeps it on one store object, so two store objects over one file keep
+  two memos, and a value per owner reproduces that.
+- `UseReads::last_read` names the seq a call read after and the rows it
+  fetched, None when no `use` row was read. It exists for the fixture,
+  which pins the memo's reads (T3) beside the answers (T2).
+- The memo checks the MAC of its last row only, as the reference does: an
+  earlier row changed under it is not read again until the head's row
+  changes or the window is cut earlier. The fixture pins this.
+- No regular expression is used.
+
+Left for later units: the `RecallStore` binding (`recall/choose.rs`
+60-70) and response-7's use of `negative_uses`.
+
+Fixtures (`gen_store_use_reads`): `store_use_reads.jsonl` holds the
+header's DDL (the `log` table with its indexes, as `gen_store_event_reads`
+writes it, and a bare `conflicts` table) and scripts of statements and
+calls on one reference object holding one connection across its steps:
+the log growing, a MAC replaced on the head and on an earlier row, the
+head deleted, `since` moving earlier and later and past every row, the
+year 1 and 9999 overflows, payloads that are not JSON or not objects,
+`ids` and `memory_ids` in each combination, non-`str` ids, stamps that do
+not parse, a naive stamp, an offset with seconds, a stamp stored from an
+integer, the outcome spelled other ways and repeated, a row of another
+kind, text that is not UTF-8 in `ts`, `mac` and `session`, a blob stamp,
+the seq's integer bounds, a `log` table whose `seq` has no integer
+affinity holding a null, text, real, blob and out-of-range head, and the
+conflicts table with mixed column types, a missing table and a text that
+is not UTF-8. Each call records
+`out` (the `json.dumps` of the answer; `contradicted_at`'s items sorted,
+since the reference iterates a set of `str` whose order follows
+`PYTHONHASHSEED`), `raise` and `read` (the connection is wrapped to count
+the rows the main read fetches). The stamps are texts every supported
+`fromisoformat` reads alike and the payloads plain RFC 8259 objects
+nested 50 deep at most, so the file is not gated.
+`store_use_reads_naive.jsonl` holds `negative_uses` given a naive `since`
+under `TZ=XST-05:30` (19,800 seconds east), set with `time.tzset` and
+given back inside the generator: POSIX only (`POSIX_ONLY`), with
+`store_use_reads_not_posix.rs` recording the gap (class os); the kills
+test checks the naive path everywhere.
+
+Tests: `golden_store_use_reads.rs`, `golden_store_use_reads_naive.rs`
+(unix), `store_use_reads_not_posix.rs` (not unix),
+`store_use_reads_kills.rs` (a memo kept past a MAC change, `memory_ids`
+not taken when `ids` is empty, the older stamp kept, the cut compared on
+more than nineteen characters, a held window reused when `since` moves
+earlier, the caller's offset ignored for a naive `since`, a repeated key,
+a held window emptied by a read that raises, a zero offset with a
+fraction read other than the datetime reader reads it)
+and `store_use_reads_robustness.rs` (200,000 `use` rows, payloads at and
+far past SQLite's JSON depth, 100,000 ids asked, the seq's bounds, a
+memo's read over a held head that costs the same on 2,000 and 20,000
+rows, and a memo's answer that shares its 133,334 events with the
+previous answer).
+
+### Stated differences
+
+None: the port answers as the reference on every row.
 
 ## The store_rows leaves (`store::rows`)
 
@@ -34652,6 +34803,7 @@ so each counts as it does there:
 | `reads::scope_counts` | `store.py:1853-1874` | one |
 | `event_reads::iter_events`, `iter_events_backward`, `capture_rows`, `session_events_of_kinds` | `store_events.py:242`, `488`, `312`, `395` | one (per number of kinds) |
 | `event_reads::window_floor`, `events_since`, `events_of_kinds` | `store_events.py:459-485`, `429-456`, `342-392` | the window's floor, then the rows from it |
+| `use_reads::pending_conflict_pairs`, `UseReads::contradicted_at`, `UseReads::negative_uses` | `store_index.py:863-872`, `875-947`, `951-1027` | one; the head, the held row's MAC and the `use` rows; the head, the held row's MAC or the window's floor, and the `use` rows |
 | `PoolReader::resolve_search_pool` | `handlers/search.py:187-321`, `store_index.py:680-811` | the memory head (none inside a transaction), the index's best rows (`... LIMIT ?`), the whole ranking for a narrow request, or the newest rows (`... LIMIT ? OFFSET ?`); the rows the memo's inputs do not hold, `_ADMISSION_INPUTS ... IN (?,...)` per batch size; the stored tokenizer's read and the records' `IN (?,...)` text, which is `light_many`'s; when the memo does not hold the store's inputs at its head, the digest's state, the log row at its mark, its head and its rows (each mutated record's home where it is behind), or the memory rows (the one difference from the reference's count is listed below); when it holds them at an older head over a current digest, the digest's state, the log row at its mark and its head, the log rows past the entry's head and the mutated records' digest rows (`... AND d.id IN (?,...)` per batch size) |
 | `SearchPool::statistics` | `store.py:1744-1764` | the memory head and each term the memo does not hold, one text (`Store._term_masks`'); inside a transaction the uncached read: the memory rows' admission inputs and, where any is admitted, one text for each term's matching ids (`... WHERE memories_fts MATCH ?`) |
 

@@ -285,6 +285,10 @@
 //!   `LightRecord`, `light_records` and `bodies_of` over a connection with
 //!   the digest's mark from a `MarkSource`, and the one per-store memo of
 //!   sixteen answers the three callers share (`digest_memo`);
+//! - [`use_reads`]: the store's reads of its `use` rows and its
+//!   conflicts (`store_index.py` 863-1027): `pending_conflict_pairs`, and
+//!   `contradicted_at` and `negative_uses` through the per-store memo
+//!   `UseReads`;
 //! - [`store_refusal`]: the stores a hook refuses before it starts a
 //!   daemon (`_store_refusal.py` whole: `bundle_refusal`, `restore_state`,
 //!   `restore_refusal`, `store_refusal`);
@@ -730,6 +734,7 @@ pub mod toml;
 pub mod tool_handlers;
 pub mod transcript;
 pub mod unicode;
+pub mod use_reads;
 pub mod use_tokens;
 pub mod verdict;
 pub mod verdict_signals;

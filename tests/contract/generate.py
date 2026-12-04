@@ -77,6 +77,7 @@ from . import (
     gen_edges,
     gen_fold,
     gen_store_event_reads,
+    gen_store_use_reads,
     gen_follow,
     gen_discovery,
     gen_fs_realpath,
@@ -598,6 +599,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "fold_python": gen_fold.generate_python,
     "store_event_reads": gen_store_event_reads.generate,
     "store_event_reads_naive": gen_store_event_reads.generate_naive,
+    "store_use_reads": gen_store_use_reads.generate,
+    "store_use_reads_naive": gen_store_use_reads.generate_naive,
     "external_anchor": gen_external_anchor.generate,
     "external_anchor_files_posix": gen_external_anchor.posix,
     "external_anchor_signed": gen_external_anchor.signed,
@@ -1640,7 +1643,8 @@ PLATFORM_GATED = frozenset(
 #: statements in blocks (`gen_pysyntax_compound`).
 #: ``store_event_reads_naive`` reads a naive instant under a ``TZ`` the
 #: generator sets with `time.tzset`, which Windows lacks
-#: (`gen_store_event_reads`).
+#: (`gen_store_event_reads`); ``store_use_reads_naive`` likewise
+#: (`gen_store_use_reads`).
 POSIX_ONLY = frozenset(
     {
         # Real stores, key files and modes under a scratch home.
@@ -1651,6 +1655,7 @@ POSIX_ONLY = frozenset(
         "cli_read_only_path_posix",
         "key_directory_posix",
         "store_event_reads_naive",
+        "store_use_reads_naive",
         # `os.fsencode` encodes a surrogate with `surrogatepass` on Windows.
         "response_write_posix",
         "attestation_paths_posix",
