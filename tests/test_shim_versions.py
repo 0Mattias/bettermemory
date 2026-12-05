@@ -33,11 +33,16 @@ from bettermemory import _daemon_client
 from bettermemory._daemon_client import health, write_state
 
 from .conftest import child_tau_env
-from .test_daemon_lifecycle import _cli, _env, _store_path, _wait_running
+from .test_daemon_lifecycle import (
+    _cli,
+    _daemon_log,
+    _env,
+    _store_path,
+    _wait_running,
+)
 from .test_shim import (
     NINE,
     _FakeMcpDaemon,
-    _free_port,
     _search,
     _shim_params,
     _text,
@@ -98,6 +103,18 @@ def daemon_env(tmp_path: Path) -> Iterator[dict[str, str]]:
     _cli(["down"], env, timeout=30)
 
 
+def _ok(args: list[str], env: dict[str, str], tmp_path: Path) -> None:
+    """Run the CLI with `args` and fail with its output and the daemon log
+    when it exits other than 0: on CI the test's directory goes with the
+    runner, so the message is all that is left of the cause."""
+    done = _cli(args, env)
+    assert done.returncode == 0, (
+        f"bettermemory {' '.join(args)} exited {done.returncode}\n"
+        f"stdout: {done.stdout}\nstderr: {done.stderr}\n"
+        f"daemon log:\n{_daemon_log(tmp_path)}"
+    )
+
+
 def test_the_next_candidate_is_newer() -> None:
     this, after = _daemon_client.version_key(THIS), _daemon_client.version_key(NEXT)
     assert this is not None and after is not None and after > this
@@ -110,7 +127,7 @@ async def test_a_shim_serves_through_the_daemon_of_the_next_candidate(
     that daemon's tools: no restart is asked, since the session loads the
     tools of the daemon it serves through."""
     newer = reporting(daemon_env, tmp_path / "site-next", NEXT)
-    assert _cli(["up", "--port", "0"], newer).returncode == 0
+    _ok(["up", "--port", "0"], newer, tmp_path)
     state = _wait_running(tmp_path)
     assert state["version"] == NEXT
     answer = health(int(state["port"]))
@@ -145,9 +162,10 @@ async def test_a_shim_whose_daemon_returns_at_the_next_candidate_asks_for_a_rest
     candidate on the same port: the shim reconnects, forwards to it, and
     logs one line naming both versions and asking for a restart of the
     MCP client, however many calls follow."""
-    port = _free_port()
-    assert _cli(["up", "--port", str(port)], daemon_env).returncode == 0
-    assert _wait_running(tmp_path)["version"] == THIS
+    _ok(["up", "--port", "0"], daemon_env, tmp_path)
+    first = _wait_running(tmp_path)
+    assert first["version"] == THIS
+    port = int(first["port"])
     newer = reporting(daemon_env, tmp_path / "site-next", NEXT)
     stderr_path = tmp_path / "shim.stderr"
     with stderr_path.open("w") as stderr:
@@ -155,8 +173,8 @@ async def test_a_shim_whose_daemon_returns_at_the_next_candidate_asks_for_a_rest
             async with ClientSession(r, w) as session:
                 await session.initialize()
                 assert not (await _search(session)).is_error
-                assert _cli(["down"], daemon_env).returncode == 0
-                assert _cli(["up", "--port", str(port)], newer).returncode == 0
+                _ok(["down"], daemon_env, tmp_path)
+                _ok(["up", "--port", str(port)], newer, tmp_path)
                 after = _wait_running(tmp_path)
                 assert after["version"] == NEXT
                 assert not (await _search(session)).is_error
