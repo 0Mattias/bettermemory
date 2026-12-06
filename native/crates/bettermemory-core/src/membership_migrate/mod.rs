@@ -4,11 +4,15 @@
 //! the run's leaves (518-619: `_Record`, `_Decision`, `_Live`, `_Probe`
 //! and the five counting functions `_Run` reads); unit 2a (`run`,
 //! `reads`): `_Run`'s state, its store reads, its homes and its report
-//! (622-802, 978-1004, 1817-1868). The probes, the resolutions and the
-//! steps of `run` are left for later units.
+//! (622-802, 978-1004, 1817-1868); unit 2b (`probe`): the probes, the
+//! prefetch, the resolutions and the live root (804-976, 1088-1119),
+//! over the machine and the ladder taken as traits. The steps of `run`,
+//! the gone roots, the mints and the legacy questions are left for later
+//! units.
 
 pub mod helpers;
 pub mod leaves;
+pub mod probe;
 pub mod reads;
 pub mod report;
 pub mod run;
@@ -19,6 +23,10 @@ pub use helpers::{
 pub use leaves::{
     commit_sets, held_anywhere, held_counts, move_targets, remote_keys, Decision, Holders, Live,
     Probe, Record,
+};
+pub use probe::{
+    read_probe, Found, History, MigrationHistory, MigrationLadder, MigrationMachine, Plan,
+    ProbeBoard, ProbeRead, ProbeReads,
 };
 pub use reads::{Cell, RunReads};
 pub use report::{LegacyQuestion, MigrationReport, MigrationTotals, RootDecision, RootlessHome};

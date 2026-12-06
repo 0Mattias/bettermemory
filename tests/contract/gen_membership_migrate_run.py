@@ -836,3 +836,882 @@ def generate() -> dict[str, bytes]:
         for line in lines
     )
     return {"membership_migrate_run.jsonl": text.encode("ascii")}
+
+
+# -- unit 2b: the probes, the prefetch, the resolutions, the live root ------------------------
+#
+# ``membership_migrate_probe.jsonl``. Its first rows are ``read_probe``
+# cases: `_read_probe` over folders made per case in a scratch directory
+# (a repository at its root and below it, a link to it, a folder
+# project, a plain folder, a file, a missing path, a name too long, a
+# path below a file, a NUL, a folder that may not be read), with
+# `os.stat`, `location.capture` and `os.path.realpath` recorded as the
+# reference called them, every path written relative to the scratch
+# directory's real path as ``@``. A capture is recorded by the fields the
+# unit reads: ``cwd``, ``s`` (state), ``kind``, ``root``, ``common``
+# (common_dir), ``ev`` (evicted) and ``ts`` (token_status). The native
+# test replays those reads through its machine, so neither git nor the
+# file system is read there. No case meets a symbolic link loop.
+#
+# The other rows are runs: a reference `_Run` over a store made as
+# ``membership_migrate_run.jsonl``'s are, its model's liveness read from
+# the case's table, the machine replaced by fakes read from the case
+# (``stat``: a path's error as [class, errno name], none where absent;
+# ``capture``: a path's capture, or ``raise`` (RuntimeError), or ``hang``
+# (a read held past `_PROBE_BUDGET`); ``realpath``: a path's real path,
+# the path itself where absent), `location.RepositoryHistory` by a
+# logging stub reading the case's ``histories`` (``expand``,
+# ``fingerprint``, ``blobs``, ``raise``), and the ladder
+# (`Membership.resolve`, `_liveness_plan`, `prefetch_declared`,
+# `prefetch_liveness`) by logging stubs reading the case's ``ladder``. A
+# step records its answer or the class it raised, the machine's reads
+# (sorted: the probes read them side by side), the stubs' calls in
+# order, the run's state after it (``probed`` sorted, ``live`` and
+# ``decided`` in order, ``remint``, ``live_complete``), the clocks, the
+# log rows it committed and, after ``live_root``, the membership tables.
+#
+# A probe that raises is the last of its batch: `ThreadPoolExecutor.map`
+# cancels the jobs after it that no thread has taken yet, which the
+# threads' timing decides, so a batch with a job after a raising one
+# reads differently from run to run.
+
+_ERRNO_CLASS = {
+    "ENOENT": "FileNotFoundError",
+    "ENOTDIR": "NotADirectoryError",
+    "EACCES": "PermissionError",
+    "ELOOP": "OSError",
+    "ENAMETOOLONG": "OSError",
+    "EIO": "OSError",
+}
+
+
+def _rel(base: str, value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    if value == base:
+        return "@"
+    if value.startswith(base + "/"):
+        return "@" + value[len(base) :]
+    if base in value:
+        raise AssertionError(f"a scratch path inside {value!r}")
+    return value
+
+
+def _cap_spec(cap: Any, base: str = "") -> dict[str, Any]:
+    def rel(v: Any) -> Any:
+        return _rel(base, v) if base else v
+
+    return {
+        "cwd": rel(cap.cwd),
+        "s": cap.state,
+        "kind": cap.kind,
+        "root": rel(cap.root),
+        "common": rel(cap.common_dir),
+        "ev": cap.evicted,
+        "ts": cap.token_status,
+    }
+
+
+def _probe_spec(probe: Any, base: str = "") -> dict[str, Any]:
+    cap = probe.capture
+    return {
+        "state": probe.state,
+        "capture": None if cap is None else _cap_spec(cap, base),
+    }
+
+
+def _stat_error(exc: BaseException) -> list[Any]:
+    import errno as errno_module
+
+    if isinstance(exc, ValueError):
+        return ["ValueError", None]
+    assert isinstance(exc, OSError)
+    return [type(exc).__name__, errno_module.errorcode.get(exc.errno or 0)]
+
+
+def _fs_rows() -> list[dict[str, Any]]:
+    """`_read_probe` over real folders, its reads recorded."""
+    import os as real_os
+    import types
+
+    from bettermemory import location
+    from bettermemory import membership_migrate as mm
+    from bettermemory import project_file
+
+    from .gen_store_path import _repo
+
+    rows: list[dict[str, Any]] = []
+    with tempfile.TemporaryDirectory() as raw:
+        base = real_os.path.realpath(raw)
+        top = Path(base)
+        _repo(top / "repo", "https://example.invalid/fixture/probe.git", 2)
+        (top / "repo" / "sub").mkdir()
+        (top / "link").symlink_to(top / "repo")
+        (top / "folder").mkdir()
+        project_file.write(top / "folder", name="probe")
+        (top / "folder" / "inner").mkdir()
+        (top / "plain").mkdir()
+        (top / "file.txt").write_bytes(b"x\n")
+        (top / "locked").mkdir()
+        cases = [
+            ("@/repo", True),
+            ("@/repo", False),
+            ("@/repo/", True),
+            ("@/repo/sub", True),
+            ("@/repo/sub", False),
+            ("@/link", True),
+            ("@/link/sub", True),
+            ("@/folder", True),
+            ("@/folder/inner", True),
+            ("@/folder/inner", False),
+            ("@/plain", True),
+            ("@/file.txt", True),
+            ("@/missing", True),
+            ("@/missing", False),
+            ("@/" + "n" * 300, True),
+            ("@/file.txt/below", True),
+            ("@/nul\x00here", True),
+            ("@/locked/inside", True),
+        ]
+        (top / "locked").chmod(0)
+        try:
+            for spelled, at_root in cases:
+                path = base + spelled[1:]
+                reads: list[list[Any]] = []
+
+                def stat(p: str, reads: list[list[Any]] = reads) -> Any:
+                    try:
+                        got = real_os.stat(p)
+                    except (OSError, ValueError) as exc:
+                        reads.append(["stat", _rel(base, p), _stat_error(exc)])
+                        raise
+                    reads.append(["stat", _rel(base, p), None])
+                    return got
+
+                def realpath(p: str, reads: list[list[Any]] = reads) -> str:
+                    got = real_os.path.realpath(p)
+                    reads.append(["realpath", _rel(base, p), _rel(base, got)])
+                    return got
+
+                real_capture = location.capture
+
+                def capture(p: str, reads: list[list[Any]] = reads, **kw: Any) -> Any:
+                    cap = real_capture(p, **kw)
+                    reads.append(["capture", _rel(base, p), _cap_spec(cap, base)])
+                    return cap
+
+                saved_os = getattr(mm, "os")
+                setattr(
+                    mm,
+                    "os",
+                    types.SimpleNamespace(
+                        stat=stat, path=types.SimpleNamespace(realpath=realpath)
+                    ),
+                )
+                setattr(location, "capture", capture)
+                try:
+                    got = _Run._read_probe(None, path, at_root=at_root)  # type: ignore[arg-type]
+                    outcome: dict[str, Any] = {"answer": _probe_spec(got, base)}
+                except Exception as exc:  # noqa: BLE001 - the class is the record
+                    outcome = {"raised": type(exc).__name__}
+                finally:
+                    setattr(mm, "os", saved_os)
+                    setattr(location, "capture", real_capture)
+                rows.append(
+                    {
+                        "k": "read_probe",
+                        "path": spelled,
+                        "at_root": at_root,
+                        "reads": reads,
+                        **outcome,
+                    }
+                )
+        finally:
+            (top / "locked").chmod(0o755)
+    return rows
+
+
+class _Fakes:
+    """The machine, the histories and the ladder of one probe case."""
+
+    def __init__(self, case: dict[str, Any], model: Membership) -> None:
+        self.case = case
+        self.model = model
+        self.reads: list[list[Any]] = []
+        self.calls: list[list[Any]] = []
+        self.release = __import__("threading").Event()
+        self.lock = __import__("threading").Lock()
+
+    def _read(self, entry: list[Any]) -> None:
+        with self.lock:
+            self.reads.append(entry)
+
+    def stat(self, path: str) -> None:
+        self._read(["stat", path])
+        err = self.case.get("stat", {}).get(path)
+        if err is None:
+            return
+        cls, name = err
+        if cls == "ValueError":
+            raise ValueError("embedded null byte")
+        import errno as errno_module
+
+        exc = OSError(getattr(errno_module, name), name)
+        if type(exc).__name__ != cls:
+            raise AssertionError(f"{name} makes {type(exc).__name__}, not {cls}")
+        raise exc
+
+    def realpath(self, path: str) -> str:
+        self._read(["realpath", path])
+        return str(self.case.get("realpath", {}).get(path, path))
+
+    def capture(self, path: str, **kw: Any) -> Any:
+        from bettermemory import location
+
+        if kw != {
+            "write_token": False,
+            "use_cache": False,
+            "budget": location.FETCH_BUDGET,
+            "record_tree": False,
+        }:
+            raise AssertionError(kw)
+        self._read(["capture", path])
+        spec = self.case.get("capture", {}).get(path)
+        if spec == "raise":
+            raise RuntimeError("the capture failed")
+        if spec == "hang":
+            self.release.wait(10)
+            spec = {"s": "outside"}
+        spec = spec or {"s": "outside"}
+        return location.Capture(
+            cwd=spec.get("cwd", path),
+            state=spec["s"],
+            kind=spec.get("kind"),
+            root=spec.get("root"),
+            common_dir=spec.get("common"),
+            evicted=spec.get("ev", False),
+            token_status=spec.get("ts", "n/a"),
+        )
+
+    def history(self, common: str) -> Any:
+        self.calls.append(["history", common])
+        spec = self.case.get("histories", {}).get(common, {})
+        calls = self.calls
+
+        class _History:
+            def __init__(self) -> None:
+                self.common = common
+
+            def expand(self, ids: Any) -> dict[str, str]:
+                calls.append(["expand", common, list(ids)])
+                if spec.get("raise"):
+                    raise RuntimeError("the history failed")
+                table = spec.get("expand", {})
+                return {i: table[i] for i in ids if i in table}
+
+            def fingerprint(self, commit: str) -> str | None:
+                calls.append(["fingerprint", common, commit])
+                return spec.get("fingerprint", {}).get(commit)
+
+            def blobs(self, commit: str) -> list[str]:
+                calls.append(["blobs", common, commit])
+                return list(spec.get("blobs", {}).get(commit, []))
+
+        return _History()
+
+    @staticmethod
+    def loc(loc: Any) -> list[Any]:
+        return [
+            loc.cwd,
+            loc.state,
+            loc.kind,
+            loc.root,
+            loc.token_status,
+            loc.history is not None,
+        ]
+
+    def resolve(self, loc: Any, *, strict: bool = False) -> Any:
+        from bettermemory.membership_records import Resolution
+
+        self.calls.append(["resolve", self.loc(loc), strict])
+        spec = self.case.get("ladder", {}).get("resolve", {}).get(loc.cwd)
+        if spec == "raise":
+            raise LookupError("the ladder failed")
+        if spec is None:
+            return Resolution("indeterminate", None, None, "none")
+        project, checkout, rule, remint = spec
+        return Resolution("silent", project, checkout, rule, remint_token=remint)
+
+    def liveness_plan(self, loc: Any) -> list[Any]:
+        self.calls.append(["plan", self.loc(loc)])
+        spec = self.case.get("ladder", {}).get("plan", {}).get(loc.cwd, [])
+        if spec == "raise":
+            raise LookupError("the plan failed")
+        out = []
+        for kid, path in spec:
+            k = self.model.checkout(kid)
+            out.append((k, next(v for v in k.views if v.path == path)))
+        return out
+
+    def prefetch_declared(self, found: Any, *, beside: Any) -> None:
+        self.calls.append(["declared", [self.loc(f) for f in found]])
+        beside()
+
+    def prefetch_liveness(self, plan: Any) -> None:
+        self.calls.append(["liveness", [[k.id, v.path] for k, v in plan]])
+
+
+def _live_rows(run: _Run) -> list[Any]:
+    return [
+        [kid, live.checkout, live.path, getattr(live.history, "common", None)]
+        for kid, live in run.live.items()
+    ]
+
+
+def _probed(run: _Run) -> list[Any]:
+    return [
+        [path, at_root, _probe_spec(p)]
+        for (path, at_root), p in sorted(run.probed.items())
+    ]
+
+
+def _run_state(run: _Run, was: list[Any]) -> dict[str, Any]:
+    """The run's state after a step, ``probed`` as the entries added or
+    changed by it (sorted by key)."""
+    return {
+        "probed": [p for p in _probed(run) if p not in was],
+        "live": _live_rows(run),
+        "decided": [
+            [r, d.path, d.state, d.project, d.checkout, d.rule, d.recorded]
+            for r, d in run.decided.items()
+        ],
+        "remint": list(run.remint),
+        "live_complete": run.live_complete,
+    }
+
+
+def _do_probe(
+    run: _Run, store: Store, op: dict[str, Any], marks: dict[str, Any]
+) -> Any:
+    what = op["op"]
+    if what == "probe":
+        return _probe_spec(run._probe(op["path"], at_root=op["at_root"]))
+    if what == "probe_all":
+        run._probe_all([(p, a) for p, a in op["jobs"]])
+        return None
+    if what == "prefetch":
+        run.prefetch()
+        return None
+    if what == "live_set":
+        run._live_set()
+        return _live_rows(run)
+    if what == "set_live":
+        from bettermemory.membership_migrate import _Live
+
+        run.live[op["checkout"]] = _Live(op["checkout"], op["path"], None)
+        return None
+    if what == "location":
+        probe = run._probe(op["path"], at_root=True)
+        assert probe.capture is not None
+        return _Fakes.loc(run._location(probe.capture))
+    if what == "resolve":
+        probe = run._probe(op["path"], at_root=True)
+        assert probe.capture is not None
+        res = run._resolve(probe.capture)
+        return None if res is None else [res.project, res.checkout, res.rule]
+    if what == "live_project":
+        from bettermemory.membership_migrate import _Live
+
+        return run._live_project(_Live(op["checkout"], "", None))
+    if what == "live_root":
+        recs = []
+        for i, (strong, weak) in enumerate(op["records"]):
+            rec = _Record(f"R{i}", "memory", "memories", None, "", "")
+            rec.strong, rec.weak = set(strong), set(weak)
+            recs.append(rec)
+        probe = run._probe(op["root"], at_root=True)
+        run._live_root(op["root"], recs, probe)
+        return None
+    return _do(run, store, op, marks)
+
+
+def run_probe_case(case: dict[str, Any]) -> dict[str, Any]:
+    from bettermemory import location
+    from bettermemory import membership_migrate as mm
+
+    import types
+
+    steps_out: list[dict[str, Any]] = []
+    with tempfile.TemporaryDirectory() as raw:
+        root = Path(raw)
+        c = root / "c"
+        _made("created", {}, c)
+        file = c / "memory.sqlite"
+        with _engine():
+            store = Store.open(file, keys_dir=c / "keys", allow_rekey=True)
+        liveness = case.get("liveness", {})
+        saved = (getattr(mm, "os"), location.capture, location.RepositoryHistory)
+        try:
+            run = _Run(
+                store,
+                _identity(),
+                now=lambda: NOW,
+                write_token=case.get("write_token", False),
+                strict=case.get("strict", False),
+            )
+            run.model = Membership(
+                store,
+                MACHINE,
+                liveness=lambda k, v: liveness.get(v.path, "missing"),
+                now=lambda: NOW,
+            )
+            fakes = _Fakes(case, run.model)
+            setattr(run.model, "resolve", fakes.resolve)
+            setattr(run.model, "_liveness_plan", fakes.liveness_plan)
+            setattr(run.model, "prefetch_declared", fakes.prefetch_declared)
+            setattr(run.model, "prefetch_liveness", fakes.prefetch_liveness)
+            setattr(
+                mm,
+                "os",
+                types.SimpleNamespace(
+                    stat=fakes.stat, path=types.SimpleNamespace(realpath=fakes.realpath)
+                ),
+            )
+            setattr(location, "capture", fakes.capture)
+            setattr(location, "RepositoryHistory", fakes.history)
+            marks: dict[str, Any] = {}
+            for i, op in enumerate(case["steps"]):
+                op = json.loads(json.dumps(op, sort_keys=True))
+                reads: list[str] = []
+                log = Read(LOG0 + timedelta(minutes=i), LOG_STEP, "log", reads)
+                wall = Read(WALL0 + timedelta(hours=i), WALL_STEP, "wall", reads)
+                minted: list[str] = []
+                inner = ulid_mint(1000 * i)
+
+                def mint(
+                    inner: Any = inner,
+                    minted: list[str] = minted,
+                    reads: list[str] = reads,
+                ) -> str:
+                    reads.append("mint")
+                    minted.append(inner())
+                    return minted[-1]
+
+                fakes.reads.clear()
+                fakes.calls.clear()
+                was = _probed(run)
+                before = _last_seq(file)
+                with fixed(log=log, wall=wall, mint=mint):
+                    try:
+                        outcome: dict[str, Any] = {
+                            "answer": _do_probe(run, store, op, marks)
+                        }
+                    except Exception as exc:  # noqa: BLE001 - the class is the record
+                        outcome = {"raised": type(exc).__name__}
+                fakes.release.set()
+                fakes.release = __import__("threading").Event()
+                step = {
+                    "step": i,
+                    "op": op,
+                    "log_clock": log.stamps(),
+                    "wall_clock": wall.stamps(),
+                    "minted": minted,
+                    "reads": reads,
+                    "outcome": outcome,
+                    "machine": sorted(fakes.reads),
+                    "calls": list(fakes.calls),
+                    "state": _run_state(run, was),
+                    "rows": log_rows(file, before),
+                }
+                if op["op"] == "live_root":
+                    step["tables"] = _tables(file)
+                steps_out.append(step)
+        finally:
+            for name, value in zip(("os", "capture", "RepositoryHistory"), saved):
+                setattr(mm if name == "os" else location, name, value)
+            store.close()
+    return {
+        "case": case["name"],
+        **{k: case[k] for k in _CASE_KEYS if k in case},
+        "steps": steps_out,
+    }
+
+
+_CASE_KEYS = (
+    "write_token",
+    "strict",
+    "liveness",
+    "stat",
+    "capture",
+    "realpath",
+    "histories",
+    "ladder",
+)
+
+
+def _repo_cap(root: str, **kw: Any) -> dict[str, Any]:
+    return {
+        "s": "repo",
+        "kind": "primary",
+        "root": root,
+        "common": root + "/.git",
+        "ts": "skipped:policy",
+        **kw,
+    }
+
+
+def probe_cases() -> list[dict[str, Any]]:
+    folder = {"s": "outside", "kind": "folder", "root": "/folder"}
+    return [
+        {
+            "name": "probes",
+            "stat": {
+                "/gone": ["FileNotFoundError", "ENOENT"],
+                "/eio": ["OSError", "EIO"],
+                "/long": ["OSError", "ENAMETOOLONG"],
+                "/loop": ["OSError", "ELOOP"],
+                "/notdir": ["NotADirectoryError", "ENOTDIR"],
+                "/denied": ["PermissionError", "EACCES"],
+                "/nul": ["ValueError", None],
+            },
+            "capture": {
+                "/r": _repo_cap("/r"),
+                "/r/sub/": _repo_cap("/r"),
+                "/r/sub": _repo_cap("/r"),
+                "/ind": {"s": "indeterminate"},
+                "/ev": _repo_cap("/ev", ev=True),
+                "/noroot": {"s": "repo", "kind": "primary"},
+                "/emptyroot": {"s": "repo", "kind": "primary", "root": ""},
+                "/folder": folder,
+                "/plain": {"s": "outside"},
+                "/bare": {"s": "outside", "kind": "bare", "root": "/bare"},
+                "/boom": "raise",
+                "/hang": "hang",
+            },
+            "realpath": {"/r/sub/": "/r/sub", "/r/sub": "/r/sub"},
+            "steps": [
+                op("probe", path="/r", at_root=True),
+                op("probe", path="/r/", at_root=True),
+                op("probe", path="/r", at_root=False),
+                op("probe", path="/r/sub/", at_root=True),
+                op("probe", path="/r/sub/", at_root=False),
+                op("probe", path="/gone", at_root=True),
+                op("probe", path="/eio", at_root=True),
+                op("probe", path="/long", at_root=True),
+                op("probe", path="/loop", at_root=False),
+                op("probe", path="/notdir", at_root=True),
+                op("probe", path="/denied", at_root=True),
+                op("probe", path="/nul", at_root=True),
+                op("probe", path="/ind", at_root=True),
+                op("probe", path="/ev", at_root=True),
+                op("probe", path="/noroot", at_root=True),
+                op("probe", path="/emptyroot", at_root=True),
+                op("probe", path="/emptyroot", at_root=False),
+                op("probe", path="/folder", at_root=True),
+                op("probe", path="/plain", at_root=True),
+                op("probe", path="/bare", at_root=True),
+                op("probe", path="/boom", at_root=True),
+                op("probe", path="/boom", at_root=True),
+                op("probe", path="/hang", at_root=True),
+                op("probe", path="/hang", at_root=True),
+            ],
+        },
+        {
+            "name": "probe_all",
+            "capture": {
+                "/a": _repo_cap("/a"),
+                "/b": {"s": "outside"},
+                "/c": folder,
+                "/boom": "raise",
+            },
+            "steps": [
+                op("probe", path="/a", at_root=False),
+                op(
+                    "probe_all",
+                    jobs=[
+                        ["/a/", True],
+                        ["/a", True],
+                        ["/a//", True],
+                        ["/b", False],
+                        ["/a", False],
+                        ["/c", True],
+                        ["/b/", False],
+                        ["/boom", True],
+                        ["/boom", True],
+                    ],
+                ),
+                op("probe_all", jobs=[]),
+                op("probe_all", jobs=[["/a", True], ["/c/", True]]),
+            ],
+        },
+        _prefetch_case("prefetch", {}),
+        _prefetch_case("prefetch_plan_raises", {"/r": "raise"}),
+        _prefetch_case("prefetch_probe_raises", {}, (memory("R9", '{"cwd": "/q"}'),)),
+        {
+            "name": "live_set",
+            "liveness": {
+                "/k1": "live",
+                "/k2": "live",
+                "/k3": "live",
+                "/k4": "live",
+                "/k5": "live",
+                "/k6/": "live_legacy",
+                "/k7": "live",
+                "/k8": "live",
+            },
+            "capture": {
+                "/k1": _repo_cap("/k1"),
+                "/k3": _repo_cap("/k3"),
+                "/k4": {"s": "outside", "kind": "folder", "root": "/k4"},
+                "/k5": {"s": "outside"},
+                "/k6/": _repo_cap("/k6", common=""),
+                "/k7": _repo_cap("/k7"),
+                "/k8": _repo_cap("/k8"),
+            },
+            "realpath": {"/k6/": "/k6"},
+            "steps": [
+                sql(
+                    project("P1", "one"),
+                    project("P2", "two"),
+                    project("P3", "three", "P1"),
+                    *_views(),
+                    _checkout_sql("K1", "P1", git_dir="/k1/.git"),
+                    _checkout_sql("K2", "P1", legacy=1),
+                    _checkout_sql("K3", "P1", machine="M2"),
+                    _checkout_sql("K4", "P1"),
+                    _checkout_sql("K5", "P1"),
+                    _checkout_sql("K6", "P1", kind="linked"),
+                    _checkout_sql("K7", "P1", kind="bare"),
+                    _checkout_sql("K8", "P3"),
+                    _checkout_sql("K9", "P1"),
+                ),
+                op("set_live", checkout="K8", path="/elsewhere"),
+                op("live_set"),
+                op("live_set"),
+                op("live_project", checkout="K1"),
+                op("live_project", checkout="K8"),
+                op("live_project", checkout="K9"),
+                op("live_project", checkout="K0"),
+            ],
+        },
+        {
+            "name": "live_set_raises",
+            "liveness": {"/k1": "live", "/k3": "live"},
+            "capture": {"/k1": "raise", "/k3": _repo_cap("/k3")},
+            "steps": [
+                sql(*_views(), _checkout_sql("K1", "P1"), _checkout_sql("K3", "P1")),
+                op("live_set"),
+                op("live_set"),
+            ],
+        },
+        _live_root_case(),
+        {
+            "name": "location_written",
+            "write_token": True,
+            "strict": True,
+            "capture": {
+                "/r": _repo_cap("/r"),
+                "/w": _repo_cap("/w", ts="written"),
+                "/f": {
+                    **folder,
+                    "root": "/f",
+                    "common": "/f/.git",
+                    "ts": "skipped:policy",
+                },
+                "/x": _repo_cap("/x"),
+            },
+            "histories": {},
+            "ladder": {
+                "resolve": {
+                    "/r": ["P1", "K1", "r1", True],
+                    "/w": ["P1", None, "r2", True],
+                    "/f": [None, "K2", "r3", True],
+                    "/x": "raise",
+                }
+            },
+            "steps": [
+                op("location", path="/r"),
+                op("location", path="/w"),
+                op("location", path="/f"),
+                op("resolve", path="/r"),
+                op("resolve", path="/r"),
+                op("resolve", path="/w"),
+                op("resolve", path="/f"),
+                op("resolve", path="/x"),
+            ],
+        },
+    ]
+
+
+def _checkout_sql(kid: str, project_id: str, **kw: Any) -> tuple[str, list[Any]]:
+    """A checkout row written by hand, as the store writes `_CHECKOUT`."""
+    row = {**_CHECKOUT, "id": kid, "project": project_id, **kw}
+    columns = list(row)
+    values = [
+        json.dumps(v) if c.endswith("_json") and v is not None else v
+        for c, v in row.items()
+    ]
+    marks = ", ".join("?" for _ in columns)
+    return (f"INSERT INTO checkouts({', '.join(columns)}) VALUES ({marks})", values)
+
+
+def _views() -> list[tuple[str, list[Any]]]:
+    return [
+        view("K1", MACHINE, "/k1", 1),
+        view("K2", MACHINE, "/k2", 2),
+        view("K3", "M2", "/k3x", 3),
+        view("K3", MACHINE, "/k3", 4),
+        view("K4", MACHINE, "/k4", 5),
+        view("K5", MACHINE, "/k5", 6),
+        view("K6", MACHINE, "/k6/", 7),
+        view("K7", MACHINE, "/k7", 8),
+        view("K8", MACHINE, "/k8", 9),
+        view("K9", MACHINE, "/k9", 10),
+    ]
+
+
+def _prefetch_case(
+    name: str, plan_raises: dict[str, str], extra: tuple[Any, ...] = ()
+) -> dict[str, Any]:
+    """A prefetch over records whose live root and cwd are spelled only
+    otherwise than their normal form (`/r/`, `/r//`; `/c/`, `/c//`), so a
+    prefetch that looks a probe up by the raw spelling misses them."""
+    plan: dict[str, Any] = {"/r": [["K1", "/k1"]], "/c": [["K4", "/k4"], ["K1", "/k1"]]}
+    plan.update(plan_raises)
+    return {
+        "name": name,
+        "liveness": {"/k1": "live", "/r": "live", "/k9": "live_legacy"},
+        "capture": {
+            "/r": _repo_cap("/r"),
+            "/s": {"s": "outside"},
+            "/c": {"s": "outside", "kind": "folder", "root": "/c"},
+            "/k1": _repo_cap("/k1"),
+            "/k9": _repo_cap("/k9"),
+            "/q": "raise",
+        },
+        "realpath": {},
+        "ladder": {"plan": plan},
+        "steps": [
+            sql(
+                memory("R1", '{"worktree_root": "/s/", "cwd": "/x"}'),
+                memory("R2", '{"worktree_root": "/r/"}'),
+                memory("R3", '{"worktree_root": "/r//", "cwd": "/c"}'),
+                memory("R4", '{"worktree_root": "  ", "cwd": "/c/"}'),
+                memory("R5", '{"cwd": "/d"}'),
+                memory("R6", '{"worktree_root": 7, "cwd": "/e"}'),
+                memory("R7", '{"cwd": "  "}'),
+                memory("R8", "not json"),
+                tombstone("T1", '{"worktree_root": "/t"}'),
+                episode("E1", '{"cwd": "/c//"}'),
+                *extra,
+                *_views(),
+                _checkout_sql("K1", "P1"),
+                _checkout_sql("K2", "P1", legacy=1),
+                _checkout_sql("K3", "P1", machine="M2"),
+                _checkout_sql("K4", "P1"),
+                _checkout_sql("K9", "P1", kind="linked"),
+            ),
+            op("prefetch"),
+            op("prefetch"),
+        ],
+    }
+
+
+def _live_root_case() -> dict[str, Any]:
+    abbrev = FULL[:7]
+    return {
+        "name": "live_root",
+        "capture": {
+            "/fold": {
+                "s": "outside",
+                "kind": "folder",
+                "root": "/fold",
+                "common": "/fold/.git",
+            },
+            "/nores": _repo_cap("/nores"),
+            "/r": _repo_cap("/r"),
+            "/r2": _repo_cap("/r2"),
+            "/r3": _repo_cap("/r3"),
+            "/bad": _repo_cap("/bad"),
+            "/exp": _repo_cap("/exp"),
+            "/nocommon": _repo_cap("/nocommon", common=None),
+        },
+        "stat": {"/gone": ["FileNotFoundError", "ENOENT"]},
+        "histories": {
+            "/r/.git": {
+                "expand": {FULL: FULL, abbrev: OTHER, "beef": "beef" * 10},
+                "fingerprint": {FULL: "fp-full"},
+                "blobs": {FULL: ["b2", "b1", "b2"], OTHER: ["b3"]},
+            },
+            "/r3/.git": {"expand": {FULL: FULL}},
+            "/bad/.git": {"expand": {abbrev: abbrev}},
+            "/exp/.git": {"raise": True},
+        },
+        "ladder": {
+            "resolve": {
+                "/fold": ["P1", "K1", "folder", True],
+                "/nores": [None, None, "none", False],
+                "/r": ["P3", "K2", "found", False],
+                "/r2": ["P2", "K3", "token", True],
+                "/r3": ["P1", "K9", "moved", False],
+                "/bad": ["P1", "K4", "found", False],
+                "/exp": ["P1", "K5", "found", False],
+                "/nocommon": ["P2", "K6", "found", False],
+            }
+        },
+        "steps": [
+            sql(
+                project("P1", "one"), project("P2", "two"), project("P3", "three", "P1")
+            ),
+            op("live_root", root="/gone", records=[[[FULL], []]]),
+            op("live_root", root="/nores", records=[]),
+            op("live_root", root="/fold", records=[[[FULL], []]]),
+            op(
+                "live_root",
+                root="/r",
+                records=[[[FULL, abbrev], ["beef"]], [[], [abbrev, "dead"]], [[], []]],
+            ),
+            op("live_root", root="/r2", records=[[[], []]]),
+            op("set_live", checkout="K9", path="/old"),
+            op("set_live", checkout="K7", path="/seven"),
+            op("live_root", root="/r3", records=[[[FULL], []]]),
+            op("live_root", root="/r3/", records=[[[FULL], []]]),
+            op("live_root", root="/nocommon", records=[[[FULL], []]]),
+            op("live_root", root="/bad", records=[[[abbrev], []]]),
+            op("live_root", root="/exp", records=[[[FULL], []]]),
+        ],
+    }
+
+
+def generate_probe() -> dict[str, bytes]:
+    lines: list[dict[str, Any]] = [
+        {
+            "fixture": "membership_migrate_probe",
+            "engine_version": ENGINE,
+            "store_id": STORE_ID,
+            "pragmas": list(PRAGMAS),
+            "machine": MACHINE,
+            "now": isoformat_utc(NOW),
+        }
+    ]
+    with world():
+        lines += _fs_rows()
+        runs = [run_probe_case(c) for c in probe_cases()]
+        with tempfile.TemporaryDirectory() as raw:
+            c = Path(raw) / "c"
+            _made("created", {}, c)
+            with _engine():
+                store = Store.open(
+                    c / "memory.sqlite", keys_dir=c / "keys", allow_rekey=True
+                )
+            try:
+                lines[0]["opened"] = state(c, Path(raw))
+            finally:
+                store.close()
+    lines += runs
+    text = "".join(
+        json.dumps(line, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+        + "\n"
+        for line in lines
+    )
+    return {"membership_migrate_probe.jsonl": text.encode("ascii")}

@@ -11,13 +11,13 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use super::helpers::text;
+use super::probe::MigrationHistory;
 use super::LIVE;
 use crate::capture::remote::{remote_key, RemoteKey};
 use crate::capture::Capture;
 use crate::fsdata::realpath::Unresolved;
 use crate::fsdata::{Flavour, Fs};
 use crate::location::leaves::local_key;
-use crate::membership_records::records::HistoryReader;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::session::OrderedMap;
 use crate::unicode::cps;
@@ -101,12 +101,13 @@ impl Decision {
 }
 
 /// `_Live`: a live checkout, its path and the reader of its history
-/// (None where it has none).
+/// (None where it has none), which the run also expands through
+/// ([`MigrationHistory`]).
 #[derive(Clone)]
 pub struct Live {
     pub checkout: PyStr,
     pub path: PyStr,
-    pub history: Option<Rc<dyn HistoryReader>>,
+    pub history: Option<Rc<dyn MigrationHistory>>,
 }
 
 /// `_Probe`: what a probe found at a recorded root, and the capture it

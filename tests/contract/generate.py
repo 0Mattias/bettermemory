@@ -839,6 +839,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "membership_migrate_leaves": gen_membership_migrate_report.generate_leaves,
     "membership_migrate_leaves_posix": gen_membership_migrate_report.generate_leaves_posix,
     "membership_migrate_run": gen_membership_migrate_run.generate,
+    "membership_migrate_probe": gen_membership_migrate_run.generate_probe,
     "membership_queries": gen_membership_queries.generate,
     "membership_legacy": gen_membership_legacy.generate,
     "membership_why": gen_membership_why.generate,
@@ -1027,6 +1028,7 @@ UNICODE_GATED = frozenset(
         "store_membership_native",
         "store_membership_model",
         "membership_migrate_run",
+        "membership_migrate_probe",
         "identity_caller_unicode",
         "membership_lines_unicode",
         "membership_core_unicode",
@@ -1426,6 +1428,7 @@ PYDANTIC_GATED = frozenset(
         "store_membership",
         "store_membership_model",
         "membership_migrate_run",
+        "membership_migrate_probe",
         "store_rows_written",
         "conflicts_queue_store",
         "store_provenance",
@@ -1846,6 +1849,7 @@ POSIX_ONLY = frozenset(
         # Stores opened as `store_membership_model`'s are
         # (`gen_membership_migrate_run`).
         "membership_migrate_run",
+        "membership_migrate_probe",
         "location_cache_posix",
         "origin_gitfiles_machine",
         "origin_gitfiles_machine_python",

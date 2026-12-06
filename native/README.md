@@ -160,7 +160,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
 | `printable`, `membership_lines` | `_printable.printable`, `quoted`; `membership_lines`' `folder_said`, `run_in`, `_named`, `_answer`, L1 to L10, `line_unresolved`, `line_restated` with `REASON_SAID`, and the lines without a number (the whole module); a question's row as `_proposal_from` and `_restatement` read it for the restated line | `membership_lines.jsonl`, `membership_lines_python.jsonl`, `membership_lines_unicode.jsonl` |
-| `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl` |
+| `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report`; unit 2b (`probe`): `_Run.prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl`, `membership_migrate_probe.jsonl` |
 | `store_refusal` | `_store_refusal.py` whole: `bundle_refusal`, `_may_be_bundle_manifest`, `restore_state`, `_record_lock_held`, `_restore_marker`, `_restore_marker_at`, `_describe_restore`, `restore_refusal`, `store_refusal` and the constants; `json::loads_bytes` (`json.loads` of bytes) | `store_refusal.jsonl`, `store_refusal_posix.jsonl` |
 | `cli::common::read_only_path` (POSIX) | `cli._common.read_only_store_path`, `Config.resolved_directory` with the physical filesystem | `cli_read_only_path.jsonl`, `cli_read_only_path_posix.jsonl` |
 | `store::key_directory` (POSIX) | `log.default_keys_dir`, `store_schema.resolve_keys_dir` and the explicit key-directory selection in `store_open._open_connected` | `key_directory_posix.jsonl` |
@@ -31547,9 +31547,9 @@ counting functions the run reads.
 | `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list` | 468-517 | nothing | unit 1 (`helpers.rs`) |
 | `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere` | 518-619 | `_remote_keys`: the file system for a local key (`location::leaves::local_key`) | built (unit 1b, `leaves.rs`) |
 | `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report` | 622-802, 978-1004, 1817-1868 | the store (its connection, its membership rows and log), the clock as an argument | built (unit 2a, `run.rs`, `reads.rs`) |
-| `prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project` | 804-976 | the probes, the file system, git | unit 2b |
+| `prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root` | 804-976, 1088-1119 | the probes, the file system, git, the ladder, the histories | built (unit 2b, `probe.rs`) |
 | `run` | 1006-1086 | all of the above | unit 2c |
-| `_live_root`, `_gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | 1088-1341 | the store, the histories | unit 3a |
+| `_gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | 1121-1341 | the store, the histories | unit 3a |
 | `_legacy_questions` to `_resolved_at` | 1370-1815 | the store, the probes | unit 3b |
 | `unhomed`, `migrate`, `run_command`, `settle_at_open`, `ensure_migrated` | 317-461 | the store, the machine, the clock | unit 4 |
 
@@ -31850,9 +31850,215 @@ nesting limit, T3), and the library's own tests of `run.rs` (the int
 order and the digest's type tags), which run on every target where the
 fixture's tests run only on POSIX.
 
-Left for later units: the probes and the resolutions (2b), `run` (2c),
-the live and gone roots and the mints (3a), the legacy questions and the
+Left for later units: `run` (2c), the gone roots and the mints
+(3a), the legacy questions and the
 rootless homes (3b), and the module's entry points (4).
+
+### The probes, the prefetch, the resolutions and the live root (unit 2b)
+
+`membership_migrate::probe` holds `_Run.prefetch` (804-864),
+`_probe_all` (866-882), `_probe` (884-901), `_read_probe` (903-929),
+`_location` (931-939), `_resolve` (941-947), `_live_set` (949-973),
+`_live_project` (975-976) and `_live_root` (1088-1119), as `impl` blocks
+over unit 2a's `Run`: `prefetch` (it reads `_unhomed`) in the block over
+`MembershipStore + RunReads`, the rest over `MembershipStore`.
+
+The outputs and their tiers:
+
+| Output | Where it ends up | Tier |
+| --- | --- | --- |
+| `remint` (`_resolve`) | copied into the `membership_migrated` row by `run` (unit 2c) | T1 |
+| the `project_witness` and `project_blob` rows `_live_root` writes through `add_witness` | membership rows and their signed log rows | T1 |
+| `decided[root]` (path, state, project, checkout, rule, `recorded`) | the fields unit 2c copies into the `membership_migrated` row | T1 there, T3 here |
+| `live` and its order | decides `_held_counts` and so `Decision.held`, which later units write | T3 here, T1 where written |
+| the probes (`probed`), their states and captures, the locations, the prefetch's calls | none; they decide the paths above | T3, compared whole |
+
+No tool answer or hook text reads any of them (no T2 output).
+
+What the machine and the ladder are. Two traits stand for what the
+reference reads beyond the store:
+
+- `MigrationMachine` answers, for a path and `at_root`, an owned
+  `Send + 'static` read (`ProbeRead`) doing `_read_probe`'s work, and the
+  history of a common directory (`location.RepositoryHistory`), None
+  where it builds none. The read's decision is `read_probe`, a pure
+  function over `ProbeReads` (`os.stat`, `location.capture(path,
+  write_token=False, use_cache=False, budget=FETCH_BUDGET,
+  record_tree=False)`, `os.path.realpath`). The production binding (unit
+  4) builds the read over its own shared cache and effects, as the rung's
+  token read does (`membership::rung`).
+- `MigrationHistory` is `HistoryReader` with `expand`, its pairs in the
+  reference's dict order. `Live.history` (unit 1b) now holds an
+  `Rc<dyn MigrationHistory>`, so a live checkout's history can be
+  expanded too; `_live_root` hands it to `Membership::add_witness` as a
+  `&dyn HistoryReader` (trait upcasting).
+- `MigrationLadder<S>` stands for `Membership.resolve(loc, strict=)`
+  (`membership_resolve.py` 332-395, not built), `_liveness_plan(loc)`
+  (lane ladderleaves builds the plan; the implementation supplies
+  `remint` and `planned`) and `prefetch_declared(found,
+  beside=prefetch_liveness(plan))` as one `prefetch` call. Each takes the
+  model and the location with its history beside it (the port's
+  `Location` carries none).
+- The probes are bounded on a `ProbeBoard`
+  (`location_reads::Board<("migration_probe", at_root), Probe, Raised>`)
+  the caller owns (the entry points, unit 4). The reference's board
+  (`location_reads._board`) is one per process and shared by every kind
+  of read: a path with a flight of any `what` stalled past its budget
+  answers at once with no read, so a recorded root whose liveness read or
+  capture by another caller hung probes UNREACHABLE at once, and a hung
+  migration probe makes the ladder's liveness read of the same path answer
+  at once. A `Board` is typed to one value, so a `ProbeBoard` shares
+  flights with no other kind of read: there the probe starts its own read
+  and waits up to `_PROBE_BUDGET`, and answers LIVE if the mount answered
+  meanwhile. The decision is the same while the mount stays hung; the
+  cost and a race differ. The machine binding of unit 4 decides whether
+  the board is shared across kinds of read or states the difference.
+
+What each reproduces, and how:
+
+- `_read_probe`. A stat error `path_gone` reads as nothing there (ENOENT,
+  ENOTDIR, ELOOP, ENAMETOOLONG, a ValueError, a Windows code of the gone
+  list) is GONE, any other UNREACHABLE, with no capture; an indeterminate
+  or evicted capture is UNREACHABLE with it; a repository or a folder
+  project with no root is REPLACED; one with a root is LIVE when not
+  `at_root` or when `realpath(path)` is the root; everything else
+  REPLACED. What the capture or the realpath raised passes out. The
+  stat error is the OSError or ValueError `os.stat` raises; an error of
+  another class (`gitfile_rule::probe::Raised::Other`), which `os.stat`
+  of a text does not raise, reads UNREACHABLE where the reference would
+  let it pass out.
+- `_probe` keys on `(norm(path), at_root)` and hands the read the path
+  as the caller spelled it, so `_live_set`'s view paths are stat'ed and
+  resolved as recorded. A read that does not answer within
+  `_PROBE_BUDGET`, or whose path has a read in flight past it, is
+  UNREACHABLE with no capture, and kept. A read that raised keeps
+  nothing and passes its error out.
+- `_probe_all` takes the normal form of each job not probed yet, once, in
+  the order first met (`dict.fromkeys`), and reads them on up to
+  `_PROBE_WORKERS` threads, each read through the same bound. The reads
+  are built on the calling thread and only their answers cross back, so
+  the run's state stays on its thread. Every answer is kept, and the
+  first error in job order passes out after all of them. `probed` is read
+  only by key, so its insertion order is free.
+- A difference left in place: when a job raises, the reference's
+  `ThreadPoolExecutor.map` cancels the jobs after it that no thread has
+  taken yet, a number the threads' timing decides; the port reads them
+  all, which is one of the reference's outcomes (every job taken before
+  the raise). The fixture puts a raising job last in its batch, where the
+  reference's answer is one.
+- `_location` is `capture::location::to_location(cap, machine, None)`
+  with the history of a repository's non-empty common directory beside
+  it; a token the probe skipped by policy (`skipped:policy`) reads `n/a`
+  where the run writes tokens. `_resolve` answers None where the
+  resolution names no checkout or no project, and adds the checkout to
+  `remint` (in order, repeats kept; `run` removes them) where the ladder
+  asks.
+- `prefetch` reads the roots `norm(_text(origin, "worktree_root"))` and,
+  for records with none, the cwds, each set in code-point order, roots
+  at their root first; for each LIVE probe with a capture, its location
+  and the ladder's plan in job order; this machine's primary and linked
+  checkouts that are not legacy add each view on this machine; then the
+  ladder's prefetch with the locations found; then the probe of each of
+  those checkouts' live views. Any error ends it where it is met, the
+  probes made so far kept (`except Exception: return`).
+- `_live_set` runs once (`live_complete`, set before the first read, so
+  a raise leaves it set): each checkout of `model.checkouts()` in the
+  model's order that is not live yet, of this machine, primary or linked
+  and not legacy, whose live view probes LIVE with a capture, is added
+  with the history of a non-empty common directory, whatever the
+  capture's state. That order reaches `_held_counts` and so
+  `Decision.held`.
+- `_live_project` is the canonical project of the live checkout's
+  checkout (KeyError for an unknown checkout).
+- `_live_root` reads the probe kept under `(norm(root), True)`, the
+  object the reference's `run` passes (KeyError where none is kept: the
+  reference's `run` always probes first). With no capture or no
+  resolution that kept probe is marked UNREACHABLE in place (the
+  reference mutates the shared object), its capture kept. A caller holding
+  a probe it got from `probe` (a clone) reads the mark from `probed`:
+  `run` (unit 2c) reads the state it hands `_gone_root` under
+  `(norm(r), True)` after `_live_root`, or a live root the ladder could
+  not resolve reaches `_gone_root` as LIVE, and that state is written into
+  the `membership_migrated` row (T1). Otherwise the
+  root is decided `live:` + rule; a repository's checkout is set live at
+  `cap.root or root` with its history, a checkout already live keeping
+  its place (a dict assignment) and a new one going last; `recorded` is
+  the size of the union of every record's strong and weak commits; and,
+  with a history and something recorded, `sorted(set(expand(sorted(
+  recorded)).values()))` are added as witnesses of the canonical project
+  with source `migration:recorded_commit` and the same history, so a
+  value that is not a full commit id raises ValueError out of the run
+  (the reference's `add_witness` refuses it) and the history's raise
+  passes out.
+- No regular expression is written. No path is resolved here
+  (`realpath` is the machine's), so the Windows flavour has no gap of
+  this module's own: the machine binding of unit 4 meets ENG-124.
+
+Size: `probe.rs` holds 499 lines of Rust outside tests (documentation
+included).
+
+Fixtures: `gen_membership_migrate_run.generate_probe` writes
+`membership_migrate_probe.jsonl` (gated as `membership_migrate_run.jsonl`
+is: Unicode, pydantic-core, POSIX only). Its 18 `read_probe` rows run the
+reference's `_read_probe` over folders made per case in a scratch
+directory (a repository at its root and below it, a link to it, a folder
+project and below it, a plain folder, a file, a missing path, a name of
+300 characters, a path below a file, a NUL, a folder of mode 000), its
+`os.stat`, `location.capture` and `os.path.realpath` recorded in order,
+every path written relative to the scratch directory's real path as
+`@`; the Rust test replays them through `read_probe`, so neither git nor
+the file system is read there. No row meets a symbolic link loop, so no
+row follows the release's `realpath` and there is no Python-gated
+sibling. Its 9 run cases (69 steps) run a reference `_Run` over a store
+made as `membership_migrate_run.jsonl`'s are, the machine replaced by
+fakes read from the case (stat errors, captures, a capture that raises,
+one held past the budget, realpaths), the histories and the ladder by
+logging stubs: the probes of every state, `_probe_all` with repeats,
+spellings and a raising job, the prefetch over records with roots, cwds,
+blanks and non-texts, its live root and cwd recorded only in spellings
+other than their normal form, and over this machine's checkouts (and
+with the plan or a probe raising), `_live_set` over every kind of checkout (twice,
+and with a raise), `_live_project`, `_location` and `_resolve` with
+`write_token` and `strict` set (a folder capture with a common
+directory, whose history is not asked), and `_live_root` over no
+capture, no resolution, a folder capture with a common directory (no
+history asked), a repository with and without recorded
+commits, a checkout already live, a merged project, an expanded value
+that is no full id and a history that raises. A step records its answer
+or raised class, the machine's reads (sorted), the stubs' calls in
+order, the probes it added or changed, `live` and `decided` in order,
+`remint`, `live_complete`, the clocks, the log rows and, after
+`_live_root`, the membership tables. Tests:
+`golden_membership_migrate_probe` (unix),
+`membership_migrate_probe_not_posix` (off unix: the gap, class os),
+`membership_migrate_probe_kills` (the path as spelled handed to the read
+and its normal form kept, a checkout resolved again keeping its place in
+`live`, the kept probe marked and not a copy, a batch's first error in
+job order passed out after every answer is kept, a read past the budget
+UNREACHABLE and kept, the witnesses the expanded values once each,
+KeyError without a kept probe),
+`membership_migrate_probe_reads` (every target, Windows included, with
+no store: GONE only where the OS says nothing is there, the Windows codes
+of `path_gone` among them, a path below the root REPLACED at the root
+only, `_probe_all`'s threads over a run on the recording fake of
+`gen_membership_core` keeping every answer and passing out the first
+error, and a lone surrogate and the path spelling it read by two reads
+in flight at once, not one shared on the board),
+`membership_migrate_probe_robustness` (10,000 roots probed once each in
+linear time, 2,000 spellings of one root read once, a path of a million
+code points and lone surrogates kept in their own slots, 100,000
+recorded commits expanded in one call in linear time). A probe of a path
+costs time linear in its length: the path is held as code points, and
+normalized and keyed for the board once each per probe, so a path of a
+million code points takes some milliseconds where the reference's flat
+string takes a fraction of one; no real path is that long.
+
+Left for later units: `run` (2c, which reads `_live_root`'s mark from
+`probed` as above), `_gone_root`, `_mint`, `_legacy_checkout` and
+`_prior_view` (3a, lane migrateroots, which takes `MigrationHistory` from
+`probe.rs` as it is), the legacy questions and the rootless homes (3b),
+and the entry points with the machine binding (4, which settles the
+board shared across kinds of read above).
 
 ## Membership health on the command line
 
@@ -37732,10 +37938,13 @@ What the reference has and this build does not, by area:
   `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`,
   `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`,
   `_remotes`, `_home`, `_totals` and `_root_report`,
-  membership_migrate-2a), which are built in `membership_migrate`:
-  `unhomed`, `migrate` and the rest of `_Run` (its probes and
-  resolutions, `run`, the live and gone roots and mints, the legacy
-  questions and rootless homes; units 2b, 2c, 3a, 3b and 4).
+  membership_migrate-2a), and its probes, resolutions and live roots
+  (`prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`,
+  `_resolve`, `_live_set`, `_live_project`, `_live_root`,
+  membership_migrate-2b), which are built in `membership_migrate`:
+  `unhomed`, `migrate` and the rest of `_Run` (`run`, the gone roots
+  and the mints, the legacy questions and rootless homes; units 2c,
+  3a, 3b and 4).
 - Each hit's signals and drift report: `claims.py` past its leaves,
   its literal reader, its drift index, its module tokenizer (unit
   5a) and that tokenizer's f-string modes (unit 5b, first part) (the
