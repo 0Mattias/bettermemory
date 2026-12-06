@@ -27387,7 +27387,7 @@ checks `migrate=False`.
 | `golden_cli_index_cmd`: `cli_index_cmd_every_case`, `the_index_declarations_are_cli_surfaces` | `cli_index_cmd.jsonl`, `cli_surface.json` | i |
 | `golden_cli_index_cmd`: `cli_index_cmd_python_every_case` | `cli_index_cmd_python.jsonl` | ii (Python) |
 | `golden_cli_index_cmd_posix` (unix; `cli_index_cmd_not_posix` records the gap as class os) | `cli_index_cmd_posix.jsonl` | i |
-| `cli_index_cmd_kills` (11), `cli_index_cmd_robustness` (2) | none | i |
+| `cli_index_cmd_kills` (13), `cli_index_cmd_robustness` (2) | none | i |
 
 ### Left for later
 

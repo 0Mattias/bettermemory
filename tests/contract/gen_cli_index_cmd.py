@@ -25,8 +25,10 @@ runs the command over real stores rebuilt from ``store_bases.json``'s
 an older tokenizer planted (`gen_store_respell._stale`), with index text
 an older tokenizer spelled, opened read-only, opened without its key,
 held to reading (``query_only``), busy (another connection holds the
-write lock, the owner's busy timeout 0), and with scopes that are not
-text. The log's and the monotonic clocks are fixed and recorded for a
+write lock, the owner's busy timeout 0), with an invalid
+``min_writer_revision`` another connection wrote after the open (the
+writer check's StoreVersionError, a ValueError), and with scopes that are
+not text or not JSON. The log's and the monotonic clocks are fixed and recorded for a
 replay; the store path is written ``<store>``, this build's tokenizer
 fingerprint ``<live>`` (whole) and ``<live16>`` (its first 16 code
 points), and an exception's text inside a refusal is reduced to its
