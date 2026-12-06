@@ -285,7 +285,7 @@ fn resolve(s: &mut Stub, id: &str, status: &str) -> Result<Option<ConflictCandid
         &HashMap::new(),
         Some(stamp),
         None,
-        &now,
+        move || now,
     )
 }
 
@@ -695,7 +695,7 @@ fn a_queue_call_inside_an_open_transaction_takes_back_only_its_own_writes() {
                     &HashMap::new(),
                     Some(stamp),
                     None,
-                    &now,
+                    move || now,
                 )
                 .expect_err("the stamp raises");
             assert_eq!(e.class(), "RuntimeError");

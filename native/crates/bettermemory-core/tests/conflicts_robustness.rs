@@ -116,7 +116,13 @@ fn a_million_code_points_of_every_shape() {
     let lone = vec![0xD800u32; 1_000_000];
     let sig = body_signals(&lone).expect("signals");
     assert!(!sig.has_negation && sig.asserted.is_empty() && sig.numbers.is_empty());
-    assert_eq!(body_hash(&lone), Err(ConflictError::Encode));
+    assert_eq!(
+        body_hash(&lone),
+        Err(ConflictError::Encode(cps(
+            "'utf-8' codec can't encode characters in position 0-999999: \
+             surrogates not allowed"
+        )))
+    );
     // Growth: a tenth of the body against the whole, each shape a negator
     // in every clause.
     let small = repeat("Do not use sudo, now. ", 100_000);

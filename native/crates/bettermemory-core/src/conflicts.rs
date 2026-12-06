@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 
 use crate::config::py_float_from_str;
 use crate::datetime::DateTime;
+use crate::handler_checks::utf8_len;
 use crate::models_text::snippet_for;
 use crate::pyre::regex::{Item, Regex, RegexError};
 use crate::pyre::replace::ReplaceError;
@@ -70,8 +71,9 @@ pub enum ConflictError {
     ConflictingPair(&'static str),
     /// TypeError: `updated` ordered naive against aware.
     NaiveAware,
-    /// UnicodeEncodeError: a hashed text holding a lone surrogate.
-    Encode,
+    /// UnicodeEncodeError: a hashed text holding a lone surrogate, with
+    /// Python's `str()` of it (code-point positions in the hashed text).
+    Encode(PyStr),
     /// KeyError: a key `from_dict` reads as `raw[key]`.
     Key(&'static str),
     /// What `str()` or `float()` of a value raised in `from_dict`.
@@ -90,7 +92,7 @@ impl ConflictError {
         match self {
             ConflictError::ConflictingPair(_) => "ConflictingPair",
             ConflictError::NaiveAware => "TypeError",
-            ConflictError::Encode => "UnicodeEncodeError",
+            ConflictError::Encode(_) => "UnicodeEncodeError",
             ConflictError::Key(_) => "KeyError",
             ConflictError::Value(e) => e.name(),
             ConflictError::Pattern(..) => "Pattern",
@@ -108,7 +110,8 @@ fn built(re: &'static Built, name: &'static str) -> Result<&'static Regex, Confl
 /// The first `digits` hex digits of SHA-256 over the strict UTF-8 of
 /// `text`.
 fn sha256_hex(text: &[u32], digits: usize) -> Result<String, ConflictError> {
-    let utf8 = unicode::to_string(text).ok_or(ConflictError::Encode)?;
+    utf8_len(text).map_err(|e| ConflictError::Encode(e.message().to_vec()))?;
+    let utf8 = unicode::to_string(text).ok_or_else(|| ConflictError::Encode(Vec::new()))?;
     let hex: String = Sha256::digest(utf8.as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))

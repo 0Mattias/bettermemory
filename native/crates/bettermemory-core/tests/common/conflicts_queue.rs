@@ -491,7 +491,7 @@ where
                 &bodies,
                 stamp,
                 session,
-                &now,
+                move || now,
             )?;
             Ok(hit.as_ref().map_or(Value::Null, row))
         }

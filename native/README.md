@@ -89,6 +89,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `search_dedup` | `search_dedup` whole: `_raw_content_token_set`, `_content_token_set`, `raw_content_tokens` and its LRU (a value the caller holds), `_pairwise_content_jaccard`, `similarity_bound`, `find_similar`, `find_similar_tombstones`, `find_similar_in` and `find_similar_tombstones_in` over a store trait, `models.snippet_for` | `search_dedup.jsonl`, `search_dedup_unicode.jsonl` |
 | `supersession` | units supersession-1a and 1b of `supersession.py`: `CHANGE_CUES`, `_CUE_RE` (`cue_pattern`), the other patterns, `_VALUE_PREPS`, `_CUE_TOKENS`, the claim and floor constants, `SupersessionMatch` (`note`, `detector`), `SupersessionReport`, `change_cues`, `_word_tokens` and its cache, `anchored_values`, `_proper_nouns`, `value_tokens`, `anchor_tokens`, `_numeric_token_set`, `_numeric_shape`, `values_are_kin`, `_content_stream`, `_context`, `_surface_forms`, `_surface_form`; `claim_sized` and `_strip_provenance` re-exported from `store::digest`; the detector: `_one_claim_replaced`, `_floor`, `_SCORE_BATCH`, `detect_supersession` (with `_claims_among` and `_detect`), `detect_supersession_in` (with `_best_first` and its heap) over the `SupersessionStore` trait, `_rule` | `supersession_features.jsonl`, `supersession_features_unicode.jsonl`, `supersession_detect.jsonl`, `supersession_detect_unicode.jsonl` |
 | `conflicts` | unit conflicts-1 of `conflicts.py`: `_VALID_STATUSES`, `_body_hash`, `_pair_id`, `ConflictCandidate` (`to_dict`, `from_dict`), `DedupCandidate`, `PolaritySkippedPair`, `ConflictingPair`, `_pick_keeper`, `_find_dedup_with_skips`, `_NEGATION_MARKERS`, `_has_negation`, `_numeric_divergence`, `_clause_polarity`, `_body_signals`, `_polarity_flip`, `_conflict_signal`, `_polarity_skip`, `_find_dedup_jaccard`, `skip_to_candidate`, `find_conflict_candidates` (the clock an argument); unit conflicts-2 (`conflicts::queue`): `CONFLICTS_FILENAME`, `ConflictQueue` (`load`, `pending`, `file_pair`, `upsert_scan`, `_judged_content_changed`, `resolve`, `_replace_all`) over the store's traits (`ConflictRows`, `ConflictWrites`, `QueueStore`; the writable store, its transaction and `Batched`), `scan_conflicts`, `split_judgeable`, `conflicts_pending_count` (the clock, the warning sink and `before_stamp` arguments) | `conflicts.jsonl`, `conflicts_unicode.jsonl`, `conflicts_queue.jsonl`, `conflicts_queue_store.jsonl` |
+| `handler_conflicts` | `handlers/conflicts.py` whole (unit h_conflicts-1): `memory_conflicts`, the hint texts, `_pending_hint`, `_render_pending`, `_SHARED_LEAD_CHARS`, `_sides`, `_load_active_member`, `_member_bodies`, `_clear_contradicts_links`, `_resolve_verdict`, over the queue's traits and the store's `load_one`, `load_all` and the batch's `update` (`MemberReads`, `MemberWrites`, `ConflictStore`; the session, the recorder, the clock and the warning sink arguments) | `handler_conflicts.jsonl` |
 | `records` | the record models (`models.Memory`, `TombstonedMemory`, `Episode`, `MemoryLink`, `Origin`, `Actor`) in pydantic's lax Python mode: validation from a log payload (`model_validate`) and from a row (`store_rows._row_to_memory`, `_row_to_tombstone`, `_row_to_episode`, with `_dt`, `_load_json`, `_row_origin`, `_path_targets`), the payload text (`canonical_payload` of `record_payload` / `model_dump(mode="json")`) and the column values written back, the errors (class, title, ordered `(loc, type)` pairs), the record selects on a store file | `models.jsonl`, `models_rows.jsonl`, `models_stores.jsonl` |
 | `history` | `history.py`'s first two units: `read_snapshot`, `_rows_naming`, `_with_linking_versions`, `_with_restores`, `_replaced_rows`, `_payload`, `_mapping`, `_subject`, `_names_as_event`, `_link_types` over a store's connection; `_RowVerifier` and `_set` | `history_rows.jsonl`, `history_rows_python.jsonl`, `history_rows_mac.jsonl` |
 | `history_rows` | `history.py`'s third unit: `HistoryRow` with `to_dict`, `_changed` (with `py_ne`, Python's `!=` over payload values), `_body_diff` (through `difflib::body_diff`), `_set`, `_event_detail`, `_RecordWalk`, `_record_row`, `_link_change_rows` | `history_detail.jsonl` |
@@ -8948,8 +8949,10 @@ handler that lists and judges pairs is h_conflicts-1; the write path's
   the body's UTF-8 and `pair_id` `cf-` and the first 12 over `lo:hi`, the
   two ids sorted in code point order (a `PyStr` compares as Python's
   `str`: U+1F600 sorts after U+FFFF, where UTF-16 order would put it
-  first). A lone surrogate raises UnicodeEncodeError, the class only
-  (`ConflictError::Encode`), never a replacement character.
+  first). A lone surrogate raises UnicodeEncodeError
+  (`ConflictError::Encode`) with Python's `str()` of it, the code-point
+  positions in the hashed text (`handler_checks::utf8_len`), never a
+  replacement character.
 - **The row.** `ConflictCandidate` holds every text as a `PyStr` and the
   similarity as `f64`. `to_dict` answers a `PyValue::Dict` in the
   reference's key order, the similarity through `search::num::round4`
@@ -9174,7 +9177,9 @@ reference would raise AttributeError reading one.
   row of the id (else None, and `before_stamp` is not run); then
   `before_stamp` on the batch (a closure over the `Transaction`, its
   error rolling everything back); then the stamp: `verdict_ts` is
-  `now.isoformat()` (the reference's `utcnow()`), the note as given (None
+  `now().isoformat()`, the clock read only now, after `before_stamp`, as
+  the reference reads `utcnow()` (so a memory `before_stamp` rewrote has
+  `updated` at or before the verdict time), the note as given (None
   clears an old one), each side's body hash where its body is given
   (`a` hashed before `b`); one put. Returns the stamped row.
 - **scan_conflicts.** `find_conflict_candidates(memories, threshold,
@@ -9330,10 +9335,183 @@ tab, which only `conflicts.rs`'s own strip answers). B2:
 counts over its 40 memories: 780 at NaN, -inf, `f64::MIN_POSITIVE` and
 -0.0, and 0 at infinity, 1.0 and `f64::MAX`.
 
-**Left for later.** The handler that lists and judges pairs
-(h_conflicts-1, with `before_stamp`'s link writes), `memory_admin`'s
-`conflict_scan` and `conflict_verdict` wiring, and the health count's
-caller (handlers, health).
+**Left for later.** `memory_admin`'s dispatch and the health count's
+caller (handlers, health). The handler that lists and judges pairs, with
+`before_stamp`'s link writes and the `conflict_scan` and
+`conflict_verdict` rows, is h_conflicts-1 ("The conflicts handler").
+
+## The conflicts handler (`handlers/conflicts.py`)
+
+`handler_conflicts` reproduces `handlers/conflicts.py` (532 lines) whole,
+as unit h_conflicts-1, in `src/handler_conflicts.rs`, a top-level module
+(four handler units were built at once, and a module under `handlers/`
+would have put their `mod` lines in one place). It is
+`memory_admin(action="conflicts")`: the judgeable queue listed with each
+pair's member summaries and a hint, the scan, and the two verdicts with
+their link writes inside the queue's batch and their `conflict_verdict`
+rows. The module fits in one unit, so there is no cut.
+
+| Function | Reference lines | Needs from the machine | Status |
+|---|---|---|---|
+| `memory_conflicts` | 63-105 | the session, the recorder, the store, the clock, the warning sink | built |
+| `_UNJUDGEABLE_ROWS`, `_COLLECT_BY_SCANNING`, `_GC_WAS_DEFERRED`, `_GC_RAN_ANYWAY`, `_NOTHING_PENDING` | 113-148 | nothing | built (constants) |
+| `_pending_hint` | 150-184 | nothing | built (`pending_hint`) |
+| `_render_pending` | 187-264 | the store's `load_one` | built |
+| `_SHARED_LEAD_CHARS`, `_sides` | 268-293 | nothing | built (`SHARED_LEAD_CHARS`, `sides`) |
+| `_load_active_member` | 296-312 | the store's `load_one` | built |
+| `_member_bodies` | 315-336 | the store's `load_one` | built |
+| `_clear_contradicts_links` | 339-381 | the batch's `load_one` and `update` | built |
+| `_resolve_verdict` | 384-532 | the queue, the store, the batch, the recorder, the clock | built |
+
+### Unit h_conflicts-1, built (`handler_conflicts`)
+
+**Outputs and their tiers.**
+
+- T2: the response dict (`resolved`, `scan`, `pending`, `pending_total`,
+  `hint`, in that order) and every ValueError text the handler raises
+  (both flags, the window, the verdict with its `repr`, the note's
+  control tokens, an unknown candidate with its `repr`, a member no
+  longer active with `absent_text`, a concurrent update with the store's
+  own text, and the UnicodeEncodeError of hashing a judged body that
+  holds a lone surrogate, which is a ValueError at the tool boundary).
+  Whole answers in `handler_conflicts.jsonl`.
+- T1: the `conflict_scan` row (the six counters in the queue's order)
+  and the `conflict_verdict` row (`candidate`, `verdict`, `a`, `b`, then
+  `memories_rewritten` or `link_written`); the `contradicts` link written
+  (target and note) or cleared (`links_json`), through the batch's
+  `update` with `preserve_verification=True`; the conflict row's status,
+  verdict time, note and body hashes, through the built queue.
+- T3: the liveness memo and its order of loads, and the store calls'
+  order around the batch.
+
+**The store, as the handler calls it.** Three traits beside the queue's
+own. `MemberReads` is `Store.load_one`, answering the memory, the absent
+kind (MemoryNotFoundError or TombstonedError, with the args
+`absent_text` reads) or any other failure. `ConflictStore` is the store
+outside the batch: the queue's `QueueStore`, `MemberReads` and
+`load_all` (`Store.load_all` is not built, so its binding waits). The
+reference's `Store.update` joins the queue's open batch, while the
+crate's `WritableStore::update` starts a transaction of its own, so the
+batch's handle is a `MemberWrites` (`load_one`, and `update` answering
+ConcurrentUpdateError with its text) and every link write and clear runs
+on it inside `before_stamp`. A failure there answers the queue's
+`QueueError::Value` with the handler's exact text (or, for any other
+class, `QueueError::Raised` with the failure kept beside it), the batch
+rolls back, and `memory_conflicts` answers the failure unchanged. The
+session, the recorder (a `UseLog`), the clock (`utcnow`, read once by the
+scan before its batch, or by the queue's `resolve` inside its batch after
+the link writes) and the queue's warning sink come in `Deps`.
+
+**What each part reproduces, and the decisions.**
+
+- **memory_conflicts.** The turn first (`advance_turn`), then both flags
+  refused before the window, then the verdict or the scan, then the
+  pending rows. The scan is `load_all`, then `scan_conflicts` with no
+  threshold and no session; its counters go under `scan` and into the
+  `conflict_scan` row. Pending rows are sorted by similarity as
+  `list.sort(key=..., reverse=True)` sorts them: the list reversed,
+  CPython 3.13's stable sort by `<` (`pyvalue::list_sort`), reversed
+  again, so equal similarities keep their queue order and a NaN leaves
+  the order 3.13 leaves. The hint is given only when no verdict was
+  asked.
+- **_render_pending.** Liveness is `load_one`, memoised both ways over
+  `split_judgeable`: a live id's side (the loaded id and its body with
+  whitespace collapsed as `str.split` collapses it) is kept from the
+  load, a dead one is asked once. Rows are made for the first
+  `max_results` judgeable pairs; `pending_total` is the judgeable count.
+- **_pending_hint.** Omitted rows name their count and the remedy the
+  mode calls for (list: scan; a scan that deferred collection; a scan
+  that collected); an empty list without a scan gets `_NOTHING_PENDING`;
+  otherwise none.
+- **_sides.** The common prefix counted in code points; the start is
+  `max(common - 24, 0)`, and where that is past zero, one past the last
+  space before it (`rfind`), which is zero where there is none. Each
+  summary is `summarize` of the body from there (80 code points), with
+  U+2026 before it only where the start is past zero.
+- **_resolve_verdict.** The verdict checked first, then the note's
+  control tokens (`refuse_control_tokens` with the default remedy and
+  reason), then the candidate looked up among the pending rows. A
+  compatible verdict reads the members' bodies first (a member that does
+  not load is left out), then resolves as `dismissed` with
+  `before_stamp` clearing every `contradicts` edge a→b and b→a on the
+  batch, one `{source, target}` per memory rewritten; the hint only when
+  a link was cleared. A contradiction loads both members as active (else
+  the "no longer active" ValueError), notes whether a→b already holds a
+  `contradicts` link, and resolves as `confirmed` with `before_stamp`
+  writing the link (its note the given one, or
+  `conflicts verdict (<detector> detector)` when it is None or empty)
+  unless it was there. A verdict that finds the row no longer pending in
+  the batch answers `already_resolved` and writes nothing.
+- **Errors at the tool boundary.** A queue error becomes the failure the
+  boundary meets: `resolve`'s ValueError with its text, the
+  UnicodeEncodeError of hashing a text (a judged body, a then b, in a
+  verdict or a scan; a pair's ids in a scan) with Python's text, as the
+  ValueError it is, an operational SQLite error with its code and
+  message, anything else by its class. A contradiction whose `b_id` is
+  not a ULID fails `MemoryLink`'s validation: the batch rolls back by the
+  class ValidationError, and the answer is a ValueError (pydantic's
+  ValidationError is one), so a refusal at the boundary (D1 below for its
+  text).
+
+**Not spelled.** Nothing beyond D1.
+
+**Patterns.** The module holds no regular expression.
+
+**Fixtures and tests.** `tests/contract/gen_handler_conflicts.py` writes
+`handler_conflicts.jsonl` (not gated, 88 cases): 56 handler cases run
+over a scripted store (`load_one`, `load_all`, `update` and the
+conflicts table recorded, a batch that raises putting the table and the
+memories back, a concurrent verdict or collection as a race on the n-th
+listing), each with its answers, the recorder's rows, the store's calls
+in order, the turn, and the links and table after; 13 `_sides` cases
+(shared and disjoint prefixes, no space before the start, non-ASCII,
+astral and lone-surrogate text); the 18 `_pending_hint` combinations;
+and a sweep of 3,000 seeded `_sides` pairs pinned by SHA-256.
+`golden_handler_conflicts` checks every case and that every row carrying
+`difference` names one the header states. `handler_conflicts_kills`
+(15) holds what a plausible wrong handler misses: the verdict time read
+after the link writes (the scripted store logs each `update` and `put`
+beside the clock's reads); a target that is no ULID refused with nothing
+written; only a `contradicts` link to the target (not one to a third
+member, not another type to the target) counting as already written; a concurrent update on
+the compatible branch's second direction leaves the first direction's
+link uncleared and no `conflict_verdict` row (the batch rolled back); both
+directions cleared; the clear inside the batch before the stamp; a lost
+race writing and clearing nothing; only the forward link counting as
+already there, and an empty note giving the detector's note on the link
+and `""` on the row; equal similarities in queue order; the window not
+shrinking the total, each dead id loaded once; no hint beside a verdict;
+the turn before the argument checks; `_sides`' word boundary; the
+encoder's text. `handler_conflicts_robustness` (5) lists 20,000 rows
+(against 2,000 within `TENFOLD`), orders NaN and infinite similarities
+without a panic, takes the window at `i64::MIN` and `i64::MAX`, cuts
+bodies of a million code points (against 100,000 within `TENFOLD`) and
+clears through 20,000 links (against 2,000 within `TENFOLD`).
+
+### Stated differences
+
+**D1**. Input: a contradiction verdict on a pending row whose `b_id`
+loads as an active memory but is not a ULID (only a hand-edited
+conflicts row and a store answering such an id reach it). Reference:
+`MemoryLink(target_id=b_id)` raises pydantic's ValidationError, a
+ValueError, so the refusal's text is pydantic's whole message: `1
+validation error for MemoryLink`, the field, `Value error, target_id must
+be a valid ULID, got '<b_id>'` with the input's type and value, and a
+last line naming the documentation URL of the installed pydantic release
+(read here under pydantic 2.14.1, pydantic-core 2.50.1). This build: the
+same refusal, the batch rolled back by the class ValidationError, with
+the validator's own message, `target_id must be a valid ULID, got
+'<b_id>'`. Reason: the reference's text follows the pydantic release, so
+it cannot be pinned in an ungated file; the validator's message is the
+part a caller reads. Tier: the refusal's class and the rollback agree;
+only the text differs, taken as T3 by the orchestrating session's ruling.
+Rows: handler_conflicts.jsonl, difference D1 (1 row, no `reference`: its
+answer follows the pydantic release). Test:
+handler_conflicts_kills.rs::a_target_that_is_no_ulid_is_refused_and_writes_nothing.
+
+**Left for later.** `memory_admin`'s dispatch to this handler
+(h_admin-1), the store binding of the batch's `load_one` and `update` and
+of `load_all`, and the health count's caller.
 
 ## The store, read only
 

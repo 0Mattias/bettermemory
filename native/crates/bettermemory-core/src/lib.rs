@@ -216,6 +216,11 @@
 //!   store's `conflicts` table (`conflicts::queue`: load, file, fold a
 //!   scan in, resolve a verdict, split the judgeable rows, count the
 //!   pending ones) through store traits;
+//! - [`handler_conflicts`]: the conflicts action of `memory_admin`,
+//!   `handlers/conflicts.py` whole: the judgeable queue listed with each
+//!   pair's member summaries and the hint, the scan, and the contradiction
+//!   and compatible verdicts with their link writes inside the queue's
+//!   batch and their `conflict_verdict` rows;
 //! - [`records`]: the reference's record models (memory, tombstone,
 //!   episode, origin, actor, link) validated from a payload or a row and
 //!   written back, with pydantic's errors, and the result models
@@ -686,6 +691,7 @@ pub mod githead;
 pub mod gitobjects;
 pub mod gitsystem;
 pub mod handler_checks;
+pub mod handler_conflicts;
 pub mod handlers;
 pub mod health_model;
 pub mod health_recommend;

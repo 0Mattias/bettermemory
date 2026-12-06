@@ -489,14 +489,15 @@ impl<'s, S: QueueStore> ConflictQueue<'s, S> {
     }
 
     /// `resolve(candidate_id, status=, note=, member_bodies=,
-    /// before_stamp=, session=)` with `utcnow()` as `now`: a status other
+    /// before_stamp=, session=)` with `utcnow` as `now`: a status other
     /// than `confirmed` or `dismissed` is ValueError before the batch;
     /// inside it, the first loaded pending row of the id (else None), then
-    /// `before_stamp` on the batch, then the stamp (`now.isoformat()`, the
-    /// note, each side's body hash where its body is given) and one put.
-    /// Returns the stamped row.
+    /// `before_stamp` on the batch, then the stamp (`now()` read after
+    /// `before_stamp`, as the reference reads `utcnow()`, so its writes'
+    /// `updated` precedes the verdict time; the note; each side's body hash
+    /// where its body is given) and one put. Returns the stamped row.
     #[allow(clippy::too_many_arguments)]
-    pub fn resolve<F>(
+    pub fn resolve<F, N>(
         &mut self,
         candidate_id: &[u32],
         status: &[u32],
@@ -504,10 +505,11 @@ impl<'s, S: QueueStore> ConflictQueue<'s, S> {
         member_bodies: &HashMap<PyStr, PyStr>,
         before_stamp: Option<F>,
         session: Option<&str>,
-        now: &DateTime,
+        now: N,
     ) -> Result<Option<ConflictCandidate>, QueueError>
     where
         F: for<'t> FnOnce(&mut S::Batch<'t>) -> Result<(), QueueError>,
+        N: FnOnce() -> DateTime,
     {
         if !is(status, "confirmed") && !is(status, DISMISSED) {
             let mut text = unicode::cps("verdict status must be 'confirmed' or 'dismissed', got ");
@@ -525,7 +527,7 @@ impl<'s, S: QueueStore> ConflictQueue<'s, S> {
                 stamp(tx)?;
             }
             hit.status = status.to_vec();
-            hit.verdict_ts = Some(unicode::cps(&now.isoformat()));
+            hit.verdict_ts = Some(unicode::cps(&now().isoformat()));
             hit.note = note.map(<[u32]>::to_vec);
             let hash = |id: &PyStr| -> Result<Option<PyStr>, ConflictError> {
                 member_bodies

@@ -303,22 +303,25 @@ fn an_unknown_status_reads_pending() {
 #[test]
 fn a_surrogate_is_never_hashed_by_replacement() {
     let lone: PyStr = vec![u32::from(b'a'), 0xD800, u32::from(b'b')];
-    assert_eq!(body_hash(&lone), Err(ConflictError::Encode));
+    let at = |n: usize| {
+        ConflictError::Encode(cps(&format!(
+            "'utf-8' codec can't encode character '\\ud800' in position {n}: \
+             surrogates not allowed"
+        )))
+    };
+    assert_eq!(body_hash(&lone), Err(at(1)));
     assert_eq!(
         body_hash(&cps("a\u{FFFD}b")).expect("a hash"),
         "05087813392efc16"
     );
-    assert_eq!(pair_id(&lone, &cps("a")), Err(ConflictError::Encode));
+    assert_eq!(pair_id(&lone, &cps("a")), Err(at(3)));
     // The scan files the pair and then fails lifting it into a row.
     let ms = [mem("a", SUDO, U, &[]), {
         let mut m = mem("b", SUDO_POS, U, &[]);
         m.fields.id = lone.clone();
         m
     }];
-    assert_eq!(
-        find_conflict_candidates(&ms, None, &dt(U)),
-        Err(ConflictError::Encode)
-    );
+    assert_eq!(find_conflict_candidates(&ms, None, &dt(U)), Err(at(3)));
 }
 
 #[test]
