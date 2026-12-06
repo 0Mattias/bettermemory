@@ -141,6 +141,8 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `gitobjects` | unit 1 of `gitobjects.py`, the byte parsers: `_loose_header`, `_varint`, `_entry_header`, `_delta_sizes`, `_apply_delta`, `_hex_name`, `_hex_at`, `_parse_commit`, `_parse_tree`, `committed_at`, `parent_lines`, `commit_fingerprint`, `_unquote_c`, `_alternate_entries`, `_parse_index` and `_PackIndex`'s `find`, `starting`, `offset`; integers of any width (`Wide`); unit 2, `gitobjects::stream`: `_Stream.read`, `_Stream.read_to_end`, `_chain`, `_inflate_at`, `_listed_in`, `_take` over a file handle that is a trait (`Handle`: `seek`, `read`), inflating through `zlib-rs` driven as CPython's `zlib.decompressobj` drives zlib; unit 3, `gitobjects::files`: `ObjectReader`'s loaded state (`__init__`, `_load`, `_object_format`, `_object_dirs`, `_link_alternates`, `_list_new`, `_rescan`, `_open`, `_read_whole`, `object_dirs`, `complete`, `evicted`), `_is_evicted`, `_dir_key`, over `fsdata`'s `Fs` (with `seek`), an open file behind `Handle` (`FsHandle`); unit 4, `gitobjects::files::reader`: `ObjectReader`'s `has`, `has_many`, `name_length`, `resolve`, `header`, `read`, `commit`, `tree`, `fingerprint`, `_raw`, `_places`, `_object`, `_take_loose`, `_loose`, `_packed` | `gitobjects.jsonl`, `gitobjects_python.jsonl`, `gitobjects_streams.jsonl`, `gitobjects_files.jsonl`, `gitobjects_files_posix.jsonl`, `gitobjects_reader.jsonl`, `gitobjects_reader_zlib.jsonl`, `gitobjects_reader_posix.jsonl` |
 | `gitfile_rule` | the rule a `.git` entry is followed by, whole on POSIX (units 1, 2a, 2b, 3, 4 and 5): `_parse_gitfile` (both flavours of `os.path`), `_gitfile_target`, `_small_text`, `_headref_content`, `_judge_format` and `object_format` (the git on PATH as data), `path_gone`/`path_missing`, the bounded reads with the time bound as data; 2a: `gitdir`, git's reading of a git directory (`_read`, `_real`, `_real_to_last`, `_valid_headref`, `_git_common`, `_git_read`); 2b: `identity` (`_names_here`, `_names_folder`, `_same_folder`, `_is_link`, `_tree_of`, `_working_tree_of`); 3: `trust` (`tree_format`, `own_refusal`, `inside_reading`, `reads_worktree_config`, `object_format_at`, `_common_of`, `_commondir`, `_foreign_commondir`, `_registered`, `_is_git_directory`); 4: `follow` (`gitfile_refusal`, `_refusal`, `_recorded_reading`, `_spells`, `_read_recorded`, `earliest_naming`, `names_git_dir`, `_entry_names`, and `gitdir_pin`'s `recorded` with the text of a pin record); 5: `discovery` (`Entry`, `judge`, `Reading`, `reading_at`, `_entry_reading`, `discovery_reading`, `discovery_refusal`, `toplevel_agrees`) | `gitfile_leaves.jsonl`, `gitfile_leaves_posix.jsonl`, `gitdir_read.jsonl`, `gitdir_read_python.jsonl`, `gitfile_identity.jsonl`, `gitfile_identity_python.jsonl`, `gitfile_trust.jsonl`, `gitfile_trust_python.jsonl`, `gitfile_follow.jsonl`, `gitfile_follow_python.jsonl`, `gitfile_pin_text.jsonl`, `gitfile_pin_text_python.jsonl`, `gitfile_discovery.jsonl`, `gitfile_discovery_python.jsonl` |
 | `handler_checks` | unit 1 of `handlers/_shared.py`, the write-payload validators: `_validate_scope_count`, `_validate_content_size`, `_validate_content_floor`, `_validate_write_payload` (with `models.validate_scope` and `capture.token_of`), and the constants `_USE_OUTCOMES`, `_WRITE_CATEGORIES`, `_AMBIENT_LONG_BODY_WORDS`, `_NOTE_MAX_LEN` | `handler_checks.jsonl` |
+| `request_caller` | unit 3 of `handlers/_shared.py`: `request_cwd`, `has_home`, `caller_anchoring` (with the `Request` it hands `location.resolve_caller`), over `RolledBack` (`store_versions.writes_rolled_back`) | `request_caller.jsonl`, `request_caller_posix.jsonl` (POSIX only) |
+| `cli::index_cmd` | `cli/index_cmd.py` whole: `add_subparser` (the `index` and `index rebuild` parsers, registered by `cli::root::build_product_parser`), `run`, `_refuse`, `_rebuild` over `IndexStore` and the owner's open; `ProductEnded::Index` | `cli_index_cmd.jsonl`, `cli_index_cmd_posix.jsonl` (POSIX only), `cli_index_cmd_python.jsonl`, and `cli_surface.json`'s `index` parsers |
 | `checkout_token` | the checkout token's text: `random_crockford` and `mint` from given bytes, `valid`, `Lineage.read`, `lineage`, `_link` (BLAKE2b written out), `successor`, `succeeds`, `token_path`, `render`, `parse`, `_cut_short`, `_malformed_detail`; its reads (`checkout_token::read`): `read`, `_read_at`, `_read_text`, `_open_plain`, `_read_all`, `_clear_nonblock`, with `_os_text`; its write (`checkout_token::write`): `write`, `_guard`, `_existing`, `_info_dir`, `_create`, `_write_temp`, `_fs_now`, `_sweep`, `_place`, `_after_race`, `_failed`, `_unlink_quietly`, `TokenWrite`; its re-mint (`checkout_token::remint`): `remint`, `_replace_named`, `_claim`, `_wait_for`, `_take`, `_blocked`, `_holder`, `_claim_read`, `_break`, `_break_marks`, `_release`, `_remove_holding`, `replace_atomic`'s retry | `checkout_token.jsonl`, `checkout_token_read.jsonl`, `checkout_token_read_posix.jsonl` (POSIX only), `checkout_token_write.jsonl`, `checkout_token_write_posix.jsonl` (POSIX only), `checkout_token_remint.jsonl`, `checkout_token_remint_posix.jsonl` (POSIX only) |
 | `config` | `config._config_from_data`, `load_config(create=False)`, `load_config(create=True)`'s first-run write (`config::create`: `DEFAULT_CONFIG`, the parents made, the atomic write, the notice), the managed file's pins (`_apply_managed`, `managed.read_managed`), `config check --json`, `config show --json`, `config path --json` and the audit's config findings (`posture._settings`) | `settings.json`, `settings_python.json`, `settings_paths.json`, `settings_paths_python.json`, `settings_create.jsonl`, `settings_create_posix.jsonl` |
 | `difflib` | `history._body_diff` (`body_diff`), `str.splitlines`, and CPython 3.13.13's `difflib.unified_diff` as it calls it: `SequenceMatcher` with autojunk (`__chain_b`, `find_longest_match`, `get_matching_blocks`, `get_opcodes`, `get_grouped_opcodes`), `_format_range_unified`, `unified_diff` with `lineterm=""` and no dates (`unified_diff_lines` joined with newlines) | `difflib.jsonl` |
@@ -26758,7 +26760,7 @@ the 600-line bound (651 lines with it); unit 3 (h__shared-3) is
 | `_validate_content_floor` | _shared 187-215 | nothing | built (`token_count` is `len(str.split())`) |
 | `_validate_write_payload` (with `models.validate_scope`, models 179-188, and `capture.token_of`, capture 189-194) | _shared 218-298 | nothing | built |
 | `_CLAIM_REMEDY`, `_validate_declared_claims` | _shared 305-430 | `os.path.isdir` (a closure); the claim parsers and `check_claim` (a trait `ClaimOracle`) | unit 2, not built (drafted: see below) |
-| `request_cwd`, `has_home`, `caller_anchoring` | _shared 433-474 | the origin capture, the store, the caller's resolution | not built: unit h__shared-3 |
+| `request_cwd`, `has_home`, `caller_anchoring` | _shared 433-474 | the origin capture, the store, the caller's resolution | built (`request_caller`, unit h__shared-3) |
 | `_HINT`, `_RULE_S_HINT`, `_UNSEEN`, `Words`, `read_words`, `record`, `Held`, `check`, `guard` | _guard 58-195 | the store, the standing question, the caller, the prompt hook's words, the recorder (`GuardDeps`) | built |
 
 **`handler_checks`.**
@@ -26830,6 +26832,179 @@ changed, `repr` of `str` and the encoder's text, the same under Python
 | `golden_standing_guard` | `standing_guard.jsonl` | i |
 | `handler_checks_kills`, `standing_guard_kills` | none | i |
 | `handler_checks_robustness`, `standing_guard_robustness` | none | i |
+| `golden_request_caller` | `request_caller.jsonl` | i |
+| `golden_request_caller_posix` (unix; `request_caller_not_posix` records the gap as class os) | `request_caller_posix.jsonl` | i |
+| `request_caller_kills` (8), `request_caller_robustness` (4) | none | i |
+
+**`request_caller` (unit h__shared-3, `_shared` 433-474, read at
+wt/integ).** A new module beside `handler_checks`, which stays pure.
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| the `Request`'s `policy.write_token` | whether `resolve_caller` writes a checkout token into the user's checkout | T1 |
+| the caller's resolution and the anchoring | the claims a read checks, nothing stored | T3 |
+| `has_home`, `request_cwd` | a handler's decision | T3 |
+
+- `request_cwd(capture_origin)` is the cwd of the captured origin
+  (`CapturedOrigin.origin.cwd`), as it is: None, empty text and a lone
+  surrogate pass unchanged.
+- `has_home(conn, record_id)` is `store::membership::membership_rows`
+  over `homes` with `record_id` equal to the id, non-empty. An id the
+  store cannot bind (a lone surrogate) answers False, as the reference's
+  does.
+- `caller_anchoring(store, store_path, policy, capture_origin, session,
+  resolve_caller, anchoring)`: inside `RolledBack::writes_rolled_back`
+  (a trait: `store_versions-1` builds it in `src/store/`), the cwd, then
+  the session, then `resolve_caller` over `request(...)`: the store's
+  path, `config.membership` with `write_token` forced False when the
+  block is rolled back (`strict` as given), the cwd, the session, no
+  identity and `FETCH_BUDGET` (the defaults the reference does not
+  pass). The anchoring is built after the block, from the caller, as the
+  reference builds `Anchoring(caller.model, caller.resolution)` after its
+  `with`. `resolve_caller` and `anchoring` are closures: the caller's
+  hands and the `MembershipModel` binding are the binding's. An error of
+  the context is `AnchoringError::Store`, the resolution's
+  `AnchoringError::Resolve`, and neither builds an anchoring.
+- **Fixtures.** `gen_request_caller.py` calls the reference with
+  `writes_rolled_back` patched to yield True and False and
+  `capture_origin`, `current_harness_session`, `location.resolve_caller`
+  and `Anchoring` replaced by recorders: each row holds the calls in
+  order, the token's write and `strict` the resolution saw, its cwd,
+  session and keyword arguments. The real version check is
+  `store_versions`' to pin. `request_caller_posix.jsonl` holds
+  `has_home` over the `intact` base with home rows written by SQL, opened
+  by its owner (POSIX only, as every store bound to its resolved path;
+  on Windows, `fsdata`'s flavour declines realpath, ENG-124).
+- No regular expression is involved.
+
+## `bettermemory index rebuild` (`cli/index_cmd.py`)
+
+`cli/index_cmd.py` is 124 lines, read at wt/integ: `add_subparser`
+(30-58), `run` (61-68), `_refuse` (71-73), `_rebuild` (76-121). The
+whole module is one unit, cli_index_cmd-1, built in `cli::index_cmd`.
+
+| function | reference lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `add_subparser` | 30-58 | nothing | built (`add_index_parsers`, called by `build_product_parser` in place of the deferred `index` choice) |
+| `run` | 61-68 | the help formatter | built (`run`) |
+| `_refuse` | 71-73 | nothing | built (inside `rebuild`) |
+| `_rebuild` | 76-121 | the owner's open (`cli_context(migrate=False)`), the store, the clocks | built (`rebuild`, over `IndexStore` and an open passed in) |
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| the `index` and `index rebuild` declarations and help | the command line's help and errors | T2 (`cli_surface.json`) |
+| exit codes, stdout lines, the JSON report | the operator | T3 |
+| the exception text inside a refusal, `cannot_write`'s own error | the operator | T3 |
+| the `index_rebuilt` row and the re-spelled rows | the store | T1, built and pinned in `store::respell` |
+
+**As built.**
+
+- The parser: `index` (help and description the registry's text),
+  `add_subparsers(dest="index_cmd")`, `rebuild` with its help and
+  description, `--json` (`store_true`). `cli::root::product_main`
+  dispatches `index` as it dispatches `log`, with a new argument, the
+  owner's open, and ends in `ProductEnded::Index(outcome)`. The
+  executable passes an open that declines (`bettermemory: index rebuild
+  is unavailable in this native build`, status 2) until cli__common-1b
+  binds `cli_context`, and writes the outcome's stderr then its stdout,
+  as it writes `log`'s.
+- `run`: no subcommand writes the `index` parser's help to stdout,
+  status 2, before any store is opened; `rebuild` runs `rebuild(as_json,
+  open)`; a namespace the parser did not make is `NotPorted`.
+- `rebuild`: the open answers an `Owner` (the store as an `IndexStore`,
+  and the provider its re-spelling runs with) or the `Exit` the open
+  ends with, which is the command's. `cannot_write` refuses with
+  `bettermemory index rebuild: the store at {path} cannot be rebuilt
+  here: {why}`; `rebuild_index(store, REBUILT_FOR_REPAIR)` failing with
+  an exception the reference's `except (sqlite3.Error, TypeError,
+  ValueError)` takes (`caught`, by the class `class_of` names: a
+  refusal's own class, the writer check's OperationalError, or its
+  StoreVersionError for an invalid `min_writer_revision`, which is a
+  ValueError, a callback's exception) refuses with `... was not rebuilt
+  ({exc}); nothing changed`; both status 1, stdout empty. `class_of`
+  names every write failure by a Python class: the log clock's OSError,
+  a payload that is not a mapping's TypeError, and NotImplementedError
+  for a write this build does not make. The store is closed on every
+  path, before the report is written. Success writes `json.dumps(report,
+  indent=2)` and a line feed (`json::dumps`, ASCII, `round(seconds, 6)`
+  by `search::num::round_digits`), or the five text lines (fingerprints
+  cut to 16 code points; `none` where the old fingerprint is None or
+  empty, as Python's `or` reads it; seconds by `float_repr::format_fixed`
+  at 3), status 0.
+- `IndexStore` is implemented for `WritableStore` (never read-only,
+  always holding its key, so `cannot_write` reads `PRAGMA query_only`
+  alone); a store the owner's open hands back read-only or without its
+  key is another implementation, as the tests' stand-in is.
+- A gap of the writing store, not of this command: where another process
+  rekeyed the store after the open, the reference's write follows the
+  new key and the rebuild completes; this build's write is one it does
+  not make (`WriteNotPorted::Rekeyed`), and the command refuses with
+  `bettermemory index rebuild: the store at {path} was not rebuilt (the
+  store was rekeyed since it was opened; the native build does not
+  follow); nothing changed`, status 1, the store as it was. Test:
+  `cli_index_cmd_kills::a_write_this_build_does_not_make_is_a_refusal`.
+- No regular expression is involved. The Windows flavour has no gap
+  here: nothing resolves a path; `cli_index_cmd_posix.jsonl` is POSIX
+  only for its stores (`cli_index_cmd_not_posix` records it).
+
+### Stated differences
+
+**D1**. Input: an exception the reference's `except` clause does not
+take leaves `_rebuild`: `cannot_write`'s own SQLite error (respell.rs
+answers a `rusqlite::Error`), a re-spelling's error of another class, a
+`close` that raises, or a repair that answers None. Reference: the
+exception propagates; Python prints a traceback after what the command
+wrote and exits 1 (after a refusal, the refusal line stays; after a
+rebuild, no report). This build: the store is closed, what the command
+wrote stays, and one line `bettermemory index rebuild: stopped: <class>`
+follows, status 1, stdout empty. Reason: the operator reads one line
+naming what stopped the command instead of a traceback, with the same
+status and nothing reported as rebuilt. Rows: `cli_index_cmd.jsonl`,
+difference D1 (5 rows). Test:
+`cli_index_cmd_kills::no_stated_difference_answers_as_the_reference`
+and `cli_index_cmd_kills::an_exception_outside_the_except_clause_stops_in_one_line`.
+
+### Fixtures and tests
+
+`tests/contract/gen_cli_index_cmd.py` runs the reference's `main` with
+`sys.argv` set, `COLUMNS=80`, both streams captured and
+`_common.cli_context` replaced by an open that records its call and
+checks `migrate=False`.
+
+- `cli_index_cmd.jsonl` (not gated): a stand-in store (`path` a plain
+  text, `close` counted) with `store_index.cannot_write` and
+  `rebuild_index` scripted: every report (text and `--json`; old
+  fingerprints None, empty, past ASCII; seconds at rounding ties, tiny,
+  negative zero, NaN and the infinities; paths past ASCII, with quotes,
+  a backslash and a lone surrogate), each refusal, each caught class,
+  the open's own exit, and D1's rows with the reference's answer
+  (`reference`, the traceback as `<traceback:Class>`).
+- `cli_index_cmd_posix.jsonl` (POSIX only): real stores from the
+  `intact` base (current, a drift the owner's open could not re-spell
+  because another connection held the lock, index text an older
+  tokenizer spelled, read-only, without the key, held to reading, busy,
+  an invalid `min_writer_revision` another connection wrote after the
+  open, scopes that are not text or not JSON), the log's and monotonic clocks
+  fixed and replayed. An outcome row: the store's path is `<store>`,
+  this build's fingerprint `<live>` and `<live16>`, and an exception's
+  text inside a refusal `<exc:Class>` (its text is SQLite's or the
+  interpreter's); the Rust test reduces its own text the same way.
+- `cli_index_cmd_python.jsonl` (gated on the Python release, written
+  under 3.13.13 alone): the bare `index` help and the parser's exits.
+- `golden_cli_index_cmd::the_index_declarations_are_cli_surfaces`
+  compares the two parsers with `cli_surface.json`'s.
+
+| test | golden file | class |
+| --- | --- | --- |
+| `golden_cli_index_cmd`: `cli_index_cmd_every_case`, `the_index_declarations_are_cli_surfaces` | `cli_index_cmd.jsonl`, `cli_surface.json` | i |
+| `golden_cli_index_cmd`: `cli_index_cmd_python_every_case` | `cli_index_cmd_python.jsonl` | ii (Python) |
+| `golden_cli_index_cmd_posix` (unix; `cli_index_cmd_not_posix` records the gap as class os) | `cli_index_cmd_posix.jsonl` | i |
+| `cli_index_cmd_kills` (11), `cli_index_cmd_robustness` (2) | none | i |
+
+### Left for later
+
+The executable's owner's open (cli__common-1b binds `cli_context`, the
+membership migration at open is not this command's).
 
 ## The shared Git-read deadline and the git call tallies (`git_read_budget.py`, `_git.py`)
 
@@ -38036,8 +38211,9 @@ What the reference has and this build does not, by area:
   `cli/__init__.py`'s root parser and dispatch (`_build_parser`,
   `_add_hook_subparser`, `main` in `cli::root`), the membership health
   display (`cli::membership_health`) and signed-log verification output
-  (`cli::log_report`) are implemented. The product registry supplies the
-  root and log command listings. Process help wiring, the remaining shared
+  (`cli::log_report`) and `bettermemory index` with `index rebuild`
+  (`cli::index_cmd`) are implemented. The product registry supplies the
+  root, log and index command listings. Process help wiring, the remaining shared
   openers and command handlers are still outstanding.
 - Of the Windows flavour of `location_probe` (unit ntreal built
   `nt_realpath`, `nt_abspath`, `view_path_windows` and `probe_windows`

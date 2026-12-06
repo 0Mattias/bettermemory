@@ -3,6 +3,7 @@
 //! modules are trait objects ([`Command`]); the hook client, the shim and
 //! the version are arguments.
 
+use super::index_cmd::{self, Owner};
 use super::log_cmd::{self, VerifyArgs};
 use super::{Exit, UsageError};
 use crate::argparse::{
@@ -225,15 +226,20 @@ pub enum ProductEnded {
     Shim(Exit),
     /// `log_cmd.run` ended: what it wrote to each stream and its status.
     Log(Outcome),
+    /// `index_cmd.run` ended: what it wrote to each stream and its status.
+    Index(Outcome),
 }
 
 /// `main()` (178-298) over `argv` with the product's own parser
 /// ([`build_product_parser`]): every command is listed, and the ones
-/// whose parser is ported run. `verify` is `_cli_log_verify`.
+/// whose parser is ported run. `verify` is `_cli_log_verify`;
+/// `index_open` is the owner's open `index rebuild` runs on
+/// (`cli_context(migrate=False)`).
 ///
 /// A hook word first in `argv` goes to `hook_main` before any parser is
 /// built. `hook` reached through the parser (after a `--`) has no arm in
 /// the reference's `main` and ends in its unknown-subcommand error.
+#[allow(clippy::too_many_arguments)]
 pub fn product_main(
     argv: &[PyStr],
     version: &str,
@@ -242,6 +248,7 @@ pub fn product_main(
     hook_main: impl FnOnce(&[PyStr]) -> i32,
     shim: impl FnOnce() -> Exit,
     verify: impl FnOnce(VerifyArgs, &Formatted<'_>) -> Outcome,
+    index_open: impl FnOnce() -> Result<Owner, Exit>,
 ) -> Result<ProductEnded, Fault> {
     if let Some(code) = route_hook_word(argv, hook_main) {
         return Ok(ProductEnded::Hook(code));
@@ -260,6 +267,12 @@ pub fn product_main(
         let sub = subparser(&parser, &cmd).ok_or(Fault::NotPorted)?;
         let sub = Formatted { parser: sub, width };
         return Ok(ProductEnded::Log(log_cmd::run(&args, &sub, help, verify)?));
+    }
+    if cmd == cps("index") {
+        let sub = subparser(&parser, &cmd).ok_or(Fault::NotPorted)?;
+        let sub = Formatted { parser: sub, width };
+        let ended = index_cmd::run(&args, &sub, help, index_open)?;
+        return Ok(ProductEnded::Index(ended));
     }
     if cmd == cps("hook") {
         let mut message = cps("unknown subcommand: ");

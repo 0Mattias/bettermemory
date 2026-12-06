@@ -235,6 +235,8 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "cli_common_python.jsonl"
         // `argparse`'s exits under the CLI root parser (`gen_cli_root`).
         | "cli_root_python.jsonl"
+        // The `index` parser's exits and bare help (`gen_cli_index_cmd`).
+        | "cli_index_cmd_python.jsonl"
         // The tokenizer and `literal_eval` of 3.13.13 (`gen_pysyntax`);
         // `pysyntax.jsonl`, the values alone, is not gated.
         | "pysyntax_python.jsonl"

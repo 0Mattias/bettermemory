@@ -79,6 +79,8 @@ fn run() -> io::Result<i32> {
         |_| 2,
         || unavailable("the stdio shim"),
         log_verify,
+        // The owner's open binds with `cli_context` (cli__common-1b).
+        || Err(unavailable("index rebuild")),
     );
     let exit = match result {
         Ok(ProductEnded::Parser(Outcome {
@@ -94,11 +96,18 @@ fn run() -> io::Result<i32> {
         // before the report, as the reference writes them, so the two
         // streams read in that order where they share a terminal or a
         // file, and a report nobody reads does not lose the warnings.
-        Ok(ProductEnded::Log(Outcome {
-            code,
-            stdout,
-            stderr,
-        })) => {
+        Ok(
+            ProductEnded::Log(Outcome {
+                code,
+                stdout,
+                stderr,
+            })
+            | ProductEnded::Index(Outcome {
+                code,
+                stdout,
+                stderr,
+            }),
+        ) => {
             write_text(io::stderr().lock(), &stderr)?;
             write_text(io::stdout().lock(), &stdout)?;
             Exit {

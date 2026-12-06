@@ -123,6 +123,8 @@ from . import (
     gen_gitsystem_ask,
     gen_gitsystem_sources,
     gen_handler_checks,
+    gen_cli_index_cmd,
+    gen_request_caller,
     gen_handler_search_request,
     gen_handler_search,
     gen_handler_search_expand,
@@ -815,6 +817,11 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "gitsystem_which_windows": gen_gitsystem_ask.generate_which_windows,
     "gitsystem_sources": gen_gitsystem_sources.generate,
     "handler_checks": gen_handler_checks.generate,
+    "cli_index_cmd": gen_cli_index_cmd.generate,
+    "cli_index_cmd_posix": gen_cli_index_cmd.generate_posix,
+    "cli_index_cmd_python": gen_cli_index_cmd.generate_python,
+    "request_caller": gen_request_caller.generate,
+    "request_caller_posix": gen_request_caller.generate_posix,
     "handler_search_request": gen_handler_search_request.generate,
     "handler_search": gen_handler_search.generate,
     "handler_search_expand": gen_handler_search_expand.generate,
@@ -1140,6 +1147,8 @@ PYTHON_VERSION = "3.13.13"
 #: ``cli_root_python`` holds the CLI root parser's exits (help, version,
 #: errors) and argvs holding ``--``: `argparse`'s texts and readings
 #: follow the release (`gen_cli_root`).
+#: ``cli_index_cmd_python`` holds the ``index`` parser's exits and its
+#: bare help, `argparse`'s texts (`gen_cli_index_cmd`).
 #: ``pysyntax_python`` holds the eval-mode tokenizer's and
 #: `ast.literal_eval`'s answers as 3.13.13 gives them, classed by the
 #: release's messages; under another interpreter the generator writes its
@@ -1249,6 +1258,8 @@ PYTHON_GATED = frozenset(
         "eval_model_python",
         "cli_common_python",
         "cli_root_python",
+        # The `index` parser's exits and its bare help (`gen_cli_index_cmd`).
+        "cli_index_cmd_python",
         # 3.11 and 3.12 raise RuntimeError where `Path.resolve` meets a link loop.
         "handlers_verify_gates_python",
         "symbols_platform",
@@ -1704,6 +1715,10 @@ POSIX_ONLY = frozenset(
     {
         # Real stores, key files and modes under a scratch home.
         "cli_log_verify_process_posix",
+        # `index rebuild` and `has_home` over real stores bound to their
+        # resolved POSIX path, as `store_respell` is.
+        "cli_index_cmd_posix",
+        "request_caller_posix",
         "store_key_read_paths_posix",
         "external_anchor_files_posix",
         # Real project symlinks and surrogateescaped environment bytes.

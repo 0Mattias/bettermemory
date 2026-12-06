@@ -1,10 +1,12 @@
 //! The command line (`cli/`), its first unit: the shared leaves of
-//! `cli/_common.py` ([`common`]), and the root parser and `main`'s
-//! dispatch of `cli/__init__.py` ([`root`]).
+//! `cli/_common.py` ([`common`]), the root parser and `main`'s
+//! dispatch of `cli/__init__.py` ([`root`]), and `bettermemory index`
+//! ([`index_cmd`]).
 
 use crate::pyvalue::PyStr;
 
 pub mod common;
+pub mod index_cmd;
 pub mod log_args;
 pub mod log_cmd;
 pub mod log_report;

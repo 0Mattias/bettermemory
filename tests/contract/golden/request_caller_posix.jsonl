@@ -1,0 +1,19 @@
+{"cases":18,"fixture":"request_caller_posix","recipes":{"homes":[{"bind":"memory.sqlite"},{"sql":"INSERT INTO homes(record_id, kind, project, checkout, rule, decided) VALUES ('01M7GGTCEEBDB241Y1CQTZHFS2', 'global', 'p', NULL, 'r', '2001-02-03T04:05:06Z'), ('01M7GGTCEE3T15RHTXWWTTS8V4 ', 'global', 'p', NULL, 'r', '2001-02-03T04:05:06Z'), ('gone-record', 'global', 'p', NULL, 'r', '2001-02-03T04:05:06Z'), ('\u00fc', 'global', 'p', NULL, 'r', '2001-02-03T04:05:06Z');"}],"no_homes":[{"bind":"memory.sqlite"}]},"store_id":"0123456789abcdef0123456789abcdef"}
+{"answer":true,"case":"homes","record_id":"01M7GGTCEEBDB241Y1CQTZHFS2"}
+{"answer":true,"case":"homes","record_id":"gone-record"}
+{"answer":true,"case":"homes","record_id":"\u00fc"}
+{"answer":false,"case":"homes","record_id":"01M7GGTCEE3T15RHTXWWTTS8V4"}
+{"answer":false,"case":"homes","record_id":"01m7ggtceebdb241y1cqtzhfs2"}
+{"answer":false,"case":"homes","record_id":""}
+{"answer":false,"case":"homes","record_id":"%"}
+{"answer":false,"case":"homes","record_id":"gone_record"}
+{"answer":false,"case":"homes","record_id_cps":[56575]}
+{"answer":false,"case":"no_homes","record_id":"01M7GGTCEEBDB241Y1CQTZHFS2"}
+{"answer":false,"case":"no_homes","record_id":"gone-record"}
+{"answer":false,"case":"no_homes","record_id":"\u00fc"}
+{"answer":false,"case":"no_homes","record_id":"01M7GGTCEE3T15RHTXWWTTS8V4"}
+{"answer":false,"case":"no_homes","record_id":"01m7ggtceebdb241y1cqtzhfs2"}
+{"answer":false,"case":"no_homes","record_id":""}
+{"answer":false,"case":"no_homes","record_id":"%"}
+{"answer":false,"case":"no_homes","record_id":"gone_record"}
+{"answer":false,"case":"no_homes","record_id_cps":[56575]}

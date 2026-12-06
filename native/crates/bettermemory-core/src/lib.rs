@@ -623,6 +623,9 @@
 //!   walk git's discovery makes;
 //! - [`handler_checks`]: the write-payload validators of
 //!   `handlers/_shared.py`, its first unit;
+//! - [`request_caller`]: the caller a request reads claims for and whether
+//!   a record has a home (`handlers/_shared.py` 433-474, its third unit:
+//!   `request_cwd`, `has_home`, `caller_anchoring`);
 //! - [`standing_guard`]: the guard on a change to a standing memory
 //!   (`handlers/_guard.py` whole).
 
@@ -751,6 +754,7 @@ pub mod recall_settle;
 pub mod recall_state;
 pub mod records;
 pub mod repository_history;
+pub mod request_caller;
 pub mod response_counts;
 pub mod response_drift;
 pub mod response_history;
