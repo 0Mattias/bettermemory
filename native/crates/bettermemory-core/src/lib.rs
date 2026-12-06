@@ -402,8 +402,10 @@
 //! - [`control_tokens`]: the chat-template delimiters a stored text may
 //!   not carry, found, counted, refused and written by their bare names;
 //! - [`recall`]: the prompt recall: the table of the user's words
-//!   (`WordsSeen`), the recall block's renderer, and the hit choice and
-//!   delivery (`recall::choose`);
+//!   (`WordsSeen`), the recall block's renderer, the hit choice and
+//!   delivery (`recall::choose`), and the compact signal's resolution
+//!   against the transcript with its take-back for a subagent
+//!   (`recall::compact`);
 //! - [`recall_state`]: the recall surface's vocabulary, the per-session
 //!   cooldown and its transitions, `SegmentView`, the cooldown rebuilt
 //!   from the session's rows (`rebuild_session`), and the process-wide

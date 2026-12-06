@@ -53,6 +53,7 @@ pub mod origin_history_located;
 pub mod origin_reach_walk;
 pub mod parity;
 pub mod provenance;
+pub mod recall_compact;
 pub mod recall_prompt;
 pub mod recall_state;
 pub mod record_calls;

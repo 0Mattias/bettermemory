@@ -2,10 +2,13 @@
 //! table of the user's words (`WordsSeen`, `_fold`, `_bounded`) and the
 //! recall block's renderer (`RecallPointer`, `render_recall_block` and its
 //! helpers), with `recall_admission.summarize` and `disputed_marks`; and
-//! the hit choice and delivery (`choose`).
+//! the hit choice and delivery (`choose`); and the compact signal's
+//! resolution against the transcript (`compact`: `confirm_compaction`,
+//! `_attribute_compaction`).
 //! Texts are code points, so every length is a Python `str` length.
 
 pub mod choose;
+pub mod compact;
 pub mod render;
 pub mod words;
 

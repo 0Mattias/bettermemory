@@ -106,7 +106,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `recall_counters` | `recall_counters.py`, the whole module: `is_surface_row`, `is_surface_show`, `surface_of`, `shown_ids`, `session_of`, `compute_surface_report` and the constants, with `_ids`, `_in_window`, `_attested` (public as `ids_of`, `in_window`, `attested`), `_anchors_conversation`, `_conversation_rows`, `_reshown`, `_next_show`, `_latest_grades` and `_SurfaceTally`; the pick is the caller's closure | `recall_counters.jsonl` |
 | `recall_prompt` | `recall_prompt.py` whole: `_PromptTurn` (`PromptTurn`, `PromptTurnView`), `_prompt_window`, `_settle_before_probe`, `_prompt_probe`, `_record_hold`, `_record_delivery`; the session joins and `recall_admission`'s gate are traits, `Admission.on`, `settle_interrupted` and `_probe_message` closures | `recall_prompt.jsonl` |
 | `control_tokens` | `control_tokens.py`, the whole module: `find_control_tokens`, `control_token_offsets`, `defang_control_tokens`, `folded_quote`, `named_tokens`, `refuse_control_tokens` and its message, the token table, `BARE_NAME_REMEDY`, `_FIELD_WHY` | `control_tokens.jsonl`, `control_tokens_unicode.jsonl` |
-| `recall` | `recall.py`'s first unit: the constants, `WordsSeen` (`remember`, `seen`, `holds`, `clear`), `_fold`, `_bounded`, `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block`; `recall_admission.summarize` and `disputed_marks`; `recall::choose`: `_seen_in_log`, `_seen_in_segment`, `_choose_hits`, `_deliver_recall`, `_unless_standing`, `_contradiction_open`, `HookResult` | `recall_render.jsonl`, `recall_render_unicode.jsonl`, `recall_choose.jsonl` |
+| `recall` | `recall.py`'s first unit: the constants, `WordsSeen` (`remember`, `seen`, `holds`, `clear`), `_fold`, `_bounded`, `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block`; `recall_admission.summarize` and `disputed_marks`; `recall::choose`: `_seen_in_log`, `_seen_in_segment`, `_choose_hits`, `_deliver_recall`, `_unless_standing`, `_contradiction_open`, `HookResult`; `recall::compact`: `confirm_compaction`, `_attribute_compaction`, `SUBAGENT_WAIT_SECONDS` | `recall_render.jsonl`, `recall_render_unicode.jsonl`, `recall_choose.jsonl`, `recall_compact.jsonl` |
 | `recall_state` | `recall_state.py` whole; unit 1: `STATE_MAX_SESSIONS`, `_STATE_KINDS`, the surfaces, `is_settlement`, the subagent fields, `Subagent` (`from_payload`, `fields`), `agent_of`, `taken_back`, `_Signal`, `_SessionRecall`, `SegmentView` (taken over from `recall_settle`), `_view`, `_closing_view`, `_restart`, `_reopen`, `_hold_signal`, `_withdraw`, `_replay`, `rebuild_session` over the store's session read as a trait; unit 2 (`recall_state::held`): `RecallState` (`_sweep`, `_entry`, `_held`, `segment`, `open_segment`, `pending_compaction`, `resolve_compaction`, `attribute_compaction`, `take_closed`, `note_shown`, `claim_delivery`, `claim_brief`, `forget`, `note_settled`, `note_review_roots`) and `SettleState` and `ClaimState` on the state bound to a store (`Bound`, `take_error`) | `recall_state.jsonl`, `recall_state_held.jsonl` |
 | `gitconfig` | the text of one git config file as `gitconfig.py` reads it: `git_entries` and `_value` (the lexer and parser), `_spelled`, the NUL cut of `_parse_config`, `spaced` and the `KEEPS_SPACES_SINCE` rule, `git_int`, `git_bool` | `gitconfig.jsonl` |
 | `git_read_budget`, `git_calls` | `git_read_budget.py` whole (`ReadBudget`, the scopes as a `Scope` value, `_progress` as `Progresses`, `call_scope`, `call`, `health_call`, `async_call`, `reading`, `expired`, `wait_for`, `unread`, `hit`, `allowance`, `exhausted`, `for_resume`); `_git.py`'s tallies, `run_git`'s counts around one call, `printed_path`, `subcommand`, the `log_nonzero_exit` message | `git_read_budget.jsonl` |
@@ -15911,7 +15911,9 @@ a character like any other.
 | `_SEEN_KINDS`, `_RECALL_HEADER` | 374-381 | nothing | built (`SEEN_KINDS`, `RECALL_HEADER`) |
 | `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block` | 1268-1372 | Unicode data (`isspace`) | built (`render`) |
 | `recall_admission.summarize`, `disputed_marks` | recall_admission.py 126-160 | Unicode data (`isspace`) | built (`render::summarize`, `render::disputed_marks`) |
-| `_select_brief`, `session_brief` and the brief's segment and log helpers | 388-1252 | the store, the log, the clock | not built |
+| `_select_brief` | 388-526 | the store, `recall_brief`'s selection pieces | not built (waits for recall_brief-1) |
+| `confirm_compaction`, `_attribute_compaction` | 529-710 | the recall state, the store's session read, the transcript (`recall_brief`'s three reads), the caller's capture, the recorder, the clock | built (`compact`) |
+| `session_brief` and the brief's segment and log helpers | 713-1252 | the store, the log, the clock | not built (recall-2) |
 | `clean_prompt` | 1254-1265 | nothing | not built (it is `owner_prompt.probe_text`, a later unit) |
 | `_seen_in_log` | 1375-1448 | the log (its events as data) | built (`choose::seen_in_log`) |
 | `prompt_recall`, `_caller_resolution`, `_prompt_turn` | 1449-1713 | the store, the log, the caller's resolution | not built |
@@ -16036,6 +16038,104 @@ the dict's order. `golden_recall_choose`, `recall_choose_kills`
 (15) and `recall_choose_robustness` (50,000 events to linear growth,
 100,000-deep values and the year bounds, 3,000 hits) read them; the fakes
 are `tests/common/choose.rs`.
+
+### Unit recall-compact, as built (`recall::compact`)
+
+Reference lines at 14547b00: `confirm_compaction` 529-648,
+`_attribute_compaction` 651-710. `SUBAGENT_WAIT_SECONDS` (60) is
+`recall_brief.py` 360; it is defined here with a comment naming its home
+until the recall_brief unit is built.
+
+Outputs and their tiers:
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| the `segment_opened` row of a confirmation (every field, in the reference's keyword order: `session_id`, `harness`, `source`, `segment`, `marker`, `opened_at`, `rule`, then the subagent's fields) | a signed log payload | T1 |
+| the `segment_opened` row of a take-back (`session_id`, `harness`, `source`, `segment`, `marker`, `opened_at`, `withdrawn`, `rule`, the subagent's fields, then `brief_event_id` only when it is not None and `withdrawn` is not empty) | a signed log payload | T1 |
+| the `unused` rows `settle_unused` writes (a built function, called here) | signed log payloads | T1 |
+| the `SegmentView` answered | the hooks, which build their answers from it in later units | T3 |
+
+- `confirm_compaction` keeps the reference's order of effects:
+  `pending_compaction`, the segment's marker (`opened_on`), `_marker_near`,
+  the marker read as none when its key is `opened_on`, then without a
+  marker the wait rule (`agent` is None, `now - at` at least 60 s,
+  `_session_went_on`), each read only when the one before it holds, the
+  take-back, and None; with a marker `resolve_compaction`, the caller's
+  capture, `settle_unused` only without an agent, then the row.
+- The three transcript reads of `recall_brief` (`_marker_near`,
+  `_session_went_on`, `_subagent_marker_near`; unbuilt) are the trait
+  `TranscriptLeaves`, each answering what it raises as a `PyException`;
+  the recall_brief unit implements it. `origin.capture_caller(cwd)` is a
+  closure answering the caller's worktree root, called only where the
+  reference calls it (after a segment opened, and after the take-back)
+  and never when `origin` is given. `origin` is the given caller's root
+  (`Some(None)`: an origin without one). `cfg.telemetry.enabled` is a
+  bool. The recorder is `make_recorder(RecorderSpec { .. })` then
+  `try_record("segment_opened", fields)`, so a recorder that raises stops
+  the call as the reference's raise does; `settle_unused` builds its own
+  through the same constructor.
+- `settle_unused` takes the store as its `SettleStore` and the state as a
+  `SettleState` that answers only `take_closed` (the one call it makes):
+  the store is borrowed once for both of its traits, so the state cannot
+  be the `Bound` pair, which holds the store too. That adapter's
+  `segment` answers `SettleError::State` and is never called.
+- `now - at >= timedelta(seconds=60)` compares instants when both are
+  aware and wall clocks when both are naive; a naive clock against the
+  signal's aware stamp raises `TypeError` (`CompactError::TypeError`),
+  after `_marker_near` was read, as the reference raises there. A stamp
+  read from a row is always aware (`parse_event_ts` gives a naive one
+  UTC); a signal `open_segment` holds live takes the caller's own clock,
+  so a naive caller holds a naive stamp and the wait reads wall clocks.
+- The subagent's scope is `RecallState::new(STATE_MAX_SESSIONS,
+  STATE_IDLE_SECONDS, Some(agent_id))`, the class's own bounds, never the
+  caller's: in year 1 a caller swept by an hour reads the session while
+  the scope's sweep of a day raises `OverflowError`, as the reference's
+  fresh `RecallState(agent_id=...)` does. The scope is read before the
+  take-back, and a take-back that finds no signal held since `at` (the
+  session forgotten meanwhile) records nothing.
+- The take-back's segment is `scope.segment` when the scope's marker is
+  the found marker's key, else `scope.segment + 1` on the log's int of any
+  size (`PyValue::Int`), so a segment past `i64` is answered whole.
+
+Known reference defects, reproduced (T1, not changed here): ENG-150 (in
+progress), the subagent compaction rule (a subagent's compaction raised
+under the session's id is told from the session's own by a timing rule),
+and ENG-186, the subagent compaction residuals. Both concern this
+function's rule; the rows are the reference's.
+
+Regular expressions: none.
+
+Tests: `recall_compact.jsonl` (not gated, 49 KB) holds 42 cases over the
+real `RecallState` rebuilt from scripted rows, with the transcript reads,
+the capture, both recorders and the join as scripted fakes: no pending
+signal, a marker answered, the marker read as the one opened on, the wait
+before and at 60 s, went-on false, a subagent found and not found, with
+and without a type, the take-back answering None, the signal resolved
+while the marker is read (None, nothing captured or written), withdrawn
+ids with their event id, an event id with nothing withdrawn, a signal
+with no event id, the scope's segment equal and next, an agent given with and
+without a marker, telemetry off, an origin given (with and without a
+root, on both paths), a cwd captured, no transcript path, the settlement
+reading a show, caller states with other bounds (in year 1 too),
+segments past `i64`, each read, the capture and the recorder raising, the
+store's read failing, and a naive clock. Each row holds every call the
+fakes saw in order (the rows recorded among them), the answer and the
+caller's state afterwards. `golden_recall_compact` reads it;
+`recall_compact_kills` holds a subagent's own compaction left unsettled,
+the scope's marker compared to the session's, `brief_event_id` without
+withdrawn ids, a given origin never captured, the scope built with the
+class's bounds rather than the caller's, the wait's bound and the
+settlement's order, a signal resolved meanwhile answering None with
+nothing written, and the wait on wall clocks for a signal held at a
+naive clock;
+`recall_compact_robustness` holds segments far past `i64` on both paths
+and 10,000 shown ids settled by one confirmation, to linear growth. The
+fakes are `tests/common/recall_compact.rs`.
+
+What is left: `_select_brief` (388-526), which waits for recall_brief-1
+(`_BriefSelection`, `_delivered`, `_ranked`, `_ranked_by`,
+`_suppressed_reason`, `recall_brief.py` 67-168), and `session_brief` with
+its helpers (recall-2).
 
 ## The recall surface's per-session state (`recall_state.py`)
 
