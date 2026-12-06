@@ -496,6 +496,11 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         "store_reads_seams_platform.jsonl" => &[Platform, Pydantic],
         // `Cursor.fetchmany`'s size check is the release's.
         "store_reads_seams_python.jsonl" => &[Python],
+        // Records read through pydantic models (`gen_store_record_reads`).
+        "store_record_reads.jsonl" => &[Pydantic],
+        // `float()`, `int()`, `tuple()` and `list()` texts
+        // (`gen_store_record_reads`).
+        "store_record_reads_python.jsonl" => &[Python],
         // Payloads nested near `json.loads`'s recursion budget
         // (`gen_history_rows`).
         "history_rows_python.jsonl" => &[Python],

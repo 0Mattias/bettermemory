@@ -79,7 +79,7 @@ pub enum ExpandError<L, V> {
 /// record errors, and the OSError and sqlite3.Error families.
 pub fn caught(e: &ReadError) -> bool {
     match e {
-        ReadError::Sqlite(_) | ReadError::Bind { .. } => true,
+        ReadError::Sqlite(_) | ReadError::Bind { .. } | ReadError::Undecodable => true,
         ReadError::Raised { class, .. } => matches!(
             *class,
             "MemoryNotFoundError"

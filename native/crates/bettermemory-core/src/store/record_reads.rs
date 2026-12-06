@@ -12,15 +12,25 @@ use super::provenance::BATCH;
 use super::{sql_value, SqlValue, StoreError};
 use crate::float_repr;
 use crate::json;
-use crate::pyvalue::{repr_str, PyStr};
+use crate::pyvalue::{repr_str, PyStr, PyValue};
 use crate::records::rows::{self, Row};
 use crate::records::{is_valid_ulid, Memory, RecordError};
 use crate::unicode;
 
-/// `_MEMORY_SELECT` (`store_records.py:101-104`), for one id.
-const MEMORY_ONE: &str =
-    "SELECT memories.*, (SELECT payload FROM log WHERE mac = memories.log_mac \
-     AND kind = 'memory_put' LIMIT 1) AS attestation_payload FROM memories WHERE id = ?";
+/// `_MEMORY_SELECT` (`store_records.py:101-104`) as the reference spells it.
+macro_rules! memory_select {
+    () => {
+        "SELECT memories.*, (SELECT payload FROM log WHERE mac = memories.log_mac \
+         AND kind = 'memory_put' LIMIT 1) AS attestation_payload FROM memories"
+    };
+}
+
+/// `_MEMORY_SELECT`, for one id.
+const MEMORY_ONE: &str = concat!(memory_select!(), " WHERE id = ?");
+
+/// `_MEMORY_SELECT + " ORDER BY rowid"`: `iter_memories` and
+/// `iter_memory_rows`.
+const MEMORY_ALL: &str = concat!(memory_select!(), " ORDER BY rowid");
 
 /// Why a read answered nothing.
 #[derive(Debug)]
@@ -35,6 +45,10 @@ pub enum ReadError {
     NotPorted(&'static str),
     /// SQLite failed.
     Sqlite(rusqlite::Error),
+    /// A text column that is not UTF-8: `sqlite3` raises OperationalError
+    /// "Could not decode to UTF-8 column ..." as the cursor fetches the
+    /// row. Its text quotes the column's bytes and is not reproduced.
+    Undecodable,
     /// SQLite still held a connection error when a bound value failed to
     /// convert. CPython raises that database error with the conversion as context.
     Bind {
@@ -58,6 +72,7 @@ impl ReadError {
             ReadError::Record(e) => e.class().to_owned(),
             ReadError::NotPorted(_) => "native:not_ported".to_owned(),
             ReadError::Sqlite(_) => "native:sqlite".to_owned(),
+            ReadError::Undecodable => "OperationalError".to_owned(),
             ReadError::Bind { error, .. } => super::reads::failure_of(error)
                 .map_or("DatabaseError", |(class, _)| class)
                 .to_owned(),
@@ -92,6 +107,7 @@ impl std::fmt::Display for ReadError {
             }
             ReadError::Record(e) => write!(f, "the stored record raised {}", e.class()),
             ReadError::NotPorted(what) => write!(f, "not ported: {what}"),
+            ReadError::Undecodable => write!(f, "Could not decode to UTF-8"),
             ReadError::Sqlite(e) | ReadError::Bind { error: e, .. } => write!(f, "{e}"),
         }
     }
@@ -116,6 +132,7 @@ impl From<StoreError> for ReadError {
     fn from(e: StoreError) -> Self {
         match e {
             StoreError::Sqlite(e) => ReadError::Sqlite(e),
+            StoreError::NotUtf8 { .. } => ReadError::Undecodable,
             _ => ReadError::NotPorted("a column value"),
         }
     }
@@ -132,7 +149,7 @@ pub(crate) fn rows_of(
     Ok(prepared_rows(&mut statement, params)?)
 }
 
-fn prepared_rows(
+pub(super) fn prepared_rows(
     statement: &mut Statement<'_>,
     params: &[&dyn ToSql],
 ) -> Result<Vec<Row>, StoreError> {
@@ -148,7 +165,7 @@ fn prepared_rows(
 /// as a loop over a `sqlite3` cursor sees them: a row is decoded, then
 /// handled, before the next one is decoded, so what `each` raises for a
 /// row comes before a later row's text that is not UTF-8.
-fn each_row<E>(
+pub(super) fn each_row<E>(
     statement: &mut Statement<'_>,
     params: &[&dyn ToSql],
     mut each: impl FnMut(Row) -> Result<(), E>,
@@ -176,7 +193,7 @@ where
     Ok(())
 }
 
-fn first_row(conn: &Connection, sql: &str, key: &str) -> Result<Option<Row>, ReadError> {
+pub(super) fn first_row(conn: &Connection, sql: &str, key: &str) -> Result<Option<Row>, ReadError> {
     Ok(rows_of(conn, sql, &[&key])?.into_iter().next())
 }
 
@@ -196,11 +213,11 @@ pub(crate) fn col<'r>(row: &'r Row, name: &str) -> &'r SqlValue {
     row.get(name).unwrap_or(&SqlValue::Null)
 }
 
-fn to_memory(row: &Row) -> Result<Memory, ReadError> {
+pub(super) fn to_memory(row: &Row) -> Result<Memory, ReadError> {
     rows::memory(row).map_err(ReadError::Record)
 }
 
-fn not_found(memory_id: &str) -> ReadError {
+pub(super) fn not_found(memory_id: &str) -> ReadError {
     ReadError::raised("NotFoundError", memory_id)
 }
 
@@ -232,12 +249,31 @@ pub fn get_many(conn: &Connection, ids: &[String]) -> Result<Vec<Memory>, ReadEr
 /// cannot bind as UTF-8. The connection looks up or prepares its statement
 /// before encoding the ID, then steps it after all parameters are bound.
 pub fn get_many_python_ids(conn: &Connection, ids: &[PyStr]) -> Result<Vec<Memory>, ReadError> {
-    get_many_with(conn, ids, |id| {
-        unicode::to_string(id).ok_or_else(|| match super::fold::encode_error(id) {
-            Some(message) => ReadError::raised("UnicodeEncodeError", &message),
-            None => ReadError::NotPorted("a codepoint outside Python's range"),
-        })
+    get_many_with(conn, ids, |id| encode(id))
+}
+
+/// A Python string bound as SQLite text: UnicodeEncodeError for a lone
+/// surrogate, as `sqlite3` raises it at bind time.
+fn encode(id: &[u32]) -> Result<String, ReadError> {
+    unicode::to_string(id).ok_or_else(|| match super::fold::encode_error(id) {
+        Some(message) => ReadError::raised("UnicodeEncodeError", &message),
+        None => ReadError::NotPorted("a codepoint outside Python's range"),
     })
+}
+
+/// A bind's failure, under the database error SQLite still holds on the
+/// connection when there is one (CPython raises that, the bind's error as
+/// its context).
+fn bound<T>(conn: &Connection, result: Result<T, ReadError>) -> Result<T, ReadError> {
+    result.map_err(
+        |context| match bettermemory_sys::sqlite_status::current_error(conn) {
+            Some(error) => ReadError::Bind {
+                error,
+                context: Box::new(context),
+            },
+            None => context,
+        },
+    )
 }
 
 fn get_many_with<Id, Text: AsRef<str>>(
@@ -259,23 +295,14 @@ fn lookup_memory<Text: AsRef<str>>(
     bind: impl FnOnce() -> Result<Text, ReadError>,
 ) -> Result<Option<Memory>, ReadError> {
     let mut statement = conn.prepare_cached(MEMORY_ONE)?;
-    let id =
-        bind().map_err(
-            |context| match bettermemory_sys::sqlite_status::current_error(conn) {
-                Some(error) => ReadError::Bind {
-                    error,
-                    context: Box::new(context),
-                },
-                None => context,
-            },
-        )?;
+    let id = bound(conn, bind())?;
     prepared_rows(&mut statement, &[&id.as_ref()])?
         .first()
         .map(to_memory)
         .transpose()
 }
 
-fn dedup<T: Clone + Eq + std::hash::Hash>(items: &[T]) -> Vec<T> {
+pub(super) fn dedup<T: Clone + Eq + std::hash::Hash>(items: &[T]) -> Vec<T> {
     let mut seen = std::collections::HashSet::new();
     items
         .iter()
@@ -284,7 +311,7 @@ fn dedup<T: Clone + Eq + std::hash::Hash>(items: &[T]) -> Vec<T> {
         .collect()
 }
 
-fn marks(n: usize) -> String {
+pub(super) fn marks(n: usize) -> String {
     vec!["?"; n].join(",")
 }
 
@@ -427,4 +454,511 @@ pub fn load_one(conn: &Connection, memory_id: &[u32]) -> Result<Memory, ReadErro
         "MemoryNotFoundError",
         &format!("no memory with id {id}"),
     ))
+}
+
+/// One row of `standing_rows` (`store_records.py:242-302`), its eight
+/// keys as fields. `recorded` is the project the record's `homes` row
+/// names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StandingRowRead {
+    pub id: String,
+    pub category: Option<String>,
+    pub updated: String,
+    pub scopes: Vec<PyValue>,
+    pub recorded: Option<String>,
+    pub log_mac: Option<String>,
+    pub probability: Option<f64>,
+    pub body_sha256: Option<String>,
+}
+
+/// `str(value)`, None for NULL.
+pub(super) fn text_opt(value: &SqlValue) -> Result<Option<String>, ReadError> {
+    match value {
+        SqlValue::Null => Ok(None),
+        other => py_text(other).map(Some),
+    }
+}
+
+/// `list(value)` or `tuple(value)` of what `_load_json` gave: a list's
+/// items, a dict's keys, a string's characters; TypeError for the rest.
+pub(super) fn py_items(value: PyValue) -> Result<Vec<PyValue>, ReadError> {
+    let mut value = value;
+    match &mut value {
+        PyValue::List(items) | PyValue::Tuple(items) => Ok(std::mem::take(items)),
+        PyValue::Dict(items) => Ok(std::mem::take(items).into_iter().map(|(k, _)| k).collect()),
+        PyValue::Str(s) => Ok(s.iter().map(|&c| PyValue::Str(vec![c])).collect()),
+        other => Err(ReadError::raised(
+            "TypeError",
+            &format!(
+                "'{}' object is not iterable",
+                crate::pyvalue::type_name(other)
+            ),
+        )),
+    }
+}
+
+/// `repr(bytes)` as CPython spells it.
+fn bytes_repr(b: &[u8]) -> String {
+    let quote = if b.contains(&b'\'') && !b.contains(&b'"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut out = format!("b{quote}");
+    for &c in b {
+        match c {
+            b'\\' => out.push_str("\\\\"),
+            b'\t' => out.push_str("\\t"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            _ if char::from(c) == quote => {
+                out.push('\\');
+                out.push(quote);
+            }
+            0x20..=0x7E => out.push(char::from(c)),
+            _ => out.push_str(&format!("\\x{c:02x}")),
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// The whitespace `float()` and `int()` strip from a `str` or `bytes`:
+/// ASCII's six (`Py_ISSPACE`) and every non-ASCII `str.isspace`
+/// character (CPython maps those to a space first), so not U+001C to
+/// U+001F, which `str.isspace` counts (`pyvalue::int_space`'s rule).
+fn py_space(c: u32) -> bool {
+    matches!(c, 0x09..=0x0D | 0x20) || (c >= 0x80 && unicode::is_space(c))
+}
+
+/// The text `float()` or `int()` parses from a text or blob column, and
+/// the `repr` its error names. A blob is read as CPython reads `bytes`:
+/// ASCII only (a non-ASCII byte refuses the whole value).
+fn numeric_text(value: &SqlValue) -> Option<(Option<PyStr>, PyStr)> {
+    match value {
+        SqlValue::Text(t) => {
+            let cps = unicode::cps(t);
+            let repr = repr_str(&cps);
+            Some((Some(cps), repr))
+        }
+        SqlValue::Blob(b) => {
+            let repr = unicode::cps(&bytes_repr(b));
+            let ascii = b.is_ascii();
+            Some((
+                ascii.then(|| b.iter().map(|&c| u32::from(c)).collect()),
+                repr,
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// `float(value)` of a column value that is not NULL.
+pub(super) fn py_float(value: &SqlValue) -> Result<f64, ReadError> {
+    match value {
+        SqlValue::Integer(i) => return Ok(*i as f64),
+        SqlValue::Real(f) => return Ok(*f),
+        _ => {}
+    }
+    let Some((text, repr)) = numeric_text(value) else {
+        return Err(ReadError::NotPorted("float() of NULL"));
+    };
+    let parsed = text.and_then(|t| {
+        let start = t.iter().position(|&c| !py_space(c)).unwrap_or(t.len());
+        let end = t
+            .iter()
+            .rposition(|&c| !py_space(c))
+            .map_or(start, |e| e + 1);
+        crate::config::py_float_from_str(&unicode::to_string(&t[start..end])?)
+    });
+    parsed.ok_or_else(|| {
+        let mut message = unicode::cps("could not convert string to float: ");
+        message.extend(repr);
+        ReadError::Raised {
+            class: "ValueError",
+            message,
+        }
+    })
+}
+
+/// `int(value)` of a column value, as the decimal text of the Python int.
+pub(super) fn py_int_text(value: &SqlValue) -> Result<String, ReadError> {
+    let parsed = match value {
+        SqlValue::Null => return Err(ReadError::raised(
+            "TypeError",
+            "int() argument must be a string, a bytes-like object or a real number, not 'NoneType'",
+        )),
+        SqlValue::Integer(i) => return Ok(i.to_string()),
+        SqlValue::Real(f) if f.is_nan() => {
+            return Err(ReadError::raised(
+                "ValueError",
+                "cannot convert float NaN to integer",
+            ))
+        }
+        SqlValue::Real(f) if f.is_infinite() => {
+            return Err(ReadError::raised(
+                "OverflowError",
+                "cannot convert float infinity to integer",
+            ))
+        }
+        SqlValue::Real(f) => crate::pyvalue::py_int(&PyValue::Float(*f)),
+        other => {
+            let (text, repr) = numeric_text(other).unwrap_or_default();
+            match text
+                .as_ref()
+                .map(|t| crate::pyvalue::py_int(&PyValue::Str(t.clone())))
+            {
+                Some(Ok(v)) => Ok(v),
+                _ => {
+                    let message = match text.as_deref().and_then(literal_digits) {
+                        Some(n) if n > 4300 => unicode::cps(&format!(
+                            "Exceeds the limit (4300 digits) for integer string conversion: \
+                             value has {n} digits; use sys.set_int_max_str_digits() to \
+                             increase the limit"
+                        )),
+                        _ => {
+                            // `%.200R`: the repr cut to 200 characters.
+                            let mut message =
+                                unicode::cps("invalid literal for int() with base 10: ");
+                            message.extend(repr.iter().take(200));
+                            message
+                        }
+                    };
+                    return Err(ReadError::Raised {
+                        class: "ValueError",
+                        message,
+                    });
+                }
+            }
+        }
+    };
+    match &parsed {
+        Ok(PyValue::Int(text)) => Ok(text.clone()),
+        _ => Err(ReadError::NotPorted("int() of a column")),
+    }
+}
+
+/// The number of digits of a base-10 integer literal as `int()` reads
+/// one (Python whitespace around, a sign, decimal digits with single
+/// underscores between them); None for text that is not one.
+fn literal_digits(text: &[u32]) -> Option<usize> {
+    let start = text.iter().position(|&c| !py_space(c))?;
+    let end = text.iter().rposition(|&c| !py_space(c))? + 1;
+    let mut body = &text[start..end];
+    if let Some((&first, rest)) = body.split_first() {
+        if first == u32::from(b'+') || first == u32::from(b'-') {
+            body = rest;
+        }
+    }
+    let mut digits = 0;
+    let mut after_digit = false;
+    for &c in body {
+        if c == u32::from(b'_') && after_digit {
+            after_digit = false;
+        } else if unicode::is_decimal(c) {
+            digits += 1;
+            after_digit = true;
+        } else {
+            return None;
+        }
+    }
+    after_digit.then_some(digits)
+}
+
+fn standing_row(columns: &[(String, SqlValue)]) -> Result<StandingRowRead, ReadError> {
+    let at = |i: usize| &columns[i].1;
+    Ok(StandingRowRead {
+        id: py_text(at(0))?,
+        category: text_opt(at(1))?,
+        updated: py_text(at(2))?,
+        scopes: py_items(
+            rows::load_json(at(3), PyValue::List(Vec::new())).map_err(ReadError::Record)?,
+        )?,
+        recorded: text_opt(at(4))?,
+        log_mac: text_opt(at(5))?,
+        probability: match at(6) {
+            SqlValue::Null => None,
+            other => Some(py_float(other)?),
+        },
+        body_sha256: text_opt(at(7))?,
+    })
+}
+
+/// `standing_rows(ids)` (242-302): every active record, or those of
+/// `ids` (deduplicated in order, `BATCH` per statement), with the project
+/// its `homes` row names and its `standing` row's answer, newest
+/// `updated` first, the greater id first. A store without `homes` or
+/// `standing` reads NULL for their columns. Only an answer read in more
+/// than one statement is sorted again, by (updated, id) descending.
+pub fn standing_rows(
+    conn: &Connection,
+    ids: Option<&[String]>,
+) -> Result<Vec<StandingRowRead>, ReadError> {
+    let present: Vec<String> = rows_of(
+        conn,
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('homes', 'standing')",
+        &[],
+    )?
+    .iter()
+    .map(|row| py_text(&row.columns[0].1))
+    .collect::<Result<_, _>>()?;
+    let homes = present.iter().any(|n| n == "homes");
+    let standing = present.iter().any(|n| n == "standing");
+    let home = if homes { "h.project" } else { "NULL" };
+    let answer = if standing {
+        "s.probability, s.body_sha256"
+    } else {
+        "NULL, NULL"
+    };
+    let mut joins = String::new();
+    if homes {
+        joins.push_str(" LEFT JOIN homes h ON h.record_id = m.id");
+    }
+    if standing {
+        joins.push_str(" LEFT JOIN standing s ON s.record_id = m.id");
+    }
+    let select = format!(
+        "SELECT m.id, m.category, m.updated, m.scopes_json, {home}, \
+         m.log_mac, {answer} FROM memories m{joins}"
+    );
+    let order = " ORDER BY m.updated DESC, m.id DESC";
+    let batches: Vec<(String, Vec<String>)> = match ids {
+        None => vec![(format!("{select}{order}"), Vec::new())],
+        Some(ids) => dedup(ids)
+            .chunks(BATCH)
+            .map(|chunk| {
+                (
+                    format!("{select} WHERE m.id IN ({}){order}", marks(chunk.len())),
+                    chunk.to_vec(),
+                )
+            })
+            .collect(),
+    };
+    let mut out = Vec::new();
+    for (sql, params) in &batches {
+        let params: Vec<&dyn ToSql> = params.iter().map(|p| p as &dyn ToSql).collect();
+        let mut statement = conn.prepare_cached(sql)?;
+        each_row::<ReadError>(&mut statement, &params, |row| {
+            out.push(standing_row(&row.columns)?);
+            Ok(())
+        })?;
+    }
+    if batches.len() > 1 {
+        out.sort_by(|a, b| (&b.updated, &b.id).cmp(&(&a.updated, &a.id)));
+    }
+    Ok(out)
+}
+
+/// The `admit` of `records_linking_to`: the matching ids in, those the
+/// caller may read out.
+pub type AdmitIds<'a, E> = &'a mut dyn FnMut(&[PyStr]) -> Result<Vec<PyStr>, E>;
+
+/// `records_linking_to(ids, admit)` (395-429): the active records whose
+/// `links_json` holds one of `ids` as text (100 ids per statement), the
+/// matching ids in first-sight order handed to `admit`, and the admitted
+/// ones read without the signed row's fields (100 per statement), each
+/// record once. What `admit` raises escapes as the read's error.
+pub fn records_linking_to<E, O>(
+    conn: &Connection,
+    ids: &[PyStr],
+    admit: Option<AdmitIds<'_, E>>,
+) -> Result<Vec<Memory>, O>
+where
+    O: From<ReadError> + From<E>,
+{
+    let mut matching: Vec<PyStr> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for chunk in dedup(ids).chunks(100) {
+        let named = vec!["instr(links_json, ?) > 0"; chunk.len()].join(" OR ");
+        let sql = format!("SELECT id FROM memories WHERE links_json != '[]' AND ({named})");
+        rows_binding(conn, &sql, chunk, |row| {
+            let id = unicode::cps(&py_text(&row.columns[0].1)?);
+            if seen.insert(id.clone()) {
+                matching.push(id);
+            }
+            Ok(())
+        })?;
+    }
+    let admitted = match admit {
+        None => matching,
+        Some(admit) => admit(&matching).map_err(O::from)?,
+    };
+    let mut found: Vec<Memory> = Vec::new();
+    let mut kept = std::collections::HashSet::new();
+    for chunk in admitted.chunks(100) {
+        let marks = vec!["?"; chunk.len()].join(", ");
+        let sql = format!(
+            "SELECT memories.*, NULL AS attestation_payload FROM memories WHERE id IN ({marks})"
+        );
+        rows_binding(conn, &sql, chunk, |row| {
+            let memory = to_memory(&row)?;
+            if kept.insert(memory.fields.id.clone()) {
+                found.push(memory);
+            }
+            Ok(())
+        })?;
+    }
+    Ok(found)
+}
+
+/// Each row of `sql` with Python strings bound in order: the statement is
+/// prepared before the strings are encoded, as `sqlite3` does.
+fn rows_binding(
+    conn: &Connection,
+    sql: &str,
+    ids: &[PyStr],
+    each: impl FnMut(Row) -> Result<(), ReadError>,
+) -> Result<(), ReadError> {
+    let mut statement = conn.prepare_cached(sql)?;
+    let texts = ids
+        .iter()
+        .map(|id| bound(conn, encode(id)))
+        .collect::<Result<Vec<_>, _>>()?;
+    let params: Vec<&dyn ToSql> = texts.iter().map(|t| t as &dyn ToSql).collect();
+    each_row::<ReadError>(&mut statement, &params, each)
+}
+
+/// What `standing_candidate_ids` raises.
+#[derive(Debug)]
+pub enum CandidateError {
+    /// `digest_ambient_ids` raised (`digest_mark`'s own error).
+    Digest(crate::digest_reads::ReadError),
+    /// The `standing` read raised other than OperationalError.
+    Read(ReadError),
+}
+
+impl CandidateError {
+    /// The class raised: a SQLite failure as `sqlite3` names it by its
+    /// result code (SQLITE_TOOBIG is DataError).
+    pub fn class(&self) -> String {
+        match self {
+            CandidateError::Digest(e) => e.class().to_owned(),
+            CandidateError::Read(ReadError::Sqlite(e)) => super::reads::failure_of(e)
+                .map_or("native:sqlite", |(class, _)| class)
+                .to_owned(),
+            CandidateError::Read(e) => e.class(),
+        }
+    }
+
+    /// `str(exc)` where the reference's wording is reproduced: a SQLite
+    /// failure's is `sqlite3_errmsg`.
+    pub fn text(&self) -> Option<PyStr> {
+        match self {
+            CandidateError::Digest(crate::digest_reads::ReadError::Sqlite { message, .. }) => {
+                Some(unicode::cps(message))
+            }
+            CandidateError::Digest(_) => None,
+            CandidateError::Read(ReadError::Sqlite(rusqlite::Error::SqliteFailure(
+                _,
+                Some(message),
+            ))) => Some(unicode::cps(message)),
+            CandidateError::Read(e) => e.text(),
+        }
+    }
+}
+
+/// `standing_candidate_ids(tau)` (432-453): the digest's ambient ids,
+/// then the records whose `standing` row answers at or above `tau`, each
+/// once. None (with the digest's warning, if any) when the digest does not
+/// answer. A store without the `standing` table adds nothing (its
+/// OperationalError is swallowed).
+pub fn standing_candidate_ids(
+    conn: &Connection,
+    path: &str,
+    marks: &mut dyn crate::digest_reads::MarkSource,
+    tau: Option<f64>,
+) -> Result<crate::store::digest_query::Answer<String>, CandidateError> {
+    let answer = crate::digest_reads::digest_ambient_ids(conn, path, marks)
+        .map_err(CandidateError::Digest)?;
+    let Some(ambient) = answer.rows else {
+        return Ok(answer);
+    };
+    let mut ids = dedup(&ambient);
+    if let Some(tau) = tau {
+        // Rows are taken as they are fetched: those before a failing row
+        // stay, as the reference's loop added them before it raised.
+        let mut fetched = Vec::new();
+        let failed =
+            match conn.prepare_cached("SELECT record_id FROM standing WHERE probability >= ?") {
+                Ok(mut statement) => each_row::<StoreError>(&mut statement, &[&tau], |row| {
+                    fetched.push(row.columns[0].1.clone());
+                    Ok(())
+                })
+                .err(),
+                Err(e) => Some(StoreError::Sqlite(e)),
+            };
+        let mut seen: std::collections::HashSet<String> = ids.iter().cloned().collect();
+        for value in &fetched {
+            let id = py_text(value).map_err(CandidateError::Read)?;
+            if seen.insert(id.clone()) {
+                ids.push(id);
+            }
+        }
+        match failed {
+            None | Some(StoreError::NotUtf8 { .. }) => {}
+            Some(StoreError::Sqlite(e))
+                if super::reads::failure_of(&e).is_some_and(|(c, _)| c == "OperationalError") => {}
+            Some(e) => return Err(CandidateError::Read(e.into())),
+        }
+    }
+    Ok(crate::store::digest_query::Answer {
+        rows: Some(ids),
+        warning: answer.warning,
+    })
+}
+
+/// An active record with the two columns its record does not carry
+/// (`store_schema.MemoryRow`, 581-588): what the mirror writes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MirrorMemoryRow {
+    pub memory: Memory,
+    pub provenance: String,
+    pub filename: Option<String>,
+}
+
+/// Each row of `MEMORY_ALL` through `each`, in rowid order; the first
+/// error ends the read, as `list()` of the reference's generator does.
+fn each_memory_row(
+    conn: &Connection,
+    each: impl FnMut(Row) -> Result<(), ReadError>,
+) -> Result<(), ReadError> {
+    let mut statement = conn.prepare_cached(MEMORY_ALL)?;
+    each_row::<ReadError>(&mut statement, &[], each)
+}
+
+/// `load_all` (1044-1046), `list(iter_memories())` (456-458): every
+/// active record in rowid order.
+pub fn load_all(conn: &Connection) -> Result<Vec<Memory>, ReadError> {
+    let mut out = Vec::new();
+    each_memory_row(conn, |row| {
+        out.push(to_memory(&row)?);
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+/// `iter_active` (1049-1050): `iter_memories`, consumed.
+pub fn iter_active(conn: &Connection) -> Result<Vec<Memory>, ReadError> {
+    load_all(conn)
+}
+
+/// `load_many` (1038-1041): `get_many`.
+pub fn load_many(conn: &Connection, ids: &[String]) -> Result<Vec<Memory>, ReadError> {
+    get_many(conn, ids)
+}
+
+/// `iter_memory_rows` (461-469), consumed: each record with `str()` of
+/// its provenance and its filename (None for NULL), in rowid order.
+pub fn iter_memory_rows(conn: &Connection) -> Result<Vec<MirrorMemoryRow>, ReadError> {
+    let mut out = Vec::new();
+    each_memory_row(conn, |row| {
+        let memory = to_memory(&row)?;
+        out.push(MirrorMemoryRow {
+            memory,
+            provenance: py_text(col(&row, "provenance"))?,
+            filename: text_opt(col(&row, "filename"))?,
+        });
+        Ok(())
+    })?;
+    Ok(out)
 }

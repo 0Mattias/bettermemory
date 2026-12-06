@@ -74,6 +74,7 @@ pub mod rows;
 pub mod schema;
 pub mod steps;
 pub mod tables;
+pub mod tombstone_reads;
 pub mod tx;
 pub mod upgrade;
 pub mod versions;

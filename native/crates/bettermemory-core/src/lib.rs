@@ -268,7 +268,10 @@
 //!   request ranks, drawn through that memo (`store::pool`); the event and capture readers and the window
 //!   floor (`store::event_reads`); the plain reads of the index and the
 //!   records over a connection (`store::index_reads`,
-//!   `store::record_reads`); the event writes with their retry and
+//!   `store::record_reads`, with the standing rows, the linking records,
+//!   the standing candidates and the mirror's memory rows; the tombstone
+//!   reads, the mirror's tombstone rows and the two listings in
+//!   `store::tombstone_reads`); the event writes with their retry and
 //!   deadline, the v8 import, the migration and capture rows
 //!   (`store::record_event`); the owner's writing open's upkeep with its
 //!   key present, a foreign tail closed and the origin anchor settled

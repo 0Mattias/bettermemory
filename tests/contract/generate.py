@@ -253,6 +253,7 @@ from . import (
     gen_store_reopen,
     gen_store_records,
     gen_store_reads_seams,
+    gen_store_record_reads,
     gen_store_records_b,
     gen_store_records_c,
     gen_store_records_d,
@@ -637,6 +638,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "store_reads_seams": gen_store_reads_seams.generate,
     "store_reads_seams_python": gen_store_reads_seams.generate_python,
     "store_reads_seams_platform": gen_store_reads_seams.generate_platform,
+    "store_record_reads": gen_store_record_reads.generate,
+    "store_record_reads_python": gen_store_record_reads.generate_python,
     "store_records_b": gen_store_records_b.generate,
     "store_records_c": gen_store_records_c.generate,
     "store_records_d": gen_store_records_d.generate,
@@ -1112,6 +1115,10 @@ PYTHON_VERSION = "3.13.13"
 #: ``store_reads_seams_python`` holds `Cursor.fetchmany` sizes past its
 #: bounds, which 3.13 checks otherwise than 3.12 and words otherwise than
 #: 3.14 (`gen_store_reads_seams`).
+#: ``store_record_reads_python`` holds the texts of `float()` and `int()`
+#: of a column's text or blob and of `tuple()` and `list()` of a JSON
+#: number or null, which are the interpreter's wording
+#: (`gen_store_record_reads`).
 #: ``origin_remote_python`` holds URLs with a bracket, whose host checks in
 #: `urlsplit` and `ipaddress` are the release's (`gen_origin_remote`).
 #: ``gitfile_pin_text_python`` holds pin records read through ``ntpath``
@@ -1326,6 +1333,7 @@ PYTHON_GATED = frozenset(
         "machine_facts_platform",
         "machine_open_platform",
         "store_reads_seams_python",
+        "store_record_reads_python",
         "location_probe_python",
         "ntrealpath_python",
         "store_rotation_python",
@@ -1405,6 +1413,7 @@ PYDANTIC_GATED = frozenset(
         "store_records",
         "store_reads_seams",
         "store_reads_seams_platform",
+        "store_record_reads",
         "store_records_b",
         "store_records_c",
         "store_records_d",

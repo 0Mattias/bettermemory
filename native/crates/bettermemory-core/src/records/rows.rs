@@ -92,7 +92,7 @@ fn dt(v: &SqlValue) -> Result<DateTime, RecordError> {
     }
 }
 
-fn dt_opt(v: &SqlValue) -> Result<Option<DateTime>, RecordError> {
+pub(crate) fn dt_opt(v: &SqlValue) -> Result<Option<DateTime>, RecordError> {
     match v {
         SqlValue::Null => Ok(None),
         other => dt(other).map(Some),

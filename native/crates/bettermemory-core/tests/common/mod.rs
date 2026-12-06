@@ -68,6 +68,7 @@ pub mod session;
 pub mod settings_create;
 pub mod settle;
 pub mod store_reads;
+pub mod store_record_reads;
 pub mod stores;
 pub mod supdetect;
 pub mod symbols;
