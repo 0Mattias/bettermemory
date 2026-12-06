@@ -355,8 +355,10 @@
 //! - [`location_continuity`]: `location.continuity`, witness O where birth
 //!   time cannot decide;
 //! - [`toml`]: `tomllib.loads`, its values and its refusals;
-//! - [`tool_handlers`]: the refusal classes and the dependency bundle of
-//!   `_handlers.py`, its first unit (the nine forwarders are later);
+//! - [`tool_handlers`]: `_handlers.py`: the refusal classes and the
+//!   dependency bundle (unit handlers-2a), and the nine served tool
+//!   methods over a trait of per-tool bodies with their arguments and
+//!   descriptions (unit handlers-2b; the bodies are bound later);
 //! - [`events`]: the telemetry recorder's rows, its first unit (the
 //!   event kinds, their row classes and the fields a state row keeps)
 //!   and the id-list readers (`event_id_items`, `event_id_list`);

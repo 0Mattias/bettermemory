@@ -10,6 +10,13 @@
 //! [`Failure`], the exception it raised; the bodies run synchronously,
 //! which is what the reference's inline run is (they await nothing that
 //! yields).
+//!
+//! Unit handlers-2b adds the nine served tool methods over a trait of
+//! per-tool bodies ([`forwarders`]) and the tools' descriptions
+//! ([`descriptions`]).
+
+pub mod descriptions;
+pub mod forwarders;
 
 use std::any::Any;
 use std::sync::Arc;

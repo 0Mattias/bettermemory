@@ -95,7 +95,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `history_record` | `history.py`'s fourth unit: `RecordHistory` with `known`, `findings`, `exit_code` and `to_dict`, `record_history`, `_read_history` with its `adjacent`, `_state`, `_table_kind`, `replaced_detail`, and `FORMAT`, `FORMAT_VERSION`, `EVENT`, `STORE`, `ACTOR_FROM_EVENT`, over a store source, its key ring and a provenance reader | `history_record.jsonl` |
 | `history_render` | `history.py`'s fifth unit: `render_text` with `_actor_text`, `_value_text` and `_VERIFIED_TEXT`, and `render_json`, pure functions over a `RecordHistory` | `history_render.jsonl`, `history_render_unicode.jsonl` |
 | `toml` | `tomllib.loads` (CPython 3.13): the same documents accepted, the same values (ints of any size, floats to the bit, the four date and time types, insertion-ordered tables), the same refusals with the same message, line and column | `toml.jsonl` |
-| `tool_handlers` | `_handlers.py`, unit handlers-2a: `RefusedError`, `_in_the_way`, `RetryableRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`, `_refusals_as_tool_errors`, `_read_only`, and `ToolHandlers`' `__init__`, `for_request`, `with_store` and `_run` (the nine forwarders are handlers-2b) | `tool_handlers.jsonl` |
+| `tool_handlers` | `_handlers.py`, unit handlers-2a: `RefusedError`, `_in_the_way`, `RetryableRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`, `_refusals_as_tool_errors`, `_read_only`, and `ToolHandlers`' `__init__`, `for_request`, `with_store` and `_run`; unit handlers-2b: the nine served methods `memory_search` through `memory_admin` over `ToolBodies`, their argument structs, and the nine `DESC_*` (`tool_handlers::forwarders`, `tool_handlers::descriptions`) | `tool_handlers.jsonl`, `tool_forwarders.jsonl` (and `tool_surface.json`, read) |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
 | `event_redact` | `events.py`'s second unit: `_SECRET_PATTERNS`, `_strip_known_secrets` and `redact_query` (`credentials.secret_spans` passed in), `NAMED_EVENT_FIELDS`, `named_event_fields`, `_named_inside`, `_named_entries`, `_redact_event_fields`; with `store_rows.event_import_payload`, `IMPORTED_FROM_V8` and `_ROW_COLUMNS` (`store::rows`) and `time_utils.isoformat_utc_optional` and `ensure_utc` (`time_utils`) | `event_redact.jsonl` |
 | `event_hook` | `events.py`'s suppression switch and a hook's deadline: `suppressed`, `deadline`, `_NOT_DONE`, `StoreBusy`'s text, `_store_busy`, `within_hook_budget`, `hook_body` (one owned `HookScope`, the clock an argument, the store's busy timeout the trait `BusyTimeout`), with the shared SQLite busy test `primary_code` and `is_busy` | `event_hook.jsonl` |
@@ -2295,7 +2295,7 @@ tool. Its map, by function:
 
 | Function | Reference lines | Needs from the machine | Status |
 |---|---|---|---|
-| `DESC_MEMORY_SEARCH` | 88-95 | nothing | later (the tool surface) |
+| `DESC_MEMORY_SEARCH` | 88-95 | nothing | built (`tool_handlers::descriptions`, unit handlers-2b) |
 | `Hydrator`, `SearchPool` | 98-142 | the store | built (`handlers::search_request`, `store::pool`) |
 | `MAX_SEARCH_RESULTS`, `POOL_SIZE`, `_FIRST_READ`, `clamp_search_width` | 148-185 | nothing | built (`store::pool`) |
 | `resolve_search_pool`, `_admitted_candidates`, `_admit_predicate`, `_corpus_stats_provider` | 187-380 | the store | built (`store::pool`) |
@@ -2655,7 +2655,7 @@ constructor of the legs' `DriftPasses` over the host.
 
 | Function | Reference lines | Rust | Status |
 |---|---|---|---|
-| `DESC_MEMORY_SHOW` | 27-30 | `DESC_MEMORY_SHOW` | built |
+| `DESC_MEMORY_SHOW` | 27-30 | `DESC_MEMORY_SHOW` | built (re-exported by `tool_handlers::descriptions`) |
 | `memory_show` (under `git_read_budget.async_call`) | 34-77 | `memory_show`, `Budget`, `Show` | built |
 | `_apply_objection` | 80-101 | the tail of `show` over `ShowObjections` | built |
 | `_show_verdict` | 104-141 | `ShowCaller`, `CommitLegs::new`, `memory_verdict`, `take_error` | built |
@@ -14569,7 +14569,7 @@ the nine served tools. The map, by reference line:
 
 | Function | Lines | What it needs from the machine | Status |
 | --- | --- | --- | --- |
-| `DESC_*` | 70-78 | nothing (re-exports of `handlers/__init__.py`) | handlers-2b re-exports them |
+| `DESC_*` | 70-78 | nothing (re-exports of `handlers/__init__.py`) | built (handlers-2b): `tool_handlers::descriptions` |
 | `RefusedError` | 81-96 | nothing | built: `Refusal` with `RefusalClass::Refused` |
 | `_in_the_way` | 99-106 | nothing | built: `in_the_way` |
 | `RetryableRefusal` | 109-132 | nothing | built: `retryable_refusal` |
@@ -14580,7 +14580,7 @@ the nine served tools. The map, by reference line:
 | `_refusals_as_tool_errors` | 210-261 | nothing | built: `refusals_as_tool_errors` |
 | `_read_only` | 264-268 | nothing | built: `read_only` |
 | `ToolHandlers.__init__`, `for_request`, `with_store`, `_run` | 271-367 | a store source, a worker pool | built: `ToolHandlers` |
-| `memory_search` through `memory_admin` | 370-650 | the per-tool modules | handlers-2b |
+| `memory_search` through `memory_admin` | 369-648 | the per-tool modules | built (handlers-2b): `tool_handlers::forwarders`, the bodies a trait |
 
 A tool body is a closure answering a value or a `Failure`, the exception
 it raised: `Value` (a `ValueError`), `Absent` (one of `_ABSENT`, by
@@ -14626,10 +14626,97 @@ through the wrapper and, with the commits moved or not, through
 `_kept_or_retryable`. The errors are built by hand with fixed messages
 and codes, so no row holds SQLite's own text.
 
-Left for handlers-2b: the nine forwarders (`memory_search` at line 370
-through the end of `memory_admin`, about line 650), each a
+Built by handlers-2b (below): the nine forwarders (`memory_search` at line 370
+through the end of `memory_admin` at line 648), each a
 `refusals_as_tool_errors` over `for_request(ctx).run(...)` of its
 per-tool module, and the `DESC_*` re-exports.
+
+### Unit handlers-2b: the nine forwarders and the descriptions
+
+Built from `_handlers.py` 369-648 and the constants it re-exports at
+70-78, with the line ranges confirmed against the source as it is now.
+`tool_handlers::forwarders` holds `ToolHandlers.memory_search`,
+`memory_show`, `memory_write`, `memory_update`, `memory_remove`,
+`memory_verify`, `memory_record_use`, `episode` and `memory_admin`;
+`tool_handlers::descriptions` holds `DESC_MEMORY_SEARCH`
+(`handlers/search.py` 88-95), `DESC_MEMORY_WRITE` (`write.py` 131-139),
+`DESC_MEMORY_UPDATE` (`update.py` 102-106), `DESC_MEMORY_REMOVE`
+(`remove.py` 17), `DESC_MEMORY_VERIFY` (`verify.py` 775-780),
+`DESC_MEMORY_RECORD_USE` (`record_use.py` 36-41), `DESC_EPISODE`
+(`episode.py` 32-38) and `DESC_MEMORY_ADMIN` (`admin.py` 55-67), and
+re-exports `handlers::show::DESC_MEMORY_SHOW`. The per-tool lanes do not
+define these constants again.
+
+Outputs and their tiers:
+
+| Output | Where it ends up | Tier |
+| --- | --- | --- |
+| the nine `DESC_*` texts | `tools/list` | T2 |
+| each tool's argument names, order and defaults | the served input schema, and what an omitted argument does | T2 |
+| the empty dict for an omitted `review`, `relations` or `standing` | the body's argument | T2 |
+| the refusal wrapping (handlers-2a's `refusals_as_tool_errors`) | the tool's error text | T2 |
+
+What it reproduces:
+
+- Each method is `refusals_as_tool_errors` over `for_request(ctx).run`
+  of its body, the body given the bundle the run chose (this bundle, a
+  worker's rebinding, or a per-request copy), the arguments and the
+  context. A store error is answered by `kept_or_retryable` inside the
+  run, as in the reference.
+- The per-tool bodies are not bound yet: they are the trait
+  `ToolBodies`, one method per served tool, each answering
+  `Result<PyValue, Failure>`. The context stays opaque
+  (`Option<&dyn Any>`).
+- One argument struct per tool (`SearchArgs`, `ShowArgs`, `WriteArgs`,
+  `UpdateArgs`, `RemoveArgs`, `VerifyArgs`, `RecordUseArgs`,
+  `EpisodeArgs`, `AdminArgs`) carries the parameters in the signature's
+  order. `new` takes the required ones and sets every other to the
+  reference's default (`expand_top` False, `auto_scope` True,
+  `confidence` `medium`, `source` `explicit-statement`, `category`
+  `fact`, `path_mode` `auto`, the flags False, the rest None).
+  `REQUIRED` names the required parameters, `fields` lists every
+  parameter with its value in order, and `set` gives one by name (false
+  for a name the signature lacks, `ctx` among them). `memory_verify`'s
+  signature puts `ctx` before `path_mode`; the context is not a field,
+  so `path_mode` is last.
+- Every argument is the `PyValue` the method received and is passed on
+  unchanged: the served schema's validation belongs to the server (the
+  builder unit), and a direct call passes what it is given, so a value
+  the schema would refuse reaches the body as it is (rows pin it).
+- `review` (on `memory_write` and `memory_update`) and `relations` and
+  `standing` (on `memory_admin`) default to `Field(default_factory=dict)`: they are `Option<PyValue>`, None being
+  the `FieldInfo` a call that omits them receives (or is given), which
+  the forwarder replaces with the empty dict before the run. A `None`
+  given is `Some(PyValue::None)` and passes as it is, as the
+  `isinstance(..., FieldInfo)` check lets it. `memory_update`'s
+  `standing` is a number and is never filled. The replacement moves the
+  value in place and the forwarder copies no argument, so an object
+  nested 200,000 deep passes without recursion.
+
+Fixtures. `tool_forwarders.jsonl` (ungated, 58 KB) is written by
+`tests/contract/gen_tool_forwarders.py`: per tool the signature's
+parameters in order with their defaults (from `inspect.signature`), the
+call the method makes into `handlers.<tool>` with the body replaced by a
+recorder (the required arguments alone, every argument given with a
+distinct value and a context, each flag alone, each object argument
+omitted, given as a `FieldInfo`, as None, as the empty dict and as a
+list, the required arguments by keyword, and values the schema would
+refuse), and a body that raises each failure kind through the method (a
+busy store both before and after a commit). The bundle is the reference's
+`ToolHandlers` with a store that counts commits and no worker pool; no
+SQLite runs. `golden_tool_forwarders` reads it, and reads
+`tool_surface.json` to compare the nine descriptions in served order and
+every argument's name, required set and default with the served
+`inputSchema`. `tool_forwarders_kills` holds the defaults, the order,
+the object arguments, the request's bundle and each method's refusal
+wrapping; `tool_forwarders_robustness` holds objects and answers nested
+200,000 deep, integers past every width, lone surrogates and a million
+scopes (time at ten times the input against time at the input).
+
+No regular expression is used, and no reference defect was found. Left
+for later units: the served input schemas and their registration
+(`builder._register_tools`), the bindings of the nine bodies to the
+per-tool handlers (handlers-2c), and the MCP context's type.
 
 ## The event kinds and their row classes (`events.py`)
 
@@ -16746,6 +16833,7 @@ that Unicode too.
 | `parity_provenance`: both tests | `generate.py`, the manifest | i |
 | `golden_toml`: `toml_every_document` | `toml.jsonl` | ii (Python) |
 | `golden_tool_handlers`: `tool_handlers_every_case`; `tool_handlers_kills` (11), `tool_handlers_robustness` (3) | `tool_handlers.jsonl` (the last two none) | i |
+| `golden_tool_forwarders`: both tests; `tool_forwarders_kills` (7), `tool_forwarders_robustness` (3) | `tool_forwarders.jsonl`, `tool_surface.json` (the last two none) | i |
 | `golden_control_tokens`: `control_tokens_every_case` | `control_tokens.jsonl` | i |
 | `golden_control_tokens`: `control_tokens_unicode_every_case` | `control_tokens_unicode.jsonl` | ii (Unicode) |
 | `control_tokens_kills` (3), `control_tokens_robustness` (4) | none | i |
@@ -37545,8 +37633,8 @@ What the reference has and this build does not, by area:
   in `handlers::search_request::expand`, and the `memory_search`
   composition that binds the passes, scope, admission and anchoring and
   calls it is built in `handlers::search_request::hits`; binding
-  `DriftPasses` and the real store reads into its forwarder
-  (handlers-2b) and health (health-1) are not; `memory_show` is
+  `DriftPasses` and the real store reads into its forwarder's body
+  (handlers-2c) and health (health-1) are not; `memory_show` is
   built over them in `handlers::show`, all but its binding to the host's
   `caller_anchoring`, `capture_origin` and count reads.
   Of the response layer, `_response_links.py`, the drift memo,
@@ -37594,9 +37682,9 @@ What the reference has and this build does not, by area:
   open: `machine.py`'s `check_import_fork`.
 - Wiring the telemetry recorder and its signed store adapter into
   `StopSide` and the handlers.
-- The daemon, the MCP tools (of `_handlers.py` the refusal classes and
-  the bundle are built, `tool_handlers`; the nine forwarders and the
-  `DESC_*` re-exports are handlers-2b's), the hooks past the pure leaves of `hook.py`
+- The daemon, the MCP tools (of `_handlers.py` the refusal classes,
+  the bundle, the nine forwarders and the `DESC_*` texts are built,
+  `tool_handlers`; binding the nine bodies is handlers-2c's), the hooks past the pure leaves of `hook.py`
   (hook-1a, in `hook.rs`) and the Stop audit's front half (hook-2a, a
   sequence over `StopSide` in `hook_stop.rs`) and its settlement half
   (hook-2b, in `hook_settle.rs`), and the command line. Of
