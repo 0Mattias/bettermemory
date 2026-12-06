@@ -659,7 +659,15 @@ def _python_cases() -> list[Case]:
         )
     # float() and int() strip ASCII's six spaces and the non-ASCII ones,
     # not U+001C to U+001F, which `str.isspace` counts.
-    for value in ("char(28) || '1.5'", "'1.5' || char(31)", "X'1c312e35'", "X'2722'"):
+    # A blob is read as ASCII only: a byte 0xA0 (U+00A0, a space in a
+    # text) refuses the whole value.
+    for value in (
+        "char(28) || '1.5'",
+        "'1.5' || char(31)",
+        "X'1c312e35'",
+        "X'2722'",
+        "X'a0312e35'",
+    ):
         out.append(("main", [_std(1, "probability", value)], "standing_rows", [[u(1)]]))
     for value in (
         f"char(28) || {nines}",

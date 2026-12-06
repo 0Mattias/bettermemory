@@ -31506,7 +31506,7 @@ for `standing_rows` over 1,205 ids (three batches),
 `records_linking_to` past twelve chunks of 100 with and without an admit,
 `standing_candidate_ids` and `iter_memory_rows`.
 `store_record_reads.jsonl` (118 cases) is gated on pydantic-core, as the
-other record fixtures are; `store_record_reads_python.jsonl` (25 cases),
+other record fixtures are; `store_record_reads_python.jsonl` (26 cases),
 the interpreter-worded raises, on the Python release. Rules spell the
 long arguments: `@ids` (the bulk ids), `@spread` (`ulid(1)`, 500 ids no
 record has, `ulid(5)`: two `standing_rows` statements), `@link101`
