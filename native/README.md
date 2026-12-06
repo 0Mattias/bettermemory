@@ -56,7 +56,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `lexicon` | `search_lexicon.tokenize`, `_tokenize_unstemmed`, `_strip_stopwords`, `fts_index_text`, `fts_match_query`, `_kebab_parts`, the diacritic fold, `tokenizer_fingerprint` | `lexicon.jsonl`, `lexicon_spelling_tables.json` |
 | `verify_candidates` | unit 1 of `verify_candidates.py`: the constants, `_normalize_candidate`, `_trim_candidate`, `_command_shaped`, `_anchored_candidate`, `_LINE_SUFFIX_RE`, `_is_placeholder_path`, `_is_single_segment_routelike`, `_refused_spelling`, `_escapes_root`, `_fold_altsep`, `_bounded_scan_text`, `str.islower` of one code point; unit 2: `_BACKTICK_RE`, `_BARE_RE`, `_DOMAIN_ROUTE_RE` under `finditer`; unit 3: `_normalize_for_compare` (POSIX), `_scan_candidates`, `_extract_candidates` without its memo; unit 4 (POSIX): `_claim_key`, `_ClaimKeys` (with its recursion limit), `_is_under_home`, `_home_ignores_case` (with `str.swapcase`), `_is_multi_segment_routelike`, `_path_exists` over the file-system trait | `verify_candidates.jsonl`, `verify_candidates_unicode.jsonl`, `verify_candidates_patterns.jsonl`, `verify_candidates_patterns_unicode.jsonl`, `verify_candidates_scan.jsonl`, `verify_candidates_scan_unicode.jsonl`, `verify_candidates_keys.jsonl`, `verify_candidates_keys_unicode.jsonl`, `verify_candidates_keys_python.jsonl` |
 | `scope_match` | unit scope_match-1 of `scope_match.py`: `_MAX_MATCHES`, `_NOISY_NAME_STOPLIST`, `ScopeMismatchEntry` (`to_dict`), `ScopeMismatchReport` (`has_mismatch`), `_roots_of`, `_drop_ancestor_roots`, `_home_alias`, `_boundary_after`, `_find_root_occurrence`, `_declared_root_spans`, `_declared_root_covers`, `_trim_evidence`, on POSIX, the home and the case probe arguments; unit scope_match-2 (`scope_match::detect`): `_project_name_matches`, `_project_root_matches`, `detect_scope_mismatch`, `collect_project_scopes`, `collect_project_roots`, `project_scopes_and_roots` over a `ScopeStore` (`digest_scope_groups`, `digest_memo`, `load_all`) | `scope_match.jsonl`, `scope_match_posix.jsonl`, `scope_match_posix_python.jsonl`, `scope_match_unicode.jsonl`, `scope_match_volume.jsonl`, `scope_match_detect_posix.jsonl`, `scope_match_detect_unicode.jsonl` |
-| `write_gates` | unit h_write_gates-1a of `handlers/write_gates.py`: `GateContext`, `Continue`, `Reject`, `WriteGate`, `CredentialGate`, `_CONTROL_TOKEN_HINT`, `ControlTokenGate`, `TransientGate`, `ScopeMismatchGate` (on POSIX), `GateDeps` as a trait, `UserClaimHit` | `write_gates.jsonl`, `write_gates_unicode.jsonl`, `write_gates_posix.jsonl` |
+| `write_gates` | units h_write_gates-1a and h_write_gates-2 of `handlers/write_gates.py`: `GateContext`, `Continue`, `Reject`, `WriteGate`, `CredentialGate`, `_CONTROL_TOKEN_HINT`, `ControlTokenGate`, `TransientGate`, `ScopeMismatchGate` (on POSIX), `GateDeps` as a trait, `UserClaimHit`; `UserClaimGate`, `DedupActiveGate`, `DedupTombstoneGate`, `CaptureRulesGate`, `PreviouslyUndoneGate`, `_WRITE_GATES` (`write_gates`), `apply_write_gates`, `capture.body_hash` (private) | `write_gates.jsonl`, `write_gates_unicode.jsonl`, `write_gates_posix.jsonl`, `write_gates_chain.jsonl`, `write_gates_chain_posix.jsonl` |
 | `path_drift_steps` | `path_drift_steps.py`: `_check_body_candidates`, its checks and keys as closures | `path_drift_steps.jsonl` |
 | `policy` | `policy.py` whole: `REFUSAL_STATUS`, `_FORCE_KEY`, `_ACKNOWLEDGE_KEY`, `_label`, `PolicyRefusal` (with `event_fields`), `_message`, `check_overrides` | `policy.jsonl` |
 | `attestation_paths` | `attestation_paths.py` whole: `LiteralPaths`/`ReferencePaths` (`Paths` and its `Kind`), `path_mode`, `interpret_path`, `_may_be_literal`, `joined_path`, `_REFERENCE_ROOT`, `absolute_spelling`, `literal_path`, `reference_path`, `placeholder_spelling`, `target_path`, `record_paths`, `commit_paths`, `compile_targets`, `unverifiable_inputs`, with `ntpath.splitdrive` and both `commonpath`s; the host (`os.name`, `expanduser`, `lstat`, `ntpath.normcase` on Windows) a trait | `attestation_paths.jsonl`, `attestation_paths_posix.jsonl` |
@@ -1158,22 +1158,25 @@ bdb2e35a:
 | `_CONTROL_TOKEN_HINT`, `ControlTokenGate` | 210-253 | nothing | built (h_write_gates-1a) |
 | `TransientGate` | 256-318 | nothing | built (h_write_gates-1a) |
 | `_USER_CLAIM_RE`, `UserClaimHit`, `_sentence_spans`, `_first_unquoted`, `_find_user_claims` | 321-433 | nothing | built (userclaims, `user_claims`; `UserClaimHit` is held in `write_gates`, for the context) |
-| `UserClaimGate` | 436-495 | nothing | decision, refusal and event built (userclaims, `user_claim_gate`); its place in the chain h_write_gates-2 |
+| `UserClaimGate` | 436-495 | nothing | decision, refusal and event built (userclaims, `user_claim_gate`); the gate over it built (h_write_gates-2) |
 | `ScopeMismatchGate` | 498-540 | the store, the home, the probe | built (h_write_gates-1a, POSIX) |
-| `DedupActiveGate`, `DedupTombstoneGate` | 543-623 | the store's digest | h_write_gates-2 |
-| `CaptureRulesGate`, `PreviouslyUndoneGate` | 626-697 | the store, the capture batch | h_write_gates-2 |
-| `_WRITE_GATES` | 705-715 | nothing | h_write_gates-2 |
+| `DedupActiveGate`, `DedupTombstoneGate` | 543-623 | the store's digest | built (h_write_gates-2, the reads through `GateDeps`) |
+| `CaptureRulesGate`, `PreviouslyUndoneGate` | 626-697 | the store, the capture batch | built (h_write_gates-2, the reads through `GateDeps`) |
+| `_WRITE_GATES` | 705-715 | nothing | built (h_write_gates-2, `write_gates`) |
 | `GateDeps` | 729-740 | the store, the config, the response builder | built (h_write_gates-1a, as a trait) |
-| `GateBundle`, `apply_write_gates` | 742-801 | the store, the config | h_write_gates-2 |
+| `GateBundle` | 742-777 | the store, the config | not built: no caller in the product (the digest wiring unit's) |
+| `apply_write_gates` | 780-801 | nothing | built (h_write_gates-2) |
 
 The cut: h_write_gates-1a takes the chain's types and the four gates that
 read the body alone or the store's scopes through units already built
 (`credentials`, `control_tokens`, `durability`, `scope_match::detect`);
 the user-claim detector and its patterns are the userclaims unit's;
 h_write_gates-2 takes the user-claim, dedup, capture-rules and
-previously-undone gates, the gate order, `GateBundle` and
-`apply_write_gates`, and adds the dedup store's methods to `GateDeps` with
-default bodies. The store's `ScopeStore` implementation is a store unit's.
+previously-undone gates, the gate order and `apply_write_gates`, and adds
+the dedup and capture reads to `GateDeps` with default bodies that
+decline. `GateBundle` and the store's `ScopeStore` and `DigestStore`
+implementations are the digest wiring unit's. With unit 2 the module is
+built but for `GateBundle`.
 
 ### Unit 1a, built (`write_gates`)
 
@@ -1396,6 +1399,135 @@ Unicode data) holds case folding (`İ`, `ı`, `ſ`, the Kelvin sign),
 seeded bodies. The ungated file's texts are ASCII, U+2014, U+2018,
 U+2019, U+201C, U+201D, U+2022 and lone surrogates; no answer follows the
 Python release or the platform.
+
+### Unit 2, built (`write_gates`)
+
+In `src/write_gates.rs`, beside unit 1a: the user-claim, dedup,
+capture-rules and previously-undone gates, the gate order and
+`apply_write_gates` (reference lines 436-495 and 543-801 at wt/integ).
+Text is code points.
+
+**Outputs and their tiers.**
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| each refusal's response: `status`, then `markers`, `matches` (and `matches_more`), `removed_matches` (and `removed_matches_more`), `rules` or `rule`, then `hint` | `memory_write`'s answer to the model | T2 |
+| each refusal's `event_kwargs`: `status`, `scopes`, `forced` (False), then `category` and `claim_phrases`, `matches`, `removed_matches`, or `capture_batch` with `capture_rules` or `capture_rule` | the `write` event row of the signed log | T1 |
+| `user_claim_hits`, `related`, `removed_related` on the context | the commit row's acknowledged phrases and the related sets it records | T1 |
+| the gate order | which refusal the model hears first | T2 |
+| `Continue` and the errors passed up | the chain's next step | T3 |
+
+- `UserClaimGate`: `user_claims::user_claim_gate` over the context. The
+  category text is read as its `records::Category` member; the payload's
+  scopes go into the event as listed. The hits are stored only where the
+  decision answers some (not for `user-inference`, which leaves the list
+  as it was); the refusal is the decision's, unchanged, its event in the
+  order `status`, `scopes`, `forced`, `category`, `claim_phrases`.
+- `DedupActiveGate`, `DedupTombstoneGate`: skipped under `force`, before
+  the store is read. The hits of relevance `high` (`high-removed`)
+  refuse with `duplicate` (`previously_removed`): the response's list is
+  `response_write::add_similar` (the first five, the rest counted under
+  `<key>_more`), and the event names every such hit's id. Without one,
+  the hits of relevance `medium` (`medium-removed`) replace `related`
+  (`removed_related`); a refusal leaves those lists as they were. A
+  relevance of the other pass counts as neither.
+- `CaptureRulesGate`: only on a capture write (a context with a batch),
+  `durability::find_capture_rule_hits` of the body; any hit refuses with
+  each hit's `to_dict` and the event's `capture_batch` and the rules'
+  names. No flag passes it.
+- `PreviouslyUndoneGate`: only on a capture write, `capture.body_hash`
+  of the body (taken first), then the undone set; a member refuses with
+  `capture_refused` and the rule `previously_undone`.
+- `capture.body_hash` (`capture.py` 197-202) is a private helper here,
+  named for its home: `str.casefold`, split on `str.isspace` runs, joined
+  by one space, SHA-256 hex of the UTF-8 encoding. A lone surrogate fails
+  the encode: `GateError::Encode`, raised out of the chain as the
+  reference raises `UnicodeEncodeError` out of `memory_write`.
+- `write_gates()` is `_WRITE_GATES`: credential, control token, capture
+  rules, previously undone, transient, user claim, scope mismatch, active
+  dedup, tombstone dedup, as `Vec<Box<dyn WriteGate<D>>>`.
+- `apply_write_gates(deps, gc, gates)`: each gate in turn; the first
+  `Reject`, or None when every gate passed. An error stops the chain and
+  is passed up.
+- `GateDeps` gains, at the end of the trait, `find_similar`,
+  `find_similar_tombstones` (`search_dedup::find_similar_in` and
+  `find_similar_tombstones_in`, whose `DedupError` an implementation
+  passes up as `GateError::Dedup`), `undone_hashes` (`capture.undone_hashes`)
+  and `capture_batch_id` (`capture.Batch.batch` of the context's batch).
+  Each default body declines with `GateError::Unbound(name)`, so the
+  unit 1a doubles and the doubles of other lanes compile unchanged.
+- `GateError` gains `Dedup`, `Capture` (`CaptureError`), `UserClaim`
+  (`UserClaimError`), `Encode`, `Category` (a category text no member
+  names; `memory_write` validates the payload first, so the chain never
+  meets one) and `Unbound`.
+
+**Decisions.**
+
+- `GateBundle` (742-777) is not built: it has no caller in the product
+  (`write.py` only re-exports it and names it in a docstring), and its
+  `undone_hashes` cannot be real before capture's store read. It goes
+  with the digest wiring unit, with the `ScopeStore` and `DigestStore`
+  implementations over the store.
+- `CaptureBatch` keeps its shape (a `Box<dyn Any>`): the batch id is read
+  through `GateDeps::capture_batch_id`, so `capture.Batch` stays
+  `capture.py`'s unit's to port.
+- The undone set's store read (`capture_rows` over `CAPTURE_UNDO`) is
+  `capture.py`'s unit's; here it is a `GateDeps` method only.
+- The two dedup gates share one private function over the relevance pair
+  and the refusal's status, key and hint.
+
+**Patterns.** None: the gates build no pattern. The detectors' patterns
+are their own units' (`user_claims`, `durability::capture`).
+
+**Windows.** The five gates read no path. The chain reaches the scope
+mismatch gate after the user-claim gate, and that gate declines under
+the Windows flavour (unit 1a's gap, ENG-124), so a chain that passes
+the first six gates declines there where the reference on Windows
+answers. `write_gates_chain_not_posix` records it, class os, and checks
+the decline through the whole chain.
+
+No difference from the reference is stated.
+
+#### Tests
+
+| test | golden file | class |
+| --- | --- | --- |
+| `golden_write_gates_chain`: `write_gates_chain_every_case`, `the_chain_hints_are_the_reference_s`, `every_kind_of_row_is_held` | `write_gates_chain.jsonl` | i |
+| `golden_write_gates_chain_posix` (POSIX): `write_gates_chain_posix_every_case` | `write_gates_chain_posix.jsonl` | i |
+| `write_gates_chain_not_posix` (not POSIX) | `write_gates_chain_posix.jsonl`, recorded | os |
+| `write_gates_chain_kills` (14; one on POSIX) | none | i |
+| `write_gates_chain_robustness` (6) | none | i |
+
+`gen_write_gates.py` (`generate_chain`, `generate_chain_posix`) runs one
+of the five gates' `evaluate`, or `apply_write_gates` with the default
+chain, over a context (body, category, scopes, flags, a capture batch,
+lists set first) and a ToolHandlers-shaped double: `find_similar_in`,
+`find_similar_tombstones_in` and `capture.undone_hashes` are patched to
+recorded answers (hits as `[id, relevance, similarity]`, the rest of
+each hit following from its id; a recorded `KeyError` or `TypeError`;
+the undone bodies' hashes), and the store is `gen_scope_match_detect`'s
+recording store, sharing one log with the patched reads. A row pins the
+result (`continue`, `none`, the refusal's response and event as ordered
+pairs, or the class raised), the context's lists afterwards (the related
+lists by their ids) and the reads in order. `write_gates_chain.jsonl`
+holds each gate's pass and refusal, each flag, `force` on each dedup
+gate and on the others, the five shown and the rest counted, the
+relevances of the other pass, held lists replaced or kept, the capture
+gates with and without a batch, the hash's case and whitespace folding,
+a lone surrogate in a capture body, `capture.body_hash` of ASCII bodies
+(checked through the gate), and chains that trip several gates at once,
+each pair of neighbours from credential to user claim; no row reaches
+the scope gate, so it is ungated. `write_gates_chain_posix.jsonl` holds
+the chains that reach the scope gate (user claim before scope mismatch,
+scope mismatch before active dedup, active before tombstone dedup,
+every gate passing with the related lists kept, `force`, an error from
+a dedup read); the scope gate reads the home as `PosixPath` does, so it
+is POSIX only. Three hash rows reach past ASCII, so the hash is pinned
+to call `unicode::casefold` and to split on `unicode::is_space`:
+`Straße` (casefold's `ss`, which `str.lower` keeps as U+00DF), `ΣΑΣ`
+(a medial sigma where `str.lower` ends in the final U+03C2) and a body
+split by U+00A0, U+3000 and U+2028; every one predates Unicode 14, so
+the ungated file holds them.
 
 ## Body candidates of path drift (`path_drift_steps.py`)
 
@@ -37654,16 +37786,11 @@ What the reference has and this build does not, by area:
   (`ResponseBuilder.attach_recent_negative_outcomes`, `recent_rejections`:
   `response_rejections`). The `ObjectionStore` implementation (the store
   binding) and the search and show bindings that call them are not.
-- The write gates past the scope mismatch gate (`credentials.py` and
-  `durability.py` are built whole, and `write_gates.py`'s `GateContext`,
-  `Reject`, `WriteGate`, `GateDeps`, `CredentialGate`, `ControlTokenGate`,
-  `TransientGate` and `ScopeMismatchGate` are built, and so are the
-  user-claim detector with its patterns and `UserClaimGate`'s decision,
-  refusal and event fields): `UserClaimGate`'s `WriteGate` impl and its
-  place in the chain, the dedup, capture-rules and previously-undone
-  gates, `_WRITE_GATES`,
-  `GateBundle` and `apply_write_gates`, and the store-backed review chain
-  and related-set construction. The review
+- The write gates' store side (`credentials.py` and `durability.py` are
+  built whole, and `write_gates.py`'s nine gates, `_WRITE_GATES` and
+  `apply_write_gates` are built over `GateDeps`, unit h_write_gates-2):
+  `GateBundle`, the store-backed `GateDeps` implementation, and the
+  store-backed review chain and related-set construction. The review
   tables, answer validation and decision policy are built. The dedup's
   store side reads through a trait not yet wired to `store::digest`; the
   reads it needs are built in `digest_reads`.

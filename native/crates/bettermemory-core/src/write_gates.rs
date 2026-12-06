@@ -1,9 +1,11 @@
-//! `handlers/write_gates.py`'s first unit: the gate chain's context and
-//! results (`GateContext`, `Continue`, `Reject`), the gate base
-//! (`WriteGate`), the four gates that read the body alone or the store's
-//! scopes (`CredentialGate`, `ControlTokenGate` with
-//! `_CONTROL_TOKEN_HINT`, `TransientGate`, `ScopeMismatchGate`) and the
-//! dependencies the chain reads (`GateDeps`).
+//! `handlers/write_gates.py`'s gate chain: the context and results
+//! (`GateContext`, `Continue`, `Reject`), the gate base (`WriteGate`), the
+//! nine gates (`CredentialGate`, `ControlTokenGate` with
+//! `_CONTROL_TOKEN_HINT`, `CaptureRulesGate`, `PreviouslyUndoneGate`,
+//! `TransientGate`, `UserClaimGate`, `ScopeMismatchGate`,
+//! `DedupActiveGate`, `DedupTombstoneGate`), their order (`_WRITE_GATES`,
+//! [`write_gates`]), the dependencies the chain reads (`GateDeps`) and
+//! `apply_write_gates`.
 //!
 //! A refusal's response is the dict the tool returns (T2); its event
 //! fields go into the signed log row the write records (T1); the hits a
@@ -13,17 +15,23 @@
 //! `transient_to_dict`), which read none of the builder's state.
 
 use std::any::Any;
+use std::collections::BTreeSet;
+
+use sha2::{Digest, Sha256};
 
 use crate::control_tokens::{find_control_tokens, Hit};
 use crate::credentials::spans::{find_credential_markers, CredentialMatch};
 use crate::durability::TransientMatch;
+use crate::durability::{find_capture_rule_hits, CaptureError};
 use crate::durability::{find_transient_markers, MarkerError};
 use crate::pyvalue::{PyStr, PyValue};
-use crate::records::Memory;
-use crate::response_write::{credential_to_dict, transient_to_dict};
+use crate::records::{Category, Memory};
+use crate::response_write::{add_similar, credential_to_dict, transient_to_dict};
 use crate::scope_match::detect::{detect_scope_mismatch, project_scopes_and_roots, ScopeStore};
 use crate::scope_match::{Probe, ScopeError, ScopeMismatchEntry};
-use crate::search_dedup::SimilarHit;
+use crate::search_dedup::{DedupError, SimilarHit};
+use crate::unicode::{self, casefold, is_space};
+use crate::user_claims::{user_claim_gate, UserClaimError};
 
 /// The credential refusal's hint, verbatim.
 pub const CREDENTIAL_HINT: &str = "The body contains a secret-shaped token (API key, \
@@ -141,6 +149,38 @@ pub enum GateError {
     /// The scope detectors raised (`RuntimeError`, `IndexError`) or
     /// declined (`ScopeError::NotPorted`, `ScopeError::Regex`).
     Scope(ScopeError),
+    /// The dedup reads raised (`KeyError`, `TypeError`).
+    Dedup(DedupError),
+    /// `find_capture_rule_hits` answered no value (a fault of the port).
+    Capture(CaptureError),
+    /// The user-claim detector answered no value (a fault of the port).
+    UserClaim(UserClaimError),
+    /// `UnicodeEncodeError`: `capture.body_hash` of a body holding a lone
+    /// surrogate, raised out of the chain as the reference raises it.
+    Encode,
+    /// `payload["category"]` names no `Category` member. `memory_write`
+    /// validates the payload first, so it never reaches the chain.
+    Category(PyStr),
+    /// A `GateDeps` method this deps does not answer (its default body).
+    Unbound(&'static str),
+}
+
+impl From<DedupError> for GateError {
+    fn from(e: DedupError) -> Self {
+        GateError::Dedup(e)
+    }
+}
+
+impl From<CaptureError> for GateError {
+    fn from(e: CaptureError) -> Self {
+        GateError::Capture(e)
+    }
+}
+
+impl From<UserClaimError> for GateError {
+    fn from(e: UserClaimError) -> Self {
+        GateError::UserClaim(e)
+    }
 }
 
 impl From<MarkerError> for GateError {
@@ -169,6 +209,29 @@ pub trait GateDeps {
         &mut self,
         f: impl FnOnce(&mut Self::Store, Option<&[u32]>, &mut Probe<'_>) -> R,
     ) -> R;
+
+    /// `find_similar_in(store, body)`: the active records like the body,
+    /// most similar first.
+    fn find_similar(&mut self, _body: &[u32]) -> Result<Vec<SimilarHit>, GateError> {
+        Err(GateError::Unbound("find_similar"))
+    }
+
+    /// `find_similar_tombstones_in(store, body)`: the tombstones like the
+    /// body, most similar first.
+    fn find_similar_tombstones(&mut self, _body: &[u32]) -> Result<Vec<SimilarHit>, GateError> {
+        Err(GateError::Unbound("find_similar_tombstones"))
+    }
+
+    /// `capture.undone_hashes(store)`: every body hash a capture undo
+    /// reverted. Its store read is `capture.py`'s unit.
+    fn undone_hashes(&mut self) -> Result<BTreeSet<String>, GateError> {
+        Err(GateError::Unbound("undone_hashes"))
+    }
+
+    /// `batch.batch`: the id of the capture batch a context carries.
+    fn capture_batch_id(&mut self, _batch: &CaptureBatch) -> Result<PyStr, GateError> {
+        Err(GateError::Unbound("capture_batch_id"))
+    }
 }
 
 /// `WriteGate`: one gate of the chain.
@@ -200,9 +263,20 @@ fn refusal(
 ) -> GateResult {
     let mut response = vec![(s("status"), s(status))];
     response.extend(items.into_iter().map(|(k, v)| (s(k), v)));
+    refusal_of(response, hint, gc, event)
+}
+
+/// [`refusal`] over a response already holding its status and items.
+fn refusal_of(
+    mut response: Vec<(PyValue, PyValue)>,
+    hint: &str,
+    gc: &GateContext,
+    event: Vec<(&'static str, PyValue)>,
+) -> GateResult {
+    let status = response[0].1.clone();
     response.push((s("hint"), s(hint)));
     let mut event_kwargs = vec![
-        ("status", s(status)),
+        ("status", status),
         ("scopes", texts(&gc.scopes)),
         ("forced", PyValue::Bool(false)),
     ];
@@ -356,4 +430,239 @@ impl<D: GateDeps> WriteGate<D> for ScopeMismatchGate {
             ],
         ))
     }
+}
+
+/// The active duplicate refusal's hint, verbatim.
+pub const DUPLICATE_HINT: &str = "An existing memory has high content overlap with this \
+write. Prefer memory_update on the matched id over creating a parallel entry. Pass \
+force=True if the new memory is meaningfully different.";
+
+/// The tombstone refusal's hint, verbatim.
+pub const PREVIOUSLY_REMOVED_HINT: &str = "A previously-removed memory has high content \
+overlap with this write. Inspect each `removed_reason` \u{2014} if the rejection still \
+applies, drop the write; if the fact is now correct, call memory_admin(action=\"restore\", \
+id=...) on the tombstone instead of writing a parallel entry. Pass force=True to bypass \
+when the new memory is meaningfully different from the removed one.";
+
+/// The capture rule refusal's hint, verbatim.
+pub const CAPTURE_RULE_HINT: &str = "Not written. The body breaks the capture rules named \
+by number above. Rephrase it to meet them, or skip it; no flag passes a capture rule.";
+
+/// The previously-undone refusal's hint, verbatim.
+pub const PREVIOUSLY_UNDONE_HINT: &str =
+    "Not written. The owner undid a capture of this body before; do not capture it again.";
+
+/// `UserClaimGate`: `user_claims::user_claim_gate` over the context. The
+/// hits are stored only where the detector ran (not for
+/// `user-inference`); the refusal is the decision's, unchanged. The
+/// decision is asked with an empty scope list and the payload's scopes
+/// are copied into the refusal's event only when it refuses, so a pass
+/// copies nothing.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UserClaimGate;
+
+impl<D: GateDeps> WriteGate<D> for UserClaimGate {
+    fn evaluate(&self, _deps: &mut D, gc: &mut GateContext) -> Result<GateResult, GateError> {
+        let category = Category::MEMBERS
+            .iter()
+            .find(|(value, _)| unicode::cps(value) == gc.category)
+            .map(|&(_, c)| c)
+            .ok_or_else(|| GateError::Category(gc.category.clone()))?;
+        let verdict = user_claim_gate(
+            category,
+            &gc.content,
+            &PyValue::List(Vec::new()),
+            gc.acknowledge_user_claim,
+        )?;
+        if let Some(hits) = verdict.hits {
+            gc.user_claim_hits = hits;
+        }
+        Ok(verdict.reject.map_or(GateResult::Continue, |mut reject| {
+            for (key, value) in &mut reject.event_kwargs {
+                if *key == "scopes" {
+                    *value = texts(&gc.scopes);
+                }
+            }
+            GateResult::Reject(reject)
+        }))
+    }
+}
+
+/// The two dedup gates: skipped under `force`; the hits of relevance
+/// `high` refuse with `status` and the first five under `key` (the rest
+/// counted), the event naming every one's id; else the `medium` hits are
+/// what the context keeps.
+fn dedup(
+    gc: &GateContext,
+    hits: &[SimilarHit],
+    (hi, med): (&str, &str),
+    (status, key, hint): (&str, &'static str, &str),
+) -> (Option<GateResult>, Vec<SimilarHit>) {
+    let high: Vec<SimilarHit> = hits.iter().filter(|h| h.relevance == hi).cloned().collect();
+    if high.is_empty() {
+        let kept = hits.iter().filter(|h| h.relevance == med).cloned();
+        return (None, kept.collect());
+    }
+    let mut response = vec![(s("status"), s(status))];
+    add_similar(&mut response, key, &high);
+    let ids = PyValue::List(high.iter().map(|h| PyValue::Str(h.id.clone())).collect());
+    (
+        Some(refusal_of(response, hint, gc, vec![(key, ids)])),
+        Vec::new(),
+    )
+}
+
+/// `DedupActiveGate`: `duplicate` on a `high` active hit; else the
+/// `medium` hits become `related`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DedupActiveGate;
+
+impl<D: GateDeps> WriteGate<D> for DedupActiveGate {
+    fn evaluate(&self, deps: &mut D, gc: &mut GateContext) -> Result<GateResult, GateError> {
+        if gc.force {
+            return Ok(GateResult::Continue);
+        }
+        let hits = deps.find_similar(&gc.content)?;
+        let spec = ("duplicate", "matches", DUPLICATE_HINT);
+        match dedup(gc, &hits, ("high", "medium"), spec) {
+            (Some(reject), _) => Ok(reject),
+            (None, related) => {
+                gc.related = related;
+                Ok(GateResult::Continue)
+            }
+        }
+    }
+}
+
+/// `DedupTombstoneGate`: `previously_removed` on a `high-removed` hit;
+/// else the `medium-removed` hits become `removed_related`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DedupTombstoneGate;
+
+impl<D: GateDeps> WriteGate<D> for DedupTombstoneGate {
+    fn evaluate(&self, deps: &mut D, gc: &mut GateContext) -> Result<GateResult, GateError> {
+        if gc.force {
+            return Ok(GateResult::Continue);
+        }
+        let hits = deps.find_similar_tombstones(&gc.content)?;
+        let spec = (
+            "previously_removed",
+            "removed_matches",
+            PREVIOUSLY_REMOVED_HINT,
+        );
+        match dedup(gc, &hits, ("high-removed", "medium-removed"), spec) {
+            (Some(reject), _) => Ok(reject),
+            (None, related) => {
+                gc.removed_related = related;
+                Ok(GateResult::Continue)
+            }
+        }
+    }
+}
+
+/// `CaptureRulesGate`: on a capture write only, every capture rule the
+/// body breaks refuses, whatever the flags.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CaptureRulesGate;
+
+impl<D: GateDeps> WriteGate<D> for CaptureRulesGate {
+    fn evaluate(&self, deps: &mut D, gc: &mut GateContext) -> Result<GateResult, GateError> {
+        let Some(batch) = &gc.capture else {
+            return Ok(GateResult::Continue);
+        };
+        let hits = find_capture_rule_hits(&gc.content)?;
+        if hits.is_empty() {
+            return Ok(GateResult::Continue);
+        }
+        let batch = PyValue::Str(deps.capture_batch_id(batch)?);
+        Ok(refusal(
+            "capture_rule",
+            vec![(
+                "rules",
+                PyValue::List(hits.iter().map(|h| h.to_dict()).collect()),
+            )],
+            CAPTURE_RULE_HINT,
+            gc,
+            vec![
+                ("capture_batch", batch),
+                ("capture_rules", strs(hits.iter().map(|h| h.name))),
+            ],
+        ))
+    }
+}
+
+/// `capture.body_hash` (`capture.py`, whose unit takes it over): the
+/// SHA-256 hex of the casefolded body with its whitespace runs joined by
+/// one space. A lone surrogate fails the UTF-8 encode.
+fn body_hash(body: &[u32]) -> Result<String, GateError> {
+    let folded = casefold(body);
+    let words: Vec<&[u32]> = folded
+        .split(|&c| is_space(c))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let normal = unicode::to_string(&words.join(&0x20)).ok_or(GateError::Encode)?;
+    Ok(Sha256::digest(normal.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+/// `PreviouslyUndoneGate`: on a capture write only, a body whose
+/// normalised hash a capture undo reverted refuses. The hash is taken
+/// before the undone set is read.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PreviouslyUndoneGate;
+
+impl<D: GateDeps> WriteGate<D> for PreviouslyUndoneGate {
+    fn evaluate(&self, deps: &mut D, gc: &mut GateContext) -> Result<GateResult, GateError> {
+        let Some(batch) = &gc.capture else {
+            return Ok(GateResult::Continue);
+        };
+        let digest = body_hash(&gc.content)?;
+        if !deps.undone_hashes()?.contains(&digest) {
+            return Ok(GateResult::Continue);
+        }
+        let batch = PyValue::Str(deps.capture_batch_id(batch)?);
+        let rule = || s("previously_undone");
+        Ok(refusal(
+            "capture_refused",
+            vec![("rule", rule())],
+            PREVIOUSLY_UNDONE_HINT,
+            gc,
+            vec![("capture_batch", batch), ("capture_rule", rule())],
+        ))
+    }
+}
+
+/// `_WRITE_GATES`: the nine gates in the reference's order. Credential
+/// and control token first (a secret or a token is refused before any
+/// other gate records the body), the capture gates next, transient and
+/// user claim before scope mismatch, and the dedup gates last.
+pub fn write_gates<D: GateDeps>() -> Vec<Box<dyn WriteGate<D>>> {
+    vec![
+        Box::new(CredentialGate),
+        Box::new(ControlTokenGate),
+        Box::new(CaptureRulesGate),
+        Box::new(PreviouslyUndoneGate),
+        Box::new(TransientGate),
+        Box::new(UserClaimGate),
+        Box::new(ScopeMismatchGate),
+        Box::new(DedupActiveGate),
+        Box::new(DedupTombstoneGate),
+    ]
+}
+
+/// `apply_write_gates(deps, gc, gates=...)`: the gates in turn; the first
+/// refusal, or None when every gate passed. An error stops the chain.
+pub fn apply_write_gates<D: GateDeps>(
+    deps: &mut D,
+    gc: &mut GateContext,
+    gates: &[Box<dyn WriteGate<D>>],
+) -> Result<Option<Reject>, GateError> {
+    for gate in gates {
+        if let GateResult::Reject(r) = gate.evaluate(deps, gc)? {
+            return Ok(Some(r));
+        }
+    }
+    Ok(None)
 }

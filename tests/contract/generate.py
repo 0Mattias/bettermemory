@@ -376,6 +376,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "write_gates": gen_write_gates.generate,
     "write_gates_unicode": gen_write_gates.generate_unicode,
     "write_gates_posix": gen_write_gates.generate_posix,
+    "write_gates_chain": gen_write_gates.generate_chain,
+    "write_gates_chain_posix": gen_write_gates.generate_chain_posix,
     "canonical_json": gen_json.generate,
     "native_text": gen_native_text.generate,
     "daemon_client": gen_daemon_client.generate,
@@ -1621,7 +1623,9 @@ PLATFORM_GATED = frozenset(
 #: the host's ``Path``, whose Windows flavour answers otherwise
 #: (`gen_scope_match`), and so do ``scope_match_detect_posix`` and
 #: ``scope_match_detect_unicode`` (`gen_scope_match_detect`), and
-#: ``write_gates_posix`` through the scope mismatch gate (`gen_write_gates`);
+#: ``write_gates_posix`` through the scope mismatch gate, and
+#: ``write_gates_chain_posix`` through the chain that reaches it
+#: (`gen_write_gates`);
 #: ``location_stamps`` and
 #: ``location_stamps_python`` name devices by ``os.major``, which Windows'
 #: ``os`` lacks (`gen_location_stamps`); ``location_probe``, ``location_probe_python``
@@ -1736,6 +1740,7 @@ POSIX_ONLY = frozenset(
         "scope_match_detect_unicode",
         # The same, through the scope mismatch gate (`gen_write_gates`).
         "write_gates_posix",
+        "write_gates_chain_posix",
         "verify_anchoring_attest_posix",
         "verify_anchoring_detect",
         "commit_anchors_posix",

@@ -1,6 +1,9 @@
 //! What the write-gate tests share: the fixtures' encoding of a context,
 //! a result and the context's lists (`gen_write_gates.py`), a recording
-//! scope store, and deps over it with a table probe.
+//! scope store, and deps over it with a table probe, recorded dedup hits
+//! and a recorded undone set.
+
+use std::collections::BTreeSet;
 
 use bettermemory_core::control_tokens::Hit;
 use bettermemory_core::credentials::spans::CredentialMatch;
@@ -12,9 +15,12 @@ use bettermemory_core::scope_match::detect::{
     ComputedScopes, ScopeGroup, ScopeMemoKey, ScopeStore, ScopesAndRoots,
 };
 use bettermemory_core::scope_match::{EntryKind, Probe, ScopeError, ScopeMismatchEntry};
+use bettermemory_core::search_dedup::{DedupError, SimilarHit};
 use bettermemory_core::write_gates::{
-    ControlTokenGate, CredentialGate, GateContext, GateDeps, GateError, GateResult,
-    ScopeMismatchGate, TransientGate, UserClaimHit, WriteGate,
+    apply_write_gates, write_gates, CaptureBatch, CaptureRulesGate, ControlTokenGate,
+    CredentialGate, DedupActiveGate, DedupTombstoneGate, GateContext, GateDeps, GateError,
+    GateResult, PreviouslyUndoneGate, ScopeMismatchGate, TransientGate, UserClaimGate,
+    UserClaimHit, WriteGate,
 };
 use serde_json::{json, Value};
 
@@ -61,6 +67,8 @@ pub fn value(v: &PyValue) -> Value {
     match v {
         PyValue::Str(t) => text(t),
         PyValue::Bool(b) => Value::Bool(*b),
+        PyValue::Int(i) => json!(i.parse::<i64>().expect("an int")),
+        PyValue::Float(f) => json!(f),
         PyValue::List(items) => Value::Array(items.iter().map(value).collect()),
         PyValue::Dict(pairs) => json!({
             "dict": pairs.iter().map(|(k, x)| json!([value(k), value(x)])).collect::<Vec<_>>()
@@ -81,9 +89,53 @@ fn entry_kind(t: &str) -> EntryKind {
     }
 }
 
-/// A row's context: its body, scopes, flags and `pre` lists.
+/// The generator's `_hit`: a `SimilarHit` from `[id, relevance,
+/// similarity]`, the rest following from the id.
+pub fn hit(spec: &Value) -> SimilarHit {
+    let id = s(&spec[0]);
+    let relevance = leak(spec[1].as_str().expect("relevance"));
+    let at = |t: &str| DateTime::from_isoformat(&cps(t)).expect("an isoformat");
+    let removed = relevance.ends_with("-removed");
+    let mut reason = cps("obsolete ");
+    reason.extend(&id);
+    let mut snippet = cps("snippet of ");
+    snippet.extend(&id);
+    SimilarHit {
+        scopes: vec![cps("projects:demo")],
+        confidence: Confidence::High,
+        snippet,
+        similarity: spec[2]
+            .as_str()
+            .expect("similarity")
+            .parse()
+            .expect("a float"),
+        relevance,
+        created: at("2024-03-01T12:00:00+00:00"),
+        updated: at("2024-03-01T12:00:00+00:00"),
+        removed_at: removed.then(|| at("2024-04-01T09:30:00+00:00")),
+        removed_reason: removed.then_some(reason),
+        id,
+    }
+}
+
+/// Recorded dedup hits, or the error recorded in their place.
+pub fn hits(v: &Value) -> Result<Vec<SimilarHit>, DedupError> {
+    match v.get("raise").and_then(Value::as_str) {
+        Some("KeyError") => Err(DedupError::MissingKey(cps("recorded"))),
+        Some("TypeError") => Err(DedupError::NaiveAware),
+        Some(other) => panic!("no recorded error {other}"),
+        None => Ok(v.as_array().expect("hits").iter().map(hit).collect()),
+    }
+}
+
+/// A row's context: its body, scopes, category, batch, flags and `pre`
+/// lists.
 pub fn context(row: &Value) -> GateContext {
-    let mut gc = GateContext::new(s(&row["body"]), texts(&row["scopes"]), cps("fact"));
+    let category = row.get("cat").and_then(Value::as_str).unwrap_or("fact");
+    let mut gc = GateContext::new(s(&row["body"]), texts(&row["scopes"]), cps(category));
+    if let Some(batch) = row.get("batch").and_then(Value::as_str) {
+        gc.capture = Some(CaptureBatch(Box::new(cps(batch))));
+    }
     for flag in row["on"].as_array().expect("on") {
         match flag.as_str().expect("a flag") {
             "force" => gc.force = true,
@@ -126,6 +178,8 @@ pub fn context(row: &Value) -> GateContext {
                     })
                     .collect();
             }
+            "related" => gc.related = items.iter().map(hit).collect(),
+            "removed_related" => gc.removed_related = items.iter().map(hit).collect(),
             "user_claim_hits" => {
                 gc.user_claim_hits = items
                     .iter()
@@ -169,6 +223,8 @@ pub fn result_out(got: Result<GateResult, GateError>) -> Value {
         }),
         Err(GateError::Scope(ScopeError::Home(_))) => json!({"raise": "RuntimeError"}),
         Err(GateError::Scope(ScopeError::Index)) => json!({"raise": "IndexError"}),
+        Err(GateError::Encode) => json!({"raise": "UnicodeEncodeError"}),
+        Err(GateError::Dedup(e)) => json!({"raise": e.class()}),
         Err(e) => panic!("not an answer of the reference: {e:?}"),
     }
 }
@@ -259,13 +315,33 @@ pub fn memory(rec: &Value) -> Memory {
     }
 }
 
-/// Deps over a store, a home and a probe table that logs every path.
+/// Deps over a store, a home and a probe table that logs every path,
+/// recorded dedup answers and a recorded undone set; the dedup and undone
+/// reads log their names (`similar`, `tombs`, `undone`) on the store's log.
 #[derive(Default)]
 pub struct Deps {
     pub store: Recording,
     pub home: Option<PyStr>,
     pub folds: Vec<PyStr>,
     pub probes: Vec<PyStr>,
+    pub similar: Vec<SimilarHit>,
+    pub similar_raises: Option<DedupError>,
+    pub tombs: Vec<SimilarHit>,
+    pub tombs_raises: Option<DedupError>,
+    pub undone: BTreeSet<String>,
+}
+
+fn recorded(
+    log: &mut Vec<String>,
+    name: &str,
+    hits: &[SimilarHit],
+    raises: &Option<DedupError>,
+) -> Result<Vec<SimilarHit>, GateError> {
+    log.push(name.to_owned());
+    match raises {
+        Some(e) => Err(GateError::Dedup(e.clone())),
+        None => Ok(hits.to_vec()),
+    }
 }
 
 impl GateDeps for Deps {
@@ -282,6 +358,37 @@ impl GateDeps for Deps {
             Ok(folds.iter().any(|f| f == path))
         };
         f(&mut self.store, self.home.as_deref(), &mut probe)
+    }
+
+    fn find_similar(&mut self, _body: &[u32]) -> Result<Vec<SimilarHit>, GateError> {
+        recorded(
+            &mut self.store.log,
+            "similar",
+            &self.similar,
+            &self.similar_raises,
+        )
+    }
+
+    fn find_similar_tombstones(&mut self, _body: &[u32]) -> Result<Vec<SimilarHit>, GateError> {
+        recorded(
+            &mut self.store.log,
+            "tombs",
+            &self.tombs,
+            &self.tombs_raises,
+        )
+    }
+
+    fn undone_hashes(&mut self) -> Result<BTreeSet<String>, GateError> {
+        self.store.log.push("undone".to_owned());
+        Ok(self.undone.clone())
+    }
+
+    fn capture_batch_id(&mut self, batch: &CaptureBatch) -> Result<PyStr, GateError> {
+        batch
+            .0
+            .downcast_ref::<PyStr>()
+            .cloned()
+            .ok_or(GateError::Unbound("capture_batch_id"))
     }
 }
 
@@ -303,6 +410,22 @@ pub fn deps(row: &Value) -> Deps {
         d.store.mark = store["mark"].as_bool().expect("mark");
         d.home = (!row["home"].is_null()).then(|| s(&row["home"]));
         d.folds = texts(&row["folds"]);
+    }
+    if let Some(recorded) = row.get("deps") {
+        match hits(&recorded["similar"]) {
+            Ok(h) => d.similar = h,
+            Err(e) => d.similar_raises = Some(e),
+        }
+        match hits(&recorded["tombs"]) {
+            Ok(h) => d.tombs = h,
+            Err(e) => d.tombs_raises = Some(e),
+        }
+        d.undone = recorded["undone"]
+            .as_array()
+            .expect("undone")
+            .iter()
+            .map(|h| h.as_str().expect("a hash").to_owned())
+            .collect();
     }
     d
 }
@@ -344,5 +467,82 @@ pub fn check(row: &Value) -> Vec<String> {
             &row["probes"],
         );
     }
+    bad
+}
+
+/// The generator's `_chain_ctx`: `_ctx` with the related lists' ids.
+pub fn chain_ctx(gc: &GateContext) -> Value {
+    let mut out = ctx_out(gc);
+    let ids = |hits: &[SimilarHit]| hits.iter().map(|h| text(&h.id)).collect::<Vec<_>>();
+    out["related"] = json!(ids(&gc.related));
+    out["removed_related"] = json!(ids(&gc.removed_related));
+    out
+}
+
+/// Runs a chain row: one gate of the five, or `apply_write_gates` over
+/// the default chain (`"none"` when every gate passed).
+pub fn run_chain(kind: &str, d: &mut Deps, gc: &mut GateContext) -> Value {
+    let got = match kind {
+        "chain" => match apply_write_gates(d, gc, &write_gates()) {
+            Ok(None) => return json!("none"),
+            Ok(Some(r)) => Ok(GateResult::Reject(r)),
+            Err(e) => Err(e),
+        },
+        "user" => UserClaimGate.evaluate(d, gc),
+        "active" => DedupActiveGate.evaluate(d, gc),
+        "tomb" => DedupTombstoneGate.evaluate(d, gc),
+        "rules" => CaptureRulesGate.evaluate(d, gc),
+        "undone" => PreviouslyUndoneGate.evaluate(d, gc),
+        other => panic!("no gate {other}"),
+    };
+    result_out(got)
+}
+
+/// Checks a hash row: a capture of the body against an undone set holding
+/// only the recorded hash refuses; a recorded raise is the encode error.
+fn check_hash(row: &Value) -> Vec<String> {
+    let mut d = Deps::default();
+    let mut gc = GateContext::new(s(&row["body"]), Vec::new(), cps("fact"));
+    gc.capture = Some(CaptureBatch(Box::new(cps("b"))));
+    let want = &row["r"];
+    if let Some(hash) = want.as_str() {
+        d.undone.insert(hash.to_owned());
+    }
+    let got = PreviouslyUndoneGate.evaluate(&mut d, &mut gc);
+    let ok = match (&got, want.as_str()) {
+        (Ok(GateResult::Reject(_)), Some(_)) => true,
+        (Err(GateError::Encode), None) => want["raise"] == "UnicodeEncodeError",
+        _ => false,
+    };
+    if ok {
+        Vec::new()
+    } else {
+        vec![format!("hash: got {got:?}, want {want}")]
+    }
+}
+
+/// Checks one row of `write_gates_chain*.jsonl`: the result, the
+/// context's lists, the reads in order, and the paths probed (sorted).
+pub fn check_chain(row: &Value) -> Vec<String> {
+    let kind = row["k"].as_str().expect("a kind");
+    if kind == "hash" {
+        return check_hash(row);
+    }
+    let mut d = deps(row);
+    let mut gc = context(row);
+    let got = run_chain(kind, &mut d, &mut gc);
+    let mut bad = Vec::new();
+    let mut cmp = |what: &str, got: Value, want: &Value| {
+        if &got != want {
+            bad.push(format!("{what}: got {got}, want {want}"));
+        }
+    };
+    cmp("r", got, &row["r"]);
+    cmp("ctx", chain_ctx(&gc), &row["ctx"]);
+    cmp("log", json!(d.store.log), &row["log"]);
+    let mut probes = d.probes.clone();
+    probes.sort();
+    let probes = Value::Array(probes.iter().map(|p| text(p)).collect());
+    cmp("probes", probes, row.get("probes").unwrap_or(&json!([])));
     bad
 }

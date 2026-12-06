@@ -48,13 +48,18 @@ Unicode data.
 
 from __future__ import annotations
 
+from contextlib import ExitStack
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 
+from bettermemory import capture as _capture
 from bettermemory._response import ResponseBuilder
 from bettermemory.credentials import CredentialMatch, find_credential_markers
 from bettermemory.durability import TransientMatch
 from bettermemory.handlers import write_gates as wg
+from bettermemory.models import Category, Confidence, SimilarHit
 from bettermemory.scope_match import ScopeMismatchEntry
 
 from ._common import jsonl
@@ -80,7 +85,7 @@ ACK_ALL = FLAGS
 def _v(value: Any) -> Any:
     if isinstance(value, str):
         return _s(value)
-    if isinstance(value, bool):
+    if isinstance(value, (bool, int, float)):
         return value
     if isinstance(value, (list, tuple)):
         return [_v(x) for x in value]
@@ -101,6 +106,8 @@ def _pre_objects(pre: dict[str, list[list[str]]]) -> dict[str, list[Any]]:
                 ScopeMismatchEntry(kind=k, evidence=e, suggested_scope=s)
                 for k, e, s in items
             ]
+        elif name in ("related", "removed_related"):
+            out[name] = [_hit(spec) for spec in items]
         else:
             out[name] = [wg.UserClaimHit(phrase=p, sentence=s) for p, s in items]
     return out
@@ -132,9 +139,15 @@ def _result(got: Any) -> Any:
     return got  # the class raised, as `_call` records it
 
 
-def _context(body: str, scopes: list[str], on: list[str], pre: dict[str, Any]) -> Any:
+def _context(
+    body: str,
+    scopes: list[str],
+    on: list[str],
+    pre: dict[str, Any],
+    category: Any = "fact",
+) -> Any:
     gc = wg.GateContext(
-        payload={"content": body, "scopes": list(scopes), "category": "fact"},
+        payload={"content": body, "scopes": list(scopes), "category": category},
         force="force" in on,
         acknowledge_transient="acknowledge_transient" in on,
         acknowledge_scope_mismatch="acknowledge_scope_mismatch" in on,
@@ -466,3 +479,408 @@ def generate_posix() -> dict[str, bytes]:
 def _scope_hint() -> str:
     row = _scope_row("see foo here", [BAR], GROUPS)
     return str(dict(row["r"]["response"]["dict"])["hint"])
+
+
+# -- the chain: the dedup and capture gates, the user-claim gate, the order ----
+
+CREATED = datetime(2024, 3, 1, 12, 0, tzinfo=timezone.utc)
+REMOVED_AT = datetime(2024, 4, 1, 9, 30, tzinfo=timezone.utc)
+
+
+def _hit(spec: list[str]) -> SimilarHit:
+    """A recorded `SimilarHit` from ``[id, relevance, similarity]`` (texts):
+    the scopes, confidence, snippet and times follow from the id by one
+    rule, and a ``-removed`` relevance carries the tombstone's time and
+    reason."""
+    hit_id, relevance, similarity = spec
+    removed = relevance.endswith("-removed")
+    return SimilarHit(
+        id=hit_id,
+        scopes=["projects:demo"],
+        confidence=Confidence.HIGH,
+        snippet="snippet of " + hit_id,
+        similarity=float(similarity),
+        relevance=relevance,
+        created=CREATED,
+        updated=CREATED,
+        removed_at=REMOVED_AT if removed else None,
+        removed_reason="obsolete " + hit_id if removed else None,
+    )
+
+
+def _ids(hits: list[Any]) -> list[str]:
+    return [_s(h.id) for h in hits]
+
+
+def _chain_ctx(gc: Any) -> dict[str, Any]:
+    """`_ctx`, with the related lists' ids in order in place of their
+    lengths."""
+    return {
+        **_ctx(gc),
+        "related": _ids(gc.related),
+        "removed_related": _ids(gc.removed_related),
+    }
+
+
+def _answer(log: list[str], name: str, recorded: Any) -> Any:
+    """A patched dependency: logs its name and answers its recorded hits,
+    or raises the recorded class."""
+
+    def call(*_args: Any) -> Any:
+        log.append(name)
+        if isinstance(recorded, dict):
+            raise {"KeyError": KeyError, "TypeError": TypeError}[recorded["raise"]](
+                "recorded"
+            )
+        if name == "undone":
+            return frozenset(recorded)
+        return [_hit(spec) for spec in recorded]
+
+    return call
+
+
+CHAIN_GATES = {
+    "user": wg.UserClaimGate,
+    "active": wg.DedupActiveGate,
+    "tomb": wg.DedupTombstoneGate,
+    "rules": wg.CaptureRulesGate,
+    "undone": wg.PreviouslyUndoneGate,
+}
+
+
+def _chain_row(
+    g: str,
+    body: str,
+    *,
+    cat: str = "fact",
+    batch: str | None = None,
+    similar: Any = (),
+    tombs: Any = (),
+    undone: tuple[str, ...] = (),
+    scopes: list[str] | None = None,
+    on: list[str] | None = None,
+    pre: dict[str, Any] | None = None,
+    store: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """One gate's ``evaluate`` (``g`` a gate of `CHAIN_GATES`) or
+    `apply_write_gates` with the default chain (``g`` ``"chain"``) over a
+    context and a ToolHandlers-shaped double: the dedup reads and
+    `capture.undone_hashes` answer recorded values, and the store is
+    `gen_scope_match_detect`'s recording store, sharing their log.
+    ``undone`` holds bodies; the row records their hashes."""
+    scopes = ["projects:demo"] if scopes is None else scopes
+    on = on or []
+    pre = pre or {}
+    hashes = sorted(_capture.body_hash(b) for b in undone)
+    deps_in = {
+        "similar": similar if isinstance(similar, dict) else list(similar),
+        "tombs": tombs if isinstance(tombs, dict) else list(tombs),
+        "undone": hashes,
+    }
+    store = store or {"groups": []}
+    recording = _Store(store.get("groups"), store.get("records", []), False)
+    deps = SimpleNamespace(
+        store=recording, config=None, responses=ResponseBuilder(stale_after_days=90)
+    )
+    gc = _context(body, scopes, on, pre, Category(cat))
+    if batch is not None:
+        gc.capture = SimpleNamespace(batch=batch)
+
+    def run() -> Any:
+        if g == "chain":
+            got = wg.apply_write_gates(deps, gc)
+            return "none" if got is None else _result(got)
+        return _result(CHAIN_GATES[g]().evaluate(deps, gc))
+
+    with ExitStack() as stack:
+        for target, attr, name, recorded in (
+            (wg, "find_similar_in", "similar", deps_in["similar"]),
+            (wg, "find_similar_tombstones_in", "tombs", deps_in["tombs"]),
+            (_capture, "undone_hashes", "undone", hashes),
+        ):
+            fake = _answer(recording.log, name, recorded)
+            stack.enter_context(mock.patch.object(target, attr, fake))
+        got, probes = _call(HOME, [], run)
+    row = {
+        "k": g,
+        **{k: v for k, v in _head(g, body, scopes, on, pre).items() if k != "g"},
+        "cat": cat,
+        "batch": batch,
+        "deps": deps_in,
+        "r": got,
+        "ctx": _chain_ctx(gc),
+        "log": recording.log,
+    }
+    if "groups" in recording.log:
+        row["store"] = {
+            "groups": [[[_s(x) for x in s], _s(c), n] for s, c, n in store["groups"]],
+            "records": [],
+            "mark": False,
+        }
+        row["home"] = _h(HOME)
+        row["folds"] = []
+        row["probes"] = [_s(p) for p in sorted(probes)]
+    else:
+        assert not probes, (body, probes)
+    return row
+
+
+def _h_(i: int, relevance: str, similarity: str = "0.8") -> list[str]:
+    return [f"01J{i:023d}", relevance, similarity]
+
+
+HIGH = [_h_(i, "high", "0.9") for i in range(1, 8)]
+MED = [_h_(i, "medium", "0.5") for i in range(11, 14)]
+HIGH_RM = [_h_(i, "high-removed", "0.95") for i in range(21, 27)]
+MED_RM = [_h_(i, "medium-removed", "0.4") for i in range(31, 33)]
+PRE_REL = {
+    "related": [_h_(91, "medium", "0.45")],
+    "removed_related": [_h_(92, "medium-removed", "0.3")],
+}
+CLAIM = "The user prefers tabs."
+CLAIM2 = "User prefers tabs over spaces. The user wants short answers."
+RULES = "The deploy ran last week and TODO: check it, there are 12 open issues"
+TODO = "TODO: fix the parser"
+PLAIN = "The user's repo uses make."
+CLEAN = "the parser keeps a stack of open brackets"
+TRANSIENT = "the build is currently red"
+B = "batch-1"
+
+
+def _user_rows() -> list[dict[str, Any]]:
+    u = "user"
+    return [
+        _chain_row(u, CLAIM),
+        _chain_row(u, CLAIM2, scopes=["projects:a", "projects:a", "global"]),
+        _chain_row(u, CLAIM, cat="ambient"),
+        # `user-inference` passes before the detector and keeps the list.
+        _chain_row(u, CLAIM, cat="user-inference", pre=PRE_CLAIM),
+        _chain_row(u, CLAIM, on=["acknowledge_user_claim"], pre=PRE_CLAIM),
+        _chain_row(u, CLEAN, pre=PRE_CLAIM),
+        _chain_row(u, ""),
+        _chain_row(u, CLAIM, on=[f for f in FLAGS if f != "acknowledge_user_claim"]),
+        _chain_row(u, '"The user prefers tabs" is a quote.'),
+    ]
+
+
+def _dedup_rows() -> list[dict[str, Any]]:
+    a, t = "active", "tomb"
+    return [
+        _chain_row(a, CLEAN),
+        _chain_row(a, CLEAN, pre=PRE_REL),
+        _chain_row(a, CLEAN, similar=HIGH[:1]),
+        _chain_row(a, CLEAN, similar=[MED[0], HIGH[0], MED[1], HIGH[1]], pre=PRE_REL),
+        _chain_row(a, CLEAN, similar=MED, pre=PRE_REL),
+        # Five shown, the rest counted; the event names every one.
+        _chain_row(a, CLEAN, similar=HIGH),
+        _chain_row(a, CLEAN, similar=HIGH[:5]),
+        _chain_row(a, CLEAN, similar=HIGH[:6], scopes=[]),
+        # `force` skips the read itself, and the list stays.
+        _chain_row(a, CLEAN, similar=HIGH, on=["force"], pre=PRE_REL),
+        _chain_row(a, CLEAN, similar=HIGH, on=[f for f in FLAGS if f != "force"]),
+        # Tombstone relevances are neither `high` nor `medium` here.
+        _chain_row(a, CLEAN, similar=HIGH_RM[:1] + MED_RM, pre=PRE_REL),
+        _chain_row(a, "", similar=MED[:1]),
+        _chain_row(a, CLEAN, similar={"raise": "KeyError"}, pre=PRE_REL),
+        _chain_row(a, CLEAN, similar={"raise": "TypeError"}),
+        _chain_row(t, CLEAN),
+        _chain_row(t, CLEAN, tombs=HIGH_RM[:1]),
+        _chain_row(t, CLEAN, tombs=[MED_RM[0], HIGH_RM[0], MED_RM[1]], pre=PRE_REL),
+        _chain_row(t, CLEAN, tombs=MED_RM, pre=PRE_REL),
+        _chain_row(t, CLEAN, tombs=HIGH_RM),
+        _chain_row(t, CLEAN, tombs=HIGH_RM, on=["force"], pre=PRE_REL),
+        _chain_row(t, CLEAN, tombs=HIGH_RM[:2], on=[f for f in FLAGS if f != "force"]),
+        _chain_row(t, CLEAN, tombs=HIGH[:1] + MED, pre=PRE_REL),
+        _chain_row(t, CLEAN, tombs={"raise": "KeyError"}),
+    ]
+
+
+def _capture_rows() -> list[dict[str, Any]]:
+    r, d = "rules", "undone"
+    return [
+        _chain_row(r, RULES),
+        _chain_row(r, RULES, batch=B),
+        _chain_row(r, TODO, batch=B),
+        _chain_row(r, PLAIN, batch="b-2", scopes=["global"]),
+        _chain_row(r, CLEAN, batch=B),
+        _chain_row(r, "", batch=B),
+        # No flag passes a capture rule.
+        _chain_row(r, TODO, batch=B, on=ACK_ALL, pre=PRE_ALL),
+        _chain_row(r, '"TODO: fix the parser" was quoted', batch=B),
+        # The undone set is read only for a capture, after the hash.
+        _chain_row(d, CLEAN, undone=(CLEAN,)),
+        _chain_row(d, CLEAN, batch=B),
+        _chain_row(d, CLEAN, batch=B, undone=(TRANSIENT,)),
+        _chain_row(d, CLEAN, batch=B, undone=(CLEAN, TRANSIENT)),
+        # Case and whitespace are normalised before the hash.
+        _chain_row(
+            d,
+            "  The PARSER\tkeeps a\n\nstack of open BRACKETS ",
+            batch=B,
+            undone=(CLEAN,),
+        ),
+        _chain_row(
+            d, "the parser keeps a stack of open brackets.", batch=B, undone=(CLEAN,)
+        ),
+        _chain_row(d, "", batch=B, undone=("",)),
+        _chain_row(d, " \x1c\x1f ", batch=B, undone=("",)),
+        _chain_row(d, CLEAN, batch=B, undone=(CLEAN,), on=ACK_ALL, pre=PRE_ALL),
+        # A lone surrogate fails the encode before the set is read.
+        _chain_row(d, "body \udc80 here", batch=B, undone=(CLEAN,)),
+    ]
+
+
+def _order_rows() -> list[dict[str, Any]]:
+    c = "chain"
+    token = " <|im_start|>"
+    secret = " key " + AWS
+    return [
+        # Each pair of neighbours, the first one heard.
+        _chain_row(c, TODO + token + secret, batch=B),
+        _chain_row(c, TODO + token, batch=B),
+        _chain_row(c, TODO + " " + CLAIM, batch=B, undone=(TODO + " " + CLAIM,)),
+        _chain_row(c, TRANSIENT, batch=B, undone=(TRANSIENT,)),
+        _chain_row(c, TRANSIENT + ". " + CLAIM),
+        # Without a batch the capture gates pass.
+        _chain_row(c, TODO + " " + TRANSIENT, undone=(TODO + " " + TRANSIENT,)),
+        _chain_row(c, TRANSIENT + ". " + CLAIM, on=["acknowledge_transient"]),
+        # A surrogate body reaches the hash on a capture only.
+        _chain_row(c, "body \udc80 here", batch=B),
+    ]
+
+
+def generate_chain() -> dict[str, bytes]:
+    rows = [
+        *_user_rows(),
+        *_dedup_rows(),
+        *_capture_rows(),
+        *_order_rows(),
+        *(_hash_row(b) for b in HASHED),
+    ]
+    # No row of this file reaches the scope gate's store read, which reads
+    # the home and folds separators (`write_gates_chain_posix.jsonl`).
+    assert not [row for row in rows if "store" in row]
+    header = {
+        "cases": len(rows),
+        "hints": {
+            "duplicate": _chain_hint(_chain_row("active", CLEAN, similar=HIGH[:1])),
+            "previously_removed": _chain_hint(
+                _chain_row("tomb", CLEAN, tombs=HIGH_RM[:1])
+            ),
+            "capture_rule": _chain_hint(_chain_row("rules", TODO, batch=B)),
+            "previously_undone": _chain_hint(
+                _chain_row("undone", CLEAN, batch=B, undone=(CLEAN,))
+            ),
+        },
+    }
+    return {"write_gates_chain.jsonl": jsonl([header, *rows])}
+
+
+HASHED = [
+    "",
+    "a",
+    "A",
+    "  A  b\tC\n",
+    "\x1c x \x1f y\x0b\x0c\r",
+    "ABC def GHI",
+    "x\udc80",
+    # Past ASCII: casefold's `ss` for U+00DF and the medial sigma for a
+    # final capital sigma (str.lower keeps U+00DF and ends in U+03C2), and
+    # str.split's Unicode whitespace (U+00A0, U+3000, U+2028). Every one
+    # predates Unicode 14, so every release from 3.11 answers it alike.
+    "Stra\u00dfe",
+    "\u03a3\u0391\u03a3",
+    "a\u00a0b\u3000c\u2028d",
+]
+
+
+def _hash_row(body: str) -> dict[str, Any]:
+    try:
+        r: Any = _capture.body_hash(body)
+    except UnicodeEncodeError as exc:
+        r = {"raise": type(exc).__name__}
+    return {"k": "hash", "body": _s(body), "r": r}
+
+
+def _chain_hint(row: dict[str, Any]) -> str:
+    return str(dict(row["r"]["response"]["dict"])["hint"])
+
+
+def generate_chain_posix() -> dict[str, bytes]:
+    c = "chain"
+    groups = {"groups": [[[FOO], "/w/foo", 2], [[BAR], "/w/bar", 1]]}
+    cites = "see foo here. "
+    rows = [
+        # User claim before scope mismatch, scope mismatch before dedup,
+        # active dedup before the tombstones.
+        _chain_row(c, cites + CLAIM, scopes=[BAR], store=groups, similar=HIGH[:1]),
+        _chain_row(
+            c,
+            cites + CLAIM,
+            scopes=[BAR],
+            store=groups,
+            similar=HIGH[:1],
+            on=["acknowledge_user_claim"],
+        ),
+        _chain_row(
+            c,
+            cites + CLEAN,
+            scopes=[BAR],
+            store=groups,
+            similar=HIGH[:1],
+            tombs=HIGH_RM[:1],
+            on=["acknowledge_scope_mismatch"],
+        ),
+        _chain_row(
+            c, CLEAN, scopes=[FOO], store=groups, similar=MED, tombs=HIGH_RM[:2]
+        ),
+        # Every gate passes: the related lists are what the commit reads.
+        _chain_row(
+            c,
+            CLEAN,
+            scopes=[FOO],
+            store=groups,
+            similar=MED + HIGH_RM[:1],
+            tombs=MED_RM,
+            batch=B,
+            undone=(TRANSIENT,),
+        ),
+        _chain_row(c, CLEAN, scopes=[FOO], store=groups, pre=PRE_REL),
+        # `force` passes both dedup gates unread, and nothing else.
+        _chain_row(
+            c,
+            CLEAN,
+            scopes=[FOO],
+            store=groups,
+            similar=HIGH,
+            tombs=HIGH_RM,
+            on=["force"],
+            pre=PRE_REL,
+        ),
+        _chain_row(
+            c, cites + CLEAN, scopes=[BAR], store=groups, similar=HIGH, on=["force"]
+        ),
+        _chain_row(
+            c,
+            CLEAN,
+            scopes=[FOO],
+            store=groups,
+            similar=MED,
+            tombs={"raise": "KeyError"},
+            pre=PRE_REL,
+        ),
+        # `user-inference` passes the claim gate; a dedup error stops the
+        # chain.
+        _chain_row(
+            c,
+            CLAIM,
+            cat="user-inference",
+            scopes=[FOO],
+            store=groups,
+            similar={"raise": "KeyError"},
+            batch=B,
+            on=["acknowledge_transient"],
+        ),
+    ]
+    header = {"cases": len(rows), "home": HOME}
+    return {"write_gates_chain_posix.jsonl": jsonl([header, *rows])}
