@@ -63,7 +63,10 @@
 //!   rollup and the report document;
 //! - [`eval_render`]: the eval family's renderers (`eval_render.py`), its
 //!   first unit: `render_text` for the rate trio with the review and
-//!   surfaces sections and the helpers it calls;
+//!   surfaces sections and the helpers it calls; and unit eval_render-3a:
+//!   `render_threshold_sweep_text`, and (`eval_render::markdown`) the
+//!   markdown report's cell escape, rate cell, counted phrases,
+//!   denominator note and recall surfaces section with its rule split;
 //! - [`eval_rates`]: `eval_rates.py` whole, the steps of
 //!   `eval.compute_eval`: the one walk of the event log with its search
 //!   and use counts, the audit telemetry resolved against the

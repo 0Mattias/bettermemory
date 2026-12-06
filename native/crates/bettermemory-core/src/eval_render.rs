@@ -15,8 +15,20 @@
 //! `str`), `str()` and an f-string's `format(value, '')` through
 //! [`py_str_limited`]. Where the reference raises, the answer is its
 //! exception class ([`RenderError`]); messages are not compared.
+//!
+//! Unit eval_render-3a adds `render_threshold_sweep_text` (lines 387-441)
+//! here and the markdown report's cells and recall surfaces sections
+//! (lines 654-918) in [`markdown`].
+
+mod markdown;
+
+pub use markdown::{
+    count_phrase, md_denominator_note, md_escape_cell, md_rate_cell, md_rate_cell_fields, py_add,
+    rule_split_markdown_lines, surface_markdown_lines, MD_CELL_SPECIALS,
+};
 
 use crate::eval::EvalReport;
+use crate::eval::{ThresholdSweepReport, V1};
 use crate::eval_model::{RateCI, EARLIER_RULES};
 use crate::events::truthy;
 use crate::float_repr::{format_fixed, format_general};
@@ -372,6 +384,88 @@ pub fn render_text(report: &EvalReport) -> Answer<PyStr> {
     Ok(text(&lines))
 }
 
+/// `render_threshold_sweep_text(report)`. The header always reads
+/// `last`, so an all-time sweep is `— last all time`; counts are `:>5d`,
+/// the legacy and drift lines only when non-zero, and a report with no
+/// replayable misses ends after its paragraph. A rule pads to 30 code
+/// points; the percentage is `{delta_pct * 100:5.1f}%` or the em dash,
+/// the delta `{:+d}` or the em dash for `v1_top1_high`.
+pub fn render_threshold_sweep_text(report: &ThresholdSweepReport) -> PyStr {
+    let window = match report.window_seconds {
+        None => "all time".to_owned(),
+        Some(seconds) => humanize_seconds(seconds),
+    };
+    let mut lines = vec![
+        cps(&format!(
+            "bettermemory eval --threshold-sweep — last {window}"
+        )),
+        cps(&"─".repeat(60)),
+        cps(&format!(
+            "Events scanned         {:>5}",
+            report.events_in_window
+        )),
+        cps(&format!(
+            "Replayable misses      {:>5}",
+            report.replayable_misses
+        )),
+    ];
+    if report.skipped_legacy_event_count > 0 {
+        lines.push(cps(&format!(
+            "  (skipped {} legacy events carrying top_hit_ids only — no relevance label to \
+             replay against)",
+            report.skipped_legacy_event_count
+        )));
+    }
+    if report.v1_drift != 0 {
+        lines.push(cps(&format!(
+            "  ⚠ v1 replay drift: {:+} (the in-process v1 rule disagrees with the production \
+             decision on that many events — check audit.py / eval.THRESHOLD_RULES for \
+             divergence)",
+            report.v1_drift
+        )));
+    }
+    lines.push(Vec::new());
+    if report.replayable_misses == 0 {
+        lines.push(cps(
+            "No replayable misses in window. The sweep needs `search_miss` events with \
+             `top_hits` (2.6.4+) to produce a comparison; run with `--since all` if your recent \
+             window is empty, or wait until `memory_audit_turn` has fired a few times.",
+        ));
+        return text(&lines);
+    }
+    lines.push(cps(&format!(
+        "{:<32} {:>7}  {:>7}  {:>6}",
+        "rule", "flagged", "Δ v1", "% v1"
+    )));
+    for row in &report.rows {
+        let pct = match row.delta_pct {
+            None => "—".to_owned(),
+            // One place is within every precision `format` takes.
+            Some(p) => format!("{:>5}%", format_fixed(p * 100.0, 1).unwrap_or_default()),
+        };
+        let delta = if row.rule == cps(V1) {
+            "—".to_owned()
+        } else {
+            format!("{:+}", row.delta_from_v1)
+        };
+        lines.push(
+            Line::new("  ")
+                .p(&ljust(&row.rule, 30))
+                .t(&format!(" {:>7}  {delta:>7}  {pct:>6}", row.would_flag))
+                .0,
+        );
+    }
+    lines.push(Vec::new());
+    lines.push(cps(
+        "Caveat: this is a *relative* sweep over events the v1 rule",
+    ));
+    lines.push(cps(
+        "already flagged. Strictly looser rules replay over the",
+    ));
+    lines.push(cps("turn_audited stream instead — see --widening-preview."));
+    text(&lines)
+}
+
 /// `_text(lines)`: each line through `printable`, joined by newlines,
 /// with a final newline.
 pub fn text(lines: &[PyStr]) -> PyStr {
@@ -623,21 +717,25 @@ pub fn rule_split_text_lines(surfaces: &PyValue) -> Answer<Vec<PyStr>> {
 
 /// `_format_rate(label, rate)` of a `RateCI`.
 pub fn format_rate(label: &[u32], rate: &RateCI) -> PyStr {
+    // Ints and floats: nothing here raises.
+    rate_fields(rate, |fields| format_rate_fields(label, fields)).unwrap_or_default()
+}
+
+/// `f` over the fields of a `RateCI` as `PyValue`s.
+fn rate_fields<T>(rate: &RateCI, f: impl FnOnce(&RateFields<'_>) -> T) -> T {
     let opt = |f: Option<f64>| f.map_or(PyValue::None, PyValue::Float);
     let (numerator, denominator) = (
         PyValue::int(rate.numerator.into()),
         PyValue::int(rate.denominator.into()),
     );
     let (r, lower, upper) = (opt(rate.rate), opt(rate.lower), opt(rate.upper));
-    let fields = RateFields {
+    f(&RateFields {
         numerator: &numerator,
         denominator: &denominator,
         rate: &r,
         lower: &lower,
         upper: &upper,
-    };
-    // Ints and floats: nothing here raises.
-    format_rate_fields(label, &fields).unwrap_or_default()
+    })
 }
 
 /// `_format_rate(label, rate)` over the values a `RateCI` built by

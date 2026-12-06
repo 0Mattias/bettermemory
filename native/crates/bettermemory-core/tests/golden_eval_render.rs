@@ -422,6 +422,11 @@ fn check(row: &Value, header: &Value) -> (Value, Value) {
             row["r"].clone(),
         ),
         "short_ts" => (text_json(&er::short_ts(&text(&row["v"]))), want_text(row)),
+        // Unit eval_render-3a's `_md_escape_cell` past ASCII.
+        "md_escape" => (
+            text_json(&er::md_escape_cell(&text(&row["v"]))),
+            want_text(row),
+        ),
         "truncate" => {
             let n = row["n"].as_u64().expect("n") as usize;
             (

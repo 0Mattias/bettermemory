@@ -30,7 +30,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `health_render` | `health_render.py` whole (unit health_render-1): `_scopes`, `_header_lines`, `_bucket_lines`, `_marker_and_scope_lines`, `_actor_lines`, `_verification_debt_lines`, `_silent_miss_lines`, `_drift_lines`, `render_text`, `render_json` over `health_model`'s `HealthReport` | `health_render.jsonl` |
 | `eval_model` | unit eval_model-1 of `eval_model.py`: `DEFAULT_SINCE_SPEC`, `DEFAULT_ENDORSEMENT_MIN_RETRIEVALS`, `DEFAULT_SILENT_MISS_LIMIT`, `_WILSON_Z`, `_SINCE_PATTERN` (on the engine), `_SINCE_UNIT_TO_SECONDS`, `_EARLIEST_START`, `EARLIER_RULES`, `RateCI` (`from_counts`, `to_dict`), `_wilson_interval`, `ColdEndorsementMemoriesRow` (`endorsement_ratio`, `to_dict`), `SilentMissCandidate`, `parse_since`, `parse_timestamp_utc`, `parse_window_bound` (`now` an argument), `resolve_window`, `_show_in_window`, `_canonical_top_hit_id`, `_silent_miss_from_event`; unit 2 (`eval_model::rules`): `ThresholdRule`, the rules v1 to v4 and w1, w2, `THRESHOLD_RULES`, `WIDENING_RULES`, `ThresholdSweepRow`, `_ReplayableAudits`, `_collect_replayable_audits`, `_probe_query_display`, `WideningFlaggedTurn`, `WideningMemoryRollup`, `WideningRuleDetail` (each `to_dict`); `_package_version` is the caller's argument; unit 1b (`eval_model::split`): `_with_rule_split` (`with_rule_split`), `surface_rule_split` with its `group_of` and `membership_delta` (`MembershipDelta`); unit 3 (`eval_model::tools`): `_TOOL_EVENT_KIND_TO_TOOL` (with `tool_of_kind`), `TOOLS_WITHOUT_TELEMETRY`, `_KNOWN_SIDE_EFFECT_KINDS`, `_IN_SESSION_SIDE_EFFECT_KINDS` (each with its membership test), `ToolUsageRow` (`to_dict`) | `eval_model.jsonl`, `eval_model_python.jsonl`, `eval_model_rules.jsonl`, `eval_model_split.jsonl`, `eval_model_tools.jsonl` |
 | `eval` | unit 1 of `eval.py`: `EvalReport` (the reference's fields and defaults, `NO_RATE`) and its `to_dict`; unit eval-1: `compute_eval` (`EvalOptions`), `_eval_report` (`eval_report`, with `whole_seconds`); unit eval-2a (`eval::sweep`): `ThresholdSweepReport` (`to_dict`), `_buffer_sweep_misses` (`SweepBuffer`, `SweepMiss`), `_resolve_sweep_buffer`, `_sweep_rows`, `compute_threshold_sweep`; unit eval-3 (`eval::usage`): `ADMIN_RECORDED_EVENT_KINDS` (`admin_recorded_event_kinds`), `ADMIN_RECORDED_ATTRIBUTION_PREFIX`, `is_admin_recorded_event`, `ToolUsageReport` (`to_dict`), `compute_tool_usage` (`tool_counters`, `usage_rows`), `ReportDocument`, `compute_report` (`ReportOptions`) | `eval_render.jsonl`, `eval_render_unicode.jsonl`, `eval.jsonl`, `eval_unicode.jsonl`, `eval_usage.jsonl` |
-| `eval_render` | unit eval_render-1 of `eval_render.py` (lines 49-384): `render_text`, `_text`, `_review_text_lines`, `_rate_from_dict`, `_SURFACE_RATES`, `_surface_text_lines`, `_rule_split_text_lines`, `_format_rate`, `_bar`, `_truncate`, `_humanize_seconds`, `_short_ts` | `eval_render.jsonl`, `eval_render_unicode.jsonl` |
+| `eval_render` | unit eval_render-1 of `eval_render.py` (lines 49-384): `render_text`, `_text`, `_review_text_lines`, `_rate_from_dict`, `_SURFACE_RATES`, `_surface_text_lines`, `_rule_split_text_lines`, `_format_rate`, `_bar`, `_truncate`, `_humanize_seconds`, `_short_ts`; unit eval_render-3a: `render_threshold_sweep_text` (lines 387-441) and (`eval_render::markdown`, lines 654-918) `_MD_CELL_SPECIALS`, `_md_escape_cell`, `_md_rate_cell` (`md_rate_cell`, `md_rate_cell_fields`), `_count_phrase`, `_md_denominator_note`, `_surface_markdown_lines`, `_rule_split_markdown_lines`, with Python's `+` of two counts (`py_add`) | `eval_render.jsonl`, `eval_render_unicode.jsonl`, `eval_render_markdown.jsonl` |
 | `eval_rates` | `eval_rates.py` whole (unit eval_rates-1): `_EvalWalk` (`EvalWalk`, with `Counts`), `_AuditTally` (`AuditTally`, with `ModelCounts`), `_count_search`, `_count_use`, `_walk_eval_events`, `_resolve_audit_telemetry`, `_cold_endorsement_rows` (`ColdRows`); the scope test is the caller's callback | `eval_rates.jsonl`, `eval_rates_unicode.jsonl` |
 | `health_roots` | `health_roots.py` 21-73: `EstateProgress` (`ordered`, `attempt`), `_LAST_CHECKED_CAP`; `progress_for_store` is the open Store's own `EstateProgress` | `health_roots.jsonl` |
 | `float_repr` | `float.__repr__` (shortest round trip, CPython's tie and layout rules); `format(x, '.Nf')` and `format(x, 'g')` (`format_fixed`, `format_general`: the exact binary value rounded half to even, as Rust's `{:.N}` and `{:.Ne}` write it; a precision past `INT_MAX` refused) | `canonical_json.jsonl`, `eval_render.jsonl` |
@@ -7247,9 +7247,12 @@ text: the plain-text rendering of each `eval` mode and the markdown of
 renderer unit reads. Nothing here asks the machine: a report is an
 argument, and every text the store or the log gave goes through
 `history.printable` (built, `printable::printable`). The module is cut
-into four units; unit eval_render-1 is built (`src/eval_render.rs`, 783
+into units; unit eval_render-1 is built (`src/eval_render.rs`, 783
 lines with comments, and 218 in `src/eval.rs`), with two formats of
-Python's `format` added to `src/float_repr.rs`.
+Python's `format` added to `src/float_repr.rs`; unit eval_render-3a is
+built (`render_threshold_sweep_text` in `src/eval_render.rs`, the
+markdown half in `src/eval_render/markdown.rs`, 581 lines with comments
+in all).
 
 | function | reference lines | needs | unit, status |
 | --- | --- | --- | --- |
@@ -7257,9 +7260,12 @@ Python's `format` added to `src/float_repr.rs`.
 | `_review_text_lines` | 176-220 | the review dict (`review_counters.ReviewReport.to_dict()`) as a `PyValue` | eval_render-1, built |
 | `_rate_from_dict`, `_SURFACE_RATES`, `_surface_text_lines`, `_rule_split_text_lines` | 223-325 | the surfaces dict (`compute_surface_report`) as a `PyValue`, `EARLIER_RULES` | eval_render-1, built |
 | `_format_rate`, `_bar`, `_truncate`, `_humanize_seconds`, `_short_ts` | 332-380 | `format_fixed`, round half to even | eval_render-1, built |
-| `render_threshold_sweep_text`, `render_widening_preview_text` | 387-506 | `ThresholdSweepReport`, `WideningPreviewReport` and eval_model-2's rows | eval_render-1b, after eval_model-2 |
-| `_clip`, `render_widening_detail_text`, `render_tool_usage_text` | 508-652 | `WideningDetailReport`, `ToolUsageReport` | eval_render-2 |
-| `_md_escape_cell` through `render_report_markdown` | 654-1199 | `ReportDocument` and every report above | eval_render-3 |
+| `render_threshold_sweep_text` | 387-441 | `ThresholdSweepReport` (eval-2a) | eval_render-3a, built |
+| `render_widening_preview_text`, `_clip`, `render_widening_detail_text` | 443-597 | `WideningPreviewReport`, `WideningDetailReport` (eval-2b) | after eval-2b |
+| `render_tool_usage_text` | 600-652 | `ToolUsageReport` | evalmdreport |
+| `_MD_CELL_SPECIALS`, `_md_escape_cell`, `_md_rate_cell`, `_count_phrase`, `_md_denominator_note` | 654-740 | `RateCI`, `EvalReport`, `printable` | eval_render-3a, built |
+| `_surface_markdown_lines`, `_rule_split_markdown_lines` | 743-918 | the surfaces dicts as `PyValue`s, `recall_settle::RULE` | eval_render-3a, built |
+| `_md_header_lines` through `render_report_markdown` | 921-1199 | `ReportDocument` and every report above | evalmdreport |
 
 **`EvalReport`** (`eval.py` 138-321) carries every count, row and rate
 of `compute_eval`. The reference gives its first thirteen fields
@@ -7395,10 +7401,114 @@ raises TypeError from `_bar` before `'0.2f'` could raise ValueError; a
 split; a negative `cold_endorsement_memories_total` with no rows prints
 the bucket's header with that total and no rows.
 
-Left for later: units eval_render-1b, eval_render-2 and eval_render-3
-as mapped above. Unit eval-1 (`compute_eval`, `_eval_report`) and the
+Left for later after unit eval_render-1: the rest of the map above.
+Unit eval-1 (`compute_eval`, `_eval_report`) and the
 sweep's `ThresholdSweepReport` are built: "The eval report and the
 threshold sweep (`eval.py`)".
+
+**Unit eval_render-3a, built.** Its outputs and their tiers: the text
+of `render_threshold_sweep_text`, command-line output outside the
+contract (T3); the lines of `_md_escape_cell`, `_md_rate_cell`,
+`_count_phrase`, `_md_denominator_note`, `_surface_markdown_lines` and
+`_rule_split_markdown_lines`, the published markdown report, which the
+user publishes and the model does not see (T3; `cli_surface` pins no
+eval run). No output is stored, signed or part of a tool's contract.
+
+`render_threshold_sweep_text` reproduces the reference line by line.
+The header always reads `last` before the window, so an all-time sweep
+reads `last all time`; the rule is 60 U+2500; the two
+counts are `:>5d` of `events_in_window` and `replayable_misses`; the
+legacy line only for a skipped count above zero and the drift line only
+for a non-zero drift (`{:+d}`); one empty line, then either the
+empty-window paragraph and the end of the text (for no replayable
+misses, whatever the rows) or the table: a head padded as the
+reference's `{'rule':<32s}` with right-aligned cells, each row's rule
+padded to 30 code points, `{would_flag:>7d}`, the delta `{:+d}` or the
+em dash for `v1_top1_high`, and `{delta_pct * 100:5.1f}%`
+(`float_repr::format_fixed` at one place, right-aligned in five, so a
+NaN is `  nan%` and a percentage past the doubles `  inf%`) or the em
+dash; then the caveat, all through `_text`.
+
+The markdown half lives in the child module `eval_render::markdown` and
+reads the surfaces dicts as unit eval_render-1 does (subscription is
+KeyError or TypeError; the exception's class is the answer), with three
+reads of its own. `.get` on `alltime` and on a window is AttributeError
+on anything but a dict, so a window that is not a dict raises there
+even under `single_window`, where the table never subscripts it.
+`group in part` and `part[group]` compare keys under Python's `==`,
+found by hash for a `str` and for a number (`True`, `1` and `1.0` are
+one key; a NaN finds nothing) and by a scan for any other key. Python's
+`+` of two dict values (`py_add`) adds an `int` or a bool exactly past
+`i64` (`pyvalue::integer::sum`), a float with a float or with an `int`
+through `float()` (OverflowError past the doubles), concatenates two
+`str`s, two lists or two tuples, and is TypeError for every other pair,
+a list with a tuple included. `_count_phrase` writes `f"{n}"` through
+`py_str_limited` (ValueError for an `int` past 4,300 digits,
+RecursionError past the nesting limit) and takes the singular where
+`n == 1` holds, so for `1.0` and `True`. `_md_rate_cell` writes `n/a
+(k=..., n=...)` when any of rate, lower and upper is None (an identity
+test), else the rate's `'0.2f'` first, then the counts' `str()` and the
+bounds' `'0.2f'` in the f-string's order, the value alone in `**` when
+bold; its two entries are `md_rate_cell` over a `RateCI` and
+`md_rate_cell_fields` over what `_rate_from_dict` read, one writer.
+`_md_escape_cell` backslash-escapes each of the twelve specials, the
+backslash included, then passes the whole through `printable`, so the
+backslashes `printable` writes are not escaped again.
+`_md_denominator_note` reads `events_in_window`, never
+`total_events_scanned`, and adds the no-signal and repeat parts only
+when non-zero. `_surface_markdown_lines` answers nothing when `alltime`
+is None (an identity test, so an empty dict is read and raises
+KeyError), reads `RateCI(0, 0, None, None, None)` for every cell of a
+window that is None and skips that window's counts line, and joins
+`alltime["note"]` onto its sentence with `+`, so a note that is not a
+`str` is TypeError. `_rule_split_markdown_lines` answers nothing when
+`alltime.get("by_rule")` is not a dict (the membership delta lines go
+with it), reads a window group that is absent, or a window `by_rule`
+that is not a dict, as the empty rate, writes a group key through
+`str()` after its rates are read, and writes a membership delta line
+only for a column whose `membership_delta` is a dict. The current
+rule's name is `recall_settle::RULE` (`rs-v8`).
+
+Fixtures: `gen_eval_render.generate_markdown` writes
+`eval_render_markdown.jsonl` (not gated: its texts are ASCII but for
+the fixed characters of the sweep text and the counts lines, U+00B7,
+U+0394, U+2014, U+2500 and U+26A0, which are printable in every Unicode
+release the CI runs, and its floats are written from the exact binary
+value). Its header holds the base window and all-time dicts
+(`WINDOW`, `SURFACES`) and the lines of both sections over them,
+in two columns and in one; rows are `escape`, `rate` (a `RateCI`),
+`rate_dict`, `phrase`, `note`, `surfaces` and `split` (dict specs as
+edits of the bases; the answer as one edit of the base lines, or the
+exception's class), and `sweep_text` (a report spec and the whole
+text). The last row draws 3,000 window and all-time pairs from a seed
+(the bases with up to three edits in all, each to either column,
+either column None at times, four labels, one or two columns) and pins the count and the SHA-256 of
+the answers in order. `_md_escape_cell` past ASCII is in
+`eval_render_unicode.jsonl` (kind `md_escape`, checked by
+`golden_eval_render`).
+
+Tests: `golden_eval_render_markdown` (every row, the header's base lines
+against the port's own, the drawn pairs by the generator's rule);
+`eval_render_markdown_kills` (the singular by identity with 1, the
+scanned total in the note, subscription where the reference calls `.get`
+and the reverse, a missing window as an error, keys compared as text,
+`printable` before the escape, an all-time sweep header without `last`,
+bold around the whole cell, padding by bytes); and
+`eval_render_markdown_robustness` (10,000 groups in both columns under
+`str` and under number keys, megabyte cells, labels and rule names,
+100,000 sweep rows, growth linear through `tests/timing`; counts past
+`i64` and past 4,300 digits, values nested 10,000 deep, every float
+extreme in a cell and in the percentage).
+
+Patterns: none. The unit matches no regular expression.
+
+Stated differences: none. Every answer is the reference's.
+
+Left for later: `render_widening_preview_text`, `_clip` and
+`render_widening_detail_text` wait for eval-2b's `WideningPreviewReport`
+and `WideningDetailReport`; `render_tool_usage_text` and
+`_md_header_lines` through `render_report_markdown` are lane
+evalmdreport, which calls `md_rate_cell` on a typed `RateCI`.
 
 ## The eval walk and its counts (`eval_rates.py`)
 

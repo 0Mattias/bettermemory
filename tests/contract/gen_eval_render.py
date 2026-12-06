@@ -80,11 +80,12 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from bettermemory import eval_render as er
-from bettermemory.eval import EvalReport
+from bettermemory.eval import EvalReport, ThresholdSweepReport
 from bettermemory.eval_model import (
     ColdEndorsementMemoriesRow,
     RateCI,
     SilentMissCandidate,
+    ThresholdSweepRow,
 )
 
 from ._common import has_surrogate, jsonl, text_field
@@ -1291,6 +1292,17 @@ def _unicode_lines() -> list[dict[str, Any]]:
         {"k": "truncate", "v": _text(s), "n": n, **text_field("r", er._truncate(s, n))}
         for s, n in [("\U0001f600" * 51, 50), ("\u00e9" * 50, 50), ("\ud800" * 51, 50)]
     ]
+    # Unit eval_render-3a: `_md_escape_cell` of model names past ASCII.
+    out += [
+        {"k": "md_escape", "v": _text(t), **_cell_field("r", er._md_escape_cell(t))}
+        for t in [
+            *_ODD,
+            "\u00e9|\u200b*",
+            "\ud800[\u2028]",
+            "\uff3c\uff5c<\u0301",
+            "\U0001f600\\\x1b",
+        ]
+    ]
     return out
 
 
@@ -1299,3 +1311,602 @@ def generate_unicode() -> dict[str, bytes]:
     rows = [*_unicode_reports(), *_unicode_lines()]
     header = {"fixture": "eval_render_unicode", "count": len(rows)}
     return {"eval_render_unicode.jsonl": jsonl([header, *rows])}
+
+
+# ---------------------------------------------------------------------------
+# unit eval_render-3a: eval_render_markdown.jsonl
+# ---------------------------------------------------------------------------
+
+#: The window column the markdown rows edit; all time is `SURFACES`. Its
+#: `by_rule` lacks the `earlier` group, so the base reads that cell empty.
+WINDOW: dict[str, Any] = {
+    "rules": ["rc3"],
+    "brief": _tally(3, 2),
+    "recall": {**_tally(1, 1), "suppressed": {}},
+    "settlements": {"brief": 2, "recall": 1},
+    "segments": {"sessions": 1, "opened": 1},
+    "review_unanswered": {"turns": 0, "chains": 0},
+    "grades": {},
+    "by_rule": {"rc3": {"brief": _tally(3, 2), "recall": _tally(1, 1)}},
+    "membership_delta": {
+        "rows": 1,
+        "rows_differing": 0,
+        "delivered_not_rc3": 0,
+        "rc3_not_delivered": 0,
+    },
+    "note": "window note",
+}
+BASES["window"] = WINDOW
+MD_LABEL = "last 7d"
+PAIRS_SEED = 20261206
+PAIRS_COUNT = 3000
+
+
+def _md_lines(window: Any, alltime: Any, label: str, single: bool) -> list[str]:
+    return er._surface_markdown_lines(
+        window, alltime, window_label=label, single_window=single
+    )
+
+
+def _split_lines(window: Any, alltime: Any, label: str, single: bool) -> list[str]:
+    return er._rule_split_markdown_lines(
+        window, alltime, window_label=label, single_window=single
+    )
+
+
+def _md_base(kind: str) -> list[str]:
+    window, alltime = copy.deepcopy(WINDOW), copy.deepcopy(SURFACES)
+    if kind == "split":
+        return _split_lines(window, alltime, MD_LABEL, False)
+    return _md_lines(window, alltime, MD_LABEL, kind == "single_lines")
+
+
+def _cell_field(name: str, text: str) -> dict[str, Any]:
+    """`text_field`, or the code points of a text holding two backslashes
+    in a row, which test_no_golden_file_carries_a_host_fact reads as the
+    start of a UNC path once JSON escapes them."""
+    if "\\\\" in text:
+        return {f"{name}_cps": [ord(ch) for ch in text]}
+    return text_field(name, text)
+
+
+def _escape_rows() -> list[dict[str, Any]]:
+    texts = [
+        "",
+        "plain text",
+        *list("\\|`*_~[]!<>&"),
+        "\\|`*_~[]!<>&",
+        "a|b",
+        "[x](http://y)",
+        "![i](u)",
+        "<b>&amp;</b>",
+        "\\n",
+        "a\nb",
+        "\x1b[31m",
+        "\\\x1b",
+        "\t\r\x00\x7f",
+        "@name www.x.com a@b.c",
+        "**bold** _it_ ~~s~~ `c`",
+    ]
+    return [
+        {"k": "escape", "v": _text(t), **_cell_field("r", er._md_escape_cell(t))}
+        for t in texts
+    ]
+
+
+def _md_rate_rows() -> list[dict[str, Any]]:
+    out = []
+    rates: list[list[Any]] = [
+        [1, 8, 0.125, 0.125, 0.375],
+        [1, 200, 0.005, 0.015, 2.675],
+        [0, 0, None, None, None],
+        [3, 4, 0.75, None, 0.9],
+        [3, 4, 0.75, 0.5, None],
+        [-1, I64_MIN, 0.5, 0.5, None],
+        [I64_MAX, 1, NAN, NAN, NAN],
+        [1, 1, INF, -INF, -0.0],
+        [1, 1, -0.001, -0.005, 0.995],
+        [1, 1, 1e300, 99.995, 0.0],
+    ]
+    for k, n, rate, lo, hi in rates:
+        for bold in (False, True):
+            out.append(
+                {
+                    "k": "rate",
+                    "rate": [k, n, _float(rate), _float(lo), _float(hi)],
+                    "bold": bold,
+                    **_answer(
+                        lambda: er._md_rate_cell(RateCI(k, n, rate, lo, hi), bold=bold)
+                    ),
+                }
+            )
+    base = _rate_dict(1, 2)
+    dicts: list[Any] = [
+        base,
+        {},
+        [],
+        "x",
+        None,
+        {**base, "rate": True, "ci95_lower": False, "ci95_upper": 1},
+        {**base, "rate": "0.5"},
+        {**base, "rate": "0.5", "ci95_upper": None},
+        {**base, "ci95_lower": [0.5]},
+        {**base, "ci95_upper": {"a": 1}},
+        {**base, "rate": 10**400},
+        {**base, "ci95_lower": datetime(2026, 1, 1)},
+        {**base, "rate": PurePosixPath("/p")},
+        {**base, "numerator": 10**4301},
+        {**base, "numerator": 10**4301, "rate": None},
+        {**base, "numerator": 10**4301, "rate": [1]},
+        {**base, "numerator": 10**4301, "ci95_lower": [1]},
+        {**base, "numerator": [1, {"a": None}], "denominator": 2.5},
+        {**base, "numerator": "k", "denominator": None, "ci95_lower": None},
+        {**base, "rate": NAN, "ci95_lower": -0.0, "ci95_upper": 2**53 + 1},
+        {k: v for k, v in base.items() if k != "torn_read"},
+    ]
+    for d in dicts:
+        for bold in (False, True):
+            out.append(
+                {
+                    "k": "rate_dict",
+                    "in": pv(d),
+                    "bold": bold,
+                    **_answer(
+                        lambda: er._md_rate_cell(er._rate_from_dict(d), bold=bold)
+                    ),
+                }
+            )
+    return out
+
+
+def _phrase_rows() -> list[dict[str, Any]]:
+    values: list[Any] = [
+        0,
+        1,
+        2,
+        -1,
+        True,
+        False,
+        1.0,
+        1.5,
+        0.0,
+        NAN,
+        "1",
+        "",
+        [1],
+        [],
+        None,
+        {"a": 1},
+        (1,),
+        10**30,
+        10**4301,
+        datetime(2026, 1, 1),
+        PurePosixPath("/p"),
+    ]
+    return [
+        {
+            "k": "phrase",
+            "n": pv(n),
+            **_answer(lambda: er._count_phrase(n, "brief", "briefs")),
+        }
+        for n in values
+    ]
+
+
+def _note_rows() -> list[dict[str, Any]]:
+    specs: list[tuple[str, dict[str, int]]] = [
+        (MD_LABEL, {}),
+        ("all time", {"events_in_window": 1, "total_events_scanned": 999}),
+        (
+            MD_LABEL,
+            {
+                "events_in_window": 2,
+                "retrieval_occurrences": 1,
+                "applied_total": 1,
+                "turns_audited": 1,
+            },
+        ),
+        (MD_LABEL, {"turns_no_signal": 1}),
+        (MD_LABEL, {"turns_no_signal": 2, "repeat_audits": 1}),
+        (MD_LABEL, {"repeat_audits": -1, "turns_audited": -1}),
+        (MD_LABEL, {"turns_no_signal": -1}),
+        ("", {"events_in_window": I64_MAX, "retrieval_occurrences": I64_MIN}),
+        ("a|b", {"applied_total": 3}),
+    ]
+    out = []
+    for label, n in specs:
+        report, _ = build({"n": n})
+        out.append(
+            {
+                "k": "note",
+                "label": label,
+                "n": n,
+                **text_field("r", er._md_denominator_note(label, report)),
+            }
+        )
+    return out
+
+
+def _md_row(
+    kind: str, w: Any, a: Any, label: str = MD_LABEL, single: bool = False
+) -> dict[str, Any]:
+    window, w_spec = _dict_spec(w)
+    alltime, a_spec = _dict_spec(a)
+    if kind == "split":
+        base, fn = "split", _split_lines
+    else:
+        base = "single_lines" if single else "lines"
+        fn = _md_lines
+    return {
+        "k": kind,
+        "w": w_spec,
+        "a": a_spec,
+        "label": label,
+        "single": single,
+        **_ops_answer(lambda: fn(window, alltime, label, single), _md_base(base)),
+    }
+
+
+def _surfaces_md_rows() -> list[dict[str, Any]]:
+    w: tuple[str, list[Any]] = ("window", [])
+    a: tuple[str, list[Any]] = ("surfaces", [])
+
+    def aw(*edits: tuple[list[str], Any]) -> tuple[str, list[Any]]:
+        return ("surfaces", list(edits))
+
+    def ww(*edits: tuple[list[str], Any]) -> tuple[str, list[Any]]:
+        return ("window", list(edits))
+
+    group = {"brief": _tally(1, 1), "recall": _tally(0, 0)}
+    rows = [
+        _md_row("surfaces", w, a),
+        _md_row("surfaces", w, a, single=True),
+        _md_row("surfaces", None, a),
+        _md_row("surfaces", None, a, single=True),
+        _md_row("surfaces", w, None),
+        _md_row("surfaces", None, None),
+        _md_row("surfaces", w, {}),
+        _md_row("surfaces", w, []),
+        _md_row("surfaces", w, "x"),
+        _md_row("surfaces", {}, a),
+        _md_row("surfaces", {}, a, single=True),
+        _md_row("surfaces", [], a, single=True),
+        _md_row("surfaces", "x", a, single=True),
+        _md_row("surfaces", [], a),
+        _md_row("surfaces", w, a, label="all time"),
+        _md_row("surfaces", w, a, label="a|b"),
+        _md_row("surfaces", w, aw((["brief"], _ABSENT))),
+        _md_row("surfaces", w, aw((["recall", "ignored_rate"], _ABSENT))),
+        _md_row("surfaces", w, aw((["recall", "ignored_rate", "torn_read"], _ABSENT))),
+        _md_row("surfaces", w, aw((["brief", "shown_used_rate", "rate"], "0.5"))),
+        _md_row("surfaces", w, aw((["brief", "shown_used_rate", "rate"], None))),
+        _md_row("surfaces", ww((["brief", "ignored_rate"], [])), a),
+        _md_row("surfaces", ww((["brief", "ignored_rate"], [])), a, single=True),
+        _md_row("surfaces", ww((["recall", "shown_opened_rate", "rate"], 1)), a),
+        _md_row("surfaces", w, aw((["brief", "shown"], True))),
+        _md_row("surfaces", w, aw((["brief", "shown"], 1), (["recall", "shown"], 0))),
+        _md_row(
+            "surfaces", w, aw((["brief", "shown"], 0.5), (["recall", "shown"], 0.5))
+        ),
+        _md_row("surfaces", w, aw((["brief", "shown"], 1.5))),
+        _md_row(
+            "surfaces", w, aw((["brief", "shown"], True), (["recall", "shown"], False))
+        ),
+        _md_row("surfaces", w, aw((["brief", "shown"], "a"))),
+        _md_row(
+            "surfaces", w, aw((["brief", "shown"], "a"), (["recall", "shown"], "b"))
+        ),
+        _md_row(
+            "surfaces", w, aw((["brief", "shown"], [1]), (["recall", "shown"], [2]))
+        ),
+        _md_row(
+            "surfaces", w, aw((["brief", "shown"], (1,)), (["recall", "shown"], ("x",)))
+        ),
+        _md_row(
+            "surfaces", w, aw((["brief", "shown"], [1]), (["recall", "shown"], (2,)))
+        ),
+        _md_row("surfaces", w, aw((["brief", "shown"], None))),
+        _md_row(
+            "surfaces",
+            w,
+            aw((["brief", "shown"], 10**30), (["recall", "shown"], 10**30)),
+        ),
+        _md_row(
+            "surfaces", w, aw((["brief", "shown"], I64_MAX), (["recall", "shown"], 1))
+        ),
+        _md_row(
+            "surfaces", w, aw((["brief", "shown"], I64_MIN), (["recall", "shown"], -1))
+        ),
+        _md_row(
+            "surfaces", w, aw((["brief", "shown"], 10**400), (["recall", "shown"], 0.5))
+        ),
+        _md_row(
+            "surfaces", w, aw((["brief", "shown"], 10**4300), (["recall", "shown"], 1))
+        ),
+        _md_row(
+            "surfaces", w, aw((["brief", "shown"], 2**53), (["recall", "shown"], 1.0))
+        ),
+        _md_row("surfaces", w, aw((["brief", "shown"], datetime(2026, 1, 1)))),
+        _md_row("surfaces", w, aw((["brief", "shown"], _ABSENT))),
+        _md_row("surfaces", w, aw((["settlements"], {}))),
+        _md_row("surfaces", w, aw((["settlements"], []))),
+        _md_row(
+            "surfaces",
+            w,
+            aw((["settlements", "brief"], 1), (["settlements", "recall"], 0)),
+        ),
+        _md_row("surfaces", w, aw((["settlements", "recall"], 0.25))),
+        _md_row("surfaces", w, aw((["segments", "opened"], 1.0))),
+        _md_row("surfaces", w, aw((["segments"], None))),
+        _md_row("surfaces", w, aw((["review_unanswered", "chains"], True))),
+        _md_row("surfaces", w, aw((["review_unanswered", "chains"], _ABSENT))),
+        _md_row(
+            "surfaces",
+            w,
+            aw((["brief", "deliveries"], 1), (["recall", "deliveries"], 1)),
+        ),
+        _md_row("surfaces", w, aw((["brief", "deliveries"], [1, "a"]))),
+        _md_row("surfaces", ww((["brief", "deliveries"], _ABSENT)), a),
+        _md_row("surfaces", ww((["brief", "deliveries"], _ABSENT)), a, single=True),
+        _md_row("surfaces", w, aw((["note"], _ABSENT))),
+        _md_row("surfaces", w, aw((["note"], None))),
+        _md_row("surfaces", w, aw((["note"], 1.0))),
+        _md_row("surfaces", w, aw((["note"], ["n"]))),
+        _md_row("surfaces", w, aw((["note"], "a|b\nc"))),
+        _md_row("surfaces", w, aw((["note"], ""))),
+        _md_row("surfaces", ww((["note"], None)), a),
+        _md_row("surfaces", w, aw((["by_rule"], _ABSENT))),
+        _md_row(
+            "surfaces", w, aw((["by_rule"], _ABSENT), (["membership_delta"], _ABSENT))
+        ),
+        _md_row("surfaces", w, aw((["by_rule"], []))),
+        _md_row("surfaces", w, aw((["by_rule"], None))),
+        _md_row("surfaces", w, aw((["by_rule"], {}))),
+        _md_row("surfaces", ww((["by_rule"], _ABSENT)), a),
+        _md_row("surfaces", ww((["by_rule"], [1])), a),
+        _md_row("surfaces", ww((["by_rule"], None)), a),
+        _md_row("surfaces", ww((["by_rule", "earlier"], group)), a),
+        _md_row("surfaces", ww((["by_rule", "earlier"], group)), a, single=True),
+        _md_row("surfaces", ww((["by_rule", "rc3"], {})), a),
+        _md_row("surfaces", ww((["by_rule", "rc3"], {})), a, single=True),
+        _md_row("surfaces", ww((["by_rule", "rc3", "recall"], [])), a),
+        _md_row("surfaces", ww((["by_rule", "rc3"], None)), a),
+        _md_row("surfaces", w, aw((["by_rule", "earlier"], _ABSENT))),
+        _md_row("surfaces", w, aw((["by_rule", "rc3", "brief"], _ABSENT))),
+        _md_row("surfaces", w, aw((["by_rule", "rc3"], []))),
+        _md_row(
+            "surfaces", ww((["by_rule"], {1: group})), aw((["by_rule"], {True: group}))
+        ),
+        _md_row(
+            "surfaces", ww((["by_rule"], {1.0: group})), aw((["by_rule"], {1: group}))
+        ),
+        _md_row(
+            "surfaces", ww((["by_rule"], {"1": group})), aw((["by_rule"], {1: group}))
+        ),
+        _md_row(
+            "surfaces",
+            ww((["by_rule"], {("a", 1): group})),
+            aw((["by_rule"], {("a", 1): group, None: group})),
+        ),
+        _md_row("surfaces", w, aw((["by_rule"], {10**4300: group}))),
+        _md_row("surfaces", w, aw((["by_rule"], {10**4300: {}}))),
+        _md_row("surfaces", w, aw((["by_rule"], {"a|b\n": group}))),
+        _md_row("surfaces", w, aw((["membership_delta"], _ABSENT))),
+        _md_row("surfaces", ww((["membership_delta"], _ABSENT)), a),
+        _md_row("surfaces", ww((["membership_delta"], [1])), a),
+        _md_row("surfaces", ww((["membership_delta"], {})), a),
+        _md_row("surfaces", ww((["membership_delta"], {})), a, single=True),
+        _md_row("surfaces", w, aw((["membership_delta", "rows"], 1))),
+        _md_row("surfaces", w, aw((["membership_delta", "rows_differing"], _ABSENT))),
+        _md_row(
+            "surfaces", w, aw((["membership_delta", "rc3_not_delivered"], 10**4301))
+        ),
+        _md_row("surfaces", w, aw((["membership_delta"], None))),
+    ]
+    rows += [
+        _md_row("split", w, a),
+        _md_row("split", w, a, single=True),
+        _md_row("split", None, a),
+        _md_row("split", w, None),
+        _md_row("split", w, []),
+        _md_row("split", w, "x"),
+        _md_row("split", w, {}),
+        _md_row("split", [], a),
+        _md_row("split", {}, a),
+        _md_row("split", {}, {}),
+        _md_row("split", [], {}),
+        _md_row("split", w, {"by_rule": {}}),
+        _md_row("split", w, {"by_rule": {"g": {}}}),
+    ]
+    return rows
+
+
+def _sweep_report(spec: dict[str, Any]) -> ThresholdSweepReport:
+    n = spec.get("n", {})
+    return ThresholdSweepReport(
+        generated_at=datetime.fromisoformat(GENERATED_AT),
+        window_seconds=spec.get("ws"),
+        total_events_scanned=n.get("total_events_scanned", 0),
+        events_in_window=n.get("events_in_window", 0),
+        replayable_misses=n.get("replayable_misses", 0),
+        skipped_legacy_event_count=n.get("skipped_legacy_event_count", 0),
+        v1_drift=n.get("v1_drift", 0),
+        rows=[
+            ThresholdSweepRow(rule, desc, flag, delta, pct)
+            for rule, desc, flag, delta, pct in spec.get("rows", [])
+        ],
+    )
+
+
+def _sweep_text_rows() -> list[dict[str, Any]]:
+    full = [
+        ("v1_top1_high", "v1", 12, 0, 1.0),
+        ("v2_strict", "d", 9, -3, 0.75),
+        ("none_pct", "d", 0, -12, None),
+        ("eighth", "d", 1, -11, 0.125),
+        ("tiny", "d", 0, 0, 0.0005),
+        ("negative", "d", 0, 0, -0.5),
+        ("wide", "d", 99999999, 99999987, 12.345),
+        ("nan", "d", 0, 0, NAN),
+        ("inf", "d", 0, 0, INF),
+        ("a_rule_name_of_exactly_thirty_", "d", 1, 1, 0.0),
+        ("a rule name well past thirty code points", "d", 1, 1, 0.0),
+        ("esc\x1b", "d", I64_MAX, I64_MIN, -0.0),
+    ]
+    specs: list[dict[str, Any]] = [
+        {"ws": 604800},
+        {"ws": None},
+        {"ws": 90, "n": {"events_in_window": 7, "skipped_legacy_event_count": 3}},
+        {"ws": 3600, "n": {"skipped_legacy_event_count": -1, "v1_drift": 2}},
+        {
+            "ws": 86400,
+            "n": {"events_in_window": 20, "replayable_misses": 5, "v1_drift": -2},
+            "rows": full[:2],
+        },
+        {
+            "ws": None,
+            "n": {
+                "total_events_scanned": 999,
+                "events_in_window": 123456,
+                "replayable_misses": 12,
+                "skipped_legacy_event_count": 1,
+            },
+            "rows": full,
+        },
+        {"ws": -60, "n": {"events_in_window": I64_MIN, "replayable_misses": I64_MAX}},
+        {"ws": 0, "n": {"replayable_misses": -1}},
+    ]
+    out = []
+    for spec in specs:
+        written = {
+            **spec,
+            "rows": [
+                [_text(r), d, f, delta, _float(p)]
+                for r, d, f, delta, p in spec.get("rows", [])
+            ],
+        }
+        out.append(
+            {
+                "k": "sweep_text",
+                "in": written,
+                **text_field("r", er.render_threshold_sweep_text(_sweep_report(spec))),
+            }
+        )
+    return out
+
+
+#: The edits a drawn pair makes: a key path, then a value (or removal).
+PAIR_PATHS = [
+    ["brief", "deliveries"],
+    ["brief", "shown"],
+    ["recall", "shown"],
+    ["settlements", "brief"],
+    ["settlements", "recall"],
+    ["segments", "opened"],
+    ["review_unanswered", "chains"],
+    ["note"],
+    ["by_rule"],
+    ["membership_delta"],
+    ["membership_delta", "rows"],
+    ["brief", "shown_opened_rate", "rate"],
+    ["recall", "ignored_rate", "ci95_lower"],
+    ["brief", "delivery_helped_rate", "numerator"],
+    ["by_rule", "rc3", "brief", "shown_used_rate", "ci95_upper"],
+    ["by_rule", "earlier"],
+    ["recall"],
+    ["brief", "ignored_rate"],
+]
+PAIR_VALUES: list[Any] = [
+    _ABSENT,
+    0,
+    1,
+    2,
+    -1,
+    True,
+    False,
+    1.0,
+    0.5,
+    NAN,
+    None,
+    "s",
+    "",
+    [1],
+    [],
+    {},
+    10**20,
+    I64_MAX,
+]
+PAIR_LABELS = [MD_LABEL, "window", "a|b", ""]
+
+
+def _draw_edit(root: Any, path: list[str], value: Any) -> None:
+    """One edit where every key along ``path`` but the last is a dict's;
+    otherwise nothing."""
+    at = root
+    for key in path[:-1]:
+        if not isinstance(at, dict) or key not in at:
+            return
+        at = at[key]
+    if not isinstance(at, dict):
+        return
+    if value is _ABSENT:
+        at.pop(path[-1], None)
+    else:
+        at[path[-1]] = copy.deepcopy(value)
+
+
+def draw_pair(d: _Draw) -> tuple[Any, Any, str, bool]:
+    window = None if d.pick(4) == 0 else copy.deepcopy(WINDOW)
+    alltime = None if d.pick(16) == 0 else copy.deepcopy(SURFACES)
+    for _ in range(d.pick(4)):
+        target = window if d.pick(2) == 0 else alltime
+        path = PAIR_PATHS[d.pick(len(PAIR_PATHS))]
+        value = PAIR_VALUES[d.pick(len(PAIR_VALUES))]
+        _draw_edit(target, path, value)
+    label = PAIR_LABELS[d.pick(len(PAIR_LABELS))]
+    return window, alltime, label, d.pick(2) == 1
+
+
+def pairs_digest() -> str:
+    """Each drawn pair's lines joined by newlines, or ``!`` and the class
+    of what the reference raises, then U+001E, in turn."""
+    d = _Draw(PAIRS_SEED)
+    digest = hashlib.sha256()
+    for _ in range(PAIRS_COUNT):
+        window, alltime, label, single = draw_pair(d)
+        try:
+            answer = "\n".join(_md_lines(window, alltime, label, single))
+        except Exception as exc:  # noqa: BLE001 - the class is the answer
+            answer = "!" + type(exc).__name__
+        digest.update((answer + "\x1e").encode("utf-8"))
+    return digest.hexdigest()
+
+
+def generate_markdown() -> dict[str, bytes]:
+    """Unit eval_render-3a: the markdown cells, the recall surfaces
+    section with its rule split, and the threshold sweep's text."""
+    rows = [
+        *_escape_rows(),
+        *_md_rate_rows(),
+        *_phrase_rows(),
+        *_note_rows(),
+        *_surfaces_md_rows(),
+        *_sweep_text_rows(),
+    ]
+    header = {
+        "fixture": "eval_render_markdown",
+        "count": len(rows),
+        "window": pv(WINDOW),
+        "surfaces": pv(SURFACES),
+        "label": MD_LABEL,
+        "lines": _md_base("lines"),
+        "single_lines": _md_base("single_lines"),
+        "split": _md_base("split"),
+    }
+    pairs = {
+        "k": "pairs",
+        "seed": PAIRS_SEED,
+        "count": PAIRS_COUNT,
+        "sha256": pairs_digest(),
+    }
+    return {"eval_render_markdown.jsonl": jsonl([header, *rows, pairs])}

@@ -398,6 +398,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "eval_model_split": gen_eval_model.generate_split,
     "eval_model_tools": gen_eval_model.generate_tools,
     "eval_render": gen_eval_render.generate,
+    "eval_render_markdown": gen_eval_render.generate_markdown,
     "eval_render_unicode": gen_eval_render.generate_unicode,
     "eval_rates": gen_eval_rates.generate,
     "eval_rates_unicode": gen_eval_rates.generate_unicode,
