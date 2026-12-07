@@ -399,6 +399,12 @@ fn the_restore_state_maps_to_its_status() {
     );
 }
 
+/// The context's store file, `/s/memory.sqlite`, as the host spells it.
+#[cfg(windows)]
+const STORE_FILE: &str = "\\s\\memory.sqlite";
+#[cfg(not(windows))]
+const STORE_FILE: &str = "/s/memory.sqlite";
+
 #[test]
 fn a_store_that_changed_every_time_it_was_copied_does_not_open() {
     let failure = classify(StoreError::Changed);
@@ -415,13 +421,10 @@ fn a_store_that_changed_every_time_it_was_copied_does_not_open() {
     assert_eq!(checks[0].status, Status::Fail);
     assert_eq!(
         text(&checks[0].summary),
-        // The summary names the store by the host's spelling of the
-        // context's directory joined with the file name, as the
-        // reference's `Path` does: backslashes on Windows.
-        format!(
-            "{} does not open: {said}",
-            std::path::Path::new("/s").join("memory.sqlite").display()
-        )
+        // The summary names the store as the reference's `Path` spells
+        // the context's directory joined with the file name: every
+        // separator a backslash on Windows, where `Path("/s")` is `\s`.
+        format!("{STORE_FILE} does not open: {said}")
     );
     assert_eq!(
         checks[0].remedy.as_deref().map(text).as_deref(),
