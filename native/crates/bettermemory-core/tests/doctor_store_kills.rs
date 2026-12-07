@@ -415,7 +415,13 @@ fn a_store_that_changed_every_time_it_was_copied_does_not_open() {
     assert_eq!(checks[0].status, Status::Fail);
     assert_eq!(
         text(&checks[0].summary),
-        format!("/s/memory.sqlite does not open: {said}")
+        // The summary names the store by the host's spelling of the
+        // context's directory joined with the file name, as the
+        // reference's `Path` does: backslashes on Windows.
+        format!(
+            "{} does not open: {said}",
+            std::path::Path::new("/s").join("memory.sqlite").display()
+        )
     );
     assert_eq!(
         checks[0].remedy.as_deref().map(text).as_deref(),
