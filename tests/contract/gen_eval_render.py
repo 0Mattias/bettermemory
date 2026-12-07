@@ -1,5 +1,9 @@
 """Fixtures: the eval family's renderers, unit eval_render-1
-(``eval_render.jsonl``, ``eval_render_unicode.jsonl``).
+(``eval_render.jsonl``, ``eval_render_unicode.jsonl``); unit
+eval_render-3a (``eval_render_markdown.jsonl``, `generate_markdown`);
+unit eval_render-3b (``eval_render_report.jsonl``, `generate_report`,
+and the ``report_md`` and ``usage_text`` rows of
+``eval_render_unicode.jsonl``).
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/eval_render.rs`` and ``src/eval.rs``.
@@ -80,12 +84,18 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from bettermemory import eval_render as er
-from bettermemory.eval import EvalReport, ThresholdSweepReport
+from bettermemory.eval import (
+    EvalReport,
+    ReportDocument,
+    ThresholdSweepReport,
+    ToolUsageReport,
+)
 from bettermemory.eval_model import (
     ColdEndorsementMemoriesRow,
     RateCI,
     SilentMissCandidate,
     ThresholdSweepRow,
+    ToolUsageRow,
 )
 
 from ._common import has_surrogate, jsonl, text_field
@@ -1306,9 +1316,45 @@ def _unicode_lines() -> list[dict[str, Any]]:
     return out
 
 
+def _unicode_report_rows() -> list[dict[str, Any]]:
+    """Unit eval_render-3b: model names past ASCII in the markdown report
+    (`_md_escape_cell` prints them), and tools and unmapped kinds past
+    ASCII in the tool usage text (padded by code points, printed by
+    `_text`); checked by `golden_eval_render_report`."""
+    models = [*_ODD, "\u00e9|*", "\uff3c", "z", "Z", "\x1b"]
+    out = [
+        _doc_row(
+            {
+                "alltime": {
+                    "by_model": [(m, [("audited", i)]) for i, m in enumerate(models)]
+                }
+            },
+            "report_md",
+        ),
+        _doc_row({"usage": {"rows": [(m, 1, 0.5, True) for m in _ODD]}}, "report_md"),
+    ]
+    out += [
+        _usage_row(
+            {"rows": [(m, 1, 0.5, i % 2 == 0) for i, m in enumerate(_ODD)]},
+            "usage_text",
+        ),
+        _usage_row(
+            {"unmapped": [(m, i % 3) for i, m in enumerate(_ODD)]}, "usage_text"
+        ),
+        _usage_row(
+            {
+                "rows": [("\u8a18" * 16, 1, None, True)],
+                "unmapped": [("\u00e9" * 31, 1)],
+            },
+            "usage_text",
+        ),
+    ]
+    return out
+
+
 def generate_unicode() -> dict[str, bytes]:
     """What reads the Unicode database: `printable` and padding past ASCII."""
-    rows = [*_unicode_reports(), *_unicode_lines()]
+    rows = [*_unicode_reports(), *_unicode_lines(), *_unicode_report_rows()]
     header = {"fixture": "eval_render_unicode", "count": len(rows)}
     return {"eval_render_unicode.jsonl": jsonl([header, *rows])}
 
@@ -1910,3 +1956,544 @@ def generate_markdown() -> dict[str, bytes]:
         "sha256": pairs_digest(),
     }
     return {"eval_render_markdown.jsonl": jsonl([header, *rows, pairs])}
+
+
+# ---------------------------------------------------------------------------
+# unit eval_render-3b: eval_render_report.jsonl
+# ---------------------------------------------------------------------------
+
+REPORT_SEED = 20261207
+REPORT_COUNT = 2000
+REPORT_VERSION = "9.0.0"
+SAME = "same"
+
+
+def _line(text: str) -> Any:
+    """`_text`, or the code points of a line holding two backslashes in a
+    row (`_cell_field`'s reason)."""
+    if "\\\\" in text:
+        return {"cps": [ord(ch) for ch in text]}
+    return _text(text)
+
+
+def _usage(spec: dict[str, Any]) -> tuple[ToolUsageReport, dict[str, Any]]:
+    """A usage spec: ``ws``; ``n``, the three counts by field name;
+    ``rows``, ``[tool, count, share, has_telemetry]``; ``unmapped``,
+    ``[kind, count]`` in the dict's order."""
+    n = spec.get("n", {})
+    rows = spec.get("rows", [])
+    unmapped = spec.get("unmapped", [])
+    report = ToolUsageReport(
+        generated_at=datetime.fromisoformat(GENERATED_AT),
+        window_seconds=spec.get("ws"),
+        total_events_scanned=n.get("total_events_scanned", 0),
+        events_in_window=n.get("events_in_window", 0),
+        total_tool_calls=n.get("total_tool_calls", 0),
+        rows=[ToolUsageRow(t, c, s, h) for t, c, s, h in rows],
+        unmapped_event_kinds=dict(unmapped),
+    )
+    written = {k: v for k, v in spec.items() if k in ("ws", "n")}
+    if rows:
+        written["rows"] = [[_text(t), c, _float(s), h] for t, c, s, h in rows]
+    if unmapped:
+        written["unmapped"] = [[_text(k), c] for k, c in unmapped]
+    return report, written
+
+
+def _column(spec: dict[str, Any]) -> tuple[EvalReport, dict[str, Any]]:
+    """A column is a report spec (`build`) of ``n``, ``rates``,
+    ``by_model`` and ``surfaces`` (a dict spec over ``surfaces`` or
+    ``window``)."""
+    assert set(spec) <= {"n", "rates", "by_model", "surfaces"}, spec
+    return build(spec)
+
+
+def _sweep_written(spec: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **spec,
+        "rows": [
+            [_text(r), d, f, delta, _float(p)]
+            for r, d, f, delta, p in spec.get("rows", [])
+        ],
+    }
+
+
+def doc(spec: dict[str, Any]) -> tuple[ReportDocument, dict[str, Any]]:
+    """A document spec: ``gen`` (an `isoformat` text), ``ws``,
+    ``version``, ``shape`` (the active memory, event and session counts),
+    ``alltime`` and ``window`` (column specs; a window absent, or
+    ``same``, is the all-time report itself), ``sweep`` (`_sweep_report`'s
+    spec) and ``usage``; each absent key its default."""
+    alltime, a_written = _column(spec.get("alltime", {}))
+    window_spec = spec.get("window", SAME)
+    w_written: Any
+    if window_spec == SAME:
+        window, w_written = alltime, SAME
+    else:
+        window, w_written = _column(window_spec)
+    usage, u_written = _usage(spec.get("usage", {}))
+    shape = spec.get("shape", [0, 0, 0])
+    document = ReportDocument(
+        generated_at=datetime.fromisoformat(spec.get("gen", GENERATED_AT)),
+        window_seconds=spec.get("ws"),
+        version=spec.get("version", REPORT_VERSION),
+        active_memory_count=shape[0],
+        total_events=shape[1],
+        distinct_session_count=shape[2],
+        window_eval=window,
+        alltime_eval=alltime,
+        sweep=_sweep_report(spec.get("sweep", {})),
+        tool_usage=usage,
+    )
+    written: dict[str, Any] = {k: spec[k] for k in ("gen", "ws", "shape") if k in spec}
+    if "version" in spec:
+        written["version"] = _text(spec["version"])
+    if "alltime" in spec:
+        written["alltime"] = a_written
+    if "window" in spec:
+        written["window"] = w_written
+    if "sweep" in spec:
+        written["sweep"] = _sweep_written(spec["sweep"])
+    if "usage" in spec:
+        written["usage"] = u_written
+    return document, written
+
+
+def _report_base() -> list[str]:
+    return er.render_report_markdown(doc({})[0]).split("\n")
+
+
+def _doc_row(spec: dict[str, Any], kind: str = "report") -> dict[str, Any]:
+    """The markdown split at ``\n`` as one edit of the base document's
+    lines, or ``x``."""
+    document, written = doc(spec)
+    try:
+        lines = er.render_report_markdown(document).split("\n")
+    except Exception as exc:  # noqa: BLE001 - the class is the answer
+        return {"k": kind, "in": written, "x": type(exc).__name__}
+    edits = [
+        [keep, drop, [_line(x) for x in new]]
+        for keep, drop, new in _raw_ops(_report_base(), lines)
+    ]
+    return {"k": kind, "in": written, "ops": edits}
+
+
+def _raw_ops(base: list[str], lines: list[str]) -> list[Any]:
+    """`ops` with the inserted lines as plain texts."""
+    if lines == base:
+        return []
+    [[keep, drop, _]] = ops(base, lines)
+    return [[keep, drop, lines[keep : len(lines) - (len(base) - keep - drop)]]]
+
+
+def _usage_row(spec: dict[str, Any], kind: str = "usage") -> dict[str, Any]:
+    report, written = _usage(spec)
+    return {
+        "k": kind,
+        "in": written,
+        **_cell_field("r", er.render_tool_usage_text(report)),
+    }
+
+
+def _rates(*torn_at: str, base: tuple[int, int] = (3, 8)) -> dict[str, list[Any]]:
+    out = {}
+    for name in ("memory_helped_rate", "endorsement_rate", "silent_miss_rate"):
+        k, n = base
+        r = RateCI.from_counts(k + 9 if name in torn_at else k, n)
+        out[name] = [r.numerator, r.denominator, r.rate, r.lower, r.upper, r.torn_read]
+    return out
+
+
+_SWEEP_FULL = [
+    ("v1_top1_high", "v1", 12, 0, 1.0),
+    ("v2_strict", "d", 9, -3, 0.75),
+    ("none_pct", "d", 0, -12, None),
+    ("tiny", "d", 0, 0, 0.0005),
+    ("half_up", "d", 0, 0, 0.00125),
+    ("negative", "d", 0, 0, -0.5),
+    ("negative_zero", "d", 0, 0, -0.0),
+    ("nan", "d", 0, 0, NAN),
+    ("inf", "d", 0, 0, INF),
+    ("big", "d", I64_MAX, I64_MIN, 1e300),
+    ("a|b`c", "d", 1, 1, 0.0),
+]
+
+#: Fourteen tools, the third, twelfth and fourteenth without telemetry.
+_TOOLS14 = [
+    (f"memory_t{i:02d}", 100 - i, (100 - i) / 1000, i not in (2, 11, 13))
+    for i in range(14)
+]
+
+
+def _report_specs() -> list[dict[str, Any]]:
+    rates = _rates()
+    col = {"rates": rates, "n": {"events_in_window": 5, "turns_audited": 2}}
+    specs: list[dict[str, Any]] = [
+        {},
+        {"ws": 604800},
+        {"ws": 604800, "window": {}},
+        {"ws": 604800, "window": col},
+        {"ws": 604800, "window": {}, "alltime": col},
+        {"ws": 604800, "window": col, "alltime": col},
+        {"window": col},
+        {"window": {"rates": _rates("silent_miss_rate")}},
+        {"alltime": col},
+        {"ws": 90, "alltime": col},
+        {"ws": 0, "window": col},
+        {"ws": -60, "window": col},
+        {"ws": 3600, "window": col},
+        {"ws": 5400, "window": col},
+        {"ws": 172800, "window": col},
+    ]
+    for name in ("memory_helped_rate", "endorsement_rate", "silent_miss_rate"):
+        specs.append({"ws": 86400, "window": {"rates": _rates(name)}})
+        specs.append({"ws": 86400, "window": {}, "alltime": {"rates": _rates(name)}})
+    specs += [
+        {"ws": 86400, "alltime": {"rates": _rates("endorsement_rate")}},
+        {
+            "alltime": {
+                "rates": {
+                    "memory_helped_rate": [0, 0, None, None, None, False],
+                    "endorsement_rate": [1, 1, NAN, -INF, INF, False],
+                    "silent_miss_rate": [5, 3, 0.5, None, 0.9, True],
+                }
+            }
+        },
+        {
+            "ws": 60,
+            "window": {"rates": _rates(base=(0, 0))},
+            "alltime": {"rates": _rates(base=(1, 200))},
+        },
+        {
+            "alltime": {
+                "n": {
+                    "events_in_window": 1,
+                    "total_events_scanned": 999,
+                    "retrieval_occurrences": 1,
+                    "applied_total": 1,
+                    "turns_audited": 1,
+                    "turns_no_signal": 1,
+                    "repeat_audits": 1,
+                }
+            }
+        },
+        {
+            "ws": 60,
+            "window": {"n": {"turns_no_signal": 2, "repeat_audits": -1}},
+            "alltime": {"n": {"events_in_window": I64_MAX, "applied_total": I64_MIN}},
+        },
+        {"shape": [1, 1, 1]},
+        {"shape": [2, 0, 1]},
+        {"shape": [-1, I64_MAX, I64_MIN]},
+        {"gen": "2026-11-25T12:00:00+00:00"},
+        {"gen": "2026-11-25T12:00:00.000001+00:00"},
+        {"gen": "2026-11-25T12:00:00.500000+05:30"},
+        {"gen": "2026-11-25T12:00:00-08:00"},
+        {"gen": "2026-11-25T12:00:00+05:30:15"},
+        {"gen": "2026-11-25T12:00:00"},
+        {"gen": "0001-01-01T00:00:00+00:00", "ws": 60},
+        {"version": ""},
+        {"version": "9.0.0rc1+a|b"},
+        {"alltime": {"by_model": [("claude", [("audited", 3)])]}},
+        {
+            "alltime": {
+                "by_model": [
+                    ("zeta", [("audited", 1), ("no_signal", 2), ("misses", 3)]),
+                    ("Zeta", [("misses", I64_MAX)]),
+                    ("_", []),
+                    ("a", [("audited", I64_MIN), ("other", 5)]),
+                    ("aa", [("no_signal", -1)]),
+                    ("", [("audited", 0)]),
+                ]
+            }
+        },
+        {
+            "alltime": {
+                "by_model": [
+                    ("a|b", [("audited", 1)]),
+                    ("*bold*", [("audited", 1)]),
+                    ("`code`", [("audited", 1)]),
+                    ("[x](y)", [("audited", 1)]),
+                    ("<b>&amp;", [("audited", 1)]),
+                    ("esc\x1b[0m", [("audited", 1)]),
+                    ("back\\slash", [("audited", 1)]),
+                    ("tab\tnew\nline", [("audited", 1)]),
+                ]
+            }
+        },
+        {"ws": 60, "window": {"by_model": [("w", [("audited", 1)])]}},
+        {"sweep": {"n": {"replayable_misses": 0}, "rows": _SWEEP_FULL[:2]}},
+        {"sweep": {"n": {"replayable_misses": 1}, "rows": _SWEEP_FULL[:1]}},
+        {"sweep": {"n": {"replayable_misses": 12}, "rows": _SWEEP_FULL}},
+        {"sweep": {"n": {"replayable_misses": 2, "skipped_legacy_event_count": 1}}},
+        {"sweep": {"n": {"replayable_misses": -1, "skipped_legacy_event_count": 3}}},
+        {
+            "sweep": {
+                "n": {"replayable_misses": I64_MAX, "skipped_legacy_event_count": -1}
+            }
+        },
+        {"sweep": {"n": {"skipped_legacy_event_count": 5}}},
+        {
+            "usage": {
+                "n": {"total_tool_calls": 1},
+                "rows": [("memory_search", 1, 1.0, True)],
+            }
+        },
+        {
+            "usage": {
+                "n": {"total_tool_calls": 0},
+                "rows": [
+                    ("memory_search", 0, None, True),
+                    ("memory_health", 0, None, False),
+                    ("a|b", -1, -0.0, True),
+                    ("tiny", 0, 0.00125, True),
+                    ("nan", 0, NAN, True),
+                ],
+            }
+        },
+        {"usage": {"n": {"total_tool_calls": 12}, "rows": _TOOLS14[:12]}},
+        {"usage": {"n": {"total_tool_calls": 2}, "rows": _TOOLS14}},
+        {
+            "usage": {
+                "n": {"total_tool_calls": I64_MIN},
+                "rows": [(t, c, s, False) for t, c, s, _ in _TOOLS14],
+            }
+        },
+        {
+            "usage": {"unmapped": [("x", 1)], "ws": 60, "n": {"events_in_window": 9}},
+        },
+        {"alltime": {"surfaces": ("surfaces", [])}},
+        {"ws": 604800, "alltime": {"surfaces": ("surfaces", [])}},
+        {
+            "ws": 604800,
+            "window": {"surfaces": ("window", [])},
+            "alltime": {"surfaces": ("surfaces", [])},
+        },
+        {
+            "window": {"surfaces": ("window", [])},
+            "alltime": {"surfaces": ("surfaces", [])},
+        },
+        {"ws": 604800, "window": {}, "alltime": {"surfaces": ("surfaces", [])}},
+        {"ws": 604800, "window": {"surfaces": ("window", [])}},
+        {"alltime": {"surfaces": {}}},
+        {
+            "ws": 60,
+            "window": {"surfaces": []},
+            "alltime": {"surfaces": ("surfaces", [])},
+        },
+        {
+            "ws": 60,
+            "window": {"surfaces": ("window", [(["note"], None)])},
+            "alltime": {"surfaces": ("surfaces", [(["note"], 1)])},
+        },
+        {
+            "ws": 2592000,
+            "shape": [12, 3456, 7],
+            "window": {**col, "by_model": [("claude", [("audited", 2)])]},
+            "alltime": {
+                "rates": _rates("memory_helped_rate", base=(40, 90)),
+                "n": {"events_in_window": 3456, "retrieval_occurrences": 90},
+                "by_model": [("claude", [("audited", 9), ("misses", 1)])],
+                "surfaces": ("surfaces", []),
+            },
+            "sweep": {
+                "n": {"replayable_misses": 12, "skipped_legacy_event_count": 2},
+                "rows": _SWEEP_FULL[:3],
+            },
+            "usage": {"n": {"total_tool_calls": 2}, "rows": _TOOLS14},
+        },
+    ]
+    return specs
+
+
+_UNMAPPED_TIED = [("zeta", 2), ("alpha", 2), ("mid", 5), ("b", 1), ("Alpha", 2)]
+
+
+def _usage_specs() -> list[dict[str, Any]]:
+    shares = [None, 0.0, -0.0, 0.5, 1.0, 1.5, -0.5, 0.04, 0.05, 0.15, NAN, INF, 1e-9]
+    return [
+        {},
+        {"ws": 604800},
+        {"ws": 90, "n": {"events_in_window": 7, "total_tool_calls": 3}},
+        {"ws": -60, "n": {"events_in_window": I64_MIN, "total_tool_calls": I64_MAX}},
+        {"ws": 0, "n": {"total_events_scanned": 999}},
+        {"rows": [("memory_search", 3, s, True) for s in shares]},
+        {"rows": [("memory_health", 0, None, False), ("memory_x", 0, 0.5, False)]},
+        {
+            "rows": [
+                ("a_tool_name_of_exactly_thirty", 1, 0.5, True),
+                ("a tool name well past thirty code points", 1, 0.5, True),
+                ("esc\x1b", -5, None, True),
+                ("", I64_MIN, 0.25, True),
+                ("big", I64_MAX, 0.75, True),
+            ]
+        },
+        {"rows": _TOOLS14},
+        {"unmapped": _UNMAPPED_TIED},
+        {
+            "unmapped": [
+                ("a_kind_of_exactly_thirty_cps_", 1),
+                ("a kind well past thirty code points long", 1),
+                ("esc\x1b[31m", 3),
+                ("", 0),
+                ("neg", -2),
+                ("max", I64_MAX),
+                ("min", I64_MIN),
+            ]
+        },
+        {
+            "ws": 3600,
+            "n": {"events_in_window": 40, "total_tool_calls": 14},
+            "rows": _TOOLS14[:4],
+            "unmapped": _UNMAPPED_TIED,
+        },
+    ]
+
+
+DOC_DATES = [
+    GENERATED_AT,
+    "2026-11-25T12:00:00+00:00",
+    "2026-11-25T12:00:00.000010-03:30",
+    "2026-11-25T12:00:00",
+]
+VERSIONS = ["9.0.0", "", "9.1.0.dev3"]
+SWEEP_POOL = [r for r in _SWEEP_FULL if r[0] != "big"]
+SHARE_POOL: list[float | None] = [None, 0.0, 0.5, 1.0, 0.125, NAN, -0.0]
+KIND_POOL = ["k_a", "k_b", "K", "_", "zz", "a", "esc\x1b"]
+NOTE_FIELDS = [
+    "events_in_window",
+    "retrieval_occurrences",
+    "applied_total",
+    "turns_audited",
+    "turns_no_signal",
+    "repeat_audits",
+]
+
+
+def _draw_column(d: _Draw) -> EvalReport:
+    report = _empty()
+    for name in NOTE_FIELDS:
+        setattr(report, name, _draw_count(d))
+    for name in ("memory_helped_rate", "endorsement_rate", "silent_miss_rate"):
+        if d.pick(4) != 0:
+            setattr(report, name, RateCI.from_counts(d.pick(12), d.pick(12)))
+    start = d.pick(len(MODELS))
+    by_model: dict[str, dict[str, int]] = {}
+    for i in range(d.pick(4)):
+        counts = {}
+        for key in COUNT_KEYS:
+            if d.pick(3) != 0:
+                counts[key] = _draw_count(d)
+        by_model[MODELS[(start + i) % len(MODELS)]] = counts
+    report.by_model = by_model
+    s = d.pick(8)
+    if s == 0:
+        report.surfaces = copy.deepcopy(SURFACES)
+    elif s == 1:
+        report.surfaces = copy.deepcopy(WINDOW)
+    return report
+
+
+def draw_doc(d: _Draw) -> ReportDocument:
+    """One document of the sweep; the native test draws it by the same
+    steps."""
+    gen = datetime.fromisoformat(DOC_DATES[d.pick(len(DOC_DATES))])
+    ws = None if d.pick(3) == 0 else SECONDS[d.pick(len(SECONDS))]
+    alltime = _draw_column(d)
+    window = alltime if d.pick(2) == 0 else _draw_column(d)
+    version = VERSIONS[d.pick(len(VERSIONS))]
+    shape = [_draw_count(d), _draw_count(d), _draw_count(d)]
+    sweep_rows = []
+    for _ in range(d.pick(5)):
+        rule, desc, _, _, _ = SWEEP_POOL[d.pick(len(SWEEP_POOL))]
+        pct = SHARE_POOL[d.pick(len(SHARE_POOL))]
+        sweep_rows.append(
+            ThresholdSweepRow(rule, desc, _draw_count(d), _draw_count(d), pct)
+        )
+    sweep = _sweep_report({})
+    sweep.replayable_misses = 0 if d.pick(3) == 0 else _draw_count(d)
+    sweep.skipped_legacy_event_count = 0 if d.pick(2) == 0 else _draw_count(d)
+    sweep.rows = sweep_rows
+    usage, _ = _usage({})
+    usage.window_seconds = None if d.pick(2) == 0 else SECONDS[d.pick(len(SECONDS))]
+    usage.events_in_window = _draw_count(d)
+    usage.total_tool_calls = _draw_count(d)
+    usage.rows = [
+        ToolUsageRow(
+            f"memory_t{i:02d}",
+            _draw_count(d),
+            SHARE_POOL[d.pick(len(SHARE_POOL))],
+            d.pick(4) != 0,
+        )
+        for i in range(d.pick(15))
+    ]
+    start = d.pick(len(KIND_POOL))
+    usage.unmapped_event_kinds = {
+        KIND_POOL[(start + i) % len(KIND_POOL)]: d.pick(3) for i in range(d.pick(5))
+    }
+    return ReportDocument(
+        generated_at=gen,
+        window_seconds=ws,
+        version=version,
+        active_memory_count=shape[0],
+        total_events=shape[1],
+        distinct_session_count=shape[2],
+        window_eval=window,
+        alltime_eval=alltime,
+        sweep=sweep,
+        tool_usage=usage,
+    )
+
+
+def report_digest() -> str:
+    """Each drawn document's markdown (or ``!`` and the class of what the
+    reference raises), U+001E, its tool usage text, U+001E, in turn."""
+    d = _Draw(REPORT_SEED)
+    digest = hashlib.sha256()
+    for _ in range(REPORT_COUNT):
+        document = draw_doc(d)
+        try:
+            answer = er.render_report_markdown(document)
+        except Exception as exc:  # noqa: BLE001 - the class is the answer
+            answer = "!" + type(exc).__name__
+        answer += "\x1e" + er.render_tool_usage_text(document.tool_usage) + "\x1e"
+        digest.update(answer.encode("utf-8"))
+    return digest.hexdigest()
+
+
+def generate_report() -> dict[str, bytes]:
+    """Unit eval_render-3b: `render_report_markdown` with its sections
+    over document specs, and `render_tool_usage_text`.
+
+    The header holds the base surfaces dicts (``window``, ``surfaces``),
+    the default ``version`` and the default document's markdown split at
+    ``\n`` (``report_lines``). A ``report`` row holds ``in``, a document
+    spec (`doc`), and ``ops``, the markdown's lines as one edit of
+    ``report_lines``, or ``x``, the class of what the reference raises; a
+    ``usage`` row holds ``in``, a usage spec (`_usage`), and ``r``, the
+    whole text. A line holding two backslashes in a row is written as its
+    code points. The last row draws ``count`` documents by `draw_doc`
+    from ``seed`` and pins the SHA-256 of their answers in turn
+    (`report_digest`). The file is not gated: its texts are ASCII but for
+    the renderer's own characters, which every Unicode release calls
+    printable, and floats format from the exact binary value."""
+    rows = [
+        *[_doc_row(s) for s in _report_specs()],
+        *[_usage_row(s) for s in _usage_specs()],
+    ]
+    header = {
+        "fixture": "eval_render_report",
+        "count": len(rows),
+        "generated_at": GENERATED_AT,
+        "version": REPORT_VERSION,
+        "window": pv(WINDOW),
+        "surfaces": pv(SURFACES),
+        "report_lines": [_line(x) for x in _report_base()],
+    }
+    sweep = {
+        "k": "sweep",
+        "seed": REPORT_SEED,
+        "count": REPORT_COUNT,
+        "sha256": report_digest(),
+    }
+    return {"eval_render_report.jsonl": jsonl([header, *rows, sweep])}

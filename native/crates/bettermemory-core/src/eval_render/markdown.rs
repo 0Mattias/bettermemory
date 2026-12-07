@@ -3,7 +3,13 @@
 //! surfaces section with its rule split (`_MD_CELL_SPECIALS`,
 //! `_md_escape_cell`, `_md_rate_cell`, `_count_phrase`,
 //! `_md_denominator_note`, `_surface_markdown_lines`,
-//! `_rule_split_markdown_lines`), lines 654-918 of the reference.
+//! `_rule_split_markdown_lines`), lines 654-918 of the reference; and unit
+//! eval_render-3b: the report's own sections and the whole document
+//! (`_md_header_lines`, `_md_rate_lines`, `_md_reading_guide_lines`,
+//! `_md_per_model_lines`, `_md_sweep_lines`, `_md_tool_usage_lines`,
+//! `render_report_markdown`), lines 921-1199, over a `ReportDocument`
+//! whose `window()` is the window column whether or not it is the
+//! all-time report.
 //!
 //! The surfaces dicts are read as the parent module reads them:
 //! subscription (KeyError, TypeError), `.get` on a dict only
@@ -15,9 +21,10 @@
 use std::collections::HashMap;
 
 use super::{as_str, fixed2, rate_fields, rate_from_dict, sub, Answer, Line, RateFields};
-use super::{RenderError, SURFACE_RATES};
-use crate::eval::EvalReport;
+use super::{humanize_seconds, RenderError, SURFACE_RATES};
+use crate::eval::{EvalReport, ReportDocument, V1};
 use crate::eval_model::RateCI;
+use crate::float_repr::format_fixed;
 use crate::location_witness::py_eq;
 use crate::printable::printable;
 use crate::pyvalue::{integer, PyStr, PyValue};
@@ -476,4 +483,316 @@ pub fn rule_split_markdown_lines(
     )));
     lines.push(Vec::new());
     Ok(lines)
+}
+
+// ---------------------------------------------------------------------------
+// unit eval_render-3b: the report's own sections and the whole document
+// ---------------------------------------------------------------------------
+
+/// The rate trio's names, in the order every table writes them.
+const RATE_NAMES: [&str; 3] = ["memory_helped_rate", "endorsement_rate", "silent_miss_rate"];
+
+const MD_TORN_NOTE: &str = "> Note: a numerator exceeded its denominator (rate clamped to 1.0). \
+Usually a windowing artifact under a `--since` window — a use event lands in-window while its \
+retrieval aged out — or, less often, a log read mid-rotation.";
+
+/// A report's three rates, in [`RATE_NAMES`] order.
+fn trio(report: &EvalReport) -> [&RateCI; 3] {
+    [
+        &report.memory_helped_rate,
+        &report.endorsement_rate,
+        &report.silent_miss_rate,
+    ]
+}
+
+/// `singular if n == 1 else plural` of a typed int.
+fn noun<'a>(n: i64, singular: &'a str, plural: &'a str) -> &'a str {
+    if n == 1 {
+        singular
+    } else {
+        plural
+    }
+}
+
+/// `{x * 100:.1f}%`: one place is within every precision `format` takes.
+fn percent(x: f64) -> String {
+    format!("{}%", format_fixed(x * 100.0, 1).unwrap_or_default())
+}
+
+/// `_md_header_lines(doc, single_window, window_label)`: the title, the
+/// generation line (`generated_at.isoformat()`, then `all time` alone or
+/// the label against all time) and the store shape, each noun singular
+/// for a count of exactly one.
+pub fn md_header_lines(
+    doc: &ReportDocument,
+    single_window: bool,
+    window_label: &[u32],
+) -> Vec<PyStr> {
+    let generated = format!("Generated {} · window: ", doc.generated_at.isoformat());
+    let window = if single_window {
+        Line::new(&generated).t("all time").0
+    } else {
+        Line::new(&generated).p(window_label).t(" vs all time").0
+    };
+    let (active, events, sessions) = (
+        doc.active_memory_count,
+        doc.total_events,
+        doc.distinct_session_count,
+    );
+    let shape = format!(
+        "Store shape: **{active}** {} · **{events}** {} · **{sessions}** {}. Counts only — \
+         memory bodies, queries, scopes, paths, and session ids never appear in this report.",
+        noun(active, "active memory", "active memories"),
+        noun(events, "logged event", "logged events"),
+        noun(sessions, "distinct session", "distinct sessions"),
+    );
+    vec![
+        cps("# bettermemory eval report"),
+        Vec::new(),
+        window,
+        Vec::new(),
+        cps(&shape),
+        Vec::new(),
+    ]
+}
+
+/// `_md_rate_lines(doc, single_window, window_label)`: the trio of the
+/// all-time column alone in bold, or the window's in bold beside the
+/// all-time one; the note of each column shown; the torn note when any
+/// of the six rates, the window's read even for one column, is torn.
+pub fn md_rate_lines(
+    doc: &ReportDocument,
+    single_window: bool,
+    window_label: &[u32],
+) -> Vec<PyStr> {
+    let (window, alltime) = (doc.window(), &doc.alltime_eval);
+    let mut lines = vec![cps("## Rates"), Vec::new()];
+    if single_window {
+        lines.push(cps("| rate | all time |"));
+        lines.push(cps("|---|---|"));
+        for (name, rate) in RATE_NAMES.iter().zip(trio(alltime)) {
+            let row = Line::new(&format!("| `{name}` | ")).p(&md_rate_cell(rate, true));
+            lines.push(row.t(" |").0);
+        }
+    } else {
+        lines.push(Line::new("| rate | ").p(window_label).t(" | all time |").0);
+        lines.push(cps("|---|---|---|"));
+        for ((name, part), whole) in RATE_NAMES.iter().zip(trio(window)).zip(trio(alltime)) {
+            let row = Line::new(&format!("| `{name}` | "))
+                .p(&md_rate_cell(part, true))
+                .t(" | ")
+                .p(&md_rate_cell(whole, false));
+            lines.push(row.t(" |").0);
+        }
+    }
+    lines.push(Vec::new());
+    lines.push(cps("Wilson 95% confidence intervals in brackets."));
+    lines.push(Vec::new());
+    if !single_window {
+        lines.push(md_denominator_note(window_label, window));
+    }
+    lines.push(md_denominator_note(&cps("all time"), alltime));
+    if trio(window)
+        .iter()
+        .chain(&trio(alltime))
+        .any(|r| r.torn_read)
+    {
+        lines.push(Vec::new());
+        lines.push(cps(MD_TORN_NOTE));
+    }
+    lines.push(Vec::new());
+    lines
+}
+
+/// `_md_reading_guide_lines(single_window)`: the window-trend bullet only
+/// for two columns.
+pub fn md_reading_guide_lines(single_window: bool) -> Vec<PyStr> {
+    let mut lines = vec![
+        cps("## Reading these numbers honestly"),
+        Vec::new(),
+        cps(
+            "- `memory_helped_rate` is a deliberate floor: the numerator counts only explicit, \
+             claim-excerpt-backed endorsements, while the denominator counts every retrieval \
+             occurrence. Retrievals that quietly helped don't count.",
+        ),
+    ];
+    if !single_window {
+        lines.push(cps(
+            "- The window column vs the all-time column is the story: the attestation tooling \
+             matures over a store's history, so early events couldn't carry signals that now \
+             exist. Read the trend, not either column alone.",
+        ));
+    }
+    lines.push(cps(
+        "- A low or zero `silent_miss_rate` is a claim about the loosest evaluable rule \
+         (`v1_top1_high`), not about misses in general — strictly looser rules can't be \
+         replayed from the log alone. The threshold-sweep table below replays the flagged \
+         misses against stricter rules.",
+    ));
+    lines.push(cps(
+        "- n=1: this measures one deployment's store, workload, and retrieval discipline. \
+         Treat it as telemetry, not a benchmark.",
+    ));
+    lines.push(Vec::new());
+    lines
+}
+
+/// `_md_per_model_lines(doc)`: the all-time `by_model` in `sorted` order
+/// (code point order), each name through `md_escape_cell`, each count
+/// `counts.get(key, 0)`; or the no-telemetry sentence.
+pub fn md_per_model_lines(doc: &ReportDocument) -> Vec<PyStr> {
+    let mut lines = vec![cps("## Per-model audit telemetry (all time)"), Vec::new()];
+    let by_model = &doc.alltime_eval.by_model;
+    if by_model.is_empty() {
+        lines.push(cps(
+            "No per-model telemetry in the log yet (the `client_model` stamp arrived with \
+             3.14 events).",
+        ));
+    } else {
+        lines.push(cps("| model | audited | no_signal | misses |"));
+        lines.push(cps("|---|---|---|---|"));
+        let mut models: Vec<&(PyStr, Vec<(PyStr, i64)>)> = by_model.iter().collect();
+        models.sort_by(|a, b| a.0.cmp(&b.0));
+        for (model, counts) in models {
+            let get = |key: &str| {
+                let key = cps(key);
+                counts
+                    .iter()
+                    .rev()
+                    .find(|(k, _)| *k == key)
+                    .map_or(0, |(_, n)| *n)
+            };
+            let cells = format!(
+                " | {} | {} | {} |",
+                get("audited"),
+                get("no_signal"),
+                get("misses")
+            );
+            lines.push(Line::new("| ").p(&md_escape_cell(model)).t(&cells).0);
+        }
+    }
+    lines.push(Vec::new());
+    lines
+}
+
+/// `_md_sweep_lines(doc)`: the paragraph for no replayable misses, else
+/// each row with `{:+d}` (the em dash for `v1_top1_high`) and `.1f` of
+/// the percentage (the em dash for None), the count line, and the
+/// skipped-legacy line only for a non-zero count.
+pub fn md_sweep_lines(doc: &ReportDocument) -> Vec<PyStr> {
+    let sweep = &doc.sweep;
+    let mut lines = vec![
+        cps("## Threshold sweep (counterfactual, all time)"),
+        Vec::new(),
+    ];
+    if sweep.replayable_misses == 0 {
+        lines.push(cps(
+            "No replayable misses in the log — the counterfactual needs `search_miss` events \
+             carrying `top_hits` (2.6.4+).",
+        ));
+    } else {
+        lines.push(cps("| rule | would flag | Δ v1 | % of v1 |"));
+        lines.push(cps("|---|---|---|---|"));
+        let v1 = cps(V1);
+        for row in &sweep.rows {
+            let delta = if row.rule != v1 {
+                format!("{:+}", row.delta_from_v1)
+            } else {
+                "—".to_owned()
+            };
+            let pct = row.delta_pct.map_or_else(|| "—".to_owned(), percent);
+            let cells = format!("` | {} | {delta} | {pct} |", row.would_flag);
+            lines.push(Line::new("| `").p(&row.rule).t(&cells).0);
+        }
+        lines.push(Vec::new());
+        lines.push(
+            Line(phrase(
+                sweep.replayable_misses,
+                "replayable miss",
+                "replayable misses",
+            ))
+            .t(
+                ". Stricter rules replay over misses v1 already flagged, so this table answers \
+                 \"is v1 over-firing?\" — not \"what does v1 miss?\".",
+            )
+            .0,
+        );
+        if sweep.skipped_legacy_event_count != 0 {
+            let skipped = phrase(
+                sweep.skipped_legacy_event_count,
+                "legacy event",
+                "legacy events",
+            );
+            let line = Line::new("Skipped ").p(&skipped);
+            lines.push(line.t(" carrying no replayable relevance label.").0);
+        }
+    }
+    lines.push(Vec::new());
+    lines
+}
+
+/// `_md_tool_usage_lines(doc)`: the first ten rows and every later row
+/// without telemetry, such a row `(no telemetry)` with em dashes, a share
+/// `.1f` or the em dash; then the total over `len(rows)` known tools.
+pub fn md_tool_usage_lines(doc: &ReportDocument) -> Vec<PyStr> {
+    let usage = &doc.tool_usage;
+    let mut lines = vec![
+        cps("## Tool usage (top 10, all time)"),
+        Vec::new(),
+        cps("| tool | calls | share |"),
+        cps("|---|---|---|"),
+    ];
+    let later = usage.rows.iter().skip(10).filter(|r| !r.has_telemetry);
+    for row in usage.rows.iter().take(10).chain(later) {
+        let line = Line::new("| `").p(&row.tool);
+        if !row.has_telemetry {
+            lines.push(line.t("` (no telemetry) | — | — |").0);
+            continue;
+        }
+        let share = row.share.map_or_else(|| "—".to_owned(), percent);
+        lines.push(line.t(&format!("` | {} | {share} |", row.count)).0);
+    }
+    lines.push(Vec::new());
+    let total = phrase(usage.total_tool_calls, "tool call", "tool calls");
+    let known = format!(" total across {} known tools.", usage.rows.len());
+    lines.push(Line(total).t(&known).0);
+    lines.push(Vec::new());
+    lines
+}
+
+/// `render_report_markdown(doc)`: one column when `window_seconds` is
+/// None, labelled `last {humanized}` otherwise; the sections in the
+/// reference's order, the recall surfaces over the window's and the
+/// all-time `surfaces` (whose dicts may raise), the footer naming
+/// `version`; joined by newlines with a final one, never through
+/// `printable`.
+pub fn render_report_markdown(doc: &ReportDocument) -> Result<PyStr, RenderError> {
+    let single_window = doc.window_seconds.is_none();
+    let label = match doc.window_seconds {
+        None => cps("all time"),
+        Some(seconds) => cps(&format!("last {}", humanize_seconds(seconds))),
+    };
+    let mut lines = md_header_lines(doc, single_window, &label);
+    lines.extend(md_rate_lines(doc, single_window, &label));
+    lines.extend(md_reading_guide_lines(single_window));
+    lines.extend(md_per_model_lines(doc));
+    lines.extend(surface_markdown_lines(
+        doc.window().surfaces.as_ref(),
+        doc.alltime_eval.surfaces.as_ref(),
+        &label,
+        single_window,
+    )?);
+    lines.extend(md_sweep_lines(doc));
+    lines.extend(md_tool_usage_lines(doc));
+    lines.push(cps("---"));
+    lines.push(Vec::new());
+    lines.push(
+        Line::new("Generated by `bettermemory eval --report` v")
+            .p(&doc.version)
+            .t(" (metric definitions: docs/eval.md).")
+            .0,
+    );
+    let mut out = super::join_texts("\n", &lines);
+    out.push(u32::from(b'\n'));
+    Ok(out)
 }

@@ -18,17 +18,22 @@
 //!
 //! Unit eval_render-3a adds `render_threshold_sweep_text` (lines 387-441)
 //! here and the markdown report's cells and recall surfaces sections
-//! (lines 654-918) in [`markdown`].
+//! (lines 654-918) in [`markdown`]. Unit eval_render-3b adds
+//! `render_tool_usage_text` (lines 599-652) here and the report's own
+//! sections with `render_report_markdown` (lines 921-1199) in
+//! [`markdown`].
 
 mod markdown;
 
 pub use markdown::{
-    count_phrase, md_denominator_note, md_escape_cell, md_rate_cell, md_rate_cell_fields, py_add,
-    rule_split_markdown_lines, surface_markdown_lines, MD_CELL_SPECIALS,
+    count_phrase, md_denominator_note, md_escape_cell, md_header_lines, md_per_model_lines,
+    md_rate_cell, md_rate_cell_fields, md_rate_lines, md_reading_guide_lines, md_sweep_lines,
+    md_tool_usage_lines, py_add, render_report_markdown, rule_split_markdown_lines,
+    surface_markdown_lines, MD_CELL_SPECIALS,
 };
 
 use crate::eval::EvalReport;
-use crate::eval::{ThresholdSweepReport, V1};
+use crate::eval::{ThresholdSweepReport, ToolUsageReport, V1};
 use crate::eval_model::{RateCI, EARLIER_RULES};
 use crate::events::truthy;
 use crate::float_repr::{format_fixed, format_general};
@@ -463,6 +468,64 @@ pub fn render_threshold_sweep_text(report: &ThresholdSweepReport) -> PyStr {
         "already flagged. Strictly looser rules replay over the",
     ));
     lines.push(cps("turn_audited stream instead — see --widening-preview."));
+    text(&lines)
+}
+
+const UNMAPPED_NOTE: &str = "Unmapped event kinds (recorder emitted something the tool-usage \
+map didn't know about — likely a new tool that needs to be added to _TOOL_EVENT_KIND_TO_TOOL, or \
+a new side-effect kind that should be added to the side_effect_kinds set):";
+
+/// `render_tool_usage_text(report)`. The header always reads `last`, so
+/// an all-time rollup is `— last all time`; counts are `:>5d` and
+/// `:>7d`, a tool pads to 30 code points; a row without telemetry reads
+/// `(no telemetry)`, any other its share `{share * 100:5.1f}%` or the em
+/// dash and `_bar(share or 0.0)`; the unmapped kinds sorted by `(-count,
+/// kind)`, each `printable(kind)` padded to 30; all through `_text`.
+pub fn render_tool_usage_text(report: &ToolUsageReport) -> PyStr {
+    let window = match report.window_seconds {
+        None => "all time".to_owned(),
+        Some(seconds) => humanize_seconds(seconds),
+    };
+    let mut lines = vec![
+        cps(&format!("bettermemory eval --tool-usage — last {window}")),
+        cps(&"─".repeat(60)),
+        cps(&format!(
+            "Events scanned     {:>5}",
+            report.events_in_window
+        )),
+        cps(&format!(
+            "Tool calls         {:>5}",
+            report.total_tool_calls
+        )),
+        Vec::new(),
+        cps(&format!("{:<32} {:>7}  share", "tool", "count")),
+    ];
+    for row in &report.rows {
+        let line = Line::new("  ")
+            .p(&ljust(&row.tool, 30))
+            .t(&format!(" {:>7}  ", row.count));
+        if !row.has_telemetry {
+            lines.push(line.t("—  (no telemetry)").0);
+            continue;
+        }
+        let share = match row.share {
+            None => "—".to_owned(),
+            Some(s) => format!("{:>5}%", format_fixed(s * 100.0, 1).unwrap_or_default()),
+        };
+        // `row.share or 0.0`: a 0.0 share is falsy and reads 0.0 again.
+        let bar = bar(row.share.unwrap_or(0.0));
+        lines.push(line.t(&share).t("  ").p(&bar).0);
+    }
+    if !report.unmapped_event_kinds.is_empty() {
+        lines.push(Vec::new());
+        lines.push(cps(UNMAPPED_NOTE));
+        let mut kinds: Vec<&(PyStr, i64)> = report.unmapped_event_kinds.iter().collect();
+        kinds.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        for (kind, count) in kinds {
+            let line = Line::new("  ").p(&ljust(&printable(kind), 30));
+            lines.push(line.t(&format!(" {count:>7}")).0);
+        }
+    }
     text(&lines)
 }
 

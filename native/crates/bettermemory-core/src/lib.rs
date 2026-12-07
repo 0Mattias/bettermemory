@@ -67,6 +67,8 @@
 //!   `render_threshold_sweep_text`, and (`eval_render::markdown`) the
 //!   markdown report's cell escape, rate cell, counted phrases,
 //!   denominator note and recall surfaces section with its rule split;
+//!   and unit eval_render-3b: `render_tool_usage_text`, and the markdown
+//!   report's own sections with `render_report_markdown`;
 //! - [`eval_rates`]: `eval_rates.py` whole, the steps of
 //!   `eval.compute_eval`: the one walk of the event log with its search
 //!   and use counts, the audit telemetry resolved against the

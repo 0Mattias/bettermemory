@@ -445,6 +445,11 @@ fn every_row(test: &str, name: &str, trailer: usize) {
         lines[0]["count"].as_u64().expect("count") as usize,
         rows.len()
     );
+    // Unit eval_render-3b's rows are checked by golden_eval_render_report.
+    let rows: Vec<&Value> = rows
+        .iter()
+        .filter(|r| !matches!(r["k"].as_str(), Some("report_md" | "usage_text")))
+        .collect();
     let full = common::jsonl(NAME);
     let header = &full[0];
     let mut ledger = Ledger::new(test, name);
