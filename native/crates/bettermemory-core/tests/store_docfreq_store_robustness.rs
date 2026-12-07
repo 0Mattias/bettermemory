@@ -91,11 +91,23 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 fn scratch_file() -> PathBuf {
     let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("docfreq_store");
     std::fs::create_dir_all(&base).expect("base");
-    base.join(format!(
+    let file = base.join(format!(
         "s{}-{}.sqlite",
         std::process::id(),
         COUNTER.fetch_add(1, Ordering::Relaxed)
-    ))
+    ));
+    // Windows reuses process ids, and a file a crashed or earlier run left
+    // under the same name would already hold the schema: start from none.
+    remove_store(&file);
+    file
+}
+
+fn remove_store(file: &Path) {
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let mut name = file.as_os_str().to_owned();
+        name.push(suffix);
+        let _ = std::fs::remove_file(PathBuf::from(name));
+    }
 }
 
 #[test]
@@ -160,7 +172,10 @@ fn eight_threads_share_one_memo_over_one_file() {
         }
     }
     assert_eq!(memo.keys().len(), 1);
-    let _ = std::fs::remove_file(&file);
+    // Windows refuses to delete a file a connection still holds open.
+    drop(src);
+    drop(conn);
+    remove_store(&file);
 }
 
 #[test]
