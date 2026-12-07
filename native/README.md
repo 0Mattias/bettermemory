@@ -165,6 +165,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `membership_resolve::tally` | `_tally`, `_at_the_path`, `_strength`, `_unordered`; ordered and fallible reads on the membership model | `membership_tally.jsonl` |
 | `membership` | unit membership-1 of `membership.py`: `_PATH_LIVENESS`, `__init__`, `reads_here`, `open`, `_call`, `_stamp`, `_put`, `_delete`, `_event`, `_all_projects`, `project`, `projects`, `canonical`, `_canon`, `named`, `chain_of`, `_members`, `_members_index`, `_witnessed`, `_checkouts_by_project`, `_name`, `_put_project`, `_mint_project`, `_witness_query`, `_witness_rows`, `witness_commits`, `_has_witness`, `_has_witnesses`, `file_binding`, `_file_binding`, `_checkouts`, `checkout`, `checkouts`, `_checkouts_of`, `_put_checkout`; the store trait `MembershipStore`; unit membership-2: `add_witness`, `_add_witness`, `_remotes_of`, `_add_remotes`, `_bind_file`, `_file_flag`, `_lift_boundary`, `_make_boundary`, `_refresh_object`, `_put_view`, `_register`; unit membership-3: `view_state`, `live_view`, `_live_state`, `liveness_held`, `_continuity`, `_confirms`, `_by_common`, `_by_pointer`, `_holds`, `_held`, `_rewritten`, `_most_specific`, `_specific`, `_independent`; unit membership-2b: `record_machine`, `machines`, `_open_proposals`, `proposal`, `_put_proposal`, `_open_proposal`, `_close`, `open_proposal`, `restate_proposal`; unit mqueries of `membership_queries.py` in `queries`: `home`, `homes`, `_home_from`, `admit_recall`, `restated`, `_written_afresh`, `_restatement`, `filed_elsewhere`, the trait `ScopeReader`; unit membership-4a: `_touch_view`, `_checkout_name`, `_give_token`, `token_written`, `_foreign`; unit mlegacy in `legacy`: `pending`, `settle_legacy_questions`, `below_root`, `_declared_below`, `_record_counts`, `_records_by_project`, and `first_output` of `membership_queries.py`; rung 2 of `membership_resolve.py` in `rung`: `_token_now`, `_token_read`, `_by_object`, `_rung_two`; the ladder's plan and leaves of `membership_resolve.py` in `ladder`: `_liveness_plan`, `prefetch_liveness`, `_enclosing`, `_filed_tenant`, `_folder_became_repository`, `Location.enclosing_files`; unit membership-4 in `why`: `why`, `_decides` | `membership_core.jsonl`, `membership_core_unicode.jsonl`, `membership_writes.jsonl`, `membership_views.jsonl`, `membership_proposals.jsonl`, `membership_queries.jsonl`, `membership_touch.jsonl`, `membership_legacy.jsonl`, `membership_rung.jsonl`, `membership_ladder.jsonl`, `membership_why.jsonl` |
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
+| `membership_declare` | unit mdecl1 of `membership_declare.py`: `_merge`, `_merging_projects` and `Membership.merge` of `membership.py`, `_absorb`, `_unmerge`; in `membership_declare::moves`: `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_split`, `parts_in`, `_reparent_parts`, `_move_record` | `membership_declare_moves.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
 | `printable`, `membership_lines` | `_printable.printable`, `quoted`; `membership_lines`' `folder_said`, `run_in`, `_named`, `_answer`, L1 to L10, `line_unresolved`, `line_restated` with `REASON_SAID`, and the lines without a number (the whole module); a question's row as `_proposal_from` and `_restatement` read it for the restated line | `membership_lines.jsonl`, `membership_lines_python.jsonl`, `membership_lines_unicode.jsonl` |
 | `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report`; unit 2b (`probe`): `_Run.prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root`; unit 3a (`roots`): `_Run._gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl`, `membership_migrate_roots.jsonl`, `membership_migrate_probe.jsonl` |
@@ -12855,7 +12856,7 @@ further `impl<S: MembershipStore> Membership<S>` blocks over the
 | `_call`, `_stamp`, `_put`, `_delete`, `_event` | 338-369 | the store (a seam), the clock | built (membership-1) |
 | `record_machine`, `machines` | 370-424 | the store | built (membership-2b) |
 | `_all_projects`, `project`, `projects`, `canonical`, `_canon`, `named`, `chain_of`, `_members`, `_members_index`, `_witnessed`, `_checkouts_by_project`, `_name`, `_put_project`, `_mint_project` | 425-578 | the store | built (membership-1) |
-| `merge` (binds `membership_declare._merge`) | 579-588 | the store | membership-2 |
+| `merge` (binds `membership_declare._merge`) | 579-588 | the store | built (mdecl1) in `membership_declare` |
 | `_witness_query`, `_witness_rows`, `witness_commits`, `_has_witness`, `_has_witnesses` | 589-636 | the store | built (membership-1) |
 | `add_witness`, `_add_witness`, `_remotes_of`, `_add_remotes` | 637-720 | the store, the history reader | built (membership-2) |
 | `file_binding`, `_file_binding` | 721-730 | the store | built (membership-1) |
@@ -13822,6 +13823,145 @@ backslash paths). Tests: `golden_declare`, `declare_kills`,
 `cli/memory_move_cmd.py`, `handlers/questions.py`), which supply
 `process_machine`, the config's policy and the real `remint` (lane
 ctremint).
+
+## The declarations of the membership model (`membership_declare.py`)
+
+`membership_declare.py` (1,005 lines) holds the declarations of design
+8.8 and the B6 writes, each a function the reference binds on
+`Membership` by name; here each is a method in `impl Membership<S>`
+blocks of the module `membership_declare`, over the model's `pub(crate)`
+state. Nothing in it reads the machine itself: the store, the log, the
+clock and the token writer are the model's seams.
+
+| function | lines | needs | status |
+| --- | --- | --- | --- |
+| `_merge`, `_merging_projects` | 73-120 | the store | built (mdecl1) |
+| `declare`, `_declared`, `_settle_part_questions`, `_join_question`, `_question_of` | 121-251 | the store, the log | mdecl4 |
+| `_declare`, `_declare_below_root`, `_declare_subproject`, `_answer_join`, `_answer_new` | 252-516 | the store, the log, the token writer | mdecl3 |
+| `_rehome_checkout`, `_move_checkout`, `_join_checkout` | 517-552 | the store, the log | built (mdecl1) |
+| `_absorb`, `_unmerge` | 554-590 | the store | built (mdecl1) |
+| `_split` | 592-606 | the store, the log, the token writer | built (mdecl1) |
+| `parts_in`, `_reparent_parts` | 608-663 | the store, the log | built (mdecl1) |
+| `_move_record` | 665-676 | the store | built (mdecl1) |
+| `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of` | 680-793 | the store | mdecl2 |
+| `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import` | 794-1005 | the store, the log | mdecl2 |
+
+The cut, leaves first: mdecl1 (73-120 and 517-679, with `merge` of
+`membership.py` 579-585), mdecl2 (680-1005), mdecl3 (252-516), mdecl4
+(121-251).
+
+### Unit mdecl1 (mdeclmoves)
+
+`src/membership_declare/mod.rs` holds `merge`, `merge_in` (`_merge`),
+`merging_projects`, `absorb` and `unmerge`; `src/membership_declare/moves.rs`
+holds `rehome_checkout`, `reparent_parts` and `move_record` over
+`MembershipStore`, and `parts_in`, `move_checkout`, `join_checkout` and
+`split` over `MembershipLog`, the trait of `membership::shared_heal`,
+since they read the log.
+
+Outputs and their tiers. Every project row (`merged_into`, `provisional`,
+`tenant`, `parent`, and the rows `mint_project` writes), every checkout
+row of a rehome, every home row with its extended rule, and the log rows
+`project_merged`, `project_absorbed`, `project_unmerged`,
+`project_reparented` (with those of `mint_project`, `make_boundary` and
+`give_token`) are T1, written through the model's existing writers
+(`put_project`, `put_checkout`, `put`, `event`). The token file
+`give_token` writes after a split is T1 through the `TokenWriter` seam.
+The answers (a project id, the parts list) and the raised classes are T3.
+
+- `merge` is `call` around `merge_in`; `merge_in` is what the later
+  units call inside their own call. `merge_in` canonicalises both ids,
+  returns at once when they are equal, reads the source and selects the
+  moving projects before any write, writes the source with
+  `merged_into` the destination and `provisional` None, writes
+  `project_merged`, makes the destination a boundary when the source is
+  one, and only then reads the destination's tenant (`make_boundary` may
+  have changed it), giving it to each selected project, in selection
+  order, whose tenant differs.
+- `merging_projects` walks `all_projects` in the map's order (the
+  store's row order), skips merged projects and the source, compares
+  `canonical(tenant)` with the source's own id (a boundary source) or
+  its canonical tenant, and for a non-boundary source keeps a project
+  whose chain holds the source with no boundary before it.
+- `rehome_checkout` writes `{**row, "project": target, "rule":
+  f"{row['rule']}|{by}"}`: the row's keys keep their places, a new key
+  goes last, `rule` is Python's `str()` of whatever the row holds (None
+  gives `None|...`), and a missing `project` or `rule` is the KeyError
+  the reference raises, `project` first. A home whose project, merges
+  followed, is one of the parts stays.
+- `parts_in` walks `membership_log(["project_file_bound"])` through
+  shared_heal's `log_each`: row by row where the store provides it
+  (`membership_log_each`, as the writing store's binding does), as the
+  reference walks the store's generator, so a raise at a row (a payload
+  that is not JSON, a bound project `project` cannot find) comes before
+  the store's error at a later row; a store that reads its log only
+  whole is read through `membership_log`. Its step reads the model (and
+  so the store) for each row, as the reference's loop body does while
+  the generator is suspended; the binding's reads take the connection
+  shared, so that is safe there. Each payload is `json.loads` with no
+  `try`: a payload that is not JSON raises the class the reference
+  raises (`JSONDecodeError`, plain ValueError for an integer past 4,300
+  digits, RecursionError past the decoder's depth). A payload that is
+  not a dict is skipped; `payload.get("checkout") != k.id` holds for any
+  value but the checkout's id as a str; the file id is
+  `str(payload.get("file_id") or "")` and the folder `str(folder) if
+  folder else None`, with Python's truthiness and `str()` (a float
+  spelled as its repr, `True` as `True`); each bound project is taken
+  once, and kept where `canonical(part.parent)` is the checkout's
+  project.
+- `join_checkout` merges when every checkout of its project is this one,
+  none included (`all()` of nothing is true: a project whose only
+  checkout is unresolved is merged); otherwise it moves the checkout.
+- `unmerge` raises ValueError with the reference's message, for a
+  project id that is valid UTF-8: the message is a Rust `String`, so an
+  id holding a lone surrogate is left out of its text (T3: the text is
+  not pinned, and `unjoin_project` checks `merged_into` before it
+  declares, so the text never reaches a tool's answer);
+  `move_record` raises `KeyError(record_id)` with no home row, keeps
+  `global` as it is (and a target merged into `global` is `global`, with
+  no project read), requires any other target to exist, and extends the
+  rule with `|{by}:move`.
+- `split` mints with reason `declared_split` and the old project's
+  tenant, rehomes and reparents with the parts read before the move,
+  merges a provisional old project with no checkout left into the new
+  one (evidence `the placeholder of checkout {k.id}, {by}`), then gives
+  the token to the checkout as read anew.
+- Event payloads name their keys in the reference's order:
+  `project_merged` (project, into, evidence), `project_absorbed`
+  (project, into, checkout, evidence, said), `project_unmerged` (project,
+  was_into, evidence), `project_reparented` (project, parent, previous,
+  file_id, dir, in_checkout, evidence).
+
+No regular expression is involved. No reference defect is known in these
+lines, so every answer is the reference's.
+
+### Stated differences
+
+None.
+
+Fixtures: `gen_membership_declare_moves.py` writes
+`membership_declare_moves.jsonl` (not gated, about 75 KB): the reference
+`Membership` over `_Moves`, a subclass of `gen_membership_shared_heal`'s
+recording store whose `membership_log` filters by kind and by
+`seq > since_seq` as `Store.membership_log` does and which puts homes
+keyed by record id, with a token writer that records the checkout it is
+given. 102 cases pin the answer or the raised class, the store calls in
+order, the collected row numbers and the writer's calls: boundary and
+non-boundary sources, a boundary source whose `make_boundary` changes
+the destination's tenant, nested tenants and walled chains, a merge to
+itself, a provisional source, unknown sources and targets, store
+failures inside the call, parts first bound in another checkout, a
+repeated file binding, other kinds in the log, payloads that are not
+JSON or not dicts, file ids that are numbers, empty, None or False, homes
+with rule None or a number and with keys missing, a move to `global`, to
+a project merged into `global` and to an unknown project, and splits of
+provisional placeholders, shared ones, bare checkouts and checkouts with
+no git directory. Payloads nested near the decoder's recursion limit are
+left out (their outcome follows the Python release); the robustness test
+covers them. Tests: `golden_membership_declare_moves` (with its double in
+`tests/common/membership_declare_moves.rs`),
+`membership_declare_moves_kills`, `membership_declare_moves_robustness`.
+Left for later units: mdecl2 to mdecl4 above.
 
 ## The fold check
 

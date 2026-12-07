@@ -45,8 +45,9 @@ pub trait MembershipLog: MembershipStore {
     /// next read only after `each` answers `Continue`, so a row past the
     /// one `each` stops at is never read (and an error reading it never
     /// surfaces). None where the store does not provide it (the default):
-    /// the caller then reads the log whole. `each` reads nothing of the
-    /// store.
+    /// the caller then reads the log whole. `each` may read the store
+    /// (membership_declare's `parts_in` does, as the reference's loop does)
+    /// but writes nothing to it.
     fn membership_log_each(
         &self,
         kinds: Option<&[&str]>,

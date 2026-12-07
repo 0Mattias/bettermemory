@@ -377,6 +377,13 @@
 //!   membership log rows that decided it: `why`, `_decides`);
 //! - [`declare`]: `declare.py`'s `declaring_model`, the model a
 //!   declaration opens, with its token writer (`write_token`);
+//! - [`membership_declare`]: the declarations of `membership_declare.py`,
+//!   unit mdecl1: the project merge with its tenant carry (`_merge`,
+//!   `_merging_projects`, `Membership.merge`), `_absorb`, `_unmerge`,
+//!   and (`membership_declare::moves`) the declared checkout moves,
+//!   splits, part reparenting and record moves (`_rehome_checkout`,
+//!   `_move_checkout`, `_join_checkout`, `_split`, `parts_in`,
+//!   `_reparent_parts`, `_move_record`);
 //! - [`location_continuity`]: `location.continuity`, witness O where birth
 //!   time cannot decide;
 //! - [`toml`]: `tomllib.loads`, its values and its refusals;
@@ -752,6 +759,7 @@ pub mod location_witness;
 pub mod log;
 pub mod machine;
 pub mod membership;
+pub mod membership_declare;
 pub mod membership_lines;
 pub mod membership_migrate;
 pub mod membership_records;
