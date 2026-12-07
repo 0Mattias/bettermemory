@@ -527,6 +527,10 @@
 //! - [`response_write`]: `ResponseBuilder`'s write and review shapes
 //!   (`committed`, `review`, `roster`, the similar and transient rows, the
 //!   origin and actor dicts);
+//! - [`handler_write`]: `memory_write`'s carried leaves (h_write-1): the
+//!   capture token and admission, the policy check, the payload, the
+//!   duplicate's corroboration, the capture refusal hints and the commit's
+//!   arguments, over `WriteDeps`;
 //! - [`response_counts`]: the commit-drift stamps of a search's hits
 //!   (`apply_commit_drift_unread`, `apply_commit_drift_unchecked`,
 //!   `_stamp_hit_drift`, `count_hits` in `for_resume`'s order, and
@@ -703,6 +707,7 @@ pub mod gitsystem;
 pub mod handler_checks;
 pub mod handler_conflicts;
 pub mod handler_update;
+pub mod handler_write;
 pub mod handlers;
 pub mod health_model;
 pub mod health_recommend;

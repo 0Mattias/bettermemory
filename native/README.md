@@ -69,6 +69,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `verify_status`, `attribution` | `verify_status.py` whole (`compute_verification_status`, `remote_verification_status`, `VerificationStatus.to_dict`, the three recommendations) and `attribution.py` whole (`attribute_uses`, `_candidate_sentences`, `_normalize`, `_content_token_set`, `_sentence_matches`, the three patterns) | `verify_status.jsonl`, `attribution.jsonl`, `attribution_unicode.jsonl` |
 | `response_rows` | `_response.py` unit resphit: `SIMILAR_HITS_SHOWN`, `ResponseBuilder.__init__`, `hit_to_dict`, `summary_to_dict`, `tombstone_summary_to_dict` | `response_hits.jsonl` |
 | `response_write` | `_response.py` unit respwrite: `ResponseBuilder.committed`, `review`, `roster`, `similar_to_dict`, `add_similar`, `transient_to_dict`, `credential_to_dict`, `origin_to_dict`, `actor_to_dict` (free functions) | `response_write.jsonl`, `response_write_posix.jsonl` |
+| `handler_write` | `handlers/write.py` unit h_write-1: `_corroborate_duplicate`, `_CaptureWrite`, `_CAPTURE_REFUSAL_HINTS`, `_END_CAPTURE`, `_CAPTURE_TOKEN_HINTS`, `_admit_capture`, `_check_write_policy`, `_write_payload`, `_commit_args`, `_capture_refusal_hint`, `_CommitArgs`, `_ACKNOWLEDGEABLE`, `capture.token_of` | `handler_write.jsonl` |
 | `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`); unit searchhits (`handlers::search_request::hits`): `memory_search` whole (lines 383-404 and 467-531, under `git_read_budget`'s call scope), `_attach_hit_signals`, `_attach_hit_relations`, with `ObjectionAdmission` for `AdmissionHandle` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl`, `handler_search.jsonl` |
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree` | `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl` |
 | `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`) | `handler_show.jsonl`, `handler_show_posix.jsonl` |
@@ -2085,6 +2086,137 @@ the Windows gap, class os), `response_write_kills` (both encodings,
 base64 padding, the list bound, the key order) and
 `response_write_robustness` (a million hits, fields of a million code
 points, linear growth).
+
+## memory_write's handler (`handlers/write.py`)
+
+`handlers/write.py` (2,244 lines at ff766049) is `memory_write`: the
+orchestrator of the gate chain, the write review and the commit. The
+ENG-408 design rebuilds the orchestration (one-call commit, key slots,
+store-settled relations, no review page, no review paragraph on gate
+refusals) and carries the leaves below with the reference's behaviour and
+rows. The module is far over one unit, so it is cut:
+
+| Function | Reference lines | Needs from the machine | Status |
+|---|---|---|---|
+| `DESC_MEMORY_WRITE` | 131-139 | nothing | lane toolforwarders' |
+| `_corroborate_duplicate` | 147-187 | the store's corroboration bump | built (h_write-1) |
+| `_CaptureWrite` | 190-201 | nothing | built (h_write-1) |
+| `_CAPTURE_REFUSAL_HINTS` | 208-253 | nothing | built (h_write-1) |
+| `_END_CAPTURE`, `_CAPTURE_TOKEN_HINTS` | 256-277 | nothing | built (h_write-1) |
+| `_admit_capture` | 280-320 | the capture log, the request identity | built (h_write-1) |
+| `_check_write_policy` | 323-352 | the config | built (h_write-1) |
+| `_write_payload` | 355-428 | the config, the origin, the identity, the claim and supersedes checks | built (h_write-1) |
+| `_refuse_gated_write` | 431-451 | the recorder | rebuilt to ENG-408 by a later build unit |
+| `_commit_args` | 454-507 | nothing | built (h_write-1) |
+| `memory_write` | 510-624 | everything | rebuilt to ENG-408 by a later build unit |
+| `_capture_refusal_hint` | 627-632 | nothing | built (h_write-1) |
+| `_CommitArgs` | 652-663 | nothing | built (h_write-1) |
+| the review hints, `_review_hint`, `_actor_fields`, `_roster_hint` up to `_Coverage` | 665-1283 | the store, the recorder | h_write-2 (about 530 Python lines, split at its own planning) |
+| `_chain_related`, `_ReviewInput`, `_review_input`, `_first_page`, `_coverage` | 1286-1530 | the store, the engine | h_write-3a |
+| `_ACKNOWLEDGEABLE` | 1531-1533 | nothing | built (h_write-1) |
+| `_REFUSAL_REVIEW_HINT` | 1535-1542 | nothing | goes with the refusal-carried review (ENG-408) |
+| `_refusal_review`, `_reviewed_write`, `_standing_rows`, `SupersessionOutcome`, `_match_row` | 1545-1839 | the store, the engine | h_write-3b |
+| `_validate_declared_supersedes`, `_persist`, `_file_conflicts`, `_file_review_pairs`, `_payload_caller`, `_caller_at`, `_commit_write` | 1842-2241 | the store, the location | h_write-4 |
+
+`capture.token_of` (capture.py 189-194) and the rule names
+`TOKEN_UNKNOWN`, `BATCH_CLOSED` and `BATCH_EXPIRED` (capture.py 235-237)
+are held in `handler_write` until capture.py is ported.
+
+### Unit h_write-1: the carried leaves (`handler_write.rs`)
+
+`handler_write.rs` ports the leaves at ff766049, each compared with the
+reference function called directly. Outputs and their tiers:
+
+- T2: the capture refusal's response (`status`, `rule`, `hint`), the
+  capture refusal hints, `_CAPTURE_TOKEN_HINTS`, the `ValueError` texts of
+  the payload validation and the `PolicyRefusal` text, the corroboration
+  keys a duplicate's response gains.
+- T1: the write rows (`capture_refused` with `scopes`, `forced`,
+  `capture_rule` and `capture_batch` only when a batch was found; the
+  policy refusal's `event_fields`; `corroborated_id` on the gate's event);
+  the payload's origin, actor, claims and links, passed on as the
+  collaborators answer them; the `CommitArgs` lists; the corroboration
+  bump, which the store makes.
+- T3: the warning text of a bump that raised.
+
+Decisions:
+
+- Everything the leaves read beyond their arguments goes through one
+  trait, `WriteDeps`, which holds only what the built leaves call: the
+  recorder (`record(kind, fields)`, the fields a dict in insertion
+  order), the payload limits, `check_overrides` (the binding answers it
+  with `policy::check_overrides` over its `Config`; the tests with
+  `check_overrides_with` over scripted switches), `capture.batch_for_token`,
+  `capture.joined_by`, the harness session and actor of the request,
+  `capture_origin`, `follow_unsettled`, `_payload_caller` (h_write-4's;
+  it keeps the caller in the payload), `_validate_declared_claims`,
+  `_validate_declared_supersedes` and the store's
+  `record_corroboration`. The capture batch is an associated type that
+  names its id (`CaptureBatchId`), the caller another. The gate chain,
+  the session, the review and the commit are `memory_write`'s and are
+  not in the trait yet.
+- `_admit_capture` asks the harness session before the join, as the
+  reference reads `identity.current()` whether or not a batch was found.
+  A join answered as the empty text is a join (the reference tests `is
+  None`); an empty `why` is the unknown token (`why or TOKEN_UNKNOWN`). A
+  rule the hint table does not hold records its row and then raises
+  `KeyError`, as the reference's dict lookup does, answered as
+  `Failure::Other("KeyError")`.
+- `_check_write_policy` records the refusal's `event_fields` and raises
+  it as `Failure::Value` with its `str()` (`PolicyRefusal` is a
+  `ValueError`, not a `ToolError`).
+- `_write_payload` maps both validator errors to `Failure::Value`
+  (`UnicodeEncodeError` is a `ValueError`). The payload is a struct over
+  the validated fields with the keys the reference sets in order
+  (`capture`, `origin`, `caller`, `actor`, `claims`, `links`); `origin` is
+  a `CapturedOrigin`, whose `worktree_root` and `git_refusal` the claims
+  check is handed. `follow_unsettled` is asked only of an origin, and the
+  origin is captured again after the caller's resolution. Empty claims or
+  supersedes are not checked, as the reference's truth tests read them.
+- `_corroborate_duplicate` answers the warning the reference logs instead
+  of printing it. It reads the top match as the reference does for every
+  shape a response's `matches` can take: a falsy value (0, 0.0, an empty
+  list or dict) or a text reads nothing, a list or a tuple is indexed, a
+  dict is read at the key equal to 0 (0, 0.0 or False), any other key
+  raises `KeyError` and a number `TypeError` (`Failure::Other`). Keys set on the response
+  and the event replace a present key in place and append otherwise.
+- `_capture_refusal_hint` raises `TypeError` for a `status` that cannot
+  key a dict (a list, a dict, or a tuple holding one at any depth), as the
+  reference's lookup does; a tuple of hashable items reads as no match.
+  The fixtures pin the class only: the message differs between releases
+  (3.14 prefixes "cannot use 'tuple' as a dict key").
+- `token_of` strips Python's whitespace (`unicode::py_strip`), which holds
+  U+001C to U+001F that Rust's `trim` leaves.
+- `_ACKNOWLEDGEABLE` is a sorted array; nothing reads its order.
+- No regular expression is involved.
+
+### Stated differences
+
+None.
+
+Fixtures: `tests/contract/gen_handler_write.py` writes
+`handler_write.jsonl` (not gated, ASCII only): `token_of` over bare,
+padded, unprefixed and doubled sources; `_admit_capture` over every
+refusal rule, an empty and an unknown `why`, a session mismatch with and
+without a caller, joins by the Stop session and the bridge and a join of
+the empty text; `_check_write_policy` with both switches off, each
+switch, managed keys and several flags; `_write_payload` over each
+validation error, a capture with and without its batch, an origin with
+`follow_unsettled` true and false, a caller resolution that raises,
+claims and supersedes empty, checked and refused; `_commit_args` over
+every flag against every list; `_capture_refusal_hint` over each status
+of the table and others; `_corroborate_duplicate` over the bump's
+outcomes (a total, None, a raise) and the shapes of `matches`. Each row
+holds the answer, the recorder's rows and the collaborators' calls in
+order. Tests: `golden_handler_write`, `handler_write_kills` and
+`handler_write_robustness` (a token of millions of spaces, a million
+scopes on a refusal row, a hundred thousand commit hits, a wide dict and
+a million matches, linear growth).
+
+Left for later units: `memory_write` and `_refuse_gated_write` to the
+ENG-408 design, with the session and turn, the GateContext, `current_tau`,
+the gate chain and the commit and review steps added to `WriteDeps`
+there; h_write-2, h_write-3a, h_write-3b and h_write-4 as the map says.
 
 ## The Stop and UserPromptSubmit hooks (`hook.py`)
 
