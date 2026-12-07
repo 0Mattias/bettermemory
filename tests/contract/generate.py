@@ -224,6 +224,7 @@ from . import (
     gen_store,
     gen_store_docfreq,
     gen_index_check,
+    gen_doctor_store,
     gen_store_docfreq_store,
     gen_store_schema,
     gen_store_journal,
@@ -437,6 +438,10 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "index_check": gen_index_check.generate,
     "index_check_sqlite": gen_index_check.generate_sqlite,
     "index_check_plain": gen_index_check.generate_plain,
+    "doctor_store": gen_doctor_store.generate,
+    "doctor_store_posix": gen_doctor_store.generate_posix,
+    "doctor_store_sqlite": gen_doctor_store.generate_sqlite,
+    "doctor_store_plain": gen_doctor_store.generate_plain,
     "store_docfreq_store": gen_store_docfreq_store.generate,
     "store_docfreq_store_b": gen_store_docfreq_store.generate_b,
     "store_docfreq_advance": gen_store_docfreq_store.generate_advance,
@@ -1100,6 +1105,8 @@ SQLITE_GATED = frozenset(
         # lists (FTS5's integrity method runs in it from SQLite 3.44)
         # (`gen_index_check`).
         "index_check_sqlite",
+        # SQLite's words for a schema it cannot read (`gen_doctor_store`).
+        "doctor_store_sqlite",
         "mcp",
         "hooks",
         "models_stores",
@@ -1835,6 +1842,11 @@ POSIX_ONLY = frozenset(
         # checks the key ring's modes (`gen_index_check`).
         "index_check",
         "index_check_sqlite",
+        # Store, key and head paths in the host's spelling
+        # (`gen_doctor_store`).
+        "doctor_store",
+        "doctor_store_posix",
+        "doctor_store_sqlite",
         "store_records",
         "store_records_b",
         "store_records_c",

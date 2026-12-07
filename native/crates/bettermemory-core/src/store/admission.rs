@@ -66,7 +66,30 @@ pub struct Later {
     newest: String,
 }
 
+/// How `admit_store` begins the reason of a schema SQLite cannot read:
+/// the SQLite error's text follows it, then `)`. Only the two refusals
+/// raised from that read begin so; every refusal that quotes a name the
+/// file chose begins "it is not a store this build wrote (" or "...: its
+/// schema's".
+pub const SCHEMA_UNREADABLE: &str =
+    "it is not a store this build wrote, or it is damaged: its schema cannot be read (";
+
 impl Refusal {
+    /// The text of the SQLite error a refusal stands for when
+    /// `admit_store` raised it reading the schema (SQLITE_CORRUPT or
+    /// SQLITE_NOTADB, the refusal's `__cause__`): what follows
+    /// [`SCHEMA_UNREADABLE`] in `why`, without the closing `)`. None for
+    /// any other refusal, one whose `why` quotes a name holding those
+    /// words among them, for a later store's and for one the reference
+    /// raises as a plain OperationalError instead.
+    pub fn unreadable_cause(&self) -> Option<&str> {
+        if self.reference_raises.is_some() || self.later.is_some() {
+            return None;
+        }
+        let rest = self.why.strip_prefix(SCHEMA_UNREADABLE)?;
+        Some(rest.strip_suffix(')').unwrap_or(rest))
+    }
+
     /// `str(exc)`: `"{path} is not opened: {why}"`, or a later store's
     /// message, with `version` as the reference's `__version__`.
     pub fn message(&self, path: &str, version: &str) -> String {
@@ -1161,10 +1184,7 @@ pub fn admit(conn: &Connection, deadline: &Deadline) -> Result<(), AdmitError> {
                 Ok(Err((column, raised, shown))) => {
                     return Err(AdmitError::Refused(match raised {
                         Some(raised) => Refusal {
-                            why: format!(
-                                "it is not a store this build wrote, or it is damaged: its \
-                                 schema cannot be read ({raised})"
-                            ),
+                            why: format!("{SCHEMA_UNREADABLE}{raised})"),
                             timed_out: false,
                             holds_meta: None,
                             later: None,
@@ -1186,10 +1206,7 @@ pub fn admit(conn: &Connection, deadline: &Deadline) -> Result<(), AdmitError> {
                     if let Some((_, primary, msg)) = code_of(&e) {
                         if primary == 11 || primary == 26 {
                             return Err(AdmitError::Refused(Refusal {
-                                why: format!(
-                                    "it is not a store this build wrote, or it is damaged: its \
-                                 schema cannot be read ({msg})"
-                                ),
+                                why: format!("{SCHEMA_UNREADABLE}{msg})"),
                                 timed_out: false,
                                 holds_meta: None,
                                 later: None,

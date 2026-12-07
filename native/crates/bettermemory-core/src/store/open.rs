@@ -2006,9 +2006,11 @@ fn not_a_store_code(e: &rusqlite::Error) -> bool {
 }
 
 /// A refusal `admit_store` raised from SQLITE_CORRUPT or SQLITE_NOTADB
-/// reading the schema (its cause's code is one of `_NOT_A_STORE_CODES`).
+/// reading the schema (its cause's code is one of `_NOT_A_STORE_CODES`):
+/// decided by the reason's whole prefix, never by words a name the file
+/// chose can carry.
 fn unreadable_schema(r: &admission::Refusal) -> bool {
-    r.reference_raises.is_none() && r.later.is_none() && r.why.contains("schema cannot be read (")
+    r.unreadable_cause().is_some()
 }
 
 fn is_link_loop(e: &io::Error) -> bool {
@@ -2250,5 +2252,53 @@ mod tests {
         assert!(newer_engine(Some("junk"), "9.0.0"));
         assert!(!newer_engine(Some("9.0.0"), "junk"));
         assert!(newer_engine(Some("9.0.0+local"), "9.0.1+x"));
+    }
+
+    #[test]
+    fn a_name_holding_the_unreadable_words_is_no_unreadable_schema() {
+        let refusal = |why: &str| admission::Refusal {
+            why: why.to_owned(),
+            timed_out: false,
+            holds_meta: Some(true),
+            later: None,
+            reference_raises: None,
+        };
+        let unreadable = format!("{}file is not a database)", admission::SCHEMA_UNREADABLE);
+        assert!(unreadable_schema(&refusal(&unreadable)));
+        for why in [
+            "it is not a store this build wrote (it holds a view named 'x schema cannot be \
+             read (y', which this build never creates)",
+            "it is not a store this build wrote (it holds a view named 'schema cannot be read \
+             (', which this build never creates)",
+        ] {
+            assert!(!unreadable_schema(&refusal(why)), "{why}");
+        }
+        // A file with a meta table and a view so named: the reference
+        // cannot read it to tell (a refused file with meta), so the store
+        // id is not answered None.
+        let mut nonce = [0; 12];
+        getrandom::fill(&mut nonce).unwrap();
+        let dir = std::env::temp_dir().join(format!("bm-unreadable-{nonce:x?}"));
+        fs::create_dir(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let file = dir.join("memory.sqlite");
+        let conn = Connection::open(&file).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); \
+             INSERT INTO meta VALUES('store_id','0123456789abcdef0123456789abcdef'); \
+             CREATE VIEW \"x schema cannot be read (y\" AS SELECT 1;",
+        )
+        .unwrap();
+        drop(conn);
+        let read = store_id_at(&file, &BindingPath::resolved(&file));
+        fs::remove_dir_all(&dir).unwrap();
+        match read {
+            Err(SecondaryError::Reason(reason)) => {
+                let reason = crate::native_text::utf8_text(&reason);
+                assert!(reason.contains("x schema cannot be read (y"), "{reason}");
+            }
+            Ok(found) => panic!("answered {found:?}"),
+            Err(SecondaryError::Stat(e)) => panic!("stat: {e}"),
+        }
     }
 }

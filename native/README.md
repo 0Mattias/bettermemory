@@ -158,6 +158,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `digest_reads` | the store's lookups through the digest (`store_digest.py` 85, 550-575, 743-911): `_IN_CHUNK`, `digest_tokens_of`, `digest_scope_groups`, `digest_ambient_ids`, `digest_unanswered_ids`, `LightRecord`, `light_records`, `bodies_of`, over a connection with the mark from a `MarkSource`; `digest_memo` as the one `StoreDigestMemo` per store the three callers share (`lookup`, `keep`, `similar_memo`, `supersession_memo`, `scopes_memo`, `memo_mark`) | `store_digest_reads.jsonl` |
 | `store::docfreq` | the document frequency memo of `store_index.py`: `_memoised_document_frequencies`, `_current_inputs`, `_patched_masks`, `_admitted_mask`, `_keep_doc_freqs`, `_row_mask`, `_DocFreqInputs` and the grouping of `Store._read_doc_freq_inputs`, the memoised half of `Store.ranking_statistics`; the store's side is the trait `DocFreqSource`, implemented over a store connection by `store::docfreq_store` (`_memory_head`, `digest_mark(build=False)`, `digest_admission_rows`, `Store._read_doc_freq_inputs`'s reads, `Store._term_masks`, `Store.document_frequencies`, `Store.ranking_statistics`, and `_advanced_inputs` with `_HEAD_KINDS` and `_ADVANCE_ROWS`, which carries an entry over a moved head; the rows a request admits, decided through the memo: `admitted_rows`, `_admitter`, `ranked_admitted_rows`, `admitted_share`, `_admitted_rows_read` in `docfreq_store::admitted`, which `store::pool` draws its pool through, unit poolmemo) | `store_docfreq.jsonl`, `store_docfreq_store.jsonl`, `store_docfreq_store_b.jsonl`, `store_docfreq_advance.jsonl` |
 | `doctor_model`, `index_check` | doctor's model (`doctor_model.py` whole: `Status` with the rank and exit codes, `Finding`, `Check`, `Context`, `not_checked`, `worst`, `from_findings`) and the integrity and optimize half of `store_index.py` (`quick_check`, `fts_integrity`, `tokenizer_drift`, `index_report`, `_more`, `doctor_check`, `index_problems`, `optimize`, `optimize_apart`) | `index_check.jsonl`, `index_check_sqlite.jsonl`, `index_check_plain.jsonl` |
+| `doctor_store` | doctor's store, key, restore and index checks (`doctor_store.py` whole: `check_store` with `OpenFailure` and `open_remedy`, `head_finding`, `ROLLBACK_REMEDY`, `check_restore`, `check_index`), every effect a closure | `doctor_store.jsonl`, `doctor_store_posix.jsonl`, `doctor_store_sqlite.jsonl`, `doctor_store_plain.jsonl` |
 | `membership_records` | unit 1 of `membership_records.py`: `legacy_asks`, `_same_number`, and in `paths` `_same_path`, `_flavour`, `_path_under`, `_rebase`, `_basename`, `_common_by_pointer`, `_dir_key`, `_dir_below`; `gitfile_rule::hostpath::text`, `os.path` of both flavours over a `str` (`join`, `normpath`, `normcase`, `split`, `abspath`, `relpath`); units 2 and 3 in `records`: `Manifest.to_json`, `Manifest.from_json`, `manifest_match`, `HistoryReader` and `IndependentReader` (traits), `NeedIndependent`, `Specific`, `Machine`, `View`, `Checkout` (`token_superseded`, `lineage`, `token_refutes`, `views_on`, `newest_view`), `_live_key`, `Project`, `ProjectFile`, `Proposal`, `_found_token`; unit 4 in `identity`: `_strings`, `_flag`, `_FULL_SHA`, `PortableIdentity` (`to_json`, `from_json`, `digest`), `ImportedProject` and the bounds and import words, and in `outcomes`: `Declaration`, `Declared`, `Why`, `UnresolvedProject`, `Health`, `EpisodeRef`, `Handoff`, `RecallAdmission` | `membership_records_paths.jsonl`, `membership_records_paths_python.jsonl`, `membership_records_paths_platform.jsonl`, `membership_records_records.jsonl`, `membership_records_identity.jsonl`, `membership_records_identity_python.jsonl` |
 | `membership_shared` | unit 1 of `membership_shared.py`: its constants, `_shared_remint` and `_view_made` over carriers given as a closure, `_continues`, `_in_ticks`, `_carried_in_ticks`, `_ticked`, `_read_here`, `_moved_under`, `_read_as_now`, `_loose`, `_exact`, `_made_by`, `_same_files`, `_same_file`, `_asked_where`, `_decides`, `_declared_answer`, `_joined_silently_by_token`, `_by_declaration`, `_asks`; unit 2a in `membership::shared_heal`: `_carriers`, `_restamped`, `_healed`, `_chosen`, `retired_into`, `_folded`, and the `MembershipLog` trait; unit 2b in `membership::shared_ask`: `_ask_which`, `_retire_into`, `_asked_at`, `_asked_here`, `_unseen`, `_asked_plan` | `membership_shared.jsonl`, `membership_shared_python.jsonl`, `membership_shared_heal.jsonl`, `membership_shared_ask.jsonl` |
 | `membership_rows` | `membership_rows.py` whole: `_key_columns`, `_key_from`, `TICKS_KEY`, `_stamps_from`, `_ticks_from`, `_stamps_json`, `_view_from`, `_checkout_from`, `_checkout_row`, `_project_from`, `_project_row`, `_proposal_from`, `_proposal_row`, `_jsonable`, `_signature` (with `Location.root_file`), `_unwritten`, `_Tally`; `dict()` of a value in `membership_lines` (`dict_of`) | `membership_rows.jsonl`, `membership_rows_python.jsonl` |
@@ -10855,7 +10856,7 @@ T2 text, and nothing writes a row the reference's validators read.
   (`is_file`, else `exists`), `is_bundle` (`backup.bundle_manifest_beside`,
   unit backup-3) and `open_report` (the read-only open and `index_report`
   on it; `Unopened` says which refusal). The binding over
-  `store::StoreFile::open` is doctor_store-1's, one call.
+  `store::StoreFile::open` is doctor_store-1b's, one call.
 - `round(seconds, 6)` is the correctly rounded decimal read back
   (`format!("{:.6}")`), which is what Python's `round` gives.
 - `optimize` takes the store as `OptimizeSide<E>`: the
@@ -10982,12 +10983,230 @@ damaged either way, and both answers refuse a restore. Rows:
 ### Left for later units
 
 - The binding of `doctor_check`'s front over `store::StoreFile::open`
-  and `backup.bundle_manifest_beside` (doctor_store-1, backup-3).
+  and `backup.bundle_manifest_beside` (doctor_store-1b, backup-3).
 - `BusyTimeout` and `OptimizeSide` for `store::open::Reopened`, and the
   daemon's schedule that calls `optimize_apart`.
 - On Windows only `index_check_plain.jsonl` has cases; the code runs
   there unchanged (`golden_index_check_plain` and
   `index_check_robustness` run everywhere).
+
+## Doctor's store, key, restore and index checks (`doctor_store.py`)
+
+Unit doctorstore (doctor_store-1a). Module `doctor_store`, the whole of
+`doctor_store.py` as decisions whose effects are arguments; it reuses
+`doctor_model` and `index_check` (`doctor_check`, `store_path`, `Found`,
+`Unopened`, `CheckError`, `IndexReport`). Under `store/` it adds
+`admission::SCHEMA_UNREADABLE` and `Refusal::unreadable_cause`, which
+`store::open::unreadable_schema` now decides by as well.
+
+### Map
+
+| Function | Reference lines | Needs from the machine | Status |
+| --- | --- | --- | --- |
+| `_open_remedy` | 42-95 | nothing | `open_remedy` over an `OpenFailure` |
+| `_ROLLBACK_REMEDY` | 101-106 | nothing | `ROLLBACK_REMEDY` |
+| `_head_finding` | 109-146 | nothing | `head_finding` |
+| `_bundle_check` | 149-175 | `backup.bundle_manifest_beside` (closure) | built inside `check_store` |
+| `check_restore` | 178-190 | `restore_lock.state_finding` (closure) | built |
+| `_missing_store_checks` | 193-231 | `Path.exists` (through `Found`), `holds_v8_files` (closure) | built inside `check_store` |
+| `_key_check` | 234-264 | nothing: the key state comes resolved in `Opened` | built inside `check_store` |
+| `check_store` | 267-378 | `Path.is_file`/`exists`, the bundle manifest, the read-only open, the reads on it: closures | built |
+| `check_index` | 381-387 | as `index_check::doctor_check` | built, a forward |
+| what `Store.open(read_only=True)` raised | (store.py) | what the error does not carry (`Said`) | `OpenFailure::from(StoreError, path, version, Said)` |
+
+### Outputs and their tiers
+
+| Output | Where it ends up | Tier |
+| --- | --- | --- |
+| the `store` and `key` checks of `check_store` (id, status, summary, remedy, details) | `bettermemory doctor` and `--json` | T2 |
+| the `restore` check | the same | T2 |
+| the `index` check through `check_index` | the same | T2 |
+| the texts of `_open_remedy`, `_head_finding`, `_bundle_check`, `_missing_store_checks`, `_key_check` | inside those checks | T2 |
+| `OpenFailure`'s class and which raises escape | the remedy chosen, and whether doctor answers at all | T3 feeding T2 |
+| `ctx.index` | the index check's input | T3 |
+
+Nothing here is a T1 value, and nothing writes a row.
+
+### Decisions
+
+- The open and the reads after it are two seams. The reference's `try`
+  covers only `Store.open(path, read_only=True)`; what `status()`,
+  `store_orphans()`, `read_head()`, the log's tail `SELECT` and
+  `index_report` raise escapes `check_store`. So `check_store` takes
+  `open: FnOnce(&Path) -> Result<O, OpenFailure>` and
+  `read: FnOnce(O) -> Result<Opened, CheckError>`, and answers
+  `Result<Vec<Check>, Escaped>`: `Escaped::Read` for a read's raise,
+  `Escaped::Open` for what the open raised outside `ValueError`,
+  `sqlite3.Error` and `OSError`. `ctx.index` is set only when the reads
+  all answered.
+- `OpenFailure::from` maps every `StoreError` variant explicitly.
+  `RestoreRunning` to `RestoreRunning`. An admission refusal with
+  `later` to `Later` (a `LaterStoreError` is a refusal and a
+  `StoreVersionError`, so the needed revision's remedy wins; its message
+  is `Refusal::message(path, version)`). A refusal with
+  `reference_raises` to an `OperationalError` holding the raised text,
+  tested before the schema prefix: the reference raises that read's
+  error itself, so it takes the lock-or-permission remedy, never
+  restore-a-copy. Any other refusal to `Refused`, with
+  `schema_unreadable` from `Refusal::unreadable_cause`: no
+  `reference_raises`, no `later`, and the reason begins with the whole
+  prefix `admit_store` writes for a schema SQLite cannot read
+  (`admission::SCHEMA_UNREADABLE`). A reason that only holds those words
+  is a foreign file's: it quotes a name the file chose (a view named
+  `x schema cannot be read (y`), and the reference, whose refusal then
+  has no cause, moves it aside. `Version` to `Version`; `Sqlite` to its
+  class by `store::reads::failure_of` (`ProgrammingError` for what
+  rusqlite refuses before SQLite runs), except `MemoryError`
+  (SQLITE_NOMEM), which is not an `sqlite3.Error` and escapes; `NotUtf8`
+  to sqlite3's `OperationalError`, `Could not decode to UTF-8 column
+  'c' with text '...'`, quoting the value `Said::undecodable` gives;
+  `Io` to `Os` with Python's `OSError` text, as `cli::log_verify` words
+  it: `[Errno N] strerror: 'file'` naming the file the failed step was
+  on (the store's `-wal` a copy could not read is that file's error),
+  `no store at {path}` for a store file gone between the check's stat
+  and the open (`Store.open`'s FileNotFoundError), or the error's own
+  words without an errno; `Changed` (`connect_read_only` gave up after
+  its last copy) to the `OperationalError` `{path} changed every time it
+  was copied to be read; run the command again`, which takes the
+  check-that remedy; `Refused(message)` to `Value`; `Py` to `Value` for
+  `ValueError` and its Unicode subclasses, with the message
+  `Said::message` gives, otherwise `Escapes` (`TypeError`,
+  `OverflowError`, `RecursionError`); `Type` to `Escapes` as a
+  `TypeError`; `KeptChanging` to `Escapes` (`verify_loading` raises it,
+  never an open).
+- `StoreError::Type` is not reached by the read-only open: the only
+  typed read the open makes is the log's `seq` (`store::log_row`, from
+  the key state's reads), the rowid alias of a schema admission let
+  through, which SQLite holds only as an integer, where the reference's
+  `int()` never raises. It stays a `TypeError` that escapes, the class
+  the reference would raise for `int()` of a value of another type.
+- A later store's message is held as `str()` spells it: the store path
+  as `fsdecode` gives it spliced before the rest, so a byte the path
+  cannot decode stays the one surrogate it is in the summary's prefix.
+- `open_remedy` first gives an unreadable schema's refusal whose SQLite
+  message holds U+FFFD the copy remedy (D1), then tests in the
+  reference's order: an unreadable schema's
+  refusal stands for its cause, an `sqlite3.DatabaseError` (code 11 or
+  26), whose text is what follows the prefix; then the needed revision;
+  then `timed_out`; then any other refusal (move the file aside); then
+  `this build reads up to` in `str(exc)`; then a version key; then
+  `OperationalError` or `OSError`; then restore a copy.
+- The summary `{path} does not open: {exc}` spells `str(exc)` as the
+  reference's class spells it: `{path} is not opened: {why}` for a
+  refusal, the later-build message for `Later`, the message of a
+  `StoreVersionError`, SQLite's own message, the `OSError`'s text.
+- `head_finding` compares the head's seq, a Python int of any size held
+  as its decimal text (`log::Head`), with the log's last seq: within
+  128 bits by value, past them by sign.
+- The key details spread the state's details after `keys_dir` and set
+  `head_seq` last, as the dict display does; the state's keys are a
+  dict's, so only `keys_dir` can be met again, and the spread stays
+  linear.
+- The store path is `index_check::store_path(directory, HOST)`, the
+  host `pathlib` flavour, as the index check spells it.
+- No regular expression is used.
+
+### The fixtures
+
+`tests/contract/gen_doctor_store.py` runs the reference's checks with
+`Store.open`, the store's post-open reads, `restore_lock.state_finding`
+and `backup.bundle_manifest_beside` replaced by stand-ins (its docstring
+lists them). Later stores and foreign files are refused by the real
+`admit_store` on a connection in memory made by the row's script, under a
+fixed `__version__`; the Rust test runs `store::admission::admit` on the
+same script. Key states present, missing and foreign are real
+`KeyState`s, recorded as the port's input. Every path is spelled from a
+scratch root `<T>`; the Rust test runs the stand-in cases on that literal
+root.
+
+- `doctor_store.jsonl` (POSIX only): 62 `check_store` rows (every open
+  failure class, every escape, every head branch, schema and orphan
+  warnings, bundles, foreign files whose view names hold the unreadable
+  schema's words, a real WAL-mode store whose every copy changed, a
+  store file gone before the real open, a meta value that is not
+  UTF-8, a `ValueError` with its message), 5 `check_restore` rows, 5
+  `check_index` rows. Each check's details are pairs, so their order is
+  pinned.
+- `doctor_store_posix.jsonl` (POSIX only): the missing-store branches
+  over real folders (nothing, a folder or a link to one at the store
+  path, a dangling link, each kind of bettermemory 8 file, no directory).
+- `doctor_store_sqlite.jsonl` (POSIX only, SQLite gated): a file that is
+  not a database and one whose first page is corrupt, opened and
+  admitted for real; the summary holds SQLite's words.
+- `doctor_store_plain.jsonl` (no gate): 5 refused opens of a schema
+  SQLite cannot read, made on a connection in memory by a malformed
+  `sqlite_master` row whose name is or is not UTF-8, holds or does not
+  hold `this build reads up to`, or holds a valid U+FFFD; the summary and
+  remedy for the path `<p>`, which every system's `Path` spells the
+  same. The stated difference sits here.
+
+Tests: `golden_doctor_store` (both gated files), `golden_doctor_store_posix`,
+`golden_doctor_store_plain` (everywhere, with every stated difference
+answered otherwise than the reference),
+`doctor_store_not_posix` (the gap, class os), `doctor_store_kills` (the
+raised OperationalError not restored from a copy, an unreadable schema
+not moved aside and a name holding its words not restored from a copy,
+the remedy order, a lock, a permission and an undecodable text not
+damage, a ProgrammingError restored from a copy, a store that kept
+changing caught as an OperationalError, a read's raise escaping with no
+index set, the uncaught classes escaping, a bundle's file never opened,
+the key unchecked when the store fails, a head past 64 bits, a message read with
+U+FFFD restored from a copy before the upgrade phrase (D1), the texts
+`Said` carries, a store gone before a real open, on POSIX the `-wal`'s
+permission error naming that file and a later store's undecodable path
+byte kept one character), the unit test
+`store::open::tests::a_name_holding_the_unreadable_words_is_no_unreadable_schema` and `doctor_store_robustness` (100,000
+orphans and their growth, a 2 MB reason and its growth, head seqs of
+10,000 digits and at every bound, key details of 100,000 pairs).
+
+### Stated differences
+
+**D1**. Input: a store whose schema SQLite cannot read and words its
+error in bytes that are not UTF-8, as a malformed `sqlite_master` row
+whose name holds the byte 0xFF makes it ("malformed database schema (",
+the name, ") - near ..."). Reference: `sqlite3` builds the exception
+from SQLite's message decoded strictly (`PyUnicode_FromString` in
+`_pysqlite_seterror`), so the open raises UnicodeDecodeError, a
+ValueError `check_store` catches: the summary is `{path} does not open:`
+and the codec's words ("'utf-8' codec can't decode byte 0xff in position
+49: invalid start byte"), the remedy "restore the store from a copy;
+doctor leaves the file as it is"; read under CPython 3.13.13 (SQLite
+3.50.4). This build: rusqlite hands the message read with U+FFFD, and
+the crate forbids the unsafe code that would read SQLite's own bytes, so
+the open is the unreadable schema's refusal quoting that message, and
+the summary is `{path} does not open: {path} is not opened: ...: its
+schema cannot be read (...)` with U+FFFD where the byte was. The remedy
+is the reference's: a refusal whose SQLite message holds U+FFFD is this
+cause and takes the copy remedy before the unreadable schema's and the
+`this build reads up to` tests, so a name holding that phrase is not
+sent to upgrade. It decides one rare case otherwise than the reference:
+a damaged name holding a valid U+FFFD and the phrase, which the
+reference decodes cleanly and sends to upgrade, is restored from a copy.
+The test sits in `doctor_store::open_remedy`, not in
+`Refusal::unreadable_cause`: `store::open::store_id_at` decides by that
+too, and there a refusal it stops reading as no store would answer that
+the file could not be read. Reason: SQLite's raw bytes are out of reach,
+and both files are damaged; restoring a copy is the reference's fix for
+either. Rows: `doctor_store_plain.jsonl`, difference D1 (3 rows). Test:
+`golden_doctor_store_plain.rs::d1_an_unreadable_schema_worded_not_utf8_is_restored_from_a_copy`,
+`golden_doctor_store_plain.rs::every_stated_difference_answers_otherwise_than_the_reference`,
+`doctor_store_kills.rs::a_message_read_with_the_replacement_character_is_restored_from_a_copy_first`.
+
+### Left for later units
+
+- doctor_store-1b: the binding of the seams to a real read-only open
+  (`StoreFile::open` with the key ring and key state through
+  `store::key_read::key_state_on` and `store::keys::load_key_ring`,
+  `Store.status`'s counts, file sizes and head, `store::create::store_orphans`,
+  the head read, the log's tail and `index_check::index_report` on that
+  open), which also supplies through `Said` the texts `StoreError` does
+  not carry: the value of a column not UTF-8 and the message of a
+  `ValueError` the port answers as `StoreError::Py`.
+- backup-3: `bundle_manifest_beside`.
+- Under the Windows flavour fsdata answers NotPorted for `realpath` and
+  `abspath` (ENG-124), which the binding's open will meet; the decisions
+  here run there unchanged (`doctor_store_kills` and
+  `doctor_store_robustness` run everywhere).
 
 ## The restore lock, the writing open's side (`restore_lock.py`)
 
@@ -39262,6 +39481,7 @@ a defect.
 | the store's lookups through the digest (`digest_reads`) | D1 | `light_records` with an id holding a lone surrogate, on a connection that already ran the same statement text and holds an error from an earlier, unrelated statement | CPython 3.13.13 (macOS): OperationalError with the earlier statement's message (`no such table: nosuch`) | UnicodeEncodeError, the bind's own error, whatever the connection ran before | none | feat(native): read the digest's lookups and share the store's memo |
 | doctor's index check (`index_check`) | D1 | `fts_integrity` on a store whose own FTS5 definition keeps no shadow table of one kind, e.g. `columnsize=0` (no `memories_fts_docsize`) | the index could not be read: no such table: memories_fts_docsize; doctor warns of an index drift and backup verify reports `index_drift` | the shadow table the copy lacks is skipped; the integrity-check answers None when the index matches the rows, or FTS5's own words when it does not | none | feat(native): check a store's pages, index and tokenizer for doctor |
 | doctor's index check (`index_check`) | D2 | a store on which SQLite words an error in bytes that are not UTF-8 (a damaged `sqlite_master` whose table name holds the byte 0xFF) | UnicodeDecodeError, which `quick_check`, `fts_integrity` and `index_report` do not catch; backup verify answers a single `snapshot_unreadable` and doctor an error check | the message read with U+FFFD and the error kept as `sqlite3.DatabaseError`: `quick_check` lists a damaged page, `fts_integrity` answers that the index could not be read, backup verify reports `snapshot_unreadable` and `index_drift`, doctor fails the check | none | feat(native): check a store's pages, index and tokenizer for doctor |
+| doctor's store check (`doctor_store`) | D1 | a store whose schema SQLite cannot read and words its error in bytes that are not UTF-8 (a malformed `sqlite_master` row whose name holds the byte 0xFF) | UnicodeDecodeError, which `check_store` catches: the summary holds the codec's words, the remedy restores a copy | the unreadable schema's refusal quoting the message read with U+FFFD; a refusal whose message holds U+FFFD takes the copy remedy before the upgrade phrase is read, so a damaged name holding a valid U+FFFD and `this build reads up to` is restored from a copy where the reference upgrades | none | fix(native): restore a schema worded in bytes not UTF-8 from a copy |
 
 ## Not built yet
 
@@ -39278,7 +39498,7 @@ What the reference has and this build does not, by area:
   its rollback journal and its modes).
 - Of doctor's index check and the store's optimize (`index_check`), the
   binding of `doctor_check`'s front over `StoreFile::open` and
-  `backup.bundle_manifest_beside` (doctor_store-1, backup-3), and
+  `backup.bundle_manifest_beside` (doctor_store-1b, backup-3), and
   `BusyTimeout` and `OptimizeSide` for `store::open::Reopened` with the
   daemon's schedule calling `optimize_apart`.
 - Checkout capture's orchestration in `origin.py` (`capture`,

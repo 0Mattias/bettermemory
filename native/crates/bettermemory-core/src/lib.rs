@@ -330,6 +330,11 @@
 //!   `fts_integrity`, `tokenizer_drift`, `index_report`,
 //!   `index_problems`, doctor's index check (`doctor_check`) and
 //!   `PRAGMA optimize` for the daemon (`optimize`, `optimize_apart`);
+//! - [`doctor_store`]: doctor's store, key, restore and index checks
+//!   (`doctor_store.py` whole): `check_store` with the class of a refused
+//!   open (`OpenFailure`) and its remedy (`open_remedy`), the head against
+//!   the log's end (`head_finding`), `check_restore` and `check_index`,
+//!   every effect an argument;
 //! - [`store_refusal`]: the stores a hook refuses before it starts a
 //!   daemon (`_store_refusal.py` whole: `bundle_refusal`, `restore_state`,
 //!   `restore_refusal`, `store_refusal`);
@@ -682,6 +687,7 @@ pub mod declare;
 pub mod difflib;
 pub mod digest_reads;
 pub mod doctor_model;
+pub mod doctor_store;
 #[cfg(unix)]
 pub mod drift_host;
 pub mod durability;
