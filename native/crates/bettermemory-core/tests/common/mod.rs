@@ -31,6 +31,7 @@ pub mod gitobjects_reader;
 pub mod handler_conflicts;
 pub mod handler_search;
 pub mod handler_show;
+pub mod handler_update;
 pub mod health_report;
 pub mod hook_settle;
 pub mod hook_stop;

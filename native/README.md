@@ -59,6 +59,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `write_gates` | units h_write_gates-1a and h_write_gates-2 of `handlers/write_gates.py`: `GateContext`, `Continue`, `Reject`, `WriteGate`, `CredentialGate`, `_CONTROL_TOKEN_HINT`, `ControlTokenGate`, `TransientGate`, `ScopeMismatchGate` (on POSIX), `GateDeps` as a trait, `UserClaimHit`; `UserClaimGate`, `DedupActiveGate`, `DedupTombstoneGate`, `CaptureRulesGate`, `PreviouslyUndoneGate`, `_WRITE_GATES` (`write_gates`), `apply_write_gates`, `capture.body_hash` (private) | `write_gates.jsonl`, `write_gates_unicode.jsonl`, `write_gates_posix.jsonl`, `write_gates_chain.jsonl`, `write_gates_chain_posix.jsonl` |
 | `path_drift_steps` | `path_drift_steps.py`: `_check_body_candidates`, its checks and keys as closures | `path_drift_steps.jsonl` |
 | `policy` | `policy.py` whole: `REFUSAL_STATUS`, `_FORCE_KEY`, `_ACKNOWLEDGE_KEY`, `_label`, `PolicyRefusal` (with `event_fields`), `_message`, `check_overrides` | `policy.jsonl` |
+| `handler_update` | unit h_update-1 of `handlers/update.py`: `_CONTROL_TOKEN_HINT`, `_guarded_change`, `_dropped_supersedes`, `_words_written`, `_answer_for`, `_BodyEdit`, `_check_update_policy`, `_check_update_request`, `_new_scopes`, `_new_confidence` | `handler_update.jsonl` |
 | `attestation_paths` | `attestation_paths.py` whole: `LiteralPaths`/`ReferencePaths` (`Paths` and its `Kind`), `path_mode`, `interpret_path`, `_may_be_literal`, `joined_path`, `_REFERENCE_ROOT`, `absolute_spelling`, `literal_path`, `reference_path`, `placeholder_spelling`, `target_path`, `record_paths`, `commit_paths`, `compile_targets`, `unverifiable_inputs`, with `ntpath.splitdrive` and both `commonpath`s; the host (`os.name`, `expanduser`, `lstat`, `ntpath.normcase` on Windows) a trait | `attestation_paths.jsonl`, `attestation_paths_posix.jsonl` |
 | `project_file` | units 1 and 2 of `project_file.py`: the constants, `ErrorReason`, `ProjectFile`, `ProjectFileError` (`directory`, `line`), `Found`, `Above`, `mint_id`, `render`, `_ID_RE` (`id_text`), `_bad_name`, `_bad_char`, `_toml_string`; `parse`, `_absolute`, `_evicted`, `_parse_stat`, `_read_bounded`, `_from_table`, `_os_text` | `project_file.jsonl`, `project_file_parse.jsonl`, `project_file_parse_python.jsonl`, `project_file_parse_posix.jsonl` |
 | `project_walk` | unit 3 of `project_file.py`: `Walk` and its properties, `above_start`, `find`, `_walk`, `_look`, `write` (`WriteEffects`), with `path_eq` and `is_relative_to` | `project_walk.jsonl` |
@@ -17612,6 +17613,8 @@ that Unicode too.
 | `golden_owner_prompt`: `owner_prompt_every_case` | `owner_prompt.jsonl` | i |
 | `golden_policy`: `policy_every_case`, `policy_sweep_digest` | `policy.jsonl` | i |
 | `owner_prompt_policy_kills` (12), `owner_prompt_policy_robustness` (4) | none | i |
+| `golden_handler_update`: `handler_update_every_case` | `handler_update.jsonl` | i |
+| `handler_update_kills` (18), `handler_update_robustness` (4) | none | i |
 | `golden_gitconfig_remote_rules`: `gitconfig_remote_rules_every_case` | `gitconfig_remote_rules.jsonl` | i |
 | `gitconfig_remote_rules_robustness` (2) | none | i |
 | `golden_origin_gitfiles`: `origin_gitfiles_leaves_every_case` | `origin_gitfiles_leaves.jsonl` | i |
@@ -38805,6 +38808,140 @@ identity). Lone surrogates travel as code points (`text_field`). Tests:
 
 Left for later: `_ENVELOPES` and `probe_text` (owner_prompt.py 98-114),
 after pyre-6.
+
+## memory_update's carried leaves (`handlers/update.py`)
+
+`handlers/update.py` holds memory_update: its description, the guard on
+a change to a standing memory (rule S among it), the policy and request
+checks, the field validators and body gates, the commit and its rows,
+and the reply that names what an edit still owes. The ENG-408 design
+rebuilds the orchestration and the owed reply (one call; the store's
+check replaces the update roster and its page) and carries the leaves
+with the reference's behaviour and rows. The module is about 1,300 lines,
+so it is cut into units, leaves first.
+
+| function | reference lines | needs from the machine | unit | status |
+| --- | --- | --- | --- | --- |
+| `_STANDING_HINT`, `_ROW`, `_STANDING_QUESTION`, `_STANDING_ALSO` | 67-84 | nothing | h_update-4 (ENG-408) | rebuilt to the new design |
+| `_CONTROL_TOKEN_HINT` | 90-100 | nothing | h_update-1 | built |
+| `DESC_MEMORY_UPDATE` | 102-106 | nothing | lane toolforwarders | elsewhere |
+| `_guarded_change` | 109-160 | the store's standing reads and `has_memory` | h_update-1 | built |
+| `memory_update` | 163-308 | everything below | h_update-4 (ENG-408) | rebuilt to the new design |
+| `_dropped_supersedes` | 310-319 | nothing | h_update-1 | built |
+| `_words_written` | 322-340 | the recorder, the roster's words | h_update-1 | built |
+| `_answer_for` | 343-352 | the store's standing answers | h_update-1 | built |
+| `_owed_reply`, `_standing_question` | 355-416 | the recorder, the roster | h_update-4 (ENG-408) | rebuilt to the new design |
+| `_BodyEdit` | 419-427 | nothing | h_update-1 | built |
+| `_check_update_policy` | 430-458 | the config, the recorder | h_update-1 | built |
+| `_check_update_request` | 461-497 | the request's actor | h_update-1 | built |
+| `_answer_standing_only` | 500-569 | the store, the roster | h_update-4 (ENG-408) | rebuilt to the new design |
+| `_new_scopes` | 571-619 | the config | h_update-1 | built |
+| `_new_confidence` | 622-632 | nothing | h_update-1 | built |
+| `_new_category`, `_gate_body_edit` and the body gates, `_truncation_gate`, `_parse_link`, `_new_links`, `_guard_change`, `_asks_standing` | 635-1132 | the gates, the store, the guard | h_update-2 | not built |
+| `_update_fields`, `_commit_update`, `_record_update` | 1135-1295 | the store, the recorder | h_update-3 | not built |
+
+h_update-4 is the composition: `memory_update` and `_answer_standing_only`,
+which call `standing_review` (h_standing_review-1), h_update-2 and
+h_update-3.
+
+Outputs of h_update-1 and their tiers:
+
+- the policy refusal's ``update`` row (`_check_update_policy`): T1, a log
+  row; `id` first, then `event_fields` in its order;
+- the guard's ``standing_guard`` row, written through `Held::write` by
+  `words_written`: T1 (`standing_guard`, built);
+- the scopes and confidence an edit leaves (`new_scopes`,
+  `new_confidence`): T1, stored on the record;
+- `_guarded_change`'s two lists: T3 inside the handler, reaching T2
+  through the guard's refusal (`standing_guard::check`);
+- every `ValueError` text, `CONTROL_TOKEN_HINT` and the reply's
+  ``said_checked`` key: T2.
+
+What `handler_update` reproduces:
+
+- `guarded_change` reads the store through `UpdateReads`
+  (`standing.guarded_ids`, `standing.answers`, `Store.has_memory`), in
+  the reference's order: the guarded ids of the record and the added
+  targets; the record's current answer only when the call gives none;
+  `has_memory` only for an added target that is not guarded, and only
+  when the record stands after the edit. The added targets are the
+  supersedes targets of the new links less those the record already
+  holds, as a set, sorted by code point (`BTreeSet` of code points). The
+  record is in the first list when it is guarded and the edit changes its
+  body, drops a scope or leaves it not standing; the guarded added targets
+  follow in sorted order. `OnStore` answers `UpdateReads` from a
+  `StandingStore` with `HoldsMemory`; an id that is not UTF-8 is
+  `ReadError::Unencodable`, where the reference's SQLite bind raises.
+  `handler_update_kills` pins its pass-through over a small store of
+  standing rows: the guarded ids, the answers in the rows' order,
+  `has_memory`, `guarded_change` through it, and `Unencodable` from each
+  read on an id holding a lone surrogate.
+- `dropped_supersedes` keeps the record's order and its repeats.
+- `words_written` writes the held row first, then reads the roster's
+  words only when the change rests on them (`StandingRoster::rests`
+  before `words`, as the reference's conditional expression does), and
+  answers ``said_checked: False`` when any words read were unchecked.
+- `check_update_policy` calls `policy::check_overrides` with the config,
+  the tool `memory_update`, `force` false and the four acknowledge
+  names; a refusal records its row (`id`, then `event_fields()` in its
+  order) and leaves as a `ValueError` with the refusal's text
+  (`PolicyRefusal` is a `ValueError` subclass).
+  `check_update_policy_with` takes the switches as values and calls
+  `policy::check_overrides_with`; the golden test drives it with a
+  duck-typed config, and `handler_update_kills` checks that the config's
+  form answers and records as it does.
+- `check_update_request` checks, in order: nothing to change and no
+  answer; the standing answer (`standing::answer_of` with
+  `SOURCE_UPDATE` and the request's actor, which runs the probability
+  check the reference runs twice, once, with the same messages); blank
+  content (`str.strip` over Unicode whitespace); the content's size.
+  A bool, a str or a list is "must be a number"; NaN, the infinities and
+  values outside 0 to 1 are "must be from 0 to 1" with the value's repr;
+  an int too large for a float is `OverflowError`, which the refusal
+  wrapper does not catch (`UpdateError::failure` names it).
+- `new_scopes` checks the empty list, the count cap, each scope, then
+  `[scopes] allowed` (when set) on the scopes the record does not
+  already hold; the message holds the repr of the unknown list and of
+  the sorted allowed list, repeats kept.
+- `new_confidence` matches a member's value exactly; the message holds
+  the repr of the values in definition order.
+
+Decisions:
+
+- The config's values (`max_content_bytes`, `max_scopes_per_write`,
+  `scopes.allowed`), the request's actor and the call's standing
+  probability are arguments; the reads and the recorder are traits.
+  `_StandingAnswer`'s probability is passed as an `f64`, the only field
+  the leaves read.
+- The standing roster (`standing_review.StandingReview`, unbuilt) is the
+  trait `StandingRoster` with `words` and `rests`, the two fields
+  `_words_written` reads. `page`, `page_hint` and `ROSTER_STATUS` belong
+  to the owed reply, which the ENG-408 design rebuilds, and are not
+  built here.
+- What a check raises is `UpdateError` (class and text); `failure` gives
+  the tool body's `Failure`.
+- No pattern is ported: `validate_scope` is `handler_checks`', matched by
+  hand under rule 3 of the regular-expression decision.
+
+Golden file: `handler_update.jsonl` (not gated, 133 rows): the hint;
+`_guarded_change` over 27 scripts (not guarded, the body edited, a scope
+dropped or only added, a lower answer, the threshold of 0.3 and the
+doubles either side, the record's own answer, none, ambient, fact and
+user-inference, added targets sorted with repeats, kept and extends
+links, guarded and held and neither, the record not standing); 5
+`_dropped_supersedes` cases; `_words_written` over every held and
+roster combination; 6 `_answer_for` cases; 10 policy cases; 38 request
+cases (every argument alone, the four kinds of bad probability and
+their edges, the actor's spellings, blank content by Unicode whitespace,
+the size cap at its bound, off and negative, surrogates and a pair);
+22 scope cases; 9 confidence cases. Each row pins every call to the
+scripted reads and the recorder, in order. Tests:
+`golden_handler_update`, `handler_update_kills`,
+`handler_update_robustness`.
+
+### Stated differences
+
+None.
 
 ## Signed-log verification output
 

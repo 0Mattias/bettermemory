@@ -94,6 +94,11 @@
 //!   supply until the regular-expression engine reads its patterns;
 //! - [`policy`]: `policy.py` whole: the `[policy]` refusal of a write
 //!   tool's override flags and its audit row;
+//! - [`handler_update`]: the carried leaves of `handlers/update.py`
+//!   (unit h_update-1): the memories an edit rests on the user's words
+//!   for, the dropped supersedes links, the guard's row on commit, the
+//!   policy and request checks, and the scopes and confidence an edit
+//!   leaves;
 //! - [`origin_history`]: how `origin` reads a repository's history: the
 //!   leaves and the memo of author dates, and (`origin_history::located`)
 //!   the repository's key, the history guard and the shallow cuts
@@ -697,6 +702,7 @@ pub mod gitobjects;
 pub mod gitsystem;
 pub mod handler_checks;
 pub mod handler_conflicts;
+pub mod handler_update;
 pub mod handlers;
 pub mod health_model;
 pub mod health_recommend;
