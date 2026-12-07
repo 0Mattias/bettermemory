@@ -38723,9 +38723,6 @@ What the reference has and this build does not, by area:
   resolves the rest; its admission is `store::caller`, and the request's
   admission handle is `admission_handle::AdmissionHandle`, whose wiring
   into the request through `checked` is not built yet).
-- `conflicts.py`'s handler that lists and judges pairs (h_conflicts-1);
-  the detection half (conflicts-1, `conflicts`) and the queue
-  (conflicts-2, `conflicts::queue`) are built.
 - `membership_resolve.py` past rung 2 of the ladder (`_token_now`,
   `_token_read`, `_by_object` and `_rung_two` are built in
   `membership::rung`, the tally and tie wording in
