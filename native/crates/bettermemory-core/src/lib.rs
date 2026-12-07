@@ -352,6 +352,12 @@
 //!   `_chosen`, `retired_into`, `_folded` over the `MembershipLog` trait)
 //!   and its asking half in `membership::shared_ask` (`_ask_which`,
 //!   `_retire_into`, `_asked_at`, `_asked_here`, `_unseen`, `_asked_plan`);
+//! - [`membership_alias`]: the alias rule of `membership_alias.py`
+//!   (ENG-207), unit malias1: its constants, the memos `_DECLARED`,
+//!   `_SCANNED` and `_FIRST` with `_kept`, `_keep` and `_clear`, and the
+//!   helpers `_settled`, `_minted_on`, `_first_remotes`, `_committed`,
+//!   `_loads`, `_declared`, `_says`, `_moved_into` and `_values` over the
+//!   `AliasLog` trait;
 //! - [`membership_rows`]: the membership table rows read into records and
 //!   written back, the object-key and stamp codecs, `_jsonable`,
 //!   `_signature`, `_unwritten` and `_Tally`;
@@ -759,6 +765,7 @@ pub mod location_witness;
 pub mod log;
 pub mod machine;
 pub mod membership;
+pub mod membership_alias;
 pub mod membership_declare;
 pub mod membership_lines;
 pub mod membership_migrate;

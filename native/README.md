@@ -161,6 +161,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `doctor_store` | doctor's store, key, restore and index checks (`doctor_store.py` whole: `check_store` with `OpenFailure` and `open_remedy`, `head_finding`, `ROLLBACK_REMEDY`, `check_restore`, `check_index`), every effect a closure | `doctor_store.jsonl`, `doctor_store_posix.jsonl`, `doctor_store_sqlite.jsonl`, `doctor_store_plain.jsonl` |
 | `membership_records` | unit 1 of `membership_records.py`: `legacy_asks`, `_same_number`, and in `paths` `_same_path`, `_flavour`, `_path_under`, `_rebase`, `_basename`, `_common_by_pointer`, `_dir_key`, `_dir_below`; `gitfile_rule::hostpath::text`, `os.path` of both flavours over a `str` (`join`, `normpath`, `normcase`, `split`, `abspath`, `relpath`); units 2 and 3 in `records`: `Manifest.to_json`, `Manifest.from_json`, `manifest_match`, `HistoryReader` and `IndependentReader` (traits), `NeedIndependent`, `Specific`, `Machine`, `View`, `Checkout` (`token_superseded`, `lineage`, `token_refutes`, `views_on`, `newest_view`), `_live_key`, `Project`, `ProjectFile`, `Proposal`, `_found_token`; unit 4 in `identity`: `_strings`, `_flag`, `_FULL_SHA`, `PortableIdentity` (`to_json`, `from_json`, `digest`), `ImportedProject` and the bounds and import words, and in `outcomes`: `Declaration`, `Declared`, `Why`, `UnresolvedProject`, `Health`, `EpisodeRef`, `Handoff`, `RecallAdmission` | `membership_records_paths.jsonl`, `membership_records_paths_python.jsonl`, `membership_records_paths_platform.jsonl`, `membership_records_records.jsonl`, `membership_records_identity.jsonl`, `membership_records_identity_python.jsonl` |
 | `membership_shared` | unit 1 of `membership_shared.py`: its constants, `_shared_remint` and `_view_made` over carriers given as a closure, `_continues`, `_in_ticks`, `_carried_in_ticks`, `_ticked`, `_read_here`, `_moved_under`, `_read_as_now`, `_loose`, `_exact`, `_made_by`, `_same_files`, `_same_file`, `_asked_where`, `_decides`, `_declared_answer`, `_joined_silently_by_token`, `_by_declaration`, `_asks`; unit 2a in `membership::shared_heal`: `_carriers`, `_restamped`, `_healed`, `_chosen`, `retired_into`, `_folded`, and the `MembershipLog` trait; unit 2b in `membership::shared_ask`: `_ask_which`, `_retire_into`, `_asked_at`, `_asked_here`, `_unseen`, `_asked_plan` | `membership_shared.jsonl`, `membership_shared_python.jsonl`, `membership_shared_heal.jsonl`, `membership_shared_ask.jsonl` |
+| `membership_alias` | unit malias1 of `membership_alias.py`: `_KEPT`, `_MARKS`, `_DECLARING`, the memos `_DECLARED`, `_SCANNED` and `_FIRST` with `_kept`, `_keep` and `_clear`, `_settled`, `_minted_on`, `_first_remotes`, `_committed`, `_loads`, `_declared`, `_says`, `_moved_into`, `_values`, over the `AliasLog` trait | `membership_alias_rules.jsonl` |
 | `membership_rows` | `membership_rows.py` whole: `_key_columns`, `_key_from`, `TICKS_KEY`, `_stamps_from`, `_ticks_from`, `_stamps_json`, `_view_from`, `_checkout_from`, `_checkout_row`, `_project_from`, `_project_row`, `_proposal_from`, `_proposal_row`, `_jsonable`, `_signature` (with `Location.root_file`), `_unwritten`, `_Tally`; `dict()` of a value in `membership_lines` (`dict_of`) | `membership_rows.jsonl`, `membership_rows_python.jsonl` |
 | `membership_resolve::tally` | `_tally`, `_at_the_path`, `_strength`, `_unordered`; ordered and fallible reads on the membership model | `membership_tally.jsonl` |
 | `membership` | unit membership-1 of `membership.py`: `_PATH_LIVENESS`, `__init__`, `reads_here`, `open`, `_call`, `_stamp`, `_put`, `_delete`, `_event`, `_all_projects`, `project`, `projects`, `canonical`, `_canon`, `named`, `chain_of`, `_members`, `_members_index`, `_witnessed`, `_checkouts_by_project`, `_name`, `_put_project`, `_mint_project`, `_witness_query`, `_witness_rows`, `witness_commits`, `_has_witness`, `_has_witnesses`, `file_binding`, `_file_binding`, `_checkouts`, `checkout`, `checkouts`, `_checkouts_of`, `_put_checkout`; the store trait `MembershipStore`; unit membership-2: `add_witness`, `_add_witness`, `_remotes_of`, `_add_remotes`, `_bind_file`, `_file_flag`, `_lift_boundary`, `_make_boundary`, `_refresh_object`, `_put_view`, `_register`; unit membership-3: `view_state`, `live_view`, `_live_state`, `liveness_held`, `_continuity`, `_confirms`, `_by_common`, `_by_pointer`, `_holds`, `_held`, `_rewritten`, `_most_specific`, `_specific`, `_independent`; unit membership-2b: `record_machine`, `machines`, `_open_proposals`, `proposal`, `_put_proposal`, `_open_proposal`, `_close`, `open_proposal`, `restate_proposal`; unit mqueries of `membership_queries.py` in `queries`: `home`, `homes`, `_home_from`, `admit_recall`, `restated`, `_written_afresh`, `_restatement`, `filed_elsewhere`, the trait `ScopeReader`; unit membership-4a: `_touch_view`, `_checkout_name`, `_give_token`, `token_written`, `_foreign`; unit mlegacy in `legacy`: `pending`, `settle_legacy_questions`, `below_root`, `_declared_below`, `_record_counts`, `_records_by_project`, and `first_output` of `membership_queries.py`; rung 2 of `membership_resolve.py` in `rung`: `_token_now`, `_token_read`, `_by_object`, `_rung_two`; the ladder's plan and leaves of `membership_resolve.py` in `ladder`: `_liveness_plan`, `prefetch_liveness`, `_enclosing`, `_filed_tenant`, `_folder_became_repository`, `Location.enclosing_files`; unit membership-4 in `why`: `why`, `_decides` | `membership_core.jsonl`, `membership_core_unicode.jsonl`, `membership_writes.jsonl`, `membership_views.jsonl`, `membership_proposals.jsonl`, `membership_queries.jsonl`, `membership_touch.jsonl`, `membership_legacy.jsonl`, `membership_rung.jsonl`, `membership_ladder.jsonl`, `membership_why.jsonl` |
@@ -12742,6 +12743,171 @@ days, the strict bound, the newest sighting, a second retirement, the
 ranking by machine). No robustness file: every input is a store row the
 earlier units' robustness files already cover, and each function's work
 is linear in the rows read.
+
+## An alias clone joins the project of the URL its alias stands for (`membership_alias.py`)
+
+`membership_alias.py` (ENG-207) merges the project an alias clone was
+minted on (a remote spelled with a system or global `insteadOf` prefix,
+keyed as written before rc14) into the one project that fetches from the
+URL the alias stands for, where the ladder's bar for a join holds and
+nothing a user said stands against it (the module docstring, 1-93). The
+module is cut in two: malias1, the memos and the helpers that read the
+log (built, `src/membership_alias/`), and malias2, `rejoin` and the
+readers of a sighting that call them.
+
+| Function | Lines | Needs | Status |
+| --- | --- | --- | --- |
+| `_KEPT`, `_MARKS`, `_DECLARING` | 108-126 | nothing | built (malias1) |
+| `_LOCK`, `_DECLARED`, `_SCANNED`, `_FIRST` | 127-129, 134-148 | a process-wide lock, the store's memo identity | built (malias1) |
+| `_PASSED`, `_HOLDS` | 128, 130-133 | their keys, which only `rejoin` and `_held` build | malias2 |
+| `_clear` | 150-157 | `_caches` | built (malias1) for `_DECLARED`, `_SCANNED`, `_FIRST`; malias2 adds `_PASSED` and `_HOLDS` |
+| `_kept`, `_keep` | 160-169 | the lock | built (malias1) |
+| `rejoin` | 172-225 | the location, the model's merge (`_merge`, unit mdecl1), `membership_lines` | malias2 |
+| `_held` | 226-269 | the questions, `_unseen`, `_restatement` | malias2 |
+| `_keys`, `planned` | 270-322 | the location | malias2 |
+| `_target`, `_alias_clones` | 323-396 | the checkouts by project, the witness rows | malias2 |
+| `_settled` | 397-408 | `Membership.project` | built (malias1) |
+| `_minted_on`, `_first_remotes`, `_committed` | 411-496 | the log after a sequence number, `committed_seq` | built (malias1) |
+| `_loads` | 499-505 | `json.loads` | built (malias1) |
+| `_declared`, `_says`, `_moved_into` | 508-624 | the log, `Membership.proposal`, `_canon` | built (malias1) |
+| `_values` | 627-635 | nothing | built (malias1) |
+
+### Unit malias1, built
+
+Outputs and their tiers. Every output of the unit is T3: the booleans of
+`_settled`, `_minted_on`, `_declared`, `_says` and `_moved_into` and the
+TypeError they raise on a value that cannot be hashed, the sets of
+`_first_remotes` and `_values`, `_committed`'s kept tuple, and the memos
+`_FIRST`, `_SCANNED` and `_DECLARED`, which are process state. None is
+stored, signed or shown: they are read by malias2's `_target`, which
+decides whether a T1 `project_merged` row is written, so each decision
+equals the reference's for every log.
+
+- **The store side** is the trait `AliasLog: MembershipLog`: the store id
+  as text, `memo_id`, `committed_seq() -> Option<i64>` and
+  `membership_log_since(kinds, since_seq, each)`, the rows after
+  `since_seq` handed one by one to a visitor that answers `ControlFlow`
+  and reads nothing of the store. No store implements it in this unit:
+  `MembershipBinding` needs its held transaction's `committed_seq`, a
+  later store unit. The tests run over the fixture's recording double.
+- **Memo identity.** The reference keys `_SCANNED` and `_FIRST` weakly by
+  the store object, so a reopened or restored store starts empty. Here
+  they are keyed by `memo_id`, taken from `new_memo_id` (a process
+  counter) when a store opens: never an address, never the store id,
+  which a restored store shares. Rust has no weak keys, so
+  `memo::forget(memo_id)` drops a store's memos (the binding unit calls
+  it when the store closes), and the outer map keeps at most `_KEPT`
+  stores, the oldest evicted. Both are a T3 difference of memory
+  management, not of answers: where the reference's store object is
+  collected sooner or later than this build forgets it, a store reads
+  its log again and answers the same.
+- **Memos.** One process-wide `Mutex` (`_LOCK`) over an insertion-ordered
+  map bounded at `_KEPT`, the oldest evicted (`memo::Kept`, an
+  `OrderedDict`): setting a known key keeps its place (`_keep`), while
+  `_first_remotes` and `_declared` pop and reinsert theirs (moved to the
+  newest). `_clear` empties `_DECLARED`, `_SCANNED` and `_FIRST` and is
+  registered with `caches` on the memos' first use, as
+  `origin_capture` registers its cache. `first_kept`, `scanned_kept` and
+  `declared_kept` read the memos without changing them, for the tests.
+- **`_first_remotes`** answers a kept first row at once; else it reads
+  `project_minted` rows after the kept read position until one whose
+  payload holds the id as `json.dumps` quotes it (ASCII, escaped) and
+  whose loaded `project` equals it, then `checkout_put` rows from there
+  until one whose `checkout` dict names the project; neither loop tests
+  the row's kind, so the store's kinds filter alone keeps a
+  `project_merged` row naming the id out. What is kept goes through
+  `_committed` exactly: None keeps all; a base before where the read
+  began keeps nothing; a mint past the base keeps `(None, base, None)`; a
+  first row past it `(mint, base, None)`; else `(mint, min(read, base),
+  first)`.
+- **`_declared`** answers a pair kept in `_DECLARED` with no read; else it
+  reads `_DECLARING` rows after the pair's `_SCANNED` position, passes
+  over a row whose payload text holds none of `_MARKS`, and keeps the
+  pair on `_says` or `_moved_into`; finding none it keeps
+  `max(since, read)`, or `max(since, min(read, base))` under a committed
+  base. The reference reads the proposals and the projects while its log
+  generator is open; here a marked row stops the read, is judged, and
+  the read resumes after its sequence number, so the rows read and their
+  order are the reference's and the visitor never reads the store.
+- **Values as Python compares them.** `x in at` over a set of `str` is
+  true only for an equal `str`; a list or a dict there is TypeError
+  (unhashable), as the reference raises it out of `_declared` for
+  `payload['checkout']` (`resolution_*`, `project_file_bound`,
+  `proposal_answered`), `payload['project']` (`project_merged`,
+  `project_unmerged`) and `home['checkout']` (`home_put`), even against
+  an empty set; such a row is only a corrupt log, and keeping the raise
+  keeps the decision equal. `str(x or "")` is Python's truth value and
+  `str()` (`pyvalue::py_str_limited`): a list's `str()` escapes a
+  control character, so `["\x1declaration"]` holds "declaration" and
+  `"\x1declaration"` does not. `"principal" in payload` tests the key, a
+  null value included. The writer of a home row is its rule's last
+  `|` segment; P and Q named by a question are read on its candidates as
+  merges leave them (`_canon`).
+- **`_loads`** is `json.loads` (`crate::json`): ValueError (a malformed
+  text, an `int` past 4,300 digits) or a value that is not a dict is
+  `{}`; RecursionError (nesting past the decoder's budget) passes out,
+  as the reference's `except ValueError` lets it. `_values` reads with a
+  work list: CPython's recursion limit is not reproduced (T3).
+
+No regular expression is read by this unit. No path is read, so the
+Windows flavour has no gap here.
+
+The fixture (`tests/contract/gen_membership_alias_rules.py`,
+`membership_alias_rules.jsonl`, not gated) runs the reference
+functions over `_AliasStub`, the `_LogStub` of
+`gen_membership_shared_heal` whose log filters by kinds and by
+`seq > since_seq` as `Store.membership_log` does, yields its rows one by
+one and answers `store_id` and `committed_seq`; each case clears the
+memos and runs its steps over one model: calls, rows written, rows
+rolled back, the committed base changed, the store reopened, the memos
+cleared. Each call step records its answer, the memo it leaves and the
+store calls in order. The last row pins 2,000 drawn `_committed` inputs
+(`_Lcg`, seed 20261207) by count and SHA-256. Payloads nested near the
+decoder's limit are kept out (the depth follows the Python release) and
+covered by the robustness test. Tests: `golden_membership_alias_rules`
+(every step's answer, memo and calls, and the digest; the native
+`_declared`'s resumed reads are taken out of its calls, each checked to
+resume at the last row handed), `membership_alias_rules_kills` (13) and
+`membership_alias_rules_robustness` (6: payloads 100,000 deep raise
+RecursionError and 9,000 deep are read, `_values` a million deep, the
+memos' bounds, a store reopened with the same store id and a new memo
+identity finding its memos empty, `_committed` at the `i64` bounds, and
+reads linear in the log).
+
+Two T3 reference defects are reproduced, not corrected, under the
+rollback rule: each decision feeds the `project_merged` row malias2
+writes, and a corrected decision would let this build write a merge the
+Python reference withholds on the same store. Both are conservative:
+they only withhold a merge, never make one against what a user said.
+
+- `_DECLARED` keeps a pair with no `committed_seq` check, unlike
+  `_SCANNED` and `_FIRST`, and keys it by the store id. A declaration row
+  an open transaction wrote and then rolled back, or one a restore to an
+  earlier backup took away, keeps the pair declared for the process,
+  across a reopened or restored store, until `_clear`, which no
+  production path calls. Pinned by the fixture's case "declared: a
+  rolled-back declaration stays kept".
+- `_first_remotes` passes over a row whose payload text does not hold
+  the id as `json.dumps` quotes it with `ensure_ascii`, while the log
+  writes payloads with `ensure_ascii=False`: a project id holding a
+  non-ASCII character is never found, and `_first_remotes` answers None
+  for it. Latent while the store mints ids as `P%03d`; only an imported
+  or hand-written id could hold one. Pinned by the fixture's cases "ids
+  that need escaping", "checkout rows spelling the id otherwise" and
+  "mint rows spelling the id otherwise".
+
+Left for malias2: `rejoin`, `_held`, `_keys`, `planned`, `_target`,
+`_alias_clones`, and the `_PASSED` and `_HOLDS` memos with their entries
+in `_clear`; and for a store unit, `AliasLog` for `MembershipBinding`.
+That unit is to time `_declared` over a few thousand marked
+`resolution_joined` rows against the reference on the real store: each
+marked row that says nothing ends a read, and the read resumes with a
+new `membership_log_since` query, where the reference iterates one
+generator.
+
+### Stated differences
+
+None.
 
 ## The membership table rows (`membership_rows.py`)
 
