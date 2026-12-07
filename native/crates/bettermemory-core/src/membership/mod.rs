@@ -13,6 +13,7 @@
 //! Membership<S>` blocks over the `pub(crate)` state and helpers here.
 
 pub mod history;
+pub mod ladder;
 pub mod legacy;
 pub mod machines;
 pub mod projects;
@@ -131,7 +132,7 @@ pub(crate) fn key_error<T, E>(key: &[u32]) -> Result2<T, E> {
 /// `Liveness`: what a view's path holds now.
 pub type Liveness = Box<dyn Fn(&Checkout, &View) -> PyStr>;
 /// `path_liveness_many`: many views read at once.
-pub type LivenessMany = Box<dyn Fn(&[(Checkout, View)]) -> Vec<Option<PyStr>>>;
+pub type LivenessMany = Box<dyn Fn(&[(&Checkout, &View)]) -> Vec<Option<PyStr>>>;
 /// `TokenWriter`: the token and status written, or None; `Err` is what
 /// the writer raises, which passes out of the model call unchanged.
 pub type TokenWriter = Box<dyn Fn(&Checkout) -> Result<Option<(Option<PyStr>, PyStr)>, Raised>>;

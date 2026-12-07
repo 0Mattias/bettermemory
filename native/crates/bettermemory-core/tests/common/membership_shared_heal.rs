@@ -236,7 +236,7 @@ pub fn model(case: &PyValue) -> Model {
         Options {
             liveness: LivenessSeam::Default {
                 one: Box::new(|_: &Checkout, _: &View| cps("live")),
-                many: Box::new(|views: &[(Checkout, View)]| vec![None; views.len()]),
+                many: Box::new(|views: &[(&Checkout, &View)]| vec![None; views.len()]),
             },
             token_writer: None,
             now: Box::new(move || dt),

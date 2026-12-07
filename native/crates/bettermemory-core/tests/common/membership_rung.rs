@@ -181,7 +181,7 @@ pub fn model(case: &PyValue) -> RungModel {
     } else {
         LivenessSeam::Default {
             one: Box::new(|_: &Checkout, _: &View| cps("live")),
-            many: Box::new(|views: &[(Checkout, View)]| vec![None; views.len()]),
+            many: Box::new(|views: &[(&Checkout, &View)]| vec![None; views.len()]),
         }
     };
     Membership::new(

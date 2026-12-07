@@ -159,7 +159,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `membership_shared` | unit 1 of `membership_shared.py`: its constants, `_shared_remint` and `_view_made` over carriers given as a closure, `_continues`, `_in_ticks`, `_carried_in_ticks`, `_ticked`, `_read_here`, `_moved_under`, `_read_as_now`, `_loose`, `_exact`, `_made_by`, `_same_files`, `_same_file`, `_asked_where`, `_decides`, `_declared_answer`, `_joined_silently_by_token`, `_by_declaration`, `_asks`; unit 2a in `membership::shared_heal`: `_carriers`, `_restamped`, `_healed`, `_chosen`, `retired_into`, `_folded`, and the `MembershipLog` trait; unit 2b in `membership::shared_ask`: `_ask_which`, `_retire_into`, `_asked_at`, `_asked_here`, `_unseen`, `_asked_plan` | `membership_shared.jsonl`, `membership_shared_python.jsonl`, `membership_shared_heal.jsonl`, `membership_shared_ask.jsonl` |
 | `membership_rows` | `membership_rows.py` whole: `_key_columns`, `_key_from`, `TICKS_KEY`, `_stamps_from`, `_ticks_from`, `_stamps_json`, `_view_from`, `_checkout_from`, `_checkout_row`, `_project_from`, `_project_row`, `_proposal_from`, `_proposal_row`, `_jsonable`, `_signature` (with `Location.root_file`), `_unwritten`, `_Tally`; `dict()` of a value in `membership_lines` (`dict_of`) | `membership_rows.jsonl`, `membership_rows_python.jsonl` |
 | `membership_resolve::tally` | `_tally`, `_at_the_path`, `_strength`, `_unordered`; ordered and fallible reads on the membership model | `membership_tally.jsonl` |
-| `membership` | unit membership-1 of `membership.py`: `_PATH_LIVENESS`, `__init__`, `reads_here`, `open`, `_call`, `_stamp`, `_put`, `_delete`, `_event`, `_all_projects`, `project`, `projects`, `canonical`, `_canon`, `named`, `chain_of`, `_members`, `_members_index`, `_witnessed`, `_checkouts_by_project`, `_name`, `_put_project`, `_mint_project`, `_witness_query`, `_witness_rows`, `witness_commits`, `_has_witness`, `_has_witnesses`, `file_binding`, `_file_binding`, `_checkouts`, `checkout`, `checkouts`, `_checkouts_of`, `_put_checkout`; the store trait `MembershipStore`; unit membership-2: `add_witness`, `_add_witness`, `_remotes_of`, `_add_remotes`, `_bind_file`, `_file_flag`, `_lift_boundary`, `_make_boundary`, `_refresh_object`, `_put_view`, `_register`; unit membership-3: `view_state`, `live_view`, `_live_state`, `liveness_held`, `_continuity`, `_confirms`, `_by_common`, `_by_pointer`, `_holds`, `_held`, `_rewritten`, `_most_specific`, `_specific`, `_independent`; unit membership-2b: `record_machine`, `machines`, `_open_proposals`, `proposal`, `_put_proposal`, `_open_proposal`, `_close`, `open_proposal`, `restate_proposal`; unit mqueries of `membership_queries.py` in `queries`: `home`, `homes`, `_home_from`, `admit_recall`, `restated`, `_written_afresh`, `_restatement`, `filed_elsewhere`, the trait `ScopeReader`; unit membership-4a: `_touch_view`, `_checkout_name`, `_give_token`, `token_written`, `_foreign`; unit mlegacy in `legacy`: `pending`, `settle_legacy_questions`, `below_root`, `_declared_below`, `_record_counts`, `_records_by_project`, and `first_output` of `membership_queries.py`; rung 2 of `membership_resolve.py` in `rung`: `_token_now`, `_token_read`, `_by_object`, `_rung_two`; unit membership-4 in `why`: `why`, `_decides` | `membership_core.jsonl`, `membership_core_unicode.jsonl`, `membership_writes.jsonl`, `membership_views.jsonl`, `membership_proposals.jsonl`, `membership_queries.jsonl`, `membership_touch.jsonl`, `membership_legacy.jsonl`, `membership_rung.jsonl`, `membership_why.jsonl` |
+| `membership` | unit membership-1 of `membership.py`: `_PATH_LIVENESS`, `__init__`, `reads_here`, `open`, `_call`, `_stamp`, `_put`, `_delete`, `_event`, `_all_projects`, `project`, `projects`, `canonical`, `_canon`, `named`, `chain_of`, `_members`, `_members_index`, `_witnessed`, `_checkouts_by_project`, `_name`, `_put_project`, `_mint_project`, `_witness_query`, `_witness_rows`, `witness_commits`, `_has_witness`, `_has_witnesses`, `file_binding`, `_file_binding`, `_checkouts`, `checkout`, `checkouts`, `_checkouts_of`, `_put_checkout`; the store trait `MembershipStore`; unit membership-2: `add_witness`, `_add_witness`, `_remotes_of`, `_add_remotes`, `_bind_file`, `_file_flag`, `_lift_boundary`, `_make_boundary`, `_refresh_object`, `_put_view`, `_register`; unit membership-3: `view_state`, `live_view`, `_live_state`, `liveness_held`, `_continuity`, `_confirms`, `_by_common`, `_by_pointer`, `_holds`, `_held`, `_rewritten`, `_most_specific`, `_specific`, `_independent`; unit membership-2b: `record_machine`, `machines`, `_open_proposals`, `proposal`, `_put_proposal`, `_open_proposal`, `_close`, `open_proposal`, `restate_proposal`; unit mqueries of `membership_queries.py` in `queries`: `home`, `homes`, `_home_from`, `admit_recall`, `restated`, `_written_afresh`, `_restatement`, `filed_elsewhere`, the trait `ScopeReader`; unit membership-4a: `_touch_view`, `_checkout_name`, `_give_token`, `token_written`, `_foreign`; unit mlegacy in `legacy`: `pending`, `settle_legacy_questions`, `below_root`, `_declared_below`, `_record_counts`, `_records_by_project`, and `first_output` of `membership_queries.py`; rung 2 of `membership_resolve.py` in `rung`: `_token_now`, `_token_read`, `_by_object`, `_rung_two`; the ladder's plan and leaves of `membership_resolve.py` in `ladder`: `_liveness_plan`, `prefetch_liveness`, `_enclosing`, `_filed_tenant`, `_folder_became_repository`, `Location.enclosing_files`; unit membership-4 in `why`: `why`, `_decides` | `membership_core.jsonl`, `membership_core_unicode.jsonl`, `membership_writes.jsonl`, `membership_views.jsonl`, `membership_proposals.jsonl`, `membership_queries.jsonl`, `membership_touch.jsonl`, `membership_legacy.jsonl`, `membership_rung.jsonl`, `membership_ladder.jsonl`, `membership_why.jsonl` |
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
 | `printable`, `membership_lines` | `_printable.printable`, `quoted`; `membership_lines`' `folder_said`, `run_in`, `_named`, `_answer`, L1 to L10, `line_unresolved`, `line_restated` with `REASON_SAID`, and the lines without a number (the whole module); a question's row as `_proposal_from` and `_restatement` read it for the restated line | `membership_lines.jsonl`, `membership_lines_python.jsonl`, `membership_lines_unicode.jsonl` |
@@ -13065,7 +13065,9 @@ plan, first sight, join, ask and new, the sighting's writes, the
 subprojects and the declared folders. The rung methods live in
 `src/membership/`, with the tally and its model adapter in
 `src/membership_resolve/`. The module is far past 600 lines of Rust, so it is cut
-into units. Rung two and the witness tally are built.
+into units. Rung two, the witness tally, the liveness plan with its
+prefetch, and the ladder's leaves (`_enclosing`, `_filed_tenant`,
+`_folder_became_repository`) are built.
 
 | function | reference lines | needs from the machine | status |
 | --- | --- | --- | --- |
@@ -13075,8 +13077,11 @@ into units. Rung two and the witness tally are built.
 | `_token_now` | 398-431 | the token file (a closure) | built (mresrung) |
 | `_token_read` | 434-451 | the token file's stat and read, a bounded read | built (mresrung) |
 | `_by_object`, `_rung_two` | 454-516 | the store, the history reader, `_shared_remint` (a closure) | built (mresrung) |
-| `_liveness_plan`, `prefetch_liveness` | 519-650 | the liveness, bounded reads | later |
-| `_resolve`, `_enclosing`, `_filed_tenant`, `_caller`, `_resolve_repository`, `_folder_became_repository` | 657-951 | the store, the file system | later |
+| `_liveness_plan`, `prefetch_liveness`, `_PREFETCH_WORKERS` | 519-654 | the store, `membership_alias.planned` and `_shared_remint` (closures), the liveness | built (ladderleaves) in `membership::ladder` |
+| `_resolve` | 657-719 | the store, a transaction | later |
+| `_enclosing`, `_filed_tenant` | 722-783 | the store, the clock | built (ladderleaves) in `membership::ladder` |
+| `_caller`, `_resolve_repository` | 786-893 | the store | later |
+| `_folder_became_repository` | 896-951 | the store | built (ladderleaves) in `membership::ladder` |
 | `_first_sight`, `_join`, `_content_candidates`, `_ask`, `_new`, `_display_name` | 954-1301 | the store, the clock | later |
 | `_observe` | 1307-1453 | the store, the clock, the token writer | later |
 | `_subproject_line`, `_nested_answer`, `_subproject` | 1459-1563 | the store | later |
@@ -13180,6 +13185,132 @@ forced true for one row). Tests: `golden_membership_rung`,
 `membership_rung_not_posix`. Left for later
 units: every other function of the table above, and the wiring of
 `resolve` that gives `_token_now` its `_token_read`.
+
+The ladder's plan and leaves (`membership::ladder`, unit ladderleaves):
+
+Outputs and their tiers. The rows and log rows `_enclosing` writes (the
+minted project and `project_minted`, the file binding and
+`project_file_bound`, a boundary's rows, the registered folder's
+checkout, view and `checkout_registered`) and the re-keyed checkout row
+and `checkout_rekeyed` row of `_folder_became_repository` are T1, written
+through the model's existing writers. The plan's pairs, the live map and
+the raised `NeedWitnesses`, the chain, the tenant, the lines and the
+filed tenant are T3 (the lines reach hook text only through the units
+that render them, which hold T2).
+
+- `Membership::liveness_plan(loc, history, remint, planned)` answers
+  `_liveness_plan`'s pairs. An unreadable location answers none. The
+  pairs are keyed by checkout id and view path with `setdefault`, the
+  first met kept, in the order first met; an unresolved checkout is left
+  out and each checkout's views are those on the model's machine. With a
+  known checkout from rung two (`history` and `remint` passed to
+  `rung_two` unchanged) the checkout's views are added only where none on
+  `loc.machine` is `_same_path` to `loc.root or loc.cwd`, then
+  `planned`'s held checkouts, then `asked_plan` over the checkout's
+  project and `planned`'s projects with the checkout and the one to
+  settle. Otherwise: the checkouts at the common object (common, then
+  object device and inode, on `loc.machine`), those with a view at
+  `_norm(path)`, those carrying the token, those of the project the root
+  file is bound to, and for a location with no commit, no token and a
+  manifest every checkout on `loc.machine` of a project with no witness;
+  then `planned` over the projects met (the bound one added) and
+  `asked_plan` over those and `planned`'s. `planned` stands for
+  `membership_alias.planned` (unbuilt) and answers the projects it may
+  merge into and its held checkouts. Any error, of the store, of a model
+  read or of `planned`, ends the plan with the pairs gathered so far, as
+  the reference's bare `except Exception` does.
+- `Membership::prefetch_liveness(pairs)` and
+  `prefetch_liveness_with(pairs, read)` answer `prefetch_liveness`.
+  Nothing is read when no `liveness_held` span is open. The pairs to read
+  are those whose live key the span does not hold, by live key: a
+  repeated key keeps the place it was first met and the pair met last
+  (the reference's dict comprehension). `prefetch_liveness_with` reads
+  each through the `ReadLiveness` it is given, whatever liveness the
+  model was built with (in the reference a model whose liveness is the
+  witness exchange's has no batch reader). `prefetch_liveness` on a
+  model with the default liveness reads them in one call of its batch
+  reader, otherwise each through the model's own `Liveness`. The batch
+  reader (`LivenessMany`) takes the pairs borrowed,
+  `&[(&Checkout, &View)]`, so a checkout of many views is not copied
+  once per view (10,000 views of one checkout are read in one batch
+  within ten times the reference's time).
+  `location_answer::path_liveness_many` still takes owned pairs; when it
+  is wired into the seam it should take `&[(&Checkout, &View)]` too, or
+  its adapter copies the checkout per view again. The model's
+  `Liveness` (never raising) and the witness exchange's
+  `AnsweredLiveness` (a view not answered raises the question naming it)
+  implement `ReadLiveness`. A pair shares its checkout with the other
+  pairs of that checkout's views, as the reference's one `Checkout`
+  object is shared. Every state read is
+  kept in the span; then the questions raised are joined by
+  `NeedWitnesses::joined` and raised as `Unread::Need`; another raise
+  reads as None and is left to the transaction.
+- `Membership::enclosing(loc)` answers `_enclosing`: the enclosing files
+  outermost first (`enclosing_files(loc)` reversed); an unbound file
+  mints a folder project named `f.name or _basename(f.dir)` with reason
+  `folder_file_first_sight`, the tenant so far and the last chain entry
+  as parent, binds the file with the evidence `first sight of <path>`
+  (its boundary and directory), registers a FOLDER location at the file's
+  directory where the file has an object key (its files the file and
+  those further out, nearest first) and adds `line_folder_project`; a
+  bound file adds `_file_flag`'s lines. Each project is canonicalised and
+  a boundary project becomes the tenant. The chain is answered nearest
+  first.
+- `Membership::filed_tenant(loc, tenant)` answers `_filed_tenant`: the
+  project a non-folder root file is bound to where it is a boundary,
+  else `tenant`.
+- `Membership::folder_became_repository(loc)` answers
+  `_folder_became_repository`: None unless the location is PRIMARY with
+  a root file and a root object key, and the root file is bound. The
+  first FOLDER checkout at the root object on `loc.machine` whose object
+  key is not DIFFERENT from it and whose canonical project is the file's
+  binding is re-keyed: kind PRIMARY, the object and common object keys of
+  the location (not the root object key), its git directory, stamps,
+  ticks and sorted remote keys. A `checkout_rekeyed` row (the old and new
+  objects as `dataclasses.asdict` dicts) is written only where
+  `_same_number` says the device or the inode changed.
+- `enclosing_files(loc)` is `Location.enclosing_files`: a folder's files
+  past its own, every file without a root, else the files whose
+  directory is not `_paths.inside` the root.
+
+Decisions. The reference hands `planned` and `asked_plan` the projects
+met as a set, in string hash order; this build passes them in the order
+first met, and `asked_plan` reads them as a set by project id (a T3
+order difference: the plan holds the same pairs). The checkouts of the
+projects with no witness are added by project id, the order
+`checkouts_by_project` answers, where the reference follows a set's hash
+order (a T3 order difference). The reference reads the prefetch in a
+thread pool of `min(_PREFETCH_WORKERS, len(todo))` workers, which only
+overlaps the reads; this build reads them in order on the calling
+thread, and the map and the joined question are the same (a T3 timing
+difference). A batch reader answering a different number of states
+raises `ValueError` as `zip(..., strict=True)` does. No regular
+expression is used. No path is resolved: every path is compared as
+spelled, so the unit has no platform gap.
+
+Fixtures: `tests/contract/gen_membership_ladder.py` drives the
+reference's `Membership` over the recording store of
+`gen_membership_shared_heal` with `membership_alias.planned`,
+`_shared_remint` and the liveness replaced by stubs that log each call,
+and writes `membership_ladder.jsonl` (not gated: every path and name is
+ASCII and no file system is read). Each case pins the answer and the
+store and stub calls in order; `planned`'s projects are logged sorted
+and `_checkouts_by_project`'s dict is ordered by project id, so hash
+order never reaches a row; a prefetch's liveness reads are recorded
+sorted (the reference reads them on a pool's threads). Cases cover each
+branch of the plan (a known checkout sighted on another machine than
+the model's, a checkout asked only through `planned`'s projects among
+them), a failure ending it partway, a repeated live key, a
+None live map, joined questions, first sight with and without an
+object, boundaries and merges, the guards of
+`_folder_became_repository` and a DIFFERENT object key. One row pins
+1,000 drawn plans by count and SHA-256. Tests:
+`golden_membership_ladder`, `membership_ladder_kills`,
+`membership_ladder_robustness`. Left for later: `resolve`, `_resolve`,
+`_caller` and `_resolve_repository`, which call `membership_declare`'s
+part questions and `_settle_unresolved` and the unbuilt `_first_sight`,
+`_observe`, `_subproject`, `_resolve_folder` and `prefetch_declared`;
+and `membership_alias.planned`, which the plan takes as an argument.
 
 ## The declaring model (`declare.py`)
 
@@ -38487,10 +38618,11 @@ What the reference has and this build does not, by area:
   (conflicts-2, `conflicts::queue`) are built.
 - `membership_resolve.py` past rung 2 of the ladder (`_token_now`,
   `_token_read`, `_by_object` and `_rung_two` are built in
-  `membership::rung` and the tally and tie wording in
-  `membership_resolve::tally`): the other rungs, the liveness plan,
-  first sight, join, ask and new, the sighting's writes, the
-  subprojects and the declared folders.
+  `membership::rung`, the tally and tie wording in
+  `membership_resolve::tally`, and the liveness plan with its prefetch,
+  `_enclosing`, `_filed_tenant` and `_folder_became_repository` in
+  `membership::ladder`): the other rungs, first sight, join, ask and
+  new, the sighting's writes, the subprojects and the declared folders.
 - `membership_migrate.py` past its constants, its report types
   (`RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals`,
   `MigrationReport` with `homed`, `to_dict` and `lines`) and its text
