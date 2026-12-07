@@ -1,6 +1,7 @@
 //! Product declarations in the order of the Python root and log builders.
 
 use super::{add_hook_subparser, base_parser, ArgumentParser, SpecError, HOOK_HELP};
+use crate::cli::eval;
 use crate::cli::index_cmd::add_index_parsers;
 use crate::cli::log_args::add_verify_parser;
 
@@ -341,6 +342,10 @@ pub fn build_product_parser(version: &str, width: i64) -> Result<ArgumentParser,
             "index" => {
                 let index = root.add_parser(name, Some(help), Some(help))?;
                 add_index_parsers(index, width)?;
+            }
+            "eval" => {
+                let p = root.add_parser(name, Some(help), Some(help))?;
+                eval::add_arguments(p)?;
             }
             "hook" => add_hook_subparser(&mut root)?,
             _ => root.add_deferred_parser(name, Some(help))?,

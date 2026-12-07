@@ -75,6 +75,7 @@ impl ArgumentParser {
             required: false,
             metavar: None,
             help: None,
+            ty: None,
         });
         self.subparsers = Some(Subparsers {
             action: self.actions.len() - 1,

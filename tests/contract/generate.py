@@ -51,6 +51,7 @@ from . import (
     gen_cli,
     gen_cli_common,
     gen_cli_log_args,
+    gen_cli_eval,
     gen_cli_log_verify_process,
     gen_cli_registry,
     gen_cli_log_report,
@@ -566,6 +567,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "key_directory_windows": gen_key_directory_windows.generate,
     "cli_common_python": gen_cli_common.generate_python,
     "cli_log_args": gen_cli_log_args.generate,
+    "cli_eval": gen_cli_eval.generate,
+    "cli_eval_python": gen_cli_eval.generate_python,
     "cli_registry": gen_cli_registry.generate,
     "cli_log_report": gen_cli_log_report.generate,
     "cli_membership_health": gen_cli_membership_health.generate,
@@ -1266,6 +1269,11 @@ PYTHON_GATED = frozenset(
         "argparse_python",
         "argparse_subparsers_python",
         "argparse_help_python",
+        # `eval`'s help, refusals and `type=int` texts are `argparse`'s, which
+        # 3.11 and 3.12 word and wrap otherwise; `int()`'s digit-limit text
+        # and `fromisoformat` at its edges follow the release, as
+        # `eval_model_python` records (`gen_cli_eval`).
+        "cli_eval_python",
         # `fromisoformat` at its edges: 3.14 and later 3.13 releases read an
         # hour of 24, which 3.13.13 refuses; and `int()`'s digit-limit text
         # (`gen_eval_model`).

@@ -28,7 +28,7 @@ fn selection_stops_at_every_deferred_command() {
     for name in COMMANDS
         .iter()
         .copied()
-        .filter(|n| !matches!(*n, "log" | "index" | "hook"))
+        .filter(|n| !matches!(*n, "log" | "index" | "eval" | "hook"))
     {
         assert!(subparser(&parser, &cps(name)).is_none());
         for tail in [

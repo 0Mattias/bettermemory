@@ -83,7 +83,7 @@
 //! - [`argparse`]: the flat-parser subset of `argparse` the hook mains
 //!   parse through, its first two units (optionals and positionals of one
 //!   argument, the error exits and the usage line; subparsers and the
-//!   PARSER `nargs`);
+//!   PARSER `nargs`; `type=str` and `type=int`);
 //! - [`transcript`]: a transcript read from its end, whole: the reader,
 //!   the Stop turn, interrupted turns, the owner's words and the
 //!   compaction marker (`ReverseLines`, `_row`, `_prompt_id`,
@@ -600,7 +600,8 @@
 //!   the CLI's shared leaves (`cli::common`: the refusals, the
 //!   key-unreadable line, the migration line, the ISO cutoff parser) and
 //!   the CLI root (`cli::root`: the root parser and `main`'s dispatch over
-//!   command modules taken as trait objects);
+//!   command modules taken as trait objects), and `bettermemory eval`'s
+//!   parser, flag checks and window plan (`cli::eval`, unit cli_eval-1a);
 //! - [`origin_remote`]: a remote URL read into the triple `origin`
 //!   compares, with `urllib.parse.urlparse` as CPython 3.13.13 has it;
 //! - [`credentials`]: the write gate's credential detectors, whole: the

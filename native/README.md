@@ -35,7 +35,8 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `health_roots` | `health_roots.py` 21-73: `EstateProgress` (`ordered`, `attempt`), `_LAST_CHECKED_CAP`; `progress_for_store` is the open Store's own `EstateProgress` | `health_roots.jsonl` |
 | `float_repr` | `float.__repr__` (shortest round trip, CPython's tie and layout rules); `format(x, '.Nf')` and `format(x, 'g')` (`format_fixed`, `format_general`: the exact binary value rounded half to even, as Rust's `{:.N}` and `{:.Ne}` write it; a precision past `INT_MAX` refused) | `canonical_json.jsonl`, `eval_render.jsonl` |
 | `datetime` | `datetime.fromisoformat` (CPython 3.13's C parser, with stated difference D1: an offset of zero hours, minutes and seconds with a non-zero fraction after the seconds kept in a text 3.14 reads, as 3.13.18 and 3.14 keep it), `isoformat`, `str`, the `strftime` patterns (`%Y` of a year before 1000 as the host's C library writes it: unpadded with glibc, padded elsewhere; `datetime.jsonl` marks those cells, not pins them), pydantic's JSON spelling, `parse_event_ts`, `store_rows._dt`, `v8._as_dt`, `origin_history.instant`/`seconds`, `review.ulid_time` | `datetime.jsonl`, `datetime_edges.jsonl`, `datetime_offsets.jsonl` |
-| `argparse` | unit argparse-1a: the flat-parser subset of CPython 3.13.13's `argparse` the hook mains use: `ArgumentParser(prog, description, add_help)`, `add_argument` (`store`, `store_true`, `help`, `version`; positionals of one argument with `choices`), `parse_args` (`_parse_known_args` with `_parse_optional`, `_get_option_tuples`, `consume_optional`, `consume_positionals`, `_match_argument`, `_match_arguments_partial`, the negative-number matcher), `error` and `_format_usage` with its wrapping, as an `Outcome` without a process exit; unit argparse-1b: `add_subparsers(dest)` with its `prog` derived from the parent's positionals, `add_parser`, the PARSER `nargs` and `_SubParsersAction.__call__` with the child's namespace merged in the reference's order and its leftovers after the parent's. Unit argparse-1c adds the one-value `append` action used by `log verify --anchor FILE`. Unit argparse-2a formats default help and wraps version text | `argparse.jsonl`, `argparse_python.jsonl`, `argparse_subparsers.jsonl`, `argparse_subparsers_python.jsonl`, `cli_log_args.jsonl`, `argparse_help.jsonl`, `argparse_help_python.jsonl` |
+| `argparse` | unit argparse-1a: the flat-parser subset of CPython 3.13.13's `argparse` the hook mains use: `ArgumentParser(prog, description, add_help)`, `add_argument` (`store`, `store_true`, `help`, `version`; positionals of one argument with `choices`), `parse_args` (`_parse_known_args` with `_parse_optional`, `_get_option_tuples`, `consume_optional`, `consume_positionals`, `_match_argument`, `_match_arguments_partial`, the negative-number matcher), `error` and `_format_usage` with its wrapping, as an `Outcome` without a process exit; unit argparse-1b: `add_subparsers(dest)` with its `prog` derived from the parent's positionals, `add_parser`, the PARSER `nargs` and `_SubParsersAction.__call__` with the child's namespace merged in the reference's order and its leftovers after the parent's. Unit argparse-1c adds the one-value `append` action used by `log verify --anchor FILE`. Unit argparse-2a formats default help and wraps version text. Unit cli_eval-1a adds `type=` (`str`, `int` through `int_from_str`, a text default converted after the parse) | `argparse.jsonl`, `argparse_python.jsonl`, `argparse_subparsers.jsonl`, `argparse_subparsers_python.jsonl`, `cli_log_args.jsonl`, `argparse_help.jsonl`, `argparse_help_python.jsonl` |
+| `cli::eval` | unit cli_eval-1a of `cli/eval.py`: `_add_rate_args`, `_add_mode_args` and `add_subparser`'s arguments (`add_arguments`, registered by `cli::root::build_product_parser`), `run`'s namespace mapping (`EvalArgs`), `_reject_eval_flags` (`reject_eval_flags`, `Refusal`), `_cli_eval` up to the store's open (`plan`, `Plan`, `Mode`, `Stop`, `run`), and `product_main`'s `eval` arm; `argparse`'s `type=` (`Type::Str`, `Type::Int`) | `cli_eval.jsonl`, `cli_eval_python.jsonl`, `cli_surface.json` |
 | `native_text`, `caches`, `daemon_client`, `install_hints` | `native_text.py` 15-40 (`has_surrogates`, `utf8_text`, `encoded_json`, `origin_projection`), `_caches.py` whole (`register` under a key, `clear_all`), `_daemon_client.py` 149-172 (`STORE_FILENAME` re-exported, `START_TIMEOUT_SECONDS`, `HOOK_TIMEOUT_SECONDS`, `HOOK_HARNESS_TIMEOUT_SECONDS`, `HOOK_MARGIN_SECONDS`, `hook_budget_seconds`), `_install_hints.py` 41-130 (every spelling) | `native_text.jsonl`, `daemon_client.jsonl`, `install_hints.jsonl` |
 | `transcript` | `transcript.py` whole: `CHUNK_BYTES`, `WALK_BYTES`, `ReverseLines`, `_row`, `_prompt_id`, `StopTurn`, `_Pending`, `stop_turn`, `InterruptedTurn`, `interrupted_turns`, `owner_words`, `CompactMarker`, `compact_marker`; the file (`Opener`) and `owner_prompt.py` (`OwnerPrompt`) are traits | `transcript.jsonl`, `transcript_python.jsonl`, `transcript_turns.jsonl` |
 | `origin_history` | `origin_history.py`'s first unit: the pins, `HistoryUnread`, `unanswered`, `note_unread`, `read_lines`, `author_instant`, `author_dates`, `log_stdin`, `ReachableWalk.shas_touching`, the author-date memo (`recall`, `checked_cut`, `base_for`, `remember`, `remember_failure`) as a value with the clock an argument, the tally of walks; its second unit (`src/origin_history/located.rs`): `located_key`, `history_guard`, `cuts`, `shallow_file`, `cuts_in` | `origin_history.jsonl`, `origin_history_located.jsonl`, `origin_history_located_modes.jsonl`, `origin_history_cuts.jsonl` |
@@ -21228,6 +21229,163 @@ The regression and growth tests also exercise shared destinations and
 3,000 ordered anchors. Its normal command handler and
 the installed native command are separate integration work.
 
+## The eval command's parser and plan (`cli/eval.py`)
+
+`cli/eval.py` is 549 lines, read at ff766049. The port cuts it in two
+units, leaves first: cli_eval-1a, the parser, the flag checks and the
+window plan up to the store's open (built, `cli::eval`), and cli_eval-1b,
+`run`'s mode dispatch and the five runners, which waits for
+cli__common-1b (`CliContext`, `cli_context`), eval-2b (`compute_report`,
+the tool-usage, sweep and widening computations it has yet to port) and
+the renderers those modes print through.
+
+| function | reference lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `_add_rate_args` | 14-66 | nothing | built (`add_arguments`) |
+| `_add_mode_args` | 69-158 | nothing | built (`add_arguments`) |
+| `add_subparser` | 161-174 | nothing | built (`build_product_parser`'s `eval` arm: the registry's help as `help=` and `description=`, then `add_arguments`) |
+| `run` | 177-202 | nothing | the Namespace to keyword mapping built (`EvalArgs::from_namespace`, `run`); the dispatch is cli_eval-1b's |
+| `_reject_eval_flags` | 205-259 | nothing | built (`reject_eval_flags`, `Refusal`) |
+| `_run_report_mode` | 262-298 | the store, the config, a file write | cli_eval-1b |
+| `_run_tool_usage_mode` | 301-321 | the store | cli_eval-1b |
+| `_run_sweep_mode` | 324-337 | the store | cli_eval-1b |
+| `_run_widening_mode` | 340-377 | the store | cli_eval-1b |
+| `_run_rate_mode` | 380-433 | the store, the config | cli_eval-1b |
+| `_cli_eval` | 436-519 | the clock | built up to `cli_context()` (`plan`, `Plan`, `Mode`) |
+| `_cli_eval` | 519-549 | the store | cli_eval-1b (the mode dispatch) |
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| the `eval` declaration, its help text and usage line | the command line's help and errors | T2 (`cli_surface.json`) |
+| each refusal's stderr and exit status 2, the `invalid int value` refusal | the command line's errors | T2 (`cli_surface.json`) |
+| the plan: the mode, `json_out`, `output`, `scope`, the floor, the limit, `now`, both bounds, the span | the runners (cli_eval-1b) | T3 |
+
+No output is T1.
+
+**As built.**
+
+- `type=` in the argparse port (`argparse::Type`, `Arg::ty`,
+  `Action::ty`): `Str` takes the text as given, as no `type` does;
+  `Int` is `int()` of the text through `pyvalue::int_from_str`
+  (surrounding whitespace, a sign, Unicode decimal digits, single
+  underscores between digits, at most 4,300 digits). `_get_values`
+  converts before `_check_value` reads the choices; a text `int()`
+  refuses is `argument --min-retrievals: invalid int value: 'x'`, the
+  text's `repr`, exit 2 with the usage line. After the arguments are
+  consumed, an action not seen whose default is a text still in the
+  namespace is converted, in the actions' order and before the required
+  check, as `_parse_known_args` does (the reference's `is` read as `==`
+  of the text); a default that is not a text (`--silent-miss-limit`'s 20,
+  `--min-retrievals`'s None) is never converted. An `int` action with
+  `choices` is `NotPorted` (its refusal prints the int's `repr`; no
+  caller holds one).
+- `add_arguments`: `--since` (`type=str`, default `30d`), `--until`,
+  `--scope` (`type=str`, default None), `--min-retrievals` (`type=int`,
+  default None), `--silent-miss-limit` (`type=int`, default 20), the
+  five `store_true` switches, `--output FILE`, `--json`, each with the
+  reference's help text. The `%%` of `--report`'s help is
+  `help::expand`'s.
+- `EvalArgs::from_namespace` is `run`'s mapping; a namespace the eval
+  parser did not make is `NotPorted`.
+- `reject_eval_flags` refuses in the reference's order: `--report` with a
+  mode flag or `--detail`, `--report` with `--json`, `--output` without
+  `--report`, more than one of the three modes, `--detail` without
+  `--widening-preview`, `--until` outside rate mode. `Refusal::message`
+  is the text `parser.error` prints after `bettermemory eval: error: `.
+- `plan(args, now)`: the flag checks, then the clock (read after them,
+  as the reference reads `datetime.now(timezone.utc)` after them), then
+  `eval_model::parse_window_bound` of `--since` and then `--until`. A
+  ValueError is `Refusal::Window` with its text. The reference also
+  catches OverflowError there; that arm is unreachable, since
+  `parse_window_bound` maps every bound it cannot hold to ValueError,
+  and the port has no such arm. `resolve_window` resolves both bounds;
+  an end at or before the start is `--until must be later than
+  --since`. An absolute `--since` becomes the span `max(now - since, 0)`
+  in microseconds (`parse_window_bound` has refused one later than now,
+  so the clamp holds the span at zero only for `--since` equal to now);
+  a span stays as it is; `all` and the empty text are None. The mode is
+  the first of report, tool usage, threshold sweep and widening preview
+  (with `--detail`) that is set, else rate. A naive `now` meets the
+  TypeError the reference raises where it compares or subtracts it
+  (`Stop::Raised`); the product's clock is aware. A clock that raises
+  is `Stop::Clock`.
+- `cli::root::product_main` takes the clock as a new last argument
+  (`now`, which answers a `DateTime` or `ClockOverflow`) and routes
+  `eval` as it routes `log`: the `eval` subparser as a `Formatted {
+  parser, width }`, `eval::run`, a refusal as
+  `ProductEnded::Parser(outcome)` (usage, `bettermemory eval: error:
+  ...`, status 2) and, after a plan, `Fault::NotPorted` until
+  cli_eval-1b. An exception the reference lets escape (the clock's
+  OverflowError, a naive `now`'s TypeError) ends in a traceback there,
+  status 1; here it is `ProductEnded::Eval(outcome)`: status 1, stdout
+  empty and one line on stderr, `bettermemory: eval stopped: <class>:
+  <message>`, the form `log verify` gives an uncaught exception.
+- The executable's clock is `cli::root::utc_at(SystemTime::now())`, as
+  CPython reads a POSIX clock (`PyTime_Time`, then
+  `datetime_best_possible`): the reading as a `timespec` (whole seconds
+  floored, then nanoseconds, `timespec_of`), made a nanosecond count in
+  an i64, seconds times 10^9 and then plus the nanoseconds with each
+  step checked (`utc_of_timespec`), floored to microseconds. A reading
+  before the epoch floors (1 ns before it is
+  1969-12-31T23:59:59.999999Z). A step that overflows is
+  `ClockOverflow`, CPython's `OverflowError: timestamp too large to
+  convert to C PyTime_t` (3.13's text; 3.12 and earlier say
+  `_PyTime_t`): every reading before 1677-09-21T00:12:44Z or after
+  2262-04-11T23:47:16.854775807Z, so the years 1 to 9999 a datetime
+  holds are never the limit. Read on macOS with `clock_gettime`
+  interposed under CPython 3.13.13; the reference's Windows clock
+  (FILETIME's 100 ns ticks) was not read.
+- No regular expression is written here: `_SINCE_PATTERN` is
+  `eval_model`'s, on the engine. Nothing resolves a path, so the Windows
+  flavour has no gap.
+
+### Stated differences
+
+None.
+
+### Fixtures and tests
+
+`tests/contract/gen_cli_eval.py` runs the reference's `main` over
+`eval` and an argv with both streams captured, the clock `_cli_eval`
+reads fixed at 2026-11-15T12:00:00.123456+00:00 (`cli.eval`'s `datetime`
+replaced by a stand-in whose `now` answers it and against which
+`isinstance` is the real class's), `cli_context` replaced by an open
+that records its call and the five runners by recorders: the arguments
+a runner was called with are the plan.
+
+- `cli_eval.jsonl` (not gated, ASCII): the plans of accepted argvs
+  (each `--since` and `--until` form away from `fromisoformat`'s edges,
+  `--since` equal to now and a microsecond before it, a future
+  `--until`, abbreviations, a scope holding a lone surrogate, large and
+  signed ints) and each refusal by its exit status and its kind alone
+  (the refusal, `window`, `argument` or `unrecognized`), so the
+  refusal order is pinned under every release.
+- `cli_eval_python.jsonl` (gated on the Python release, written under
+  3.13.13 alone): `eval --help` at the widths 78 and 510 and help that
+  wins over a refusal, each refusal's stderr (the eval usage kept once
+  in the header, each row's last line as `message`), `type=int` over the
+  texts `int()` reads or refuses (`x`, `1.5`, `1_0`, ` 7 `, a full-width
+  digit, Arabic-Indic digits, 4,300 and 4,301 digits), and bounds at
+  `fromisoformat`'s edges. A run of 64 or more of one character is
+  spelled `<run:C*N>` in the file and spelled out by the Rust test.
+- `golden_cli_eval::the_eval_declaration_is_cli_surfaces` compares the
+  `eval` parser with `cli_surface.json`'s and runs its `type_rules.int`
+  probes through `--min-retrievals`.
+
+| test | golden file | class |
+| --- | --- | --- |
+| `golden_cli_eval`: `cli_eval_every_case`, `the_eval_declaration_is_cli_surfaces` | `cli_eval.jsonl`, `cli_surface.json` | i |
+| `golden_cli_eval_python`: `cli_eval_python_every_case` | `cli_eval_python.jsonl` | ii (Python) |
+| `cli_eval_kills` (12), `cli_eval_robustness` (4) | none | i |
+
+### Left for later
+
+cli_eval-1b: `run`'s mode dispatch (519-549) and `_run_report_mode`,
+`_run_tool_usage_mode`, `_run_sweep_mode`, `_run_widening_mode` and
+`_run_rate_mode` (262-433), over `CliContext` and `cli_context`
+(cli__common-1b), eval-2b and the renderers; `product_main`'s `eval`
+arm then runs the plan instead of answering `NotPorted`.
+
 ## The v8 file names and frontmatter (`mirror_format.py`)
 
 `mirror_format` is `mirror_format.py` whole (247 lines). It imports the
@@ -39271,9 +39429,10 @@ What the reference has and this build does not, by area:
   `cli/__init__.py`'s root parser and dispatch (`_build_parser`,
   `_add_hook_subparser`, `main` in `cli::root`), the membership health
   display (`cli::membership_health`) and signed-log verification output
-  (`cli::log_report`) and `bettermemory index` with `index rebuild`
-  (`cli::index_cmd`) are implemented. The product registry supplies the
-  root, log and index command listings. Process help wiring, the remaining shared
+  (`cli::log_report`), `bettermemory index` with `index rebuild`
+  (`cli::index_cmd`) and `bettermemory eval`'s parser, flag checks and
+  window plan (`cli::eval`) are implemented. The product registry supplies
+  the root, log, index and eval command listings. Process help wiring, the remaining shared
   openers and command handlers are still outstanding.
 - Of the Windows flavour of `location_probe` (unit ntreal built
   `nt_realpath`, `nt_abspath`, `view_path_windows` and `probe_windows`

@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use super::{subparsers, usage, ArgumentParser, HelpText, Kind, Namespace, Outcome};
-use crate::pyvalue::{repr_str, PyStr, PyValue};
+use super::{subparsers, usage, ArgumentParser, HelpText, Kind, Namespace, Outcome, Type};
+use crate::pyvalue::{int_from_str, repr_str, PyStr, PyValue};
 use crate::unicode::cps;
 
 const DASH: u32 = 0x2D;
@@ -73,6 +73,17 @@ fn argument_error(p: &ArgumentParser, i: usize, message: &str, tail: &[u32]) -> 
     m.extend(cps(message));
     m.extend(tail);
     Stop::Error(m)
+}
+
+/// `_get_value`: the action's `type` of `text`. `int()` raising
+/// ValueError is `invalid int value: 'TEXT'` (`%(type)s` is the
+/// converter's `__name__`, the value its `repr`).
+fn convert(p: &ArgumentParser, i: usize, text: &[u32]) -> Result<PyValue, Stop> {
+    match p.actions[i].ty {
+        Some(Type::Int) => int_from_str(text)
+            .map_err(|_| argument_error(p, i, "invalid int value: ", &repr_str(text))),
+        Some(Type::Str) | None => Ok(PyValue::Str(text.to_vec())),
+    }
 }
 
 /// `str.partition('=')`.
@@ -221,10 +232,18 @@ impl Run<'_> {
         let a = &self.p.actions[i];
         match &a.kind {
             Kind::Store | Kind::Append | Kind::Parsers => {
+                // `_get_values` converts before `_check_value` reads the
+                // choices.
+                let text = args.first().cloned().unwrap_or_default();
+                let value = convert(self.p, i, &text)?;
                 if let Some(choices) = &a.choices {
-                    let value = args.first().cloned().unwrap_or_default();
-                    if !choices.contains(&value) {
-                        let mut tail = repr_str(&value);
+                    // An int is never among text choices; its refusal
+                    // prints the int's repr, which is left for later.
+                    if a.ty == Some(Type::Int) {
+                        return Err(Stop::NotPorted);
+                    }
+                    if !choices.contains(&text) {
+                        let mut tail = repr_str(&text);
                         tail.extend(cps(" (choose from "));
                         tail.extend(choices.join(&[0x2C, 0x20][..]));
                         tail.push(0x29);
@@ -235,7 +254,6 @@ impl Run<'_> {
                     let (w, h) = (self.width, self.hook);
                     return subparsers::call(self.p, &args, self.ns, self.unrecognized, w, h);
                 }
-                let value = PyValue::Str(args.into_iter().next().unwrap_or_default());
                 let dest = a.dest.as_deref().unwrap_or_default();
                 if a.kind == Kind::Append {
                     // parse_known_args cloned each default into this namespace.
@@ -441,10 +459,31 @@ pub(crate) fn parse_known(
     }
     let stop = run.consume_positionals(start)?;
     run.extras.extend_from_slice(&args[stop..]);
-    let required: Vec<PyStr> = (0..p.actions.len())
-        .filter(|&i| !run.seen[i] && p.actions[i].required)
-        .map(|i| action_name(p, i))
-        .collect();
+    let mut required: Vec<PyStr> = Vec::new();
+    for (i, a) in p.actions.iter().enumerate() {
+        if run.seen[i] {
+            continue;
+        }
+        if a.required {
+            required.push(action_name(p, i));
+            continue;
+        }
+        // A text default still in the namespace is converted now, in the
+        // actions' order and before the required check (`is` read as `==`
+        // of the text; `str` converts nothing).
+        if let (Some(dest), Some(PyValue::Str(default)), Some(Type::Int)) =
+            (&a.dest, &a.default, a.ty)
+        {
+            let held = run
+                .ns
+                .iter()
+                .any(|(k, v)| k == dest && matches!(v, PyValue::Str(t) if t == default));
+            if held {
+                let value = convert(p, i, default)?;
+                subparsers::set(run.ns, dest, value);
+            }
+        }
+    }
     if !required.is_empty() {
         let mut m = cps("the following arguments are required: ");
         m.extend(required.join(&[0x2C, 0x20][..]));

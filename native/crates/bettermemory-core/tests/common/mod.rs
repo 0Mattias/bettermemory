@@ -11,6 +11,7 @@ pub mod attestation_paths;
 pub mod audit_probe;
 pub mod bulk;
 pub mod choose;
+pub mod cli_eval;
 pub mod cli_index_cmd;
 pub mod cli_root;
 pub mod commit_anchors;

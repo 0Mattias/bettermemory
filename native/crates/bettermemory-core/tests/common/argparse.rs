@@ -107,6 +107,7 @@ fn add_args(p: &mut ArgumentParser, args: &Value) {
             required: kw.get("required").and_then(Value::as_bool),
             metavar: s("metavar"),
             help: s("help"),
+            ty: None,
         };
         p.add_argument(&names, arg).unwrap();
     }

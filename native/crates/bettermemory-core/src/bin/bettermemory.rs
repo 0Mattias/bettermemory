@@ -1,6 +1,7 @@
 //! The native process entry for the bettermemory CLI.
 
 use std::io::{self, Write};
+use std::time::SystemTime;
 
 use bettermemory_core::argparse::help::DefaultHelp;
 use bettermemory_core::argparse::Outcome;
@@ -81,6 +82,7 @@ fn run() -> io::Result<i32> {
         log_verify,
         // The owner's open binds with `cli_context` (cli__common-1b).
         || Err(unavailable("index rebuild")),
+        || root::utc_at(SystemTime::now()),
     );
     let exit = match result {
         Ok(ProductEnded::Parser(Outcome {
@@ -103,6 +105,11 @@ fn run() -> io::Result<i32> {
                 stderr,
             })
             | ProductEnded::Index(Outcome {
+                code,
+                stdout,
+                stderr,
+            })
+            | ProductEnded::Eval(Outcome {
                 code,
                 stdout,
                 stderr,

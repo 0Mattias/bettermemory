@@ -36,6 +36,7 @@ pub fn run(argv: &[PyStr], open: impl FnOnce() -> Result<Owner, Exit>) -> Value 
         || panic!("no shim"),
         |_, _| panic!("not log verify"),
         open,
+        || panic!("no clock"),
     )
     .expect("the product parser");
     let Outcome {

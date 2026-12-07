@@ -45,6 +45,16 @@ impl Kind {
     }
 }
 
+/// `type=`: the converter `_get_value` calls on an argument's text.
+/// `Str` takes the text as given, as no `type` does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Type {
+    Str,
+    /// `int`: [`crate::pyvalue::int_from_str`]; a text it refuses is
+    /// `invalid int value: 'TEXT'`.
+    Int,
+}
+
 /// One action as `add_argument` made it.
 #[derive(Clone, Debug)]
 pub struct Action {
@@ -58,6 +68,8 @@ pub struct Action {
     pub required: bool,
     pub metavar: Option<PyStr>,
     pub help: Option<PyStr>,
+    /// None is no `type=`.
+    pub ty: Option<Type>,
 }
 
 /// The keyword arguments of `add_argument` this unit takes.
@@ -71,6 +83,7 @@ pub struct Arg {
     pub required: Option<bool>,
     pub metavar: Option<String>,
     pub help: Option<String>,
+    pub ty: Option<Type>,
 }
 
 /// The `ValueError` and `ArgumentError` `add_argument` raises.
@@ -265,6 +278,7 @@ impl ArgumentParser {
             required,
             metavar: arg.metavar.map(|m| cps(&m)),
             help,
+            ty: arg.ty,
         });
         Ok(())
     }
