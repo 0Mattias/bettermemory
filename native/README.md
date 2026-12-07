@@ -163,7 +163,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
 | `printable`, `membership_lines` | `_printable.printable`, `quoted`; `membership_lines`' `folder_said`, `run_in`, `_named`, `_answer`, L1 to L10, `line_unresolved`, `line_restated` with `REASON_SAID`, and the lines without a number (the whole module); a question's row as `_proposal_from` and `_restatement` read it for the restated line | `membership_lines.jsonl`, `membership_lines_python.jsonl`, `membership_lines_unicode.jsonl` |
-| `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report`; unit 2b (`probe`): `_Run.prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl`, `membership_migrate_probe.jsonl` |
+| `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report`; unit 2b (`probe`): `_Run.prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root`; unit 3a (`roots`): `_Run._gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl`, `membership_migrate_roots.jsonl`, `membership_migrate_probe.jsonl` |
 | `store_refusal` | `_store_refusal.py` whole: `bundle_refusal`, `_may_be_bundle_manifest`, `restore_state`, `_record_lock_held`, `_restore_marker`, `_restore_marker_at`, `_describe_restore`, `restore_refusal`, `store_refusal` and the constants; `json::loads_bytes` (`json.loads` of bytes) | `store_refusal.jsonl`, `store_refusal_posix.jsonl` |
 | `cli::common::read_only_path` (POSIX) | `cli._common.read_only_store_path`, `Config.resolved_directory` with the physical filesystem | `cli_read_only_path.jsonl`, `cli_read_only_path_posix.jsonl` |
 | `store::key_directory` (POSIX) | `log.default_keys_dir`, `store_schema.resolve_keys_dir` and the explicit key-directory selection in `store_open._open_connected` | `key_directory_posix.jsonl` |
@@ -32353,7 +32353,7 @@ counting functions the run reads.
 | `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report` | 622-802, 978-1004, 1817-1868 | the store (its connection, its membership rows and log), the clock as an argument | built (unit 2a, `run.rs`, `reads.rs`) |
 | `prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root` | 804-976, 1088-1119 | the probes, the file system, git, the ladder, the histories | built (unit 2b, `probe.rs`) |
 | `run` | 1006-1086 | all of the above | unit 2c |
-| `_gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | 1121-1341 | the store, the histories | unit 3a |
+| `_gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | 1121-1368 | the store, the live set, the histories, the file system for a local key | built (unit 3a, `roots.rs`) |
 | `_legacy_questions` to `_resolved_at` | 1370-1815 | the store, the probes | unit 3b |
 | `unhomed`, `migrate`, `run_command`, `settle_at_open`, `ensure_migrated` | 317-461 | the store, the machine, the clock | unit 4 |
 
@@ -32654,9 +32654,9 @@ nesting limit, T3), and the library's own tests of `run.rs` (the int
 order and the digest's type tags), which run on every target where the
 fixture's tests run only on POSIX.
 
-Left for later units: `run` (2c), the gone roots and the mints
-(3a), the legacy questions and the
-rootless homes (3b), and the module's entry points (4).
+Left for later units: `run` (2c), the legacy questions and the
+rootless homes (3b), and the module's entry points (4); the gone roots
+and the mints are unit 3a.
 
 ### The probes, the prefetch, the resolutions and the live root (unit 2b)
 
@@ -32863,6 +32863,169 @@ Left for later units: `run` (2c, which reads `_live_root`'s mark from
 `probe.rs` as it is), the legacy questions and the rootless homes (3b),
 and the entry points with the machine binding (4, which settles the
 board shared across kinds of read above).
+
+### The gone roots and the mints (unit 3a)
+
+`membership_migrate::roots` holds `_Run._gone_root` (1121-1248, with its
+inner `holders` and `compatible`), `_mint` (1250-1275),
+`_legacy_checkout` (1277-1340) and `_prior_view` (1342-1368), as another
+`impl` block over unit 2a's `Run`, over `MembershipStore`.
+
+The outputs and their tiers:
+
+| Output | Where it ends up | Tier |
+| --- | --- | --- |
+| the `project` row and its `project_minted` event (`_mint`) | a membership row and its signed log rows | T1 |
+| the `checkout` and `checkout_view` rows and the `checkout_registered` event (`_legacy_checkout`) | membership rows and their signed log rows | T1 |
+| the `checkout_view` row and its `checkout_view_added` event (`_prior_view`) | a membership row and its signed log rows | T1 |
+| the `project_witness` (and `project_blob`) rows through `add_witness`, and the `project_remote` rows `_gone_root` writes | membership rows and their signed log rows | T1 |
+| `decided[root]`: path, state, project, checkout, rule | copied into the `membership_migrated` row by `run` (unit 2c) and the rule into each record's `home` row | T1 there, compared whole here |
+| `decided[root]`: `recorded`, `held`, `asks` | the report (`held`), the legacy questions (unit 3b) | T3, compared whole |
+
+No tool answer or hook text reads any of them (no T2 output).
+
+What the machine is. `Run::gone_root` takes a `Gone`: the `ProbeBoard`
+and `MigrationMachine` `_live_set` probes through (unit 2b), and the
+`Fs`, its `Flavour` and the working directory `_remote_keys` resolves a
+local key with (unit 1b). The histories are the live checkouts'
+`MigrationHistory`, asked `holds` (`HistoryReader::holds`); the ladder
+is not read. The earlier runs' decisions and the moves are arguments,
+as the reference's `prior` and `moves` are: `run` (unit 2c) reads them
+once through `Run::prior` and `Run::moves`.
+
+What each reproduces, and how:
+
+- `first` and `last` are the least and greatest of the records' `first`
+  and `last` texts in code-point order (`f10` before `f9`), the run's
+  stamp where there is no record.
+- An earlier run's decision: where `prior[root]` holds a `str`
+  `project`, the root is decided with the canonical project, the
+  `checkout` where it is a `str` (else None) and the rule `view` where its
+  `state` was `live`, else `str(rule)` as Python spells it
+  (`pyvalue::py_str_limited`): a missing rule is `None`, `false` is
+  `False`, a list is its `repr`. A rule nested past the decoder's depth
+  raises RecursionError and an int past 4,300 digits ValueError, as
+  `str()` raises them, and nothing is decided. No row is written.
+- A known view (`_known_view`): the canonical project of its checkout,
+  that checkout, rule `view`. No row is written.
+- One move target (`_move_targets` over `_live_set`'s paths, each
+  normalized, a later checkout at a path replacing an earlier one in
+  place): `_prior_view` of that checkout, then rule `rehome` with the
+  checkout's canonical project. `_prior_view` writes nothing where a view
+  of this machine already normalizes to the root; otherwise the view's
+  `seen_order` is one less than the least order of the checkout's views
+  on every machine (1 where it has none, so 0), and the event carries
+  `moved_records`, the target's count as an `i128`. An order below
+  `i64::MIN` is declined (`NotPorted`), as unit 2a declines a count past
+  `i64`, where the reference computes it and raises `OverflowError` when
+  SQLite binds it: both stop with nothing written, and only the class
+  raised differs (T3, no golden row; the kills test
+  `a_prior_view_is_ordered_before_every_machines_views` pins the
+  decline).
+- Otherwise the records' strong and weak commits (`_commit_sets`), their
+  remote keys (`_remote_keys`) and every project's remotes (`_remotes`),
+  in that order. `holders` asks each live checkout with a history, in
+  `live`'s order, `holds` of the commits in code-point order, and keeps
+  what a non-empty answer names under the checkout's canonical project
+  (the projects in the order first met); no commits ask nothing.
+  `compatible` keeps a holder project when there are no keys, it carries
+  no remote, or one of its remotes is a key; it is sorted in code-point
+  order. `same_name` is the canonical projects of the live checkouts
+  whose `_basename` is the root's.
+- The rule: `lineage` with one compatible holder of a strong commit;
+  `lineage_cited+same_name` with none, one compatible holder of a weak
+  commit and that holder under the same name; `remote` with no commits at
+  all, some key, and exactly one live project carrying one of the keys
+  (the carriers sorted in code-point order); else `ambiguous` (more than
+  one compatible strong holder) or `none`. A remote is never taken while
+  the records hold a commit, even one no live checkout holds.
+- `ambiguous` and `none` mint a project named `_basename(root)` (reason
+  `migration_no_live_checkout`, provisional `ambiguous_lineage` for
+  `ambiguous`), set `asks` to `legacy_asks(rule, same name and cited,
+  compatible)`, add each strong commit no live checkout holds, in
+  code-point order, that is a full id (`membership::reads::full_sha`, 40
+  or 64 lowercase hex digits, matched by hand as `_FULL_SHA` is) as a
+  witness with source `migration:verified_head` and no history, and write
+  a `project_remote` row for each key no project carries, in code-point
+  order.
+- Every rule from here writes a legacy checkout: `_legacy_checkout`
+  writes the `checkout` row with its 22 keys in the reference's order
+  (primary, `token_status` `n/a`, `stamps_json` `[]`, `remotes_json` the
+  keys sorted, `legacy` 1, `registered` the stamp), then the view at the
+  root with `seen_order` from `next_membership_number`, read after the
+  checkout is written, then `checkout_registered` with rule
+  `migration:`+rule, token `n/a` and `legacy` true. `_mint` writes the
+  `project` row's nine keys and `project_minted` with `parent` and
+  `tenant` None. The ids come from `next_membership_id` through the
+  model's store.
+- The decision carries the minted or chosen project, the legacy
+  checkout, the rule, `recorded` the number of distinct commits, `held`
+  (`_held_counts`, in the order the holder maps met the checkouts) only
+  for `none` and `ambiguous`, and `asks`.
+- A known reference defect reproduced (T1): a record whose origin names
+  no repository gives no remote key (ENG-265), so a root whose other
+  records name one repository carried by one live project is decided
+  `remote` to it; the fixture's `remote` case pins it (root `/r6`).
+- No regular expression is written: `_FULL_SHA` is
+  `membership::reads::full_sha`, the keys are unit 1b's.
+- The Windows flavour: a local remote key declines (`realpath` is not
+  ported, ENG-124), and `gone_root` passes that out as `NotPorted` before
+  anything is written, where the reference resolves the path.
+
+Size: `roots.rs` holds 441 lines of Rust outside tests (documentation
+included).
+
+Fixtures: `gen_membership_migrate_run.generate_roots` writes
+`membership_migrate_roots.jsonl` (gated as `membership_migrate_run.jsonl`
+is: Unicode, pydantic-core, POSIX only; 9 cases, 46 steps, 29 gone
+roots), runs made as the probe file's are (`run_probe_case`, its machine,
+histories and ladder stubs, a history now also answering `holds` from its
+case's list): earlier runs' decisions (live, another rule, a missing, a
+list and an absent rule, a project that is no text, another machine's),
+known views (a merged project, an unresolved checkout and another
+machine's view passed over), moves (one target, a view already there by
+its normal form, another machine's view at the path, two targets, a move
+into a root decided live), lineage (abbreviated ids, a merged holder, a
+folder without a history), citation under the same name and another,
+ambiguity with unheld full, 64-digit and abbreviated ids, a holder
+filtered by its remotes, remotes (one carrier and a carrier not live, two
+carriers with a new key, refused for a strong or a weak commit, ENG-265),
+one carrier beside a live project carrying no remote, local keys (an
+absolute path a project carries, a `file://` URL and a path relative to
+the root, each under a top-level folder no host has, so `realpath`
+answers the path itself), `none` with two cited holders, one under the
+same name, asking, and the three writers alone (a mint with and without
+provisional, a legacy checkout's remotes sorted and deduplicated, a
+prior view skipped, written, of an unknown checkout and of a checkout
+with no views, ordered 0). A step records its answer (a
+`gone_root` the decision it set, `held` and `asks` included) or raised
+class, the machine's reads, the histories' calls in order, the run's
+state (`live` and `decided` in order), the clocks, the log rows and,
+after a write that committed a log row, the membership tables. Tests:
+`golden_membership_migrate_roots` (unix),
+`membership_migrate_roots_not_posix` (off unix: the gap, class os),
+`membership_migrate_roots_kills` (the missing rule `None` and a live one
+`view`, a remote refused while a commit is recorded, ENG-265's record
+not blocking the remote, a live project carrying no remote no carrier,
+`held` in the live checkouts' order and the ambiguous mint asking, a
+holder with other remotes not compatible and one with none compatible,
+citation under another name asking nothing, `none` with a cited holder
+under the same name asking, the stamps compared as text, a prior view
+ordered before every machine's views and declined below `i64::MIN` with
+nothing written, a prior view of a checkout with no views ordered 0, a
+local key under the Windows
+flavour declined with nothing written),
+`membership_migrate_roots_robustness` (1,000 and 10,000 roots decided
+by an earlier run, 10,000 and 100,000 held commits decided by lineage,
+both in linear time; a rule nested 10,000 deep and an int of 5,000
+digits raising their class). The store's `next_membership_number` reads
+every row of its table, as the reference's does, so a run of mints is
+not timed.
+
+Left for later units: `run` (2c, which reads `prior` and `moves` once and
+hands `gone_root` the state kept under `(norm(r), True)` after
+`_live_root`), `_legacy_questions` to `_resolved_at` (3b), and the entry
+points with the machine binding (4).
 
 ## Membership health on the command line
 
@@ -38743,10 +38906,11 @@ What the reference has and this build does not, by area:
   membership_migrate-2a), and its probes, resolutions and live roots
   (`prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`,
   `_resolve`, `_live_set`, `_live_project`, `_live_root`,
-  membership_migrate-2b), which are built in `membership_migrate`:
-  `unhomed`, `migrate` and the rest of `_Run` (`run`, the gone roots
-  and the mints, the legacy questions and rootless homes; units 2c,
-  3a, 3b and 4).
+  membership_migrate-2b), and its gone roots and mints (`_gone_root`,
+  `_mint`, `_legacy_checkout`, `_prior_view`, membership_migrate-3a),
+  which are built in `membership_migrate`: `unhomed`, `migrate` and the
+  rest of `_Run` (`run`, the legacy questions and rootless homes; units
+  2c, 3b and 4).
 - Each hit's signals and drift report: `claims.py` past its leaves,
   its literal reader, its drift index, its module tokenizer (unit
   5a) and that tokenizer's f-string modes (unit 5b, first part) (the

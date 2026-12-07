@@ -483,6 +483,7 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "store_membership.jsonl"
         | "store_membership_model.jsonl"
         | "membership_migrate_run.jsonl"
+        | "membership_migrate_roots.jsonl"
         | "membership_migrate_probe.jsonl"
         | "store_rows_written.jsonl"
         | "store_bulk.jsonl"

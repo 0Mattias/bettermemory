@@ -6,15 +6,17 @@
 //! `reads`): `_Run`'s state, its store reads, its homes and its report
 //! (622-802, 978-1004, 1817-1868); unit 2b (`probe`): the probes, the
 //! prefetch, the resolutions and the live root (804-976, 1088-1119),
-//! over the machine and the ladder taken as traits. The steps of `run`,
-//! the gone roots, the mints and the legacy questions are left for later
-//! units.
+//! over the machine and the ladder taken as traits; unit 3a (`roots`):
+//! the gone roots, the mints, the legacy checkouts and the prior views
+//! (1121-1368). The steps of `run`, the legacy questions and the entry
+//! points are left for later units.
 
 pub mod helpers;
 pub mod leaves;
 pub mod probe;
 pub mod reads;
 pub mod report;
+pub mod roots;
 pub mod run;
 
 pub use helpers::{
@@ -30,6 +32,7 @@ pub use probe::{
 };
 pub use reads::{Cell, RunReads};
 pub use report::{LegacyQuestion, MigrationReport, MigrationTotals, RootDecision, RootlessHome};
+pub use roots::Gone;
 pub use run::{Counter, Now, Run};
 
 use crate::location_answer::PROBE_BUDGET as LOCATION_PROBE_BUDGET;

@@ -2,7 +2,8 @@
 //! `membership_migrate_probe.jsonl` (`gen_membership_migrate_run._Fakes`)
 //! as doubles of `membership_migrate::probe`'s traits: the machine's reads
 //! answered from a case's tables and logged, the histories and the ladder
-//! logging each call in order.
+//! logging each call in order. `membership_migrate_roots.jsonl` runs over
+//! the same doubles, its histories also answering `holds`.
 
 #![allow(dead_code)]
 
@@ -220,8 +221,17 @@ impl StubHistory {
 }
 
 impl HistoryReader for StubHistory {
-    fn holds(&self, _commits: &[PyStr]) -> BTreeSet<PyStr> {
-        panic!("the run asks no holds")
+    /// The commits of `commits` the case's `holds` list names, the call
+    /// logged (`_gone_root`'s holders ask it).
+    fn holds(&self, commits: &[PyStr]) -> BTreeSet<PyStr> {
+        let asked: Vec<String> = commits.iter().map(|c| t(c)).collect();
+        self.note(json!(["holds", self.common, asked]));
+        let held = self.spec["holds"].as_array().cloned().unwrap_or_default();
+        commits
+            .iter()
+            .filter(|c| held.contains(&json!(t(c))))
+            .cloned()
+            .collect()
     }
     fn holds_objects(&self, _ids: &[PyStr]) -> BTreeSet<PyStr> {
         panic!("the run asks no objects")

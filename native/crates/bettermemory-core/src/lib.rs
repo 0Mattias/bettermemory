@@ -585,7 +585,8 @@
 //!   through `RunReads`, its homes and its report) and 2b (`probe`: the
 //!   run's bounded probes, its prefetch, its resolutions through the
 //!   ladder and the live root, over the machine, the histories and the
-//!   ladder taken as traits);
+//!   ladder taken as traits) and 3a (`roots`: the gone roots, the minted
+//!   projects, the legacy checkouts and the prior views);
 //! - [`entry`] and [`cli`]: the process entry's hook-word routing, and
 //!   the CLI's shared leaves (`cli::common`: the refusals, the
 //!   key-unreadable line, the migration line, the ISO cutoff parser) and

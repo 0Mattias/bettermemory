@@ -1117,6 +1117,10 @@ class _Fakes:
                 calls.append(["blobs", common, commit])
                 return list(spec.get("blobs", {}).get(commit, []))
 
+            def holds(self, commits: Any) -> set[str]:
+                calls.append(["holds", common, list(commits)])
+                return {c for c in commits if c in spec.get("holds", [])}
+
         return _History()
 
     @staticmethod
@@ -1235,7 +1239,11 @@ def _do_probe(
     return _do(run, store, op, marks)
 
 
-def run_probe_case(case: dict[str, Any]) -> dict[str, Any]:
+def run_probe_case(
+    case: dict[str, Any],
+    do: Any = None,
+    tables_after: tuple[str, ...] = ("live_root",),
+) -> dict[str, Any]:
     from bettermemory import location
     from bettermemory import membership_migrate as mm
 
@@ -1274,7 +1282,10 @@ def run_probe_case(case: dict[str, Any]) -> dict[str, Any]:
                 mm,
                 "os",
                 types.SimpleNamespace(
-                    stat=fakes.stat, path=types.SimpleNamespace(realpath=fakes.realpath)
+                    stat=fakes.stat,
+                    path=types.SimpleNamespace(
+                        realpath=fakes.realpath, basename=saved[0].path.basename
+                    ),
                 ),
             )
             setattr(location, "capture", fakes.capture)
@@ -1304,7 +1315,7 @@ def run_probe_case(case: dict[str, Any]) -> dict[str, Any]:
                 with fixed(log=log, wall=wall, mint=mint):
                     try:
                         outcome: dict[str, Any] = {
-                            "answer": _do_probe(run, store, op, marks)
+                            "answer": (do or _do_probe)(run, store, op, marks)
                         }
                     except Exception as exc:  # noqa: BLE001 - the class is the record
                         outcome = {"raised": type(exc).__name__}
@@ -1323,7 +1334,9 @@ def run_probe_case(case: dict[str, Any]) -> dict[str, Any]:
                     "state": _run_state(run, was),
                     "rows": log_rows(file, before),
                 }
-                if op["op"] == "live_root":
+                if op["op"] in tables_after and (
+                    op["op"] == "live_root" or step["rows"]
+                ):
                     step["tables"] = _tables(file)
                 steps_out.append(step)
         finally:
@@ -1715,3 +1728,393 @@ def generate_probe() -> dict[str, bytes]:
         for line in lines
     )
     return {"membership_migrate_probe.jsonl": text.encode("ascii")}
+
+
+# -- unit 3a: the gone roots and the mints ------------------------------------------------------
+#
+# ``membership_migrate_roots.jsonl``: runs made as the probe file's are
+# (`run_probe_case`, the same machine, histories and ladder stubs, a
+# history now also answering ``holds`` from its ``holds`` list), with
+# four ops of their own:
+#
+# - ``gone_root``: `_gone_root(root, recs, state, run._prior(),
+#   run._moves())`, a record being ``[first, last, strong, weak, repo]``
+#   (``_Record("R<i>", "memory", "memories", {"repo": repo} or None,
+#   first, last)`` with its commit sets), answered by the decision it set
+#   as ``[path, state, project, checkout, rule, recorded, held items,
+#   asks]``;
+# - ``mint``, ``legacy_checkout``, ``prior_view``: the writers called
+#   alone, a checkout's remotes given as a list.
+#
+# Each step records what a probe step records, and after each of the four
+# that committed a log row the membership tables (every membership write
+# commits one, so a step without one leaves them as they were). The
+# ``carrier`` case's local keys (an absolute path, a ``file://`` URL, a
+# path relative to the root) are resolved by the real ``realpath`` under
+# top-level folders no host has (``/bm-absent``, ``/sibling``), so each is
+# its own path on every POSIX host; every other key is hosted and reads no
+# file system. A case's live checkouts are this machine's primary
+# checkouts whose one view the liveness reads live and whose capture is a
+# repository at that view (history ``<path>/.git``) or a folder (none).
+
+ABBREV = FULL[:7]
+THIRD = "abcdefabcdefabcdefabcdefabcdefabcdefabcd"
+LONG = "0123456789abcdef" * 4
+ROOT_WRITES = ("gone_root", "mint", "legacy_checkout", "prior_view")
+
+
+def _decision(d: _Decision) -> list[Any]:
+    return [
+        d.path,
+        d.state,
+        d.project,
+        d.checkout,
+        d.rule,
+        d.recorded,
+        [list(i) for i in d.held.items()],
+        d.asks,
+    ]
+
+
+def _do_roots(
+    run: _Run, store: Store, op: dict[str, Any], marks: dict[str, Any]
+) -> Any:
+    what = op["op"]
+    if what == "gone_root":
+        recs = []
+        for i, (first, last, strong, weak, repo) in enumerate(op["records"]):
+            origin = None if repo is None else {"repo": repo}
+            rec = _Record(f"R{i}", "memory", "memories", origin, first, last)
+            rec.strong, rec.weak = set(strong), set(weak)
+            recs.append(rec)
+        run._gone_root(op["root"], recs, op["state"], run._prior(), run._moves())
+        return _decision(run.decided[op["root"]])
+    if what == "mint":
+        return run._mint(op["name"], reason=op["reason"], provisional=op["provisional"])
+    if what == "legacy_checkout":
+        return run._legacy_checkout(
+            op["project"],
+            op["path"],
+            op["rule"],
+            op["remotes"],
+            op["first"],
+            op["last"],
+        )
+    if what == "prior_view":
+        run._prior_view(
+            op["checkout"], op["path"], op["first"], op["last"], op["moved"]
+        )
+        return None
+    return _do_probe(run, store, op, marks)
+
+
+def gone(root: str, *records: list[Any], state: str = "gone") -> dict[str, Any]:
+    return op("gone_root", root=root, state=state, records=list(records))
+
+
+def rec(
+    strong: list[str] = [],  # noqa: B006 - never mutated
+    weak: list[str] = [],  # noqa: B006 - never mutated
+    repo: str | None = None,
+    first: str = "f1",
+    last: str = "l1",
+) -> list[Any]:
+    return [first, last, strong, weak, repo]
+
+
+def remote(project_id: str, key: str) -> tuple[str, list[Any]]:
+    return (
+        "INSERT INTO project_remotes(project, remote_key) VALUES (?, ?)",
+        [project_id, key],
+    )
+
+
+def _world(
+    name: str,
+    live: list[tuple[str, str, str, list[str] | None]],
+    projects: list[tuple[str, str, str | None]],
+    extra: list[tuple[str, list[Any]]],
+    steps: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """A case whose live checkouts are ``(kid, project, path, holds)``,
+    ``holds`` None for a folder (no history)."""
+    capture: dict[str, Any] = {}
+    histories: dict[str, Any] = {}
+    statements: list[tuple[str, list[Any]]] = [
+        project(pid, pname, merged) for pid, pname, merged in projects
+    ]
+    for n, (kid, pid, path, holds) in enumerate(live):
+        statements.append(_checkout_sql(kid, pid))
+        statements.append(view(kid, MACHINE, path, 10 + n))
+        if holds is None:
+            capture[path] = {"s": "outside", "kind": "folder", "root": path}
+        else:
+            capture[path] = _repo_cap(path)
+            histories[path + "/.git"] = {"holds": holds}
+    return {
+        "name": name,
+        "liveness": {path: "live" for _, _, path, _ in live},
+        "capture": capture,
+        "histories": histories,
+        "steps": [sql(*statements, *extra), *steps],
+    }
+
+
+def roots_cases() -> list[dict[str, Any]]:
+    gh = "https://github.com/acme/"
+    return [
+        _world(
+            "prior",
+            [],
+            [("P1", "one", None), ("P2", "two", "P1")],
+            [
+                logged(
+                    "membership_migrated",
+                    {
+                        "machine": MACHINE,
+                        "roots": [
+                            {
+                                "path": "/was_live/",
+                                "state": "live",
+                                "project": "P2",
+                                "checkout": "K7",
+                                "rule": "live:found",
+                            },
+                            {
+                                "path": "/was_gone",
+                                "state": "gone",
+                                "project": "P1",
+                                "checkout": 5,
+                                "rule": "lineage",
+                            },
+                            {"path": "/no_rule", "state": "replaced", "project": "P2"},
+                            {
+                                "path": "/odd_rule",
+                                "project": "P1",
+                                "rule": [1, 2.5, None],
+                            },
+                            {"path": "/no_project", "state": "gone", "rule": "lineage"},
+                            {"path": "/int_project", "project": 7, "checkout": "K1"},
+                        ],
+                    },
+                ),
+                logged(
+                    "membership_migrated",
+                    {"machine": "M2", "roots": [{"path": "/other", "project": "P1"}]},
+                ),
+            ],
+            [
+                gone(
+                    "/was_live", rec(first="f2", last="l2"), rec(first="f1", last="l3")
+                ),
+                gone("/was_gone", state="replaced"),
+                gone("/no_rule"),
+                gone("/odd_rule"),
+                gone("/no_project", rec(first="f9", last="l0")),
+                gone("/other"),
+            ],
+        ),
+        _world(
+            "views",
+            [],
+            [("P1", "one", None), ("P2", "two", "P1")],
+            [
+                _checkout_sql("K1", "P2"),
+                _checkout_sql("K2", "P1", kind="unresolved"),
+                _checkout_sql("K3", "P1"),
+                view("K1", MACHINE, "/kv", 3),
+                view("K1", MACHINE, "/kvp", 6),
+                view("K2", MACHINE, "/ku", 4),
+                view("K3", "M2", "/ku", 5),
+                logged(
+                    "membership_migrated",
+                    {"machine": MACHINE, "roots": [{"path": "/kvp", "project": "P1"}]},
+                ),
+            ],
+            [
+                gone("/kvp", rec()),
+                gone("/kv"),
+                gone("/ku", state="replaced"),
+            ],
+        ),
+        _world(
+            "moves",
+            [("K1", "P1", "/new", []), ("K2", "P2", "/two", [])],
+            [("P1", "one", None), ("P2", "two", None)],
+            [
+                view("K1", MACHINE, "/seen/", 7),
+                view("K1", "M2", "/m2", -2),
+                logged("memory_put", put("A", "/old")),
+                logged("memory_put", put("A", "/new")),
+                logged("memory_put", put("B", "/old/")),
+                logged("memory_put", put("B", "/new")),
+                logged("memory_put", put("C", "/split")),
+                logged("memory_put", put("C", "/new")),
+                logged("memory_put", put("D", "/split")),
+                logged("memory_put", put("D", "/two")),
+                logged("memory_put", put("E", "/seen")),
+                logged("memory_put", put("E", "/new")),
+                logged("memory_put", put("F", "/m2")),
+                logged("memory_put", put("F", "/new")),
+                logged("memory_put", put("G", "/old3")),
+                logged("memory_put", put("G", "/decided")),
+            ],
+            [
+                gone("/old", rec(first="f3", last="l3"), rec(first="f2", last="l4")),
+                gone("/seen", rec()),
+                gone("/m2"),
+                gone("/split", rec()),
+                op(
+                    "decide",
+                    path="/decided",
+                    state="live",
+                    project="P2",
+                    checkout="K2",
+                    rule="live:found",
+                    recorded=0,
+                    held=[],
+                ),
+                gone("/old3", state="replaced"),
+            ],
+        ),
+        _world(
+            "lineage",
+            [
+                ("K1", "P1", "/a", [FULL, ABBREV]),
+                ("K2", "P2", "/x/app", [OTHER]),
+                ("K3", "P3", "/c", None),
+                ("K4", "P4", "/d", [FULL, LONG]),
+                ("K5", "P5", "/e", [THIRD]),
+            ],
+            [
+                ("P1", "one", None),
+                ("P2", "two", None),
+                ("P3", "three", None),
+                ("P4", "four", None),
+                ("P5", "five", "P1"),
+            ],
+            [remote("P1", "github.com/acme/one"), remote("P4", "github.com/acme/four")],
+            [
+                gone("/g1", rec([ABBREV], ["dead"])),
+                gone("/y/app", rec([], [OTHER])),
+                gone("/y/other", rec([], [OTHER, "beef"])),
+                gone("/both", rec([FULL, LONG, "abcd1234"], [OTHER])),
+                gone("/filter", rec([FULL], [], gh + "one")),
+                gone("/cited", rec([THIRD], [OTHER])),
+            ],
+        ),
+        _world(
+            "remote",
+            [("K1", "P1", "/a", []), ("K2", "P2", "/b", None)],
+            [("P1", "one", None), ("P2", "two", None), ("P3", "three", None)],
+            [
+                remote("P1", "github.com/acme/b"),
+                remote("P2", "github.com/acme/b"),
+                remote("P2", "github.com/acme/c"),
+                remote("P3", "github.com/acme/d"),
+            ],
+            [
+                gone("/r1", rec(repo=gh + "c"), rec(repo=gh + "d")),
+                gone(
+                    "/r3", rec(repo=gh + "new"), rec(repo="git@github.com:acme/b.git")
+                ),
+                gone("/r4", rec([FULL, "abcd"], [], gh + "c")),
+                gone("/r5", rec([], ["beef"], gh + "c")),
+                gone("/r6", rec(repo=gh + "c"), rec(first="f0"), rec(repo="  ")),
+            ],
+        ),
+        _world(
+            "carrier",
+            [("K1", "P1", "/a", []), ("K2", "P2", "/b", [])],
+            [("P1", "one", None), ("P2", "two", None)],
+            [remote("P1", "github.com/acme/b"), remote("P1", "local:/bm-absent/repo")],
+            [
+                gone("/r", rec(repo=gh + "b")),
+                gone("/rl", rec(repo="/bm-absent/repo")),
+                gone(
+                    "/rf",
+                    rec(repo="file:///bm-absent/other"),
+                    rec(repo="../sibling"),
+                ),
+            ],
+        ),
+        _world(
+            "asks",
+            [("K1", "P1", "/x/app", [OTHER]), ("K2", "P2", "/b", [OTHER])],
+            [("P1", "one", None), ("P2", "two", None)],
+            [],
+            [gone("/y/app", rec([], [OTHER]))],
+        ),
+        _world(
+            "writers",
+            [],
+            [("P1", "one", None)],
+            [_checkout_sql("K1", "P1"), view("K1", MACHINE, "/v/", 4)],
+            [
+                op("mint", name="n", reason="why", provisional=None),
+                op("mint", name="", reason="r", provisional="x"),
+                op(
+                    "legacy_checkout",
+                    project="P1",
+                    path="/p",
+                    rule="none",
+                    remotes=["b", "a", "b"],
+                    first="f",
+                    last="l",
+                ),
+                op(
+                    "prior_view", checkout="K1", path="/v", first="f", last="l", moved=0
+                ),
+                op(
+                    "prior_view", checkout="K1", path="/w", first="f", last="l", moved=3
+                ),
+                op(
+                    "prior_view", checkout="K2", path="/w", first="f", last="l", moved=1
+                ),
+            ],
+        ),
+        _world(
+            "unviewed",
+            [],
+            [("P1", "one", None)],
+            [_checkout_sql("K1", "P1")],
+            [
+                op(
+                    "prior_view", checkout="K1", path="/w", first="f", last="l", moved=1
+                ),
+            ],
+        ),
+    ]
+
+
+def generate_roots() -> dict[str, bytes]:
+    lines: list[dict[str, Any]] = [
+        {
+            "fixture": "membership_migrate_roots",
+            "engine_version": ENGINE,
+            "store_id": STORE_ID,
+            "pragmas": list(PRAGMAS),
+            "machine": MACHINE,
+            "now": isoformat_utc(NOW),
+        }
+    ]
+    with world():
+        runs = [run_probe_case(c, _do_roots, ROOT_WRITES) for c in roots_cases()]
+        with tempfile.TemporaryDirectory() as raw:
+            c = Path(raw) / "c"
+            _made("created", {}, c)
+            with _engine():
+                store = Store.open(
+                    c / "memory.sqlite", keys_dir=c / "keys", allow_rekey=True
+                )
+            try:
+                lines[0]["opened"] = state(c, Path(raw))
+            finally:
+                store.close()
+    lines += runs
+    text = "".join(
+        json.dumps(line, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+        + "\n"
+        for line in lines
+    )
+    return {"membership_migrate_roots.jsonl": text.encode("ascii")}
