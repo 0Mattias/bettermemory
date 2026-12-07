@@ -397,6 +397,11 @@
 //!   dependency bundle (unit handlers-2a), and the nine served tool
 //!   methods over a trait of per-tool bodies with their arguments and
 //!   descriptions (unit handlers-2b; the bodies are bound later);
+//! - [`daemon_proof`] and [`daemon_guards`]: the daemon's HTTP app as
+//!   pure decisions: the health proof and its nonce, the request target as
+//!   uvicorn decodes it, the Host and Origin, bearer and body-cap checks in
+//!   `_wire_app`'s order, Starlette's routing answers and the `/health` and
+//!   shutdown bodies;
 //! - [`events`]: the telemetry recorder's rows, its first unit (the
 //!   event kinds, their row classes and the fields a state row keeps)
 //!   and the id-list readers (`event_id_items`, `event_id_list`);
@@ -695,6 +700,8 @@ pub mod conflicts;
 pub mod control_tokens;
 pub mod credentials;
 pub mod daemon_client;
+pub mod daemon_guards;
+pub mod daemon_proof;
 pub mod datetime;
 pub mod declare;
 pub mod difflib;

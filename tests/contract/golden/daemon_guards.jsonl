@@ -1,0 +1,415 @@
+{"allow":"sorted: Starlette joins a set, whose order follows PYTHONHASHSEED","count":414,"fixture":"daemon_guards","max_body_bytes":4194304,"port":7397,"routes":[["/mcp",null],["/health",["GET","HEAD"]],["/api/v1/hook/session-start",["POST"]],["/api/v1/hook/prompt",["POST"]],["/api/v1/hook/stop",["POST"]],["/api/v1/admin/shutdown",["POST"]]],"token":"fixture-token-not-a-secret"}
+{"k":"tg","r":{"p":"/health","q":""},"t":"/health"}
+{"k":"tg","r":{"p":"/health","q":""},"t":"/%68ealth"}
+{"k":"tg","r":{"p":"/hEALTH","q":""},"t":"/%68EALTH"}
+{"k":"tg","r":{"p":"/health","q":"nonce=00112233445566778899aabbccddeeff"},"t":"/health?nonce=00112233445566778899aabbccddeeff"}
+{"k":"tg","r":{"p":"/health","q":"nonce=a%2Bb+c&nonce=2"},"t":"/health?nonce=a%2Bb+c&nonce=2"}
+{"k":"tg","r":{"p":"/api/v1/hook/stop","q":""},"t":"/api/v1/hook/%73top"}
+{"k":"tg","r":{"p":"/api/v1/hook/stop","q":""},"t":"/api%2Fv1/hook/stop"}
+{"k":"tg","r":{"p":"/api/v1/admin/shutdown","q":""},"t":"/api%2fv1%2fadmin%2fshutdown"}
+{"k":"tg","r":{"p":"/a\ufffdb\ufffd","q":""},"t":"/a%FFb%e2%82"}
+{"k":"tg","r":{"p":"/\u20ac","q":""},"t":"/%e2%82%ac"}
+{"k":"tg","r":{"p":"/\ud83d\ude00/x","q":""},"t":"/%F0%9F%98%80/x"}
+{"k":"tg","r":{"p":"/\ufffd\ufffd\ufffd","q":""},"t":"/%ED%A0%80"}
+{"k":"tg","r":{"p":"/%","q":""},"t":"/%"}
+{"k":"tg","r":{"p":"/%2","q":""},"t":"/%2"}
+{"k":"tg","r":{"p":"/%zz%2G","q":""},"t":"/%zz%2G"}
+{"k":"tg","r":{"p":"/\u0000","q":""},"t":"/%00"}
+{"k":"tg","r":{"p":"/health\n","q":""},"t":"/health%0A"}
+{"k":"tg","r":{"p":"/health?nonce=1","q":""},"t":"/health%3Fnonce=1"}
+{"k":"tg","r":{"p":"/a","q":"b?c"},"t":"/a?b?c"}
+{"k":"tg","r":{"p":"","q":"x"},"t":"?x"}
+{"k":"tg","r":{"p":"*","q":""},"t":"*"}
+{"k":"tg","r":{"p":"http://127.0.0.1:7397/health","q":""},"t":"http://127.0.0.1:7397/health"}
+{"k":"tg","r":{"p":"/health#frag","q":""},"t":"/health#frag"}
+{"k":"tg","r":{"p":"/../health","q":""},"t":"/%2e%2e/health"}
+{"k":"tg","r":{"p":"/a+b","q":""},"t":"/a+b"}
+{"k":"tg","r":{"p":"//health","q":""},"t":"//health"}
+{"k":"tg","r":null,"t":"/h\u00c3\u00a9"}
+{"k":"tg","r":null,"t":"/a\u007fb"}
+{"k":"tg","r":null,"t":"/a\u0001b"}
+{"k":"tg","r":null,"t":"/a b"}
+{"k":"hp","r":["127.0.0.1",null],"t":"127.0.0.1"}
+{"k":"hp","r":["127.0.0.1","7397"],"t":"127.0.0.1:7397"}
+{"k":"hp","r":["localhost","7397"],"t":"LOCALHOST:7397"}
+{"k":"hp","r":["localhost",null],"t":"localhost"}
+{"k":"hp","r":["localhost",""],"t":"localhost:"}
+{"k":"hp","r":["localhost","7398"],"t":"localhost:7398"}
+{"k":"hp","r":["localhost","07397"],"t":"localhost:07397"}
+{"k":"hp","r":["localhost","99999"],"t":"localhost:99999"}
+{"k":"hp","r":["localhost","+7397"],"t":"localhost:+7397"}
+{"k":"hp","r":["localhost","\u0667"],"t":"localhost:\u0667"}
+{"k":"hp","r":["[::1]",null],"t":"[::1]"}
+{"k":"hp","r":["[::1]","7397"],"t":"[::1]:7397"}
+{"k":"hp","r":null,"t":"[::1]7397"}
+{"k":"hp","r":null,"t":"[::1"}
+{"k":"hp","r":[":","1"],"t":"::1"}
+{"k":"hp","r":["[::1]",""],"t":"[::1]:"}
+{"k":"hp","r":["[::1]","a"],"t":"[::1]:a"}
+{"k":"hp","r":["example.com",null],"t":"example.com"}
+{"k":"hp","r":["example.com","7397"],"t":"example.com:7397"}
+{"k":"hp","r":["127.0.0.1.","7397"],"t":"127.0.0.1.:7397"}
+{"k":"hp","r":["a:b","c"],"t":"a:b:c"}
+{"k":"hp","r":["",null],"t":""}
+{"k":"hp","r":["",""],"t":":"}
+{"k":"hp","r":["\u00e0",null],"t":"\u00c0"}
+{"k":"hp","r":["localhost\u00e0",null],"t":"LOCALHOST\u00c0"}
+{"k":"hp","r":["localhost:7397","7397"],"t":"localhost:7397:7397"}
+{"h":true,"k":"nh","o":false,"port":7397,"t":"127.0.0.1"}
+{"h":true,"k":"nh","o":false,"port":7397,"t":"127.0.0.1:7397"}
+{"h":true,"k":"nh","o":false,"port":7397,"t":"LOCALHOST:7397"}
+{"h":true,"k":"nh","o":false,"port":7397,"t":"localhost"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"localhost:"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"localhost:7398"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"localhost:07397"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"localhost:99999"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"localhost:+7397"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"localhost:\u0667"}
+{"h":true,"k":"nh","o":false,"port":7397,"t":"[::1]"}
+{"h":true,"k":"nh","o":false,"port":7397,"t":"[::1]:7397"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"[::1]7397"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"[::1"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"::1"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"[::1]:"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"[::1]:a"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"example.com"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"example.com:7397"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"127.0.0.1.:7397"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"a:b:c"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":""}
+{"h":false,"k":"nh","o":false,"port":7397,"t":":"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"\u00c0"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"LOCALHOST\u00c0"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"localhost:7397:7397"}
+{"h":false,"k":"nh","o":true,"port":7397,"t":"http://127.0.0.1"}
+{"h":false,"k":"nh","o":true,"port":7397,"t":"http://127.0.0.1:7397"}
+{"h":false,"k":"nh","o":true,"port":7397,"t":"http://LOCALHOST:7397"}
+{"h":false,"k":"nh","o":true,"port":7397,"t":"http://localhost"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"http://localhost:"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"http://localhost:7398"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"http://localhost:07397"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"http://localhost:99999"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"http://localhost:+7397"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"http://localhost:\u0667"}
+{"h":false,"k":"nh","o":true,"port":7397,"t":"http://[::1]"}
+{"h":false,"k":"nh","o":true,"port":7397,"t":"http://[::1]:7397"}
+{"h":false,"k":"nh","o":true,"port":7397,"t":"HTTP://LOCALHOST:7397"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"https://localhost:7397"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"https:/localhost"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"httpx//localhost"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"http://"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"null"}
+{"h":false,"k":"nh","o":false,"port":7397,"t":"http://127.0.0.1:7397/"}
+{"h":true,"k":"nh","o":false,"port":null,"t":"127.0.0.1"}
+{"h":true,"k":"nh","o":false,"port":null,"t":"127.0.0.1:7397"}
+{"h":true,"k":"nh","o":false,"port":null,"t":"LOCALHOST:7397"}
+{"h":true,"k":"nh","o":false,"port":null,"t":"localhost"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"localhost:"}
+{"h":true,"k":"nh","o":false,"port":null,"t":"localhost:7398"}
+{"h":true,"k":"nh","o":false,"port":null,"t":"localhost:07397"}
+{"h":true,"k":"nh","o":false,"port":null,"t":"localhost:99999"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"localhost:+7397"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"localhost:\u0667"}
+{"h":true,"k":"nh","o":false,"port":null,"t":"[::1]"}
+{"h":true,"k":"nh","o":false,"port":null,"t":"[::1]:7397"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"[::1]7397"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"[::1"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"::1"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"[::1]:"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"[::1]:a"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"example.com"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"example.com:7397"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"127.0.0.1.:7397"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"a:b:c"}
+{"h":false,"k":"nh","o":false,"port":null,"t":""}
+{"h":false,"k":"nh","o":false,"port":null,"t":":"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"\u00c0"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"LOCALHOST\u00c0"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"localhost:7397:7397"}
+{"h":false,"k":"nh","o":true,"port":null,"t":"http://127.0.0.1"}
+{"h":false,"k":"nh","o":true,"port":null,"t":"http://127.0.0.1:7397"}
+{"h":false,"k":"nh","o":true,"port":null,"t":"http://LOCALHOST:7397"}
+{"h":false,"k":"nh","o":true,"port":null,"t":"http://localhost"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"http://localhost:"}
+{"h":false,"k":"nh","o":true,"port":null,"t":"http://localhost:7398"}
+{"h":false,"k":"nh","o":true,"port":null,"t":"http://localhost:07397"}
+{"h":false,"k":"nh","o":true,"port":null,"t":"http://localhost:99999"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"http://localhost:+7397"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"http://localhost:\u0667"}
+{"h":false,"k":"nh","o":true,"port":null,"t":"http://[::1]"}
+{"h":false,"k":"nh","o":true,"port":null,"t":"http://[::1]:7397"}
+{"h":false,"k":"nh","o":true,"port":null,"t":"HTTP://LOCALHOST:7397"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"https://localhost:7397"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"https:/localhost"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"httpx//localhost"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"http://"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"null"}
+{"h":false,"k":"nh","o":false,"port":null,"t":"http://127.0.0.1:7397/"}
+{"k":"cl","r":"0","v":"0"}
+{"k":"cl","r":"4194304","v":"4194304"}
+{"k":"cl","r":"4194305","v":"4194305"}
+{"k":"cl","r":"4194305","v":"004194305"}
+{"k":"cl","r":"5","v":" +5\n"}
+{"k":"cl","r":"7","v":"\u000b7\f"}
+{"k":"cl","r":null,"v":"\u001c5"}
+{"k":"cl","r":"-1","v":"-1"}
+{"k":"cl","r":"0","v":"-0"}
+{"k":"cl","r":"10","v":"1_0"}
+{"k":"cl","r":null,"v":"1__0"}
+{"k":"cl","r":null,"v":"_1"}
+{"k":"cl","r":null,"v":"1_"}
+{"k":"cl","r":null,"v":"0x10"}
+{"k":"cl","r":null,"v":"1e3"}
+{"k":"cl","r":null,"v":"5.0"}
+{"k":"cl","r":null,"v":""}
+{"k":"cl","r":null,"v":" "}
+{"k":"cl","r":null,"v":"\u00a05"}
+{"k":"cl","r":null,"v":"5\u0000"}
+{"k":"cl","r":null,"v":"\u00d9\u00a7"}
+{"k":"cl","r":null,"v":"+"}
+{"k":"cl","r":"99999999999999999999999999999999","v":"99999999999999999999999999999999"}
+{"k":"cl","r":"0","v":[["0",4300]]}
+{"k":"cl","r":null,"v":[["0",4301]]}
+{"k":"cl","r":[["1",1],["0",4299]],"v":[["1",1],["_0",4299]]}
+{"k":"cl","r":null,"v":[["1",1],["_0",4300]]}
+{"k":"nc","r":true,"v":"00112233445566778899aabbccddeeff"}
+{"k":"nc","r":false,"v":"0000000000000000000000000000000"}
+{"k":"nc","r":true,"v":"00000000000000000000000000000000"}
+{"k":"nc","r":true,"v":"aBcDeFaBcDeFaBcDeFaBcDeFaBcDeFaBcDeF"}
+{"k":"nc","r":true,"v":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}
+{"k":"nc","r":false,"v":"fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"}
+{"k":"nc","r":false,"v":"00112233445566778899aabbccddeeff\n"}
+{"k":"nc","r":false,"v":"00112233445566778899aabbccddeefg"}
+{"k":"nc","r":false,"v":"\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10\uff10"}
+{"k":"nc","r":false,"v":"\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660\u0660"}
+{"k":"nc","r":false,"v":""}
+{"k":"nc","r":false,"v":null}
+{"k":"nc","r":false,"v":{"int":"12345678901234567890123456789012"}}
+{"k":"pf","nonce":"00112233445566778899aabbccddeeff","r":"030b9d8d7eda8e96b11aa1c7a567f83e2dbb51d6ec4c829748d61f4cdda61619","token":"fixture-token-not-a-secret"}
+{"k":"pf","nonce":"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF","r":"9692f20b6ba5e55510091a5a3fb93b9f8d71a3e1de4300e4b072fbd840f81f4d","token":"fixture-token-not-a-secret"}
+{"k":"pf","nonce":"00112233445566778899aabbccddeeff","r":"ea45bd460b0a29653ec7b0d3cf08d38c13b20615adb8e229799f4b03a741e4ca","token":""}
+{"k":"pf","nonce":"00112233445566778899aabbccddeeff","r":"4497ccbc981273ea8ad3b94e50c126c2714853094d261891df7660cab92675c3","token":"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"}
+{"k":"pf","nonce":"00112233445566778899aabbccddeeff","r":"c78dc612d0e735068724a6eb1ffbabc2b9adf3d84501688f0889526c8ceb1cb1","token":"kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"}
+{"k":"pf","nonce":"00112233445566778899aabbccddeeff","r":"7c55eeb66834c9fb96a49103f5c040af7fa50046b21104267033857f4acc0275","token":"t\u00e9\ud83d\ude00"}
+{"k":"pf","nonce":"00112233445566778899aabbccddeeff","r":"bc7c1922b28dcb551e3da632825c93ead903299bd3115919f15588a344642891","token_cps":[97,56448,98]}
+{"k":"pf","nonce":"00112233445566778899aabbccddeeff","r":"6ee1d6eb835375197e76c51caaa77adc0ebf7c62de52072b34e4b5fda1c3867f","token_cps":[55357]}
+{"k":"pf","nonce":"\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9","r":null,"token":"fixture-token-not-a-secret"}
+{"k":"pf","nonce":"","r":"d16f10a80e1c6fb70af6fdc5800ac4fa4e73bdc6088422b135a97f94c7178365","token":"fixture-token-not-a-secret"}
+{"k":"qg","name":"a","q":"a=x+y","r":"x y"}
+{"k":"qg","name":"a","q":"a=%41\u00e9","r":"A\u00e9"}
+{"k":"qg","name":"a","q":"a=%41\u00e9%42","r":"A\u00e9B"}
+{"k":"qg","name":"a b","q":"a+b=1","r":"1"}
+{"k":"qg","name":"a b","q":"a%20b=1","r":"1"}
+{"k":"qg","name":"a","q":"a=1&a=2","r":"2"}
+{"k":"qg","name":"a;b","q":"a;b=1","r":"1"}
+{"k":"qg","name":"a","q":"a","r":""}
+{"k":"qg","name":"a","q":"b=1","r":null}
+{"k":"qg","name":"a","q":"a=%E2%82%AC%zz","r":"\u20ac%zz"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","localhost:7397"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","LOCALHOST:7397"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","[::1]:7397"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","[::1]"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7398"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Host header","h":[["content-length","19"],["content-type","text/plain; charset=utf-8"]],"s":421},"t":"/health"}
+{"b":[[0,false]],"h":[["host","example.com:7397"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Host header","h":[["content-length","19"],["content-type","text/plain; charset=utf-8"]],"s":421},"t":"/health"}
+{"b":[[0,false]],"h":[["host","evil.example"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Host header","h":[["content-length","19"],["content-type","text/plain; charset=utf-8"]],"s":421},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:07397"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Host header","h":[["content-length","19"],["content-type","text/plain; charset=utf-8"]],"s":421},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1\u00e9"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Host header","h":[["content-length","19"],["content-type","text/plain; charset=utf-8"]],"s":421},"t":"/health"}
+{"b":[[0,false]],"h":[],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Host header","h":[["content-length","19"],["content-type","text/plain; charset=utf-8"]],"s":421},"t":"/health"}
+{"b":[[0,false]],"h":[["HOST","127.0.0.1:7397"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["host","evil.example"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Host header","h":[["content-length","19"],["content-type","text/plain; charset=utf-8"]],"s":421},"t":"/health"}
+{"b":[[0,false]],"h":[["host","evil.example"],["host","127.0.0.1:7397"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Host header","h":[["content-length","19"],["content-type","text/plain; charset=utf-8"]],"s":421},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:1"]],"k":"req","m":"GET","n":1,"port":null,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","localhost:99999"]],"k":"req","m":"GET","n":1,"port":null,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","localhost:abc"]],"k":"req","m":"GET","n":0,"port":null,"r":{"b":"Invalid Host header","h":[["content-length","19"],["content-type","text/plain; charset=utf-8"]],"s":421},"t":"/health"}
+{"b":[[0,false]],"h":[["host","[::1]:0"]],"k":"req","m":"GET","n":1,"port":null,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["origin","http://127.0.0.1:7397"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["origin","http://localhost"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["origin","HTTP://LOCALHOST:7397"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["origin","http://[::1]:7397"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["origin","https://127.0.0.1:7397"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Origin header","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":403},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["origin","https:/localhost"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Origin header","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":403},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["origin","httpx//localhost"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Origin header","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":403},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["origin","http://evil.example"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Origin header","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":403},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["origin","http://127.0.0.1:7398"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Origin header","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":403},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["origin","null"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Origin header","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":403},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["origin",""]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Origin header","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":403},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["origin","http://localhost"],["origin","http://evil.example"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Invalid Origin header","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":403},"t":"/health"}
+{"b":[[0,false]],"h":[["host","evil.example"],["origin","http://evil.example"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Invalid Host header","h":[["content-length","19"],["content-type","text/plain; charset=utf-8"]],"s":421},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["origin","http://evil.example"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Invalid Origin header","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":403},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/%68ealth"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health?nonce=00112233445566778899aabbccddeeff"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/health/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/health%0A"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/HEALTH"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/api/v1/hook/%73top"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/api%2Fv1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/mcp"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/nowhere"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/admin/shutdown http.request 0 0","h":[["content-length","39"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer  fixture-token-not-a-secret"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret "]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secre"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization",""]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","fixture-token-not-a-secret"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secreT"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["Authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/admin/shutdown http.request 0 0","h":[["content-length","39"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer wrong"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["authorization","Bearer wrong"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/admin/shutdown http.request 0 0","h":[["content-length","39"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"HEAD","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Method Not Allowed","h":[["allow","GET, HEAD"],["content-length","18"],["content-type","text/plain; charset=utf-8"]],"s":405},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"get","n":0,"port":7397,"r":{"b":"Method Not Allowed","h":[["allow","GET, HEAD"],["content-length","18"],["content-type","text/plain; charset=utf-8"]],"s":405},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/%68ealth"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health%0A"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:7397/health"]],"s":307},"t":"/health/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:7397/health"]],"s":307},"t":"/health//"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:7397/health?a=1&b=%2F"]],"s":307},"t":"/health/?a=1&b=%2F"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:7397/health%0A"]],"s":307},"t":"/health%0A/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"/health/%0A"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"/health%3F/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"/health%23x/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"/health%5C/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"//"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"/nowhere"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"/nowhere/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/mcp http.request 0 0","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/mcp"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"DELETE","n":1,"port":7397,"r":{"b":"/mcp http.request 0 0","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/mcp"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:7397/mcp"]],"s":307},"t":"/mcp/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/mcp http.request 0 0","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/mcp%0A"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 0 0","h":[["content-length","34"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 0 0","h":[["content-length","34"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/%73top"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"Method Not Allowed","h":[["allow","POST"],["content-length","18"],["content-type","text/plain; charset=utf-8"]],"s":405},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"HEAD","n":1,"port":7397,"r":{"b":"Method Not Allowed","h":[["allow","POST"],["content-length","18"],["content-type","text/plain; charset=utf-8"]],"s":405},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:7397/api/v1/hook/stop"]],"s":307},"t":"/api/v1/hook/stop/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/hook/session-start http.request 0 0","h":[["content-length","43"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/session-start"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/hook/prompt http.request 0 0","h":[["content-length","36"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/prompt"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"/api/v1/hook/nothing"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/admin/shutdown http.request 0 0","h":[["content-length","39"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/admin/shutdown http.request 0 0","h":[["content-length","39"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api%2Fv1%2Fadmin%2Fshutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/admin/shutdown http.request 0 0","h":[["content-length","39"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/admin/shutdown%0A"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"PUT","n":1,"port":7397,"r":{"b":"Method Not Allowed","h":[["allow","POST"],["content-length","18"],["content-type","text/plain; charset=utf-8"]],"s":405},"t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"/he%C3%A9/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"/health%FF/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:7397/health?a;b%7Cc"]],"s":307},"t":"/health/?a;b|c"}
+{"b":[[0,false]],"h":[["host","localhost:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"","h":[["content-length","0"],["location","http://localhost:7397/health?x=1"]],"s":307},"t":"/health/?x=1"}
+{"b":[[0,false]],"h":[["host","LocalHost:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"","h":[["content-length","0"],["location","http://LocalHost:7397/health?x=1"]],"s":307},"t":"/health/?x=1"}
+{"b":[[0,false]],"h":[["host","[::1]:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"b":"","h":[["content-length","0"],["location","http://[::1]:7397/health?x=1"]],"s":307},"t":"/health/?x=1"}
+{"b":[[0,false]],"h":[["host","127.0.0.1"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1/health"]],"s":307},"t":"/health/"}
+{"b":[[0,false]],"h":[["host","[::1]"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://[::1]/health"]],"s":307},"t":"/health/"}
+{"b":[[0,false]],"h":[["host","localhost:65535"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://localhost:65535/health"]],"s":307},"t":"/health/"}
+{"b":[[0,false]],"h":[["host","localhost:65536"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:7397/health"]],"s":307},"t":"/health/"}
+{"b":[[0,false]],"h":[["host","localhost:99999"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:7397/health"]],"s":307},"t":"/health/"}
+{"b":[[0,false]],"h":[["host","localhost:0000000"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://localhost:0000000/health"]],"s":307},"t":"/health/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","4194304"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 0 0","h":[["content-length","34"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","4194305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","+4194305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length"," 4194305 "]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","4_194_305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","04194305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","-1"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 0 0","h":[["content-length","34"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","abc"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 0 0","h":[["content-length","34"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","4194305.0"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 0 0","h":[["content-length","34"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","9999999999999999999999999999999999999999"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length",[["0",4301],["1",1]]]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 0 0","h":[["content-length","34"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","abc"],["content-length","4194305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","5"],["Content-Length","4194305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","4194305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api%2Fv1/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","4194305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/%73top"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","4194305"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/mcp http.request 0 0","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/mcp"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["content-length","4194305"]],"k":"req","m":"GET","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","4194305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/nothing"}
+{"b":[[4194305,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/nothing"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","4194305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"/api/v1"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","4194305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"/api/v1x"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","4194305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"t":"/api/v1x/hook/stop"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["content-length","4194305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"{\"error\":\"unauthorized\"}","h":[["content-length","24"],["content-type","application/json"]],"s":401},"t":"/api/v1/hook/stop"}
+{"b":[[0,false]],"h":[["host","evil.example"],["content-length","4194305"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"Invalid Host header","h":[["content-length","19"],["content-type","text/plain; charset=utf-8"]],"s":421},"t":"/api/v1/hook/stop"}
+{"b":[[4194304,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 4194304 0","h":[["content-length","40"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[4194305,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/stop"}
+{"b":[[4194303,true],[1,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":2,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 4194304 0","h":[["content-length","40"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[4194303,true],[2,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":2,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/stop"}
+{"b":[[4194304,true],[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":2,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 4194304 0","h":[["content-length","40"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[4194304,true],[1,true],[5,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":2,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/stop"}
+{"b":[[1,true],[4194303,true],[0,true],[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":4,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 4194304 0","h":[["content-length","40"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[1,true],[4194304,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":2,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/stop"}
+{"b":[[0,true],[0,true],[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":3,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 0 0","h":[["content-length","34"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[10,true],"d"],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":2,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 10 1","h":[["content-length","35"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[4194304,true],"d"],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":2,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 4194304 1","h":[["content-length","40"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":["d"],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/api/v1/hook/stop http.disconnect 0 0","h":[["content-length","37"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":0,"port":7397,"r":{"b":"/api/v1/hook/stop http.disconnect 0 0","h":[["content-length","37"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[3,true],[4,true]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":2,"port":7397,"r":{"b":"/api/v1/hook/stop http.request 7 1","h":[["content-length","34"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/api/v1/hook/stop"}
+{"b":[[4194305,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"],["content-length","1"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"Request body too large","h":[["content-length","22"],["content-type","text/plain; charset=utf-8"]],"s":413},"t":"/api/v1/hook/stop"}
+{"b":[[4194305,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"POST","n":1,"port":7397,"r":{"b":"/mcp http.request 4194305 0","h":[["content-length","27"],["content-type","text/plain; charset=utf-8"]],"s":200},"t":"/mcp"}
+{"b":[[0,false]],"h":[["host","evil.example"]],"k":"req","m":"GET","n":0,"port":7397,"r":null,"reached":true,"st":"lifespan","t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":null,"reached":true,"st":"lifespan","t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","evil.example"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"close":1008,"reason":""},"reached":false,"st":"websocket","t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":{"close":1008,"reason":""},"reached":false,"st":"websocket","t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","evil.example"]],"k":"req","m":"GET","n":0,"port":7397,"r":null,"reached":false,"st":"other","t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"req","m":"GET","n":0,"port":7397,"r":null,"reached":false,"st":"other","t":"/api/v1/admin/shutdown"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":7397,"r":{"b":"Method Not Allowed","h":[["allow","POST"],["content-length","18"],["content-type","text/plain; charset=utf-8"]],"s":405},"routes":[["/a\n",["POST"]],["/a/b",[]]],"server":["127.0.0.1",7397],"t":"/a%0A"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"POST","n":1,"port":7397,"r":{"b":"/a\n http.request 0 0","h":[["content-length","20"],["content-type","text/plain; charset=utf-8"]],"s":200},"routes":[["/a\n",["POST"]],["/a/b",[]]],"server":["127.0.0.1",7397],"t":"/a%0A"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"POST","n":1,"port":7397,"r":{"b":"/a\n http.request 0 0","h":[["content-length","20"],["content-type","text/plain; charset=utf-8"]],"s":200},"routes":[["/a\n",["POST"]]],"server":["127.0.0.1",7397],"t":"/a%0A%0A"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"POST","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"routes":[["/a\n",["POST"]]],"server":["127.0.0.1",7397],"t":"/a"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"POST","n":0,"port":7397,"r":{"b":"Not Found","h":[["content-length","9"],["content-type","text/plain; charset=utf-8"]],"s":404},"routes":[["/a\n",["POST"]]],"server":["127.0.0.1",7397],"t":"/a%0A%0A%0A"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:123456"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:7397/a%0A?x=1"]],"s":307},"routes":[["/a#b",["GET","POST"]],["/a\n",["GET","POST"]]],"server":["127.0.0.1",7397],"t":"/a%0A/?x=1"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":7397,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:7397/a%5Cb"]],"s":307},"routes":[["/a\\b",null]],"server":["127.0.0.1",7397],"t":"/a%5Cb/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":7397,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:7397/a%3Fb"]],"s":307},"routes":[["/a?b",null]],"server":["127.0.0.1",7397],"t":"/a%3Fb/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":7397,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:7397/a%23b"]],"s":307},"routes":[["/a#b",null]],"server":["127.0.0.1",7397],"t":"/a%23b/"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"HEAD","n":1,"port":7397,"r":{"b":"/health http.request 0 0","h":[["content-length","24"],["content-type","text/plain; charset=utf-8"]],"s":200},"routes":[["/health",["GET"]]],"server":["127.0.0.1",7397],"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"POST","n":0,"port":7397,"r":{"b":"Method Not Allowed","h":[["allow","GET, HEAD"],["content-length","18"],["content-type","text/plain; charset=utf-8"]],"s":405},"routes":[["/health",["GET"]]],"server":["127.0.0.1",7397],"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"PUT","n":0,"port":7397,"r":{"b":"Method Not Allowed","h":[["allow","GET, HEAD"],["content-length","18"],["content-type","text/plain; charset=utf-8"]],"s":405},"routes":[["/health",["get","GET"]]],"server":["127.0.0.1",7397],"t":"/health"}
+{"b":[[0,false]],"h":[["host","127.0.0.1:7397"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"HEAD","n":0,"port":7397,"r":{"b":"Method Not Allowed","h":[["allow","POST"],["content-length","18"],["content-type","text/plain; charset=utf-8"]],"s":405},"routes":[["/health",["POST"]]],"server":["127.0.0.1",7397],"t":"/health"}
+{"b":[[0,false]],"h":[["host","localhost:65535"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://localhost:65535/health"]],"s":307},"routes":[["/health",["GET"]]],"server":["127.0.0.1",80],"t":"/health/"}
+{"b":[[0,false]],"h":[["host","localhost:65535"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://localhost:65535/health"]],"s":307},"routes":[["/health",["GET"]]],"server":["127.0.0.1",443],"t":"/health/"}
+{"b":[[0,false]],"h":[["host","localhost:65535"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://localhost:65535/health"]],"s":307},"routes":[["/health",["GET"]]],"server":["::1",8080],"t":"/health/"}
+{"b":[[0,false]],"h":[["host","localhost:99999"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1/health"]],"s":307},"routes":[["/health",["GET"]]],"server":["127.0.0.1",80],"t":"/health/"}
+{"b":[[0,false]],"h":[["host","localhost:99999"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:443/health"]],"s":307},"routes":[["/health",["GET"]]],"server":["127.0.0.1",443],"t":"/health/"}
+{"b":[[0,false]],"h":[["host","localhost:99999"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://[::1]:8080/health"]],"s":307},"routes":[["/health",["GET"]]],"server":["::1",8080],"t":"/health/"}
+{"b":[[0,false]],"h":[["host","[::1]:123456"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1/health"]],"s":307},"routes":[["/health",["GET"]]],"server":["127.0.0.1",80],"t":"/health/"}
+{"b":[[0,false]],"h":[["host","[::1]:123456"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://127.0.0.1:443/health"]],"s":307},"routes":[["/health",["GET"]]],"server":["127.0.0.1",443],"t":"/health/"}
+{"b":[[0,false]],"h":[["host","[::1]:123456"],["authorization","Bearer fixture-token-not-a-secret"]],"k":"tb","m":"GET","n":0,"port":null,"r":{"b":"","h":[["content-length","0"],["location","http://[::1]:8080/health"]],"s":307},"routes":[["/health",["GET"]]],"server":["::1",8080],"t":"/health/"}
+{"k":"rt","m":"GET","p":"/health","q":"","r":{"content-type":"application/json","keys":["status","version","store","pid","store_orphans"],"s":200},"t":"/health"}
+{"k":"rt","m":"HEAD","p":"/health","q":"","r":{"content-type":"application/json","keys":[],"s":200},"t":"/health"}
+{"k":"rt","m":"POST","p":"/health","q":"","r":{"allow":"GET, HEAD","b":"Method Not Allowed","content-type":"text/plain; charset=utf-8","s":405},"t":"/health"}
+{"k":"rt","m":"GET","p":"/health/","q":"","r":{"b":"","location":"http://127.0.0.1:7397/health","s":307},"t":"/health/"}
+{"k":"rt","m":"GET","p":"/health/","q":"nonce=1&x=%2F","r":{"b":"","location":"http://127.0.0.1:7397/health?nonce=1&x=%2F","s":307},"t":"/health/?nonce=1&x=%2F"}
+{"k":"rt","m":"GET","p":"/nowhere","q":"","r":{"b":"Not Found","content-type":"text/plain; charset=utf-8","s":404},"t":"/nowhere"}
+{"k":"rt","m":"GET","p":"/nowhere/","q":"","r":{"b":"Not Found","content-type":"text/plain; charset=utf-8","s":404},"t":"/nowhere/"}
+{"k":"rt","m":"GET","p":"/","q":"","r":{"b":"Not Found","content-type":"text/plain; charset=utf-8","s":404},"t":"/"}
+{"k":"rt","m":"GET","p":"/api/v1/hook/stop","q":"","r":{"allow":"POST","b":"Method Not Allowed","content-type":"text/plain; charset=utf-8","s":405},"t":"/api/v1/hook/stop"}
+{"k":"rt","m":"GET","p":"/api/v1/hook/session-start","q":"","r":{"allow":"POST","b":"Method Not Allowed","content-type":"text/plain; charset=utf-8","s":405},"t":"/api/v1/hook/session-start"}
+{"k":"rt","m":"GET","p":"/api/v1/hook/prompt","q":"","r":{"allow":"POST","b":"Method Not Allowed","content-type":"text/plain; charset=utf-8","s":405},"t":"/api/v1/hook/prompt"}
+{"k":"rt","m":"GET","p":"/api/v1/admin/shutdown","q":"","r":{"allow":"POST","b":"Method Not Allowed","content-type":"text/plain; charset=utf-8","s":405},"t":"/api/v1/admin/shutdown"}
+{"k":"rt","m":"POST","p":"/api/v1/hook/stop/","q":"","r":{"b":"","location":"http://127.0.0.1:7397/api/v1/hook/stop","s":307},"t":"/api/v1/hook/stop/"}
+{"k":"rt","m":"GET","p":"/mcp/","q":"","r":{"b":"","location":"http://127.0.0.1:7397/mcp","s":307},"t":"/mcp/"}
+{"k":"rt","m":"POST","p":"/api/v1/admin/shutdown","q":"","r":{"b":"{\"status\":\"stopping\"}","content-type":"application/json","s":200,"shutdown":true},"t":"/api/v1/admin/shutdown"}
+{"k":"hl","orphans":[],"pid":4242,"q":"","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[]}","h":[["content-length","94"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"nonce=00112233445566778899aabbccddeeff","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[],\"proof\":\"030b9d8d7eda8e96b11aa1c7a567f83e2dbb51d6ec4c829748d61f4cdda61619\"}","h":[["content-length","169"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[{"p":"/s/mem/store.1"},{"p":"/s/m\u00e9m/store.2"}],"pid":1,"q":"nonce=00112233445566778899aabbccddeeff","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":1,\"store_orphans\":[\"/s/mem/store.1\",\"/s/m\u00e9m/store.2\"],\"proof\":\"030b9d8d7eda8e96b11aa1c7a567f83e2dbb51d6ec4c829748d61f4cdda61619\"}","h":[["content-length","200"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":null,"pid":4242,"q":"nonce=00112233445566778899aabbccddeeff","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[],\"proof\":\"030b9d8d7eda8e96b11aa1c7a567f83e2dbb51d6ec4c829748d61f4cdda61619\"}","h":[["content-length","169"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":2147483647,"q":"","r":{"b":"{\"status\":\"ok\",\"version\":\"9.0.0rc14\",\"store\":\"/s/\u00e9\ud83d\ude00/store\",\"pid\":2147483647,\"store_orphans\":[]}","h":[["content-length","99"],["content-type","application/json"]],"s":200},"store":"/s/\u00e9\ud83d\ude00/store","version":"9.0.0rc14"}
+{"k":"hl","orphans":[],"pid":4242,"q":"","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/\\\"q\\\"\\n\\u0001\u2028/store\",\"pid\":4242,\"store_orphans\":[]}","h":[["content-length","107"],["content-type","application/json"]],"s":200},"store":"/s/\"q\"\n\u0001\u2028/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"nonce=00112233445566778899aabbccddeeff","r":{"raises":"UnicodeEncodeError","reply":{"b":"Internal Server Error","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":500}},"store_cps":[47,115,47,97,56575,98,47,115,116,111,114,101],"version":"0.0.0+fixture"}
+{"k":"hl","orphans":[{"p_cps":[47,115,47,97,56575,98]}],"pid":4242,"q":"","r":{"raises":"UnicodeEncodeError","reply":{"b":"Internal Server Error","h":[["content-length","21"],["content-type","text/plain; charset=utf-8"]],"s":500}},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"nonce=0000000000000000000000000000000","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[]}","h":[["content-length","94"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"nonce=000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[]}","h":[["content-length","94"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"nonce=bad&nonce=00112233445566778899aabbccddeeff","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[],\"proof\":\"030b9d8d7eda8e96b11aa1c7a567f83e2dbb51d6ec4c829748d61f4cdda61619\"}","h":[["content-length","169"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"nonce=00112233445566778899aabbccddeeff&nonce=bad","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[]}","h":[["content-length","94"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"nonce=00112233445566778899AABBCCDDEEFF","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[],\"proof\":\"10cec6a876baa46dfea44171d18c8233a7b2fa14cabee67f614a05d88885a063\"}","h":[["content-length","169"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"nonce=%300112233445566778899aabbccddeeff","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[],\"proof\":\"030b9d8d7eda8e96b11aa1c7a567f83e2dbb51d6ec4c829748d61f4cdda61619\"}","h":[["content-length","169"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"nonce=+0112233445566778899aabbccddeeff","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[]}","h":[["content-length","94"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"nonce","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[]}","h":[["content-length","94"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"&&nonce=&x","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[]}","h":[["content-length","94"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"NONCE=00112233445566778899aabbccddeeff","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[]}","h":[["content-length","94"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"non%63e=00112233445566778899aabbccddeeff","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[],\"proof\":\"030b9d8d7eda8e96b11aa1c7a567f83e2dbb51d6ec4c829748d61f4cdda61619\"}","h":[["content-length","169"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"nonce=00112233445566778899aabbccddeeff%00","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[]}","h":[["content-length","94"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"nonce=%FF00112233445566778899aabbccddeeff","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[]}","h":[["content-length","94"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"nonce=00112233445566778899aabbccddeeff;x=1","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[]}","h":[["content-length","94"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}
+{"k":"hl","orphans":[],"pid":4242,"q":"a=1=2&nonce=00112233445566778899aabbccddeeff&b","r":{"b":"{\"status\":\"ok\",\"version\":\"0.0.0+fixture\",\"store\":\"/s/mem/store\",\"pid\":4242,\"store_orphans\":[],\"proof\":\"030b9d8d7eda8e96b11aa1c7a567f83e2dbb51d6ec4c829748d61f4cdda61619\"}","h":[["content-length","169"],["content-type","application/json"]],"s":200},"store":"/s/mem/store","version":"0.0.0+fixture"}

@@ -100,6 +100,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `history_render` | `history.py`'s fifth unit: `render_text` with `_actor_text`, `_value_text` and `_VERIFIED_TEXT`, and `render_json`, pure functions over a `RecordHistory` | `history_render.jsonl`, `history_render_unicode.jsonl` |
 | `toml` | `tomllib.loads` (CPython 3.13): the same documents accepted, the same values (ints of any size, floats to the bit, the four date and time types, insertion-ordered tables), the same refusals with the same message, line and column | `toml.jsonl` |
 | `tool_handlers` | `_handlers.py`, unit handlers-2a: `RefusedError`, `_in_the_way`, `RetryableRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`, `_refusals_as_tool_errors`, `_read_only`, and `ToolHandlers`' `__init__`, `for_request`, `with_store` and `_run`; unit handlers-2b: the nine served methods `memory_search` through `memory_admin` over `ToolBodies`, their argument structs, and the nine `DESC_*` (`tool_handlers::forwarders`, `tool_handlers::descriptions`) | `tool_handlers.jsonl`, `tool_forwarders.jsonl` (and `tool_surface.json`, read) |
+| `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards) | `daemon_guards.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
 | `event_redact` | `events.py`'s second unit: `_SECRET_PATTERNS`, `_strip_known_secrets` and `redact_query` (`credentials.secret_spans` passed in), `NAMED_EVENT_FIELDS`, `named_event_fields`, `_named_inside`, `_named_entries`, `_redact_event_fields`; with `store_rows.event_import_payload`, `IMPORTED_FROM_V8` and `_ROW_COLUMNS` (`store::rows`) and `time_utils.isoformat_utc_optional` and `ensure_utc` (`time_utils`) | `event_redact.jsonl` |
 | `event_hook` | `events.py`'s suppression switch and a hook's deadline: `suppressed`, `deadline`, `_NOT_DONE`, `StoreBusy`'s text, `_store_busy`, `within_hook_budget`, `hook_body` (one owned `HookScope`, the clock an argument, the store's busy timeout the trait `BusyTimeout`), with the shared SQLite busy test `primary_code` and `is_busy` | `event_hook.jsonl` |
@@ -16039,6 +16040,185 @@ No regular expression is used, and no reference defect was found. Left
 for later units: the served input schemas and their registration
 (`builder._register_tools`), the bindings of the nine bodies to the
 per-tool handlers (handlers-2c), and the MCP context's type.
+
+## The daemon's HTTP app (`daemon.py`)
+
+`daemon.py` is the daemon: its ASGI app, its worker pools, its store
+watch, the orphan store's save and the serve loop. This unit
+(httpguards) builds the app's pure decisions in `daemon_guards` and the
+health proof in `daemon_proof`, as functions over request parts (method,
+target bytes, header byte pairs, chunk lengths, a token, the port), with
+no HTTP crate. The map, by reference line, and the cut:
+
+| Function | Lines | What it needs from the machine | Status |
+| --- | --- | --- | --- |
+| `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX` | 132-148 | nothing | built: constants of `daemon_guards` |
+| `_host_port` | 151-170 | nothing | built: `host_port` |
+| `LocalHostMiddleware` | 173-237 | the port bound | built: `named_here`, `origin_named_here`, `local_host` |
+| `BodyLimitMiddleware` | 240-311 | the body's chunks as they arrive | built: `capped`, `declared`, `BodyCount::take`, `too_large`, `int_of_bytes` |
+| `BearerAuthMiddleware` | 314-350 | the token | built: `bearer` |
+| `Handler`, `_route` | 353-359 | the MCP server's route table | built: `Route`, `route` (Starlette's answers) |
+| `_version`, `_json_body`, `_cwd_of`, `_posted`, `_text` | 362-398 | the request body | d_health's remainder |
+| `_Workers` and the pools' close | 400-700 | threads, the store | daemon_min |
+| `_failed` | 701-713 | nothing | d_health's remainder |
+| `_add_health_route` | 716-744 | the store's path and orphans, the pid | built: `Health`, `health_reply`, `query_get` |
+| the hook routes | 747-936 | the hook bodies | d_hookroutes |
+| `_wire_app` | 938-991 | the SDK's app, the pools | the order of the checks built (`guard`); the lifespan daemon_min's |
+| `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring httpserve's |
+| `_StoreWatch` and its constants | 1043-1173 | the clock, the file system | d_watch |
+| `_utc_stamp` through `_tell_successor` | 1175-1380 | the file system, other daemons | d_orphan |
+| `bind` through `_serve_locked` | 1382-end | sockets, uvicorn, the state files | d_serve-1 and d_serve-2 |
+
+`daemon_proof` holds `_daemon_client.py`'s `HOST` (line 95),
+`HEALTH_PATH` (97), `HEALTH_NONCE_PARAM`, `_NONCE` and `_PROOF_CONTEXT`
+(110-117), `PROOF_STATE_KEY` (126), `valid_nonce` and `health_proof`
+(540-563). The client's proof check (`proves`, `identify`) is dc_proof's.
+The axum shell that carries these decisions on the wire is httpserve's,
+and `/mcp` is mcp_http's.
+
+The outputs and their tiers:
+
+- 421 "Invalid Host header" and 403 "Invalid Origin header": T2, HTTP
+  API replies.
+- 401 `{"error":"unauthorized"}`: T2.
+- 413 "Request body too large": T2.
+- 404 "Not Found", 405 "Method Not Allowed" with its Allow value, the
+  307 slash redirect and its Location: T2.
+- The `/health` body (status, version, store, pid, store_orphans, proof)
+  and its bytes: T2, read by Python and native clients.
+- The proof's hex: T2, compared byte for byte by every client's proof
+  check (a Python client of rc14 on verifies a native daemon with it).
+- `POST /api/v1/admin/shutdown`'s `{"status":"stopping"}`: T2.
+
+A reply is a `Reply`: status, headers in Starlette's order (an `allow`
+first where there is one, then `content-length`, then `content-type`,
+or `location` last on a redirect) and the body. The shell sends no body
+for HEAD, as uvicorn does.
+
+Decisions:
+
+- The path. uvicorn's h11 protocol (`h11_impl.py` 204-205) splits the
+  target at the first `?` and puts `urllib.parse.unquote` of the ASCII
+  path in the scope; h11 refuses a target with a byte outside
+  `[\x21-\x7e]` with 400 before any app runs. `asgi_target` answers that
+  path and the raw query, or `None` where h11 refuses. All three checks
+  and the router read the decoded path, as the reference's middlewares
+  read `scope["path"]`: `GET /%68ealth` is `/health` and needs no token,
+  `POST /api/v1/hook/%73top` reaches the stop route, and
+  `/api%2Fv1/hook/stop` is a capped path. `unquote` decodes each ASCII
+  run's escapes as UTF-8 with `errors="replace"`, one U+FFFD per maximal
+  invalid subpart, which `from_utf8_lossy` gives too. The checks assume
+  h11 has already accepted the request's framing: h11 also answers 400
+  before any app runs for an HTTP/1.1 request without a Host header, for
+  a request with more than one Host header, for a Content-Length that is
+  not plain digits (`+5`, `1_0`), and for two Content-Length headers that
+  differ. Those four 400s are left to the shell (httpserve); `guard` sees
+  only requests h11 takes, and on such requests alone its 421, 413 and
+  `int` reading of Content-Length are the reference's.
+- The Host and Origin check. Every Host header (latin-1, `str.lower`)
+  must be a loopback name, bare or with the daemon's port (any ASCII
+  digits where the app was built without a port); there must be one.
+  Every Origin header must be `http://` in any case and such a name. A
+  header name is matched with ASCII case ignored, as `bytes.lower` does.
+  Other scope types pass.
+- The bearer check reads the first Authorization header only and
+  compares it with `Bearer <token>` in constant time (`subtle`), unequal
+  lengths answering false as `secrets.compare_digest` does. `/health` is
+  open by its decoded path exactly: `/health` followed by a newline,
+  which the router still takes for `/health`, needs the token.
+- The body cap. Every Content-Length header is read as Python's
+  `int(bytes)`: ASCII whitespace around, a sign, single underscores
+  between digits, at most 4,300 digits (`int`'s default bound, the same
+  on 3.11 to 3.14); one `int` refuses is skipped, and one over the cap
+  answers 413 before a byte is read. A capped body is then counted chunk
+  by chunk (`BodyCount::take`), refused as the chunk that passes 4 MiB
+  arrives. The checks run in `_wire_app`'s order (`guard`): Host and
+  Origin, then the token, then the declared length, so a request with a
+  rebinding Host is refused before the token is read and no body is read
+  without the token. The replay of a body under the cap to the route,
+  one message and then any disconnect, is the shell's.
+- The router is Starlette's `Router.app` inside a Starlette app over a
+  route table given as data: literal paths and their methods (`None`
+  for the SDK's `/mcp`, an ASGI endpoint that takes every method). A
+  route matches its path, or its path and one final newline, which
+  Python's `$` also matches before (a route whose own path ends in a
+  newline takes that path and that path with one more newline). The first route that matches the
+  path and the method runs; else the first that matches the path answers
+  405 with its methods as Allow (GET bringing HEAD); else, unless the
+  path is `/`, a 307 to the path with its trailing slashes taken off (or
+  one added) where a route matches that, whatever its method; else 404.
+  404 and 405 are `HTTPException`s that `ExceptionMiddleware` answers as
+  plain text. The Location is `URL(scope=...)`: the first Host header as
+  the netloc where its port is valid (`ParsedHost.is_valid_port`), else
+  the server's address (with the scheme's default port left off), the
+  path with `?`, `#` and `\` escaped, the query, all quoted with
+  Starlette's safe characters. Starlette parses the Host with its own
+  pattern (`_HOST_RE`) and `ipaddress`; the port reads a Host only as the
+  Host check accepts it (a loopback name, an ASCII digit port), which is
+  every Host a request that reaches the router carries, and on those the
+  pattern gives the Host whole. A Host the check refuses never reaches
+  the router, so no other is read.
+- The Allow header: Starlette joins a set, `{"GET", "HEAD"}`, so its
+  order follows PYTHONHASHSEED. The port writes the methods in the
+  table's order with HEAD after GET (`GET, HEAD`); the golden file
+  records Allow sorted and the tests compare it as a set. It is left
+  unpinned because the reference itself answers either order.
+- Websockets. The lock has no websockets or wsproto, so uvicorn 0.54.0
+  (`h11_impl.py`, `_should_upgrade`: no websocket protocol class) logs an
+  unsupported upgrade and serves the request as plain HTTP. The 1008
+  close of `BearerAuthMiddleware` is unreachable on the wire; `bearer`
+  answers it for a websocket scope all the same, and drops a scope of
+  another type, as the reference does.
+- `/health` answers a dict in the order status, version, store, pid,
+  store_orphans and, where the last `nonce` of the query is valid,
+  proof. The query is `parse_qsl(query.decode("latin-1"),
+  keep_blank_values=True)`, each name and value with `+` as a space and
+  unquoted, the last value winning (`QueryParams.get`). `store_orphans`
+  raising sqlite3.Error answers `[]` (`orphans: None`). `JSONResponse`
+  is compact `json.dumps` with non-ASCII kept, encoded as UTF-8: a store
+  path or an orphan holding a lone surrogate cannot be encoded, and the
+  reference's `ServerErrorMiddleware` answers 500 "Internal Server
+  Error" (`internal_error`).
+- `health_proof` encodes the token with `surrogatepass`
+  (`gitsystem::record::surrogatepass`) and MACs `_PROOF_CONTEXT` and the
+  nonce with `log::hmac_sha256`. A nonce outside ASCII, which the
+  reference's `encode("ascii")` raises on, answers `None`; `/health`
+  never asks for one, since `valid_nonce` takes only hex digits.
+
+Regular expressions: `_daemon_client.py:_NONCE` (`[0-9a-fA-F]{32,128}`,
+`fullmatch`) is built by the engine from the reference's pattern text
+(`pyre::regex::Regex`); it is in the engine's inventory. Starlette's
+`compile_path` patterns (literal paths and `$`) and `_HOST_RE` are not
+the reference's own: the first is the equality and final-newline rule
+above, the second reduced to the Host check's names as stated.
+
+`daemon_guards.jsonl` (ungated, about 70 KB) is written by
+`tests/contract/gen_daemon_guards.py`: targets through uvicorn's own
+`H11Protocol` (no socket), `_host_port`, the Host and Origin names
+under a port and without one, `int` of Content-Length values,
+`valid_nonce`, `health_proof` (a token holding a lone surrogate
+included), Starlette's `QueryParams.get`, 148 scripted ASGI requests
+through the three real middleware classes around a Starlette app with
+the daemon's route table (read off a real `build_app`) and endpoints
+that answer what they received, 22 more over route tables and socket
+addresses the daemon never has (a route path ending in a newline or
+holding a backslash, `?` or `#`, a route of GET alone, a server on the
+scheme's default port), the real app's routing answers through
+`TestClient` at `http://127.0.0.1:7397`, and the `/health` endpoint over
+a stand-in store, with the 500 that Starlette's `ServerErrorMiddleware`
+sends where the body cannot be encoded. Long texts are spelled as pieces
+`[unit, count]`. Tests: `golden_daemon_guards` (every row),
+`daemon_guards_kills` (a check reading the raw path, each check order,
+each cap boundary, the token off the last header, the Host off the first
+header only, an unreadable length ending the check, a route without the
+final newline, the first nonce winning, a lossy token, a cap without
+the scope type test), and
+`daemon_guards_robustness` (hostile targets, headers and queries, the
+integer bounds, linear time).
+
+### Stated differences
+
+None.
 
 ## The event kinds and their row classes (`events.py`)
 
@@ -39937,7 +40117,10 @@ What the reference has and this build does not, by area:
   open: `machine.py`'s `check_import_fork`.
 - Wiring the telemetry recorder and its signed store adapter into
   `StopSide` and the handlers.
-- The daemon, the MCP tools (of `_handlers.py` the refusal classes,
+- The daemon past its HTTP app's pure decisions (the three middlewares, their
+  order, the `/health` endpoint and `admin_shutdown`'s body are built in
+  `daemon_guards` and `daemon_proof`, unit httpguards; the HTTP shell that
+  serves them, h11's own 400s included, is httpserve's), the MCP tools (of `_handlers.py` the refusal classes,
   the bundle, the nine forwarders and the `DESC_*` texts are built,
   `tool_handlers`; binding the nine bodies is handlers-2c's), the hooks past the pure leaves of `hook.py`
   (hook-1a, in `hook.rs`) and the Stop audit's front half (hook-2a, a
