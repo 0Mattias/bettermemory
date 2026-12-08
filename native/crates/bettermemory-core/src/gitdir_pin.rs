@@ -19,7 +19,9 @@ use sha2::{Digest, Sha256};
 
 use crate::checkout_token::write::TokenFs;
 use crate::fsdata::{Access, Flavour, Fs, Numbered, OsError, PyErr, StatResult, StdFs};
-use crate::gitfile_rule::follow::{self, pin_text, PinPaths, PinText, Records, PIN_MAX_BYTES};
+use crate::gitfile_rule::follow::{
+    self, fsencode, pin_text, PinPaths, PinText, Records, PIN_MAX_BYTES,
+};
 use crate::gitfile_rule::gitdir::{Ctx, Failure};
 use crate::gitfile_rule::hostpath;
 use crate::gitsystem::record::surrogateescape;
@@ -132,11 +134,18 @@ fn name_of(st: &StatResult) -> Option<String> {
 /// ensure_ascii=True)` and a line feed, each path the `str`
 /// `os.fsdecode` makes of its bytes.
 pub fn body(git_dir: &[u8], tree: &[u8]) -> Vec<u8> {
+    body_text(&surrogateescape(git_dir), &surrogateescape(tree))
+}
+
+/// `put`'s body for the paths as the reference's `str`s, each written as
+/// it is spelled: `/\udcc3\udca9` stays so, where [`body`] over its
+/// `fsencode`d bytes writes `/\u00e9`.
+pub fn body_text(git_dir: &[u32], tree: &[u32]) -> Vec<u8> {
     let key = |k: &str| PyValue::Str(k.chars().map(u32::from).collect());
     let value = PyValue::Dict(vec![
         (key("format"), PyValue::Int(follow::PIN_FORMAT.to_string())),
-        (key("git_dir"), PyValue::Str(surrogateescape(git_dir))),
-        (key("tree"), PyValue::Str(surrogateescape(tree))),
+        (key("git_dir"), PyValue::Str(git_dir.to_vec())),
+        (key("tree"), PyValue::Str(tree.to_vec())),
     ]);
     let text = dumps(&value, DumpOptions::DEFAULT).unwrap_or_default();
     let mut out: Vec<u8> = text.iter().map(|&c| c as u8).collect();
@@ -222,20 +231,40 @@ pub fn put<F: PinFs + ?Sized>(
     previous: Option<&[u8]>,
     token: &mut dyn FnMut() -> [u8; 6],
 ) -> Result<bool, Failure> {
+    put_data(
+        ctx,
+        state_dir,
+        Some(git_dir),
+        &body(git_dir, tree),
+        previous,
+        token,
+    )
+}
+
+/// [`put`] with the record's bytes made: `git_dir` None where its text
+/// does not encode, so the stat a first record takes raises ValueError
+/// (false) once the records' folder is made, as the reference's does.
+fn put_data<F: PinFs + ?Sized>(
+    ctx: &Ctx<'_, F>,
+    state_dir: Option<&[u8]>,
+    git_dir: Option<&[u8]>,
+    data: &[u8],
+    previous: Option<&[u8]>,
+    token: &mut dyn FnMut() -> [u8; 6],
+) -> Result<bool, Failure> {
     posix(ctx)?;
-    let data = body(git_dir, tree);
     let written = (|| -> Result<bool, Failure> {
         let root = ctx.at(&pins_dir(state_dir.ok_or(Failure::Value)?))?;
         ctx.fs.ensure_dir(&root)?;
         if let Some(file) = previous {
-            ctx.fs.atomic_write(&ctx.at(file)?, &data)?;
+            ctx.fs.atomic_write(&ctx.at(file)?, data)?;
             return Ok(true);
         }
-        let st = ctx.fs.stat(&ctx.at(git_dir)?)?;
+        let st = ctx.fs.stat(&ctx.at(git_dir.ok_or(Failure::Value)?)?)?;
         let Some(name) = name_of(&st) else {
             return Ok(false);
         };
-        if create(ctx.fs, &root, &name, &data, token())? {
+        if create(ctx.fs, &root, &name, data, token())? {
             return Ok(true);
         }
         let target = hostpath::join(Flavour::Posix, &root, name.as_bytes());
@@ -244,7 +273,7 @@ pub fn put<F: PinFs + ?Sized>(
             Some(PinText::Raised(name)) => return Err(Failure::Raised(name)),
             _ => {}
         }
-        ctx.fs.atomic_write(&target, &data)?;
+        ctx.fs.atomic_write(&target, data)?;
         Ok(true)
     })();
     match written {
@@ -386,9 +415,35 @@ impl<F: PinFs + ?Sized, T: FnMut() -> [u8; 6]> PinStore for Store<'_, F, T> {
     /// False for every decline: nothing written, and the next capture
     /// tries again.
     fn put(&self, git_dir: &[u8], tree: &[u8], previous: Option<&PinPaths>) -> bool {
-        let file = match previous {
-            None => None,
-            Some(_) => match self.file_of(git_dir).or_else(|| {
+        self.put_data(Some(git_dir), &body(git_dir, tree), previous)
+    }
+
+    /// `put` with the paths as the reference's `str`s: the record holds
+    /// them as spelled ([`body_text`]), and every file step goes over
+    /// `fsencode(git_dir)`. A tree that does not encode is written as the
+    /// reference writes it. A git directory that does not encode answers
+    /// false: with no previous record after the records' folder is made
+    /// (the reference's `os.stat` raises ValueError); over a previous one
+    /// because the record's file is known only by the git directory's
+    /// bytes (the reference writes that file; `_earlier_tree` never hands
+    /// such a git directory here).
+    fn put_text(&self, git_dir: &[u32], tree: &[u32], previous: Option<&PinPaths>) -> bool {
+        self.put_data(
+            fsencode(git_dir).as_deref(),
+            &body_text(git_dir, tree),
+            previous,
+        )
+    }
+}
+
+impl<F: PinFs + ?Sized, T: FnMut() -> [u8; 6]> Store<'_, F, T> {
+    /// `put` with the record's bytes made, over the file of `previous`
+    /// where one is given; `git_dir` None where its text does not encode.
+    fn put_data(&self, git_dir: Option<&[u8]>, data: &[u8], previous: Option<&PinPaths>) -> bool {
+        let file = match (previous, git_dir) {
+            (None, _) => None,
+            (Some(_), None) => return false,
+            (Some(_), Some(git_dir)) => match self.file_of(git_dir).or_else(|| {
                 let st = self.ctx.fs.stat(&self.ctx.at(git_dir).ok()?).ok()?;
                 self.file_for(&st)
             }) {
@@ -397,11 +452,11 @@ impl<F: PinFs + ?Sized, T: FnMut() -> [u8; 6]> PinStore for Store<'_, F, T> {
             },
         };
         let mut token = self.token.borrow_mut();
-        put(
+        put_data(
             &self.ctx,
             self.state_dir.as_deref(),
             git_dir,
-            tree,
+            data,
             file.as_deref(),
             &mut *token,
         )

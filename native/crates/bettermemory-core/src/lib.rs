@@ -491,7 +491,10 @@
 //!   history, the re-mint and the view read as arguments;
 //! - [`location_git`]: a repository's head, ref tips, content manifest
 //!   and bounded history walks, the readers of `location_git.py` that need
-//!   neither discovery nor the object reader;
+//!   neither discovery nor the object reader; unit locgitonce: the
+//!   once-per-capture sources ask, git's answer for HEAD's branch, the
+//!   `_ABOVE` cache's process static and its clearer, and discovery's
+//!   `probed` binding;
 //! - [`location`]: the caller's location (`location.py`), units 1a and
 //!   1b: the capture's filesystem leaves (birth time, the object key,
 //!   eviction and fetch, the HEAD stamp, the local remote key, the
@@ -537,6 +540,10 @@
 //! - [`location_resolve`]: a caller's resolution, unit loccaller (the
 //!   capture, the model, the ladder under the location's lock, the
 //!   token re-minted where asked, the session's stand kept by a hook);
+//! - [`location_early`]: a caller's resolution, unit locearly (the
+//!   earliest view still naming a kept-apart git directory and its pin
+//!   rewrite, `_earlier_tree`; the caller of a process with no machine,
+//!   `_machineless`, with its live `view_path`);
 //! - [`location_hook`]: a caller's resolution, unit lochook (a hook's
 //!   caller resolved from what it posted: captured here, from the
 //!   client's token, or by asking it an exchange);
@@ -785,6 +792,7 @@ pub mod location_cache;
 pub mod location_caller;
 pub mod location_continuity;
 pub mod location_discovery;
+pub mod location_early;
 pub mod location_git;
 pub mod location_hook;
 pub mod location_probe;

@@ -124,7 +124,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `location_stamps` | `location_stamps.py` whole: `in_ticks`, `kept_in_ticks`, `stat_each`, `capture_ticks`, `_device_name` (macOS's `os.major`/`os.minor`, and Linux's under a CPython built against glibc or musl), `_drvfs` (the mount table read through `Fs`), `_init_stamps`, `filetime_ns`, `basic_info_ns` (FILE_BASIC_INFO through `Fs::basic_info`, declined by `StdFs`) | `location_stamps.jsonl`, `location_stamps_python.jsonl`, `location_stamps_platform.jsonl` |
 | `location_view` | `location.py`'s view continuity: `_git_dir_at`, `continuity`, `_head_at`, `view_state`, `_carries_project_file`, `_same_number`, with `object_key`, `_at_dotgit`, the project file's parse and the history's `holds` as arguments | `location_view.jsonl`, `location_view_posix.jsonl` |
 | `location_answer` | `location.py`'s client answer and liveness reads: `PROBE_BUDGET`, `path_liveness`, `path_liveness_many`, `_liveness_read`, `answer`, `Exchange`, `_history_of`, with the history (`AnswerHistory`), the re-mint and `view_state` (`ViewRead`) as arguments | `location_answer.jsonl` |
-| `location_git` | the readers of `location_git.py` that need neither discovery nor the object reader: `_Git`, `_resolve_head` (the peel a callback), `_ref_tips`, `_manifest`, `Reach`, `reachable_among`, `walk` | `location_git_readers.jsonl`, `location_git_readers_posix.jsonl` |
+| `location_git` | the readers of `location_git.py` that need neither discovery nor the object reader: `_Git`, `_resolve_head` (the peel a callback), `_ref_tips`, `_manifest`, `Reach`, `reachable_among`, `walk`; unit locgitonce: `_sources_once` (`SourcesOnce`, generic over its answer; `GitSources`), `_SYMBOLIC_HEAD` and the git half of `_asked_branch` (`asked_branch`, `run_git` a closure), `_ABOVE` with `_clear_above` (`above`, `clear_above`, registered with `caches`), and discovery's `probed` binding (`probed_binding`) | `location_git_readers.jsonl`, `location_git_readers_posix.jsonl`, `location_git_once.jsonl` |
 | `location_cache` | `location.py`'s capture signature and capture cache: `_evicted`, `_stamp`, `signature`, `_masked`, `_Entry`, the cache, `forget`, `_fresh`, `capture`, `_capture_cached`, `capture_token` (unit loccache) | `location_cache.jsonl`, `location_cache_posix.jsonl` |
 | `location_witness` | the history half of `location_witness.py` (unit location_witness-1): `NeedWitnesses` with `joined`, `AnsweredHistory`, `AnsweredGit`, `answered_history`, `_independent_answers`, `independent_answer`, and the exchange keeping (`_NONCE`, `EXCHANGE_SECONDS`, `_EXCHANGES_CAP`, `_Kept`, `_EXCHANGES` as `Exchanges`, `_drop`, `ExchangeReads` with `carried`) | `location_witness.jsonl` |
 | `location` | `location.py`, unit 1: the capture's filesystem leaves: `_statx_birth`, `_birth`, `object_key`, `_evicted`, `_read_one`, `_fetch`, `_stamp`, `_local`, `_url_path` (3.13.13's `nturl2path`), `_file_url_path`, `kept_apart`, `record_working_tree`, `_real_git`; unit 1b, the uncached capture: `_fresh`, `_walk_files` (`_ABOVE`), `_file_tracked`, `_token_fields`, `_indeterminate`, `_capture_uncached` | `location_leaves.jsonl`, `location_leaves_python.jsonl`, `location_leaves_posix.jsonl`, `location_capture.jsonl`, `location_capture_platform.jsonl` |
@@ -145,6 +145,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `location_probe` | the hook client's namespace probe (`_location_probe.py` 109-187): `_path_state`, `view_path`, `_hostname`, `probe`; unit ntreal, the Windows flavour (`view_path_windows`, `view_path_text`, `probe_windows`) over `fsdata::realpath`'s `FinalPath`, `nt_realpath` and `nt_abspath` (`ntpath.realpath` non-strict with `_readlink_deep` and `_getfinalpathname_nonstrict`, `ntpath.abspath`); the file system is `fsdata`'s `Fs`, the working directory an argument, the host a trait (`Host`: `gethostname`, `strerror` by an errno's name or number) with `StdHost`; `path_gone` and `path_missing` are `gitfile_rule::probe` | `location_probe.jsonl`, `location_probe_python.jsonl`, `location_probe_errno.jsonl`, `ntrealpath_python.jsonl` |
 | `location_caller` | a caller's resolution (`location.py` 1420-1997), unit locstate: the per-process state around a resolution: `process_machine`, `_recorded`, `_clear_machine` (`ProcessMachine`), `_Held`, `_LOCKS`, `_location_lock` (`Locks`, `lock_name`), `_cwd_of`, `_Stand`, `_STANDS`, `_keep_stand`, `_stand_of`, `forget_session`, `_clear_stands` (`Stands`), `_with_file_errors`, `_same_namespace`; every read of the machine a closure | `location_caller_state.jsonl` |
 | `location_resolve` | a caller's resolution (`location.py` 1420-1997), unit loccaller: `capture_location`, `_model`, `Caller` (`home`, `add_head_witness`), `resolve_caller`, `_caller`, `_resolved`, `resolve_here`, `_hooked`; the model, capture cache, re-mint, `_earlier_tree` and `_machineless` arguments | `location_resolve.jsonl` |
+| `location_early` | a caller's resolution (`location.py` 1420-1997), unit locearly: `_earlier_tree` (`earlier_tree`; the model's `checkouts()`, `earliest_naming` (`earliest_naming_text` over texts) and the pin store as arguments), `_machineless` (`machineless`; `view_path` and the model's constructor as closures) and the live `view_path` of a cwd as text (`view_path_live`) | `location_early.jsonl`, `location_early_posix.jsonl` |
 | `location_hook` | a caller's resolution (`location.py` 1420-1997), unit lochook: `resolve_hook`; `_hooked`, `os.getcwd`, `object_key`, `_hostname`, `open_machine` and the model's two constructors as arguments | `location_hook.jsonl` |
 | `hook_stop`, `hook_stop_side` | the Stop audit's front half (`hook.py` 319-725, unit hook-2a): `run_audit` with `@hook_body("stop")`, `_audit_turn`, `_stop_window`, `_stop_pool`, `_stop_probe`, `_stop_recorder`, `_is_repeat_audit`, as a sequence over the trait `StopSide` (one method per call `hook.py` 319-946 makes outside itself, no implementation yet) with the settlement steps behind `StopSettle` | `hook_stop.jsonl` |
 | `hook_settle` | the Stop audit's settlement half (`hook.py` 728-946, unit hook-2b): `_settle_stop_turn`, `_record_stop_rows`, `_count_stop_reviews`, `_settle_stop_interrupted`, as `Settlement`, the `StopSettle` over any `StopSide` | `hook_settle.jsonl` |
@@ -27287,9 +27288,10 @@ The `Fs` trait has every operation unit A needs (`stat`, `lstat`,
 - `_inside` is POSIX only (`posixpath.normpath`). Under the Windows
   flavour it answers None.
 - Still not ported in `location_git.py` 259-1001:
-  - `_sources_once` and `gitsystem.sources` themselves: their answer is
-    the `Sources` input.
-  - The `_caches.register` hook and the lock.
+  - The conversion of `gitsystem::record::Sources` (what
+    `_sources_once` holds, built in unit locgitonce) into this unit's
+    `Sources` input (`fsencode` of each path, a version part above
+    `u32`): unit loc2steps.
   - `_inside` under Windows.
   Everything else in the range is ported across units A, B and C.
 - Golden: `location_stamped.jsonl`, POSIX only, 63 sequences in 79,064
@@ -27594,7 +27596,10 @@ kinds (103-110) in `capture` (section "A location capture's vocabulary").
 | `walk` | 1973-1989 | the history (closures) | built |
 | `_DISCOVERY_ENV`, `GitDies`, `DiscoveryDies`, `_from_env`, `_discover`, `_at_dotgit` | 241, 1015-1180 | the file system (`fsdata::Fs`), `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, githead's across value and walk | built (`location_discovery`; below) |
 | `_git`, `RepositoryHistory` | 1563-1817 (constants 175-181, 224, 230, 232, 236, 237, 242, 1560) | the object reader (`Objects`), git (`GitRun`) | built (`repository_history.rs`) |
-| `_clear_above` | | a lock | later unit |
+| `_sources_once` | 273-283 | `gitsystem.sources` (a closure) | built (locgitonce, `SourcesOnce`) |
+| `_SYMBOLIC_HEAD`, the git half of `_asked_branch` | 467-479 | `_git_runner.run_git` (a closure) | built (locgitonce, `asked_branch`); the stamps before it are `gitconfig::remotes` |
+| `_ABOVE`, `_ABOVE_LOCK`, `_clear_above` | 1540-1547 | a lock (the cache's mutex) | built (locgitonce, `above`, `clear_above`) |
+| `probed` as `_discover` takes it | (githead.py 505-524) | the file system | built (locgitonce, `probed_binding`) |
 
 ### What each function reproduces
 
@@ -27679,6 +27684,70 @@ kinds (103-110) in `capture` (section "A location capture's vocabulary").
 - `golden_location_git_readers`, `golden_location_git_readers_posix`
   (in memory and on disk), `location_git_readers_not_posix`,
   `location_git_readers_kills`, `location_git_readers_robustness`.
+
+### Unit locgitonce: the process-wide reads of a live capture
+
+Read at ce771254f: `_sources_once` (273-283), the git half of
+`_asked_branch` with `_SYMBOLIC_HEAD` (467-479), `_ABOVE`,
+`_ABOVE_LOCK` and `_clear_above` (1540-1547), and `githead.probed`
+(githead.py 505-524) as `_discover` calls it.
+
+Outputs and their tiers:
+
+| Output | Where it ends up | Tier |
+| --- | --- | --- |
+| `SourcesOnce`'s answer | which system and own config files are read, so the remote keys stored on a checkout | T1 by consequence |
+| `asked_branch`'s `Branch` | whether an `onbranch:` include is read, so the remote keys stored on a checkout | T1 by consequence |
+| `above`, `clear_above` | a cache of reads | T3 |
+| `probed_binding` | which folders discovery probes | T3 |
+
+What it reproduces:
+
+- `SourcesOnce<T, E, F>` asks `F` at most once and keeps its first
+  answer; a raise keeps nothing, so the next read asks again, as the
+  reference's `held` list stays empty when `gitsystem.sources()` raises.
+  The live answer is `gitsystem::record::Sources`, what
+  `gitsystem::sources::Caller::sources` answers and the reference holds
+  (`GitSources`). It is not `gitconfig::remotes::Sources` (bytes paths and
+  `u32` versions against `PyStr` paths and unbounded versions, with
+  `compat_differ` only on the first); the conversion is left to unit
+  loc2steps.
+- `asked_branch(git_dir, run)` gives `run` a `git_run::Call` of
+  `SYMBOLIC_HEAD` (`symbolic-ref -q HEAD`) with `git_dir`, the timeout
+  `FETCH_BUDGET` and `text` false, no working directory. No answer, or a
+  return code outside 0 and 1, is `Branch::Unsettled`; 1 is
+  `Elsewhere`; 0 strips every trailing LF (no other byte) and answers
+  `Name` of what follows `refs/heads/`, possibly empty, else
+  `Elsewhere`. A raise of `run` passes out (`RunRaised`). `run` answers
+  as `git_run::run_git`'s first half does; a `Completed` whose stdout is
+  text (never so for `text` false) is read as its `fsencode` bytes, and
+  one that does not encode is `Unsettled`. The stamps `_asked_branch`
+  takes first are `gitconfig::remotes`'s.
+- `ABOVE` is a process `LazyLock` of
+  `location::capture::AboveCache<project_file::Above>` holding
+  `CACHE_CAP` (256) entries, the cache's mutex standing for
+  `_ABOVE_LOCK`. It is registered with `caches::register` under
+  `location_git._clear_above` on first use (as `origin_capture`'s cache
+  is), where the reference's `@_caches.register` runs at import; a
+  `caches::clear_all` before the first use has nothing to clear either
+  way. `clear_above` is `location_cache::forget`'s `clear_above`.
+- `probed_binding(ctx, env)` is the closure
+  `location_discovery::discover` takes: `githead::discovery::probed(ctx,
+  env, here, device)`.
+
+No pattern of `re` is read.
+
+Fixtures and tests: `gen_location_git_once.py` writes
+`location_git_once.jsonl` (ungated, 4.8 KB): `_asked_branch` with
+`_git_runner.run_git` patched to answer None, raise, or complete with
+return codes 0, 1, 2, 128, -1 and -9 and stdouts with and without LFs,
+CRs, spaces and bytes that are not UTF-8, `file_stamp` patched out;
+`_sources_once` counting asks over raises; `_caches.clear_all` emptying
+`_ABOVE`. Tests: `golden_location_git_once`, `location_git_once_kills`,
+`location_git_once_robustness`, and `location_git_probed_kills` (POSIX
+only), which runs every `probed` query of `githead_discovery.jsonl`
+through the binding; `location_git_probed_not_posix` records that gap
+(class os).
 
 ### Repository discovery (`location_discovery.rs`)
 
@@ -32619,7 +32688,7 @@ built (`src/location_caller.rs`).
 | `_same_namespace` | 1879-1890 | `object_key` and `_hostname` (closures) | built (locstate) |
 | `capture_location`, `_model`, `Caller` (`home`, `add_head_witness`), `resolve_caller`, `_caller`, `_resolved`, `resolve_here`, `_hooked` | 1420-1431, 1531-1595, 1657-1767, 1818-1828, 1862-1876, 1982-1997 | the model, the capture cache, `checkout_token.remint` (all arguments) | built (loccaller) |
 | `resolve_hook` | 1893-1979 | the store, the client's answers, the kept exchanges, a clock and sixteen random bytes (all arguments) | built (lochook) |
-| `_earlier_tree`, `_machineless` | 1770-1800, 1831-1859 | the store, the file system | unit locearly |
+| `_earlier_tree`, `_machineless` | 1770-1800, 1831-1859 | the store, the file system | built (locearly) |
 
 What locstate reproduces:
 
@@ -32815,6 +32884,126 @@ form, so the code points of a host name with a lone surrogate are read
 whole. Inputs whose `neutral` form `str()` cannot write (an int past
 4,300 digits) and nesting 12,000 deep are in the kills tests, each
 answer read from the reference by hand and checked once against it.
+
+What locearly reproduces (`src/location_early.rs`, `_earlier_tree`
+1770-1800 and `_machineless` 1831-1859, read at ce771254f):
+
+Outputs and their tiers:
+
+| Output | Where it ends up | Tier |
+| --- | --- | --- |
+| `earlier_tree`'s answer and the tree it hands `PinStore::put_text` | the pin file, read back by the follow rule and by the reference | T1 |
+| `machineless`'s location cwd and machine | the unresolved home's keys in membership rows | T1 |
+| `machineless`'s location detail | the resolution's lines the model sees | T2 |
+
+- `earlier_tree(checkouts, machine, cap, naming, pins)` answers false
+  before anything is asked unless the capture made the first record of a
+  kept-apart tree (`tree_recorded`) and has a git directory and an object
+  key; only then is `checkouts()` asked (a closure, as the built
+  `Membership::checkouts` can fail). The views are those on `machine` of
+  each checkout whose object key is `on_any_device` of the capture's inode
+  and birth (the device ignored, a birth missing on either side
+  matching), each checkout's in `views_on` order, then stably sorted by
+  `(first_seen, order)` with `first_seen` compared by code points.
+  `naming(views, root, git_dir)` is given the texts the store and the
+  capture hold, as they are (the binding passes `earliest_naming_text`);
+  where it names a tree, `pins.recorded(git_dir)` is read over the
+  encoded git directory and `pins.put_text(git_dir, tree, pin)` answers,
+  the tree as the text `naming` answered, so the record keeps its
+  spelling. A git directory that does not encode, which no capture
+  spells, declines (`Failure::NotPorted`) before the store is asked.
+  Errors of `checkouts`, `naming` and `recorded` pass out
+  as the model's error (`E: From<gitdir::Failure>`), so a closure over
+  `earlier_tree` is `Hands`' `earlier_tree` as it is
+  (`location_early_kills::earlier_tree_is_the_hands_closure_as_it_is`).
+- `earliest_naming_text(ctx, answers, views, tree, git_dir)` is
+  `gitfile_rule.earliest_naming` over texts: `follow::earliest_naming_at`
+  (which answers the view by its index) over the encoded paths. A view
+  that does not encode is gone, as `_view` reads it (`os.lstat` raises
+  a ValueError, which `path_gone` reads as gone), so it is left out and
+  the next view followed: views `[fine, bad]` and `[bad, fine]` record
+  `fine`, `[gone, bad]` and `[bad]` record nothing
+  (`location_early_kills::a_view_that_does_not_encode_is_passed_over_as_gone`).
+  A tree that does not encode is never the same folder as a view, as
+  `_same_folder` answers. A view answered as given is its own text; one
+  whose `.git` names the git directory is `realpath` over its text
+  (`realpath_text`, asked only where the text is spelled otherwise than
+  its bytes decode; otherwise the bytes' `realpath`, decoded, is the
+  same text).
+- `realpath_text(fs, path, cwd)` is `posixpath.realpath` (non-strict,
+  3.13.13) over a `str`: each part it reaches keeps the text's spelling,
+  a link's target is spelled as `os.readlink` decodes it, and a part
+  that does not encode or holds a NUL raises (None).
+- `machineless(given, error, view_path, new, process, strict)` keys the
+  location at `NO_MACHINE` (`location_hook`) and the cwd `view_path`
+  spells, `NO_CWD` (`location_resolve`) where there is none (without
+  asking `view_path`), state indeterminate, detail `this machine's state
+  directory could not be opened: ` and the error's text, every other
+  field the default; then makes the model (`Membership(store,
+  NO_MACHINE, session=...)`, a closure), takes the location's lock and
+  resolves with the stand (`location_resolve::resolved`). It answers
+  `Caller { location, history: None, resolution, model }`. The error's
+  text is the caller's (`error.strerror or str(error)`), so `[Errno 13] `
+  for an empty strerror is the caller's to spell. A decline of
+  `view_path` leaves as the model's error (`M::Error: From<Declined>`)
+  before the model is made.
+- `view_path_live(fs, flavour, cwd, path)` is the live `view_path`. A
+  text that is the decoding of its bytes (every text the OS gives) is
+  `fsencode`, `location_probe::view_path`, and the bytes decoded with
+  `surrogateescape`. Any other is the reference's walk over the text:
+  `realpath_text`, so `/\udcc3\udca9` stays so and is not respelled `/é`
+  (`location_early_kills::view_path_keeps_a_spelling_its_bytes_do_not_decode_to`);
+  where that raises (a part that does not encode: UnicodeEncodeError at
+  its `lstat`), it is `normpath(abspath(path))` over the text, the
+  working directory joined where it is relative and the path as given
+  where there is none. Then without trailing separators unless nothing
+  would be left. The Windows flavour declines (`Declined::NotPorted`;
+  `location_probe::view_path_text` is the Windows `ntpath` form, for the
+  binding to choose), as the crate's Windows gap (ENG-124).
+- No pattern of `re` is read.
+
+The fixtures (`gen_location_early.py`, `location_early.jsonl`, ungated,
+11.6 KB) drive `_earlier_tree` with a model whose `checkouts()` raises
+where a case says so (proving the guard asks nothing), and with
+`location.earliest_naming`, `gitdir_pin.recorded` and `gitdir_pin.put`
+patched to recording doubles: views on two machines, keys on another
+device, a birth present, absent and different, equal `first_seen` broken
+by order and exact ties kept in checkout order, a `first_seen` whose code
+point order is not its UTF-16 order, a view path in U+DC80-U+DCFF, and
+one with a lone U+D800 handed on as it is.
+`_machineless` runs with `bettermemory.membership.Membership` patched
+(imported inside the function) and `location.view_path` patched: OSErrors
+with and without a strerror, an empty one, cwd None and given, a stand
+that holds and one that does not, strict, and a constructor that raises.
+`view_path` rows run the reference's own function with `_VIEW_PATHS` as
+`posixpath` over absolute paths whose first part does not encode or does
+not exist (one spelled `\udcc3\udca9`), so neither the host nor the
+working directory enters them. `location_early_posix.jsonl` (POSIX only,
+2.6 KB: its tree holds links) runs the reference on a scratch tree, its
+folder written `@`: `_earlier_tree` with the real `earliest_naming`
+over views `[fine, bad]`, `[bad, fine]`, `[gone, bad]`, `[bad]`, a view
+with no `.git`, the capture's own tree before a naming view, views
+spelled `\udcc3\udca9` directly and through a link, and a link to the
+folder; and `view_path` of texts spelled `\udcc3\udca9`, through links,
+with a part that does not encode. The Rust side builds the same tree and
+runs `earliest_naming_text` and `view_path_live` over `StdFs`
+(`golden_location_early_posix`); `location_early_not_posix.rs` records
+the gap away from POSIX, and the Windows flavour's decline of
+`view_path_live` (so of `machineless`), as class os.
+Tests: `golden_location_early`, `golden_location_early_posix`,
+`location_early_kills`, `location_early_robustness`,
+`location_early_not_posix`. Timed once against the reference with the
+generator's doubles (macOS arm64): 20,000 views 7.3 ms, a 100,000-part
+path that does not encode 2.6 ms in the reference; the tests check that
+the port grows as n log n and linearly.
+
+Left for unit callermodel: binding these closures into `Hands` with a
+real model and `PinStore`. `PinStore::put_text` (added here, a provided
+method over `put` by default) is what `earlier_tree` calls: a store that
+writes the record's text from bytes spells a text such as
+`\udcc3\udca9` decoded unless it overrides `put_text` to write the text
+it is given, as the reference's `gitdir_pin.put` does. `gitdir_pin`'s
+`Store` overrides it (see that section).
 
 ## The checkout token (`checkout_token.py`)
 
@@ -39616,6 +39805,20 @@ by); the write side is the module `gitdir_pin`, built whole in one unit.
   the git directory is replaced by another object between `recorded` and
   `put`, the kept file is written, as the reference writes
   `previous.file`.
+- `Store::put_text(git_dir, tree, previous)` (the paths as the
+  reference's `str`s, as `location_early::earlier_tree` hands them)
+  writes the record's body from the texts as given (`body_text`), so a
+  text spelled by its bytes' escapes (`\udcc3\udca9`) keeps that
+  spelling, where `body` over the bytes spells it `\u00e9`; every file
+  step goes over `fsencode(git_dir)`. A tree that does not encode is
+  written, as the reference writes it. A git directory that does not
+  encode answers false: with no previous record once the records' folder
+  is made (the reference's `os.stat` raises ValueError); with one because
+  the record's file is kept by the git directory's bytes, where the
+  reference writes `previous.file` (unreachable from `earlier_tree`,
+  which declines such a git directory first). Pinned: the `body` rows of
+  `gitdir_pin.jsonl` read through `body_text`, and the `text` rows of
+  `gitdir_pin_write_posix.jsonl` through `put_text`.
 - A stat without a device or inode (`StatResult`'s `dev` or `ino` None,
   which no POSIX host gives): `Store::recorded` answers `NotPorted`
   before reading, so a capture declines before any put; `Records::record`
@@ -41349,9 +41552,13 @@ What the reference has and this build does not, by area:
   (location-4) is not; of the caller's resolution the per-process state
   is built in `location_caller` and the resolution itself in
   `location_resolve` and `resolve_hook` in `location_hook`, and
-  `_earlier_tree` and `_machineless` (locearly) are not), and of
-  `location_git.py` the binding of `probed` to githead's discovery,
-  `_sources_once`, `_SYMBOLIC_HEAD`, `_ABOVE` and `_clear_above`.
+  `_earlier_tree` and `_machineless` in `location_early`, unit
+  locglue, whose binding into `Hands` with the live model and pin
+  store is callermodel's). Of `location_git.py`, the binding of
+  `probed`, `_sources_once`, `_SYMBOLIC_HEAD`, `_ABOVE` and
+  `_clear_above` are built (unit locglue); the conversion of
+  `gitsystem::record::Sources` into the remotes' `Sources` input is
+  loc2steps'.
 - Of the caller's resolution
   `prime_roots` and `middleware`, the MCP server's wire path (`identity`
   resolves the rest; its admission is `store::caller`, and the request's

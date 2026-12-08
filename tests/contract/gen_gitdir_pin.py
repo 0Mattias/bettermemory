@@ -42,7 +42,9 @@ under ``R``. ``do`` is ``put`` (``git``, ``tree``; with ``prev`` the
 record `recorded` finds first is ``previous``, and with ``swap`` the git
 directory is then renamed to ``R/<swap>`` and made again, another
 object, before the put; ``refuse`` ``link`` makes ``os.link`` raise
-EPERM) or ``writable``. ``r`` is the answer and, for a put, ``files``
+EPERM; with ``text`` the native build is given the paths as text, and
+``git`` and ``tree`` are spelled by `_common.text_field`: ``*_cps`` where
+they hold a surrogate) or ``writable``. ``r`` is the answer and, for a put, ``files``
 every entry under ``R`` but the git directories (``swap`` among them),
 sorted:
 ``[rel, kind, mode, text]`` (``d``, ``f`` or ``l``; the mode in octal;
@@ -136,6 +138,13 @@ BODIES = [
     ("/emoji\U0001f600", "/\u4e2d\u6587"),
     ("/line\nfeed", "/\u2028\u2029"),
     ("", "relative"),
+    # A text spelled by its bytes' escapes keeps that spelling: the
+    # reference writes the `str` it is given, not the decoding of its
+    # bytes (`location._earlier_tree` hands such a view's text to `put`).
+    ("/sep.git", "/\udcc3\udca9"),
+    ("/g\udcc3\udca9.git", "/w\udce2\udc82\udcac"),
+    # A tree that does not encode is written as it is.
+    ("/sep.git", "/t\ud800"),
 ]
 
 
@@ -388,6 +397,21 @@ def _posix_cases() -> list[dict[str, Any]]:
             pre=[["d", PINS, "700"], ["f", PIN, RECORD_OTHER, "600", (1 << 16) + 1]],
         ),
         _put("git directory missing", git="missing"),
+        # The paths as text (`location._earlier_tree`'s tree): a text
+        # spelled by its bytes' escapes keeps that spelling in the record,
+        # a tree that does not encode is written as it is, and a git
+        # directory that does not encode makes the records' folder and
+        # writes nothing (`os.stat` raises ValueError).
+        _put("tree spelled by escapes", tree="\udcc3\udca9", text=True),
+        _put(
+            "previous overwritten, tree spelled by escapes",
+            pre=[["d", PINS, "700"], ["f", PIN, RECORD_OTHER, "600"]],
+            prev=True,
+            tree="\udcc3\udca9",
+            text=True,
+        ),
+        _put("tree that does not encode", tree="t\ud800", text=True),
+        _put("git directory that does not encode", git="g\ud800", text=True),
         _put(
             "records folder a file",
             pre=[["d", "state", "700"], ["f", PINS, "x", "600"]],
@@ -515,6 +539,9 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
                     row["r"] = gitdir_pin.put(git, str(root / case["tree"]), previous)
                 row["files"] = _listing(root, gits)
         _open_up(root)
+    for key in ("git", "tree"):
+        if key in row:
+            row.update(text_field(key, row.pop(key)))
     return row
 
 

@@ -3,7 +3,8 @@
 //! with the files left on disk, their modes and their bytes. A `put` over
 //! a previous record runs twice: after the store's own `recorded`, and on
 //! a fresh store that names the file again from the git directory (once
-//! only where the git directory is made again in between).
+//! only where the git directory is made again in between). A row with
+//! `text` gives the store the paths as text (`PinStore::put_text`).
 
 #![cfg(unix)]
 
@@ -15,9 +16,11 @@ use std::path::Path;
 
 use bettermemory_core::fsdata::{Flavour, Fs, PyErr, StdFs};
 use bettermemory_core::gitdir_pin::{name, writable, Store};
+use bettermemory_core::gitfile_rule::follow::{fsencode, PinPaths};
 use bettermemory_core::gitfile_rule::gitdir::Ctx;
 use bettermemory_core::location::leaves::PinStore;
-use common::{assert_count, jsonl};
+use bettermemory_core::unicode::cps;
+use common::{assert_count, jsonl, text_field};
 use gitdir_pin_support::{bytes, err, open_up, scratch, Rigged};
 use serde_json::{json, Value};
 
@@ -171,8 +174,19 @@ fn run(root: &Path, row: &Value, again: bool) -> Value {
     if row["do"] == "writable" {
         return json!({ "r": writable(&ctx, Some(&bytes(&state))).expect("an answer") });
     }
-    let git = bytes(&root.join(row["git"].as_str().expect("git")));
-    let tree = bytes(&root.join(row["tree"].as_str().expect("tree")));
+    // `R/<rel>` as text: the native build's `put_text` with `text`.
+    let under = |key: &str| [cps(&format!("{root_text}/")), text_field(row, key)].concat();
+    let (git_text, tree_text) = (under("git"), under("tree"));
+    let as_text = row["text"] == true;
+    let git = fsencode(&git_text).unwrap_or_default();
+    let tree = fsencode(&tree_text).unwrap_or_default();
+    let put = |store: &dyn PinStore, previous: Option<&PinPaths>| {
+        if as_text {
+            store.put_text(&git_text, &tree_text, previous)
+        } else {
+            store.put(&git, &tree, previous)
+        }
+    };
     let store = Store::new(ctx, Some(bytes(&state)), || [1, 2, 3, 4, 5, 6]);
     let previous = if row["prev"] == true {
         let pin = store.recorded(&git).expect("a reading").expect("a record");
@@ -184,7 +198,7 @@ fn run(root: &Path, row: &Value, again: bool) -> Value {
             };
             let other = Store::new(fresh, Some(bytes(&state)), || [6, 5, 4, 3, 2, 1]);
             assert!(other.file_of(&git).is_none());
-            let r = other.put(&git, &tree, Some(&pin));
+            let r = put(&other, Some(&pin));
             return json!({"r": r, "files": listing(root, &strs(row, "gits"))});
         }
         assert!(store.file_of(&git).is_some());
@@ -198,7 +212,7 @@ fn run(root: &Path, row: &Value, again: bool) -> Value {
     } else {
         None
     };
-    let r = store.put(&git, &tree, previous.as_ref());
+    let r = put(&store, previous.as_ref());
     let mut gits = strs(row, "gits");
     gits.extend(row["swap"].as_str().map(str::to_owned));
     json!({"r": r, "files": listing(root, &gits)})

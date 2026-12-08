@@ -9,8 +9,12 @@
 //! spellings, stamped}`, `_inside` in `gitconfig::stamped::inside`, the
 //! capture's vocabulary (1188-1451) and the kinds (103-110) in
 //! [`crate::capture`], discovery (`_discover`, `_at_dotgit`, `_from_env`)
-//! in [`crate::location_discovery`]. `_git`, `RepositoryHistory` and
-//! `_clear_above` are not ported yet.
+//! in [`crate::location_discovery`], `RepositoryHistory` and `_git` in
+//! [`crate::repository_history`]. Unit locgitonce adds the process-wide
+//! reads a live capture needs: `_sources_once` ([`SourcesOnce`]), the git
+//! half of `_asked_branch` ([`asked_branch`], [`SYMBOLIC_HEAD`]), `_ABOVE`
+//! with `_clear_above` ([`above`], [`clear_above`]) and the `probed`
+//! binding of discovery ([`probed_binding`]).
 //!
 //! Effects are arguments: the head goes through githead's [`RefFs`], the
 //! walks through [`Fs`], the working directory through [`Process`], a
@@ -19,12 +23,25 @@
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
+use crate::caches;
 use crate::capture::paths::basename;
 use crate::capture::{Kind, Manifest, MANIFEST_LIMIT, REF_TIPS_MAX};
 use crate::fsdata::{Flavour, Fs, Kind as FileKind, PyErr};
+use crate::git_calls::RunRaised;
+use crate::git_run::{Call, Completed, Out};
 use crate::gitconfig::paths::code_points;
+use crate::gitconfig::tree::Branch;
+use crate::gitfile_rule::follow::fsencode;
+use crate::gitfile_rule::gitdir::{Ctx, Failure};
 use crate::gitfile_rule::hostpath::text::{relpath, Process, Raised};
+use crate::githead::discovery::{probed, Env as DiscoveryEnv, Probed};
 use crate::githead::{full_hash, head_commit, head_ref, GitDir, HeadCommit, RefFs};
+use crate::location::capture::{AboveCache, CACHE_CAP};
+use crate::location_resolve::FETCH_BUDGET;
+use crate::project_file::Above;
+use crate::pyvalue::PyStr;
+use crate::unicode::cps;
+use std::sync::LazyLock;
 
 /// `WALK_LIMIT`: the most commits a walk reads.
 pub const WALK_LIMIT: usize = 512;
@@ -557,4 +574,117 @@ pub fn walk(
         todo.extend(line);
     }
     out
+}
+
+// ---------------------------------------------------------------------------
+// Unit locgitonce: the process-wide reads a live capture needs.
+
+/// `_sources_once()`: `gitsystem.sources`, asked at most once however
+/// often the answer is read. The first answer is kept; a raise is not
+/// (nothing is held, so the next read asks again). Generic over its
+/// answer: the live one is [`GitSources`].
+pub struct SourcesOnce<T, E, F: FnMut() -> Result<T, E>> {
+    ask: F,
+    held: Option<T>,
+    _raised: std::marker::PhantomData<E>,
+}
+
+/// The live `_sources_once`: `gitsystem.sources()` as
+/// [`crate::gitsystem::sources::Caller::sources`] answers it.
+pub type GitSources<F> =
+    SourcesOnce<crate::gitsystem::record::Sources, crate::gitsystem::sources::Fault, F>;
+
+impl<T, E, F: FnMut() -> Result<T, E>> SourcesOnce<T, E, F> {
+    pub fn new(ask: F) -> SourcesOnce<T, E, F> {
+        SourcesOnce {
+            ask,
+            held: None,
+            _raised: std::marker::PhantomData,
+        }
+    }
+
+    /// `sources()`: the answer held, else the first ask's.
+    pub fn sources(&mut self) -> Result<&T, E> {
+        let answer = match self.held.take() {
+            Some(held) => held,
+            None => (self.ask)()?,
+        };
+        Ok(self.held.insert(answer))
+    }
+
+    /// What is held (`held[0]`), None before the first answer.
+    pub fn held(&self) -> Option<&T> {
+        self.held.as_ref()
+    }
+}
+
+/// `_SYMBOLIC_HEAD`: git's question for the branch HEAD names.
+pub const SYMBOLIC_HEAD: [&str; 3] = ["symbolic-ref", "-q", "HEAD"];
+
+/// The git half of `_asked_branch(common_dir, git_dir, files)`: `git
+/// symbolic-ref -q HEAD` in `git_dir` within `FETCH_BUDGET`, bytes out.
+/// No answer, or an exit outside 0 and 1, is [`Branch::Unsettled`]; 1 is
+/// [`Branch::Elsewhere`]; 0 is the name past `refs/heads/` with every
+/// trailing LF stripped (it may be empty), else `Elsewhere`. A raise of
+/// `run` passes out. The stamps before the call are
+/// `gitconfig::remotes`'s.
+pub fn asked_branch<R>(git_dir: &[u32], run: R) -> Result<Branch, RunRaised>
+where
+    R: FnOnce(&Call<'_>) -> Result<Option<Completed>, RunRaised>,
+{
+    let args: Vec<PyStr> = SYMBOLIC_HEAD.iter().map(|a| cps(a)).collect();
+    let mut call = Call::new(&args);
+    call.git_dir = Some(git_dir);
+    call.timeout = FETCH_BUDGET;
+    call.text = false;
+    let Some(done) = run(&call)? else {
+        return Ok(Branch::Unsettled);
+    };
+    match done.returncode {
+        0 => {}
+        1 => return Ok(Branch::Elsewhere),
+        _ => return Ok(Branch::Unsettled),
+    }
+    // `text=False` answers bytes; text from a runner asked otherwise is
+    // read as `os.fsencode` spells it.
+    let Some(out) = (match done.stdout {
+        Out::Bytes(bytes) => Some(bytes),
+        Out::Text(text) => fsencode(&text),
+    }) else {
+        return Ok(Branch::Unsettled);
+    };
+    let end = out.iter().rposition(|&b| b != b'\n').map_or(0, |i| i + 1);
+    Ok(match out[..end].strip_prefix(b"refs/heads/") {
+        Some(name) => Branch::Name(name.to_vec()),
+        None => Branch::Elsewhere,
+    })
+}
+
+/// The key `_clear_above` is registered under with [`caches`].
+pub const CLEAR_ABOVE_KEY: &str = "location_git._clear_above";
+
+static ABOVE: LazyLock<AboveCache<Above>> = LazyLock::new(|| {
+    caches::register(CLEAR_ABOVE_KEY, clear_above);
+    AboveCache::new(CACHE_CAP)
+});
+
+/// `_ABOVE` (with `_ABOVE_LOCK`, the cache's own mutex): the project files
+/// above a directory, kept for the process and registered with [`caches`]
+/// on first use.
+pub fn above() -> &'static AboveCache<Above> {
+    &ABOVE
+}
+
+/// `_clear_above`: `location_cache::forget`'s `clear_above`.
+pub fn clear_above() {
+    ABOVE.clear();
+}
+
+/// The `probed` closure `location_discovery::discover` takes:
+/// `githead.probed(here, device)` over the context and the environment.
+pub fn probed_binding<'a, F: Fs + ?Sized>(
+    ctx: &'a Ctx<'a, F>,
+    env: &'a DiscoveryEnv,
+) -> impl FnOnce(&[u8], Option<u64>) -> Result<Probed<'a, F>, Failure> + 'a {
+    move |here, device| probed(ctx, env, here, device)
 }

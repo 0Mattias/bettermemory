@@ -7,9 +7,10 @@
 mod common;
 
 use bettermemory_core::fsdata::{Flavour, MemFs, Node};
-use bettermemory_core::gitdir_pin::{body, name, writable};
+use bettermemory_core::gitdir_pin::{body, body_text, name, writable};
 use bettermemory_core::gitfile_rule::follow::fsencode;
 use bettermemory_core::gitfile_rule::gitdir::Ctx;
+use bettermemory_core::gitsystem::record::surrogateescape;
 use common::{assert_count, jsonl, text_field, unhex};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -92,14 +93,18 @@ fn every_row_answers_as_the_reference() {
                 assert_eq!(hex, row["sha256"].as_str().expect("a digest"));
             }
             "body" => {
-                let git_dir = fsencode(&text_field(row, "git_dir")).expect("encodable");
-                let tree = fsencode(&text_field(row, "tree")).expect("encodable");
-                let got = body(&git_dir, &tree);
+                let (git_dir, tree) = (text_field(row, "git_dir"), text_field(row, "tree"));
                 let want = match row.get("r_hex") {
                     Some(hex) => unhex(hex.as_str().expect("hex")),
                     None => row["r"].as_str().expect("a body").as_bytes().to_vec(),
                 };
-                assert_eq!(got, want, "{row}");
+                assert_eq!(body_text(&git_dir, &tree), want, "{row}");
+                // Over bytes, where each text is the decoding of its bytes.
+                if let (Some(g), Some(t)) = (fsencode(&git_dir), fsencode(&tree)) {
+                    if surrogateescape(&g) == git_dir && surrogateescape(&t) == tree {
+                        assert_eq!(body(&g, &t), want, "{row}");
+                    }
+                }
             }
             "writable" => {
                 let fs = d1_tree(row);

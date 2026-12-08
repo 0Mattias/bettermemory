@@ -1,4 +1,4 @@
-{"count":20,"fixture":"gitdir_pin","stated_differences":{"D1":"writable: a candidate whose stat fails with an error other than ENOENT, ENOTDIR, EBADF, ELOOP, the Windows codes 21, 123 and 1921, or a ValueError answers False; 3.11 to 3.13 raise it, 3.14 walks on and answers from a folder above"}}
+{"count":23,"fixture":"gitdir_pin","stated_differences":{"D1":"writable: a candidate whose stat fails with an error other than ENOENT, ENOTDIR, EBADF, ELOOP, the Windows codes 21, 123 and 1921, or a ValueError answers False; 3.11 to 3.13 raise it, 3.14 walks on and answers from a folder above"}}
 {"dev":"0","ino":"0","k":"name","r":"ac72368a586a18c19088393573ce0307.json"}
 {"dev":"0","ino":"18446744073709551615","k":"name","r":"133429e30cafb64506aa22dc554fbc91.json"}
 {"dev":"18446744073709551615","ino":"0","k":"name","r":"a468151d627c77bc4003137b3a6c0181.json"}
@@ -14,6 +14,9 @@
 {"git_dir":"/emoji\ud83d\ude00","k":"body","r":"{\"format\": 1, \"git_dir\": \"/emoji\\ud83d\\ude00\", \"tree\": \"/\\u4e2d\\u6587\"}\n","tree":"/\u4e2d\u6587"}
 {"git_dir":"/line\nfeed","k":"body","r":"{\"format\": 1, \"git_dir\": \"/line\\nfeed\", \"tree\": \"/\\u2028\\u2029\"}\n","tree":"/\u2028\u2029"}
 {"git_dir":"","k":"body","r":"{\"format\": 1, \"git_dir\": \"\", \"tree\": \"relative\"}\n","tree":"relative"}
+{"git_dir":"/sep.git","k":"body","r":"{\"format\": 1, \"git_dir\": \"/sep.git\", \"tree\": \"/\\udcc3\\udca9\"}\n","tree_cps":[47,56515,56489]}
+{"git_dir_cps":[47,103,56515,56489,46,103,105,116],"k":"body","r":"{\"format\": 1, \"git_dir\": \"/g\\udcc3\\udca9.git\", \"tree\": \"/w\\udce2\\udc82\\udcac\"}\n","tree_cps":[47,119,56546,56450,56492]}
+{"git_dir":"/sep.git","k":"body","r":"{\"format\": 1, \"git_dir\": \"/sep.git\", \"tree\": \"/t\\ud800\"}\n","tree_cps":[47,116,55296]}
 {"difference":"D1","dirs":[["/s","600"],["/s/state","700"]],"k":"writable","path_max":1024,"r":false,"reference_by_python":{"3.11":"PermissionError","3.12":"PermissionError","3.13":"PermissionError","3.14":false},"state":"/s/state"}
 {"difference":"D1","dirs":[["/s","700"],["/s/state","600"]],"k":"writable","path_max":1024,"r":false,"reference_by_python":{"3.11":"PermissionError","3.12":"PermissionError","3.13":"PermissionError","3.14":false},"state":"/s/state"}
 {"difference":"D1","dirs":[["/s","700"],["/s/state","600"],["/s/state/gitdir-pins","700"]],"k":"writable","path_max":1024,"r":false,"reference_by_python":{"3.11":"PermissionError","3.12":"PermissionError","3.13":"PermissionError","3.14":false},"state":"/s/state"}

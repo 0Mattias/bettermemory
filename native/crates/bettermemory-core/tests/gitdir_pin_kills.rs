@@ -5,7 +5,8 @@
 //! state directory unknown, `pathlib`'s spelling of the folder and its
 //! parents, the store under `record_working_tree`, the read bound at
 //! `_MAX_BYTES + 1`, and `writable` where a stat fails for a reason that
-//! is not absence (D1, on disk) and where it is (a loop, a file).
+//! is not absence (D1, on disk) and where it is (a loop, a file), and
+//! the store's `put_text` writing the texts it is given.
 
 #![cfg(unix)]
 
@@ -14,7 +15,9 @@ mod gitdir_pin_support;
 use std::path::Path;
 
 use bettermemory_core::fsdata::{Flavour, PyErr, StdFs};
-use bettermemory_core::gitdir_pin::{body, create, name, pins_dir, put, writable, Store};
+use bettermemory_core::gitdir_pin::{
+    body, body_text, create, name, pins_dir, put, writable, Store,
+};
 use bettermemory_core::gitfile_rule::follow::{PinPaths, Records};
 use bettermemory_core::gitfile_rule::gitdir::{Ctx, Failure};
 use bettermemory_core::location::leaves::{record_working_tree, PinStore, Recorded};
@@ -504,5 +507,72 @@ fn a_loop_or_a_file_on_the_way_reads_as_absent() {
         let state = bytes(&root.join(state));
         assert_eq!(writable(&ctx(&fs, &cwd), Some(&state)), Ok(answer));
     }
+    done(&root);
+}
+
+/// `R/<rel>` as the reference's `str`, `rel` given as code points.
+fn text_under(root: &Path, rel: &[u32]) -> Vec<u32> {
+    let mut text: Vec<u32> = root
+        .to_str()
+        .expect("UTF-8 scratch")
+        .chars()
+        .map(u32::from)
+        .collect();
+    text.push(u32::from('/'));
+    text.extend_from_slice(rel);
+    text
+}
+
+/// The store's `put_text` writes the texts as given: `\udcc3\udca9` (the
+/// bytes of `é` by their escapes) stays so in the record, where a store
+/// writing from the bytes spells it `é`; a tree that does not encode
+/// is written; a git directory that does not encode makes the records'
+/// folder and writes nothing, and over a previous record writes nothing.
+#[test]
+fn the_store_writes_the_texts_it_is_given() {
+    let (root, state, _) = setup("put-text");
+    let fs = Rigged::default();
+    let cwd = bytes(&root);
+    let store = Store::new(ctx(&fs, &cwd), Some(state.clone()), token);
+    let git = text_under(&root, &[u32::from('g')]);
+    let escaped = text_under(&root, &[0xdcc3, 0xdca9]);
+    assert!(store.put_text(&git, &escaped, None));
+    let written = std::fs::read(target(&root)).expect("record");
+    assert_eq!(written, body_text(&git, &escaped));
+    let text = String::from_utf8(written).expect("ASCII");
+    assert!(text.contains("\\udcc3\\udca9\"}"), "{text}");
+    assert!(!text.contains("\\u00e9"), "{text}");
+    // Over the record read back: its own file, the spelling kept.
+    let pin = store
+        .recorded(&bytes(&root.join("g")))
+        .expect("a reading")
+        .expect("a record");
+    assert_eq!(pin.tree, escaped);
+    let lone = text_under(&root, &[u32::from('t'), 0xd800]);
+    assert!(store.put_text(&git, &lone, Some(&pin)));
+    assert_eq!(
+        std::fs::read(target(&root)).expect("record"),
+        body_text(&git, &lone)
+    );
+    done(&root);
+
+    let (root, state, _) = setup("put-text-git");
+    let cwd = bytes(&root);
+    let store = Store::new(ctx(&fs, &cwd), Some(state), token);
+    let unencodable = text_under(&root, &[u32::from('g'), 0xd800]);
+    let tree = text_under(&root, &[u32::from('t')]);
+    assert!(!store.put_text(&unencodable, &tree, None));
+    assert!(root.join("state/gitdir-pins").is_dir());
+    assert_eq!(
+        std::fs::read_dir(root.join("state/gitdir-pins"))
+            .expect("dir")
+            .count(),
+        0
+    );
+    let pin = PinPaths {
+        git_dir: unencodable.clone(),
+        tree: tree.clone(),
+    };
+    assert!(!store.put_text(&unencodable, &tree, Some(&pin)));
     done(&root);
 }

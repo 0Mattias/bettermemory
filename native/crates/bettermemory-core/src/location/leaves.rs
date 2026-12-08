@@ -485,6 +485,19 @@ pub trait PinStore {
     fn recorded(&self, git_dir: &[u8]) -> Result<Option<PinPaths>, Failure>;
     /// `put(git_dir, tree, previous)`: whether this call wrote it.
     fn put(&self, git_dir: &[u8], tree: &[u8], previous: Option<&PinPaths>) -> bool;
+    /// `put(git_dir, tree, previous)` with the paths as the reference's
+    /// `str`s, which the record's JSON holds as they are: a text spelled
+    /// otherwise than the decoding of its bytes (`\udcc3\udca9` for the
+    /// bytes of `é`) keeps that spelling there. By default [`PinStore::put`]
+    /// over their `fsencode`d bytes, which a store writing the record's
+    /// text from those bytes spells decoded; such a store overrides this.
+    /// False, nothing written, where a path does not encode.
+    fn put_text(&self, git_dir: &[u32], tree: &[u32], previous: Option<&PinPaths>) -> bool {
+        match (fsencode(git_dir), fsencode(tree)) {
+            (Some(git_dir), Some(tree)) => self.put(&git_dir, &tree, previous),
+            _ => false,
+        }
+    }
 }
 
 /// What `record_working_tree` returns.

@@ -146,6 +146,8 @@ from . import (
     gen_ntrealpath,
     gen_location_caller_state,
     gen_location_resolve,
+    gen_location_early,
+    gen_location_git_once,
     gen_location_hook,
     gen_gitobjects,
     gen_gitobjects_files,
@@ -806,6 +808,9 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "ntrealpath_python": gen_ntrealpath.generate_python,
     "location_caller_state": gen_location_caller_state.generate,
     "location_resolve": gen_location_resolve.generate,
+    "location_early": gen_location_early.generate,
+    "location_early_posix": gen_location_early.generate_posix,
+    "location_git_once": gen_location_git_once.generate,
     "location_hook": gen_location_hook.generate,
     "gitobjects": gen_gitobjects.generate,
     "gitobjects_python": gen_gitobjects.generate_python,
@@ -1670,6 +1675,8 @@ PLATFORM_GATED = frozenset(
 #: its directories spelled by ``posixpath.realpath`` (`gen_gitobjects_files`);
 #: ``location_leaves_posix`` resolves local remote keys and git paths
 #: through links on disk (`gen_location_leaves`);
+#: ``location_early_posix`` follows a git directory kept apart from views
+#: on disk, through links, with `posixpath` (`gen_location_early`);
 #: ``membership_migrate_leaves_posix`` resolves the migration's local
 #: remote keys through links on disk (`gen_membership_migrate_report`);
 #: ``location_git_readers_posix`` walks refs and trees with links and mode-000
@@ -1957,6 +1964,7 @@ POSIX_ONLY = frozenset(
         "location_view_posix",
         "location_discovery",
         "location_leaves_posix",
+        "location_early_posix",
         "membership_migrate_leaves_posix",
         # Stores opened as `store_membership_model`'s are
         # (`gen_membership_migrate_run`).

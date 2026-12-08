@@ -538,6 +538,27 @@ pub fn earliest_naming<F: Fs, A: Answers + ?Sized>(
     tree: Option<&[u8]>,
     git_dir: &[u8],
 ) -> Result<Option<Vec<u8>>, Failure> {
+    let at = earliest_naming_at(ctx, answers, views, tree, git_dir)?;
+    Ok(at.map(|(i, real)| real.unwrap_or_else(|| views[i].clone())))
+}
+
+/// What [`earliest_naming_at`] answers: the index of the view, and the
+/// folder resolved where its `.git` names the git directory.
+pub type NamingAt = (usize, Option<Vec<u8>>);
+
+/// [`earliest_naming`] with the view it answers by its index in `views`:
+/// `(i, None)` where the answer is that view as given (it did not answer,
+/// was not read, or what its `.git` names could not be told), `(i,
+/// Some(path))` where its `.git` names `git_dir` and `path` is the folder
+/// resolved (`realpath`). A caller holding the views as text answers the
+/// view's own text in the first case.
+pub fn earliest_naming_at<F: Fs, A: Answers + ?Sized>(
+    ctx: &Ctx<'_, F>,
+    answers: &A,
+    views: &[Vec<u8>],
+    tree: Option<&[u8]>,
+    git_dir: &[u8],
+) -> Result<Option<NamingAt>, Failure> {
     posix(ctx)?;
     let jobs: Vec<Job<'_, _, Failure>> = views
         .iter()
@@ -548,12 +569,12 @@ pub fn earliest_naming<F: Fs, A: Answers + ?Sized>(
         })
         .collect();
     let seen = bounded_reads(answers, jobs, false)?;
-    for (v, seen) in views.iter().zip(seen) {
+    for (i, seen) in seen.into_iter().enumerate().take(views.len()) {
         match seen {
-            Read::Unanswered | Read::NotRead => return Ok(Some(v.clone())),
+            Read::Unanswered | Read::NotRead => return Ok(Some((i, None))),
             Read::Value((None, _)) => return Ok(None),
-            Read::Value((Some(Names::Unknown), _)) => return Ok(Some(v.clone())),
-            Read::Value((Some(Names::Names), path)) => return Ok(Some(path)),
+            Read::Value((Some(Names::Unknown), _)) => return Ok(Some((i, None))),
+            Read::Value((Some(Names::Names), path)) => return Ok(Some((i, Some(path)))),
             Read::Value((Some(_), _)) => {}
         }
     }
