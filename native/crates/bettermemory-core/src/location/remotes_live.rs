@@ -250,6 +250,7 @@ pub fn remotes_live<F: Fs>(
         keys: keyed.keys,
         aliases: keyed.aliases,
         sources: keyed.sources.iter().map(|p| code_points(p)).collect(),
+        files: keyed.files.clone(),
         declined: keyed.declined.as_deref().map(code_points),
     };
     Ok((remotes, keyed.files))
