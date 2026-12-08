@@ -13,11 +13,15 @@
 //! for byte. The functions that read the membership log (`parts_in` and
 //! its callers) are bound on [`MembershipLog`](crate::membership::shared_heal::MembershipLog).
 //!
-//! The declaring functions themselves (`declare`, `_declare` and the
-//! rest) and the B6 writes (`unresolved_home`, `session_resolution`) are
-//! units mdecl2 to mdecl4.
+//! In [`unresolved`] (unit mdecl2) the B6 writes where nothing could be
+//! read (`unresolved_home` and its checkout), the session-held
+//! resolution (`session_resolution`), the settling of unresolved writes
+//! (`_settle_unresolved`) and the answers to the legacy and import
+//! questions. The declaring functions themselves (`declare`, `_declare`
+//! and the rest) are units mdecl3 and mdecl4.
 
 pub mod moves;
+pub mod unresolved;
 
 use crate::membership::{raise, Membership, MembershipStore, Result2};
 use crate::membership_records::records::Project;

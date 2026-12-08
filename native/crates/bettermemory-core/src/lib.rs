@@ -408,7 +408,12 @@
 //!   and (`membership_declare::moves`) the declared checkout moves,
 //!   splits, part reparenting and record moves (`_rehome_checkout`,
 //!   `_move_checkout`, `_join_checkout`, `_split`, `parts_in`,
-//!   `_reparent_parts`, `_move_record`);
+//!   `_reparent_parts`, `_move_record`); and unit mdecl2
+//!   (`membership_declare::unresolved`): the B6 writes where nothing
+//!   could be read (`unresolved_home`, `_register_unresolved`,
+//!   `_unresolved_at`, `_unresolved_of`), `session_resolution`,
+//!   `_settle_unresolved` and the answers `_answer_unresolved` and
+//!   `_answer_import`;
 //! - [`location_continuity`]: `location.continuity`, witness O where birth
 //!   time cannot decide;
 //! - [`toml`]: `tomllib.loads`, its values and its refusals;

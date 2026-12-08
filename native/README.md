@@ -175,7 +175,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `membership_resolve::tally` | `_tally`, `_at_the_path`, `_strength`, `_unordered`; ordered and fallible reads on the membership model | `membership_tally.jsonl` |
 | `membership` | unit membership-1 of `membership.py`: `_PATH_LIVENESS`, `__init__`, `reads_here`, `open`, `_call`, `_stamp`, `_put`, `_delete`, `_event`, `_all_projects`, `project`, `projects`, `canonical`, `_canon`, `named`, `chain_of`, `_members`, `_members_index`, `_witnessed`, `_checkouts_by_project`, `_name`, `_put_project`, `_mint_project`, `_witness_query`, `_witness_rows`, `witness_commits`, `_has_witness`, `_has_witnesses`, `file_binding`, `_file_binding`, `_checkouts`, `checkout`, `checkouts`, `_checkouts_of`, `_put_checkout`; the store trait `MembershipStore`; unit membership-2: `add_witness`, `_add_witness`, `_remotes_of`, `_add_remotes`, `_bind_file`, `_file_flag`, `_lift_boundary`, `_make_boundary`, `_refresh_object`, `_put_view`, `_register`; unit membership-3: `view_state`, `live_view`, `_live_state`, `liveness_held`, `_continuity`, `_confirms`, `_by_common`, `_by_pointer`, `_holds`, `_held`, `_rewritten`, `_most_specific`, `_specific`, `_independent`; unit membership-2b: `record_machine`, `machines`, `_open_proposals`, `proposal`, `_put_proposal`, `_open_proposal`, `_close`, `open_proposal`, `restate_proposal`; unit mqueries of `membership_queries.py` in `queries`: `home`, `homes`, `_home_from`, `admit_recall`, `restated`, `_written_afresh`, `_restatement`, `filed_elsewhere`, the trait `ScopeReader`; unit membership-4a: `_touch_view`, `_checkout_name`, `_give_token`, `token_written`, `_foreign`; unit mlegacy in `legacy`: `pending`, `settle_legacy_questions`, `below_root`, `_declared_below`, `_record_counts`, `_records_by_project`, and `first_output` of `membership_queries.py`; rung 2 of `membership_resolve.py` in `rung`: `_token_now`, `_token_read`, `_by_object`, `_rung_two`; the ladder's plan and leaves of `membership_resolve.py` in `ladder`: `_liveness_plan`, `prefetch_liveness`, `_enclosing`, `_filed_tenant`, `_folder_became_repository`, `Location.enclosing_files`; first sight of `membership_resolve.py` in `sight`: `_first_sight`, `_join`, the trait `SightRungs`; unit membership-4 in `why`: `why`, `_decides` | `membership_core.jsonl`, `membership_core_unicode.jsonl`, `membership_writes.jsonl`, `membership_views.jsonl`, `membership_proposals.jsonl`, `membership_queries.jsonl`, `membership_touch.jsonl`, `membership_legacy.jsonl`, `membership_rung.jsonl`, `membership_ladder.jsonl`, `membership_sight.jsonl`, `membership_why.jsonl` |
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
-| `membership_declare` | unit mdecl1 of `membership_declare.py`: `_merge`, `_merging_projects` and `Membership.merge` of `membership.py`, `_absorb`, `_unmerge`; in `membership_declare::moves`: `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_split`, `parts_in`, `_reparent_parts`, `_move_record` | `membership_declare_moves.jsonl` |
+| `membership_declare` | unit mdecl1 of `membership_declare.py`: `_merge`, `_merging_projects` and `Membership.merge` of `membership.py`, `_absorb`, `_unmerge`; in `membership_declare::moves`: `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_split`, `parts_in`, `_reparent_parts`, `_move_record`; unit mdecl2 in `membership_declare::unresolved`: `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of`, `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import` | `membership_declare_moves.jsonl`, `membership_declare_unresolved.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
 | `printable`, `membership_lines` | `_printable.printable`, `quoted`; `membership_lines`' `folder_said`, `run_in`, `_named`, `_answer`, L1 to L10, `line_unresolved`, `line_restated` with `REASON_SAID`, and the lines without a number (the whole module); a question's row as `_proposal_from` and `_restatement` read it for the restated line | `membership_lines.jsonl`, `membership_lines_python.jsonl`, `membership_lines_unicode.jsonl` |
 | `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report`; unit 2b (`probe`): `_Run.prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root`; unit 3a (`roots`): `_Run._gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl`, `membership_migrate_roots.jsonl`, `membership_migrate_probe.jsonl` |
@@ -14147,8 +14147,8 @@ clock and the token writer are the model's seams.
 | `_split` | 592-606 | the store, the log, the token writer | built (mdecl1) |
 | `parts_in`, `_reparent_parts` | 608-663 | the store, the log | built (mdecl1) |
 | `_move_record` | 665-676 | the store | built (mdecl1) |
-| `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of` | 680-793 | the store | mdecl2 |
-| `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import` | 794-1005 | the store, the log | mdecl2 |
+| `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of` | 680-791 | the store | built (mdecl2) |
+| `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import` | 794-1005 | the store | built (mdecl2) |
 
 The cut, leaves first: mdecl1 (73-120 and 517-679, with `merge` of
 `membership.py` 579-585), mdecl2 (680-1005), mdecl3 (252-516), mdecl4
@@ -14265,7 +14265,150 @@ left out (their outcome follows the Python release); the robustness test
 covers them. Tests: `golden_membership_declare_moves` (with its double in
 `tests/common/membership_declare_moves.rs`),
 `membership_declare_moves_kills`, `membership_declare_moves_robustness`.
-Left for later units: mdecl2 to mdecl4 above.
+Left for later units: mdecl3 and mdecl4 above.
+
+### Unit mdecl2 (mdeclunres)
+
+`src/membership_declare/unresolved.rs` holds, over `MembershipStore`,
+`unresolved_home`, `register_unresolved`, `unresolved_at`,
+`unresolved_of`, `session_resolution`, `settle_unresolved` (with
+`_unresolved_line` as the line of the question it opens),
+`answer_unresolved` and `answer_import`. The reference lines are as at
+this unit: 680-710, 713-761, 764-776, 779-791, 794-847, 850-924,
+927-937, 940-968 and 971-1005. The callers are later units:
+`location_resolve::CallerModel` for `Membership` (`unresolved_home`,
+`session_resolution`), `resolve` (`_settle_unresolved`, inside its own
+call) and the declarations of mdecl3 (the two answers).
+
+Outputs and their tiers. The checkout, view, project and proposal rows
+and the log rows `checkout_registered`, `resolution_session`,
+`project_merged` (through `merge_in`), `proposal_opened` and
+`proposal_answered` are T1, written through the model's own writers.
+The record home's rule `unresolved:{state}` and the resolutions
+`session_resolution` and `settle_unresolved` answer (recorded as JSON by
+`store::caller`) are T1. The answers `join:{target}` and `new` written
+into the proposal row are T1. The legacy question's line added to the
+resolution's lines is T2 (hook text). The returned project ids and the
+raised classes are T3.
+
+- `unresolved_home` decides the state before any call (`indeterminate`
+  for an unreadable location, `deferred` for an evicted one) and raises
+  ValueError for a location that was read; its message holds the cwd,
+  a lone surrogate replaced (T3: the text reaches no row and no tool's
+  answer). Inside one call it finds the unsettled unresolved checkout at
+  the machine and the normalised cwd, or mints a project named by the
+  cwd's basename (reason `unresolved_location`, provisional the state)
+  and registers one; an existing checkout gains the writing session
+  only where it is not already among its sessions.
+- `register_unresolved` takes the checkout id, the stamp and then the
+  view's number, as the reference builds its `View` and `Checkout`, and
+  writes `checkout_registered` with its keys in the reference's order
+  (checkout, project, path, machine, checkout_kind, rule, token,
+  session, detail).
+- `unresolved_at` and `unresolved_of` read each view's checkout by
+  `str()` of its `checkout` column, a missing checkout the KeyError
+  `checkout` raises; `unresolved_at` keeps the first of equal
+  `registered` stamps, as `max` does.
+- `session_resolution` returns None before any call for a readable
+  location, no session, no prior checkout, or a prior project that is
+  None or `global`; inside its call a KeyError reading the checkout is
+  None and any other error passes. The views read are those on the
+  checkout's own machine. The chain keeps the first of each project, as
+  `dict.fromkeys` does (a hash set, so a long chain costs linear time),
+  and `hooked[len(chain_of(prior.project)):]` may be empty. The tenant
+  is the first boundary on the chain (a project `project` cannot find
+  raises KeyError there), else the prior tenant. `rows` is the model's
+  rows after its one `resolution_session` row, each as its decimal text.
+- `settle_unresolved` walks the cwd and a non-empty root, normalised,
+  sorted and once each; the machines are the location's and
+  `<no machine>`, once each where equal. The checkouts found keep the
+  order of a dict: one found again at the same machine replaces its
+  entry in place, one the session wrote is added only where new. A
+  checkout of the same project, or one the resolving session wrote, is
+  merged (evidence as the reference words it) and replaced by the
+  resolved checkout; a project with no memories and no episodes is
+  passed over; any other opens, or finds open, the `legacy` question
+  (distinct by `unresolved_project`, evidence keys in the reference's
+  order, sessions as a list). Its line is `line_unresolved` of the
+  target's name, which the reference reads only when a new question is
+  minted, after its id: the port reads the name first and keeps the
+  result, and where that read fails it reads the open questions as
+  `_open_proposal` does, returns a match, or else mints the id and
+  raises the read's error, so the store calls and the raised class are
+  the reference's. The question is shown as `restated` shows it; for a
+  legacy question that never reads the project file, so the reader
+  given answers None. A line is added only for a newly opened question
+  whose shown line is not already among the lines; the outcome turns
+  `ask` only from `silent`, and the proposal is kept unless it is None
+  or empty.
+- `answer_unresolved` reads `str()` of the evidence's
+  `unresolved_project` and `unresolved_checkout` (KeyError when
+  missing); `join` merges into the declared target, or the checkout's
+  project where the target is None or empty, answering `join:{target}`;
+  `new` clears `provisional` and takes the declared name unless it is
+  None or empty. The unresolved checkout is replaced only where it was
+  not, and the question closed with the declaration's `said`.
+- `answer_import` reads the imported id as `str()` of the evidence's
+  value with Python's truthiness (missing, None, 0 or empty give the
+  empty id); a target equal to the imported project joins the
+  checkout's own; `new` clears `provisional` only where it is set and
+  answers the checkout's project. Then every open import question whose
+  evidence's `imported_project` equals the imported id by Python's
+  `==` (a number never equals its text) is closed, in the order read.
+
+No regular expression is involved. No reference defect is stated in
+these lines, so every answer is the reference's. One reference
+behaviour is reported, not changed (it moves T1 rows): an unresolved
+checkout holds every session that wrote at its machine and path, and a
+resolving session found among them merges the whole provisional
+project, other sessions' writes included, with the evidence that the
+same session resolved it.
+
+Cost. Text is held as one `u32` per code point and each owner keeps
+its own copy, so a long cwd costs more than in CPython, which keeps
+one byte per ASCII character and shares one string object. Measured
+in release on a cwd of one slash and 2^20 letters over the test
+double: the first `unresolved_home` (a new home) takes about 5.6 ms
+against the reference's 0.5 ms, and finding it again about 1.9 ms
+against 0.065 ms; both grow linearly with the cwd's length. The
+difference comes from the representation and from owned copies (the
+normalised path, the view and the event's payload each hold their
+own); no step scans the path more often than the reference's steps do.
+
+### Stated differences
+
+None.
+
+Fixtures: `gen_membership_declare_unresolved.py` writes
+`membership_declare_unresolved.jsonl` (not gated, about 119 KB): the
+reference `Membership` over `_Unresolved`, the recording store `_Moves`
+of `gen_membership_declare_moves` given the `proposal` kind keyed by id,
+with a fixed clock and model session `S1`. 106 cases pin the answer or
+the raised class, the store calls in order and the collected row numbers
+(a case may make one store call fail): unreadable, evicted and read
+locations, new and existing unresolved checkouts with a new, a known and
+no session, the `<no machine>` spelling, equal registered stamps, each
+early None of `session_resolution`, an unknown and an unresolved
+checkout, paths outside every view and views on another machine (a
+location on the checkout's machine and one on the view's), a store error
+reading the checkout, at and below `at` and elsewhere, repeated and
+short hooked chains, a boundary on the chain and none, a second boundary
+and an unknown project after the first, a hooked chain skipped by the
+prior project's chain; settling with no checkout, a root None, empty or
+equal to the cwd, the location on `<no machine>`, a session found on
+another machine, the merge by session and by project, zero records, new
+and already open questions, a shown line already present, outcomes
+`silent`, `ask` and `new`, proposals None, empty and set, a target the
+store does not hold with and without an open question or with an open
+question of another kind, a store error reading the resolved checkout;
+each answer with and without target and name, empty ones, a replaced
+checkout, a missing key, an answered question, and import questions
+whose imported project is missing, None, a number or the same text.
+Tests: `golden_membership_declare_unresolved` (with its double in
+`tests/common/membership_declare_unresolved.rs`, which runs on the store
+of `tests/common/membership_declare_moves.rs`),
+`membership_declare_unresolved_kills`,
+`membership_declare_unresolved_robustness`.
 
 ## The fold check
 
