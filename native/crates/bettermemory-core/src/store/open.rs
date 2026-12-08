@@ -643,6 +643,10 @@ pub struct WritableStore {
     upkeep: Vec<UpkeepWarning>,
     respell: Box<Respell>,
     schema_logged: Vec<String>,
+    /// `Store._version_readback`: a rolled-back block of
+    /// `writes_rolled_back` is running on a store open for reading only by
+    /// its versions, so its transaction skips the writer check.
+    pub(super) version_readback: bool,
 }
 
 impl std::fmt::Debug for WritableStore {
@@ -1006,6 +1010,7 @@ fn written(
         upkeep: Vec::new(),
         respell: Box::default(),
         schema_logged: Vec::new(),
+        version_readback: false,
     };
     let mut log = Vec::new();
     let upkept = match path {
@@ -2097,22 +2102,42 @@ pub fn require_current_writer(
     conn: &Connection,
     path: &Path,
 ) -> Result<(), DiagnosticError<WriteError>> {
+    match later_writer(conn, path)? {
+        Some(needed) => Err(WriteError::LaterWriter {
+            path: path.to_owned(),
+            needed,
+        }
+        .into()),
+        None => Ok(()),
+    }
+}
+
+/// `require_current_writer(conn, path, refuse=False)`: whether this build
+/// may still write the store; where meta's minimum writer is above its
+/// revision the connection is first held to reading (`query_only`).
+#[allow(clippy::result_large_err)]
+pub fn current_writer(conn: &Connection, path: &Path) -> Result<bool, DiagnosticError<WriteError>> {
+    Ok(later_writer(conn, path)?.is_none())
+}
+
+/// The revision a later writer needs, with `query_only` set, or None.
+#[allow(clippy::result_large_err)]
+fn later_writer(
+    conn: &Connection,
+    path: &Path,
+) -> Result<Option<i64>, DiagnosticError<WriteError>> {
     const KEY: &str = "min_writer_revision";
     let Some(raw) = current_writer_value(conn, KEY)? else {
-        return Ok(());
+        return Ok(None);
     };
     let needed = versions::stored_revision(Some(&raw), KEY, || versions::path_text(path))
         .map_err(|e| DiagnosticError::version(e, WriteError::Version))?;
     if needed > SCHEMA_REVISION {
         conn.execute_batch("PRAGMA query_only = ON")
             .map_err(WriteError::from)?;
-        return Err(WriteError::LaterWriter {
-            path: path.to_owned(),
-            needed,
-        }
-        .into());
+        return Ok(Some(needed));
     }
-    Ok(())
+    Ok(None)
 }
 
 fn current_writer_value(conn: &Connection, key: &str) -> Result<Option<String>, WriteError> {

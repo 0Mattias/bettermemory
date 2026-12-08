@@ -8,16 +8,23 @@
 //! [`Transaction`], as the reference's `_transaction()` joins a `batch()`.
 //! README, "The store's row writers".
 //!
+//! The table reads over a connection (unit storetail): `verifications_for`
+//! (75-108), `list_imports` (184-190) and `list_quarantine` (224-230).
+//! README, "The store's read tail".
+//!
 //! `prune_episode_sessions`, the chunked episode prune, is in
 //! `store::journal` (README, "The schema steps at the writing open, the
 //! quiescent barrier and the episode prune").
 
-use rusqlite::types::ValueRef;
+use std::collections::{HashMap, HashSet};
+
 use rusqlite::{Connection, OptionalExtension};
 
 use super::create::Provider;
 use super::home::{self, dict, not_found, record_refusal, refused, truthy, type_name, Home};
 use super::open::WritableStore;
+use super::provenance::BATCH;
+use super::rows::{field_eq, verification_row, Field, PATH_TARGET_FIELDS};
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
 use super::{SqlValue, StoreError};
@@ -25,7 +32,8 @@ use crate::datetime::DateTime;
 use crate::log::LogRow;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::lax::Arg;
-use crate::records::{Episode, Fields};
+use crate::records::rows::{load_json, Row};
+use crate::records::{Episode, Fields, RecordError};
 use crate::unicode;
 
 /// `store_schema._CONFLICT_COLUMNS`.
@@ -172,32 +180,167 @@ fn conflict_payload(record: &PyValue) -> Result<PyValue, WriteError> {
 /// cell that is not UTF-8 fails the fetch, as Python's OperationalError
 /// "Could not decode to UTF-8" does ([`StoreError::NotUtf8`]).
 pub fn list_conflicts(conn: &Connection) -> Result<Vec<Vec<SqlValue>>, StoreError> {
+    listed_rows(conn, "conflicts", &CONFLICT_COLUMNS, "created, id")
+}
+
+/// `store_schema._IMPORT_COLUMNS`.
+pub const IMPORT_COLUMNS: [&str; 4] = ["source", "content_hash", "imported_at", "memory_id"];
+
+/// `store_schema._QUARANTINE_COLUMNS`.
+pub const QUARANTINE_COLUMNS: [&str; 7] =
+    ["name", "reason", "detail", "remote", "at", "size", "sha256"];
+
+/// `list_imports`: each row's [`IMPORT_COLUMNS`] cells in column order,
+/// `ORDER BY source`, as [`list_conflicts`] reads them.
+pub fn list_imports(conn: &Connection) -> Result<Vec<Vec<SqlValue>>, StoreError> {
+    listed_rows(conn, "imports", &IMPORT_COLUMNS, "source")
+}
+
+/// `list_quarantine`: each row's [`QUARANTINE_COLUMNS`] cells in column
+/// order, `ORDER BY name`.
+pub fn list_quarantine(conn: &Connection) -> Result<Vec<Vec<SqlValue>>, StoreError> {
+    listed_rows(conn, "quarantine", &QUARANTINE_COLUMNS, "name")
+}
+
+/// `SELECT <columns> FROM <table> ORDER BY <order>`, each cell as
+/// `sqlite3` hands it; a TEXT cell that is not UTF-8 fails the fetch
+/// ([`StoreError::NotUtf8`]).
+fn listed_rows(
+    conn: &Connection,
+    table: &'static str,
+    columns: &[&'static str],
+    order: &str,
+) -> Result<Vec<Vec<SqlValue>>, StoreError> {
     let sql = format!(
-        "SELECT {} FROM conflicts ORDER BY created, id",
-        CONFLICT_COLUMNS.join(", ")
+        "SELECT {} FROM {table} ORDER BY {order}",
+        columns.join(", ")
     );
     let mut stmt = conn.prepare(&sql).map_err(StoreError::Sqlite)?;
     let mut rows = stmt.query([]).map_err(StoreError::Sqlite)?;
     let mut out = Vec::new();
     while let Some(row) = rows.next().map_err(StoreError::Sqlite)? {
-        let mut cells = Vec::with_capacity(CONFLICT_COLUMNS.len());
-        for (i, column) in CONFLICT_COLUMNS.iter().enumerate() {
-            cells.push(match row.get_ref(i).map_err(StoreError::Sqlite)? {
-                ValueRef::Null => SqlValue::Null,
-                ValueRef::Integer(n) => SqlValue::Integer(n),
-                ValueRef::Real(f) => SqlValue::Real(f),
-                ValueRef::Text(t) => SqlValue::Text(
-                    std::str::from_utf8(t)
-                        .map_err(|_| StoreError::NotUtf8 {
-                            table: "conflicts",
-                            column,
-                        })?
-                        .to_owned(),
-                ),
-                ValueRef::Blob(b) => SqlValue::Blob(b.to_vec()),
-            });
+        let mut cells = Vec::with_capacity(columns.len());
+        for (i, column) in columns.iter().enumerate() {
+            cells.push(super::value_of(
+                row.get_ref(i).map_err(StoreError::Sqlite)?,
+                table,
+                column,
+            )?);
         }
         out.push(cells);
+    }
+    Ok(out)
+}
+
+/// What `verifications_for` raised: SQLite, or a stamp's or a payload's
+/// JSON (`_load_json`).
+#[derive(Debug)]
+pub enum VerificationsError {
+    Store(StoreError),
+    Record(RecordError),
+}
+
+impl From<rusqlite::Error> for VerificationsError {
+    fn from(e: rusqlite::Error) -> Self {
+        VerificationsError::Store(StoreError::Sqlite(e))
+    }
+}
+
+/// One stamp of `verifications_for`: `_verification_row`'s items, with
+/// the signed payload's path targets merged in.
+pub type Stamp = Vec<(&'static str, Field)>;
+
+fn bound(v: &SqlValue) -> rusqlite::types::Value {
+    use rusqlite::types::Value;
+    match v {
+        SqlValue::Null => Value::Null,
+        SqlValue::Integer(i) => Value::Integer(*i),
+        SqlValue::Real(f) => Value::Real(*f),
+        SqlValue::Text(t) => Value::Text(t.clone()),
+        SqlValue::Blob(b) => Value::Blob(b.clone()),
+    }
+}
+
+/// `verifications_for(memory_ids)`: the ids deduplicated in first order,
+/// read in batches of [`BATCH`] (`ORDER BY memory_id, machine_id` within
+/// each), each row through `_verification_row`; where the latest signed
+/// `verification_put` of the row's memory and machine agrees with the
+/// stamp on every key (Python's `==`), its path targets are merged in.
+/// The answer keeps the dict's order: each memory id (`str()` of the
+/// column) where it was first set.
+pub fn verifications_for(
+    conn: &Connection,
+    memory_ids: &[&str],
+) -> Result<Vec<(String, Vec<Stamp>)>, VerificationsError> {
+    let mut seen = HashSet::new();
+    let ids: Vec<&str> = memory_ids
+        .iter()
+        .copied()
+        .filter(|i| seen.insert(*i))
+        .collect();
+    let mut out: Vec<(String, Vec<Stamp>)> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    let mut signed = conn.prepare(
+        "SELECT payload FROM log WHERE kind = 'verification_put' \
+         AND json_valid(payload) \
+         AND json_extract(payload, '$.memory_id') = ? \
+         AND COALESCE(json_extract(payload, '$.machine_id'), '') = COALESCE(?, '') \
+         ORDER BY seq DESC LIMIT 1",
+    )?;
+    for batch in ids.chunks(BATCH) {
+        let marks = vec!["?"; batch.len()].join(",");
+        let mut stmt = conn.prepare(&format!(
+            "SELECT * FROM verifications WHERE memory_id IN ({marks}) \
+             ORDER BY memory_id, machine_id"
+        ))?;
+        let names: Vec<String> = stmt.column_names().map(str::to_owned).collect();
+        let mut rows = stmt.query(rusqlite::params_from_iter(batch.iter()))?;
+        while let Some(found) = rows.next()? {
+            let mut columns = Vec::with_capacity(names.len());
+            for (i, name) in names.iter().enumerate() {
+                let value = super::value_of(found.get_ref(i)?, "verifications", "?")
+                    .map_err(VerificationsError::Store)?;
+                columns.push((name.clone(), value));
+            }
+            let row = Row { columns };
+            let mut stamp = verification_row(&row).map_err(VerificationsError::Record)?;
+            let key = |name: &str| row.item(name).cloned().unwrap_or(SqlValue::Null);
+            let (memory_id, machine_id) = (key("memory_id"), key("machine_id"));
+            let payload = signed
+                .query_row([bound(&memory_id), bound(&machine_id)], |r| {
+                    Ok(super::value_of(r.get_ref(0)?, "log", "payload"))
+                })
+                .optional()?
+                .transpose()
+                .map_err(VerificationsError::Store)?;
+            if let Some(text) = payload {
+                let payload = load_json(&text, PyValue::Dict(Vec::new()))
+                    .map_err(VerificationsError::Record)?;
+                let none = PyValue::None;
+                if stamp
+                    .iter()
+                    .all(|(k, v)| field_eq(payload.get(k).unwrap_or(&none), v))
+                {
+                    for name in PATH_TARGET_FIELDS {
+                        let Some(value) = payload.get(name) else {
+                            continue;
+                        };
+                        match stamp.iter_mut().find(|(k, _)| *k == name) {
+                            Some(slot) => slot.1 = Field::Py(value.clone()),
+                            None => stamp.push((name, Field::Py(value.clone()))),
+                        }
+                    }
+                }
+            }
+            let id = memory_id.py_str();
+            match at.get(&id) {
+                Some(&i) => out[i].1.push(stamp),
+                None => {
+                    at.insert(id.clone(), out.len());
+                    out.push((id, vec![stamp]));
+                }
+            }
+        }
     }
     Ok(out)
 }

@@ -303,6 +303,7 @@ fn open_not_owning(
                 upkeep: Vec::new(),
                 respell: Default::default(),
                 schema_logged: Vec::new(),
+                version_readback: false,
             })
         }
         // `_open_reader`; the owner's path is not an open that may not

@@ -293,7 +293,12 @@
 //!   `store::record_reads`, with the standing rows, the linking records,
 //!   the standing candidates and the mirror's memory rows; the tombstone
 //!   reads, the mirror's tombstone rows and the two listings in
-//!   `store::tombstone_reads`); the event writes with their retry and
+//!   `store::tombstone_reads`); the store's read tail
+//!   (`store_versions.writes_rolled_back` as `RolledBack` over
+//!   `store::membership_binding`, `verifications_for`, `list_imports` and
+//!   `list_quarantine` in `store::tables`, `Store.status` in
+//!   `store::status`, `_fit_read_only` as `store::key_read::fit_read_only`);
+//!   the event writes with their retry and
 //!   deadline, the v8 import, the migration and capture rows
 //!   (`store::record_event`); the owner's writing open's upkeep with its
 //!   key present, a foreign tail closed and the origin anchor settled

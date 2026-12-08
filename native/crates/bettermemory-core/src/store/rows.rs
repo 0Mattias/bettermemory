@@ -577,6 +577,21 @@ pub fn verification_row(row: &Row) -> Result<Vec<(&'static str, Field)>, RecordE
     Ok(out)
 }
 
+/// `store_schema._PATH_TARGET_FIELDS`.
+pub(super) const PATH_TARGET_FIELDS: [&str; 2] =
+    ["verified_path_targets", "verified_absent_path_targets"];
+
+/// `payload.get(key) == value` of `verifications_for` (`store_tables.py`
+/// 99): a payload's value (None where it lacks the key) against one of
+/// `_verification_row`'s, as Python compares them (`True == 1 == 1.0`,
+/// lists item by item).
+pub(super) fn field_eq(payload: &PyValue, field: &Field) -> bool {
+    match field {
+        Field::Column(column) => json_eq_column(payload, column),
+        Field::Py(value) => crate::location_witness::py_eq(payload, value),
+    }
+}
+
 /// `store_rows._path_targets`, whole: the target fields of the record the
 /// row's `attestation_payload` carries, as parsed. The id check is made
 /// only when the row names an `id`. `records::rows`' copy serves the
@@ -617,14 +632,14 @@ fn path_targets(row: &Row) -> Result<Vec<(&'static str, PyValue)>, RecordError> 
             return Ok(Vec::new());
         }
     }
-    Ok(["verified_path_targets", "verified_absent_path_targets"]
+    Ok(PATH_TARGET_FIELDS
         .into_iter()
         .filter_map(|name| field(&record, name).map(|v| (name, v)))
         .collect())
 }
 
 /// Python's `==` between a parsed JSON value and a column value.
-fn json_eq_column(a: &PyValue, b: &SqlValue) -> bool {
+pub(super) fn json_eq_column(a: &PyValue, b: &SqlValue) -> bool {
     let number = match a {
         PyValue::Bool(x) => Some(SqlValue::Integer(i64::from(*x))),
         PyValue::Int(digits) => match (digits.parse::<i64>(), b) {

@@ -72,6 +72,7 @@ pub mod returned;
 pub mod rotation;
 pub mod rows;
 pub mod schema;
+pub mod status;
 pub mod steps;
 pub mod tables;
 pub mod tombstone_reads;
@@ -895,10 +896,33 @@ impl StoreFile {
     ) -> Result<StoreFile, StoreError> {
         // Before SQLite opens the file, as `Store.open` takes it before
         // `connect_read_only`; on the path as given, as the reference.
-        let mut hold = match restore_lock::reading(path, wait) {
+        let hold = match restore_lock::reading(path, wait) {
             Ok(h) => h,
             Err(restore_lock::Refused::Running) => return Err(StoreError::RestoreRunning),
         };
+        Self::open_unlocked(path, resolved, hold)
+    }
+
+    /// `connect_read_only(path, timeout=5.0)` as `store_keys._fit_read_only`
+    /// calls it: [`StoreFile::open`] without the restore lock, which the
+    /// reference's reader takes only in `Store.open`.
+    pub(super) fn open_without_lock(path: &Path) -> Result<StoreFile, StoreError> {
+        sweep_private_copies();
+        let resolved = fs::canonicalize(path)?;
+        if !resolved.is_file() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "no store file").into());
+        }
+        Self::open_unlocked(path, &resolved, None)
+    }
+
+    /// The snapshot loop, the copy and the admission of `connect_read_only`,
+    /// holding `hold` (the restore lock, where the caller took it) for the
+    /// life of the store file.
+    fn open_unlocked(
+        path: &Path,
+        resolved: &Path,
+        mut hold: Option<restore_lock::ReadHold>,
+    ) -> Result<StoreFile, StoreError> {
         let resolved = resolved.to_path_buf();
         for _ in 0..SNAPSHOT_TRIES {
             let wal = beside(&resolved, "-wal");

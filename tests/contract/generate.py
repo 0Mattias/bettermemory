@@ -266,6 +266,7 @@ from . import (
     gen_store_records,
     gen_store_reads_seams,
     gen_store_record_reads,
+    gen_store_tail,
     gen_store_records_b,
     gen_store_records_c,
     gen_store_records_d,
@@ -675,6 +676,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "store_reads_seams_platform": gen_store_reads_seams.generate_platform,
     "store_record_reads": gen_store_record_reads.generate,
     "store_record_reads_python": gen_store_record_reads.generate_python,
+    "store_tail": gen_store_tail.generate,
+    "store_tail_posix": gen_store_tail.generate_posix,
     "store_records_b": gen_store_records_b.generate,
     "store_records_c": gen_store_records_c.generate,
     "store_records_d": gen_store_records_d.generate,
@@ -1768,6 +1771,9 @@ POSIX_ONLY = frozenset(
         # resolved POSIX path, as `store_respell` is.
         "cli_index_cmd_posix",
         "request_caller_posix",
+        # The store's read tail over real stores bound to their resolved
+        # POSIX path (`gen_store_tail`).
+        "store_tail_posix",
         "store_key_read_paths_posix",
         "external_anchor_files_posix",
         # Real project symlinks and surrogateescaped environment bytes.

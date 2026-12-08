@@ -15,6 +15,14 @@
 //! through the one connection, inside the held transaction where one is
 //! open. `in_batch` is whether one is held (`bool(self._tx_depth)`).
 //!
+//! `writes_rolled_back` (`store_versions.py` 278-316) is [`RolledBack`]
+//! over the binding: on a store open for reading only by its versions it
+//! lifts `query_only`, sets the store's `version_readback` and runs the
+//! block inside a batch that always rolls back (a held transaction of its
+//! own, or a savepoint of the one already held), so every row the block
+//! puts and every event it records is taken back; the flag and
+//! `query_only` are set again on every way out, a panic included.
+//!
 //! The model's calls take `&self`, so the binding keeps its state in a
 //! `RefCell` and is a handle: a clone answers for the same store, so a
 //! caller can hold a batch around the model's calls (`with
@@ -31,7 +39,7 @@ use rusqlite::Connection;
 
 use super::create::Provider;
 use super::membership::{self as m, Items};
-use super::open::WritableStore;
+use super::open::{current_writer, WritableStore};
 use super::tx::{Held, Parts, Transaction};
 use super::write::{WriteError, WriteNotPorted};
 use crate::log::LogRow;
@@ -40,6 +48,7 @@ use crate::membership::shared_heal::MembershipLog;
 use crate::membership::{Error, MembershipStore, Query, Written};
 use crate::membership_lines::Raised;
 use crate::pyvalue::{PyStr, PyValue};
+use crate::request_caller::RolledBack;
 use crate::unicode;
 
 enum State {
@@ -185,6 +194,92 @@ impl MembershipBinding {
         match out {
             Ok(Ok(v)) => left.map(|()| v).map_err(Error::Store),
             Ok(Err(e)) => Err(e),
+            Err(interrupt) => resume_unwind(interrupt),
+        }
+    }
+}
+
+impl MembershipBinding {
+    /// `f` over the store, the held transaction's where one is open.
+    fn with_store<R>(&self, f: impl FnOnce(&mut WritableStore) -> R) -> R {
+        match &mut *self.state.borrow_mut() {
+            State::Idle(parts) => f(&mut parts.store),
+            State::Open(tx) => f(tx.store_mut()),
+            State::Gone => lost(),
+        }
+    }
+
+    /// `with contextlib.suppress(_RolledBack), store.batch(): yield True;
+    /// raise _RolledBack`: `body` inside a batch that never commits. A
+    /// batch already held is joined under a savepoint that is taken back;
+    /// otherwise the batch's own transaction is rolled back.
+    fn rolled_back_batch<T>(&self, body: impl FnOnce(bool) -> T) -> Result<T, WriteError> {
+        if self.in_batch() {
+            let entry = match &mut *self.state.borrow_mut() {
+                State::Open(tx) => tx.enter()?,
+                _ => lost(),
+            };
+            self.joined.set(self.joined.get() + 1);
+            let out = catch_unwind(AssertUnwindSafe(|| body(true)));
+            self.joined.set(self.joined.get() - 1);
+            let left = match &mut *self.state.borrow_mut() {
+                State::Open(tx) => tx.leave(entry, false),
+                _ => lost(),
+            };
+            return match out {
+                Ok(v) => left.map(|()| v),
+                Err(interrupt) => resume_unwind(interrupt),
+            };
+        }
+        let State::Idle(Parts { store, provider }) = self.take() else {
+            lost()
+        };
+        match store.begin_owned(provider) {
+            Ok(tx) => self.put_back(State::Open(tx)),
+            Err(refused) => {
+                let (e, parts) = *refused;
+                self.put_back(State::Idle(parts));
+                return Err(e);
+            }
+        }
+        let out = catch_unwind(AssertUnwindSafe(|| body(true)));
+        let State::Open(tx) = self.take() else { lost() };
+        self.put_back(State::Idle(tx.roll_back()));
+        match out {
+            Ok(v) => Ok(v),
+            Err(interrupt) => resume_unwind(interrupt),
+        }
+    }
+}
+
+impl RolledBack for MembershipBinding {
+    type Error = WriteError;
+
+    /// `writes_rolled_back(store)`: the module text. The pragma, the
+    /// writer's read and the batch's begin are the context's errors; a
+    /// failed `PRAGMA query_only = ON` at the end replaces the answer, as
+    /// the reference's `finally` raises over it.
+    fn writes_rolled_back<T>(&mut self, body: impl FnOnce(bool) -> T) -> Result<T, WriteError> {
+        if self.with_store(|s| s.version_readback) {
+            return Ok(body(true));
+        }
+        let query_only: i64 =
+            self.with_connection(|c| c.query_row("PRAGMA query_only", [], |r| r.get(0)))?;
+        if query_only == 0
+            && self.with_store(|s| current_writer(&s.conn, s.path()).map_err(|e| e.error))?
+        {
+            return Ok(body(false));
+        }
+        self.with_connection(|c| c.execute_batch("PRAGMA query_only = OFF"))?;
+        let previous = self.with_store(|s| std::mem::replace(&mut s.version_readback, true));
+        let out = catch_unwind(AssertUnwindSafe(|| self.rolled_back_batch(body)));
+        self.with_store(|s| s.version_readback = previous);
+        let restored = self.with_connection(|c| c.execute_batch("PRAGMA query_only = ON"));
+        match out {
+            Ok(answer) => {
+                restored?;
+                answer
+            }
             Err(interrupt) => resume_unwind(interrupt),
         }
     }

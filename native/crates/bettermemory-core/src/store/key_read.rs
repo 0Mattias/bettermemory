@@ -48,7 +48,7 @@ fn read_origin(ring: &KeyFiles) -> Result<Option<crate::log::HistoryOrigin>, Sta
         .map_err(|e| ring_json_error(e, files.origin_file.as_deref()))
 }
 
-fn read_head(ring: &KeyFiles) -> Result<Option<Head>, StateError> {
+pub(super) fn read_head(ring: &KeyFiles) -> Result<Option<Head>, StateError> {
     let files = KeyRing {
         head_file: fs::read(ring.head_path()).ok(),
         ..KeyRing::default()
@@ -125,6 +125,34 @@ pub fn ring_fit(
         head_status,
         log_end,
     })
+}
+
+/// `store_keys._fit_read_only` (802-820): [`ring_fit`] of the store file
+/// at `store_file` through a read-only connection of its own, for a caller
+/// that has none open (posture's read of the key). None where the file
+/// cannot be opened so (SQLite, the system, admission: `sqlite3.Error`,
+/// `OSError`, `ValueError`) or where the fit's read fails in SQLite; a
+/// key-ring file the fit cannot parse raises, as `ring_fit` lets it. The
+/// file is opened as `connect_read_only` opens it, with no restore lock
+/// (the reference takes none here), and a private copy is removed on
+/// every path.
+pub fn fit_read_only(
+    store_file: &Path,
+    ring: &KeyFiles,
+    key: Option<&Key>,
+) -> Result<Option<RingFit>, StateError> {
+    let Ok(file) = super::StoreFile::open_without_lock(store_file) else {
+        return Ok(None);
+    };
+    match ring_fit(file.connection(), ring, key) {
+        Ok(fit) => Ok(Some(fit)),
+        Err(StateError::Read(super::StoreError::Sqlite(_) | super::StoreError::NotUtf8 { .. }))
+        | Err(StateError::Raised {
+            class: "OperationalError",
+            ..
+        }) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 /// A failed physical use of an otherwise valid Python Path. The full

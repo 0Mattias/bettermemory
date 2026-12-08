@@ -493,9 +493,14 @@ impl Transaction<'static> {
 }
 
 impl Transaction<'_> {
-    /// After `BEGIN IMMEDIATE`: the boundary shown, the writer checked.
+    /// After `BEGIN IMMEDIATE`: the boundary shown, the writer checked,
+    /// unless a rolled-back block runs (`if not self._version_readback`,
+    /// `store.py` 1224).
     fn check_writer(&mut self) -> Result<(), WriteError> {
         self.passed(WriteBoundary::Begun);
+        if self.store.version_readback {
+            return Ok(());
+        }
         require_current_writer(&self.store.conn, self.store.path()).map_err(|e| {
             self.store.version_diagnostic = e.version;
             e.error
@@ -542,6 +547,11 @@ impl Transaction<'_> {
     /// The connection, to read the store inside the write lock.
     pub fn connection(&self) -> &Connection {
         &self.store.conn
+    }
+
+    /// The store the transaction writes.
+    pub(super) fn store_mut(&mut self) -> &mut WritableStore {
+        &mut self.store
     }
 
     /// The rows written so far that no rollback has taken back.
