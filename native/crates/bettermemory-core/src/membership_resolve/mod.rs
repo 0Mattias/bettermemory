@@ -4,7 +4,7 @@ pub mod tally;
 use std::collections::BTreeSet;
 
 use crate::capture::location::Location;
-pub use crate::membership::history::{HistoryOrder, NativeHistory, TallyHistory};
+pub use crate::membership::history::{HistoryOrder, TallyHistory};
 use crate::membership::shared_heal::{token_error, MembershipLog};
 use crate::membership::{Error, Membership, Query, Result2};
 use crate::membership_records::records::Checkout;

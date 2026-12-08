@@ -56,7 +56,7 @@ pub struct Run<S: MembershipStore> {
     pub model: Membership<S>,
     pub stamp: PyStr,
     pub decided: OrderedMap<PyStr, Decision>,
-    pub live: OrderedMap<PyStr, Live>,
+    pub live: OrderedMap<PyStr, Live<S::Error>>,
     pub live_complete: bool,
     pub remint: Vec<PyStr>,
     pub rootless: Vec<RootlessHome>,

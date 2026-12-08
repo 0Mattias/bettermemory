@@ -133,7 +133,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `witness_questions` | `location_witness.py`'s question half: `AnsweredToken` (`__call__`, `located`), `remint_answer`, `remint_refused`, `AnsweredLiveness`, `asked_views`, `_asked_head`, `_asked_stamps` (and `location_git._key` reimplemented); the re-mint and the model's `checkouts` are closures | `witness_questions.jsonl` |
 | `location_discovery` | `location_git.py`'s repository discovery: `_DISCOVERY_ENV`, `GitDies` and `DiscoveryDies` (`Dies`), `_from_env`, `_discover` (`githead.across_filesystems()` and `githead.probed` as arguments), `_at_dotgit` | `location_discovery.jsonl` |
 | `repository_history` | `location_git.py`'s `RepositoryHistory` (`_batch_check`, `_askable`, `_expand`, `expand`, `holds`, `holds_objects`, `_commit_body`, `fingerprint`, `parents`, `committed`, `reachable_among`, `independent`, `blobs`) and its git fallback `_git`; the object reader is the `Objects` trait, git the `GitRun` trait | `repository_history.jsonl` |
-| `repository_history_readers` | `RepositoryHistory` over `gitobjects.ObjectReader` as the tally asks it: the `Objects` impl of `gitobjects::files::ObjectReader` (`complete`, `name_length`, `has_many`, `resolve`, `read`, `commit`, `tree`, `header` at `_MAX_OBJECT_BYTES`) and the `TallyHistory` impl of `RepositoryHistory` (`holds`, `holds_objects`, `fingerprint`, `parents`), a reader's raise mapped to the reference's class and `str()` (`fault_error`), and the spawn's refusal of a commit holding a lone surrogate or a NUL (`spawn_refusal`, `fsencode_refusal`) | `repository_history_readers.jsonl`, `repository_history_readers_posix.jsonl`, `repository_history_readers_platform.jsonl` |
+| `repository_history_readers` | `RepositoryHistory` over `gitobjects.ObjectReader` as the tally asks it: the `Objects` impl of `gitobjects::files::ObjectReader` (`complete`, `name_length`, `has_many`, `resolve`, `read`, `commit`, `tree`, `header` at `_MAX_OBJECT_BYTES`) and the `HistoryReader`, `IndependentReader`, `MigrationHistory` and `AnswerHistory` impls of `RepositoryHistory` (`holds`, `holds_objects`, `fingerprint`, `parents`, `reachable_among`, `blobs`, `independent`, `expand`), a reader's raise mapped to the reference's class and `str()` (`fault_error`) and threaded through the history traits' callers and `location_git::walk`, and the spawn's refusal of a commit holding a lone surrogate or a NUL (`spawn_refusal`, `fsencode_refusal`) | `repository_history_readers.jsonl`, `repository_history_readers_posix.jsonl`, `repository_history_readers_platform.jsonl`, `history_channel.jsonl` |
 | `gitconfig::wildmatch` | git's `wildmatch` with `WM_PATHNAME` (and `WM_CASEFOLD`) as `gitconfig.py` ports it, its step and depth budgets, `_any_match`, `_literal_head` | `gitconfig_wildmatch.jsonl` |
 | `origin_remote` | `origin_remote.py` whole: `_parse_remote` (the scp-like pattern by hand), `_canonicalize`, `_canonicalize_azure`, and `urllib.parse.urlparse` with `hostname` and `ipaddress`'s grammar for a bracketed host as CPython 3.13.13 has them | `origin_remote.jsonl`, `origin_remote_unicode.jsonl`, `origin_remote_python.jsonl` |
 | `origin_match` | Caller-side repository alternatives and the primary checkout comparison used by the rc3 shadow field in `origin.py` | `origin_match.jsonl`, `origin_match_posix.jsonl` |
@@ -28704,6 +28704,131 @@ non-scalar commit, the spawn's refusal on both hosts and of a NUL, D1, and
 `repository_history.jsonl` replayed through `TallyHistory` against the
 inherent methods), `repository_history_readers_robustness`.
 
+#### Unit histchannel: the history readers' error channel
+
+The history traits and `location_git::walk` gain an error channel, and
+`RepositoryHistory` implements each of them over the real object reader,
+so a reader's raise unwinds where the reference's exception does and no
+question is asked, and no witness row written, after it.
+
+| Function | Reference lines | What it needs from the machine | Status |
+| --- | --- | --- | --- |
+| `HistoryReader<E>`, `IndependentReader<E>` (every question answers `Result2<_, E>`; `TallyHistory` is `HistoryReader`) | `membership_records.py` `HistoryReader`, `IndependentReader` | the reader | built |
+| `_add_witness`: fingerprint and blobs read before the put | `membership.py` 654-690 | the reader, the store | built |
+| `_holds`, `_held`, `_rewritten`, `_most_specific`, `_specific` | `membership.py` 1208-1296 | the reader, the store | built (the raise threaded) |
+| the tally's questions | `membership_resolve.py` 203 | the reader, the store | built (the raise threaded) |
+| `_liveness_plan`: a raise ends the plan where it stands | `membership_resolve.py` 519-595 | the reader, the store | built (unchanged: the result is discarded) |
+| `MigrationHistory<E>`: `expand`, `holds`, and the run's witnesses | `membership_migrate.py` 1114, 1177 | the reader, the store | built |
+| `AnswerHistory` (`HistoryRaised`), `walk` answering the first error | `location.py` 1289-1313; `location_git.py` 1973-1989 | the reader | built |
+| `HistoryReader`, `IndependentReader`, `MigrationHistory` and `AnswerHistory` for `RepositoryHistory` | `location_git.py` 1582-1817 | the reader, git (`GitRun`, bound by the caller) | built |
+
+Outputs and their tiers:
+
+- `project_witness` and `project_blobs` rows written by
+  `add_witness_in`: T1. Nothing is written after a raise: both readings
+  come before the put, as in the reference.
+- `location.answer`'s payload to the daemon: T2. A raise ends the
+  answer; its class and `str()` reach the caller as
+  `AnswerError::History`.
+- The class and `str()` of a reader's raise reaching a hook or a tool:
+  T2, `fault_error`'s mapping above, unchanged.
+- The answers of the history questions and the order they are asked
+  in: T3, except where they reach the rows above (T1).
+
+What each part reproduces:
+
+- `HistoryReader<E>` answers `Result2<_, E>` for `holds`,
+  `holds_objects`, `fingerprint`, `parents`, `reachable_among` (its
+  answer is `ReachRead`) and `blobs`; `IndependentReader<E>` adds
+  `independent`. `TallyHistory` is a re-export of `HistoryReader`, so
+  the tally asks the same reader in the same order; `NativeHistory`, the
+  adapter of an infallible reader, is gone.
+- Every caller asks with `?` in the reference's order: `holds`
+  (`views`' continuity and confirmation), `held` and `rewritten` (a raise
+  of `holds`, `fingerprint` or `parents` ends the reading), `specific`
+  and `most_specific` (they answer `SightResult`: git's reading wanted
+  first is `Sight::Need`, a raise of `reachable_among` is
+  `Sight::Model`), `add_witness_in` (a raise of `fingerprint` or
+  `blobs` writes nothing), the run's `holders` and recorded witnesses.
+  `Membership::liveness_plan` keeps discarding `plan_into`'s result, as
+  the reference's bare `except Exception` does: the plan is the pairs
+  gathered before the raise.
+- `location_git::walk<E>` takes closures answering `Result` and answers
+  `Result<Vec<Walked>, E>`: the first error ends it, and nothing is asked
+  after it (the reference asks `parents` before `fingerprint` of each
+  commit, and so does the port). The callers that cannot fail pass `Ok`
+  closures over `Infallible`.
+- `AnswerHistory`'s questions answer `Result<_, HistoryRaised>`
+  (`membership::Error<ReaderDeclined>`), `independent` aside (it raises
+  nothing: `RepositoryHistory::independent` answers None where git does
+  not decide). `answer` maps a raise to `AnswerError::History` at the
+  point the reference's exception leaves `answer`.
+- `MigrationHistory<E>` is `HistoryReader<E>` over the run's store error
+  with `expand`, which answers `Result2` too: the read this build does
+  not port has no `Raised` class, so `expand` answers it as the store's
+  declined error as every other question does. `History<E>`, `Found<E>`,
+  `Live<E>`, `MigrationMachine<E>` and `Gone<'_, F, E>` carry the error.
+- The impls for `RepositoryHistory<O, F, G>` (where `O::Raised:
+  TallyRaised<E>`) are thin: each calls the inherent method and maps the
+  reader's `Fault` with `fault_error` (`NotPorted` to
+  `Error::Store(E::from(ReaderDeclined))`, never an invented class);
+  `fingerprint` and `parents` keep `spawn_refused`; `reachable_among`
+  and `blobs` read only full ids and objects' hex names, so nothing they
+  hand git is refused by its spawn. `AnswerHistory` is the impl with
+  `E = ReaderDeclined`. The migration holds its history as
+  `Rc<dyn MigrationHistory<E>>`, which is `'static`: the caller binds it
+  over an `ObjectReader<'static, _>` or a history owning its reader.
+
+Decisions:
+
+- `TallyHistory` is `HistoryReader` itself rather than a narrower view,
+  so one impl serves the tally and the ladder; a tally test double
+  answers the two questions the tally never asks with a panic.
+- `expand` answers `Result2` rather than `Result<_, Raised>`, since
+  `NotPorted` has no Python class.
+- The live store's `E: From<ReaderDeclined>` is not bound here: no store
+  error type is concrete for the live resolution yet, so the bound waits
+  for the unit that binds one (loc2host, which also binds `GitRun` and
+  the factory that makes the reader per capture).
+- The spawn's refusal (UnicodeEncodeError on POSIX, ValueError on both
+  hosts with texts that differ) follows the host, so it has no row in
+  the ungated fixture: `repository_history_readers_posix.jsonl` pins it
+  through `fingerprint_of` and `parents_of`, which the new impls call.
+- No regular expression is written.
+
+Fixtures and tests: `history_channel.jsonl` (ungated), written by
+`gen_history_channel.py`: `_add_witness` over `gen_membership_writes`'
+recording store with a history raising ValueError, OSError or KeyError
+at its first, second, fifth and sixth question (no row written after a
+raise, the store calls and the tables' digest pinned); the views'
+`_holds`, `_held`, `_rewritten` and `_specific` with a history raising at
+the n-th question, and `_continuity` and `_confirms` with a history
+raising at its first or second `holds`; `location.answer` over a real
+`RepositoryHistory` of a loose repository whose object reader raises at
+each of its calls in turn, for three questions: two walking from HEAD or
+from the ref tips (the raise lands in `holds_objects`, the walk's
+`parents` and `fingerprint` and `blobs`; the asked commits and
+`reachable_among` read only commits the walk read, which the history
+answers from its cache) and one with neither HEAD nor tips (the raise
+lands in the asked commit's `fingerprint` and `parents`, in
+`reachable_among` and in `blobs`), with the history's questions and the
+reader's calls recorded; and `reachable_among` (its relations and
+`bounded`, true for more ids than `WALK_LIMIT`), `expand` and
+`independent` (git's answers scripted) of a real `RepositoryHistory`
+over the loose and the packed repository, through `HistoryReader`,
+`MigrationHistory` and `IndependentReader`. `membership_migrate_roots.jsonl`
+gains the case `holds_raise`: a gone root whose second live checkout's
+history raises at `holds`, so the run's holders end there. Tests:
+`golden_history_channel` (every row, and every case of
+`repository_history_readers.jsonl` through `HistoryReader`,
+`AnswerHistory` and `HistoryReader` reached from a `dyn
+MigrationHistory`), `history_channel_kills` (no
+witness row after a raise, the plan swallowing a raise of rung two, the
+walk stopping at the first error, `reachable_among`'s raise as the
+model's error, `NotPorted` as the store's declined error through every
+impl, a scripted class and text kept). The tally's raise at each of its
+reads is pinned by `membership_tally_cases` (`FaultHistory`).
+
 ## The witness exchange's history half (`location_witness.py`)
 
 `location_witness.py` holds the messages of the witness exchange (design
@@ -42407,8 +42532,8 @@ What the reference has and this build does not, by area:
   `ProjectFiles` wiring is location-2's), and the client answer and its
   liveness reads (`PROBE_BUDGET`, `path_liveness`, `path_liveness_many`,
   `_liveness_read`, `answer`, `Exchange`, `_history_of`) from unit
-  locanswer are built; the `AnswerHistory` impl for `RepositoryHistory`
-  (location-4) is not; of the caller's resolution the per-process state
+  locanswer are built, and the `AnswerHistory` impl for
+  `RepositoryHistory` with them (lane histchannel); of the caller's resolution the per-process state
   is built in `location_caller` and the resolution itself in
   `location_resolve` and `resolve_hook` in `location_hook`, and
   `_earlier_tree` and `_machineless` in `location_early`, unit

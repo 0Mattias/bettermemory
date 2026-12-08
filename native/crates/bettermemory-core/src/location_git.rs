@@ -551,13 +551,14 @@ pub type Walked = (String, (Option<String>, Vec<String>));
 
 /// `walk(history, head, ref_tips)`: from HEAD, or the ref tips when HEAD
 /// is unborn (None or empty), by a stack, up to [`WALK_LIMIT`] commits, in
-/// the order read.
-pub fn walk(
-    parents: &mut dyn FnMut(&str) -> Vec<String>,
-    fingerprint: &mut dyn FnMut(&str) -> Option<String>,
+/// the order read. The first error a read answers ends the walk and is
+/// its answer: nothing is asked after it.
+pub fn walk<E>(
+    parents: &mut dyn FnMut(&str) -> Result<Vec<String>, E>,
+    fingerprint: &mut dyn FnMut(&str) -> Result<Option<String>, E>,
     head: Option<&str>,
     ref_tips: &[String],
-) -> Vec<Walked> {
+) -> Result<Vec<Walked>, E> {
     let mut out: Vec<Walked> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     let mut todo: Vec<String> = match head {
@@ -569,11 +570,11 @@ pub fn walk(
         if !seen.insert(sha.clone()) {
             continue;
         }
-        let line = parents(&sha);
-        out.push((sha.clone(), (fingerprint(&sha), line.clone())));
+        let line = parents(&sha)?;
+        out.push((sha.clone(), (fingerprint(&sha)?, line.clone())));
         todo.extend(line);
     }
-    out
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------

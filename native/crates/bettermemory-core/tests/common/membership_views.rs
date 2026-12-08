@@ -10,13 +10,15 @@ use std::rc::Rc;
 use bettermemory_core::capture::location::{Location, ObjectKey, ProjectFileRef};
 use bettermemory_core::capture::{Kind, Stamp, State};
 use bettermemory_core::datetime::DateTime;
-use bettermemory_core::membership::{Error, LivenessSeam, Membership, Options};
+use bettermemory_core::membership::sight::Sight;
+use bettermemory_core::membership::{Error, LivenessSeam, Membership, Options, Result2};
 use bettermemory_core::membership_records::records::{
     Checkout, HistoryReader, IndependentReader, View,
 };
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::unicode::cps;
 
+use super::history_channel::{Asked, Raise};
 use super::membership_core::{raised, Fake};
 use super::membership_rows::{enc, field, int, list, name};
 
@@ -64,6 +66,8 @@ pub struct History {
     pub bounded: Option<bool>,
     pub git: bool,
     pub calls: Log,
+    /// The raise a spec's `raise` scripts (`gen_history_channel`).
+    pub asked: Asked,
 }
 
 impl History {
@@ -83,6 +87,7 @@ impl History {
             },
             git: spec.get("git") == Some(&PyValue::Bool(true)),
             calls,
+            asked: Asked::new(Raise::of(spec.get("raise"))),
         })
     }
 
@@ -93,48 +98,60 @@ impl History {
     }
 }
 
-impl HistoryReader for History {
-    fn holds(&self, commits: &[PyStr]) -> BTreeSet<PyStr> {
-        self.note("holds", strs(commits));
-        commits
-            .iter()
-            .filter(|c| self.holds.contains(*c))
-            .cloned()
-            .collect()
+impl<E> HistoryReader<E> for History {
+    fn holds(&self, commits: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        Ok({
+            self.note("holds", strs(commits));
+            self.asked.ask()?;
+            commits
+                .iter()
+                .filter(|c| self.holds.contains(*c))
+                .cloned()
+                .collect()
+        })
     }
-    fn holds_objects(&self, _: &[PyStr]) -> BTreeSet<PyStr> {
+    fn holds_objects(&self, _: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
         panic!("not asked")
     }
-    fn fingerprint(&self, commit: &[u32]) -> Option<PyStr> {
-        self.note("fingerprint", s(commit));
-        self.fp.get(commit).and_then(text)
+    fn fingerprint(&self, commit: &[u32]) -> Result2<Option<PyStr>, E> {
+        Ok({
+            self.note("fingerprint", s(commit));
+            self.asked.ask()?;
+            self.fp.get(commit).and_then(text)
+        })
     }
-    fn parents(&self, commit: &[u32]) -> Vec<PyStr> {
-        self.note("parents", s(commit));
-        texts(self.parents.get(commit))
+    fn parents(&self, commit: &[u32]) -> Result2<Vec<PyStr>, E> {
+        Ok({
+            self.note("parents", s(commit));
+            self.asked.ask()?;
+            texts(self.parents.get(commit))
+        })
     }
     fn reachable_among(
         &self,
         commits: &[PyStr],
-    ) -> (BTreeMap<PyStr, BTreeSet<PyStr>>, Option<bool>) {
-        self.note("reachable_among", strs(commits));
-        let out = commits
-            .iter()
-            .map(|c| {
-                let c = bettermemory_core::unicode::lower(c);
-                let r = texts(self.reach.get(&c)).into_iter().collect();
-                (c, r)
-            })
-            .collect();
-        (out, self.bounded)
+    ) -> Result2<(BTreeMap<PyStr, BTreeSet<PyStr>>, Option<bool>), E> {
+        Ok({
+            self.note("reachable_among", strs(commits));
+            self.asked.ask()?;
+            let out = commits
+                .iter()
+                .map(|c| {
+                    let c = bettermemory_core::unicode::lower(c);
+                    let r = texts(self.reach.get(&c)).into_iter().collect();
+                    (c, r)
+                })
+                .collect();
+            (out, self.bounded)
+        })
     }
-    fn blobs(&self, _: &[u32]) -> Vec<PyStr> {
+    fn blobs(&self, _: &[u32]) -> Result2<Vec<PyStr>, E> {
         panic!("not asked")
     }
 }
 
-impl IndependentReader for History {
-    fn independent(&self, _: &[PyStr]) -> Option<BTreeSet<PyStr>> {
+impl<E> IndependentReader<E> for History {
+    fn independent(&self, _: &[PyStr]) -> Result2<Option<BTreeSet<PyStr>>, E> {
         panic!("not asked")
     }
 }
@@ -271,11 +288,12 @@ impl Run {
 /// One step's answer, unspelled.
 pub fn answer(m: &mut Model, hc: &Log, op: &str, a: &PyValue) -> Result<PyValue, Error<PyStr>> {
     let hist = History::of(a.get("hist").unwrap_or(&PyValue::None), Rc::clone(hc));
-    let h: Option<&dyn HistoryReader> = hist.as_ref().map(|h| h as &dyn HistoryReader);
-    let git: Option<&dyn IndependentReader> = hist
+    let h: Option<&dyn HistoryReader<PyStr>> =
+        hist.as_ref().map(|h| h as &dyn HistoryReader<PyStr>);
+    let git: Option<&dyn IndependentReader<PyStr>> = hist
         .as_ref()
         .filter(|h| h.git)
-        .map(|h| h as &dyn IndependentReader);
+        .map(|h| h as &dyn IndependentReader<PyStr>);
     let loc = a.get("loc").map(location);
     let k = match a.get("k") {
         Some(kid) => Some(m.checkout(&text(kid).expect("an id"))?),
@@ -338,7 +356,7 @@ pub fn answer(m: &mut Model, hc: &Log, op: &str, a: &PyValue) -> Result<PyValue,
         "by_pointer" => {
             PyValue::Bool(m.by_pointer(&k.expect("a checkout"), loc.as_ref().expect("a location")))
         }
-        "holds" => strs(&Model::holds(h, &texts(a.get("commits")))),
+        "holds" => strs(&Model::holds(h, &texts(a.get("commits")))?),
         "held" => {
             let ex = texts(a.get("exclude"));
             let got = m.held(loc.as_ref().expect("a location"), h, ex.first())?;
@@ -389,7 +407,8 @@ pub fn answer(m: &mut Model, hc: &Log, op: &str, a: &PyValue) -> Result<PyValue,
                 },
                 "most_specific" => match m.most_specific(h, git, &held) {
                     Ok(best) => strs(&best),
-                    Err(e) => need(e),
+                    Err(Sight::Need(e)) => need(e),
+                    Err(Sight::Model(e)) => return Err(e),
                 },
                 _ => match m.specific(h, git, &held) {
                     Ok(sp) => PyValue::List(vec![
@@ -398,7 +417,8 @@ pub fn answer(m: &mut Model, hc: &Log, op: &str, a: &PyValue) -> Result<PyValue,
                         PyValue::int(i128::from(sp.held)),
                         PyValue::Bool(sp.bounded),
                     ]),
-                    Err(e) => need(e),
+                    Err(Sight::Need(e)) => need(e),
+                    Err(Sight::Model(e)) => return Err(e),
                 },
             };
             m.ancestry = None;

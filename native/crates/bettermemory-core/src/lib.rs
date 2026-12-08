@@ -522,8 +522,9 @@
 //!   `git merge-base --independent`;
 //! - [`repository_history_readers`]: `RepositoryHistory` over the real
 //!   object reader (`Objects` for `gitobjects::files::ObjectReader`) and
-//!   as the tally's fallible history (`TallyHistory`), a reader's raise
-//!   mapped to the reference's class and text;
+//!   as each fallible history trait (`HistoryReader`, `IndependentReader`,
+//!   `MigrationHistory`, `AnswerHistory`), a reader's raise mapped to the
+//!   reference's class and text and unwinding where the reference's does;
 //! - [`githead`]: HEAD and refs read from a git directory's files, and
 //!   discovery (unit githead-1: the walk git's `setup.c` makes, `stamp`;
 //!   unit githead-2: `entry_above` and the change signature);

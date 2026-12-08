@@ -1,16 +1,18 @@
 //! `RepositoryHistory` over the real object reader, as the tally asks it
 //! (`location_git.py` 1582-1817 with `gitobjects.py` 310-476).
 //!
-//! Two trait impls and one error mapping, no history logic of their own:
+//! Five trait impls and one error mapping, no history logic of their own:
 //!
 //! - [`Objects`] for [`ObjectReader`]: `complete`, `name_length`,
 //!   `has_many`, `resolve`, `read`, `commit`, `tree` and `header`, the
 //!   reads at `_MAX_OBJECT_BYTES` as the reference's defaults are. Its
 //!   `Raised` is the reader's [`Fault`].
-//! - [`TallyHistory`] for [`RepositoryHistory`]: `holds`, `holds_objects`,
-//!   `fingerprint` and `parents` call the inherent methods and hand the
-//!   reader's raise back as the tally's error at the point the
-//!   reference's exception unwinds, before any further query.
+//! - [`HistoryReader`], [`IndependentReader`], [`MigrationHistory`] and
+//!   [`AnswerHistory`] for [`RepositoryHistory`] (the tally's
+//!   `TallyHistory` is `HistoryReader`): each question calls the
+//!   inherent method and hands the reader's raise back as the caller's
+//!   error at the point the reference's exception unwinds, before any
+//!   further question.
 //! - [`fault_error`]: a [`Fault`] as the class and `str()` the reference
 //!   raises, or [`ReaderDeclined`] where this build does not port the
 //!   read (the Windows flavour's `realpath`).
@@ -28,9 +30,12 @@ use crate::fsdata::{Fs, PyErr};
 use crate::gitobjects::files::reader::{Fault, MAX_OBJECT_BYTES};
 use crate::gitobjects::files::{ObjectReader, Stop};
 use crate::gitobjects::{Commit, Raised as ObjectRaised, TreeEntry};
-use crate::membership::history::TallyHistory;
+use crate::location_answer::{AnswerHistory, HistoryRaised};
+use crate::location_git::Reach;
 use crate::membership::{Error, Result2};
 use crate::membership_lines::Raised;
+use crate::membership_migrate::MigrationHistory;
+use crate::membership_records::records::{HistoryReader, IndependentReader, ReachRead};
 use crate::pyvalue::PyStr;
 use crate::repository_history::{GitRun, Objects, RepositoryHistory};
 use crate::unicode::{cps, lower};
@@ -326,7 +331,19 @@ where
     Ok(found.iter().map(|p| cps(p)).collect())
 }
 
-impl<O, F, G, E> TallyHistory<E> for RepositoryHistory<O, F, G>
+fn reach_read(reach: &Reach) -> ReachRead {
+    let relations = reach
+        .relations
+        .iter()
+        .map(|(c, from)| (cps(c), from.iter().map(|f| cps(f)).collect()))
+        .collect();
+    (relations, Some(reach.bounded))
+}
+
+/// The ladder's, the tally's and the witness writer's questions: each
+/// calls the inherent method and hands the reader's raise back as the
+/// model's error before any further question.
+impl<O, F, G, E> HistoryReader<E> for RepositoryHistory<O, F, G>
 where
     O: Objects,
     O::Raised: TallyRaised<E>,
@@ -339,6 +356,12 @@ where
         Ok(set_of(found))
     }
 
+    fn holds_objects(&self, ids: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        let found =
+            RepositoryHistory::holds_objects(self, &texts(ids)).map_err(TallyRaised::into_tally)?;
+        Ok(set_of(found))
+    }
+
     fn fingerprint(&self, commit: &[u32]) -> Result2<Option<PyStr>, E> {
         fingerprint_of(self, commit, SPAWN)
     }
@@ -347,9 +370,82 @@ where
         parents_of(self, commit, SPAWN)
     }
 
-    fn holds_objects(&self, ids: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+    /// Only full ids are walked, and the parents walked are the objects'
+    /// hex ids, so git is never handed a text its spawn refuses.
+    fn reachable_among(&self, commits: &[PyStr]) -> Result2<ReachRead, E> {
+        let reach = RepositoryHistory::reachable_among(self, &texts(commits))
+            .map_err(TallyRaised::into_tally)?;
+        Ok(reach_read(&reach))
+    }
+
+    /// `blobs` reads through the object reader alone: no git.
+    fn blobs(&self, commit: &[u32]) -> Result2<Vec<PyStr>, E> {
         let found =
-            RepositoryHistory::holds_objects(self, &texts(ids)).map_err(TallyRaised::into_tally)?;
-        Ok(set_of(found))
+            RepositoryHistory::blobs(self, &text(commit)).map_err(TallyRaised::into_tally)?;
+        Ok(found.iter().map(|b| cps(b)).collect())
+    }
+}
+
+/// `independent` hands git full ids only and raises nothing.
+impl<O, F, G, E> IndependentReader<E> for RepositoryHistory<O, F, G>
+where
+    O: Objects,
+    O::Raised: TallyRaised<E>,
+    F: FnMut(&str) -> Result<O, O::Raised>,
+    G: GitRun,
+{
+    fn independent(&self, commits: &[PyStr]) -> Result2<Option<BTreeSet<PyStr>>, E> {
+        let named = RepositoryHistory::independent(self, &texts(commits));
+        Ok(named.map(|n| n.iter().map(|c| cps(c)).collect()))
+    }
+}
+
+/// The migration's reader: the ladder's questions and `expand`. A
+/// caller holding it as [`crate::membership_migrate::History`] binds it
+/// over a reader that lives as long as the run (`'static`).
+impl<O, F, G, E> MigrationHistory<E> for RepositoryHistory<O, F, G>
+where
+    O: Objects,
+    O::Raised: TallyRaised<E>,
+    F: FnMut(&str) -> Result<O, O::Raised>,
+    G: GitRun,
+{
+    fn expand(&self, ids: &[PyStr]) -> Result2<Vec<(PyStr, PyStr)>, E> {
+        let found =
+            RepositoryHistory::expand(self, &texts(ids)).map_err(TallyRaised::into_tally)?;
+        Ok(found.iter().map(|(g, f)| (cps(g), cps(f))).collect())
+    }
+}
+
+/// `location.answer`'s questions, a raise as [`HistoryRaised`].
+impl<O, F, G> AnswerHistory for RepositoryHistory<O, F, G>
+where
+    O: Objects,
+    O::Raised: TallyRaised<ReaderDeclined>,
+    F: FnMut(&str) -> Result<O, O::Raised>,
+    G: GitRun,
+{
+    fn holds_objects(&mut self, ids: &[PyStr]) -> Result<BTreeSet<PyStr>, HistoryRaised> {
+        HistoryReader::holds_objects(&*self, ids)
+    }
+
+    fn fingerprint(&mut self, commit: &[u32]) -> Result<Option<PyStr>, HistoryRaised> {
+        HistoryReader::fingerprint(&*self, commit)
+    }
+
+    fn parents(&mut self, commit: &[u32]) -> Result<Vec<PyStr>, HistoryRaised> {
+        HistoryReader::parents(&*self, commit)
+    }
+
+    fn reachable_among(&mut self, commits: &[PyStr]) -> Result<Reach, HistoryRaised> {
+        RepositoryHistory::reachable_among(self, &texts(commits)).map_err(TallyRaised::into_tally)
+    }
+
+    fn blobs(&mut self, commit: &[u32]) -> Result<Vec<PyStr>, HistoryRaised> {
+        HistoryReader::blobs(&*self, commit)
+    }
+
+    fn independent(&mut self, of: &[PyStr]) -> Option<Vec<String>> {
+        RepositoryHistory::independent(self, &texts(of))
     }
 }

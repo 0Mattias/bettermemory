@@ -34,6 +34,7 @@ pub mod handler_search;
 pub mod handler_show;
 pub mod handler_update;
 pub mod health_report;
+pub mod history_channel;
 pub mod hook_settle;
 pub mod hook_stop;
 pub mod location_git;

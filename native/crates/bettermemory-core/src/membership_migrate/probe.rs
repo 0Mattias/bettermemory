@@ -36,17 +36,17 @@ use crate::unicode::cps;
 
 /// `location.RepositoryHistory` as the run asks it: the ladder's reader
 /// and `expand`.
-pub trait MigrationHistory: HistoryReader {
+pub trait MigrationHistory<E>: HistoryReader<E> {
     /// `expand(ids)`: `{id: full id}` of the ids the repository holds, as
-    /// pairs in the reference's dict order.
-    fn expand(&self, ids: &[PyStr]) -> Result<Vec<(PyStr, PyStr)>, Raised>;
+    /// pairs in the reference's dict order, or the reader's raise.
+    fn expand(&self, ids: &[PyStr]) -> Result2<Vec<(PyStr, PyStr)>, E>;
 }
 
 /// A history the run holds and hands to the ladder and the witnesses.
-pub type History = Rc<dyn MigrationHistory>;
+pub type History<E> = Rc<dyn MigrationHistory<E>>;
 /// A location found live, and the history beside it (the port's
 /// `Location` carries none).
-pub type Found = (Location, Option<History>);
+pub type Found<E> = (Location, Option<History<E>>);
 /// The views a liveness prefetch reads.
 pub type Plan = Vec<(Checkout, View)>;
 /// `lambda: self._read_probe(path, at_root=at_root)`, owned and sendable.
@@ -56,12 +56,12 @@ pub type ProbeRead = Box<dyn FnOnce() -> Result<Probe, Raised> + Send>;
 pub type ProbeBoard = Board<(&'static str, bool), Probe, Raised>;
 
 /// What the run reads of the machine.
-pub trait MigrationMachine {
+pub trait MigrationMachine<E> {
     /// The read of `_read_probe(path, at_root=at_root)`, made when called.
     fn probe_read(&self, path: &[u32], at_root: bool) -> ProbeRead;
     /// `location.RepositoryHistory(common_dir)`; None where no reader is
     /// built, which the run reads as no history.
-    fn history(&self, common_dir: &[u32]) -> Option<History>;
+    fn history(&self, common_dir: &[u32]) -> Option<History<E>>;
 }
 
 /// The three reads `_read_probe` makes.
@@ -83,7 +83,7 @@ pub trait MigrationLadder<S: MembershipStore> {
         &mut self,
         model: &mut Membership<S>,
         loc: &Location,
-        history: Option<&dyn MigrationHistory>,
+        history: Option<&dyn MigrationHistory<S::Error>>,
         strict: bool,
     ) -> Result2<Resolution, S::Error>;
     /// `Membership._liveness_plan(loc)`.
@@ -91,13 +91,13 @@ pub trait MigrationLadder<S: MembershipStore> {
         &mut self,
         model: &mut Membership<S>,
         loc: &Location,
-        history: Option<&dyn MigrationHistory>,
+        history: Option<&dyn MigrationHistory<S::Error>>,
     ) -> Result2<Plan, S::Error>;
     /// `prefetch_declared(found, beside=lambda: prefetch_liveness(plan))`.
     fn prefetch(
         &mut self,
         model: &mut Membership<S>,
-        found: &[Found],
+        found: &[Found<S::Error>],
         plan: &[(Checkout, View)],
     ) -> Result2<(), S::Error>;
 }
@@ -187,7 +187,7 @@ impl<S: MembershipStore> Run<S> {
     pub fn probe(
         &mut self,
         board: &ProbeBoard,
-        machine: &dyn MigrationMachine,
+        machine: &dyn MigrationMachine<S::Error>,
         path: &[u32],
         at_root: bool,
     ) -> Result2<Probe, S::Error> {
@@ -209,7 +209,7 @@ impl<S: MembershipStore> Run<S> {
     pub fn probe_all(
         &mut self,
         board: &ProbeBoard,
-        machine: &dyn MigrationMachine,
+        machine: &dyn MigrationMachine<S::Error>,
         jobs: &[(PyStr, bool)],
     ) -> Result2<(), S::Error> {
         let mut seen = HashSet::new();
@@ -259,7 +259,11 @@ impl<S: MembershipStore> Run<S> {
     /// `_location(cap)`: the location of `cap` on this machine and the
     /// history of a repository's common directory beside it; a token the
     /// probe skipped by policy reads `n/a` where the run writes tokens.
-    pub fn location(&self, machine: &dyn MigrationMachine, cap: &Capture) -> Found {
+    pub fn location(
+        &self,
+        machine: &dyn MigrationMachine<S::Error>,
+        cap: &Capture,
+    ) -> Found<S::Error> {
         let history = match &cap.common_dir {
             Some(d) if cap.state == State::Repo && !d.is_empty() => machine.history(d),
             _ => None,
@@ -277,7 +281,7 @@ impl<S: MembershipStore> Run<S> {
     pub fn resolve(
         &mut self,
         ladder: &mut dyn MigrationLadder<S>,
-        machine: &dyn MigrationMachine,
+        machine: &dyn MigrationMachine<S::Error>,
         cap: &Capture,
     ) -> Result2<Option<Resolution>, S::Error> {
         let (loc, history) = self.location(machine, cap);
@@ -298,8 +302,8 @@ impl<S: MembershipStore> Run<S> {
     pub fn live_set(
         &mut self,
         board: &ProbeBoard,
-        machine: &dyn MigrationMachine,
-    ) -> Result2<&crate::session::OrderedMap<PyStr, Live>, S::Error> {
+        machine: &dyn MigrationMachine<S::Error>,
+    ) -> Result2<&crate::session::OrderedMap<PyStr, Live<S::Error>>, S::Error> {
         if self.live_complete {
             return Ok(&self.live);
         }
@@ -332,7 +336,7 @@ impl<S: MembershipStore> Run<S> {
     }
 
     /// `_live_project(live)`: the canonical project of its checkout.
-    pub fn live_project(&mut self, live: &Live) -> Result2<PyStr, S::Error> {
+    pub fn live_project(&mut self, live: &Live<S::Error>) -> Result2<PyStr, S::Error> {
         let project = self.model.checkout(&live.checkout)?.project;
         self.canon(&project)
     }
@@ -347,7 +351,7 @@ impl<S: MembershipStore> Run<S> {
     pub fn live_root(
         &mut self,
         ladder: &mut dyn MigrationLadder<S>,
-        machine: &dyn MigrationMachine,
+        machine: &dyn MigrationMachine<S::Error>,
         root: &[u32],
         recs: &[Record],
     ) -> Result2<(), S::Error> {
@@ -404,15 +408,14 @@ impl<S: MembershipStore> Run<S> {
         };
         let ids: Vec<PyStr> = recorded.into_iter().collect();
         let held: BTreeSet<PyStr> = history
-            .expand(&ids)
-            .map_err(Error::Raised)?
+            .expand(&ids)?
             .into_iter()
             .map(|(_, full)| full)
             .collect();
         let project = self.canon(&project)?;
         let source = cps("migration:recorded_commit");
         for sha in held {
-            let reader: &dyn HistoryReader = &*history;
+            let reader: &dyn HistoryReader<S::Error> = &*history;
             self.model
                 .add_witness(&project, &sha, &source, Some(reader))?;
         }
@@ -430,7 +433,7 @@ impl<S: MembershipStore + RunReads> Run<S> {
     pub fn prefetch(
         &mut self,
         board: &ProbeBoard,
-        machine: &dyn MigrationMachine,
+        machine: &dyn MigrationMachine<S::Error>,
         ladder: &mut dyn MigrationLadder<S>,
     ) {
         let _ = self.prefetch_steps(board, machine, ladder);
@@ -439,7 +442,7 @@ impl<S: MembershipStore + RunReads> Run<S> {
     fn prefetch_steps(
         &mut self,
         board: &ProbeBoard,
-        machine: &dyn MigrationMachine,
+        machine: &dyn MigrationMachine<S::Error>,
         ladder: &mut dyn MigrationLadder<S>,
     ) -> Result2<(), S::Error> {
         let (root_key, cwd_key) = (cps("worktree_root"), cps("cwd"));
@@ -465,7 +468,7 @@ impl<S: MembershipStore + RunReads> Run<S> {
             .collect();
         self.probe_all(board, machine, &jobs)?;
         let mut plan = Vec::new();
-        let mut found: Vec<Found> = Vec::new();
+        let mut found: Vec<Found<S::Error>> = Vec::new();
         for key in &jobs {
             let Some(probe) = self.probed.get(key) else {
                 continue;

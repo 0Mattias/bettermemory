@@ -118,6 +118,7 @@ from . import (
     gen_location_stamped,
     gen_repository_history,
     gen_repository_history_readers,
+    gen_history_channel,
     gen_location_git_readers,
     gen_location_view,
     gen_location_answer,
@@ -859,6 +860,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "repository_history_readers_platform": (
         gen_repository_history_readers.generate_platform
     ),
+    "history_channel": gen_history_channel.generate,
     "location_git_readers": gen_location_git_readers.generate,
     "location_git_readers_posix": gen_location_git_readers.generate_posix,
     "location_view": gen_location_view.generate,

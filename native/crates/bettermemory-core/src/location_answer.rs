@@ -21,8 +21,10 @@ use crate::location_git::{walk, Reach};
 use crate::location_reads::{bounded_read, bounded_reads, Board, Job, Read};
 use crate::location_view::py_eq;
 use crate::location_witness::{independent_answer, GitIndependent};
+use crate::membership::Error;
 use crate::membership_records::records::{Checkout, View};
 use crate::pyvalue::{lt_keys, PyError, PyStr, PyValue};
+use crate::repository_history_readers::ReaderDeclined;
 use crate::unicode::{self, cps};
 use crate::witness_questions::{asked_views, remint_answer, AskedView, Remint};
 
@@ -30,19 +32,24 @@ use crate::witness_questions::{asked_views, remint_answer, AskedView, Remint};
 /// view's path waits.
 pub const PROBE_BUDGET: f64 = 0.5;
 
+/// What a question of [`AnswerHistory`] raises: the class and `str()`
+/// of the reader's exception, or the read this build does not port.
+pub type HistoryRaised = Error<ReaderDeclined>;
+
 /// What `answer` asks of `RepositoryHistory`: each method as the
-/// reference calls it, commits as the text it hands in.
+/// reference calls it, commits as the text it hands in. A raise ends
+/// `answer` where the reference's exception unwinds.
 pub trait AnswerHistory {
     /// `holds_objects(ids)`: the ids it holds.
-    fn holds_objects(&mut self, ids: &[PyStr]) -> BTreeSet<PyStr>;
+    fn holds_objects(&mut self, ids: &[PyStr]) -> Result<BTreeSet<PyStr>, HistoryRaised>;
     /// `fingerprint(commit)`.
-    fn fingerprint(&mut self, commit: &[u32]) -> Option<PyStr>;
+    fn fingerprint(&mut self, commit: &[u32]) -> Result<Option<PyStr>, HistoryRaised>;
     /// `parents(commit)`.
-    fn parents(&mut self, commit: &[u32]) -> Vec<PyStr>;
+    fn parents(&mut self, commit: &[u32]) -> Result<Vec<PyStr>, HistoryRaised>;
     /// `reachable_among(commits)`.
-    fn reachable_among(&mut self, commits: &[PyStr]) -> Reach;
+    fn reachable_among(&mut self, commits: &[PyStr]) -> Result<Reach, HistoryRaised>;
     /// `blobs(commit)`.
-    fn blobs(&mut self, commit: &[u32]) -> Vec<PyStr>;
+    fn blobs(&mut self, commit: &[u32]) -> Result<Vec<PyStr>, HistoryRaised>;
     /// `independent(of)`: the commits `merge-base --independent` names,
     /// or None where git did not answer.
     fn independent(&mut self, of: &[PyStr]) -> Option<Vec<String>>;
@@ -64,6 +71,14 @@ pub enum AnswerError<E> {
     Py(PyError),
     /// What a view's read raised.
     View(E),
+    /// What a question of the repository's history raised.
+    History(HistoryRaised),
+}
+
+impl<E> From<HistoryRaised> for AnswerError<E> {
+    fn from(e: HistoryRaised) -> Self {
+        AnswerError::History(e)
+    }
 }
 
 impl<E> From<PyError> for AnswerError<E> {
@@ -425,7 +440,7 @@ where
     let wanted = lowered(question.get("held"))?;
     if !wanted.is_empty() {
         let got = match &history {
-            Some(h) => h.borrow_mut().holds_objects(&wanted),
+            Some(h) => h.borrow_mut().holds_objects(&wanted)?,
             None => BTreeSet::new(),
         };
         asked.extend(wanted.into_iter().map(PyValue::Str));
@@ -438,18 +453,15 @@ where
             let mut walked = dict_of(out.get("walk"))?;
             let head = cap.head.as_deref().map(text);
             let tips: Vec<String> = cap.ref_tips.iter().map(|t| text(t)).collect();
-            let got = walk(
+            let got = walk::<HistoryRaised>(
                 &mut |s| {
-                    h.borrow_mut()
-                        .parents(&cps(s))
-                        .iter()
-                        .map(|p| text(p))
-                        .collect()
+                    let line = h.borrow_mut().parents(&cps(s))?;
+                    Ok(line.iter().map(|p| text(p)).collect())
                 },
-                &mut |s| h.borrow_mut().fingerprint(&cps(s)).map(|f| text(&f)),
+                &mut |s| Ok(h.borrow_mut().fingerprint(&cps(s))?.map(|f| text(&f))),
                 head.as_deref(),
                 &tips,
-            );
+            )?;
             for (sha, (fp, parents)) in got {
                 let fp = fp.map_or(PyValue::None, |f| PyValue::str(&f));
                 let parents = strs(parents.iter().map(|p| cps(p)));
@@ -457,8 +469,8 @@ where
             }
             for sha in items_or_none(question.get("commits"))? {
                 let s = low(&sha)?;
-                let fp = h.borrow_mut().fingerprint(&s);
-                let parents = h.borrow_mut().parents(&s);
+                let fp = h.borrow_mut().fingerprint(&s)?;
+                let parents = h.borrow_mut().parents(&s)?;
                 let fp = fp.map_or(PyValue::None, PyValue::Str);
                 walked.set(PyValue::Str(s), PyValue::List(vec![fp, strs(parents)]));
             }
@@ -466,7 +478,7 @@ where
         }
         let among = lowered(question.get("ancestry"))?;
         if !among.is_empty() {
-            let reach = h.borrow_mut().reachable_among(&among);
+            let reach = h.borrow_mut().reachable_among(&among)?;
             let keys: BTreeSet<PyStr> = reach.relations.iter().map(|(k, _)| cps(k)).collect();
             let pairs: BTreeSet<(PyStr, PyStr)> = reach
                 .relations
@@ -484,7 +496,7 @@ where
         for sha in shas {
             if truth(Some(&sha)) {
                 let s = low(&sha)?;
-                let got = h.borrow_mut().blobs(&s);
+                let got = h.borrow_mut().blobs(&s)?;
                 blobs.set(PyValue::Str(s), strs(got));
             }
         }

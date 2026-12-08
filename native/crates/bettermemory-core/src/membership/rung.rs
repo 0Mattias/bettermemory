@@ -136,7 +136,7 @@ impl<S: MembershipLog> Membership<S> {
     pub fn by_object(
         &mut self,
         loc: &Location,
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
         remint: Remint<'_, S::Error>,
     ) -> Result2<(Option<Checkout>, Witness), S::Error> {
         let (k, how, _first, _settled) = self.rung_two(loc, history, remint)?;
@@ -148,7 +148,7 @@ impl<S: MembershipLog> Membership<S> {
     pub fn rung_two(
         &mut self,
         loc: &Location,
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
         remint: Remint<'_, S::Error>,
     ) -> Result2<RungTwo, S::Error> {
         let Some(key) = loc.object_key.clone() else {

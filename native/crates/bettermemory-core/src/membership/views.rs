@@ -124,12 +124,12 @@ impl<S: MembershipStore> Membership<S> {
         &mut self,
         k: &Checkout,
         loc: &Location,
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
         remint: Remint<'_, S::Error>,
     ) -> Result2<(bool, Witness), S::Error> {
         let superseded = k.token_superseded();
         let here = found_token(k, loc);
-        let mut holds = |c: &[u32]| Ok(!Self::holds(history, &[c.to_vec()]).is_empty());
+        let mut holds = |c: &[u32]| Ok(!Self::holds(history, &[c.to_vec()])?.is_empty());
         let mut confirms = || self.confirms(k, loc, history);
         let mut reminted = || {
             let token = here.map_or(PyValue::None, |t| PyValue::Str(t.clone()));
@@ -162,7 +162,7 @@ impl<S: MembershipStore> Membership<S> {
         &mut self,
         k: &Checkout,
         loc: &Location,
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
     ) -> Result2<bool, S::Error> {
         let pid = self.canon(&k.project)?;
         if is(&k.kind, FOLDER) {
@@ -179,7 +179,7 @@ impl<S: MembershipStore> Membership<S> {
             return Ok(true);
         }
         let commits = self.witness_commits(Some(&pid))?;
-        Ok(!commits.is_empty() && !Self::holds(history, &commits).is_empty())
+        Ok(!commits.is_empty() && !Self::holds(history, &commits)?.is_empty())
     }
 
     /// `_by_common(loc)` (1135-1173): a checkout of this object store and
@@ -187,7 +187,7 @@ impl<S: MembershipStore> Membership<S> {
     pub fn by_common(
         &mut self,
         loc: &Location,
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
         remint: Remint<'_, S::Error>,
     ) -> Result2<(Option<Checkout>, &'static str), S::Error> {
         let Some(key) = loc.common_object_key.clone() else {

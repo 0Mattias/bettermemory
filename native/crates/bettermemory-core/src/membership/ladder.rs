@@ -158,7 +158,7 @@ impl<S: MembershipLog> Membership<S> {
     pub fn liveness_plan(
         &mut self,
         loc: &Location,
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
         remint: Remint<'_, S::Error>,
         planned: Planned<'_, S>,
     ) -> Vec<Pair> {
@@ -174,7 +174,7 @@ impl<S: MembershipLog> Membership<S> {
         &mut self,
         plan: &mut Plan,
         loc: &Location,
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
         remint: Remint<'_, S::Error>,
         planned: Planned<'_, S>,
     ) -> Result2<(), S::Error> {

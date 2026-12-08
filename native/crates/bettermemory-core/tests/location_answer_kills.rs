@@ -24,25 +24,27 @@ struct Counted {
 }
 
 impl la::AnswerHistory for Counted {
-    fn holds_objects(&mut self, ids: &[PyStr]) -> BTreeSet<PyStr> {
-        ids.iter().cloned().collect()
+    fn holds_objects(&mut self, ids: &[PyStr]) -> Result<BTreeSet<PyStr>, la::HistoryRaised> {
+        Ok(ids.iter().cloned().collect())
     }
-    fn fingerprint(&mut self, _: &[u32]) -> Option<PyStr> {
-        Some(cps("fp"))
+    fn fingerprint(&mut self, _: &[u32]) -> Result<Option<PyStr>, la::HistoryRaised> {
+        Ok(Some(cps("fp")))
     }
-    fn parents(&mut self, _: &[u32]) -> Vec<PyStr> {
-        self.parents += 1;
-        Vec::new()
+    fn parents(&mut self, _: &[u32]) -> Result<Vec<PyStr>, la::HistoryRaised> {
+        Ok({
+            self.parents += 1;
+            Vec::new()
+        })
     }
-    fn reachable_among(&mut self, _: &[PyStr]) -> Reach {
-        Reach {
+    fn reachable_among(&mut self, _: &[PyStr]) -> Result<Reach, la::HistoryRaised> {
+        Ok(Reach {
             relations: Vec::new(),
             bounded: false,
             handled: 0,
-        }
+        })
     }
-    fn blobs(&mut self, _: &[u32]) -> Vec<PyStr> {
-        Vec::new()
+    fn blobs(&mut self, _: &[u32]) -> Result<Vec<PyStr>, la::HistoryRaised> {
+        Ok(Vec::new())
     }
     fn independent(&mut self, _: &[PyStr]) -> Option<Vec<String>> {
         None

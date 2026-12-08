@@ -66,7 +66,10 @@ pub fn decision_spec(d: &Decision) -> Value {
 /// What `_gone_root` reads of the machine here: the real file system,
 /// which only the `carrier` case's local keys read, each under a
 /// top-level folder no host has.
-pub fn gone<'a>(board: &'a ProbeBoard, machine: &'a dyn MigrationMachine) -> Gone<'a, StdFs> {
+pub fn gone<'a>(
+    board: &'a ProbeBoard,
+    machine: &'a dyn MigrationMachine<WriteError>,
+) -> Gone<'a, StdFs, WriteError> {
     Gone {
         board,
         machine,
@@ -79,7 +82,7 @@ pub fn gone<'a>(board: &'a ProbeBoard, machine: &'a dyn MigrationMachine) -> Gon
 /// One of the four ops, None for another.
 pub fn roots_op(
     r: &mut Run<MembershipBinding>,
-    at: &Gone<'_, StdFs>,
+    at: &Gone<'_, StdFs, WriteError>,
     op: &Value,
 ) -> Option<Result<Value, Error<WriteError>>> {
     let s = |k: &str| text(&op[k]);

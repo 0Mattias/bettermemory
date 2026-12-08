@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use crate::capture::location::{Location, ObjectKey};
 use crate::capture::{Manifest, Stamp};
 use crate::checkout_token::{self, Lineage, Raised};
+use crate::membership::Result2;
 use crate::pyvalue::{py_int, py_str, PyError, PyStr, PyValue};
 
 /// `PRIMARY`, `LINKED`, `BARE`, `FOLDER`: the checkout kinds a capture
@@ -146,21 +147,23 @@ pub fn manifest_match(a: Option<&Manifest>, b: Option<&Manifest>) -> f64 {
 }
 
 /// `HistoryReader`: the repository a location was read from, as the
-/// ladder asks it.
-pub trait HistoryReader {
-    fn holds(&self, commits: &[PyStr]) -> BTreeSet<PyStr>;
-    fn holds_objects(&self, ids: &[PyStr]) -> BTreeSet<PyStr>;
-    fn fingerprint(&self, commit: &[u32]) -> Option<PyStr>;
-    fn parents(&self, commit: &[u32]) -> Vec<PyStr>;
+/// ladder asks it. Each question answers the store's error `E` or the
+/// class and `str()` the reader raised, at the point the reference's
+/// exception unwinds; a caller asks nothing after it.
+pub trait HistoryReader<E> {
+    fn holds(&self, commits: &[PyStr]) -> Result2<BTreeSet<PyStr>, E>;
+    fn holds_objects(&self, ids: &[PyStr]) -> Result2<BTreeSet<PyStr>, E>;
+    fn fingerprint(&self, commit: &[u32]) -> Result2<Option<PyStr>, E>;
+    fn parents(&self, commit: &[u32]) -> Result2<Vec<PyStr>, E>;
     /// `{commit: the other commits it is reachable from}`, and whether a
     /// bound cut the reading short: `None` where the reader does not say,
     /// which the reference reads as cut short.
-    fn reachable_among(
-        &self,
-        commits: &[PyStr],
-    ) -> (BTreeMap<PyStr, BTreeSet<PyStr>>, Option<bool>);
-    fn blobs(&self, commit: &[u32]) -> Vec<PyStr>;
+    fn reachable_among(&self, commits: &[PyStr]) -> Result2<ReachRead, E>;
+    fn blobs(&self, commit: &[u32]) -> Result2<Vec<PyStr>, E>;
 }
+
+/// `reachable_among`'s answer as [`HistoryReader`] gives it.
+pub type ReachRead = (BTreeMap<PyStr, BTreeSet<PyStr>>, Option<bool>);
 
 /// `reachable_among`'s `bounded` as the reference reads it: a reader that
 /// does not say was cut short.
@@ -170,8 +173,8 @@ pub fn bounded(said: Option<bool>) -> bool {
 
 /// `IndependentReader`: a history reader that can also ask git which of
 /// `commits` no other of them reaches; None where git does not answer.
-pub trait IndependentReader: HistoryReader {
-    fn independent(&self, commits: &[PyStr]) -> Option<BTreeSet<PyStr>>;
+pub trait IndependentReader<E>: HistoryReader<E> {
+    fn independent(&self, commits: &[PyStr]) -> Result2<Option<BTreeSet<PyStr>>, E>;
 }
 
 /// `NeedIndependent`: raised where the most-specific rule wants git's

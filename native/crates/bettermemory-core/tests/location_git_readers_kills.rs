@@ -116,9 +116,11 @@ fn committer_times_past_i64_are_compared_as_integers() {
 #[test]
 fn an_empty_head_walks_the_tips() {
     let h = Hist::new(vec![vec![], vec![]], false);
-    let mut parents = |s: &str| h.parents(s);
-    let mut fp = |s: &str| h.fingerprint(s);
-    let out = walk(&mut parents, &mut fp, Some(""), &[h.ids[1].clone()]);
+    let mut parents = |s: &str| Ok(h.parents(s));
+    let mut fp = |s: &str| Ok(h.fingerprint(s));
+    let out: Result<_, std::convert::Infallible> =
+        walk(&mut parents, &mut fp, Some(""), &[h.ids[1].clone()]);
+    let Ok(out) = out;
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].0, h.ids[1]);
 }

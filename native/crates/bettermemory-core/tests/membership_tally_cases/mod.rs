@@ -10,9 +10,9 @@ use bettermemory_core::{
     log::LogRow,
     membership::{
         shared_heal::MembershipLog, Error, LivenessSeam, Membership, MembershipStore, Options,
-        Query, Written,
+        Query, Result2, Written,
     },
-    membership_records::records::{Checkout, HistoryReader, Specific},
+    membership_records::records::{Checkout, HistoryReader, ReachRead, Specific},
     membership_resolve::{
         tally::{strength, tally_in_order, tally_with_reads, unordered, TallyReads, TallyViews},
         TallyHistory,
@@ -113,33 +113,34 @@ impl History<'_> {
             .collect()
     }
 }
-impl HistoryReader for History<'_> {
-    fn holds(&self, ids: &[PyStr]) -> BTreeSet<PyStr> {
-        self.holds_some("holds", ids)
+impl<E> HistoryReader<E> for History<'_> {
+    fn holds(&self, ids: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        Ok(self.holds_some("holds", ids))
     }
-    fn holds_objects(&self, ids: &[PyStr]) -> BTreeSet<PyStr> {
-        self.holds_some("objects", ids)
+    fn holds_objects(&self, ids: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        Ok(self.holds_some("objects", ids))
     }
-    fn fingerprint(&self, sha: &[u32]) -> Option<PyStr> {
+    fn fingerprint(&self, sha: &[u32]) -> Result2<Option<PyStr>, E> {
         self.read("fingerprint", PyValue::Str(sha.to_vec()));
-        self.spec
-            .get("fp")?
-            .get(&name(&PyValue::Str(sha.to_vec())))
+        Ok(self
+            .spec
+            .get("fp")
+            .and_then(|m| m.get(&name(&PyValue::Str(sha.to_vec()))))
             .filter(|v| **v != PyValue::None)
-            .map(text)
+            .map(text))
     }
-    fn parents(&self, sha: &[u32]) -> Vec<PyStr> {
+    fn parents(&self, sha: &[u32]) -> Result2<Vec<PyStr>, E> {
         self.read("parents", PyValue::Str(sha.to_vec()));
-        values(
+        Ok(values(
             self.spec
                 .get("parents")
                 .and_then(|m| m.get(&name(&PyValue::Str(sha.to_vec())))),
-        )
+        ))
     }
-    fn reachable_among(&self, _: &[PyStr]) -> (BTreeMap<PyStr, BTreeSet<PyStr>>, Option<bool>) {
+    fn reachable_among(&self, _: &[PyStr]) -> Result2<ReachRead, E> {
         panic!("unexpected history read")
     }
-    fn blobs(&self, _: &[u32]) -> Vec<PyStr> {
+    fn blobs(&self, _: &[u32]) -> Result2<Vec<PyStr>, E> {
         panic!("unexpected blob listing")
     }
 }
@@ -163,16 +164,22 @@ impl FaultHistory<'_> {
 }
 impl TallyHistory<PyStr> for FaultHistory<'_> {
     fn holds(&self, c: &[PyStr]) -> Result<BTreeSet<PyStr>, Error<PyStr>> {
-        self.after("holds", self.native.holds(c))
+        self.after("holds", self.native.holds(c)?)
     }
     fn fingerprint(&self, c: &[u32]) -> Result<Option<PyStr>, Error<PyStr>> {
-        self.after("fingerprint", self.native.fingerprint(c))
+        self.after("fingerprint", self.native.fingerprint(c)?)
     }
     fn parents(&self, c: &[u32]) -> Result<Vec<PyStr>, Error<PyStr>> {
-        self.after("parents", self.native.parents(c))
+        self.after("parents", self.native.parents(c)?)
     }
     fn holds_objects(&self, c: &[PyStr]) -> Result<BTreeSet<PyStr>, Error<PyStr>> {
-        self.after("holds_objects", self.native.holds_objects(c))
+        self.after("holds_objects", self.native.holds_objects(c)?)
+    }
+    fn reachable_among(&self, _: &[PyStr]) -> Result2<ReachRead, PyStr> {
+        panic!("unexpected history read")
+    }
+    fn blobs(&self, _: &[u32]) -> Result2<Vec<PyStr>, PyStr> {
+        panic!("unexpected blob listing")
     }
 }
 struct FaultViews<'a>(&'a str);
@@ -374,7 +381,7 @@ pub fn run(header: &PyValue, case: &PyValue) -> (PyValue, Option<PyValue>) {
             tally_in_order(
                 &mut model,
                 &loc,
-                history.as_ref().map(|h| h as &dyn HistoryReader),
+                history.as_ref().map(|h| h as &dyn HistoryReader<PyStr>),
                 tenant.as_deref(),
                 &values(case.get("exclude")),
                 &ordered,

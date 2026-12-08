@@ -92,7 +92,7 @@ fn a_cycling_fanning_history_stops_at_the_bound() {
     let mut r = Run::new(tables, &d(Vec::new()));
     let loc = location(&d(vec![(PyValue::str("head"), PyValue::str("c0"))]));
     let got =
-        r.m.rewritten(&loc, Some(&h as &dyn HistoryReader), None)
+        r.m.rewritten(&loc, Some(&h as &dyn HistoryReader<_>), None)
             .unwrap();
     assert_eq!(got.get(&cps("P1")), Some(&512));
 }
@@ -107,7 +107,7 @@ fn tied_witnesses_by_the_thousand() {
     let spec = d(vec![(PyValue::str("reach"), d(Vec::new()))]);
     let h = History::of(&spec, Rc::default()).unwrap();
     let got =
-        r.m.specific(Some(&h as &dyn HistoryReader), None, &held)
+        r.m.specific(Some(&h as &dyn HistoryReader<_>), None, &held)
             .unwrap();
     assert_eq!(got.best.len(), 2_000);
     assert!(got.bounded);

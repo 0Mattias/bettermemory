@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use bettermemory_core::capture::location::Location;
 use bettermemory_core::membership::ladder::{Pair, Unread};
-use bettermemory_core::membership::{Error, LivenessSeam};
+use bettermemory_core::membership::{Error, LivenessSeam, Result2};
 use bettermemory_core::membership_records::records::{Checkout, HistoryReader, View};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::unicode::cps;
@@ -129,34 +129,37 @@ fn the_rekey_takes_the_location_object_not_the_root_object() {
 /// A history that holds one commit.
 struct Holds(&'static str);
 
-impl HistoryReader for Holds {
-    fn holds(&self, commits: &[PyStr]) -> BTreeSet<PyStr> {
-        commits
+impl<E> HistoryReader<E> for Holds {
+    fn holds(&self, commits: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        Ok(commits
             .iter()
             .filter(|c| **c == cps(self.0))
             .cloned()
-            .collect()
+            .collect())
     }
-    fn holds_objects(&self, _: &[PyStr]) -> BTreeSet<PyStr> {
-        BTreeSet::new()
+    fn holds_objects(&self, _: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        Ok(BTreeSet::new())
     }
-    fn fingerprint(&self, _: &[u32]) -> Option<PyStr> {
-        None
+    fn fingerprint(&self, _: &[u32]) -> Result2<Option<PyStr>, E> {
+        Ok(None)
     }
-    fn parents(&self, _: &[u32]) -> Vec<PyStr> {
-        Vec::new()
+    fn parents(&self, _: &[u32]) -> Result2<Vec<PyStr>, E> {
+        Ok(Vec::new())
     }
     fn reachable_among(
         &self,
         _: &[PyStr],
-    ) -> (
-        std::collections::BTreeMap<PyStr, BTreeSet<PyStr>>,
-        Option<bool>,
-    ) {
-        (Default::default(), Some(false))
+    ) -> Result2<
+        (
+            std::collections::BTreeMap<PyStr, BTreeSet<PyStr>>,
+            Option<bool>,
+        ),
+        E,
+    > {
+        Ok((Default::default(), Some(false)))
     }
-    fn blobs(&self, _: &[u32]) -> Vec<PyStr> {
-        Vec::new()
+    fn blobs(&self, _: &[u32]) -> Result2<Vec<PyStr>, E> {
+        Ok(Vec::new())
     }
 }
 
@@ -183,7 +186,7 @@ fn the_plan_gives_rung_two_its_history() {
     }
     let case = put(&base, "tables", tables);
     let loc = ladder::location(&put(field(&case, "loc"), "h", s("def")));
-    let pairs = |history: Option<&dyn HistoryReader>| {
+    let pairs = |history: Option<&dyn HistoryReader<PyStr>>| {
         let (mut m, _, _) = ladder::model(&case);
         let mut remint = |_: &Checkout, _: &Location, _: Option<&PyStr>| Ok(false);
         let mut planned =

@@ -4,42 +4,63 @@
 //! the ops of the writes unit, every other op answered as
 //! `membership_core` answers it.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bettermemory_core::capture::location::{Location, ObjectKey, ProjectFileRef};
 use bettermemory_core::capture::{Kind, State};
-use bettermemory_core::membership::Error;
-use bettermemory_core::membership_records::records::{manifest_from_json, HistoryReader, View};
+use bettermemory_core::membership::{Error, Result2};
+use bettermemory_core::membership_records::records::{
+    manifest_from_json, HistoryReader, ReachRead, View,
+};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::unicode::cps;
 
+use super::history_channel::{Asked, Raise};
 use super::membership_core::{answer, checkout_out, raised, Model};
 use super::membership_rows::{enc, field, int, list, name};
 
 /// `_History`: one fingerprint and the blobs of each commit.
+#[derive(Default)]
 pub struct History {
     pub fingerprint: Option<PyStr>,
     pub blobs: BTreeMap<PyStr, Vec<PyStr>>,
+    /// The raise a spec's third item scripts (`gen_history_channel`).
+    pub asked: Asked,
+    /// The questions asked, `[method, commit]`, in order.
+    pub log: RefCell<Vec<PyValue>>,
 }
 
-impl HistoryReader for History {
-    fn holds(&self, _: &[PyStr]) -> BTreeSet<PyStr> {
-        BTreeSet::new()
+impl History {
+    fn ask<E>(&self, method: &str, commit: &[u32]) -> Result2<(), E> {
+        self.log.borrow_mut().push(PyValue::List(vec![
+            PyValue::str(method),
+            PyValue::Str(commit.to_vec()),
+        ]));
+        self.asked.ask()
     }
-    fn holds_objects(&self, _: &[PyStr]) -> BTreeSet<PyStr> {
-        BTreeSet::new()
+}
+
+impl<E> HistoryReader<E> for History {
+    fn holds(&self, _: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        Ok(BTreeSet::new())
     }
-    fn fingerprint(&self, _: &[u32]) -> Option<PyStr> {
-        self.fingerprint.clone()
+    fn holds_objects(&self, _: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        Ok(BTreeSet::new())
     }
-    fn parents(&self, _: &[u32]) -> Vec<PyStr> {
-        Vec::new()
+    fn fingerprint(&self, commit: &[u32]) -> Result2<Option<PyStr>, E> {
+        self.ask("fingerprint", commit)?;
+        Ok(self.fingerprint.clone())
     }
-    fn reachable_among(&self, _: &[PyStr]) -> (BTreeMap<PyStr, BTreeSet<PyStr>>, Option<bool>) {
-        (BTreeMap::new(), Some(false))
+    fn parents(&self, _: &[u32]) -> Result2<Vec<PyStr>, E> {
+        Ok(Vec::new())
     }
-    fn blobs(&self, commit: &[u32]) -> Vec<PyStr> {
-        self.blobs.get(commit).cloned().unwrap_or_default()
+    fn reachable_among(&self, _: &[PyStr]) -> Result2<ReachRead, E> {
+        Ok((BTreeMap::new(), Some(false)))
+    }
+    fn blobs(&self, commit: &[u32]) -> Result2<Vec<PyStr>, E> {
+        self.ask("blobs", commit)?;
+        Ok(self.blobs.get(commit).cloned().unwrap_or_default())
     }
 }
 
@@ -76,6 +97,8 @@ pub fn histories(spec: &PyValue) -> BTreeMap<String, History> {
                 History {
                     fingerprint: text(&v[0]),
                     blobs,
+                    asked: Asked::new(Raise::of(v.get(2))),
+                    log: RefCell::default(),
                 },
             )
         })
@@ -168,7 +191,8 @@ pub fn answer_writes(
     op: &str,
     a: &PyValue,
 ) -> Result<PyValue, Error<PyStr>> {
-    let h = |v: &PyValue| text(v).map(|n| &hist[&name(&PyValue::Str(n))] as &dyn HistoryReader);
+    let h =
+        |v: &PyValue| text(v).map(|n| &hist[&name(&PyValue::Str(n))] as &dyn HistoryReader<PyStr>);
     Ok(match op {
         "add_witness" | "add_witness_in" => {
             let a = list(a);

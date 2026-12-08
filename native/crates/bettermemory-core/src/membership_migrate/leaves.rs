@@ -103,11 +103,20 @@ impl Decision {
 /// `_Live`: a live checkout, its path and the reader of its history
 /// (None where it has none), which the run also expands through
 /// ([`MigrationHistory`]).
-#[derive(Clone)]
-pub struct Live {
+pub struct Live<E> {
     pub checkout: PyStr,
     pub path: PyStr,
-    pub history: Option<Rc<dyn MigrationHistory>>,
+    pub history: Option<Rc<dyn MigrationHistory<E>>>,
+}
+
+impl<E> Clone for Live<E> {
+    fn clone(&self) -> Self {
+        Live {
+            checkout: self.checkout.clone(),
+            path: self.path.clone(),
+            history: self.history.clone(),
+        }
+    }
 }
 
 /// `_Probe`: what a probe found at a recorded root, and the capture it

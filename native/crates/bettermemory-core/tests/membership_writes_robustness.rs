@@ -104,6 +104,8 @@ fn add(n: usize) {
     let h = History {
         fingerprint: None,
         blobs: [(cps(&format!("{:040x}", 1)), many)].into_iter().collect(),
+
+        ..History::default()
     };
     m.add_witness(
         &cps("P1"),

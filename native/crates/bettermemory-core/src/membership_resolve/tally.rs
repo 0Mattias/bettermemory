@@ -3,7 +3,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::rc::Rc;
 
-use super::{HistoryOrder, NativeHistory, TallyHistory, TallyModel};
+use super::{HistoryOrder, TallyHistory, TallyModel};
 use crate::capture::{
     location::{Location, Sameness},
     paths::norm,
@@ -80,7 +80,7 @@ impl<M: TallyModel> TallyReads<'_, M> {
 pub fn tally<M: TallyModel>(
     model: &mut M,
     loc: &Location,
-    history: Option<&dyn HistoryReader>,
+    history: Option<&dyn HistoryReader<M::Error>>,
     tenant: Option<&[u32]>,
     exclude: &[PyStr],
 ) -> Result2<Tally, M::Error> {
@@ -101,20 +101,19 @@ pub fn tally<M: TallyModel>(
 pub fn tally_in_order<M: TallyModel>(
     model: &mut M,
     loc: &Location,
-    history: Option<&dyn HistoryReader>,
+    history: Option<&dyn HistoryReader<M::Error>>,
     tenant: Option<&[u32]>,
     exclude: &[PyStr],
     remote_order: &[PyStr],
     order: &HistoryOrder,
 ) -> Result2<Tally, M::Error> {
-    let native = history.map(NativeHistory);
     tally_with_reads(
         model,
         loc,
         tenant,
         exclude,
         &mut TallyReads {
-            history: native.as_ref().map(|h| h as &dyn TallyHistory<M::Error>),
+            history,
             remote_order,
             history_order: order,
             views: None,

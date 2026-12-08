@@ -52,47 +52,57 @@ impl Scripted {
 }
 
 impl la::AnswerHistory for Scripted {
-    fn holds_objects(&mut self, ids: &[PyStr]) -> BTreeSet<PyStr> {
-        self.log("holds_objects", Self::list(ids));
-        let have: BTreeSet<PyStr> = strs(&self.s["objects"]).into_iter().collect();
-        ids.iter().filter(|i| have.contains(*i)).cloned().collect()
+    fn holds_objects(&mut self, ids: &[PyStr]) -> Result<BTreeSet<PyStr>, la::HistoryRaised> {
+        Ok({
+            self.log("holds_objects", Self::list(ids));
+            let have: BTreeSet<PyStr> = strs(&self.s["objects"]).into_iter().collect();
+            ids.iter().filter(|i| have.contains(*i)).cloned().collect()
+        })
     }
-    fn fingerprint(&mut self, commit: &[u32]) -> Option<PyStr> {
-        self.log("fingerprint", text(commit));
-        self.s["commits"][s(commit)][0].as_str().map(cps)
+    fn fingerprint(&mut self, commit: &[u32]) -> Result<Option<PyStr>, la::HistoryRaised> {
+        Ok({
+            self.log("fingerprint", text(commit));
+            self.s["commits"][s(commit)][0].as_str().map(cps)
+        })
     }
-    fn parents(&mut self, commit: &[u32]) -> Vec<PyStr> {
-        self.log("parents", text(commit));
-        strs(&self.s["commits"][s(commit)][1])
+    fn parents(&mut self, commit: &[u32]) -> Result<Vec<PyStr>, la::HistoryRaised> {
+        Ok({
+            self.log("parents", text(commit));
+            strs(&self.s["commits"][s(commit)][1])
+        })
     }
-    fn reachable_among(&mut self, commits: &[PyStr]) -> Reach {
-        self.log("reachable_among", Self::list(commits));
-        let reach = &self.s["reach"];
-        let mut relations: Vec<(String, Vec<String>)> =
-            reach[0].as_object().map_or(Vec::new(), |m| {
-                m.iter()
-                    .map(|(k, v)| {
-                        let mut d: Vec<String> = v
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .map(|x| x.as_str().unwrap().to_owned())
-                            .collect();
-                        d.sort();
-                        (k.clone(), d)
-                    })
-                    .collect()
-            });
-        relations.sort();
-        Reach {
-            relations,
-            bounded: reach[1].as_bool().unwrap_or(false),
-            handled: 0,
-        }
+    fn reachable_among(&mut self, commits: &[PyStr]) -> Result<Reach, la::HistoryRaised> {
+        Ok({
+            self.log("reachable_among", Self::list(commits));
+            let reach = &self.s["reach"];
+            let mut relations: Vec<(String, Vec<String>)> =
+                reach[0].as_object().map_or(Vec::new(), |m| {
+                    m.iter()
+                        .map(|(k, v)| {
+                            let mut d: Vec<String> = v
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .map(|x| x.as_str().unwrap().to_owned())
+                                .collect();
+                            d.sort();
+                            (k.clone(), d)
+                        })
+                        .collect()
+                });
+            relations.sort();
+            Reach {
+                relations,
+                bounded: reach[1].as_bool().unwrap_or(false),
+                handled: 0,
+            }
+        })
     }
-    fn blobs(&mut self, commit: &[u32]) -> Vec<PyStr> {
-        self.log("blobs", text(commit));
-        strs(&self.s["blobs"][s(commit)])
+    fn blobs(&mut self, commit: &[u32]) -> Result<Vec<PyStr>, la::HistoryRaised> {
+        Ok({
+            self.log("blobs", text(commit));
+            strs(&self.s["blobs"][s(commit)])
+        })
     }
     fn independent(&mut self, of: &[PyStr]) -> Option<Vec<String>> {
         self.log("independent", Self::list(of));
@@ -155,6 +165,7 @@ fn error_name(e: la::AnswerError<String>) -> String {
         la::AnswerError::NotMapping => "AttributeError".into(),
         la::AnswerError::Py(e) => e.name().into(),
         la::AnswerError::View(c) => c,
+        la::AnswerError::History(e) => panic!("no scripted history raises: {e:?}"),
     }
 }
 

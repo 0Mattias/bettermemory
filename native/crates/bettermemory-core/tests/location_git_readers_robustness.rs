@@ -13,6 +13,7 @@ use bettermemory_core::location_git::{manifest, reachable_among, ref_tips, walk,
 use bettermemory_core::pyvalue::PyStr;
 use common::location_git::{hash, mem_tree, Entry, Hist};
 use std::cell::Cell;
+use std::convert::Infallible;
 
 struct Root;
 
@@ -115,9 +116,10 @@ fn extreme_times_do_not_overflow() {
 #[test]
 fn a_long_walk_stops_at_the_limit() {
     let h = chain(100_000);
-    let mut parents = |s: &str| h.parents(s);
-    let mut fp = |s: &str| h.fingerprint(s);
-    let out = walk(&mut parents, &mut fp, Some(&h.ids[0]), &[]);
+    let mut parents = |s: &str| Ok(h.parents(s));
+    let mut fp = |s: &str| Ok(h.fingerprint(s));
+    let out: Result<_, Infallible> = walk(&mut parents, &mut fp, Some(&h.ids[0]), &[]);
+    let Ok(out) = out;
     assert_eq!(out.len(), 512);
 }
 

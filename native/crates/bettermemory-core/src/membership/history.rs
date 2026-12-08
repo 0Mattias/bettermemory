@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+use super::sight::{Sight, SightResult};
 use super::{column, str_of, Membership, MembershipStore, Result2};
 use crate::capture::location::Location;
 use crate::membership_records::records::{
@@ -35,31 +36,9 @@ fn truthy(v: &PyValue) -> bool {
     }
 }
 
-/// The four history-object queries made by the tally. Providers that can raise
-/// return the original store/host error before the next query is made.
-pub trait TallyHistory<E> {
-    fn holds(&self, commits: &[PyStr]) -> Result2<BTreeSet<PyStr>, E>;
-    fn fingerprint(&self, commit: &[u32]) -> Result2<Option<PyStr>, E>;
-    fn parents(&self, commit: &[u32]) -> Result2<Vec<PyStr>, E>;
-    fn holds_objects(&self, ids: &[PyStr]) -> Result2<BTreeSet<PyStr>, E>;
-}
-
-/// Adapt an existing infallible native history provider.
-pub struct NativeHistory<'a>(pub &'a dyn HistoryReader);
-impl<E> TallyHistory<E> for NativeHistory<'_> {
-    fn holds(&self, commits: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
-        Ok(self.0.holds(commits))
-    }
-    fn fingerprint(&self, commit: &[u32]) -> Result2<Option<PyStr>, E> {
-        Ok(self.0.fingerprint(commit))
-    }
-    fn parents(&self, commit: &[u32]) -> Result2<Vec<PyStr>, E> {
-        Ok(self.0.parents(commit))
-    }
-    fn holds_objects(&self, ids: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
-        Ok(self.0.holds_objects(ids))
-    }
-}
+/// The history-object queries the tally makes: [`HistoryReader`] itself,
+/// so a reader's raise ends the tally before its next question.
+pub use crate::membership_records::records::HistoryReader as TallyHistory;
 
 /// Observed iteration order at an input boundary that still has the Python sets.
 /// Without it, the native set uses codepoint order. Keys only order evidence that
@@ -102,14 +81,17 @@ fn take_in_order<V>(mut map: BTreeMap<PyStr, V>, order: Vec<PyStr>) -> Vec<(PySt
 impl<S: MembershipStore> Membership<S> {
     /// `_holds(loc, commits)` (1208-1212): the commits asked once each, in
     /// sorted order.
-    pub fn holds(history: Option<&dyn HistoryReader>, commits: &[PyStr]) -> BTreeSet<PyStr> {
+    pub fn holds(
+        history: Option<&dyn HistoryReader<S::Error>>,
+        commits: &[PyStr],
+    ) -> Result2<BTreeSet<PyStr>, S::Error> {
         match history {
             Some(h) if !commits.is_empty() => {
                 let asked: BTreeSet<&PyStr> = commits.iter().collect();
                 let asked: Vec<PyStr> = asked.into_iter().cloned().collect();
                 h.holds(&asked)
             }
-            _ => BTreeSet::new(),
+            _ => Ok(BTreeSet::new()),
         }
     }
 
@@ -153,7 +135,7 @@ impl<S: MembershipStore> Membership<S> {
     pub fn held(
         &mut self,
         loc: &Location,
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
         exclude: Option<&PyStr>,
     ) -> Result2<BTreeMap<PyStr, BTreeSet<PyStr>>, S::Error> {
         self.held_excluding(loc, history, exclude.map_or(&[], std::slice::from_ref))
@@ -163,17 +145,11 @@ impl<S: MembershipStore> Membership<S> {
     pub fn held_excluding(
         &mut self,
         loc: &Location,
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
         exclude: &[PyStr],
     ) -> Result2<BTreeMap<PyStr, BTreeSet<PyStr>>, S::Error> {
-        let reader = history.map(NativeHistory);
         Ok(self
-            .held_in_order(
-                loc,
-                reader.as_ref().map(|h| h as &dyn TallyHistory<S::Error>),
-                exclude,
-                &HistoryOrder::default(),
-            )?
+            .held_in_order(loc, history, exclude, &HistoryOrder::default())?
             .into_iter()
             .collect())
     }
@@ -223,7 +199,7 @@ impl<S: MembershipStore> Membership<S> {
     pub fn rewritten(
         &mut self,
         loc: &Location,
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
         exclude: Option<&PyStr>,
     ) -> Result2<BTreeMap<PyStr, i64>, S::Error> {
         self.rewritten_excluding(loc, history, exclude.map_or(&[], std::slice::from_ref))
@@ -233,17 +209,11 @@ impl<S: MembershipStore> Membership<S> {
     pub fn rewritten_excluding(
         &mut self,
         loc: &Location,
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
         exclude: &[PyStr],
     ) -> Result2<BTreeMap<PyStr, i64>, S::Error> {
-        let reader = history.map(NativeHistory);
         Ok(self
-            .rewritten_in_order(
-                loc,
-                reader.as_ref().map(|h| h as &dyn TallyHistory<S::Error>),
-                exclude,
-                &HistoryOrder::default(),
-            )?
+            .rewritten_in_order(loc, history, exclude, &HistoryOrder::default())?
             .into_iter()
             .collect())
     }
@@ -301,21 +271,22 @@ impl<S: MembershipStore> Membership<S> {
     /// `_most_specific(loc, held)` (1264-1268).
     pub fn most_specific(
         &self,
-        history: Option<&dyn HistoryReader>,
-        git: Option<&dyn IndependentReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
+        git: Option<&dyn IndependentReader<S::Error>>,
         held: &BTreeMap<PyStr, BTreeSet<PyStr>>,
-    ) -> Result<Vec<PyStr>, NeedIndependent> {
+    ) -> SightResult<Vec<PyStr>, S::Error> {
         Ok(self.specific(history, git, held)?.best)
     }
 
     /// `_specific(loc, held)` (1269-1296): the most specific line of tied
-    /// projects. `git` is `history` where it is an `IndependentReader`.
+    /// projects. `git` is `history` where it is an `IndependentReader`. A
+    /// raise of `reachable_among` is the model's error.
     pub fn specific(
         &self,
-        history: Option<&dyn HistoryReader>,
-        git: Option<&dyn IndependentReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
+        git: Option<&dyn IndependentReader<S::Error>>,
         held: &BTreeMap<PyStr, BTreeSet<PyStr>>,
-    ) -> Result<Specific, NeedIndependent> {
+    ) -> SightResult<Specific, S::Error> {
         let shas: BTreeSet<PyStr> = held.values().flatten().cloned().collect();
         let shas: Vec<PyStr> = shas.into_iter().collect();
         let Some(history) = history else {
@@ -328,7 +299,7 @@ impl<S: MembershipStore> Membership<S> {
         };
         let lowered: BTreeSet<PyStr> = shas.iter().map(|s| lower(s)).collect();
         let lowered: Vec<PyStr> = lowered.into_iter().collect();
-        let named = self.independent(git, &lowered)?;
+        let named = self.independent(git, &lowered).map_err(Sight::Need)?;
         let (top, cut): (BTreeSet<PyStr>, bool) = match named {
             Some(named) => (
                 shas.iter()
@@ -338,7 +309,7 @@ impl<S: MembershipStore> Membership<S> {
                 false,
             ),
             None => {
-                let (reach, said) = history.reachable_among(&shas);
+                let (reach, said) = history.reachable_among(&shas)?;
                 let top = shas
                     .iter()
                     .filter(|s| reach.get(&lower(s)).is_none_or(BTreeSet::is_empty))
@@ -364,7 +335,7 @@ impl<S: MembershipStore> Membership<S> {
     /// resolution, None for the traversal, or `NeedIndependent`.
     pub fn independent(
         &self,
-        git: Option<&dyn IndependentReader>,
+        git: Option<&dyn IndependentReader<S::Error>>,
         shas: &[PyStr],
     ) -> Result<Option<BTreeSet<PyStr>>, NeedIndependent> {
         if shas.len() < 2 {

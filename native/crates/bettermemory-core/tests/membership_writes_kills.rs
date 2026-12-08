@@ -137,6 +137,8 @@ fn at_most_eight_new_blobs_the_smallest() {
     let h = History {
         fingerprint: Some(cps("fp")),
         blobs: [(cps(&hex(1)), blobs)].into_iter().collect(),
+
+        ..History::default()
     };
     m.add_witness(&cps("P1"), &cps(&hex(1)), &cps("s"), Some(&h))
         .unwrap();

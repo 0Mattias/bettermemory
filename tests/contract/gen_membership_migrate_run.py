@@ -861,7 +861,8 @@ def generate() -> dict[str, bytes]:
 # (a read held past `_PROBE_BUDGET`); ``realpath``: a path's real path,
 # the path itself where absent), `location.RepositoryHistory` by a
 # logging stub reading the case's ``histories`` (``expand``,
-# ``fingerprint``, ``blobs``, ``raise``), and the ladder
+# ``fingerprint``, ``blobs``, ``raise``; ``holds`` and ``raise_holds``
+# for the roots file's runs), and the ladder
 # (`Membership.resolve`, `_liveness_plan`, `prefetch_declared`,
 # `prefetch_liveness`) by logging stubs reading the case's ``ladder``. A
 # step records its answer or the class it raised, the machine's reads
@@ -1119,6 +1120,8 @@ class _Fakes:
 
             def holds(self, commits: Any) -> set[str]:
                 calls.append(["holds", common, list(commits)])
+                if spec.get("raise_holds"):
+                    raise RuntimeError("the history failed")
                 return {c for c in commits if c in spec.get("holds", [])}
 
         return _History()
@@ -1860,6 +1863,20 @@ def _world(
     }
 
 
+def _holds_raise() -> dict[str, Any]:
+    """A gone root whose second live checkout's history raises at
+    `holds`: the holders' reading ends there, and nothing is decided."""
+    case = _world(
+        "holds_raise",
+        [("K1", "P1", "/a", [FULL]), ("K2", "P2", "/b", [FULL])],
+        [("P1", "one", None), ("P2", "two", None)],
+        [],
+        [gone("/g", rec([FULL], [OTHER])), gone("/h", rec([], [OTHER]))],
+    )
+    case["histories"]["/b/.git"]["raise_holds"] = True
+    return case
+
+
 def roots_cases() -> list[dict[str, Any]]:
     gh = "https://github.com/acme/"
     return [
@@ -2045,6 +2062,7 @@ def roots_cases() -> list[dict[str, Any]]:
             [],
             [gone("/y/app", rec([], [OTHER]))],
         ),
+        _holds_raise(),
         _world(
             "writers",
             [],

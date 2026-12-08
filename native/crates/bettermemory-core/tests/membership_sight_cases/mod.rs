@@ -18,7 +18,7 @@ use bettermemory_core::membership::history::HistoryOrder;
 use bettermemory_core::membership::shared_heal::MembershipLog;
 use bettermemory_core::membership::sight::{Ask, Call, Sight, SightReads, SightRungs, Witnesses};
 use bettermemory_core::membership::{
-    Error, LivenessSeam, Membership, MembershipStore, Options, Query, Written,
+    Error, LivenessSeam, Membership, MembershipStore, Options, Query, Result2, Written,
 };
 use bettermemory_core::membership_records::records::{
     Checkout, HistoryReader, IndependentReader, View,
@@ -166,52 +166,62 @@ impl Reader {
     }
 }
 
-impl HistoryReader for Reader {
-    fn holds(&self, commits: &[PyStr]) -> BTreeSet<PyStr> {
-        self.note(vec![s("holds"), strs(commits)]);
-        self.some("holds", commits)
+impl<E> HistoryReader<E> for Reader {
+    fn holds(&self, commits: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        Ok({
+            self.note(vec![s("holds"), strs(commits)]);
+            self.some("holds", commits)
+        })
     }
-    fn holds_objects(&self, ids: &[PyStr]) -> BTreeSet<PyStr> {
-        self.note(vec![s("objects"), strs(ids)]);
-        self.some("objects", ids)
+    fn holds_objects(&self, ids: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        Ok({
+            self.note(vec![s("objects"), strs(ids)]);
+            self.some("objects", ids)
+        })
     }
-    fn fingerprint(&self, commit: &[u32]) -> Option<PyStr> {
-        self.note(vec![s("fingerprint"), st(commit)]);
-        match self.by("fp", commit) {
-            Some(PyValue::Str(t)) => Some(t.clone()),
-            _ => None,
-        }
+    fn fingerprint(&self, commit: &[u32]) -> Result2<Option<PyStr>, E> {
+        Ok({
+            self.note(vec![s("fingerprint"), st(commit)]);
+            match self.by("fp", commit) {
+                Some(PyValue::Str(t)) => Some(t.clone()),
+                _ => None,
+            }
+        })
     }
-    fn parents(&self, commit: &[u32]) -> Vec<PyStr> {
-        self.note(vec![s("parents"), st(commit)]);
-        texts(self.by("parents", commit))
+    fn parents(&self, commit: &[u32]) -> Result2<Vec<PyStr>, E> {
+        Ok({
+            self.note(vec![s("parents"), st(commit)]);
+            texts(self.by("parents", commit))
+        })
     }
     fn reachable_among(
         &self,
         commits: &[PyStr],
-    ) -> (BTreeMap<PyStr, BTreeSet<PyStr>>, Option<bool>) {
-        self.note(vec![s("reachable_among"), strs(commits)]);
-        let reach = commits
-            .iter()
-            .map(|c| {
-                let c = lower(c);
-                let from = texts(self.by("reach", &c)).into_iter().collect();
-                (c, from)
-            })
-            .collect();
-        let bounded = match self.spec.get("bounded") {
-            Some(PyValue::Bool(b)) => Some(*b),
-            _ => None,
-        };
-        (reach, bounded)
+    ) -> Result2<(BTreeMap<PyStr, BTreeSet<PyStr>>, Option<bool>), E> {
+        Ok({
+            self.note(vec![s("reachable_among"), strs(commits)]);
+            let reach = commits
+                .iter()
+                .map(|c| {
+                    let c = lower(c);
+                    let from = texts(self.by("reach", &c)).into_iter().collect();
+                    (c, from)
+                })
+                .collect();
+            let bounded = match self.spec.get("bounded") {
+                Some(PyValue::Bool(b)) => Some(*b),
+                _ => None,
+            };
+            (reach, bounded)
+        })
     }
-    fn blobs(&self, _: &[u32]) -> Vec<PyStr> {
+    fn blobs(&self, _: &[u32]) -> Result2<Vec<PyStr>, E> {
         panic!("no first sighting lists a commit's blobs")
     }
 }
 
-impl IndependentReader for Reader {
-    fn independent(&self, _: &[PyStr]) -> Option<BTreeSet<PyStr>> {
+impl<E> IndependentReader<E> for Reader {
+    fn independent(&self, _: &[PyStr]) -> Result2<Option<BTreeSet<PyStr>>, E> {
         panic!("the model reads git's answer from its ancestry")
     }
 }
@@ -497,11 +507,11 @@ pub fn answer_with(
         .and_then(|h| h.get("git"))
         .is_some_and(|g| *g == PyValue::Bool(true));
     let reads = SightReads {
-        history: reader.as_ref().map(|r| r as &dyn HistoryReader),
+        history: reader.as_ref().map(|r| r as &dyn HistoryReader<_>),
         git: reader
             .as_ref()
             .filter(|_| git)
-            .map(|r| r as &dyn IndependentReader),
+            .map(|r| r as &dyn IndependentReader<_>),
         remote_order: &keys,
         order: &order,
     };

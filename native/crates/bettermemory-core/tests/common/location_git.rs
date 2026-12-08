@@ -11,6 +11,7 @@ use bettermemory_core::location_git::{Reach, Walked, EDGE_LIMIT};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
+use std::convert::Infallible;
 
 /// The generator's `_LONG`.
 pub const LONG: usize = 600;
@@ -210,9 +211,11 @@ pub fn walk_of(case: &Value) -> Value {
         .iter()
         .map(|v| h.given(v))
         .collect();
-    let mut parents = |s: &str| h.parents(s);
-    let mut fp = |s: &str| h.fingerprint(s);
-    let out = bettermemory_core::location_git::walk(&mut parents, &mut fp, head.as_deref(), &tips);
+    let mut parents = |s: &str| Ok(h.parents(s));
+    let mut fp = |s: &str| Ok(h.fingerprint(s));
+    let out: Result<_, Infallible> =
+        bettermemory_core::location_git::walk(&mut parents, &mut fp, head.as_deref(), &tips);
+    let Ok(out) = out;
     shown(&walk_line(&h, &out))
 }
 
@@ -274,9 +277,11 @@ pub fn sweep_line(case: &Random) -> String {
     );
     let head = (given[0] % 2 == 1).then(|| h.ids[given[0]].clone());
     let tips: Vec<String> = h.ids.iter().take(2).cloned().collect();
-    let mut p2 = |s: &str| h.parents(s);
-    let mut fp = |s: &str| h.fingerprint(s);
-    let out = bettermemory_core::location_git::walk(&mut p2, &mut fp, head.as_deref(), &tips);
+    let mut p2 = |s: &str| Ok(h.parents(s));
+    let mut fp = |s: &str| Ok(h.fingerprint(s));
+    let out: Result<_, Infallible> =
+        bettermemory_core::location_git::walk(&mut p2, &mut fp, head.as_deref(), &tips);
+    let Ok(out) = out;
     format!("{}#{}", reach_line(&h, &reach), walk_line(&h, &out))
 }
 

@@ -126,13 +126,19 @@ pub trait SightRungs<S: MembershipLog> {
 /// What a first sighting reads past the store: `loc.history`, the same
 /// reader where it can ask git, and the iteration orders of the
 /// location's remote keys and of the history's sets.
-#[derive(Clone, Copy)]
-pub struct SightReads<'a> {
-    pub history: Option<&'a dyn HistoryReader>,
-    pub git: Option<&'a dyn IndependentReader>,
+pub struct SightReads<'a, E> {
+    pub history: Option<&'a dyn HistoryReader<E>>,
+    pub git: Option<&'a dyn IndependentReader<E>>,
     pub remote_order: &'a [PyStr],
     pub order: &'a HistoryOrder,
 }
+
+impl<E> Clone for SightReads<'_, E> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<E> Copy for SightReads<'_, E> {}
 
 /// The arguments `_first_sight` passes on to `_join`.
 struct Joining<'a> {
@@ -189,7 +195,7 @@ impl<S: MembershipLog> Membership<S> {
         enclosing: &[PyStr],
         tenant: Option<&[u32]>,
         strict: bool,
-        reads: SightReads<'_>,
+        reads: SightReads<'_, S::Error>,
     ) -> SightResult<(Resolution, bool), S::Error> {
         let t = tally_in_order(
             self,
@@ -292,9 +298,7 @@ impl<S: MembershipLog> Membership<S> {
                     .map(|(p, c)| (p.clone(), c.clone()))
                     .collect();
                 if held.len() == best.len() {
-                    let spec = self
-                        .specific(reads.history, reads.git, &held)
-                        .map_err(Sight::Need)?;
+                    let spec = self.specific(reads.history, reads.git, &held)?;
                     best = spec.best.clone();
                     if best.len() > 1 && reads.history.is_some() {
                         unsettled = Some(spec);

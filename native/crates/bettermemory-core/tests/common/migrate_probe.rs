@@ -220,50 +220,58 @@ impl StubHistory {
     }
 }
 
-impl HistoryReader for StubHistory {
+impl<E> HistoryReader<E> for StubHistory {
     /// The commits of `commits` the case's `holds` list names, the call
-    /// logged (`_gone_root`'s holders ask it).
-    fn holds(&self, commits: &[PyStr]) -> BTreeSet<PyStr> {
+    /// logged (`_gone_root`'s holders ask it); a RuntimeError where the
+    /// case's `raise_holds` says so.
+    fn holds(&self, commits: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
         let asked: Vec<String> = commits.iter().map(|c| t(c)).collect();
         self.note(json!(["holds", self.common, asked]));
+        if self.spec["raise_holds"].as_bool() == Some(true) {
+            return Err(Error::Raised(raised("RuntimeError")));
+        }
         let held = self.spec["holds"].as_array().cloned().unwrap_or_default();
-        commits
+        Ok(commits
             .iter()
             .filter(|c| held.contains(&json!(t(c))))
             .cloned()
-            .collect()
+            .collect())
     }
-    fn holds_objects(&self, _ids: &[PyStr]) -> BTreeSet<PyStr> {
+    fn holds_objects(&self, _ids: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
         panic!("the run asks no objects")
     }
-    fn fingerprint(&self, commit: &[u32]) -> Option<PyStr> {
-        self.note(json!(["fingerprint", self.common, t(commit)]));
-        self.spec["fingerprint"][t(commit)].as_str().map(cps)
+    fn fingerprint(&self, commit: &[u32]) -> Result2<Option<PyStr>, E> {
+        Ok({
+            self.note(json!(["fingerprint", self.common, t(commit)]));
+            self.spec["fingerprint"][t(commit)].as_str().map(cps)
+        })
     }
-    fn parents(&self, _commit: &[u32]) -> Vec<PyStr> {
+    fn parents(&self, _commit: &[u32]) -> Result2<Vec<PyStr>, E> {
         panic!("the run asks no parents")
     }
     fn reachable_among(
         &self,
         _commits: &[PyStr],
-    ) -> (BTreeMap<PyStr, BTreeSet<PyStr>>, Option<bool>) {
+    ) -> Result2<(BTreeMap<PyStr, BTreeSet<PyStr>>, Option<bool>), E> {
         panic!("the run asks no reach")
     }
-    fn blobs(&self, commit: &[u32]) -> Vec<PyStr> {
-        self.note(json!(["blobs", self.common, t(commit)]));
-        self.spec["blobs"][t(commit)]
-            .as_array()
-            .map(|a| a.iter().map(|b| cps(b.as_str().expect("a blob"))).collect())
-            .unwrap_or_default()
+    fn blobs(&self, commit: &[u32]) -> Result2<Vec<PyStr>, E> {
+        Ok({
+            self.note(json!(["blobs", self.common, t(commit)]));
+            self.spec["blobs"][t(commit)]
+                .as_array()
+                .map(|a| a.iter().map(|b| cps(b.as_str().expect("a blob"))).collect())
+                .unwrap_or_default()
+        })
     }
 }
 
-impl MigrationHistory for StubHistory {
-    fn expand(&self, ids: &[PyStr]) -> Result<Vec<(PyStr, PyStr)>, Raised> {
+impl<E> MigrationHistory<E> for StubHistory {
+    fn expand(&self, ids: &[PyStr]) -> Result2<Vec<(PyStr, PyStr)>, E> {
         let ids: Vec<String> = ids.iter().map(|i| t(i)).collect();
         self.note(json!(["expand", self.common, ids]));
         if self.spec["raise"].as_bool() == Some(true) {
-            return Err(raised("RuntimeError"));
+            return Err(Error::Raised(raised("RuntimeError")));
         }
         Ok(ids
             .iter()
@@ -302,7 +310,7 @@ impl Machine {
 
     /// The common directory of a history this machine made: the newest
     /// made at its address, which a history freed earlier may have held.
-    pub fn common_of(&self, h: &History) -> Value {
+    pub fn common_of<E>(&self, h: &History<E>) -> Value {
         let at = Rc::as_ptr(h) as *const ();
         self.made
             .borrow()
@@ -322,7 +330,7 @@ impl Machine {
     }
 }
 
-impl MigrationMachine for Machine {
+impl<E> MigrationMachine<E> for Machine {
     fn probe_read(&self, path: &[u32], at_root: bool) -> ProbeRead {
         self.handed.borrow_mut().push((t(path), at_root));
         let reads = Reads {
@@ -333,10 +341,10 @@ impl MigrationMachine for Machine {
         Box::new(move || read_probe(&reads, &path, at_root))
     }
 
-    fn history(&self, common_dir: &[u32]) -> Option<History> {
+    fn history(&self, common_dir: &[u32]) -> Option<History<E>> {
         let common = t(common_dir);
         self.calls.borrow_mut().push(json!(["history", common]));
-        let h: History = Rc::new(StubHistory {
+        let h: History<E> = Rc::new(StubHistory {
             common: common.clone(),
             spec: self.histories.get(&common).cloned().unwrap_or(json!({})),
             calls: Rc::clone(&self.calls),
@@ -373,7 +381,7 @@ impl MigrationLadder<MembershipBinding> for Ladder {
         &mut self,
         _model: &mut Model,
         loc: &Location,
-        history: Option<&dyn MigrationHistory>,
+        history: Option<&dyn MigrationHistory<WriteError>>,
         strict: bool,
     ) -> Result2<Resolution, WriteError> {
         self.calls
@@ -414,7 +422,7 @@ impl MigrationLadder<MembershipBinding> for Ladder {
         &mut self,
         model: &mut Model,
         loc: &Location,
-        history: Option<&dyn MigrationHistory>,
+        history: Option<&dyn MigrationHistory<WriteError>>,
     ) -> Result2<Plan, WriteError> {
         self.calls
             .borrow_mut()
@@ -441,7 +449,7 @@ impl MigrationLadder<MembershipBinding> for Ladder {
     fn prefetch(
         &mut self,
         _model: &mut Model,
-        found: &[Found],
+        found: &[Found<WriteError>],
         plan: &[(Checkout, View)],
     ) -> Result2<(), WriteError> {
         let found: Vec<Value> = found

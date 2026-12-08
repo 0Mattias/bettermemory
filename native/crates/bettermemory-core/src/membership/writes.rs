@@ -69,7 +69,7 @@ impl<S: MembershipStore> Membership<S> {
         project_id: &[u32],
         commit: &[u32],
         source: &[u32],
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
     ) -> Result2<(), S::Error> {
         self.call(|m| m.add_witness_in(project_id, commit, source, history))
     }
@@ -80,7 +80,7 @@ impl<S: MembershipStore> Membership<S> {
         project_id: &[u32],
         commit: &[u32],
         source: &[u32],
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
     ) -> Result2<(), S::Error> {
         if !full_sha(commit) {
             let shown = repr_str(&commit[..commit.len().min(72)]);
@@ -94,12 +94,15 @@ impl<S: MembershipStore> Membership<S> {
         if self.has_witness(&pid, commit)? {
             return Ok(());
         }
-        let fingerprint = history.and_then(|h| h.fingerprint(commit));
-        let blobs: BTreeSet<PyStr> = history
-            .map(|h| h.blobs(commit))
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
+        // Both are read before the put: a reader's raise writes no row.
+        let fingerprint = match history {
+            Some(h) => h.fingerprint(commit)?,
+            None => None,
+        };
+        let blobs: BTreeSet<PyStr> = match history {
+            Some(h) => h.blobs(commit)?.into_iter().collect(),
+            None => BTreeSet::new(),
+        };
         let arrival = self
             .store
             .next_membership_number("project_witnesses", "arrival")

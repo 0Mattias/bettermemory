@@ -165,7 +165,7 @@ macro_rules! fields {
 fn shapes() -> Value {
     let rec = record(None);
     let d = Decision::new(cps("p"), cps("s"), cps("P"), None, cps("r"));
-    let live = Live {
+    let live: Live<()> = Live {
         checkout: cps("K"),
         path: cps("p"),
         history: None,
@@ -285,7 +285,7 @@ fn instances(row: &Value) -> Value {
                 }
                 "_Live" => {
                     assert_eq!(common::neutral(&a[2]), PyValue::None, "no reader is built");
-                    let live = Live {
+                    let live: Live<()> = Live {
                         checkout: arg_text(&a[0]),
                         path: arg_text(&a[1]),
                         history: None,

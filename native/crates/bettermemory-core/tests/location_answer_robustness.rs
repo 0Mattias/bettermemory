@@ -20,35 +20,37 @@ use witness::cps;
 struct Echo;
 
 impl la::AnswerHistory for Echo {
-    fn holds_objects(&mut self, ids: &[PyStr]) -> BTreeSet<PyStr> {
-        ids.iter().cloned().collect()
+    fn holds_objects(&mut self, ids: &[PyStr]) -> Result<BTreeSet<PyStr>, la::HistoryRaised> {
+        Ok(ids.iter().cloned().collect())
     }
-    fn fingerprint(&mut self, c: &[u32]) -> Option<PyStr> {
-        Some(c.to_vec())
+    fn fingerprint(&mut self, c: &[u32]) -> Result<Option<PyStr>, la::HistoryRaised> {
+        Ok(Some(c.to_vec()))
     }
-    fn parents(&mut self, _: &[u32]) -> Vec<PyStr> {
-        Vec::new()
+    fn parents(&mut self, _: &[u32]) -> Result<Vec<PyStr>, la::HistoryRaised> {
+        Ok(Vec::new())
     }
-    fn reachable_among(&mut self, c: &[PyStr]) -> Reach {
-        let all: Vec<String> = c
-            .iter()
-            .map(|x| {
-                String::from_utf8_lossy(&x.iter().map(|&b| b as u8).collect::<Vec<_>>())
-                    .into_owned()
-            })
-            .collect();
-        Reach {
-            relations: all
+    fn reachable_among(&mut self, c: &[PyStr]) -> Result<Reach, la::HistoryRaised> {
+        Ok({
+            let all: Vec<String> = c
                 .iter()
-                .map(|a| (a.clone(), all.clone()))
-                .take(5)
-                .collect(),
-            bounded: true,
-            handled: 0,
-        }
+                .map(|x| {
+                    String::from_utf8_lossy(&x.iter().map(|&b| b as u8).collect::<Vec<_>>())
+                        .into_owned()
+                })
+                .collect();
+            Reach {
+                relations: all
+                    .iter()
+                    .map(|a| (a.clone(), all.clone()))
+                    .take(5)
+                    .collect(),
+                bounded: true,
+                handled: 0,
+            }
+        })
     }
-    fn blobs(&mut self, c: &[u32]) -> Vec<PyStr> {
-        vec![c.to_vec()]
+    fn blobs(&mut self, c: &[u32]) -> Result<Vec<PyStr>, la::HistoryRaised> {
+        Ok(vec![c.to_vec()])
     }
     fn independent(&mut self, of: &[PyStr]) -> Option<Vec<String>> {
         Some(of.iter().map(|_| "x".to_owned()).collect())

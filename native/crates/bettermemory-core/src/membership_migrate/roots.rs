@@ -37,9 +37,9 @@ use crate::unicode::cps;
 /// What `_gone_root` reads of the machine: the board and the machine
 /// `_live_set` probes through, and the file system, its flavour and the
 /// working directory `_remote_keys` resolves a local key with.
-pub struct Gone<'a, F: ?Sized> {
+pub struct Gone<'a, F: ?Sized, E> {
     pub board: &'a ProbeBoard,
-    pub machine: &'a dyn MigrationMachine,
+    pub machine: &'a dyn MigrationMachine<E>,
     pub fs: &'a F,
     pub flavour: Flavour,
     pub cwd: &'a [u8],
@@ -87,7 +87,7 @@ impl<S: MembershipStore> Run<S> {
     #[allow(clippy::too_many_lines)]
     pub fn gone_root<F: Fs + ?Sized>(
         &mut self,
-        at: &Gone<'_, F>,
+        at: &Gone<'_, F, S::Error>,
         root: &[u32],
         recs: &[Record],
         state: &[u32],
@@ -132,7 +132,7 @@ impl<S: MembershipStore> Run<S> {
             decide(self, d);
             return Ok(());
         }
-        let live: Vec<Live> = self
+        let live: Vec<Live<S::Error>> = self
             .live_set(at.board, at.machine)?
             .iter()
             .map(|(_, x)| x.clone())
@@ -256,7 +256,11 @@ impl<S: MembershipStore> Run<S> {
     /// `holders(commits)`: `{project: {live checkout: the commits it
     /// holds}}` over the live checkouts with a history, in their order;
     /// nothing is asked for no commits.
-    fn holders(&mut self, live: &[Live], commits: &BTreeSet<PyStr>) -> Result2<Holders, S::Error> {
+    fn holders(
+        &mut self,
+        live: &[Live<S::Error>],
+        commits: &BTreeSet<PyStr>,
+    ) -> Result2<Holders, S::Error> {
         let mut out = Holders::default();
         if commits.is_empty() {
             return Ok(out);
@@ -264,7 +268,7 @@ impl<S: MembershipStore> Run<S> {
         let asked: Vec<PyStr> = commits.iter().cloned().collect();
         for x in live {
             let Some(history) = &x.history else { continue };
-            let got = history.holds(&asked);
+            let got = history.holds(&asked)?;
             if !got.is_empty() {
                 let project = self.live_project(x)?;
                 out.get_or_insert_default(project)

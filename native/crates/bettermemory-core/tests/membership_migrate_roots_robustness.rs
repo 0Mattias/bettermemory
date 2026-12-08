@@ -26,8 +26,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use bettermemory_core::fsdata::{Flavour, StdFs};
-use bettermemory_core::membership::Error;
-use bettermemory_core::membership_lines::Raised;
+use bettermemory_core::membership::{Error, Result2};
 use bettermemory_core::membership_migrate::{
     read_probe, Gone, History, MigrationHistory, MigrationMachine, ProbeRead, Record,
 };
@@ -44,35 +43,38 @@ use serde_json::json;
 /// A history holding every commit it is asked about.
 struct All;
 
-impl HistoryReader for All {
-    fn holds(&self, commits: &[PyStr]) -> BTreeSet<PyStr> {
-        commits.iter().cloned().collect()
+impl<E> HistoryReader<E> for All {
+    fn holds(&self, commits: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        Ok(commits.iter().cloned().collect())
     }
-    fn holds_objects(&self, _ids: &[PyStr]) -> BTreeSet<PyStr> {
-        BTreeSet::new()
+    fn holds_objects(&self, _ids: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        Ok(BTreeSet::new())
     }
-    fn fingerprint(&self, _commit: &[u32]) -> Option<PyStr> {
-        None
+    fn fingerprint(&self, _commit: &[u32]) -> Result2<Option<PyStr>, E> {
+        Ok(None)
     }
-    fn parents(&self, _commit: &[u32]) -> Vec<PyStr> {
-        Vec::new()
+    fn parents(&self, _commit: &[u32]) -> Result2<Vec<PyStr>, E> {
+        Ok(Vec::new())
     }
     fn reachable_among(
         &self,
         _commits: &[PyStr],
-    ) -> (
-        std::collections::BTreeMap<PyStr, BTreeSet<PyStr>>,
-        Option<bool>,
-    ) {
-        (std::collections::BTreeMap::new(), None)
+    ) -> Result2<
+        (
+            std::collections::BTreeMap<PyStr, BTreeSet<PyStr>>,
+            Option<bool>,
+        ),
+        E,
+    > {
+        Ok((std::collections::BTreeMap::new(), None))
     }
-    fn blobs(&self, _commit: &[u32]) -> Vec<PyStr> {
-        Vec::new()
+    fn blobs(&self, _commit: &[u32]) -> Result2<Vec<PyStr>, E> {
+        Ok(Vec::new())
     }
 }
 
-impl MigrationHistory for All {
-    fn expand(&self, _ids: &[PyStr]) -> Result<Vec<(PyStr, PyStr)>, Raised> {
+impl<E> MigrationHistory<E> for All {
+    fn expand(&self, _ids: &[PyStr]) -> Result2<Vec<(PyStr, PyStr)>, E> {
         Ok(Vec::new())
     }
 }
@@ -80,7 +82,7 @@ impl MigrationHistory for All {
 /// A machine whose every path is a live repository at itself.
 struct LiveEverywhere(std::sync::Arc<Tables>);
 
-impl MigrationMachine for LiveEverywhere {
+impl<E> MigrationMachine<E> for LiveEverywhere {
     fn probe_read(&self, path: &[u32], at_root: bool) -> ProbeRead {
         let reads = Reads {
             tables: std::sync::Arc::clone(&self.0),
@@ -89,7 +91,7 @@ impl MigrationMachine for LiveEverywhere {
         let path = path.to_vec();
         Box::new(move || read_probe(&reads, &path, at_root))
     }
-    fn history(&self, _common_dir: &[u32]) -> Option<History> {
+    fn history(&self, _common_dir: &[u32]) -> Option<History<E>> {
         Some(Rc::new(All))
     }
 }

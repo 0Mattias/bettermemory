@@ -152,11 +152,11 @@ fn the_exclusion_is_of_the_canonical_project() {
     .unwrap();
     let loc = location(&spec(&[("head", PyValue::str("h"))]));
     let held =
-        r.m.held(&loc, Some(&h as &dyn HistoryReader), Some(&cps("P2")))
+        r.m.held(&loc, Some(&h as &dyn HistoryReader<_>), Some(&cps("P2")))
             .unwrap();
     assert_eq!(held.keys().cloned().collect::<Vec<_>>(), vec![cps("P1")]);
     let held =
-        r.m.held(&loc, Some(&h as &dyn HistoryReader), Some(&cps("P1")))
+        r.m.held(&loc, Some(&h as &dyn HistoryReader<_>), Some(&cps("P1")))
             .unwrap();
     assert!(held.is_empty());
 }
@@ -186,7 +186,7 @@ fn the_walk_reads_exactly_its_bound() {
     .unwrap();
     let loc = location(&spec(&[("head", PyValue::str("n0"))]));
     let got =
-        r.m.rewritten(&loc, Some(&h as &dyn HistoryReader), None)
+        r.m.rewritten(&loc, Some(&h as &dyn HistoryReader<_>), None)
             .unwrap();
     assert_eq!(got.get(&cps("P1")), Some(&512));
 }
