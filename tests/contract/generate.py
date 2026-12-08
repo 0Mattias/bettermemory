@@ -86,6 +86,7 @@ from . import (
     gen_fs_access,
     gen_fs_samestat,
     gen_gitdir,
+    gen_gitdir_pin,
     gen_identity,
     gen_trust,
     gen_fs_stat,
@@ -924,6 +925,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "fsutil_flock": gen_fsutil.generate_flock,
     "fsutil_flock_python": gen_fsutil.generate_flock_python,
     "fsutil_flock_platform": gen_fsutil.generate_flock_platform,
+    "gitdir_pin": gen_gitdir_pin.generate,
+    "gitdir_pin_write_posix": gen_gitdir_pin.generate_posix,
     "gitdir_read": gen_gitdir.generate,
     "gitdir_read_python": gen_gitdir.generate_python,
     "gitfile_identity": gen_identity.generate,
@@ -1955,6 +1958,9 @@ POSIX_ONLY = frozenset(
         "fs_realpath_strict",
         "fs_realpath_strict_python",
         "fs_samestat",
+        # Pin records written over modes, links and the C library's errors
+        # (`gen_gitdir_pin`).
+        "gitdir_pin_write_posix",
         "gitdir_read",
         "gitdir_read_python",
         "gitfile_identity",

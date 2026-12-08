@@ -146,6 +146,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `fsutil` | units 1 and 2 of `_fsutil.py`: `unlink_retrying` with `_REPLACE_ATTEMPTS` and `_REPLACE_BACKOFF_S` (the Windows retry over a `Remover` trait, the platform an argument; `winerror_is_eacces`, CPython's `winerror_to_errno` for EACCES), `bounded_stream_read` as `BufferedReader.read` reads; `flock_excl` (`lock_path`, a guard held until dropped) and its Windows branch `_flock_windows` over an `Msvcrt` trait, with `FLOCK_TIMEOUT_SECONDS` and the process-wide `_FLOCK_WARNED` | `fsutil.jsonl`, `fsutil_python.jsonl`, `fsutil_flock.jsonl`, `fsutil_flock_python.jsonl`, `fsutil_flock_platform.jsonl` |
 | `gitobjects` | unit 1 of `gitobjects.py`, the byte parsers: `_loose_header`, `_varint`, `_entry_header`, `_delta_sizes`, `_apply_delta`, `_hex_name`, `_hex_at`, `_parse_commit`, `_parse_tree`, `committed_at`, `parent_lines`, `commit_fingerprint`, `_unquote_c`, `_alternate_entries`, `_parse_index` and `_PackIndex`'s `find`, `starting`, `offset`; integers of any width (`Wide`); unit 2, `gitobjects::stream`: `_Stream.read`, `_Stream.read_to_end`, `_chain`, `_inflate_at`, `_listed_in`, `_take` over a file handle that is a trait (`Handle`: `seek`, `read`), inflating through `zlib-rs` driven as CPython's `zlib.decompressobj` drives zlib; unit 3, `gitobjects::files`: `ObjectReader`'s loaded state (`__init__`, `_load`, `_object_format`, `_object_dirs`, `_link_alternates`, `_list_new`, `_rescan`, `_open`, `_read_whole`, `object_dirs`, `complete`, `evicted`), `_is_evicted`, `_dir_key`, over `fsdata`'s `Fs` (with `seek`), an open file behind `Handle` (`FsHandle`); unit 4, `gitobjects::files::reader`: `ObjectReader`'s `has`, `has_many`, `name_length`, `resolve`, `header`, `read`, `commit`, `tree`, `fingerprint`, `_raw`, `_places`, `_object`, `_take_loose`, `_loose`, `_packed` | `gitobjects.jsonl`, `gitobjects_python.jsonl`, `gitobjects_streams.jsonl`, `gitobjects_files.jsonl`, `gitobjects_files_posix.jsonl`, `gitobjects_reader.jsonl`, `gitobjects_reader_zlib.jsonl`, `gitobjects_reader_posix.jsonl` |
 | `gitfile_rule` | the rule a `.git` entry is followed by, whole on POSIX (units 1, 2a, 2b, 3, 4 and 5): `_parse_gitfile` (both flavours of `os.path`), `_gitfile_target`, `_small_text`, `_headref_content`, `_judge_format` and `object_format` (the git on PATH as data), `path_gone`/`path_missing`, the bounded reads with the time bound as data; 2a: `gitdir`, git's reading of a git directory (`_read`, `_real`, `_real_to_last`, `_valid_headref`, `_git_common`, `_git_read`); 2b: `identity` (`_names_here`, `_names_folder`, `_same_folder`, `_is_link`, `_tree_of`, `_working_tree_of`); 3: `trust` (`tree_format`, `own_refusal`, `inside_reading`, `reads_worktree_config`, `object_format_at`, `_common_of`, `_commondir`, `_foreign_commondir`, `_registered`, `_is_git_directory`); 4: `follow` (`gitfile_refusal`, `_refusal`, `_recorded_reading`, `_spells`, `_read_recorded`, `earliest_naming`, `names_git_dir`, `_entry_names`, and `gitdir_pin`'s `recorded` with the text of a pin record); 5: `discovery` (`Entry`, `judge`, `Reading`, `reading_at`, `_entry_reading`, `discovery_reading`, `discovery_refusal`, `toplevel_agrees`) | `gitfile_leaves.jsonl`, `gitfile_leaves_posix.jsonl`, `gitdir_read.jsonl`, `gitdir_read_python.jsonl`, `gitfile_identity.jsonl`, `gitfile_identity_python.jsonl`, `gitfile_trust.jsonl`, `gitfile_trust_python.jsonl`, `gitfile_follow.jsonl`, `gitfile_follow_python.jsonl`, `gitfile_pin_text.jsonl`, `gitfile_pin_text_python.jsonl`, `gitfile_discovery.jsonl`, `gitfile_discovery_python.jsonl` |
+| `gitdir_pin` | the write side of `gitdir_pin.py`: `pins_dir` (the state directory an argument), `_name`, `put` with `_create` and `_create_in_place`, `writable` (D1: a stat that fails for a reason other than absence answers False), `PinFs` over `StdFs`, and `Store`, the live `Records` and `PinStore` that keeps each record's file by git directory | `gitdir_pin.jsonl`, `gitdir_pin_write_posix.jsonl` |
 | `handler_checks` | unit 1 of `handlers/_shared.py`, the write-payload validators: `_validate_scope_count`, `_validate_content_size`, `_validate_content_floor`, `_validate_write_payload` (with `models.validate_scope` and `capture.token_of`), and the constants `_USE_OUTCOMES`, `_WRITE_CATEGORIES`, `_AMBIENT_LONG_BODY_WORDS`, `_NOTE_MAX_LEN` | `handler_checks.jsonl` |
 | `request_caller` | unit 3 of `handlers/_shared.py`: `request_cwd`, `has_home`, `caller_anchoring` (with the `Request` it hands `location.resolve_caller`), over `RolledBack` (`store_versions.writes_rolled_back`) | `request_caller.jsonl`, `request_caller_posix.jsonl` (POSIX only) |
 | `cli::index_cmd` | `cli/index_cmd.py` whole: `add_subparser` (the `index` and `index rebuild` parsers, registered by `cli::root::build_product_parser`), `run`, `_refuse`, `_rebuild` over `IndexStore` and the owner's open; `ProductEnded::Index` | `cli_index_cmd.jsonl`, `cli_index_cmd_posix.jsonl` (POSIX only), `cli_index_cmd_python.jsonl`, and `cli_surface.json`'s `index` parsers |
@@ -18683,6 +18684,9 @@ that Unicode too.
 | `golden_gitfile_discovery`: gated, in memory and on disk (unix) | `gitfile_discovery_python.jsonl` | ii (Python); os elsewhere |
 | `gitfile_discovery_kills` (21), `gitfile_discovery_robustness` (17; 16 off unix) | none | i |
 | `gitfile_discovery_crowded_stdfs` (1, unix) | none | i |
+| `golden_gitdir_pin`: `every_row_answers_as_the_reference` | `gitdir_pin.jsonl` | i |
+| `golden_gitdir_pin_write_posix`: `every_write_answers_as_the_reference` (unix) | `gitdir_pin_write_posix.jsonl` | i; os elsewhere (`gitdir_pin_not_posix`) |
+| `gitdir_pin_kills` (22, unix), `gitdir_pin_robustness` (7; 4 off unix) | none | i |
 | `golden_settings`: `settings_catalogue_and_fixed`, `settings_coercion`, `settings_cases`, `settings_config_path` | `settings.json` | i |
 | `golden_settings`: `settings_python_cases`, `settings_pure_paths` | `settings_python.json` | ii (Python) |
 | `golden_settings`: `settings_paths` (unix) | `settings_paths.json` | i; os elsewhere (`settings_paths_not_posix`) |
@@ -38751,6 +38755,228 @@ that git dies on, or that git reads as another path:
 `golden_gitfile_leaves_posix.rs` (`gitfile_leaves_posix.jsonl`, 32 trees,
 through `MemFs` and `StdFs`, class i on unix; `gitfile_leaves_not_posix.rs`
 records the gap as os), `gitfile_leaves_robustness.rs` (9 tests).
+
+## The pin records' write side (`gitdir_pin.py`)
+
+`src/bettermemory/gitdir_pin.py` (208 lines, read at ce771254f) keeps,
+in the state directory, the folder each git directory kept apart was
+first followed from. Its read side (`recorded` 82-93, `_read` 186-208)
+is `gitfile_rule::follow` (unit 4 of the rule a `.git` entry is followed
+by); the write side is the module `gitdir_pin`, built whole in one unit.
+
+### Map, by function
+
+| Lines | Function | Needs from the machine | Status |
+|---|---|---|---|
+| 54-61 | `PINS_DIR`, `PIN_FORMAT`, `_MAX_BYTES`, `_SUFFIX` | none | built (`PINS_DIR`, `SUFFIX`; the other two are `follow`'s) |
+| 64-71 | `Pin` | none | `follow::PinPaths`; the file is kept by `Store` |
+| 74-79 | `pins_dir` | the state directory (`_daemon_client.resolve_state_dir`) | built: `pins_dir(state_dir)`, the state directory an argument |
+| 82-93 | `recorded` | stat, the record's read | built in `follow` |
+| 96-122 | `put` | stat, the directory made owner-only, `_create`, the read of a record, `atomic_write_bytes` | built |
+| 125-135 | `writable` | stat (`Path.exists`), `os.access` | built, with D1 |
+| 138-160 | `_create` | exclusive create, one write, fsync, close, hard link, unlink, six random bytes | built |
+| 163-173 | `_create_in_place` | exclusive create, one write, fsync, close | built |
+| 179-183 | `_name` | none (the stat's device and inode) | built |
+| 186-208 | `_read` | open and read | built in `follow` |
+
+### Outputs and their tiers
+
+- The record file's name (`_name`): T1. The first 32 hex digits of
+  SHA-256 of `f"{st_dev}:{st_ino}"`, then `.json`; device and inode in
+  decimal as `location::leaves::object_key` writes them (`u64`).
+- The record's bytes (`put`'s body): T1. `json.dumps({"format": 1,
+  "git_dir": ..., "tree": ...})` with its defaults (`ensure_ascii`,
+  `", "` and `": "`) and a line feed. Paths arrive as bytes and are
+  written as the `str` `os.fsdecode` makes (UTF-8, `surrogateescape`),
+  so a byte that is not UTF-8 is `\udcXX`.
+- `put`'s boolean: T3, the decision `record_working_tree` and
+  `_earlier_tree` take.
+- `writable`'s boolean: T3. Its only reader is `location_audit`'s
+  `gitfile_posture`, carried by `posture.audit`, which only `bettermemory
+  security audit` renders: command-line output outside the contract.
+  D1 below.
+
+### As built
+
+- `PinFs` (the module's trait): the checkout token's `TokenFs`
+  (`create_excl`, `write_once`, `fsync_file`, `close_created`, `link`,
+  `unlink`) plus `ensure_dir` (`ensure_owner_only_dir(root,
+  parents=True)`: `store::create::owner_only_dir`) and `atomic_write`
+  (`atomic_write_bytes(..., mode_before_rename=0o600)`:
+  `store::write::replace_retrying`, whose temporary name is the pid and a
+  counter where the reference's is random, T3; for the mode, see Known
+  findings). `StdFs` is its live
+  implementation; the tests put failures in through a wrapper.
+- `pins_dir(state_dir)` spells the folder as `pathlib` does (`//` kept as
+  a root, repeated slashes, `.` parts and a trailing slash dropped, `.`
+  for nothing), and `writable` walks the same spelling's parents, ending
+  at `/` or `.`. A relative state directory is taken from `Ctx::cwd`.
+- `create(fs, dir, name, data, token)`: the temporary file is
+  `.{name}.{token_hex}.tmp` beside the name, the six bytes the caller's
+  (`secrets.token_hex(6)`). An exclusive create that fails raises out
+  before the cleanup, so a temporary name that is taken is left alone; a
+  link that finds the name taken answers false, a link refused otherwise
+  is `create_in_place`, a ValueError at the link raises. One `os.write`,
+  its count unread, as the reference writes; an fsync error is
+  swallowed, a close error raises.
+- `put(ctx, state_dir, git_dir, tree, previous, token)`: `previous` is
+  the file of the record `recorded` found. The folder is made first,
+  then the previous record's file is overwritten without a stat of the
+  git directory; else the first record is created, and where the name is
+  taken a record there stands (false) and anything else is replaced.
+  Every OSError and ValueError answers false. A file there nested past
+  the JSON decoder's limit raises RecursionError out of `_read`, uncaught
+  in the reference: the bare `put` answers `Failure::Raised`, as 3.13
+  raises; `Store::put` (the live store) answers false there, as it does
+  for every `Failure` (`Raised` and `NotPorted` among them), and nothing
+  is written.
+- The state directory is `Option`: None where the reference's
+  `resolve_state_dir` raises, which `recorded` reads as no record, `put`
+  as false and `writable` as false.
+- `Store` is the live store: `Records` for `follow::recorded` (the record
+  file `pins_dir/_name(st)` read up to `_MAX_BYTES + 1` with a blocking
+  open, None where that fails) and `PinStore` for
+  `location::leaves::record_working_tree`. The reference's `Pin` carries
+  its file; `PinPaths` does not, so `Store::recorded` keeps the file it
+  read by the git directory's bytes, and `put` with a previous record
+  writes that file. Where `put` is given a previous record for a git
+  directory it has no file for, it names the file again from the git
+  directory's stat, the file the reference's `recorded` would have read
+  (pinned: every previous-record row of `gitdir_pin_write_posix.jsonl`
+  runs both ways but the one whose git directory is made again between
+  `recorded` and `put`), and answers false where that stat fails. Where
+  the git directory is replaced by another object between `recorded` and
+  `put`, the kept file is written, as the reference writes
+  `previous.file`.
+- A stat without a device or inode (`StatResult`'s `dev` or `ino` None,
+  which no POSIX host gives): `Store::recorded` answers `NotPorted`
+  before reading, so a capture declines before any put; `Records::record`
+  answers None and `put` false, nothing written.
+- The Windows flavour is declined (`NotPorted`) by `put`, `writable` and
+  `Store::recorded`, as `follow` declines it; `Store::put` answers false
+  there. The crate's Windows gap (ENG-124), recorded in
+  `gitdir_pin_not_posix.rs` as class os.
+
+### Stated differences
+
+**D1**. Input: `writable` where the stat of the records' folder or a
+folder above it (links followed) fails with an error other than ENOENT,
+ENOTDIR, EBADF, ELOOP, on Windows the codes 21 (ERROR_NOT_READY), 123
+(ERROR_INVALID_NAME) and 1921 (ERROR_CANT_RESOLVE_FILENAME), or a
+ValueError: EACCES where a folder on the way
+is not searchable (a folder above, or one a link on the way leads
+into), ENAMETOOLONG where the records' folder's path reaches PATH_MAX
+and its state directory's does not. Reference: under CPython 3.11, 3.12
+and 3.13 `Path.exists` raises that error out of `writable`
+(PermissionError, OSError), uncaught by `location_audit.gitfile_posture`
+and `posture.audit`, so `bettermemory security audit` ends in a
+traceback; under 3.14 `Path.exists` reads every OSError as nothing
+there, the walk goes on and the answer is the nearest folder above that
+stats: False where that folder lacks write or search permission, True
+where it takes writes (the ENAMETOOLONG tree, and the state directory
+behind a link into an unsearchable folder), though no `put` can write a
+record below it (read on this machine under 3.11.15, 3.12.13, 3.13.13
+and 3.14.10). This build: ENOENT, ENOTDIR, EBADF, ELOOP, on Windows the
+codes 21, 123 and 1921 (read by the error's raw code,
+`pathlib._abc._IGNORED_WINERRORS`), and a ValueError read as absent and
+the walk goes on, as every release reads them; any
+other stat error ends the walk with False. That departs from 3.14 as
+well as from 3.11 to 3.13: on the ENAMETOOLONG and linked trees 3.14's
+True names a folder no `put` can write a record under, where the audit's
+right finding is that a record cannot be written. Reason: `writable` is
+documented as whether a record could be written; a raise out of it ends
+the audit, and an answer taken from a folder above an error that is not
+absence claims a write that cannot happen. D1 departs from the
+reference only where the releases themselves disagree: where every
+release reads the error as absent and walks on (a looping link, a
+regular file on the way), this build answers as they do, True included
+(reference finding below). Tier: T3 (the audit's
+command-line output). Rows: `gitdir_pin.jsonl`, difference D1 (5 rows,
+over `MemFs` trees, written without asking the reference; each row's
+`reference_by_python` gives the raise under 3.11 to 3.13 and 3.14's
+answer, which `_py314_writable` models). Tests:
+`golden_gitdir_pin.rs::every_row_answers_as_the_reference`,
+`gitdir_pin_kills.rs::a_state_directory_behind_an_unsearchable_link_is_not_writable`
+and `gitdir_pin_kills.rs::a_records_folder_past_the_path_limit_is_not_writable`
+(on disk through `StdFs`), and on Windows
+`gitdir_pin_not_posix.rs::the_windows_codes_every_release_ignores_walk_on`.
+
+### Known findings
+
+- Reference finding (T3): `writable` can answer True where `put` never
+  writes. A state directory behind a link that loops (ELOOP) answers from
+  the folder holding the link, and one under a regular file (ENOTDIR)
+  from that file, which `os.access` asks for write and search like a
+  folder: True for a file of mode 0755, while `put` answers False there
+  under 3.11, 3.13 and 3.14 (read on this machine). Every release agrees,
+  so this build answers as they do (pinned by
+  `gitdir_pin_kills.rs::a_loop_or_a_file_on_the_way_reads_as_absent`);
+  the audit's posture then says a record can be written where none can.
+
+- A record replaced over a file that is not a record, or written over a
+  previous record (`atomic_write`), gets the mode the umask leaves of
+  0600, where the reference's `atomic_write_bytes(...,
+  mode_before_rename=0o600)` sets 0600 with `os.fchmod` before the
+  rename and `os.chmod` after it, whatever the umask: under umask 0277
+  the reference leaves 0600 and this build 0400. The bytes and the
+  decision are the same, and a later replace still renames over the
+  file. The gap is the shared helper's,
+  `store::open::replace_atomic_synced` (reached through
+  `store::write::replace_retrying`), which no mode is passed to; it is
+  left for a unit that sets the mode for every caller. First records
+  (`_create`, `_create_in_place`) follow the umask in both.
+
+### Fixtures
+
+`tests/contract/gen_gitdir_pin.py`.
+- `gitdir_pin.jsonl` (ungated, every platform; 20 rows, 5,557 B):
+  `_name` at the bounds (0 and 2**64-1 for each field) and a sweep of
+  6,000 pairs as one digest row (twelve devices, 500 inodes each from a
+  64-bit LCG shifted by `k % 64`); `put`'s body over paths with text
+  past ASCII, lone surrogates, a quote, a backslash, a NUL, a tab, a line
+  feed, U+2028, an astral code point and an empty `git_dir`, with the
+  file system held off (a body holding a backslash in hex: doubled by
+  the body's JSON and again by the line's, it reads to the host-fact
+  guard as a UNC prefix); the D1 rows over `MemFs` trees (EACCES above,
+  at the state directory and through a link, and ENAMETOOLONG).
+- `gitdir_pin_write_posix.jsonl` (POSIX only; 29 rows, 8,106 B): 21 puts
+  over trees laid out in a scratch folder (a first record with the state
+  folder and its parents made, a tree past ASCII, a record standing, a
+  non-record and an empty object replaced, a folder and a dangling link
+  at the name, a previous record overwritten (and again with the git
+  directory made again between `recorded` and `put`), a record padded to
+  `_MAX_BYTES + 1` bytes replaced, the git directory missing,
+  the records' folder a file, a dangling link, group-readable (tightened
+  to 0700) or read-only, a state folder that refuses the write, the link
+  refused with nothing, a non-record or a record at the name), each with
+  every file left under the scratch folder, its mode and its bytes;
+  8 `writable` cases (present, absent, a file, a dangling link, modes
+  0300, 0500 and 0555). Rows that need a mode the superuser passes are
+  made only where the process is not the superuser.
+
+### Tests
+
+`golden_gitdir_pin.rs` (every row; the D1 rows counted against the
+header), `golden_gitdir_pin_write_posix.rs` (unix; `StdFs` through
+`Store`), `gitdir_pin_kills.rs` (22, unix: the temporary file's cleanup,
+the link's outcomes, one write, the previous record's own file, the file
+kept per git directory, a stat without identity, the Windows flavour,
+the unknown state directory, `pathlib`'s spelling, a relative state
+directory, `record_working_tree` over the live store from a first
+capture to a record moved to another tree, the read bound, and D1 on
+disk behind an unsearchable link and past the path limit, and the
+errors read as absent, a looping link and a file on the way),
+`gitdir_pin_robustness.rs`
+(7; 4 off unix), `gitdir_pin_not_posix.rs` (off unix: the gap, class os,
+the Windows flavour's decline, and on Windows the codes D1 reads as
+absent).
+
+### Left for later
+
+A caller still supplies the state directory (`_daemon_client.
+resolve_state_dir`) and the six random bytes of each temporary name, and
+reads `writable` into `location_audit`'s posture text (the locaudit
+unit).
 
 ## The store connection's statement cache, by reader (ENG-407)
 

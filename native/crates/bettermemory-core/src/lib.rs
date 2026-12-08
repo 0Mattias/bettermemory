@@ -675,6 +675,9 @@
 //! - [`gitfile_rule`]: the rule a `.git` entry is followed by, whole on
 //!   POSIX: from a `gitdir:` file's bytes to the judge of an entry and the
 //!   walk git's discovery makes;
+//! - [`gitdir_pin`]: the write side of the pin records (`gitdir_pin.py`):
+//!   their folder, file name and bytes, the exclusive first record, `put`,
+//!   `writable`, and the live store `follow` and `record_working_tree` take;
 //! - [`handler_checks`]: the write-payload validators of
 //!   `handlers/_shared.py`, its first unit;
 //! - [`request_caller`]: the caller a request reads claims for and whether
@@ -733,6 +736,7 @@ pub mod git_calls;
 pub mod git_read_budget;
 pub mod git_run;
 pub mod gitconfig;
+pub mod gitdir_pin;
 pub mod gitfile_rule;
 pub mod githead;
 pub mod gitobjects;
