@@ -66,11 +66,11 @@ def _branch(case: dict[str, Any]) -> dict[str, Any]:
             list(args), run[0], stdout=bytes.fromhex(run[1]), stderr=b""
         )
 
+    # The stamps `_asked_branch` takes go into `files`, which no row
+    # reads, and `file_stamp` answers a path it cannot stat without
+    # raising, so `file_stamp` is left as it is.
     files: list[Any] = []
-    with (
-        mock.patch.object(G, "run_git", run_git),
-        mock.patch.object(LG, "file_stamp", lambda path: None),
-    ):
+    with mock.patch.object(G, "run_git", run_git):
         got: Any
         try:
             got = LG._asked_branch("/c", case["git_dir"], files)
