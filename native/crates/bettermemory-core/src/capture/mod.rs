@@ -16,6 +16,7 @@ pub mod remote;
 
 use std::borrow::Cow;
 
+use crate::gitconfig::legacy::Files;
 use crate::pyvalue::{py_int, py_str, repr, PyError, PyStr, PyValue};
 use crate::unicode;
 
@@ -151,10 +152,8 @@ pub struct Manifest {
     pub entries: Vec<(PyStr, String)>,
 }
 
-/// `location_git.Capture`. `kept_apart`, `tree_recorded` and
-/// `config_sources` are not in the token; the reference's
-/// `config_files` (stamped `gitconfig.ConfigFile`s, read from disk) is
-/// the file-reading unit's and is not carried here.
+/// `location_git.Capture`. `kept_apart`, `tree_recorded`,
+/// `config_sources` and `config_files` are not in the token.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Capture {
     pub cwd: PyStr,
@@ -188,6 +187,10 @@ pub struct Capture {
     pub kept_apart: bool,
     pub tree_recorded: bool,
     pub config_sources: Vec<PyStr>,
+    /// `config_files`: the config files the remotes were read from, each
+    /// with its stamp (`gitconfig.ConfigFile`), which
+    /// `config_unchanged` compares. Not in the token.
+    pub config_files: Files,
 }
 
 impl Capture {
@@ -225,6 +228,7 @@ impl Capture {
             kept_apart: false,
             tree_recorded: false,
             config_sources: Vec::new(),
+            config_files: Vec::new(),
         }
     }
 
@@ -530,6 +534,7 @@ fn read(raw: &PyValue) -> R<Capture> {
         kept_apart: false,
         tree_recorded: false,
         config_sources: Vec::new(),
+        config_files: Vec::new(),
     })
 }
 

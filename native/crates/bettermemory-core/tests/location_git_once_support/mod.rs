@@ -11,7 +11,7 @@ use bettermemory_core::float_repr;
 use bettermemory_core::git_calls::RunRaised;
 use bettermemory_core::git_run::{Call, Completed, Out};
 use bettermemory_core::gitconfig::tree::Branch;
-use bettermemory_core::location::capture::{walk_files, ProjectFiles, Walk};
+use bettermemory_core::location::capture::{walk_files, Declined, ProjectFiles, Walk};
 use bettermemory_core::location_git::{
     above, asked_branch, clear_above, SourcesOnce, CLEAR_ABOVE_KEY,
 };
@@ -118,11 +118,16 @@ pub struct Nothing;
 
 impl ProjectFiles for Nothing {
     type Above = Above;
-    fn above_start(&mut self, _cwd: &[u32], root: &[u32]) -> Option<PyStr> {
-        Some(root.to_vec())
+    fn above_start(&mut self, _cwd: &[u32], root: &[u32]) -> Result<Option<PyStr>, Declined> {
+        Ok(Some(root.to_vec()))
     }
-    fn find(&mut self, _: &[u32], _: Option<&[u32]>, _: Option<&Above>) -> Walk<Above> {
-        Walk {
+    fn find(
+        &mut self,
+        _: &[u32],
+        _: Option<&[u32]>,
+        _: Option<&Above>,
+    ) -> Result<Walk<Above>, Declined> {
+        Ok(Walk {
             files: vec![],
             errors: vec![],
             above: Above {
@@ -131,7 +136,7 @@ impl ProjectFiles for Nothing {
             },
             folder: None,
             root: None,
-        }
+        })
     }
 }
 

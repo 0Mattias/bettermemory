@@ -6,8 +6,8 @@ mod location_capture_world;
 mod timing;
 
 use bettermemory_core::location::capture::{
-    file_tracked, s_isdir, walk_files, AboveCache, ObjectReads, ProjectFiles, Walk, CACHE_CAP,
-    MODE_T_BITS,
+    file_tracked, s_isdir, walk_files, AboveCache, Declined, ObjectReads, ProjectFiles, Walk,
+    CACHE_CAP, MODE_T_BITS,
 };
 use location_capture_world::cps;
 
@@ -15,10 +15,15 @@ struct Many(usize);
 
 impl ProjectFiles for Many {
     type Above = usize;
-    fn above_start(&mut self, _cwd: &[u32], root: &[u32]) -> Option<Vec<u32>> {
-        Some(root.to_vec())
+    fn above_start(&mut self, _cwd: &[u32], root: &[u32]) -> Result<Option<Vec<u32>>, Declined> {
+        Ok(Some(root.to_vec()))
     }
-    fn find(&mut self, _cwd: &[u32], _root: Option<&[u32]>, _a: Option<&usize>) -> Walk<usize> {
+    fn find(
+        &mut self,
+        _cwd: &[u32],
+        _root: Option<&[u32]>,
+        _a: Option<&usize>,
+    ) -> Result<Walk<usize>, Declined> {
         let f = bettermemory_core::location::capture::ProjectFile {
             id: cps("bmp_1"),
             name: cps("n"),
@@ -26,13 +31,13 @@ impl ProjectFiles for Many {
             path: cps("/d/bettermemory.toml"),
             boundary: false,
         };
-        Walk {
+        Ok(Walk {
             files: vec![f; self.0],
             errors: vec![vec![0x10FFFF; 64]; self.0],
             above: self.0,
             folder: None,
             root: None,
-        }
+        })
     }
 }
 
@@ -100,13 +105,13 @@ fn every_mode_width_answers() {
 struct Wide;
 
 impl ObjectReads for Wide {
-    fn commit(&mut self, _c: &[u32], _s: &[u32]) -> Option<Vec<u32>> {
-        Some(cps("t"))
+    fn commit(&mut self, _c: &[u32], _s: &[u32]) -> Result<Option<Vec<u32>>, Declined> {
+        Ok(Some(cps("t")))
     }
-    fn tree(&mut self, _c: &[u32], _s: &[u32]) -> Option<Vec<(Vec<u8>, u32)>> {
+    fn tree(&mut self, _c: &[u32], _s: &[u32]) -> Result<Option<Vec<(Vec<u8>, u32)>>, Declined> {
         let mut v = vec![(b"x".to_vec(), u32::MAX); 500_000];
         v.push((b"bettermemory.toml".to_vec(), u32::MAX));
-        Some(v)
+        Ok(Some(v))
     }
 }
 

@@ -514,12 +514,13 @@
 //!   once-per-capture sources ask, git's answer for HEAD's branch, the
 //!   `_ABOVE` cache's process static and its clearer, and discovery's
 //!   `probed` binding;
-//! - [`location`]: the caller's location (`location.py`), units 1a and
-//!   1b: the capture's filesystem leaves (birth time, the object key,
-//!   eviction and fetch, the HEAD stamp, the local remote key, the
-//!   kept-apart rule, the working-tree record, the resolved git paths)
-//!   and the uncached capture (the project-file walk and its cache above
-//!   a root, the tracked-file read, the token fields);
+//! - [`location`]: the caller's location (`location.py`), units 1a,
+//!   1b and loc2steps: the capture's filesystem leaves (birth time, the
+//!   object key, eviction and fetch, the HEAD stamp, the local remote
+//!   key, the kept-apart rule, the working-tree record, the resolved git
+//!   paths), the uncached capture (the project-file walk and its cache
+//!   above a root, the tracked-file read, the token fields) and its live
+//!   steps over the ported readers (with HEAD's tag peel);
 //! - [`location_reads`]: the bounded reads of recorded paths as a timed
 //!   runtime on worker threads (the whole module);
 //! - [`location_discovery`]: the repository git finds from a directory

@@ -15,6 +15,7 @@
 use std::sync::Mutex;
 
 use crate::capture::{Capture, FileSeen, Key, Kind, Manifest, Stamp, State};
+use crate::gitconfig::legacy::Files;
 use crate::location_git::PROJECT_FILE;
 use crate::pyvalue::PyStr;
 
@@ -63,15 +64,17 @@ pub struct Walk<A> {
 pub trait ProjectFiles {
     /// `project_file.Above`.
     type Above: Clone;
-    /// `str(above_start(cwd, root))`, None where nothing lies above.
-    fn above_start(&mut self, cwd: &[u32], root: &[u32]) -> Option<PyStr>;
-    /// `find(cwd, root, above=above)`.
+    /// `str(above_start(cwd, root))`, None where nothing lies above;
+    /// Err where the reference raises (`_absolute`'s OSError).
+    fn above_start(&mut self, cwd: &[u32], root: &[u32]) -> Result<Option<PyStr>, Declined>;
+    /// `find(cwd, root, above=above)`; Err where the reference raises (a
+    /// ValueError of `_look`'s stat, `_absolute`'s OSError).
     fn find(
         &mut self,
         cwd: &[u32],
         root: Option<&[u32]>,
         above: Option<&Self::Above>,
-    ) -> Walk<Self::Above>;
+    ) -> Result<Walk<Self::Above>, Declined>;
 }
 
 /// `_fresh`: younger than [`CACHE_SECONDS`] on both clocks, never from
@@ -144,7 +147,10 @@ pub fn walk_files<P: ProjectFiles + ?Sized>(
     cwd: &[u32],
     root: Option<&[u32]>,
 ) -> Result<Walked<P::Above>, Declined> {
-    let start = root.and_then(|r| files.above_start(cwd, r));
+    let start = match root {
+        Some(r) => files.above_start(cwd, r)?,
+        None => None,
+    };
     let (now, wall) = clock();
     let mut above = None;
     if let Some(start) = &start {
@@ -154,7 +160,7 @@ pub fn walk_files<P: ProjectFiles + ?Sized>(
             }
         }
     }
-    let walk = files.find(cwd, root, above.as_ref());
+    let walk = files.find(cwd, root, above.as_ref())?;
     if let (Some(start), None) = (start, &above) {
         cache.put(start, now, wall, walk.above.clone());
     }
@@ -173,12 +179,16 @@ pub fn walk_files<P: ProjectFiles + ?Sized>(
     Ok((walk, seen, errors))
 }
 
+/// A tree's entries as (name, mode), in the reader's order.
+pub type TreeEntries = Vec<(Vec<u8>, u32)>;
+
 /// The object reads of `gitobjects.ObjectReader(common_dir)`.
 pub trait ObjectReads {
-    /// `reader.commit(sha)`'s tree, None where the objects do not say.
-    fn commit(&mut self, common_dir: &[u32], sha: &[u32]) -> Option<PyStr>;
+    /// `reader.commit(sha)`'s tree, None where the objects do not say;
+    /// Err for a fault the reader raises.
+    fn commit(&mut self, common_dir: &[u32], sha: &[u32]) -> Result<Option<PyStr>, Declined>;
     /// `reader.tree(sha)`'s entries as (name, mode), None likewise.
-    fn tree(&mut self, common_dir: &[u32], sha: &[u32]) -> Option<Vec<(Vec<u8>, u32)>>;
+    fn tree(&mut self, common_dir: &[u32], sha: &[u32]) -> Result<Option<TreeEntries>, Declined>;
 }
 
 /// The width of the C `mode_t` that `stat.S_ISDIR` converts its argument
@@ -207,10 +217,10 @@ pub fn file_tracked(
     common_dir: &[u32],
     head: &[u32],
 ) -> Result<Option<bool>, Declined> {
-    let Some(tree) = reads.commit(common_dir, head) else {
+    let Some(tree) = reads.commit(common_dir, head)? else {
         return Ok(None);
     };
-    let Some(entries) = reads.tree(common_dir, &tree) else {
+    let Some(entries) = reads.tree(common_dir, &tree)? else {
         return Ok(None);
     };
     for (name, mode) in entries {
@@ -292,6 +302,8 @@ pub struct Remotes {
     pub keys: Vec<PyStr>,
     pub aliases: Vec<PyStr>,
     pub sources: Vec<PyStr>,
+    /// The config files read, with their stamps (`RemoteKeys.files`).
+    pub files: Files,
     pub declined: Option<PyStr>,
 }
 
@@ -320,7 +332,7 @@ pub trait Steps {
     fn join(&self, a: &[u32], b: &str) -> PyStr;
     fn evicted(&mut self, st: &Self::Stat) -> bool;
     fn fetch(&mut self, path: &[u32]) -> Result<bool, Declined>;
-    fn token_path(&mut self, git_dir: &[u32]) -> PyStr;
+    fn token_path(&mut self, git_dir: &[u32]) -> Result<PyStr, Declined>;
     fn token_read(&mut self, git_dir: &[u32]) -> Result<TokenRead, Declined>;
     fn token_write(&mut self, git_dir: &[u32], bare: bool) -> Result<TokenWrite, Declined>;
     fn resolve_head(&mut self, git: &GitPaths) -> Result<(Option<PyStr>, Option<PyStr>), Declined>;
@@ -471,7 +483,7 @@ pub fn capture_uncached<S: Steps, P: ProjectFiles>(
         read.push(Some(fst.clone()));
         if steps.evicted(&fst) && !steps.fetch(&path)? {
             let mut status = cps("not_read:evicted");
-            let tpath = steps.token_path(&git.git_dir);
+            let tpath = steps.token_path(&git.git_dir)?;
             if let Some(tst) = steps.stat(&tpath)? {
                 if !steps.evicted(&tst) {
                     c.token = steps.token_read(&git.git_dir)?.1;
@@ -512,7 +524,7 @@ pub fn capture_uncached<S: Steps, P: ProjectFiles>(
     c.ticks = steps.capture_ticks(own_st.as_ref(), own_key.as_ref(), &read, &stamps)?;
     (c.head, c.branch, c.ref_tips) = (head, branch, tips);
     (c.remote_keys, c.alias_keys) = (remotes.keys, remotes.aliases);
-    c.config_sources = remotes.sources;
+    (c.config_sources, c.config_files) = (remotes.sources, remotes.files);
     (c.token, c.token_written, c.token_status) = (token, written, status);
     (c.stamps, c.files, c.file_errors) = (stamps, seen, errors);
     if keep {

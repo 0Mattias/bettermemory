@@ -48,22 +48,22 @@ struct Files;
 
 impl bettermemory_core::location::capture::ProjectFiles for Files {
     type Above = u8;
-    fn above_start(&mut self, _cwd: &[u32], root: &[u32]) -> Option<Vec<u32>> {
-        Some(root.to_vec())
+    fn above_start(&mut self, _cwd: &[u32], root: &[u32]) -> Result<Option<Vec<u32>>, Declined> {
+        Ok(Some(root.to_vec()))
     }
     fn find(
         &mut self,
         _cwd: &[u32],
         _root: Option<&[u32]>,
         _above: Option<&u8>,
-    ) -> bettermemory_core::location::capture::Walk<u8> {
-        bettermemory_core::location::capture::Walk {
+    ) -> Result<bettermemory_core::location::capture::Walk<u8>, Declined> {
+        Ok(bettermemory_core::location::capture::Walk {
             files: vec![],
             errors: vec![],
             above: 0,
             folder: None,
             root: None,
-        }
+        })
     }
 }
 
@@ -192,23 +192,23 @@ struct Scripted {
 
 impl bettermemory_core::location::capture::ProjectFiles for Scripted {
     type Above = u8;
-    fn above_start(&mut self, _cwd: &[u32], root: &[u32]) -> Option<Vec<u32>> {
-        Some(root.to_vec())
+    fn above_start(&mut self, _cwd: &[u32], root: &[u32]) -> Result<Option<Vec<u32>>, Declined> {
+        Ok(Some(root.to_vec()))
     }
     fn find(
         &mut self,
         _cwd: &[u32],
         _root: Option<&[u32]>,
         above: Option<&u8>,
-    ) -> bettermemory_core::location::capture::Walk<u8> {
+    ) -> Result<bettermemory_core::location::capture::Walk<u8>, Declined> {
         self.given.push(above.copied());
-        bettermemory_core::location::capture::Walk {
+        Ok(bettermemory_core::location::capture::Walk {
             files: vec![],
             errors: vec![],
             above: self.next,
             folder: None,
             root: None,
-        }
+        })
     }
 }
 

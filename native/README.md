@@ -129,7 +129,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `location_git` | the readers of `location_git.py` that need neither discovery nor the object reader: `_Git`, `_resolve_head` (the peel a callback), `_ref_tips`, `_manifest`, `Reach`, `reachable_among`, `walk`; unit locgitonce: `_sources_once` (`SourcesOnce`, generic over its answer; `GitSources`), `_SYMBOLIC_HEAD` and the git half of `_asked_branch` (`asked_branch`, `run_git` a closure), `_ABOVE` with `_clear_above` (`above`, `clear_above`, registered with `caches`), and discovery's `probed` binding (`probed_binding`) | `location_git_readers.jsonl`, `location_git_readers_posix.jsonl`, `location_git_once.jsonl` |
 | `location_cache` | `location.py`'s capture signature and capture cache: `_evicted`, `_stamp`, `signature`, `_masked`, `_Entry`, the cache, `forget`, `_fresh`, `capture`, `_capture_cached`, `capture_token` (unit loccache) | `location_cache.jsonl`, `location_cache_posix.jsonl` |
 | `location_witness` | the history half of `location_witness.py` (unit location_witness-1): `NeedWitnesses` with `joined`, `AnsweredHistory`, `AnsweredGit`, `answered_history`, `_independent_answers`, `independent_answer`, and the exchange keeping (`_NONCE`, `EXCHANGE_SECONDS`, `_EXCHANGES_CAP`, `_Kept`, `_EXCHANGES` as `Exchanges`, `_drop`, `ExchangeReads` with `carried`) | `location_witness.jsonl` |
-| `location` | `location.py`, unit 1: the capture's filesystem leaves: `_statx_birth`, `_birth`, `object_key`, `_evicted`, `_read_one`, `_fetch`, `_stamp`, `_local`, `_url_path` (3.13.13's `nturl2path`), `_file_url_path`, `kept_apart`, `record_working_tree`, `_real_git`; unit 1b, the uncached capture: `_fresh`, `_walk_files` (`_ABOVE`), `_file_tracked`, `_token_fields`, `_indeterminate`, `_capture_uncached` | `location_leaves.jsonl`, `location_leaves_python.jsonl`, `location_leaves_posix.jsonl`, `location_capture.jsonl`, `location_capture_platform.jsonl` |
+| `location` | `location.py`, unit 1: the capture's filesystem leaves: `_statx_birth`, `_birth`, `object_key`, `_evicted`, `_read_one`, `_fetch`, `_stamp`, `_local`, `_url_path` (3.13.13's `nturl2path`), `_file_url_path`, `kept_apart`, `record_working_tree`, `_real_git`; unit 1b, the uncached capture: `_fresh`, `_walk_files` (`_ABOVE`), `_file_tracked`, `_token_fields`, `_indeterminate`, `_capture_uncached`; unit loc2steps, the live steps (`location::steps`: every call `_capture_uncached` makes, `githead.head_commit`'s tag peel, `project_file.find` and `ObjectReader` as the capture reads them) and `Capture.config_files` | `location_leaves.jsonl`, `location_leaves_python.jsonl`, `location_leaves_posix.jsonl`, `location_capture.jsonl`, `location_capture_platform.jsonl`, `location_steps.jsonl`, `location_steps_posix.jsonl` |
 | `location_reads` | `location_reads.py` whole as a timed runtime: `READ_HANDOFF`, `READ_LANES`, `READ_SLOTS`, `_Flight`, `_Slots`, the board (`_FLIGHTS`, `_LANDED`, `_SLOTS`, `UNANSWERED`, `NOT_READ`) as a `Board` the caller holds, `_stalled`, `_board`, `_give_up`, `_fly`, `bounded_read`, `bounded_reads`, `_Lanes` | `location_reads.jsonl` |
 | `witness_questions` | `location_witness.py`'s question half: `AnsweredToken` (`__call__`, `located`), `remint_answer`, `remint_refused`, `AnsweredLiveness`, `asked_views`, `_asked_head`, `_asked_stamps` (and `location_git._key` reimplemented); the re-mint and the model's `checkouts` are closures | `witness_questions.jsonl` |
 | `location_discovery` | `location_git.py`'s repository discovery: `_DISCOVERY_ENV`, `GitDies` and `DiscoveryDies` (`Dies`), `_from_env`, `_discover` (`githead.across_filesystems()` and `githead.probed` as arguments), `_at_dotgit` | `location_discovery.jsonl` |
@@ -28234,6 +28234,7 @@ units.
 | `_file_tracked` | 499-510 | the object reader, `stat.S_ISDIR` | built (unit 1b) |
 | `_token_fields`, `_indeterminate` | 513-539 | the token's read and write, the host name | built (unit 1b) |
 | `_capture_uncached` | 542-691 | every reader above | built over `Steps` (unit 1b) |
+| the live `Steps`, `ProjectFiles`, `ObjectReads`; `head_commit`'s peel (`githead.py` 1040-1074) | 542-691 | every reader above, the host, the clocks, the token's machine | built (unit loc2steps) |
 
 ### Unit location-1a, built
 
@@ -28385,22 +28386,16 @@ signature and its cache, the resolution and the witness exchange.
   manifest's `git.root is not None` does not. A reference exception that
   rises out (`S_ISDIR`'s OverflowError, a step that declines) is
   `Declined`.
-- `capture_uncached` leaves out the reference's
-  `config_files=remotes.files` (`location.py` 677): the port's `Remotes`
-  and `Capture` carry no stamped config files, which belong to the
-  file-reading unit. `location_git.config_unchanged` reads that field to
-  decide whether a kept capture's remotes still hold, so until it is
-  carried a cached capture cannot see that a config file changed. This
-  is a stated gap, not a different answer on any fixture row.
+- `capture_uncached` sets `config_files=remotes.files` (`location.py`
+  677) since unit loc2steps: `Remotes.files` and `Capture.config_files`
+  are the gitconfig `Files`, each path with its stamp; `Capture::new`
+  and `from_token` leave it empty, as the reference's token holds none.
 
-What is left for location-2: carrying `config_files` into `Capture`,
-the live implementation of `Steps` over the
-ported readers (`location_probe::path_state`, `fsdata::realpath`,
-`leaves::object_key`, `location_discovery::discover`, `leaves`'
-`kept_apart` and `real_git`, `location_stamps`, `checkout_token`,
-`location_git`, `gitconfig::spellings::read_remotes`), `ObjectReads`
-over gitobjects, `ProjectFiles` over the project-file port, `signature`
-and the capture cache.
+What is left for location-2 after unit loc2steps: the live remotes read
+(`remotes_live`, the `Sources` conversion and `config_unchanged`, unit
+loc2remotes), the process statics, the capture cache, `record_working_tree`
+and the git runner (loc2host), and the `Capturer` and `CallerModel`
+bindings (callermodel).
 
 Fixtures (`tests/contract/gen_location_capture.py`): every call outside
 the unit is served by a scripted world in both languages (a stat is a
@@ -28415,6 +28410,162 @@ state and write status. `location_capture_platform.jsonl`
 from a repository on disk: the readers are pinned by their own units'
 fixtures. Tests: `golden_location_capture`, `location_capture_kills`,
 `location_capture_robustness`. No regular expression is used.
+
+### Unit loc2steps, built: the live steps
+
+`src/location/steps.rs` answers every call `_capture_uncached` makes
+outside itself with the ported reader the reference calls, so a capture
+over the machine stores the fields the Python product stores.
+
+Outputs and tiers: every capture field the steps fill (the keys, root,
+git and common directories, kind, head, branch, ref tips, manifest,
+stamps, ticks, files, `file_tracked`, token and `token_written`) is T1,
+stored on the checkout and view rows; the token `token_write` writes is
+T1 (`info/bettermemory`); the detail of an indeterminate capture and the
+class and text of an error a step raises are T2; `config_files` is T3
+(the capture cache's decision).
+
+- `Live` implements `Steps` with `Stat = StatResult` over a file system
+  that is a `TokenFs` (live `StdFs`). It holds the gitfile rule's `Rule`
+  (the file system, its flavour and working directory, the pin records,
+  `GIT_COMMON_DIR`, the git on PATH), `location_discovery::Env`,
+  `githead::discovery::Env`, a `location_probe::Host`, the bounded
+  reads' `Board` and budget for `_fetch`, `REPORT_BIRTH` and the
+  `Platform` for `object_key`, `location_stamps::Machine`, and as
+  arguments the token's `write::Machine` (its `sleep` is also the read's
+  pause), the clocks and the remotes read, a closure given (common,
+  git_dir, base). The live remotes read is unit loc2remotes'.
+- A path the capture holds is the reference's `str`. Each step hands
+  `os.fsencode` of it to the reader and reads bytes back as `os.fsdecode`
+  gives them. `path_state` declines (NotPorted) a cwd that does not
+  encode or that is not the decoding of its own bytes (`\udcc3\udca9`
+  for the bytes of `é`): the reference keeps such a spelling through
+  `realpath` and every path built from it, and the readers here take
+  bytes. Every later path is the decoding of bytes, so it encodes.
+- `path_state` is `location_probe::path_state` of the cwd under the
+  working directory; `view_path` is `location_early::view_path_live`;
+  `realpath` is `realpath_text` (non-strict), a relative cwd resolved
+  under the `Ctx`'s working directory. The reference's `realpath` raises
+  only where `os.getcwd()` raises for a relative cwd (an OSError) or a
+  part holds a NUL (`path_state` has answered gone first). The first is
+  the binding's obligation, written on `Live`: it reads `os.getcwd()`
+  afresh for each capture into the `Ctx`, and where that read fails for
+  a relative cwd it builds no `Live` and answers as the reference does
+  (`_path_state` through the process's own directory, then `cwd
+  unreadable: ` and the error). A `Live` kept across a `chdir`, or over a
+  directory since deleted, answers for the stale directory. A None
+  declines NotPorted. Row: `realpath raises` (gap; the test asserts the
+  reference's `cwd unreadable:` and that the steps resolve `.` under the
+  directory they are given).
+- `object_key` is `leaves::object_key` (`BirthError::NotPorted`
+  declines; a path that does not encode is None where no stat is given,
+  as the reference's caught ValueError, and declines otherwise);
+  `hostname` is `location_probe::hostname` decoded as `socket.gethostname`
+  decodes.
+- `discover` is `location_discovery::discover` with
+  `across_filesystems`, `location_git::probed_binding`, `refused` None
+  and `read_head` True: `_capture_uncached` calls `_discover(real)`,
+  whose `read_head` defaults to True, so a `.git` whose HEAD git does not
+  read is no repository (row `a HEAD git does not read`). `discovery_of`
+  maps the answer: `Dies::Discovery` is the `DiscoveryDies` clause with
+  its text, `Dies::Git` the repository-format clause, its text decoded;
+  a `Failure` declines. An OSError (`Failure::Os`) declines NotPorted:
+  `fsdata::OsError` holds the class and errno name but no filename and
+  no strerror, so `str(exc)` (`[Errno 13] Permission denied: '...'`)
+  cannot be built; carrying the filename would edit `gitfile_rule`.
+  Row: `discovery raises an OSError` (gap).
+- `kept_apart`, `real_git`, `evicted` and `fetch` are `leaves`'s;
+  `stat_each`, `init_stamps` and `capture_ticks` are `location_stamps`'
+  (a stamp's numbers as decimal text, the ticks given the key's birth as
+  its only field read); `stat` is `Fs::stat`, None for an OSError, a
+  ValueError raising `ValueError: stat: embedded null character in
+  path`; `join` is the flavour's `os.path.join`;
+  `isfile` is `os.path.isfile` (links followed, any error false).
+- `token_path`, `token_read` and `token_write` are `checkout_token`'s
+  (`policy` true, `bare` the kind's). They take `&str`, so a git
+  directory whose bytes are not UTF-8 declines NotPorted; `Steps::
+  token_path` answers `Result` for it.
+- `resolve_head` is `location_git::resolve_head` over `CtxRefs`, its
+  peel `peel` over one `ObjectReader` of the common directory, made at
+  the first peel as the reference makes it. `peel` reads up to
+  `PEEL_DEPTH` (8) objects at `_MAX_OBJECT_BYTES`: a commit answers its
+  name, a tag whose body starts with `object ` is followed to its first
+  line after `bytes.strip()` (space, tab, newline, carriage return,
+  vertical tab, form feed; not `\x1c`-`\x1f`, which `str.strip` strips)
+  where that is a full lowercase hash, anything else answers None. The
+  peel closure is infallible: the reader's first fault is kept and
+  returned after `resolve_head` as `fault_text` names it
+  (`repository_history_readers::fault_error`: the class and `str()`).
+- `ref_tips` and `manifest` are `location_git`'s; `read_remotes` and
+  `clock` are the closures given.
+- `LiveFiles` is `ProjectFiles` over `project_walk::above_start` and
+  `find` (`Above` is `project_file::Above`, the `location_git::above()`
+  cache's type), each file read by `project_file::parse_stat`, the walk
+  mapped to `Walk` (each file's directory `project_file::directory`, an
+  error by its `line`). A fault of either declines with its kind.
+- `LiveObjects` is `ObjectReads` over `ObjectReader::new` of the common
+  directory at `_MAX_OBJECT_BYTES`. `_file_tracked` makes a reader per
+  call and reads the commit and then its tree through it, so `commit`
+  opens a fresh reader (the object format, the alternates and the packs
+  read anew) and `tree` reads through it while the directory is the
+  same; one `LiveObjects` may serve any number of captures. A code point
+  of the name that is not a char (a lone surrogate) is asked as U+FFFD,
+  not hex, so the reader loads and answers None as `_raw` does. A fault
+  declines with `fault_text`.
+- Errors. Where the reference raises on an input a capture can meet,
+  the step's `Declined` is its `Class: message`: a reader's fault
+  (`fault_text`), `os.stat` of a NUL, `object_key`'s birth time, the
+  stamps' `OverflowError` and `ValueError`, the walk's `ValueError` and
+  `FileNotFoundError`, and a project file whose integer passes `int()`'s
+  digit limit (`tomllib` lets that ValueError rise; `parse_stat` keeps
+  its class only, so its message is read again from `toml::loads` over
+  the file's bytes). Where the ported reader carries a class without its
+  message (`Failure::Value`, `Failure::Raised`, a token read's or
+  write's `Fault::Raised`, a realpath's raise, an OSError of the walk)
+  the step declines `NotPorted: <class> without its message`; each
+  needs a path holding a NUL or a code point that does not encode, or
+  an `os.close` that fails, which no realpath'd capture of a working
+  file system holds. Every other decline is `NotPorted`, with a plain
+  reason where one is known.
+- Trait edits: `ProjectFiles::above_start` and `find`,
+  `ObjectReads::commit` and `tree` and `Steps::token_path` answer
+  `Result<_, Declined>`, as the reference's `project_file.find` raises
+  (`_look`'s ValueError, `_absolute`'s OSError) and `ObjectReader.commit`
+  and `tree` raise their faults out of `_capture_uncached`.
+
+The Windows flavour declines: `realpath` and discovery are not ported
+there (ENG-124), so a live capture declines whole;
+`location_steps_not_posix` records the gap (class os). No regular
+expression is used: `_FULL_HASH` is `githead::full_hash` by hand (rule 3
+of the pattern decision, a fixed class and two fixed lengths).
+
+Fixtures (`tests/contract/gen_location_steps.py`): `location_steps.jsonl`
+(not gated) pins the peel over loose objects written as zlib streams of
+stored blocks (`gen_gitobjects_reader`'s builders), the reference's
+`head_commit` run with `head_sha` and `_resolve` patched so its own loop
+reads them; the Rust test reads the same bytes in memory. Rows: a
+commit, chains of 1, 2, 7, 8 and 9 tags, the strip's bytes, an
+uppercase, short or 64-digit name, a body without an `object ` line, a
+tree, a blob, a missing object, a tag of a blob, a blob that reads as a
+tag. `location_steps_posix.jsonl` (POSIX only) pins `_capture_uncached`
+over trees on disk: the cwd gone, outside, a folder with a project file
+(and its manifest), a project file that names no project (its error
+line), a project file past the digit limit (`ValueError: Exceeds the
+limit (4300 digits) ...`, the same text under 3.11 to 3.14), a primary
+checkout on a branch, detached, a tag
+peeled, a tag whose reader raises (an alternates entry with a NUL:
+`ValueError: lstat: embedded null character in path`), a linked
+worktree, bare (with the token's policy off and on: `skipped:bare`, no
+file written), a HEAD git does not read, a git directory kept apart, a
+project file tracked in HEAD's tree and one whose reader raises, a FIFO
+named `shallow` (not shallow: `os.path.isfile` is `S_ISREG`; a tree item
+`["p", rel]`), the
+token present, absent and written, an empty repository's manifest, the
+remotes not settled, and the two gaps. Each object key is labelled by its
+first appearance, a stamp's inode and times as `i` and `t`, the ticks as
+their value. Tests: `golden_location_steps`,
+`golden_location_steps_posix`, `location_steps_not_posix`,
+`location_steps_kills`, `location_steps_robustness`.
 
 ## The readers of a repository's head, refs, tree and history (`location_git.py`)
 
@@ -42962,8 +43113,8 @@ What the reference has and this build does not, by area:
   `location::leaves`, and `_evicted`, `_stamp`, `signature` to
   `capture_token` from unit loccache, the uncached capture
   (`_walk_files`, the token slot and `_capture_uncached` in
-  `location::capture`, whose live `Steps`, `ObjectReads` and
-  `ProjectFiles` wiring is location-2's), and the client answer and its
+  `location::capture`, with its live `Steps`, `ObjectReads` and
+  `ProjectFiles` in `location::steps`, lane loc2steps), and the client answer and its
   liveness reads (`PROBE_BUDGET`, `path_liveness`, `path_liveness_many`,
   `_liveness_read`, `answer`, `Exchange`, `_history_of`) from unit
   locanswer are built, and the `AnswerHistory` impl for

@@ -222,9 +222,9 @@ impl Steps for S<'_> {
         self.0.note(&["fetch", &st(path)]);
         Ok(self.0.has("fetched", &st(path)))
     }
-    fn token_path(&mut self, gd: &[u32]) -> PyStr {
+    fn token_path(&mut self, gd: &[u32]) -> Res<PyStr> {
         self.0.note(&["token_path", &st(gd)]);
-        cps(&format!("{}/token", st(gd)))
+        Ok(cps(&format!("{}/token", st(gd))))
     }
     fn token_read(&mut self, gd: &[u32]) -> Res<TokenRead> {
         self.0.note(&["token_read", &st(gd)]);
@@ -254,6 +254,7 @@ impl Steps for S<'_> {
             keys: strs(&r["keys"]),
             aliases: strs(&r["aliases"]),
             sources: strs(&r["sources"]),
+            files: Vec::new(),
             declined: opt(&r["declined"]),
         })
     }
@@ -326,12 +327,17 @@ pub fn strs(v: &Value) -> Vec<PyStr> {
 impl ProjectFiles for P<'_> {
     type Above = String;
 
-    fn above_start(&mut self, cwd: &[u32], root: &[u32]) -> Option<PyStr> {
+    fn above_start(&mut self, cwd: &[u32], root: &[u32]) -> Res<Option<PyStr>> {
         self.0.note(&["above_start", &st(cwd), &st(root)]);
-        opt(&self.0.s("above_start"))
+        Ok(opt(&self.0.s("above_start")))
     }
 
-    fn find(&mut self, cwd: &[u32], root: Option<&[u32]>, above: Option<&String>) -> Walk<String> {
+    fn find(
+        &mut self,
+        cwd: &[u32],
+        root: Option<&[u32]>,
+        above: Option<&String>,
+    ) -> Res<Walk<String>> {
         let r = root.map_or("-".into(), st);
         self.0
             .note(&["find", &st(cwd), &r, above.map_or("-", |a| a)]);
@@ -357,7 +363,7 @@ impl ProjectFiles for P<'_> {
             let k = cps(k.as_str()?);
             made.iter().rev().find(|f| f.directory == k).cloned()
         };
-        Walk {
+        Ok(Walk {
             files: made.clone(),
             errors: strs(&w["errors"]),
             above: above
@@ -365,20 +371,22 @@ impl ProjectFiles for P<'_> {
                 .unwrap_or_else(|| format!("above:{}", st(cwd))),
             folder: pick(&w["folder"]),
             root: pick(&w["root"]),
-        }
+        })
     }
 }
 
 impl ObjectReads for R<'_> {
-    fn commit(&mut self, common: &[u32], sha: &[u32]) -> Option<PyStr> {
+    fn commit(&mut self, common: &[u32], sha: &[u32]) -> Res<Option<PyStr>> {
         self.0.note(&["commit", &st(common), &st(sha)]);
-        opt(&self.0.s("commit"))
+        Ok(opt(&self.0.s("commit")))
     }
-    fn tree(&mut self, common: &[u32], sha: &[u32]) -> Option<Vec<(Vec<u8>, u32)>> {
+    fn tree(&mut self, common: &[u32], sha: &[u32]) -> Res<Option<Vec<(Vec<u8>, u32)>>> {
         self.0.note(&["tree", &st(common), &st(sha)]);
         let t = self.0.s("tree");
-        let entries = t.as_array()?;
-        Some(
+        let Some(entries) = t.as_array() else {
+            return Ok(None);
+        };
+        Ok(Some(
             entries
                 .iter()
                 .map(|e| {
@@ -386,7 +394,7 @@ impl ObjectReads for R<'_> {
                     (name, e[1].as_u64().unwrap() as u32)
                 })
                 .collect(),
-        )
+        ))
     }
 }
 
