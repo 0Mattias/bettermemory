@@ -134,7 +134,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `location_git` | the readers of `location_git.py` that need neither discovery nor the object reader: `_Git`, `_resolve_head` (the peel a callback), `_ref_tips`, `_manifest`, `Reach`, `reachable_among`, `walk`; unit locgitonce: `_sources_once` (`SourcesOnce`, generic over its answer; `GitSources`), `_SYMBOLIC_HEAD` and the git half of `_asked_branch` (`asked_branch`, `run_git` a closure), `_ABOVE` with `_clear_above` (`above`, `clear_above`, registered with `caches`), and discovery's `probed` binding (`probed_binding`) | `location_git_readers.jsonl`, `location_git_readers_posix.jsonl`, `location_git_once.jsonl` |
 | `location_cache` | `location.py`'s capture signature and capture cache: `_evicted`, `_stamp`, `signature`, `_masked`, `_Entry`, the cache, `forget`, `_fresh`, `capture`, `_capture_cached`, `capture_token` (unit loccache) | `location_cache.jsonl`, `location_cache_posix.jsonl` |
 | `location_witness` | the history half of `location_witness.py` (unit location_witness-1): `NeedWitnesses` with `joined`, `AnsweredHistory`, `AnsweredGit`, `answered_history`, `_independent_answers`, `independent_answer`, and the exchange keeping (`_NONCE`, `EXCHANGE_SECONDS`, `_EXCHANGES_CAP`, `_Kept`, `_EXCHANGES` as `Exchanges`, `_drop`, `ExchangeReads` with `carried`) | `location_witness.jsonl` |
-| `location` | `location.py`, unit 1: the capture's filesystem leaves: `_statx_birth`, `_birth`, `object_key`, `_evicted`, `_read_one`, `_fetch`, `_stamp`, `_local`, `_url_path` (3.13.13's `nturl2path`), `_file_url_path`, `kept_apart`, `record_working_tree`, `_real_git`; unit 1b, the uncached capture: `_fresh`, `_walk_files` (`_ABOVE`), `_file_tracked`, `_token_fields`, `_indeterminate`, `_capture_uncached`; unit loc2steps, the live steps (`location::steps`: every call `_capture_uncached` makes, `githead.head_commit`'s tag peel, `project_file.find` and `ObjectReader` as the capture reads them) and `Capture.config_files` | `location_leaves.jsonl`, `location_leaves_python.jsonl`, `location_leaves_posix.jsonl`, `location_capture.jsonl`, `location_capture_platform.jsonl`, `location_steps.jsonl`, `location_steps_posix.jsonl` |
+| `location` | `location.py`, unit 1: the capture's filesystem leaves: `_statx_birth`, `_birth`, `object_key`, `_evicted`, `_read_one`, `_fetch`, `_stamp`, `_local`, `_url_path` (3.13.13's `nturl2path`), `_file_url_path`, `kept_apart`, `record_working_tree`, `_real_git`; unit 1b, the uncached capture: `_fresh`, `_walk_files` (`_ABOVE`), `_file_tracked`, `_token_fields`, `_indeterminate`, `_capture_uncached`; unit loc2steps, the live steps (`location::steps`: every call `_capture_uncached` makes, `githead.head_commit`'s tag peel, `project_file.find` and `ObjectReader` as the capture reads them) and `Capture.config_files`; unit loc2remotes, the live remotes read (`remotes_live`): `_rewrites` with its lazy `_sources_once` and `_asked_branch` asks, `read_remotes` with `remote_key(u, base)`, `config_unchanged` with its `stamp=False` ask, the `gitsystem.Sources` conversion | `location_leaves.jsonl`, `location_leaves_python.jsonl`, `location_leaves_posix.jsonl`, `location_capture.jsonl`, `location_capture_platform.jsonl`, `location_steps.jsonl`, `location_steps_posix.jsonl`, `location_remotes_live.jsonl`, `location_remotes_live_posix.jsonl` |
 | `location_reads` | `location_reads.py` whole as a timed runtime: `READ_HANDOFF`, `READ_LANES`, `READ_SLOTS`, `_Flight`, `_Slots`, the board (`_FLIGHTS`, `_LANDED`, `_SLOTS`, `UNANSWERED`, `NOT_READ`) as a `Board` the caller holds, `_stalled`, `_board`, `_give_up`, `_fly`, `bounded_read`, `bounded_reads`, `_Lanes` | `location_reads.jsonl` |
 | `witness_questions` | `location_witness.py`'s question half: `AnsweredToken` (`__call__`, `located`), `remint_answer`, `remint_refused`, `AnsweredLiveness`, `asked_views`, `_asked_head`, `_asked_stamps` (and `location_git._key` reimplemented); the re-mint and the model's `checkouts` are closures | `witness_questions.jsonl` |
 | `location_discovery` | `location_git.py`'s repository discovery: `_DISCOVERY_ENV`, `GitDies` and `DiscoveryDies` (`Dies`), `_from_env`, `_discover` (`githead.across_filesystems()` and `githead.probed` as arguments), `_at_dotgit` | `location_discovery.jsonl` |
@@ -29085,12 +29085,9 @@ The `Fs` trait has every operation unit A needs (`stat`, `lstat`,
 - `_inside` is POSIX only (`posixpath.normpath`). Under the Windows
   flavour it answers None.
 - Still not ported in `location_git.py` 259-1001:
-  - The conversion of `gitsystem::record::Sources` (what
-    `_sources_once` holds, built in unit locgitonce) into this unit's
-    `Sources` input (`fsencode` of each path, a version part above
-    `u32`): unit loc2steps.
   - `_inside` under Windows.
-  Everything else in the range is ported across units A, B and C.
+  Everything else in the range is ported across units A, B and C, and
+  the live binding is unit loc2remotes below.
 - Golden: `location_stamped.jsonl`, POSIX only, 63 sequences in 79,064
   bytes (`golden_location_stamped.rs`, `cfg(unix)`).
   - Each case is a tree, then steps: stamps (with and without `reuse`),
@@ -29164,6 +29161,154 @@ The `Fs` trait has every operation unit A needs (`stat`, `lstat`,
   The asked ones are among the 21: a hit that skips the stamp, the key
   without the git directory, `reuse` ignored, an included file not
   compared, the stamps' order, and `_inside` without its separator.
+### Unit loc2remotes, built: the live read (`location::remotes_live`)
+
+`location::remotes_live` binds units A to C to the two asks the
+reference makes of the machine: `gitsystem.sources()` through a fresh
+`_sources_once` per `_rewrites` call, and `git symbolic-ref -q HEAD`
+through `_asked_branch`. It holds `remotes_sources`, `release`, `facts`,
+`remotes_live` and `config_unchanged_live`.
+
+- Outputs and tiers:
+  - the remote keys, the alias keys and `config_sources`
+    (`location::capture::Remotes`): T1, stored on checkout and view rows;
+  - the conversion of `gitsystem::record::Sources`: T1 by consequence
+    (which config files are read);
+  - the declined text: T2, a resolution line;
+  - the consulted flag, the stamped files and `config_unchanged_live`:
+    T3 (no stored value; a cache decision).
+- The lazy ask. `gitconfig::tree::Consulted` is a flag every clone of a
+  `Context` shares (`Arc<AtomicBool>`). It is marked where the reference
+  calls `sources()`: a `%(prefix)/` include path or `gitdir:` pattern
+  under a context (`_interpolate`), a `hasconfig:` condition under a
+  context, `_machine_configs` past GIT_CONFIG_NOSYSTEM
+  (`remotes::system_consults`), and `_spellings`' reads of `version` (a
+  URL or prefix holding blank space), `resets` (an empty URL) and
+  `legacy` (a legacy remote pending). `gather_consulting` and
+  `rewrites_consulting` take it; `gather` and `rewrites` pass a fresh one
+  and answer as before. The flag changes no answer (a kills test runs
+  both over seven configs).
+- `remotes_live` runs `rewrites_consulting` with `Sources::default()` and
+  no branch. Every read before the first `sources()` call is the same
+  with any answer, and every read before the branch is asked is the same
+  with any branch. So:
+  - marked and the sources not asked yet: ask them (`SourcesOnce`), even
+    where the run stopped at `NotPortedWhy::AskedBranch`, since the mark
+    came before that stop;
+  - stopped at `AskedBranch` with no mark: ask the branch;
+  - otherwise the run's answer stands.
+  Each ask is made at most once; the reads run three times at most. A
+  raise of either passes out as the reference's exception, by its class
+  (`Declined("PermissionError")`, `Declined("ReadDeadline")`). A
+  repository with no remote under no `%(prefix)/` or `hasconfig:` asks
+  nothing, so a raising ask still answers there, as in the reference.
+- The branch. A raise of `RunRaised::Other` (a ValueError) declines as not
+  ported: `_head_branch` catches a ValueError where its ask sits in its
+  `try` (HEAD not read, a chain past git's depth) and asks again, its
+  lists stamped twice, but not where the ask is its `except` clause's
+  (HEAD that does not parse, a ref that does not resolve); the native
+  reads do not say which.
+- The key. `read_remotes`' key is `capture::remote::remote_key` for a
+  hosted URL and `location::leaves::local_key` from `base` for a local
+  one. The first `Unresolved` is kept in a `RefCell`, later keys are not
+  computed, and it is the answer once `read_remotes` returns:
+  `Raised(ValueError)` as `Declined("ValueError")` (a NUL or a text that
+  does not encode in the joined path; the reference raises ValueError or
+  its subclass UnicodeEncodeError, pinned by kind), `NotPorted` declines.
+  Under the Windows flavour every repository with a local remote
+  declines (`realpath` is not ported there, ENG-124).
+- `remotes_sources`: `own`, `system` and `prefix` through `os.fsencode`;
+  `hasconfig`, `legacy`, `resets` as they are; each `version` part as
+  `u32`, saturated at `u32::MAX`. A path declines where its bytes do not
+  decode back to it (a surrogate outside U+DC80..U+DCFF, or escapes that
+  decode as UTF-8; under the Windows flavour any surrogate): the reference
+  keeps such a `str` in `config_sources` and in its texts, which bytes
+  cannot spell. A record `gitsystem` wrote holds only decoded texts, so
+  only an edited record reaches it. The decline is whole, also where the
+  reference would not read the field.
+- Saturation. Every reader of `remotes::Sources.version` and
+  `GitFacts.release` compares the first two parts with a release below
+  `u32::MAX`: `_spellings`' `< (2, 45)` and `gitsystem.is_at_least` of
+  (2, 42), (2, 44), (2, 45), (2, 48) and (2, 54). A saturated part
+  compares with each as the unbounded int does; the rows hold parts of
+  2^32 - 1, 2^32, 2^40 and 2^64.
+- The format's facts are asked, not given. `_repository_paths` judges the
+  repository's format first (`gitfile_rule.reads_worktree_config`), once,
+  and there `_git_is_at_least` and `_reads_compat` call
+  `gitsystem.sources()` themselves, not through `_sources_once`: once per
+  newer extension under format 1 (`refStorage`, `relativeWorktrees`,
+  `submodulePathConfig`), once for a `compatObjectFormat`, once for
+  `worktreeConfig` below format -1, each call its own. `remotes_live`
+  makes those calls through its one `sources` closure, with
+  `gitconfig::remotes::repository_paths_asking` (over
+  `gitfile_rule::format::judge_format_asking`), before the reads and
+  before `SourcesOnce`, and passes the paths to `rewrites_consulting`; a
+  raise passes out by its class. So a binding hands `gitsystem.sources`
+  over once and fills no `GitFacts`: a repository whose format asks
+  nothing (a plain remote under GIT_CONFIG_NOSYSTEM) asks nothing and a
+  raising ask still answers, and one whose format asks raises with the
+  ask's raise, or reads `config.worktree` with its answer, as the
+  reference does. Where a remote also needs the system configs the
+  sources are asked twice in one read, the format's ask first.
+  `facts` turns one answer into `GitFacts` (`release` of its version,
+  `compat_differ`). `Given` holds no `GitFacts`; `gather` and `rewrites`
+  still take `Inputs.git` and judge the format from it.
+- `config_unchanged_live` asks `gitsystem.sources(stamp=False)` only
+  where `config_sources` is not empty and GIT_CONFIG_NOSYSTEM is not
+  true, then runs `stamped::config_unchanged`. A raise passes out. It
+  takes the slices, not a `Capture`.
+- Effects are arguments: the file system (`Fs`, `RefFs`), the two asks
+  (closures), the environment, home and working directory (`Given`).
+- Golden: `location_remotes_live.jsonl` (ungated, 20 rows): the
+  conversion over `gitsystem.Sources` values, each with what
+  `_system_configs` (with and without GIT_CONFIG_SYSTEM), `_interpolate`
+  of a `%(prefix)/` path, `_spellings`' version test and
+  `gitsystem.is_at_least` make of it; four rows decline. Texts holding a
+  surrogate are code points. `location_remotes_live_posix.jsonl` (POSIX
+  only, 53 cases): `read_remotes` with `remote_key(u, base)` over scratch
+  repositories with `gitsystem.sources` and `run_git` patched and counted
+  (`ns`, `nb`; `_git_is_at_least` is not patched, so the format's asks
+  are counted with the rest): a remote under GIT_CONFIG_NOSYSTEM with a raising ask; the
+  system file read, answering and raising; no remote with a raising ask;
+  an `onbranch:` include HEAD does not settle, answering, naming another
+  ref and raising, and one HEAD settles; a `%(prefix)/` include setting
+  the remote, answering, raising and with no prefix; a `gitdir:` pattern
+  under `%(prefix)/`; `hasconfig:` with and without a remote, raising, and
+  for a git that does not take it or has not said; both asks in each
+  order with both raising, and both answering; `resets`, `version` (a
+  part past 2^32 too) and `legacy` reads, answering, raising or unknown;
+  local remotes keyed, and raising from a NUL or a lone surrogate in the
+  base; a `url.<base>.insteadOf` value holding a tab (the version asked);
+  GIT_CONFIG_NOSYSTEM set to `0` with a raising ask (it raises); an
+  include path `%(prefix)x` with no slash and a raising ask (no ask, a
+  relative name); `worktreeConfig` below format -1 with and without a
+  remote raising, answering (`config.worktree` read), answering with the
+  system file read (two asks), naming 2.41 and naming no version;
+  `refStorage` under format 1 raising, answering, with the system file
+  read, and naming 2.43; and `config_unchanged` with no machine file named and a raising
+  ask (it answers), the files named, others, a raise, and
+  GIT_CONFIG_NOSYSTEM. Rust: `golden_location_remotes_live.rs`,
+  `golden_location_remotes_live_posix.rs` (`cfg(unix)`, `MemFs`),
+  `location_remotes_live_not_posix.rs` (the gap, class os).
+- Kills (`location_remotes_live_kills.rs`): no ask under
+  GIT_CONFIG_NOSYSTEM; one ask with the system file read; none with no
+  remote; the ask met first made first, both orders; both answering
+  once each; a local key's raise; saturation, not wrapping; paths that
+  do not spell themselves; `config_unchanged_live`'s asks; the flag's
+  marks and that it changes no answer; the format's ask made where the
+  reference makes it and never early (worktreeConfig below -1 raising
+  with and without a remote, a plain remote under GIT_CONFIG_NOSYSTEM
+  answering past a raising ask); the format's ask its own and before
+  `_sources_once` (two asks, the second raising, the first's version
+  deciding `config.worktree`); `compatObjectFormat` asking
+  `compat_differ`; and a NUL in the home that `realpath` meets inside the
+  reads (`NotPortedWhy::Raised`) declining as `ValueError`.
+- Robustness (`location_remotes_live_robustness.rs`, 512 KiB thread):
+  10,000 remotes behind an `onbranch:` and a `%(prefix)/` include, each
+  ask made once; growth from 500 to 5,000 remotes within ten times; a
+  version of 1,000 digits, 10,000 system files and every kind of
+  surrogate.
+
 ## The capture's filesystem leaves (`location.py`)
 
 `location.py` is about 1,900 lines; its pure vocabulary is ported in
@@ -44340,9 +44485,9 @@ What the reference has and this build does not, by area:
   locglue, whose binding into `Hands` with the live model and pin
   store is callermodel's). Of `location_git.py`, the binding of
   `probed`, `_sources_once`, `_SYMBOLIC_HEAD`, `_ABOVE` and
-  `_clear_above` are built (unit locglue); the conversion of
-  `gitsystem::record::Sources` into the remotes' `Sources` input is
-  loc2steps'.
+  `_clear_above` are built (unit locglue), and the live remotes read with
+  the conversion of `gitsystem::record::Sources` into the remotes'
+  `Sources` input in `location::remotes_live` (lane loc2remotes).
 - Of the caller's resolution, the wiring of the request's admission
   handle (`admission_handle::AdmissionHandle`) into the request through
   `checked` (`identity` and its wire path `identity::wire` resolve the

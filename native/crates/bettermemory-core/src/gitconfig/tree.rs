@@ -26,6 +26,8 @@
 //! identity ([`crate::fsdata::FileId`]).
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use super::file::{config_bytes, ConfigBytes, Dies};
 use super::legacy::{file_stamp, NotPorted, Stamp};
@@ -77,6 +79,27 @@ pub enum Branch {
     Unasked,
 }
 
+/// Whether a read called the reference's `sources()` (`_sources_once`
+/// in `location_git._rewrites`): a `%(prefix)/` path or a `hasconfig:`
+/// condition met under a context, `_machine_configs` past
+/// GIT_CONFIG_NOSYSTEM, or `_spellings`' `legacy`, `resets` or `version`.
+/// Every clone shares one flag, as every context made from one shares its
+/// `_Once`. It changes no answer.
+#[derive(Clone, Debug, Default)]
+pub struct Consulted(Arc<AtomicBool>);
+
+impl Consulted {
+    /// The reference calls `sources()` here.
+    pub fn mark(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    /// Whether any read so far called it.
+    pub fn get(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
 /// `IncludeContext` (lines 126-178).
 #[derive(Clone, Debug, Default)]
 pub struct Context {
@@ -93,6 +116,9 @@ pub struct Context {
     pub remote_urls: Option<Vec<Vec<u8>>>,
     /// `IncludeContext.collecting`: the read that collects them.
     pub collecting: bool,
+    /// Set where `prefix` or `hasconfig` is read, as the reference calls
+    /// them.
+    pub consulted: Consulted,
 }
 
 impl Context {
@@ -497,11 +523,21 @@ impl<F: Fs> Reading<'_, F> {
     }
 
     fn target(&self, value: &[u8], including: &[u8]) -> Result<Vec<u8>, Stop> {
+        self.consults_prefix(value);
         let prefix = self.ask.context.as_ref().and_then(|c| c.prefix.as_deref());
         include_target(self.machine, value, including, prefix).map_err(|e| match e {
             Unexpanded::Dies(why) => Stop::Dies(why),
             Unexpanded::Overflow => Stop::Overflow(value.to_vec()),
         })
+    }
+
+    /// `_interpolate` calls the context's `prefix` on a `%(prefix)/` path.
+    fn consults_prefix(&self, path: &[u8]) {
+        if let Some(context) = &self.ask.context {
+            if path.starts_with(paths::RUNTIME_PREFIX) {
+                context.consulted.mark();
+            }
+        }
     }
 
     /// `_condition` (1081-1110).
@@ -519,6 +555,7 @@ impl<F: Fs> Reading<'_, F> {
         }
         if let Some(pattern) = sub.strip_prefix(REMOTE_URL) {
             if let Some(context) = &self.ask.context {
+                context.consulted.mark();
                 if context.hasconfig != Some(true) {
                     return Ok(context.hasconfig);
                 }
@@ -610,6 +647,7 @@ impl<F: Fs> Reading<'_, F> {
                 machine = &resolved_machine;
             }
         }
+        self.consults_prefix(pattern);
         let expanded = match paths::interpolate(machine, pattern, prefix) {
             Err(_) => return Ok(None),
             Ok(found) => found,

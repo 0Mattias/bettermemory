@@ -6,7 +6,10 @@
 //! The git on PATH is data ([`GitFacts`]): the release it names
 //! (`_git_is_at_least`) and whether it reads a compatibility object
 //! format (`_reads_compat`), both asked only where the config makes the
-//! reference ask them.
+//! reference ask them; [`judge_format_asking`] takes them as an ask made
+//! at each of those calls.
+
+use std::convert::Infallible;
 
 use crate::gitconfig::{git_bool, git_entries, git_int, Entry, FORMAT_LIMIT};
 
@@ -131,6 +134,24 @@ fn take(name: &[u8], value: Option<&[u8]>, format: &mut Format) -> bool {
 /// whose entries are `entries`, gives a git directory, the last of each
 /// name standing; or why git dies reading it, as the reference words it.
 pub fn judge_format(path: &[u8], entries: &[Entry], git: &GitFacts) -> Result<Format, Vec<u8>> {
+    let mut ask = || Ok::<GitFacts, Infallible>(*git);
+    match judge_format_asking(path, entries, &mut ask) {
+        Ok(judged) => judged,
+        Err(never) => match never {},
+    }
+}
+
+/// [`judge_format`] with the git on PATH asked where the reference asks
+/// it: `ask` is called once at each call of `_git_is_at_least` (one per
+/// newer extension, in the config's order, until one is refused) and of
+/// `_reads_compat`, each its own ask (`gitsystem.sources()` is asked anew
+/// by each), and a raise of it passes out (`Err`) as the reference's
+/// raise passes out of `_judge_format`.
+pub fn judge_format_asking<E>(
+    path: &[u8],
+    entries: &[Entry],
+    ask: &mut dyn FnMut() -> Result<GitFacts, E>,
+) -> Result<Result<Format, Vec<u8>>, E> {
     let mut format = Format {
         version: -1,
         worktree_config: false,
@@ -146,19 +167,19 @@ pub fn judge_format(path: &[u8], entries: &[Entry], git: &GitFacts) -> Result<Fo
         let value = entry.value.as_deref();
         if name == VERSION {
             let Some(number) = git_int(value) else {
-                return Err(dies(path, &name));
+                return Ok(Err(dies(path, &name)));
             };
             format.version = number;
         } else if let Some(ext) = name.strip_prefix(EXTENSIONS) {
             let rule = extension_rule(ext);
             if let Some((rule, _)) = rule {
                 if !extension_reads(rule, value) {
-                    return Err(dies(path, &name));
+                    return Ok(Err(dies(path, &name)));
                 }
             }
             if name == COMPAT_FORMAT {
                 if compat.is_some() {
-                    return Err(dies(path, &name));
+                    return Ok(Err(dies(path, &name)));
                 }
                 compat = Some(value.map_or(Vec::new(), |v| cut(v).to_vec()));
             }
@@ -181,40 +202,45 @@ pub fn judge_format(path: &[u8], entries: &[Entry], git: &GitFacts) -> Result<Fo
                 }
             }
         } else if !take(&name, value, &mut format) {
-            return Err(dies(path, &name));
+            return Ok(Err(dies(path, &name)));
         }
     }
     let version = format.version;
     if version == 0 && v1_only {
-        return Err(worded(&[
+        return Ok(Err(worded(&[
             path,
             b" sets an extension of format 1 in a repository of format 0",
-        ]));
+        ])));
     }
     if version >= 1 && unknown {
-        return Err(worded(&[
+        return Ok(Err(worded(&[
             path,
             b" sets a repository extension git does not know",
-        ]));
+        ])));
     }
     if version >= 1 {
         for ext in newer {
             let Some(release) = since(ext) else { continue };
-            match git.is_at_least(release) {
+            match ask()?.is_at_least(release) {
                 None => {
-                    return Err(worded(&[
+                    return Ok(Err(worded(&[
                         path,
                         b" sets extensions.",
                         ext,
                         b", and this git has not named its version",
-                    ]))
+                    ])))
                 }
                 Some(false) => {
                     let text = format!(
                         ", which git before {}.{} does not know",
                         release.0, release.1
                     );
-                    return Err(worded(&[path, b" sets extensions.", ext, text.as_bytes()]));
+                    return Ok(Err(worded(&[
+                        path,
+                        b" sets extensions.",
+                        ext,
+                        text.as_bytes(),
+                    ])));
                 }
                 Some(true) => {}
             }
@@ -223,30 +249,30 @@ pub fn judge_format(path: &[u8], entries: &[Entry], git: &GitFacts) -> Result<Fo
     if let Some(compat) = compat {
         if version != -1 && version <= 1 {
             if compat == format.object_format {
-                return Err(worded(&[
+                return Ok(Err(worded(&[
                     path,
                     b" sets a compatibility object format the same as its object format, \
                       which no git from 2.45 reads",
-                ]));
+                ])));
             }
-            match git.reads_compat {
+            match ask()?.reads_compat {
                 None => {
-                    return Err(worded(&[
+                    return Ok(Err(worded(&[
                         path,
                         b" sets a compatibility object format git has not said it reads",
-                    ]))
+                    ])))
                 }
                 Some(false) => {
-                    return Err(worded(&[
+                    return Ok(Err(worded(&[
                         path,
                         b" sets a compatibility object format this git dies on under format 1",
-                    ]))
+                    ])))
                 }
                 Some(true) => {}
             }
         }
     }
-    Ok(format)
+    Ok(Ok(format))
 }
 
 /// `object_format(data)`: the object format git 2.54 reads a repository

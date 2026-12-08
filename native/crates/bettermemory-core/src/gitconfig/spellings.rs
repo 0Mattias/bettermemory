@@ -14,8 +14,8 @@
 //! `pushurl` are not read, as the reference reads neither.
 
 use super::legacy::{default_branch, legacy_remote, Against, Files, Halt, Legacy};
-use super::remotes::{gather, Inputs, NotPortedWhy, Outcome};
-use super::tree::ConfigValues;
+use super::remotes::{gather, gather_consulting, Gathered, Inputs, NotPortedWhy, Outcome};
+use super::tree::{ConfigValues, Consulted};
 use super::{spaced, KEEPS_SPACES_SINCE};
 use crate::fsdata::Fs;
 use crate::githead::RefFs;
@@ -158,6 +158,7 @@ fn spellings(
     reads: &[(&ConfigValues, bool)],
     legacy: &[Vec<u8>],
     inputs: &Inputs,
+    consulted: &Consulted,
     mut read_legacy: impl FnMut(&[u8], &Against) -> Result<Legacy, Halt>,
 ) -> Result<Spelled, NotPortedWhy> {
     let sources = &inputs.sources;
@@ -177,6 +178,7 @@ fn spellings(
             let key = name.key.as_str();
             let checked = matches!((section, key), ("remote", "url") | ("url", "insteadof"));
             if checked && found.iter().flatten().any(|v| !v.is_empty() && spaced(v)) {
+                consulted.mark();
                 let old = sources
                     .version
                     .is_none_or(|(a, b, _)| (a, b) < KEEPS_SPACES_SINCE);
@@ -198,11 +200,14 @@ fn spellings(
                 for value in found {
                     match value.as_deref() {
                         Some(v) if !v.is_empty() => entries.push((v.to_vec(), *mine)),
-                        _ => match sources.resets {
-                            None => return declined(RESETS_UNKNOWN),
-                            Some(true) => entries.clear(),
-                            Some(false) => entries.push((Vec::new(), *mine)),
-                        },
+                        _ => {
+                            consulted.mark();
+                            match sources.resets {
+                                None => return declined(RESETS_UNKNOWN),
+                                Some(true) => entries.clear(),
+                                Some(false) => entries.push((Vec::new(), *mine)),
+                            }
+                        }
                     }
                 }
             } else if section == "url" && key == "insteadof" {
@@ -225,6 +230,7 @@ fn spellings(
         })
         .collect();
     if !pending.is_empty() {
+        consulted.mark();
         match sources.legacy {
             None => return declined(LEGACY_UNKNOWN),
             Some(false) => {}
@@ -294,6 +300,34 @@ pub fn rewrites<F: Fs>(
     inputs: &Inputs,
 ) -> Result<Remotes, NotPortedWhy> {
     let gathered = gather(fs, refs, common_dir, git_dir, inputs)?;
+    spelled(fs, common_dir, inputs, gathered, &Consulted::default())
+}
+
+/// [`rewrites`] past `_repository_paths`, whose answer is `own`
+/// ([`gather_consulting`]), `consulted` marked wherever the reference
+/// calls its `sources()` ([`gather_consulting`], and `_spellings`' reads
+/// of `version`, `resets` and `legacy`). `inputs.git` is not read.
+pub fn rewrites_consulting<F: Fs>(
+    fs: &F,
+    refs: &dyn RefFs,
+    common_dir: &[u8],
+    git_dir: &[u8],
+    inputs: &Inputs,
+    own: Result<Vec<Vec<u8>>, Vec<u8>>,
+    consulted: &Consulted,
+) -> Result<Remotes, NotPortedWhy> {
+    let gathered = gather_consulting(fs, refs, common_dir, git_dir, inputs, own, consulted)?;
+    spelled(fs, common_dir, inputs, gathered, consulted)
+}
+
+/// `_rewrites` from its call of `_spellings` on.
+fn spelled<F: Fs>(
+    fs: &F,
+    common_dir: &[u8],
+    inputs: &Inputs,
+    gathered: Gathered,
+    consulted: &Consulted,
+) -> Result<Remotes, NotPortedWhy> {
     let mut files = gathered.files;
     let named = gathered.named;
     let (machine, own, legacy) = match gathered.outcome {
@@ -325,7 +359,7 @@ pub fn rewrites<F: Fs>(
         .chain(own.iter().map(|r| (r, true)))
         .collect();
     let flavour = inputs.machine.flavour;
-    let spelled = spellings(&reads, &legacy, inputs, |name, against| {
+    let spelled = spellings(&reads, &legacy, inputs, consulted, |name, against| {
         legacy_remote(fs, flavour, common_dir, name, &mut files, against)
     })?;
     let (spellings, declined) = match spelled {

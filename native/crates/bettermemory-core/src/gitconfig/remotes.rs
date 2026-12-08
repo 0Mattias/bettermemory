@@ -12,12 +12,14 @@
 //! files do not settle the branch ([`Inputs::asked_branch`]) are inputs.
 //! No git is run.
 
+use std::convert::Infallible;
+
 use super::git_bool;
 use super::legacy::{file_stamp, legacy_names, Files, Halt, NotPorted, Stamp};
 use super::paths::{self, Machine};
-use super::tree::{config_tree, Ask, Branch, ConfigValues, Context, Values};
+use super::tree::{config_tree, Ask, Branch, ConfigValues, Consulted, Context, Values};
 use crate::fsdata::{Flavour, Fs};
-use crate::gitfile_rule::format::{judge_format, GitFacts};
+use crate::gitfile_rule::format::{judge_format_asking, GitFacts};
 use crate::githead::{self, GitDir, RefFs};
 
 /// The environment variables the reads take, as the process has them
@@ -115,12 +117,16 @@ pub fn env_true(raw: &[u8]) -> bool {
     git_bool(Some(raw)).unwrap_or(true)
 }
 
+/// Whether `_system_configs` gets past GIT_CONFIG_NOSYSTEM, where it
+/// calls `sources()`.
+pub fn system_consults(env: &Env) -> bool {
+    !env.git_config_nosystem.as_deref().is_some_and(env_true)
+}
+
 /// `_system_configs`.
 pub fn system_configs(env: &Env, sources: &Sources) -> Vec<Vec<u8>> {
-    if let Some(raw) = &env.git_config_nosystem {
-        if env_true(raw) {
-            return Vec::new();
-        }
+    if !system_consults(env) {
+        return Vec::new();
     }
     let system = match &env.git_config_system {
         Some(named) => Some(named.clone()),
@@ -193,19 +199,38 @@ pub fn reads_worktree_config<F: Fs>(
     common_dir: &[u8],
     git: &GitFacts,
 ) -> Option<bool> {
+    let mut ask = || Ok::<GitFacts, Infallible>(*git);
+    match reads_worktree_config_asking(fs, flavour, common_dir, &mut ask) {
+        Ok(reads) => reads,
+        Err(never) => match never {},
+    }
+}
+
+/// [`reads_worktree_config`] with the git on PATH asked where the
+/// reference asks it (`_git_is_at_least` and `_reads_compat` in
+/// `_judge_format`, `_git_is_at_least` below format -1): `ask` once at
+/// each call, its raise passing out.
+pub fn reads_worktree_config_asking<F: Fs, E>(
+    fs: &F,
+    flavour: Flavour,
+    common_dir: &[u8],
+    ask: &mut dyn FnMut() -> Result<GitFacts, E>,
+) -> Result<Option<bool>, E> {
     let path = paths::join(flavour, common_dir, b"config");
     let read = super::file::read_git_config(fs, &path, Some(&format_names()));
     if read.why.is_some() {
-        return None;
+        return Ok(None);
     }
-    let format = judge_format(&path, &read.entries, git).ok()?;
+    let Ok(format) = judge_format_asking(&path, &read.entries, ask)? else {
+        return Ok(None);
+    };
     if format.version > 1 {
-        return None;
+        return Ok(None);
     }
     if format.worktree_config && format.version < -1 {
-        return git.is_at_least((2, 42));
+        return Ok(ask()?.is_at_least((2, 42)));
     }
-    Some(format.worktree_config && format.version != -1)
+    Ok(Some(format.worktree_config && format.version != -1))
 }
 
 /// `_repository_paths(common_dir, git_dir)`.
@@ -216,19 +241,35 @@ pub fn repository_paths<F: Fs>(
     git_dir: &[u8],
     git: &GitFacts,
 ) -> Result<Vec<Vec<u8>>, Vec<u8>> {
-    let Some(worktree_config) = reads_worktree_config(fs, flavour, common_dir, git) else {
-        return Err([
+    let mut ask = || Ok::<GitFacts, Infallible>(*git);
+    match repository_paths_asking(fs, flavour, common_dir, git_dir, &mut ask) {
+        Ok(paths) => paths,
+        Err(never) => match never {},
+    }
+}
+
+/// [`repository_paths`] with the git on PATH asked as
+/// [`reads_worktree_config_asking`] asks it, its raise passing out.
+pub fn repository_paths_asking<F: Fs, E>(
+    fs: &F,
+    flavour: Flavour,
+    common_dir: &[u8],
+    git_dir: &[u8],
+    ask: &mut dyn FnMut() -> Result<GitFacts, E>,
+) -> Result<Result<Vec<Vec<u8>>, Vec<u8>>, E> {
+    let Some(worktree_config) = reads_worktree_config_asking(fs, flavour, common_dir, ask)? else {
+        return Ok(Err([
             &b"git dies reading the format of "[..],
             &paths::join(flavour, common_dir, b"config"),
             b", or this git has not said how it reads it",
         ]
-        .concat());
+        .concat()));
     };
     let mut out = vec![paths::join(flavour, common_dir, b"config")];
     if worktree_config {
         out.push(paths::join(flavour, git_dir, b"config.worktree"));
     }
-    Ok(out)
+    Ok(Ok(out))
 }
 
 /// `_failed(reads)`.
@@ -407,6 +448,43 @@ pub fn gather<F: Fs>(
     inputs: &Inputs,
 ) -> Result<Gathered, NotPortedWhy> {
     let flavour = inputs.machine.flavour;
+    if !dirs_absolute(flavour, common_dir, git_dir) {
+        return Err(NotPortedWhy::RelativeGitDir);
+    }
+    let own = repository_paths(fs, flavour, common_dir, git_dir, &inputs.git);
+    gather_consulting(
+        fs,
+        refs,
+        common_dir,
+        git_dir,
+        inputs,
+        own,
+        &Consulted::default(),
+    )
+}
+
+/// Whether both directories are absolute in the flavour: the reads
+/// decline as not ported ([`NotPortedWhy::RelativeGitDir`]) before
+/// anything is read or asked where one is not.
+pub fn dirs_absolute(flavour: Flavour, common_dir: &[u8], git_dir: &[u8]) -> bool {
+    absolute(flavour, common_dir) && absolute(flavour, git_dir)
+}
+
+/// [`gather`] past `_repository_paths`, whose answer is `own` (asked by
+/// the caller, [`repository_paths_asking`], where the reference makes
+/// that call: first, and once), `consulted` marked wherever the
+/// reference calls its `sources()`: before such a call every read is the
+/// same whatever `inputs.sources` holds. `inputs.git` is not read.
+pub fn gather_consulting<F: Fs>(
+    fs: &F,
+    refs: &dyn RefFs,
+    common_dir: &[u8],
+    git_dir: &[u8],
+    inputs: &Inputs,
+    own: Result<Vec<Vec<u8>>, Vec<u8>>,
+    consulted: &Consulted,
+) -> Result<Gathered, NotPortedWhy> {
+    let flavour = inputs.machine.flavour;
     // The repository's own paths (its config, config.worktree, HEAD, the
     // refs, the legacy folders) all hang off these two, so with both
     // absolute nothing here is read from a working directory.
@@ -427,13 +505,14 @@ pub fn gather<F: Fs>(
         named,
         outcome,
     };
-    let list = match repository_paths(fs, flavour, common_dir, git_dir, &inputs.git) {
+    let list = match own {
         Ok(list) => list,
         Err(why) => return Ok(done(reads, Vec::new(), Outcome::Declined(why))),
     };
     let context = Context {
         prefix: inputs.sources.prefix.clone(),
         hasconfig: inputs.sources.hasconfig,
+        consulted: consulted.clone(),
         ..Context::default()
     };
     let mut own = reads.read(&list, &context, false, &[])?;
@@ -451,6 +530,9 @@ pub fn gather<F: Fs>(
             .any(|r| sets_remote_url(&r.values) || sets_remote_url(&r.undecided))
     {
         return Ok(done(reads, Vec::new(), Outcome::NoRemotes));
+    }
+    if system_consults(&inputs.env) {
+        consulted.mark();
     }
     let named = machine_configs(inputs.machine, &inputs.env, &inputs.sources);
     let gentle: Vec<Vec<u8>> = global_configs(inputs.machine, &inputs.env)

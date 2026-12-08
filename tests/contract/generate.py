@@ -115,6 +115,7 @@ from . import (
     gen_origin_remote,
     gen_owner_prompt,
     gen_location_remotes,
+    gen_location_remotes_live,
     gen_location_spellings,
     gen_location_stamped,
     gen_repository_history,
@@ -877,6 +878,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "gitconfig_tree_rules": gen_gitconfig_tree.generate_rules,
     "gitconfig_legacy": gen_gitconfig_legacy.generate,
     "location_remotes": gen_location_remotes.generate,
+    "location_remotes_live": gen_location_remotes_live.generate,
+    "location_remotes_live_posix": gen_location_remotes_live.generate_posix,
     "location_spellings": gen_location_spellings.generate,
     "location_stamped": gen_location_stamped.generate,
     "repository_history": gen_repository_history.generate,
@@ -1745,7 +1748,9 @@ PLATFORM_GATED = frozenset(
 #: ``gitconfig_legacy`` and ``gitconfig_legacy_python`` read real trees with
 #: links, FIFOs and modes (`gen_gitconfig_legacy`; the second holds the link
 #: loops); ``location_remotes`` and ``location_spellings`` read real trees
-#: with modes, links and FIFOs (`gen_location_remotes`); ``location_stamped``
+#: with modes, links and FIFOs (`gen_location_remotes`);
+#: ``location_remotes_live_posix`` keys local remotes through
+#: `posixpath.realpath` on disk (`gen_location_remotes_live`); ``location_stamped``
 #: changes such trees between reads (`gen_location_stamped`);
 #: ``gitobjects_files_posix`` walks alternates over links, FIFOs and modes,
 #: its directories spelled by ``posixpath.realpath`` (`gen_gitobjects_files`);
@@ -2048,6 +2053,7 @@ POSIX_ONLY = frozenset(
         "gitconfig_legacy",
         "gitconfig_legacy_python",
         "location_remotes",
+        "location_remotes_live_posix",
         "location_spellings",
         "location_stamped",
         "location_git_readers_posix",
