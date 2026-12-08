@@ -42,6 +42,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `cli::eval` | unit cli_eval-1a of `cli/eval.py`: `_add_rate_args`, `_add_mode_args` and `add_subparser`'s arguments (`add_arguments`, registered by `cli::root::build_product_parser`), `run`'s namespace mapping (`EvalArgs`), `_reject_eval_flags` (`reject_eval_flags`, `Refusal`), `_cli_eval` up to the store's open (`plan`, `Plan`, `Mode`, `Stop`, `run`), and `product_main`'s `eval` arm; `argparse`'s `type=` (`Type::Str`, `Type::Int`) | `cli_eval.jsonl`, `cli_eval_python.jsonl`, `cli_surface.json` |
 | `native_text`, `caches`, `daemon_client`, `install_hints` | `native_text.py` 15-40 (`has_surrogates`, `utf8_text`, `encoded_json`, `origin_projection`), `_caches.py` whole (`register` under a key, `clear_all`), `_daemon_client.py` 149-172 (`STORE_FILENAME` re-exported, `START_TIMEOUT_SECONDS`, `HOOK_TIMEOUT_SECONDS`, `HOOK_HARNESS_TIMEOUT_SECONDS`, `HOOK_MARGIN_SECONDS`, `hook_budget_seconds`), `_install_hints.py` 41-130 (every spelling) | `native_text.jsonl`, `daemon_client.jsonl`, `install_hints.jsonl` |
 | `daemon_state` | `_daemon_client.py` 87-99 but 95 and 97 (`STATE_DIR_ENV`, `_STORE_DIR_ENV`, `_KEYS_DIR_ENV`, `_PATH_ENVS`, `DEFAULT_PORT`, `SHUTDOWN_PATH`, `HOOK_PATH`), 139-144 (`HOOK_EVENTS`, `_ALIASES`), 185-209 (the timeouts, `_STDIN_CAP_BYTES`, `_STATE_KEYS`, `DAEMON_HELD_STATUS`, `LOCK_WAIT_SECONDS`), `resolve_state_dir`, `_folded_entry`, `canonical_store_path` with its cache, `state_file_for`, `log_file_for`, `read_state`, `read_state_file`, `write_state`, `remove_state`, `lock_file_for`, `spawn_lock_file_for`; `_fsutil.replace_atomic` | `daemon_state.jsonl`, `daemon_state_darwin.jsonl`, `daemon_state_writes.jsonl`, `state_files.json` (read) |
+| `daemon_spawn` | `_daemon_client.py` 816-1035: `Started`, `DaemonExited`, `_LOG_TAIL_BYTES`, `_last_log_line`, `start_daemon`, `daemon_process_env`, `_pin_keys_dir`, `enter_state_dir`, `_spawn`, `_open_log` (`Launch`, `LogFs` with `StdLogFs`, `ProcessEnv` with `StdProcessEnv`) | `daemon_spawn.jsonl` |
 | `transcript` | `transcript.py` whole: `CHUNK_BYTES`, `WALK_BYTES`, `ReverseLines`, `_row`, `_prompt_id`, `StopTurn`, `_Pending`, `stop_turn`, `InterruptedTurn`, `interrupted_turns`, `owner_words`, `CompactMarker`, `compact_marker`; the file (`Opener`) and `owner_prompt.py` (`OwnerPrompt`) are traits | `transcript.jsonl`, `transcript_python.jsonl`, `transcript_turns.jsonl` |
 | `origin_history` | `origin_history.py`'s first unit: the pins, `HistoryUnread`, `unanswered`, `note_unread`, `read_lines`, `author_instant`, `author_dates`, `log_stdin`, `ReachableWalk.shas_touching`, the author-date memo (`recall`, `checked_cut`, `base_for`, `remember`, `remember_failure`) as a value with the clock an argument, the tally of walks; its second unit (`src/origin_history/located.rs`): `located_key`, `history_guard`, `cuts`, `shallow_file`, `cuts_in` | `origin_history.jsonl`, `origin_history_located.jsonl`, `origin_history_located_modes.jsonl`, `origin_history_cuts.jsonl` |
 | `origin_model` | `origin_model.py`'s `Origin` as captured: `CapturedOrigin`, the stored `records::Origin` with `_repo_url_alternates`, `git_indeterminate` and `git_refusal` beside it | `origin_model.jsonl` |
@@ -19243,7 +19244,7 @@ into units, leaves first.
 | dc_lock | 375-512 (`try_lock`, `acquire_lock`, `release_lock`, `daemon_locks`, `pid_alive`) | `flock` and its Windows branch, signals | not built |
 | dc_proof | 513-673 (`health`, `proves`, `identify`, the warnings), extending `daemon_proof`, which lane httpguards creates with `valid_nonce`, `health_proof`, `HOST`, `HEALTH_PATH` and `PROOF_STATE_KEY` (95, 97, 126) | an HTTP GET to the loopback, a nonce | partly built: the proof part (131, 566-671); `health` (513-537) is unit dc_health |
 | dc_post | 674-815 (`NotProven`, `proof_failure`, `_proven_connection`, `post`) | a TCP connection | not built |
-| dc_spawn | 816-1037 (`Started`, `DaemonExited`, `start_daemon`, `daemon_process_env`, `enter_state_dir`, `_spawn`, `_open_log`) | a child process, its environment and log | not built |
+| dc_spawn (`daemon_spawn`) | 816-1035 (`Started`, `DaemonExited`, `_last_log_line`, `start_daemon`, `daemon_process_env`, `_pin_keys_dir`, `enter_state_dir`, `_spawn`, `_open_log`) | a child process (`Launch`), this process's environment and folder (`ProcessEnv`), the log's open, stat, mode and read (`LogFs`), `os.path.realpath`, the home and the user table | built |
 | dc_wait | 1038-1179 (`_answering`, `_session_version`, `wait_for_daemon`, `start_and_wait`) | the clock, the probe | not built |
 | dc_stop | 1180-1393 (`held_lock_reason`, `shutdown_daemon`, the stop waits, `version_key`, `_keeps`) | signals, the port, the lock | not built |
 | dc_ensure | 1394-1554 (`ensure_daemon`, `resolved_store_path`, `daemon_env_for`, `package_version`) | all of the above | not built |
@@ -19554,6 +19555,194 @@ a value that cannot be formatted has no line to emit. Rows: none (no
 state the fixture's `json.dumps` text reads back reaches it). Test:
 `daemon_proof_client_robustness::warnings_over_megabyte_values` and
 `daemon_proof_client_robustness::a_one_megabyte_token_proves`.
+
+### Unit dc_spawn, built (`daemon_spawn`)
+
+`_daemon_client.py` 816-1035 as read at 9e408009b: `Started` 816-823,
+`DaemonExited` 826-844, `_LOG_TAIL_BYTES` and `_last_log_line` 847-863,
+`start_daemon` 866-881, `daemon_process_env` 884-916, `_pin_keys_dir`
+919-927, `enter_state_dir` 930-951, `_spawn` 954-1016 and `_open_log`
+1019-1035.
+
+The outputs and their tiers:
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| the child's `BETTERMEMORY_STATE_DIR`, `BETTERMEMORY_DIR` and `BETTERMEMORY_KEYS_DIR` | the folders the daemon writes its state file in, opens its store from and reads its key from | T1 |
+| the command line | the process every implementation starts; the program and its leading arguments are the caller's (the native binary's command is the owner's decision) | T1 text, an argument |
+| `DaemonExited`'s message | a hook's failure line | T2 |
+| `_last_log_line` | the error the message carries | T3 feeding T2 |
+| the log's open, its mode and narrowing | the log file's mode | T3 |
+| the child's session, process group, working folder and stdio | the launch (`Launch`) | T3 |
+
+What each part reproduces, and the decisions:
+
+- Paths are `str` values, code points, so a surrogate escape passes
+  through. They resolve over a `Paths`: `daemon_state::Host` (the file
+  system, its flavour, `os.getcwd()`), the home `~` names (`$HOME`, else
+  the running user's password entry, as `os.path.expanduser` reads it;
+  None where neither is known) and the user table. `Path(value).expanduser()` is spelled by
+  `verify_anchoring::attest::pure_text` first, so `./~` expands as pathlib
+  expands it, and the first segment goes through
+  `commit_anchors::expanduser`; one left unexpanded is RuntimeError, as in
+  `resolve_state_dir`; a `~name` that cannot be encoded is
+  UnicodeEncodeError, one holding a NUL ValueError, as `pwd.getpwnam`
+  encodes the name before it looks for a NUL. `.resolve()` is `fsdata::realpath::realpath`
+  (3.13.13's non-strict `os.path.realpath`), after the same per-component
+  check `daemon_state` makes: the first component that cannot be encoded
+  is UnicodeEncodeError, else the first holding a NUL is ValueError.
+- `daemon_process_env(paths, env, state_dir, store_path)`: a copy of
+  `env` in its order; `BETTERMEMORY_DIR` set to `str(Path(store_path).parent)`
+  where absent or empty (an empty one keeps its place); each of
+  `PATH_ENVS` that is set and non-empty pinned, in that order, the store
+  folder `Path(value).expanduser().resolve()`, the keys folder by
+  `pin_keys_dir`; then `BETTERMEMORY_STATE_DIR` set to the state folder
+  expanded and resolved (an existing key keeps its place, a new one is
+  appended last). An empty keys folder is left empty. `HOME` is read from
+  `paths`, never from `env`, as `os.path.expanduser` reads `os.environ`.
+- `pin_keys_dir`: `Path(value).expanduser().absolute()` (the working
+  folder joined on as `os.path.join` does, then spelled), resolved whole
+  where its name is `""` or `".."`, else the parent resolved and the name
+  joined on, so a keys folder that is a link, a dangling one included,
+  reaches the daemon as the link.
+- `enter_state_dir(paths, sfs, process, state_dir, store_path)`: the
+  folder expanded and resolved, `StateFs::owner_only_dir`, every key
+  `daemon_process_env` answers over `process.environ()` set in its order,
+  then `chdir`; the folder answered. `ProcessEnv` is the process's
+  environment and folder. `StdProcessEnv::environ` is `os.environ` as
+  CPython's `convertenviron` builds it: on POSIX the C library's
+  entries (`bettermemory_sys::environ_entries`, since `vars_os` drops an
+  entry with an empty name and splits one that starts with `=` at its
+  second `=`), each split at its first `=` (an entry without one left
+  out, one that starts with `=` the empty name), decoded with
+  surrogateescape, and of a repeated name the first value kept
+  (`environ_of`, `PyDict_SetDefault`): every entry set in order would set
+  the second, unpinned value last and the daemon would open another
+  store. On Windows it is `vars_os`, the first of a repeated name kept.
+  `set` is `os.environ[name] = value`: a NUL in the name or the value, or
+  a lone surrogate, is ValueError, then a name holding `=` is ValueError,
+  then on POSIX an empty name is OSError EINVAL from `setenv` (so
+  `enter_state_dir` raises on an environment entry with an empty name, as
+  the reference does, after setting the names before it), on Windows
+  ValueError; all before `set_var` could panic. On Windows CPython's
+  `putenv` looks for `=` from the name's second character, so a name
+  with a leading `=` (the hidden per-drive names such as `=C:`) is
+  allowed there and refused here; it is latent while the Windows
+  flavour declines (ENG-124) and is settled with it. `chdir` is
+  `set_current_dir`, a NUL ValueError. Setting a variable or reading
+  the C library's entries races a thread that sets one; the daemon
+  enters its state folder on its single-threaded start path, before any
+  thread starts.
+- `spawn(paths, sfs, logs, launch, process, request)` is `_spawn`: the
+  state folder expanded, resolved and made owner-only; the child's
+  environment `daemon_process_env` of `request.env`, or of
+  `process.environ()` where it is None; the command `request.program`,
+  then `up --foreground`, then `--port <n>` where a port is given (0
+  included); the log `daemon_state::file_for(.., StateFile::Log)` under
+  the resolved folder, opened by `open_log`; the offset the log's
+  `fstat` size before the launch; the launch with the log as stdout and
+  stderr, the environment exactly, the resolved folder as cwd, on POSIX
+  `new_session` true and flags 0, on Windows `new_session` false and
+  `CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS` (0x208). The log is
+  closed whatever happens: after a failed `fstat` or launch, the error
+  raised (the launch's `io::Error` by its errno's class); a failed close
+  raises in place of either, as a `finally` does. `start_daemon` answers
+  the pid of `Started { pid, log, log_offset }`.
+- `Launch<Log>` is the child: `spawn(argv, env, cwd, log, options)`,
+  `uid()` (`os.getuid()`, asked only off Windows) and `win32()`.
+  `ChildOptions` is `subprocess.Popen`'s other arguments as `spawn` sets
+  them: stdin `Stream::Null`, stdout `Stream::Log`, stderr
+  `Stream::Stdout`, `close_fds` true, `new_session` and
+  `windows_flags`. std opens every
+  descriptor close-on-exec (files, sockets, pipes) and `Command` passes
+  the child only the three stdio descriptors it is given, which covers
+  `close_fds` for what this process opened through std; a descriptor
+  another library opened without
+  `O_CLOEXEC` is the std `Launch`'s concern. The std `Launch` needs
+  `bettermemory_sys::start_new_session` and `getuid`, so it is built in
+  dc_wait with a live spawn check; this unit's tests run a recording one.
+- `open_log(logs, win32, uid, path)` is `_open_log`: `LogFs::open_append`
+  (`O_WRONLY | O_CREAT | O_APPEND`, mode 0o600); off Windows, a log whose
+  `fstat` owner is `uid` and whose mode holds any of 0o077 is narrowed
+  with `fchmod(0o600)`, an error of the `fstat` or the `fchmod` ignored;
+  a log another account owns is left. `StdLogFs` is the machine's
+  (`OpenOptionsExt::mode`, `MetadataExt`, `File::set_permissions`, which
+  is `fchmod`, and `bettermemory_sys::close`).
+- `last_log_line(logs, started)` is `_last_log_line`: the log read from
+  `max(offset, size - 65,536)`, decoded as UTF-8 with replacement
+  (`String::from_utf8_lossy` replaces each maximal invalid subsequence as
+  CPython does), the last line by `str.splitlines` (every separator
+  Python's has) whose `strip()` (`unicode::is_space`) is not empty,
+  stripped and cut to 500 code points; any OSError is None. A path that
+  cannot be encoded raises UnicodeEncodeError and one holding a NUL
+  ValueError, as `open` does: `StdLogFs` refuses a NUL before the OS is
+  asked. An offset above `i64::MAX`, which no `fstat` size reaches, is
+  None here where the reference's `seek` raises.
+- `DaemonExited { store_path, status, error, log }`: `message()` is
+  "the daemon started for {store_path} exited with status {status} before
+  it answered{reason} (log {log})", the reason `": {error}"` where the
+  error is not empty; the fields are kept for dc_wait, which raises it.
+- The Windows flavour declines (ENG-124): every path here is resolved,
+  and `fsdata` does not port `ntpath.realpath`, so `daemon_process_env`,
+  `pin_keys_dir`, `enter_state_dir` and `spawn` answer NotPorted where the
+  reference on Windows answers. `daemon_spawn_not_posix` records it.
+- A release difference, not pinned: on 3.11 and 3.12 `Path.resolve` of a
+  link loop raises RuntimeError; 3.13.13 answers a path, and so does this
+  build. No fixture row reads a loop.
+- No pattern here is a regular expression.
+
+Left for later units: the std `Launch` and the live spawn check,
+`wait_for_daemon` and `start_and_wait` (dc_wait), `daemon_env_for` and
+`resolved_store_path` (dc_ensure), the CLI's `up --foreground`.
+
+### Fixtures and tests
+
+`tests/contract/gen_daemon_spawn.py` writes `daemon_spawn.jsonl` (119
+cases, POSIX only: links and POSIX modes). Each case runs in a resolved
+scratch folder holding the header's tree (folders, links to folders, a
+dangling link), with `@` for it in an input and `<scratch>` in an answer:
+`daemon_process_env` (44: empty, relative, `~`-prefixed and absolute
+values of each variable, a keys folder that is a link, `.`, `..` and `/`
+as the keys folder, a store path at the root, relative and empty, `HOME`
+empty, `/` and relative, surrogate escapes, a lone surrogate, a NUL, an
+unknown `~user`, and the order of errors and keys), `_pin_keys_dir` (14),
+`enter_state_dir` with `os.environ` holding exactly the row's environment
+(5), `_open_log` over a new log, logs of seven modes, a folder and a
+missing parent, and under `sys.platform` `win32` (11), `_last_log_line`
+(32: no line, blank lines, CRLF and every separator, invalid UTF-8, 600
+code points, offsets and the 65,536-byte window, a missing log and a
+folder), `DaemonExited` (7) and `_spawn` with `subprocess.Popen` recorded
+and an explicit environment (6: ports, a log already holding bytes, a
+relative store, a launch that raises, an unknown `~user`).
+`sys.executable` is written `<python>` and the pid is 4242; no row records
+`os.environ` as found.
+
+- `golden_daemon_spawn` (POSIX): every case, built again on this
+  machine's disk over `StdFs`, `StdStateFs` and `StdLogFs`, with a
+  recording `ProcessEnv` and `Launch`; a spawn row's stdio and
+  `close_fds` are the `ChildOptions` the port passed.
+- `daemon_spawn_kills` (18): the log another account owns, the narrowing
+  on any group or other bit, the narrowing's errors ignored and Windows
+  only opening, the 500 cut in code points, every `splitlines`
+  separator, the tail's start, the replacement of invalid UTF-8, an
+  unreadable log and a NUL, a NUL through `StdLogFs`, the first of a
+  repeated name kept, `DaemonExited`'s empty reason, the Windows
+  decline, and on POSIX the state folder set last, the keys folder's last
+  component kept, a `~name` that cannot be encoded, an empty keys folder kept and an empty store folder
+  filled in place, the session and the Windows flags, and the log closed
+  when the launch fails.
+- `daemon_spawn_robustness` (8): a 10 MB log read by its tail (against a
+  1 MB one, tenfold), 100,000 lines and a 64 KiB line, the integer bounds
+  of the offset and the status, a 1 MB variable and a 1 MB folder, and
+  100,000 variables pinned in linear time (tenfold); on POSIX
+  `StdProcessEnv` in a child process started by `posix_spawn` with an
+  environment given entry by entry: a repeated `BETTERMEMORY_DIR` (the
+  first pinned, by `getenv` after `enter_state_dir` and in what a
+  `Command` launch with no environment of its own hands the child), an
+  entry with an empty name (EINVAL, as the reference), an entry without
+  `=`, bytes that are not UTF-8, and the refusals of `set` and `chdir`.
+- `daemon_spawn_not_posix` (not unix): the gap as class os, and the
+  Windows flavour's decline.
 
 ## The datetime reader (`datetime`)
 
@@ -19947,6 +20136,7 @@ that Unicode too.
 | `golden_daemon_state`: `daemon_state_every_case` (unix; `daemon_state_not_posix` records the gap off it as class os and pins the Windows flavour's decline); `daemon_state_kills` (19), `daemon_state_robustness` (5) | `daemon_state.jsonl` (the last two none) | i |
 | `golden_daemon_state`: `daemon_state_darwin_every_case` (unix) | `daemon_state_darwin.jsonl` | iii (platform) |
 | `golden_daemon_state_writes`: `daemon_state_writes_every_case` | `daemon_state_writes.jsonl` | i |
+| `golden_daemon_spawn`: `daemon_spawn_every_case` (unix; `daemon_spawn_not_posix` records the gap off it as class os and pins the Windows flavour's decline); `daemon_spawn_kills` (18), `daemon_spawn_robustness` (8) | `daemon_spawn.jsonl` (the last two none) | i |
 | `golden_datetime`: `datetime_every_case` | `datetime.jsonl` | i |
 | `golden_origin_history`: `origin_history_every_case`; `origin_history_kills` (12), `origin_history_robustness` (5) | `origin_history.jsonl` (the last two none) | i |
 | `golden_origin_git`: `scripted_processes` | `origin_git.jsonl` | i |
@@ -43412,7 +43602,8 @@ What the reference has and this build does not, by area:
   `bettermemory-serve`'s `h11`, unit h11head; the rest of the connection
   past the head, and binding and serving the socket, are d_serve's; `_daemon_client.py`'s
   state files are built in `daemon_state`, unit dcstate, and its proof
-  check, `identify` and the two warnings in `daemon_proof`, unit dc_proof),
+  check, `identify` and the two warnings in `daemon_proof`, unit dc_proof, and its spawn in
+  `daemon_spawn`, unit dc_spawn),
   the MCP tools (of `_handlers.py` the refusal classes,
   the bundle, the nine forwarders and the `DESC_*` texts are built,
   `tool_handlers`; binding the nine bodies is handlers-2c's), the hooks past the pure leaves of `hook.py`

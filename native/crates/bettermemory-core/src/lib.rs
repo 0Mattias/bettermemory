@@ -26,6 +26,10 @@
 //!   directory, the canonical store path and the `daemon-<digest16>` names
 //!   of the state, log, lock and spawn-lock files, and the state file's
 //!   read, owner-only atomic write and pid-guarded removal;
+//! - [`daemon_spawn`]: how a client starts a daemon: the child's pinned
+//!   environment, the state folder a daemon started by hand enters, the
+//!   owner-only log, the detached launch over a process trait, and the
+//!   message of a child that exited before it answered;
 //! - [`in_force`]: what is in force at delivery (`in_force.py` whole):
 //!   the supersession head, the newest extender, the held slot;
 //! - [`admission`]: `admission.py`'s vocabulary beside `store::caller`'s
@@ -762,6 +766,7 @@ pub mod credentials;
 pub mod daemon_client;
 pub mod daemon_guards;
 pub mod daemon_proof;
+pub mod daemon_spawn;
 pub mod daemon_state;
 pub mod datetime;
 pub mod declare;

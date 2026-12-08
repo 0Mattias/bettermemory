@@ -548,6 +548,59 @@ pub fn hostname() -> io::Result<Vec<u8>> {
     Err(io::Error::from(io::ErrorKind::Unsupported))
 }
 
+/// This process's environment as the C library holds it: the bytes of
+/// each entry of `environ`, in order, a repeated name and an entry
+/// without `=` or with an empty name included. CPython's `os.environ`
+/// is built from these entries (`convertenviron`); the standard
+/// library's `env::vars_os` drops an entry whose name is empty and splits
+/// one that starts with `=` at its second `=`.
+///
+/// The table is read without the standard library's environment lock,
+/// so a variable set by another thread during the call races with it, as
+/// a C library `getenv` does against `env::set_var`; a caller reads it
+/// where no other thread sets a variable.
+#[cfg(unix)]
+pub fn environ_entries() -> Vec<Vec<u8>> {
+    #[cfg(target_vendor = "apple")]
+    // SAFETY: `_NSGetEnviron` takes no argument and answers the address of
+    // the process's `environ`, which lives for the whole process.
+    let table = unsafe { *libc::_NSGetEnviron() }
+        .cast::<*const libc::c_char>()
+        .cast_const();
+    #[cfg(not(target_vendor = "apple"))]
+    let table = {
+        extern "C" {
+            static environ: *const *const libc::c_char;
+        }
+        // SAFETY: `environ` is the C library's table, defined for every
+        // process; it is read, never written.
+        unsafe { environ }
+    };
+    let mut out = Vec::new();
+    if table.is_null() {
+        return out;
+    }
+    let mut at = table;
+    loop {
+        // SAFETY: `environ` is an array of pointers ended by a null one,
+        // and `at` has not passed that null pointer.
+        let entry = unsafe { *at };
+        if entry.is_null() {
+            return out;
+        }
+        // SAFETY: each pointer of `environ` before the null one is a
+        // NUL-ended string that lives while the table holds it.
+        out.push(
+            unsafe { std::ffi::CStr::from_ptr(entry) }
+                .to_bytes()
+                .to_vec(),
+        );
+        // SAFETY: the entry just read was not the null one, so the next
+        // slot is inside the table.
+        at = unsafe { at.add(1) };
+    }
+}
+
 /// `BY_HANDLE_FILE_INFORMATION`, as `fileapi.h` lays it out.
 #[cfg(windows)]
 #[repr(C)]
