@@ -38,6 +38,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `argparse` | unit argparse-1a: the flat-parser subset of CPython 3.13.13's `argparse` the hook mains use: `ArgumentParser(prog, description, add_help)`, `add_argument` (`store`, `store_true`, `help`, `version`; positionals of one argument with `choices`), `parse_args` (`_parse_known_args` with `_parse_optional`, `_get_option_tuples`, `consume_optional`, `consume_positionals`, `_match_argument`, `_match_arguments_partial`, the negative-number matcher), `error` and `_format_usage` with its wrapping, as an `Outcome` without a process exit; unit argparse-1b: `add_subparsers(dest)` with its `prog` derived from the parent's positionals, `add_parser`, the PARSER `nargs` and `_SubParsersAction.__call__` with the child's namespace merged in the reference's order and its leftovers after the parent's. Unit argparse-1c adds the one-value `append` action used by `log verify --anchor FILE`. Unit argparse-2a formats default help and wraps version text. Unit cli_eval-1a adds `type=` (`str`, `int` through `int_from_str`, a text default converted after the parse) | `argparse.jsonl`, `argparse_python.jsonl`, `argparse_subparsers.jsonl`, `argparse_subparsers_python.jsonl`, `cli_log_args.jsonl`, `argparse_help.jsonl`, `argparse_help_python.jsonl` |
 | `cli::eval` | unit cli_eval-1a of `cli/eval.py`: `_add_rate_args`, `_add_mode_args` and `add_subparser`'s arguments (`add_arguments`, registered by `cli::root::build_product_parser`), `run`'s namespace mapping (`EvalArgs`), `_reject_eval_flags` (`reject_eval_flags`, `Refusal`), `_cli_eval` up to the store's open (`plan`, `Plan`, `Mode`, `Stop`, `run`), and `product_main`'s `eval` arm; `argparse`'s `type=` (`Type::Str`, `Type::Int`) | `cli_eval.jsonl`, `cli_eval_python.jsonl`, `cli_surface.json` |
 | `native_text`, `caches`, `daemon_client`, `install_hints` | `native_text.py` 15-40 (`has_surrogates`, `utf8_text`, `encoded_json`, `origin_projection`), `_caches.py` whole (`register` under a key, `clear_all`), `_daemon_client.py` 149-172 (`STORE_FILENAME` re-exported, `START_TIMEOUT_SECONDS`, `HOOK_TIMEOUT_SECONDS`, `HOOK_HARNESS_TIMEOUT_SECONDS`, `HOOK_MARGIN_SECONDS`, `hook_budget_seconds`), `_install_hints.py` 41-130 (every spelling) | `native_text.jsonl`, `daemon_client.jsonl`, `install_hints.jsonl` |
+| `daemon_state` | `_daemon_client.py` 87-99 but 95 and 97 (`STATE_DIR_ENV`, `_STORE_DIR_ENV`, `_KEYS_DIR_ENV`, `_PATH_ENVS`, `DEFAULT_PORT`, `SHUTDOWN_PATH`, `HOOK_PATH`), 139-144 (`HOOK_EVENTS`, `_ALIASES`), 185-209 (the timeouts, `_STDIN_CAP_BYTES`, `_STATE_KEYS`, `DAEMON_HELD_STATUS`, `LOCK_WAIT_SECONDS`), `resolve_state_dir`, `_folded_entry`, `canonical_store_path` with its cache, `state_file_for`, `log_file_for`, `read_state`, `read_state_file`, `write_state`, `remove_state`, `lock_file_for`, `spawn_lock_file_for`; `_fsutil.replace_atomic` | `daemon_state.jsonl`, `daemon_state_darwin.jsonl`, `daemon_state_writes.jsonl`, `state_files.json` (read) |
 | `transcript` | `transcript.py` whole: `CHUNK_BYTES`, `WALK_BYTES`, `ReverseLines`, `_row`, `_prompt_id`, `StopTurn`, `_Pending`, `stop_turn`, `InterruptedTurn`, `interrupted_turns`, `owner_words`, `CompactMarker`, `compact_marker`; the file (`Opener`) and `owner_prompt.py` (`OwnerPrompt`) are traits | `transcript.jsonl`, `transcript_python.jsonl`, `transcript_turns.jsonl` |
 | `origin_history` | `origin_history.py`'s first unit: the pins, `HistoryUnread`, `unanswered`, `note_unread`, `read_lines`, `author_instant`, `author_dates`, `log_stdin`, `ReachableWalk.shas_touching`, the author-date memo (`recall`, `checked_cut`, `base_for`, `remember`, `remember_failure`) as a value with the clock an argument, the tally of walks; its second unit (`src/origin_history/located.rs`): `located_key`, `history_guard`, `cuts`, `shallow_file`, `cuts_in` | `origin_history.jsonl`, `origin_history_located.jsonl`, `origin_history_located_modes.jsonl`, `origin_history_cuts.jsonl` |
 | `origin_model` | `origin_model.py`'s `Origin` as captured: `CapturedOrigin`, the stored `records::Origin` with `_repo_url_alternates`, `git_indeterminate` and `git_refusal` beside it | `origin_model.jsonl` |
@@ -18146,6 +18147,206 @@ of `utf8_text` over every code point. Tests: `golden_native_text`,
 `native_text_robustness`, and the unit test of the registry in
 `caches.rs`.
 
+## The daemon client's state files (`_daemon_client.py`)
+
+`_daemon_client.py` (1,844 lines, read at ce771254f) is the client side
+of the daemon: its state file, the store's locks, the health probe and
+its proof, starting, waiting for and stopping a daemon, and the three
+hook commands. Its 149-172 are `daemon_client` ("Four import-free
+leaves") and its 136-138 (`HOOK_WORDS`) are `entry`'s. The rest is cut
+into units, leaves first.
+
+| unit | reference | what it needs from the machine | status |
+| --- | --- | --- | --- |
+| dc_state (`daemon_state`) | 87-99 but 95 and 97, 139-144, 185-209, 217-372; `_fsutil.replace_atomic` 333-384 | the environment's state folder variable, the home and the user table, `os.path.realpath`, `os.listdir`, `os.lstat`, the state file's open, write, fsync, rename, unlink and read, the process id | built |
+| dc_lock | 375-512 (`try_lock`, `acquire_lock`, `release_lock`, `daemon_locks`, `pid_alive`) | `flock` and its Windows branch, signals | not built |
+| dc_proof | 513-673 (`health`, `proves`, `identify`, the warnings), extending `daemon_proof`, which lane httpguards creates with `valid_nonce`, `health_proof`, `HOST`, `HEALTH_PATH` and `PROOF_STATE_KEY` (95, 97, 126) | an HTTP GET to the loopback, a nonce | not built |
+| dc_post | 674-815 (`NotProven`, `proof_failure`, `_proven_connection`, `post`) | a TCP connection | not built |
+| dc_spawn | 816-1037 (`Started`, `DaemonExited`, `start_daemon`, `daemon_process_env`, `enter_state_dir`, `_spawn`, `_open_log`) | a child process, its environment and log | not built |
+| dc_wait | 1038-1179 (`_answering`, `_session_version`, `wait_for_daemon`, `start_and_wait`) | the clock, the probe | not built |
+| dc_stop | 1180-1393 (`held_lock_reason`, `shutdown_daemon`, the stop waits, `version_key`, `_keeps`) | signals, the port, the lock | not built |
+| dc_ensure | 1394-1554 (`ensure_daemon`, `resolved_store_path`, `daemon_env_for`, `package_version`) | all of the above | not built |
+| dc_hookclient | 1555-1790 (`_read_stdin_payload`, `_parse_hook_argv`, `_location_probe`, `_membership_rounds`, `_failure`, `hook_main`) | stdin, stdout, the location probe | not built |
+
+### Unit dc_state, built (`daemon_state`)
+
+The outputs and their tiers:
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| `resolve_state_dir` | the folder every state, lock and log file lives in, shared with the Python client, shim and daemon | T1 |
+| `canonical_store_path` | the text hashed into the file names | T1 |
+| the `daemon-<digest16>` names of the state, log, lock and spawn-lock files | files on disk every implementation names alike; another name lets two daemons serve one store | T1 |
+| `write_state`'s text and modes | a file on disk the Python hook client, shim and CLI read (`state_files.json` pins it) | T1 |
+| `read_state_file`'s accept or refuse, `remove_state`'s pid guard, the cache, the temporary file's cleanup | none of these | T3 |
+| `DEFAULT_PORT`, `SHUTDOWN_PATH`, `HOOK_PATH`, the variable names | sent or read by every implementation | T1 |
+| `HOOK_EVENTS`, `_ALIASES` | the event words a hook posts under `HOOK_PATH`, the HTTP API's path | T2 |
+| `DAEMON_HELD_STATUS` | the exit status every implementation reads as a store held by a daemon | T2 |
+| the timeouts, `_STDIN_CAP_BYTES`, `_STATE_KEYS` | decisions | T3 |
+
+What each part reproduces, and the decisions:
+
+- Paths are `str` values, code points, so a lone surrogate from
+  `surrogateescape` passes through as the reference's does. Effects are
+  arguments: the walk reads an `fsdata::Fs` through a `Host` (with its
+  flavour, `os.getcwd()` and whether the process's cache answers), and
+  the state file's calls go through `StateFs` (`StdStateFs` is the
+  machine's: `store::create::owner_only_dir`, an open `O_WRONLY |
+  O_CREAT | O_TRUNC` with mode 0600, `bettermemory_sys::fsync` and
+  `close`, whose errors raise, `rename`, `remove_file`, `read`). The
+  process id is an argument.
+- `resolve_state_dir(value, locations, home, lookup)`: a falsy value is
+  `str(Path(locations.default_state_dir))`; any other is
+  `Path(value).expanduser()`. The spelling is
+  `verify_anchoring::attest::pure_text` (code points under POSIX,
+  `config::pure_path` with stand-ins for a surrogate under Windows). The
+  first segment `~` or `~name` goes through
+  `commit_anchors::expanduser`, which is `os.path.expanduser`'s
+  (`home` is `$HOME`, else the user's password entry; `lookup` answers
+  `pwd.getpwnam`): where it stays unexpanded, pathlib's RuntimeError is
+  raised, and a refused name is ValueError. `config::Fs::expanduser`
+  documents pathlib's semantics, but its only machine implementation
+  (`SystemFs`) is marked not for use and never looks up `~name`, so it
+  is not used. The home's parts are followed by the rest's, so a home of
+  `/` gives `/x` for `~/x`. Under the Windows flavour a value starting
+  with `~` declines (`ntpath.expanduser` reads `USERPROFILE`). A `~name`
+  holding a surrogate outside U+DC80 to U+DCFF raises ValueError where
+  the reference's `pwd.getpwnam` raises UnicodeEncodeError (its
+  subclass); no environment value holds one, as `os.environ` decodes
+  with `surrogateescape`.
+- `canonical_store_path(host, store)`: the components are checked in
+  order first, as `os.lstat` meets them inside `realpath`: the first
+  that cannot be encoded is UnicodeEncodeError, else the first holding a
+  NUL is ValueError. Then `fsdata::realpath::realpath`, `Path(real).parts`
+  (two leading slashes stay an anchor of their own) and the walk over
+  `os.listdir` with `os.path.join` spelling. A name the listing does not
+  hold is matched by `_folded_entry`: `os.lstat` of the name must
+  succeed, and the first listed entry equal to it after
+  `unicode::normalize(Form::Nfc, ..)` then `unicode::casefold` with the
+  same `(st_dev, st_ino)` is taken. A folder that cannot be listed, and a
+  name that reaches nothing, keep the rest as spelled. The answer is
+  decoded with `surrogateescape`.
+- The cache is the reference's `lru_cache(maxsize=64)`, keyed by the
+  store's text alone, a hit made the most recent and the least recent
+  dropped past 64; only answers are kept, never errors. It is registered
+  with `caches` (`_daemon_client.canonical_store_path`), so `clear_all`
+  empties it, which the reference's registry does not do (no reader of
+  the registry depends on that). A `Host` with `cached: false` walks
+  without it, for scripted file systems.
+- `name_stem` is `daemon-` and the first 16 hex digits of `sha2`'s
+  SHA-256 of the canonical text's UTF-8; a lone surrogate is
+  UnicodeEncodeError, never a digest of escaped bytes. `file_for(host,
+  state_dir, store, which)` is `state_file_for`, `log_file_for`,
+  `lock_file_for` and `spawn_lock_file_for`: the stem with `.json`,
+  `.log`, `.lock` or `.spawn.lock` (`with_suffix`) under the state folder
+  spelled as `Path` spells it (`.` gives the bare name).
+- `read_state_file`: a path that cannot be encoded (open's
+  UnicodeEncodeError, a ValueError), a read error (OSError) or a text
+  that is not UTF-8 or not JSON (ValueError) is None. A text nested past `json.loads`'
+  budget raises (RecursionError), as the reference's does; the depth at
+  which it raises is the port's (T3). Then a dict holding every
+  `_STATE_KEYS` key, `pid` and `port` an `int` (a JSON `true` passes:
+  `bool` is an `int`) and `token` a non-empty `str`; the dict is answered
+  in the file's key order, a repeated key keeping its first place and
+  last value.
+- `remove_state` with a pid compares `current["pid"] != pid`, so a pid
+  of `true` is 1, and removes nothing where a well-formed file names
+  another; an absent file is no error, any other unlink error raises.
+- `write_state` follows 322-342 exactly: the folder made or healed
+  owner-only first (before the state's `"store"` is read: a missing one
+  is KeyError, one that is no path TypeError), then `<name>.<pid>.tmp`
+  opened 0600 (an open that fails removes nothing), `json.dump(state,
+  sort_keys=True)` with the default separators and `ensure_ascii`, the
+  write, flush and fsync; where any of these raises the temporary file
+  is removed (missing is fine, another unlink error raises in its place)
+  and the error raised. Then `replace_atomic`: one `os.replace` off
+  Windows; on Windows a PermissionError is tried again up to five
+  attempts after pauses of 10 ms doubling. A failed rename removes the
+  temporary file (missing is fine, another unlink error raises in its
+  place) and raises its own error, where the reference leaves the file
+  (D1). No folder fsync. The trait does its own
+  rename: `store::write::replace_retrying` writes the data itself and
+  `store::open::replace_atomic` is private to the store.
+- The Windows flavour declines (ENG-124): `fsdata` does not port
+  `ntpath.realpath`, so the canonical path, and every name derived from
+  it, answers NotPorted where the reference on Windows answers
+  `realpath` alone. `daemon_state_not_posix` records it.
+- No pattern here is a regular expression.
+
+### Reference findings (reproduced)
+
+- The cache keeps a spelling for the process's life: a store's folder
+  renamed (or a relative store path read after a `chdir`) still answers
+  the first walk's text, so a long-lived process derives the old names
+  (T1, reproduced; `daemon_state_kills::the_cache_keeps_an_answer_by_the_store_text_alone`).
+- On a volume that folds case, `_folded_entry` compares through
+  `unicodedata.normalize` and `str.casefold`, so the reference's file
+  name for a store whose path holds a character whose folding or
+  composition changed follows its Python release's Unicode version (14.0
+  under 3.11 to 16.0 under 3.14); this build fixes 15.1 (T1, a property
+  of the reference; no fixture character is affected).
+
+### Stated differences
+
+**D1**. Input: `write_state` whose rename of `<name>.<pid>.tmp` over the
+state file fails (a folder at the state file's path, a refused or
+cross-device rename). Reference: `_daemon_client.py` 337-341 removes the
+temporary file only where the open's write, flush or fsync raises; after
+a failed `replace_atomic` it raises and leaves the file in the state
+folder until the same pid writes again (read on macOS under 3.13.13:
+IsADirectoryError with the file left; Linux takes the same POSIX path;
+on Windows, read from the code, PermissionError after five attempts
+with the file left). This build: the temporary file is removed
+(`unlink(missing_ok=True)`, as the reference's except clause does for
+the steps before) and the rename's error raised; an unlink that fails
+otherwise raises in its place. Reason: a failed write leaves no file
+behind; the tier is T3 (the state folder's leftover files), the state
+file's name, bytes and mode are unchanged, and a Python client never
+reads a `.tmp` file. Rows: `daemon_state_writes.jsonl`, difference D1 (4
+rows; not gated: the rename is scripted, and each row's `reference` is
+the reference's own `write_state` run with `_fsutil.replace_atomic`
+raising the same errno, on the keys where it differs; the POSIX `write`
+row with `pre` `dir` left `daemon_state.jsonl`). Test:
+`daemon_state_kills::a_failed_rename_removes_the_temporary_file`.
+
+### Fixtures and tests
+
+`tests/contract/gen_daemon_state.py` writes `daemon_state.jsonl` (117
+cases, POSIX only: links and a folder this user cannot list) and
+`daemon_state_darwin.jsonl` (10 cases, POSIX only and gated on the
+platform: the answers need a volume that folds case and normalization)
+and `daemon_state_writes.jsonl` (4 cases, not gated: D1 over a scripted
+machine).
+Each case runs in a resolved scratch folder with `HOME` and
+`XDG_STATE_HOME` under it; scratch paths are written `<scratch>` and
+their digests `<digest16>`, which the test derives again from the path it
+resolves; paths outside it (`/`, `/nonexistent-bm-fixture/...`) keep
+their digests literal. The default state folder is not written (it
+follows platformdirs, which answers otherwise on Linux and macOS); the
+test checks it against `Locations.default_state_dir`.
+
+- `golden_daemon_state` (POSIX): every case of both files, built again on
+  this machine's disk, and `state_files.json`'s daemon files (the state
+  text with its placeholders filled is what `write_state` writes, with
+  modes 0600 and 0700, the siblings' names, and the digest rule over
+  `name_derivation.examples`).
+- `golden_daemon_state_writes` (every platform): every case of
+  `daemon_state_writes.jsonl` over a scripted `StateFs`, the header's
+  stated differences and the rows that carry them, and this build's
+  answer unlike each row's `reference` on every key it holds.
+- `daemon_state_kills` (19): the folded match (NFC then full case
+  folding, the device and inode test), the walk's error order, the
+  Windows decline, the cache and its recency, the digest, the siblings,
+  the write's order of calls and its temporary file over a scripted
+  machine, the Windows rename retry, the state file's checks, a state file
+  path that cannot be encoded, the pid guard, and `~name`.
+- `daemon_state_robustness` (5): odd and very long store paths, a link
+  loop, state files of 5 MB and nested a million deep, integer bounds, a
+  1 MB state folder value, and the walk's growth with the folder's width
+  (tenfold).
+- `daemon_state_not_posix` (not unix): the gaps of both files as class
+  os, and the Windows flavour's decline.
+
 ## The datetime reader (`datetime`)
 
 `DateTime::from_isoformat` is CPython 3.13's C `datetime.fromisoformat`
@@ -18535,6 +18736,9 @@ that Unicode too.
 | test (file: function) | golden file | class |
 | --- | --- | --- |
 | `golden_canonical_json`: `canonical_json_every_case` | `canonical_json.jsonl` | i |
+| `golden_daemon_state`: `daemon_state_every_case` (unix; `daemon_state_not_posix` records the gap off it as class os and pins the Windows flavour's decline); `daemon_state_kills` (19), `daemon_state_robustness` (5) | `daemon_state.jsonl` (the last two none) | i |
+| `golden_daemon_state`: `daemon_state_darwin_every_case` (unix) | `daemon_state_darwin.jsonl` | iii (platform) |
+| `golden_daemon_state_writes`: `daemon_state_writes_every_case` | `daemon_state_writes.jsonl` | i |
 | `golden_datetime`: `datetime_every_case` | `datetime.jsonl` | i |
 | `golden_origin_history`: `origin_history_every_case`; `origin_history_kills` (12), `origin_history_robustness` (5) | `origin_history.jsonl` (the last two none) | i |
 | `golden_origin_git`: `scripted_processes` | `origin_git.jsonl` | i |
@@ -40840,7 +41044,8 @@ What the reference has and this build does not, by area:
 - The daemon past its HTTP app's pure decisions (the three middlewares, their
   order, the `/health` endpoint and `admin_shutdown`'s body are built in
   `daemon_guards` and `daemon_proof`, unit httpguards; the HTTP shell that
-  serves them, h11's own 400s included, is httpserve's), the MCP tools (of `_handlers.py` the refusal classes,
+  serves them, h11's own 400s included, is httpserve's; `_daemon_client.py`'s
+  state files are built in `daemon_state`, unit dcstate), the MCP tools (of `_handlers.py` the refusal classes,
   the bundle, the nine forwarders and the `DESC_*` texts are built,
   `tool_handlers`; binding the nine bodies is handlers-2c's), the hooks past the pure leaves of `hook.py`
   (hook-1a, in `hook.rs`) and the Stop audit's front half (hook-2a, a

@@ -366,6 +366,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         "scope_match_posix_python.jsonl" => &[Python],
         // Whether the scratch volume folds case (`gen_scope_match`).
         "scope_match_volume.jsonl" => &[Platform],
+        // Store paths spelled as a volume that folds case and normalization
+        // lists them (`gen_daemon_state`).
+        "daemon_state_darwin.jsonl" => &[Platform],
         // `_sre`'s lower case, upper case and cased test, `re`'s categories
         // and the extra cases of `re._casefix` over every code point
         // (`gen_pyre`).

@@ -1,0 +1,5 @@
+{"count":4,"pid":4242,"stated_differences":{"D1":"write_state whose rename fails removes its <name>.<pid>.tmp before raising; the reference leaves it until the same pid writes again"},"store":"/nonexistent-bm-fixture/memory.sqlite"}
+{"difference":"D1","k":"write","left":[],"r":{"raised":"IsADirectoryError"},"reference":{"left":["daemon-<digest16>.json.4242.tmp"]},"replace":"EISDIR","unlink":null}
+{"difference":"D1","k":"write","left":[],"r":{"raised":"PermissionError"},"reference":{"left":["daemon-<digest16>.json.4242.tmp"]},"replace":"EACCES","unlink":null}
+{"difference":"D1","k":"write","left":[],"r":{"raised":"OSError"},"reference":{"left":["daemon-<digest16>.json.4242.tmp"]},"replace":"EXDEV","unlink":null}
+{"difference":"D1","k":"write","left":["daemon-<digest16>.json.4242.tmp"],"r":{"raised":"PermissionError"},"reference":{"r":{"raised":"IsADirectoryError"}},"replace":"EISDIR","unlink":"EACCES"}

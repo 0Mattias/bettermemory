@@ -20,6 +20,10 @@
 //! - [`caches`], [`daemon_client`] and [`install_hints`]: the registry of
 //!   module-level caches, the hook client's budget constants and
 //!   `hook_budget_seconds`, and the install-command spellings;
+//! - [`daemon_state`]: the daemon client's state files: the state
+//!   directory, the canonical store path and the `daemon-<digest16>` names
+//!   of the state, log, lock and spawn-lock files, and the state file's
+//!   read, owner-only atomic write and pid-guarded removal;
 //! - [`in_force`]: what is in force at delivery (`in_force.py` whole):
 //!   the supersession head, the newest extender, the held slot;
 //! - [`admission`]: `admission.py`'s vocabulary beside `store::caller`'s
@@ -716,6 +720,7 @@ pub mod credentials;
 pub mod daemon_client;
 pub mod daemon_guards;
 pub mod daemon_proof;
+pub mod daemon_state;
 pub mod datetime;
 pub mod declare;
 pub mod difflib;

@@ -156,6 +156,7 @@ from . import (
     gen_json,
     gen_native_text,
     gen_daemon_client,
+    gen_daemon_state,
     gen_install_hints,
     gen_in_force,
     gen_health_roots,
@@ -398,6 +399,9 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "canonical_json": gen_json.generate,
     "native_text": gen_native_text.generate,
     "daemon_client": gen_daemon_client.generate,
+    "daemon_state": gen_daemon_state.generate,
+    "daemon_state_darwin": gen_daemon_state.generate_darwin,
+    "daemon_state_writes": gen_daemon_state.generate_writes,
     "install_hints": gen_install_hints.generate,
     "in_force": gen_in_force.generate,
     "health_roots": gen_health_roots.generate,
@@ -1554,6 +1558,9 @@ PLATFORM_GATED = frozenset(
         "log_keyfiles_darwin",
         # Whether the scratch volume folds case (`gen_scope_match`).
         "scope_match_volume",
+        # Store paths spelled as a volume that folds case and normalization
+        # lists them (`gen_daemon_state`).
+        "daemon_state_darwin",
         "search_ranker",
         # The ranker's score bits around `search.search` (`gen_search_hit`).
         "search_outer",
@@ -1621,7 +1628,9 @@ PLATFORM_GATED = frozenset(
 #: through mode-000 files and folders (`gen_origin_history_located`); ``gitconfig_file`` reads links, FIFOs and
 #: mode-000 files and opens directories (`gen_gitconfig_file`);
 #: ``fs_realpath`` and ``fs_realpath_python`` resolve links and FIFOs by
-#: ``posixpath`` (`gen_fs_realpath`); ``fs_stat`` states and lists links,
+#: ``posixpath`` (`gen_fs_realpath`); ``daemon_state`` and
+#: ``daemon_state_darwin`` resolve store paths through links and a folder
+#: this user cannot list (`gen_daemon_state`); ``fs_stat`` states and lists links,
 #: FIFOs and mode-000 folders (`gen_fs_stat`); ``errno_class`` names POSIX
 #: errnos (`gen_fs_stat`); ``fs_access`` asks ``access`` and opens with
 #: ``O_NOFOLLOW`` over links, FIFOs and modes (`gen_fs_access`);
@@ -1867,6 +1876,10 @@ POSIX_ONLY = frozenset(
         # checks the key ring's modes (`gen_index_check`).
         "index_check",
         "index_check_sqlite",
+        # Store paths resolved through links and a folder this user cannot
+        # list (`gen_daemon_state`).
+        "daemon_state",
+        "daemon_state_darwin",
         # Store, key and head paths in the host's spelling
         # (`gen_doctor_store`).
         "doctor_store",
