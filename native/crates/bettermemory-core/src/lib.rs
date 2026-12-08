@@ -506,6 +506,10 @@
 //!   git fallback `_git`: a repository's objects through an object
 //!   reader made on first use, `git cat-file` where it is incomplete, and
 //!   `git merge-base --independent`;
+//! - [`repository_history_readers`]: `RepositoryHistory` over the real
+//!   object reader (`Objects` for `gitobjects::files::ObjectReader`) and
+//!   as the tally's fallible history (`TallyHistory`), a reader's raise
+//!   mapped to the reference's class and text;
 //! - [`githead`]: HEAD and refs read from a git directory's files, and
 //!   discovery (unit githead-1: the walk git's `setup.c` makes, `stamp`;
 //!   unit githead-2: `entry_above` and the change signature);
@@ -831,6 +835,7 @@ pub mod recall_settle;
 pub mod recall_state;
 pub mod records;
 pub mod repository_history;
+pub mod repository_history_readers;
 pub mod request_caller;
 pub mod response_counts;
 pub mod response_drift;

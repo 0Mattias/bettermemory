@@ -61,6 +61,7 @@ pub mod recall_prompt;
 pub mod recall_state;
 pub mod record_calls;
 pub mod repository_history;
+pub mod repository_history_readers;
 pub mod request_caller;
 pub mod response_leaf;
 pub mod response_objections;

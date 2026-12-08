@@ -393,6 +393,12 @@ where
         self.s.borrow().reader.is_some()
     }
 
+    /// `_complete()`: the reader made on first use, then whether it is
+    /// complete.
+    pub fn complete(&self) -> Result<bool, O::Raised> {
+        self.s.borrow_mut().reader(&self.common)?.complete()
+    }
+
     /// `_expand(ids)`: (id, (full id, type where git answered)) in the
     /// reference's dict order.
     pub fn expand_typed(&self, ids: &[String]) -> Result<Vec<Expanded>, O::Raised> {

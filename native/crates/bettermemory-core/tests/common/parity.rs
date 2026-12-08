@@ -578,6 +578,12 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // `os.major` and `os.minor` are the platform's, and NODEV and a
         // number past `dev_t` the release's (`gen_location_stamps`).
         "location_stamps_platform.jsonl" => &[Python, Platform],
+        // `FileIO.seek` of 2**63 is worded by the platform's off_t
+        // conversion, alike from 3.11 to 3.14; the NUL alternates entry
+        // and the lone surrogate and NUL the spawn refuses are in the
+        // POSIX-only `repository_history_readers_posix.jsonl`
+        // (`gen_repository_history_readers`).
+        "repository_history_readers_platform.jsonl" => &[Platform],
         // A `KeyUnreadableError` whose reason is the C library's `strerror`
         // (`gen_log_keyfiles`).
         "log_keyfiles_darwin.jsonl" => &[Platform],

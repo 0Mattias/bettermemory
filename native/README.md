@@ -129,6 +129,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `witness_questions` | `location_witness.py`'s question half: `AnsweredToken` (`__call__`, `located`), `remint_answer`, `remint_refused`, `AnsweredLiveness`, `asked_views`, `_asked_head`, `_asked_stamps` (and `location_git._key` reimplemented); the re-mint and the model's `checkouts` are closures | `witness_questions.jsonl` |
 | `location_discovery` | `location_git.py`'s repository discovery: `_DISCOVERY_ENV`, `GitDies` and `DiscoveryDies` (`Dies`), `_from_env`, `_discover` (`githead.across_filesystems()` and `githead.probed` as arguments), `_at_dotgit` | `location_discovery.jsonl` |
 | `repository_history` | `location_git.py`'s `RepositoryHistory` (`_batch_check`, `_askable`, `_expand`, `expand`, `holds`, `holds_objects`, `_commit_body`, `fingerprint`, `parents`, `committed`, `reachable_among`, `independent`, `blobs`) and its git fallback `_git`; the object reader is the `Objects` trait, git the `GitRun` trait | `repository_history.jsonl` |
+| `repository_history_readers` | `RepositoryHistory` over `gitobjects.ObjectReader` as the tally asks it: the `Objects` impl of `gitobjects::files::ObjectReader` (`complete`, `name_length`, `has_many`, `resolve`, `read`, `commit`, `tree`, `header` at `_MAX_OBJECT_BYTES`) and the `TallyHistory` impl of `RepositoryHistory` (`holds`, `holds_objects`, `fingerprint`, `parents`), a reader's raise mapped to the reference's class and `str()` (`fault_error`), and the spawn's refusal of a commit holding a lone surrogate or a NUL (`spawn_refusal`, `fsencode_refusal`) | `repository_history_readers.jsonl`, `repository_history_readers_posix.jsonl`, `repository_history_readers_platform.jsonl` |
 | `gitconfig::wildmatch` | git's `wildmatch` with `WM_PATHNAME` (and `WM_CASEFOLD`) as `gitconfig.py` ports it, its step and depth budgets, `_any_match`, `_literal_head` | `gitconfig_wildmatch.jsonl` |
 | `origin_remote` | `origin_remote.py` whole: `_parse_remote` (the scp-like pattern by hand), `_canonicalize`, `_canonicalize_azure`, and `urllib.parse.urlparse` with `hostname` and `ipaddress`'s grammar for a bracketed host as CPython 3.13.13 has them | `origin_remote.jsonl`, `origin_remote_unicode.jsonl`, `origin_remote_python.jsonl` |
 | `origin_match` | Caller-side repository alternatives and the primary checkout comparison used by the rc3 shadow field in `origin.py` | `origin_match.jsonl`, `origin_match_posix.jsonl` |
@@ -27635,6 +27636,209 @@ reader's raises and failing factory, parents through git, the traversal,
 `independent`'s bounds and answers, and blob samples at their bounds.
 Tests: `golden_repository_history`, `repository_history_kills`,
 `repository_history_robustness`.
+
+### `RepositoryHistory` over the object reader (`repository_history_readers.rs`)
+
+Unit histtally. `RepositoryHistory`'s logic is `repository_history.rs`'s;
+this module adds the two trait impls that let the live tally read a
+repository's files through it, and the mapping of the reader's raise to
+the tally's error.
+
+| Function | Reference lines | What it needs from the machine | Status |
+| --- | --- | --- | --- |
+| `RepositoryHistory.reader`, `_complete` | `location_git.py` 1597-1604 | the caller's factory | built (the factory is the caller's) |
+| `Objects` for `ObjectReader`: `complete`, `name_length`, `has_many`, `resolve`, `header`, `read`, `commit`, `tree` | `gitobjects.py` 310-465 (`_MAX_OBJECT_BYTES` 97) | the file system (`fsdata::Fs`) | built |
+| `TallyHistory` for `RepositoryHistory`: `holds`, `holds_objects`, `fingerprint`, `parents` (`_commit_body` 1700-1711 through them) | `location_git.py` 1676-1740 | the reader, git (`GitRun`, bound by the caller) | built |
+| `fault_error` (the reader's exceptions) | `gitobjects.py` 690-760, `fileio.c`'s seek, `os.lstat` | the host's C `off_t` conversion (a cfg constant) | built |
+| `spawn_refusal`, `fsencode_refusal`, `fingerprint_of`, `parents_of` (`_git`'s spawn of a commit holding a lone surrogate or a NUL) | `location_git.py` 1563-1579, 1700-1740; `_git.py` 297-340; `subprocess.py`'s `_execute_child`, `_posixsubprocess.c`'s `fork_exec`, `_winapi.c`'s `CreateProcess` | how the host's spawn converts an argument (`Spawn`, a cfg constant) | built |
+
+Outputs and their tiers:
+
+- `TallyHistory`'s answers (held commits and objects, fingerprints,
+  parents): T1, as they decide the tally's project, which is written into
+  membership rows.
+- `fault_error`'s class and message: T2, the error text the model sees.
+- The `Objects` adaptation (the `has_many` set conversions, a header
+  size past `u64` read as `u64::MAX`): T3, answer-neutral.
+
+What each part reproduces:
+
+- `Objects` for `ObjectReader<'_, F>` has `Raised = Fault` (`Stop`
+  lifted through `From`). `read`, `commit` and `tree` read at
+  `MAX_OBJECT_BYTES`, the reference's default `max_size`. `has_many`
+  takes the trait's `&[String]` as the reader's `&[&str]` and answers its
+  `BTreeSet` as a `HashSet`. `header`'s size is a `Wide`; past `u64` it
+  reads as `u64::MAX`, since only its comparison with `BLOB_MIN_SIZE` is
+  read.
+- `TallyHistory<E>` for `RepositoryHistory<O, F, G>`, where `O::Raised:
+  TallyRaised<E>`: each question calls the inherent method and hands its
+  raise back through `TallyRaised::into_tally` at once, which is where
+  the reference's exception unwinds: nothing is asked after it, and
+  `parents` caches nothing for a commit whose read raised. A commit
+  crosses from `PyStr` into the inherent methods' `String` with each code
+  point that is no scalar value (a lone surrogate) as U+FFFD, and the
+  answers cross back as code points.
+- `fingerprint` and `parents` (`fingerprint_of`, `parents_of`, which
+  take the host's behaviour as a parameter; the impl passes `SPAWN`,
+  `Spawn::Posix` on POSIX and `Spawn::Windows` elsewhere):
+  `_commit_body` hands `commit.lower()` to `git cat-file commit` where
+  the reader holds no such object and is incomplete, and `_git`'s runner
+  catches only OSError and TimeoutExpired, so what the spawn raises
+  before git starts reaches the caller. On POSIX `fork_exec` converts
+  each argument with `PyUnicode_FSConverter`: it encodes the argument
+  whole with `os.fsencode` (UTF-8, surrogateescape), which raises
+  UnicodeEncodeError for a surrogate it cannot escape wherever it
+  stands, and then refuses an encoding holding a NUL with ValueError
+  "embedded null byte". On Windows `list2cmdline` joins the arguments
+  and `_winapi.CreateProcess` takes the line through
+  `PyUnicode_AsWideCharString` without a size, which keeps a lone
+  surrogate and refuses a NUL with ValueError "embedded null character"
+  (read from CPython's source, not run). `spawn_refusal` answers that
+  class and text (`fsencode_refusal`: CPython's run of surrogates, its
+  leading U+DC80 to U+DCFF escaped, the error spanning the rest of the
+  run). Where the lowered commit is refused, the reader is made and
+  asked `complete` (`RepositoryHistory::complete`; the read of a name
+  that is not hex finds nothing and raises nothing beyond `_load`), and
+  an incomplete one raises the spawn's error, git never run. A complete
+  reader answers None and () as before. On Windows a commit holding a
+  lone surrogate goes on to git as U+FFFD and its None stands, as git
+  answers nothing for the surrogate; a commit whose surrogates are all
+  escapable and that holds no NUL reaches git on every host. The check is
+  made before `parents`' cache, which is keyed by the U+FFFD text and
+  so cannot tell two such commits apart; the reference's cache keyed by
+  the commit itself differs only where the reader's completeness
+  changes between two asks of one commit (a pack appearing unreadable,
+  a file evicted).
+- `fault_error` (the `TallyRaised` impl of `Fault`, for any `E:
+  From<ReaderDeclined>`):
+  - `Overflow`: `OverflowError`, `str()` "Python int too large to convert
+    to C long" on Linux and macOS (`FileIO.seek` converts with
+    `PyLong_AsLong`), "int too big to convert" on Windows (CPython's
+    `HAVE_LARGEFILE_SUPPORT`: `PyLong_AsLongLong`); `overflow_text`
+    takes which as a parameter and `SEEK_TAKES_LONG_LONG` is
+    `cfg!(windows)`. The macOS text was read off the reference; the Linux
+    and Windows texts are read from CPython's source.
+  - `Stop::Raised(ValueError)`: `ValueError`, "lstat: embedded null
+    character in path": `posixpath.realpath` of an alternates entry
+    holding a NUL, whose `os.lstat` raises (3.11 to 3.14 alike; Windows'
+    `ntpath.realpath` answers the path in non-strict mode and raises
+    nothing, so the case is POSIX only). A common directory holding a
+    NUL raises `os.stat`'s text in the reference: D1.
+  - `Stop::NotPorted`: `Error::Store(E::from(ReaderDeclined))`. The
+    Windows flavour's `realpath` is not ported (the crate's Windows gap,
+    Linear ENG-124); `membership_lines::Raised` has no declined form, and
+    a Python class invented for it would be a wrong T2 text.
+  - `Key(code)`: `KeyError`, `str()` the code's repr.
+  - `Raised(IndexError)`: `IndexError`, "index out of range";
+    `Raised(StructError)`: `error` (the class name of `struct.error`);
+    `Raised(ValueError)`: `ValueError`; a `Stop::Raised` of another
+    class: that class. The last three carry a fixed text, as `Fault`
+    does not carry the sizes and counts the reference's texts hold.
+  - `struct.error` and `int()`'s ValueError keep the reference's class
+    with a fixed text ("unpack_from requires a buffer of at least 4 bytes
+    for unpacking 4 bytes"; "Exceeds the limit (4300 digits) for integer
+    string conversion"), because `Fault` carries no sizes; neither
+    arises, for the reasons below. The kills test pins both texts.
+
+Faults that cannot arise through `RepositoryHistory`'s questions, and
+why: `Key` (`_entry_header` answers a code outside 1 to 4 only for a
+delta, whose chain ends at a base of code 1 to 4, so `_TYPE_NAMES[code]`
+never misses; a code of 0 or 5 reads as an absent object, pinned in the
+packed case); `Raised(IndexError)` (`find` of an empty name, while
+`_raw` answers only hex of the full length); `Raised(StructError)`
+(`offset` of a position `find` answered, below the count
+`_parse_index` sized the table for); `Raised(ValueError)` (`starting`
+is asked only for a lowercased hex prefix of `MIN_ABBREV` or more, and a
+loose header of `_LOOSE_HEAD` bytes holds far fewer than 4300 digits);
+`Stop::Raised` of a class other than ValueError (`_dir_key`,
+`_link_alternates` and `_open` let only ValueError through). Of the
+mutants the review left: a `Stop` of `complete` answered as true is
+reached only through the spawn's check, which asks `complete` first
+(`the_reader_raises_before_the_spawn_refuses`); through the inherent
+questions it cannot be, since `complete` only loads and each of them
+asks `name_length`, `has_many` or `read` first, which loads (and a load
+that raised has set `_loaded`, so the next answers from the state it
+left); `name_length` None read as 40 is reached through the order of the ids
+`git cat-file --batch-check` is asked for, pinned in the case of an
+object format git dies on; a `Stop::Raised` of another class is
+unreachable as above, its text pinned by the kills test.
+
+Decisions:
+
+- The conversion is a trait (`TallyRaised<E>`), so the scripted reader
+  of `tests/common/repository_history.rs` goes through the same impl in
+  the kills test.
+- A non-scalar commit is answer-neutral wherever the reader answers:
+  `holds` and `holds_objects` test `askable` (4 to 64 ASCII hex) and
+  `_raw` tests hex, and U+FFFD is neither, as a surrogate is not. Where
+  the reader is incomplete, `_commit_body` falls back to `git cat-file
+  commit <sha>` without an askable check; this module raises there what
+  the host's spawn raises (above), since only it still sees the
+  surrogate, and the same check refuses a NUL. loc2host, which binds
+  `GitRun`, receives U+FFFD only for a commit the host's spawn takes
+  (Windows, or surrogates all escapable), where git answers nothing for
+  it as for the surrogate, and never a commit holding a NUL.
+- The live tally takes this impl, not `NativeHistory` over an infallible
+  `HistoryReader`. The infallible impls (`HistoryReader`,
+  `IndependentReader`, `AnswerHistory`, `MigrationHistory`) are left for
+  unit histchannel: they have no error channel, and a raise kept for
+  later cannot stop `Membership::add_witness_in` from writing a witness
+  row without a fingerprint.
+- No regular expression is written.
+
+### Stated differences
+
+**D1**. Input: `RepositoryHistory` of a common directory holding a NUL
+(`<root>/g\0x`), asked any question that loads the reader. Reference:
+ValueError "stat: embedded null character in path", from `os.stat` in
+`_open` of the config file (`_object_format`, the first step of
+`_load`). This build: ValueError "lstat: embedded null character in
+path", the text of the one ValueError a load otherwise raises (an
+alternates entry, through `os.lstat` in `realpath`). The steps after the
+raise agree with git unavailable, as the row has it (git is patched
+away). With the real runner they do not: `_git` passes
+`--git-dir=<common>` to the spawn before the subcommand, so each later
+`holds`, `holds_objects`, `fingerprint` or `parents` that falls back to
+git raises ValueError "embedded null byte" on POSIX (Windows: "embedded
+null character") for that argument, also where a refused commit follows
+it, while this build's `GitRun` answers None there and the spawn check
+reads only the commit. That input is the one below that no discovery
+yields, and a row with the real runner would put this difference in the
+POSIX-only file, where a stated difference may not sit. Reason: the reader's `Fault` does not say which call
+raised, and making it say so changes `gitobjects::files`, which other
+units read; the text is T2, but no discovery yields such a directory
+(`_common_of`'s `_registered` and the `commondir` walk refuse a NUL,
+and `GIT_COMMON_DIR` cannot hold one), so it cannot reach the model
+today. Rows: `repository_history_readers.jsonl`, difference D1 (1 row).
+Test: `repository_history_readers_kills.rs::d1_rows_answer_otherwise_than_the_reference`.
+
+The reference finding of `repository_history` on mispaired
+`--batch-check` lines stays reproduced.
+
+Fixtures and tests: `repository_history_readers.jsonl` (ungated: a loose
+repository and a packed one, an OFS delta and a type code of 5 among
+its entries, an unreadable pack index with git unavailable, no objects
+directory, an object format git dies on, objects at and past the size
+limits (commits of a few KiB loose and packed, a commit and a tree of
+exactly `_MAX_OBJECT_BYTES` and one byte more, and blobs whose loose
+and packed headers claim 2**64 bytes, read through `blobs`), and a
+common directory holding a NUL (D1); full, uppercase, abbreviated,
+ambiguous, unknown, malformed and surrogate-holding ids; each git call
+recorded), `repository_history_readers_posix.jsonl` (POSIX only: an
+alternates entry holding a NUL, and commits holding a lone surrogate or
+a NUL asked where there is no objects directory, with the real git
+runner, whose spawn refuses them) and `repository_history_readers_platform.jsonl`
+(gated on the platform: a commit listed at offset 2**63), all written
+by `gen_repository_history_readers.py` with `gen_gitobjects_reader.py`'s
+builders and git made unavailable (the surrogate case aside). Tests:
+`golden_repository_history_readers` (through `TallyHistory` over
+`MemFs`), `golden_repository_history_readers_posix` (`#![cfg(unix)]`),
+`repository_history_readers_not_posix` (the Windows gap, class os),
+`repository_history_readers_kills` (each fault's class and text, the
+raise before any further query, the Windows flavour's decline, the
+non-scalar commit, the spawn's refusal on both hosts and of a NUL, D1, and
+`repository_history.jsonl` replayed through `TallyHistory` against the
+inherent methods), `repository_history_readers_robustness`.
 
 ## The witness exchange's history half (`location_witness.py`)
 

@@ -115,6 +115,7 @@ from . import (
     gen_location_spellings,
     gen_location_stamped,
     gen_repository_history,
+    gen_repository_history_readers,
     gen_location_git_readers,
     gen_location_view,
     gen_location_answer,
@@ -830,6 +831,11 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "location_spellings": gen_location_spellings.generate,
     "location_stamped": gen_location_stamped.generate,
     "repository_history": gen_repository_history.generate,
+    "repository_history_readers": gen_repository_history_readers.generate,
+    "repository_history_readers_posix": gen_repository_history_readers.generate_posix,
+    "repository_history_readers_platform": (
+        gen_repository_history_readers.generate_platform
+    ),
     "location_git_readers": gen_location_git_readers.generate,
     "location_git_readers_posix": gen_location_git_readers.generate_posix,
     "location_view": gen_location_view.generate,
@@ -1543,6 +1549,11 @@ def pydantic_core_version() -> str:
 PLATFORM = "darwin-arm64"
 PLATFORM_GATED = frozenset(
     {
+        # `FileIO.seek` of 2**63 is OverflowError worded by the C
+        # conversion of the platform's off_t (`long` on Linux and macOS,
+        # `long long` on Windows); 3.11 to 3.14 word it alike
+        # (`gen_repository_history_readers`).
+        "repository_history_readers_platform",
         "origin_git_posix",
         # Claimed paths spelled in another case anchor where the volume
         # folds case (macOS) and are dropped where it does not, and the
@@ -1664,6 +1675,9 @@ PLATFORM_GATED = frozenset(
 #: repositories with links and a mode-000 folder (`gen_location_view`);
 #: ``gitobjects_reader_posix`` reads objects over FIFOs, modes and an
 #: alternates file (`gen_gitobjects_reader`);
+#: ``repository_history_readers_posix`` reads an alternates entry holding a
+#: NUL and hands git commits holding a lone surrogate or a NUL
+#: (`gen_repository_history_readers`);
 #: ``verify_anchoring_skip`` resolves working trees through links on disk
 #: and spells paths by ``posixpath`` (`gen_verify_anchoring_sparse`);
 #: ``location_discovery`` walks trees with links and spells paths with
@@ -1907,6 +1921,13 @@ POSIX_ONLY = frozenset(
         "gitobjects_files_posix",
         "githead_discovery",
         "gitobjects_reader_posix",
+        # An alternates entry holding a NUL raises out of
+        # `posixpath.realpath`, where Windows' `ntpath.realpath` answers the
+        # path; a commit holding a lone surrogate is refused by the POSIX
+        # spawn's `os.fsencode`, where `CreateProcessW` takes it, and one
+        # holding a NUL with "embedded null byte", where Windows' spawn says
+        # "embedded null character" (`gen_repository_history_readers`).
+        "repository_history_readers_posix",
         "githead_signature",
         "origin_history_located",
         "origin_history_located_modes",
