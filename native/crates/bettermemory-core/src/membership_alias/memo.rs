@@ -1,5 +1,6 @@
 //! The memos of `membership_alias.py` (108-169): one process-wide lock
-//! (`_LOCK`) over `_DECLARED`, `_SCANNED` and `_FIRST`, each an
+//! (`_LOCK`) over `_PASSED`, `_HOLDS`, `_DECLARED`, `_SCANNED` and
+//! `_FIRST`, each an
 //! insertion-ordered map bounded at [`KEPT`] with the oldest evicted
 //! (`OrderedDict` with `popitem(last=False)`). `_SCANNED` and `_FIRST`
 //! hold one map per open store, keyed by the store's memo identity; the
@@ -25,6 +26,29 @@ pub(crate) type Pair = (PyStr, PyStr, PyStr);
 pub(crate) type FirstKey = (PyStr, PyStr);
 /// `_SCANNED`'s inner key: P, Q and the clones' ids.
 pub(crate) type ScanKey = (PyStr, PyStr, BTreeSet<PyStr>);
+/// `_PASSED`'s key, a sighting's evidence: the store id, the checkout's
+/// id, its project, the tenant, HEAD, the sorted remote keys and the
+/// sorted alias keys.
+pub type Seen = (
+    PyStr,
+    PyStr,
+    PyStr,
+    Option<PyStr>,
+    Option<PyStr>,
+    Vec<PyStr>,
+    Vec<PyStr>,
+);
+/// `_HOLDS`'s key: the sighting's evidence as [`Seen`], then Q.
+pub type HeldKey = (
+    PyStr,
+    PyStr,
+    PyStr,
+    Option<PyStr>,
+    Option<PyStr>,
+    Vec<PyStr>,
+    Vec<PyStr>,
+    PyStr,
+);
 
 /// An `OrderedDict`: insertion order, a key set again keeping its place.
 pub(crate) struct Kept<K, V> {
@@ -51,6 +75,11 @@ impl<K: Hash + Eq + Clone, V> Kept<K, V> {
     #[cfg(test)]
     fn len(&self) -> usize {
         self.at.len()
+    }
+
+    /// The keys, oldest first.
+    pub(crate) fn keys(&self) -> Vec<K> {
+        self.order.values().cloned().collect()
     }
 
     /// `memo[key] = value`: a new key goes last, a known one keeps its
@@ -103,9 +132,11 @@ impl<K: Hash + Eq + Clone, V> Kept<K, V> {
     }
 }
 
-/// The memos under `_LOCK`. Unit malias2 adds `_PASSED` and `_HOLDS`.
+/// The memos under `_LOCK`.
 #[derive(Default)]
 pub(crate) struct Memos {
+    pub(crate) passed: Kept<Seen, ()>,
+    pub(crate) holds: Kept<HeldKey, ()>,
     pub(crate) declared: Kept<Pair, ()>,
     pub(crate) first: Kept<u64, Kept<FirstKey, Found>>,
     pub(crate) scanned: Kept<u64, Kept<ScanKey, i64>>,
@@ -141,6 +172,8 @@ pub(crate) fn keep<K: Hash + Eq + Clone>(memo: &mut Kept<K, ()>, key: K) {
 /// `_clear`, registered with [`caches`] on the memos' first use.
 pub fn clear() {
     let mut m = lock();
+    m.passed = Kept::default();
+    m.holds = Kept::default();
     m.declared = Kept::default();
     m.first = Kept::default();
     m.scanned = Kept::default();
@@ -212,6 +245,16 @@ pub fn declared_kept(store_id: &[u32], pid: &[u32], q: &[u32]) -> bool {
         &lock().declared,
         &(store_id.to_vec(), pid.to_vec(), q.to_vec()),
     )
+}
+
+/// The sightings `_PASSED` keeps, oldest first (for tests).
+pub fn passed_keys() -> Vec<Seen> {
+    lock().passed.keys()
+}
+
+/// The sightings and projects `_HOLDS` keeps, oldest first (for tests).
+pub fn holds_keys() -> Vec<HeldKey> {
+    lock().holds.keys()
 }
 
 #[cfg(test)]

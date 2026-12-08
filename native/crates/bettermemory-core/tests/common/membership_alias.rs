@@ -2,16 +2,19 @@
 //! (`_AliasStub`): `membership_core`'s fake given a log that filters by
 //! kinds and by `seq > since_seq`, hands its rows one by one, and answers
 //! a store id and `committed_seq`; and each case's steps run against the
-//! native model.
+//! native model. The rejoin's double (`gen_membership_alias_rejoin.py`)
+//! adds a liveness by path and a history reader that notes its calls.
 
 #![allow(dead_code)]
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::{Mutex, MutexGuard};
 
+use bettermemory_core::capture::location::Location;
+use bettermemory_core::capture::{Kind, State as CaptureState};
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::json;
 use bettermemory_core::log::LogRow;
@@ -20,7 +23,7 @@ use bettermemory_core::membership::{
     Error, LivenessSeam, Membership, MembershipStore, Options, Query, Written,
 };
 use bettermemory_core::membership_alias::{self as ma, AliasLog, Found};
-use bettermemory_core::membership_records::records::{Checkout, View};
+use bettermemory_core::membership_records::records::{Checkout, HistoryReader, View};
 use bettermemory_core::membership_rows as rows;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::unicode::{self, cps};
@@ -40,7 +43,7 @@ pub type Rows = Rc<RefCell<Vec<(String, String)>>>;
 
 /// `_AliasStub`.
 pub struct Alias {
-    pub inner: Fake,
+    pub inner: Rc<Fake>,
     pub rows: Rows,
     pub committed: Rc<Cell<Option<i64>>>,
     pub store_id: PyStr,
@@ -168,7 +171,7 @@ pub fn model(tables: &PyValue, rows: Rows, committed: Rc<Cell<Option<i64>>>) -> 
     let dt = DateTime::from_isoformat(&cps("2026-03-04T05:06:07+00:00")).expect("a datetime");
     Membership::new(
         Alias {
-            inner: Fake::new(tables_of(tables), None, false),
+            inner: Rc::new(Fake::new(tables_of(tables), None, false)),
             rows,
             committed,
             store_id: cps("S1"),
@@ -446,4 +449,317 @@ pub fn drawn(seed: u64, count: usize) -> String {
         ));
     }
     lines.join("\n")
+}
+
+// The rejoin of `tests/contract/gen_membership_alias_rejoin.py`.
+
+/// The history reader of `_History`: notes each `holds` call in the
+/// store's calls and answers the commits asked that it holds.
+pub struct History {
+    pub fake: Rc<Fake>,
+    pub held: BTreeSet<PyStr>,
+}
+
+impl HistoryReader for History {
+    fn holds(&self, commits: &[PyStr]) -> BTreeSet<PyStr> {
+        let asked = PyValue::List(commits.iter().cloned().map(PyValue::Str).collect());
+        self.fake
+            .0
+            .borrow_mut()
+            .log
+            .push(PyValue::List(vec![PyValue::str("holds"), asked]));
+        commits
+            .iter()
+            .filter(|c| self.held.contains(*c))
+            .cloned()
+            .collect()
+    }
+    fn holds_objects(&self, _: &[PyStr]) -> BTreeSet<PyStr> {
+        panic!("the alias rule asks holds alone")
+    }
+    fn fingerprint(&self, _: &[u32]) -> Option<PyStr> {
+        panic!("the alias rule asks holds alone")
+    }
+    fn parents(&self, _: &[u32]) -> Vec<PyStr> {
+        panic!("the alias rule asks holds alone")
+    }
+    fn reachable_among(&self, _: &[PyStr]) -> (BTreeMap<PyStr, BTreeSet<PyStr>>, Option<bool>) {
+        panic!("the alias rule asks holds alone")
+    }
+    fn blobs(&self, _: &[u32]) -> Vec<PyStr> {
+        panic!("the alias rule asks holds alone")
+    }
+}
+
+/// `_model(stub)` of the rejoin with a fresh box: the liveness answers
+/// `gone` for a path under `/gone` and `live` for any other.
+pub fn rejoin_model(tables: BTreeMap<String, Vec<PyValue>>, rows: Rows) -> Model {
+    rejoin_model_sharing(tables, rows, Rc::new(Cell::new(None)))
+}
+
+/// `rejoin_model` over the stub's box `committed`, shared across a reopen
+/// as the generator's `_run` shares it.
+pub fn rejoin_model_sharing(
+    tables: BTreeMap<String, Vec<PyValue>>,
+    rows: Rows,
+    committed: Rc<Cell<Option<i64>>>,
+) -> Model {
+    let dt = DateTime::from_isoformat(&cps("2026-03-04T05:06:07+00:00")).expect("a datetime");
+    Membership::new(
+        Alias {
+            inner: Rc::new(Fake::new(tables, None, false)),
+            rows,
+            committed,
+            store_id: cps("S1"),
+            memo: ma::new_memo_id(),
+        },
+        cps("M1"),
+        Options {
+            liveness: LivenessSeam::Given(Box::new(|_: &Checkout, v: &View| {
+                if v.path.starts_with(&cps("/gone")) {
+                    cps("gone")
+                } else {
+                    cps("live")
+                }
+            })),
+            token_writer: None,
+            now: Box::new(move || dt),
+            session: None,
+        },
+    )
+}
+
+/// `_full(tables)`: each partial row laid over its table's base.
+pub fn full_tables(bases: &PyValue, spelled: &PyValue) -> BTreeMap<String, Vec<PyValue>> {
+    let mut out = BTreeMap::new();
+    let PyValue::Dict(tables) = spelled else {
+        panic!("not tables")
+    };
+    for (t, rows) in tables {
+        let t = name(t);
+        let base = bases.get(&t).map(dec);
+        let rows = list(rows)
+            .iter()
+            .map(|r| {
+                let r = dec(r);
+                let Some(PyValue::Dict(base)) = &base else {
+                    return r;
+                };
+                let mut items = base.clone();
+                let PyValue::Dict(over) = &r else {
+                    panic!("a row")
+                };
+                for (k, v) in over {
+                    match items.iter_mut().find(|(x, _)| x == k) {
+                        Some(slot) => slot.1 = v.clone(),
+                        None => items.push((k.clone(), v.clone())),
+                    }
+                }
+                PyValue::Dict(items)
+            })
+            .collect();
+        out.insert(t, rows);
+    }
+    out
+}
+
+fn texts(v: &PyValue) -> BTreeSet<PyStr> {
+    list(v).iter().map(|x| cps(&name(x))).collect()
+}
+
+fn text_or_none(v: &PyValue) -> Option<PyStr> {
+    match v {
+        PyValue::Str(s) => Some(s.clone()),
+        _ => None,
+    }
+}
+
+/// `_location(spec, history)` without the reader, and whether it has one.
+pub fn rejoin_location(spec: &PyValue) -> (Location, bool) {
+    let loc = Location {
+        machine: cps("M1"),
+        cwd: cps("/w/c"),
+        state: CaptureState::Repo,
+        root: text_or_none(field(spec, "root")),
+        kind: Some(Kind::Primary),
+        git_dir: None,
+        object_key: None,
+        common_object_key: None,
+        root_object_key: None,
+        head: text_or_none(field(spec, "head")),
+        branch: None,
+        ref_tips: list(field(spec, "tips"))
+            .iter()
+            .map(|x| cps(&name(x)))
+            .collect(),
+        remote_keys: texts(field(spec, "remotes")),
+        alias_keys: texts(field(spec, "aliases")),
+        shallow: false,
+        token: None,
+        token_written: None,
+        token_status: cps("n/a"),
+        stamps: Vec::new(),
+        ticks: None,
+        files: Vec::new(),
+        file_tracked: None,
+        evicted: false,
+        detail: Vec::new(),
+        manifest: None,
+        session: None,
+    };
+    (loc, *field(spec, "history") == PyValue::Bool(true))
+}
+
+/// The checkout of the table row with id `id`, with no views.
+pub fn checkout_in(tables: &BTreeMap<String, Vec<PyValue>>, id: &PyValue) -> Checkout {
+    let row = tables["checkouts"]
+        .iter()
+        .find(|r| r.get("id") == Some(id))
+        .expect("the checkout's row");
+    rows::checkout_from(row, &[]).expect("a checkout")
+}
+
+fn strs_value(v: impl IntoIterator<Item = PyStr>) -> PyValue {
+    PyValue::List(v.into_iter().map(PyValue::Str).collect())
+}
+
+fn opt_str(v: Option<PyStr>) -> PyValue {
+    v.map_or(PyValue::None, PyValue::Str)
+}
+
+/// `_PASSED`'s keys as the file spells them.
+pub fn passed_spelled() -> PyValue {
+    PyValue::List(
+        ma::passed_keys()
+            .into_iter()
+            .map(|(a, b, c, d, e, f, g)| {
+                PyValue::List(vec![
+                    PyValue::Str(a),
+                    PyValue::Str(b),
+                    PyValue::Str(c),
+                    opt_str(d),
+                    opt_str(e),
+                    strs_value(f),
+                    strs_value(g),
+                ])
+            })
+            .collect(),
+    )
+}
+
+/// `_HOLDS`'s keys as the file spells them.
+pub fn holds_spelled() -> PyValue {
+    PyValue::List(
+        ma::holds_keys()
+            .into_iter()
+            .map(|(a, b, c, d, e, f, g, q)| {
+                PyValue::List(vec![
+                    PyValue::Str(a),
+                    PyValue::Str(b),
+                    PyValue::Str(c),
+                    opt_str(d),
+                    opt_str(e),
+                    strs_value(f),
+                    strs_value(g),
+                    PyValue::Str(q),
+                ])
+            })
+            .collect(),
+    )
+}
+
+/// One call step of the rejoin: its answer, spelled as the file does.
+pub fn rejoin_call(
+    m: &mut Model,
+    s: &[PyValue],
+    tables: &BTreeMap<String, Vec<PyValue>>,
+    held: &BTreeSet<PyStr>,
+) -> Result<PyValue, Error<PyStr>> {
+    let history = History {
+        fake: Rc::clone(&m.store().inner),
+        held: held.clone(),
+    };
+    match name(&s[0]).as_str() {
+        "keys" => {
+            let (loc, has) = rejoin_location(&s[1]);
+            let (aliases, fetched) = ma::alias_keys_of(&loc, has);
+            Ok(PyValue::List(vec![
+                strs_value(aliases),
+                strs_value(fetched),
+            ]))
+        }
+        "rejoin" => {
+            let (loc, has) = rejoin_location(&s[2]);
+            let k = checkout_in(tables, &s[1]);
+            let tenant = text_or_none(&s[3]);
+            let h = has.then_some(&history as &dyn HistoryReader);
+            Ok(strs_value(m.rejoin(&k, &loc, h, tenant.as_deref())?))
+        }
+        "planned" => {
+            let (loc, has) = rejoin_location(&s[2]);
+            let k = match &s[3] {
+                PyValue::None => None,
+                id => Some(checkout_in(tables, id)),
+            };
+            let projects: Vec<PyStr> = list(&s[1]).iter().map(|x| cps(&name(x))).collect();
+            let (qs, cs) = m.planned(&projects, &loc, k.as_ref(), has)?;
+            Ok(PyValue::List(vec![
+                strs_value(qs),
+                strs_value(cs.into_iter().map(|c| c.id)),
+            ]))
+        }
+        other => panic!("no function {other}"),
+    }
+}
+
+/// The outcome of one rejoin step: `r`, `calls`, `passed`, `holds`.
+pub struct RejoinStep {
+    pub r: Option<PyValue>,
+    pub calls: Option<PyValue>,
+    pub passed: Option<PyValue>,
+    pub holds: Option<PyValue>,
+}
+
+/// Every step of a rejoin case, run as the generator's `_run` runs it.
+pub fn rejoin_run(case: &PyValue, header: &PyValue) -> Vec<RejoinStep> {
+    ma::clear();
+    let tables = full_tables(field(header, "bases"), field(case, "tables"));
+    let rows: Rows = Rc::new(RefCell::new(
+        list(field(case, "log"))
+            .iter()
+            .map(|r| (name(&list(r)[0]), name(&list(r)[1])))
+            .collect(),
+    ));
+    let held = texts(field(case, "holds"));
+    let committed = Rc::new(Cell::new(None));
+    let mut m = rejoin_model_sharing(tables.clone(), rows.clone(), Rc::clone(&committed));
+    let mut out = Vec::new();
+    for step in list(field(case, "steps")) {
+        let s = list(field(step, "s"));
+        m.store().inner.0.borrow_mut().log.clear();
+        let mut done = RejoinStep {
+            r: None,
+            calls: None,
+            passed: None,
+            holds: None,
+        };
+        match name(&s[0]).as_str() {
+            "reopen" => {
+                let now = m.store().inner.0.borrow().tables.clone();
+                m = rejoin_model_sharing(now, rows.clone(), Rc::clone(&committed));
+            }
+            "clear" => ma::clear(),
+            _ => {
+                done.r = Some(match rejoin_call(&mut m, s, &tables, &held) {
+                    Ok(r) => r,
+                    Err(e) => raised(&e),
+                });
+                done.calls = Some(calls(&m.store().inner.0.borrow().log));
+                done.passed = Some(passed_spelled());
+                done.holds = Some(holds_spelled());
+            }
+        }
+        out.push(done);
+    }
+    out
 }

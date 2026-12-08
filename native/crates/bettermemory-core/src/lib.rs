@@ -370,11 +370,13 @@
 //!   and its asking half in `membership::shared_ask` (`_ask_which`,
 //!   `_retire_into`, `_asked_at`, `_asked_here`, `_unseen`, `_asked_plan`);
 //! - [`membership_alias`]: the alias rule of `membership_alias.py`
-//!   (ENG-207), unit malias1: its constants, the memos `_DECLARED`,
+//!   (ENG-207), whole: unit malias1, its constants, the memos `_DECLARED`,
 //!   `_SCANNED` and `_FIRST` with `_kept`, `_keep` and `_clear`, and the
 //!   helpers `_settled`, `_minted_on`, `_first_remotes`, `_committed`,
 //!   `_loads`, `_declared`, `_says`, `_moved_into` and `_values` over the
-//!   `AliasLog` trait;
+//!   `AliasLog` trait; and unit malias2, `rejoin`, `_held`, `_keys`,
+//!   `planned`, `_target` and `_alias_clones` with the memos `_PASSED`
+//!   and `_HOLDS`;
 //! - [`membership_rows`]: the membership table rows read into records and
 //!   written back, the object-key and stamp codecs, `_jsonable`,
 //!   `_signature`, `_unwritten` and `_Tally`;

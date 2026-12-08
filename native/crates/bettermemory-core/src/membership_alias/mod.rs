@@ -4,9 +4,9 @@
 //! `_settled`, `_minted_on`, `_first_remotes`, `_committed`, `_loads`,
 //! `_declared`, `_says`, `_moved_into` and `_values`, as methods of
 //! [`Membership`](crate::membership::Membership) over the [`AliasLog`]
-//! trait. `rejoin` and its readers (`_held`, `_keys`, `planned`,
-//! `_target`, `_alias_clones`, the `_PASSED` and `_HOLDS` memos) are unit
-//! malias2's.
+//! trait; and unit malias2, in `rejoin`: `rejoin` and its readers
+//! (`_held`, `_keys`, `planned`, `_target`, `_alias_clones`) with the
+//! `_PASSED` and `_HOLDS` memos.
 //!
 //! The store side the reference reads (`store.store_id`,
 //! `store.membership_log(kinds, since_seq=)` row by row,
@@ -18,6 +18,7 @@
 //! evicted.
 
 pub(crate) mod memo;
+mod rejoin;
 mod rules;
 
 use std::ops::ControlFlow;
@@ -27,7 +28,11 @@ use crate::log::LogRow;
 use crate::membership::shared_heal::MembershipLog;
 use crate::pyvalue::PyStr;
 
-pub use memo::{clear, declared_kept, first_kept, scanned_kept, Found, CLEAR_KEY};
+pub use memo::{
+    clear, declared_kept, first_kept, holds_keys, passed_keys, scanned_kept, Found, HeldKey, Seen,
+    CLEAR_KEY,
+};
+pub use rejoin::alias_keys_of;
 pub use rules::{committed, values};
 
 /// `_KEPT`: sightings and pairs kept, oldest evicted first.
