@@ -166,6 +166,7 @@ from . import (
     gen_daemon_proof_client,
     gen_daemon_state,
     gen_daemon_spawn,
+    gen_daemon_lock,
     gen_install_hints,
     gen_in_force,
     gen_health_roots,
@@ -422,6 +423,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "daemon_state_darwin": gen_daemon_state.generate_darwin,
     "daemon_state_writes": gen_daemon_state.generate_writes,
     "daemon_spawn": gen_daemon_spawn.generate,
+    "daemon_lock": gen_daemon_lock.generate,
     "install_hints": gen_install_hints.generate,
     "in_force": gen_in_force.generate,
     "health_roots": gen_health_roots.generate,
@@ -1959,6 +1961,8 @@ POSIX_ONLY = frozenset(
         # Daemon environments pinned through links, and the log's POSIX
         # modes (`gen_daemon_spawn`).
         "daemon_spawn",
+        # `flock`, `os.kill` and POSIX folder modes (`gen_daemon_lock`).
+        "daemon_lock",
         # Store, key and head paths in the host's spelling
         # (`gen_doctor_store`).
         "doctor_store",

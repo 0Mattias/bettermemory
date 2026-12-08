@@ -399,6 +399,14 @@ pub trait StateFs {
     type File;
     /// `_fsutil.ensure_owner_only_dir(path, parents=True)`.
     fn owner_only_dir(&mut self, path: &[u8]) -> Result<(), OsError>;
+    /// [`StateFs::owner_only_dir`], its error with the OS's number and the
+    /// folder whose `mkdir` raised it (an ancestor where that is what
+    /// failed), as `str(exc)` names them. The default names `path` and
+    /// knows no number.
+    fn owner_only_dir_at(&mut self, path: &[u8]) -> Result<(), (Numbered, Vec<u8>)> {
+        self.owner_only_dir(path)
+            .map_err(|e| (Numbered::from(e), path.to_vec()))
+    }
     /// `os.open(path, O_WRONLY | O_CREAT | O_TRUNC, 0o600)`.
     fn open_new(&mut self, path: &[u8]) -> Result<Self::File, OsError>;
     /// The data written, flushed, `os.fsync`ed (its error raised) and the
@@ -602,11 +610,33 @@ fn io(error: &std::io::Error) -> OsError {
     Numbered::of_io(error).error
 }
 
+/// The bytes of `at`, a folder [`native`] made of `path` or one of its
+/// ancestors; `path` itself where they are not to be had.
+fn native_bytes(at: &std::path::Path, path: &[u8]) -> Vec<u8> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let _ = path;
+        at.as_os_str().as_bytes().to_vec()
+    }
+    #[cfg(not(unix))]
+    {
+        at.to_str()
+            .map_or_else(|| path.to_vec(), |text| text.as_bytes().to_vec())
+    }
+}
+
 impl StateFs for StdStateFs {
     type File = std::fs::File;
 
     fn owner_only_dir(&mut self, path: &[u8]) -> Result<(), OsError> {
         crate::store::create::owner_only_dir(&native(path)?).map_err(|e| io(&e))
+    }
+
+    fn owner_only_dir_at(&mut self, path: &[u8]) -> Result<(), (Numbered, Vec<u8>)> {
+        let dir = native(path).map_err(|e| (Numbered::from(e), path.to_vec()))?;
+        crate::store::create::owner_only_dir_at(&dir)
+            .map_err(|(e, at)| (Numbered::of_io(&e), native_bytes(at, path)))
     }
 
     fn open_new(&mut self, path: &[u8]) -> Result<std::fs::File, OsError> {

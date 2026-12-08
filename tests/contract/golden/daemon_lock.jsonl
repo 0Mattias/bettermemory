@@ -1,0 +1,58 @@
+{"count":57,"poll":"0.02"}
+{"case":"free","dirs":{"s":"755"},"k":"try","mode":"644","path":"<scratch>/s/x.lock","r":"held","size":0,"umask":"022"}
+{"case":"free","dirs":{"s":"700"},"k":"try","mode":"600","path":"<scratch>/s/x.lock","r":"held","size":0,"umask":"077"}
+{"case":"free","dirs":{"s":"777"},"k":"try","mode":"666","path":"<scratch>/s/x.lock","r":"held","size":0,"umask":"000"}
+{"case":"free","k":"try","path":"<scratch>/s/x.lock","r":"held","size":0}
+{"case":"missing_parent","dirs":{"s":"755","s/a":"755","s/a/b":"755"},"k":"try","mode":"644","path":"<scratch>/s/a/b/x.lock","r":"held","size":0,"umask":"022"}
+{"case":"missing_parent","dirs":{"s":"750","s/a":"750","s/a/b":"750"},"k":"try","mode":"640","path":"<scratch>/s/a/b/x.lock","r":"held","size":0,"umask":"027"}
+{"case":"kept_content","dirs":{"s":"755"},"k":"try","mode":"600","path":"<scratch>/s/x.lock","r":"held","size":3,"umask":"022"}
+{"case":"held_by_other_open","k":"try","path":"<scratch>/s/x.lock","r":"none","size":0}
+{"case":"held_by_try","k":"try","path":"<scratch>/s/x.lock","r":"none","size":0}
+{"case":"released_then_taken","k":"try","path":"<scratch>/s/x.lock","r":"held","size":0}
+{"case":"closed_holder_then_taken","k":"try","path":"<scratch>/s/x.lock","r":"held","size":0}
+{"case":"parent_is_file","k":"try","path":"<scratch>/f/x.lock","r":{"errno":"EEXIST","raised":"FileExistsError"},"size":null}
+{"case":"ancestor_is_file","k":"try","path":"<scratch>/f/a/x.lock","r":{"errno":"ENOTDIR","raised":"NotADirectoryError"},"size":null}
+{"case":"path_is_dir","k":"try","path":"<scratch>/s/d","r":{"errno":"EISDIR","raised":"IsADirectoryError"},"size":null}
+{"case":"bare_dot_parent","k":"try","path":"<scratch>/s/./x.lock","r":"held","size":0}
+{"case":"fifo","k":"try","path":"<scratch>/s/y","r":{"errno":null,"raised":"UnsupportedOperation"},"size":null}
+{"attempts":1,"clock":[0.0,0.0],"free_at":null,"k":"acquire","r":"none","sleeps":0,"ticks":2,"wait":0.0}
+{"attempts":1,"clock":[0.0],"free_at":1,"k":"acquire","r":"held","sleeps":0,"ticks":1,"wait":0.0}
+{"attempts":1,"clock":[5.0,5.0],"free_at":null,"k":"acquire","r":"none","sleeps":0,"ticks":2,"wait":-1.0}
+{"attempts":2,"clock":[0.0,0.25,0.5],"free_at":null,"k":"acquire","r":"none","sleeps":1,"ticks":3,"wait":0.5}
+{"attempts":3,"clock":[0.0,0.25,0.4375,0.5],"free_at":null,"k":"acquire","r":"none","sleeps":2,"ticks":4,"wait":0.5}
+{"attempts":3,"clock":[0.0,0.25,0.4375,0.75],"free_at":null,"k":"acquire","r":"none","sleeps":2,"ticks":4,"wait":0.5}
+{"attempts":3,"clock":[0.0,0.25,0.4375],"free_at":3,"k":"acquire","r":"held","sleeps":2,"ticks":3,"wait":0.5}
+{"attempts":4,"clock":[1.0,1.0,2.5,2.9921875,3.0],"free_at":null,"k":"acquire","r":"none","sleeps":3,"ticks":5,"wait":2.0}
+{"attempts":3,"clock":[1.0,1.0,2.5],"free_at":3,"k":"acquire","r":"held","sleeps":2,"ticks":3,"wait":2.0}
+{"attempts":1,"clock":[10.0,12.0],"free_at":2,"k":"acquire","r":"none","sleeps":0,"ticks":2,"wait":2.0}
+{"after":[[false,false]],"command":"backup restore","dir_mode":"700","files":["daemon-<digest16>.lock","daemon-<digest16>.spawn.lock"],"hold":null,"inside":[[true,true]],"k":"locks","reason":null,"state":"none","stores":["<scratch>/m/a.sqlite"]}
+{"after":[[false,false],[false,false]],"command":"key rotate","dir_mode":"700","files":["daemon-<digest16>.lock","daemon-<digest16>.lock","daemon-<digest16>.spawn.lock","daemon-<digest16>.spawn.lock"],"hold":null,"inside":[[true,true],[true,true]],"k":"locks","reason":null,"state":"none","stores":["<scratch>/m/a.sqlite","<scratch>/m/b.sqlite"]}
+{"after":[[false,false],[false,false]],"command":"key rotate","dir_mode":"700","files":["daemon-<digest16>.lock","daemon-<digest16>.spawn.lock"],"hold":null,"inside":[[true,true],[true,true]],"k":"locks","reason":null,"state":"none","stores":["<scratch>/m/a.sqlite","<scratch>/m/a.sqlite"]}
+{"after":[[false,false],[false,false],[false,false]],"command":"key rotate","dir_mode":"700","files":["daemon-<digest16>.lock","daemon-<digest16>.spawn.lock"],"hold":null,"inside":[[true,true],[true,true],[true,true]],"k":"locks","reason":null,"state":"none","stores":["<scratch>/m/a.sqlite","<scratch>/m/../m/a.sqlite","<scratch>/m//a.sqlite"]}
+{"after":[],"command":"key rotate","dir_mode":"700","files":[],"hold":null,"inside":[],"k":"locks","reason":null,"state":"none","stores":[]}
+{"after":[],"command":"key rotate","dir_mode":"700","files":[],"hold":null,"inside":[],"k":"locks","reason":null,"state":"dir755","stores":[]}
+{"after":[[true,null]],"command":"backup restore","dir_mode":"700","files":["daemon-<digest16>.spawn.lock"],"hold":["spawn",0],"inside":[[true,null]],"k":"locks","reason":"a bettermemory daemon is starting <scratch>/m/a.sqlite (it holds <scratch>/s/daemon-<digest16>.spawn.lock); close every session using bettermemory (Claude Code, Codex, ...), run `bettermemory down`, then run `bettermemory backup restore` again","state":"none","stores":["<scratch>/m/a.sqlite"]}
+{"after":[[false,true]],"command":"backup restore","dir_mode":"700","files":["daemon-<digest16>.lock","daemon-<digest16>.spawn.lock"],"hold":["lock",0],"inside":[[true,true]],"k":"locks","reason":"a bettermemory daemon serves <scratch>/m/a.sqlite (it holds <scratch>/s/daemon-<digest16>.lock); close every session using bettermemory (Claude Code, Codex, ...), run `bettermemory down`, then run `bettermemory backup restore` again","state":"none","stores":["<scratch>/m/a.sqlite"]}
+{"after":[[false,false],[true,null]],"command":"log accept-history","dir_mode":"700","files":["daemon-<digest16>.lock","daemon-<digest16>.spawn.lock","daemon-<digest16>.spawn.lock"],"hold":["spawn",1],"inside":[[true,true],[true,null]],"k":"locks","reason":"a bettermemory daemon is starting <scratch>/m/b.sqlite (it holds <scratch>/s/daemon-<digest16>.spawn.lock); close every session using bettermemory (Claude Code, Codex, ...), run `bettermemory down`, then run `bettermemory log accept-history` again","state":"none","stores":["<scratch>/m/a.sqlite","<scratch>/m/b.sqlite"]}
+{"after":[[false,false],[false,true]],"command":"log accept-history","dir_mode":"700","files":["daemon-<digest16>.lock","daemon-<digest16>.lock","daemon-<digest16>.spawn.lock","daemon-<digest16>.spawn.lock"],"hold":["lock",1],"inside":[[true,true],[true,true]],"k":"locks","reason":"a bettermemory daemon serves <scratch>/m/b.sqlite (it holds <scratch>/s/daemon-<digest16>.lock); close every session using bettermemory (Claude Code, Codex, ...), run `bettermemory down`, then run `bettermemory log accept-history` again","state":"none","stores":["<scratch>/m/a.sqlite","<scratch>/m/b.sqlite"]}
+{"after":[[false,true],[null,null]],"command":"key rotate","dir_mode":"700","files":["daemon-<digest16>.lock","daemon-<digest16>.spawn.lock"],"hold":["lock",0],"inside":[[true,true],[null,null]],"k":"locks","reason":"a bettermemory daemon serves <scratch>/m/a.sqlite (it holds <scratch>/s/daemon-<digest16>.lock); close every session using bettermemory (Claude Code, Codex, ...), run `bettermemory down`, then run `bettermemory key rotate` again","state":"dir755","stores":["<scratch>/m/a.sqlite","<scratch>/m/b.sqlite"]}
+{"after":[[false,true]],"command":"key rotate","dir_mode":"700","files":["daemon-<digest16>.lock","daemon-<digest16>.spawn.lock"],"hold":["lock",0],"inside":[[true,true]],"k":"locks","reason":"a bettermemory daemon serves <scratch>/m/m\u00e9m dir/\u6587.sqlite (it holds <scratch>/s/daemon-<digest16>.lock); close every session using bettermemory (Claude Code, Codex, ...), run `bettermemory down`, then run `bettermemory key rotate` again","state":"none","stores":["<scratch>/m/m\u00e9m dir/\u6587.sqlite"]}
+{"after":[[null,null]],"command":"backup restore","dir_mode":null,"error":{"errno":"EEXIST","raised":"FileExistsError"},"files":null,"hold":null,"inside":[[null,null]],"k":"locks","reason":"the daemon locks under <scratch>/s cannot be taken: [Errno 17] File exists: '<scratch>/s'","state":"file","stores":["<scratch>/m/a.sqlite"]}
+{"after":[[null,null]],"command":"backup restore","dir_mode":null,"error":{"errno":"ENOTDIR","raised":"NotADirectoryError"},"files":null,"hold":null,"inside":[[null,null]],"k":"locks","reason":"the daemon locks under <scratch>/f/s cannot be taken: [Errno 20] Not a directory: '<scratch>/f/s'","state":"under_file","stores":["<scratch>/m/a.sqlite"]}
+{"after":[[null,null]],"command":"key rotate","dir_mode":null,"error":{"errno":"EEXIST","raised":"FileExistsError"},"files":null,"hold":null,"inside":[[null,null]],"k":"locks","reason":"the daemon locks under <scratch>/a/s cannot be taken: [Errno 17] File exists: '<scratch>/a'","state":"dangling_link","stores":["<scratch>/m/a.sqlite"]}
+{"after":[[null,null]],"command":"key rotate","dir_mode":null,"error":{"errno":"ENOTDIR","raised":"NotADirectoryError"},"files":null,"hold":null,"inside":[[null,null]],"k":"locks","reason":"the daemon locks under <scratch>/a/s cannot be taken: [Errno 20] Not a directory: '<scratch>/a/s'","state":"link_to_file","stores":["<scratch>/m/a.sqlite"]}
+{"after":[[false,{"raised":"UnsupportedOperation"}]],"command":"backup restore","dir_mode":"700","error":{"errno":null,"raised":"UnsupportedOperation"},"files":["daemon-<digest16>.lock","daemon-<digest16>.spawn.lock"],"hold":null,"inside":[[true,{"raised":"UnsupportedOperation"}]],"k":"locks","reason":"the daemon locks under <scratch>/s cannot be taken: File or stream is not seekable.","state":"fifo_lock","stores":["<scratch>/m/a.sqlite"]}
+{"after":[[false,true]],"command":"backup restore","dir_mode":"700","files":["daemon-<digest16>.lock","daemon-<digest16>.spawn.lock"],"hold":["lock",0],"inside":[[true,true]],"k":"locks","reason":"a bettermemory daemon serves <scratch>/m/a.sqlite (it holds <scratch>/s/daemon-<digest16>.lock); close every session using bettermemory (Claude Code, Codex, ...), run `bettermemory down`, then run `bettermemory backup restore` again","state":"none","stores":["<scratch>/m//a.sqlite"]}
+{"k":"pid","r":true,"x":"self"}
+{"k":"pid","r":false,"x":"child"}
+{"k":"pid","r":false,"x":"0"}
+{"k":"pid","r":false,"x":"-1"}
+{"k":"pid","r":false,"x":"-18446744073709551616"}
+{"k":"pid","r":true,"role":"user","x":"1"}
+{"k":"pid","r":true,"role":"user","x":true}
+{"k":"pid","r":false,"x":false}
+{"k":"pid","r":false,"x":"2147483647"}
+{"k":"pid","r":{"raised":"OverflowError"},"x":"2147483648"}
+{"k":"pid","r":{"raised":"OverflowError"},"x":"4294967295"}
+{"k":"pid","r":{"raised":"OverflowError"},"x":"4294967296"}
+{"k":"pid","r":{"raised":"OverflowError"},"x":"18446744073709551616"}

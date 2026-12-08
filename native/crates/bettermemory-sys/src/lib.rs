@@ -712,6 +712,79 @@ pub fn unlock_byte(file: &File, offset: u64) -> io::Result<()> {
     Ok(())
 }
 
+/// `os.kill(pid, 0)`: whether a signal could be sent to `pid`, the
+/// error's errno kept (ESRCH: no such process; EPERM: one this user may
+/// not signal).
+#[cfg(unix)]
+pub fn kill_zero(pid: i32) -> io::Result<()> {
+    // SAFETY: `kill` takes two integers and reads and writes no memory of
+    // this process; signal 0 sends nothing, it only checks.
+    let status = unsafe { libc::kill(pid, 0) };
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// `getuid()`: the real user id of this process.
+#[cfg(unix)]
+pub fn getuid() -> u32 {
+    // SAFETY: `getuid` takes no argument, always succeeds and touches no
+    // memory of this process.
+    unsafe { libc::getuid() }
+}
+
+/// `subprocess.Popen(..., start_new_session=True)`: the child calls
+/// `setsid()` between fork and exec, so it leads a session (and a process
+/// group) of its own; a failing `setsid` is the error the spawn reports.
+#[cfg(unix)]
+pub fn start_new_session(cmd: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: the closure runs in the forked child before exec; it calls
+    // only `setsid`, which is async-signal-safe, and reads `errno` through
+    // `last_os_error`, allocating nothing and taking no lock.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                Err(io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        });
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut core::ffi::c_void;
+    fn GetExitCodeProcess(process: *mut core::ffi::c_void, code: *mut u32) -> i32;
+}
+
+/// `pid_alive`'s Windows branch: `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,
+/// False, pid)`; a null handle is false, a failing `GetExitCodeProcess` is
+/// false, else whether the exit code is `STILL_ACTIVE` (259). The handle
+/// is closed.
+#[cfg(windows)]
+pub fn process_still_active(pid: u32) -> bool {
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const STILL_ACTIVE: u32 = 259;
+    // SAFETY: `OpenProcess` takes integers and touches no memory of this
+    // process.
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return false;
+    }
+    let mut code: u32 = 0;
+    // SAFETY: `handle` is the open process handle just returned and
+    // `code` a live u32 the call writes; the handle is closed once, after.
+    let active = unsafe { GetExitCodeProcess(handle, &mut code) } != 0 && code == STILL_ACTIVE;
+    // SAFETY: as above; nothing uses the handle after this.
+    unsafe { CloseHandle(handle) };
+    active
+}
+
 #[cfg(windows)]
 #[link(name = "kernel32")]
 extern "system" {
@@ -1065,6 +1138,71 @@ mod tests {
     #[test]
     fn strerror_is_not_ported_elsewhere() {
         assert_eq!(super::strerror(2), None);
+    }
+
+    /// Signal 0 reaches this process, not a reaped child (ESRCH), and
+    /// pid 1 answers EPERM to a user and success to root.
+    #[cfg(unix)]
+    #[test]
+    fn kill_zero_tells_a_live_pid_from_a_gone_one() {
+        use super::{getuid, kill_zero};
+        kill_zero(std::process::id() as i32).expect("this process");
+        let mut child = std::process::Command::new("true").spawn().expect("spawn");
+        let pid = child.id() as i32;
+        child.wait().expect("wait");
+        let gone = kill_zero(pid).expect_err("a reaped child");
+        assert_eq!(gone.raw_os_error(), Some(libc::ESRCH));
+        match kill_zero(1) {
+            Ok(()) => assert_eq!(getuid(), 0),
+            Err(e) => {
+                assert_ne!(getuid(), 0);
+                assert_eq!(e.raw_os_error(), Some(libc::EPERM));
+            }
+        }
+    }
+
+    /// `getuid` is the owner of a file this process creates.
+    #[cfg(unix)]
+    #[test]
+    fn getuid_owns_a_file_made_here() {
+        use std::os::unix::fs::MetadataExt;
+        let path =
+            std::env::temp_dir().join(format!("bettermemory-sys-uid-{}", std::process::id()));
+        std::fs::write(&path, b"x").expect("write");
+        let owner = std::fs::metadata(&path).expect("stat").uid();
+        std::fs::remove_file(&path).expect("remove");
+        assert_eq!(super::getuid(), owner);
+    }
+
+    /// A child started in a new session leads it (its session id is its
+    /// pid) and this process's session is unchanged.
+    #[cfg(unix)]
+    #[test]
+    fn a_new_session_child_leads_its_own_session() {
+        // SAFETY (test): `getsid` takes an integer and touches no memory.
+        let before = unsafe { libc::getsid(0) };
+        let mut cmd = std::process::Command::new("sleep");
+        cmd.arg("5");
+        super::start_new_session(&mut cmd);
+        let mut child = cmd.spawn().expect("spawn");
+        let pid = child.id() as i32;
+        // SAFETY (test): as above.
+        let sid = unsafe { libc::getsid(pid) };
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(sid, pid);
+        // SAFETY (test): as above.
+        assert_eq!(unsafe { libc::getsid(0) }, before);
+        assert_ne!(before, pid);
+    }
+
+    /// This process is still active; pid 0 (the idle process, which
+    /// `OpenProcess` refuses) is not.
+    #[cfg(windows)]
+    #[test]
+    fn this_process_is_still_active() {
+        assert!(super::process_still_active(std::process::id()));
+        assert!(!super::process_still_active(0));
     }
 
     #[test]

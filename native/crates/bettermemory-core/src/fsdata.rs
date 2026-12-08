@@ -34,6 +34,10 @@ pub enum PyErr {
     /// `ValueError`: a path holding a NUL byte (or, on Windows, one that
     /// is not UTF-8).
     Value,
+    /// `io.UnsupportedOperation`, an OSError with no errno: `open` in a
+    /// read-write mode of a file that cannot seek (a FIFO), "File or
+    /// stream is not seekable.".
+    UnsupportedOperation,
 }
 
 impl PyErr {
@@ -50,6 +54,7 @@ impl PyErr {
             PyErr::FileExists => "FileExistsError",
             PyErr::Os => "OSError",
             PyErr::Value => "ValueError",
+            PyErr::UnsupportedOperation => "UnsupportedOperation",
         }
     }
 

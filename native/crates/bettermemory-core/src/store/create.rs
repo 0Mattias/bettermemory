@@ -688,6 +688,13 @@ fn link_text(target: &Path) -> String {
 /// `_fsutil.ensure_owner_only_dir(path, parents=True)`: each directory it
 /// makes is 0700, and the leaf, made or not, loses group and other bits.
 pub(crate) fn owner_only_dir(path: &Path) -> io::Result<()> {
+    owner_only_dir_at(path).map_err(|(error, _)| error)
+}
+
+/// [`owner_only_dir`], its error beside the folder whose `mkdir` raised
+/// it (an ancestor where that is what failed), as the reference's
+/// exception names it.
+pub(crate) fn owner_only_dir_at(path: &Path) -> Result<(), (io::Error, &Path)> {
     let mut missing: Vec<&Path> = path
         .ancestors()
         .skip(1)
@@ -695,10 +702,10 @@ pub(crate) fn owner_only_dir(path: &Path) -> io::Result<()> {
         .collect();
     missing.reverse();
     for ancestor in missing {
-        make_dir(ancestor)?;
+        make_dir(ancestor).map_err(|e| (e, ancestor))?;
         tighten(ancestor);
     }
-    make_dir(path)?;
+    make_dir(path).map_err(|e| (e, path))?;
     tighten(path);
     Ok(())
 }

@@ -30,6 +30,8 @@
 //!   environment, the state folder a daemon started by hand enters, the
 //!   owner-only log, the detached launch over a process trait, and the
 //!   message of a child that exited before it answered;
+//! - [`daemon_lock`]: the store's advisory locks (`try_lock`,
+//!   `acquire_lock`, `release_lock`, `daemon_locks`) and `pid_alive`;
 //! - [`in_force`]: what is in force at delivery (`in_force.py` whole):
 //!   the supersession head, the newest extender, the held slot;
 //! - [`admission`]: `admission.py`'s vocabulary beside `store::caller`'s
@@ -765,6 +767,7 @@ pub mod control_tokens;
 pub mod credentials;
 pub mod daemon_client;
 pub mod daemon_guards;
+pub mod daemon_lock;
 pub mod daemon_proof;
 pub mod daemon_spawn;
 pub mod daemon_state;

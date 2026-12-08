@@ -43,6 +43,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `native_text`, `caches`, `daemon_client`, `install_hints` | `native_text.py` 15-40 (`has_surrogates`, `utf8_text`, `encoded_json`, `origin_projection`), `_caches.py` whole (`register` under a key, `clear_all`), `_daemon_client.py` 149-172 (`STORE_FILENAME` re-exported, `START_TIMEOUT_SECONDS`, `HOOK_TIMEOUT_SECONDS`, `HOOK_HARNESS_TIMEOUT_SECONDS`, `HOOK_MARGIN_SECONDS`, `hook_budget_seconds`), `_install_hints.py` 41-130 (every spelling) | `native_text.jsonl`, `daemon_client.jsonl`, `install_hints.jsonl` |
 | `daemon_state` | `_daemon_client.py` 87-99 but 95 and 97 (`STATE_DIR_ENV`, `_STORE_DIR_ENV`, `_KEYS_DIR_ENV`, `_PATH_ENVS`, `DEFAULT_PORT`, `SHUTDOWN_PATH`, `HOOK_PATH`), 139-144 (`HOOK_EVENTS`, `_ALIASES`), 185-209 (the timeouts, `_STDIN_CAP_BYTES`, `_STATE_KEYS`, `DAEMON_HELD_STATUS`, `LOCK_WAIT_SECONDS`), `resolve_state_dir`, `_folded_entry`, `canonical_store_path` with its cache, `state_file_for`, `log_file_for`, `read_state`, `read_state_file`, `write_state`, `remove_state`, `lock_file_for`, `spawn_lock_file_for`; `_fsutil.replace_atomic` | `daemon_state.jsonl`, `daemon_state_darwin.jsonl`, `daemon_state_writes.jsonl`, `state_files.json` (read) |
 | `daemon_spawn` | `_daemon_client.py` 816-1035: `Started`, `DaemonExited`, `_LOG_TAIL_BYTES`, `_last_log_line`, `start_daemon`, `daemon_process_env`, `_pin_keys_dir`, `enter_state_dir`, `_spawn`, `_open_log` (`Launch`, `LogFs` with `StdLogFs`, `ProcessEnv` with `StdProcessEnv`) | `daemon_spawn.jsonl` |
+| `daemon_lock` | `_daemon_client.py` 375-476 and 484-510 (unit dc_lock): `try_lock`, `acquire_lock` (the clock and pause a `Clock`), `release_lock`, `daemon_locks` (a guard value that gives the locks back in reverse order on drop), `pid_alive`; the lock files through `LockFs` (`StdLockFs`: `flock` on POSIX, byte 0 on Windows) and the process calls through `Processes` (`StdProcesses`: `bettermemory_sys::kill_zero`, `process_still_active`) | `daemon_lock.jsonl` |
 | `transcript` | `transcript.py` whole: `CHUNK_BYTES`, `WALK_BYTES`, `ReverseLines`, `_row`, `_prompt_id`, `StopTurn`, `_Pending`, `stop_turn`, `InterruptedTurn`, `interrupted_turns`, `owner_words`, `CompactMarker`, `compact_marker`; the file (`Opener`) and `owner_prompt.py` (`OwnerPrompt`) are traits | `transcript.jsonl`, `transcript_python.jsonl`, `transcript_turns.jsonl` |
 | `origin_history` | `origin_history.py`'s first unit: the pins, `HistoryUnread`, `unanswered`, `note_unread`, `read_lines`, `author_instant`, `author_dates`, `log_stdin`, `ReachableWalk.shas_touching`, the author-date memo (`recall`, `checked_cut`, `base_for`, `remember`, `remember_failure`) as a value with the clock an argument, the tally of walks; its second unit (`src/origin_history/located.rs`): `located_key`, `history_guard`, `cuts`, `shallow_file`, `cuts_in` | `origin_history.jsonl`, `origin_history_located.jsonl`, `origin_history_located_modes.jsonl`, `origin_history_cuts.jsonl` |
 | `origin_model` | `origin_model.py`'s `Origin` as captured: `CapturedOrigin`, the stored `records::Origin` with `_repo_url_alternates`, `git_indeterminate` and `git_refusal` beside it | `origin_model.jsonl` |
@@ -19241,7 +19242,7 @@ into units, leaves first.
 | unit | reference | what it needs from the machine | status |
 | --- | --- | --- | --- |
 | dc_state (`daemon_state`) | 87-99 but 95 and 97, 139-144, 185-209, 217-372; `_fsutil.replace_atomic` 333-384 | the environment's state folder variable, the home and the user table, `os.path.realpath`, `os.listdir`, `os.lstat`, the state file's open, write, fsync, rename, unlink and read, the process id | built |
-| dc_lock | 375-512 (`try_lock`, `acquire_lock`, `release_lock`, `daemon_locks`, `pid_alive`) | `flock` and its Windows branch, signals | not built |
+| dc_lock (`daemon_lock`) | 375-476, 484-510 (`try_lock`, `acquire_lock`, `release_lock`, `daemon_locks`, `pid_alive`) | the lock files' folder, open and `flock` (`msvcrt.locking` on Windows), the clock and a pause, `os.kill(pid, 0)` (`OpenProcess` on Windows) | built |
 | dc_proof | 513-673 (`health`, `proves`, `identify`, the warnings), extending `daemon_proof`, which lane httpguards creates with `valid_nonce`, `health_proof`, `HOST`, `HEALTH_PATH` and `PROOF_STATE_KEY` (95, 97, 126) | an HTTP GET to the loopback, a nonce | partly built: the proof part (131, 566-671); `health` (513-537) is unit dc_health |
 | dc_post | 674-815 (`NotProven`, `proof_failure`, `_proven_connection`, `post`) | a TCP connection | not built |
 | dc_spawn (`daemon_spawn`) | 816-1035 (`Started`, `DaemonExited`, `_last_log_line`, `start_daemon`, `daemon_process_env`, `_pin_keys_dir`, `enter_state_dir`, `_spawn`, `_open_log`) | a child process (`Launch`), this process's environment and folder (`ProcessEnv`), the log's open, stat, mode and read (`LogFs`), `os.path.realpath`, the home and the user table | built |
@@ -19743,6 +19744,172 @@ relative store, a launch that raises, an unknown `~user`).
   `=`, bytes that are not UTF-8, and the refusals of `set` and `chdir`.
 - `daemon_spawn_not_posix` (not unix): the gap as class os, and the
   Windows flavour's decline.
+
+### Unit dc_lock, built (`daemon_lock`)
+
+The outputs and their tiers:
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| the lock and spawn-lock files: their names (`daemon_state::file_for`), their creation (`open(path, "a+b")`: read and append, mode 0o666 before the umask, never truncated) and the locked range (`flock` of the whole file on POSIX, byte 0 on Windows) | files on disk a Python daemon and a native client lock alike; another range or mode lets both hold one store | T1 |
+| `try_lock` and `acquire_lock` held or None, `release_lock` | none of these | T3 |
+| `daemon_locks`' reason | the command-line output of `backup restore`, `key` and `log accept-history` (`cli_surface` does not pin it) | T3, word for word on both branches (the OSError rows quote `os.strerror` for EEXIST and ENOTDIR, alike on macOS and glibc) |
+| `pid_alive`'s answer and its raise | a decision of `down`, `ensure_daemon` and the stop waits | T3 |
+
+What each part reproduces, and the decisions:
+
+- Effects are arguments. `LockFs` (this module's own file trait: the
+  parent folder made, the file opened for append, the lock, the
+  unlock, the close; the folder's and the open's errors keep the OS's
+  number, `fsdata::Numbered`) carries the lock files; `StdLockFs` is the
+  machine's: `create_dir_all` of the parent folder (default mode, the
+  umask applies, as `Path.mkdir(parents=True, exist_ok=True)`), an
+  `OpenOptions` with `read`, `append` and `create` and mode 0o666
+  (`O_RDWR | O_CREAT | O_APPEND | O_CLOEXEC`, as Python's `a+b` opens),
+  then an `lseek` from the current place, as `BufferedRandom` asks
+  `seekable()`: a file where it fails (a FIFO) is closed and refused
+  with `io.UnsupportedOperation` (`fsdata::PyErr::UnsupportedOperation`,
+  no errno), which the reference raises on every platform, so a FIFO at
+  a lock path raises and is never read as held; then on POSIX `File::try_lock` and on Windows
+  `bettermemory_sys::lock_byte(file, 0)`. The standard library's
+  `try_lock` of the pinned toolchain (1.94.1, `std/src/sys/fs/unix.rs`
+  as its documentation ships it) is `flock(fd, LOCK_EX | LOCK_NB)` on
+  Linux, the Apple targets and the BSDs, so a native client and a Python
+  daemon exclude each other on POSIX. On Windows std's whole-range lock
+  is not used: `LockFile` on byte 0 is the byte `msvcrt.locking(fd,
+  LK_NBLCK, 1)` locks after the reference's `seek(0)`.
+  `daemon_state::StateFs::owner_only_dir_at` makes the state folder
+  (`ensure_owner_only_dir(state_dir, parents=True)`), its error with the
+  OS's number and the folder whose `mkdir` raised it (`StdStateFs`
+  through `store::create::owner_only_dir_at`), reached through a
+  `StateFs` value given as an argument; `Clock` carries `time.monotonic`
+  and `time.sleep` (`StdClock`); `Processes` carries `os.kill(pid, 0)`
+  and the Windows query (`StdProcesses`).
+- `try_lock(lfs, path)`: the path spelled as `Path` spells it, the
+  parent (`PurePosixPath.parent`) encoded and made, then the whole path
+  encoded and the file opened (their OSError raised; a lone surrogate no
+  `surrogateescape` carries is UnicodeEncodeError, a NUL ValueError), so
+  a NUL or a lone surrogate in the last part raises after the folders
+  exist, as the reference's `mkdir` runs before its `open`. The rule is
+  `encode_path(path, wide)` with `WIDE_PATHS` (true off unix): where
+  paths are wide (Windows, whose CPython passes a lone surrogate to the
+  wide calls and opens the file) a path holding a lone surrogate
+  declines (NotPorted) before any folder is made, as this build passes
+  paths as UTF-8; both branches are tested on every platform. Then the
+  lock: any error of the lock step, contention and
+  every other errno alike, closes the file and answers None. Locks are
+  per open file description, so a second `try_lock` of a path this
+  process holds answers None, as the reference documents.
+- `release_lock(lfs, lock)`: the unlock (byte 0 on Windows, nothing on
+  POSIX), its error ignored, then the close.
+- `acquire_lock(lfs, clock, path, wait)`: the deadline is the first
+  reading plus `wait`; each attempt is followed by a reading, the answer
+  returned when held or when that reading has reached the deadline
+  (`>=`), else a pause of `daemon_state::POLL_SECONDS`. A held lock reads
+  the clock once.
+- `daemon_locks(host, sfs, lfs, state_dir, store_files, command)`: the
+  state folder first; for each store file both names are derived
+  (`spawn_lock_file_for`, then `lock_file_for`, as the reference's tuple
+  evaluates them) and taken in that order, a lock path already seen
+  skipped (a set of the derived texts, which are `Path`-spelled, so text
+  equality is `Path` equality; linear in the list). The first lock held
+  elsewhere gives "a bettermemory daemon {is starting|serves} {store}
+  (it holds {lock path}); close every session using bettermemory (Claude
+  Code, Codex, ...), run `bettermemory down`, then run `bettermemory
+  {command}` again", the store spelled as `str(Path)`. An OSError of the
+  folder, a name's derivation or a lock file's folder or open gives "the
+  daemon locks under {state_dir} cannot be taken: {exc}" with the error
+  (`Refusal::error`, with the OS's number). `{exc}` is `str(exc)`:
+  `[Errno n] strerror: 'path'` with the host C library's words and the
+  number the OS gave (one made in memory, from its errno's name), so an
+  errno the name table lacks (EROFS, ENOSPC) keeps its number; the path
+  the folder `mkdir` refused (an ancestor of the state folder where that
+  is what failed, as the reference's exception names it), the lock
+  file's parent or the lock file; UnsupportedOperation's own words "File
+  or stream is not seekable." with no path; on Windows, where no errno
+  number is known here, the class and the path. Any other error (StateError's
+  UnicodeEncodeError, ValueError, the Windows flavour's NotPorted)
+  passes out unconverted, the locks already taken given back. The block
+  is the `DaemonLocks` guard: its `reason` and the locks it holds, given
+  back in reverse order (unlock, then close, each) when it drops.
+- `pid_alive(procs, pid)` takes the state file's value, an `int` (its
+  decimal text) or a `bool` (`True` is 1); anything else is TypeError. A
+  pid of 0 or less is False before any call. POSIX: a pid past the C int
+  is OverflowError before any call; `os.kill(pid, 0)` succeeding is
+  True, ESRCH (3 in the `errno.h` of Linux, macOS and the BSDs) False,
+  a PermissionError (EPERM, and EACCES, which `except PermissionError`
+  catches too) True, any other errno raised. Windows: ctypes converts the
+  argument through `unsigned long`, then `long`, so of the positive pids
+  those up to 2**32-1 pass as their DWORD and a larger one is
+  `ctypes.ArgumentError` (`PidError::Argument`); then
+  `bettermemory_sys::process_still_active` (`OpenProcess` with
+  `PROCESS_QUERY_LIMITED_INFORMATION`, null False, `GetExitCodeProcess`
+  failing False, else the code `STILL_ACTIVE`, the handle closed).
+- `bettermemory-sys` gains `kill_zero` and, for dc_spawn's spawner,
+  `getuid` and `start_new_session` (a `pre_exec` that calls `setsid()`,
+  its failure the spawn's error) under unix, and `process_still_active`
+  under Windows, each with a test in its module.
+- The Windows flavour declines (ENG-124): `daemon_locks` names its lock
+  files through `daemon_state::file_for`, whose canonical path declines
+  under the Windows flavour where the reference on Windows answers.
+  On Windows `try_lock` and `acquire_lock` also decline a path holding a
+  lone surrogate (above). `daemon_lock_not_posix` records both.
+- `fsdata::PyErr` gains `UnsupportedOperation`, and
+  `daemon_state::StateFs` the provided method `owner_only_dir_at` (its
+  default names the path given and knows no number).
+- No pattern here is a regular expression.
+- Left for later units: `_held_elsewhere`, `held_lock_reason`,
+  `_holds_lock`, `_lock_free` (dc_stop), the spawn lock's use in
+  `start_and_wait` (dc_wait), and the callers in backup, key_lifecycle,
+  doctor and daemon_cmd.
+
+No stated differences and no reference findings.
+
+#### Fixtures and tests
+
+`tests/contract/gen_daemon_lock.py` writes `daemon_lock.jsonl` (57
+cases, POSIX only: `flock`, `os.kill` and POSIX modes): `try_lock` on a
+free path under the umasks 022, 077, 000 and none, with missing parents
+(their modes), over a file holding bytes, held by another open, held by
+an earlier `try_lock`, released and taken again, with the parent or an
+ancestor a file, the path a folder and a FIFO (class and errno);
+`acquire_lock`
+over a scripted clock (attempts, pauses, readings); `daemon_locks` over
+one or two store files, repeated and respelled, each lock held in turn by
+another open (a respelled store's reason included), a state folder made
+0755 (healed to 0700), a file, under a file, under a dangling link or a
+link to a file (the reason naming the folder `mkdir` refused), and a
+FIFO at the daemon lock path (the reason word for word, and the class
+and errno `daemon_locks` caught, recorded as it passes), with the files made
+and which locks are held in the block and after it; `pid_alive` of this
+process, a reaped child, 0, negative pids, pid 1 (with the role of the
+user running it), `True`, `False` and the bounds 2**31-1, 2**31, 2**32-1,
+2**32 and 2**64. Scratch paths are written `<scratch>` and digests
+`<digest16>`.
+
+- `golden_daemon_lock` (POSIX): every case, built again in a scratch
+  folder over the machine; a case with a umask runs in a child of the
+  test binary started under that umask (`umask_child`).
+- `daemon_lock_kills` (20): a lock step error read as None with the file
+  closed, an open error raised, the spawn lock first and the locks given
+  back in reverse, a repeated lock path skipped, the held reason and the
+  spawn lock given back, the OSError reason (whole, naming the lock file
+  whose open failed), another error passing out with the locks given
+  back, the deadline not a step late, ESRCH False and EPERM and EACCES
+  True, no pid of 0 or less reaching `kill`, the C int and DWORD bounds,
+  the lock file's mode and kept bytes, the folder `mkdir` refused named,
+  EROFS keeping its number, a file that cannot seek raised, a respelled
+  store in the held reason, a NUL as ValueError, the parent made before
+  the last part is encoded, and both branches of `encode_path`.
+- `daemon_lock_robustness` (4): a million store files cycling over 50
+  names (each lock path opened once), linear growth over ten times the
+  list, a 1 MB store path, and pids at and past every bound, a megabyte
+  of digits included.
+- `daemon_lock_not_posix` (not unix): the fixture's gap as class os
+  (the canonical path's decline and the lone-surrogate decline), the
+  Windows bounds over `StdProcesses`, a lone-surrogate path declining
+  with no folder made, and on Windows the lock on byte 0 (byte 1 stays
+  free).
 
 ## The datetime reader (`datetime`)
 
@@ -43601,7 +43768,8 @@ What the reference has and this build does not, by area:
   reader's head part, the head as h11 received it, is built in
   `bettermemory-serve`'s `h11`, unit h11head; the rest of the connection
   past the head, and binding and serving the socket, are d_serve's; `_daemon_client.py`'s
-  state files are built in `daemon_state`, unit dcstate, and its proof
+  state files are built in `daemon_state`, unit dcstate, its locks and
+  `pid_alive` in `daemon_lock`, unit dc_lock, and its proof
   check, `identify` and the two warnings in `daemon_proof`, unit dc_proof, and its spawn in
   `daemon_spawn`, unit dc_spawn),
   the MCP tools (of `_handlers.py` the refusal classes,
