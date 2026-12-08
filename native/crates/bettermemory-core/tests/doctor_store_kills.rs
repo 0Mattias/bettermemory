@@ -426,9 +426,10 @@ fn a_store_that_changed_every_time_it_was_copied_does_not_open() {
         // separator a backslash on Windows, where `Path("/s")` is `\s`.
         format!("{STORE_FILE} does not open: {said}")
     );
+    // The remedy names the store by the same spelling.
     assert_eq!(
-        checks[0].remedy.as_deref().map(text).as_deref(),
-        Some(CHECK_THAT)
+        checks[0].remedy.as_deref().map(text),
+        Some(CHECK_THAT.replace("/s/memory.sqlite", STORE_FILE))
     );
     assert_eq!(
         text(&checks[1].summary),
