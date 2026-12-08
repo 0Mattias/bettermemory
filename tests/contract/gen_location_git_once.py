@@ -71,6 +71,7 @@ def _branch(case: dict[str, Any]) -> dict[str, Any]:
         mock.patch.object(G, "run_git", run_git),
         mock.patch.object(LG, "file_stamp", lambda path: None),
     ):
+        got: Any
         try:
             got = LG._asked_branch("/c", case["git_dir"], files)
         except _Raised:

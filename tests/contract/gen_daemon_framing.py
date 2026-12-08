@@ -241,12 +241,12 @@ def _first_reply(out: bytes) -> dict[str, Any]:
     length = fields.get("content-length")
     body = rest if length is None else rest[: int(length)]
     reply: dict[str, Any] = {"s": int(status_line.split(b" ")[1])}
-    for name in ("content-type", "location", "allow"):
-        if name in fields:
-            value = fields[name]
-            if name == "allow":
-                value = ", ".join(sorted(value.split(", ")))
-            reply[name] = value
+    for field in ("content-type", "location", "allow"):
+        if field in fields:
+            text = fields[field]
+            if field == "allow":
+                text = ", ".join(sorted(text.split(", ")))
+            reply[field] = text
     reply["b"] = body.decode("utf-8")
     return reply
 
