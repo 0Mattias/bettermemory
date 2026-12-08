@@ -1,0 +1,23 @@
+[package]
+name = "bettermemory-serve"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "bettermemory 9 native: the daemon's HTTP app shell over the core's guards"
+
+[dependencies]
+bettermemory-core = { path = "../bettermemory-core" }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
+tokio = { version = "=1.54.1", default-features = false }
+tower = { version = "=0.5.3", default-features = false, features = ["util"] }
+hyper = { version = "=1.12.0", default-features = false }
+http = { version = "=1.5.0" }
+http-body-util = { version = "=0.1.5", default-features = false }
+bytes = { version = "=1.12.1" }
+
+[dev-dependencies]
+bettermemory-sys = { path = "../bettermemory-sys" }
+serde_json = { version = "=1.0.151" }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "macros"] }

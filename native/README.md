@@ -12,7 +12,9 @@ tests it on Linux, macOS and Windows against fixtures made on each
 
 ## What the crate holds
 
-Two crates. `crates/bettermemory-sys` holds the OS calls the standard
+Three crates. `crates/bettermemory-serve` (`#![forbid(unsafe_code)]`)
+holds the daemon's HTTP app on axum over the core's decisions (row
+`bettermemory-serve` below). `crates/bettermemory-sys` holds the OS calls the standard
 library does not offer safely, one function so far (`fsync`: `fsync(2)`
 through `libc`, tried again on EINTR, as `os.fsync`); it is the only place
 `unsafe` may appear, each use one call on a borrowed standard-library
@@ -102,6 +104,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `history_render` | `history.py`'s fifth unit: `render_text` with `_actor_text`, `_value_text` and `_VERIFIED_TEXT`, and `render_json`, pure functions over a `RecordHistory` | `history_render.jsonl`, `history_render_unicode.jsonl` |
 | `toml` | `tomllib.loads` (CPython 3.13): the same documents accepted, the same values (ints of any size, floats to the bit, the four date and time types, insertion-ordered tables), the same refusals with the same message, line and column | `toml.jsonl` |
 | `tool_handlers` | `_handlers.py`, unit handlers-2a: `RefusedError`, `_in_the_way`, `RetryableRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`, `_refusals_as_tool_errors`, `_read_only`, and `ToolHandlers`' `__init__`, `for_request`, `with_store` and `_run`; unit handlers-2b: the nine served methods `memory_search` through `memory_admin` over `ToolBodies`, their argument structs, and the nine `DESC_*` (`tool_handlers::forwarders`, `tool_handlers::descriptions`) | `tool_handlers.jsonl`, `tool_forwarders.jsonl` (and `tool_surface.json`, read) |
+| `bettermemory-serve` (`http`) | `daemon.py`'s app on the wire (unit httpserve): `LocalHostMiddleware`, `BearerAuthMiddleware` and `BodyLimitMiddleware` as `_wire_app` orders them, the body's replay, `/health` and `admin_shutdown` over `daemon_guards`, uvicorn's h11 refusals (`h11_framing`, `h11_refusal`) over the head as h11 received it (`RawHead`), `app`, `serve`, `target_of`, `ROUTES` | `daemon_framing.jsonl`, `daemon_guards.jsonl` and `daemon_http.jsonl` (read) |
 | `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards) | `daemon_guards.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
 | `event_redact` | `events.py`'s second unit: `_SECRET_PATTERNS`, `_strip_known_secrets` and `redact_query` (`credentials.secret_spans` passed in), `NAMED_EVENT_FIELDS`, `named_event_fields`, `_named_inside`, `_named_entries`, `_redact_event_fields`; with `store_rows.event_import_payload`, `IMPORTED_FROM_V8` and `_ROW_COLUMNS` (`store::rows`) and `time_utils.isoformat_utc_optional` and `ensure_utc` (`time_utils`) | `event_redact.jsonl` |
@@ -16197,7 +16200,7 @@ no HTTP crate. The map, by reference line, and the cut:
 | `_add_health_route` | 716-744 | the store's path and orphans, the pid | built: `Health`, `health_reply`, `query_get` |
 | the hook routes | 747-936 | the hook bodies | d_hookroutes |
 | `_wire_app` | 938-991 | the SDK's app, the pools | the order of the checks built (`guard`); the lifespan daemon_min's |
-| `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring httpserve's |
+| `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring built in `bettermemory-serve` (httpserve: `app`, `serve`) |
 | `_StoreWatch` and its constants | 1043-1173 | the clock, the file system | d_watch |
 | `_utc_stamp` through `_tell_successor` | 1175-1380 | the file system, other daemons | d_orphan |
 | `bind` through `_serve_locked` | 1382-end | sockets, uvicorn, the state files | d_serve-1 and d_serve-2 |
@@ -16206,8 +16209,8 @@ no HTTP crate. The map, by reference line, and the cut:
 `HEALTH_PATH` (97), `HEALTH_NONCE_PARAM`, `_NONCE` and `_PROOF_CONTEXT`
 (110-117), `PROOF_STATE_KEY` (126), `valid_nonce` and `health_proof`
 (540-563). The client's proof check (`proves`, `identify`) is dc_proof's.
-The axum shell that carries these decisions on the wire is httpserve's,
-and `/mcp` is mcp_http's.
+The axum shell that carries these decisions on the wire is httpserve's
+(below), and `/mcp` is mcp_http's.
 
 The outputs and their tiers:
 
@@ -16348,6 +16351,215 @@ final newline, the first nonce winning, a lossy token, a cap without
 the scope type test), and
 `daemon_guards_robustness` (hostile targets, headers and queries, the
 integer bounds, linear time).
+
+### Unit httpserve: the app on the wire (`bettermemory-serve`)
+
+The crate `crates/bettermemory-serve` (`#![forbid(unsafe_code)]`) holds
+the app as axum serves it, in `src/http.rs`: the reference's
+`LocalHostMiddleware`, `BearerAuthMiddleware` and `BodyLimitMiddleware`
+(173-350) in `_wire_app`'s order (952-957), `/health`
+(`_add_health_route`, 716-744) and `admin_shutdown` (1032-1035), with
+uvicorn's h11 protocol in front of them. Every decision is the core's
+(`daemon_guards`, `daemon_proof`); the shell adapts an `http::Request`
+to their arguments and their `Reply` to a response. It depends on
+bettermemory-core by path and on axum 0.8.9 (default features off,
+`http1` and `tokio`), tokio 1.54.1, tower 0.5.3 (`util`), hyper 1.12.0,
+http 1.5.0, http-body-util 0.1.5 and bytes 1.12.1, each at the version
+of the approved lock; every crate `Cargo.lock` gained with them is in
+that lock. No rmcp, no hmac crate, no regular expression.
+
+The outputs and their tiers: every reply the shell sends (h11's 400,
+421, 403, 401, 413, 404, 405, the 307 and its Location, `/health` and
+`{"status":"stopping"}`: status, content-type, body, Location and Allow
+as a set) is T2, the HTTP API; the shutdown call is a T3 effect.
+
+What it holds:
+
+- `app(Shell) -> Router`: a router with no route of its own and one
+  fallback service, `App`, so axum routes nothing by its raw path.
+  `Shell` holds the token, the port the daemon bound (`None`: any port
+  on a loopback name), the socket's address for a redirect's netloc
+  (the ASGI scope's `server`), the `/health` source (`HealthSource`:
+  `store_orphans`, `Err(StoreError)` where it raised `sqlite3.Error`;
+  `store_path`, `str(store.path)`; `pid`; `served_version`), the
+  shutdown callback, and the services of the three hook routes
+  (`Hooks`) and of `/mcp` (`Inner`, a `BoxCloneSyncService`).
+- `RawHead`: the request head as h11 received it, carried on the
+  request as an extension by the connection reader: the request
+  target's bytes as the request line held them (a fragment included)
+  and the header fields in the order they came, duplicates and both
+  Content-Length and Transfer-Encoding kept. Where a request carries
+  one, `h11_framing`, the target's decoding, the three checks, the
+  declared length and the routing all read it. Where it carries none (a
+  request built in process, or a transport that cannot supply one) the
+  shell reads the http crate's `Uri` (`target_of`) and `HeaderMap`,
+  which is not wire parity: hyper's HTTP/1 parser drops a fragment,
+  removes Content-Length under Transfer-Encoding, drops a second
+  Content-Length equal as a number (`05` beside `5`) and refuses with
+  its own 400 or 431 heads h11 passes (below).
+- `serve`: one request, in the reference's order. h11's checks of the
+  head (`h11_framing`); the target (the `RawHead`'s, else `target_of`)
+  through `daemon_guards::asgi_target`, h11's 400 where it refuses it
+  (an empty target or a byte outside `[\x21-\x7e]`, which only a
+  `RawHead` can carry: an `http::Uri` holds neither); the three
+  checks (`daemon_guards::guard`: Host and Origin, the token, the
+  declared length) on the decoded path; on a capped path the body read
+  through `BodyCount::take`, 413 on the chunk that passes 4 MiB;
+  `daemon_guards::route` over `ROUTES` (the real app's table, `/mcp`
+  first, as `daemon_guards.jsonl`'s header records it); then `/health`
+  and the shutdown route answered here, the hook routes and `/mcp`
+  handed to their services with the request's own head and the body as
+  read. HEAD gets the headers and no body, as uvicorn sends.
+- `h11_framing`: what h11 (0.16.0, under uvicorn 0.54.0) does to a head
+  before any app runs. A header value loses the spaces and tabs at its
+  ends (h11's parser). A Content-Length is split at commas, each part
+  stripped; the parts must be one value of 1 to 20 ASCII digits, and
+  every Content-Length header the same value compared as text (`5` and
+  `05` differ); the first is kept as that one value, so the declared
+  check reads `4194305, 4194305` as 4194305 and answers 413, as the
+  reference does (over hyper's own parser a Content-Length holding a
+  comma is refused with hyper's 400 before the app runs, one reason the
+  shell reads a `RawHead`). A Transfer-Encoding beside a Content-Length
+  leaves both in the list, so the declared check reads the length (413
+  for `99999999`, in either order). A Transfer-Encoding must
+  be one header and `chunked` in any case. An HTTP/1.1 request needs a
+  Host header, and no request takes two. A refused head gets
+  `h11_refusal`: 400, `content-type: text/plain; charset=utf-8`,
+  `connection: close`, `Invalid HTTP request received.` (uvicorn's
+  `send_400_response`; h11 sends the body without a length and closes
+  the connection; that framing is the connection reader's, h11wire's).
+- `target_of`: where no `RawHead` is carried, the request target as the
+  http crate holds it: an absolute form whole
+  (uvicorn puts `http://127.0.0.1:7397/health` whole in the path, a
+  path no route has, so it needs the token and is a 404), else the path
+  and query.
+- The body. A capped body is read to its end or to the client going
+  away (a body error), then replayed to the route as one data frame of
+  everything read (where any message came: an empty body is one empty
+  frame, as uvicorn sends one `http.request` for it) followed by the
+  error where the client went away before the end, as the reference's
+  replay of one `http.request` and then the `http.disconnect`. A path
+  outside `/api/v1/` keeps its body unread: `/mcp` reads its own.
+- `/health` calls the source each time, `store_orphans` first; the token
+  goes to `health_reply` as its code points. The shutdown callback runs
+  once per request the route accepts, before the reply, never on a 401,
+  405, 307 or 413.
+
+The header list the checks read is the `RawHead`'s, in the order it
+came, names lowercased by `h11_framing`; without one, `HeaderMap`'s
+(the values of one name together). The checks read all Host and Origin
+values, the first Authorization value and every Content-Length value;
+none of them reads the order between two names.
+
+The transport. Wire parity holds only where the connection reader
+reads the head as h11 does and hands the app a `RawHead`. That reader
+(heads, Content-Length and chunked bodies, keep-alive, `100 Continue`)
+is not this unit's: it is unit h11wire's, and d_serve serves `app`
+through it, never through `axum::serve` or hyper's HTTP/1 server
+directly. hyper's HTTP/1 parser rewrites or refuses heads before any
+service sees them: it drops a fragment (`/health#x` would be `/health`,
+open, where the reference answers 401; `POST
+/api/v1/admin/shutdown#x` with the token would call shutdown where the
+reference answers 404), removes a Content-Length under a
+Transfer-Encoding (the declared 413 skipped), drops a second
+Content-Length equal as a number (`05` beside `5`, h11's 400 never
+sent), and refuses with its own 400 (no body, no content-type) a
+Content-Length list of equal values (`5, 5`, `4194305, 4194305`), a
+Content-Length past `u64::MAX` (the reference: 413), control bytes in a
+value (h11 takes any byte but NUL and whitespace), Transfer-Encoding on
+HTTP/1.0, a target holding `"`, `<`, `>`, `\`, `^`, `` ` ``, `{`, `|` or
+`}`, or starting `%2F` (uvicorn unquotes `%2Fapi/v1/hook/stop` to the
+hook route), and with its 431 more than 100 headers. With a `RawHead`
+each of these gets the reference's answer here, pinned by the `app` rows
+of `daemon_framing.jsonl`. What the reader decides before any app runs
+is h11wire's to match and to pin: a malformed request line or header
+line, an obs-fold continuation line (h11 joins it to the value), a head
+over 16 KiB (uvicorn's `h11_max_incomplete_event_size`), a target
+outside `[\x21-\x7e]` at the request line, the body framing (a chunked
+body, a body shorter or longer than its length), the reply to a head it
+refuses (`h11_refusal`'s status, content-type and body, where hyper
+sends a bare 400), the `100 Continue` that uvicorn sends on the app's
+first receive whenever the request asks for it (hyper sends it only
+when a body is read), the HTTP/2 preface (`PRI * HTTP/2.0`, which
+uvicorn answers 421 and then 400, where hyper closes), and the body of
+a reply to HEAD, which uvicorn never sends whatever the app gives (the
+shell's own replies carry none; a service's, `/mcp`'s, is passed on as
+the service answered it). uvicorn adds a
+`date` and a `server` header by default; neither is part of the
+contract. A websocket upgrade is served as plain HTTP, as uvicorn
+without a websocket library serves it; the core's 1008 close and drop
+of a scope of another type have no HTTP request to answer.
+
+`daemon_framing.jsonl` (ungated, about 33 KB) is written by
+`tests/contract/gen_daemon_framing.py`: request heads through uvicorn's
+own `H11Protocol` (no socket), the reply h11 sent or the headers the
+app's scope held (`fr`: the four refusals of the guards' review and
+their near misses, Transfer-Encoding, and the header list of every
+scripted request of `daemon_guards.jsonl`), and 42 whole requests
+(`app`) through `H11Protocol` around the three middlewares and the
+daemon's route table (the real `/health` over a stand-in store, the
+other routes stubs that answer what they received), the first reply on
+the wire: Transfer-Encoding beside a Content-Length over the cap in
+either order and on the shutdown route, a fragment in the path and in
+the query, Content-Length values equal as numbers and in lists, past
+`u64::MAX`, control bytes in values, Transfer-Encoding on HTTP/1.0, the
+characters `"`, `<`, `>`, `\`, `^`, `` ` ``, `{`, `|` and `}` in a target, a target starting `%2F`, an
+absolute form with `%2F` after the authority, a byte past ASCII in the
+query, and more than 100 headers. The tests (each its own target, named
+apart from the core's; they read the golden files through
+`tests/support/mod.rs`, which follows `BM_GOLDEN_DIR` as the core's
+`tests/common` does without bringing the core's whole test support):
+
+- `serve_http_guards`: every `fr` head of `daemon_framing.jsonl`
+  through `h11_framing`; every `app` request through the app with its
+  head as a `RawHead` (where the reference's stub at the shutdown route
+  answered, the shell's own route answers `{"status":"stopping"}` and
+  calls shutdown once); the route table against `daemon_guards.jsonl`'s
+  header; through the app with `oneshot`, each with its head as a
+  `RawHead`, the 136 scripted HTTP requests (`req`: the body played as
+  the row's receive channel and the messages taken counted; the 12
+  whose head h11 refuses answer h11's 400 and read nothing; the two
+  whose values carry spaces at their ends are judged on the headers h11
+  passes; where the stub endpoint answered `/health` the real one
+  answers, reading no body), the 15 requests through the real app
+  (`rt`), the 23 `/health` answers (`hl`, the 500 of an unencodable
+  path included) and the 30 targets (`tg`: as a `RawHead` carries them,
+  each the reference's answer; through `http::Uri` and `target_of`,
+  `?x` and `/health#frag` read otherwise, above). The 22 rows over
+  other route tables (`tb`) and the 6 scopes that are not HTTP are not
+  this app's requests.
+- `serve_daemon_http`: the 16 rows of `daemon_http.jsonl` whose reply
+  is the shell's (the `/health` rows, the four without a token, wrong
+  and non-Bearer tokens, the body over the cap, 405, 404, `/mcp`
+  without a token, a foreign Host, shutdown and its one call), in file
+  order through one app; the 8 rows of the hook routes (d_hookroutes)
+  and `/mcp` (mcp_http) are named and checked only for reaching their
+  service; a row of neither list fails the test.
+- `serve_http_kills`: the decoded path routed, checked for the token and
+  capped (`/%68ealth`, `/api%2Fv1/...`), an absolute target, the order
+  of the checks and no body read without the token, the cap's bounds
+  mid-stream, the replay (one frame, the disconnect after it, a script
+  that runs out), `/mcp`'s body unread, h11's refusals and folding, HEAD,
+  `store_orphans` raising, the redirect's netloc from the socket, the
+  shutdown call; the `RawHead` read over a `Uri` and `HeaderMap` as
+  hyper leaves them (a fragment in the path and the query, Content-Length
+  beside Transfer-Encoding in either order, `05` beside `5`); a target
+  h11 refuses (empty, a space, a byte past ASCII, a control byte)
+  answered with h11's 400 before the checks; and without a `RawHead`,
+  the `Uri` and `HeaderMap` read.
+- `serve_http_robustness`, over the app with the head as a `RawHead`:
+  100,000 one-byte chunks, a 60 KB escaped target and 20,000 headers
+  (each against a tenth of it, `TENFOLD`; the last two are the app's
+  robustness, not requests off the wire, since h11 refuses a head over
+  16 KiB first), bytes past ASCII in Host, Origin and other values,
+  Content-Length at and past `u64::MAX` (h11 passes a 20-digit length
+  past it, and the declared check answers 413) and past 20 digits, one
+  request in under 500 ms.
+
+Left for later units: the h11-faithful connection reader that makes the
+`RawHead` (h11wire), binding the socket and serving `app` through that
+reader (d_serve), the hook routes' bodies (d_hookroutes), `/mcp`
+(mcp_http), the lifespan and the pools' close (daemon_min).
 
 ### Stated differences
 
@@ -41247,8 +41459,11 @@ What the reference has and this build does not, by area:
   `StopSide` and the handlers.
 - The daemon past its HTTP app's pure decisions (the three middlewares, their
   order, the `/health` endpoint and `admin_shutdown`'s body are built in
-  `daemon_guards` and `daemon_proof`, unit httpguards; the HTTP shell that
-  serves them, h11's own 400s included, is httpserve's; `_daemon_client.py`'s
+  `daemon_guards` and `daemon_proof`, unit httpguards; the HTTP shell
+  that serves them, h11's own 400s included, is built in
+  `bettermemory-serve`, unit httpserve; the h11-faithful connection
+  reader that hands it the head as h11 received it is h11wire's, and
+  binding and serving the socket are d_serve's; `_daemon_client.py`'s
   state files are built in `daemon_state`, unit dcstate), the MCP tools (of `_handlers.py` the refusal classes,
   the bundle, the nine forwarders and the `DESC_*` texts are built,
   `tool_handlers`; binding the nine bodies is handlers-2c's), the hooks past the pure leaves of `hook.py`
