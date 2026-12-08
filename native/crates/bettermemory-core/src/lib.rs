@@ -703,6 +703,11 @@
 //!   (`_strip_titles`, `_fold_nullable`) and the served surface
 //!   (`builder::surface`: the instructions, the nine tools and their
 //!   schemas, the `initialize` result and its version negotiation);
+//! - [`mcp_call`]: the MCP server's request kernel for the handshake era
+//!   (method routing, the initialize gate and its commit, the JSON-RPC
+//!   errors) and the tool call (lookup, the arguments, the forwarders, the
+//!   content blocks and `structuredContent` with pydantic-core's JSON, the
+//!   error result and its defang);
 //! - [`origin_gitfiles`]: the repository files `origin` reads in-process,
 //!   its first three units (the pure decoders; the leaves that read the
 //!   machine: a file's prefix, a path relative to the root, the root as
@@ -852,6 +857,7 @@ pub mod location_view;
 pub mod location_witness;
 pub mod log;
 pub mod machine;
+pub mod mcp_call;
 pub mod membership;
 pub mod membership_alias;
 pub mod membership_declare;

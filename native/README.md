@@ -196,6 +196,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `credentials::gate` | unit 2 of `credentials.py`: `_is_placeholder`, `_looks_like_secret`, `_NUMBER_SUFFIX_RE`, `_DATETIME_SHAPE_RE`, `_PLACEHOLDER_VALUES`, `_PLACEHOLDER_WORDS` and the six patterns the two functions spell inline, each by a hand-written matcher | `credentials_gate.jsonl`, `credentials_gate_unicode.jsonl` |
 | `credentials::spans` | units 3 and 4 of `credentials.py`: `_GENERIC_KEYWORD_RE` and `_URI_USERINFO_RE` (built by the engine from their own text and flags), `CredentialMatch`, `_CONTEXT_CHARS`, `_merged_secret_spans`, `secret_spans`, `_redact_all`, `_safe_snippet`, `find_credential_markers` | `credentials_spans.jsonl`, `credentials_spans_unicode.jsonl` |
 | `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_nullable`; the served surface (`builder::surface`): `INSTRUCTIONS`, the server name, the nine tools `_register_tools` registers with the schemas `_strip_schema_titles` leaves, the `initialize` result with mcp 2.3.0's `_negotiate_initialize`, the empty prompt and resource lists | `builder_schema.jsonl`, `mcp_surface_served.jsonl`, `tool_surface.json` |
+| `mcp_call` | the MCP request kernel for the handshake era (`runner.py` `_on_request`, `_on_notify`, `_serialize`, `_negotiate_initialize`; the dispatcher's error data) and the tool call (`_handle_call_tool`, `ToolManager.call_tool`, `Tool.run`, `convert_result`, `_convert_to_content` with pydantic-core's `to_json`, `_Served.call_tool`); the params models, the argument models, the middleware and the tools are arguments | `mcp_call.jsonl`, the `owner: mcp_call` rows of `mcp_surface_served.jsonl` |
 | `claims`, `claim_drift` | units 1 to 3 of `claims.py`: `Claim.render`, `control_character`, `lone_surrogate`, `_IDENT_RE`, `claim_reason_is_indeterminate`, `path_key`, `_component_forms`, `spellings_capped`, `stored_spellings`, `claim_paths`, `_binding_token` (`_DEF_RE`, `_ASSIGN_RE`), `hunk_lines` (`_HUNK_RE`), `_MARK_HASH_RE`, `_header_path`, `_patch_header_path`; `parse_claim`, `parse_claims`, `load_claims`, `claim_is_addressable`, `governed_claim_paths`, `_rhs_repr`, `string_fragment`, `anchors_from_value` (`claims::literal`); `claim_drift`: `_Headers`, `build_binding_index`, `claim_level_drift`, the trait `LiteralLines` for the literal helpers | `claims.jsonl`, `claims_unicode.jsonl`, `claims_python.jsonl`, `claims_literal.jsonl`, `claim_drift.jsonl`, `claim_drift_unicode.jsonl`, `claim_drift_python.jsonl` |
 | `symbols` | unit symcheck of `symbols.py`: the bounds (`_MAX_*`, `_FILE_SUFFIXES`), `SymbolCitation`, `SymbolDriftReport` (`missing`, `__bool__`, `to_dict`), `check_symbol_citations` over citations already parsed, `_tier`, `_live_root`, `_resolve_module`, `_module_bindings`; `ast.parse` and the name walks are a trait (`ModuleNames`) | `symbols.jsonl`, `symbols_platform.jsonl` |
 | `pysyntax` | unit pylex: the eval-mode tokenizer `ast.literal_eval` meets (`lex::literal_tokens`, `lex::lex`): CPython 3.13.13's lines, names, numbers (with `int`'s 4,300-digit limit), string prefixes and escapes, brackets to 200; `\N{...}` and names past ASCII read since unit claims-6 (`verify_identifier` over the raw run, the parser's NFKC in `literal`). Unit pylit: `ast.literal_eval` over those tokens into a `Literal` and `claims._canonical_repr` (`literal::literal_eval`, `literal::canonical_repr`). Unit pymodlex: the module-mode tokenizer `ast.parse` meets (`module_lex::module_tokens`): logical lines, INDENT and DEDENT, the tab consistency check, the 100-level limit, NUL. Unit pyfstring (claims-5b, first part): its f-string modes (`fstring_lex`): FSTRING_START, FSTRING_MIDDLE and FSTRING_END, the tokens of each field, format specifications, nested f-strings to 149, the decode of literal parts. Unit pyexpr (claims-5b2): the expression grammar `ast.parse` reads over those tokens (`module_expr::parse_expression_module`, `Parser`): acceptance with the first pass's actions, the parser's stack limit and `ast2obj`'s depth, the node arena with the names `symbols._all_names` reads; statements declined. Unit pystmt (claims-5c1): the simple statements (`module_expr::parse_module`, `module_expr::stmt`): assignments, annotations and augmented assignments with their targets in Store context, `del` in Del, `return`, `raise`, `assert`, `yield`, `pass`, `break`, `continue`, `global`, `nonlocal`, `import` and `from` (`_PyPegen_checked_future_import`'s flag), each slot's stack offset, an annotated target read as `assignment`'s group commits, what the second pass reads past a refused target read for its ValueError, a `match` line's subject read first; compound statements and `type` declined. Unit pyblock (claims-5c2a): blocks and the compound statements (`module_expr::parse_module_blocks`, `module_expr::compound`): `if`, `elif`, `else`, `while`, `for`, `with`, `async for` and `async with`, INDENT and DEDENT to 99 levels with each level's and slot's stack offset, the IndentationError of a missing block, the forced `:` of `else`, the second pass counted from the deepest block, the parenthesised `with` tried first; `match` declined through `matching`. Unit claimsdefs (claims-5c2b): the definitions and `try` (`module_expr::definition`): `def` and `async def` with their parameters in `ast.arguments`' order, annotations, defaults and return annotation, `class` with its arguments read as a call's, decorators, and `try` with `except`, `except*`, `else` and `finally`, each slot's stack offset, the forced `:` of `try` and `finally`, each compound statement ending at its block's last token; type parameters declined. Unit pymatch (claims-5c2c): the `match` statement and its patterns (`module_expr::matching`): the subject and its walrus targets, the block of `case` heads, guards, every pattern form with the names it captures, the Attribute names of value, key and class patterns, each slot's stack offset, a pattern's span from the bracket before it. Unit pytypes (claims-5c2d): type parameter lists and the `type` statement (`module_expr::typeparams`): TypeVar, ParamSpec and TypeVarTuple with bounds and defaults after a definition's, a class's or an alias's name, the alias's name in Store context, the bound on `*Ts` or `**P` refused by the first pass, the second pass's reading of an alias's list as a subscript, each slot's stack offset | `pysyntax.jsonl`, `pysyntax_python.jsonl`, `pysyntax_literal.jsonl`, `pysyntax_literal_python.jsonl`, `pysyntax_module.jsonl`, `pysyntax_fstring.jsonl`, `pysyntax_expr.jsonl`, `pysyntax_expr_posix.jsonl`, `pysyntax_stmt.jsonl`, `pysyntax_stmt_posix.jsonl`, `pysyntax_compound.jsonl`, `pysyntax_compound_posix.jsonl`, `pysyntax_definition.jsonl`, `pysyntax_match.jsonl`, `pysyntax_typeparams.jsonl` |
@@ -38517,7 +38518,7 @@ built; they read nothing from the machine.
 | `_strip_titles` | 294-332 | nothing | built |
 | `_fold_nullable` | 335-378 | nothing | built |
 | `INSTRUCTIONS` | 70-86 | nothing | built (surface) |
-| `_Served.call_tool` | 89-107 | the SDK's call path | mcp_call |
+| `_Served.call_tool` | 89-107 | the SDK's call path | built (`mcp_call`) |
 | `build_server`, `_register_tools`, `_strip_schema_titles` | 110-291, 381-453 | the MCP server, the tool table, pydantic | surface built (surface); the wiring of config, store, sessions, recorder and middleware is serve_stdio's, daemon_min's and identity_wire's |
 
 `builder::strip_titles` and `builder::fold_nullable` walk a
@@ -38665,6 +38666,267 @@ The finding above (an object held under `default`, `enum` or `const`
 loses its `title`) does not reach the nine served schemas: every
 `default` there is a bool or a string, every `enum` a list of strings,
 and none has a `const`.
+
+## The MCP request kernel and tool call (`mcp_call`)
+
+Read at 35539fa9f against mcp and mcp_types 2.3.0 (`uv.lock`), in
+site-packages. The module answers what a handshake-era client of
+`build_server` receives for each request (a result, or a JSON-RPC error's
+`code`, `message` and `data`, as a value in the wire's key order) and what
+a notification does to the connection; for `tools/call`, the
+`CallToolResult` a tool's value or exception gives. It reads nothing from
+the machine.
+
+| function | lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `runner._INIT_EXEMPT`, `_dump_result` | runner.py 92, 110-125 | nothing | built (`INIT_EXEMPT`; a result is a value already) |
+| `ServerRunner._on_request` | runner.py 175-240 | the params models, the middleware, the handlers | built (`Kernel::request`, `Kernel::inner`) |
+| `ServerRunner._on_notify` | runner.py 242-289 | the params models, the middleware | built (`Kernel::notify`) |
+| `_compose_server_middleware` | runner.py 291-301 | the server's middleware | built (the `Chain` argument) |
+| `_serialize` (handshake branch) | runner.py 341-394 | the result models | built (the results are built in the dumped order; no `_meta` stamp, no `resultType`) |
+| `_negotiate_initialize`, `_handle_initialize` | runner.py 421-445 | nothing | built (`negotiated`, then `builder::surface::initialize_result`) |
+| `handler_exception_to_error_data`, the code 0 catch-all | jsonrpc_dispatcher.py 92-106, 771-785 | nothing | built (`RpcError`) |
+| `Connection.initialize_accepted` | connection.py 333-337 | nothing | built |
+| `CLIENT_REQUESTS`, `validate_client_request`, `serialize_server_result` | methods.py 57-127, 486-501, 634-656 | pydantic | the method sets built (`HANDSHAKE_METHODS`); the models are mcp_params (the `Params` argument) |
+| `MCPServer._handle_call_tool`, `call_tool` | server.py 437-456, 533-548 | the tool table | built (`Kernel::call_tool`) |
+| `ToolManager.call_tool` | tool_manager.py 76-87 | the tool table | built (lookup in `builder::surface::TOOLS`) |
+| `Tool.run` | tools/base.py 132-213 | pydantic | built (argument validation is mcp_args: the `Arguments` argument) |
+| `FuncMetadata.convert_result`, `_convert_to_content` | func_metadata.py 186-226, 624-655 | pydantic-core | built (`content::call_tool_result`, `content::to_json`) |
+| `_Served.call_tool` | builder.py 89-107 | nothing | built (`defang_control_tokens` over the whole text) |
+
+### Outputs and their tiers
+
+Every output is T2: the `result` of each request (the surface's builders,
+reused), each JSON-RPC error (code, message, data or no `data` key), and
+each `tools/call` result (the content blocks, `structuredContent`,
+`isError`, the error texts with their prefix and defang). The connection's
+state (`Connection`: the protocol version, the client's `initialize`
+params, `initialized`) is T3 and internal.
+
+### What the kernel reproduces
+
+- Routing (`_on_request`'s `_inner`). A method of the handshake surface
+  (the thirteen of `CLIENT_REQUESTS` for 2024-11-05 to 2025-11-25) has its
+  params checked by `Params` before anything else: refused, it is -32602
+  `Invalid request parameters` with `data` `""` (pydantic's
+  `ValidationError` on the dispatcher's rung). `server/discover` and
+  `subscriptions/listen` are spec methods of 2026-07-28 only, so their
+  surface lookup fails on any handshake version: -32601 `Method not
+  found` with the method as `data`, whatever the params. `initialize` is
+  answered inline. A method with no handler (`completion/complete`,
+  `logging/setLevel`, `resources/subscribe`, `resources/unsubscribe`, and
+  every method of no surface, the empty one and one holding a lone
+  surrogate among them) is -32601 with the method as `data`, before and
+  after the handshake. Only then the gate: before `initialize` is
+  accepted every served method but `ping` is -32602 with `data` `""`.
+- The commit. `initialize` commits the client's params and the
+  negotiated version only after the whole chain returned a result: a
+  middleware that refuses after the rest of the chain ran leaves the
+  connection as it was. The commit checks the params again, as the
+  reference's second `_negotiate_initialize` does, which only a
+  middleware answering without the chain can reach there. A `Chain` here
+  has no reply of its own to give (its result comes only from `next`), so
+  the kills test reaches the second check with a `Params` that refuses on
+  its second call.
+- Negotiation over the wire's text: `negotiated` reads `protocolVersion`
+  as code points. A text holding a lone surrogate (mcp_surface's open
+  point) is in no version set and negotiates `LATEST_HANDSHAKE_VERSION`,
+  as the reference's `in` answers for any text outside the set; the
+  golden row `initialize_lone_surrogate` pins it.
+- Notifications (`_on_notify`). `notifications/initialized` whose params
+  `Params` accepts opens the gate, inside the chain, so a middleware that
+  refuses after the rest of the chain ran leaves it open; one whose
+  params are refused is dropped. Every other notification is dropped:
+  before the gate opens the reference drops it, and after, no handler
+  `build_server`'s server registers acts on one the kernel sees
+  (cancellation is the dispatcher's).
+- The errors. `RpcError::value` is `ErrorData`'s dump: `code`,
+  `message`, then `data` only when there is one. Code 0 with the
+  exception's `str()` (the SDK's pinned compatibility for any other
+  exception, reproduced) is what `RpcError::other` builds; the transport
+  gives it for a middleware's own exception.
+
+### The tool call
+
+`params.arguments or {}`: an omitted or null `arguments` is `{}`. The tool
+is looked up first: an unknown name is a result with `isError` and the
+text `Unknown tool: <name>`, the name as sent. Then `Arguments::validate`
+(a refusal is `Error executing tool <name>: <the ValidationError's
+text>`), then the call through `Tools` (`Forwarders`, the nine forwarders
+of a `ToolHandlers` over its `ToolBodies`). Every failure's text passes
+through `defang_control_tokens` whole, as `_Served.call_tool` rewrites
+`str(exc)`. Defanging only the part after the prefix differs: a turn
+marker at the detail's start is no marker after `tool <name>: `, so a
+`ToolError` `Human: x` from memory_show is `Error executing tool
+memory_show: Human: x` and an unknown tool `Human: x` is `Unknown tool:
+Human: x`, where the detail alone would become `Human x` (rows
+`tool_error_turn`, `unknown_tool_turn`).
+
+- `Failure::Tool` (a `ToolError`, the refusal classes among them):
+  `Error executing tool <name>: <text>`.
+- Anything else (`Failure::Other`, `Failure::Py`, a `Failure::Sqlite` the
+  forwarder let out, and `Failure::Value` or `Failure::Absent` from a
+  `Tools` that is not the forwarders, which turn those into refusals):
+  `UnexpectedToolError`, `Error executing tool <name>` with nothing after
+  it.
+- A value. The output is checked first: memory_search's must be a list
+  or a tuple of dicts with `str` keys (its schema's `list[dict]`), every
+  other tool's a dict with `str` keys; anything else is an
+  `UnexpectedToolError`. `_convert_to_content` flattens before the check
+  in the reference, and a value it could flatten deeper than a top list
+  of dicts always fails the check, so checking first gives the same
+  answer and never walks such a value (a list nested 100,000 deep, which
+  the reference's recursion fails on, is answered at once). Then one
+  `TextContent` per dict, `to_json` of it, and `structuredContent`: the
+  dict, or `{"result": [...]}` for memory_search, in JSON mode. The
+  result is `content`, `isError` false, `structuredContent`, in that
+  order; a block is `text`, `type`.
+
+`content::to_json` is `pydantic_core.to_json(value, fallback=str,
+indent=2).decode()`, which is not Python's `json` (`json::dumps`):
+
+- two spaces per level, `": "` after a key, `[]` and `{}` for empty
+  containers;
+- serde_json's escapes: `"`, `\`, `\b`, `\f`, `\n`, `\r`, `\t`, the other
+  C0 controls as `\u00xx`; DEL, non-ASCII and the line separators raw;
+- a float in `ryu`'s layout with the exponent's sign always written:
+  `1.0`, `1e+16`, `1000000000000000.0`, `1e-7`, `0.00001`, `-0.0`,
+  `1.7976931348623157e+308`, `5e-324`; NaN and the infinities as `NaN`,
+  `Infinity`, `-Infinity`. The digits are `ryu`'s, which are Python's
+  `repr`'s (`float_repr::repr`): the shortest that read back, the nearest
+  of those, and an exact tie between two to the even last digit
+  (`1000000000000000.25` is `1000000000000000.2`, `276293504550156.625`
+  is `276293504550156.62`), where Rust's `{:e}` rounds a tie up;
+- an int of any size in decimal;
+- a key that is not a `str`: an int in decimal, `true` or `false`,
+  `None`, a float's `repr` (`1e-07`, `inf`, `nan`), a tuple's items'
+  texts joined by `,` (nested tuples flattened at any depth, the empty
+  tuple the empty text; pydantic-core puts no bound on a key's nesting,
+  and `key_text` walks it without recursing); two keys with one text are
+  both written;
+- a lone surrogate anywhere, or a value deeper than 255 (the value itself
+  at depth 1, scalars counted), raises `PydanticSerializationError`
+  inside `Tool.run`: an `UnexpectedToolError`.
+
+`structuredContent` is the value dumped in JSON mode (`convert_result`,
+then `serialize_server_result`): NaN and the infinities become `None`, a
+tuple a list, a key its text as above except that a NaN or an infinity,
+alone or in a tuple, is `None`; keys with one text fold into one, at the
+first one's place with the last one's value, as a Python `dict` does.
+The wire's dump is `_serialize`'s `_dump_result`: the `CallToolResult`'s
+`model_dump` in JSON mode, which counts the result itself at 1, so
+`structuredContent` sits at 2 and memory_search's list under `result` at
+3. A memory_search record whose deepest value `to_json` takes at depth 254
+or more (the record itself at 1) is too deep for it: `model_dump` raises a
+`ValueError` that is not a `ValidationError`, and the client receives the
+JSON-RPC error code 0 `Circular reference detected (depth exceeded)` with
+no `data` (`Unconverted::TooDeepForTheWire`; rows `search_depth_253` and
+`search_depth_empty_253` answer a result, `search_depth_254`,
+`search_depth_255` and `search_depth_empty_254` the error, and
+`search_depth_256` the content's `UnexpectedToolError`). For the other
+tools the wire's bound and the content's fall on the same value, and the
+content's is met first (rows `depth_255`, `depth_256`, `depth_empty_255`,
+`depth_empty_256`). An empty list as the deepest value is bounded as an
+int is.
+
+The bound, 255 (`content::MAX_DEPTH`), is the `RECURSION_GUARD_LIMIT`
+that pydantic-core's `recursion_guard.rs` compiles for CPython on every
+system: the lower limit there is under the cfg for wasm and for PyPy on
+Windows, neither of which this port targets. The depth rows are in the
+ungated `mcp_call.jsonl`, so the golden check of CI's Windows shard is
+what confirms the bound there.
+
+A `datetime` or a path in a value (`PyValue::DateTime`, `PyValue::Path`),
+which no tool body returns, is declined (`Reply::NotPorted`). Bytes are
+not a `PyValue`; the reference's answer to bytes that are not UTF-8 (an
+`UnexpectedToolError`) is the same as for a lone surrogate.
+
+No regular expression is used.
+
+### Arguments, not dependencies
+
+`Params` (mcp_params: the 2025 models of initialize, ping, tools/list,
+tools/call, prompts/list, resources/list, resources/templates/list and
+notifications/initialized, answering valid or refused; the kernel calls it
+once per spec request, standing for both the surface's model and the
+handler's own params model, whose refusals are the same error),
+`Arguments` (mcp_args: pydantic's argument validation and its
+`ValidationError` text), `Chain` (the middleware, in
+`identity::wire::middleware`'s shape: the method and the rest of the
+chain as an async closure; `NoMiddleware` passes through), `Tools`
+(`Forwarders` over a `ToolHandlers` and its `ToolBodies`, with the
+request's context and `store.retryable_code`), and the product version.
+The kernel is an async fn with no runtime; the tests poll it with
+`Waker::noop`.
+
+### Not this unit
+
+- mcp_params: the eight params models (about 250 lines).
+- mcp_args: the argument models and their `ValidationError` text (about
+  450 lines).
+- mcp_rest: `prompts/get` and `resources/read`, the two served methods
+  past the gate, are declined (`Reply::NotPorted`), never answered
+  METHOD_NOT_FOUND. The reference answers `prompts/get` code 0 `Unknown
+  prompt: <name>` and `resources/read` -32602 `Unknown resource: <uri>`
+  with `{"uri": ...}` as `data` (rows marked `owner: mcp_rest`).
+  `completion/complete`, `logging/setLevel` and the subscribe pair have no
+  handler in the reference and are answered METHOD_NOT_FOUND here as
+  there.
+- mcp_modern: the 2026-07-28 era (`_meta` stamps, `resultType`,
+  `server/discover`).
+- Message parsing, request ids in flight, cancellation,
+  `CONNECTION_CLOSED` and the bytes on the wire: serve_stdio and
+  mcp_http.
+
+### Fixtures and tests
+
+`tests/contract/gen_mcp_call.py` writes `mcp_call.jsonl`, not gated. It
+builds the reference server as `gen_mcp_surface` does (sandbox store,
+`__version__` `0.0.0+fixture`) and drives raw JSON-RPC messages through
+the SDK's in-memory transport. Rows of kind `seq` are one connection each
+(requests and notifications before and after the handshake, every method
+class, a refused `initialize` then an accepted one, a re-`initialize`, a
+lone surrogate and other odd requested versions). Rows of kind `call`
+share one initialized connection; the per-tool body under
+`_refusals_as_tool_errors` (the `handlers` package's function, the layer
+of `ToolBodies`) is a stub that returns a value (each tool; floats of
+every form; texts with escapes, non-ASCII and control tokens; nested
+values; ints past 2**64; tuples; keys of every kind and colliding keys;
+lone surrogates; values of depth 255 and 256 and memory_search records of
+depth 253 to 256, with an int or an empty list as the deepest value;
+floats on an exact decimal tie and a row of 4,763 floats (random bit
+patterns, random decimals, floats spread over [1e11, 1e16), every power of
+ten, `1.2345678901234567e<n>` for every exponent); memory_search with 0, 1
+and 3 records, a tuple, a nested list, a list holding a str) or raises
+(`ToolError` with control tokens or a leading turn marker,
+`RefusedError`, `ValueError`, `MemoryNotFoundError`, `NotFoundError`,
+`RuntimeError`, `KeyError`).
+Each reply is pinned as `json.dumps` text in the server's key order; a
+reply past 1,200 characters (a tool list, an `initialize` result, the
+depth-255 content) by its length and SHA-256, and a reply whose content
+holds an escape (`\n` inside the text) as `reply_hex`, the hex of its
+ASCII text: written as a JSON string its backslashes would run to four,
+which the host-fact guard reads as a UNC path. No stub text holds a
+backslash for the same reason; `mcp_call_kills.rs` pins its escape. Rows whose params the
+models refuse carry `owner: mcp_params`, whose arguments the models
+refuse `owner: mcp_args` (the pydantic text is that unit's; the prefix
+and defang around it are pinned here), and the two `mcp_rest` steps
+`owner: mcp_rest`. The text pydantic-core writes does not follow the
+Python release (the lock pins one pydantic-core for every interpreter CI
+runs), so no row is gated.
+
+Tests: `golden_mcp_call.rs` (every row through the kernel over the real
+forwarders with the stub as the body and doubles for `Params` and
+`Arguments`; the eight `owner: mcp_call` rows of
+`mcp_surface_served.jsonl`, by name, refused with -32602 and nothing
+committed), `mcp_call_kills.rs` (the gate open before `initialize`, `ping`
+gated, METHOD_NOT_FOUND before a spec method's params, a commit despite
+a veto, the defang skipped, the prefix dropped, a crash's detail, a list
+as one text, a dict wrapped, a NaN kept, Python's float and key spelling,
+a float tie rounded up, a null `arguments` passed on as null, the
+commit's second params check skipped, the lone-surrogate negotiation), `mcp_call_robustness.rs` (a value
+nested 100,000 deep, a tuple key nested 1,000,000 deep, a 10 MB text, a dict of 100,000 keys folding to
+50,000, 100,000 requests on one connection, each in linear time).
 
 ## What a memory claims (`claims.py`)
 
@@ -44199,13 +44461,15 @@ What the reference has and this build does not, by area:
   `bettermemory-serve`'s `h11`, unit h11head; the rest of the connection
   past the head, and binding and serving the socket, are d_serve's; `_daemon_client.py`'s
   state files are built in `daemon_state`, unit dcstate, its locks and
-  `pid_alive` in `daemon_lock`, unit dc_lock, and its proof
-  check, `identify` and the two warnings in `daemon_proof`, unit dc_proof, its spawn in
-  `daemon_spawn`, unit dc_spawn, and the `http.client` it posts through in
-  `pyhttp`, unit pyhttp),
-  the MCP tools (of `_handlers.py` the refusal classes,
-  the bundle, the nine forwarders and the `DESC_*` texts are built,
-  `tool_handlers`; binding the nine bodies is handlers-2c's), the hooks past the pure leaves of `hook.py`
+  `pid_alive` in `daemon_lock`, unit dc_lock, its proof check,
+  `identify` and the two warnings in `daemon_proof`, unit dc_proof, its
+  spawn in `daemon_spawn`, unit dc_spawn, and the `http.client` it posts
+  through in `pyhttp`, unit pyhttp), the MCP tools (of `_handlers.py` the
+  refusal classes, the bundle, the nine forwarders and the `DESC_*` texts
+  are built, `tool_handlers`; binding the nine bodies is handlers-2c's;
+  the MCP request kernel and `tools/call` are built in `mcp_call`, unit
+  mcpcall; the params, arguments, the other methods, the modern
+  revision and the transports are left), the hooks past the pure leaves of `hook.py`
   (hook-1a, in `hook.rs`) and the Stop audit's front half (hook-2a, a
   sequence over `StopSide` in `hook_stop.rs`) and its settlement half
   (hook-2b, in `hook_settle.rs`), and the command line. Of
