@@ -111,6 +111,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `bettermemory-serve` (`http`) | `daemon.py`'s app on the wire (unit httpserve): `LocalHostMiddleware`, `BearerAuthMiddleware` and `BodyLimitMiddleware` as `_wire_app` orders them, the body's replay, `/health` and `admin_shutdown` over `daemon_guards`, uvicorn's h11 refusals (`h11_framing`, `h11_refusal`) over the head as h11 received it (`RawHead`), `app`, `serve`, `target_of`, `ROUTES` | `daemon_framing.jsonl`, `daemon_guards.jsonl` and `daemon_http.jsonl` (read) |
 | `bettermemory-serve` (`h11`) | the request head as h11 0.16.0 reads it under uvicorn 0.54.0 (unit h11head): `ReceiveBuffer` (`maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`), `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client`, `Request`'s validation (through `http::h11_headers`), `get_comma_header`, `has_expect_100_continue`, `_keep_alive`, `_body_framing` for a request, `Connection.receive_data` and `next_event` from IDLE with the 16 KiB limit, uvicorn's `_get_upgrade`; `Reader`, `Head`, `Head::request` | `h11_head.jsonl` |
 | `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards); `_daemon_client.py`'s `PROOF_REPLY_CAP`, `proves`, `Identified`, `identify` over a probe trait, `_warn_unreplaceable` and `_warn_foreign` (unit dc_proof) | `daemon_guards.jsonl`, `daemon_proof_client.jsonl` |
+| `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
 | `event_redact` | `events.py`'s second unit: `_SECRET_PATTERNS`, `_strip_known_secrets` and `redact_query` (`credentials.secret_spans` passed in), `NAMED_EVENT_FIELDS`, `named_event_fields`, `_named_inside`, `_named_entries`, `_redact_event_fields`; with `store_rows.event_import_payload`, `IMPORTED_FROM_V8` and `_ROW_COLUMNS` (`store::rows`) and `time_utils.isoformat_utc_optional` and `ensure_utc` (`time_utils`) | `event_redact.jsonl` |
 | `event_hook` | `events.py`'s suppression switch and a hook's deadline: `suppressed`, `deadline`, `_NOT_DONE`, `StoreBusy`'s text, `_store_busy`, `within_hook_budget`, `hook_body` (one owned `HookScope`, the clock an argument, the store's busy timeout the trait `BusyTimeout`), with the shared SQLite busy test `primary_code` and `is_busy` | `event_hook.jsonl` |
@@ -20058,6 +20059,287 @@ user running it), `True`, `False` and the bounds 2**31-1, 2**31, 2**32-1,
   Windows bounds over `StdProcesses`, a lone-surrogate path declining
   with no folder made, and on Windows the lock on byte 0 (byte 1 stays
   free).
+
+## CPython's HTTP client response reader (`pyhttp`)
+
+`_daemon_client.py` talks to the daemon through CPython's `http.client`:
+`health` (513-537) through urllib's opener, `_proven_connection` and
+`post` (720-815) through `HTTPConnection` directly, reading `status`,
+`will_close` and `read(PROOF_REPLY_CAP + 1)` or `read()`. `pyhttp`
+reproduces the part of CPython 3.13.13's `Lib/http/client.py` both share,
+with the header block as `Lib/email/feedparser.py` reads it under the
+`compat32` policy, outside `daemon_proof` so that neither caller owns it.
+The socket is the trait `pyhttp::Socket` (`connect(host, port, timeout)`,
+`recv`, `sendall`, `set_timeout`, and `close` with a default that does
+nothing); `StdSocket` is the machine's, over `std::net::TcpStream` with
+std's resolver.
+
+| function | reference (3.13.13) | needs from the machine | status |
+| --- | --- | --- | --- |
+| `_MAXLINE`, `_MAXHEADERS`, the exceptions | `client.py` 112-113, 1504-1569 | none | built (`pyhttp`) |
+| `_read_headers` | 218-234 | the socket | built (`message::read_headers`) |
+| `_parse_header_lines`, `parse_headers`, `Parser.parsestr`'s header half, `BufferedSubFile`'s lines, `_parse_headers`, `compat32.header_source_parse`, `Message.get`, `items` | 236-254; `feedparser.py` 31-37, 102-123, 218-240, 474-520; `_policybase.py` 301-311, 319-324; `message.py` 506-520 | none | built (`message::parse`, `Message`) |
+| `HTTPResponse.__init__`, `_read_status`, `begin`, `_check_close`, `_close_conn`, `isclosed` | 266-466 | the socket | built (`response::Response`) |
+| `read`, `_read_next_chunk_size`, `_read_and_discard_trailer`, `_get_chunk_left`, `_read_chunked`, `_safe_read` | 468-506, 542-614, 640-665 | the socket | built |
+| `sock.makefile("rb")` (`BufferedReader` over `SocketIO`): `readline(limit)`, `read(n)`, `read()` | `_pyio`/`_io` and `socket.py` 700-740 | the socket | built (`Fp`) |
+| `HTTPConnection.__init__`, `_get_hostport`, `connect`, `close`, `send`, `_send_output`, `putrequest`, `putheader`, `endheaders`, `request`, `_send_request`, `getresponse` | 887-908, 946-964, 1020-1156, 1158-1283, 1298-1450 | the socket, `getaddrinfo` | built (`connection::Connection`) |
+| urllib's opener without a proxy, `HTTPRedirectHandler`, `urljoin`, `health` | `urllib/request.py`; `_daemon_client.py` 513-537 | this module | unit dc_health, not built |
+| `_proven_connection`, `post`, `proof_failure` | `_daemon_client.py` 674-815 | this module | unit dc_post, not built |
+| `readinto`, `read1`, `peek`, `readline`, the `_readinto_chunked`, `_read1_chunked` and `_peek_chunked` readers, `getheader(s)`, `info`, `geturl`, `getcode`, `set_tunnel`, `_tunnel`, `HTTPSConnection`, the debug prints, file and iterable bodies, `encode_chunked` | 508-540, 616-638, 675-825, 910-1018 | | not ported: no caller reads them |
+
+### Unit pyhttp, built
+
+The outputs and their tiers (every one T3: the decisions `health` and
+`post` read; none is stored, signed or shown to the model):
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| `getresponse`'s status, reason, version, fields, `chunked`, `length`, `will_close`, or the exception raised | whether `health` and `post` read a reply and keep the connection | T3 |
+| the bytes `read(amt)` and `read()` return, IncompleteRead's partial bytes and count | the proof and the reply body `post` parses | T3 |
+| the request's bytes (`request`) | sent to the daemon; the same under 3.11 to 3.14, pinned in the ungated file | T3 |
+| `_get_hostport`'s host and port | where the connection goes and the `Host` field | T3 |
+
+What each part reproduces, and the decisions:
+
+- Errors are `pyhttp::Error`, one variant per class the reference
+  raises (`class()` names it, `args()` gives the `args` of the
+  `HTTPException` classes). An `OSError` of the socket carries its
+  class (`TimeoutError`, `ConnectionRefusedError`, `gaierror`, ...) and
+  the host's text; `StdSocket` maps `std::io::ErrorKind` to the class.
+- `Fp` is `sock.makefile("rb")`: CPython 3.13.13's C `BufferedReader`
+  (`Modules/_io/bufferedio.c`) with its 8,192-byte buffer over
+  `SocketIO`, asking `recv` for the sizes it asks for, so that the bytes
+  a reply's reader holds past the reply (and drops with it) are the
+  reference's, and the next reply on a keep-alive connection starts at
+  the reference's byte. `readline(limit)` takes what the buffer holds,
+  then `recv`s of a whole buffer, and stops after `\n`, at `limit` bytes
+  or at the end of the stream. `read(n)` takes what is held, then
+  `recv`s directly into the result for the whole buffers of what is left
+  (`MINUS_LAST_BLOCK`), then fills the buffer, each fill asking for the
+  room left in it, for the rest. `read()` takes what is held, then
+  `recv`s of 8,192 bytes to the end (`RawIOBase.readall`). `_safe_read`
+  reads as 3.13.13's does: at most `_MIN_READ_BUF_SIZE` (1 MiB) first,
+  then at most what has arrived each time. A direct `recv` asks for at
+  most 1 MiB (a whole number of buffers, so the reads stop where the
+  reference's stop): memory follows what arrives, never a
+  `Content-Length` alone. A `recv` that fails drops what the buffer held,
+  as `BufferedReader` drops what a failing call had read; after a
+  `TimeoutError` every later read raises `OSError("cannot read from timed
+  out object")`, as `SocketIO` does. A `read(amt)` with an amount the
+  reference cannot allocate (it raises MemoryError, or OverflowError past
+  `Py_ssize_t`) returns what arrives here; no caller passes such an
+  amount (`health` and `post` pass `PROOF_REPLY_CAP + 1` or nothing), so
+  this is unreachable today.
+- `read_status`: one line of at most 65,536 bytes (LineTooLong `status
+  line` past it), RemoteDisconnected for an empty one, `str.split(None,
+  2)` with `str.isspace` over the latin-1 text, then `split(None, 1)`
+  where only two words stand (so a status followed by `\x1c` is refused:
+  `int` does not strip it), `int()` of the status by
+  `pyvalue::int_from_str` (signs, underscores, Unicode spaces) and the
+  range 100-999 (BadStatusLine with the line otherwise, and for a
+  version not starting `HTTP/`).
+- `begin`: 100 replies are skipped with their headers read and dropped;
+  any other 1xx is final. The loop is bounded at `MAX_INTERIM` (1,000)
+  status lines (D1). The version is 10 for `HTTP/1.0` and `HTTP/0.9`, 11
+  for any `HTTP/1.`, else UnknownProtocol. `reason` is `str.strip()`ed.
+  `chunked` is a `Transfer-Encoding` whose value lowercased is
+  `chunked` (ASCII lowercasing is exact here: no latin-1 letter lowers
+  into ASCII). `length` is `int()` of the `Content-Length` text when not
+  chunked, dropped where it raises or is negative, held as
+  `response::Left::Count` or, past `u64`, as its decimal text
+  (`Left::Past`) so that IncompleteRead's count stays exact; 204, 304,
+  1xx and a HEAD have no body. `will_close` is `_check_close` (HTTP/1.1:
+  `close` within `Connection`; HTTP/1.0: open where `Keep-Alive` is
+  non-empty or `Connection` or `Proxy-Connection` holds `keep-alive`),
+  then true for a reply neither chunked nor sized.
+- The header block: `read_headers` reads lines to a blank one (`\r\n`,
+  `\n`) or the end of the stream, at most 100 lines with the blank one
+  (HTTPException `got more than 100 headers` on the 101st) of at most
+  65,536 bytes each (LineTooLong `header line`). `message::parse` splits
+  the block's latin-1 text into lines at `\r\n`, `\r` or `\n`
+  (`NLCRE_crack`, which is what `StringIO(newline="")` reads), keeps the
+  lines `headerRE` matches up to the first it does not (that one and
+  everything after it are the payload, which nothing reads: a
+  `Content-Length`, `Transfer-Encoding` or `Connection` after it is not
+  seen), then `_parse_headers`: a continuation joins the field before
+  it and is dropped as the first line; a `From ` first line is the
+  unix-from (its line end cut at `NLCRE_eol`), a `From ` last line ends
+  the fields, one between is dropped; a line starting `:` is dropped;
+  each field is `compat32.header_source_parse` (`' \t\r\n'` stripped
+  before, `'\r\n'` after). `get(name)` is the first field of that name in
+  any ASCII case; names are ASCII by `headerRE`.
+- `read`: as 468-506, the closing rules included (a short read with an
+  amount closes; a sized body closes when its count reaches 0; an
+  unsized read closes; IncompleteRead closes the sized whole-body read,
+  other errors do not). The chunked reader is `_read_chunked` over
+  `_get_chunk_left`: the size is `int(line.split(b";")[0], 16)` over
+  bytes (ASCII spaces with `\v`, a sign, `0x` and one underscore after
+  it, single underscores between digits; anything else closes the reply
+  and is IncompleteRead), saturated at 2**100, which no stream reaches; a
+  chunk's two closing bytes are taken whatever they are; a size of -1
+  reads to the end and one below raises ValueError (`BufferedReader.read`
+  of a negative count); an IncompleteRead inside carries the chunks read
+  before it and no count. The trailer is read to its blank line or the
+  end of the stream, at most 1,000 lines (D2).
+- `Connection` is `HTTPConnection`: `_get_hostport` takes any integer
+  port (its decimal text is kept) or the one after the last `:` of the
+  host past any `]` (`int()` of it, 80 where it is empty, InvalidURL
+  otherwise) and strips one pair of brackets; the host is checked for
+  control characters. `request` is `_send_request` with `bytes` or no
+  body: `putrequest` (the state `Idle`, `Request-started`, `Request-sent`
+  as the reference names them, a method or URL with control characters
+  refused, the request line in ASCII, `Host` as `_get_hostport` spelled
+  it with no port when it is 80 and brackets around an IPv6 address
+  without its zone, `Accept-Encoding: identity` unless the caller names
+  either), `Content-Length` for a body or for PATCH, POST and PUT
+  without one, the caller's fields, then `endheaders`, which opens the
+  connection on the first send (`auto_open`; NotConnected without it)
+  and sends the head and then a non-empty body. `getresponse` refuses
+  (ResponseNotReady) while a reply handed out is unread, closes the
+  connection on a `ConnectionError` and keeps the state `Request-sent`
+  after any other raise, and leaves the socket open to the reply after a
+  reply that closes the connection. A reply borrows its connection; one
+  dropped before its end holds the connection as an unread one does.
+- Timeouts are the socket's: `connect` and each `recv` wait at most the
+  timeout, and a whole `sendall` takes at most the timeout, each write
+  bounded by what is left of one deadline (CPython 3.5 on;
+  `pyhttp_robustness::a_slow_reader_bounds_the_whole_sendall_by_the_timeout`);
+  nothing bounds a whole reply, as in the reference
+  (`pyhttp_kills::the_timeout_bounds_each_recv_and_never_the_whole_reply`).
+  A `recv` or a write interrupted by a signal is made again for what is
+  left of its wait, as CPython's `sock_call` does (PEP 475; the lib's
+  `pyhttp::tests`).
+- Declined (`Error::NotPorted`): a host outside ASCII (`idna`), a URL
+  starting `http` (the `Host` from `urlsplit`), a timeout of zero (a
+  non-blocking socket), and a header name outside `KNOWN_NAMES` while the
+  engine refuses `_is_legal_header_name` (below).
+- `StdSocket` refuses a port outside 0-65535 with `gaierror` before any
+  connection, on every system (D3).
+
+**Regular expressions.** These are the standard library's, outside the
+inventory `gen_pyre_atom` scans of the reference, and named here for the
+engine's inventory: each is built by the engine from its own text and
+flags.
+
+- `feedparser.headerRE`, `^(From |[\041-\071\073-\176]*:|[\t ])`,
+  `match`: engine.
+- `feedparser.NLCRE_crack`, `(\r\n|\r|\n)`, `finditer` (the lines):
+  engine. `feedparser.NLCRE_eol`, `(\r\n|\r|\n)\Z`, `search`: engine.
+  `NLCRE` and `NLCRE_bol` decide only the payload and its defects, which
+  nothing reads: not built.
+- `client._is_illegal_header_value`, `\n(?![ \t])|\r(?![ \t\n])` (bytes),
+  `search`; `client._contains_disallowed_url_pchar_re`, `[\x00-\x20\x7f]`,
+  and `_contains_disallowed_method_pchar_re`, `[\x00-\x1f]`, `search`:
+  engine.
+- `client._is_legal_header_name`, `[^:\s][^:\r\n]*` (bytes),
+  `fullmatch`: the engine refuses it (`Feature::BytesCategory`, `\s` in a
+  bytes pattern). It is not written by hand (rule 5 of the decision):
+  `putheader` builds it where the engine can, and until then knows the
+  answer only for `KNOWN_NAMES` (`Host`, `Accept-Encoding`,
+  `Content-Length`, `Transfer-Encoding`, `Accept`, `Content-Type`,
+  `Authorization`: `http.client`'s own and the daemon client's), which
+  `pyhttp.jsonl` pins legal by `re`; any other name declines.
+
+### Stated differences
+
+**D1**. Input: a reply of 1,000 or more `100 Continue` replies before its
+final one. Reference: 3.13.13's `begin` loops without bound, reading the
+final reply after any number (an endless stream of them hangs the
+caller, whatever the timeout); 3.14 raises HTTPException `got more than
+100 interim responses` from 100 on. This build: reads at most 1,000
+status lines and raises HTTPException `got more than 1000 interim
+responses` where all of them are 100. Reason: a listener that streams
+interim replies within each timeout must not hold a hook for ever; the
+bound is far past what any server sends, and below it this build reads
+as 3.13.13 does. Rows: `pyhttp.jsonl`, difference D1 (1 row; written
+without asking the reference, whose answer follows the release; the rows
+of 100 to 999 interim replies are `pyhttp_python.jsonl`'s). Tests:
+`pyhttp_kills::the_interim_and_trailer_bounds_are_the_stated_ones`,
+`pyhttp_robustness::endless_interim_replies_and_trailers_end`.
+
+**D2**. Input: a chunked reply whose trailer holds more than 1,000 lines.
+Reference: 3.13.13's `_read_and_discard_trailer` reads lines without
+bound (an endless trailer hangs the caller); 3.14 raises HTTPException
+`got more than 100 trailers` past 100. This build: raises HTTPException
+`got more than 1000 trailers` past 1,000. Reason: as D1. Rows:
+`pyhttp.jsonl`, difference D2 (1 row; written without asking the
+reference; the rows of 101 to 1,000 lines are `pyhttp_python.jsonl`'s).
+Tests: `pyhttp_kills::the_interim_and_trailer_bounds_are_the_stated_ones`,
+`pyhttp_robustness::endless_interim_replies_and_trailers_end`.
+
+**D3**. Input: a port outside 0-65535 (65536, 70000, -1, 2**31, 2**63,
+2**64). Reference: the C library's `getaddrinfo` answers: gaierror on
+macOS under 3.13.13 and 3.14 (seen; `pyhttp_platform.jsonl`), on Linux
+glibc reads a numeric service modulo 65,536 and the reference connects
+to that port (from glibc's code, not run here), OverflowError past the C
+`long` under 3.11 (seen); on Windows not seen. This build: gaierror before
+any connection, on every system. Reason: a port that is not a port is a
+malformed one (the daemon's comes from its own state), and a connection
+to another port than the one named reaches a listener the caller did not
+name. Rows: `pyhttp.jsonl`, difference D3 (6 rows; written without
+asking the reference, whose answer follows the system). Tests:
+`pyhttp_kills::a_port_outside_0_65535_is_refused_on_every_system`,
+`pyhttp_robustness::integer_bounds`.
+
+### Reference findings (reproduced)
+
+- A chunk size below -1 makes `read` raise ValueError (`BufferedReader`
+  refuses the count), which `post`'s `except (OSError, HTTPException)`
+  does not catch (T3, reproduced; `pyhttp_kills::a_chunk_size_is_int_base_16_of_its_bytes`).
+- A listener that sends one byte within each timeout holds a reply as
+  long as it likes: the timeout bounds each wait, not the reply (T3,
+  reproduced; `pyhttp_robustness::a_trickling_listener_is_read_past_the_timeout_and_a_stall_is_not`).
+
+### Fixtures and tests
+
+`tests/contract/gen_pyhttp.py` serves each reply from a thread on
+127.0.0.1 and reads it with `HTTPConnection(...).request` and
+`getresponse()`, then `read()` and `read(n)` as the row's steps say; a
+`pc` row serves its bytes from a scripted socket whose `recv_into` ends
+at each multiple of `pc` bytes, read through the release's own
+`socket.makefile("rb")`. The request rows run `request` over a socket
+that records what is sent. `pyhttp.jsonl` (not gated, 258 rows, about 51
+KB: the generator's rows are byte-identical under 3.11.15, 3.12.13,
+3.13.13 and 3.14.10) holds the reply rows on which every release agrees
+(each branch of the status line, the 100 skip, framing, chunk sizes,
+`will_close`, the line and header caps, the block's end, continuations
+and unix-from lines, a keep-alive connection's states), the D1, D2 and
+D3 rows, `_get_hostport`, the `KNOWN_NAMES` row and the request bytes
+(Host with a port, brackets and no zone, `Content-Length` for PATCH,
+POST and PUT and a lower-case method, the caller's fields, the
+refusals). `pyhttp_python.jsonl` (gated on the Python release, 3.13.13's
+alone, a declined header elsewhere) holds 100 and more interim replies,
+101 to 1,000 trailer lines, a continuation after an empty first value
+(3.11 keeps its line end) and the `pc` rows: a sized reply, bytes past
+it, then a 204 on the same connection, read where the buffer held
+exactly the bytes past the body and BadStatusLine one byte either side,
+bodies past 1 MiB among them (`_safe_read`'s steps); 3.14's buffer is
+128 KiB, so it holds other bytes.
+`pyhttp_platform.jsonl` (gated on the platform and the Python release)
+holds the ports outside 0-65535 as 3.13.13 over this system's
+`getaddrinfo` answers them (class only).
+
+- `golden_pyhttp` (3): every reply row through a scripted socket in one
+  piece, in pieces of seven and of one byte, and through a real
+  listener on 127.0.0.1; a `pc` row in its own pieces alone; every
+  other row; the stated differences, each with its rows.
+- `pyhttp_kills` (17): only 100 skipped, a non-header line ending the
+  block, `Transfer-Encoding` compared whole without case, the header
+  cap with its blank line, the line cap, a too-long line read no further
+  than the limit's buffers, the timeout per `recv`, `will_close` on
+  HTTP/1.1 and 1.0, IncompleteRead's counts (past `u64` too), `int(...,
+  16)` of a chunk size, `int()` of a `Content-Length`, a reply left
+  unread, the D1 and D2 bounds, D3 against a listener on the port modulo
+  65,536, a timed-out reader, the request bytes and the name decline, the
+  unix-from line.
+- `pyhttp_robustness` (8): a 64 MB body and its growth, a length no
+  stream reaches, a million one-byte chunks and their growth, header
+  blocks of 65,535-byte lines and their growth, endless interim replies
+  and trailers (a reader that does not stop fails past 16 MiB instead of
+  hanging), integer bounds, a trickling and a stalled listener, a slow
+  reader against the whole `sendall`'s deadline.
+- The lib's `pyhttp::tests` (1): an interrupted socket call made again
+  for what is left of its wait.
 
 ## The datetime reader (`datetime`)
 
@@ -43918,8 +44200,9 @@ What the reference has and this build does not, by area:
   past the head, and binding and serving the socket, are d_serve's; `_daemon_client.py`'s
   state files are built in `daemon_state`, unit dcstate, its locks and
   `pid_alive` in `daemon_lock`, unit dc_lock, and its proof
-  check, `identify` and the two warnings in `daemon_proof`, unit dc_proof, and its spawn in
-  `daemon_spawn`, unit dc_spawn),
+  check, `identify` and the two warnings in `daemon_proof`, unit dc_proof, its spawn in
+  `daemon_spawn`, unit dc_spawn, and the `http.client` it posts through in
+  `pyhttp`, unit pyhttp),
   the MCP tools (of `_handlers.py` the refusal classes,
   the bundle, the nine forwarders and the `DESC_*` texts are built,
   `tool_handlers`; binding the nine bodies is handlers-2c's), the hooks past the pure leaves of `hook.py`

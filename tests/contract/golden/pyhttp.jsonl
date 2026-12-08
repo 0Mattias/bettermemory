@@ -1,0 +1,259 @@
+{"cases":258,"fixture":"pyhttp","max_interim":1000,"maxheaders":100,"maxline":65536,"stated_differences":{"D1":"1000 or more interim (100) replies raise HTTPException ('got more than 1000 interim responses'); 3.13 reads on without bound, 3.14 refuses from 100 on","D2":"more than 1000 trailer lines raise HTTPException ('got more than 1000 trailers'); 3.13 reads on without bound, 3.14 refuses past 100","D3":"a port outside 0-65535 raises gaierror before any connection on every system; the reference's getaddrinfo refuses it on macOS and reads it modulo 65536 under glibc"}}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"he","ll","o",""],"s":["q:GET","g",2,2,2,null],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello",""],"s":["q:GET","g",10,3],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"","hello","",""],"s":["q:GET","g",0,5,0,null],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":["HTTP/1.1 100 Continue\r\n\r\n","HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":["HTTP/1.1 100 Continue\r\nX-A: 1\r\nContent-Length: 9\r\n\r\n","HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":[["HTTP/1.1 100 Continue\r\n\r\n",99],"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]}
+{"cl":null,"o":[null,{"a":["Remote end closed connection without response"],"c":"RemoteDisconnected"}],"sk":true,"x":["HTTP/1.1 100 Continue\r\n\r\n","HTTP/1.1 100 Continue\r\n"]}
+{"cl":null,"o":[null,{"a":["Remote end closed connection without response"],"c":"RemoteDisconnected"}],"sk":true,"x":"HTTP/1.1 100 Continue\r\n\r\n"}
+{"cl":null,"o":[null,{"a":["garbage\r\n"],"c":"BadStatusLine"}],"sk":false,"x":["HTTP/1.1 100 Continue\r\n\r\n","garbage\r\n\r\n"]}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","4"]],"len":"0","r":"Switching Protocols","s":101,"v":11,"wc":false},""],"sk":false,"x":"HTTP/1.1 101 Switching Protocols\r\nContent-Length: 4\r\n\r\nrest"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","4"]],"len":"0","r":"Processing","s":102,"v":11,"wc":false},""],"sk":false,"x":"HTTP/1.1 102 Processing\r\nContent-Length: 4\r\n\r\nrest"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","4"]],"len":"0","r":"X","s":199,"v":11,"wc":false},""],"sk":false,"x":"HTTP/1.1 199 X\r\nContent-Length: 4\r\n\r\nrest"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"0","r":"No Content","s":204,"v":11,"wc":false},""],"sk":false,"x":"HTTP/1.1 204 No Content\r\nContent-Length: 5\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"0","r":"Not Modified","s":304,"v":11,"wc":false},""],"sk":false,"x":"HTTP/1.1 304 Not Modified\r\nContent-Length: 5\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"0","r":"OK","s":200,"v":11,"wc":false},""],"s":["q:HEAD","g",null],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[],"len":"0","r":"OK","s":200,"v":11,"wc":false},""],"s":["q:HEAD","g",2],"sk":false,"x":"HTTP/1.1 200 OK\r\n\r\nbody"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello world"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hel","lo ","wor","ld",""],"s":["q:GET","g",3,3,3,3,null],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello world",""],"s":["q:GET","g",100,1],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello",""," world","",""],"s":["q:GET","g",5,0,6,0,null],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5;ext=1\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5 ;a;b\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0x5\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0X5\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n+5\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n05\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n 5 \r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\u000b\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0_5\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0x_5\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"helloworld"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\na\r\nhelloworld\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"helloworld"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nA\r\nhelloworld\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n_5\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5_\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5__0\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0x\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n- 5\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5 5\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\u0000\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\u00a05\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0x_\r\nhello\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"hello","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\nzz\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello",{"c":"IncompleteRead","p":"","x":null},""],"s":["q:GET","g",5,null,null],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\nzz\r\n"}
+{"cl":false,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\na\r\nhello"}
+{"cl":false,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hel",{"c":"IncompleteRead","p":"","x":null}],"s":["q:GET","g",3,null],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\na\r\nhello"}
+{"cl":false,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"hello","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"helloabc"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhelloXY3\r\nabc\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\nX-T: 1\r\nX-U: 2\r\n\r\ntail"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n",["X-T: 1\r\n",100],"\r\n"]}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},""],"sk":false,"x":["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n","T: ",["t",65530],"\r\n\r\n"]}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},""],"sk":false,"x":["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n","T: ",["t",65531],"\r\n\r\n"]}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},""],"sk":false,"x":["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",["0",65534],"\r\n\r\n"]}
+{"cl":false,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"a":["got more than 65536 bytes when reading chunk size"],"c":"LineTooLong"}],"sk":false,"x":["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",["0",65535],"\r\n\r\n"]}
+{"cl":false,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"hello\r\n0\r\n\r\n","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\nhello\r\n0\r\n\r\n"}
+{"cl":false,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"hello\r\n0\r\n\r\n","x":null},{"c":"IncompleteRead","p":"","x":null}],"s":["q:GET","g",2,null],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\nhello\r\n0\r\n\r\n"}
+{"cl":false,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"ValueError"}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-2\r\nhello\r\n0\r\n\r\n"}
+{"cl":false,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"ValueError"},{"c":"ValueError"}],"s":["q:GET","g",2,null],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-2\r\nhello\r\n0\r\n\r\n"}
+{"cl":false,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"","x":null}],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffffffffffffffffffffff\r\nhello"}
+{"cl":false,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"hel",{"c":"IncompleteRead","p":"","x":null},{"c":"IncompleteRead","p":"","x":null}],"s":["q:GET","g",3,3,null],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffffffffffffffffffffff\r\nhello"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},[["b",300000]]],"sk":false,"x":["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n493e0\r\n",["b",300000],"\r\n0\r\n\r\n"]}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","Chunked"],["Content-Length","3"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"abc"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: Chunked\r\nContent-Length: 3\r\n\r\n3\r\nabc\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":true,"h":[["Transfer-Encoding","CHUNKED"],["Content-Length","3"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"abc"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: CHUNKED\r\nContent-Length: 3\r\n\r\n3\r\nabc\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Transfer-Encoding","chunked "],["Content-Length","3"]],"len":"3","r":"OK","s":200,"v":11,"wc":false},"3\r\n"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked \r\nContent-Length: 3\r\n\r\n3\r\nabc\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Transfer-Encoding","chunked, gzip"],["Content-Length","3"]],"len":"3","r":"OK","s":200,"v":11,"wc":false},"3\r\n"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked, gzip\r\nContent-Length: 3\r\n\r\n3\r\nabc\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Transfer-Encoding","gzip, chunked"],["Content-Length","3"]],"len":"3","r":"OK","s":200,"v":11,"wc":false},"3\r\n"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\nContent-Length: 3\r\n\r\n3\r\nabc\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Transfer-Encoding","chunk"],["Content-Length","3"]],"len":"3","r":"OK","s":200,"v":11,"wc":false},"3\r\n"],"sk":false,"x":"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunk\r\nContent-Length: 3\r\n\r\n3\r\nabc\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","3"]],"len":"3","r":"OK","s":200,"v":11,"wc":false},"hel"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","9"]],"len":"9","r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"hello","x":"4"}],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","-5"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"hello"],"sk":true,"x":"HTTP/1.1 200 OK\r\nContent-Length: -5\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","-0"]],"len":"0","r":"OK","s":200,"v":11,"wc":false},""],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: -0\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5, 5"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"hello"],"sk":true,"x":"HTTP/1.1 200 OK\r\nContent-Length: 5, 5\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","+5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: +5\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5_0"]],"len":"50","r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"hello","x":"45"}],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 5_0\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","0x5"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"hello"],"sk":true,"x":"HTTP/1.1 200 OK\r\nContent-Length: 0x5\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length",""]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"hello"],"sk":true,"x":"HTTP/1.1 200 OK\r\nContent-Length: \r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","7 "]],"len":"7","r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"hello","x":"2"}],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length:  7 \r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","\u00a05"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: \u00a05\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","\u001c5"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"hello"],"sk":true,"x":"HTTP/1.1 200 OK\r\nContent-Length: \u001c5\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","\u00855"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: \u00855\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5\u00a0"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 5\u00a0\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","\u00b2"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"hello"],"sk":true,"x":"HTTP/1.1 200 OK\r\nContent-Length: \u00b2\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","1e3"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"hello"],"sk":true,"x":"HTTP/1.1 200 OK\r\nContent-Length: 1e3\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length",[["9",29]]]],"len":[["9",29]],"r":"OK","s":200,"v":11,"wc":false},{"c":"IncompleteRead","p":"hello","x":[["9",28],"4"]}],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999999999999\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","9"]],"len":"9","r":"OK","s":200,"v":11,"wc":false},"hello",{"c":"IncompleteRead","p":"","x":"4"}],"s":["q:GET","g",10,null],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","9"]],"len":"9","r":"OK","s":200,"v":11,"wc":false},"hello","",""],"s":["q:GET","g",5,5,null],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length",[["9",30]]]],"len":[["9",30]],"r":"OK","s":200,"v":11,"wc":false},"hel",{"c":"IncompleteRead","p":"lo","x":[["9",29],"4"]}],"s":["q:GET","g",3,null],"sk":false,"x":["HTTP/1.1 200 OK\r\nContent-Length: ",["9",30],"\r\n\r\nhello"]}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length",[["9",4300]]]],"len":[["9",4300]],"r":"OK","s":200,"v":11,"wc":false},"hel",{"c":"IncompleteRead","p":"lo","x":[["9",4299],"4"]}],"s":["q:GET","g",3,null],"sk":false,"x":["HTTP/1.1 200 OK\r\nContent-Length: ",["9",4300],"\r\n\r\nhello"]}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length",[["9",4301]]]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"hel","lo"],"s":["q:GET","g",3,null],"sk":true,"x":["HTTP/1.1 200 OK\r\nContent-Length: ",["9",4301],"\r\n\r\nhello"]}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","3"],["Content-Length","5"]],"len":"3","r":"OK","s":200,"v":11,"wc":false},"hel"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nContent-Length: 5\r\n\r\nhello"}
+{"cl":true,"o":[null,{"ch":false,"h":[],"len":null,"r":"OK","s":200,"v":11,"wc":true},"close delimited"],"sk":true,"x":"HTTP/1.1 200 OK\r\n\r\nclose delimited"}
+{"cl":true,"o":[null,{"ch":false,"h":[],"len":null,"r":"OK","s":200,"v":11,"wc":true},"close"," delimited",""],"s":["q:GET","g",5,100,null],"sk":true,"x":"HTTP/1.1 200 OK\r\n\r\nclose delimited"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"bbbbb"],"sk":false,"x":["HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n",["b",200000]]}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","200000"]],"len":"200000","r":"OK","s":200,"v":11,"wc":false},[["b",200000]]],"sk":false,"x":["HTTP/1.1 200 OK\r\nContent-Length: 200000\r\n\r\n",["b",200000]]}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":true},"ok"],"sk":true,"x":"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Keep-Alive","timeout=5"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":false},"ok"],"sk":false,"x":"HTTP/1.0 200 OK\r\nKeep-Alive: timeout=5\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Keep-Alive",""],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":true},"ok"],"sk":true,"x":"HTTP/1.0 200 OK\r\nKeep-Alive: \r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Connection","Keep-Alive"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":false},"ok"],"sk":false,"x":"HTTP/1.0 200 OK\r\nConnection: Keep-Alive\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Connection","x-keep-alive-y"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":false},"ok"],"sk":false,"x":"HTTP/1.0 200 OK\r\nConnection: x-keep-alive-y\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Proxy-Connection","keep-alive"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":false},"ok"],"sk":false,"x":"HTTP/1.0 200 OK\r\nProxy-Connection: keep-alive\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Connection","close"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":true},"ok"],"sk":true,"x":"HTTP/1.0 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":true},"ok"],"sk":true,"x":"HTTP/0.9 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Keep-Alive","timeout=5"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":false},"ok"],"sk":false,"x":"HTTP/0.9 200 OK\r\nKeep-Alive: timeout=5\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Keep-Alive",""],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":true},"ok"],"sk":true,"x":"HTTP/0.9 200 OK\r\nKeep-Alive: \r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Connection","Keep-Alive"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":false},"ok"],"sk":false,"x":"HTTP/0.9 200 OK\r\nConnection: Keep-Alive\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Connection","x-keep-alive-y"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":false},"ok"],"sk":false,"x":"HTTP/0.9 200 OK\r\nConnection: x-keep-alive-y\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Proxy-Connection","keep-alive"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":false},"ok"],"sk":false,"x":"HTTP/0.9 200 OK\r\nProxy-Connection: keep-alive\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Connection","close"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":10,"wc":true},"ok"],"sk":true,"x":"HTTP/0.9 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Connection","close"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":true},"ok"],"sk":true,"x":"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Connection","Keep-Alive, CLOSE"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":true},"ok"],"sk":true,"x":"HTTP/1.1 200 OK\r\nConnection: Keep-Alive, CLOSE\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Connection","closed"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":true},"ok"],"sk":true,"x":"HTTP/1.1 200 OK\r\nConnection: closed\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Connection","keep-alive"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Proxy-Connection","close"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nProxy-Connection: close\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Keep-Alive","5"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nKeep-Alive: 5\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":null,"o":[null,{"a":["HTTP/1.1 abc OK\r\n"],"c":"BadStatusLine"}],"sk":false,"x":"HTTP/1.1 abc OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":null,"o":[null,{"a":["FOO 200 OK\r\n"],"c":"BadStatusLine"}],"sk":false,"x":"FOO 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":null,"o":[null,{"a":["HTTP/1.1 99 X\r\n"],"c":"BadStatusLine"}],"sk":false,"x":"HTTP/1.1 99 X\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":null,"o":[null,{"a":["HTTP/1.1 1000 X\r\n"],"c":"BadStatusLine"}],"sk":false,"x":"HTTP/1.1 1000 X\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 +200 OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 2_00 OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 \r\nContent-Length: 2\r\n\r\nok"}
+{"cl":null,"o":[null,{"a":["HTTP/1.1\r\n"],"c":"BadStatusLine"}],"sk":false,"x":"HTTP/1.1\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":null,"o":[null,{"a":["\r\n"],"c":"BadStatusLine"}],"sk":false,"x":"\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":null,"o":[null,{"a":["   \r\n"],"c":"BadStatusLine"}],"sk":false,"x":"   \r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1  200   OK  \r\nContent-Length: 2\r\n\r\nok"}
+{"cl":null,"o":[null,{"a":["HTTP/1.1 200\u001c\r\n"],"c":"BadStatusLine"}],"sk":false,"x":"HTTP/1.1 200\u001c\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200\u001cOK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1\u0085200 OK\u00a0\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"caf\u00e9","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 caf\u00e9\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":null,"o":[null,{"a":["HTTP/2.0"],"c":"UnknownProtocol"}],"sk":false,"x":"HTTP/2.0 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.5 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1. 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":null,"o":[null,{"a":["HTTP/"],"c":"UnknownProtocol"}],"sk":false,"x":"HTTP/ 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":null,"o":[null,{"a":["http/1.1 200 OK\r\n"],"c":"BadStatusLine"}],"sk":false,"x":"http/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":null,"o":[null,{"a":["HTTP/10"],"c":"UnknownProtocol"}],"sk":false,"x":"HTTP/10 200 OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 0200 OK\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"X","s":999,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 999 X\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":null,"o":[null,{"a":["Remote end closed connection without response"],"c":"RemoteDisconnected"}],"sk":true,"x":""}
+{"cl":true,"o":[null,{"ch":false,"h":[],"len":null,"r":"OK","s":200,"v":11,"wc":true},""],"sk":true,"x":"HTTP/1.1 200 OK"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\nContent-Length: 2\n\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[],"len":null,"r":"OK\rContent-Length: 2","s":200,"v":11,"wc":true},""],"sk":true,"x":"HTTP/1.1 200 OK\rContent-Length: 2\r\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["A","1"],["B","2"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nA: 1\rB: 2\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["A","1"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"ok"],"sk":true,"x":"HTTP/1.1 200 OK\r\nA: 1\r\rContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["A","1"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"ok"],"sk":true,"x":"HTTP/1.1 200 OK\r\nA: 1\r\n\rContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":[["K",65521]],"s":200,"v":11,"wc":false},"ok"],"sk":false,"x":["HTTP/1.1 200 ",["K",65521],"\r\nContent-Length: 2\r\n\r\nok"]}
+{"cl":true,"o":[null,{"ch":false,"h":[["X",[["v",65531]]],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":["HTTP/1.1 200 OK\r\nX: ",["v",65531],"\r\nContent-Length: 2\r\n\r\nok"]}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":["HTTP/1.1 100 Continue\r\nX: ",["v",65531],"\r\n\r\n","HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]}
+{"cl":null,"o":[null,{"a":["got more than 65536 bytes when reading status line"],"c":"LineTooLong"}],"sk":false,"x":["HTTP/1.1 200 ",["K",65522],"\r\nContent-Length: 2\r\n\r\nok"]}
+{"cl":null,"o":[null,{"a":["got more than 65536 bytes when reading header line"],"c":"LineTooLong"}],"sk":false,"x":["HTTP/1.1 200 OK\r\nX: ",["v",65532],"\r\nContent-Length: 2\r\n\r\nok"]}
+{"cl":null,"o":[null,{"a":["got more than 65536 bytes when reading header line"],"c":"LineTooLong"}],"sk":false,"x":["HTTP/1.1 100 Continue\r\nX: ",["v",65532],"\r\n\r\n","HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]}
+{"cl":null,"o":[null,{"a":["got more than 65536 bytes when reading status line"],"c":"LineTooLong"}],"sk":false,"x":["HTTP/1.1 200 ",["K",70000]]}
+{"cl":true,"o":[null,{"ch":false,"h":[["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["X","y"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":["HTTP/1.1 200 OK\r\n",["X: y\r\n",98],"Content-Length: 2\r\n\r\nok"]}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":["HTTP/1.1 100 Continue\r\n",["X: y\r\n",99],"\r\n","HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]}
+{"cl":null,"o":[null,{"a":["got more than 100 headers"],"c":"HTTPException"}],"sk":false,"x":["HTTP/1.1 200 OK\r\n",["X: y\r\n",99],"Content-Length: 2\r\n\r\nok"]}
+{"cl":null,"o":[null,{"a":["got more than 100 headers"],"c":"HTTPException"}],"sk":false,"x":["HTTP/1.1 100 Continue\r\n",["X: y\r\n",100],"\r\n","HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]}
+{"cl":true,"o":[null,{"ch":false,"h":[["X","1"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"ok"],"sk":true,"x":"HTTP/1.1 200 OK\r\nX: 1\r\nnot a header\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[],"len":null,"r":"OK","s":200,"v":11,"wc":true},"2\r\nok\r\n0\r\n\r\n"],"sk":true,"x":"HTTP/1.1 200 OK\r\nnot a header\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nnot a header\r\nConnection: close\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["X","1"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"ok"],"sk":true,"x":"HTTP/1.1 200 OK\r\nX: 1\r\nA : b\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[],"len":null,"r":"OK","s":200,"v":11,"wc":true},"2\r\nok\r\n0\r\n\r\n"],"sk":true,"x":"HTTP/1.1 200 OK\r\nA : b\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nA : b\r\nConnection: close\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["X","1"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"ok"],"sk":true,"x":"HTTP/1.1 200 OK\r\nX: 1\r\n\u00e9: x\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[],"len":null,"r":"OK","s":200,"v":11,"wc":true},"2\r\nok\r\n0\r\n\r\n"],"sk":true,"x":"HTTP/1.1 200 OK\r\n\u00e9: x\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\u00e9: x\r\nConnection: close\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["X","1"],["[","x"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nX: 1\r\n[: x\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":true,"h":[["[","x"],["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\n[: x\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"],["[","x"],["Connection","close"]],"len":"2","r":"OK","s":200,"v":11,"wc":true},"ok"],"sk":true,"x":"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n[: x\r\nConnection: close\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["X","1"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"ok"],"sk":true,"x":"HTTP/1.1 200 OK\r\nX: 1\r\n\u007f: x\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[],"len":null,"r":"OK","s":200,"v":11,"wc":true},"2\r\nok\r\n0\r\n\r\n"],"sk":true,"x":"HTTP/1.1 200 OK\r\n\u007f: x\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\u007f: x\r\nConnection: close\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["X","1"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"ok"],"sk":true,"x":"HTTP/1.1 200 OK\r\nX: 1\r\n\r\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[],"len":null,"r":"OK","s":200,"v":11,"wc":true},"2\r\nok\r\n0\r\n\r\n"],"sk":true,"x":"HTTP/1.1 200 OK\r\n\r\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\r\nConnection: close\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["X","1"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"ok"],"sk":true,"x":"HTTP/1.1 200 OK\r\nX: 1\r\n\u0000: x\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[],"len":null,"r":"OK","s":200,"v":11,"wc":true},"2\r\nok\r\n0\r\n\r\n"],"sk":true,"x":"HTTP/1.1 200 OK\r\n\u0000: x\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\u0000: x\r\nConnection: close\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["!#$%&'*+-.^_`|~09;<=>?@[\\]{}","v"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\n!#$%&'*+-.^_`|~09;<=>?@[\\]{}: v\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\n:x\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\n: x\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["A",""],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nA:\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["A","b"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nA:b\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["A","b\t"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nA:\tb\t\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["a-b","c  "],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\na-b:  c  \r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["X","\u0000y"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nX:\u0000y\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["X","caf\u00e9 \u00ff"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nX:caf\u00e9 \u00ff\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\n X: 1\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\n\tX: 1\r\n Y\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["A","1\r\n 2\r\n\t3"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nA: 1\r\n 2\r\n\t3\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["A","1"]],"len":null,"r":"OK","s":200,"v":11,"wc":true},"ok"],"sk":true,"x":"HTTP/1.1 200 OK\r\nA: 1\r\n\r 2\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["A","x\r "],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nA: x\r \r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"u":"From someone","v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nFrom someone\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"u":"From someone","v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nFrom someone\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"u":"From ","v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nFrom \r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["From","x"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nFrom: x\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["A","1"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nA: 1\r\nFrom someone\r\n 2\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nFrom someone\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"],["B","1"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nFrom someone\r\nB: 1\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\n:x\r\n y\r\nContent-Length: 2\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Type","multipart/mixed; boundary=b"],["Content-Length","2"]],"len":"2","r":"OK","s":200,"v":11,"wc":false},"ok"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Type: multipart/mixed; boundary=b\r\nContent-Length: 2\r\nx\r\n--b\r\nC: d\r\n\r\nok"}
+{"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello",null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"world"],"s":["q:GET","g",null,"q:GET","g",null],"sk":false,"xs":["HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello","HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nworld"]}
+{"cl":null,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hel",null,{"a":["Request-sent"],"c":"ResponseNotReady"}],"s":["q:GET","g",3,"q:GET","g"],"sk":false,"xs":["HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello","HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nworld"]}
+{"cl":null,"o":[null,{"a":["Request-sent"],"c":"CannotSendRequest"}],"s":["q:GET","q:GET"],"sk":false,"xs":["HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello","HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nworld"]}
+{"cl":null,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},{"a":["Idle"],"c":"ResponseNotReady"}],"s":["q:GET","g","g"],"sk":false,"xs":["HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello","HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nworld"]}
+{"cl":null,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello",null,{"a":["Remote end closed connection without response"],"c":"RemoteDisconnected"}],"s":["q:GET","g",null,"q:GET","g"],"sk":true,"xs":["HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]}
+{"cl":null,"difference":"D1","o":[null,{"a":["got more than 1000 interim responses"],"c":"HTTPException"}],"sk":false,"x":[["HTTP/1.1 100 Continue\r\n\r\n",1000],"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]}
+{"cl":false,"difference":"D2","o":[null,{"ch":true,"h":[["Transfer-Encoding","chunked"]],"len":null,"r":"OK","s":200,"v":11,"wc":false},{"a":["got more than 1000 trailers"],"c":"HTTPException"}],"sk":false,"x":["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n",["T: 1\r\n",1001],"\r\n"]}
+{"difference":"D3","e":"gaierror","port":"65536"}
+{"difference":"D3","e":"gaierror","port":"70000"}
+{"difference":"D3","e":"gaierror","port":"-1"}
+{"difference":"D3","e":"gaierror","port":"2147483648"}
+{"difference":"D3","e":"gaierror","port":"9223372036854775808"}
+{"difference":"D3","e":"gaierror","port":"18446744073709551616"}
+{"h":"127.0.0.1","hp":"127.0.0.1","p":"7397","port":7397}
+{"h":"127.0.0.1","hp":"127.0.0.1:8080","p":"8080","port":null}
+{"h":"h","hp":"h","p":"80","port":null}
+{"h":"h","hp":"h:","p":"80","port":null}
+{"e":"InvalidURL","hp":"h:x","port":null}
+{"h":"h","hp":"h:-5","p":"-5","port":null}
+{"h":"h","hp":"h: 9 ","p":"9","port":null}
+{"h":"h","hp":"h:+0080","p":"80","port":null}
+{"h":"::1","hp":"[::1]","p":"80","port":null}
+{"h":"::1","hp":"[::1]:81","p":"81","port":null}
+{"h":":","hp":"::1","p":"1","port":null}
+{"e":"InvalidURL","hp":"a:b:c","port":null}
+{"e":"InvalidURL","hp":"[a]:b","port":null}
+{"h":"h","hp":"h","p":"-1","port":-1}
+{"h":"","hp":"[]","p":"80","port":null}
+{"h":"[","hp":"[","p":"80","port":null}
+{"e":"InvalidURL","hp":"h\u0000","port":null}
+{"e":"InvalidURL","hp":"h ","port":null}
+{"h":"h","hp":"h:99999999999999999999999","p":"99999999999999999999999","port":null}
+{"kn":[["Host",true],["Accept-Encoding",true],["Content-Length",true],["Transfer-Encoding",true],["Accept",true],["Content-Type",true],["Authorization",true]]}
+{"rq":{"hd":[["Accept","application/json"]],"m":"GET","u":"/health?nonce=00000000000000000000000000000000"},"w":["GET /health?nonce=",["0",32]," HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nAccept: application/json\r\n\r\n"]}
+{"rq":{"b":"{\"a\": 1}","hd":[["Content-Type","application/json"],["Authorization","Bearer t"]],"m":"POST","u":"/api/v1/x"},"w":"POST /api/v1/x HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nContent-Length: 8\r\nContent-Type: application/json\r\nAuthorization: Bearer t\r\n\r\n{\"a\": 1}"}
+{"rq":{"b":null,"hd":[],"m":"POST","u":"/x"},"w":"POST /x HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nContent-Length: 0\r\n\r\n"}
+{"rq":{"b":"","hd":[],"m":"PUT","u":"/x"},"w":"PUT /x HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nContent-Length: 0\r\n\r\n"}
+{"rq":{"b":null,"hd":[],"m":"PATCH","u":"/x"},"w":"PATCH /x HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nContent-Length: 0\r\n\r\n"}
+{"rq":{"b":null,"hd":[],"m":"post","u":"/x"},"w":"post /x HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nContent-Length: 0\r\n\r\n"}
+{"rq":{"hd":[],"host":"127.0.0.1","m":"GET","port":80,"u":""},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept-Encoding: identity\r\n\r\n"}
+{"rq":{"hd":[],"host":"::1","m":"GET","port":8765,"u":"/"},"w":"GET / HTTP/1.1\r\nHost: [::1]:8765\r\nAccept-Encoding: identity\r\n\r\n"}
+{"rq":{"hd":[],"host":"fe80::1%lo0","m":"GET","port":80,"u":"/"},"w":"GET / HTTP/1.1\r\nHost: [fe80::1]\r\nAccept-Encoding: identity\r\n\r\n"}
+{"rq":{"hd":[["Host","h"],["Accept-Encoding","gzip"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: h\r\nAccept-Encoding: gzip\r\n\r\n"}
+{"rq":{"b":"abc","hd":[["Content-Length","9"]],"m":"POST","u":"/"},"w":"POST / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nContent-Length: 9\r\n\r\nabc"}
+{"rq":{"b":"abc","hd":[["Transfer-Encoding","chunked"]],"m":"POST","u":"/"},"w":"POST / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nTransfer-Encoding: chunked\r\n\r\nabc"}
+{"rq":{"hd":[["Accept","caf\u00e9"],["Content-Type","a\r\n b"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nAccept: caf\u00e9\r\nContent-Type: a\r\n b\r\n\r\n"}
+{"e":"InvalidURL","rq":{"hd":[],"m":"GET","u":"/a b"}}
+{"e":"ValueError","rq":{"hd":[],"m":"GE\u0001T","u":"/"}}
+{"e":"UnicodeEncodeError","rq":{"hd":[],"m":"G\u00c9T","u":"/"}}
+{"e":"UnicodeEncodeError","rq":{"hd":[],"m":"GET","u":"/\u00e9"}}
+{"e":"ValueError","rq":{"hd":[["Accept","a\nb"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[["Accept","a\rb"]],"m":"GET","u":"/"}}
+{"e":"UnicodeEncodeError","rq":{"hd":[["Accept","\u0100"]],"m":"GET","u":"/"}}
+{"e":"UnicodeEncodeError","rq":{"hd":[["\u00c9","1"]],"m":"GET","u":"/"}}

@@ -311,6 +311,7 @@ from . import (
     gen_daemon_framing,
     gen_daemon_guards,
     gen_h11_head,
+    gen_pyhttp,
     gen_tool_forwarders,
     gen_event_hook,
     gen_event_recorder,
@@ -662,6 +663,9 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "daemon_framing": gen_daemon_framing.generate,
     "daemon_guards": gen_daemon_guards.generate,
     "h11_head": gen_h11_head.generate,
+    "pyhttp": gen_pyhttp.generate,
+    "pyhttp_python": gen_pyhttp.generate_python,
+    "pyhttp_platform": gen_pyhttp.generate_platform,
     "tool_forwarders": gen_tool_forwarders.generate,
     "events_kinds": gen_events_kinds.generate,
     "event_redact": gen_event_redact.generate,
@@ -1400,6 +1404,14 @@ PYTHON_GATED = frozenset(
         "origin_gitfiles_leaves_python",
         "project_file_parse_python",
         "pyre_python",
+        # 100 or more interim replies and more than 100 trailer lines (3.14
+        # refuses them), a continuation after an empty first value (3.11
+        # joins it otherwise), and which bytes past a reply the reader's
+        # buffer holds (3.14's is 128 KiB) (`gen_pyhttp`).
+        "pyhttp_python",
+        # The ports outside 0-65535, as 3.13.13 over this system's
+        # `getaddrinfo` answers them (`gen_pyhttp`).
+        "pyhttp_platform",
         "python_edges",
         "models_rows",
         "models_stores",
@@ -1621,6 +1633,9 @@ PLATFORM_GATED = frozenset(
         # host's git writes the streams (`gen_origin_pathspecs`).
         "origin_pathspecs_posix",
         "origin_pathspecs_posix_python",
+        # A port outside 0-65535 is `getaddrinfo`'s: refused on macOS, read
+        # modulo 65,536 by glibc (`gen_pyhttp`).
+        "pyhttp_platform",
         # The host's git lists and checks the blobs of a full clone
         # (`gen_origin_patch`).
         "origin_patch_posix",

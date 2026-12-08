@@ -1,0 +1,7 @@
+{"cases":6,"fixture":"pyhttp_platform","max_interim":1000,"maxheaders":100,"maxline":65536,"platform":"darwin","python":"3.13.13"}
+{"e":"gaierror","port":"65536"}
+{"e":"gaierror","port":"70000"}
+{"e":"gaierror","port":"-1"}
+{"e":"gaierror","port":"2147483648"}
+{"e":"gaierror","port":"9223372036854775808"}
+{"e":"gaierror","port":"18446744073709551616"}

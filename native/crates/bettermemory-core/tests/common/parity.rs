@@ -389,6 +389,12 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // `tomllib`'s refusals (`gen_project_file`).
         "project_file_parse_python.jsonl" => &[Python],
         "pyre_python.jsonl" => &[Python],
+        // 100 or more interim replies, more than 100 trailer lines, a
+        // continuation after an empty first value, and the bytes past a
+        // reply the reader's buffer holds (`gen_pyhttp`).
+        "pyhttp_python.jsonl" => &[Python],
+        // The ports outside 0-65535, `getaddrinfo`'s answers (`gen_pyhttp`).
+        "pyhttp_platform.jsonl" => &[Python, Platform],
         // `str.strip`, `str.lower`, `str.isalnum` and `re`'s `\s` and `\d`
         // past ASCII (`gen_models_text`).
         "models_text_unicode.jsonl" => &[Unicode],

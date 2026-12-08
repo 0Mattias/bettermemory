@@ -446,6 +446,11 @@
 //!   shutdown bodies; and the client's side of the proof: `proves`,
 //!   `identify` over a probe trait and the two warning lines (unit
 //!   dc_proof);
+//! - [`pyhttp`]: CPython 3.13.13's `http.client` as the daemon client
+//!   uses it: the request's bytes, the status line, the 100 Continue
+//!   skip, the header block through `email.feedparser`'s rules, the
+//!   Content-Length, chunked and close framing, `will_close` and the body
+//!   reads, over a socket trait with a `TcpStream` implementation;
 //! - [`events`]: the telemetry recorder's rows, its first unit (the
 //!   event kinds, their row classes and the fields a state row keeps)
 //!   and the id-list readers (`event_id_items`, `event_id_list`);
@@ -877,6 +882,7 @@ pub mod policy;
 pub mod printable;
 pub mod project_file;
 pub mod project_walk;
+pub mod pyhttp;
 pub mod pyre;
 pub mod pysyntax;
 pub mod pyvalue;
