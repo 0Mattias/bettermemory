@@ -376,6 +376,153 @@ impl Transaction<'_> {
     }
 }
 
+/// The episode's id as text (`episode.id` is a str the row's SQL binds).
+fn episode_id(episode: &Episode) -> Result<String, WriteError> {
+    unicode::to_string(&episode.id).ok_or(WriteError::Refused {
+        class: "UnicodeEncodeError",
+        text: None,
+    })
+}
+
+/// `put_episode` (`store_journal.py` 44-59) inside `tx`: `_home_row`
+/// (which may read the wall clock once), `episode_put`, then `home_put`
+/// when a row was decided.
+fn put_episode_in(
+    tx: &mut Transaction<'_>,
+    episode: &Episode,
+    id: &str,
+    session: Option<&str>,
+    home: Option<&Home>,
+) -> Result<(), WriteError> {
+    let home_row = home::home_row(tx, id, "episode", home)?;
+    let payload = dict(vec![("episode", episode.dump())]);
+    tx.mutate("episode_put", &payload, session)?;
+    if let Some(row) = home_row {
+        home::put_home(tx, &row, session)?;
+    }
+    Ok(())
+}
+
+/// `write_episode`'s part before `put_episode` (`store_journal.py`
+/// 96-121): the body's checks, the mint once, the wall clock once unless
+/// `now` is given, the episode built and validated.
+fn episode_before(
+    provider: &mut dyn Provider,
+    args: &EpisodeArgs,
+    now: Option<DateTime>,
+) -> Result<Episode, WriteError> {
+    let empty = || refused("ValueError", "episode body must be a non-empty string");
+    if !truthy(&args.body) {
+        return Err(empty());
+    }
+    let PyValue::Str(body) = &args.body else {
+        return Err(no_attribute(&args.body, "strip"));
+    };
+    let body = strip(body);
+    if body.is_empty() {
+        return Err(empty());
+    }
+    let id = provider.ulid().map_err(WriteError::Clock)?;
+    let created = match now {
+        Some(t) => t,
+        None => provider.wall_now().map_err(WriteError::Clock)?,
+    };
+    let mut text = body;
+    text.push(u32::from('\n'));
+    let scopes = listed(&args.scopes)?;
+    let takeaway = if truthy(&args.takeaway) {
+        match &args.takeaway {
+            PyValue::Str(t) => PyValue::Str(strip(t)),
+            other => return Err(no_attribute(other, "strip")),
+        }
+    } else {
+        PyValue::None
+    };
+    let built = episode(&[
+        ("id", PyValue::str(&id)),
+        ("session_id", args.session_id.clone()),
+        ("created", PyValue::DateTime(created)),
+        ("body", PyValue::Str(text)),
+        ("scopes", scopes),
+        ("takeaway", takeaway),
+        ("swarm_id", args.swarm_id.clone()),
+        ("origin", args.origin.clone()),
+    ])?;
+    Ok(built)
+}
+
+/// `write_floor`'s part before `put_episode` (`store_journal.py`
+/// 125-145): the mint once, the wall clock once unless `now` is given,
+/// the floor episode.
+fn floor_before(
+    provider: &mut dyn Provider,
+    session_id: &PyValue,
+    origin: &PyValue,
+    now: Option<DateTime>,
+) -> Result<Episode, WriteError> {
+    let id = provider.ulid().map_err(WriteError::Clock)?;
+    let created = match now {
+        Some(t) => t,
+        None => provider.wall_now().map_err(WriteError::Clock)?,
+    };
+    let built = episode(&[
+        ("id", PyValue::str(&id)),
+        ("session_id", session_id.clone()),
+        ("created", PyValue::DateTime(created)),
+        (
+            "body",
+            PyValue::str("(session-tag floor, no takeaway recorded)\n"),
+        ),
+        ("scopes", PyValue::List(Vec::new())),
+        ("takeaway", PyValue::None),
+        ("origin", origin.clone()),
+        ("is_floor", PyValue::Bool(true)),
+    ])?;
+    Ok(built)
+}
+
+impl Transaction<'_> {
+    /// `Store.put_episode(episode, session=, home=)` joining this
+    /// transaction, under a savepoint of its own.
+    pub fn put_episode(
+        &mut self,
+        episode: &Episode,
+        session: Option<&str>,
+        home: Option<&Home>,
+    ) -> Result<Episode, WriteError> {
+        let id = episode_id(episode)?;
+        self.scope(|tx| put_episode_in(tx, episode, &id, session, home))?;
+        Ok(episode.clone())
+    }
+
+    /// `Store.write_episode(...)` joining this transaction: the checks,
+    /// the mint and the clock before `put_episode`'s savepoint.
+    pub fn write_episode(
+        &mut self,
+        args: &EpisodeArgs,
+        now: Option<DateTime>,
+        home: Option<&Home>,
+    ) -> Result<Episode, WriteError> {
+        let built = episode_before(self.provider_mut(), args, now)?;
+        let session = unicode::to_string(&built.session_id);
+        self.put_episode(&built, session.as_deref(), home)
+    }
+
+    /// `Store.write_floor(session_id=, origin=, now=, home=)` joining this
+    /// transaction.
+    pub fn write_floor(
+        &mut self,
+        session_id: &PyValue,
+        origin: &PyValue,
+        now: Option<DateTime>,
+        home: Option<&Home>,
+    ) -> Result<Episode, WriteError> {
+        let built = floor_before(self.provider_mut(), session_id, origin, now)?;
+        let session = unicode::to_string(&built.session_id);
+        self.put_episode(&built, session.as_deref(), home)
+    }
+}
+
 /// One mutation in a transaction of its own.
 fn one(
     store: &mut WritableStore,
@@ -405,17 +552,9 @@ impl WritableStore {
         home: Option<&Home>,
         provider: &mut dyn Provider,
     ) -> Result<(Episode, Committed), WriteError> {
-        let id = unicode::to_string(&episode.id).ok_or(WriteError::Refused {
-            class: "UnicodeEncodeError",
-            text: None,
-        })?;
+        let id = episode_id(episode)?;
         let mut tx = self.begin(provider)?;
-        let home_row = home::home_row(&mut tx, &id, "episode", home)?;
-        let payload = dict(vec![("episode", episode.dump())]);
-        tx.mutate("episode_put", &payload, session)?;
-        if let Some(row) = home_row {
-            home::put_home(&mut tx, &row, session)?;
-        }
+        put_episode_in(&mut tx, episode, &id, session, home)?;
         Ok((episode.clone(), tx.commit()?))
     }
 
@@ -450,43 +589,7 @@ impl WritableStore {
         home: Option<&Home>,
         provider: &mut dyn Provider,
     ) -> Result<(Episode, Committed), WriteError> {
-        let empty = || refused("ValueError", "episode body must be a non-empty string");
-        if !truthy(&args.body) {
-            return Err(empty());
-        }
-        let PyValue::Str(body) = &args.body else {
-            return Err(no_attribute(&args.body, "strip"));
-        };
-        let body = strip(body);
-        if body.is_empty() {
-            return Err(empty());
-        }
-        let id = provider.ulid().map_err(WriteError::Clock)?;
-        let created = match now {
-            Some(t) => t,
-            None => provider.wall_now().map_err(WriteError::Clock)?,
-        };
-        let mut text = body;
-        text.push(u32::from('\n'));
-        let scopes = listed(&args.scopes)?;
-        let takeaway = if truthy(&args.takeaway) {
-            match &args.takeaway {
-                PyValue::Str(t) => PyValue::Str(strip(t)),
-                other => return Err(no_attribute(other, "strip")),
-            }
-        } else {
-            PyValue::None
-        };
-        let built = episode(&[
-            ("id", PyValue::str(&id)),
-            ("session_id", args.session_id.clone()),
-            ("created", PyValue::DateTime(created)),
-            ("body", PyValue::Str(text)),
-            ("scopes", scopes),
-            ("takeaway", takeaway),
-            ("swarm_id", args.swarm_id.clone()),
-            ("origin", args.origin.clone()),
-        ])?;
+        let built = episode_before(provider, args, now)?;
         let session = unicode::to_string(&built.session_id);
         self.put_episode(&built, session.as_deref(), home, provider)
     }
@@ -502,24 +605,7 @@ impl WritableStore {
         home: Option<&Home>,
         provider: &mut dyn Provider,
     ) -> Result<(Episode, Committed), WriteError> {
-        let id = provider.ulid().map_err(WriteError::Clock)?;
-        let created = match now {
-            Some(t) => t,
-            None => provider.wall_now().map_err(WriteError::Clock)?,
-        };
-        let built = episode(&[
-            ("id", PyValue::str(&id)),
-            ("session_id", session_id.clone()),
-            ("created", PyValue::DateTime(created)),
-            (
-                "body",
-                PyValue::str("(session-tag floor, no takeaway recorded)\n"),
-            ),
-            ("scopes", PyValue::List(Vec::new())),
-            ("takeaway", PyValue::None),
-            ("origin", origin.clone()),
-            ("is_floor", PyValue::Bool(true)),
-        ])?;
+        let built = floor_before(provider, session_id, origin, now)?;
         let session = unicode::to_string(&built.session_id);
         self.put_episode(&built, session.as_deref(), home, provider)
     }

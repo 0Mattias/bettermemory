@@ -23,6 +23,15 @@
 //! puts and every event it records is taken back; the flag and
 //! `query_only` are set again on every way out, a panic included.
 //!
+//! A handler runs a record writer and the model's writes in one batch
+//! (unit storebatch): [`MembershipBinding::batch_with`] is the batch for
+//! any error a writer answers, and [`MembershipBinding::in_transaction`]
+//! runs one writer's call in the held transaction (its
+//! [`Transaction`] form) or, with none held, in a transaction of its own
+//! (its [`WritableStore`] form). [`AliasLog`] reads the bound store for
+//! the alias rule: its id, its memo identity, `committed_seq` and the
+//! membership log after a sequence number.
+//!
 //! The model's calls take `&self`, so the binding keeps its state in a
 //! `RefCell` and is a handle: a clone answers for the same store, so a
 //! caller can hold a batch around the model's calls (`with
@@ -40,12 +49,13 @@ use rusqlite::Connection;
 use super::create::Provider;
 use super::membership::{self as m, Items};
 use super::open::{current_writer, WritableStore};
-use super::tx::{Held, Parts, Transaction};
+use super::tx::{Committed, Held, Parts, Transaction};
 use super::write::{WriteError, WriteNotPorted};
 use crate::log::LogRow;
 use crate::membership::queries::ScopeReader;
 use crate::membership::shared_heal::MembershipLog;
 use crate::membership::{Error, MembershipStore, Query, Written};
+use crate::membership_alias::AliasLog;
 use crate::membership_lines::Raised;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::request_caller::RolledBack;
@@ -168,19 +178,19 @@ impl MembershipBinding {
     }
 
     /// The batch inside a held transaction: `f` under a savepoint.
-    fn joined<T>(
+    fn joined<T, E: From<WriteError> + From<Raised>>(
         &self,
-        f: &mut dyn FnMut() -> Result<T, Error<WriteError>>,
-    ) -> Result<T, Error<WriteError>> {
+        f: &mut dyn FnMut() -> Result<T, E>,
+    ) -> Result<T, E> {
         let depth = self.joined.get();
         if depth >= JOINED_LIMIT {
-            return Err(Error::Raised(Raised {
+            return Err(E::from(Raised {
                 class: "RecursionError",
                 message: "maximum recursion depth exceeded".into(),
             }));
         }
         let entry = match &mut *self.state.borrow_mut() {
-            State::Open(tx) => tx.enter().map_err(Error::Store)?,
+            State::Open(tx) => tx.enter().map_err(E::from)?,
             _ => unreachable!("a joined batch inside a held transaction"),
         };
         self.joined.set(depth + 1);
@@ -192,10 +202,91 @@ impl MembershipBinding {
             _ => lost(),
         };
         match out {
-            Ok(Ok(v)) => left.map(|()| v).map_err(Error::Store),
+            Ok(Ok(v)) => left.map(|()| v).map_err(E::from),
             Ok(Err(e)) => Err(e),
             Err(interrupt) => resume_unwind(interrupt),
         }
+    }
+
+    /// `with store.batch():` around `f`, for any error a writer inside it
+    /// answers: the outermost begins a transaction the binding holds while
+    /// `f` runs, commits when it returns Ok and rolls back when it
+    /// returns an error, which it answers; one opened while a transaction
+    /// is held joins it under a savepoint ([`JOINED_LIMIT`] deep at most,
+    /// past which RecursionError is raised through `E::from`). The
+    /// [`MembershipStore::batch`] of the binding is this with
+    /// `membership::Error<WriteError>`; a handler that runs a record
+    /// writer and the membership model in one batch takes it with
+    /// [`RecordWriteError`](super::writers::RecordWriteError).
+    pub fn batch_with<T, E: From<WriteError> + From<Raised>>(
+        &self,
+        f: &mut dyn FnMut() -> Result<T, E>,
+    ) -> Result<T, E> {
+        if self.in_batch() {
+            return self.joined(f);
+        }
+        let State::Idle(Parts { store, provider }) = self.take() else {
+            lost()
+        };
+        match store.begin_owned(provider) {
+            Ok(tx) => self.put_back(State::Open(tx)),
+            Err(refused) => {
+                let (e, parts) = *refused;
+                self.put_back(State::Idle(parts));
+                return Err(E::from(e));
+            }
+        }
+        let out = catch_unwind(AssertUnwindSafe(&mut *f));
+        let State::Open(tx) = self.take() else { lost() };
+        match out {
+            Ok(Ok(v)) => {
+                let (committed, parts) = tx.commit();
+                self.put_back(State::Idle(parts));
+                committed.map(|_| v).map_err(E::from)
+            }
+            Ok(Err(e)) => {
+                self.put_back(State::Idle(tx.roll_back()));
+                Err(e)
+            }
+            Err(interrupt) => {
+                self.put_back(State::Idle(tx.roll_back()));
+                resume_unwind(interrupt)
+            }
+        }
+    }
+
+    /// One writer's call where the binding stands, shaped as the
+    /// reference's mutating call is at either depth: inside a held batch,
+    /// `held` runs the writer's [`Transaction`] form on the held
+    /// transaction (its savepoint joins the batch) and no commit is
+    /// answered; with none held, `own` runs the writer's
+    /// [`WritableStore`] form, whose checks come before its `BEGIN`, and
+    /// its commit is answered. The binding's state is borrowed while
+    /// either runs: neither may call the binding.
+    pub fn in_transaction<T, E: From<WriteError>>(
+        &self,
+        held: impl FnOnce(&mut Transaction<'_>) -> Result<T, E>,
+        own: impl FnOnce(&mut WritableStore, &mut dyn Provider) -> Result<(T, Committed), E>,
+    ) -> Result<(T, Option<Committed>), E> {
+        match &mut *self.state.borrow_mut() {
+            State::Open(tx) => held(tx).map(|v| (v, None)),
+            State::Idle(parts) => {
+                own(&mut parts.store, &mut *parts.provider).map(|(v, c)| (v, Some(c)))
+            }
+            State::Gone => lost(),
+        }
+    }
+}
+
+impl From<WriteError> for Error<WriteError> {
+    fn from(e: WriteError) -> Self {
+        Error::Store(e)
+    }
+}
+
+impl<E> From<Raised> for Error<E> {
+    fn from(r: Raised) -> Self {
+        Error::Raised(r)
     }
 }
 
@@ -296,37 +387,7 @@ impl MembershipStore for MembershipBinding {
         &self,
         f: &mut dyn FnMut() -> Result<T, Error<WriteError>>,
     ) -> Result<T, Error<WriteError>> {
-        if self.in_batch() {
-            return self.joined(f);
-        }
-        let State::Idle(Parts { store, provider }) = self.take() else {
-            lost()
-        };
-        match store.begin_owned(provider) {
-            Ok(tx) => self.put_back(State::Open(tx)),
-            Err(refused) => {
-                let (e, parts) = *refused;
-                self.put_back(State::Idle(parts));
-                return Err(Error::Store(e));
-            }
-        }
-        let out = catch_unwind(AssertUnwindSafe(&mut *f));
-        let State::Open(tx) = self.take() else { lost() };
-        match out {
-            Ok(Ok(v)) => {
-                let (committed, parts) = tx.commit();
-                self.put_back(State::Idle(parts));
-                committed.map(|_| v).map_err(Error::Store)
-            }
-            Ok(Err(e)) => {
-                self.put_back(State::Idle(tx.roll_back()));
-                Err(e)
-            }
-            Err(interrupt) => {
-                self.put_back(State::Idle(tx.roll_back()));
-                resume_unwind(interrupt)
-            }
-        }
+        self.batch_with(f)
     }
 
     fn put_membership(
@@ -437,5 +498,45 @@ impl ScopeReader for MembershipBinding {
         record_ids: &[PyStr],
     ) -> Result<HashMap<PyStr, Vec<PyStr>>, WriteError> {
         self.with_connection(|c| m::declared_scopes(c, record_ids))
+    }
+}
+
+impl AliasLog for MembershipBinding {
+    /// `store.store_id`: the bound store's, the held transaction's where
+    /// one is open.
+    fn store_id(&self) -> PyStr {
+        self.with_store(|s| unicode::cps(s.store_id()))
+    }
+
+    /// The bound store's memo identity, the same through `into_parts`
+    /// and a new binding over the same open store.
+    fn memo_id(&self) -> u64 {
+        self.with_store(|s| s.memo_id())
+    }
+
+    /// `Store.committed_seq()`: inside a held batch the row before the
+    /// first it appended and no rollback took back (None before any); with
+    /// none held, 0 where the connection is still in a transaction (a
+    /// residue), else None.
+    fn committed_seq(&self) -> Option<i64> {
+        match &*self.state.borrow() {
+            State::Idle(parts) => parts.store.committed_seq(),
+            State::Open(tx) => tx.committed_seq(),
+            State::Gone => lost(),
+        }
+    }
+
+    /// `Store.membership_log(kinds, since_seq=)` row by row, no checkout:
+    /// the visitor's `Break` ends the read.
+    fn membership_log_since(
+        &self,
+        kinds: &[&str],
+        since_seq: i64,
+        each: &mut dyn FnMut(LogRow) -> ControlFlow<()>,
+    ) -> Result<(), WriteError> {
+        let kinds: Vec<PyValue> = kinds.iter().map(|k| PyValue::str(k)).collect();
+        self.with_connection(|c| {
+            m::membership_log_each(c, Some(&kinds), since_seq, None, each).map(|_| ())
+        })
     }
 }

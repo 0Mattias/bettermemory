@@ -554,6 +554,12 @@ impl Transaction<'_> {
         &mut self.store
     }
 
+    /// The provider the transaction stamps with, for a writer's reads
+    /// before its nested entry (a mint, a wall-clock read).
+    pub(super) fn provider_mut(&mut self) -> &mut dyn Provider {
+        &mut *self.provider
+    }
+
     /// The rows written so far that no rollback has taken back.
     pub fn rows(&self) -> &[LogRow] {
         &self.rows

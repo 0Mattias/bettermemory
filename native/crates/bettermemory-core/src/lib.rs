@@ -280,7 +280,12 @@
 //!   (`store::membership_binding`: the model's three seams over the
 //!   writing store, `Store.batch` held across the model's calls on a
 //!   transaction that owns its store, `declared_scopes`, and the
-//!   membership log read row by row);
+//!   membership log read row by row, the record writers run inside the
+//!   held batch through `batch_with` and `in_transaction`, and the alias
+//!   rule's `AliasLog` over the bound store); the record writers' forms
+//!   inside an open transaction (`Transaction::put_memory` and the
+//!   others, `put_standing`, the episode writers) and the open store's
+//!   memo identity (`WritableStore::memo_id`);
 //!   `store.py`'s connection leaves and its admitted reads (`store::reads`);
 //!   the finish of a committed key rotation (`store::rotation`); the
 //!   keys a store opened without writing keeps
@@ -374,7 +379,8 @@
 //!   `_SCANNED` and `_FIRST` with `_kept`, `_keep` and `_clear`, and the
 //!   helpers `_settled`, `_minted_on`, `_first_remotes`, `_committed`,
 //!   `_loads`, `_declared`, `_says`, `_moved_into` and `_values` over the
-//!   `AliasLog` trait; and unit malias2, `rejoin`, `_held`, `_keys`,
+//!   `AliasLog` trait, which `store::membership_binding` implements over
+//!   the bound writing store; and unit malias2, `rejoin`, `_held`, `_keys`,
 //!   `planned`, `_target` and `_alias_clones` with the memos `_PASSED`
 //!   and `_HOLDS`;
 //! - [`membership_rows`]: the membership table rows read into records and

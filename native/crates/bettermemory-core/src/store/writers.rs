@@ -77,6 +77,18 @@ impl RecordWriteError {
             RecordWriteError::Record(e) => e.class().to_owned(),
             RecordWriteError::NotPorted(_) => "native:not_ported".to_owned(),
             RecordWriteError::Write(WriteError::Refused { class, .. }) => (*class).to_owned(),
+            // `require_current_writer` at BEGIN and `_require_open` raise
+            // sqlite3's OperationalError.
+            RecordWriteError::Write(WriteError::LaterWriter { .. } | WriteError::RolledBack(_)) => {
+                "OperationalError".to_owned()
+            }
+            // A connection SQLite refuses to write through (SQLITE_READONLY:
+            // `query_only` left on by the writer check above, at the next
+            // BEGIN or anywhere a writer meets it): sqlite3 raises it as
+            // OperationalError.
+            RecordWriteError::Write(WriteError::Sqlite(e)) if is_read_only(e) => {
+                "OperationalError".to_owned()
+            }
             RecordWriteError::Write(e) => format!("native:{}", e.class()),
         }
     }
@@ -96,6 +108,13 @@ impl RecordWriteError {
             _ => None,
         }
     }
+}
+
+/// Whether SQLite refused `e` as a write through a read-only connection
+/// (the primary result code SQLITE_READONLY).
+fn is_read_only(e: &rusqlite::Error) -> bool {
+    matches!(e, rusqlite::Error::SqliteFailure(f, _)
+        if f.extended_code & 0xff == rusqlite::ffi::SQLITE_READONLY)
 }
 
 fn is_key_error(class: &str) -> bool {
@@ -128,6 +147,15 @@ impl std::error::Error for RecordWriteError {}
 impl From<WriteError> for RecordWriteError {
     fn from(e: WriteError) -> Self {
         RecordWriteError::Write(e)
+    }
+}
+
+impl From<crate::membership_lines::Raised> for RecordWriteError {
+    /// An exception raised around a writer (a joined batch past
+    /// `JOINED_LIMIT` raises RecursionError): its class and message, as
+    /// [`RecordWriteError::Raised`] carries the reference's own.
+    fn from(r: crate::membership_lines::Raised) -> Self {
+        RecordWriteError::raised(r.class, unicode::cps(&r.message))
     }
 }
 
@@ -401,6 +429,19 @@ fn standing_before(
     }
 }
 
+/// `put_memory`'s part before its `_transaction` (139-143), at any
+/// depth: the provenance check, then `_standing_row` (one wall-clock
+/// read).
+fn put_before(
+    provider: &mut dyn Provider,
+    memory: &Memory,
+    put: &Put<'_>,
+) -> Result<(Option<String>, Option<PyValue>), RecordWriteError> {
+    let provenance = check_provenance(put.provenance)?;
+    let standing = standing_before(provider, memory, put)?;
+    Ok((provenance, standing))
+}
+
 /// `put_memory` (114-154) inside `tx`, after its provenance check and
 /// `_standing_row`: `_put_memory` with the home and the standing row.
 fn put_checked(
@@ -420,6 +461,91 @@ fn put_checked(
         standing,
         Vec::new(),
     )
+}
+
+/// `tombstone` (500-547) inside `tx`: the active record read, the
+/// tombstone built, `memory_delete` then `tombstone_put`.
+fn tombstone_in(
+    tx: &mut Transaction<'_>,
+    memory_id: &str,
+    reason: &str,
+    session: Option<&str>,
+    now: Option<DateTime>,
+) -> Result<Tombstone, RecordWriteError> {
+    let Some(row) = one_row(tx.connection(), MEMORY_ONE, memory_id)? else {
+        if let Some(gone) = removed_reason(tx.connection(), memory_id)? {
+            let mut message = unicode::cps(&format!("memory {memory_id} was removed: "));
+            message.extend(gone);
+            return Err(RecordWriteError::raised("TombstonedError", message));
+        }
+        return Err(RecordWriteError::raised(
+            "NotFoundError",
+            unicode::cps(memory_id),
+        ));
+    };
+    let memory = rows::memory(&row).map_err(RecordWriteError::Record)?;
+    let removed = match now {
+        Some(t) => t,
+        None => tx.wall_now()?,
+    };
+    let dead = Tombstone {
+        fields: memory.fields.clone(),
+        removed,
+        removed_reason: unicode::cps(reason),
+        removed_session: session.map(unicode::cps),
+    };
+    check_targets(&dead.fields)?;
+    let record = dead.record_payload().map_err(py_failed)?;
+    let provenance =
+        py_str(&py_value(column(&row, "provenance")?, "provenance")?).map_err(py_failed)?;
+    let filename = py_value(column(&row, "filename")?, "filename")?;
+    let links = match column(&row, "links_json")? {
+        SqlValue::Text(t) => loads_worded(&unicode::cps(t))?,
+        // `json.loads` of anything but text: TypeError.
+        _ => return Err(py_failed(PyError::TypeError)),
+    };
+    let corroborations = py_int(&py_value(
+        column(&row, "corroborations")?,
+        "corroborations",
+    )?)
+    .map_err(py_failed)?;
+    let last = py_value(column(&row, "last_corroborated")?, "last_corroborated")?;
+    let payload = dict(vec![
+        ("tombstone", record),
+        ("provenance", PyValue::Str(provenance)),
+        ("filename", filename),
+        ("links", links),
+        ("corroborations", corroborations),
+        ("last_corroborated", last),
+    ]);
+    let id = dict(vec![("id", PyValue::str(memory_id))]);
+    tx.mutate("memory_delete", &id, session)?;
+    tx.mutate("tombstone_put", &payload, session)?;
+    Ok(dead)
+}
+
+/// `delete_tombstone` (744-760) inside `tx`: `_require_row`, then
+/// `tombstone_delete`.
+fn delete_tombstone_in(
+    tx: &mut Transaction<'_>,
+    memory_id: &str,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    if one_row(
+        tx.connection(),
+        "SELECT 1 FROM tombstones WHERE id = ?",
+        memory_id,
+    )?
+    .is_none()
+    {
+        return Err(RecordWriteError::raised(
+            "NotFoundError",
+            unicode::cps(memory_id),
+        ));
+    }
+    let id = dict(vec![("id", PyValue::str(memory_id))]);
+    tx.mutate("tombstone_delete", &id, session)?;
+    Ok(())
 }
 
 /// A boundary hook for the kill test ([`WriteBoundary`]).
@@ -459,8 +585,7 @@ impl WritableStore {
         put: Put<'_>,
         hook: Hook<'_>,
     ) -> Result<Done<Memory>, RecordWriteError> {
-        let provenance = check_provenance(put.provenance)?;
-        let standing = standing_before(provider, memory, &put)?;
+        let (provenance, standing) = put_before(provider, memory, &put)?;
         let mut tx = start(self, provider, hook)?;
         put_checked(&mut tx, memory, provenance, put, standing)?;
         let committed = tx.commit()?;
@@ -496,55 +621,7 @@ impl WritableStore {
         hook: Hook<'_>,
     ) -> Result<Done<Tombstone>, RecordWriteError> {
         let mut tx = start(self, provider, hook)?;
-        let Some(row) = one_row(tx.connection(), MEMORY_ONE, memory_id)? else {
-            if let Some(gone) = removed_reason(tx.connection(), memory_id)? {
-                let mut message = unicode::cps(&format!("memory {memory_id} was removed: "));
-                message.extend(gone);
-                return Err(RecordWriteError::raised("TombstonedError", message));
-            }
-            return Err(RecordWriteError::raised(
-                "NotFoundError",
-                unicode::cps(memory_id),
-            ));
-        };
-        let memory = rows::memory(&row).map_err(RecordWriteError::Record)?;
-        let removed = match now {
-            Some(t) => t,
-            None => tx.wall_now()?,
-        };
-        let dead = Tombstone {
-            fields: memory.fields.clone(),
-            removed,
-            removed_reason: unicode::cps(reason),
-            removed_session: session.map(unicode::cps),
-        };
-        check_targets(&dead.fields)?;
-        let record = dead.record_payload().map_err(py_failed)?;
-        let provenance =
-            py_str(&py_value(column(&row, "provenance")?, "provenance")?).map_err(py_failed)?;
-        let filename = py_value(column(&row, "filename")?, "filename")?;
-        let links = match column(&row, "links_json")? {
-            SqlValue::Text(t) => loads_worded(&unicode::cps(t))?,
-            // `json.loads` of anything but text: TypeError.
-            _ => return Err(py_failed(PyError::TypeError)),
-        };
-        let corroborations = py_int(&py_value(
-            column(&row, "corroborations")?,
-            "corroborations",
-        )?)
-        .map_err(py_failed)?;
-        let last = py_value(column(&row, "last_corroborated")?, "last_corroborated")?;
-        let payload = dict(vec![
-            ("tombstone", record),
-            ("provenance", PyValue::Str(provenance)),
-            ("filename", filename),
-            ("links", links),
-            ("corroborations", corroborations),
-            ("last_corroborated", last),
-        ]);
-        let id = dict(vec![("id", PyValue::str(memory_id))]);
-        tx.mutate("memory_delete", &id, session)?;
-        tx.mutate("tombstone_put", &payload, session)?;
+        let dead = tombstone_in(&mut tx, memory_id, reason, session, now)?;
         let committed = tx.commit()?;
         Ok(Done {
             value: dead,
@@ -574,20 +651,7 @@ impl WritableStore {
         hook: Hook<'_>,
     ) -> Result<Done<()>, RecordWriteError> {
         let mut tx = start(self, provider, hook)?;
-        if one_row(
-            tx.connection(),
-            "SELECT 1 FROM tombstones WHERE id = ?",
-            memory_id,
-        )?
-        .is_none()
-        {
-            return Err(RecordWriteError::raised(
-                "NotFoundError",
-                unicode::cps(memory_id),
-            ));
-        }
-        let id = dict(vec![("id", PyValue::str(memory_id))]);
-        tx.mutate("tombstone_delete", &id, session)?;
+        delete_tombstone_in(&mut tx, memory_id, session)?;
         let committed = tx.commit()?;
         Ok(Done {
             value: (),
@@ -729,15 +793,7 @@ impl WritableStore {
         args: WriteArgs<'_>,
         hook: Hook<'_>,
     ) -> Result<Done<Memory>, RecordWriteError> {
-        let memory = build_memory(provider, &args)?;
-        let put = Put {
-            provenance: None,
-            filename: None,
-            session: args.session,
-            home: args.home,
-            standing: args.standing,
-        };
-        let standing = standing_before(provider, &memory, &put)?;
+        let (memory, put, standing) = write_before(provider, &args)?;
         let mut tx = start(self, provider, hook)?;
         put_checked(&mut tx, &memory, Some(LOCAL.to_owned()), put, standing)?;
         let committed = tx.commit()?;
@@ -772,59 +828,81 @@ impl WritableStore {
         hook: Hook<'_>,
     ) -> Result<Done<Memory>, RecordWriteError> {
         let mut tx = start(self, provider, hook)?;
-        let current = active_or_raise(&tx, &memory.fields.id)?;
-        if !update.force && dt_differ(&current.fields.updated, &memory.fields.updated) {
-            let id = text_id(&memory.fields.id)?;
-            return Err(refused(
-                "ConcurrentUpdateError",
-                format!(
-                    "memory {id} was updated concurrently (your snapshot is stale; \
-                     stored updated={})",
-                    current.fields.updated.isoformat()
-                ),
-            ));
-        }
-        let mut new = memory.clone();
-        new.fields.updated = tx.wall_now()?;
-        new.corroborations = current.corroborations.clone();
-        new.last_corroborated = current.last_corroborated;
-        if update.preserve_verification {
-            let c = &current.fields;
-            let n = &mut new.fields;
-            n.last_verified_at = c.last_verified_at;
-            n.verified_paths = c.verified_paths.clone();
-            n.verified_commits = c.verified_commits.clone();
-            n.verified_versions = c.verified_versions.clone();
-            n.verified_absent_paths = c.verified_absent_paths.clone();
-            n.verified_path_targets = c.verified_path_targets.clone();
-            n.verified_absent_path_targets = c.verified_absent_path_targets.clone();
-            n.claims = c.claims.clone();
-            n.verified_head = c.verified_head.clone();
-        }
-        validate_as_check(&new)?;
-        let put = Put {
-            session: update.session,
-            standing: update.standing,
-            ..Put::default()
-        };
-        // Inside `update`'s own transaction on both sides (`put_memory`
-        // nested in `_transaction`, 835-859).
-        let standing = match put.standing {
-            Some(answer) => Some(home::standing_row(
-                &mut tx,
-                &new.fields.id,
-                &new.fields.body,
-                answer,
-            )?),
-            None => None,
-        };
-        put_checked(&mut tx, &new, None, put, standing)?;
+        let new = update_in(&mut tx, memory, update)?;
         let committed = tx.commit()?;
         Ok(Done {
             value: new,
             committed,
         })
     }
+}
+
+/// `write`'s part before `put_memory`'s `_transaction` (788-808): the
+/// record built (one wall-clock read, one mint), then `put_memory`'s own
+/// part before its transaction (`_standing_row`).
+fn write_before<'a>(
+    provider: &mut dyn Provider,
+    args: &WriteArgs<'a>,
+) -> Result<(Memory, Put<'a>, Option<PyValue>), RecordWriteError> {
+    let memory = build_memory(provider, args)?;
+    let put = Put {
+        provenance: None,
+        filename: None,
+        session: args.session,
+        home: args.home,
+        standing: args.standing,
+    };
+    let standing = standing_before(provider, &memory, &put)?;
+    Ok((memory, put, standing))
+}
+
+/// `update` (811-859) inside `tx`: the active record read, the snapshot
+/// compared unless `force`, `updated` from the wall clock, the rollup
+/// (and with `preserve_verification` the verification fields) carried,
+/// the copy validated as a check only, then `put_memory` nested in it
+/// (its `_standing_row` before its own savepoint).
+fn update_in(
+    tx: &mut Transaction<'_>,
+    memory: &Memory,
+    update: Update<'_>,
+) -> Result<Memory, RecordWriteError> {
+    let current = active_or_raise(tx, &memory.fields.id)?;
+    if !update.force && dt_differ(&current.fields.updated, &memory.fields.updated) {
+        let id = text_id(&memory.fields.id)?;
+        return Err(refused(
+            "ConcurrentUpdateError",
+            format!(
+                "memory {id} was updated concurrently (your snapshot is stale; \
+                 stored updated={})",
+                current.fields.updated.isoformat()
+            ),
+        ));
+    }
+    let mut new = memory.clone();
+    new.fields.updated = tx.wall_now()?;
+    new.corroborations = current.corroborations.clone();
+    new.last_corroborated = current.last_corroborated;
+    if update.preserve_verification {
+        let c = &current.fields;
+        let n = &mut new.fields;
+        n.last_verified_at = c.last_verified_at;
+        n.verified_paths = c.verified_paths.clone();
+        n.verified_commits = c.verified_commits.clone();
+        n.verified_versions = c.verified_versions.clone();
+        n.verified_absent_paths = c.verified_absent_paths.clone();
+        n.verified_path_targets = c.verified_path_targets.clone();
+        n.verified_absent_path_targets = c.verified_absent_path_targets.clone();
+        n.claims = c.claims.clone();
+        n.verified_head = c.verified_head.clone();
+    }
+    validate_as_check(&new)?;
+    let put = Put {
+        session: update.session,
+        standing: update.standing,
+        ..Put::default()
+    };
+    tx.put_memory(&new, put)?;
+    Ok(new)
 }
 
 /// `write`'s record (788-805), in the reference's order of evaluation:
@@ -1164,6 +1242,158 @@ fn corroborated(
         .exists(params![session, needle])?)
 }
 
+/// `mark_verified` (862-951) inside `tx`, after its `verified_head`
+/// check: the active record, `check_expected`, one wall-clock read, the
+/// copy validated, `memory_put` then `verification_put`.
+fn mark_verified_in(
+    tx: &mut Transaction<'_>,
+    memory_id: &str,
+    verify: Verify<'_>,
+    head: PyValue,
+) -> Result<Memory, RecordWriteError> {
+    let existing = active_or_raise(tx, &unicode::cps(memory_id))?;
+    if verify.check_expected
+        && (opt_dt_differ(
+            existing.fields.last_verified_at.as_ref(),
+            verify.expected_last_verified_at,
+        ) || given(verify.expected_updated)
+            .is_some_and(|e| opt_dt_differ(Some(&existing.fields.updated), Some(e))))
+    {
+        return Err(refused(
+            "ConcurrentUpdateError",
+            format!(
+                "memory {memory_id} was updated concurrently (your snapshot is stale; \
+                 stored updated={})",
+                existing.fields.updated.isoformat()
+            ),
+        ));
+    }
+    let now = tx.wall_now()?;
+    let dumped = existing.dump();
+    let PyValue::Dict(items) = &dumped else {
+        return Err(py_failed(PyError::TypeError));
+    };
+    let mut items = items.clone();
+    let mut set = |name: &str, value: PyValue| {
+        let key = PyValue::str(name);
+        match items.iter_mut().find(|(k, _)| *k == key) {
+            Some(slot) => slot.1 = value,
+            None => items.push((key, value)),
+        }
+    };
+    set("last_verified_at", PyValue::DateTime(now));
+    for (name, value) in [
+        ("verified_paths", verify.verified_paths),
+        ("verified_commits", verify.verified_commits),
+        ("verified_versions", verify.verified_versions),
+        ("verified_absent_paths", verify.verified_absent_paths),
+    ] {
+        if let Some(v) = given(value) {
+            set(name, PyValue::List(py_list(v)?));
+        }
+    }
+    for (name, targets, inputs) in [
+        (
+            "verified_path_targets",
+            verify.verified_path_targets,
+            verify.verified_paths,
+        ),
+        (
+            "verified_absent_path_targets",
+            verify.verified_absent_path_targets,
+            verify.verified_absent_paths,
+        ),
+    ] {
+        if given(targets).is_some() || given(inputs).is_some() {
+            let value = match given(targets) {
+                Some(t) => py_dict(t)?,
+                None => PyValue::None,
+            };
+            set(name, value);
+        }
+    }
+    if let Some(v) = given(verify.claims) {
+        set("claims", PyValue::List(py_list(v)?));
+    }
+    set("verified_head", head.clone());
+    let new = Memory::from_payload(&PyValue::Dict(items))
+        .map_err(|e| write_error(home::record_refusal(e)))?;
+    let row = one_row(
+        tx.connection(),
+        "SELECT provenance, filename FROM memories WHERE id = ?",
+        memory_id,
+    )?
+    .ok_or(RecordWriteError::Record(RecordError::Raised("TypeError")))?;
+    check_targets(&new.fields)?;
+    let record = new.record_payload().map_err(py_failed)?;
+    let provenance =
+        py_str(&py_value(column(&row, "provenance")?, "provenance")?).map_err(py_failed)?;
+    let filename = py_value(column(&row, "filename")?, "filename")?;
+    let payload = dict(vec![
+        ("memory", record),
+        ("provenance", PyValue::Str(provenance)),
+        ("filename", filename),
+    ]);
+    let strs = |v: &[PyStr]| PyValue::List(v.iter().cloned().map(PyValue::Str).collect());
+    let f = &new.fields;
+    let mut stamp = vec![
+        ("memory_id", PyValue::str(memory_id)),
+        ("machine_id", PyValue::None),
+        ("verified_at", PyValue::str(&now.isoformat())),
+        ("verified_head", head),
+        ("verified_paths", strs(&f.verified_paths)),
+        ("verified_commits", strs(&f.verified_commits)),
+        ("verified_versions", strs(&f.verified_versions)),
+        ("verified_absent_paths", strs(&f.verified_absent_paths)),
+    ];
+    let dumped = new.dump();
+    let PyValue::Dict(dumped) = &dumped else {
+        return Err(py_failed(PyError::TypeError));
+    };
+    for name in ["verified_path_targets", "verified_absent_path_targets"] {
+        let key = PyValue::str(name);
+        if let Some((_, v)) = dumped.iter().find(|(k, _)| *k == key) {
+            if !matches!(v, PyValue::None) {
+                stamp.push((name, v.clone()));
+            }
+        }
+    }
+    tx.mutate("memory_put", &payload, verify.session)?;
+    tx.mutate("verification_put", &dict(stamp), verify.session)?;
+    Ok(new)
+}
+
+/// `record_corroboration` (966-1008) inside `tx`: the active record;
+/// None, nothing written and no clock read, for a session that already
+/// corroborated it; else the rollup bumped and `_put_memory` with the
+/// mark.
+fn corroboration_in(
+    tx: &mut Transaction<'_>,
+    memory_id: &str,
+    session: Option<&str>,
+) -> Result<Option<Memory>, RecordWriteError> {
+    let existing = active_or_raise(tx, &unicode::cps(memory_id))?;
+    if let Some(s) = session {
+        if corroborated(tx, memory_id, s)? {
+            return Ok(None);
+        }
+    }
+    let mut bumped = existing;
+    bumped.corroborations = plus_one(&bumped.corroborations);
+    bumped.last_corroborated = Some(tx.wall_now()?);
+    put_in(
+        tx,
+        &bumped,
+        None,
+        None,
+        session,
+        None,
+        None,
+        vec![(CORROBORATION_MARK, PyValue::str(memory_id))],
+    )?;
+    Ok(Some(bumped))
+}
+
 impl WritableStore {
     /// `Store.mark_verified(memory_id, ...)` (862-951): the head checked
     /// before the transaction; in it the active record, `check_expected`,
@@ -1191,115 +1421,7 @@ impl WritableStore {
     ) -> Result<Done<Memory>, RecordWriteError> {
         let head = verified_head(verify.verified_head)?;
         let mut tx = start(self, provider, hook)?;
-        let existing = active_or_raise(&tx, &unicode::cps(memory_id))?;
-        if verify.check_expected
-            && (opt_dt_differ(
-                existing.fields.last_verified_at.as_ref(),
-                verify.expected_last_verified_at,
-            ) || given(verify.expected_updated)
-                .is_some_and(|e| opt_dt_differ(Some(&existing.fields.updated), Some(e))))
-        {
-            return Err(refused(
-                "ConcurrentUpdateError",
-                format!(
-                    "memory {memory_id} was updated concurrently (your snapshot is stale; \
-                     stored updated={})",
-                    existing.fields.updated.isoformat()
-                ),
-            ));
-        }
-        let now = tx.wall_now()?;
-        let dumped = existing.dump();
-        let PyValue::Dict(items) = &dumped else {
-            return Err(py_failed(PyError::TypeError));
-        };
-        let mut items = items.clone();
-        let mut set = |name: &str, value: PyValue| {
-            let key = PyValue::str(name);
-            match items.iter_mut().find(|(k, _)| *k == key) {
-                Some(slot) => slot.1 = value,
-                None => items.push((key, value)),
-            }
-        };
-        set("last_verified_at", PyValue::DateTime(now));
-        for (name, value) in [
-            ("verified_paths", verify.verified_paths),
-            ("verified_commits", verify.verified_commits),
-            ("verified_versions", verify.verified_versions),
-            ("verified_absent_paths", verify.verified_absent_paths),
-        ] {
-            if let Some(v) = given(value) {
-                set(name, PyValue::List(py_list(v)?));
-            }
-        }
-        for (name, targets, inputs) in [
-            (
-                "verified_path_targets",
-                verify.verified_path_targets,
-                verify.verified_paths,
-            ),
-            (
-                "verified_absent_path_targets",
-                verify.verified_absent_path_targets,
-                verify.verified_absent_paths,
-            ),
-        ] {
-            if given(targets).is_some() || given(inputs).is_some() {
-                let value = match given(targets) {
-                    Some(t) => py_dict(t)?,
-                    None => PyValue::None,
-                };
-                set(name, value);
-            }
-        }
-        if let Some(v) = given(verify.claims) {
-            set("claims", PyValue::List(py_list(v)?));
-        }
-        set("verified_head", head.clone());
-        let new = Memory::from_payload(&PyValue::Dict(items))
-            .map_err(|e| write_error(home::record_refusal(e)))?;
-        let row = one_row(
-            tx.connection(),
-            "SELECT provenance, filename FROM memories WHERE id = ?",
-            memory_id,
-        )?
-        .ok_or(RecordWriteError::Record(RecordError::Raised("TypeError")))?;
-        check_targets(&new.fields)?;
-        let record = new.record_payload().map_err(py_failed)?;
-        let provenance =
-            py_str(&py_value(column(&row, "provenance")?, "provenance")?).map_err(py_failed)?;
-        let filename = py_value(column(&row, "filename")?, "filename")?;
-        let payload = dict(vec![
-            ("memory", record),
-            ("provenance", PyValue::Str(provenance)),
-            ("filename", filename),
-        ]);
-        let strs = |v: &[PyStr]| PyValue::List(v.iter().cloned().map(PyValue::Str).collect());
-        let f = &new.fields;
-        let mut stamp = vec![
-            ("memory_id", PyValue::str(memory_id)),
-            ("machine_id", PyValue::None),
-            ("verified_at", PyValue::str(&now.isoformat())),
-            ("verified_head", head),
-            ("verified_paths", strs(&f.verified_paths)),
-            ("verified_commits", strs(&f.verified_commits)),
-            ("verified_versions", strs(&f.verified_versions)),
-            ("verified_absent_paths", strs(&f.verified_absent_paths)),
-        ];
-        let dumped = new.dump();
-        let PyValue::Dict(dumped) = &dumped else {
-            return Err(py_failed(PyError::TypeError));
-        };
-        for name in ["verified_path_targets", "verified_absent_path_targets"] {
-            let key = PyValue::str(name);
-            if let Some((_, v)) = dumped.iter().find(|(k, _)| *k == key) {
-                if !matches!(v, PyValue::None) {
-                    stamp.push((name, v.clone()));
-                }
-            }
-        }
-        tx.mutate("memory_put", &payload, verify.session)?;
-        tx.mutate("verification_put", &dict(stamp), verify.session)?;
+        let new = mark_verified_in(&mut tx, memory_id, verify, head)?;
         let committed = tx.commit()?;
         Ok(Done {
             value: new,
@@ -1331,34 +1453,9 @@ impl WritableStore {
         hook: Hook<'_>,
     ) -> Result<Done<Option<Memory>>, RecordWriteError> {
         let mut tx = start(self, provider, hook)?;
-        let existing = active_or_raise(&tx, &unicode::cps(memory_id))?;
-        if let Some(s) = session {
-            if corroborated(&tx, memory_id, s)? {
-                let committed = tx.commit()?;
-                return Ok(Done {
-                    value: None,
-                    committed,
-                });
-            }
-        }
-        let mut bumped = existing;
-        bumped.corroborations = plus_one(&bumped.corroborations);
-        bumped.last_corroborated = Some(tx.wall_now()?);
-        put_in(
-            &mut tx,
-            &bumped,
-            None,
-            None,
-            session,
-            None,
-            None,
-            vec![(CORROBORATION_MARK, PyValue::str(memory_id))],
-        )?;
+        let value = corroboration_in(&mut tx, memory_id, session)?;
         let committed = tx.commit()?;
-        Ok(Done {
-            value: Some(bumped),
-            committed,
-        })
+        Ok(Done { value, committed })
     }
 }
 
@@ -1711,6 +1808,197 @@ fn put_restored(
     Ok(())
 }
 
+/// `put_tombstone`'s part before its `_transaction` (561-569): the
+/// label check, each link validated, the id as text.
+fn put_tombstone_before(
+    dead: &Tombstone,
+    args: &PutTombstone<'_>,
+) -> Result<(Option<String>, Vec<PyValue>, String), RecordWriteError> {
+    let provenance = check_provenance(args.provenance)?;
+    let mut link_rows = Vec::new();
+    if let Some(links) = args.links {
+        for link in py_list(links)? {
+            let link = crate::records::MemoryLink::from_value(&link)
+                .map_err(|e| write_error(home::record_refusal(e)))?;
+            link_rows.push(link.dump(true));
+        }
+    }
+    let id = text_id(&dead.fields.id)?;
+    Ok((provenance, link_rows, id))
+}
+
+/// `put_tombstone` (570-594) inside `tx`: ValueError for an active id,
+/// the row's label and name kept, `tombstone_put`.
+fn put_tombstone_in(
+    tx: &mut Transaction<'_>,
+    dead: &Tombstone,
+    args: &PutTombstone<'_>,
+    provenance: Option<String>,
+    link_rows: Vec<PyValue>,
+    id: &str,
+) -> Result<(), RecordWriteError> {
+    if one_row(tx.connection(), "SELECT 1 FROM memories WHERE id = ?", id)?.is_some() {
+        return Err(refused(
+            "ValueError",
+            format!("{id} is active; tombstone it instead"),
+        ));
+    }
+    let existing = one_row(
+        tx.connection(),
+        "SELECT provenance, filename FROM tombstones WHERE id = ?",
+        id,
+    )?;
+    let mut label: Option<PyStr> = provenance.map(|p| unicode::cps(&p));
+    let mut name: PyValue = args.filename.map_or(PyValue::None, PyValue::str);
+    if let Some(row) = &existing {
+        if label.as_ref().is_none_or(Vec::is_empty) {
+            let stored = py_value(column(row, "provenance")?, "provenance")?;
+            label = Some(py_str(&stored).map_err(py_failed)?);
+        }
+        if args.filename.is_none() {
+            name = py_value(column(row, "filename")?, "filename")?;
+        }
+    }
+    let label = match label {
+        Some(l) if !l.is_empty() => l,
+        _ => unicode::cps(LOCAL),
+    };
+    let record = dead.record_payload().map_err(py_failed)?;
+    let corroborations = match args.corroborations {
+        Some(v) => int_worded(v)?,
+        None => PyValue::int(0),
+    };
+    let last = args
+        .last_corroborated
+        .map_or(PyValue::None, |d| PyValue::str(&d.isoformat()));
+    let payload = dict(vec![
+        ("tombstone", record),
+        ("provenance", PyValue::Str(label)),
+        ("filename", name),
+        ("links", PyValue::List(link_rows)),
+        ("corroborations", corroborations),
+        ("last_corroborated", last),
+    ]);
+    tx.mutate("tombstone_put", &payload, args.session)
+        .map_err(overflow_worded)?;
+    Ok(())
+}
+
+/// `restore` (642-668) inside `tx`: the tombstone read (NotFoundError
+/// when there is none), the record rebuilt, `_put_restored`.
+fn restore_in(
+    tx: &mut Transaction<'_>,
+    memory_id: &str,
+    session: Option<&str>,
+    reads: Relink<'_>,
+) -> Result<Memory, RecordWriteError> {
+    let ring = tx.store_mut().ring();
+    let Some(row) = one_row(tx.connection(), TOMBSTONE_ONE, memory_id)? else {
+        return Err(RecordWriteError::raised(
+            "NotFoundError",
+            unicode::cps(memory_id),
+        ));
+    };
+    let memory = restored(&row, |_, _| Ok(()))?;
+    let filename = py_value(column(&row, "filename")?, "filename")?;
+    put_restored(tx, &ring, reads, &memory, filename, session)?;
+    Ok(memory)
+}
+
+/// `restore_trimmed`'s check before its `_transaction` (1138-1139).
+fn trimmed_before(memory_id: &str) -> Result<(), RecordWriteError> {
+    let cps = unicode::cps(memory_id);
+    if !crate::records::is_valid_ulid(&cps) {
+        let mut message = unicode::cps("invalid id: ");
+        message.extend(repr_str(&cps));
+        return Err(RecordWriteError::raised("MemoryNotFoundError", message));
+    }
+    Ok(())
+}
+
+/// `restore_trimmed` (1140-1184) inside `tx`: NotTombstonedError for an
+/// active id, MemoryNotFoundError for no tombstone, the record rebuilt
+/// without the dropped trust fields, `_put_restored`.
+fn restore_trimmed_in(
+    tx: &mut Transaction<'_>,
+    memory_id: &str,
+    trim: Trim<'_>,
+) -> Result<Memory, RecordWriteError> {
+    let ring = tx.store_mut().ring();
+    if one_row(
+        tx.connection(),
+        "SELECT 1 FROM memories WHERE id = ?",
+        memory_id,
+    )?
+    .is_some()
+    {
+        return Err(refused(
+            "NotTombstonedError",
+            format!("memory {memory_id} is active; nothing to restore"),
+        ));
+    }
+    let Some(row) = one_row(tx.connection(), TOMBSTONE_ONE, memory_id)? else {
+        return Err(refused(
+            "MemoryNotFoundError",
+            format!("no tombstone with id {memory_id}"),
+        ));
+    };
+    let memory = restored(&row, |dead, items| {
+        let gone = match trim.drop_claims {
+            Some(v) => py_set(v)?,
+            None => Vec::new(),
+        };
+        if !gone.is_empty() {
+            let kept = dead
+                .fields
+                .claims
+                .iter()
+                .filter(|c| !holds(&gone, c))
+                .map(|c| PyValue::Str(c.clone()))
+                .collect();
+            set_field(items, "claims", PyValue::List(kept));
+        }
+        let gone = match trim.drop_verified_paths {
+            Some(v) => py_set(v)?,
+            None => Vec::new(),
+        };
+        if !gone.is_empty() {
+            let kept = dead
+                .fields
+                .verified_paths
+                .iter()
+                .filter(|p| !holds(&gone, p))
+                .map(|p| PyValue::Str(p.clone()))
+                .collect();
+            set_field(items, "verified_paths", PyValue::List(kept));
+            if let Some(targets) = &dead.fields.verified_path_targets {
+                let kept = targets
+                    .iter()
+                    .filter(|(raw, _)| !holds(&gone, raw))
+                    .map(|(raw, t)| {
+                        (
+                            PyValue::Str(raw.clone()),
+                            t.as_ref()
+                                .map_or(PyValue::None, |t| PyValue::Str(t.clone())),
+                        )
+                    })
+                    .collect();
+                set_field(items, "verified_path_targets", PyValue::Dict(kept));
+            }
+        }
+        if trim.clear_verification.is_some_and(home::truthy) {
+            set_field(items, "last_verified_at", PyValue::None);
+        }
+        if trim.drop_verified_head.is_some_and(home::truthy) {
+            set_field(items, "verified_head", PyValue::None);
+        }
+        Ok(())
+    })?;
+    let filename = py_value(column(&row, "filename")?, "filename")?;
+    put_restored(tx, &ring, trim.relink, &memory, filename, trim.session)?;
+    Ok(memory)
+}
+
 impl WritableStore {
     pub(crate) fn ring(&self) -> Ring {
         Ring {
@@ -1742,61 +2030,9 @@ impl WritableStore {
         args: PutTombstone<'_>,
         hook: Hook<'_>,
     ) -> Result<Done<Tombstone>, RecordWriteError> {
-        let provenance = check_provenance(args.provenance)?;
-        let mut link_rows = Vec::new();
-        if let Some(links) = args.links {
-            for link in py_list(links)? {
-                let link = crate::records::MemoryLink::from_value(&link)
-                    .map_err(|e| write_error(home::record_refusal(e)))?;
-                link_rows.push(link.dump(true));
-            }
-        }
-        let id = text_id(&dead.fields.id)?;
+        let (provenance, link_rows, id) = put_tombstone_before(dead, &args)?;
         let mut tx = start(self, provider, hook)?;
-        if one_row(tx.connection(), "SELECT 1 FROM memories WHERE id = ?", &id)?.is_some() {
-            return Err(refused(
-                "ValueError",
-                format!("{id} is active; tombstone it instead"),
-            ));
-        }
-        let existing = one_row(
-            tx.connection(),
-            "SELECT provenance, filename FROM tombstones WHERE id = ?",
-            &id,
-        )?;
-        let mut label: Option<PyStr> = provenance.map(|p| unicode::cps(&p));
-        let mut name: PyValue = args.filename.map_or(PyValue::None, PyValue::str);
-        if let Some(row) = &existing {
-            if label.as_ref().is_none_or(Vec::is_empty) {
-                let stored = py_value(column(row, "provenance")?, "provenance")?;
-                label = Some(py_str(&stored).map_err(py_failed)?);
-            }
-            if args.filename.is_none() {
-                name = py_value(column(row, "filename")?, "filename")?;
-            }
-        }
-        let label = match label {
-            Some(l) if !l.is_empty() => l,
-            _ => unicode::cps(LOCAL),
-        };
-        let record = dead.record_payload().map_err(py_failed)?;
-        let corroborations = match args.corroborations {
-            Some(v) => int_worded(v)?,
-            None => PyValue::int(0),
-        };
-        let last = args
-            .last_corroborated
-            .map_or(PyValue::None, |d| PyValue::str(&d.isoformat()));
-        let payload = dict(vec![
-            ("tombstone", record),
-            ("provenance", PyValue::Str(label)),
-            ("filename", name),
-            ("links", PyValue::List(link_rows)),
-            ("corroborations", corroborations),
-            ("last_corroborated", last),
-        ]);
-        tx.mutate("tombstone_put", &payload, args.session)
-            .map_err(overflow_worded)?;
+        put_tombstone_in(&mut tx, dead, &args, provenance, link_rows, &id)?;
         let committed = tx.commit()?;
         Ok(Done {
             value: dead.clone(),
@@ -1827,17 +2063,8 @@ impl WritableStore {
         reads: Relink<'_>,
         hook: Hook<'_>,
     ) -> Result<Done<Memory>, RecordWriteError> {
-        let ring = self.ring();
         let mut tx = start(self, provider, hook)?;
-        let Some(row) = one_row(tx.connection(), TOMBSTONE_ONE, memory_id)? else {
-            return Err(RecordWriteError::raised(
-                "NotFoundError",
-                unicode::cps(memory_id),
-            ));
-        };
-        let memory = restored(&row, |_, _| Ok(()))?;
-        let filename = py_value(column(&row, "filename")?, "filename")?;
-        put_restored(&mut tx, &ring, reads, &memory, filename, session)?;
+        let memory = restore_in(&mut tx, memory_id, session, reads)?;
         let committed = tx.commit()?;
         Ok(Done {
             value: memory,
@@ -1868,89 +2095,133 @@ impl WritableStore {
         trim: Trim<'_>,
         hook: Hook<'_>,
     ) -> Result<Done<Memory>, RecordWriteError> {
-        let cps = unicode::cps(memory_id);
-        if !crate::records::is_valid_ulid(&cps) {
-            let mut message = unicode::cps("invalid id: ");
-            message.extend(repr_str(&cps));
-            return Err(RecordWriteError::raised("MemoryNotFoundError", message));
-        }
-        let ring = self.ring();
+        trimmed_before(memory_id)?;
         let mut tx = start(self, provider, hook)?;
-        if one_row(
-            tx.connection(),
-            "SELECT 1 FROM memories WHERE id = ?",
-            memory_id,
-        )?
-        .is_some()
-        {
-            return Err(refused(
-                "NotTombstonedError",
-                format!("memory {memory_id} is active; nothing to restore"),
-            ));
-        }
-        let Some(row) = one_row(tx.connection(), TOMBSTONE_ONE, memory_id)? else {
-            return Err(refused(
-                "MemoryNotFoundError",
-                format!("no tombstone with id {memory_id}"),
-            ));
-        };
-        let memory = restored(&row, |dead, items| {
-            let gone = match trim.drop_claims {
-                Some(v) => py_set(v)?,
-                None => Vec::new(),
-            };
-            if !gone.is_empty() {
-                let kept = dead
-                    .fields
-                    .claims
-                    .iter()
-                    .filter(|c| !holds(&gone, c))
-                    .map(|c| PyValue::Str(c.clone()))
-                    .collect();
-                set_field(items, "claims", PyValue::List(kept));
-            }
-            let gone = match trim.drop_verified_paths {
-                Some(v) => py_set(v)?,
-                None => Vec::new(),
-            };
-            if !gone.is_empty() {
-                let kept = dead
-                    .fields
-                    .verified_paths
-                    .iter()
-                    .filter(|p| !holds(&gone, p))
-                    .map(|p| PyValue::Str(p.clone()))
-                    .collect();
-                set_field(items, "verified_paths", PyValue::List(kept));
-                if let Some(targets) = &dead.fields.verified_path_targets {
-                    let kept = targets
-                        .iter()
-                        .filter(|(raw, _)| !holds(&gone, raw))
-                        .map(|(raw, t)| {
-                            (
-                                PyValue::Str(raw.clone()),
-                                t.as_ref()
-                                    .map_or(PyValue::None, |t| PyValue::Str(t.clone())),
-                            )
-                        })
-                        .collect();
-                    set_field(items, "verified_path_targets", PyValue::Dict(kept));
-                }
-            }
-            if trim.clear_verification.is_some_and(home::truthy) {
-                set_field(items, "last_verified_at", PyValue::None);
-            }
-            if trim.drop_verified_head.is_some_and(home::truthy) {
-                set_field(items, "verified_head", PyValue::None);
-            }
-            Ok(())
-        })?;
-        let filename = py_value(column(&row, "filename")?, "filename")?;
-        put_restored(&mut tx, &ring, trim.relink, &memory, filename, trim.session)?;
+        let memory = restore_trimmed_in(&mut tx, memory_id, trim)?;
         let committed = tx.commit()?;
         Ok(Done {
             value: memory,
             committed,
         })
+    }
+}
+
+// -- the writers inside an open transaction (unit storebatch) ---------------
+
+/// Each record writer joining a transaction already open: the reference's
+/// mutating call inside `store.batch()` (`_transaction` at depth > 0,
+/// `store.py` 1210-1212, `_joined` 1252-1284). The writer's part before
+/// its `_transaction` runs first, as at depth 0 (a check, a mint, a
+/// wall-clock read through the transaction's provider); then its body
+/// under a savepoint of its own ([`Transaction::scope`]): its refusal
+/// takes back only what it wrote and the transaction goes on, and what it
+/// wrote commits with the transaction, whose head moves once. Each
+/// returns what the [`WritableStore`] form returns, without a
+/// [`Committed`].
+impl Transaction<'_> {
+    /// `Store.put_memory` joining this transaction.
+    pub fn put_memory(
+        &mut self,
+        memory: &Memory,
+        put: Put<'_>,
+    ) -> Result<Memory, RecordWriteError> {
+        let (provenance, standing) = put_before(self.provider_mut(), memory, &put)?;
+        self.scope(|tx| put_checked(tx, memory, provenance, put, standing))?;
+        Ok(memory.clone())
+    }
+
+    /// `Store.tombstone` joining this transaction.
+    pub fn tombstone(
+        &mut self,
+        memory_id: &str,
+        reason: &str,
+        session: Option<&str>,
+        now: Option<DateTime>,
+    ) -> Result<Tombstone, RecordWriteError> {
+        self.scope(|tx| tombstone_in(tx, memory_id, reason, session, now))
+    }
+
+    /// `Store.delete_tombstone` joining this transaction.
+    pub fn delete_tombstone(
+        &mut self,
+        memory_id: &str,
+        session: Option<&str>,
+    ) -> Result<(), RecordWriteError> {
+        self.scope(|tx| delete_tombstone_in(tx, memory_id, session))
+    }
+
+    /// `Store.write` joining this transaction: the record built and
+    /// `_standing_row` read before `put_memory`'s savepoint.
+    pub fn write(&mut self, args: WriteArgs<'_>) -> Result<Memory, RecordWriteError> {
+        let (memory, put, standing) = write_before(self.provider_mut(), &args)?;
+        self.scope(|tx| put_checked(tx, &memory, Some(LOCAL.to_owned()), put, standing))?;
+        Ok(memory)
+    }
+
+    /// `Store.update` joining this transaction; its `put_memory` is a
+    /// second savepoint inside its own.
+    pub fn update(
+        &mut self,
+        memory: &Memory,
+        update: Update<'_>,
+    ) -> Result<Memory, RecordWriteError> {
+        self.scope(|tx| update_in(tx, memory, update))
+    }
+
+    /// `Store.mark_verified` joining this transaction: `verified_head`
+    /// checked before its savepoint.
+    pub fn mark_verified(
+        &mut self,
+        memory_id: &str,
+        verify: Verify<'_>,
+    ) -> Result<Memory, RecordWriteError> {
+        let head = verified_head(verify.verified_head)?;
+        self.scope(|tx| mark_verified_in(tx, memory_id, verify, head))
+    }
+
+    /// `Store.record_corroboration` joining this transaction: None, with
+    /// nothing written and no clock read, for a session that already
+    /// corroborated the record.
+    pub fn record_corroboration(
+        &mut self,
+        memory_id: &str,
+        session: Option<&str>,
+    ) -> Result<Option<Memory>, RecordWriteError> {
+        self.scope(|tx| corroboration_in(tx, memory_id, session))
+    }
+
+    /// `Store.put_tombstone` joining this transaction: the label and the
+    /// links checked before its savepoint.
+    pub fn put_tombstone(
+        &mut self,
+        dead: &Tombstone,
+        args: PutTombstone<'_>,
+    ) -> Result<Tombstone, RecordWriteError> {
+        let (provenance, link_rows, id) = put_tombstone_before(dead, &args)?;
+        self.scope(|tx| put_tombstone_in(tx, dead, &args, provenance, link_rows, &id))?;
+        Ok(dead.clone())
+    }
+
+    /// `Store.restore` joining this transaction: the relink reads
+    /// provenance on this transaction's connection, so it sees the rows
+    /// written before it in the transaction.
+    pub fn restore(
+        &mut self,
+        memory_id: &str,
+        session: Option<&str>,
+        reads: Relink<'_>,
+    ) -> Result<Memory, RecordWriteError> {
+        self.scope(|tx| restore_in(tx, memory_id, session, reads))
+    }
+
+    /// `Store.restore_trimmed` joining this transaction: the id checked
+    /// before its savepoint.
+    pub fn restore_trimmed(
+        &mut self,
+        memory_id: &str,
+        trim: Trim<'_>,
+    ) -> Result<Memory, RecordWriteError> {
+        trimmed_before(memory_id)?;
+        self.scope(|tx| restore_trimmed_in(tx, memory_id, trim))
     }
 }

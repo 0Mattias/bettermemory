@@ -647,6 +647,31 @@ pub struct WritableStore {
     /// `writes_rolled_back` is running on a store open for reading only by
     /// its versions, so its transaction skips the writer check.
     pub(super) version_readback: bool,
+    /// The identity of this open store for the alias rule's memos
+    /// (`membership_alias`'s weak keys by the `Store` object): taken when
+    /// the store is built, forgotten when it drops.
+    memo: MemoId,
+}
+
+/// A store's memo identity ([`crate::membership_alias::new_memo_id`]),
+/// whose drop forgets the memos kept under it
+/// (`membership_alias::memo::forget`), as the reference's weak keys drop
+/// them when the store object is collected. A field of its own rather
+/// than a `Drop` of [`WritableStore`], so `close` and the other moves
+/// out of a store's fields stay moves.
+#[derive(Debug)]
+pub(crate) struct MemoId(u64);
+
+impl MemoId {
+    pub(crate) fn new() -> Self {
+        MemoId(crate::membership_alias::new_memo_id())
+    }
+}
+
+impl Drop for MemoId {
+    fn drop(&mut self) {
+        crate::membership_alias::memo::forget(self.0);
+    }
 }
 
 impl std::fmt::Debug for WritableStore {
@@ -673,6 +698,11 @@ impl WritableStore {
     }
     pub fn store_id(&self) -> &str {
         &self.store_id
+    }
+    /// The memo identity of this open store (`AliasLog::memo_id`): new
+    /// for every store built, a reopen's included, and never reused.
+    pub fn memo_id(&self) -> u64 {
+        self.memo.0
     }
     /// meta's `key_fingerprint`, which the held key's is.
     pub fn key_fingerprint(&self) -> &str {
@@ -1011,6 +1041,7 @@ fn written(
         respell: Box::default(),
         schema_logged: Vec::new(),
         version_readback: false,
+        memo: MemoId::new(),
     };
     let mut log = Vec::new();
     let upkept = match path {

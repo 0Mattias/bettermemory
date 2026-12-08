@@ -328,9 +328,36 @@ impl super::open::WritableStore {
         provider: &mut dyn Provider,
     ) -> Result<(PyValue, Committed), WriteError> {
         let mut tx = self.begin(provider)?;
-        let memory = get_memory(&tx, record_id)?;
-        let row = standing_row(&mut tx, &memory.fields.id, &memory.fields.body, answer)?;
-        put_standing_row(&mut tx, &row, session)?;
+        let row = put_standing_in(&mut tx, record_id, answer, session)?;
         Ok((row, tx.commit()?))
+    }
+}
+
+/// `put_standing` (`store_records.py` 225-239) inside `tx`: the active
+/// record read, the row decided for its body (one wall-clock read),
+/// `standing_put`.
+fn put_standing_in(
+    tx: &mut Transaction<'_>,
+    record_id: &str,
+    answer: &Answer,
+    session: Option<&str>,
+) -> Result<PyValue, WriteError> {
+    let memory = get_memory(tx, record_id)?;
+    let row = standing_row(tx, &memory.fields.id, &memory.fields.body, answer)?;
+    put_standing_row(tx, &row, session)?;
+    Ok(row)
+}
+
+impl Transaction<'_> {
+    /// `Store.put_standing(record_id, answer, session=)` joining this
+    /// transaction: the same reads and row under a savepoint of its own,
+    /// whose refusal takes back only what it wrote.
+    pub fn put_standing(
+        &mut self,
+        record_id: &str,
+        answer: &Answer,
+        session: Option<&str>,
+    ) -> Result<PyValue, WriteError> {
+        self.scope(|tx| put_standing_in(tx, record_id, answer, session))
     }
 }

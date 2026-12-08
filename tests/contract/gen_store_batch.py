@@ -1,0 +1,700 @@
+"""Fixtures: the record writers inside a batch (``store_batch.jsonl``) and
+the alias rule's reads over a real store (``membership_alias_store.jsonl``).
+
+The native build gives every record writer of `store_records`, `put_standing`
+and the episode writers of `store_journal` a form that joins a transaction
+already open (`Store._transaction` at depth > 0, `_joined`), and binds them
+to the membership model's held batch (``native/``,
+`store::membership_binding`); this file holds both to the reference.
+
+``store_batch.jsonl``: each case starts from the store `Store.create` makes
+under ``store_create.json``'s fixed values, opened as the owner, and runs
+its steps as ``gen_store_records_b.run_case`` runs them (every clock and
+mint fixed and recorded in the order read; after each step the rows
+appended, the state's digest with the head, the FTS5 index). A step is one
+writer call at depth 0, a hand edit (``sql``, committed; ``raw``), or a
+``batch``: ``with store.batch():`` around its sub-steps, each caught where
+it raises so the batch goes on (its outcome the returned value or the refusal), a
+sub-step ``batch`` joining under a savepoint, and ``raise`` ending the
+block with an exception, so the batch (or, nested, only its own rows) is
+rolled back. A batch's outcome is ``{"inner": [...], "aborted": bool}``,
+with ``"ended"``, the refusal, where its block ran and its end refused
+(SQLite had ended its transaction). ``raw`` runs statements on the
+connection without a commit (inside a batch, in its transaction: a
+temporary trigger that fails a writer after it wrote, a ``ROLLBACK``).
+Returned values: a record's or tombstone's canonical payload text, an
+episode's (``model_dump(mode="json")``), the standing row's, a membership
+row's sequence number, or null.
+
+Refusals as `gen_store_write._refusal` records them: sqlite3's errors by
+class, a ValidationError by its first line, the rest by ``str()``; every
+text compared is the product's own wording or a ``repr`` of a plain str.
+
+``membership_alias_store.jsonl``: `membership_alias._first_remotes` and
+`_declared`, with the memos they keep (`_FIRST`, `_SCANNED`, `_DECLARED`)
+and `Store.committed_seq`, over a real store and a real `Membership`: rows
+written at depth 0, inside a batch that commits and inside one rolled back
+(the memos keep nothing read past the last row committed), and after a
+reopen (a new store object starts with empty memos). A step is
+``["mint", pid]`` (`record_membership("project_minted")`), ``["checkout",
+id, pid, remotes]`` (`put_membership("checkout")`), ``["joined", id]`` (a
+declared ``resolution_joined`` row), ``["first", pid]``, ``["declared",
+pid, q, clones, full]``, ``["committed"]``, ``["batch", steps, end]``
+(``end`` ``commit`` or ``rollback``), ``["peek", pid]`` (`_FIRST`'s entry,
+read alone), ``["residue"]`` (a ``BEGIN`` no call owns, the state a failed
+rollback leaves) and ``["reopen"]``; a case's ``input`` holds its steps, and
+its ``steps`` what each answered: ``r`` and, for ``first``, ``peek`` and
+``declared``, ``memo``; a batch its sub-steps' under ``inner``.
+
+Gates. ``store_batch``: the same as ``store_records_b.jsonl``'s and for
+the same reasons (Unicode: the index text and the digest's tokens;
+pydantic-core: the models and a ValidationError's first line; POSIX only:
+the state holds modes and the binding's resolved path).
+``membership_alias_store``: POSIX only, as the native writing open its
+test runs on is tested on POSIX only; its answers are sequence numbers,
+remotes and booleans, which follow no release.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+from pathlib import Path
+from typing import Any
+
+from bettermemory import membership_alias as ma
+from bettermemory.log import canonical_payload
+from bettermemory.models import Memory, TombstonedMemory, record_payload
+from bettermemory.store import Store
+from bettermemory.store_schema import RecordHome, StandingAnswer
+
+from ._sandbox import world
+from .gen_log import STORE_ID
+from bettermemory import membership as mm
+
+from .gen_membership_alias_rules import _clone
+from .gen_membership_core import _now
+from .gen_membership_rows import _CHECKOUT, enc
+from .gen_store_open import ENGINE, PRAGMAS, _engine, _made
+from .gen_store_records_b import ANSWER, HOME, VERIFIED, put, rec, run_case, write
+from .gen_store_write import _refusal, decode, tombstone, ulid
+
+HEAD = "b" * 40
+
+
+class _Abort(Exception):
+    """Ends a batch's block, which then rolls back."""
+
+
+def batch(*steps: dict[str, Any], raise_: bool = False) -> dict[str, Any]:
+    return {"call": "batch", "steps": list(steps), "raise": raise_, "session": None}
+
+
+def call(what: str, **kw: Any) -> dict[str, Any]:
+    return {"call": what, "session": kw.pop("session", "s3"), **kw}
+
+
+def tomb(n: int) -> dict[str, Any]:
+    return call("tombstone", id=ulid(n), session="s0")
+
+
+def update(n: int, *, preserve: bool = False, force: bool = True, **f: Any):
+    standing = f.pop("standing", None)
+    return call(
+        "update",
+        memory=rec(n, **f),
+        force=force,
+        preserve_verification=preserve,
+        standing=standing,
+        session="s2",
+    )
+
+
+def verify(n: Any, **kw: Any) -> dict[str, Any]:
+    ident = ulid(n) if isinstance(n, int) else n
+    return call("verify", id=ident, kw=kw)
+
+
+def episode(body: Any = "  an episode body \n", **kw: Any) -> dict[str, Any]:
+    return call("episode", body=body, kw=kw, session=None)
+
+
+def sql(*statements: str) -> dict[str, Any]:
+    return {"call": "sql", "statements": list(statements), "session": None}
+
+
+def raw(*statements: str) -> dict[str, Any]:
+    """Statements run on the store's connection and not committed: inside
+    a batch they run in its transaction."""
+    return {"call": "raw", "statements": list(statements), "session": None}
+
+
+def refuse_insert(table: str, n: int) -> dict[str, Any]:
+    """A temporary trigger that fails the insert of id ``ulid(n)`` into
+    ``table``: a writer that reaches it has already written."""
+    return raw(
+        f"CREATE TEMP TRIGGER refused BEFORE INSERT ON main.{table} "
+        f"WHEN NEW.id = '{ulid(n)}' BEGIN SELECT RAISE(ABORT, 'refused'); END"
+    )
+
+
+DROP_REFUSAL = raw("DROP TRIGGER temp.refused")
+
+
+REMOTE = {"project": "P001", "remote_key": "r1"}
+CONFLICT = {
+    "id": "C1",
+    "a_id": ulid(1),
+    "b_id": ulid(2),
+    "summary_a": "",
+    "summary_b": "",
+    "similarity": 0.5,
+    "method": "jaccard",
+    "detector": "polarity",
+    "created": "2001-02-03T04:05:06+00:00",
+    "status": "pending",
+}
+
+
+def cases() -> list[dict[str, Any]]:
+    return [
+        {
+            "name": "batch_writers_commit",
+            "steps": [
+                put(1),
+                put(2),
+                batch(
+                    write("a body written in a batch", home=HOME, standing=ANSWER),
+                    call("membership", kind="project_remote", row=REMOTE),
+                    call("standing", id=ulid(2), answer=ANSWER),
+                    verify(2, verified_paths=["src/a.py"], verified_head=HEAD),
+                    call("corroborate", id=ulid(2)),
+                    call("corroborate", id=ulid(2)),
+                    update(2, body="updated in a batch", standing=ANSWER),
+                    call("put", memory=rec(4), standing=ANSWER),
+                    call("put_conflict", record=CONFLICT),
+                    tomb(1),
+                    call("delete_conflict", id="C1"),
+                    episode(scopes=["global"], takeaway=" a takeaway ", home=HOME),
+                    call("floor", session_id="s5"),
+                ),
+                write("after the batch"),
+            ],
+        },
+        {
+            "name": "batch_restores",
+            "steps": [
+                put(1),
+                put(3, [1]),
+                tomb(1),
+                put(5),
+                tomb(5),
+                batch(
+                    put(7, [1]),
+                    call("restore", id=ulid(1)),
+                    call(
+                        "put_tombstone",
+                        dead=tombstone(6),
+                        kw={"provenance": "imported", "corroborations": 2},
+                    ),
+                    call(
+                        "restore_trimmed",
+                        id=ulid(5),
+                        kw={"clear_verification": True, "drop_verified_head": True},
+                    ),
+                    call("delete_tombstone", id=ulid(6)),
+                    update(3, preserve=True, body="kept in a batch"),
+                ),
+            ],
+        },
+        {
+            "name": "batch_refusals",
+            "steps": [
+                put(1, **VERIFIED),
+                batch(
+                    write("kept before the refusals"),
+                    update(
+                        1,
+                        force=False,
+                        body="a stale snapshot",
+                        updated="2001-02-03T04:05:07.000000Z",
+                    ),
+                    call("put", memory=rec(2), provenance="bogus"),
+                    verify(1, verified_head="not a head"),
+                    call("restore_trimmed", id="bad id", kw={}),
+                    call("restore_trimmed", id=ulid(1), kw={}),
+                    tomb(9),
+                    call("delete_tombstone", id=ulid(9)),
+                    call("restore", id=ulid(9)),
+                    call("standing", id=ulid(9), answer=ANSWER),
+                    update(1, standing=[-1, "s", "a"], body="a bad answer"),
+                    episode(""),
+                    call("delete_conflict", id="C9"),
+                    batch(
+                        write("taken back with its nested batch"),
+                        tomb(1),
+                        episode(),
+                        raise_=True,
+                    ),
+                    batch(write("kept with its nested batch")),
+                    update(1, preserve=True, body="kept after the refusals"),
+                ),
+            ],
+        },
+        {
+            "name": "batch_aborted",
+            "steps": [
+                put(1),
+                batch(
+                    write("not kept", home=HOME, standing=ANSWER),
+                    tomb(1),
+                    call("membership", kind="project_remote", row=REMOTE),
+                    episode(),
+                    raise_=True,
+                ),
+                write("kept after the aborted batch"),
+            ],
+        },
+        {
+            "name": "refusal_order_at_depth_0",
+            "steps": [
+                put(1),
+                sql("UPDATE meta SET value = '99' WHERE key = 'min_writer_revision'"),
+                call("put", memory=rec(2), provenance="bogus"),
+                write(standing=[2, "s", "a"]),
+                verify(1, verified_head="not a head"),
+                call("restore_trimmed", id="bad id", kw={}),
+                call("put", memory=rec(2)),
+                # The writer check holds the connection to reading; a
+                # batch begun after it is lifted is refused by that check.
+                sql("PRAGMA query_only = OFF"),
+                batch(write("never written")),
+            ],
+        },
+        {
+            # The writer check leaves the connection held to reading, so
+            # every later writer and batch is refused at its BEGIN.
+            "name": "read_only_left_on",
+            "steps": [
+                put(1),
+                sql("UPDATE meta SET value = '99' WHERE key = 'min_writer_revision'"),
+                call("put", memory=rec(3)),
+                call("put", memory=rec(3)),
+                batch(write("never written")),
+                write("never written either"),
+                episode(),
+                call("standing", id=ulid(1), answer=ANSWER),
+                call("membership", kind="project_remote", row=REMOTE),
+                tomb(1),
+            ],
+        },
+        {
+            # A writer that fails after it wrote takes back only its own
+            # rows: the tombstone a failed restore deleted, the record a
+            # failed tombstone deleted.
+            "name": "batch_writer_fails_after_writing",
+            "steps": [
+                put(1),
+                put(2),
+                tomb(1),
+                batch(
+                    refuse_insert("memories", 1),
+                    call("restore", id=ulid(1)),
+                    DROP_REFUSAL,
+                    refuse_insert("tombstones", 2),
+                    tomb(2),
+                    DROP_REFUSAL,
+                    write("kept after the failed writers"),
+                ),
+            ],
+        },
+        {
+            # SQLite ended the batch's transaction: each writer's checks
+            # before its savepoint answer first, the rest and the batch's
+            # end answer OperationalError.
+            "name": "batch_after_sqlite_ended",
+            "steps": [
+                put(1),
+                batch(
+                    raw("ROLLBACK"),
+                    verify(1, verified_head="not a head"),
+                    call("restore_trimmed", id="bad id", kw={}),
+                    call("put", memory=rec(2), provenance="bogus"),
+                    call(
+                        "put_tombstone",
+                        dead=tombstone(6),
+                        kw={"provenance": "bogus"},
+                    ),
+                    verify(1),
+                    write("never written"),
+                    tomb(1),
+                ),
+                write("written after the batch"),
+            ],
+        },
+    ]
+
+
+def _payload(value: Any) -> str:
+    return canonical_payload(value)
+
+
+def _one(store: Store, step: dict[str, Any]) -> Any:
+    what = step["call"]
+    session = step["session"]
+    if what == "batch":
+        return _batch(store, step)
+    if what in ("sql", "raw"):
+        for statement in step["statements"]:
+            store._conn.execute(statement)
+        if what == "sql":
+            store._conn.commit()
+        return None
+    if what == "put":
+        provenance = step.get("provenance")
+        standing = step.get("standing")
+        got = store.put_memory(
+            Memory.model_validate(step["memory"]),
+            provenance=provenance,
+            session=session,
+            standing=None if standing is None else StandingAnswer(*standing),
+        )
+        return _payload(record_payload(got))
+    if what == "write":
+        args = {k: decode(v) for k, v in step["args"].items()}
+        home, standing = step["home"], step["standing"]
+        got = store.write(
+            **args,
+            session=session,
+            home=None if home is None else RecordHome(*home),
+            standing=None if standing is None else StandingAnswer(*standing),
+        )
+        return _payload(record_payload(got))
+    if what == "update":
+        standing = step["standing"]
+        got = store.update(
+            Memory.model_validate(step["memory"]),
+            force=step["force"],
+            preserve_verification=step["preserve_verification"],
+            session=session,
+            standing=None if standing is None else StandingAnswer(*standing),
+        )
+        return _payload(record_payload(got))
+    if what == "tombstone":
+        dead = store.tombstone(step["id"], "removed", session=session)
+        return _payload(record_payload(dead))
+    if what == "delete_tombstone":
+        store.delete_tombstone(step["id"], session=session)
+        return None
+    if what == "verify":
+        got = store.mark_verified(step["id"], session=session, **step["kw"])
+        return _payload(record_payload(got))
+    if what == "corroborate":
+        found = store.record_corroboration(step["id"], session=session)
+        return None if found is None else _payload(record_payload(found))
+    if what == "put_tombstone":
+        dead = TombstonedMemory.model_validate(step["dead"]["tombstone"])
+        got_dead = store.put_tombstone(dead, session=session, **step["kw"])
+        return _payload(record_payload(got_dead))
+    if what == "restore":
+        return _payload(record_payload(store.restore(step["id"], session=session)))
+    if what == "restore_trimmed":
+        got = store.restore_trimmed(step["id"], session=session, **step["kw"])
+        return _payload(record_payload(got))
+    if what == "standing":
+        row = store.put_standing(
+            step["id"], StandingAnswer(*step["answer"]), session=session
+        )
+        return _payload(row)
+    if what == "episode":
+        home = step["kw"].get("home")
+        kw = {k: v for k, v in step["kw"].items() if k != "home"}
+        ep = store.write_episode(
+            session_id="s4",
+            body=step["body"],
+            home=None if home is None else RecordHome(*home),
+            **kw,
+        )
+        return _payload(ep.model_dump(mode="json"))
+    if what == "floor":
+        ep = store.write_floor(session_id=step["session_id"])
+        return _payload(ep.model_dump(mode="json"))
+    if what == "membership":
+        written = store.put_membership(step["kind"], step["row"], session=session)
+        return written.seq
+    if what == "put_conflict":
+        store.put_conflict(step["record"], session=session)
+        return None
+    if what == "delete_conflict":
+        store.delete_conflict(step["id"], session=session)
+        return None
+    raise AssertionError(what)
+
+
+def _batch(store: Store, step: dict[str, Any]) -> dict[str, Any]:
+    inner: list[dict[str, Any]] = []
+    entered = False
+    try:
+        with store.batch():
+            entered = True
+            for sub in step["steps"]:
+                try:
+                    inner.append({"returned": _one(store, sub)})
+                except _Abort:
+                    raise
+                except Exception as exc:  # noqa: BLE001 - the refusal is the record
+                    inner.append({"refusal": _refusal(exc)})
+            if step["raise"]:
+                raise _Abort
+    except _Abort:
+        return {"inner": inner, "aborted": True}
+    except Exception as exc:
+        if not entered:
+            raise
+        # The block ran and the batch's end refused.
+        return {"inner": inner, "aborted": False, "ended": _refusal(exc)}
+    return {"inner": inner, "aborted": False}
+
+
+def generate() -> dict[str, bytes]:
+    lines: list[dict[str, Any]] = [
+        {
+            "fixture": "store_batch",
+            "engine_version": ENGINE,
+            "store_id": STORE_ID,
+            "pragmas": list(PRAGMAS),
+        }
+    ]
+    with world():
+        runs = [run_case(c, _one) for c in cases()]
+    opened = runs[0]["opened"]
+    for run in runs:
+        if run.pop("opened") != opened:
+            raise AssertionError(f"{run['case']} opened another state")
+    lines[0]["opened"] = opened
+    lines += runs
+    return {"store_batch.jsonl": _lines(lines)}
+
+
+def _lines(lines: list[Any]) -> bytes:
+    text = "".join(
+        json.dumps(line, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+        + "\n"
+        for line in lines
+    )
+    return text.encode("ascii")
+
+
+# -- membership_alias_store.jsonl ---------------------------------------------
+
+
+def alias_cases() -> list[dict[str, Any]]:
+    k1, k3, k5 = ["K1", "P1"], ["K3", "P1"], ["K5", "P1"]
+    return [
+        {
+            "case": "first_remotes",
+            "steps": [
+                ["first", "P1"],
+                ["mint", "P1"],
+                ["first", "P1"],
+                ["checkout", "K1", "P1", ["origin", "fork"]],
+                ["first", "P1"],
+                ["first", "P1"],
+                ["committed"],
+            ],
+        },
+        {
+            "case": "first_remotes_in_a_batch",
+            "steps": [
+                ["mint", "P1"],
+                [
+                    "batch",
+                    [
+                        ["committed"],
+                        ["first", "P1"],
+                        ["checkout", "K1", "P1", ["origin"]],
+                        ["committed"],
+                        ["first", "P1"],
+                    ],
+                    "rollback",
+                ],
+                ["committed"],
+                ["first", "P1"],
+                [
+                    "batch",
+                    [
+                        ["checkout", "K2", "P1", ["upstream"]],
+                        ["first", "P1"],
+                        ["batch", [["mint", "P2"], ["committed"]], "rollback"],
+                        ["committed"],
+                    ],
+                    "commit",
+                ],
+                ["first", "P1"],
+                ["peek", "P1"],
+                ["reopen"],
+                ["peek", "P1"],
+                ["first", "P1"],
+            ],
+        },
+        {
+            "case": "declared",
+            "steps": [
+                ["declared", "P1", "P2", [k3], []],
+                [
+                    "batch",
+                    [
+                        ["joined", "K1"],
+                        ["declared", "P1", "P2", [k3], []],
+                        ["committed"],
+                    ],
+                    "rollback",
+                ],
+                ["joined", "K3"],
+                ["declared", "P1", "P2", [k3], []],
+                ["declared", "P1", "P4", [k5], []],
+                [
+                    "batch",
+                    [["joined", "K1"], ["declared", "P1", "P4", [k5], []]],
+                    "commit",
+                ],
+                ["declared", "P1", "P4", [k5], []],
+                ["reopen"],
+                ["declared", "P1", "P4", [k5], []],
+                ["declared", "P1", "P2", [k1], []],
+            ],
+        },
+        {
+            # A transaction no call owns (as a failed rollback leaves one):
+            # committed_seq answers 0 and the rule keeps nothing it read;
+            # the next write rolls it back first.
+            "case": "residue",
+            "steps": [
+                ["mint", "P1"],
+                ["checkout", "K1", "P1", ["origin"]],
+                ["residue"],
+                ["committed"],
+                ["first", "P1"],
+                ["peek", "P1"],
+                ["mint", "P2"],
+                ["committed"],
+                ["first", "P1"],
+            ],
+        },
+    ]
+
+
+def _model(store: Store) -> Any:
+    """`gen_membership_alias_rules._model` over a real store."""
+    return mm.Membership(store, "M1", now=lambda: _now(["2026-03-04T05:06:07", 0]))
+
+
+class _Rollback(Exception):
+    """Ends a batch's block in the alias cases, which then rolls back."""
+
+
+def _sorted(v: Any) -> Any:
+    return None if v is None else sorted(v)
+
+
+def _alias_step(m: Any, store: Store, s: list[Any], out: list[Any]) -> None:
+    f = s[0]
+    row: dict[str, Any] = {"s": s}
+    if f == "mint":
+        store.record_membership("project_minted", {"project": s[1]}, session="s1")
+    elif f == "checkout":
+        put = dict(_CHECKOUT, id=s[1], project=s[2], remotes_json=s[3])
+        store.put_membership("checkout", put, session="s1")
+    elif f == "joined":
+        payload = {"checkout": s[1], "principal": "declaration:me", "project": "P1"}
+        store.record_membership("resolution_joined", payload, session="s1")
+    elif f == "residue":
+        store._conn.execute("BEGIN")
+    elif f == "committed":
+        row["r"] = store.committed_seq()
+    elif f == "peek":
+        first_kept: Any = ma._FIRST.get(store) or {}
+        kept_now = first_kept.get((store.store_id, s[1]))
+        row["memo"] = (
+            None
+            if kept_now is None
+            else [kept_now[0], kept_now[1], _sorted(kept_now[2])]
+        )
+    elif f == "first":
+        row["r"] = _sorted(ma._first_remotes(m, s[1]))
+        first: Any = ma._FIRST.get(store) or {}
+        found = first.get((store.store_id, s[1]))
+        row["memo"] = None if found is None else [found[0], found[1], _sorted(found[2])]
+    elif f == "declared":
+        clones = [_clone(c) for c in s[3]]
+        full = [_clone(c) for c in s[4]]
+        row["r"] = ma._declared(m, s[1], s[2], clones, full)
+        key = (s[1], s[2], frozenset(c.id for c in (*clones, *full)))
+        kept = (store.store_id, s[1], s[2]) in ma._DECLARED
+        scanned: Any = ma._SCANNED.get(store) or {}
+        row["memo"] = [kept, scanned.get(key)]
+    elif f == "batch":
+        inner: list[Any] = []
+        try:
+            with store.batch():
+                for sub in s[1]:
+                    _alias_step(m, store, sub, inner)
+                if s[2] == "rollback":
+                    raise _Rollback
+        except _Rollback:
+            pass
+        row["inner"] = inner
+        del row["s"]
+        row["s"] = ["batch", s[2]]
+    else:
+        raise AssertionError(f)
+    out.append(row)
+
+
+def _alias_run(case: dict[str, Any]) -> dict[str, Any]:
+    ma._clear()
+    steps: list[Any] = []
+    with tempfile.TemporaryDirectory() as raw:
+        root = Path(raw) / "c"
+        _made("created", {}, root)
+        file = root / "memory.sqlite"
+        with _engine():
+            store = Store.open(
+                file, keys_dir=root / "keys", allow_rekey=True, strict_provenance=False
+            )
+        try:
+            m = _model(store)
+            for s in case["steps"]:
+                if s[0] == "reopen":
+                    store.close()
+                    with _engine():
+                        store = Store.open(
+                            file,
+                            keys_dir=root / "keys",
+                            allow_rekey=True,
+                            strict_provenance=False,
+                        )
+                    m = _model(store)
+                    steps.append({"s": s})
+                    continue
+                _alias_step(m, store, s, steps)
+        finally:
+            store.close()
+        shutil.rmtree(root, ignore_errors=True)
+    ma._clear()
+    return {"case": case["case"], "input": case["steps"], "steps": steps}
+
+
+def generate_alias() -> dict[str, bytes]:
+    lines: list[Any] = [
+        {
+            "fixture": "membership_alias_store",
+            "store_id": STORE_ID,
+            "engine_version": ENGINE,
+            "checkout": enc(_CHECKOUT),
+        }
+    ]
+    with world():
+        lines += [_alias_run(c) for c in alias_cases()]
+    return {"membership_alias_store.jsonl": _lines(lines)}

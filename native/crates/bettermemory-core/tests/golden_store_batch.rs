@@ -1,0 +1,459 @@
+//! The record writers inside a batch against `store_batch.jsonl`: every
+//! case replayed from the store `store_create.json` pins, opened for
+//! writing natively and bound to the membership model
+//! ([`MembershipBinding`]); a step at depth 0 runs the writer's own
+//! transaction (`in_transaction`'s `own`), a `batch` step holds one
+//! transaction across its sub-steps (`batch_with`), each sub-step's writer
+//! joining it (`in_transaction`'s `held`, the writer's `Transaction` form),
+//! a nested `batch` joining under a savepoint, `raise` rolling the batch
+//! (or the nested one) back, a batch whose end refused recorded with its
+//! sub-steps (`ended`), and a `raw` hand edit run uncommitted in the
+//! transaction the connection is in. The provider replays the step's log-clock and
+//! wall-clock readings and minted ids, each exactly once and in the
+//! recorded order; the outcome (each sub-step's returned value or
+//! refusal), the rows appended (every column), the state's digest with the
+//! head and the FTS5 index all equal the reference's; then the native fold
+//! check's replay equals the reference's `refold`. POSIX only, as the
+//! fixture is; `store_batch_not_posix.rs` records the gap elsewhere.
+
+#![cfg(unix)]
+
+mod common;
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use bettermemory_core::membership::MembershipStore;
+use bettermemory_core::membership_lines::Raised;
+use bettermemory_core::pyvalue::PyValue;
+use bettermemory_core::records::{Memory, Tombstone};
+use bettermemory_core::store::create::Provider;
+use bettermemory_core::store::home::{Answer, Home};
+use bettermemory_core::store::membership_binding::MembershipBinding;
+use bettermemory_core::store::open::open_for_writing;
+use bettermemory_core::store::tables::EpisodeArgs;
+use bettermemory_core::store::writers::{
+    Put, PutTombstone, RecordWriteError, Relink, Trim, Update, Verify, WriteArgs,
+};
+use bettermemory_core::{json, unicode};
+use common::opened::{self, differing, state};
+use common::parity::Ledger;
+use common::record_calls::{fixed_answer, fixed_home, py, refusal};
+use common::rows::Replay;
+use common::stores::scratch;
+use common::written;
+use serde_json::{json, Value};
+
+/// The step's replay, shared with the binding that owns the provider.
+struct Shared(Rc<RefCell<Replay>>);
+
+impl Provider for Shared {
+    fn store_id(&mut self) -> std::io::Result<String> {
+        self.0.borrow_mut().store_id()
+    }
+    fn key(&mut self) -> std::io::Result<bettermemory_core::log::Key> {
+        self.0.borrow_mut().key()
+    }
+    fn membership_store_id(&mut self) -> std::io::Result<String> {
+        self.0.borrow_mut().membership_store_id()
+    }
+    fn now(&mut self) -> std::io::Result<bettermemory_core::datetime::DateTime> {
+        self.0.borrow_mut().now()
+    }
+    fn wall_now(&mut self) -> std::io::Result<bettermemory_core::datetime::DateTime> {
+        self.0.borrow_mut().wall_now()
+    }
+    fn engine_version(&self) -> String {
+        self.0.borrow().engine_version()
+    }
+    fn ulid(&mut self) -> std::io::Result<String> {
+        self.0.borrow_mut().ulid()
+    }
+}
+
+const ABORT: &str = "_Abort";
+
+fn abort() -> RecordWriteError {
+    RecordWriteError::from(Raised {
+        class: ABORT,
+        message: String::new(),
+    })
+}
+
+fn answer_of(v: &Value) -> Option<Answer> {
+    let a = v.as_array()?;
+    Some(Answer {
+        probability: py(&a[0]),
+        source: py(&a[1]),
+        answered_by: py(&a[2]),
+    })
+}
+
+fn home_of(v: &Value) -> Option<Home> {
+    let h = v.as_array()?;
+    Some(Home {
+        project: py(&h[0]),
+        checkout: py(&h[1]),
+        rule: py(&h[2]),
+    })
+}
+
+fn text(m: &Memory) -> Value {
+    Value::String(m.payload_text().expect("payload"))
+}
+
+/// One writer's call at the binding's depth: its `Transaction` form in a
+/// held batch, its `WritableStore` form outside one.
+macro_rules! at_depth {
+    ($b:expr, |$tx:ident| $held:expr, |$s:ident, $p:ident| $own:expr) => {
+        $b.in_transaction(|$tx| $held, |$s, $p| $own)
+            .map(|(v, _)| v)
+    };
+}
+
+/// A sub-step of a batch, or a step at depth 0.
+fn run(b: &MembershipBinding, call: &Value) -> Result<Value, RecordWriteError> {
+    let session = call["session"].as_str();
+    let id = call["id"].as_str().unwrap_or_default();
+    let kw = &call["kw"];
+    let relink = Relink {
+        strict: false,
+        unaccounted: &[],
+    };
+    match call["call"].as_str().expect("call") {
+        "batch" => {
+            let mut inner = Vec::new();
+            let subs = call["steps"].as_array().expect("steps");
+            let raise = call["raise"].as_bool().expect("raise");
+            let entered = Cell::new(false);
+            let out = b.batch_with::<(), RecordWriteError>(&mut || {
+                entered.set(true);
+                for sub in subs {
+                    inner.push(match run(b, sub) {
+                        Ok(v) => json!({"returned": v}),
+                        Err(e) => json!({"refusal": refusal(&e)}),
+                    });
+                }
+                if raise {
+                    return Err(abort());
+                }
+                Ok(())
+            });
+            match out {
+                Ok(()) => Ok(json!({"inner": inner, "aborted": false})),
+                Err(e) if e.class() == ABORT => Ok(json!({"inner": inner, "aborted": true})),
+                // The block ran and the batch's end refused.
+                Err(e) if entered.get() => Ok(json!({
+                    "inner": inner, "aborted": false, "ended": refusal(&e)
+                })),
+                Err(e) => Err(e),
+            }
+        }
+        // A hand edit; `sql` is committed, `raw` runs in the transaction
+        // the connection is in.
+        "sql" | "raw" => {
+            for s in call["statements"].as_array().expect("sql") {
+                b.with_connection(|c| c.execute_batch(s.as_str().expect("sql")))
+                    .expect("the hand edit");
+            }
+            Ok(Value::Null)
+        }
+        "put" => {
+            let memory = Memory::from_payload(&py(&call["memory"])).expect("a record");
+            let provenance = call.get("provenance").map(py);
+            let standing = call.get("standing").and_then(answer_of);
+            let put = Put {
+                provenance: provenance.as_ref(),
+                session,
+                standing: standing.as_ref(),
+                ..Put::default()
+            };
+            at_depth!(b, |tx| tx.put_memory(&memory, put), |s, p| s
+                .put_memory(p, &memory, put)
+                .map(|d| (d.value, d.committed)))
+            .map(|m| text(&m))
+        }
+        "write" => {
+            let a = &call["args"];
+            let (content, scopes) = (py(&a["content"]), py(&a["scopes"]));
+            let home = home_of(&call["home"]);
+            let standing = answer_of(&call["standing"]);
+            let args = WriteArgs {
+                content: &content,
+                scopes: &scopes,
+                confidence: None,
+                source: None,
+                origin: None,
+                category: None,
+                claims: None,
+                links: None,
+                actor: None,
+                session,
+                home: home.as_ref(),
+                standing: standing.as_ref(),
+            };
+            at_depth!(b, |tx| tx.write(args), |s, p| s
+                .write(p, args)
+                .map(|d| (d.value, d.committed)))
+            .map(|m| text(&m))
+        }
+        "update" => {
+            let memory = Memory::from_payload(&py(&call["memory"])).expect("a record");
+            let standing = answer_of(&call["standing"]);
+            let update = Update {
+                force: call["force"].as_bool().expect("force"),
+                preserve_verification: call["preserve_verification"].as_bool().expect("p"),
+                session,
+                standing: standing.as_ref(),
+            };
+            at_depth!(b, |tx| tx.update(&memory, update), |s, p| s
+                .update(p, &memory, update)
+                .map(|d| (d.value, d.committed)))
+            .map(|m| text(&m))
+        }
+        "tombstone" => at_depth!(
+            b,
+            |tx| tx.tombstone(id, "removed", session, None),
+            |s, p| s
+                .tombstone(p, id, "removed", session, None)
+                .map(|d| (d.value, d.committed))
+        )
+        .map(|t| Value::String(t.payload_text().expect("payload"))),
+        "delete_tombstone" => at_depth!(b, |tx| tx.delete_tombstone(id, session), |s, p| s
+            .delete_tombstone(p, id, session)
+            .map(|d| (d.value, d.committed)))
+        .map(|()| Value::Null),
+        "verify" => {
+            let paths = kw.get("verified_paths").map(py);
+            let head = kw.get("verified_head").map(py);
+            let verify = Verify {
+                verified_paths: paths.as_ref(),
+                verified_head: head.as_ref(),
+                session,
+                ..Verify::default()
+            };
+            at_depth!(b, |tx| tx.mark_verified(id, verify), |s, p| s
+                .mark_verified(p, id, verify)
+                .map(|d| (d.value, d.committed)))
+            .map(|m| text(&m))
+        }
+        "corroborate" => at_depth!(b, |tx| tx.record_corroboration(id, session), |s, p| s
+            .record_corroboration(p, id, session)
+            .map(|d| (d.value, d.committed)))
+        .map(|m| m.as_ref().map_or(Value::Null, text)),
+        "put_tombstone" => {
+            let dead = Tombstone::from_payload(&py(&call["dead"]["tombstone"])).expect("dead");
+            let provenance = kw.get("provenance").map(py);
+            let corroborations = kw.get("corroborations").map(py);
+            let args = PutTombstone {
+                provenance: provenance.as_ref(),
+                corroborations: corroborations.as_ref(),
+                session,
+                ..PutTombstone::default()
+            };
+            at_depth!(b, |tx| tx.put_tombstone(&dead, args), |s, p| s
+                .put_tombstone(p, &dead, args)
+                .map(|d| (d.value, d.committed)))
+            .map(|t| Value::String(t.payload_text().expect("payload")))
+        }
+        "restore" => at_depth!(b, |tx| tx.restore(id, session, relink), |s, p| s
+            .restore(p, id, session, relink)
+            .map(|d| (d.value, d.committed)))
+        .map(|m| text(&m)),
+        "restore_trimmed" => {
+            let clear = kw.get("clear_verification").map(py);
+            let head = kw.get("drop_verified_head").map(py);
+            let trim = Trim {
+                clear_verification: clear.as_ref(),
+                drop_verified_head: head.as_ref(),
+                session,
+                relink,
+                ..Trim::default()
+            };
+            at_depth!(b, |tx| tx.restore_trimmed(id, trim), |s, p| s
+                .restore_trimmed(p, id, trim)
+                .map(|d| (d.value, d.committed)))
+            .map(|m| text(&m))
+        }
+        "standing" => {
+            let answer = answer_of(&call["answer"]).expect("answer");
+            at_depth!(b, |tx| tx.put_standing(id, &answer, session), |s, p| s
+                .put_standing(id, &answer, session, p))
+            .map_err(RecordWriteError::from)
+            .map(|row| Value::String(json::canonical_payload(&row).expect("row")))
+        }
+        "episode" => {
+            let get = |k: &str| kw.get(k).map_or(PyValue::None, py);
+            let args = EpisodeArgs {
+                session_id: PyValue::str("s4"),
+                body: py(&call["body"]),
+                scopes: get("scopes"),
+                takeaway: get("takeaway"),
+                swarm_id: PyValue::None,
+                origin: PyValue::None,
+            };
+            let home = kw.get("home").and_then(home_of);
+            at_depth!(
+                b,
+                |tx| tx.write_episode(&args, None, home.as_ref()),
+                |s, p| s.write_episode(&args, None, home.as_ref(), p)
+            )
+            .map_err(RecordWriteError::from)
+            .map(|e| Value::String(e.payload_text().expect("episode")))
+        }
+        "floor" => {
+            let sid = py(&call["session_id"]);
+            at_depth!(
+                b,
+                |tx| tx.write_floor(&sid, &PyValue::None, None, None),
+                |s, p| s.write_floor(&sid, &PyValue::None, None, None, p)
+            )
+            .map_err(RecordWriteError::from)
+            .map(|e| Value::String(e.payload_text().expect("episode")))
+        }
+        "membership" => {
+            let kind = unicode::cps(call["kind"].as_str().expect("kind"));
+            let s = session.map(unicode::cps);
+            b.put_membership(&kind, &py(&call["row"]), s.as_deref())
+                .map(|w| json!(w.seq))
+                .map_err(RecordWriteError::from)
+        }
+        "put_conflict" => {
+            let record = py(&call["record"]);
+            at_depth!(
+                b,
+                |tx| tx.put_conflict(&record, session).map(|_| ()),
+                |s, p| s.put_conflict(&record, session, p).map(|c| ((), c))
+            )
+            .map_err(RecordWriteError::from)
+            .map(|_| Value::Null)
+        }
+        "delete_conflict" => at_depth!(
+            b,
+            |tx| tx.delete_conflict(id, session).map(|_| ()),
+            |s, p| s.delete_conflict(id, session, p).map(|c| ((), c))
+        )
+        .map_err(RecordWriteError::from)
+        .map(|_| Value::Null),
+        other => panic!("an unknown call {other}"),
+    }
+}
+
+fn case(case: &Value, header: &Value) -> Result<usize, String> {
+    let name = case["case"].as_str().expect("name");
+    let store_id = header["store_id"].as_str().expect("id");
+    let pragmas = header["pragmas"].as_array().expect("pragmas");
+    let dir = scratch("store-batch");
+    let root = dir.0.clone();
+    let c = root.join("c");
+    let file = c.join("memory.sqlite");
+    opened::made("created", &c);
+    let store = open_for_writing(&file, &c.join("keys"), &opened::provider(header))
+        .map_err(|e| format!("{name}: the open refused: {e}"))?;
+    let parts = differing(&header["opened"], &state(&c, &root, store_id, pragmas));
+    if !parts.is_empty() {
+        return Err(format!("{name}: the opened store differs in {parts:?}"));
+    }
+    let replay = Rc::new(RefCell::new(Replay::of(&json!({
+        "log_clock": [], "wall_clock": [], "minted": []
+    }))));
+    let binding = MembershipBinding::new(store, Box::new(Shared(Rc::clone(&replay))));
+    let mut checked = 0;
+    for step in case["steps"].as_array().expect("steps") {
+        let label = format!("{name} step {}", step["step"]);
+        *replay.borrow_mut() = Replay::of(step);
+        let before_seq = written::last_seq(&file);
+        let got = match run(&binding, &step["call"]) {
+            Ok(returned) => json!({"written": true, "returned": returned}),
+            Err(e) => json!({"written": false, "refusal": refusal(&e)}),
+        };
+        if got != step["outcome"] {
+            return Err(format!(
+                "{label}: got {got}\nthe reference {}",
+                step["outcome"]
+            ));
+        }
+        let order = replay.borrow().order.clone();
+        if !replay.borrow().drained() || step["reads"] != json!(order) {
+            return Err(format!(
+                "{label}: reads {order:?}, the reference {}",
+                step["reads"]
+            ));
+        }
+        let rows = written::log_rows(&file, before_seq);
+        if rows != step["rows"] {
+            return Err(format!(
+                "{label}: rows differ\nwant {}\ngot  {rows}",
+                step["rows"]
+            ));
+        }
+        let digest = written::state_digest(&state(&c, &root, store_id, pragmas));
+        if digest != step["state"] {
+            return Err(format!(
+                "{label}: the state differs\nwant {}\ngot  {digest}",
+                step["state"]
+            ));
+        }
+        let fts = written::fts_view(&file);
+        if fts != step["fts"] {
+            return Err(format!(
+                "{label}: the index differs: want {}, got {fts}",
+                step["fts"]
+            ));
+        }
+        checked += 1;
+    }
+    let parts = binding
+        .into_parts()
+        .map_err(|_| format!("{name}: the binding is still shared"))?;
+    parts
+        .store
+        .close()
+        .map_err(|e| format!("{name}: close: {e}"))?;
+    let got = written::refold(&file);
+    if got != case["refold"] {
+        return Err(format!(
+            "{name}: refold {got}, the reference {}",
+            case["refold"]
+        ));
+    }
+    Ok(checked)
+}
+
+#[test]
+fn every_writer_in_a_batch_writes_as_the_reference() {
+    let mut lines = common::jsonl("store_batch.jsonl");
+    let header = lines.remove(0);
+    let mut failures = Vec::new();
+    let mut steps = 0;
+    for c in &lines {
+        match case(c, &header) {
+            Ok(n) => steps += n,
+            Err(e) => failures.push(e),
+        }
+    }
+    assert!(steps > 0 || !failures.is_empty(), "no step checked");
+    eprintln!(
+        "store_batch.jsonl: {} cases, {steps} steps checked",
+        lines.len()
+    );
+    let ledger = Ledger::new(
+        "every_writer_in_a_batch_writes_as_the_reference",
+        "store_batch.jsonl",
+    );
+    ledger.settle(lines.len(), &failures);
+}
+
+#[test]
+fn the_fixture_names_its_home_and_answer() {
+    // The fixed home and answer of `gen_store_records_b`, which the cases
+    // spell as lists.
+    assert_eq!(
+        home_of(&json!(["global", null, "fallback"])),
+        Some(fixed_home())
+    );
+    assert_eq!(
+        answer_of(&json!([0.5, "explicit", "test"])),
+        Some(fixed_answer())
+    );
+}

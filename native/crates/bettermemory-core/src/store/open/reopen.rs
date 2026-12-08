@@ -304,6 +304,7 @@ fn open_not_owning(
                 respell: Default::default(),
                 schema_logged: Vec::new(),
                 version_readback: false,
+                memo: super::MemoId::new(),
             })
         }
         // `_open_reader`; the owner's path is not an open that may not
