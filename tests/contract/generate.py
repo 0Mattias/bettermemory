@@ -215,6 +215,7 @@ from . import (
     gen_origin_capture,
     gen_origin_dates_reads,
     gen_origin_dates_memo,
+    gen_origin_dates_paths,
     gen_origin_history_located,
     gen_origin_match,
     gen_origin_model,
@@ -527,6 +528,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "origin_capture_posix": gen_origin_capture.generate_posix,
     "origin_dates_reads": gen_origin_dates_reads.generate,
     "origin_dates_memo": gen_origin_dates_memo.generate,
+    "origin_dates_paths": gen_origin_dates_paths.generate,
+    "origin_dates_paths_posix": gen_origin_dates_paths.generate_posix,
     "origin_history_located": gen_origin_history_located.generate,
     "origin_history_cuts": gen_origin_history.generate_cuts,
     "origin_match": gen_origin_match.generate,
@@ -1564,6 +1567,9 @@ PLATFORM_GATED = frozenset(
         # (`gen_repository_history_readers`).
         "repository_history_readers_platform",
         "origin_git_posix",
+        # The host's git writes the path logs and a file:// clone's cut
+        # (`gen_origin_dates_paths`).
+        "origin_dates_paths_posix",
         # Claimed paths spelled in another case anchor where the volume
         # folds case (macOS) and are dropped where it does not, and the
         # host's git writes the streams (`gen_origin_pathspecs`).
@@ -1757,6 +1763,9 @@ PLATFORM_GATED = frozenset(
 #: ``origin_reach_walk_posix`` walks such repositories through
 #: `commits_since_anchor`, the files beside the history stamped and the
 #: root found through the same check (`gen_origin_reach`).
+#: ``origin_dates_paths_posix`` asks the host's git in repositories made in
+#: a temporary directory and finds their shallow files through the owner's
+#: check, which declines off POSIX (`gen_origin_dates_paths`).
 #: ``origin_pathspecs_posix`` and ``origin_pathspecs_posix_python`` ask the
 #: host's git the same way, resolve claimed paths through links, a loop and
 #: the home, and spell them as the host's ``Path`` does
@@ -1942,6 +1951,7 @@ POSIX_ONLY = frozenset(
         "githead_signature",
         "origin_history_located",
         "origin_history_located_modes",
+        "origin_dates_paths_posix",
         "origin_pathspecs_posix",
         "origin_pathspecs_posix_python",
         "origin_patch_posix",

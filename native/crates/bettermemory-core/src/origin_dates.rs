@@ -20,6 +20,7 @@ use crate::origin_history::{author_dates, read_lines, unanswered, HistoryUnread}
 use crate::pyvalue::PyStr;
 
 pub mod memo;
+pub mod paths;
 
 /// `origin._WALK_MARK` (origin.py 1339).
 pub const WALK_MARK: &str = "\u{1}";

@@ -123,8 +123,10 @@
 //!   with the private capture state beside it;
 //! - [`origin_dates`]: the author dates a drift count is read off, its
 //!   git-asking leaves (the log reads, why `git log HEAD` was refused,
-//!   the extension of a remembered history) and (`origin_dates::memo`)
-//!   the memoised read of a head's whole history;
+//!   the extension of a remembered history), (`origin_dates::memo`)
+//!   the memoised read of a head's whole history and
+//!   (`origin_dates::paths`) the hold on the shallow file and the readers
+//!   of the commits touching claim pathspecs;
 //! - [`origin_pathspecs`]: units origin-4 and origin-5 of `origin.py`:
 //!   a record's claimed paths as repository-root-relative pathspecs
 //!   (`resolve_repo_pathspecs`) and the pinned `-U0` patch stream of the

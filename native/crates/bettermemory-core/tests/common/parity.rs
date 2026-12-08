@@ -194,6 +194,8 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         "origin_git_posix.jsonl" | "origin_match_posix.jsonl" | "origin_pathspecs_posix.jsonl" => {
             &[Platform]
         }
+        // The host's git writes the path logs (`gen_origin_dates_paths`).
+        "origin_dates_paths_posix.jsonl" => &[Platform],
         // 3.13's `realpath` refuses a file with parts after it and leaves a
         // loop met past a missing part unresolved (`gen_origin_pathspecs`).
         "origin_pathspecs_posix_python.jsonl" => &[Python, Platform],

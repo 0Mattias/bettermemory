@@ -44,7 +44,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `transcript` | `transcript.py` whole: `CHUNK_BYTES`, `WALK_BYTES`, `ReverseLines`, `_row`, `_prompt_id`, `StopTurn`, `_Pending`, `stop_turn`, `InterruptedTurn`, `interrupted_turns`, `owner_words`, `CompactMarker`, `compact_marker`; the file (`Opener`) and `owner_prompt.py` (`OwnerPrompt`) are traits | `transcript.jsonl`, `transcript_python.jsonl`, `transcript_turns.jsonl` |
 | `origin_history` | `origin_history.py`'s first unit: the pins, `HistoryUnread`, `unanswered`, `note_unread`, `read_lines`, `author_instant`, `author_dates`, `log_stdin`, `ReachableWalk.shas_touching`, the author-date memo (`recall`, `checked_cut`, `base_for`, `remember`, `remember_failure`) as a value with the clock an argument, the tally of walks; its second unit (`src/origin_history/located.rs`): `located_key`, `history_guard`, `cuts`, `shallow_file`, `cuts_in` | `origin_history.jsonl`, `origin_history_located.jsonl`, `origin_history_located_modes.jsonl`, `origin_history_cuts.jsonl` |
 | `origin_model` | `origin_model.py`'s `Origin` as captured: `CapturedOrigin`, the stored `records::Origin` with `_repo_url_alternates`, `git_indeterminate` and `git_refusal` beside it | `origin_model.jsonl` |
-| `origin_dates` | `origin_dates.py`'s git-asking leaves: `_read_author_timestamps`, `_hashed_seconds`, `_HEAD_PROBES`, `_refused_head`, `_unborn_or_broken`, `_unread_entry`, `_extended_author_timestamps`, `_marked_seconds`, over the `OriginGit` runner and the `DateFiles` leaves; `origin_dates::memo`: `_instant`, `commit_author_timestamps` and `_remember_dates` over the caller's `TimestampsMemo`, `MemoLeaves` and `ShallowHold` | `origin_dates_reads.jsonl`, `origin_dates_memo.jsonl` |
+| `origin_dates` | `origin_dates.py`'s git-asking leaves: `_read_author_timestamps`, `_hashed_seconds`, `_HEAD_PROBES`, `_refused_head`, `_unborn_or_broken`, `_unread_entry`, `_extended_author_timestamps`, `_marked_seconds`, over the `OriginGit` runner and the `DateFiles` leaves; `origin_dates::memo`: `_instant`, `commit_author_timestamps` and `_remember_dates` over the caller's `TimestampsMemo`, `MemoLeaves` and `ShallowHold`; `origin_dates::paths`: `_hold_shallow`, `_shallow_held` (`ShallowHold` over `HostFiles`), `commit_author_timestamps_touching_pathspecs`, `commit_author_sha_pairs_touching_pathspecs`, `paths_in_history`, `_touching_log`, `_touching_records`, `_checked_cut` and `_dated_sha` over `OriginRunner`, `origin_reach::Reads` and the `ShallowFiles` reads | `origin_dates_reads.jsonl`, `origin_dates_memo.jsonl`, `origin_dates_paths.jsonl`, `origin_dates_paths_posix.jsonl` |
 | `origin_pathspecs` | Units origin-4 and origin-5 of `origin.py`: `resolve_repo_pathspecs` (its loop over a known root as `anchor_paths`, `Path.expanduser` and the strict and non-strict `Path.resolve` over `PathReads`), `MAX_PATCH_STREAM_COMMITS` (`verify::weak`'s) and `commit_patch_stream` with its pinned argv (`patch_stream_args`), over `OriginRunner` and `origin_reach::repo_toplevel` | `origin_pathspecs_posix.jsonl`, `origin_pathspecs_posix_python.jsonl` |
 | `origin_patch` | `origin_patch.py` whole: `MAX_PATCH_STREAM_BYTES`, `Change`, `too_large` with `_READ` (`read_key`), `local_patch_window` answering `verify::weak::PatchWindow`, `_listed` with `_MEMO` (`memo_key`), `_changes` (`changes`, `changes_args`), `_held` (`held`) and `_clear_memo`, over `OriginRunner`, `origin_reach::repo_toplevel`, `commit_patch_stream` and the key reads (`KeyReads`, `HostKeys`) | `origin_patch.jsonl`, `origin_patch_posix.jsonl` |
 | `origin_git` | The Git process and repository identity probes in `origin.py`. `OriginRunner` implements `origin_dates::OriginGit` and shares the calling thread’s counts with its other Git readers. |
@@ -19088,6 +19088,8 @@ that Unicode too.
 | `golden_origin_reach_walk_posix`: `walks_in_local_repositories` (unix; `origin_reach_walk_not_posix` records the gap off it as class os and pins the Windows flavour's decline) | `origin_reach_walk_posix.jsonl` | i |
 | `golden_origin_dates_reads`: `every_row`; `origin_dates_kills` (7), `origin_dates_robustness` (3) | `origin_dates_reads.jsonl` (the last two none) | i |
 | `golden_origin_dates_memo`: `every_row`; `origin_dates_memo_kills` (7), `origin_dates_memo_robustness` (2) | `origin_dates_memo.jsonl` (the last two none) | i |
+| `golden_origin_dates_paths`: `every_row`; `origin_dates_paths_kills` (15), `origin_dates_paths_robustness` (4) | `origin_dates_paths.jsonl` (the last two none) | i |
+| `golden_origin_dates_paths_posix`: `every_query_in_local_repositories` (unix; `origin_dates_paths_not_posix` records the gap off it as class os and pins the Windows flavour's declines) | `origin_dates_paths_posix.jsonl` | iii (platform) |
 | `golden_origin_pathspecs_posix`: `every_query_in_local_repositories` (unix; `origin_pathspecs_not_posix` records the gap off it as class os); `origin_pathspecs_kills` (18, one of them POSIX only), `origin_pathspecs_robustness` (5) | `origin_pathspecs_posix.jsonl` (the last two none) | iii (platform) |
 | `golden_origin_pathspecs_posix`: `the_paths_whose_answer_follows_the_release` (unix) | `origin_pathspecs_posix_python.jsonl` | ii (Python), iii (platform) |
 | `golden_origin_patch_posix`: `every_query_in_a_full_clone` and `the_memo_key_moves_with_each_path_that_decides_a_listing` (unix; `origin_patch_not_posix` records the gap off it as class os); `golden_origin_patch`, `origin_patch_kills` (15) and `origin_patch_robustness` (5) run everywhere | `origin_patch_posix.jsonl` (the last three read `origin_patch.jsonl` or none) | iii (platform) |
@@ -30369,8 +30371,9 @@ the caller builds over its rule and environment.
 | `_instant` | 31-40 | nothing | unit 2 (datememo), built |
 | `commit_author_timestamps` | 43-186 | the memo, git, the leaves, the clock, the read budget | unit 2 (datememo), built |
 | `_remember_dates` | 189-202 | the memo, the clock | unit 2 (datememo), built |
-| `_hold_shallow`, `_cut_held`, `_shallow_held` | 205-218, 221-233, 236-248 | the shallow file's stamps | origin_dates-1c (the `ShallowHold` trait here) |
-| the pathspec readers | 442 on | the memo, git | later units |
+| `_hold_shallow`, `_cut_held`, `_shallow_held` | 205-218, 221-233, 236-248 | the shallow file's stamps | origin_dates-1c, built (`_cut_held` is `ShallowHold`'s provided method) |
+| `commit_author_timestamps_touching_pathspecs`, `commit_author_sha_pairs_touching_pathspecs`, `paths_in_history` | 442-510, 513-556, 559-585 | git, the root, the cut check's files, the memo | origin_dates-1c, built |
+| `_touching_log`, `_touching_records`, `_checked_cut`, `_dated_sha` | 588-667, 670-696, 699-710, 713-720 | git, the cut check's files, the memo | origin_dates-1c, built |
 
 What unit 1 reproduces:
 
@@ -30487,6 +30490,171 @@ timeouts noted and the memo after it. The scenarios script the leaves
 rather than laying out repositories: the leaves are pinned against real
 repositories by their own units, and a scripted step names the git
 release nowhere.
+
+### Unit origin_dates-1c: the shallow hold and the pathspec readers (`src/origin_dates/paths.rs`)
+
+Built. Lines confirmed at v9: `_hold_shallow` 205-218, `_cut_held`
+221-233, `_shallow_held` 236-248,
+`commit_author_timestamps_touching_pathspecs` 442-510,
+`commit_author_sha_pairs_touching_pathspecs` 513-556, `paths_in_history`
+559-585, `_touching_log` 588-667, `_touching_records` 670-696,
+`_checked_cut` 699-710 and `_dated_sha` 713-720. The whole unit is 413
+lines of Rust source, so it was not cut further.
+
+Effects are arguments. Git runs through the caller's `OriginRunner`
+(`origin._git`, its tallies and its log lines), as
+`origin_pathspecs::commit_patch_stream` runs it: the root found by
+`origin_reach::repo_toplevel` where none is given, encoded as the flavour
+encodes a path (`fsencode_as`), what the runner and the readers let out
+passed on as `origin_reach::Error`. The pair `_checked_cut` keys on is
+`origin_reach::toplevel_and_head_from_files` over the caller's
+`origin_reach::Reads`. The files the cut check reads are the caller's
+`ShallowFiles` (`shallow_file`, `cuts_in`, `_hold_directory`,
+`directories_held`, `located_key`); `HostFiles` reads them over the
+membership rule, the owner check (`Host`), discovery's variables and a
+`RefFs`, the shape of `origin_reach::RepositoryReads`. The process's
+remembered histories are the caller's `TimestampsMemo`, only read here
+(`checked_cut`); no process instance is made. `HostFiles` is local to this
+module: lane opatch builds a near-identical host in `src/origin_patch.rs`
+at the same time, and unit countgit_live folds the two.
+
+Outputs and their tiers. No value here is stored, signed or hashed (no
+T1). The three readers' answers become the commit-drift counts and the
+claim-drift narrowing that `memory_show`, `memory_search` and
+`memory_verify` report, so they are held to T2, as `origin_pathspecs`'
+answers are; the hold (`hold`, `shallow_held`) reaches the same counts
+through `commit_author_timestamps`' dates, so it is T2 too. The runner's
+failure and timeout tallies are T3. No reference defect on a T3 output
+was found, so there is no stated difference (R1 below is a T2 finding,
+reproduced); ENG-233's and ENG-220's fixes are the
+reference's own and are reproduced.
+
+What it reproduces:
+
+- The three readers' three-valued contract: None where `cwd` is None, no
+  pathspec is given, no root is found, `log_stdin` cannot carry a
+  pathspec, git did not answer or the lines did not read; an empty list
+  (False for `paths_in_history`) for a clean empty log, records that
+  frame to nothing among them; else the values. A line that is no date,
+  no date and hash, or no full commit hash is noted as a failure and
+  declines the whole read, never drops out of a count.
+- `touching_log`'s argv in the reference's order (`AS_STORED_PATHS`,
+  `log`, `--format=<WALK_MARK><form>`, `--stdin`, `--full-history`,
+  `AS_STORED_DIFF`, `--no-renames`, `-c`, `--name-only`), HEAD and the
+  pathspecs on standard input, `verbatim` and `empty_ok` set, a timeout of
+  5 seconds. Before the log: the shallow file, its cuts, then the hold
+  (which looks the shallow file up again). After it, only where the
+  records framed and a shallow file was named: the cuts read again, the
+  checked cut (`require_complete`, the two counting readers alone, and a
+  cut that is not empty), then the held stamps; each decline is noted as
+  one failure. Where no shallow file is named nothing is checked.
+- `touching_records`: a value is kept only where a name line follows its
+  mark, so a TREESAME merge (whose combined diff names nothing) is not
+  counted again; a name line before any mark, or an empty value with
+  names, is noted and answers None. Lines split on line feeds alone; a
+  blank line names nothing.
+- `paths_in_history` reads its values with `str.splitlines` (a vertical
+  tab, a form feed, U+0085 and U+2028 end a line there), as the reference
+  does.
+- `dated_sha` strips the line (`str.strip`), partitions it at the first
+  space and reads the stamp with `datetime::git_seconds` (saturating past
+  the last second a datetime holds); the pairs sort stably by
+  `memo::instant`.
+- `checked_cut` asks the files' pair first and `located_key` only where
+  the files settle none.
+- `hold_shallow` holds the shallow file, or its nearest existing
+  directory, through `hold_directory`; any fault is the reference's None.
+  `shallow_held` answers false with no read where nothing is held, and
+  compares the stamps only where the cuts still match.
+
+Decisions.
+
+- `HostFiles` implements `memo::ShallowHold`: `hold` is `hold_shallow`,
+  `shallow_held` is `shallow_held`, `cut_held` the trait's provided
+  method. `Place::Root` text is encoded as `Path(key[0])` is
+  (`gitfile_rule::follow::fsencode`, surrogateescape); a root that cannot
+  be encoded (a surrogate outside U+DC80 to U+DCFF, which no key built
+  from a path's bytes holds) holds nothing and is never held. Every error
+  `shallow_held` lets out reads as not held, so the dates it guards are
+  not kept (fail closed), as `memo.rs` decided. The reference raises
+  there instead: a ValueError (a NUL in the shallow file's path) from
+  `_shallow_held`'s `cuts` propagates out of `commit_author_timestamps`.
+  That raise cannot be reached on the post-log read alone: the shallow
+  file's path is the commondir found from the same start as the pre-log
+  `cuts`, a gitfile or `commondir` file that names a NUL is refused as
+  unsettled before any path is made of it, and a NUL in the start itself
+  raises in the pre-log `cuts` first. So no stated difference is needed;
+  `origin_dates_paths_kills::an_error_of_the_cut_check_reads_as_not_held`
+  pins the not-held reading.
+- `hold_directory`'s `HoldFault::NotPorted` (a file system with no change
+  time: `StdFs` on Windows) is the reference's None for a stamp not read:
+  the readers then note a failure and answer None, so the caller keeps its
+  unnarrowed count, a conservative decline, and the tallies count one
+  failure as the reference's would for an unread stamp. Under the Windows
+  flavour discovery is not ported (ENG-124) and answers no repository for
+  every start, which would read as "no shallow file" and pass a log
+  unchecked. So `HostFiles::shallow_file` declines with
+  `Failure::NotPorted` under that flavour, and every reader passes it out
+  as `origin_reach::Error::NotPorted` before git runs; the hold is then a
+  stamp not read (None) and `shallow_held` reads as not held. `cuts_in`'s
+  own Windows decline passes out the same way, and its ValueError (a NUL
+  in the path) as `Error::Files(Failure::Value)`, before the log or after
+  it as the reference raises it. These declines are the crate's stated
+  Windows gap (ENG-124); `origin_dates_paths_not_posix` records the
+  fixtures' gap as class os and drives the three readers end to end over
+  a Windows-flavour repository with a shallow file, and
+  `origin_dates_paths_kills::the_windows_flavour_declines_every_reader`
+  does the same on every host beside the POSIX flavour's answers.
+- A root the flavour cannot encode answers
+  `origin_git::Error::UnicodeEncode` before any read, as
+  `commit_patch_stream` answers it; no root git prints or a caller's
+  `Path` gives holds one.
+- No regular expression is involved.
+
+Pinned by `origin_dates_paths.jsonl` (class i, not gated: its bytes do
+not follow the host, since the null device the log's diff options name is
+spelled `-O<devnull>` in a call, as `origin_reach.jsonl` spells it, and
+the Rust test maps `-O` and the cfg-set `DEVNULL` to that word): 135 rows
+over the three readers, the hold, `_shallow_held`, `_checked_cut`,
+`_touching_records` and `_dated_sha`. Git is the real `origin._git` whose
+`subprocess.run` answers the row's script, so each row records the argv
+after the pins, the standard input, the timeout and the folder of every
+process, and the runner's five tallies; the files are the reference's
+`origin_history.shallow_file`, `cuts_in` and `located_key`,
+`origin._hold_directory`, `origin.directories_held` and
+`origin.toplevel_and_head_from_files`, scripted, each call recorded in one
+list with the processes; the memo is the row's. A cut written between the
+two reads is a scripted `cuts_in` answering differently on its second
+read. Every name is one relative part, so no row follows the host's
+spelling of a path. `origin_dates_paths_posix.jsonl` (POSIX_ONLY and
+platform-gated, as `origin_pathspecs_posix`) asks the host's git in
+repositories the generator makes with HOME and git's global and system
+config isolated: linear history with a phantom spec, a deleted file and
+quoted names, a TREESAME merge and a merge that edits, a shallow clone
+made over `file://` (`GIT_ALLOW_PROTOCOL=file` for that clone and its
+fetches alone) read with and without a checked whole history, then
+deepened and unshallowed, each query with the runner's tallies.
+`origin_dates_paths_kills` and `origin_dates_paths_robustness` hold the
+rest.
+
+### Reference findings (reproduced)
+
+1. **R1** (T2). `paths_in_history` reads a path touched only behind a
+   shallow cut as a phantom (False). Repro: in a repository `r`, commit
+   t1 adds `old.txt` and `a.txt`, t2 removes `old.txt`, t3 and t4 edit
+   `a.txt`; `git clone --depth 1 file://.../r c`.
+   `paths_in_history(c, ["old.txt"])` answers False in the reference and
+   in this build, and True in `r`. The docstring says a shallow boundary
+   lists every path in its tree so a real anchor is not taken for a
+   phantom, which holds only for paths in the boundary's tree. verify's
+   quiescent branch then answers "not applicable" where `r` gives clean
+   with 0; it never hides drift, and the whole-history count is SHALLOW
+   in such a clone. The answer is T2, so it is reproduced and not changed
+   here.
+
+Left for later units: the live `CountGit`/`DriftGit` implementation
+(countgit_live, which also folds `HostFiles` with the opatch host) and
+`verify_spelling`.
 
 ## Git processes and repository identity in `origin.py`
 
