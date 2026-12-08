@@ -1,0 +1,396 @@
+//! Cases a plausible wrong `recall_brief` fails: the browse fill skipping
+//! ids the probe picked, the provider on the probe's search only, an
+//! empty input answered without a store read, a store error passed
+//! through `delivered`, the lone-surrogate decline before the read,
+//! `paths` and `drift` never read, the mark's single space, the empty
+//! brief, a mode checked only by a search that runs, and the last record
+//! of a repeated id answering.
+
+mod common;
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use bettermemory_core::attestation_paths::Paths;
+use bettermemory_core::datetime::DateTime;
+use bettermemory_core::pyvalue::PyStr;
+use bettermemory_core::recall_brief::{
+    delivered, ranked, ranked_by, render_brief, BriefSelection, DeliveredError, Marks, TrustRead,
+};
+use bettermemory_core::recall_settle::interrupted::Settings;
+use bettermemory_core::records::Memory;
+use bettermemory_core::search::hit::Drift;
+use bettermemory_core::search::outer::{Admission, EffectError, OuterError};
+use bettermemory_core::search::{CorpusStats, SearchError};
+use bettermemory_core::store::provenance::TrustRow;
+use bettermemory_core::unicode::cps;
+use bettermemory_core::verify_anchoring::anchor::AnchorPaths;
+use bettermemory_core::verify_anchoring::detect::DriftError;
+use bettermemory_core::verify_anchoring::passes::ReadAnchor;
+use bettermemory_core::verify_anchoring::report::PathDriftReport;
+use common::written;
+
+fn id(n: u32) -> String {
+    format!("01JA{n:022}")
+}
+
+fn memory(n: u32, body: &str, updated: &str) -> Memory {
+    let text = format!(
+        "{{\"id\":\"{}\",\"created\":\"2026-01-01T00:00:00Z\",\"updated\":\"{updated}\",\
+         \"scopes\":[\"ops\"],\"confidence\":\"high\",\"source\":\"inferred\",\"body\":\"{body}\"}}",
+        id(n)
+    );
+    Memory::from_payload(&written::payload(&text)).expect("a valid record")
+}
+
+fn now() -> DateTime {
+    DateTime::from_isoformat(&cps("2026-03-12T09:30:00+00:00")).expect("now")
+}
+
+fn settings(mode: &str) -> Settings {
+    Settings {
+        search_mode: cps(mode),
+        half_life_days: 30.0,
+        conversational: true,
+        telemetry_enabled: true,
+    }
+}
+
+struct All;
+
+impl Admission for All {
+    fn prime(&mut self, _: &[String]) -> Result<(), EffectError> {
+        Ok(())
+    }
+    fn home(&mut self, _: &str) -> Result<Option<PyStr>, EffectError> {
+        Ok(None)
+    }
+    fn admits_row(&mut self, _: &[PyStr], _: Option<&[u32]>) -> Result<bool, EffectError> {
+        Ok(true)
+    }
+}
+
+struct NoPaths;
+
+impl AnchorPaths for NoPaths {
+    fn expected_home(&self, _: &str, _: &[PyStr]) -> bool {
+        panic!("paths read")
+    }
+    fn relative_under(&self, _: &str, _: Option<&str>) -> Option<String> {
+        panic!("paths read")
+    }
+    fn inside(&self, _: &str, _: &str) -> bool {
+        panic!("paths read")
+    }
+}
+
+struct NoDrift;
+
+impl Drift for NoDrift {
+    fn detect(
+        &mut self,
+        _: &[u32],
+        _: &Paths,
+        _: &Paths,
+        _: Option<&[u32]>,
+        _: Option<&dyn ReadAnchor>,
+    ) -> Result<PathDriftReport, DriftError> {
+        panic!("drift read")
+    }
+}
+
+fn pool() -> Vec<Memory> {
+    vec![
+        memory(
+            0,
+            "deploy pipeline uses blue green rollout",
+            "2026-03-01T00:00:00Z",
+        ),
+        memory(1, "cache warmup after deploy", "2026-03-10T00:00:00Z"),
+        memory(2, "tests run offline with cargo", "2026-03-11T00:00:00Z"),
+        memory(
+            3,
+            "release notes are written by hand",
+            "2026-02-01T00:00:00Z",
+        ),
+    ]
+}
+
+fn run(
+    memories: &[Memory],
+    probe: &str,
+    limit: i64,
+    mode: &str,
+) -> Result<Vec<String>, OuterError> {
+    let got = ranked(
+        memories,
+        &cps(probe),
+        limit,
+        &mut All,
+        None,
+        &settings(mode),
+        &now(),
+        &NoPaths,
+        &mut NoDrift,
+    )?;
+    Ok(got
+        .iter()
+        .map(|m| {
+            m.fields
+                .id
+                .iter()
+                .map(|&c| char::from_u32(c).unwrap())
+                .collect()
+        })
+        .collect())
+}
+
+#[test]
+fn the_browse_fill_skips_the_ids_the_probe_picked() {
+    // "deploy" hits records 0 and 1; the browse (newest first: 2, 1, 0,
+    // 3) fills after them without repeating 1 or 0.
+    let got = run(&pool(), "deploy", 4, "").expect("ranked");
+    assert_eq!(got.len(), 4);
+    assert_eq!(&got[2..], &[id(2), id(3)]);
+    let mut sorted = got.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), 4, "no id twice: {got:?}");
+}
+
+#[test]
+fn a_blank_probe_browses_newest_first_and_cuts_at_the_limit() {
+    assert_eq!(run(&pool(), " \t", 2, "").expect("ranked"), [id(2), id(1)]);
+    assert_eq!(
+        run(&pool(), "", 0, "").expect("ranked"),
+        Vec::<String>::new()
+    );
+    // A negative limit is a Python slice: the fill is not run (0 < -1 is
+    // false) and the cut of nothing is nothing.
+    assert_eq!(
+        run(&pool(), "", -1, "").expect("ranked"),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn the_provider_reaches_the_probe_s_search_only() {
+    let calls: Rc<RefCell<usize>> = Rc::default();
+    let seen = calls.clone();
+    let provider = move |_: &[String]| -> Option<CorpusStats> {
+        *seen.borrow_mut() += 1;
+        None
+    };
+    let probe = cps("deploy");
+    let got = ranked(
+        &pool(),
+        &probe,
+        4,
+        &mut All,
+        Some(&provider),
+        &settings(""),
+        &now(),
+        &NoPaths,
+        &mut NoDrift,
+    )
+    .expect("ranked");
+    assert_eq!(got.len(), 4);
+    assert_eq!(*calls.borrow(), 1, "the browse fill asks no statistics");
+}
+
+#[test]
+fn the_mode_is_checked_only_by_a_search_that_runs() {
+    assert_eq!(
+        run(&pool(), "", 3, "fuzzy").unwrap_err(),
+        OuterError::Search(SearchError::ValueError)
+    );
+    assert_eq!(
+        run(&pool(), "deploy", 3, "Hybrid").unwrap_err(),
+        OuterError::Search(SearchError::ValueError)
+    );
+    // A limit of 0 runs no search, so the mode is never read.
+    assert_eq!(
+        run(&pool(), "", 0, "fuzzy").expect("ranked"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        run(&[], "deploy", 3, "fuzzy").expect("ranked"),
+        Vec::<String>::new()
+    );
+    let mut lone = settings("");
+    lone.search_mode = vec![0xd800];
+    let got = ranked(
+        &pool(),
+        &[],
+        3,
+        &mut All,
+        None,
+        &lone,
+        &now(),
+        &NoPaths,
+        &mut NoDrift,
+    );
+    assert_eq!(
+        got.unwrap_err(),
+        OuterError::Search(SearchError::ValueError)
+    );
+}
+
+#[test]
+fn a_repeated_id_answers_its_last_record() {
+    let memories = vec![
+        memory(5, "first body", "2026-03-02T00:00:00Z"),
+        memory(5, "second body", "2026-03-01T00:00:00Z"),
+    ];
+    let got = ranked(
+        &memories,
+        &[],
+        5,
+        &mut All,
+        None,
+        &settings(""),
+        &now(),
+        &NoPaths,
+        &mut NoDrift,
+    )
+    .expect("ranked");
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].fields.body, cps("second body"));
+}
+
+#[test]
+fn ranked_by_reads_unicode_whitespace() {
+    assert_eq!(ranked_by(&cps("\u{85}\u{a0}\u{3000}")), "recency");
+    assert_eq!(ranked_by(&cps("\u{200b}")), "probe");
+    assert_eq!(ranked_by(&[0xd800]), "probe");
+}
+
+struct Store {
+    asked: Vec<Vec<String>>,
+    answer: Result<Option<Vec<(String, TrustRow)>>, &'static str>,
+}
+
+impl TrustRead for Store {
+    type Error = &'static str;
+    fn trust_rows(
+        &mut self,
+        ids: &[&str],
+    ) -> Result<Option<Vec<(String, TrustRow)>>, &'static str> {
+        self.asked
+            .push(ids.iter().map(|s| (*s).to_owned()).collect());
+        self.answer.clone()
+    }
+}
+
+fn label(id: String, label: &str) -> (String, TrustRow) {
+    (
+        id,
+        TrustRow {
+            label: label.into(),
+            verified_at: None,
+        },
+    )
+}
+
+#[test]
+fn an_empty_input_reads_no_store() {
+    let mut store = Store {
+        asked: Vec::new(),
+        answer: Err("never"),
+    };
+    assert_eq!(delivered(&mut store, &[]), Ok(Some(Vec::new())));
+    assert!(store.asked.is_empty());
+}
+
+#[test]
+fn a_store_error_passes_through_unchanged() {
+    let mut store = Store {
+        asked: Vec::new(),
+        answer: Err("OperationalError"),
+    };
+    assert_eq!(
+        delivered(&mut store, &pool()),
+        Err(DeliveredError::Store("OperationalError"))
+    );
+    assert_eq!(store.asked.len(), 1);
+}
+
+#[test]
+fn only_local_and_imported_labels_are_delivered_and_none_stays_none() {
+    let mut store = Store {
+        asked: Vec::new(),
+        answer: Ok(Some(vec![
+            label(id(0), "imported"),
+            label(id(1), "foreign"),
+            label(id(2), "unverified"),
+            label(id(3), "Local"),
+            // A later row of an id stands, as a dict's assignment does.
+            label(id(1), "local"),
+        ])),
+    };
+    let kept = delivered(&mut store, &pool())
+        .expect("read")
+        .expect("verified");
+    let ids: Vec<PyStr> = kept.iter().map(|m| m.fields.id.clone()).collect();
+    assert_eq!(ids, [cps(&id(0)), cps(&id(1))]);
+    let mut unverified = Store {
+        asked: Vec::new(),
+        answer: Ok(None),
+    };
+    assert_eq!(delivered(&mut unverified, &pool()), Ok(None));
+}
+
+#[test]
+fn a_lone_surrogate_id_is_declined_before_the_read() {
+    let mut odd = pool();
+    odd[2].fields.id = vec![0x30, 0xd800];
+    let mut store = Store {
+        asked: Vec::new(),
+        answer: Ok(Some(Vec::new())),
+    };
+    assert_eq!(delivered(&mut store, &odd), Err(DeliveredError::NotUnicode));
+    assert!(store.asked.is_empty());
+}
+
+#[test]
+fn a_mark_follows_one_space_and_an_empty_mark_adds_nothing() {
+    let records = pool();
+    let mut marks: Marks = HashMap::new();
+    marks.insert(cps(&id(0)), cps("(disputed)"));
+    marks.insert(cps(&id(1)), PyStr::new());
+    let (text, ids) = render_brief(&records[..1], &records[1..2], Some(&marks));
+    let text: String = text.iter().map(|&c| char::from_u32(c).unwrap()).collect();
+    let lines: Vec<&str> = text.split('\n').collect();
+    assert_eq!(
+        lines[2],
+        format!(
+            "{} deploy pipeline uses blue green rollout (disputed)",
+            id(0)
+        )
+    );
+    assert_eq!(lines[4], format!("{} cache warmup after deploy", id(1)));
+    assert_eq!(ids, [cps(&id(0)), cps(&id(1))]);
+}
+
+#[test]
+fn two_empty_lists_render_nothing_not_the_header() {
+    let mut marks: Marks = HashMap::new();
+    marks.insert(cps(&id(0)), cps("(disputed)"));
+    assert_eq!(
+        render_brief(&[], &[], Some(&marks)),
+        (PyStr::new(), Vec::new())
+    );
+    let (text, _) = render_brief(&[], &pool()[..1], None);
+    let text: String = text.iter().map(|&c| char::from_u32(c).unwrap()).collect();
+    assert!(text.starts_with("bettermemory brief: pointers"));
+    assert!(!text.contains("In force:"), "an empty list prints no label");
+    assert!(!text.ends_with('\n'));
+}
+
+#[test]
+fn the_selection_defaults_to_nothing_suppressed_and_no_candidates() {
+    let s = BriefSelection::default();
+    assert!(s.suppressed.is_empty());
+    assert_eq!(s.candidates, 0);
+}

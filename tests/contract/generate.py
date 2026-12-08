@@ -325,6 +325,7 @@ from . import (
     gen_recall_render,
     gen_recall_choose,
     gen_recall_compact,
+    gen_recall_brief_select,
     gen_recall_state,
     gen_ulid,
     gen_durability,
@@ -679,6 +680,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "recall_render_unicode": gen_recall_render.generate_unicode,
     "recall_choose": gen_recall_choose.generate,
     "recall_compact": gen_recall_compact.generate,
+    "recall_brief_select": gen_recall_brief_select.generate,
+    "recall_brief_select_ranked": gen_recall_brief_select.generate_ranked,
     "recall_state": gen_recall_state.generate,
     "recall_state_held": gen_recall_state.generate_held,
     "fold": gen_fold.generate,
@@ -1038,6 +1041,9 @@ UNICODE_GATED = frozenset(
         "search_ranker",
         # The ranker's terms around `search.search` (`gen_search_hit`).
         "search_outer",
+        # The session brief's ranking by the owner's words and its
+        # whitespace past ASCII (`gen_recall_brief_select`).
+        "recall_brief_select_ranked",
         # memory_search's front over search_store's stores, the tokenizer
         # past ASCII among its queries (`gen_handler_search_front`).
         "handler_search_front_platform",
@@ -1630,6 +1636,9 @@ PLATFORM_GATED = frozenset(
         "search_ranker",
         # The ranker's score bits around `search.search` (`gen_search_hit`).
         "search_outer",
+        # The session brief's order by the hybrid scores
+        # (`gen_recall_brief_select`).
+        "recall_brief_select_ranked",
         # The hits' and the search event's score bits of memory_search's
         # front (`gen_handler_search_front`).
         "handler_search_front_platform",

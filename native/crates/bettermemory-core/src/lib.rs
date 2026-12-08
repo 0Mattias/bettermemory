@@ -487,6 +487,10 @@
 //!   delivery (`recall::choose`), and the compact signal's resolution
 //!   against the transcript with its take-back for a subagent
 //!   (`recall::compact`);
+//! - [`recall_brief`]: the session brief's selection pieces (the label
+//!   gate `delivered`, the ranking by the owner's words `ranked` and
+//!   `ranked_by`, why a withheld record was withheld) and its render
+//!   (`render_brief`);
 //! - [`recall_state`]: the recall surface's vocabulary, the per-session
 //!   cooldown and its transitions, `SegmentView`, the cooldown rebuilt
 //!   from the session's rows (`rebuild_session`), and the process-wide
@@ -877,6 +881,7 @@ pub mod pyre;
 pub mod pysyntax;
 pub mod pyvalue;
 pub mod recall;
+pub mod recall_brief;
 pub mod recall_counters;
 pub mod recall_prompt;
 pub mod recall_settle;

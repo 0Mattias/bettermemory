@@ -122,6 +122,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `recall_prompt` | `recall_prompt.py` whole: `_PromptTurn` (`PromptTurn`, `PromptTurnView`), `_prompt_window`, `_settle_before_probe`, `_prompt_probe`, `_record_hold`, `_record_delivery`; the session joins and `recall_admission`'s gate are traits, `Admission.on`, `settle_interrupted` and `_probe_message` closures | `recall_prompt.jsonl` |
 | `control_tokens` | `control_tokens.py`, the whole module: `find_control_tokens`, `control_token_offsets`, `defang_control_tokens`, `folded_quote`, `named_tokens`, `refuse_control_tokens` and its message, the token table, `BARE_NAME_REMEDY`, `_FIELD_WHY` | `control_tokens.jsonl`, `control_tokens_unicode.jsonl` |
 | `recall` | `recall.py`'s first unit: the constants, `WordsSeen` (`remember`, `seen`, `holds`, `clear`), `_fold`, `_bounded`, `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block`; `recall_admission.summarize` and `disputed_marks`; `recall::choose`: `_seen_in_log`, `_seen_in_segment`, `_choose_hits`, `_deliver_recall`, `_unless_standing`, `_contradiction_open`, `HookResult`; `recall::compact`: `confirm_compaction`, `_attribute_compaction`, `SUBAGENT_WAIT_SECONDS` | `recall_render.jsonl`, `recall_render_unicode.jsonl`, `recall_choose.jsonl`, `recall_compact.jsonl` |
+| `recall_brief` | `recall_brief.py`'s first unit: `_BriefSelection`, `_suppressed_reason`, `_ranked_by`, `_delivered`, `_ranked`, `BRIEF_HEADER`, `BRIEF_STANDING_LABEL`, `BRIEF_WORK_LABEL`, `BRIEF_SUMMARY_CHARS`, `_brief_line`, `render_brief` | `recall_brief_select.jsonl`, `recall_brief_select_ranked.jsonl` |
 | `recall_state` | `recall_state.py` whole; unit 1: `STATE_MAX_SESSIONS`, `_STATE_KINDS`, the surfaces, `is_settlement`, the subagent fields, `Subagent` (`from_payload`, `fields`), `agent_of`, `taken_back`, `_Signal`, `_SessionRecall`, `SegmentView` (taken over from `recall_settle`), `_view`, `_closing_view`, `_restart`, `_reopen`, `_hold_signal`, `_withdraw`, `_replay`, `rebuild_session` over the store's session read as a trait; unit 2 (`recall_state::held`): `RecallState` (`_sweep`, `_entry`, `_held`, `segment`, `open_segment`, `pending_compaction`, `resolve_compaction`, `attribute_compaction`, `take_closed`, `note_shown`, `claim_delivery`, `claim_brief`, `forget`, `note_settled`, `note_review_roots`) and `SettleState` and `ClaimState` on the state bound to a store (`Bound`, `take_error`) | `recall_state.jsonl`, `recall_state_held.jsonl` |
 | `gitconfig` | the text of one git config file as `gitconfig.py` reads it: `git_entries` and `_value` (the lexer and parser), `_spelled`, the NUL cut of `_parse_config`, `spaced` and the `KEEPS_SPACES_SINCE` rule, `git_int`, `git_bool` | `gitconfig.jsonl` |
 | `git_read_budget`, `git_calls` | `git_read_budget.py` whole (`ReadBudget`, the scopes as a `Scope` value, `_progress` as `Progresses`, `call_scope`, `call`, `health_call`, `async_call`, `reading`, `expired`, `wait_for`, `unread`, `hit`, `allowance`, `exhausted`, `for_resume`); `_git.py`'s tallies, `run_git`'s counts around one call, `printed_path`, `subcommand`, the `log_nonzero_exit` message | `git_read_budget.jsonl` |
@@ -18260,7 +18261,7 @@ a character like any other.
 | `_SEEN_KINDS`, `_RECALL_HEADER` | 374-381 | nothing | built (`SEEN_KINDS`, `RECALL_HEADER`) |
 | `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block` | 1268-1372 | Unicode data (`isspace`) | built (`render`) |
 | `recall_admission.summarize`, `disputed_marks` | recall_admission.py 126-160 | Unicode data (`isspace`) | built (`render::summarize`, `render::disputed_marks`) |
-| `_select_brief` | 388-526 | the store, `recall_brief`'s selection pieces | not built (waits for recall_brief-1) |
+| `_select_brief` | 388-526 | the store, `recall_brief`'s selection pieces | not built (its pieces are built, recall_brief-1) |
 | `confirm_compaction`, `_attribute_compaction` | 529-710 | the recall state, the store's session read, the transcript (`recall_brief`'s three reads), the caller's capture, the recorder, the clock | built (`compact`) |
 | `session_brief` and the brief's segment and log helpers | 713-1252 | the store, the log, the clock | not built (recall-2) |
 | `clean_prompt` | 1254-1265 | nothing | not built (it is `owner_prompt.probe_text`, a later unit) |
@@ -18393,7 +18394,7 @@ are `tests/common/choose.rs`.
 Reference lines at 14547b00: `confirm_compaction` 529-648,
 `_attribute_compaction` 651-710. `SUBAGENT_WAIT_SECONDS` (60) is
 `recall_brief.py` 360; it is defined here with a comment naming its home
-until the recall_brief unit is built.
+until recall_brief-2 takes it over.
 
 Outputs and their tiers:
 
@@ -18481,10 +18482,157 @@ naive clock;
 and 10,000 shown ids settled by one confirmation, to linear growth. The
 fakes are `tests/common/recall_compact.rs`.
 
-What is left: `_select_brief` (388-526), which waits for recall_brief-1
+What is left: `_select_brief` (388-526), whose pieces recall_brief-1 built
 (`_BriefSelection`, `_delivered`, `_ranked`, `_ranked_by`,
 `_suppressed_reason`, `recall_brief.py` 67-168), and `session_brief` with
 its helpers (recall-2).
+
+## The session brief's pieces (`recall_brief.py`)
+
+`recall_brief.py` (518 lines at 35539fa9f) holds what the SessionStart
+brief is built from: the selection pieces `recall._select_brief` calls,
+the brief's render, the three transcript reads behind the compact
+signal, and the orphan notice. The native module is `recall_brief`.
+
+| function | reference lines | what it needs from the machine | status |
+| --- | --- | --- | --- |
+| `_BriefSelection` | 67-77 | nothing | built (recall_brief-1) |
+| `_suppressed_reason` | 80-89 | the admission's homes read | built (recall_brief-1) |
+| `_ranked_by` | 92-93 | nothing | built (recall_brief-1) |
+| `_delivered` | 96-110 | the store's trust read | built (recall_brief-1) |
+| `_ranked` | 113-167 | the ranker, the admission, the pool's statistics, the clock | built (recall_brief-1) |
+| `BRIEF_HEADER`, `BRIEF_STANDING_LABEL`, `BRIEF_WORK_LABEL`, `BRIEF_SUMMARY_CHARS` | 171-178 | nothing | built (recall_brief-1) |
+| `_brief_line`, `render_brief` | 181-209 | nothing | built (recall_brief-1) |
+| `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near` | 64, 212-227 | the transcript file | recall_brief-2 |
+| `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on` | 230-306 | the transcript file, read backwards | recall_brief-2 |
+| `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript` | 312-357 | the file system; one pattern through `pyre` | recall_brief-2 |
+| `SUBAGENT_WAIT_SECONDS`, `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`, `_agent_type`, `_subagent_marker_near` | 360-455 | the subagents' transcripts | recall_brief-2 |
+| `_NOTICE_PATH_CHARS`, `_home_as_tilde`, `_notice_path`, `_down_command`, `orphan_notice` | 460-518 | the store's orphans, the home folder | recall_brief-3 (or with 2 if it fits 600 lines) |
+
+The cut, leaves first: recall_brief-1 (built, below) has no reads of its
+own past the traits it is handed. recall_brief-2 implements
+`recall::compact::TranscriptLeaves` over `transcript::compact_marker`,
+`transcript::reverse::ReverseLines` and fsdata, and takes
+`SUBAGENT_WAIT_SECONDS` over from `recall::compact`. recall_brief-3 is
+the orphan notice. `recall._select_brief` (`recall.py` 388-526) is
+recall-1's and calls this unit.
+
+### Unit recall_brief-1, as built (`recall_brief::select`, `recall_brief::render`)
+
+Reference lines at 35539fa9f: `_BriefSelection` 67-77,
+`_suppressed_reason` 80-89, `_ranked_by` 92-93, `_delivered` 96-110,
+`_ranked` 113-167, the constants 171-178, `_brief_line` 181-184,
+`render_brief` 187-209.
+
+Outputs and their tiers:
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| `render_brief`'s text | the SessionStart hook's `additionalContext` | T2 |
+| `render_brief`'s ids | the brief row's shown ids, a signed log payload | T1 |
+| `BriefSelection::ranked_by` | the brief row's `ranked_by` | T1 |
+| `suppressed_reason`, the `suppressed` entries and `candidates` | the `recall_suppressed` row | T1 |
+| `delivered`'s and `ranked`'s lists | decide the ids written and shown | T1 |
+
+Every output is reproduced exactly; the unit states no difference.
+
+- `ranked_by` is `str.strip` through `unicode::py_strip` (whitespace as
+  `str.isspace` reads it under Unicode 15.1).
+- `suppressed_reason` takes the trait `BriefAdmission` (`home`, answering
+  the homes row or the read's error unchanged, and `relation`),
+  implemented for `AdmissionHandle`. No home answers
+  `commit_legs::NO_HOME`, an unresolved home
+  `membership_records::records::UNRESOLVED` without asking the relation,
+  else `Relation::name()`.
+- `delivered` takes the trait `TrustRead` (the shape of
+  `store::provenance::Provenance::trust_rows`, implemented for it),
+  keeps the records whose label is in `recall::choose::DELIVERED_PROVENANCE`,
+  in order, a later row of an id standing as a dict's assignment does,
+  and answers None where the read does (a reader that does not verify).
+  An empty input answers an empty list without a read; a read's error is
+  `DeliveredError::Store`, unchanged. A record id that is not a sequence
+  of Unicode scalars (a lone surrogate) cannot be asked of the store's
+  read, which takes Rust strings: the port declines it with
+  `DeliveredError::NotUnicode` before the read, as `recall::choose` does.
+  A record the models validate always has a ULID id, so the decline is a
+  bound of the store layer, not a different answer.
+- `ranked` calls `search::outer::search` as the reference calls
+  `search.search`: with the probe and `max_results = limit` when the
+  probe is not blank, then with "" and `allow_empty_query` and
+  `max_results = len(rows)` when fewer than `limit` were picked,
+  appending each id not yet picked; the answer is `picked[:limit]` with
+  Python's slice (a negative limit counts from the end) mapped through
+  the input's records by id (a repeated id answers its last record, as
+  the reference's dict does). The picked ids are also held in a set, so
+  the fill is linear where the reference's list test is quadratic; the
+  order is the same. The mode is `settings.probe_mode()` parsed by
+  `search::Mode::parse` when a search runs, as `search.search` checks it
+  per call: a text that is no mode, or holds a lone surrogate, is
+  `SearchError::ValueError`, and a call that runs no search (no records,
+  or a blank probe with a limit of 0 or less) reads no mode. Only the
+  probe's search gets the pool's provider. `Effects` is built as
+  `handlers::search_request::front` builds it, with `anchoring` None,
+  `hydrate` None, `path_drift` false and one `SnippetMemo` a call; the
+  `paths` and `drift` arguments are never read (a kills test passes
+  ones that panic). The three configuration fields come in as
+  `recall_settle::interrupted::Settings` (its `telemetry_enabled` is not
+  read).
+- `render_brief` answers `("", [])` for two empty lists, else the header
+  and each non-empty list under its label, one `<id> <summary>` line a
+  record (`recall::render::summarize` at 80), a non-empty mark after one
+  space, joined by "\n"; the ids standing first. Marks are a
+  `HashMap<PyStr, PyStr>` (`Marks`); None is no marks.
+- The ranker's own refusal of a pool mixing naive and aware stamps once
+  it scores (`SearchError::InvalidInput` where the reference raises
+  TypeError, the search unit's stated bound) passes through unchanged;
+  the browse of such a pool raises TypeError as the reference does, and
+  a row pins it.
+
+Regular expressions: none (the module's `_AGENT_ID` is recall_brief-2's,
+through `pyre`).
+
+Tests: `recall_brief_select.jsonl` (not gated, 28 KB, 77 cases):
+`_ranked_by` over empty, ASCII and stable whitespace probes, lone
+surrogates and code points past ASCII whose `str.isspace` Unicode 14.0,
+15.0, 15.1 and 16.0 read alike (U+180E, U+200B, U+1680, U+2000, U+200A,
+U+202F, U+205F, U+FEFF); `_suppressed_reason` over a scripted admission (no home,
+unresolved, each relation, the homes read raising); `_delivered` over a
+scripted store (None, missing rows, each label, a repeated id, the empty
+input never asking, the read raising); `_ranked` with a blank probe only
+(fewer and more records than the limit, ties on `updated`, limits 0 and
+negative, each mode, an unknown and a surrogate mode with and without a
+search to run, a whitespace probe with an unknown mode and nothing to
+fill, a repeated id, a repeated id inside a browse of `limit` records,
+an admission refusing, a naive stamp beside an aware one), with the
+scripted admission's and provider's calls; `render_brief` over list and
+mark combinations (summaries at 79, 80 and 81 code points, lone
+surrogates in bodies and marks, empty marks, marks for ids not shown,
+one list empty, a record in both lists, a body and a mark over U+180E,
+U+200B, U+1680 and U+205F). These rows answer alike under Python 3.11,
+3.12, 3.13 and 3.14 (each interpreter's rows compared byte for byte).
+`recall_brief_select_ranked.jsonl` (Unicode and platform gated, 15 KB,
+27 cases) holds every `_ranked` row with a probe that is not blank (the
+probe filling fewer and more than the limit, its hits repeating in the
+browse, the statistics answered and not, each mode, the half-life at 1.0
+and 30.0 over two bodies it orders, the conversational lane on and off
+over a probe whose temporal reading reranks, stopword, punctuation and
+surrogate probes, limits 0, -1 and -20); its probes hold U+00E9, U+180E
+and a lone U+D800 past ASCII. Its order follows the hybrid scores, so it
+is compared through a `Ledger`. Both files' headers hold the same record
+table, whose bodies hold U+0085, U+00A0, U+1680, U+180E, U+200B, U+2028,
+U+2029, U+205F, U+3000 and lone U+D800 and U+DFFF.
+`golden_recall_brief_select` reads both; `recall_brief_select_kills`
+holds the fill skipping picked ids, the provider on the probe's search
+only, an empty input without a store read, a store error passed through,
+the surrogate decline before the read, `paths` and `drift` never read,
+the mark's single space, the empty brief, the mode read only by a search
+that runs and a repeated id's last record; `recall_brief_select_robustness`
+holds 5,000 records ranked and filled (near-linear growth from 500),
+megabyte bodies browsed and rendered (linear growth), limits at the ends
+of `i64` and 100,000 records through the label gate.
+
+What is left: recall_brief-2 and recall_brief-3 (the map above), and
+`recall._select_brief`, recall-1's remainder.
 
 ## The recall surface's per-session state (`recall_state.py`)
 

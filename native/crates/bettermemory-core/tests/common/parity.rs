@@ -406,6 +406,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // memory_search's front over search_store's stores: score bits and
         // the tokenizer past ASCII (`gen_handler_search_front`).
         "handler_search_front_platform.jsonl" => &[Unicode, Platform],
+        // The session brief's order by the hybrid scores and its whitespace
+        // past ASCII (`gen_recall_brief_select`).
+        "recall_brief_select_ranked.jsonl" => &[Unicode, Platform],
         // memory_search whole over the same store and queries: each leg's
         // order follows FTS5's `bm25()` and the tokenizer past ASCII
         // (`gen_handler_search`).
