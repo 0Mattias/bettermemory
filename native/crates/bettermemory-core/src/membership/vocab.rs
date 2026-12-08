@@ -54,6 +54,13 @@ pub const REPLACED: &str = "replaced";
 pub const OTHER_MACHINE: &str = "other_machine";
 pub const LIVE_STATES: [&str; 2] = [LIVE, LIVE_LEGACY];
 
+/// `CONTENT_MATCH` (`membership_records.py` 126): the content witness's
+/// threshold on relative paths and sizes.
+pub const CONTENT_MATCH: f64 = 0.9;
+/// `CONTENT_MAX` (`membership_records.py` 133): a content question names
+/// at most this many candidates; with more, none is offered.
+pub const CONTENT_MAX: usize = 3;
+
 /// `WITNESS_BOUND` (`membership_records.py` 110): at most this many
 /// witness commits a project. Lane mrecid ports it with the rest of its
 /// lines; the fold keeps one definition.

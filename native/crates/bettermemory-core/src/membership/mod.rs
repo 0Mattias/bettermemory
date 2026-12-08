@@ -23,6 +23,7 @@ pub mod reads;
 pub mod rung;
 pub mod shared_ask;
 pub mod shared_heal;
+pub mod sight;
 pub mod touch;
 pub mod views;
 pub mod vocab;

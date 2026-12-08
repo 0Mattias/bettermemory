@@ -106,7 +106,7 @@ pub fn enclosing_files(loc: &Location) -> Vec<&ProjectFileRef> {
 }
 
 /// `dataclasses.asdict(key)`.
-fn key_dict(k: &ObjectKey) -> PyValue {
+pub(crate) fn key_dict(k: &ObjectKey) -> PyValue {
     let birth = k.birth.clone().map_or(PyValue::None, PyValue::Str);
     PyValue::Dict(vec![
         (PyValue::str("device"), PyValue::Str(k.device.clone())),

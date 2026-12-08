@@ -378,7 +378,9 @@
 //!   `membership::rung` (`_token_now`, `_token_read`, `_by_object`,
 //!   `_rung_two` of `membership_resolve.py`), the ladder's plan and leaves
 //!   in `membership::ladder` (`_liveness_plan`, `prefetch_liveness`,
-//!   `_enclosing`, `_filed_tenant`, `_folder_became_repository`), and
+//!   `_enclosing`, `_filed_tenant`, `_folder_became_repository`), first
+//!   sight and the silent join in `membership::sight` (`_first_sight`,
+//!   `_join`, with the unbuilt rungs as the trait `SightRungs`), and
 //!   unit membership-4 in `membership::why` (a record's home and the
 //!   membership log rows that decided it: `why`, `_decides`);
 //! - [`declare`]: `declare.py`'s `declaring_model`, the model a
