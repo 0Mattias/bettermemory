@@ -57,8 +57,8 @@
 {"answer":"?Ascii","bytes":false,"flags":32,"part":"lower.case","pattern":"(?a:b)c","tree":[["group",null,256,0,[["lit",98]]],["lit",99]]}
 {"answer":"=REPEAT_ONE #2","bytes":true,"flags":0,"part":"lower.case","pattern":"a*","tree":[["max",0,null,[["lit",97]]]]}
 {"answer":"?BytesBoundary","bytes":true,"flags":0,"part":"lower.case","pattern":"~b","tree":[["at","AT_BOUNDARY"]]}
-{"answer":"?BytesCategory","bytes":true,"flags":0,"part":"lower.case","pattern":"~d","tree":[["in",[["cat","CATEGORY_DIGIT"]]]]}
-{"answer":"?BytesCategory","bytes":true,"flags":0,"part":"lower.case","pattern":"[~s]","tree":[["in",[["cat","CATEGORY_SPACE"]]]]}
+{"answer":"= #2","bytes":true,"flags":0,"part":"lower.case","pattern":"~d","tree":[["in",[["cat","CATEGORY_DIGIT"]]]]}
+{"answer":"= #2","bytes":true,"flags":0,"part":"lower.case","pattern":"[~s]","tree":[["in",[["cat","CATEGORY_SPACE"]]]]}
 {"answer":"?Locale","bytes":true,"flags":4,"part":"lower.case","pattern":"(?L)a","tree":[["lit",97]]}
 {"answer":"?Ascii","bytes":true,"flags":256,"part":"lower.case","pattern":"a","tree":[["lit",97]]}
 {"answer":"=MAX_UNTIL #3","bytes":false,"flags":32,"part":"lower.case","tree":[["max",0,null,[["group",0,0,0,[["lit",97]]]]]]}

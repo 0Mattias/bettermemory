@@ -113,15 +113,16 @@ def _answer(members: list[Any], flags: int) -> str:
 
 def _refusal(members: list[Any], flags: int) -> str | None:
     """The feature the engine refuses a class for (`compile_class`), in its
-    order: LOCALE; IGNORECASE without UNICODE; a category without UNICODE;
-    a member past the BMP under IGNORECASE."""
+    order: LOCALE; IGNORECASE without UNICODE; a category under ASCII (on
+    a bytes pattern a category is sre's ASCII class); a member past the BMP
+    under IGNORECASE."""
     if flags & _L:
         return "Locale"
     if flags & _I and not flags & _U:
         return "Ascii" if flags & _A else "BytesIgnorecase"
     for op, av in members:
-        if op is C.CATEGORY and not flags & _U:
-            return "Ascii" if flags & _A else "BytesCategory"
+        if op is C.CATEGORY and not flags & _U and flags & _A:
+            return "Ascii"
         top = av if op is C.LITERAL else av[1] if op is C.RANGE else 0
         if flags & _I and top > 0xFFFF:
             return "ClassPastBmpIgnorecase"

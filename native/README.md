@@ -51,7 +51,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `origin_reach` | Units origin-3a and origin-3b of `origin.py`: `repo_toplevel`, `repo_toplevel_and_head`, `toplevel_and_head_from_files`, `head_sha`, `commit_reachable` and `_walk_reachable`, over `OriginRunner` and the `Reads` trait (`RepositoryReads` over the ported readers); `origin_reach::walk`: the walk memo (`_WALK_MEMO`, `_WALK_TIMED_OUT`, `_clear_walk_memo`, `_timed_out_walk`, `_keep_timed_out_walk`), `commits_since_anchor` and `_held_anchor` (`WalkReads` adds the walk's signature reads) | `origin_reach.jsonl`, `origin_reach_posix.jsonl`, `origin_reach_walk.jsonl`, `origin_reach_walk_posix.jsonl` |
 | `unicode` | NFC/NFD/NFKC/NFKD, `str.lower`/`upper`/`casefold` (final sigma included), `unicodedata.category`/`combining`, `str.isalpha` and kin, `re`'s `\w` and `\d`; XID_Start, XID_Continue and `str.isidentifier` (`unicode::xid`); the names `\N{...}` reads, `getcode` of `unicodedata._ucnhash_CAPI` without named sequences (`unicode::names::lookup`, `stored`; unit claims-6) | `unicode.jsonl`, `unicode_sequences.jsonl`, `unicode_xid.jsonl`, `unicode_names.jsonl` |
 | `use_tokens` | the per-turn use-token bookkeeping of `handlers/_shared.py`: `_drain_expired_use_tokens`, `_emit_expired_use_tokens`, `_advance_turn`, `_event_ts_epoch`, `_scan_settled_use_events`, `_already_recorded_pending_ids` and its alias `_hook_attributed_pending_ids`, `_attach_use_tokens`; the recorder and its log are a trait (`UseLog`) | `use_tokens.jsonl`, `use_tokens_python.jsonl` |
-| `pyre` | the regular expression engine, whose reference is CPython 3.13.13's `re`. Unit 1: `_sre.unicode_tolower`, `sre_upper_unicode` and `_sre.unicode_iscased` (`fold::sre_lower`, `sre_upper`, `sre_iscased`), `re._casefix._EXTRA_CASES` (`extra_cases`), the literal under IGNORECASE as `_compiler._compile` emits it, LOCALE and the ASCII fold refused (`Lit`). Unit pyre-2, `re` as it reads a pattern: `re._parser`'s tree (`SubPattern` and its items) and `str(tree)`, the comparison of two items as Python compares them, `State` (`groups`, `opengroup`, `closegroup`, `checkgroup`, `checklookbehindgroup`), the names of `re`'s errors and of what the engine refuses, the `Tokenizer` (`match`, `get`, `getwhile`, `getuntil`, `tell`, `seek`, `error`), `_escape`, `_class_escape`, `_uniq`, the sets and flat sequences `_parse` reads (`parse_flat`), `re.escape`. Unit pyre-3a: the repeats of `_parse` with their errors (`parse::repeat`) and `SubPattern.getwidth` (`SubPattern::getwidth`). Unit pyre-3b: `re._parser.parse` (`parse::parse`) with `_parse_sub` and its rewrites, the groups, lookarounds and inline flags of `_parse`, the unpacking of plain groups, `Tokenizer.checkgroupname`, `_parse_flags` and `fix_flags`; `parse_flat` reads through it. Unit pyre-3c: the matcher's subset over the finished tree (`parse::refusal`, wired at the end of `parse`), with its nesting bound `MATCH_DEPTH`. Unit pyre-4a: `re._compiler._optimize_charset` with `_mk_bitmap` and `_bytes_to_codes` (`charset::optimize_charset`), the opcode the `IN` branch of `_compile` chooses, with the engine's refusals (`compile_class`), and `_sre`'s test of one code point against a class (`Charset::contains`). Unit pyre-4b: a parsed tree lowered to the engine's arena of nodes threaded by `next` (`lower::lower`), `_compiler._simple` (`simple`) and `_combine_flags` (`combine_flags`), the classing of each repeat as REPEAT_ONE, MIN_REPEAT_ONE or REPEAT with MAX_UNTIL or MIN_UNTIL, the lookbehind errors of `_compile`, the arena cap. Unit pyre-5a: a lowered program run as `_sre` answers `Pattern.match`, `fullmatch` and `search` with `pos` and `endpos` (`exec::exec`), with the step count, a budget and fallible growth. Unit pyre-5b: `_sre`'s ASSERT and ASSERT_NOT (`Op::Look`, `Op::LookEnd`) run in `exec` as sub-attempts on the same stack; `supports` refuses nothing. Unit pyre-6a: `re.compile` of a `str` or bytes pattern (`regex::Regex::new`, `new_bytes`), `Pattern.pattern`, `flags`, `groups`, `groupindex`, `Pattern.match`, `fullmatch`, `search`, `finditer` and `findall` with `pos` and `endpos` and `_sre`'s `must_advance` (`advance`), `re.Match` (`Match`). Unit pyre-6b: `Pattern.sub`, `subn` and `split` with a count, a literal or a function replacement, a literal holding a backslash refused as a template (`replace::ReplaceError::Template`). Unit pyre-7 (tests only): every pattern of the reference the engine runs, built from its own text and flags, against `re` over texts that tell its mutants apart, the four data-built families, the tripwire on the reference's sites. Unit pyre-9: the call-owned memo (`memo::Memo`, `Setting`, `Way`, `Stats`, `last_call`, `premises`; `exec::exec_with`), failure bits per node and position, runs and failed ends per repeat, the steps of a whole call | `pyre.jsonl`, `pyre_unicode.jsonl`, `pyre_python.jsonl`, `pyre_lower.jsonl`, `pyre_exec.jsonl`, `pyre_api.jsonl`, `pyre_inventory.jsonl`, `pyre_memo.jsonl` |
+| `pyre` | the regular expression engine, whose reference is CPython 3.13.13's `re`. Unit 1: `_sre.unicode_tolower`, `sre_upper_unicode` and `_sre.unicode_iscased` (`fold::sre_lower`, `sre_upper`, `sre_iscased`), `re._casefix._EXTRA_CASES` (`extra_cases`), the literal under IGNORECASE as `_compiler._compile` emits it, LOCALE and the ASCII fold refused (`Lit`). Unit pyre-2, `re` as it reads a pattern: `re._parser`'s tree (`SubPattern` and its items) and `str(tree)`, the comparison of two items as Python compares them, `State` (`groups`, `opengroup`, `closegroup`, `checkgroup`, `checklookbehindgroup`), the names of `re`'s errors and of what the engine refuses, the `Tokenizer` (`match`, `get`, `getwhile`, `getuntil`, `tell`, `seek`, `error`), `_escape`, `_class_escape`, `_uniq`, the sets and flat sequences `_parse` reads (`parse_flat`), `re.escape`. Unit pyre-3a: the repeats of `_parse` with their errors (`parse::repeat`) and `SubPattern.getwidth` (`SubPattern::getwidth`). Unit pyre-3b: `re._parser.parse` (`parse::parse`) with `_parse_sub` and its rewrites, the groups, lookarounds and inline flags of `_parse`, the unpacking of plain groups, `Tokenizer.checkgroupname`, `_parse_flags` and `fix_flags`; `parse_flat` reads through it. Unit pyre-3c: the matcher's subset over the finished tree (`parse::refusal`, wired at the end of `parse`), with its nesting bound `MATCH_DEPTH`. Unit pyre-4a: `re._compiler._optimize_charset` with `_mk_bitmap` and `_bytes_to_codes` (`charset::optimize_charset`), the opcode the `IN` branch of `_compile` chooses, with the engine's refusals (`compile_class`), and `_sre`'s test of one code point against a class (`Charset::contains`). Unit pyre-4b: a parsed tree lowered to the engine's arena of nodes threaded by `next` (`lower::lower`), `_compiler._simple` (`simple`) and `_combine_flags` (`combine_flags`), the classing of each repeat as REPEAT_ONE, MIN_REPEAT_ONE or REPEAT with MAX_UNTIL or MIN_UNTIL, the lookbehind errors of `_compile`, the arena cap. Unit pyre-5a: a lowered program run as `_sre` answers `Pattern.match`, `fullmatch` and `search` with `pos` and `endpos` (`exec::exec`), with the step count, a budget and fallible growth. Unit pyre-5b: `_sre`'s ASSERT and ASSERT_NOT (`Op::Look`, `Op::LookEnd`) run in `exec` as sub-attempts on the same stack; `supports` refuses nothing. Unit pyre-6a: `re.compile` of a `str` or bytes pattern (`regex::Regex::new`, `new_bytes`), `Pattern.pattern`, `flags`, `groups`, `groupindex`, `Pattern.match`, `fullmatch`, `search`, `finditer` and `findall` with `pos` and `endpos` and `_sre`'s `must_advance` (`advance`), `re.Match` (`Match`). Unit pyre-6b: `Pattern.sub`, `subn` and `split` with a count, a literal or a function replacement, a literal holding a backslash refused as a template (`replace::ReplaceError::Template`). Unit pyre-7 (tests only): every pattern of the reference the engine runs, built from its own text and flags, against `re` over texts that tell its mutants apart, the four data-built families, the tripwire on the reference's sites. Unit pyre-9: the call-owned memo (`memo::Memo`, `Setting`, `Way`, `Stats`, `last_call`, `premises`; `exec::exec_with`), failure bits per node and position, runs and failed ends per repeat, the steps of a whole call | `pyre.jsonl`, `pyre_unicode.jsonl`, `pyre_python.jsonl`, `pyre_lower.jsonl`, `pyre_exec.jsonl`, `pyre_api.jsonl`, `pyre_inventory.jsonl`, `pyre_memo.jsonl`, `pyre_bytes.jsonl` (unit h11head: the categories of a bytes pattern) |
 | `models_text` | unit 2 of `models.py`, the text helpers: `make_slug` (`_LEADING_DATE_RE`, `_SLUG_RE`), `build_filename`, `_word_ending_at`, `looks_truncated` (`_BODY_TERMINALS`), `first_summary_line` (`_SENTENCE_END_RE`, `_ABBREVIATIONS`), `snippet_for`, `snippet_window`, `_truncate_at_word` (the last two moved here from `search_dedup`) | `models_text.jsonl`, `models_text_unicode.jsonl`, `models_text_platform.jsonl` |
 | `records::summaries` | unit 3 of `models.py`, the result models: `MemoryHit` (`MemoryHit::new` with the model's defaults), `MemorySummary` and `TombstonedSummary` (`of` a record, as `store_records.list_summaries` and `list_tombstones` build them), and the two listings' scope filters (`summaries`, `tombstone_summaries`) | `models_hits.jsonl` |
 | `standing` | unit 1 of `standing.py`, the store-free half: `TAU_STANDING`, `SOURCE_*`, `SOURCES`, `BATCH`, `_CALL`, `_ANSWER_FORMAT` (and `review`'s `RELATED_CAP`, `RELATED_TEXT_CHARS`, `STANDING_STATEMENT`, re-exported), `asking`, `is_standing`, `check_probability`, `answered_by`, `answer_of`, `record_text`, `backlog_line`, `held_lines`, `held_line`, `question`, `batch_hint`; unit 2, the store reads: the body sha memo (`SHA_BOUND`, `clear_shas`), `current`, `answers`, `Backlog`, `backlog`, `guarded_ids`, `makes_standing`, `held_ids`, `standing_ids`, `refusal_rows`, `held_by_removal` over `StandingStore` and `Admission` | `standing.jsonl`, `standing_reads.jsonl` |
@@ -105,6 +105,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `toml` | `tomllib.loads` (CPython 3.13): the same documents accepted, the same values (ints of any size, floats to the bit, the four date and time types, insertion-ordered tables), the same refusals with the same message, line and column | `toml.jsonl` |
 | `tool_handlers` | `_handlers.py`, unit handlers-2a: `RefusedError`, `_in_the_way`, `RetryableRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`, `_refusals_as_tool_errors`, `_read_only`, and `ToolHandlers`' `__init__`, `for_request`, `with_store` and `_run`; unit handlers-2b: the nine served methods `memory_search` through `memory_admin` over `ToolBodies`, their argument structs, and the nine `DESC_*` (`tool_handlers::forwarders`, `tool_handlers::descriptions`) | `tool_handlers.jsonl`, `tool_forwarders.jsonl` (and `tool_surface.json`, read) |
 | `bettermemory-serve` (`http`) | `daemon.py`'s app on the wire (unit httpserve): `LocalHostMiddleware`, `BearerAuthMiddleware` and `BodyLimitMiddleware` as `_wire_app` orders them, the body's replay, `/health` and `admin_shutdown` over `daemon_guards`, uvicorn's h11 refusals (`h11_framing`, `h11_refusal`) over the head as h11 received it (`RawHead`), `app`, `serve`, `target_of`, `ROUTES` | `daemon_framing.jsonl`, `daemon_guards.jsonl` and `daemon_http.jsonl` (read) |
+| `bettermemory-serve` (`h11`) | the request head as h11 0.16.0 reads it under uvicorn 0.54.0 (unit h11head): `ReceiveBuffer` (`maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`), `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client`, `Request`'s validation (through `http::h11_headers`), `get_comma_header`, `has_expect_100_continue`, `_keep_alive`, `_body_framing` for a request, `Connection.receive_data` and `next_event` from IDLE with the 16 KiB limit, uvicorn's `_get_upgrade`; `Reader`, `Head`, `Head::request` | `h11_head.jsonl` |
 | `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards) | `daemon_guards.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
 | `event_redact` | `events.py`'s second unit: `_SECRET_PATTERNS`, `_strip_known_secrets` and `redact_query` (`credentials.secret_spans` passed in), `NAMED_EVENT_FIELDS`, `named_event_fields`, `_named_inside`, `_named_entries`, `_redact_event_fields`; with `store_rows.event_import_payload`, `IMPORTED_FROM_V8` and `_ROW_COLUMNS` (`store::rows`) and `time_utils.isoformat_utc_optional` and `ensure_utc` (`time_utils`) | `event_redact.jsonl` |
@@ -16805,6 +16806,210 @@ reader (d_serve), the hook routes' bodies (d_hookroutes), `/mcp`
 
 None.
 
+## The request head as h11 reads it (`h11`, `bettermemory-serve`)
+
+uvicorn 0.54.0 serves the daemon through `H11Protocol` (`h11_impl.py`),
+which feeds each received chunk to `h11.Connection(h11.SERVER,
+max_incomplete_event_size=16384)` (h11 0.16.0, both pinned by uv.lock)
+and drains `next_event` until `NEED_DATA`. The module `h11` of the crate
+`crates/bettermemory-serve` reads one request head as that loop does,
+with no I/O: unit h11head. The map, by reference line, and the cut:
+
+| Function | Lines | What it needs from the machine | Status |
+| --- | --- | --- | --- |
+| `_abnf` (the four patterns the head needs) | `h11/_abnf.py` 1-132 | nothing | built: `REQUEST_LINE`, `HEADER_FIELD`, `OBS_FOLD`, `BLANK_LINE` through the engine |
+| `ReceiveBuffer`, `maybe_extract_lines`, `is_next_line_obviously_invalid_request_line` | `h11/_receivebuffer.py` 1-153 | nothing | built: `ReceiveBuffer` (`maybe_extract_at_most` and `maybe_extract_next_line` are h11body's) |
+| `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client` | `h11/_readers.py` 43-91 | nothing | built: `decode_header_lines`, `head::read`, `Reader::read_idle` |
+| `normalize_and_validate`, `Request`'s validation | `h11/_headers.py` 136-207, `h11/_events.py` 41-127 | nothing | built through `http::h11_headers` (httpserve's rule, its Host rule now on the version bytes) |
+| `get_comma_header`, `has_expect_100_continue` | `h11/_headers.py` 209-253, 275-282 | nothing | built: `comma_header`, `Head::expects_continue` |
+| `_keep_alive`, `_body_framing` | `h11/_connection.py` 84-149 | nothing | built: `Head::keep_alive`, `Head::framing` (the request side) |
+| `_process_error`, `_process_event`, `_respond_to_state_changes`, `receive_data`, `_extract_next_receive_event`, `next_event`, the size check | `h11/_connection.py` 255-353, 364-502 | nothing | built: `Reader` from IDLE; SEND_BODY answers `Event::Body` |
+| the client side of `_state.py` | `h11/_state.py` | nothing | built from IDLE: SEND_BODY, CLOSED, ERROR and the switch proposals; DONE, MUST_CLOSE and MIGHT_SWITCH_PROTOCOL follow the body (h11body) |
+| `_get_upgrade`, `_should_upgrade` | `h11_impl.py` 140-170 | nothing | built: `Head::upgrade`; no websocket library is installed, so uvicorn warns and serves the request as HTTP |
+| the body readers, `PAUSED`, where the next request begins | `h11/_readers.py` 93-222, `_connection.py` | nothing | h11body, waiting for the decision on `chunk_header_re` |
+| writing replies, keep-alive across cycles, the 400's bytes, HEAD's empty body, the PRI preface on the wire, `http::app` over a tokio stream | `h11/_writers.py`, `h11_impl.py` 172-279, 280-end | a socket | h11conn |
+
+The outputs and their tiers: which bytes form a head h11 accepts, and the
+`RawHead` it carries (the target with its fragment, the version bytes,
+the header lines as decoded): T2. h11's refusal (uvicorn's 400) and the
+ERROR state after it: T2. The framing, keep-alive, `100-continue` and
+switch facts: T2, read by h11body and h11conn. No value is stored or
+signed.
+
+What it holds:
+
+- `Reader`: `receive_data` (empty bytes are the end of input; bytes after
+  it are `DataAfterClose`, h11's RuntimeError), `next_event`, `state`
+  and `trailing_data`. `next_event` answers `Event::Request(Head)`,
+  `NeedData`, `Closed` (`ConnectionClosed`: the end of input on an empty
+  buffer, and every call after it) or `Refused(Refusal)`. After a refusal
+  the state is ERROR and every later call is refused
+  (`Refusal::AfterError`), whatever arrives: bytes after a refused head
+  are never read as a request. After a request the state is SEND_BODY and
+  `next_event` answers `Event::Body`, the body reader's turn.
+- `ReceiveBuffer::extract_lines`: a buffer that starts with `\n` or
+  `\r\n` gives no lines (h11's "no request line received"); else the
+  first `\n\r?\n` (`blank_line_regex`) ends the head, each line loses its
+  `\n` and one `\r` before it, and the search resumes two bytes before
+  where it stopped, so one-byte feeds cost linear time. A CR alone ends
+  no line. While no blank line has arrived, a first byte below `0x21`
+  (`is_next_line_obviously_invalid_request_line`: a space, a control
+  byte, a TLS record) is refused at once.
+- The size limit, `too_long`: the buffer is measured only where the
+  head is still incomplete (`len > 16384`, uvicorn's default), so a
+  complete head of any length in one feed is read, and a head that
+  arrives in pieces is refused once the buffer passes 16,384 bytes
+  without a blank line. Written over a byte count so h11body reuses it.
+- `head::read`: `request_line_re` must match the first line whole
+  (method a token, one space, a target of `[\x21-\x7e]`, one space,
+  `HTTP/` and a digit, a dot and a digit: `HTTP/12.0`, a lowercase
+  `http`, a tab or two spaces are refused). A line that starts with a
+  space or tab (`obs_fold_re`) joins the line before it with one space; a
+  continuation first is refused. Each line must match `header_field_re`
+  whole: a name of token characters, a colon, a value of any bytes but
+  NUL and whitespace with single runs of spaces and tabs inside, spaces
+  and tabs around it dropped. Then `http::h11_headers` with
+  `http_version == b"1.1"`: its Content-Length, Transfer-Encoding and
+  Host rules, as httpserve built them.
+- `Head`: the method, the `RawHead` (the target with its fragment, the
+  header lines as decoded with names as sent, the version bytes), the
+  headers h11 hands on (`event.headers`), `framing` (`Chunked` where a
+  Transfer-Encoding is present, else `ContentLength` of the one value,
+  else `ContentLength(0)`; a length has at most 20 digits and is a
+  `u128`), `keep_alive` (no `close` member in Connection and a version
+  from `1.1`, compared as bytes), `expects_continue` (`100-continue` in
+  Expect from `1.1`), `switch` (an Upgrade header with a member that is
+  not empty, whatever Connection says; the method `CONNECT`, case
+  sensitive) and `upgrade` (uvicorn's `_get_upgrade`: the last Upgrade
+  value lowercased where the last Connection header holds `upgrade`).
+- `Head::request`: an `http::Request<()>` with the method (every token
+  is a method the http crate holds), the target as a `Uri` where the
+  http crate takes it and `/` where it does not, the version, the headers
+  h11 hands on that `HeaderValue` can hold (a value with a control byte
+  is on the `RawHead` only), and the `RawHead` as an extension, which
+  `http::serve` reads first. The request is lossy (a target the http
+  crate refuses becomes `/`, a header value with a control byte is
+  dropped), so routing, the guards and later units (the hook routes,
+  `/mcp`) read the `RawHead`'s target and headers. The version is mapped as h11's keep-alive
+  comparison reads the bytes: below `1.1` is HTTP/1.0 (`0.9` included),
+  else HTTP/1.1 (`1.2`, `2.0`). `http::Version` cannot hold `1.2`, so
+  the Host rule reads the `RawHead`'s bytes: `http::serve` takes
+  `version == b"1.1"` where the `RawHead` carries a version and the
+  request's `Version` where it is empty (a `RawHead` built in process).
+  The reader does not split or unquote the target: uvicorn's scope
+  building (names lowercased, the split at the first `?`, `unquote`) is
+  `http::serve`'s, through `daemon_guards::asgi_target`.
+
+`Refusal` names which `RemoteProtocolError` h11 raised: `LeadingByte`,
+`RequestLine`, `NoRequestLine`, `HeaderLine`, `ContinuationAtStart`,
+`Headers` (the six messages of `Request`'s validation, which
+`http::h11_framing` answers as one), `TooLong`, `Closed` and
+`AfterError`. uvicorn answers each with the same 400 and closes.
+uvicorn never calls `receive_data(b"")` (`eof_received` does nothing),
+so `Refusal::Closed` and `Event::Closed` never arise under it, and
+h11conn must not turn a client's half-close in the middle of a head into
+a 400.
+
+Change in `http.rs`: `RawHead` gains `version: Vec<u8>` (empty: not
+given, `Default` and `..RawHead::default()` keep callers building), and
+`h11_framing(version, headers)` is `h11_headers(version == HTTP_11,
+headers)`, the rule itself unchanged.
+
+Regular expressions: `request_line_re`, `header_field_re`, `obs_fold_re`
+(`h11/_readers.py`) and `blank_line_regex` (`h11/_receivebuffer.py`,
+under `re.MULTILINE`) are built by the engine from h11's own text and
+flags (`Regex::new_bytes`, decision rule 1); the golden file's header
+pins each text and the test builds each. They are third-party patterns,
+not the reference's: the engine's inventory (`gen_pyre_inventory`) scans
+`src/bettermemory` and does not hold them; they are listed here and in
+the pyre section's note below. `method_re` and `request_target_re` of
+`Request` can never fail after `request_line_re` matched and are not
+built. `_content_length_re` (`[0-9]+`) is httpserve's digit test.
+`header_field_re` needed the engine's categories on a bytes pattern,
+lifted in this unit (next heading).
+
+### The pyre lift: the bytes categories
+
+The engine refused a category on a bytes pattern (`BytesCategory`) and
+`\D` and `\W` everywhere (`NotDigit`, `NotWord`); `header_field_re`
+holds `[^\x00\s]`. On a bytes pattern sre reads `\s`, `\d` and `\w` as
+its ASCII classes (`SRE_IS_SPACE`, `SRE_IS_DIGIT`, `SRE_IS_WORD`):
+`[ \t\n\r\x0b\x0c]`, `[0-9]` and `[0-9A-Za-z_]`, with nothing past
+ASCII, and their negations as the rest of the 256 bytes. The lines it
+changes (44 added, 20 removed):
+
+- `pyre/charset.rs`: `compile_class` no longer refuses a category without
+  UNICODE (one under ASCII is still `Feature::Ascii`); `Charset` gains
+  `unicode`, and `category` reads the ASCII classes where it is false.
+- `pyre/lower.rs`: `check` no longer refuses a set holding a category on
+  a bytes pattern.
+- `pyre/parse.rs`: `refusal_of(tree, flags, istext)` refuses `\D` and
+  `\W` on a `str` pattern only; `refusal(tree, flags)` is its `str`
+  form, unchanged; `parse` passes the pattern's type.
+
+LOCALE stays refused (`Locale`), as do ASCII (`Ascii`; on a bytes
+pattern `re.ASCII` changes nothing, which `pyre_bytes.jsonl` records)
+and UNICODE on a bytes pattern (a `ValueError` in `re`, an error here).
+`Feature::BytesCategory` stays in the enum, as no build answers it.
+The generators' models moved with it (`gen_pyre_charset._refusal`,
+`gen_pyre_lower._refusal`, `gen_pyre_parse._item_refusal`): rows of
+`pyre.jsonl` (`~D` and `~W` on bytes parse; `[\d]` on bytes compiles),
+`pyre_lower.jsonl` (two bytes rows lower), `pyre_python.jsonl` (two
+bytes trees) and `pyre_unicode.jsonl` (a sweep of `[\d]` on bytes over
+256 bytes) changed. `pyre_charset_kills` now holds a bytes category as
+compiled and ASCII.
+
+`pyre_bytes.jsonl` (ungated, 12 KB) is written by
+`tests/contract/gen_pyre_bytes.py`: each of `\s \S \d \D \w \W` alone,
+in a set, negated in a set and in `[^\x00...]`, and nine mixed sets and
+groups, with `fullmatch` of each of the 256 bytes; and three patterns
+(`header_field_re`'s value among them) over texts by `fullmatch` and
+`search` span. `golden_pyre_bytes` checks every row.
+
+Fixtures and tests of h11head: `h11_head.jsonl` (ungated, 46 KB) is
+written by `tests/contract/gen_h11_head.py` through h11 itself: 144
+rows. 134 `feed` rows are byte streams fed chunk by chunk as uvicorn
+drains them, each with its events (a request as method, target,
+version, the decoded lines, the headers h11 hands on, framing,
+keep-alive, `100-continue`, switch proposals, uvicorn's upgrade value,
+the state and the bytes left; a refusal as its message without the line's
+`repr`, its status hint and the state; one more call after a refusal or
+the end of input), and the short ones split at every byte, each split's
+last event coded and run-length encoded. They cover the request line
+(each failure above, HTTP/1.0 to 2.0, 0.9 and 12.0 with and without
+Host, the PRI preface), targets (fragment, `"<>\^`{|}`, 0x20, 0x7f,
+0x80), header lines (no colon, a space before it, empty values, spaces
+and tabs, NUL, bare CR, 0x80 to 0xff, obs-fold, a continuation first),
+LF-only and mixed line ends, Content-Length and Transfer-Encoding forms,
+Upgrade, CONNECT, Connection and Expect, bytes after a head and after a
+refusal, the end of input, and heads at and past 16,384 bytes whole and
+in pieces. 9 `sweep` rows put each byte in one place of a head (the
+method, the target, the version digit, a name, a value, a continuation,
+the first byte alone). The `digest` row draws 20,000 heads by
+SplitMix64 from weighted pools the row holds (4,201 requests, 14,313
+refusals, 1,486 incomplete) and pins the SHA-256 of their answers, a
+refusal written as its kind; the test compares the first 16 hex digits
+through `conflicts::body_hash`, the crate's SHA-256, since the serve
+crate takes no hashing crate. The refusal rows are outcome rows: h11's
+message carries the `repr` of the line, and uvicorn's 400 never shows
+it.
+
+| test | what |
+| --- | --- |
+| `serve_h11_head_golden` | every row: the patterns' texts, each feed's events whole and at every split, each sweep's 256 answers, the digest's count, kinds and digest |
+| `serve_h11_head_kills` | obs-fold joined (and into Host and Content-Length), the size limit for an incomplete head only, a CR alone ending no line, a fragment kept (`/health#x` asks for the token through the app), the Host rule on the version bytes (`HTTP/1.2` without Host reaches the app), Content-Length lists split, `chunked` in any case, a refused connection reading nothing more, the body not read here, an extraction starting the blank-line search again, the end of input (the size read before it), HTTP/1.1 read as HTTP/1.1, switch proposals and uvicorn's upgrade, every token character a method |
+| `serve_h11_head_robustness` | a 16 KiB head fed one byte at a time linear against a tenth of it, 100,000 header lines refused as the buffer passes 16 KiB, the same read whole linear against 10,000, the engine's steps over a 16 KiB header line (five values, two failing) and request line (two) at most 8 per byte and at most 2.2 times at twice the length (decision rule 6), 3,000 random streams split at random points without a panic |
+
+Left for later units: h11body (the Content-Length and chunked body
+readers, `PAUSED` after a switch proposal, DONE and MUST_CLOSE, where the
+next request begins) and h11conn (writing replies, keep-alive across
+cycles, uvicorn's 400 on the wire, HEAD's empty body, the PRI preface's
+sequence, serving `http::app` over a tokio stream).
+
+### Stated differences
+
+None.
+
 ## The event kinds and their row classes (`events.py`)
 
 `events` reproduces the telemetry recorder's module, unit by unit. The map
@@ -21792,6 +21997,19 @@ count of an earlier unit moved.
   `BytesIgnorecase`, `Nodes`).
 - pyre-7 (built): the patterns the reference builds from parts at import
   are read by `gen_pyre_inventory`.
+
+### Categories on bytes and third-party patterns (unit h11head)
+
+Unit h11head lifted `BytesCategory`, and `NotDigit` and `NotWord` on a
+bytes pattern: a category on a bytes pattern is sre's ASCII class (the
+section "The request head as h11 reads it", heading "The pyre lift: the
+bytes categories", names the lines changed and `pyre_bytes.jsonl`). The
+engine also builds four third-party patterns, which the inventory's scan
+of `src/bettermemory` does not hold: h11 0.16.0's `request_line_re`,
+`header_field_re` and `obs_fold_re` (`h11/_readers.py`) and
+`blank_line_regex` (`h11/_receivebuffer.py`, under `re.MULTILINE`),
+pinned by `h11_head.jsonl`; `serve_h11_head_robustness` claims the steps
+of the first two over a 16 KiB line.
 
 ## The text helpers of `models.py`
 
@@ -42314,8 +42532,9 @@ What the reference has and this build does not, by area:
   `daemon_guards` and `daemon_proof`, unit httpguards; the HTTP shell
   that serves them, h11's own 400s included, is built in
   `bettermemory-serve`, unit httpserve; the h11-faithful connection
-  reader that hands it the head as h11 received it is h11wire's, and
-  binding and serving the socket are d_serve's; `_daemon_client.py`'s
+  reader's head part, the head as h11 received it, is built in
+  `bettermemory-serve`'s `h11`, unit h11head; the rest of the connection
+  past the head, and binding and serving the socket, are d_serve's; `_daemon_client.py`'s
   state files are built in `daemon_state`, unit dcstate), the MCP tools (of `_handlers.py` the refusal classes,
   the bundle, the nine forwarders and the `DESC_*` texts are built,
   `tool_handlers`; binding the nine bodies is handlers-2c's), the hooks past the pure leaves of `hook.py`

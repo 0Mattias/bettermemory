@@ -318,11 +318,9 @@ fn check(
             } else {
                 "ANY"
             }),
-            Node::In(members) => {
-                if bytes && members.iter().any(|m| matches!(m, Member::Category(_))) {
-                    return Err(Unsupported(Feature::BytesCategory));
-                }
-            }
+            // A category on a bytes pattern is sre's ASCII class
+            // (`charset::compile_class`).
+            Node::In(_) => {}
             Node::At(at) => trace.push(anchor_name(anchor(*at, flags, bytes)?)),
             Node::Branch(alternatives) => {
                 for alternative in alternatives {

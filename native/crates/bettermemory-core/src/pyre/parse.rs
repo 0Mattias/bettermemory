@@ -211,7 +211,7 @@ pub fn fix_flags(istext: bool, mut flags: u32) -> Result<u32, Why> {
 /// [`refusal`], at 0: the finished tree holds no positions.
 pub fn parse(pattern: &[u32], istext: bool, flags: u32) -> Built<(SubPattern, State)> {
     let (tree, state) = parsed(pattern, istext, flags, false)?;
-    match refusal(&tree, state.flags) {
+    match refusal_of(&tree, state.flags, istext) {
         Some(what) => Err(BuildError::Unsupported { at: 0, what }),
         None => Ok((tree, state)),
     }
@@ -246,10 +246,12 @@ fn flag_refusal(flags: u32) -> Option<Feature> {
 }
 
 /// The refusal of one item, its bodies aside.
-fn item_refusal(node: &Node, within: Within) -> Option<Feature> {
+fn item_refusal(node: &Node, within: Within, istext: bool) -> Option<Feature> {
     match node {
         Node::At(At::AT_NON_BOUNDARY) => Some(Feature::NotBoundary),
-        Node::In(members) => members.iter().find_map(|member| match member {
+        // On a bytes pattern `\D` and `\W` are sre's ASCII classes, built
+        // with the other categories (unit h11head, "The bytes categories").
+        Node::In(members) if istext => members.iter().find_map(|member| match member {
             Member::Category(Category::CATEGORY_NOT_DIGIT) => Some(Feature::NotDigit),
             Member::Category(Category::CATEGORY_NOT_WORD) => Some(Feature::NotWord),
             _ => None,
@@ -281,6 +283,11 @@ fn item_refusal(node: &Node, within: Within) -> Option<Feature> {
 /// (decision `pyre-design-2026-11-19`). The walk keeps its own stack, so
 /// a tree of any depth is read without a call per level.
 pub fn refusal(tree: &SubPattern, flags: u32) -> Option<Feature> {
+    refusal_of(tree, flags, true)
+}
+
+/// [`refusal`] for a `str` pattern (`istext`) or a bytes pattern.
+pub fn refusal_of(tree: &SubPattern, flags: u32, istext: bool) -> Option<Feature> {
     if let Some(what) = flag_refusal(flags) {
         return Some(what);
     }
@@ -291,7 +298,7 @@ pub fn refusal(tree: &SubPattern, flags: u32) -> Option<Feature> {
             stack.pop();
             continue;
         };
-        if let Some(what) = item_refusal(node, within) {
+        if let Some(what) = item_refusal(node, within, istext) {
             return Some(what);
         }
         let inner = Within {

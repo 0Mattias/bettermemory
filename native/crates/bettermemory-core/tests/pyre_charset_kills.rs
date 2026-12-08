@@ -64,7 +64,7 @@ fn past_the_bmp_under_the_folds() {
 }
 
 /// The engine refuses what it does not match: a member past the BMP under
-/// IGNORECASE, the ASCII fold, LOCALE, a category on bytes.
+/// IGNORECASE, the ASCII fold, LOCALE, a category under ASCII.
 #[test]
 fn refusals_by_name() {
     let cat = Member::Category(Category::CATEGORY_DIGIT);
@@ -75,7 +75,9 @@ fn refusals_by_name() {
     assert_eq!(compile_class(&[lit('A')], I | A), Err(Feature::Ascii));
     assert_eq!(compile_class(&[lit('A')], I), Err(Feature::BytesIgnorecase));
     assert_eq!(compile_class(&[lit('A')], L), Err(Feature::Locale));
-    assert_eq!(compile_class(&[cat], 0), Err(Feature::BytesCategory));
+    // A category on bytes is sre's ASCII class, not refused.
+    let bytes = compile_class(&[cat], 0).expect("a bytes category compiles");
+    assert!(!bytes.unicode && bytes.contains(0x35) && !bytes.contains(0x663));
     assert_eq!(compile_class(&[cat], A), Err(Feature::Ascii));
     // Past the BMP without IGNORECASE is compiled.
     assert!(class(&[Member::Literal(0x10400)], U).contains(0x10400));
@@ -187,6 +189,7 @@ fn range_uni_ignore_tests_the_upper_case() {
     let set = Charset {
         op: InOp::InUniIgnore,
         ops: vec![Op::RangeUniIgnore(0x10400, 0x10427)],
+        unicode: true,
     };
     assert!(set.contains(0x10400));
     assert!(set.contains(0x10428));

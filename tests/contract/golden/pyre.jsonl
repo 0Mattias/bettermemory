@@ -695,8 +695,8 @@
 {"answer":"=1,1 g1 f32","part":"parse.refuse","pattern":"~S"}
 {"answer":"=3,3 g1 f32","part":"parse.refuse","pattern":"~d~w~s"}
 {"answer":"?NotBoundary@0","bytes":true,"part":"parse.refuse","pattern":"~B"}
-{"answer":"?NotDigit@0","bytes":true,"part":"parse.refuse","pattern":"~D"}
-{"answer":"?NotWord@0","bytes":true,"part":"parse.refuse","pattern":"~W"}
+{"answer":"=1,1 g1 f0","bytes":true,"part":"parse.refuse","pattern":"~D"}
+{"answer":"=1,1 g1 f0","bytes":true,"part":"parse.refuse","pattern":"~W"}
 {"answer":"?Verbose@0","flags":64,"part":"parse.refuse","pattern":"a"}
 {"answer":"?Verbose@0","part":"parse.refuse","pattern":"(?x)a"}
 {"answer":"?Ascii@0","flags":256,"part":"parse.refuse","pattern":"a"}
@@ -840,7 +840,7 @@
 {"answer":"R61-7a Lff |IN h0","bytes":true,"flags":0,"members":[["range",97,122],["lit",255]],"part":"charset.class","pattern":"[a-z\\xff]","refused":null}
 {"answer":"R80-ff |IN h0","bytes":true,"flags":0,"members":[["range",128,255]],"part":"charset.class","pattern":"[\\x80-\\xff]","refused":null}
 {"answer":"S0000000000000000000000000000002a00000000000000000000000000000000 |IN h0","bytes":true,"flags":0,"members":[["lit",97],["lit",99],["lit",101]],"part":"charset.class","pattern":"[ace]","refused":null}
-{"answer":"CDIGIT |IN h0","bytes":true,"flags":0,"members":[["cat","CATEGORY_DIGIT"]],"part":"charset.class","pattern":"[\\d]","refused":"BytesCategory"}
+{"answer":"CDIGIT |IN h0","bytes":true,"flags":0,"members":[["cat","CATEGORY_DIGIT"]],"part":"charset.class","pattern":"[\\d]","refused":null}
 {"answer":"R41-5a |IN h0","bytes":true,"flags":4,"members":[["range",65,90]],"part":"charset.class","pattern":"[A-Z]","refused":"Locale"}
 {"answer":"R41-5a L7a |IN_LOC_IGNORE h0","bytes":true,"flags":6,"members":[["range",65,90],["lit",122]],"part":"charset.class","pattern":"[A-Zz]","refused":"Locale"}
 {"answer":"R61-7a |IN_IGNORE h1","flags":258,"members":[["range",65,90]],"part":"charset.class","pattern":"[A-Z]","refused":"Ascii"}

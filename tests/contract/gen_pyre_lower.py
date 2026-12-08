@@ -222,8 +222,8 @@ def _refusal(data: Any, flags: int, is_bytes: bool) -> str | None:
     for op, av in data:
         found = None
         if op is C.IN:
-            if is_bytes and any(m[0] is C.CATEGORY for m in av):
-                return "BytesCategory"
+            # A category on a bytes pattern is sre's ASCII class.
+            pass
         elif op is C.AT:
             if av is C.AT_NON_BOUNDARY:
                 return "NotBoundary"

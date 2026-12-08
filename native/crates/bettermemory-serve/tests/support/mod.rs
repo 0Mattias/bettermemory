@@ -334,6 +334,7 @@ pub fn request_as(
     request.extensions_mut().insert(RawHead {
         target: target.to_vec(),
         headers: headers.to_vec(),
+        ..RawHead::default()
     });
     request
 }

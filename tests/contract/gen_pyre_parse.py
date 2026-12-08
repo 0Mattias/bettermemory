@@ -400,11 +400,12 @@ def _bodies(op: Any, av: Any) -> list[Any]:
 
 
 def _item_refusal(
-    op: Any, av: Any, repeat: bool, look: bool, behind: bool
+    op: Any, av: Any, repeat: bool, look: bool, behind: bool, text: bool = True
 ) -> str | None:
     if op is C.AT and av is C.AT_NON_BOUNDARY:
         return "NotBoundary"
-    if op is C.IN:
+    # On a bytes pattern \D and \W are sre's ASCII classes and are built.
+    if op is C.IN and text:
         for kind, value in av:
             if kind is C.CATEGORY and value is C.CATEGORY_NOT_DIGIT:
                 return "NotDigit"
@@ -429,12 +430,13 @@ def _refusal(
     repeat: bool = False,
     look: bool = False,
     behind: bool = False,
+    text: bool = True,
 ) -> str | None:
     """What the matcher refuses in a finished tree: each item before its
     bodies, depth first. No line of `re` holds it: it is the engine's
     subset, written here as the port writes it."""
     for op, av in items:
-        what = _item_refusal(op, av, repeat, look, behind)
+        what = _item_refusal(op, av, repeat, look, behind, text)
         if what is not None:
             return what
         bodies = _bodies(op, av)
@@ -447,7 +449,7 @@ def _refusal(
             behind or (op in (C.ASSERT, C.ASSERT_NOT) and av[0] < 0),
         )
         for body in bodies:
-            what = _refusal(body, *inner)
+            what = _refusal(body, *inner, text=text)
             if what is not None:
                 return what
     return None
@@ -458,7 +460,9 @@ def _parsed(pattern: str | bytes, flags: int) -> Any:
     matcher refuses in it, at 0."""
     with _full():
         tree = P.parse(pattern, flags)
-    what = _flag_refusal(tree.state.flags) or _refusal(tree)
+    what = _flag_refusal(tree.state.flags) or _refusal(
+        tree, text=isinstance(pattern, str)
+    )
     if what is not None:
         raise Refused(what, 0)
     return tree

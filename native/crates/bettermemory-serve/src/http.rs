@@ -171,6 +171,13 @@ fn trim<'v>(value: &'v [u8], strip: &[u8]) -> &'v [u8] {
 /// kept, folded); a Transfer-Encoding must be one header, `chunked` in
 /// any case; HTTP/1.1 needs a Host header and no request takes two.
 pub fn h11_framing(version: Version, headers: &[Header]) -> Result<Vec<Header>, Reply> {
+    h11_headers(version == Version::HTTP_11, headers)
+}
+
+/// [`h11_framing`] with the Host rule's version given as h11 reads it:
+/// `http_11` is `http_version == b"1.1"` (`h11/_events.py` 116), the
+/// version bytes compared, so `1.2` and `2.0` need no Host.
+pub fn h11_headers(http_11: bool, headers: &[Header]) -> Result<Vec<Header>, Reply> {
     let mut out = Vec::with_capacity(headers.len());
     let (mut hosts, mut length, mut chunked) = (0usize, None::<Vec<u8>>, false);
     for (name, value) in headers {
@@ -209,7 +216,7 @@ pub fn h11_framing(version: Version, headers: &[Header]) -> Result<Vec<Header>, 
         }
         out.push((name, value));
     }
-    if hosts > 1 || (hosts == 0 && version == Version::HTTP_11) {
+    if hosts > 1 || (hosts == 0 && http_11) {
         return Err(h11_refusal());
     }
     Ok(out)
@@ -219,11 +226,14 @@ pub fn h11_framing(version: Version, headers: &[Header]) -> Result<Vec<Header>, 
 /// extension by the connection reader: the request target's bytes as the
 /// request line held them (a fragment included) and the header fields in
 /// the order they came, each name and value as h11's reader passes them,
-/// duplicates and both Content-Length and Transfer-Encoding kept.
+/// duplicates and both Content-Length and Transfer-Encoding kept, and the
+/// version's bytes (`1.1`, `1.2`): empty where the reader gave none, and
+/// then the request's `Version` is read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RawHead {
     pub target: Vec<u8>,
     pub headers: Vec<Header>,
+    pub version: Vec<u8>,
 }
 
 /// The request target as it came on the request line: the absolute form
@@ -336,18 +346,24 @@ fn health(shell: &Shell, query: &[u8]) -> Reply {
 /// One request through the shell.
 pub async fn serve(shell: &Shell, request: Request<Body>) -> Response<Body> {
     let head = request.method() == Method::HEAD;
-    let (target, pairs) = match request.extensions().get::<RawHead>() {
-        Some(raw) => (raw.target.clone(), raw.headers.clone()),
+    let http_11 = request.version() == Version::HTTP_11;
+    let (target, pairs, http_11) = match request.extensions().get::<RawHead>() {
+        Some(raw) if !raw.version.is_empty() => (
+            raw.target.clone(),
+            raw.headers.clone(),
+            raw.version == b"1.1",
+        ),
+        Some(raw) => (raw.target.clone(), raw.headers.clone(), http_11),
         None => {
             let pairs = request
                 .headers()
                 .iter()
                 .map(|(n, v)| (n.as_str().as_bytes().to_vec(), v.as_bytes().to_vec()))
                 .collect();
-            (target_of(request.uri()).into_bytes(), pairs)
+            (target_of(request.uri()).into_bytes(), pairs, http_11)
         }
     };
-    let headers = match h11_framing(request.version(), &pairs) {
+    let headers = match h11_headers(http_11, &pairs) {
         Ok(headers) => headers,
         Err(reply) => return respond(reply, head),
     };

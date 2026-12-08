@@ -1,4 +1,4 @@
-{"fixture":"pyre_python","part":"header","rows":{"pyre-1":9,"pyre-2":11,"pyre-3":181,"pyre-4a":9,"pyre-5a":92,"pyre-6a":64}}
+{"fixture":"pyre_python","part":"header","rows":{"pyre-1":9,"pyre-2":11,"pyre-3":183,"pyre-4a":9,"pyre-5a":92,"pyre-6a":64}}
 {"part":"python","unit":"pyre-1","value":"3.13.13"}
 {"part":"unicode","unit":"pyre-1","value":"15.1.0"}
 {"part":"sre_magic","unit":"pyre-1","value":20230612}
@@ -170,6 +170,8 @@
 {"dump":"[(AT, AT_BOUNDARY)]","part":"parse.tree","pattern":"~b"}
 {"dump":"[(IN, [(CATEGORY, CATEGORY_NOT_SPACE)])]","part":"parse.tree","pattern":"~S"}
 {"dump":"[(IN, [(CATEGORY, CATEGORY_DIGIT)]), (IN, [(CATEGORY, CATEGORY_WORD)]), (IN, [(CATEGORY, CATEGORY_SPACE)])]","part":"parse.tree","pattern":"~d~w~s"}
+{"bytes":true,"dump":"[(IN, [(CATEGORY, CATEGORY_NOT_DIGIT)])]","part":"parse.tree","pattern":"~D"}
+{"bytes":true,"dump":"[(IN, [(CATEGORY, CATEGORY_NOT_WORD)])]","part":"parse.tree","pattern":"~W"}
 {"dump":"[(LITERAL, 97)]","flags":58,"part":"parse.tree","pattern":"a"}
 {"dump":"[(SUBPATTERN, (None, 32, 0, [(LITERAL, 97)]))]","part":"parse.tree","pattern":"(?u:a)"}
 {"dump":"[(SUBPATTERN, (None, 24, 2, [(LITERAL, 97)]))]","part":"parse.tree","pattern":"(?ms-i:a)"}

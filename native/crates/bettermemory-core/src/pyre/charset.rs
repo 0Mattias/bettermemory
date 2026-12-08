@@ -8,7 +8,8 @@
 //! called in, the ASCII fold and past the BMP included. [`compile_class`]
 //! is what the engine calls: it refuses, by name, the classes whose
 //! matching the engine does not reproduce (LOCALE, the ASCII fold, a
-//! category without UNICODE, a member past the BMP under IGNORECASE).
+//! category under ASCII, a member past the BMP under IGNORECASE). A
+//! category on a bytes pattern is sre's ASCII class.
 
 use super::fold::{extra_cases, sre_iscased, sre_lower, ASCII, IGNORECASE, LOCALE, UNICODE};
 use super::tree::{Category, Feature, Member};
@@ -91,6 +92,9 @@ pub enum InOp {
 pub struct Charset {
     pub op: InOp,
     pub ops: Vec<Op>,
+    /// Whether a category reads the Unicode tables (`CH_UNICODE`, a `str`
+    /// pattern) or sre's ASCII classes (`SRE_IS_*`, a bytes pattern).
+    pub unicode: bool,
 }
 
 /// `charmap[i] = 1`, failing as the `IndexError` of the bytearray does.
@@ -287,12 +291,8 @@ pub fn compile_class(members: &[Member], flags: u32) -> Result<Charset, Feature>
     }
     for m in members {
         match *m {
-            Member::Category(_) if !unicode_mode => {
-                return Err(if flags & ASCII != 0 {
-                    Feature::Ascii
-                } else {
-                    Feature::BytesCategory
-                });
+            Member::Category(_) if !unicode_mode && flags & ASCII != 0 => {
+                return Err(Feature::Ascii);
             }
             Member::Literal(c) | Member::Range(_, c) if flags & IGNORECASE != 0 && c > 0xFFFF => {
                 return Err(Feature::ClassPastBmpIgnorecase);
@@ -306,11 +306,30 @@ pub fn compile_class(members: &[Member], flags: u32) -> Result<Charset, Feature>
     } else {
         InOp::In
     };
-    Ok(Charset { op, ops })
+    Ok(Charset {
+        op,
+        ops,
+        unicode: unicode_mode,
+    })
 }
 
-/// `SRE_UNI_IS_*` of a category under UNICODE (`CH_UNICODE`).
-fn category(c: Category, ch: u32) -> bool {
+/// A category: `SRE_UNI_IS_*` under UNICODE (`CH_UNICODE`), else sre's
+/// ASCII classes (`SRE_IS_DIGIT`, `SRE_IS_SPACE`, `SRE_IS_WORD`): `[0-9]`,
+/// `[ \t\n\r\x0b\x0c]` and `[0-9A-Za-z_]`, nothing past ASCII.
+fn category(c: Category, ch: u32, unicode: bool) -> bool {
+    if !unicode {
+        let space = matches!(ch, 0x09..=0x0D | 0x20);
+        let digit = (0x30..=0x39).contains(&ch);
+        let word = digit || ch == 0x5F || matches!(ch, 0x41..=0x5A | 0x61..=0x7A);
+        return match c {
+            Category::CATEGORY_DIGIT => digit,
+            Category::CATEGORY_NOT_DIGIT => !digit,
+            Category::CATEGORY_SPACE => space,
+            Category::CATEGORY_NOT_SPACE => !space,
+            Category::CATEGORY_WORD => word,
+            Category::CATEGORY_NOT_WORD => !word,
+        };
+    }
     match c {
         Category::CATEGORY_DIGIT => unicode::is_decimal(ch),
         Category::CATEGORY_NOT_DIGIT => !unicode::is_decimal(ch),
@@ -346,7 +365,7 @@ impl Charset {
                 Op::RangeUniIgnore(lo, hi) => {
                     (*lo..=*hi).contains(&ch) || (*lo..=*hi).contains(&super::fold::sre_upper(ch))
                 }
-                Op::Category(c) => category(*c, ch),
+                Op::Category(c) => category(*c, ch, self.unicode),
                 Op::Charset(words) => ch < 256 && bit(words, ch as usize),
                 Op::BigCharset(words) => {
                     let block = (ch < 0x10000).then(|| {

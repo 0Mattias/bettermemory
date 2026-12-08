@@ -6,7 +6,12 @@
 //!   Origin check, the bearer check and the body cap in that order over
 //!   `daemon_guards`, the router, `/health` and the shutdown route, with
 //!   the hook routes and `/mcp` as services the caller supplies.
+//! - [`h11`]: the request head as h11 under uvicorn reads it (unit
+//!   h11head): a sans-IO reader that answers the request with its
+//!   `RawHead`, framing, keep-alive, `100-continue` and switch facts, or
+//!   h11's refusal and the ERROR state after it.
 
 #![forbid(unsafe_code)]
 
+pub mod h11;
 pub mod http;
