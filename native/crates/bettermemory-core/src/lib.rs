@@ -427,7 +427,9 @@
 //!   pure decisions: the health proof and its nonce, the request target as
 //!   uvicorn decodes it, the Host and Origin, bearer and body-cap checks in
 //!   `_wire_app`'s order, Starlette's routing answers and the `/health` and
-//!   shutdown bodies;
+//!   shutdown bodies; and the client's side of the proof: `proves`,
+//!   `identify` over a probe trait and the two warning lines (unit
+//!   dc_proof);
 //! - [`events`]: the telemetry recorder's rows, its first unit (the
 //!   event kinds, their row classes and the fields a state row keeps)
 //!   and the id-list readers (`event_id_items`, `event_id_list`);

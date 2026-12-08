@@ -106,7 +106,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `tool_handlers` | `_handlers.py`, unit handlers-2a: `RefusedError`, `_in_the_way`, `RetryableRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`, `_refusals_as_tool_errors`, `_read_only`, and `ToolHandlers`' `__init__`, `for_request`, `with_store` and `_run`; unit handlers-2b: the nine served methods `memory_search` through `memory_admin` over `ToolBodies`, their argument structs, and the nine `DESC_*` (`tool_handlers::forwarders`, `tool_handlers::descriptions`) | `tool_handlers.jsonl`, `tool_forwarders.jsonl` (and `tool_surface.json`, read) |
 | `bettermemory-serve` (`http`) | `daemon.py`'s app on the wire (unit httpserve): `LocalHostMiddleware`, `BearerAuthMiddleware` and `BodyLimitMiddleware` as `_wire_app` orders them, the body's replay, `/health` and `admin_shutdown` over `daemon_guards`, uvicorn's h11 refusals (`h11_framing`, `h11_refusal`) over the head as h11 received it (`RawHead`), `app`, `serve`, `target_of`, `ROUTES` | `daemon_framing.jsonl`, `daemon_guards.jsonl` and `daemon_http.jsonl` (read) |
 | `bettermemory-serve` (`h11`) | the request head as h11 0.16.0 reads it under uvicorn 0.54.0 (unit h11head): `ReceiveBuffer` (`maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`), `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client`, `Request`'s validation (through `http::h11_headers`), `get_comma_header`, `has_expect_100_continue`, `_keep_alive`, `_body_framing` for a request, `Connection.receive_data` and `next_event` from IDLE with the 16 KiB limit, uvicorn's `_get_upgrade`; `Reader`, `Head`, `Head::request` | `h11_head.jsonl` |
-| `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards) | `daemon_guards.jsonl` |
+| `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards); `_daemon_client.py`'s `PROOF_REPLY_CAP`, `proves`, `Identified`, `identify` over a probe trait, `_warn_unreplaceable` and `_warn_foreign` (unit dc_proof) | `daemon_guards.jsonl`, `daemon_proof_client.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
 | `event_redact` | `events.py`'s second unit: `_SECRET_PATTERNS`, `_strip_known_secrets` and `redact_query` (`credentials.secret_spans` passed in), `NAMED_EVENT_FIELDS`, `named_event_fields`, `_named_inside`, `_named_entries`, `_redact_event_fields`; with `store_rows.event_import_payload`, `IMPORTED_FROM_V8` and `_ROW_COLUMNS` (`store::rows`) and `time_utils.isoformat_utc_optional` and `ensure_utc` (`time_utils`) | `event_redact.jsonl` |
 | `event_hook` | `events.py`'s suppression switch and a hook's deadline: `suppressed`, `deadline`, `_NOT_DONE`, `StoreBusy`'s text, `_store_busy`, `within_hook_budget`, `hook_body` (one owned `HookScope`, the clock an argument, the store's busy timeout the trait `BusyTimeout`), with the shared SQLite busy test `primary_code` and `is_busy` | `event_hook.jsonl` |
@@ -18942,7 +18942,7 @@ into units, leaves first.
 | --- | --- | --- | --- |
 | dc_state (`daemon_state`) | 87-99 but 95 and 97, 139-144, 185-209, 217-372; `_fsutil.replace_atomic` 333-384 | the environment's state folder variable, the home and the user table, `os.path.realpath`, `os.listdir`, `os.lstat`, the state file's open, write, fsync, rename, unlink and read, the process id | built |
 | dc_lock | 375-512 (`try_lock`, `acquire_lock`, `release_lock`, `daemon_locks`, `pid_alive`) | `flock` and its Windows branch, signals | not built |
-| dc_proof | 513-673 (`health`, `proves`, `identify`, the warnings), extending `daemon_proof`, which lane httpguards creates with `valid_nonce`, `health_proof`, `HOST`, `HEALTH_PATH` and `PROOF_STATE_KEY` (95, 97, 126) | an HTTP GET to the loopback, a nonce | not built |
+| dc_proof | 513-673 (`health`, `proves`, `identify`, the warnings), extending `daemon_proof`, which lane httpguards creates with `valid_nonce`, `health_proof`, `HOST`, `HEALTH_PATH` and `PROOF_STATE_KEY` (95, 97, 126) | an HTTP GET to the loopback, a nonce | partly built: the proof part (131, 566-671); `health` (513-537) is unit dc_health |
 | dc_post | 674-815 (`NotProven`, `proof_failure`, `_proven_connection`, `post`) | a TCP connection | not built |
 | dc_spawn | 816-1037 (`Started`, `DaemonExited`, `start_daemon`, `daemon_process_env`, `enter_state_dir`, `_spawn`, `_open_log`) | a child process, its environment and log | not built |
 | dc_wait | 1038-1179 (`_answering`, `_session_version`, `wait_for_daemon`, `start_and_wait`) | the clock, the probe | not built |
@@ -19128,6 +19128,133 @@ test checks it against `Locations.default_state_dir`.
   (tenfold).
 - `daemon_state_not_posix` (not unix): the gaps of both files as class
   os, and the Windows flavour's decline.
+
+### Unit dc_proof, built (`daemon_proof`)
+
+`_daemon_client.py` 131 (`PROOF_REPLY_CAP`) and 566-671 (`proves`,
+`Identified`, `identify`, `_warn_unreplaceable`, `_warn_foreign`), read
+at 9e408009b, in `daemon_proof` beside the proof itself (unit
+httpguards). The probe `health` (513-537) is the trait `Probe`; its
+machine side, urllib over the loopback, is unit dc_health.
+
+The outputs and their tiers:
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| `identify`'s `Identified` (`answer`, `ours`, `foreign`) | whether a client posts to the port, signals the pid, starts a daemon beside it, and what doctor reports | T3 |
+| `proves` | the same decision, over the T2 proof hex `health_proof` gives | T3 |
+| the lines of `_warn_unreplaceable` and `_warn_foreign` | a hook's stderr line (the last-resort handler of `logging`) | T2 |
+| `PROOF_REPLY_CAP` | how much of a reply a connection's proof reads (unit dc_post) | T3 |
+
+What each part reproduces, and the decisions:
+
+- `proves(state, answer, nonce)`: `answer["proof"]` that is not a `str`
+  (missing, null, a number, a list) is not ours, and then the token is
+  not read. Otherwise `str(state["token"])` (`py_str_limited`: an int,
+  float, bool, null, list or dict token is its Python `str`; a missing
+  token is `KeyError`), `health_proof` of it, and the proof's UTF-8 bytes
+  with `errors="replace"` (each lone surrogate one `?`) compared with the
+  expected hex's bytes by `hmac.compare_digest`'s rule: `digest_eq`,
+  equal lengths and `subtle`'s constant-time equality, as
+  `daemon_guards::bearer` compares. `proves_by` takes the comparison as
+  an argument, so a test can count that every `str` proof is compared
+  exactly once and whole. A nonce that is not ASCII raises
+  `UnicodeEncodeError`, after the token is read. The nonce is Rust text,
+  so one holding a lone surrogate cannot be passed; the reference raises
+  `UnicodeEncodeError` for it, as for any other non-ASCII nonce.
+- `identify(state, timeout, random, probe)`: the nonce is `token_hex` of
+  16 random bytes, `secrets.token_hex(16)`'s spelling; the bytes are an
+  argument and `system_random` reads them from the operating system
+  (`getrandom`), as `os.urandom` does. The port is `int(state["port"])`
+  through `pyvalue::py_int` (whitespace, a sign, underscores, non-ASCII
+  decimal digits, a float truncated, a bool; `KeyError` for a missing
+  port, and what `int()` raises passes out before any probe). The probe
+  gets the port as the int's canonical decimal text of any width, the
+  timeout (default `IDENTIFY_TIMEOUT`, 0.5) and the nonce. Its raise
+  (`ProbeRaise`, by class) passes out of `identify`; no answer is
+  `Identified { answer: None, ours: false }`, whose `foreign` is false;
+  an answer is `Identified { answer, ours: proves(...) }`.
+- The brief named an `OverflowError` from `getaddrinfo` for a port past
+  the C long. Under CPython 3.13.13 on macOS that does not happen:
+  `health` at 2\*\*63 and 2\*\*64 answers None, since `getaddrinfo`
+  refuses the port as `gaierror` (an `OSError`, caught in `health`).
+  Whether any release or system raises there is unit dc_health's to
+  read; this unit passes whatever the probe raises out unchanged, and
+  the fixture pins that with a scripted raise.
+- `warn_unreplaceable(state)` and `warn_foreign(state)` return the line
+  the reference logs at WARNING on `bettermemory._daemon_client`,
+  `msg % args` with `str()` of each value (`py_str_limited`), word for
+  word; emitting it is the caller's (unit dc_ensure). The wording of
+  `_warn_unreplaceable` follows only whether `PROOF_STATE_KEY` is a key
+  of the state, whatever its value. Keys are read in the reference's
+  order (`pid`, `store`, `port`; and `port`, `pid`, `store`), so the
+  first missing one is the `KeyError`. A value whose `str()` raises
+  answers that error (difference D1 below). No state `json.loads` yields
+  can make a value's `str()` raise: `json.loads` refuses nesting of
+  9,998 levels and more (RecursionError) and an int of more than 4,300
+  digits, and the reference logs the line at every depth up to 9,997, as
+  this build does.
+- A state that is not a dict (an int, a `str`, a list, None) raises
+  `TypeError` at its first `state[key]`, as the reference does; an answer
+  that is not a dict raises `AttributeError` at `answer.get("proof")`
+  (`Raise::AttributeError`), before the state is read. Neither reaches
+  the reference's callers: `read_state_file` answers only dicts, and
+  `health` a dict or None.
+- `utf8_replace` copies a block of 64 ASCII code points a byte per code
+  point and encodes any other block one character at a time. Over a
+  proof of 10 MiB of `a` the check took 0.72 ms (least of 30, optimised
+  build), the reference 0.20 ms (least of 30) and 0.8 to 0.9 ms on a
+  loaded machine; reading the 40 MB of code points alone took 0.49 ms.
+  Encoding one code point at a time took 21 to 26 ms.
+- No pattern here uses a regular expression.
+
+Left for later units: `health` and the urllib layer (dc_health),
+`NotProven`, `proof_failure`, `_proven_connection` and `post` (dc_post),
+`_answering` and the waits (dc_wait), `shutdown_daemon` (dc_stop), and
+`ensure_daemon`'s use of the warnings (dc_ensure).
+
+Fixtures and tests: `tests/contract/gen_daemon_proof_client.py` writes
+`daemon_proof_client.jsonl` (not gated: no answer follows the Python
+release, Unicode or the host; states and replies are their `json.dumps`
+text, read back with `json::loads`). It pins `proves` over tokens of every
+JSON kind and proofs missing, not a `str`, wrong, upper-case, non-ASCII
+and holding a lone surrogate; `identify` with `secrets.token_hex` patched
+to a fixed nonce and `health` to scripted answers and an `OverflowError`,
+over ports of every form `int()` reads or refuses; and both warnings over
+states with and without the proof key, odd pid, port and store values and
+missing keys.
+
+- `golden_daemon_proof_client`: every case, with the probe's call (port
+  text, timeout, nonce) and the header's `PROOF_REPLY_CAP`, random bytes,
+  nonce and default timeout.
+- `daemon_proof_client_kills` (9): the proof compared as its replaced
+  UTF-8 bytes, compared once and whole by a counting double, `foreign`
+  where nothing answered, the wordings, the port read through `int()`,
+  the probe's raise passed out, a state that is not a dict (TypeError),
+  an answer that is not a dict (AttributeError), and `system_random`
+  answering bytes that are not all zero and differ between two reads.
+- `daemon_proof_client_robustness` (6): a 10 MB proof, linear growth of
+  the check (tenfold), a 10 MiB ASCII proof within four times the
+  reference's time, a 1 MB token and an int token of 4,300 digits (one
+  digit more is ValueError, in the proof and in both warnings), ports at
+  every integer bound, and warning values of a megabyte.
+
+### Stated differences
+
+**D1**. Input: `_warn_unreplaceable` or `_warn_foreign` over a state
+whose `pid`, `port` or `store` has a `str()` that raises (a list nested
+past `json::MAX_DEPTH`, 9,998 levels and more, or an int of more than
+4,300 digits). Reference: `logging` formats the line lazily, prints a
+"Logging error" report on stderr in place of the line and returns None.
+This build: `warn_unreplaceable` and `warn_foreign` answer the error
+(`Raise::Py(RecursionError)` or `Raise::Py(ValueError)`), and the caller
+emits no line. Reason: no state file a daemon wrote can hold such a
+value, and no state `json.loads` reads can either (it refuses both), so
+no caller sees the difference; the line is a text the caller emits, and
+a value that cannot be formatted has no line to emit. Rows: none (no
+state the fixture's `json.dumps` text reads back reaches it). Test:
+`daemon_proof_client_robustness::warnings_over_megabyte_values` and
+`daemon_proof_client_robustness::a_one_megabyte_token_proves`.
 
 ## The datetime reader (`datetime`)
 
@@ -42660,7 +42787,9 @@ What the reference has and this build does not, by area:
   reader's head part, the head as h11 received it, is built in
   `bettermemory-serve`'s `h11`, unit h11head; the rest of the connection
   past the head, and binding and serving the socket, are d_serve's; `_daemon_client.py`'s
-  state files are built in `daemon_state`, unit dcstate), the MCP tools (of `_handlers.py` the refusal classes,
+  state files are built in `daemon_state`, unit dcstate, and its proof
+  check, `identify` and the two warnings in `daemon_proof`, unit dc_proof),
+  the MCP tools (of `_handlers.py` the refusal classes,
   the bundle, the nine forwarders and the `DESC_*` texts are built,
   `tool_handlers`; binding the nine bodies is handlers-2c's), the hooks past the pure leaves of `hook.py`
   (hook-1a, in `hook.rs`) and the Stop audit's front half (hook-2a, a
