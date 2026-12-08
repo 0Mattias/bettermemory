@@ -106,6 +106,7 @@ from . import (
     gen_origin_gitfiles_root,
     gen_origin_gitfiles_walk,
     gen_origin_pathspecs,
+    gen_origin_patch,
     gen_gitconfig_wildmatch,
     gen_origin_remote,
     gen_owner_prompt,
@@ -737,6 +738,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "origin_gitfiles_walk_posix": gen_origin_gitfiles_walk.generate_posix,
     "origin_pathspecs_posix": gen_origin_pathspecs.generate_posix,
     "origin_pathspecs_posix_python": gen_origin_pathspecs.generate_posix_python,
+    "origin_patch": gen_origin_patch.generate,
+    "origin_patch_posix": gen_origin_patch.generate_posix,
     "ulid": gen_ulid.generate,
     "durability": gen_durability.generate,
     "durability_unicode": gen_durability.generate_unicode,
@@ -1536,6 +1539,9 @@ PLATFORM_GATED = frozenset(
         # host's git writes the streams (`gen_origin_pathspecs`).
         "origin_pathspecs_posix",
         "origin_pathspecs_posix_python",
+        # The host's git lists and checks the blobs of a full clone
+        # (`gen_origin_patch`).
+        "origin_patch_posix",
         "symbols_platform",
         "models_text_platform",
         "location_stamps_platform",
@@ -1715,6 +1721,8 @@ PLATFORM_GATED = frozenset(
 #: host's git the same way, resolve claimed paths through links, a loop and
 #: the home, and spell them as the host's ``Path`` does
 #: (`gen_origin_pathspecs`).
+#: ``origin_patch_posix`` asks the host's git the same way and reads the
+#: memos' keys from the repository's files (`gen_origin_patch`).
 #: ``origin_capture_posix`` spells every scripted path as the host's
 #: ``Path`` does, which writes backslashes on Windows, and walks
 #: `posixpath.realpath` over scripted trees (`gen_origin_capture`).
@@ -1882,6 +1890,7 @@ POSIX_ONLY = frozenset(
         "origin_history_located_modes",
         "origin_pathspecs_posix",
         "origin_pathspecs_posix_python",
+        "origin_patch_posix",
         "location_probe",
         "location_probe_python",
         "location_probe_errno",

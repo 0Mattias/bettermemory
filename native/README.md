@@ -43,6 +43,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `origin_model` | `origin_model.py`'s `Origin` as captured: `CapturedOrigin`, the stored `records::Origin` with `_repo_url_alternates`, `git_indeterminate` and `git_refusal` beside it | `origin_model.jsonl` |
 | `origin_dates` | `origin_dates.py`'s git-asking leaves: `_read_author_timestamps`, `_hashed_seconds`, `_HEAD_PROBES`, `_refused_head`, `_unborn_or_broken`, `_unread_entry`, `_extended_author_timestamps`, `_marked_seconds`, over the `OriginGit` runner and the `DateFiles` leaves; `origin_dates::memo`: `_instant`, `commit_author_timestamps` and `_remember_dates` over the caller's `TimestampsMemo`, `MemoLeaves` and `ShallowHold` | `origin_dates_reads.jsonl`, `origin_dates_memo.jsonl` |
 | `origin_pathspecs` | Units origin-4 and origin-5 of `origin.py`: `resolve_repo_pathspecs` (its loop over a known root as `anchor_paths`, `Path.expanduser` and the strict and non-strict `Path.resolve` over `PathReads`), `MAX_PATCH_STREAM_COMMITS` (`verify::weak`'s) and `commit_patch_stream` with its pinned argv (`patch_stream_args`), over `OriginRunner` and `origin_reach::repo_toplevel` | `origin_pathspecs_posix.jsonl`, `origin_pathspecs_posix_python.jsonl` |
+| `origin_patch` | `origin_patch.py` whole: `MAX_PATCH_STREAM_BYTES`, `Change`, `too_large` with `_READ` (`read_key`), `local_patch_window` answering `verify::weak::PatchWindow`, `_listed` with `_MEMO` (`memo_key`), `_changes` (`changes`, `changes_args`), `_held` (`held`) and `_clear_memo`, over `OriginRunner`, `origin_reach::repo_toplevel`, `commit_patch_stream` and the key reads (`KeyReads`, `HostKeys`) | `origin_patch.jsonl`, `origin_patch_posix.jsonl` |
 | `origin_git` | The Git process and repository identity probes in `origin.py`. `OriginRunner` implements `origin_dates::OriginGit` and shares the calling thread’s counts with its other Git readers. |
 | `origin_reach` | Units origin-3a and origin-3b of `origin.py`: `repo_toplevel`, `repo_toplevel_and_head`, `toplevel_and_head_from_files`, `head_sha`, `commit_reachable` and `_walk_reachable`, over `OriginRunner` and the `Reads` trait (`RepositoryReads` over the ported readers); `origin_reach::walk`: the walk memo (`_WALK_MEMO`, `_WALK_TIMED_OUT`, `_clear_walk_memo`, `_timed_out_walk`, `_keep_timed_out_walk`), `commits_since_anchor` and `_held_anchor` (`WalkReads` adds the walk's signature reads) | `origin_reach.jsonl`, `origin_reach_posix.jsonl`, `origin_reach_walk.jsonl`, `origin_reach_walk_posix.jsonl` |
 | `unicode` | NFC/NFD/NFKC/NFKD, `str.lower`/`upper`/`casefold` (final sigma included), `unicodedata.category`/`combining`, `str.isalpha` and kin, `re`'s `\w` and `\d`; XID_Start, XID_Continue and `str.isidentifier` (`unicode::xid`); the names `\N{...}` reads, `getcode` of `unicodedata._ucnhash_CAPI` without named sequences (`unicode::names::lookup`, `stored`; unit claims-6) | `unicode.jsonl`, `unicode_sequences.jsonl`, `unicode_xid.jsonl`, `unicode_names.jsonl` |
@@ -4335,7 +4336,8 @@ Decisions:
   `mark`), `literal_floor` (a `LiteralFloor`) and `spelled`, which
   answers a boxed `Spelling` (`Spelled.of`, `declined`, and `names` as
   the reference's dict-ordered union). None of `origin`, `origin_dates`,
-  `origin_patch`, `verify_layout` or `verify_spelling` is ported here.
+  `verify_layout` or `verify_spelling` is ported here; `origin_patch` is
+  ported in its own module (unit opatch), answering `PatchWindow`.
   `verify_spelling.literal_pathspecs` reads the environment and is a
   closure; `resolve_commit_drift_count`, called only for a memory with
   neither claims nor a walk, is a closure too. `verify::count` provides the count.
@@ -18545,6 +18547,7 @@ that Unicode too.
 | `golden_origin_dates_memo`: `every_row`; `origin_dates_memo_kills` (7), `origin_dates_memo_robustness` (2) | `origin_dates_memo.jsonl` (the last two none) | i |
 | `golden_origin_pathspecs_posix`: `every_query_in_local_repositories` (unix; `origin_pathspecs_not_posix` records the gap off it as class os); `origin_pathspecs_kills` (18, one of them POSIX only), `origin_pathspecs_robustness` (5) | `origin_pathspecs_posix.jsonl` (the last two none) | iii (platform) |
 | `golden_origin_pathspecs_posix`: `the_paths_whose_answer_follows_the_release` (unix) | `origin_pathspecs_posix_python.jsonl` | ii (Python), iii (platform) |
+| `golden_origin_patch_posix`: `every_query_in_a_full_clone` and `the_memo_key_moves_with_each_path_that_decides_a_listing` (unix; `origin_patch_not_posix` records the gap off it as class os); `golden_origin_patch`, `origin_patch_kills` (15) and `origin_patch_robustness` (5) run everywhere | `origin_patch_posix.jsonl` (the last three read `origin_patch.jsonl` or none) | iii (platform) |
 | `golden_origin_history_located`: `origin_history_located_every_query`, `origin_history_located_modes_every_query` (unix; `golden_origin_history_located_not_posix` records the gap off it as class os); `origin_history_located_kills` (15), `origin_history_located_robustness` (7) | `origin_history_located.jsonl`, `origin_history_located_modes.jsonl` (the last two none) | i |
 | `golden_origin_history_cuts`: `origin_history_cuts_every_case`, `one_byte_over_the_cap_is_none`; `origin_history_cuts_kills` (11), `origin_history_cuts_robustness` (4) | `origin_history_cuts.jsonl` (the last two none) | i |
 | `golden_origin_model`: `origin_model_every_case` | `origin_model.jsonl` | i |
@@ -29897,8 +29900,221 @@ None: every answer is the reference's.
 **Left for later units.** `verify::weak`'s `DriftGit` over the real
 runner (its `resolve_repo_pathspecs` and `commit_patch_stream` methods,
 answered by callers' fakes until then; `Place` carries text, which the
-implementation encodes for these functions' `cwd`), and `origin_patch`'s
-local patch window over `commit_patch_stream`.
+implementation encodes for these functions' `cwd`). `origin_patch`'s
+local patch window is built (unit opatch, `origin_patch`).
+
+## A claim-drift window's patch over the local commits (`origin_patch.py`)
+
+`origin_patch` is `src/bettermemory/origin_patch.py` whole (line numbers
+at ce771254f, 480 lines), built as one unit: the ledger's cut at line 320
+(the size bound and the split first, the listing and check second) was
+inverted, since `too_large` and `local_patch_window` call `_listed`, so
+the module is built leaves first.
+
+| function | reference lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `MAX_PATCH_STREAM_BYTES` | 100 | none | built: `MAX_PATCH_STREAM_BYTES` (a `u128`) |
+| `_MEMO_CAP`, `_MEMO`, `_MEMO_LOCK`, `_READ`, `_STAMPED` | 131-161 | none | built: `MEMO_CAP`, `Memo` (both tables behind one `Mutex`), `patch_memo`, `STAMPED` |
+| `_clear_memo` | 164-168 | the cache registry | built: `clear_memo`, registered under `CLEAR_KEY` on the process memo's first use |
+| `Change` | 171-177 | none | built: `Change` |
+| `PatchWindow` | 180-200 | none | built before: `verify::weak::PatchWindow`, the answer type (not redefined) |
+| `too_large` | 203-250 | git through `OriginRunner`; `repo_toplevel` where no root is given; the key reads | built: `too_large` |
+| `_read_key` | 252-269 | `located_key` and `history_guard` through `KeyReads` | built: `read_key` |
+| `local_patch_window` | 272-318 | the listing; `commit_patch_stream` over the local commits | built: `local_patch_window` |
+| `_listed` | 321-350 | `_changes`, `_held`, the memo | built: `listed` |
+| `_memo_key` | 353-376 | `gitdir_at`, else `locate(walk=False)`, and four `stamp`s through `KeyReads` | built: `memo_key` |
+| `_changes` | 379-447 | git (`log --raw`) | built: `changes`, its argv `changes_args` |
+| `_held` | 450-471 | git (`cat-file --batch-check`) | built: `held` |
+
+**Outputs and their tiers.** No value is stored or signed (no T1).
+`too_large` decides whether the claim-drift patch is read, and the
+`PatchWindow` is the narrowed claim drift and its counts, which
+`memory_show`, `memory_search` and `memory_verify` report: both are held
+to T2, as `origin_pathspecs`' stream is, and with them `listed`,
+`changes` and `held`, whose values reach those two. A defect of the
+reference there is reproduced and reported. The two memos, their keys
+and `clear_memo` are T3. No open Linear defect of these lines is known;
+ENG-218, ENG-220 and ENG-227 are the reference's own design, reproduced.
+
+**What each function reproduces.**
+
+- `too_large(fx, cwd, shas, pathspecs, toplevel)`: false where `cwd` is
+  None, no commit or pathspec is named, more than 256 commits are named
+  (no git is asked, not even for the root) or `repo_toplevel` finds no
+  root; then `_READ` under `read_key`, a hit moved to the end and read as
+  `> MAX_PATCH_STREAM_BYTES`; else the listing, false where it is None,
+  and the sum over every commit's changes of every blob's held size (0
+  for a blob the clone lacks; a blob read by two commits, or by both
+  sides of one change, counted each time), kept under the key (set, moved
+  to the end, the oldest evicted past the cap) and compared with the
+  bound by `>`. A None key is read uncached.
+- `read_key`: `located_key(toplevel)`, then `history_guard` of its root;
+  None where either is None; else the two, the commits lowered
+  (`str.lower`) and the pathspecs as given.
+- `local_patch_window(fx, cwd, shas, pathspecs, toplevel)`: the same
+  declines and root, then the listing (None where it is None); the
+  counted set is every listed commit with a blob the clone does not hold,
+  None where it is empty; the local commits are the given ones, in their
+  given case and order, whose lowered text is not counted (so an
+  abbreviated commit stays local even where its full hash is counted, as
+  the reference keeps it); their stream is `commit_patch_stream`'s with
+  the root given, None where it fails, `""` where no commit is local (no
+  git is asked); `touched` is every path of the counted commits' changes,
+  `deleted` those whose status is `D` or `T`.
+- `listed(fx, toplevel, shas, pathspecs)`: the memo under `memo_key` (a
+  hit moved to the end); else `changes`, None where it is None; `held`
+  over the distinct blobs, asked only where there is one, None where it
+  is None; the pair kept under the key (set, a key already held keeping
+  its place, then the oldest evicted) and shared (`Arc`) as the
+  reference shares its value. A failure is never kept.
+- `memo_key`: `KeyReads::memo_parts` (the common directory as text and
+  the stamps of `objects/pack`, `objects/info/alternates`, `config` and
+  `shallow` below it), the commits lowered and the pathspecs; None where
+  no repository is read or a stamp fails.
+- `changes(runner, flavour, toplevel, shas, pathspecs)`: `log_stdin`,
+  None where it refuses an element (before git); then `_git` as
+  `OriginRunner::output` with a 5 s timeout, `empty_ok` and the standard
+  input, the argv `-c core.quotePath=false -c log.follow=false`,
+  `AS_STORED_PATHS`, `log`, `AS_STORED_DIFF`, `--no-walk=unsorted --raw
+  --no-renames --no-abbrev --no-color`, `--format=` with `COMMIT_MARK` and
+  `%H`, `--stdin`. The output is split on LF: a mark line's hash
+  stripped (`str.strip`) and lowered, the whole listing None where it is
+  not a full hash (40 or 64 lowercase hex digits), a repeated mark adding
+  to the same commit; a line not starting with `:`, or before any mark,
+  skipped; a change line partitioned at its first TAB, its meta after the
+  colon split on `str.isspace` runs, None for the whole listing where it
+  has fewer than five fields or the path is empty; a path that starts and
+  ends with `"` replaced by `_unquote_c_path`'s answer where that is a
+  non-empty text (its raise passes out as `origin_reach::Error::Unquote`);
+  the status the fifth field's first character; the blobs the two oids
+  lowered, each kept where its mode is not `160000` and the oid is not all
+  `0`s.
+- `held(runner, flavour, toplevel, blobs)`: the distinct blobs sorted by
+  code point, one per line, as ASCII; a blob past ASCII (which `changes`
+  does not validate and git never prints) is the reference's
+  UnicodeEncodeError, `Error::BlobNotAscii`, before git is asked. Then
+  `cat-file --batch-check` as above; each line split on `str.isspace`
+  runs, kept where it has three fields, the second is `blob` and the
+  third passes `str.isdigit`; its name lowered, its size `int()`'s, the
+  last such line of a blob winning.
+
+**Decisions.**
+
+- The effects are one argument, `Effects`: the runner, the `Reads`
+  `repo_toplevel` and the stream take, the key reads (`KeyReads`) and the
+  memo. Tests pass their own `Memo` (with a cap of their own); the
+  process has one, `patch_memo()`, as `origin_reach::walk_memo()`.
+- `KeyReads` has three questions: `memo_parts`, `located_key` and
+  `history_guard`. `HostKeys` answers them over the membership rule's
+  `Rule`, the owner check's `Host`, the discovery variables, the four
+  variables of `_HISTORY_ENV` and a `RefFs`, as `RepositoryReads` is
+  shaped: `memo_parts` is `origin_gitfiles::attrs::gitdir_at_root`
+  (`gitdir_at`, else `locate(walk=False)` where no variable moves
+  discovery), the four paths joined by the flavour's `os.path.join` and
+  stamped by `githead::discovery::stamp(ctx, path, true)`, any failure
+  (OSError, ValueError, a stat the flavour does not port) giving no key;
+  the common directory's text is `surrogateescape` of its bytes, as
+  `located_key`'s root is. A text the flavour cannot encode reads no key,
+  as `gitdir_at` and `locate` catch its ValueError. `history_guard` is
+  given the root `located_key` answered, which is already resolved, so
+  `Path()`'s normalisation is not applied. The host struct is this
+  module's own: unit odatespaths builds a near-identical one in
+  `src/origin_dates/paths.rs` at the same time, and unit countgit_live
+  folds the two.
+- Sizes are `u128`, and a size past it is held as `u128::MAX`; the sum
+  saturates. Every reader of a size compares it with a bound or sums it,
+  and such a size is past every bound, as the reference's unbounded
+  `int` is, so no answer moves (pinned by a size of 45 digits, by
+  2**64 + 1 and by two sizes near `u128::MAX`).
+- A size `str.isdigit` accepts and `int()` refuses (a superscript, which
+  git never prints, or more than 4,300 digits) is the reference's
+  ValueError, reproduced as `Error::SizeNotInt` rather than declined: the
+  error passes out of `held`, `listed`, `too_large` and
+  `local_patch_window` as the reference's raise does. A decimal digit of
+  another script (`U+0663`) reads as its value, as `int()` reads it.
+- The listing is a `BTreeMap` by hash: the reference's dict order is
+  read by no caller (the window's sets and `verify_layout`'s sets have no
+  order).
+- The process memo registers `clear_memo` with `caches` under
+  `origin_patch._clear_memo` on its first use: a memo not yet used is
+  empty, so a clearing before then has nothing to clear.
+- `listed`, `held`, `changes`, `memo_key`, `read_key`, `changes_args` and
+  `MAX_PATCH_STREAM_BYTES` are public: the Rust tests call them, and
+  unit layout_spelling (`verify_layout.py`, which imports
+  `MAX_PATCH_STREAM_BYTES`, `_held` and `_listed`) consumes `listed`,
+  `held` and `MAX_PATCH_STREAM_BYTES` without editing this module.
+- Under the Windows flavour the root is encoded with `surrogatepass`
+  (`origin_pathspecs`' rule) and `HostKeys` reads no key, since `realpath`
+  is not ported there (the crate's stated Windows gap, ENG-124): every
+  window is listed and bounded uncached, the same answers.
+  `origin_patch_not_posix` records the fixture's gap as class os.
+- No regular expression is read by these functions (none for the pyre
+  inventory).
+
+**Fixtures.** `gen_origin_patch.py` writes `origin_patch.jsonl` (not
+gated, 144 KB: 16 scenarios, git, the root and the key reads scripted
+through `origin`'s, `githead`'s and `origin_history`'s bindings, the
+listing's standard input written as text, `AS_STORED_DIFF`'s `-O` word as
+`-O<devnull>`, and the answers git is asked for written once in the header
+where they repeat): every early decline for both functions; every parse
+branch of the listing (an empty listing, a commit with no change, marks
+in upper case and padded, a short and a non-hex mark, change lines before
+any mark and other lines, fewer than five fields, no path, an empty path,
+separators `str.isspace` reads past ASCII, a score after the status, a
+repeated mark, quoted paths that decode, that do not and that are empty,
+gitlinks, typechanges, short and long all-zero oids, a blob past ASCII,
+one `str.lower` lengthens); every branch of the check (a missing blob,
+other types, four fields, a blob named in upper case with letters,
+padding, Arabic-Indic digits,
+leading zeros, `2**64`, a sign, a superscript, 4,301 and 4,300 digits);
+the bound at exactly 32 MiB and one byte past it, a size of 45 digits,
+a blob read twice, a missing blob, exactly 256 commits; the split (all
+held, counted and local commits, a deletion, a typechange to a link, a
+gitlink, the given case and order of the local commits, a counted commit
+named in upper case, an abbreviated commit, every commit counted, a
+failed and an empty stream, a stream with quoted headers, exactly 256
+commits, a blob cat-file names in upper case); memo hits under the
+commits' case (`_READ` and `_MEMO` each), `_READ` hits at exactly the
+bound and one byte past it, pathspecs in another order, stamps, guard
+and head changed, a None key from each of the five reads, failures not
+kept; the eviction order under a cap of 2; and a cap row whose 258
+windows are written as a count and the SHA-256 of their answers and
+calls, with the count, the first and last keys and the SHA-256 of each
+table after them. `origin_patch_posix.jsonl` (POSIX_ONLY and
+platform-gated, as `origin_pathspecs_posix.jsonl`: 8 queries, 4 KB) asks
+the host's git in a full clone with a deletion, a typechange to a link and
+back, a gitlink and a rename under `--no-renames`, the keys read through
+`HostKeys`, `too_large` asked twice (the second answered by the memo:
+git lists nothing, and each table holds one key, which the Rust test
+asserts). No live partial clone is made: what `cat-file --batch-check`
+does with a missing promisor blob under `GIT_NO_LAZY_FETCH` follows git's
+release (ENG-227), which no gate pins.
+
+**Tests.** `golden_origin_patch` (every step, its calls in order and both
+tables' keys), `golden_origin_patch_posix` (unix; with
+`the_memo_key_moves_with_each_path_that_decides_a_listing`, which over
+the same clone and `HostKeys` writes a pack (`git repack`), rewrites the
+config, makes `objects/info/alternates` a link and rewrites its target,
+and writes `shallow`, and asserts that each moves its own stamp in the
+key alone, and that a listing asked again after the pack asks git again
+where before it the memo answers),
+`origin_patch_not_posix` (not unix: the gap as class os),
+`origin_patch_kills` and `origin_patch_robustness` (listings and windows
+of 2,000 and 20,000 changes within `TENFOLD`, a line of a megabyte of
+fields, sizes at every integer boundary, ten thousand windows through the
+cap).
+
+### Stated differences
+
+None: every answer is the reference's.
+
+**Left for later units.** The live `DriftGit` and `CountGit` binding
+(unit countgit_live), which folds `HostKeys` with odatespaths' host
+struct, and `verify_layout` (unit layout_spelling), which reads `listed`,
+`held` and `MAX_PATCH_STREAM_BYTES`. `verify_layout` must keep the
+reference's exclusions of oversized blobs (`_MAX_MODULE_BYTES`, and sums
+past `MAX_PATCH_STREAM_BYTES`) ahead of any use of a held size, since a
+size past `u128` is held as `u128::MAX`.
 
 ## Repository roots, heads and the reachable walk (`origin.py`)
 

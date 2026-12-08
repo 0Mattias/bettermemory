@@ -123,6 +123,10 @@
 //!   a record's claimed paths as repository-root-relative pathspecs
 //!   (`resolve_repo_pathspecs`) and the pinned `-U0` patch stream of the
 //!   named commits (`commit_patch_stream`);
+//! - [`origin_patch`]: `origin_patch.py` whole: the size bound a
+//!   window's patch is read under (`too_large`), the patch over the
+//!   commits whose blobs a partial clone holds (`local_patch_window`), and
+//!   the memoised listing and check they share (`listed`, `held`);
 //! - [`unicode`]: normalization, case mapping and the character classes,
 //!   XID_Start and XID_Continue (`unicode::xid`, `str.isidentifier`), the
 //!   names `\N{...}` reads (`unicode::names`), over tables generated from
@@ -793,6 +797,7 @@ pub mod origin_gitfiles;
 pub mod origin_history;
 pub mod origin_match;
 pub mod origin_model;
+pub mod origin_patch;
 pub mod origin_pathspecs;
 pub mod origin_reach;
 pub mod origin_remote;

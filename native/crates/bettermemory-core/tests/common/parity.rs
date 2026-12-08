@@ -197,6 +197,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // 3.13's `realpath` refuses a file with parts after it and leaves a
         // loop met past a missing part unresolved (`gen_origin_pathspecs`).
         "origin_pathspecs_posix_python.jsonl" => &[Python, Platform],
+        // The host's git lists and checks a full clone's blobs
+        // (`gen_origin_patch`).
+        "origin_patch_posix.jsonl" => &[Platform],
         // `find_control_tokens` past ASCII (`gen_handlers_verify`).
         "handlers_verify_args_unicode.jsonl" => &[Unicode],
         // `Path.resolve` meets a link loop: 3.11 and 3.12 raise RuntimeError.
