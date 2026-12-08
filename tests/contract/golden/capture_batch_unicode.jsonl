@@ -1,0 +1,17 @@
+{"cases":16,"k":"unicode"}
+{"k":"body_hash","o":"c8687a08aa5d6ed2044328fa6a697ab8e96dc34291e8c2034ae8c38e6fcc6d65","t":"a\u1680b"}
+{"k":"body_hash","o":"0e9f64031fcb2bc708b531c2a20441580425d151a38503f38592a7dd36019d3b","t":"a\u2000b\u200ac"}
+{"k":"body_hash","o":"0e9f64031fcb2bc708b531c2a20441580425d151a38503f38592a7dd36019d3b","t":"a\u2028b\u2029c"}
+{"k":"body_hash","o":"0e9f64031fcb2bc708b531c2a20441580425d151a38503f38592a7dd36019d3b","t":"a\u202fb\u205fc"}
+{"k":"body_hash","o":"bf2f5dd9f20acb42d8cd5a4658d0daf5a0d328a395c0e5669ca433586c4be0f4","t":"a\u180eb"}
+{"k":"body_hash","o":"a31fe9656fc8d3a459e623dc8204e6d0268f8df56d734dac3ca3262edb5db883","t":"\u1e9e"}
+{"k":"body_hash","o":"4a4df120f7d1f3c286f58651abfcec2aade892ace635f96f02b946c96e6e1f86","t":"\u0130stanbul"}
+{"k":"body_hash","o":"10c825a38cbf050c85d7a19982b1755e1fe93936cf696be5d7b73c98b934a9ca","t":"\ufb03"}
+{"k":"body_hash","o":"0c31b0883f24b968306078773f91961415bb7636a9e7f8c14e186397449c523c","t":"\u0390"}
+{"k":"body_hash","o":"f8b0ebc3c6faa0a7a0430c23e2ee825b98858bb62b33d885678d5ccb7e4816b7","t":"\u13f8\u13a0"}
+{"k":"body_hash","o":"a23c9d4f706b43cc0e93920f92c7fdab975f931599686cfd20667f7464a5e08a","t":"\ud801\udc00"}
+{"k":"body_hash","o":"1ecb822c743e603b2043d4d04ee6761f924e12d225b2fa0d8a7183f352f3101a","t":"\ud83a\udd21"}
+{"k":"body_hash","o":"6739219d2a10c2f3ba9965c8d6c1dad6f0d1444dc937cbdfaa2dde0958ef7b44","t":"\u03a3\u03c3\u03c2"}
+{"k":"token_of","o":"ab","s":"capture:\u2000ab\u1680"}
+{"k":"token_of","o":"\u180eab\u180e","s":"capture:\u180eab\u180e"}
+{"count":4344,"k":"blocks","sha":"49bb1dcea8529add634fb1dfacb5b9dcc0c893b6e0ed0630efb7d3a581fefb3e"}

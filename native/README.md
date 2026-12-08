@@ -74,7 +74,8 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `verify_status`, `attribution` | `verify_status.py` whole (`compute_verification_status`, `remote_verification_status`, `VerificationStatus.to_dict`, the three recommendations) and `attribution.py` whole (`attribute_uses`, `_candidate_sentences`, `_normalize`, `_content_token_set`, `_sentence_matches`, the three patterns) | `verify_status.jsonl`, `attribution.jsonl`, `attribution_unicode.jsonl` |
 | `response_rows` | `_response.py` unit resphit: `SIMILAR_HITS_SHOWN`, `ResponseBuilder.__init__`, `hit_to_dict`, `summary_to_dict`, `tombstone_summary_to_dict` | `response_hits.jsonl` |
 | `response_write` | `_response.py` unit respwrite: `ResponseBuilder.committed`, `review`, `roster`, `similar_to_dict`, `add_similar`, `transient_to_dict`, `credential_to_dict`, `origin_to_dict`, `actor_to_dict` (free functions) | `response_write.jsonl`, `response_write_posix.jsonl` |
-| `handler_write` | `handlers/write.py` unit h_write-1: `_corroborate_duplicate`, `_CaptureWrite`, `_CAPTURE_REFUSAL_HINTS`, `_END_CAPTURE`, `_CAPTURE_TOKEN_HINTS`, `_admit_capture`, `_check_write_policy`, `_write_payload`, `_commit_args`, `_capture_refusal_hint`, `_CommitArgs`, `_ACKNOWLEDGEABLE`, `capture.token_of` | `handler_write.jsonl` |
+| `handler_write` | `handlers/write.py` unit h_write-1: `_corroborate_duplicate`, `_CaptureWrite`, `_CAPTURE_REFUSAL_HINTS`, `_END_CAPTURE`, `_CAPTURE_TOKEN_HINTS`, `_admit_capture`, `_check_write_policy`, `_write_payload`, `_commit_args`, `_capture_refusal_hint`, `_CommitArgs`, `_ACKNOWLEDGEABLE` (`capture.token_of` re-exported from `capture_batch`) | `handler_write.jsonl` |
+| `capture_batch` | `capture.py` unit capture-1a: `CAPTURE_RULES`, `INSTRUCTION_MAX_CHARS`, `MAX_PROMPT_TIMES`, `_SETUP_NOTE`, `_scopes_line`, `in_session_instruction`, `SOURCE_PREFIX`, `TOKEN_BYTES`, `_TOKEN_RE`, `mint_token`, `token_of`, `body_hash`, `BATCH_TTL`, `MODE_*`, `OUTCOME_*`, `JOINED_BY_*`, the rule names, `CaptureError`, `BatchAlreadyOpenError`, `BatchClosedError`, `Batch`, `Close`, `Member`, `_payload`, `_stamp`, `_int`, `_str`, `_id_lists`, `_batch_of`, `_close_of`, `_member_of` | `capture_batch.jsonl`, `capture_batch_unicode.jsonl` |
 | `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`); unit searchhits (`handlers::search_request::hits`): `memory_search` whole (lines 383-404 and 467-531, under `git_read_budget`'s call scope), `_attach_hit_signals`, `_attach_hit_relations`, with `ObjectionAdmission` for `AdmissionHandle` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl`, `handler_search.jsonl` |
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree` | `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl` |
 | `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`) | `handler_show.jsonl`, `handler_show_posix.jsonl` |
@@ -1457,11 +1458,13 @@ Text is code points.
 - `PreviouslyUndoneGate`: only on a capture write, `capture.body_hash`
   of the body (taken first), then the undone set; a member refuses with
   `capture_refused` and the rule `previously_undone`.
-- `capture.body_hash` (`capture.py` 197-202) is a private helper here,
-  named for its home: `str.casefold`, split on `str.isspace` runs, joined
-  by one space, SHA-256 hex of the UTF-8 encoding. A lone surrogate fails
-  the encode: `GateError::Encode`, raised out of the chain as the
-  reference raises `UnicodeEncodeError` out of `memory_write`.
+- `capture.body_hash` (`capture.py` 197-202) is
+  `capture_batch::body_hash` (unit capture-1a), called by path from a
+  private helper here: `str.casefold`, split on `str.isspace` runs,
+  joined by one space, SHA-256 hex of the UTF-8 encoding. A lone
+  surrogate fails the encode: `GateError::Encode`, raised out of the
+  chain as the reference raises `UnicodeEncodeError` out of
+  `memory_write`.
 - `write_gates()` is `_WRITE_GATES`: credential, control token, capture
   rules, previously undone, transient, user claim, scope mismatch, active
   dedup, tombstone dedup, as `Vec<Box<dyn WriteGate<D>>>`.
@@ -2134,7 +2137,8 @@ rows. The module is far over one unit, so it is cut:
 
 `capture.token_of` (capture.py 189-194) and the rule names
 `TOKEN_UNKNOWN`, `BATCH_CLOSED` and `BATCH_EXPIRED` (capture.py 235-237)
-are held in `handler_write` until capture.py is ported.
+are defined in `capture_batch` (unit capture-1a) and re-exported by
+`handler_write`.
 
 ### Unit h_write-1: the carried leaves (`handler_write.rs`)
 
@@ -2231,6 +2235,135 @@ Left for later units: `memory_write` and `_refuse_gated_write` to the
 ENG-408 design, with the session and turn, the GateContext, `current_tau`,
 the gate chain and the commit and review steps added to `WriteDeps`
 there; h_write-2, h_write-3a, h_write-3b and h_write-4 as the map says.
+
+## Capture in the session (`capture.py`)
+
+`capture.py` (826 lines at 35539fa9f) holds the in-session capture: the
+owner's bar and the Stop hook's instruction, the batch token and the
+normalized body hash, and the batches on the log (`capture_open`,
+`capture_member`, `capture_close`, `capture_relations` and
+`capture_undo` control rows). `src/capture/` already holds the location
+capture's vocabulary, so this module's home is `capture_batch`. It is cut
+in three units, leaves first:
+
+| Function | Reference lines | Needs from the machine | Status |
+|---|---|---|---|
+| `CAPTURE_RULES`, `INSTRUCTION_MAX_CHARS`, `MAX_PROMPT_TIMES`, `_SETUP_NOTE` | 74-97 | nothing | built (capture-1a) |
+| `_scopes_line`, `in_session_instruction` | 100-172 | nothing | built (capture-1a) |
+| `SOURCE_PREFIX`, `TOKEN_BYTES`, `_TOKEN_RE`, `mint_token`, `token_of`, `body_hash` | 178-202 | randomness (an argument) | built (capture-1a) |
+| `BATCH_TTL`, `MODE_*`, `OUTCOME_*`, `_OUTCOMES`, `JOINED_BY_*`, `TOKEN_UNKNOWN`, `BATCH_CLOSED`, `BATCH_EXPIRED` | 216-237 | nothing | built (capture-1a) |
+| `CaptureError`, `BatchAlreadyOpenError`, `BatchClosedError` | 240-249 | nothing | built (capture-1a) |
+| `Batch` (with `expired`), `Close`, `Member` | 252-304 | nothing | built (capture-1a) |
+| `_payload`, `_stamp`, `_int`, `_str`, `_id_lists`, `_batch_of`, `_close_of`, `_member_of` | 307-395 | nothing | built (capture-1a) |
+| `batches`, `closes`, `members`, `open_batches`, `open_batch_for_session`, `batch_for_token` | 398-468 | the store's capture rows (`store::event_reads::capture_rows`) | capture-1b |
+| `open_batch`, `close_batch`, `record_member`, `deferred_review`, `relations_rows`, `relations_answered`, `relations_pending`, `record_relations`, `record_undo`, `undone_hashes`, `undone_ids`, `watermark`, `last_close`, `daily_count` | 471-755 | the store's control-row writes, the clock | capture-1b |
+| `joined_by` | 758-786 | `sessions.joined_sessions` | capture-2 |
+
+### Unit capture-1a, built (`capture_batch`)
+
+`capture_batch/mod.rs` holds the bar, the instruction, the tokens, the
+body hash, the constants and the errors; `capture_batch/rows.rs` the
+three records and the readers of their log rows. Outputs and their tiers:
+
+- T2: `CAPTURE_RULES`, `in_session_instruction` and `_scopes_line` (the
+  Stop hook's text the model reads); `SOURCE_PREFIX`, `token_of`, the
+  token test and the rule names `TOKEN_UNKNOWN`, `BATCH_CLOSED` and
+  `BATCH_EXPIRED` (a capture refusal's rule and decision).
+- T1: `mint_token`'s token (the `capture_open` row), `body_hash` (the
+  `capture_member` and `capture_undo` rows, and the previously-undone
+  gate's decision), `MODE_*`, `OUTCOME_*`, `JOINED_BY_*` and `BATCH_TTL`
+  (values capture-1b writes into the capture rows).
+- Read side, reproduced exactly: `Batch`, `Close`, `Member` and the row
+  readers. Their answers feed T1 writes (the watermark into the next
+  close) and T2 refusals; no stated difference.
+
+What each reproduces, and the decisions:
+
+- `CAPTURE_RULES` is the reference's text byte for byte (a raw string);
+  the fixture pins it whole with its SHA-256 and length.
+- `in_session_instruction(token, since, scopes, prompt_times, compacted)`
+  builds the nine parts in the reference's order, strips each of
+  Python's whitespace (`unicode::py_strip`), drops the empty ones and
+  joins by a blank line. An empty `since` reads as none (Python's truth
+  test); the empty prompt times are dropped before the last
+  `MAX_PROMPT_TIMES` are kept. The texts are code points (`PyStr`), as
+  the reference's `str` arguments may hold any.
+- `scopes_line` quotes each non-empty scope (a blank one is kept, as the
+  reference tests only for "") and answers "" when none is left.
+- `mint_token(random)` takes the 8 random bytes as an argument (the
+  `session::Effects::token_hex8` pattern); no ambient randomness.
+- `token_of`, `SOURCE_PREFIX` and the three rule names moved here from
+  `handler_write`, which re-exports them
+  (`pub use crate::capture_batch::{...}`) so its callers compile
+  unchanged.
+- `_TOKEN_RE` (`[0-9a-f]{16}`) is the engine's `Regex` built from the
+  reference's pattern text in a `LazyLock`, called with `fullmatch`
+  (`is_token`); it is already the inventory's site
+  `capture.py:_TOKEN_RE` (engine). Its caller `batch_for_token` is
+  capture-1b's.
+- `body_hash` casefolds, splits on `str.isspace` runs, joins by one
+  space and hashes the UTF-8; a lone surrogate fails the encode
+  (`PyError::UnicodeEncodeError`). `write_gates`' private `body_hash`
+  now calls it and maps the failure to `GateError::Encode`.
+- The three error classes are one enum, `CaptureBatchError`
+  (`Capture`, `BatchAlreadyOpen`, `BatchClosed`, each with its message),
+  named apart from `durability::CaptureError`, the capture rules' error.
+  capture-1b raises them.
+- `Batch` implements `handler_write::CaptureBatchId`.
+- `Batch::expired(now)` is `now - opened_at >= 30 minutes` on the two
+  instants; `opened_at` is always aware, so a naive `now` is
+  `PyError::TypeError`, as the reference raises.
+- `payload(row)`: `json::loads` of the payload; a `ValueError` (malformed
+  text, a BOM, an int past 4,300 digits) or a value that is not a dict
+  reads as an empty dict. A payload nested past CPython's recursion limit
+  raises `RecursionError` there, which the readers pass up as
+  `json::loads` gives it (`Err(PyError::RecursionError)`); the fixtures
+  pin only shallow payloads, and
+  `capture_batch_robustness::a_payload_nested_deep_raises_recursion`
+  holds the pass-up for `batch_of` and `member_of` at 100,000 levels.
+- `stamp(row)`: `datetime::parse_event_ts`, else `datetime.min` in UTC.
+- `int` keeps the `PyValue::Int` `json::loads` produced at full width
+  (never narrowed to i64: capture-1b writes the watermark back); a bool
+  or a float reads as 0. `text` answers a non-empty `str`; `id_lists`
+  keeps the `str` keys whose value is a list, each with its `str` items,
+  in the dict's order; `review` is the payload's dict or None.
+- No regular expression is matched by hand.
+
+### Stated differences
+
+None.
+
+Fixtures: `tests/contract/gen_capture_batch.py` writes
+`capture_batch.jsonl` (not gated): the constants and `CAPTURE_RULES` with
+its SHA-256 in the header; `_scopes_line` over empty, blank, quoted and
+mixed scopes; `in_session_instruction` whole for thirteen argument sets
+(no since, an empty and a blank since, empty and blank scopes, quoted
+scopes, 0, 20 and 25 prompt times with empty ones, compacted, a token
+with spaces); the longest arguments the daemon passes, held under
+`INSTRUCTION_MAX_CHARS`; a digest row over 2,000 argument sets drawn from
+a seeded splitmix64, which the Rust test draws the same way;
+`mint_token` over four byte strings; `token_of` over unprefixed,
+bare-prefix and whitespace-padded sources; the token test; `body_hash`
+over ASCII, the stable whitespace and case folds, and a lone surrogate
+as an outcome row (the class only); `Batch.expired` at the 30-minute
+bound, across offsets, at `datetime.min` and with a naive `now`; and the
+three readers over crafted rows (malformed JSON, a BOM, list and scalar
+payloads, missing, empty and non-`str` fields, bool and float ints, ints
+past 2**63 and at the 4,300-digit limit, duplicate keys, malformed
+`relations_pending`, `review` of each type, every stable timestamp form
+and unparseable ones). `capture_batch_unicode.jsonl` (Unicode-gated)
+holds `body_hash` and `token_of` over code points whose `str.isspace` or
+casefold follows the Unicode version, and a digest of `body_hash` over
+every block of 256 code points. Tests: `golden_capture_batch`,
+`capture_batch_kills` (the stripped scopes line, the last twenty times,
+quoted scopes, bool not an int, an int past i64, the defaults, `>=` at
+the TTL, casefold before the split, Python's whitespace) and
+`capture_batch_robustness` (megabyte bodies and payloads, 100,000 prompt
+times and scopes, a payload nested 100,000 deep, the int digit limit,
+linear growth).
+
+Left for later units: capture-1b (the store's reads and writes) and
+capture-2 (`joined_by`), as the map says.
 
 ## The Stop and UserPromptSubmit hooks (`hook.py`)
 

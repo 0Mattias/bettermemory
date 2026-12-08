@@ -600,6 +600,9 @@
 //!   capture token and admission, the policy check, the payload, the
 //!   duplicate's corroboration, the capture refusal hints and the commit's
 //!   arguments, over `WriteDeps`;
+//! - [`capture_batch`]: `capture.py`'s first half (capture-1a): the bar and
+//!   the Stop hook's instruction, the token and the body hash, the batch
+//!   vocabulary and the readers of the capture rows;
 //! - [`response_counts`]: the commit-drift stamps of a search's hits
 //!   (`apply_commit_drift_unread`, `apply_commit_drift_unchecked`,
 //!   `_stamp_hit_drift`, `count_hits` in `for_resume`'s order, and
@@ -740,6 +743,7 @@ pub mod audit;
 pub mod builder;
 pub mod caches;
 pub mod capture;
+pub mod capture_batch;
 pub mod checkout_token;
 pub mod claim_drift;
 pub mod claims;

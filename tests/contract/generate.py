@@ -348,6 +348,7 @@ from . import (
     gen_verify_status,
     gen_response_write,
     gen_handler_write,
+    gen_capture_batch,
     gen_response_hits,
     gen_response_reason,
     gen_response_rejections,
@@ -788,6 +789,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "response_write": gen_response_write.generate,
     "response_write_posix": gen_response_write.generate_posix,
     "handler_write": gen_handler_write.generate,
+    "capture_batch": gen_capture_batch.generate,
+    "capture_batch_unicode": gen_capture_batch.generate_unicode,
     "response_hits": gen_response_hits.generate,
     "response_reason": gen_response_reason.generate,
     "response_rejections": gen_response_rejections.generate,
@@ -1056,6 +1059,9 @@ UNICODE_GATED = frozenset(
         "credentials_spans_unicode",
         "control_tokens_unicode",
         "recall_render_unicode",
+        # `str.isspace` and `str.casefold` past the stable code points in
+        # `capture.body_hash` and `token_of` (`gen_capture_batch`).
+        "capture_batch_unicode",
         # `history.printable` and code-point padding past ASCII
         # (`gen_eval_render`).
         "eval_render_unicode",

@@ -17,8 +17,6 @@
 use std::any::Any;
 use std::collections::BTreeSet;
 
-use sha2::{Digest, Sha256};
-
 use crate::control_tokens::{find_control_tokens, Hit};
 use crate::credentials::spans::{find_credential_markers, CredentialMatch};
 use crate::durability::TransientMatch;
@@ -30,7 +28,7 @@ use crate::response_write::{add_similar, credential_to_dict, transient_to_dict};
 use crate::scope_match::detect::{detect_scope_mismatch, project_scopes_and_roots, ScopeStore};
 use crate::scope_match::{Probe, ScopeError, ScopeMismatchEntry};
 use crate::search_dedup::{DedupError, SimilarHit};
-use crate::unicode::{self, casefold, is_space};
+use crate::unicode;
 use crate::user_claims::{user_claim_gate, UserClaimError};
 
 /// The credential refusal's hint, verbatim.
@@ -591,20 +589,10 @@ impl<D: GateDeps> WriteGate<D> for CaptureRulesGate {
     }
 }
 
-/// `capture.body_hash` (`capture.py`, whose unit takes it over): the
-/// SHA-256 hex of the casefolded body with its whitespace runs joined by
-/// one space. A lone surrogate fails the UTF-8 encode.
+/// `capture.body_hash` ([`crate::capture_batch::body_hash`]); a lone
+/// surrogate fails its encode: `GateError::Encode`.
 fn body_hash(body: &[u32]) -> Result<String, GateError> {
-    let folded = casefold(body);
-    let words: Vec<&[u32]> = folded
-        .split(|&c| is_space(c))
-        .filter(|w| !w.is_empty())
-        .collect();
-    let normal = unicode::to_string(&words.join(&0x20)).ok_or(GateError::Encode)?;
-    Ok(Sha256::digest(normal.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect())
+    crate::capture_batch::body_hash(body).map_err(|_| GateError::Encode)
 }
 
 /// `PreviouslyUndoneGate`: on a capture write only, a body whose

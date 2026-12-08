@@ -300,6 +300,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // `str.isalnum`, `str.isspace` and `str.casefold` past the stable
         // code points (`gen_recall_render`).
         "recall_render_unicode.jsonl" => &[Unicode],
+        // `str.isspace` and `str.casefold` past the stable code points in
+        // `body_hash` and `token_of` (`gen_capture_batch`).
+        "capture_batch_unicode.jsonl" => &[Unicode],
         // `str.isspace` and `str.splitlines` past ASCII (`gen_machine`).
         "machine_facts_unicode.jsonl" => &[Unicode],
         // Which birth time `os.stat_result` carries is the release's and

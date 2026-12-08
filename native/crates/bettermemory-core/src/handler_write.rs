@@ -19,17 +19,14 @@ use crate::policy::PolicyRefusal;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::search_dedup::SimilarHit;
 use crate::tool_handlers::Failure;
-use crate::unicode::{cps, py_strip};
+use crate::unicode::cps;
 use crate::write_gates::{GateContext, Reject};
 
-/// `capture.SOURCE_PREFIX`.
-pub const SOURCE_PREFIX: &str = "capture:";
-/// `capture.TOKEN_UNKNOWN` (capture.py, held here until it is ported).
-pub const TOKEN_UNKNOWN: &str = "capture_token_unknown";
-/// `capture.BATCH_CLOSED` (capture.py).
-pub const BATCH_CLOSED: &str = "capture_batch_closed";
-/// `capture.BATCH_EXPIRED` (capture.py).
-pub const BATCH_EXPIRED: &str = "capture_batch_expired";
+/// `capture.py`'s names `handler_write` uses, defined in
+/// [`crate::capture_batch`].
+pub use crate::capture_batch::{
+    token_of, BATCH_CLOSED, BATCH_EXPIRED, SOURCE_PREFIX, TOKEN_UNKNOWN,
+};
 /// The rule `_admit_capture` names when the session does not join.
 pub const SESSION_MISMATCH: &str = "capture_session_mismatch";
 
@@ -124,13 +121,6 @@ pub const CAPTURE_REFUSAL_HINTS: [(&str, &str); 7] = [
 
 fn lookup(table: &[(&str, &'static str)], key: &[u32]) -> Option<&'static str> {
     table.iter().find(|(k, _)| cps(k) == key).map(|&(_, v)| v)
-}
-
-/// `capture.token_of(source)`: the text after `capture:` stripped of
-/// Python's whitespace ("" for a bare prefix), or None.
-pub fn token_of(source: &[u32]) -> Option<PyStr> {
-    let rest = source.strip_prefix(cps(SOURCE_PREFIX).as_slice())?;
-    Some(py_strip(rest).to_vec())
 }
 
 /// The capture batch `capture.Batch` names by its `batch` field.
