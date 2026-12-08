@@ -188,7 +188,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `credentials::prefixed` | unit 1 of `credentials.py`: `_PREFIXED_DETECTORS` (the twelve vendor-prefixed shapes, each by a hand-written matcher), `_is_masked_token`, `_is_spent_run`, `_MIN_BODY_DIVERSITY` | `credentials_prefixed.jsonl`, `credentials_prefixed_unicode.jsonl` |
 | `credentials::gate` | unit 2 of `credentials.py`: `_is_placeholder`, `_looks_like_secret`, `_NUMBER_SUFFIX_RE`, `_DATETIME_SHAPE_RE`, `_PLACEHOLDER_VALUES`, `_PLACEHOLDER_WORDS` and the six patterns the two functions spell inline, each by a hand-written matcher | `credentials_gate.jsonl`, `credentials_gate_unicode.jsonl` |
 | `credentials::spans` | units 3 and 4 of `credentials.py`: `_GENERIC_KEYWORD_RE` and `_URI_USERINFO_RE` (built by the engine from their own text and flags), `CredentialMatch`, `_CONTEXT_CHARS`, `_merged_secret_spans`, `secret_spans`, `_redact_all`, `_safe_snippet`, `find_credential_markers` | `credentials_spans.jsonl`, `credentials_spans_unicode.jsonl` |
-| `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_nullable` | `builder_schema.jsonl` |
+| `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_nullable`; the served surface (`builder::surface`): `INSTRUCTIONS`, the server name, the nine tools `_register_tools` registers with the schemas `_strip_schema_titles` leaves, the `initialize` result with mcp 2.3.0's `_negotiate_initialize`, the empty prompt and resource lists | `builder_schema.jsonl`, `mcp_surface_served.jsonl`, `tool_surface.json` |
 | `claims`, `claim_drift` | units 1 to 3 of `claims.py`: `Claim.render`, `control_character`, `lone_surrogate`, `_IDENT_RE`, `claim_reason_is_indeterminate`, `path_key`, `_component_forms`, `spellings_capped`, `stored_spellings`, `claim_paths`, `_binding_token` (`_DEF_RE`, `_ASSIGN_RE`), `hunk_lines` (`_HUNK_RE`), `_MARK_HASH_RE`, `_header_path`, `_patch_header_path`; `parse_claim`, `parse_claims`, `load_claims`, `claim_is_addressable`, `governed_claim_paths`, `_rhs_repr`, `string_fragment`, `anchors_from_value` (`claims::literal`); `claim_drift`: `_Headers`, `build_binding_index`, `claim_level_drift`, the trait `LiteralLines` for the literal helpers | `claims.jsonl`, `claims_unicode.jsonl`, `claims_python.jsonl`, `claims_literal.jsonl`, `claim_drift.jsonl`, `claim_drift_unicode.jsonl`, `claim_drift_python.jsonl` |
 | `symbols` | unit symcheck of `symbols.py`: the bounds (`_MAX_*`, `_FILE_SUFFIXES`), `SymbolCitation`, `SymbolDriftReport` (`missing`, `__bool__`, `to_dict`), `check_symbol_citations` over citations already parsed, `_tier`, `_live_root`, `_resolve_module`, `_module_bindings`; `ast.parse` and the name walks are a trait (`ModuleNames`) | `symbols.jsonl`, `symbols_platform.jsonl` |
 | `pysyntax` | unit pylex: the eval-mode tokenizer `ast.literal_eval` meets (`lex::literal_tokens`, `lex::lex`): CPython 3.13.13's lines, names, numbers (with `int`'s 4,300-digit limit), string prefixes and escapes, brackets to 200; `\N{...}` and names past ASCII read since unit claims-6 (`verify_identifier` over the raw run, the parser's NFKC in `literal`). Unit pylit: `ast.literal_eval` over those tokens into a `Literal` and `claims._canonical_repr` (`literal::literal_eval`, `literal::canonical_repr`). Unit pymodlex: the module-mode tokenizer `ast.parse` meets (`module_lex::module_tokens`): logical lines, INDENT and DEDENT, the tab consistency check, the 100-level limit, NUL. Unit pyfstring (claims-5b, first part): its f-string modes (`fstring_lex`): FSTRING_START, FSTRING_MIDDLE and FSTRING_END, the tokens of each field, format specifications, nested f-strings to 149, the decode of literal parts. Unit pyexpr (claims-5b2): the expression grammar `ast.parse` reads over those tokens (`module_expr::parse_expression_module`, `Parser`): acceptance with the first pass's actions, the parser's stack limit and `ast2obj`'s depth, the node arena with the names `symbols._all_names` reads; statements declined. Unit pystmt (claims-5c1): the simple statements (`module_expr::parse_module`, `module_expr::stmt`): assignments, annotations and augmented assignments with their targets in Store context, `del` in Del, `return`, `raise`, `assert`, `yield`, `pass`, `break`, `continue`, `global`, `nonlocal`, `import` and `from` (`_PyPegen_checked_future_import`'s flag), each slot's stack offset, an annotated target read as `assignment`'s group commits, what the second pass reads past a refused target read for its ValueError, a `match` line's subject read first; compound statements and `type` declined. Unit pyblock (claims-5c2a): blocks and the compound statements (`module_expr::parse_module_blocks`, `module_expr::compound`): `if`, `elif`, `else`, `while`, `for`, `with`, `async for` and `async with`, INDENT and DEDENT to 99 levels with each level's and slot's stack offset, the IndentationError of a missing block, the forced `:` of `else`, the second pass counted from the deepest block, the parenthesised `with` tried first; `match` declined through `matching`. Unit claimsdefs (claims-5c2b): the definitions and `try` (`module_expr::definition`): `def` and `async def` with their parameters in `ast.arguments`' order, annotations, defaults and return annotation, `class` with its arguments read as a call's, decorators, and `try` with `except`, `except*`, `else` and `finally`, each slot's stack offset, the forced `:` of `try` and `finally`, each compound statement ending at its block's last token; type parameters declined. Unit pymatch (claims-5c2c): the `match` statement and its patterns (`module_expr::matching`): the subject and its walrus targets, the block of `case` heads, guards, every pattern form with the names it captures, the Attribute names of value, key and class patterns, each slot's stack offset, a pattern's span from the bracket before it. Unit pytypes (claims-5c2d): type parameter lists and the `type` statement (`module_expr::typeparams`): TypeVar, ParamSpec and TypeVarTuple with bounds and defaults after a definition's, a class's or an alias's name, the alias's name in Store context, the bound on `*Ts` or `**P` refused by the first pass, the second pass's reading of an alias's list as a subscript, each slot's stack offset | `pysyntax.jsonl`, `pysyntax_python.jsonl`, `pysyntax_literal.jsonl`, `pysyntax_literal_python.jsonl`, `pysyntax_module.jsonl`, `pysyntax_fstring.jsonl`, `pysyntax_expr.jsonl`, `pysyntax_expr_posix.jsonl`, `pysyntax_stmt.jsonl`, `pysyntax_stmt_posix.jsonl`, `pysyntax_compound.jsonl`, `pysyntax_compound_posix.jsonl`, `pysyntax_definition.jsonl`, `pysyntax_match.jsonl`, `pysyntax_typeparams.jsonl` |
@@ -36392,14 +36392,16 @@ deep and wide).
   `secret_spans("postgres://" + "u" * 65 + ":Xy7kQ9pLm2Zt@h")` is empty.
 ## The server builder (`builder.py`)
 
-Read at 42c271b6. Only the two pure schema scrubs are built; they read
-nothing from the machine.
+Read at 42c271b6. The two pure schema scrubs and the served surface are
+built; they read nothing from the machine.
 
 | function | lines | needs from the machine | status |
 | --- | --- | --- | --- |
 | `_strip_titles` | 294-332 | nothing | built |
 | `_fold_nullable` | 335-378 | nothing | built |
-| `_Served`, `build_server`, `_register_tools`, `_strip_schema_titles` | rest | the MCP server, the tool table, pydantic | later units |
+| `INSTRUCTIONS` | 70-86 | nothing | built (surface) |
+| `_Served.call_tool` | 89-107 | the SDK's call path | mcp_call |
+| `build_server`, `_register_tools`, `_strip_schema_titles` | 110-291, 381-453 | the MCP server, the tool table, pydantic | surface built (surface); the wiring of config, store, sessions, recorder and middleware is serve_stdio's, daemon_min's and identity_wire's |
 
 `builder::strip_titles` and `builder::fold_nullable` walk a
 `pyvalue::PyValue` tree in place with an explicit stack: each node's edit
@@ -36438,6 +36440,114 @@ the named maps is walked as a schema node, so a `default`, `enum` or
 `const` value that is an object loses its `title` key and its `default:
 null` entry: `{"default": {"default": null, "title": "kept?"}}` becomes
 `{"default": {}}`.
+
+### The served surface, built (`builder::surface`)
+
+Line ranges confirmed against `builder.py` at ce771254f. Pure data: it
+reads nothing from the machine. Every output is T2 (the MCP responses the
+model and the client read): the `tools/list` result (names, descriptions,
+input and output schemas, served order), the `instructions`, the
+`initialize` result (protocol version, capabilities, `serverInfo`), and
+the `prompts/list`, `resources/list`, `resources/templates/list` and
+`ping` results.
+
+- `SERVER_NAME` and `INSTRUCTIONS`: `_Served("bettermemory", ...)` and
+  `builder.INSTRUCTIONS`.
+- `TOOLS`: the nine tools in `_register_tools`' order (memory_search,
+  memory_show, memory_write, memory_update, memory_remove, memory_verify,
+  memory_record_use, episode, memory_admin). Each description is
+  `tool_handlers::descriptions`' constant, never restated. Each schema is
+  one compact JSON text constant in the order it is served, parsed by
+  `json::loads` into an ordered `PyValue`: the schema pydantic writes
+  for the handler's signature after `_strip_titles` and
+  `_fold_nullable`. The output schema is `{"type":"object",
+  "additionalProperties":true}` for the eight tools that return a dict,
+  and memory_search's `list[dict]` wrapped as `result`.
+- Key order is the wire's. The SDK passes every result of a spec method
+  through its per-version result models (`runner._serialize`,
+  `serialize_server_result`), which dump by field name, so a tool is
+  `description`, `inputSchema`, `name`, `outputSchema` (not the `Tool`
+  model's declared order) and the `initialize` result is `capabilities`,
+  `instructions`, `protocolVersion`, `serverInfo`. A schema is a plain
+  dict inside it and keeps pydantic's order: `properties`, `required`,
+  `type`, the properties in signature order. The `tools/list` result,
+  the empty lists and `ping` are the same under each of the four
+  handshake versions and under a request for 2026-07-28; the golden file
+  pins each of them under each of those five requests.
+- `negotiate` is mcp 2.3.0's `ServerRunner._negotiate_initialize` over a
+  request whose params validated: the requested version when
+  `HANDSHAKE_PROTOCOL_VERSIONS` holds it (2024-11-05, 2025-03-26,
+  2025-06-18, 2025-11-25), else `LATEST_HANDSHAKE_VERSION`, 2025-11-25.
+  The deprecated union `SUPPORTED_PROTOCOL_VERSIONS` and
+  `LATEST_PROTOCOL_VERSION` (both holding the modern 2026-07-28) are not
+  read: an `initialize` asking for 2026-07-28 is answered 2025-11-25. The
+  two constants are mcp_types 2.3.0's (mcp and mcp_types 2.3.0 in
+  `uv.lock`); the golden file's header records them as the generator
+  reads them.
+- `initialize_result(requested, version)`: capabilities `prompts
+  {listChanged false}`, `resources {listChanged false, subscribe false}`,
+  `tools {listChanged false}`; `serverInfo` `{name, version}` only. The
+  product version (`bettermemory.__version__`) is an argument.
+
+Not this unit: the JSON-RPC envelope, the modern envelope (the `_meta`
+server-info stamp on results under a modern version, and
+`server/discover`), the `tools/call` path and argument validation are
+mcp_call's; the bytes on the wire are the transports'.
+
+mcp_call's obligation: `initialize_result` assumes params that
+validated. The reference refuses, with -32602 "Invalid request
+parameters" and empty `data`, before any negotiation
+(`InitializeRequestParams.model_validate`), an `initialize` whose
+`protocolVersion` is not a string, is null or is missing; whose
+`capabilities` is missing or null; whose `clientInfo` is missing or has
+no `version`; and one with no params. mcp_call refuses each of these
+before it calls `initialize_result`; the eight rows marked `owner:
+mcp_call` pin them. A `protocolVersion` holding a lone surrogate (a
+`\ud800` escape in the request's JSON) is the transport's to map: it
+decides what text, if any, reaches `negotiate`.
+
+No regular expression is used.
+
+Fixtures: `tests/contract/gen_mcp_surface.py` writes
+`mcp_surface_served.jsonl` (generator key `mcp_surface_served`; the key
+`mcp_surface` is `gen_mcp.surface`'s, which writes `tool_surface.json`),
+not gated. It builds the reference server as `gen_mcp` does, over a
+sandbox store, with `bettermemory.__version__` set to `0.0.0+fixture`
+while `build_server` runs (it reads the version at call time), so the
+file does not move with each release; the Rust test passes the same
+string. It drives the server through the SDK's in-memory transport, one
+connection per `initialize`: each handshake version, 2026-07-28, an
+unknown date, a text that is no date and the empty string. Each
+connection that asked for a handshake version or for 2026-07-28 then
+asks `tools/list`, `prompts/list`, `resources/list`,
+`resources/templates/list` and `ping`, one row each (case
+`tools/list@2024-11-05`, and so on). Each row holds the result as a
+value and as `result_text`, the text with the key order the server sent,
+which is how the order is pinned. Eight rows (the refusals named under
+mcp_call's obligation above) hold the JSON-RPC error the client receives
+and carry `owner: mcp_call`; this unit's test lists them by name and
+skips them. The `order` row lists the served tool
+names and each tool's key order, its schemas' key order and their
+properties' order. `tool_surface.json` (`gen_mcp.surface`, the
+in-process `list_tools`) is read whole and compared as values.
+`daemon_http.jsonl`'s `mcp.initialize` row pins the release string
+(`9.0.0rc19`) as `serverInfo.version`; mcp_http is to fix it.
+
+Tests: `golden_mcp_surface.rs` (every row, each list under each of the
+five requests; `tool_surface.json` whole;
+each input schema's property order, required set and defaults against
+the forwarder's `fields` and `REQUIRED`; both scrubs leave every constant
+schema unchanged) and `mcp_surface_kills.rs` (a tool out of order, a
+description, a default or a required set changed, sorted properties, a
+capability flag on, a `serverInfo` title, a negotiation that always
+answers the latest, one that always echoes, one over the union; the
+negotiation over hostile requested versions; a product version carried
+as given, surrounding spaces included).
+
+The finding above (an object held under `default`, `enum` or `const`
+loses its `title`) does not reach the nine served schemas: every
+`default` there is a bool or a string, every `enum` a list of strings,
+and none has a `const`.
 
 ## What a memory claims (`claims.py`)
 

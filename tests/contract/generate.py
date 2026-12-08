@@ -71,6 +71,7 @@ from . import (
     gen_credentials_gate,
     gen_credentials_spans,
     gen_builder_schema,
+    gen_mcp_surface,
     gen_identity_caller,
     gen_identity_roots,
     gen_identity_wire,
@@ -612,6 +613,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "credentials_spans": gen_credentials_spans.generate,
     "credentials_spans_unicode": gen_credentials_spans.generate_unicode,
     "builder_schema": gen_builder_schema.generate,
+    # Writes mcp_surface_served.jsonl; the key "mcp_surface" is taken above.
+    "mcp_surface_served": gen_mcp_surface.generate,
     "state_files": gen_state.generate,
     "store_key_read": gen_store_key_read.generate,
     "store_key_read_signed": gen_store_key_read.signed,

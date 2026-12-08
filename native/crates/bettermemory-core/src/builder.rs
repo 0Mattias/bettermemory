@@ -6,6 +6,13 @@
 //! edit reads only that node, and the walk then visits what the node
 //! holds after the edit, so the order of visits does not change the
 //! answer.
+//!
+//! [`surface`] holds the served surface `build_server` assembles: the
+//! instructions, the nine tools with their scrubbed schemas, the
+//! `initialize` result and its protocol version negotiation, and the
+//! empty prompt and resource lists.
+
+pub mod surface;
 
 use crate::pyvalue::PyValue;
 use crate::unicode;

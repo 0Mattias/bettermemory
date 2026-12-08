@@ -661,7 +661,9 @@
 //!   vendor-prefixed shapes, the value gate, the generic keyword rule and
 //!   the URI password on the engine, and the spans, snippets and markers;
 //! - [`builder`]: the server builder's two pure schema scrubs
-//!   (`_strip_titles`, `_fold_nullable`);
+//!   (`_strip_titles`, `_fold_nullable`) and the served surface
+//!   (`builder::surface`: the instructions, the nine tools and their
+//!   schemas, the `initialize` result and its version negotiation);
 //! - [`origin_gitfiles`]: the repository files `origin` reads in-process,
 //!   its first three units (the pure decoders; the leaves that read the
 //!   machine: a file's prefix, a path relative to the root, the root as
