@@ -159,7 +159,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `checkout_token` | the checkout token's text: `random_crockford` and `mint` from given bytes, `valid`, `Lineage.read`, `lineage`, `_link` (BLAKE2b written out), `successor`, `succeeds`, `token_path`, `render`, `parse`, `_cut_short`, `_malformed_detail`; its reads (`checkout_token::read`): `read`, `_read_at`, `_read_text`, `_open_plain`, `_read_all`, `_clear_nonblock`, with `_os_text`; its write (`checkout_token::write`): `write`, `_guard`, `_existing`, `_info_dir`, `_create`, `_write_temp`, `_fs_now`, `_sweep`, `_place`, `_after_race`, `_failed`, `_unlink_quietly`, `TokenWrite`; its re-mint (`checkout_token::remint`): `remint`, `_replace_named`, `_claim`, `_wait_for`, `_take`, `_blocked`, `_holder`, `_claim_read`, `_break`, `_break_marks`, `_release`, `_remove_holding`, `replace_atomic`'s retry | `checkout_token.jsonl`, `checkout_token_read.jsonl`, `checkout_token_read_posix.jsonl` (POSIX only), `checkout_token_write.jsonl`, `checkout_token_write_posix.jsonl` (POSIX only), `checkout_token_remint.jsonl`, `checkout_token_remint_posix.jsonl` (POSIX only) |
 | `config` | `config._config_from_data`, `load_config(create=False)`, `load_config(create=True)`'s first-run write (`config::create`: `DEFAULT_CONFIG`, the parents made, the atomic write, the notice), the managed file's pins (`_apply_managed`, `managed.read_managed`), `config check --json`, `config show --json`, `config path --json` and the audit's config findings (`posture._settings`) | `settings.json`, `settings_python.json`, `settings_paths.json`, `settings_paths_python.json`, `settings_create.jsonl`, `settings_create_posix.jsonl` |
 | `difflib` | `history._body_diff` (`body_diff`), `str.splitlines`, and CPython 3.13.13's `difflib.unified_diff` as it calls it: `SequenceMatcher` with autojunk (`__chain_b`, `find_longest_match`, `get_matching_blocks`, `get_opcodes`, `get_grouped_opcodes`), `_format_range_unified`, `unified_diff` with `lineterm=""` and no dates (`unified_diff_lines` joined with newlines) | `difflib.jsonl` |
-| `identity` | unit 1 of `identity.py`: `_clean`, `_strip_format_characters`, `_json_workspace`, `actor_matches`, `Actor.is_empty`/`to_record`, `Workspace.declared`, `registry_key`, `resolve` over a request given as data, the published caller (`publish`, `reset`, `current`, `bind`, `bind_transcript`, `current_actor`, `current_harness_session`) as a value the caller owns; unit 2: `_first_file_root` (with `unquote(errors="surrogateescape")`), `workspace_declaration` | `identity_caller.jsonl`, `identity_caller_unicode.jsonl`, `identity_roots.jsonl`, `identity_roots_python.jsonl` |
+| `identity` | unit 1 of `identity.py`: `_clean`, `_strip_format_characters`, `_json_workspace`, `actor_matches`, `Actor.is_empty`/`to_record`, `Workspace.declared`, `registry_key`, `resolve` over a request given as data, the published caller (`publish`, `reset`, `current`, `bind`, `bind_transcript`, `current_actor`, `current_harness_session`) as a value the caller owns; unit 2: `_first_file_root` (with `unquote(errors="surrogateescape")`), `workspace_declaration`; unit 3 (`identity::wire`): `_headers_of`, `_carries_http`, `_client_info_of`, `_principal_of`, `_request_id_of`, `_ROOTS`, `_roots_of`, `ROOTS_TIMEOUT_SECONDS`, `prime_roots`, `middleware` | `identity_caller.jsonl`, `identity_caller_unicode.jsonl`, `identity_roots.jsonl`, `identity_roots_python.jsonl`, `identity_wire.jsonl` |
 | `session` | `session.py` whole: the constants, `_new_session_id`, `PendingUseToken`, `SessionState` and every method under its lock, `SessionSource`, `SessionRegistry` with its LRU (`for_request`, `_key_for_ctx`'s fallback, `known_keys`, `stats`), `get_default_registry`, `get_state`; the clock and the random source are `Effects` | `session.jsonl` |
 | `standing_guard` | `handlers/_guard.py` whole: `read_words`, `record`, `Held`, `check`, `guard` and the hints, over `GuardDeps` | `standing_guard.jsonl` |
 | `store` | a store file read without writing to it (`connect_read_only`), its admission (`admit_store`), the opening checks and the version contract (`_open_connected`, `check_versions`), meta, every table's rows, `store_rows`' memory, tombstone and episode readers (before model validation), the log walked in seq order and `verify_chain` on it, the key ring read from a keys directory, `query_candidates` and `ranked_rows`; the fold check (`store::fold`: `store_events.refold`, `log_verify`); the event reads (`store::event_reads`: `iter_events`, `iter_events_backward`, `capture_rows`, `events_of_kinds`, `session_events_of_kinds`, `events_since`, `_window_floor`, `NAMING_BOUND`, `log.CAPTURE_KINDS`); the event writes (`store::record_event`: `record_event` with `_primary_code`, `_busy`, `_time_left`, `_waiting_until` and `EVENT_RETRY_PAUSE_SECONDS`, `import_event`, `imported_event_keys`, `_named_payload`, `record_migration`, `record_capture`); a new store (`store::create`: `Store.create`, its digest from `store::digest`); the digest's questions (`store::digest_query`: `_mark`, `_share`, `digest_candidates`, `DigestShare`, `digest_shares`, `digest_memo`); an existing store opened for writing (`store::open`: `Store.open(allow_rekey=True)` in its plain states, the digest's record entries, ingest and build, and the upkeep with the key present: `_close_foreign_tail`, `_settle_origin`, `_record_origin`, `_name_origin_key`, `_forget_segments`; and with the key missing or foreign: `_open_connected`'s dispatch (117-143), `_reclaim`, `_open_rekeyed`, `_take_over_origin`, `KeyRing.create_key`; `restore_rows.settle` after each path's upkeep; another connection, `Store.reopen` as `WritableStore::reopen` with `Store.open(allow_rekey=False)` on a writing connection, `_tell_drift` and `_first_told`; `Store.store_orphans` as `store::create::store_orphans`); the index re-spelled at the owner's writing open and for `bettermemory index rebuild` (`store::respell`: `settle_tokenizer(owner=True)`, `rebuild_index`, `IndexRebuild`, `cannot_write`, `_tell_drift`, `drift_named`, `_first_told`, `_clear_drift_told`); the digest's method on the writing store (`store::digest_mark`: `digest_mark` with `build`, `digest_sync`, `_may_write`, and the open's `keeps_digest` body); what a resolved caller is admitted to see (`store::caller`); the additive schema steps and their leaves (`store::schema`: `_add_membership_tables`, `_add_returned_marks`, `_add_proposals_index`, `_add_session_index`, `_add_path_targets`, `absent_text`, `orphan_names`, `refuse_unmigrated_v8`, `holds_v8_files`); the steps at the writing open (`store::steps`: `SCHEMA_STEPS_KEY`, `Step`, `STEPS`, `_read_versions`, `_whole`, `_step_entries`, `_record`, `_run_additive`, `run_steps`, `store_upgrade.quiescent`, with `check_versions`' call and step 1 at every open that is not read-only); `store_rows`' shared leaves (`store::rows`: `_iso_opt`, `_upsert_sql`, `_sync_links`, the membership specs, `_membership_values`, `_membership_key`, `_membership_spec`, `_membership_column`, `_MEMBERSHIP_BY_TABLE`, `_sort_rows`, `_known_columns`, `_verification_row`, `_event_from_columns`, `Store._event_from_raw`, the kind sets `MUTATION_KINDS`, `MEMBERSHIP_MUTATION_KINDS`, `CONTROL_KINDS`, `MEMBERSHIP_EVENT_KINDS` and `_NOT_TELEMETRY`); the membership tables' store methods (`store::membership`: `put_membership`, `delete_membership`, `_clear_native`, `record_membership`, `membership_rows`, `next_membership_id`, `next_membership_number`, `committed_seq`, `membership_log`, `wrote_record`, `reissue_membership_store_id`, `in_batch`, `membership_store_id`, with `store_native`'s `row_key`, `legacy_row`, `native_rows`, `matches` and `require_native_writer`); the membership model over the store (`store::membership_binding`: `Store.batch` held across the model's calls, `Store.in_batch`, `Store.declared_scopes`, `Store.membership_log` read row by row, with `WritableStore::begin_owned`); `store.py`'s connection leaves and its admitted reads (`store::reads`: `note_residue`, `error_code_name`, `retryable_code`, `Store.set_busy_timeout`, `Store.document_frequencies` outside the memo, `Store._term_masks`, `Store.scope_counts`, `Store.scopes_for`, `Store.category_rows`, `Store.brief_rows`, `StoreSource`, `DefaultStoreSource`); a committed key rotation finished (`store::rotation`: `finish_rotation`, `_finish_for_signing`, `_rename_read_attempts`, `_current_named`, `_bound_here_or_nowhere`, `write_key_once`, `pending_key_path`, `_signs_a_segment`, `KeysDirUnreadableError`'s text); the keys a store opened without writing keeps (`store::key_read::open_reader`: `_open_connected`'s dispatch (82-116), `_open_reader`'s read key (146-203), `Store.has_key`, `Store._verify_key`, `Store.can_verify`); the episode journal's reads (`store::journal`: `get_episode`, `iter_episodes`, `count_episodes`, `episodes_by_session`, `episodes_by_swarm`, `episode_session_ids`, `prunable_episode_sessions`, `episode_volume`, and the chunked `prune_episode_sessions` on the writable store) and the upgrade's proof (`store::upgrade`: `TRANSACTION_WRITER_REVISION`, `_prove_exclusive`); the plain reads over a connection (`store::index_reads`: `ranked_rows` with its limit, `_ranked_batches`, `newest_rows`, `rows_updated_since`, `inbound_links`; `store::record_reads`: `body_of`, `get_memory`, `has_memory`, `get_many`, `light_many`, `light_by_ids`, `memory_ids`, `count_memories`, `has_memories`, `filename_for`, `load_one`, `standing_rows`, `records_linking_to`, `standing_candidate_ids`, `iter_memories`, `iter_memory_rows`, `load_many`, `load_all`, `iter_active`; `store::tombstone_reads`: `get_tombstone`, `tombstone_links`, `iter_tombstones`, `iter_tombstone_rows`, `count_tombstones`, `list_summaries`, `load_tombstones`, `list_tombstones`, `load_tombstone`); the store's read tail (`writes_rolled_back` with `_RolledBack` and `require_current_writer(refuse=False)` as `RolledBack` over `store::membership_binding`, the readback flag `Store._version_readback`; `store::tables`: `verifications_for`, `list_imports`, `list_quarantine`; `store::status`: `Store.status`; `store::key_read::fit_read_only`: `_fit_read_only`); a restore's late `store_restored` row (`store::restore_rows`, unit restore_rows-1a: `restore_record_path`, `pending`, `record_row`, `append_missing`, `append_for`, `settle`, with `_fill`, `_standing`, `_decide`, `_logged`, `_still_stands`, `_settle_one`, `_report_withheld`, `_said`, `_clock_reading`) | `store_files.jsonl`, `store_bases.json`, `store_admission.json`, `search.jsonl`'s `fts`, `fold.jsonl`, `fold_python.jsonl`, `store_event_reads.jsonl`, `store_event_reads_naive.jsonl`, `store_record_event_posix.jsonl` (POSIX only), `store_create.json`, `store_digest_query.jsonl`, `store_digest_query_sqlite.jsonl`, `store_open.jsonl`, `store_respell.jsonl` (POSIX only), `store_open_python.jsonl` (POSIX only), `store_open_upkeep.jsonl` (POSIX only), `store_open_upkeep_python.jsonl` (POSIX only), `store_open_rekey.jsonl` (POSIX only), `store_open_rekey_python.jsonl` (POSIX only), `store_orphans.jsonl` (POSIX only), `store_open_restore.jsonl` (POSIX only), `store_reopen.jsonl` (POSIX only), `restore_rows.jsonl` (POSIX only), `restore_rows_python.jsonl` (POSIX only), `caller_admission.jsonl`, `store_schema_steps.jsonl`, `store_schema_posix.jsonl`, `store_rows_leaves.jsonl`, `store_rows_leaves_python.jsonl`, `store_rows_columns.jsonl`, `store_membership.jsonl`, `store_membership_native.jsonl` (POSIX only), `store_membership_model.jsonl` (POSIX only), `store_reads.jsonl`, `store_reads_python.jsonl`, `store_rotation.jsonl`, `store_rotation_python.jsonl`, `store_open_reader.jsonl`, `store_open_reader_python.jsonl`, `store_journal.jsonl`, `store_bulk_prune.jsonl` (POSIX only), `store_upgrade.jsonl`, `store_upgrade_posix.jsonl`, `store_reads_seams.jsonl`, `store_reads_seams_platform.jsonl`, `store_reads_seams_python.jsonl`, `store_record_reads.jsonl`, `store_record_reads_python.jsonl`, `store_tail.jsonl`, `store_tail_posix.jsonl` (POSIX only) |
@@ -18044,19 +18044,20 @@ the request.
 | `Workspace.declared` | 251-254 | nothing | unit 1, built |
 | `_strip_format_characters` | 278-286 | `unicodedata.category` (the crate's `unicode`) | unit 1, built |
 | `_clean` | 289-325 | `str.strip`, `str.isspace` (the crate's `unicode`) | unit 1, built |
-| `_headers_of`, `_carries_http` | 328-353 | the request (data) | unit 1, built (as `Request::headers`) |
-| `_client_info_of`, `_request_id_of` | 356-365, 385-387 | the request (data) | unit 1, built (as `Request` fields) |
-| `_principal_of` | 368-382 | the SDK's `authenticated_principal` | unit 1, built (its answer is `Request::principal`) |
+| `_headers_of`, `_carries_http` | 328-353 | the request (data) | unit 1, built (as `Request::headers`); unit 3, built (`wire::WireContext::headers`, read by `wire::request_of`) |
+| `_client_info_of`, `_request_id_of` | 356-365, 385-387 | the request (data) | unit 1, built (as `Request` fields); unit 3, built (`WireContext::client_info`, `request_id`; `str(rid)` is `wire::request_id_text`) |
+| `_principal_of` | 368-382 | the SDK's `authenticated_principal` | unit 1, built (its answer is `Request::principal`); unit 3, built (`wire::authenticated_principal`, always None) |
 | `_json_workspace` | 390-405 | `json.loads` (the crate's `json`) | unit 1, built |
 | `_first_file_root` | 408-429 | `urllib.parse.urlparse`, `unquote` | unit 2, built |
-| `_ROOTS`, `_roots_of` | 433-445 | a weak table keyed by the SDK session | unit 1, built (the table's entry is `Request::root`; the table is the caller's) |
+| `_ROOTS`, `_roots_of` | 429-445 | a weak table keyed by the SDK session | unit 1, built (the table's entry is `Request::root`); unit 3, built (`wire::Roots`, owned by the transport; `wire::Session`) |
 | `resolve` | 448-550 | `os.environ`, `Path.cwd()` | unit 1, built (both are arguments) |
 | `_CURRENT`, `current`, `publish`, `reset` | 557-571 | a context variable | unit 1, built (`Published`, owned by the caller) |
 | `bind`, `bind_transcript` | 574-625 | as `resolve` | unit 1, built |
 | `current_actor`, `current_harness_session` | 628-642 | the published caller | unit 1, built |
 | `workspace_declaration` | 645-657 | `Path.expanduser` (`HOME`, the password database) | unit 2, built (`expanduser` is `config::Fs`'s) |
 | `registry_key` | 660-683 | nothing | unit 1, built |
-| `prime_roots`, `middleware` | 691-754 | the SDK's session, `roots/list`, `anyio` | not ported: the MCP server's wire path, built with the server |
+| `ROOTS_TIMEOUT_SECONDS` | 152 | nothing | unit 3, built (`wire::ROOTS_TIMEOUT`) |
+| `prime_roots`, `middleware` | 691-754 | the SDK's session, `roots/list`, `anyio` | unit 3, built (`wire`: the session and the round trip are traits, the futures need no runtime) |
 
 ### The cut
 
@@ -18069,8 +18070,11 @@ leaves first.
   "surrogateescape")` of a `file://` URI, the drive letter and UNC host
   rules) feeding the roots entry, and `workspace_declaration` with
   `expanduser` taking the environment and the password database as
-  arguments (POSIX and Windows flavours). `prime_roots` and `middleware`
-  wait for the server.
+  arguments (POSIX and Windows flavours).
+- Unit 3 (built, `identity::wire`): the wire path, `prime_roots` and
+  `middleware`, with the request context and the session's `roots/list`
+  as traits the transport implements, the roots table a value the
+  transport owns, and the published caller lent to the handler.
 
 ### Unit 1, as built (`identity`)
 
@@ -18196,8 +18200,125 @@ Findings about the reference, unit 2 (reproduced, pinned):
 - `localhost` is compared case-sensitively: `file://LOCALHOST/x` is the
   UNC path `//LOCALHOST/x`, though host names fold case.
 
-Left for later: `prime_roots` and `middleware` (the MCP server's wire
-path, which fills the roots entry `first_file_root` answers).
+Left for later (unit 2): `prime_roots` and `middleware`, built in unit 3.
+
+### Unit 3, as built (`identity::wire`)
+
+The outputs and their tiers:
+
+- The request read off the wire (`request_of`: the headers, the
+  handshake's client name and version, the request id): T1 by value.
+  `resolve` makes them the `Actor` and the request id that signed event
+  rows carry, so each text is taken code point for code point as the
+  transport gives it and never respelled here.
+- The roots entry primed per connection: T1 where it becomes the
+  workspace later units record; the decisions around it (ask only on a
+  `tools/call`, only a client that declares roots, once per connection,
+  bounded by two seconds, every failure recorded as no roots) are T3.
+- The caller published around a request (published before the handler,
+  reset after it however it ends): T3 as a decision, its value T1
+  downstream.
+
+What each function reproduces, and the decisions:
+
+- `WireContext` is what the reference reads off the SDK's request
+  context: `method` (None where the context has none), the header pairs
+  as text with both key and value a `str` (None where the transport has
+  no request headers, Some(empty) for HTTP headers without `items`),
+  the handshake's `clientInfo` name and version as given (`resolve`
+  cleans them), the request id as a `RequestId` (None for a
+  notification: the SDK's middleware wraps notifications too), and the
+  session as `Session`. `request_id_text` is `str(request_id)` over the
+  SDK's `RequestId` (a strict `int` or a `str`): an int of any size in
+  canonical decimal (JSON's `-0` is `0`), a text as it is; `request_of`
+  spells the id with it, and the golden rows feed ints past 64 bits and
+  negative ones.
+  Starlette's `Headers` decodes latin-1; the transport does that
+  decoding, so a byte above 0x7f arrives as the code point of the same
+  value, and the golden rows feed such bytes through Starlette to pin
+  it. `request_of` builds `identity::Request` from it; `_headers_of`'s
+  lower-casing and last-pair-wins stay `resolve`'s.
+- `authenticated_principal` answers None, always. The daemon
+  authenticates with its own bearer check and configures no SDK auth,
+  so no access token is ever set and the SDK's binding answers None;
+  `Request::principal` stays the field it is for a transport that does.
+- `Session` has three cases, the reference's three outcomes over its
+  weak table: `Absent` (`session is None`, or a session that can be
+  weakly referenced but not hashed: the table's lookup raises TypeError,
+  so it is never asked and reads no entry), `Unkeyable` (a session that
+  cannot be weakly referenced, hashable or not: `WeakKeyDictionary`'s
+  `in` answers False and its
+  assignment raises a TypeError the reference swallows, so it is asked
+  on every tool call and its answer is never read), and `Keyed`. The
+  SDK's sessions are weakly referenceable; only a stand-in is
+  `Unkeyable`, and the case is kept so the port asks as the reference
+  does.
+- `RootsChannel` is the session's side: `declares_roots` is
+  `check_client_capability(ClientCapabilities(roots=...))` (a check
+  that raises records no roots, as one that answers false does), and
+  `list_roots(timeout)` the round trip, answering the roots' URIs or
+  None for a failure or a timeout; the implementer enforces the timeout
+  (`anyio.fail_after`), which is `ROOTS_TIMEOUT`, two seconds. Enforcing
+  it here would need a timer and so a runtime: the MCP transport unit
+  owes it, with a test. Its future is `Send`.
+- `Roots` is `_ROOTS` as a value the transport owns, keyed by the
+  session key: Some(path) or Some(None) (asked, no root), absent where
+  nobody asked. `forget` is the weak key's death, called by the
+  transport when a connection closes. Each read and write takes the
+  table's lock alone, never across the round trip, so two first tool
+  calls on one connection both ask and the later answer stays, as in
+  the reference, which holds no lock. A connection's slot carries a
+  generation drawn when its first ask starts, and an answer is recorded
+  only under the generation it was asked under: an answer that arrives
+  after `forget` is dropped, and a later connection given the same key
+  is asked afresh, as the reference's weak key is a new object for a new
+  connection. A poisoned lock is taken over, not refused.
+- `prime_roots` answers a keyed session's entry when it has one; else,
+  for a client that declares roots, asks once and records the first
+  usable `file://` root through `first_file_root` (a URI `urlparse`
+  refuses is a failure, as the reference's `except Exception` takes the
+  ValueError), or None.
+- `middleware` primes only when the method is exactly `tools/call`,
+  and on a keyed session the request's root is what `prime_roots`
+  answered rather than a second read of the table: the reference's
+  `resolve` reads back the entry its own call just recorded, so a tool
+  call whose connection was forgotten while it waited still publishes
+  its own answer, never the process cwd or the entry of a later
+  connection given the same key. It then publishes `resolve` of the
+  request into the request task's
+  `Published` and lends it to `call_next`, an `AsyncFnOnce(&mut
+  Published)`, which reads `published.current()`. A guard whose `Drop`
+  resets with the token covers every exit: a return of any value (an
+  `Err` included), a panic, and the future dropped mid-call. The
+  transport makes one `Published` per request task, as the reference's
+  context variable is per task; one shared across tasks would attribute
+  one client's writes to another.
+- Cancellation is the future being dropped. The reference catches
+  `Exception` only, so a cancelled `roots/list` (CancelledError, a
+  BaseException) propagates into the tool call before anything is
+  published and without an entry, and the next tool call asks again.
+  Dropping `middleware`'s future while the round trip waits does the
+  same: no entry, no publication, the handler never runs.
+- `prime_roots` and `middleware` are `async fn` over std futures only;
+  the tests drive them by polling with `Waker::noop`. `middleware`'s
+  `env` and `cwd` are `Send`, so its future is `Send` whenever the
+  context, its key and the handler's future are, and a transport on a
+  multi-threaded runtime can spawn it; `identity_wire_kills` asserts it
+  at compile time.
+
+Regular expressions: none.
+
+Findings about the reference, unit 3 (reproduced, pinned):
+
+- A session that cannot be weakly referenced is asked on every tool
+  call, though `_roots_of`'s comment says such a session "was never
+  primed": `prime_roots`'s membership test answers False rather than
+  raising. Only a stand-in session is such; pinned in
+  `identity_wire.jsonl` and `identity_wire_kills.rs`.
+- Two first tool calls on one connection both ask (no lock), and the
+  answer that arrives last is the entry. Pinned in both.
+- A cancelled `roots/list` raises into the tool call (`except Exception`
+  does not take CancelledError). Pinned in both.
 
 ### Tests
 
@@ -18211,6 +18332,9 @@ path, which fills the roots entry `first_file_root` answers).
 | `golden_identity_roots`: `identity_roots_python_every_case` | `identity_roots_python.jsonl` (17 root lists with a bracketed netloc) | ii (Python) |
 | `identity_roots_kills` (13) | none | i |
 | `identity_roots_robustness` (5): 1 MB of escapes, every code point as one URI, 200,000 roots, growth of `unquote` and `_first_file_root` | none | i |
+| `golden_identity_wire`: `identity_wire_every_case` | `identity_wire.jsonl` (30 cases, 28 sequences of 1 to 11 requests and 2 of two concurrent requests: every method, every session kind, each roots answer and failure, the timeout, a cancelled ask, a failing handler, HTTP and stdio, latin-1 headers through Starlette, int request ids past 64 bits and `-0`) | i |
+| `identity_wire_kills` (20) | none | i |
+| `identity_wire_robustness` (4): 200,000 requests on one connection ask once, 100,000 connections, 4 MB headers and 200,000 roots, the cost of a request against the requests before it | none | i |
 
 The class (i) file's texts use only code points whose category and
 spacing are the same from Unicode 14.0 to 16.0. Nothing in either file
@@ -41559,11 +41683,15 @@ What the reference has and this build does not, by area:
   `_clear_above` are built (unit locglue); the conversion of
   `gitsystem::record::Sources` into the remotes' `Sources` input is
   loc2steps'.
-- Of the caller's resolution
-  `prime_roots` and `middleware`, the MCP server's wire path (`identity`
-  resolves the rest; its admission is `store::caller`, and the request's
-  admission handle is `admission_handle::AdmissionHandle`, whose wiring
-  into the request through `checked` is not built yet).
+- Of the caller's resolution, the wiring of the request's admission
+  handle (`admission_handle::AdmissionHandle`) into the request through
+  `checked` (`identity` and its wire path `identity::wire` resolve the
+  caller; its admission is `store::caller`). The MCP transport unit owes
+  `identity::wire` two things: enforcing `ROOTS_TIMEOUT` (two seconds,
+  `anyio.fail_after`) around `RootsChannel::list_roots`, with a test that
+  a silent client's first tool call ends within it, and handing each
+  JSON-RPC id over as `wire::RequestId` (an int of any size as its
+  decimal text, or a str).
 - `membership_resolve.py` past rung 2 of the ladder (`_token_now`,
   `_token_read`, `_by_object` and `_rung_two` are built in
   `membership::rung`, the tally and tie wording in

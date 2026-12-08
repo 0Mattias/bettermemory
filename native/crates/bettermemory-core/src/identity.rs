@@ -15,12 +15,18 @@
 //! roots the reference caches per connection in a weak table arrive as the
 //! value that table holds for the request's session. Texts are code points
 //! (a `str` may hold a lone surrogate, as `os.environ` gives one).
+//!
+//! [`wire`] is the wire path (`prime_roots`, `middleware`): the request
+//! context read into a [`Request`], the roots table, and the publication
+//! around the handler, as futures that need no runtime.
 
 use crate::config::{self, Flavour, Fs, Raised};
 use crate::json;
 use crate::origin_remote::{self, UrlError};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::unicode;
+
+pub mod wire;
 
 /// `identity.MAX_DECLARED_LEN`.
 pub const MAX_DECLARED_LEN: usize = 256;

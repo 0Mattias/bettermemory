@@ -7,7 +7,9 @@
 //!   (the matcher with autojunk, the grouped opcodes) and `str.splitlines`;
 //! - [`identity`]: a request's caller as the reference resolves it, its
 //!   leaves first (the declared-value check, the actor rule, `resolve`),
-//!   the first usable `file://` root and `workspace_declaration`;
+//!   the first usable `file://` root and `workspace_declaration`; in
+//!   `identity::wire` the wire path (`prime_roots`, `middleware`) over a
+//!   request context and a roots channel the transport implements;
 //! - [`session`]: `session.py` whole: the per-session state (scopes, the
 //!   turn counter, use-tokens), the per-client registry and its LRU;
 //! - [`use_tokens`]: the per-turn use-token bookkeeping of
