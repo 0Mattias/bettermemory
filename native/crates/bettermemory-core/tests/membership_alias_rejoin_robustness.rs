@@ -141,7 +141,7 @@ fn rejoin(m: &mut Model, tables: &BTreeMap<String, Vec<PyValue>>, head: &str) ->
         held: BTreeSet::from([cps(HEX)]),
     };
     let k = alias::checkout_in(tables, &s("K1"));
-    m.rejoin(&k, &l, Some(&h as &dyn HistoryReader), None)
+    m.rejoin(&k, &l, Some(&h as &dyn HistoryReader<_>), None)
         .expect("an answer")
 }
 

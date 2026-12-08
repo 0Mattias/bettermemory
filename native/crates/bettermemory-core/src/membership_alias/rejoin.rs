@@ -137,7 +137,7 @@ impl<S: AliasLog> Membership<S> {
         &mut self,
         k: &Checkout,
         loc: &Location,
-        history: Option<&dyn HistoryReader>,
+        history: Option<&dyn HistoryReader<S::Error>>,
         tenant: Option<&[u32]>,
     ) -> Result2<Vec<PyStr>, S::Error> {
         let (aliases, fetched) = alias_keys_of(loc, history.is_some());
@@ -168,7 +168,7 @@ impl<S: AliasLog> Membership<S> {
             for row in self.witness_rows(Some(&q))? {
                 witnesses.push(lower(&text(&row, "commit_id")?));
             }
-            if Self::holds(history, &witnesses).is_empty() {
+            if Self::holds(history, &witnesses)?.is_empty() {
                 memo::keep(&mut memo::lock().passed, seen);
                 return Ok(Vec::new());
             }

@@ -116,7 +116,7 @@ impl Run {
         };
         let k = alias::checkout_in(&self.tables, &PyValue::str("K1"));
         let t = tenant.map(cps);
-        let h = has.then_some(&history as &dyn HistoryReader);
+        let h = has.then_some(&history as &dyn HistoryReader<_>);
         self.m
             .rejoin(&k, &loc, h, t.as_deref())
             .expect("an answer")

@@ -19,11 +19,12 @@ use bettermemory_core::datetime::DateTime;
 use bettermemory_core::json;
 use bettermemory_core::log::LogRow;
 use bettermemory_core::membership::shared_heal::MembershipLog;
+use bettermemory_core::membership::Result2;
 use bettermemory_core::membership::{
     Error, LivenessSeam, Membership, MembershipStore, Options, Query, Written,
 };
 use bettermemory_core::membership_alias::{self as ma, AliasLog, Found};
-use bettermemory_core::membership_records::records::{Checkout, HistoryReader, View};
+use bettermemory_core::membership_records::records::{Checkout, HistoryReader, ReachRead, View};
 use bettermemory_core::membership_rows as rows;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::unicode::{self, cps};
@@ -460,33 +461,33 @@ pub struct History {
     pub held: BTreeSet<PyStr>,
 }
 
-impl HistoryReader for History {
-    fn holds(&self, commits: &[PyStr]) -> BTreeSet<PyStr> {
+impl<E> HistoryReader<E> for History {
+    fn holds(&self, commits: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
         let asked = PyValue::List(commits.iter().cloned().map(PyValue::Str).collect());
         self.fake
             .0
             .borrow_mut()
             .log
             .push(PyValue::List(vec![PyValue::str("holds"), asked]));
-        commits
+        Ok(commits
             .iter()
             .filter(|c| self.held.contains(*c))
             .cloned()
-            .collect()
+            .collect())
     }
-    fn holds_objects(&self, _: &[PyStr]) -> BTreeSet<PyStr> {
+    fn holds_objects(&self, _: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
         panic!("the alias rule asks holds alone")
     }
-    fn fingerprint(&self, _: &[u32]) -> Option<PyStr> {
+    fn fingerprint(&self, _: &[u32]) -> Result2<Option<PyStr>, E> {
         panic!("the alias rule asks holds alone")
     }
-    fn parents(&self, _: &[u32]) -> Vec<PyStr> {
+    fn parents(&self, _: &[u32]) -> Result2<Vec<PyStr>, E> {
         panic!("the alias rule asks holds alone")
     }
-    fn reachable_among(&self, _: &[PyStr]) -> (BTreeMap<PyStr, BTreeSet<PyStr>>, Option<bool>) {
+    fn reachable_among(&self, _: &[PyStr]) -> Result2<ReachRead, E> {
         panic!("the alias rule asks holds alone")
     }
-    fn blobs(&self, _: &[u32]) -> Vec<PyStr> {
+    fn blobs(&self, _: &[u32]) -> Result2<Vec<PyStr>, E> {
         panic!("the alias rule asks holds alone")
     }
 }
@@ -692,7 +693,7 @@ pub fn rejoin_call(
             let (loc, has) = rejoin_location(&s[2]);
             let k = checkout_in(tables, &s[1]);
             let tenant = text_or_none(&s[3]);
-            let h = has.then_some(&history as &dyn HistoryReader);
+            let h = has.then_some(&history as &dyn HistoryReader<_>);
             Ok(strs_value(m.rejoin(&k, &loc, h, tenant.as_deref())?))
         }
         "planned" => {
