@@ -225,6 +225,10 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // an hour of 24, which 3.13.13 refuses; and `int()`'s digit-limit
         // text (`gen_eval_model`).
         | "eval_model_python.jsonl"
+        // Stamps whose offset is zero hours, minutes and seconds with a
+        // fraction: 3.13.13 reads UTC, 3.14 keeps the offset
+        // (`gen_health_stats_acc`).
+        | "health_stats_acc_python.jsonl"
         // Where the JSON decoder stops recursing (`gen_transcript`).
         | "transcript_python.jsonl"
         | "settings_python.json"

@@ -170,6 +170,7 @@ from . import (
     gen_health_roots,
     gen_health_summary,
     gen_health_model,
+    gen_health_stats_acc,
     gen_health_recommend,
     gen_health_render,
     gen_eval_model,
@@ -426,6 +427,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "health_model": gen_health_model.generate,
     "health_model_debt": gen_health_model.generate_debt,
     "health_model_report": gen_health_model.generate_report,
+    "health_stats_acc": gen_health_stats_acc.generate,
+    "health_stats_acc_python": gen_health_stats_acc.generate_python,
     "health_recommend": gen_health_recommend.generate,
     "health_render": gen_health_render.generate,
     "eval_model": gen_eval_model.generate,
@@ -1370,6 +1373,10 @@ PYTHON_GATED = frozenset(
         "gitsystem_ask_python",
         "gitsystem_which_windows_python",
         "gitsystem_sources_python",
+        # Stamps whose offset is zero hours, minutes and seconds with a
+        # fraction: 3.13.13 reads UTC, 3.14 keeps the offset
+        # (`gen_health_stats_acc`).
+        "health_stats_acc_python",
         "history_rows_python",
         "store_reads_python",
         "store_rows_leaves_python",

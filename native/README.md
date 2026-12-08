@@ -28,6 +28,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `admission_handle` | `admission.py` 166-385, `Admission` as one stateful handle (unit admissionhandle): `of` (`new`), `on`, `nothing`, `in_project`, `project_home`, `prime` (`try_prime`), `home`, `admits`, `admits_project`, `admits_row`, `admits_id` (`try_admits_id`), `admitted_ids`, `relation`, `same_project`, `drift_counts` (`try_drift_counts`), `counted`, `admitted_projects`, `admits_global`; the homes rows read through `HomesSource`; `search::outer::Admission`, `in_force::RecordView`, `admission::DriftScope` and `standing::Admission` over it; `pool_admission`, the search pool's table | `admission_handle.jsonl` |
 | `health_summary` | `health_summary.py` whole: `section_names`, `health_summary` (with `_empty`, `_attention`), `health_section`, `SUMMARY_IDS`, `HEADLINE_KEYS` | `health_summary.jsonl` |
 | `health_model` | units health_model-1 and health_model-2 of `health_model.py`: `_ENDORSEMENT_GRACE_DAYS`, `_freshest_touch_ts`, `_has_unresolved_contradiction`, `_is_dead_weight`, `is_hook_telemetry_event`, `applied_tier`, `endorsement_tier`, `TelemetryCoverage`, `_HOOKLESS_REASON`, `MemoryStats`, `MarkerStats`, `ScopeHealth`, `ActorSlice` (each `to_dict`), `explicit_ratio`, `_iso`; `round(x, 3)` through `search::num::round_digits`; unit 2 (`health_model::debt`): `ActorSlices`, `VerificationDebt`, `CommitDriftRow`, `CommitDriftDebt`, `CrossRepoDriftGroup`, `CrossRepoDrift`, `ColdEndorsementMemories`, `SilentMissStats`, `RecentSilentMiss` (each `to_dict`), `clamp_ratio_threshold`, `weakly_endorsed`, `_is_weakly_endorsed`, `unread_fields`, `_unread_dict` and the six caps; unit 3 (`health_model::report`): `Recommendation`, `ProvenanceRow`, `ProvenanceDebt`, `HealthReport` (each `to_dict`), `EpisodeVolume.to_dict` (`episode_volume_dict`), `RECOMMENDATION_KINDS` and the three caps | `health_model.jsonl`, `health_model_debt.jsonl`, `health_model_report.jsonl` |
+| `health_stats` | unit health_stats-1a of `health_stats.py`: `_AccumulatorRollups`, `_parse_silent_miss_event`, `_StatsAccumulator` (`handle_event`, every `_handle_*` handler, `_note_hook_telemetry`, `_note_actor`, `_append_resolution`, `rollups`, `_HANDLERS`) | `health_stats_acc.jsonl`, `health_stats_acc_python.jsonl` |
 | `health_recommend` | `health_recommend.py` whole (unit health_recommend-1): `_recommend_from_buckets`, `_recommend_from_drift_and_scopes`, `_UNREAD_REMEDIES`, `_recommend_unread`, `_compute_recommendations` over `health_model`'s `HealthReport`; a total past `i64` declined (`NotPorted`) | `health_recommend.jsonl` |
 | `health_render` | `health_render.py` whole (unit health_render-1): `_scopes`, `_header_lines`, `_bucket_lines`, `_marker_and_scope_lines`, `_actor_lines`, `_verification_debt_lines`, `_silent_miss_lines`, `_drift_lines`, `render_text`, `render_json` over `health_model`'s `HealthReport` | `health_render.jsonl` |
 | `eval_model` | unit eval_model-1 of `eval_model.py`: `DEFAULT_SINCE_SPEC`, `DEFAULT_ENDORSEMENT_MIN_RETRIEVALS`, `DEFAULT_SILENT_MISS_LIMIT`, `_WILSON_Z`, `_SINCE_PATTERN` (on the engine), `_SINCE_UNIT_TO_SECONDS`, `_EARLIEST_START`, `EARLIER_RULES`, `RateCI` (`from_counts`, `to_dict`), `_wilson_interval`, `ColdEndorsementMemoriesRow` (`endorsement_ratio`, `to_dict`), `SilentMissCandidate`, `parse_since`, `parse_timestamp_utc`, `parse_window_bound` (`now` an argument), `resolve_window`, `_show_in_window`, `_canonical_top_hit_id`, `_silent_miss_from_event`; unit 2 (`eval_model::rules`): `ThresholdRule`, the rules v1 to v4 and w1, w2, `THRESHOLD_RULES`, `WIDENING_RULES`, `ThresholdSweepRow`, `_ReplayableAudits`, `_collect_replayable_audits`, `_probe_query_display`, `WideningFlaggedTurn`, `WideningMemoryRollup`, `WideningRuleDetail` (each `to_dict`); `_package_version` is the caller's argument; unit 1b (`eval_model::split`): `_with_rule_split` (`with_rule_split`), `surface_rule_split` with its `group_of` and `membership_delta` (`MembershipDelta`); unit 3 (`eval_model::tools`): `_TOOL_EVENT_KIND_TO_TOOL` (with `tool_of_kind`), `TOOLS_WITHOUT_TELEMETRY`, `_KNOWN_SIDE_EFFECT_KINDS`, `_IN_SESSION_SIDE_EFFECT_KINDS` (each with its membership test), `ToolUsageRow` (`to_dict`) | `eval_model.jsonl`, `eval_model_python.jsonl`, `eval_model_rules.jsonl`, `eval_model_split.jsonl`, `eval_model_tools.jsonl` |
@@ -6756,6 +6757,171 @@ report of 10,000 rows per bucket and 1.66 s for 100,000, best of three on
 a loaded machine; the port's debug build passes the robustness file,
 growth claim included, in 31 s. The release time was not measured apart
 from the growth claim.
+
+## The rollup arithmetic of health (`health_stats.py`)
+
+`health_stats.py` (1,776 lines) is the arithmetic `health.compute_health`
+runs over the event log and the records: the one walk over the log
+(`_StatsAccumulator`), the actor-slice and silent-miss rollups, the
+claim-anchored commit-drift rows, the scope-typo and rare-scope check,
+`find_prior_session_boundary` and `provenance_debt`. Nothing in the walk
+asks the machine: the events, the per-memory stats and the tombstoned ids
+are arguments, and no store, clock or file is read. The module is
+`src/health_stats/` (`mod.rs` holds the map below in its doc comment).
+It is cut into units, leaves first; unit health_stats-1a is built
+(`src/health_stats/accumulator.rs`).
+
+| function | reference lines | needs | unit, status |
+| --- | --- | --- | --- |
+| `_AccumulatorRollups` (`AccumulatorRollups`) | 66-124 | nothing | 1a, built |
+| `_parse_silent_miss_event` (`parse_silent_miss_event`, with `SilentMissEvent`) | 127-175 | `control_tokens.named_tokens`, `time_utils` | 1a, built |
+| `_StatsAccumulator` (`StatsAccumulator`): `__init__` (`new`), `handle_event`, `_handle_search`, `_handle_show`, `_handle_use`, `_handle_update`, `_handle_verify`, `_handle_write`, `_handle_turn_audited`, `_handle_search_miss`, `_handle_miss_ack`, `_handle_silent_miss_cutoff`, `_note_hook_telemetry`, `_note_actor`, `_append_resolution`, `rollups`, `_HANDLERS` | 178-681 | `health_model` (`MemoryStats`, `endorsement_tier`, `is_hook_telemetry_event`), `eval.is_admin_recorded_event`, `events` (`_event_id_list`, `is_audit_row`), `durability.canonical_marker` | 1a, built |
+| `_build_actor_slices`, `_count_post_cutoff`, `_silent_miss_stats`, `_build_recent_silent_misses` | 684-742, 919-1069 | `health_model` | 1b, not built |
+| `_drift_rows_for_candidates`, `_candidate_drift` | 743-918 | claims, verify, origin's walk, `git_read_budget` | 1c, not built |
+| `_SIBLING_SUFFIX_RE`, `_TWO_EDIT_MIN_TAIL`, `_SUBSTITUTION_MIN_TAIL`, `_scope_typo_neighbor`, `_DELETION_INDEX_MAX_LEN`, `_deletion_variants`, `_one_deletions`, `_TailEntry`, `_tail_entry`, `_Buckets`, `_Pool`, `_offer`, `_tail_candidates` | 1076-1401 | `pyre` (`_SIBLING_SUFFIX_RE`) | 2a, not built |
+| `_SegmentWalk`, `_name_part_matches`, `_rare_scopes`, `_settle`, `_edit_distance_within` | 1402-1700 | nothing | 2b, not built |
+| `find_prior_session_boundary` | 1703-1748 | the store's event reads | built in `handlers::search_request::prior` (unit searchfront) |
+| `provenance_debt` | 1750-1776 | the store's trust read | 3, not built |
+
+Unit 1b is 684-1069 less 743-918, which reads claims, verify and
+origin's walk and forms unit 1c. The scope-typo and rare-scope family is
+cut in two of about 600 Rust lines each (2a and 2b). The module's one
+regular expression, `_SIBLING_SUFFIX_RE` (1076, `[-_]?v?\d+$`), belongs
+to unit 2a and goes through `pyre::regex::Regex` from the reference's own
+pattern text there; it is already in the pyre inventory. Unit 1a uses no
+regular expression.
+
+### Unit health_stats-1a: the walk over the event log
+
+Its outputs and their tiers. Every value ends in
+`memory_admin(action="health")`'s response through `compute_health`, and
+in the health CLI and doctor; none is stored, signed or written. All are
+T2, reproduced exactly:
+
+- the fields of `_AccumulatorRollups`: marker fires and overrides, the
+  sessions, the three actor counters, the total and orphan-use counts,
+  the audited and miss rows, the latest cutoff, the acknowledged ids, the
+  resolution timelines, the earliest retrievals and the hook-telemetry
+  count;
+- the counters and the `last_used_at` and `last_contradicted_at` of each
+  `MemoryStats` the walk mutates (the per-memory rows, buckets and
+  dead-weight recommendations of the response);
+- `_parse_silent_miss_event`'s `(ts, top_hit_id, event_id,
+  query_preview)` (`recent_silent_misses`).
+
+The crate's datetime reader keeps an offset of zero hours, minutes and
+seconds with a fraction (`+00:00:00.5`, `-000000.5`), as CPython 3.14.10
+reads it, where 3.11.15, 3.12.13 and 3.13.13 read UTC with the fraction
+dropped: the datetime reader's stated difference D1, which that section
+files as T3. Through this walk such a stamp would reach the T2 fields
+above (`last_used_at`, `last_contradicted_at`, the earliest retrieval,
+the audited and miss stamps, the latest cutoff), so the walk reads every
+stamp as 3.13.13 does: `event_ts` reads an aware offset under one second
+as UTC, the wall clock and its microseconds unchanged
+(`utc_below_a_second` in `accumulator.rs`). The shared reader is
+unchanged. An offset of a second or more keeps its fraction
+(`+00:00:01.5`), as every release from 3.11 reads it. Only a hand-made
+log row carries such a stamp; the recorder never writes one.
+
+What it reproduces, and why:
+
+- An event is a `dict[str, Any]` read as a `PyValue`. `ev.get(a) or
+  ev.get(b)` is Python truthiness over any value: a falsy `session` (0,
+  `""`, `[]`, None) falls through to `session_id`, and a truthy one that
+  is not a `str` (5, a list) is no session and does not fall through.
+  `ev.get("repeat")` is truthiness too. Every `== "literal"` is equality
+  with a `str` of those code points only. The handler table dispatches on
+  a `str` kind alone; `_note_actor` counts every event.
+- `by_id` is held in its order (a dict's items; a repeated key keeps its
+  first place and its last value) and mutated in place, as the
+  reference's dict is; `rollups` gives it back beside the record.
+  `if stats:` is true for every present `MemoryStats` (a dataclass with
+  no `__bool__`).
+- The `Counter`s and the earliest-retrieval dict are `InsertionMap`s
+  (`OrderedCounts` for the counters): keys in the order of first
+  insertion, a later write kept in place, as Python's `Counter` and
+  `dict` keep them; the later units read that order (actor slices,
+  marker rows). The actor pivots are keyed by `Option<PyStr>`, None for
+  an undeclared client. The sessions and the acknowledged ids are sets
+  whose order no caller reads (`BTreeSet`). `resolution_events_by_id`
+  starts with one empty list per `by_id` key in `by_id`'s order, and only
+  those ids gain entries; each entry is a dict of `kind`, `ts` (a `str`
+  stamp, else None) and `note` (a `str` note with each control token by
+  its bare name, else None).
+- A `use` dedups its ids within the event (`dict.fromkeys`), first seen
+  first; an unknown id that is not tombstoned counts once per event as
+  an orphan. A `search` counts every id, duplicates included.
+- Datetimes are ordered as Python orders them, by instant
+  (`DateTime::instant_us`), never by the derived field equality: the
+  earliest retrieval (`ts < prev`), `last_used_at` and
+  `last_contradicted_at` (`ts > last`) and the latest cutoff
+  (`parsed > latest`). Each is strict, so of two stamps at one instant
+  spelled with different offsets the first seen is kept with its own
+  spelling. A naive seeded datetime ordered against an aware stamp is
+  TypeError, as in the reference (`compute_health` seeds None, so a real
+  walk never meets one).
+- `_parse_silent_miss_event` takes the first `top_hits` entry's `str`
+  id (a list whose first entry is a dict), a `str` `event_id`, and the
+  redacted preview of a dict `probe_query` or the first 32 code points
+  of a `str` one, then names each control token (`named_tokens` of a
+  `str` is `defang_control_tokens`).
+- Raises, reproduced at the same event: `is_admin_recorded_event` is
+  TypeError on an unhashable kind (a list or a dict), and is asked only
+  when the session read is a non-empty `str`, so such an event raises
+  the whole walk (`HealthStatsError::TypeError`); an unhashable kind with
+  no session is dispatched nowhere. A dict key that is not a `str` in a
+  write is AttributeError in `is_audit_row`. An event that is not a dict
+  is never handed in by the reference's callers (`.get` of it is
+  AttributeError there): the port declines with `NotADict`.
+- A bound of the port: every count is an `i64` raised by `checked_add`,
+  and past `i64::MAX` the walk declines with `CountOverflow`, never a
+  wrap or a saturation. The reference's ints are unbounded, but every
+  count starts at zero in `compute_health` and rises by one per event or
+  per id, so no event stream reaches the bound; no golden row pins it.
+
+Golden file `health_stats_acc.jsonl` (`gen_health_stats_acc.py`, not
+gated, 35 KB): 32 hand-built logs, each walked over a fresh `by_id`
+through the real `_StatsAccumulator`, with the rollups (counters as
+ordered pairs, sets sorted, datetimes as `isoformat`) and every
+`MemoryStats` after, or the class raised and the position of the event
+that raised (the three TypeError rows and the two AttributeError rows are outcome rows); then a sweep of 2,000 logs drawn from seed 20261208 by
+the SHA-256 of their answers. The rows cover every handler and branch:
+the legacy `memory_ids` and `hit_ids` spellings, duplicate ids in one
+use, tombstoned against orphan ids, every outcome and tier, audit and
+non-audit writes with SHA marker names, repeat audits, cutoffs older and
+newer, equal instants at `+00:00` and `+02:00` on each of the four
+comparisons, acks, malformed actors, sessions of each type,
+admin-recorded rows, control tokens in previews and notes, and naive and
+malformed stamps. Its texts are ASCII but for one id in the BMP, its
+control tokens meet ASCII whitespace only, and its stamps are forms every
+supported release reads alike (`Z`, `+00:00` and `+HH:MM` offsets, naive
+stamps, offsets of a second or more with a fraction, plainly malformed
+text). `health_stats_acc_python.jsonl` (the same generator's
+`generate_python`, gated on the Python release, 4 KB) holds 3 logs whose
+stamps carry an offset under one second (extended, compact, comma and
+long-fraction spellings, and a time with a fourth `:`) in a use, a
+contradiction, a search, a turn audit, a miss and a cutoff, each pair
+ordered so that a kept offset would pick the other stamp; 3.14.10 answers
+them otherwise, so the file is compared under 3.13.13 only.
+
+Rust tests: `golden_health_stats_acc.rs` checks every row of both files and the
+sweep, drawing the logs by the generator's rule; `health_stats_acc_kills.rs`
+holds the cases a plausible wrong port fails (actor counters sorted
+rather than in insertion order, ids counted per id in a use, each of the
+four comparisons by fields or replaced on a tie, a cutoff that shrinks,
+the repeat early-out before the coverage count, the admin exclusion past
+the session tally, the session fallback, the admin check asked of an
+empty session, a write's non-`str` key read as another class, a repeated
+seed key keeping its first value, an empty id counted, an offset under
+one second kept, a wrap at `i64::MAX`);
+`health_stats_acc_robustness.rs` claims a log of 1,000,000 events and a
+use of 100,000 duplicate ids linear against a tenth of each through
+`tests/timing`, keeps 100,000 distinct markers, actors and sessions in
+order, and walks values nested 100,000 deep wherever a field is read.
+
+### Stated differences
+
+None.
 
 ## Health's recommendations (`health_recommend.py`)
 

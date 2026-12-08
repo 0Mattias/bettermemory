@@ -45,6 +45,10 @@
 //!   cold-endorsement predicate and bucket, and the silent-miss types;
 //!   unit 3 (`health_model::report`): the recommendation and provenance
 //!   types and `HealthReport` with its `to_dict`;
+//! - [`health_stats`]: the rollup arithmetic of `health.py`
+//!   (`health_stats.py`), its first unit: `_StatsAccumulator`, the one walk
+//!   over the event log, with `_parse_silent_miss_event` and the
+//!   `_AccumulatorRollups` record it freezes;
 //! - [`health_recommend`]: `health_recommend.py` whole: the
 //!   recommendations distilled from a finished `HealthReport`, each kind
 //!   at its floor with the reference's texts, counts and capped ids;
@@ -798,6 +802,7 @@ pub mod health_model;
 pub mod health_recommend;
 pub mod health_render;
 pub mod health_roots;
+pub mod health_stats;
 pub mod health_summary;
 pub mod history;
 pub mod history_record;
