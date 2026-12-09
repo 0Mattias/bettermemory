@@ -88,6 +88,31 @@ fn parent_of(path: &[u32]) -> PyStr {
     }
 }
 
+/// The flavour of the reference's `Path` on this host: `WindowsPath` on
+/// Windows, whose `parent` splits at either slash and keeps the drive.
+const HOST_FLAVOUR: Flavour = if cfg!(windows) {
+    Flavour::Windows
+} else {
+    Flavour::Posix
+};
+
+/// `Path(path).parent` of a path [`pure_text`] spelled under `flavour`.
+/// Under the Windows flavour the spelling holds no trailing or doubled
+/// separator, so `ntpath.dirname` is the parent, `.` where it is empty.
+fn parent_under(flavour: Flavour, path: &[u32]) -> PyStr {
+    match flavour {
+        Flavour::Posix => parent_of(path),
+        Flavour::Windows => {
+            let dir = crate::gitfile_rule::hostpath::text::dirname(Flavour::Windows, path);
+            if dir.is_empty() {
+                vec![u32::from(b'.')]
+            } else {
+                dir
+            }
+        }
+    }
+}
+
 /// What taking a lock raised: an OSError, with the path `str(exc)` names
 /// (none for UnsupportedOperation), or another error.
 enum Fault {
@@ -103,14 +128,14 @@ impl From<StateError> for Fault {
 
 /// [`try_lock`], its OSError kept with its number and path.
 fn take_lock<L: LockFs>(lfs: &mut L, path: &[u32]) -> Result<Option<Lock<L::File>>, Fault> {
-    let path = pure_text(Flavour::Posix, path).map_err(|_| StateError::NotPorted)?;
     // A path the host's open is not given declines before a folder is made.
     if WIDE_PATHS && path.iter().any(|&c| surrogate(c)) {
         return Err(StateError::NotPorted.into());
     }
+    let path = pure_text(HOST_FLAVOUR, path).map_err(|_| StateError::NotPorted)?;
     // The parent is made before the file's own name is encoded, so a NUL
     // or a lone surrogate in the last part raises after the folders exist.
-    let dir = parent_of(&path);
+    let dir = parent_under(HOST_FLAVOUR, &path);
     lfs.make_dirs(&bytes_of(&dir)?)
         .map_err(|e| Fault::Os(e, Some(dir)))?;
     let file = lfs
@@ -498,5 +523,37 @@ impl LockFs for StdLockFs {
     #[cfg(not(windows))]
     fn unlock(&mut self, _file: &std::fs::File) -> Result<(), OsError> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn under(flavour: Flavour, text: &str) -> String {
+        let spelled = pure_text(flavour, &cps(text)).expect("spelled");
+        let parent = parent_under(flavour, &spelled);
+        parent
+            .iter()
+            .map(|&c| char::from_u32(c).expect("char"))
+            .collect()
+    }
+
+    /// `str(PureWindowsPath(p).parent)` and `str(PurePosixPath(p).parent)`.
+    #[test]
+    fn the_parent_is_the_host_paths_parent() {
+        let w = Flavour::Windows;
+        assert_eq!(under(w, r"C:\Users\a\Temp\d\x.lock"), r"C:\Users\a\Temp\d");
+        assert_eq!(under(w, "C:/Users/a/x.lock"), r"C:\Users\a");
+        assert_eq!(under(w, r"C:\x.lock"), r"C:\");
+        assert_eq!(under(w, "C:x.lock"), "C:");
+        assert_eq!(under(w, "x.lock"), ".");
+        assert_eq!(under(w, r"d\x.lock"), "d");
+        assert_eq!(under(w, r"\\srv\share\x.lock"), r"\\srv\share\");
+        let p = Flavour::Posix;
+        assert_eq!(under(p, "/tmp/d/x.lock"), "/tmp/d");
+        assert_eq!(under(p, r"C:\d\x.lock"), ".");
+        assert_eq!(under(p, "/x.lock"), "/");
+        assert_eq!(under(p, "x.lock"), ".");
     }
 }
