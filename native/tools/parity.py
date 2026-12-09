@@ -22,14 +22,15 @@ Steps:
 2. ``python -m tests.contract.generate --out DIR --as-found`` with this
    Python, then ``cargo test --locked`` with ``BM_GOLDEN_DIR=DIR`` and
    ``BM_REFERENCE_PYTHON`` at this Python: the parity claim on this
-   platform. Here a class (iii) case is never set aside (the set was made
-   here); a class (ii) case is set aside only where this Python or its
+   platform. Here a class (iii) case is never set aside for the platform
+   (the set was made here); a class (ii) case, or a class (iii) case under
+   its class (ii) gate, is set aside only where this Python or its
    Unicode is not the one the port reproduces.
 
 It prints the manifest and a table of every gated test's counts, appends
 them to ``$GITHUB_STEP_SUMMARY`` when that is set, and exits non-zero when
-step 0, 1 or 2 fails, a generator raised, or step 2 set aside a class (i) or
-(iii) case. A class (os) case is an expectation the operating system cannot
+step 0, 1 or 2 fails, a generator raised, or step 2 set aside a class (i)
+case or a class (iii) case with no class (ii) gate open. A class (os) case is an expectation the operating system cannot
 meet (Windows cannot remove an open file and has no mode bits); the test
 checks what holds there instead, and the case is named and counted, never
 failed.
@@ -120,6 +121,30 @@ def tally(lines: list[str]) -> tuple[int, int, int]:
                 elif word == "ignored":
                     ignored += int(words[i - 1])
     return passed, failed, ignored
+
+
+def step2_set_aside_failures(s2: dict[tuple[str, str], Record]) -> list[str]:
+    """The set-asides step 2 may not make. A class (i) file has no gate, so
+    none of its cases is set aside. A class (iii) file is gated on the
+    platform, which is shut in step 2 (the set was made here; a set from
+    another platform fails on its own), so a case of it is set aside only
+    under one of its class (ii) gates, open where this Python or its
+    Unicode is not the one the port reproduces (``pyhttp_platform.jsonl``,
+    gated on the Python release and the platform, declines under every
+    release but 3.13.13), and that gate names itself in ``gates_open``.
+    A class (iii) case set aside with no gate open is a failure."""
+    out = []
+    for (test, file), record in sorted(s2.items()):
+        if not record["set_aside"]:
+            continue
+        if record["class"] == "i" or (
+            record["class"] == "iii" and not record["gates_open"]
+        ):
+            out.append(
+                f"step 2 set aside {record['set_aside']} class ({record['class']}) "
+                f"case(s) of {test} [{file}]: {record['why']}"
+            )
+    return out
 
 
 def read_log(path: Path) -> dict[tuple[str, str], Record]:
@@ -485,12 +510,7 @@ def main(argv: list[str] | None = None) -> int:
         failures.append(f"step 2 (fixtures made here) failed (exit {status})")
 
     s1, s2 = read_log(step1_log), read_log(step2_log)
-    for (test, file), record in sorted(s2.items()):
-        if record["set_aside"] and record["class"] in ("i", "iii"):
-            failures.append(
-                f"step 2 set aside {record['set_aside']} class ({record['class']}) "
-                f"case(s) of {test} [{file}]: {record['why']}"
-            )
+    failures.extend(step2_set_aside_failures(s2))
     if manifest["platform"] != platform_key():
         failures.append(
             f"the set under test was made on {manifest['platform']}, "
