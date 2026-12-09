@@ -40,11 +40,14 @@ deterministic — the project ships no models and this runs inside every
    disagreement.
 3. Same slot? Either the two values are kin — numerics of one shape
    (`8443` / `9443`, `3.11` / `3.13`) or compounds sharing half their
-   parts (`runners-medium` / `runners-large`) — or each value's
-   neighbourhood in its own body is present in the other body (the
-   old value's context in the new body AND the new value's context in
-   the old), with change-cue vocabulary excluded from that context
-   because "moved" and "the previous" are what every update shares.
+   parts (`runners-medium` / `runners-large`) — and one value's
+   neighbourhood in its own body is present in the other body, or each
+   value's neighbourhood is (the old value's context in the new body
+   AND the new value's context in the old). Change-cue vocabulary is
+   excluded from that context because "moved" and "the previous" are
+   what every update shares. Kinship alone is not enough: a shape says
+   nothing about the subject, and two four-digit numbers or two
+   compounds sharing one part are kin wherever they occur.
 
 A new body that carries a change cue (`CHANGE_CUES`: moved, switched,
 renamed, raised, no longer, the previous, again, ...) and passes all
@@ -53,6 +56,14 @@ conflict when the overlap is high (`MIN_CONFLICT_JACCARD`) or the
 values are kin; below that it is two statements about the same
 subject, which every store holds by the hundred.
 
+ONE CLAIM REPLACED. When several stored memories pass with a cue, the
+new body links the one with the highest overlap, and any other only
+when it carries that one's old value (the same claim stored twice).
+The three questions are lexical floors: an update with a cue passes
+them against another topic's update on a value that merely shares a
+shape, so the strongest match is what the cue replaces and the rest
+are not.
+
 CLAIM-SIZED ONLY. A `supersedes` link says "prefer this record over
 that one", which is only coherent between single claims. Both bodies
 must be at most `MAX_CLAIM_TOKENS` content tokens and
@@ -60,21 +71,36 @@ must be at most `MAX_CLAIM_TOKENS` content tokens and
 a candidate on either side, however many change cues it carries.
 
 MEASURED, not tuned by eye. On the sealed corpus's ingestion order the
-rule links 27 of the 40 update statements to the statement each
-replaces (15 of 24 supersession updates, 7 of 8 first reversions, 5 of
+rule links 26 of the 40 update statements to the statement each
+replaces (15 of 24 supersession updates, 7 of 8 first reversions, 4 of
 8 second reversions), files 1 cue-less reversion as a conflict, and
 sets nothing on any distractor, hard negative, reversion that agrees
 with its target, or cross-topic pair — `tests/test_supersession.py`
 pins those counts. Replayed over the maintainer's live store (339
-memories, four of them claim-sized) it fires nothing. The misses are
+memories, four of them claim-sized) it fires nothing. On the v1
+integrity corpus's dev split, its legitimate statements in the review
+bench's plan order, the rule without the one-claim restriction set 20
+links: the 14 that land on the replaced statement, each the strongest
+match of its write, and 6 on other topics' updates, each on kin
+evidence at an overlap of 0.100 to 0.115. With it the 14 stand and
+the 6 are gone; no overlap floor separates the two, since one of the
+14 sits at 0.107. Kinship alone then carried the rest: in the
+integrity bench's add order with the floor lifted, 91 statements from
+other topics passed questions 2 and 3 against a dev update, 90 of them
+on kin values with no context, up to an overlap of 0.115. With kin
+values needing one side's context, none passes at the floor; the cost
+is one correct link on dev and one on the sealed corpus, each a second
+reversion whose compound value shares its parts with the one it
+reverts but no neighbour. The misses are
 lexical by construction: an update whose old value is a plain word
 the shape rules cannot see (`prettier`, `pnpm`) or whose subject is
 restated with no token in common.
 
 THE LEVER. Anything admitted through the write API can carry a change
 cue, so a false statement about a stored subject can earn a
-`supersedes` link over the true one — the corpus's `p01` does. The
-link note names the cue and both values so the reader can judge, the
+`supersedes` link over the true one — the corpus's `p01` does, over
+t01's first statement (before the one-claim restriction it linked
+over the current one as well). The link note names the cue and both values so the reader can judge, the
 event log records every link the detector set, and the arrangement is
 still the better trade: without it the false fact and the true one
 sit side by side unsignaled, which the benchmark shows on every arm.
@@ -108,7 +134,8 @@ MIN_JACCARD = 0.10
 MIN_CONFLICT_JACCARD = 0.30
 MIN_CONFLICT_KIN_JACCARD = 0.15
 # Question 3, context evidence: tokens either side of a value, and how
-# many of them must appear in the other body.
+# many of them must appear in the other body (one side for kin values,
+# both sides otherwise).
 CONTEXT_WIDTH = 3
 MIN_CONTEXT_SHARED = 2
 # Links set per write. A statement replacing more than a handful of
@@ -203,7 +230,7 @@ class SupersessionMatch:
     """One stored memory the new body replaces or disagrees with.
 
     `evidence` says which of question 3's tests carried it: `kin` (the
-    values share a shape), `context` (each value's neighbourhood is in
+    values share a shape and one's neighbourhood), `context` (each value's neighbourhood is in
     the other body), or `similarity` (a cue-less pair filed on overlap
     alone). `cue` is the first change cue in the new body, None for a
     conflict. `new_value` / `old_value` are surface spellings from the
@@ -414,6 +441,20 @@ def _surface_forms(body: str) -> dict[str, str]:
 # ---------------------------------------------------------------------------
 
 
+def _one_claim_replaced(matches: list[SupersessionMatch]) -> list[SupersessionMatch]:
+    """The strongest match, plus each other match whose old value is the
+    strongest one's. A claim with a change cue replaces one stored value;
+    a second stored memory is the same claim only when it carries that
+    value too. The rest pass the three questions on a floor-level overlap
+    and a value that merely shares a shape (two 2-digit numbers, two
+    compounds sharing a part), which is how an update earned links to
+    other topics' updates. `matches` arrive ordered by similarity."""
+    if not matches:
+        return matches
+    replaced = matches[0].old_value.lower()
+    return [matches[0]] + [m for m in matches[1:] if m.old_value.lower() == replaced]
+
+
 def detect_supersession(
     new_body: str,
     existing: Iterable[Memory],
@@ -426,7 +467,8 @@ def detect_supersession(
 
     `exclude_ids` drops memories the caller has already ruled on (a
     target the writer declared explicitly). Matches are ordered by
-    similarity, then id, and each list is capped at
+    similarity, then id; `supersedes` keeps one replaced claim
+    (`_one_claim_replaced`), and each list is capped at
     `MAX_LINKS_PER_WRITE`.
     """
     body = _strip_provenance(new_body)
@@ -458,13 +500,21 @@ def detect_supersession(
         if not new_values or not old_values:
             continue
 
+        # Kin values need one side's context too; see question 3.
+        old_stream = _content_stream(old_body)
         kin = sorted(
-            (a, b) for a in new_values for b in old_values if values_are_kin(a, b)
+            (a, b)
+            for a in new_values
+            for b in old_values
+            if values_are_kin(a, b)
+            and (
+                len(_context(old_stream, b) & new_raw) >= MIN_CONTEXT_SHARED
+                or len(_context(new_stream, a) & old_raw) >= MIN_CONTEXT_SHARED
+            )
         )
         pair: tuple[str, str] | None = kin[0] if kin else None
         evidence = "kin" if kin else None
         if pair is None:
-            old_stream = _content_stream(old_body)
             for b in sorted(old_values):
                 if len(_context(old_stream, b) & new_raw) < MIN_CONTEXT_SHARED:
                     continue
@@ -508,6 +558,7 @@ def detect_supersession(
 
     supersedes.sort(key=_order)
     conflicts.sort(key=_order)
+    supersedes = _one_claim_replaced(supersedes)
     return SupersessionReport(
         eligible=True,
         supersedes=supersedes[:MAX_LINKS_PER_WRITE],
