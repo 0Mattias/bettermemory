@@ -17,9 +17,17 @@
 //! read (`unresolved_home` and its checkout), the session-held
 //! resolution (`session_resolution`), the settling of unresolved writes
 //! (`_settle_unresolved`) and the answers to the legacy and import
-//! questions. The declaring functions themselves (`declare`, `_declare`
-//! and the rest) are units mdecl3 and mdecl4.
+//! questions.
+//!
+//! In [`answers`] (unit mdecl3) the settling of a checkout's part
+//! questions (`_settle_part_questions`), the init below a checkout's root
+//! (`_declare_below_root`, `_declare_subproject`) and the join and
+//! separate answers to every proposal kind (`_answer_join`,
+//! `_answer_new`). The declaring functions themselves (`declare`,
+//! `_declared`, `_join_question`, `_question_of`, `_declare`) are unit
+//! mdecl4.
 
+pub mod answers;
 pub mod moves;
 pub mod unresolved;
 

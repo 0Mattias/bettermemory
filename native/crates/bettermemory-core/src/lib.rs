@@ -437,7 +437,10 @@
 //!   could be read (`unresolved_home`, `_register_unresolved`,
 //!   `_unresolved_at`, `_unresolved_of`), `session_resolution`,
 //!   `_settle_unresolved` and the answers `_answer_unresolved` and
-//!   `_answer_import`;
+//!   `_answer_import`; and unit mdecl3 (`membership_declare::answers`):
+//!   `_settle_part_questions`, the init below a checkout's root
+//!   (`_declare_below_root`, `_declare_subproject`) and the join and
+//!   separate answers to every question (`_answer_join`, `_answer_new`);
 //! - [`membership_resolve`]: the witness tally of `membership_resolve.py`
 //!   (`membership_resolve::tally`: `_tally`, `_at_the_path`, `_strength`,
 //!   `_unordered`) and what a sighting adds (`membership_resolve::observe`:

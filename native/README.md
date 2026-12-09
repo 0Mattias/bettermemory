@@ -185,7 +185,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `membership` | unit membership-1 of `membership.py`: `_PATH_LIVENESS`, `__init__`, `reads_here`, `open`, `_call`, `_stamp`, `_put`, `_delete`, `_event`, `_all_projects`, `project`, `projects`, `canonical`, `_canon`, `named`, `chain_of`, `_members`, `_members_index`, `_witnessed`, `_checkouts_by_project`, `_name`, `_put_project`, `_mint_project`, `_witness_query`, `_witness_rows`, `witness_commits`, `_has_witness`, `_has_witnesses`, `file_binding`, `_file_binding`, `_checkouts`, `checkout`, `checkouts`, `_checkouts_of`, `_put_checkout`; the store trait `MembershipStore`; unit membership-2: `add_witness`, `_add_witness`, `_remotes_of`, `_add_remotes`, `_bind_file`, `_file_flag`, `_lift_boundary`, `_make_boundary`, `_refresh_object`, `_put_view`, `_register`; unit membership-3: `view_state`, `live_view`, `_live_state`, `liveness_held`, `_continuity`, `_confirms`, `_by_common`, `_by_pointer`, `_holds`, `_held`, `_rewritten`, `_most_specific`, `_specific`, `_independent`; unit membership-2b: `record_machine`, `machines`, `_open_proposals`, `proposal`, `_put_proposal`, `_open_proposal`, `_close`, `open_proposal`, `restate_proposal`; unit mqueries of `membership_queries.py` in `queries`: `home`, `homes`, `_home_from`, `admit_recall`, `restated`, `_written_afresh`, `_restatement`, `filed_elsewhere`, the trait `ScopeReader`; unit membership-4a: `_touch_view`, `_checkout_name`, `_give_token`, `token_written`, `_foreign`; unit mlegacy in `legacy`: `pending`, `settle_legacy_questions`, `below_root`, `_declared_below`, `_record_counts`, `_records_by_project`, and `first_output` of `membership_queries.py`; rung 2 of `membership_resolve.py` in `rung`: `_token_now`, `_token_read`, `_by_object`, `_rung_two`; the ladder's plan and leaves of `membership_resolve.py` in `ladder`: `_liveness_plan`, `prefetch_liveness`, `_enclosing`, `_filed_tenant`, `_folder_became_repository`, `Location.enclosing_files`; first sight of `membership_resolve.py` in `sight`: `_first_sight`, `_join`, the trait `SightRungs`; rungs 5 and 6 of `membership_resolve.py` in `ask`: `_content_candidates`, `_ask`, `_new`, `_display_name`; unit membership-4 in `why`: `why`, `_decides` | `membership_core.jsonl`, `membership_core_unicode.jsonl`, `membership_writes.jsonl`, `membership_views.jsonl`, `membership_proposals.jsonl`, `membership_queries.jsonl`, `membership_touch.jsonl`, `membership_legacy.jsonl`, `membership_rung.jsonl`, `membership_ladder.jsonl`, `membership_sight.jsonl`, `membership_ask.jsonl`, `membership_why.jsonl` |
 | `membership_folder` | unit mresfolder of `membership_resolve.py`: `_resolve_folder`, `_asked_folder`, `_declared_folder`, `_declared_dirs`, `_DECLARED`, as an inherent block of `Membership` with rung two and the declared spellings as arguments (`FolderReads`) | `membership_folder.jsonl` |
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
-| `membership_declare` | unit mdecl1 of `membership_declare.py`: `_merge`, `_merging_projects` and `Membership.merge` of `membership.py`, `_absorb`, `_unmerge`; in `membership_declare::moves`: `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_split`, `parts_in`, `_reparent_parts`, `_move_record`; unit mdecl2 in `membership_declare::unresolved`: `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of`, `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import` | `membership_declare_moves.jsonl`, `membership_declare_unresolved.jsonl` |
+| `membership_declare` | unit mdecl1 of `membership_declare.py`: `_merge`, `_merging_projects` and `Membership.merge` of `membership.py`, `_absorb`, `_unmerge`; in `membership_declare::moves`: `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_split`, `parts_in`, `_reparent_parts`, `_move_record`; unit mdecl2 in `membership_declare::unresolved`: `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of`, `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import`; unit mdecl3 in `membership_declare::answers`: `_settle_part_questions`, `_declare_below_root`, `_declare_subproject`, `_answer_join`, `_answer_new`, `_COMMANDS` (`COMMANDS`) | `membership_declare_moves.jsonl`, `membership_declare_unresolved.jsonl`, `membership_declare_answers.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
 | `printable`, `membership_lines` | `_printable.printable`, `quoted`; `membership_lines`' `folder_said`, `run_in`, `_named`, `_answer`, L1 to L10, `line_unresolved`, `line_restated` with `REASON_SAID`, and the lines without a number (the whole module); a question's row as `_proposal_from` and `_restatement` read it for the restated line | `membership_lines.jsonl`, `membership_lines_python.jsonl`, `membership_lines_unicode.jsonl` |
 | `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report`; unit 2b (`probe`): `_Run.prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root`; unit 3a (`roots`): `_Run._gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl`, `membership_migrate_roots.jsonl`, `membership_migrate_probe.jsonl` |
@@ -15112,8 +15112,10 @@ clock and the token writer are the model's seams.
 | function | lines | needs | status |
 | --- | --- | --- | --- |
 | `_merge`, `_merging_projects` | 73-120 | the store | built (mdecl1) |
-| `declare`, `_declared`, `_settle_part_questions`, `_join_question`, `_question_of` | 121-251 | the store, the log | mdecl4 |
-| `_declare`, `_declare_below_root`, `_declare_subproject`, `_answer_join`, `_answer_new` | 252-516 | the store, the log, the token writer | mdecl3 |
+| `declare`, `_declared` | 121-186 | the store, the log | mdecl4 |
+| `_settle_part_questions` | 188-202 | the store | built (mdecl3) |
+| `_join_question`, `_question_of`, `_declare` | 204-318 | the store, the log, the token writer | mdecl4 |
+| `_declare_below_root`, `_declare_subproject`, `_answer_join`, `_answer_new` | 320-516 | the store, the log, the token writer | built (mdecl3) |
 | `_rehome_checkout`, `_move_checkout`, `_join_checkout` | 517-552 | the store, the log | built (mdecl1) |
 | `_absorb`, `_unmerge` | 554-590 | the store | built (mdecl1) |
 | `_split` | 592-606 | the store, the log, the token writer | built (mdecl1) |
@@ -15123,8 +15125,12 @@ clock and the token writer are the model's seams.
 | `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import` | 794-1005 | the store | built (mdecl2) |
 
 The cut, leaves first: mdecl1 (73-120 and 517-679, with `merge` of
-`membership.py` 579-585), mdecl2 (680-1005), mdecl3 (252-516), mdecl4
-(121-251).
+`membership.py` 579-585), mdecl2 (680-1005), mdecl3 (188-202 and
+320-516), mdecl4 (121-186 and 204-318: `declare`, `_declared`,
+`_join_question`, `_question_of`, `_declare`). `_declare` calls
+`_question_of` and `_join_question`, so it waits with them in mdecl4;
+`_settle_part_questions` is in mdecl3 because `_caller` of
+`membership_resolve.py` calls it, so that unit need not wait for mdecl4.
 
 ### Unit mdecl1 (mdeclmoves)
 
@@ -15381,6 +15387,191 @@ Tests: `golden_membership_declare_unresolved` (with its double in
 of `tests/common/membership_declare_moves.rs`),
 `membership_declare_unresolved_kills`,
 `membership_declare_unresolved_robustness`.
+
+### Unit mdecl3 (mdeclanswers)
+
+`src/membership_declare/answers.rs` holds `settle_part_questions` over
+`MembershipStore`, and `declare_below_root`, `declare_subproject`,
+`answer_join` and `answer_new` over `MembershipLog` (they call
+`move_checkout`, `split` and `retire_into`, which read the log), with
+`COMMANDS` (`_COMMANDS` of `membership_records.py` 1007-1011). The
+reference lines are as at this unit: 188-202, 320-350, 352-385, 387-446
+and 448-516. Each takes the `Declaration` and `by` as `answer_unresolved`
+does, runs inside the declaration's call and opens none. The callers are
+later units: `_declare` (mdecl4) and `_caller` of `membership_resolve.py`
+(`_settle_part_questions`).
+
+Outputs and their tiers. The project, project_file, project_remote,
+declared_remote, checkout, home and proposal rows and the log rows
+`project_minted`, `project_file_bound`, `project_merged`,
+`project_reparented`, `remote_declared` and `proposal_answered` (with
+those `merge_in`, `split`, `retire_into` and `give_token` write, and the
+token file through the `TokenWriter` seam) are T1, written through the
+model's own writers (`put`, `event`, `put_project`, `mint_project`,
+`bind_file`, `add_remotes`, `close`). The returned project id reaches
+`Declared.project` and the questions tool's `project` (T2). The
+ValueError text `project init --new names the file id it wrote` reaches
+the command line's refusal and the questions tool's error (T2) and is
+spelled as the reference spells it. The KeyError, IndexError, TypeError,
+ValueError (an int past `str()`'s digits), RecursionError and
+AssertionError classes are T3.
+
+- `settle_part_questions` takes the checkout's project, merges
+  followed, as the root, and closes each open `subproject_contradiction`
+  question whose `file` is a str bound (`_file_binding`, merges
+  followed) to a project whose chain holds the root, answering
+  `join:{bound}` by `rule:subproject_joined`.
+- `declare_below_root` raises AssertionError without a file id (the
+  reference's `assert`); only an `init_rebind` with a non-empty
+  `replaced` looks the replaced file's part up, and no part sends it to
+  `declare_subproject`. A part found is bound the fresh file (evidence
+  `{by}: bettermemory project init --rebind in {directory}`, `None` for
+  no directory, the checkout and the directory in the event), and its
+  boundary is lifted to `outer_tenant` unless the file keeps one.
+- `declare_subproject` takes the declared target, merges followed, as
+  the parent unless it is None, `global` or not a key of the projects
+  (merged ids are keys; an empty target is not one), else the checkout's
+  project; the assert on the file id comes after that read, as in the
+  reference. The name is the declared one, else the directory's base
+  name, else the checkout's name, each by Python's truthiness. The part
+  is minted with reason `declared_subproject`, the parent's tenant and
+  the folder flag of a folder checkout; the command is read from
+  `COMMANDS` after the mint (an action outside it is the KeyError the
+  reference raises there, the mint written), and the file is bound with
+  evidence `{by}: bettermemory project {command} in {directory}`.
+- `answer_join` hands a legacy question with a truthy
+  `unresolved_project` and an import question to the built answers with
+  `join`. The target is the declared one, else the question's first
+  candidate (IndexError with neither), merges followed, read after the
+  checkout's project. A `remote_diverged` question joining its own
+  project adds the evidence's `new` remotes; a `subproject_contradiction`
+  writes nothing; a `file_contradiction` moves the checkout; a
+  `duplicate_checkout` onto another project moves the checkout and
+  retires the first record (`str(first or "")`, KeyError for an unknown
+  one) into it, as read after the move, where that record's project,
+  merges followed, is the target. Any other question merges the
+  checkout's project into the target, first declaring each of the
+  checkout's remotes, in order, for a `first_sight` question in a
+  shallow clone (the signature's last item truthy) whose codes under the
+  target hold R and none of H, Hf, Hb and F: one `declared_remote` row
+  (remote_key, project, principal) and one `remote_declared` event
+  (remote, project, principal) per remote. Every branch closes the
+  question as `join:{target}` with the declaration's `said`.
+- The stored evidence is iterated as `set()` iterates it: a list item by
+  item, a str by code point (the str `R` is the code R; `"ab"` adds the
+  remotes `a` and `b`), a dict by key. An absent `new` adds nothing but
+  still reads the project's remotes. None (for `new`; the codes take
+  `or ()`), a number and a bool are not iterable and raise TypeError,
+  as does an unhashable item (a list or a dict), all before any write.
+  A code that is not a str matches no code and is passed over. Each
+  member is kept once (a str's code points sorted and deduplicated
+  before any per-key work), so a remote text of a megabyte costs one
+  pass over its code points, as the reference's `set()` does.
+- `answer_new` hands legacy and import questions on with `join` false.
+  A `subproject_contradiction` raises the ValueError above without a
+  file id (after the checkout's project is read); otherwise its part is
+  minted under `str(parent or mine)` (merges followed) with the declared
+  name, else `str(name or "")`, else the base name of `str(dir or "")`,
+  each `str()` taken only where the `or` reaches it, in the parent's
+  tenant; after the mint the file is bound with evidence `{by}:
+  bettermemory project init --new in {dir}` (`str()` of the raw value,
+  `None` included) and directory `str(dir or "")` or None, and the
+  question closed as `new`. So with a name to hand the evidence's name
+  is never spelled, and a `dir` that `str()` refuses raises after the
+  mint is written, both as in the reference. A `remote_diverged` or `duplicate_checkout` question
+  is closed as `new` before the split (named by the declaration or the
+  checkout), and a given file is bound to the new project. Any other
+  question reads the project before the bind, binds a given file, closes
+  as `new`, and for a provisional project writes it again (read anew)
+  with `provisional` None and gives the checkout as given a token.
+- `str()` of an evidence value follows CPython's limits
+  (`py_str_limited`): an int of more than 4,300 digits is ValueError,
+  where the reference raises it, and a value nested past `repr`'s depth
+  is RecursionError.
+
+No regular expression is involved.
+
+Reference findings. One reference behaviour on a T1 value is reproduced,
+not changed: a `remote_diverged` question whose `new` evidence is a str
+adds one `project_remote` row per distinct code point (`"ab"` adds `a`
+and `b`), as `set()` of a str gives. `_observe` (`membership_resolve.py`)
+writes `new` as a sorted list of remote keys, so only a tampered
+proposal row reaches it. Rows:
+`membership_declare_answers.jsonl` (the join of QR2).
+
+### Stated differences
+
+**D1**. Input: `_answer_join` of a `remote_diverged` question joining
+the checkout's own project whose `new` evidence is a list holding an item
+that is not a str and is hashable (a number, a bool, None), such as
+`[1, "a"]`, `[2, 1]` or `[None]`. Reference: `_add_remotes` reads the
+project's remotes, then sorts the items: mixed items raise TypeError
+from `sorted`; items of one non-str kind reach `put_membership` as
+`project_remote` rows whose `remote_key` is not a str. Over the
+recording double the golden rows use, those rows are recorded as
+written; over the real store `_membership_key` (`store_rows.py`)
+refuses such a key with ValueError (`project_remote.remote_key must be
+non-empty text`) before anything is written or logged, so in production
+the reference persists nothing either. This build: a TypeError before
+the project's remotes are read and before any write. The difference is
+therefore T3, a change of error class (TypeError for ValueError) and
+one read fewer, and no T1 row changes.
+Reason: a remote key is a str (the column is TEXT, `Proposal` evidence
+names remotes by their keys, and the native `add_remotes` takes texts),
+and a row with an int key is one no caller can match against a
+checkout's remote keys. Rows: `membership_declare_answers.jsonl`,
+difference D1 (3 rows). Test:
+`membership_declare_answers_kills::d1_a_remote_that_is_not_a_str_raises_before_any_write`.
+
+Fixtures: `gen_membership_declare_answers.py` writes
+`membership_declare_answers.jsonl` (not gated, about 120 KB): the
+reference's functions called directly over `_Answers`, the recording
+store `_Unresolved` of `gen_membership_declare_unresolved` given the
+`declared_remote` kind keyed by its remote key, with a fixed clock, model
+session `S1`, a recording token writer and every view read as live (as
+the native double reads it, so no row depends on the host's
+filesystem). Proposal rows are spelled
+against the header's answered question (`$q`) beside the checkout and
+project rows (`$k`, `$p`). 148 cases pin the answer or the raised class
+(with its text for KeyError and for the ValueError of a separate answer
+without a file id, a T2 text the reference's own run pins),
+the store calls in order, the collected row numbers and the writer's
+calls: part questions with a file that is not a str, absent, unbound,
+in the chain (through a merged project and a boundary part), out of it,
+answered, of another kind, and checkouts whose project is the part or
+unknown; rebinds with the replaced file bound, merged, unbound, None and
+empty, its project unknown, boundary each way, an outer tenant, no
+directory and no file id; subprojects under targets None, `global`,
+unknown, empty, merged, nested and walled, every action and one outside
+`COMMANDS`, each name fallback, directories None, empty and `/`, folder,
+primary and unviewed checkouts, and an unknown checkout project; join
+answers to every kind, legacy with and without `unresolved_project`,
+import, remotes onto the own and another project as a list, a str, a
+dict, null, absent, a number, a bool, a nested list and with non-str
+items (D1), duplicates whose first is empty, unknown, a number, null, of
+another project, of the target directly and through a merge, and of the
+own project, first-sight codes as a list, a str, a dict, with numbers,
+nested, a number, zero, under the canonical target and under a merged
+id, each of H, Hf, Hb and F beside R, signatures None, empty, with a
+falsy and a truthy last item, empty candidates with and without a
+target, an answered question and another checkout; separate answers to
+every kind, subprojects with and without a file id, parent and name
+missing, merged and unknown parents, a numeric, a list and a None
+folder, splits with and without a file id and name, provisional and
+settled projects (one with a boundary file, which the project's second
+write keeps because it is read anew) and an unknown checkout project. An
+int past `str()`'s 4,300 digits and evidence nested 100,000 deep are
+covered by the kills and robustness tests, since the file's encoding
+spells ints through `str()`: with a declared name the evidence's name is
+not read, and an unspellable `dir` raises after the mint
+(`membership_declare_answers_kills::a_declared_name_leaves_the_evidence_name_unread`,
+`::an_evidence_dir_str_cannot_spell_raises_after_the_mint`). Tests:
+`golden_membership_declare_answers` (with its double in
+`tests/common/membership_declare_answers.rs`, which runs on the store of
+`tests/common/membership_declare_moves.rs`),
+`membership_declare_answers_kills`,
+`membership_declare_answers_robustness`. Left for later units: mdecl4
+above.
 
 ## The fold check
 
