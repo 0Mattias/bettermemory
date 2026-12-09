@@ -648,6 +648,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "credentials_spans_unicode": gen_credentials_spans.generate_unicode,
     "builder_schema": gen_builder_schema.generate,
     "mcp_call": gen_mcp_call.generate,
+    "mcp_call_platform": gen_mcp_call.generate_platform,
     # Writes mcp_surface_served.jsonl; the key "mcp_surface" is taken above.
     "mcp_surface_served": gen_mcp_surface.generate,
     "state_files": gen_state.generate,
@@ -1635,6 +1636,13 @@ def pydantic_core_version() -> str:
 #: ``location_capture_platform`` holds `_file_tracked` over tree modes wider
 #: than 16 bits, which `stat.S_ISDIR` refuses where the C ``mode_t`` is 16
 #: bits wide (macOS, Windows) and reads on Linux (`gen_location_capture`).
+#: ``mcp_call_platform`` holds the depth rows of the MCP tool call, where
+#: pydantic-core's serializer stops: its ``RECURSION_GUARD_LIMIT`` is 255
+#: for CPython and 99 for CPython on Windows (`gen_mcp_call`).
+#: ``machine_identity_python`` holds `str()` of facts nested 9,997 to
+#: 10,000 deep, where CPython 3.13 raises RecursionError at its C
+#: recursion limit, ``Py_C_RECURSION_LIMIT``: 10,000 on macOS and Linux,
+#: 3,000 on Windows (1,000 on Windows ARM64) (`gen_machine`).
 PLATFORM = "darwin-arm64"
 PLATFORM_GATED = frozenset(
     {
@@ -1698,6 +1706,8 @@ PLATFORM_GATED = frozenset(
         "fsutil_flock_platform",
         "machine_open_platform",
         "store_reads_seams_platform",
+        "mcp_call_platform",
+        "machine_identity_python",
     }
 )
 

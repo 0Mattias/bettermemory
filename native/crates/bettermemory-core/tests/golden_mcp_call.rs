@@ -3,7 +3,10 @@
 //! exemption, the notifications), each `call` row's `tools/call` reply over
 //! the real forwarders with the row's stub as the per-tool body, and the
 //! eight `owner: mcp_call` rows of `mcp_surface_served.jsonl` (an
-//! `initialize` refused before negotiation, nothing committed).
+//! `initialize` refused before negotiation, nothing committed). The depth
+//! rows are `mcp_call_platform.jsonl`'s, gated on the platform: where
+//! pydantic-core's serializer stops is the platform's
+//! (`content::MAX_DEPTH`).
 //!
 //! The params models (mcp_params) and the argument models (mcp_args) are
 //! doubles: the params double knows the well-formed shapes and the eight
@@ -28,11 +31,13 @@ use bettermemory_core::store::schema::Absent;
 use bettermemory_core::tool_handlers::forwarders::*;
 use bettermemory_core::tool_handlers::{Failure, Refusal, RefusalClass};
 use bettermemory_core::unicode::{cps, to_string};
+use common::parity::Ledger;
 use common::tool_handlers::{bundle, retryable, Bundle, TestRecorder, TestStore};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 const FILE: &str = "mcp_call.jsonl";
+const PLATFORM: &str = "mcp_call_platform.jsonl";
 const SURFACE: &str = "mcp_surface_served.jsonl";
 const VERSION: &str = "0.0.0+fixture";
 const MCP_CALL_ROWS: [&str; 8] = [
@@ -378,15 +383,18 @@ fn refusal_text(row: &Value) -> PyStr {
     cps(detail)
 }
 
-#[test]
-fn every_row_of_mcp_call() {
-    let lines = common::jsonl(FILE);
-    let header = &lines[0];
-    assert_eq!(header["fixture"], "mcp_call");
+/// The rows of `file` after its header, which names `fixture`.
+fn rows_of(file: &str, fixture: &str) -> Vec<Value> {
+    let mut lines = common::jsonl(file);
+    let header = lines.remove(0);
+    assert_eq!(header["fixture"], fixture);
     assert_eq!(header["server_version"], VERSION);
-    let rows = &lines[1..];
-    assert_eq!(header["rows"].as_u64().unwrap() as usize, rows.len());
-    let world = World::new();
+    assert_eq!(header["rows"].as_u64().unwrap() as usize, lines.len());
+    lines
+}
+
+/// The connection the `call` rows share, initialized at 2025-11-25.
+fn call_connection(world: &World) -> Connection {
     let mut calls = Connection::default();
     let init = loads(&cps(
         r#"{"capabilities":{},"clientInfo":{"name":"fixture","version":"0"},"protocolVersion":"2025-11-25"}"#,
@@ -397,6 +405,44 @@ fn every_row_of_mcp_call() {
         Reply::Result(_)
     ));
     world.notify(&mut calls, &cps("notifications/initialized"), None);
+    calls
+}
+
+/// One `call` row's `tools/call` over `calls`, checked against its reply.
+fn check_call(world: &World, calls: &mut Connection, row: &Value) {
+    let case = row["case"].as_str().unwrap();
+    // A case set aside under an open gate may have panicked before
+    // clearing what it set.
+    *world.stub.0.borrow_mut() = None;
+    *world.args.refusal.borrow_mut() = None;
+    let mut params = vec![(
+        PyValue::str("name"),
+        PyValue::Str(common::text_field(row, "tool")),
+    )];
+    if let Some(text) = row.get("arguments_text") {
+        params.push((
+            PyValue::str("arguments"),
+            loads(&cps(text.as_str().unwrap())).unwrap(),
+        ));
+    }
+    if let Some(stub) = row.get("stub") {
+        *world.stub.0.borrow_mut() = Some(stub_of(stub));
+    }
+    if row.get("owner").and_then(Value::as_str) == Some("mcp_args") {
+        *world.args.refusal.borrow_mut() = Some(refusal_text(row));
+        *world.stub.0.borrow_mut() = None;
+    }
+    let reply = world.request(calls, &cps("tools/call"), Some(&PyValue::Dict(params)));
+    check_reply(row, &reply, case);
+    *world.stub.0.borrow_mut() = None;
+    assert!(world.args.refusal.borrow().is_none(), "{case}");
+}
+
+#[test]
+fn every_row_of_mcp_call() {
+    let rows = &rows_of(FILE, "mcp_call");
+    let world = World::new();
+    let mut calls = call_connection(&world);
     let (mut checked, mut steps, mut owned) = (0, 0, 0);
     for row in rows {
         let case = row["case"].as_str().unwrap();
@@ -418,29 +464,8 @@ fn every_row_of_mcp_call() {
                 }
             }
             "call" => {
-                let mut params = vec![(
-                    PyValue::str("name"),
-                    PyValue::Str(common::text_field(row, "tool")),
-                )];
-                if let Some(text) = row.get("arguments_text") {
-                    params.push((
-                        PyValue::str("arguments"),
-                        loads(&cps(text.as_str().unwrap())).unwrap(),
-                    ));
-                }
-                if let Some(stub) = row.get("stub") {
-                    *world.stub.0.borrow_mut() = Some(stub_of(stub));
-                }
-                if row.get("owner").and_then(Value::as_str) == Some("mcp_args") {
-                    *world.args.refusal.borrow_mut() = Some(refusal_text(row));
-                    *world.stub.0.borrow_mut() = None;
-                    owned += 1;
-                }
-                let reply =
-                    world.request(&mut calls, &cps("tools/call"), Some(&PyValue::Dict(params)));
-                check_reply(row, &reply, case);
-                *world.stub.0.borrow_mut() = None;
-                assert!(world.args.refusal.borrow().is_none(), "{case}");
+                owned += usize::from(row.get("owner").and_then(Value::as_str) == Some("mcp_args"));
+                check_call(&world, &mut calls, row);
             }
             other => panic!("no kind {other}"),
         }
@@ -449,6 +474,24 @@ fn every_row_of_mcp_call() {
     assert!(steps > 0 && owned > 0);
     eprintln!("{FILE}: {steps} steps, {owned} owned by other units");
     common::assert_count(FILE, checked, rows.len());
+}
+
+/// Every row of `mcp_call_platform.jsonl`: the depth rows, each a `call`
+/// row over a connection of its file's own. Strict where the files were
+/// made on this platform; elsewhere a differing case is set aside.
+#[test]
+fn every_row_of_mcp_call_platform() {
+    let rows = rows_of(PLATFORM, "mcp_call_platform");
+    let world = World::new();
+    let mut calls = call_connection(&world);
+    let mut ledger = Ledger::new("every_row_of_mcp_call_platform", PLATFORM);
+    for row in &rows {
+        assert_eq!(row["kind"], "call");
+        assert!(row.get("stub").is_some() && row.get("owner").is_none());
+        let case = row["case"].as_str().unwrap();
+        ledger.case(case, || check_call(&world, &mut calls, row));
+    }
+    ledger.finish(rows.len());
 }
 
 #[test]

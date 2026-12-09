@@ -276,7 +276,6 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "pysyntax_match.jsonl"
         // Its type parameters and `type` statement (`gen_pysyntax_typeparams`).
         | "pysyntax_typeparams.jsonl"
-        | "machine_identity_python.jsonl"
         | "store_rotation_python.jsonl"
         // A reader's origin anchor or rekey payload nested past where
         // `json.loads` recurses (`gen_store_open_reader`).
@@ -312,6 +311,13 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // Which birth time `os.stat_result` carries is the release's and
         // the platform's (`gen_machine`).
         "machine_facts_platform.jsonl" => &[Python, Platform],
+        // `str()` of facts nested 9,997 to 10,000 deep: CPython 3.13's C
+        // recursion limit is 10,000 on macOS and Linux and 3,000 on
+        // Windows (`gen_machine`).
+        "machine_identity_python.jsonl" => &[Python, Platform],
+        // Where pydantic-core's serializer stops: 255 deep for CPython, 99
+        // on Windows (`gen_mcp_call`).
+        "mcp_call_platform.jsonl" => &[Platform],
         // A real id file's birth time through `open_machine` (`gen_machine`).
         "machine_open_platform.jsonl" => &[Python, Platform],
         // `str.isspace`, `str.istitle`, the general category and `\w`, `\d`

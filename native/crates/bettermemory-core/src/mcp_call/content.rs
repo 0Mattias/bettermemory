@@ -12,10 +12,12 @@ use crate::unicode::cps;
 
 /// The depth past which pydantic-core's serializer refuses a value (the
 /// value itself at depth 1), with the text [`DEPTH_EXCEEDED`]: the
-/// `RECURSION_GUARD_LIMIT` its `recursion_guard.rs` compiles for CPython
-/// on every system. The lower limit there is for wasm and for PyPy on
-/// Windows, neither of which this build serves.
-pub const MAX_DEPTH: usize = 255;
+/// `RECURSION_GUARD_LIMIT` its `recursion_guard.rs` (2.50.1) compiles for
+/// a release build of CPython, 99 on Windows ("Windows in general [has]
+/// more restricted stack space", any architecture) and 255 elsewhere.
+/// Its lower limit, 49, is for wasm and for PyPy on Windows, neither of
+/// which this build serves.
+pub const MAX_DEPTH: usize = if cfg!(windows) { 99 } else { 255 };
 pub const DEPTH_EXCEEDED: &str = "Circular reference detected (depth exceeded)";
 
 /// Why a return value gives no `CallToolResult`.

@@ -31,8 +31,10 @@ case, by ``f``:
   around the int 1.
 
 ``r`` is the answer or ``x`` the class raised. The ``deep`` rows hold the
-recursion bound of `str()`, which is the interpreter's, so they are gated
-on the Python release; everything else is the same on every interpreter
+recursion bound of `str()`, which is the interpreter's C recursion limit
+(CPython 3.13's ``Py_C_RECURSION_LIMIT``: 10,000 on macOS and Linux, 3,000
+on Windows), so they are gated on the Python release and the platform;
+everything else is the same on every interpreter
 and platform (the texts the walk writes with `repr` are ASCII or lone
 surrogates, whose spelling no Unicode version changes).
 """

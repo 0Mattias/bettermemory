@@ -1,8 +1,9 @@
 """Fixture: the MCP server's request kernel and its tool call, as a
 handshake-era client receives them.
 
-One file, ``mcp_call.jsonl``, not gated, one JSON object per line, keys
-sorted, ASCII. The reference server is ``build_server`` over a sandbox
+Two files, one JSON object per line, keys sorted, ASCII:
+``mcp_call.jsonl``, not gated, and ``mcp_call_platform.jsonl``, gated on
+the platform. The reference server is ``build_server`` over a sandbox
 store (``gen_mcp._server``), with ``bettermemory.__version__`` set to
 ``FIXTURE_VERSION`` while it is built, driven with raw JSON-RPC messages
 through the SDK's in-memory transport. Each reply is pinned as
@@ -27,10 +28,12 @@ names what it returns (``return``, a ``_common.neutral`` value) or raises
 ``deep_empty`` and ``deep_search_empty`` name a nested value by its depth
 (``_deep``, the last two with an empty list as the deepest value), and
 ``float_bits`` the list of floats under ``f`` by their bits. The depth
-rows pin pydantic-core's recursion bound of 255, the value its
-``recursion_guard.rs`` compiles for CPython on every system (the lower
-bound there is for wasm and for PyPy on Windows). A step or row whose params the
-SDK's params models refuse carries ``owner: mcp_params``; one whose
+rows are ``mcp_call_platform.jsonl``'s, rows of kind ``call`` over a
+connection of their own: they pin pydantic-core's recursion bound, the
+``RECURSION_GUARD_LIMIT`` its ``recursion_guard.rs`` compiles, 255 for
+CPython and 99 for CPython on Windows (CI run 48389309464 saw Windows
+refuse ``depth_255``), so the file is gated on the platform. A step or
+row whose params the SDK's params models refuse carries ``owner: mcp_params``; one whose
 arguments the tool's argument model refuses carries ``owner: mcp_args``
 (the error text quoting pydantic is those units'; this file pins the
 prefix and the defang around it).
@@ -411,28 +414,6 @@ _CALLS: list[tuple[str, str, Any, Any, str | None]] = [
         None,
     ),
     ("float_grid", "memory_show", {"id": "x"}, ("float_bits", _float_grid()), None),
-    ("depth_255", "memory_show", {"id": "x"}, ("deep", 255), None),
-    ("depth_256", "memory_show", {"id": "x"}, ("deep", 256), None),
-    ("depth_empty_255", "memory_show", {"id": "x"}, ("deep_empty", 255), None),
-    ("depth_empty_256", "memory_show", {"id": "x"}, ("deep_empty", 256), None),
-    ("search_depth_253", "memory_search", {"query": "q"}, ("deep_search", 253), None),
-    ("search_depth_254", "memory_search", {"query": "q"}, ("deep_search", 254), None),
-    ("search_depth_255", "memory_search", {"query": "q"}, ("deep_search", 255), None),
-    ("search_depth_256", "memory_search", {"query": "q"}, ("deep_search", 256), None),
-    (
-        "search_depth_empty_253",
-        "memory_search",
-        {"query": "q"},
-        ("deep_search_empty", 253),
-        None,
-    ),
-    (
-        "search_depth_empty_254",
-        "memory_search",
-        {"query": "q"},
-        ("deep_search_empty", 254),
-        None,
-    ),
     ("top_int_key", "memory_show", {"id": "x"}, ("return", {1: "a"}), None),
     ("top_none_key", "memory_show", {"id": "x"}, ("return", {None: "a"}), None),
     ("empty_dict", "memory_show", {"id": "x"}, ("return", {}), None),
@@ -547,6 +528,43 @@ _CALLS: list[tuple[str, str, Any, Any, str | None]] = [
         "mcp_args",
     ),
     ("arguments_extra", "memory_show", {"id": "x", "extra": 1}, ("return", _OK), None),
+]
+
+
+#: The depth rows (``mcp_call_platform.jsonl``): where pydantic-core's
+#: serializer stops is the platform's. Its ``RECURSION_GUARD_LIMIT`` is 255
+#: for CPython and 99 for CPython on Windows, so a value 100 deep is
+#: refused there; the rows straddle both bounds. Same connection as
+#: `_CALLS`, initialized at 2025-11-25.
+_PLATFORM_CALLS: list[tuple[str, str, Any, Any, str | None]] = [
+    ("depth_99", "memory_show", {"id": "x"}, ("deep", 99), None),
+    ("depth_100", "memory_show", {"id": "x"}, ("deep", 100), None),
+    ("depth_255", "memory_show", {"id": "x"}, ("deep", 255), None),
+    ("depth_256", "memory_show", {"id": "x"}, ("deep", 256), None),
+    ("depth_empty_255", "memory_show", {"id": "x"}, ("deep_empty", 255), None),
+    ("depth_empty_256", "memory_show", {"id": "x"}, ("deep_empty", 256), None),
+    ("search_depth_97", "memory_search", {"query": "q"}, ("deep_search", 97), None),
+    ("search_depth_98", "memory_search", {"query": "q"}, ("deep_search", 98), None),
+    ("search_depth_99", "memory_search", {"query": "q"}, ("deep_search", 99), None),
+    ("search_depth_100", "memory_search", {"query": "q"}, ("deep_search", 100), None),
+    ("search_depth_253", "memory_search", {"query": "q"}, ("deep_search", 253), None),
+    ("search_depth_254", "memory_search", {"query": "q"}, ("deep_search", 254), None),
+    ("search_depth_255", "memory_search", {"query": "q"}, ("deep_search", 255), None),
+    ("search_depth_256", "memory_search", {"query": "q"}, ("deep_search", 256), None),
+    (
+        "search_depth_empty_253",
+        "memory_search",
+        {"query": "q"},
+        ("deep_search_empty", 253),
+        None,
+    ),
+    (
+        "search_depth_empty_254",
+        "memory_search",
+        {"query": "q"},
+        ("deep_search_empty", 254),
+        None,
+    ),
 ]
 
 
@@ -676,9 +694,13 @@ def _stub_field(stub: Any) -> dict[str, Any] | None:
     return {"raise": kind.__name__, **text_field("text", value)}
 
 
-async def _drive(server: Any) -> list[dict[str, Any]]:
+async def _drive(
+    server: Any,
+    seqs: list[tuple[str, list[dict[str, Any]]]],
+    calls: list[tuple[str, str, Any, Any, str | None]],
+) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for case, steps in _SEQS:
+    for case, steps in seqs:
         out = []
         async with InMemoryTransport(server) as (read, write):
             conn = _Conn(read, write)
@@ -689,7 +711,7 @@ async def _drive(server: Any) -> list[dict[str, Any]]:
         conn = _Conn(read, write)
         await conn.send(_req("initialize", _init()))
         await conn.send(_note("notifications/initialized"))
-        for case, tool, arguments, stub, owner in _CALLS:
+        for case, tool, arguments, stub, owner in calls:
             params: dict[str, Any] = {"name": tool}
             if arguments == "null":
                 params["arguments"] = None
@@ -721,7 +743,11 @@ async def _drive(server: Any) -> list[dict[str, Any]]:
     return rows
 
 
-def generate() -> dict[str, bytes]:
+def _generate(
+    fixture: str,
+    seqs: list[tuple[str, list[dict[str, Any]]]],
+    calls: list[tuple[str, str, Any, Any, str | None]],
+) -> dict[str, bytes]:
     kept = bettermemory.__version__
     with world() as w:
         bettermemory.__version__ = FIXTURE_VERSION
@@ -729,14 +755,23 @@ def generate() -> dict[str, bytes]:
             with _server(w) as (server, _store, _cfg):
                 bettermemory.__version__ = kept
                 with captured_by(logging.getLogger("mcp"), logging.NullHandler()):
-                    rows = asyncio.run(_drive(server))
+                    rows = asyncio.run(_drive(server, seqs, calls))
         finally:
             bettermemory.__version__ = kept
     header = {
-        "fixture": "mcp_call",
+        "fixture": fixture,
         "read": " ".join(__doc__.split("\n\n", 1)[1].split()),
         "server_version": FIXTURE_VERSION,
         "rows": len(rows),
         "digest_past": _DIGEST_PAST,
     }
-    return {"mcp_call.jsonl": jsonl([header, *rows])}
+    return {f"{fixture}.jsonl": jsonl([header, *rows])}
+
+
+def generate() -> dict[str, bytes]:
+    return _generate("mcp_call", _SEQS, _CALLS)
+
+
+def generate_platform() -> dict[str, bytes]:
+    """``mcp_call_platform.jsonl``: the depth rows, gated on the platform."""
+    return _generate("mcp_call_platform", [], _PLATFORM_CALLS)
