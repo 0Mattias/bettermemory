@@ -7,6 +7,31 @@ breaking changes, minor for additive features, patch for fixes. The
 [compatibility contract](CONTRIBUTING.md#versioning-and-the-compatibility-contract)
 spells out exactly what's stable.
 
+## Unreleased
+
+### Fixed
+
+- A write with a change cue ("now", "instead", "switched to") links as
+  superseded only the stored claim it replaces, not every stored claim
+  that loosely resembles it. Two values of the same shape (two version
+  numbers, two port numbers) also need shared surrounding words to count
+  as the same claim. Before, unrelated memories could show
+  `superseded_by` in search results. Links written before this release
+  are unchanged.
+- `memory_write` responses list at most five similar memories in
+  `related`, `removed_related`, `matches` and `removed_matches`, most
+  similar first, with a `<list>_more` count of the rest. On a large store
+  a response could exceed the client's tool-output limit. The event log
+  still records every id.
+- `bettermemory init` writes the `bettermemory` path found on PATH, not
+  the file a symbolic link there points to. A Homebrew or Nix upgrade
+  replaces the versioned folder that link points into, which left the
+  client unable to start the server. Run `bettermemory init --client`
+  again to rewrite an existing config.
+- Path extraction no longer slows down on a memory holding a long
+  hyphenated token (`a-b-c-…`). One such 32 KB body took seconds on every
+  search or session start that read it.
+
 ## 8.0.2 - 2026-12-03
 
 ### Changed
