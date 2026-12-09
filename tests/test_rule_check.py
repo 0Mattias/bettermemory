@@ -19,6 +19,7 @@ lines are restated whole.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -55,6 +56,8 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
+    # `os.path.expanduser` reads USERPROFILE, not HOME, on Windows.
+    monkeypatch.setenv("USERPROFILE", str(home))
     ledger_tmp = tmp_path / "tmp"
     ledger_tmp.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(ledger_tmp))
@@ -238,11 +241,10 @@ def test_cli_end_to_end(env: dict[str, Path], tmp_path: Path) -> None:
     """The hook command as Claude Code runs it: JSON on stdin, JSON on stdout."""
     _seed_eng_430_store(env["store"], env["checkout"])
     payload = _payload(env["checkout"], "Bash", {"command": HEREDOC_PLAN})
-    import os
-
     child_env = {
         **os.environ,
         "HOME": str(env["home"]),
+        "USERPROFILE": str(env["home"]),
         "TMPDIR": str(tmp_path / "tmp"),
         "XDG_CONFIG_HOME": str(tmp_path / "xdg"),
         "BETTERMEMORY_DIR": str(env["store"]),
@@ -309,9 +311,21 @@ def test_rule_lines(line: str, is_rule: bool) -> None:
     assert (rule_check.rule_lines(line) == [line]) is is_rule
 
 
+def test_needs_check_on_windows_spellings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Claude Code sends Windows paths with backslashes; git names the
+    worktree with forward slashes. Both spellings are one directory."""
+    import ntpath
+
+    monkeypatch.setattr(os, "path", ntpath)
+    monkeypatch.setattr(os, "sep", "\\")
+    assert not rule_check.needs_check(r"C:\w\src\a.py", "C:/w")
+    assert not rule_check.needs_check(r"c:\W\src\a.py", "C:/w")
+    assert rule_check.needs_check(r"C:\Users\u\.cache\x.json", "C:/w")
+
+
 def test_needs_check() -> None:
     assert rule_check.needs_check("/w/docs/a.md", "/w")
     assert rule_check.needs_check("/home/u/.cache/x.json", "/w")
-    assert not rule_check.needs_check("/w/src/a.py", "/w")
-    assert not rule_check.needs_check("/w", "/w")
+    assert not rule_check.needs_check(os.path.normpath("/w/src/a.py"), "/w")
+    assert not rule_check.needs_check(os.path.normpath("/w"), "/w")
     assert not rule_check.needs_check("/dev/null", "/w")

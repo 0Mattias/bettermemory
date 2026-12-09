@@ -249,8 +249,12 @@ def needs_check(path: str, worktree: str | None) -> bool:
         return True
     if worktree is None:
         return False
-    root = os.path.normpath(worktree)
-    return not (path == root or path.startswith(root.rstrip(os.sep) + os.sep))
+    # Both sides normalised: on Windows the tool path arrives with
+    # backslashes while `git rev-parse --show-toplevel` answers with
+    # forward slashes, and the drive letter's case can differ.
+    target = os.path.normcase(os.path.normpath(path))
+    root = os.path.normcase(os.path.normpath(worktree))
+    return not (target == root or target.startswith(root.rstrip(os.sep) + os.sep))
 
 
 # ---------------------------------------------------------------------------
