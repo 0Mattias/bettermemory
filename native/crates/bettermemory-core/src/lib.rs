@@ -420,6 +420,10 @@
 //!   `_display_name`), and unit membership-4 in `membership::why` (a
 //!   record's home and the membership log rows that decided it: `why`,
 //!   `_decides`);
+//! - [`membership_folder`]: a plain folder's resolution, unit mresfolder
+//!   of `membership_resolve.py` (`_resolve_folder`, `_asked_folder`,
+//!   `_declared_folder`, `_declared_dirs`), an inherent block of the
+//!   membership model outside `src/membership/`;
 //! - [`declare`]: `declare.py`'s `declaring_model`, the model a
 //!   declaration opens, with its token writer (`write_token`);
 //! - [`membership_declare`]: the declarations of `membership_declare.py`,
@@ -878,6 +882,7 @@ pub mod mcp_call;
 pub mod membership;
 pub mod membership_alias;
 pub mod membership_declare;
+pub mod membership_folder;
 pub mod membership_lines;
 pub mod membership_migrate;
 pub mod membership_records;

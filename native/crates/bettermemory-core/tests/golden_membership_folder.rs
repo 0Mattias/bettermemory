@@ -1,0 +1,52 @@
+//! Every case of `membership_folder.jsonl` (not gated) against a plain
+//! folder's resolution: `_resolve_folder`, `_asked_folder`,
+//! `_declared_folder` and `_declared_dirs` over the native `Membership`
+//! on the generator's recording store, with the stub rungs, rung two and
+//! the declared spellings the case gives, `_DIR_PATHS` POSIX. The answer
+//! and the store and stub calls in order are compared.
+
+mod common;
+#[path = "common/membership_shared_heal.rs"]
+mod heal;
+#[path = "common/membership_ladder.rs"]
+mod ladder;
+mod membership_folder_cases;
+mod membership_sight_cases;
+#[path = "common/membership_rung.rs"]
+mod rung;
+
+use common::membership_rows::{field, lines, name, same};
+use common::parity::Ledger;
+use membership_folder_cases::run;
+
+const FILE: &str = "membership_folder.jsonl";
+
+#[test]
+fn membership_folder_every_case() {
+    let all = lines(FILE);
+    let header = &all[0];
+    assert_eq!(name(field(header, "f")), "header");
+    let bases = field(header, "base");
+    let mut ledger = Ledger::new("membership_folder_every_case", FILE);
+    let (mut cases, mut checks) = (0, 0);
+    for (i, raw) in all.iter().enumerate().skip(1) {
+        let case = heal::expand(raw, bases);
+        let label = format!("row {i} {}", name(field(&case, "f")));
+        let (o, calls) = run(&case);
+        for (what, got, want) in [
+            ("o", &o, field(&case, "o")),
+            ("calls", &calls, field(&case, "calls")),
+        ] {
+            checks += 1;
+            assert!(
+                !ledger.differs_fatally(format!("{label} {what}"), same(got, want)),
+                "{label} {what}: got {got:?}, want {want:?}"
+            );
+        }
+        cases += 1;
+    }
+    assert!(cases > 0);
+    assert_eq!(cases, all.len() - 1);
+    assert_eq!(checks, 2 * cases);
+    ledger.finish(checks);
+}

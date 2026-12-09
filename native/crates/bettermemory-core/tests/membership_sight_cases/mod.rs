@@ -76,6 +76,23 @@ impl SightStore {
     pub fn note(&self, entry: PyValue) {
         self.inner.0.borrow_mut().log.push(entry);
     }
+
+    /// Counts a call of `method` and raises at the n-th one a case's
+    /// `fail` names, as the reference stub's `_note` does.
+    fn count(&self, method: &str) -> Result<(), PyStr> {
+        let mut st = self.inner.0.borrow_mut();
+        let n = st.calls.entry(method.to_string()).or_insert(0);
+        *n += 1;
+        let n = *n;
+        if st
+            .fail
+            .as_ref()
+            .is_some_and(|(m, at)| m == method && *at == n)
+        {
+            return Err(cps("injected"));
+        }
+        Ok(())
+    }
 }
 
 impl MembershipStore for SightStore {
@@ -127,6 +144,7 @@ impl MembershipLog for SightStore {
             kinds.map_or(PyValue::None, |ks| l(ks.iter().map(|k| s(k)).collect())),
             opt(checkout),
         ]));
+        self.count("log")?;
         Ok(self
             .log
             .iter()

@@ -183,6 +183,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `membership_rows` | `membership_rows.py` whole: `_key_columns`, `_key_from`, `TICKS_KEY`, `_stamps_from`, `_ticks_from`, `_stamps_json`, `_view_from`, `_checkout_from`, `_checkout_row`, `_project_from`, `_project_row`, `_proposal_from`, `_proposal_row`, `_jsonable`, `_signature` (with `Location.root_file`), `_unwritten`, `_Tally`; `dict()` of a value in `membership_lines` (`dict_of`) | `membership_rows.jsonl`, `membership_rows_python.jsonl` |
 | `membership_resolve::tally`, `membership_resolve::observe` | `_tally`, `_at_the_path`, `_strength`, `_unordered`; ordered and fallible reads on the membership model; what a sighting adds, `_observe` (unit mresobserve) | `membership_tally.jsonl`, `membership_observe.jsonl` |
 | `membership` | unit membership-1 of `membership.py`: `_PATH_LIVENESS`, `__init__`, `reads_here`, `open`, `_call`, `_stamp`, `_put`, `_delete`, `_event`, `_all_projects`, `project`, `projects`, `canonical`, `_canon`, `named`, `chain_of`, `_members`, `_members_index`, `_witnessed`, `_checkouts_by_project`, `_name`, `_put_project`, `_mint_project`, `_witness_query`, `_witness_rows`, `witness_commits`, `_has_witness`, `_has_witnesses`, `file_binding`, `_file_binding`, `_checkouts`, `checkout`, `checkouts`, `_checkouts_of`, `_put_checkout`; the store trait `MembershipStore`; unit membership-2: `add_witness`, `_add_witness`, `_remotes_of`, `_add_remotes`, `_bind_file`, `_file_flag`, `_lift_boundary`, `_make_boundary`, `_refresh_object`, `_put_view`, `_register`; unit membership-3: `view_state`, `live_view`, `_live_state`, `liveness_held`, `_continuity`, `_confirms`, `_by_common`, `_by_pointer`, `_holds`, `_held`, `_rewritten`, `_most_specific`, `_specific`, `_independent`; unit membership-2b: `record_machine`, `machines`, `_open_proposals`, `proposal`, `_put_proposal`, `_open_proposal`, `_close`, `open_proposal`, `restate_proposal`; unit mqueries of `membership_queries.py` in `queries`: `home`, `homes`, `_home_from`, `admit_recall`, `restated`, `_written_afresh`, `_restatement`, `filed_elsewhere`, the trait `ScopeReader`; unit membership-4a: `_touch_view`, `_checkout_name`, `_give_token`, `token_written`, `_foreign`; unit mlegacy in `legacy`: `pending`, `settle_legacy_questions`, `below_root`, `_declared_below`, `_record_counts`, `_records_by_project`, and `first_output` of `membership_queries.py`; rung 2 of `membership_resolve.py` in `rung`: `_token_now`, `_token_read`, `_by_object`, `_rung_two`; the ladder's plan and leaves of `membership_resolve.py` in `ladder`: `_liveness_plan`, `prefetch_liveness`, `_enclosing`, `_filed_tenant`, `_folder_became_repository`, `Location.enclosing_files`; first sight of `membership_resolve.py` in `sight`: `_first_sight`, `_join`, the trait `SightRungs`; rungs 5 and 6 of `membership_resolve.py` in `ask`: `_content_candidates`, `_ask`, `_new`, `_display_name`; unit membership-4 in `why`: `why`, `_decides` | `membership_core.jsonl`, `membership_core_unicode.jsonl`, `membership_writes.jsonl`, `membership_views.jsonl`, `membership_proposals.jsonl`, `membership_queries.jsonl`, `membership_touch.jsonl`, `membership_legacy.jsonl`, `membership_rung.jsonl`, `membership_ladder.jsonl`, `membership_sight.jsonl`, `membership_ask.jsonl`, `membership_why.jsonl` |
+| `membership_folder` | unit mresfolder of `membership_resolve.py`: `_resolve_folder`, `_asked_folder`, `_declared_folder`, `_declared_dirs`, `_DECLARED`, as an inherent block of `Membership` with rung two and the declared spellings as arguments (`FolderReads`) | `membership_folder.jsonl` |
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
 | `membership_declare` | unit mdecl1 of `membership_declare.py`: `_merge`, `_merging_projects` and `Membership.merge` of `membership.py`, `_absorb`, `_unmerge`; in `membership_declare::moves`: `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_split`, `parts_in`, `_reparent_parts`, `_move_record`; unit mdecl2 in `membership_declare::unresolved`: `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of`, `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import` | `membership_declare_moves.jsonl`, `membership_declare_unresolved.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
@@ -14291,8 +14292,9 @@ into units. Rung two, the witness tally, the liveness plan with its
 prefetch, the ladder's leaves (`_enclosing`, `_filed_tenant`,
 `_folder_became_repository`), first sight with its silent join
 (`_first_sight`, `_join`), rungs 5 and 6 (`_content_candidates`,
-`_ask`, `_new`, `_display_name`) and what a sighting adds (`_observe`)
-are built.
+`_ask`, `_new`, `_display_name`), what a sighting adds (`_observe`) and
+a plain folder's resolution (`_resolve_folder`, `_asked_folder`,
+`_declared_folder`, `_declared_dirs`, in `membership_folder`) are built.
 
 | function | reference lines | needs from the machine | status |
 | --- | --- | --- | --- |
@@ -14311,7 +14313,8 @@ are built.
 | `_content_candidates`, `_ask`, `_new`, `_display_name` | 1147-1301 | the store, the clock | built (mresask) in `membership::ask` |
 | `_observe` | 1307-1453 | the store, the clock, the token writer, the history reader, `membership_alias.rejoin` (an argument) | built (mresobserve) in `membership_resolve::observe` |
 | `_subproject_line`, `_nested_answer`, `_subproject` | 1459-1563 | the store | later |
-| `_resolve_folder`, `_asked_folder`, `_declared_folder`, `_declared_dirs`, `prefetch_declared`, `_declared_todo` | 1569-1903 | the store, the file system | later |
+| `_resolve_folder`, `_asked_folder`, `_declared_folder`, `_DECLARED`, `_declared_dirs` | 1569-1804 | the store, the clock, rung two and the declared spellings (arguments) | built (mresfolder) in `membership_folder` |
+| `prefetch_declared`, `_declared_todo` | 1807-1903 | the store, the file system (`view_path` under `bounded_reads`) | later (mresprefetch) |
 | `_unordered` | 1905-1924 | none | built in `membership_resolve::tally` |
 
 ### Membership tally and witness strength
@@ -14659,8 +14662,8 @@ harness in `tests/membership_sight_cases`).
 
 Left for later: `resolve`, `_resolve`, `_caller` and
 `_resolve_repository`, which call `membership_declare`'s part questions
-and `_settle_unresolved` and the unbuilt `_subproject`,
-`_resolve_folder` and `prefetch_declared`; the binding that implements
+and `_settle_unresolved` and the unbuilt `_subproject` and
+`prefetch_declared`, and `membership_folder`'s `resolve_folder`; the binding that implements
 `SightRungs` with `_caller`, delegating to `membership::ask` and
 `membership_resolve::observe`; and `membership_alias.planned`, which the
 plan takes as an argument.
@@ -14796,8 +14799,8 @@ Windows spelling, and a folder's file. One row pins 1,000 drawn
 `tests/membership_ask_cases`, over `tests/membership_sight_cases`).
 
 Left for later: the `SightRungs` binding with `_caller` (`mresrepo`),
-which delegates `_observe` to `Membership::observe` (below), and
-`_resolve_folder`'s call of `ask` (`mresfolder`).
+which delegates `_observe` to `Membership::observe` (below) and through
+which `membership_folder`'s `resolve_folder` reaches `ask`.
 
 ### What a sighting adds (`_observe`, unit mresobserve)
 
@@ -14921,6 +14924,133 @@ the harness in `tests/membership_observe_cases`, over the store of
 
 Left for later: the binding's `SightRungs::observe` (with `_ask`,
 `_new` and `_caller`), which passes `Membership::rejoin` as `rejoin`.
+
+### A plain folder's resolution (`_resolve_folder`, unit mresfolder)
+
+`membership_folder` (`src/membership_folder.rs`) holds a folder
+project's resolution: `_resolve_folder` (1569-1707), `_asked_folder`
+(1710-1752), `_declared_folder` (1755-1782), `_DECLARED` (1785) and
+`_declared_dirs` (1788-1804). It is an inherent `impl<S: MembershipLog>
+Membership<S>` block outside `src/membership/` and
+`src/membership_resolve/`, so it waits for no unit that edits their
+`mod.rs`; the later `SightRungs` binding (`mresrepo`, from `_resolve`
+716) finds `resolve_folder` here. `_ask` and `_caller` are the caller's
+`SightRungs` (`ask`, `caller`).
+
+Outputs and their tiers. The minted project, the `project_file`, checkout
+and view rows, and the `project_minted`, `project_file_bound`,
+`checkout_registered`, `checkout_moved` or `checkout_view_added`,
+`checkout_rekeyed`, `resolution_new` and `resolution_joined` log rows
+are T1, written through the model's writers. The rules, candidates and
+witnesses handed to `_caller` and `_ask` end in the recorded
+`Resolution` and the proposal row (T1). The new-folder line is hook
+text (T2). The asked checkout, the declared match and the declared
+folders are T3; each decides T1 writes.
+
+- `Membership::resolve_folder(rungs, loc, enclosing, tenant, reads)`
+  answers `_resolve_folder` with the host's `_DIR_PATHS`;
+  `resolve_folder_in(dir_paths, ...)` takes any `Flavour`. `reads`
+  (`FolderReads`) carries two effects: `by_object`, standing for
+  `_by_object(loc)` (rung two needs `loc.history` and `_shared_remint`,
+  which the caller holds: the binding passes `|m, loc| m.by_object(loc,
+  history, remint).map(|(k, _)| k)`), and `declared`, the spelling
+  `prefetch_declared` kept for a declared folder in the open liveness
+  span (the reference reads `self._live[(_DECLARED, folder)]`;
+  `Membership.live` is keyed by `LiveKey` only, so where those
+  spellings are kept is mresprefetch's choice). Without a root file:
+  `global`, project `global`, rule `outside_repository`, the enclosing
+  chain and the tenant, every other field at its default. Rung two
+  first, then `asked_folder` where it found none; a folder checkout
+  found is touched (`touch_view`), its manifest put where the location
+  has one that differs, and handed to `_caller` as `folder_object`,
+  SILENT; a checkout of another kind is passed over. An unbound file
+  mints a folder project (the file's name, or the basename of the root
+  or cwd where it is empty; reason `folder_file_first_sight`; the
+  tenant; the first enclosing project as parent), binds the file
+  (`first sight of <path>`, its boundary and folder), registers
+  `new_folder`, writes `resolution_new` and calls `_caller` NEW with the
+  new-folder line. A declared folder registers `declared_folder`, writes
+  `resolution_joined` with `[F, "declaration"]` and calls `_caller`
+  SILENT. Otherwise the codes start at F; each folder checkout of the
+  bound project on this machine adds C where its manifest matches at
+  `CONTENT_MATCH` or more, and B where a view of any machine is at the
+  root (or cwd) and no view here is live, the last such the re-key
+  candidate. The expected tenant is the tenant of the canonical parent
+  for a boundary project whose parent is truthy (an empty string is no
+  parent), None for a boundary project without one, and the project's
+  own otherwise; a tenant other than the caller's asks `boundary` before
+  any re-key or join. A candidate with the same device and inode is
+  touched and called `folder_object`; another is re-keyed (its object
+  key only, a `checkout_rekeyed` row with `loc.root` as path, `file and
+  same path`) and called `rekeyed:<codes>`. Two codes or more register
+  `join:<codes>`, write `resolution_joined` and call `_caller` with the
+  witnesses; F alone asks `one_witness`. The codes leave sorted
+  everywhere, as the reference's `_ask` and `_caller` sort them.
+- `Membership::asked_folder(loc)`: None without an object key or a root
+  file; else the first folder checkout at the location's object on its
+  machine whose key compares `unproven`, with a view on this machine at
+  the root (or cwd) and an open first-sight proposal whose signature
+  equals `_signature(loc)` by Python's `==` (`location_witness::py_eq`
+  on the tuple, so `0` equals `False`).
+- `Membership::declared_folder(file_id, project_id, loc, declared)` and
+  `declared_folder_in(dir_paths, ...)`: false where the project has a
+  checkout; else true where a declared folder, as stored or as
+  `declared` spells it, has the location's `dir_key`.
+- `Membership::declared_dirs(file_id)` reads `project_file_bound` rows
+  through `shared_heal::log_each`. A row whose raw payload text does not
+  hold the id is passed over unread (`str::contains`, linear, and an id
+  with a lone surrogate is in no payload); every other payload is
+  parsed with `json::loads_detailed`, a refusal raising by its class
+  (JSONDecodeError, RecursionError) as the reference has no `try`; a
+  dict whose `file_id` is the id, whose evidence is a string starting
+  `declaration:` and whose `dir` is a string gives its folder, in log
+  order. The folders are read whole before any is compared, as the
+  reference builds its list first.
+
+Decisions. `_DIR_PATHS` is a parameter, as in `membership::legacy`; the
+fixtures pass POSIX. `str(evidence or "")` can start with
+`declaration:` only for a string, so only a string is read. No regular
+expression is used. No path is resolved and no file is read. Under a
+Windows host `_DIR_PATHS` the folders are case-folded with `str.lower`,
+where the reference's `ntpath.normcase` asks `LCMapStringEx` (the
+crate's stated gap in `text::normcase`); the two agree on ASCII. The
+unit states no difference from the reference.
+
+Fixtures: `tests/contract/gen_membership_folder.py` drives the
+reference's four functions over `gen_membership_sight`'s `_SightStub`
+with the `proposal` kind, the stub `_ask` and `_caller` of
+`gen_membership_sight._rungs` (handed each witness's codes sorted), a
+`_by_object` stub that logs and answers the case's checkout, a liveness
+table by path, and `m._live` set to the case's kept spellings, with
+`_DIR_PATHS` POSIX; it writes `membership_folder.jsonl` (not gated:
+every path and name is ASCII, no file system is read). Cases cover no
+root file, rung two's folder checkout (manifest unchanged, changed,
+retired at another path), a repository checkout from rung two, the
+asked folder (unproven, proven same and different, no device, another
+kind, machine, path or signature, a closed question, another kind of
+question, no signature, `0` for `False`, the first of two), an unbound
+file with and without enclosing (a boundary file, a root of None and
+an empty root, store failures), a declared folder by stored dir, by a
+normalised one and by kept spelling, with checkouts, folded case, the
+declared rows' filters (another kind, another id, an id inside a
+longer one, evidence not a declaration or not a string, dir not a
+string, a list and a string payload, duplicate keys, an escaped id, an
+empty id, a payload not JSON before and after a match), F alone, F and
+C, a near and a far manifest, another folder name, C on another machine
+or kind, B with the same number and with another (no object key, no
+root, a birth time), B and C, the last B, live and live-legacy views,
+another machine's view, a merged project, and the expected tenant for a
+boundary with a parent (merged, unknown), without one, with an empty
+parent, and a non-boundary project of another tenant or with a parent.
+Tests: `golden_membership_folder`, `membership_folder_kills`,
+`membership_folder_robustness` (with the harness in
+`tests/membership_folder_cases`, over `tests/membership_sight_cases`).
+
+Left for later: `prefetch_declared` and `_declared_todo` (1807-1903,
+mresprefetch), which read the declared folders with `view_path` under
+`bounded_reads` and keep their spellings in the liveness span; the
+binding of `by_object` and `declared` to them is `_resolve`'s
+(mresrepo).
 
 ## The declaring model (`declare.py`)
 
@@ -45126,7 +45256,10 @@ What the reference has and this build does not, by area:
   `_content_candidates`, `_ask`, `_new` and `_display_name`, in
   `membership::ask`, and what a sighting adds, `_observe`, in
   `membership_resolve::observe`): `resolve` with `_caller` and the
-  `SightRungs` binding, the subprojects and the declared folders.
+  `SightRungs` binding, the subprojects, and of the declared folders
+  `prefetch_declared` and `_declared_todo` (`_resolve_folder`,
+  `_asked_folder`, `_declared_folder` and `_declared_dirs` are built in
+  `membership_folder`).
 - `membership_migrate.py` past its constants, its report types
   (`RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals`,
   `MigrationReport` with `homed`, `to_dict` and `lines`) and its text
