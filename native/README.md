@@ -134,6 +134,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `location_answer` | `location.py`'s client answer and liveness reads: `PROBE_BUDGET`, `path_liveness`, `path_liveness_many`, `_liveness_read`, `answer`, `Exchange`, `_history_of`, with the history (`AnswerHistory`), the re-mint and `view_state` (`ViewRead`) as arguments | `location_answer.jsonl` |
 | `location_git` | the readers of `location_git.py` that need neither discovery nor the object reader: `_Git`, `_resolve_head` (the peel a callback), `_ref_tips`, `_manifest`, `Reach`, `reachable_among`, `walk`; unit locgitonce: `_sources_once` (`SourcesOnce`, generic over its answer; `GitSources`), `_SYMBOLIC_HEAD` and the git half of `_asked_branch` (`asked_branch`, `run_git` a closure), `_ABOVE` with `_clear_above` (`above`, `clear_above`, registered with `caches`), and discovery's `probed` binding (`probed_binding`) | `location_git_readers.jsonl`, `location_git_readers_posix.jsonl`, `location_git_once.jsonl` |
 | `location_cache` | `location.py`'s capture signature and capture cache: `_evicted`, `_stamp`, `signature`, `_masked`, `_Entry`, the cache, `forget`, `_fresh`, `capture`, `_capture_cached`, `capture_token` (unit loccache) | `location_cache.jsonl`, `location_cache_posix.jsonl` |
+| `location_host` | a capture bound to the host: `RepositoryHistory._git`'s and `_asked_branch`'s git over `_git.run_git` (`HostRun`, the raise passed out), `_history_of`'s `RepositoryHistory(common_dir)`, `_CACHE` with `_CACHE_LOCK` and `_clear_cache`, `forget`, `capture`, `capture_token` over the ported discovery and pin records (unit loc2host) | `location_host.jsonl` |
 | `location_witness` | the history half of `location_witness.py` (unit location_witness-1): `NeedWitnesses` with `joined`, `AnsweredHistory`, `AnsweredGit`, `answered_history`, `_independent_answers`, `independent_answer`, and the exchange keeping (`_NONCE`, `EXCHANGE_SECONDS`, `_EXCHANGES_CAP`, `_Kept`, `_EXCHANGES` as `Exchanges`, `_drop`, `ExchangeReads` with `carried`) | `location_witness.jsonl` |
 | `location` | `location.py`, unit 1: the capture's filesystem leaves: `_statx_birth`, `_birth`, `object_key`, `_evicted`, `_read_one`, `_fetch`, `_stamp`, `_local`, `_url_path` (3.13.13's `nturl2path`), `_file_url_path`, `kept_apart`, `record_working_tree`, `_real_git`; unit 1b, the uncached capture: `_fresh`, `_walk_files` (`_ABOVE`), `_file_tracked`, `_token_fields`, `_indeterminate`, `_capture_uncached`; unit loc2steps, the live steps (`location::steps`: every call `_capture_uncached` makes, `githead.head_commit`'s tag peel, `project_file.find` and `ObjectReader` as the capture reads them) and `Capture.config_files`; unit loc2remotes, the live remotes read (`remotes_live`): `_rewrites` with its lazy `_sources_once` and `_asked_branch` asks, `read_remotes` with `remote_key(u, base)`, `config_unchanged` with its `stamp=False` ask, the `gitsystem.Sources` conversion | `location_leaves.jsonl`, `location_leaves_python.jsonl`, `location_leaves_posix.jsonl`, `location_capture.jsonl`, `location_capture_platform.jsonl`, `location_steps.jsonl`, `location_steps_posix.jsonl`, `location_remotes_live.jsonl`, `location_remotes_live_posix.jsonl` |
 | `location_reads` | `location_reads.py` whole as a timed runtime: `READ_HANDOFF`, `READ_LANES`, `READ_SLOTS`, `_Flight`, `_Slots`, the board (`_FLIGHTS`, `_LANDED`, `_SLOTS`, `UNANSWERED`, `NOT_READ`) as a `Board` the caller holds, `_stalled`, `_board`, `_give_up`, `_fly`, `bounded_read`, `bounded_reads`, `_Lanes` | `location_reads.jsonl` |
@@ -30297,7 +30298,10 @@ Decisions:
   `gitobjects.ObjectReader` until that reader's port lands; `GitRun`
   (`run`, `log_nonzero_exit`) stands for `_git.run_git` until the git
   read budget's port lands. `Done` carries raw stdout; the `text` flag
-  travels with the call. The runner's `ReadDeadline` is not modelled.
+  travels with the call. What `run_git` raises past its counts
+  (`git_calls::RunRaised`) is `GitRun::run`'s error, and every question
+  hands it out as `HistoryError::Run` with no memo written (unit
+  loc2host).
 - An error of the reader inside `reachable_among` cannot unwind through
   the traversal's closures: it is kept, every later read answers nothing
   without touching the reader or the caches, and it is raised when the
@@ -30584,9 +30588,9 @@ What each part reproduces:
   commit, and so does the port). The callers that cannot fail pass `Ok`
   closures over `Infallible`.
 - `AnswerHistory`'s questions answer `Result<_, HistoryRaised>`
-  (`membership::Error<ReaderDeclined>`), `independent` aside (it raises
-  nothing: `RepositoryHistory::independent` answers None where git does
-  not decide). `answer` maps a raise to `AnswerError::History` at the
+  (`membership::Error<ReaderDeclined>`), `independent` among them: the
+  runner's raise is mapped as `IndependentReader::independent` maps it
+  (unit loc2host). `answer` maps a raise to `AnswerError::History` at the
   point the reference's exception leaves `answer`.
 - `MigrationHistory<E>` is `HistoryReader<E>` over the run's store error
   with `expand`, which answers `Result2` too: the read this build does
@@ -30833,10 +30837,13 @@ units' and reach it as closures.
 - `config_unchanged` is a closure: `capture::Capture` does not carry the
   stamped config files `gitconfig::stamped::config_unchanged` compares, so
   the caller that holds them wires it.
-- The reference releases the cache's lock while it captures; here the
-  caller holds `&mut Cache` for the call. A single thread sees the same
-  answers; two threads that interleave a miss see the later one's entry
-  either way.
+- The cache is a `Mutex<Cache>` that `capture` locks only around the
+  read of an entry, the put with its eviction and the drop of a cwd's
+  entries, as the reference holds `_CACHE_LOCK` (unit loc2host): the
+  signature, the uncached capture, `config_unchanged` and the tree's
+  record run outside it, so captures of different directories run at
+  once. The uncached capture and the record answer `Result<_,
+  Declined>`; a stop leaves before the put.
 - A ValueError the reference lets out of `signature` (a NUL in a path
   discovery handed over, which discovery never hands over) is
   `Declined::ValueError`, raised through `capture`.
@@ -30885,6 +30892,174 @@ units' and reach it as closures.
 - `golden_location_cache`, `golden_location_cache_posix`,
   `location_cache_not_posix`, `location_cache_kills`,
   `location_cache_robustness`.
+
+## A location capture bound to the host (`location_host.rs`)
+
+`location_host.rs` binds the capture's git, its history and its cache to
+the process: the runner `RepositoryHistory._git` and `_asked_branch` call
+(`_git.run_git`), the history `_history_of` hands on, and `location.py`'s
+`_CACHE`, `_CACHE_LOCK`, `_clear_cache`, `forget`, `capture` and
+`capture_token` over the ported discovery walk and pin records. The
+pattern is `drift_host.rs`'s: the process's parts are borrowed, the
+lines the runner logs are kept on it in order.
+
+### Map of the unit
+
+| Function | Reference lines | What it needs from the machine | Status |
+| --- | --- | --- | --- |
+| `HostRun` (`GitRun`): `_git.run_git` and `log_nonzero_exit` as `_git` calls them | `location_git.py` 1563-1579, `_git.py` 296-401 | the budget's scope and clock, `_unanswered`, the thread's counts, the process, `os.environ` | built (loc2host) |
+| `asked_branch_live`: `_asked_branch`'s git | `location_git.py` 447-475 | as `HostRun` | built (loc2host) |
+| `history`: `RepositoryHistory(common_dir)` as `_history_of` makes it | `location.py` 1414-1417 | the file system (`ObjectReader`), `HostRun` | built (loc2host) |
+| `cache`, `clear_cache`, `forget`, `forget_in` | `location.py` 875-895 | the process's cache, `_clear_above` | built (loc2host) |
+| `capture_live`, `capture_in`, `capture_token`, `Kept` | `location.py` 905-1017 | the file system, discovery, pin records, the caller's clocks, `config_unchanged` and `_capture_uncached` | built (loc2host) |
+| `Capturer` | `location_resolve.py` | | callermodel's |
+
+### Outputs and their tiers
+
+- `HostRun`'s answers and raises: T1 by consequence (the fingerprints,
+  parents and project the tally writes into witness and membership rows;
+  a raise stops the tally before a row is written).
+- `asked_branch_live`'s `Branch`: T1 by consequence (which `onbranch:`
+  include is read).
+- The history `history` makes: T1 by consequence, through `TallyHistory`.
+- The cache's keep, hit and drop decisions, `forget` and the lock's
+  scope: T3.
+- The kept error's class and text `capture_live` returns: T2 (the tool
+  error the model sees).
+- `record_working_tree`'s binding: the pin record's bytes are
+  `gitdir_pin`'s (T1, built); the answer string is T3.
+- The logged lines: as `git_run` tiers them.
+
+### What each function reproduces
+
+- `HostRun::call(call)`: `git_run::run_git` over the borrowed parts, its
+  lines appended. `os.path.isdir` is a field, asked only for a call with
+  a working directory, which neither caller makes.
+- `GitRun for HostRun`: the call `_git` and `independent` make (`--git-dir`,
+  stdin, timeout, the extra environment), always with `text=False`:
+  `Done` holds bytes and `RepositoryHistory` decodes, and `text` only
+  chooses the decode (`utf-8` with `replace`), which `log_nonzero_exit`
+  applies to bytes too, so the lines are the same. `log_nonzero_exit` is
+  `git_run`'s, `where` the common directory.
+- `GitRun::run` answers `Result<Option<Done>, RunRaised>`: the budget's
+  deadline (`ReadDeadline`), `exhausted()` without a budget
+  (`AssertionError`) and the spawn's own exception (`Other`) leave as
+  `run_git` raises them. `repository_history::git` hands the raise out,
+  and every question of `RepositoryHistory` returns it as
+  `HistoryError::Run` (the reader's raise is `HistoryError::Reader`),
+  before any memo is written: a commit whose `cat-file` raised is asked
+  again next time, where a git that could not run (None) is kept.
+- `TallyRaised for HistoryError<R>`: the reader's raise as before; the
+  runner's as `run_raised` names it: `ReadDeadline` and `AssertionError`
+  with no text (the reference raises both bare), `Other` as the ValueError
+  of a NUL in the argv (the only spawn refusal a history can meet): in
+  the git directory, or in the id `_commit_body` hands to `cat-file
+  commit` without a check (every other id is checked hex or goes on
+  stdin), with the same class and text either way,
+  worded as the host's spawn words it (`embedded null byte` on POSIX,
+  `embedded null character` on Windows). `IndependentReader::independent`
+  hands the runner's raise to the tally, and `AnswerHistory::independent`
+  to `location_answer::answer`.
+- `asked_branch_live(run, git_dir)`: `location_git::asked_branch` over
+  `HostRun::call`; a raise passes out.
+- `history(fs, flavour, cwd, git, common_dir, run)`: `RepositoryHistory::new`
+  with `ObjectReader::new` as the factory, made on first use.
+- `cache()`: a `LazyLock<Mutex<Cache>>` registered with `caches` under
+  `location._clear_cache` on first use; `clear_cache` empties it.
+- `forget_in(cache, cwd)`: the cwd's entries, or all, under the lock;
+  `_clear_above` after the lock is released, where `cwd` is None.
+- `capture_in(cache, live, caller, cwd, asked)`: `location_cache::capture`
+  with `signature` bound to `location_cache::signature` over
+  `location_discovery::discover` (a `Rule` over the context, the bounded
+  reader, the pin store, `GIT_COMMON_DIR` where set and not empty, and
+  the git on PATH; `across_filesystems` and `probed_binding` of the
+  discovery variables; `_DISCOVERY_ENV` as any of `GIT_DIR`,
+  `GIT_WORK_TREE` and `GIT_COMMON_DIR` set and not empty) and
+  `record_working_tree` bound to `location::leaves::record_working_tree`
+  over a `gitdir_pin::Store` of the state directory given. Discovery's
+  `GitDies` and OSError are `DiscoverFailed::{GitDies, Os}` (caught by
+  `signature`), a decline `NotPorted`; any other failure is kept and
+  raised. The clocks, `config_unchanged` and the uncached capture are
+  the caller's closures.
+- `Kept`: what the uncached capture, discovery or the record raised,
+  kept while `location_cache` is handed `Declined::NotPorted` as the
+  marker that stops it (`?` at both call sites, so a raise leaves before
+  the put, as the reference's exception does); `settle` returns it as
+  `CaptureError::{Uncached, Failure}`, or the decline itself
+  (`CaptureError::Declined`) where nothing was kept.
+
+### Decisions
+
+- The error channel of `RepositoryHistory` is `HistoryError<R>` (the
+  smaller edit than a bound `O::Raised: From<RunRaised>`, which would put
+  a runner's variant into the object reader's `Fault`). `Raise<O>` names
+  it for a history over `O`.
+- `GitRun` is implemented for `&mut G`, so a caller lends its runner to
+  a history and reads the lines back after.
+- `AnswerHistory::independent` (`location_answer`'s trait) answers
+  `Result<Option<_>, HistoryRaised>`: the runner's raise is mapped as
+  `IndependentReader::independent` maps it, and `answer` returns it as
+  `AnswerError::History` once `independent_answer` is done (nothing
+  after git's call there raises), where the reference lets it out of
+  `location.answer`.
+- A git directory or tree that does not encode reaches the record as
+  "kept": the reference's `os.stat` raises ValueError in `recorded` and
+  in `put`, both caught. A capture's paths come from `realpath`'s bytes,
+  so this is not met.
+- The uncached capture's error is the caller's type (`U`), carried as
+  given: the live one is loc2steps' `capture_uncached`, wired by
+  callermodel.
+- `Capturer` (`location_resolve.rs`) is not implemented here.
+- No regular expression is used.
+
+### Fixtures and tests
+
+- `location_host.jsonl` (ungated): `_git`, `RepositoryHistory._expand`,
+  `.holds`, `.independent` and `_asked_branch` through the reference's
+  `_git.run_git` with `subprocess.run` scripted (completions, a non-zero
+  exit with broken UTF-8 on stderr, FileNotFoundError, TimeoutExpired,
+  another OSError, a ValueError), `os.environ` fixed, and the budget's
+  deadline passed (ReadDeadline before the spawn, during `cat-file
+  --batch-check` and `merge-base --independent`), shared, or spent while
+  git runs; each row records the argv, environment, timeout, counts,
+  logged lines and clock reads. `location.capture` rows only for the
+  raise cases (an OverflowError and a ValueError of `_capture_uncached`
+  with and without a kept entry, the kept entry answering again while
+  fresh, a raise of `record_working_tree`, "elsewhere" followed by a
+  raise), each showing `_CACHE` after it; `location_cache.jsonl` holds
+  the rest. `_caches.clear_all` empties `_CACHE` and `_ABOVE`. The
+  record's raise is pinned by class alone: what `gitdir_pin.recorded`
+  lets out is `json.loads`' RecursionError, whose text follows the
+  interpreter; the row scripts its base class RuntimeError, so the
+  ungated file holds no recursion row.
+- `golden_location_host`, `location_host_kills` (the runner's raise and
+  the memo, the tally's class and text, the null device and bound of
+  `merge-base`, `answer` ending on the runner's raise in `independent`
+  for a common directory holding a NUL, the lock not held while a
+  capture runs, a raise that leaves the kept entry as it was, `forget`
+  without a cwd dropping `_ABOVE` and with one keeping it, a git
+  directory or tree that does not encode answering "kept", a declined
+  record declining the capture, `repository_history.jsonl` replayed
+  whole through `HostRun` over a scripted process; and on POSIX,
+  `capture_in` called directly over scratch folders it makes and
+  removes: a repository `git init` made, read through the ported
+  discovery, kept, raised over and read fresh; `GIT_DIR` or
+  `GIT_COMMON_DIR` set empty keeping the plain signature and
+  `GIT_COMMON_DIR` set keeping nothing; discovery's GitDies (a
+  `GIT_DISCOVERY_ACROSS_FILESYSTEM` git refuses) and OSError (a cwd
+  whose normalized path is missing) caught; the pin record written
+  under the state directory given with `gitdir_pin`'s bytes and a
+  second folder of the same git directory finding it "elsewhere"; and
+  `history` reading a blob git wrote into the common directory, not the
+  working directory), `location_host_robustness` (10 MiB of stdout, a
+  1 MiB broken stderr line, `INDEPENDENT_MAX` ids, eight threads past
+  `CACHE_CAP`, a capture that panics without poisoning the lock).
+- `location_host_not_posix` records the live cases' gap off POSIX
+  (class os). Under the Windows flavour `capture_in` declines
+  (`CaptureError::Declined(NotPorted)`) where `signature`'s discovery or
+  the pin record resolve a path, which `fsdata`'s Windows flavour does
+  not port (no `realpath`, ENG-124), where the reference on Windows
+  answers and records the working tree.
 
 ## The git on PATH and what it reads (`gitsystem.py`)
 
@@ -44793,7 +44968,12 @@ What the reference has and this build does not, by area:
   liveness reads (`PROBE_BUDGET`, `path_liveness`, `path_liveness_many`,
   `_liveness_read`, `answer`, `Exchange`, `_history_of`) from unit
   locanswer are built, and the `AnswerHistory` impl for
-  `RepositoryHistory` with them (lane histchannel); of the caller's resolution the per-process state
+  `RepositoryHistory` with them (lane histchannel), and their binding to
+  the host (`_CACHE`, `_CACHE_LOCK`, `_clear_cache`, `forget`,
+  `capture` (`capture_live`, `capture_in`) and `capture_token` over the
+  process's cache, with `_git`, `_asked_branch`'s git and
+  `_history_of`'s `RepositoryHistory` through the process's runner) in
+  `location_host`, unit loc2host; of the caller's resolution the per-process state
   is built in `location_caller` and the resolution itself in
   `location_resolve` and `resolve_hook` in `location_hook`, and
   `_earlier_tree` and `_machineless` in `location_early`, unit

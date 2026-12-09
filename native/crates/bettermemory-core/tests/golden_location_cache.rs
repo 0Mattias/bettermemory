@@ -6,6 +6,7 @@
 mod common;
 
 use std::cell::RefCell;
+use std::sync::Mutex;
 
 use bettermemory_core::capture::{Capture, State};
 use bettermemory_core::fsdata::{Kind, StatResult};
@@ -160,12 +161,12 @@ fn with_effects<T>(stubs: &RefCell<Stubs>, body: impl FnOnce(&mut Effects<'_>) -
         let i = s.u.len();
         let cwd_text = String::from_utf8(cwd.to_vec()).unwrap();
         s.u.push(json!([cwd_text, wt, budget, mf]));
-        made(cwd, &s.step["un"][i])
+        Ok(made(cwd, &s.step["un"][i]))
     };
     let mut record = |_: &PyStr, _: &PyStr| {
         let mut s = stubs.borrow_mut();
         s.n[3] += 1;
-        s.step["rec"].as_str().unwrap().to_owned()
+        Ok(s.step["rec"].as_str().unwrap().to_owned())
     };
     let mut fx = Effects {
         signature: &mut signature,
@@ -181,7 +182,7 @@ fn flag(step: &Value, key: &str, default: bool) -> bool {
     step[key].as_bool().unwrap_or(default)
 }
 
-fn run(cache: &mut Cache, stubs: &RefCell<Stubs>, step: &Value) -> Value {
+fn run(cache: &Mutex<Cache>, stubs: &RefCell<Stubs>, step: &Value) -> Value {
     {
         let mut s = stubs.borrow_mut();
         s.step = step.clone();
@@ -227,12 +228,12 @@ fn run(cache: &mut Cache, stubs: &RefCell<Stubs>, step: &Value) -> Value {
                     capture_cached(cache, fx, at.as_bytes(), Asked::new(false)).unwrap()
                 });
             }
-            return json!({"c": cache_of(cache)});
+            return json!({"c": cache_of(&cache.lock().unwrap())});
         }
         "forget" => {
             let mut cleared = 0;
             let cwd = step["cwd"].as_str().map(str::as_bytes);
-            forget(cache, cwd, &mut || cleared += 1);
+            forget(&mut cache.lock().unwrap(), cwd, &mut || cleared += 1);
             stubs.borrow_mut().n[4] = cleared;
         }
         "tok" => {
@@ -262,7 +263,7 @@ fn run(cache: &mut Cache, stubs: &RefCell<Stubs>, step: &Value) -> Value {
     let s = stubs.borrow();
     out.insert("n".into(), json!(s.n));
     out.insert("u".into(), json!(s.u));
-    out.insert("c".into(), cache_of(cache));
+    out.insert("c".into(), cache_of(&cache.lock().unwrap()));
     Value::Object(out)
 }
 
@@ -276,11 +277,11 @@ fn location_cache_every_case() {
     let mut failures = Vec::new();
     let mut steps = 0;
     for case in cases {
-        let mut cache = Cache::default();
+        let cache = Mutex::new(Cache::default());
         let stubs = RefCell::new(Stubs::default());
         for (j, step) in case["s"].as_array().unwrap().iter().enumerate() {
             steps += 1;
-            let got = run(&mut cache, &stubs, step);
+            let got = run(&cache, &stubs, step);
             for (key, value) in got.as_object().unwrap() {
                 if step[key] != *value {
                     failures.push(format!(

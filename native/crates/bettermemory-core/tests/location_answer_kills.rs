@@ -46,8 +46,8 @@ impl la::AnswerHistory for Counted {
     fn blobs(&mut self, _: &[u32]) -> Result<Vec<PyStr>, la::HistoryRaised> {
         Ok(Vec::new())
     }
-    fn independent(&mut self, _: &[PyStr]) -> Option<Vec<String>> {
-        None
+    fn independent(&mut self, _: &[PyStr]) -> Result<Option<Vec<String>>, la::HistoryRaised> {
+        Ok(None)
     }
 }
 

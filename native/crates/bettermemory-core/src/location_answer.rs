@@ -51,8 +51,9 @@ pub trait AnswerHistory {
     /// `blobs(commit)`.
     fn blobs(&mut self, commit: &[u32]) -> Result<Vec<PyStr>, HistoryRaised>;
     /// `independent(of)`: the commits `merge-base --independent` names,
-    /// or None where git did not answer.
-    fn independent(&mut self, of: &[PyStr]) -> Option<Vec<String>>;
+    /// or None where git did not answer; what the runner raises ends
+    /// `answer` as the others' raises do.
+    fn independent(&mut self, of: &[PyStr]) -> Result<Option<Vec<String>>, HistoryRaised>;
 }
 
 /// `view_state(path, **kw)` as a caller builds it: the state's text, or
@@ -423,13 +424,26 @@ where
         Some(c) if !c.is_empty() && cap.state == State::Repo => Some(RefCell::new(history_of(c))),
         _ => None,
     };
-    let mut independent = |of: &[PyStr]| history.as_ref()?.borrow_mut().independent(of);
+    // `independent_answer` takes git's answer and nothing after the call
+    // raises, so a raise held here and returned once it is done leaves
+    // `answer` where the reference's exception does.
+    let mut raised: Option<HistoryRaised> = None;
+    let mut independent = |of: &[PyStr]| match history.as_ref()?.borrow_mut().independent(of) {
+        Ok(top) => top,
+        Err(e) => {
+            raised = Some(e);
+            None
+        }
+    };
     let git: Option<GitIndependent<'_>> = if history.is_some() {
         Some(&mut independent)
     } else {
         None
     };
     let added = independent_answer(question, &PyValue::Dict(out.items.clone()), git)?;
+    if let Some(e) = raised {
+        return Err(e.into());
+    }
     if let PyValue::Dict(added) = &added {
         for (k, v) in added {
             out.set(k.clone(), v.clone());

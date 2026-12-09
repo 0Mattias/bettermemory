@@ -525,6 +525,11 @@
 //!   the project file's parse and the history's `holds` as arguments;
 //! - [`location_cache`]: the capture signature and the capture cache
 //!   (`location.py`'s `signature`, `_capture_cached`, `capture`);
+//! - [`location_host`]: a capture bound to the host: `RepositoryHistory`'s
+//!   and `_asked_branch`'s git over `_git.run_git` (its raise passed out),
+//!   the history `_history_of` hands on, and the process's capture cache
+//!   (`_CACHE`, `forget`, `capture`, `capture_token`) over the ported
+//!   discovery and pin records;
 //! - [`location_answer`]: `location.py`'s client answer to a daemon's
 //!   question and its liveness reads (`path_liveness`,
 //!   `path_liveness_many`, `answer`, `Exchange`, `_history_of`), the
@@ -856,6 +861,7 @@ pub mod location_discovery;
 pub mod location_early;
 pub mod location_git;
 pub mod location_hook;
+pub mod location_host;
 pub mod location_probe;
 pub mod location_reads;
 pub mod location_resolve;

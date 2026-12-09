@@ -38,6 +38,7 @@ pub mod history_channel;
 pub mod hook_settle;
 pub mod hook_stop;
 pub mod location_git;
+pub mod location_host;
 pub mod location_reads;
 pub mod location_stamps;
 pub mod location_view;

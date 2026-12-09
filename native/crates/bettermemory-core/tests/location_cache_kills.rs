@@ -254,9 +254,9 @@ fn a_recorded_elsewhere_forgets_its_cwd_only() {
         cap.kept_apart = true;
         cap.git_dir = Some(cps("/g"));
         cap.root = Some(cps("/w"));
-        cap
+        Ok(cap)
     };
-    let mut record = |_: &PyStr, _: &PyStr| "elsewhere".to_owned();
+    let mut record = |_: &PyStr, _: &PyStr| Ok("elsewhere".to_owned());
     let mut fx = Effects {
         signature: &mut sig,
         clocks: &mut clocks,
@@ -264,8 +264,10 @@ fn a_recorded_elsewhere_forgets_its_cwd_only() {
         uncached: &mut uncached,
         record_working_tree: &mut record,
     };
-    let got = capture(&mut cache, &mut fx, b"/w", Asked::new(false)).unwrap();
+    let cache = std::sync::Mutex::new(cache);
+    let got = capture(&cache, &mut fx, b"/w", Asked::new(false)).unwrap();
     assert!(!got.tree_recorded);
+    let cache = cache.into_inner().unwrap();
     let keys: Vec<&[u8]> = cache
         .entries()
         .iter()

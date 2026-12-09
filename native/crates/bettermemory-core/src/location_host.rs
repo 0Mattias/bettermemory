@@ -1,0 +1,375 @@
+//! A location capture bound to the host (unit loc2host): the git runner
+//! `location_git.RepositoryHistory._git` and `_asked_branch` reach
+//! (`_git.run_git` over the process's counts and the caller's process),
+//! the history a caller's location carries (`location._history_of`), and
+//! the process's capture cache (`location._CACHE` and `_CACHE_LOCK`,
+//! `_clear_cache`, `forget`, `capture`, `capture_token`) with the
+//! signature's discovery and the working tree's record bound to the
+//! ported readers.
+//!
+//! The runner's raise ([`RunRaised`]: the budget's deadline, the
+//! spawn's own exception) leaves [`HostRun`] as `run_git` raises it, and
+//! `RepositoryHistory` hands it on through its error channel. What the
+//! uncached capture, discovery or the pin record raise is kept here
+//! ([`CaptureError`]) and returned from [`capture_live`]; `location_cache`
+//! is told only that the capture stops, before anything is put.
+
+use std::cell::RefCell;
+use std::sync::atomic::AtomicI64;
+use std::sync::{LazyLock, Mutex, MutexGuard};
+
+use crate::caches;
+use crate::capture::Capture;
+use crate::fsdata::{Flavour, Fs};
+use crate::git_calls::{RunRaised, Tally};
+use crate::git_read_budget::Scope;
+use crate::git_run::{self, Call, Completed, GitProcess, Line, Out};
+use crate::gitconfig::tree::Branch;
+use crate::gitdir_pin::{PinFs, Store};
+use crate::gitfile_rule::bounded::Answers;
+use crate::gitfile_rule::discovery::Rule;
+use crate::gitfile_rule::follow::fsencode;
+use crate::gitfile_rule::format::GitFacts;
+use crate::gitfile_rule::gitdir::{Ctx, Failure};
+use crate::githead::discovery::{across_filesystems, Env as DiscoveryEnv};
+use crate::gitobjects::files::reader::Fault;
+use crate::gitobjects::files::ObjectReader;
+use crate::gitsystem::ask::Env;
+use crate::location::leaves::record_working_tree;
+use crate::location_cache::{
+    self as lc, Asked, Cache, Declined, DiscoverFailed, Effects, Signature,
+};
+use crate::location_discovery::{self as ld, Raised};
+use crate::location_git::{self, clear_above, probed_binding};
+use crate::pyvalue::{PyStr, PyValue};
+use crate::repository_history::{Done, GitRun, RepositoryHistory};
+use crate::unicode::cps;
+
+// ---------------------------------------------------------------------------
+// The runner.
+
+/// `_git.run_git` as `location_git` calls it: the budget's scope and
+/// clock, `_unanswered`, the calling thread's counts, the process and
+/// `os.environ`. The lines `run_git` and `log_nonzero_exit` log are kept
+/// in order ([`HostRun::lines`]).
+pub struct HostRun<'r> {
+    pub scope: &'r Scope,
+    pub clock: &'r dyn Fn() -> f64,
+    /// `git_calls::UNANSWERED` in the process.
+    pub unanswered: &'r AtomicI64,
+    pub tally: &'r mut Tally,
+    pub process: &'r mut dyn GitProcess,
+    pub env: &'r Env,
+    /// `os.path.isdir`, asked only for a call with a working directory
+    /// (neither `_git` nor `_asked_branch` makes one).
+    pub isdir: &'r dyn Fn(&[u32]) -> bool,
+    /// Every line logged, oldest first.
+    pub lines: Vec<Line>,
+}
+
+impl HostRun<'_> {
+    /// `run_git(**call)`: its answer, or what it raises past its counts.
+    pub fn call(&mut self, call: &Call<'_>) -> Result<Option<Completed>, RunRaised> {
+        let isdir = self.isdir;
+        let (got, mut lines) = git_run::run_git(
+            self.scope,
+            self.clock,
+            self.unanswered,
+            self.tally,
+            self.process,
+            self.env,
+            call,
+            || call.cwd.is_some_and(isdir),
+        );
+        self.lines.append(&mut lines);
+        got
+    }
+}
+
+fn bytes(out: Out) -> Vec<u8> {
+    match out {
+        Out::Bytes(b) => b,
+        // Unreachable: the call below asks for bytes.
+        Out::Text(t) => fsencode(&t).unwrap_or_default(),
+    }
+}
+
+/// `RepositoryHistory`'s git. The call is made with `text=False` and the
+/// caller decodes (`Done` holds bytes): `text` only chooses the decode,
+/// `utf-8` with `replace` either way, which `log_nonzero_exit` applies to
+/// bytes too, so the lines are the same.
+impl GitRun for HostRun<'_> {
+    fn run(
+        &mut self,
+        args: &[String],
+        git_dir: &str,
+        stdin: Option<&[u8]>,
+        timeout: f64,
+        env: &[(String, String)],
+        _text: bool,
+    ) -> Result<Option<Done>, RunRaised> {
+        let args: Vec<PyStr> = args.iter().map(|a| cps(a)).collect();
+        let git_dir = cps(git_dir);
+        let extra: Vec<(PyStr, PyStr)> = env.iter().map(|(k, v)| (cps(k), cps(v))).collect();
+        let mut call = Call::new(&args);
+        call.git_dir = Some(&git_dir);
+        call.stdin = stdin;
+        call.timeout = timeout;
+        call.text = false;
+        call.env = &extra;
+        Ok(self.call(&call)?.map(|done| Done {
+            returncode: done.returncode,
+            stdout: bytes(done.stdout),
+            stderr: bytes(done.stderr),
+        }))
+    }
+
+    fn log_nonzero_exit(&mut self, args: &[String], done: &Done, at: &str) {
+        let args: Vec<PyStr> = args.iter().map(|a| cps(a)).collect();
+        let stderr = Out::Bytes(done.stderr.clone());
+        let line = git_run::log_nonzero_exit(&args, done.returncode, &stderr, Some(&cps(at)));
+        self.lines.push(line);
+    }
+}
+
+/// The git half of `_asked_branch(common_dir, git_dir, files)` over the
+/// host's runner (the closure loc2remotes takes); a raise of `run_git`
+/// passes out.
+pub fn asked_branch_live(run: &mut HostRun<'_>, git_dir: &[u32]) -> Result<Branch, RunRaised> {
+    location_git::asked_branch(git_dir, |call| run.call(call))
+}
+
+/// `RepositoryHistory(common_dir)` as `_history_of` makes it: the object
+/// reader made on first use over `fs` (`gitobjects.ObjectReader`), git
+/// run through `run`. The tally reads it through `TallyHistory`.
+#[allow(clippy::type_complexity)]
+pub fn history<'a, F: Fs + ?Sized>(
+    fs: &'a F,
+    flavour: Flavour,
+    cwd: &'a [u8],
+    git: GitFacts,
+    common_dir: &str,
+    run: HostRun<'a>,
+) -> RepositoryHistory<
+    ObjectReader<'a, F>,
+    impl FnMut(&str) -> Result<ObjectReader<'a, F>, Fault> + 'a,
+    HostRun<'a>,
+> {
+    let make = move |common: &str| Ok(ObjectReader::new(fs, flavour, cwd, git, common.as_bytes()));
+    RepositoryHistory::new(common_dir, make, run)
+}
+
+// ---------------------------------------------------------------------------
+// The process's capture cache.
+
+/// The key `_clear_cache` is registered under with [`caches`].
+pub const CLEAR_CACHE_KEY: &str = "location._clear_cache";
+
+static CACHE: LazyLock<Mutex<Cache>> = LazyLock::new(|| {
+    caches::register(CLEAR_CACHE_KEY, clear_cache);
+    Mutex::default()
+});
+
+fn lock(cache: &Mutex<Cache>) -> MutexGuard<'_, Cache> {
+    cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// `_CACHE` with `_CACHE_LOCK` (the mutex), registered with [`caches`]
+/// on first use.
+pub fn cache() -> &'static Mutex<Cache> {
+    &CACHE
+}
+
+/// `_clear_cache`.
+pub fn clear_cache() {
+    lock(&CACHE).clear();
+}
+
+/// `forget(cwd)` over `cache`: the cwd's entries, or all of them, under
+/// the lock; the project files above (`_clear_above`) after it is
+/// released, where `cwd` is None.
+pub fn forget_in(cache: &Mutex<Cache>, cwd: Option<&[u8]>) {
+    lc::forget(&mut lock(cache), cwd, &mut || {});
+    if cwd.is_none() {
+        clear_above();
+    }
+}
+
+/// `forget(cwd)` over the process's cache.
+pub fn forget(cwd: Option<&[u8]>) {
+    forget_in(cache(), cwd);
+}
+
+/// What a live capture raises: `location_cache`'s own decline, the
+/// uncached capture's raise as the caller's closure gave it (its class
+/// and text), or what discovery (past `signature`'s catches) or the pin
+/// record raised.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CaptureError<U> {
+    Declined(Declined),
+    Uncached(U),
+    Failure(Failure),
+}
+
+/// The raise a live capture keeps for its caller while `location_cache`
+/// is told only that the capture stops ([`Declined::NotPorted`]): a stop
+/// leaves before the put, as the reference's exception does.
+pub struct Kept<U>(RefCell<Option<CaptureError<U>>>);
+
+impl<U> Default for Kept<U> {
+    fn default() -> Self {
+        Kept(RefCell::new(None))
+    }
+}
+
+impl<U> Kept<U> {
+    /// Keeps `raised` and answers the marker that stops the capture.
+    pub fn keep(&self, raised: CaptureError<U>) -> Declined {
+        *self.0.borrow_mut() = Some(raised);
+        Declined::NotPorted
+    }
+
+    /// The capture's answer, a stop read back as the raise kept (the
+    /// decline itself where nothing was kept).
+    pub fn settle(&self, got: Result<Capture, Declined>) -> Result<Capture, CaptureError<U>> {
+        got.map_err(|d| self.0.take().unwrap_or(CaptureError::Declined(d)))
+    }
+}
+
+/// The host's readers a live capture binds: the file system and the
+/// working directory, the bounded reader of recorded trees, the git on
+/// PATH, the discovery variables, and the state directory the pin records
+/// live in with the token their temporary names take.
+pub struct Live<'a, F: PinFs, A: Answers + ?Sized> {
+    pub ctx: &'a Ctx<'a, F>,
+    pub answers: &'a A,
+    pub git: &'a GitFacts,
+    pub env: &'a DiscoveryEnv,
+    /// None where `resolve_state_dir` raises.
+    pub state_dir: Option<&'a [u8]>,
+    pub token: &'a mut dyn FnMut() -> [u8; 6],
+}
+
+/// `_capture_uncached` with its own raise.
+pub type UncachedOr<'a, U> = dyn FnMut(&[u8], bool, f64, bool) -> Result<Capture, U> + 'a;
+
+/// The caller's halves of the capture: the clocks, `config_unchanged`
+/// (loc2remotes' `config_unchanged_live`) and `_capture_uncached`
+/// (loc2steps' `capture_uncached` over `Live`).
+pub struct Caller<'c, U> {
+    pub clocks: &'c mut dyn FnMut() -> (f64, f64),
+    pub config_unchanged: &'c mut dyn FnMut(&Capture) -> Result<bool, Declined>,
+    pub uncached: &'c mut UncachedOr<'c, U>,
+}
+
+fn set(v: Option<&[u8]>) -> bool {
+    v.is_some_and(|v| !v.is_empty())
+}
+
+/// `capture(cwd, ...)` over `cache`, `signature` reading discovery
+/// through `location_discovery::discover` and the tree recorded through
+/// `location.record_working_tree` over the state directory's records.
+pub fn capture_in<F: PinFs, A: Answers + ?Sized, U>(
+    cache: &Mutex<Cache>,
+    live: Live<'_, F, A>,
+    caller: Caller<'_, U>,
+    cwd: &[u8],
+    asked: Asked,
+) -> Result<Capture, CaptureError<U>> {
+    let ctx = live.ctx;
+    let env = live.env;
+    let kept = Kept::default();
+    let keep = |e: CaptureError<U>| kept.keep(e);
+    let store_ctx = Ctx {
+        fs: ctx.fs,
+        flavour: ctx.flavour,
+        cwd: ctx.cwd,
+    };
+    let store = Store::new(store_ctx, live.state_dir.map(<[u8]>::to_vec), live.token);
+    let common = env.git_common_dir.as_deref().filter(|v| !v.is_empty());
+    let rule = Rule {
+        ctx,
+        answers: live.answers,
+        records: &store,
+        env: common,
+        git: live.git,
+    };
+    let vars = ld::Env {
+        git_dir: env.git_dir.as_deref(),
+        work_tree: env.git_work_tree.as_deref(),
+    };
+    // `_DISCOVERY_ENV`: any of the three set and not empty.
+    let moved = [&env.git_dir, &env.git_work_tree, &env.git_common_dir]
+        .iter()
+        .any(|v| set(v.as_deref()));
+    let mut discover = |at: &[u8], read_head: bool| {
+        let across = across_filesystems(env);
+        let probed = probed_binding(ctx, env);
+        ld::discover(&rule, &vars, at, across, probed, None, read_head).map_err(|r| match r {
+            Raised::Dies(_) => DiscoverFailed::GitDies,
+            Raised::Failure(Failure::Os(_)) => DiscoverFailed::Os,
+            Raised::Failure(Failure::NotPorted) => DiscoverFailed::NotPorted,
+            Raised::Failure(f) => {
+                keep(CaptureError::Failure(f));
+                DiscoverFailed::NotPorted
+            }
+        })
+    };
+    let mut signature = |at: &[u8]| -> Result<Option<Signature>, Declined> {
+        lc::signature(ctx, at, false, moved, &mut discover)
+    };
+    let mut uncached = |at: &[u8], write_token: bool, budget: f64, manifest: bool| {
+        (caller.uncached)(at, write_token, budget, manifest)
+            .map_err(|e| keep(CaptureError::Uncached(e)))
+    };
+    let mut record = |git_dir: &PyStr, tree: &PyStr| -> Result<String, Declined> {
+        // A path that does not encode: `os.stat` raises ValueError in
+        // `recorded` and `put`, both caught, and the answer is "kept".
+        let (Some(git_dir), Some(tree)) = (fsencode(git_dir), fsencode(tree)) else {
+            return Ok("kept".to_owned());
+        };
+        match record_working_tree(ctx, live.answers, &store, &git_dir, &tree) {
+            Ok(recorded) => Ok(recorded.as_str().to_owned()),
+            Err(Failure::NotPorted) => Err(Declined::NotPorted),
+            Err(f) => Err(keep(CaptureError::Failure(f))),
+        }
+    };
+    let mut fx = Effects {
+        signature: &mut signature,
+        clocks: caller.clocks,
+        config_unchanged: caller.config_unchanged,
+        uncached: &mut uncached,
+        record_working_tree: &mut record,
+    };
+    let got = lc::capture(cache, &mut fx, cwd, asked);
+    kept.settle(got)
+}
+
+/// `capture(cwd, ...)` over the process's cache.
+pub fn capture_live<F: PinFs, A: Answers + ?Sized, U>(
+    live: Live<'_, F, A>,
+    caller: Caller<'_, U>,
+    cwd: &[u8],
+    asked: Asked,
+) -> Result<Capture, CaptureError<U>> {
+    capture_in(cache(), live, caller, cwd, asked)
+}
+
+/// `capture_token(cwd, ...)` over the process's cache.
+pub fn capture_token<F: PinFs, A: Answers + ?Sized, U>(
+    live: Live<'_, F, A>,
+    caller: Caller<'_, U>,
+    cwd: &[u8],
+    write_token: bool,
+    budget: f64,
+    manifest: bool,
+) -> Result<PyValue, CaptureError<U>> {
+    let asked = Asked {
+        budget,
+        manifest,
+        ..Asked::new(write_token)
+    };
+    Ok(capture_live(live, caller, cwd, asked)?.to_token())
+}

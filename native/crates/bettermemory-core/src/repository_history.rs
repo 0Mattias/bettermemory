@@ -7,11 +7,14 @@
 //! Effects are arguments: the object reader is the [`Objects`] trait,
 //! made by a factory closure on first use, and git is the [`GitRun`]
 //! trait (`_git.run_git` and `_git.log_nonzero_exit`). A reader's error
-//! (`Objects::Raised`) propagates as the reference's exception does.
+//! (`Objects::Raised`) and the runner's raise ([`RunRaised`]) propagate as
+//! the reference's exceptions do, through [`HistoryError`], and leave no
+//! memo behind.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use crate::git_calls::RunRaised;
 use crate::githead::full_hash;
 use crate::gitobjects::{
     commit_fingerprint, committed_at, parent_lines, Commit, TreeEntry, MIN_ABBREV,
@@ -77,7 +80,9 @@ pub struct Done {
 /// `_git.run_git` and `_git.log_nonzero_exit`.
 pub trait GitRun {
     /// `run_git(args, git_dir=, stdin=, timeout=, env=, text=)`: None
-    /// when git could not run.
+    /// when git could not run; what `run_git` raises past its counts
+    /// (the budget's deadline, another exception of the spawn) is the
+    /// error.
     fn run(
         &mut self,
         args: &[String],
@@ -86,25 +91,59 @@ pub trait GitRun {
         timeout: f64,
         env: &[(String, String)],
         text: bool,
-    ) -> Option<Done>;
+    ) -> Result<Option<Done>, RunRaised>;
     /// `log_nonzero_exit(args, done, where)`.
     fn log_nonzero_exit(&mut self, args: &[String], done: &Done, at: &str);
 }
 
+/// A runner lent to a history: the lender reads its lines back after.
+impl<G: GitRun + ?Sized> GitRun for &mut G {
+    fn run(
+        &mut self,
+        args: &[String],
+        git_dir: &str,
+        stdin: Option<&[u8]>,
+        timeout: f64,
+        env: &[(String, String)],
+        text: bool,
+    ) -> Result<Option<Done>, RunRaised> {
+        (**self).run(args, git_dir, stdin, timeout, env, text)
+    }
+    fn log_nonzero_exit(&mut self, args: &[String], done: &Done, at: &str) {
+        (**self).log_nonzero_exit(args, done, at);
+    }
+}
+
+/// What a question of [`RepositoryHistory`] raises: the reader's raise,
+/// or the runner's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HistoryError<R> {
+    Reader(R),
+    Run(RunRaised),
+}
+
+impl<R> From<R> for HistoryError<R> {
+    fn from(raised: R) -> Self {
+        HistoryError::Reader(raised)
+    }
+}
+
 /// `_git(common_dir, args, stdin)`: stdout, None where git cannot run or
-/// exits non-zero.
+/// exits non-zero; the runner's raise passes out.
 pub fn git(
     run: &mut dyn GitRun,
     common_dir: &str,
     args: &[String],
     stdin: Option<&[u8]>,
-) -> Option<Vec<u8>> {
-    let done = run.run(args, common_dir, stdin, GIT_TIMEOUT_SECONDS, &[], false)?;
+) -> Result<Option<Vec<u8>>, RunRaised> {
+    let Some(done) = run.run(args, common_dir, stdin, GIT_TIMEOUT_SECONDS, &[], false)? else {
+        return Ok(None);
+    };
     if done.returncode != 0 {
         run.log_nonzero_exit(args, &done, common_dir);
-        return None;
+        return Ok(None);
     }
-    Some(done.stdout)
+    Ok(Some(done.stdout))
 }
 
 /// `str.splitlines()` (no ends kept).
@@ -205,6 +244,12 @@ impl Found {
     }
 }
 
+/// What the questions of a history over `O` raise.
+/// `cat-file --batch-check` lines by the id asked: (kind, size).
+type Checked = HashMap<String, (String, String)>;
+
+pub type Raise<O> = HistoryError<<O as Objects>::Raised>;
+
 struct State<O, F, G> {
     make: F,
     reader: Option<O>,
@@ -232,15 +277,13 @@ where
         Ok(self.reader.as_mut().expect("made above"))
     }
 
-    fn batch_check(
-        &mut self,
-        common: &str,
-        ids: &[String],
-    ) -> Option<HashMap<String, (String, String)>> {
+    fn batch_check(&mut self, common: &str, ids: &[String]) -> Result<Option<Checked>, RunRaised> {
         let mut input = ids.join("\n");
         input.push('\n');
         let args = vec!["cat-file".to_owned(), "--batch-check".to_owned()];
-        let out = git(&mut self.run, common, &args, Some(input.as_bytes()))?;
+        let Some(out) = git(&mut self.run, common, &args, Some(input.as_bytes()))? else {
+            return Ok(None);
+        };
         let text = String::from_utf8_lossy(&out);
         let lines = splitlines(&text);
         let paired: Vec<(&String, &str)> = if lines.len() == ids.len() {
@@ -264,10 +307,10 @@ where
                 found.insert(given.clone(), (lower(parts[0]), parts[1].to_owned()));
             }
         }
-        Some(found)
+        Ok(Some(found))
     }
 
-    fn expand(&mut self, common: &str, ids: &[String]) -> Result<Found, O::Raised> {
+    fn expand(&mut self, common: &str, ids: &[String]) -> Result<Found, Raise<O>> {
         let reader = self.reader(common)?;
         let length = reader.name_length()?;
         let is_whole = |i: &String| length == Some(chars(i));
@@ -302,7 +345,7 @@ where
         let told = if ask.is_empty() {
             None
         } else {
-            self.batch_check(common, &ask)
+            self.batch_check(common, &ask).map_err(HistoryError::Run)?
         };
         let Some(told) = told else {
             return Ok(found);
@@ -323,7 +366,7 @@ where
         Ok(found)
     }
 
-    fn commit_body(&mut self, common: &str, sha: &str) -> Result<Option<Vec<u8>>, O::Raised> {
+    fn commit_body(&mut self, common: &str, sha: &str) -> Result<Option<Vec<u8>>, Raise<O>> {
         let reader = self.reader(common)?;
         if let Some((kind, body)) = reader.read(sha)? {
             return Ok((kind == "commit").then_some(body));
@@ -332,10 +375,10 @@ where
             return Ok(None);
         }
         let args = vec!["cat-file".to_owned(), "commit".to_owned(), sha.to_owned()];
-        Ok(git(&mut self.run, common, &args, None))
+        git(&mut self.run, common, &args, None).map_err(HistoryError::Run)
     }
 
-    fn parents(&mut self, common: &str, commit: &str) -> Result<Vec<String>, O::Raised> {
+    fn parents(&mut self, common: &str, commit: &str) -> Result<Vec<String>, Raise<O>> {
         let sha = lower(commit);
         if let Some(hit) = self.parents.get(&sha) {
             return Ok(hit.clone());
@@ -353,7 +396,7 @@ where
         Ok(found)
     }
 
-    fn committed(&mut self, common: &str, commit: &str) -> Result<u64, O::Raised> {
+    fn committed(&mut self, common: &str, commit: &str) -> Result<u64, Raise<O>> {
         let sha = lower(commit);
         if !self.committed.contains_key(&sha) {
             self.parents(common, &sha)?;
@@ -395,18 +438,18 @@ where
 
     /// `_complete()`: the reader made on first use, then whether it is
     /// complete.
-    pub fn complete(&self) -> Result<bool, O::Raised> {
-        self.s.borrow_mut().reader(&self.common)?.complete()
+    pub fn complete(&self) -> Result<bool, Raise<O>> {
+        Ok(self.s.borrow_mut().reader(&self.common)?.complete()?)
     }
 
     /// `_expand(ids)`: (id, (full id, type where git answered)) in the
     /// reference's dict order.
-    pub fn expand_typed(&self, ids: &[String]) -> Result<Vec<Expanded>, O::Raised> {
+    pub fn expand_typed(&self, ids: &[String]) -> Result<Vec<Expanded>, Raise<O>> {
         Ok(self.s.borrow_mut().expand(&self.common, ids)?.items())
     }
 
     /// `expand(ids)`, in dict order.
-    pub fn expand(&self, ids: &[String]) -> Result<Vec<(String, String)>, O::Raised> {
+    pub fn expand(&self, ids: &[String]) -> Result<Vec<(String, String)>, Raise<O>> {
         Ok(self
             .expand_typed(ids)?
             .into_iter()
@@ -415,7 +458,7 @@ where
     }
 
     /// `holds(commits)`.
-    pub fn holds(&self, commits: &[String]) -> Result<BTreeSet<String>, O::Raised> {
+    pub fn holds(&self, commits: &[String]) -> Result<BTreeSet<String>, Raise<O>> {
         Ok(self
             .expand_typed(commits)?
             .into_iter()
@@ -425,7 +468,7 @@ where
     }
 
     /// `holds_objects(ids)`.
-    pub fn holds_objects(&self, ids: &[String]) -> Result<BTreeSet<String>, O::Raised> {
+    pub fn holds_objects(&self, ids: &[String]) -> Result<BTreeSet<String>, Raise<O>> {
         Ok(self
             .expand_typed(ids)?
             .into_iter()
@@ -434,7 +477,7 @@ where
     }
 
     /// `fingerprint(commit)`.
-    pub fn fingerprint(&self, commit: &str) -> Result<Option<String>, O::Raised> {
+    pub fn fingerprint(&self, commit: &str) -> Result<Option<String>, Raise<O>> {
         let body = self
             .s
             .borrow_mut()
@@ -443,20 +486,20 @@ where
     }
 
     /// `parents(commit)`.
-    pub fn parents(&self, commit: &str) -> Result<Vec<String>, O::Raised> {
+    pub fn parents(&self, commit: &str) -> Result<Vec<String>, Raise<O>> {
         self.s.borrow_mut().parents(&self.common, commit)
     }
 
     /// `committed(commit)`.
-    pub fn committed(&self, commit: &str) -> Result<u64, O::Raised> {
+    pub fn committed(&self, commit: &str) -> Result<u64, Raise<O>> {
         self.s.borrow_mut().committed(&self.common, commit)
     }
 
     /// `reachable_among(commits)`: `location_git::reachable_among` over
     /// this history. A reader's error ends the reads (each later one
     /// answers nothing) and is raised once the traversal returns.
-    pub fn reachable_among(&self, commits: &[String]) -> Result<Reach, O::Raised> {
-        let failed: RefCell<Option<O::Raised>> = RefCell::new(None);
+    pub fn reachable_among(&self, commits: &[String]) -> Result<Reach, Raise<O>> {
+        let failed: RefCell<Option<Raise<O>>> = RefCell::new(None);
         let mut parents = |c: &str| -> Vec<String> {
             if failed.borrow().is_some() {
                 return Vec::new();
@@ -491,8 +534,9 @@ where
         }
     }
 
-    /// `independent(commits)`: sorted, None where git does not decide.
-    pub fn independent(&self, commits: &[String]) -> Option<Vec<String>> {
+    /// `independent(commits)`: sorted, None where git does not decide;
+    /// the runner's raise passes out.
+    pub fn independent(&self, commits: &[String]) -> Result<Option<Vec<String>>, RunRaised> {
         let given: Vec<String> = commits
             .iter()
             .filter_map(|c| full(c))
@@ -500,10 +544,10 @@ where
             .into_iter()
             .collect();
         if given.len() < 2 {
-            return Some(given);
+            return Ok(Some(given));
         }
         if given.len() > INDEPENDENT_MAX {
-            return None;
+            return Ok(None);
         }
         let mut args: Vec<String> = ["--no-replace-objects", "-c", "core.commitGraph=false"]
             .iter()
@@ -513,13 +557,16 @@ where
         args.extend(given.iter().cloned());
         let env = [(UNGRAFTED_KEY.to_owned(), NULL_DEVICE.to_owned())];
         let mut s = self.s.borrow_mut();
-        let done = s
+        let Some(done) = s
             .run
-            .run(&args, &self.common, None, INDEPENDENT_SECONDS, &env, true)?;
+            .run(&args, &self.common, None, INDEPENDENT_SECONDS, &env, true)?
+        else {
+            return Ok(None);
+        };
         if done.returncode != 0 {
             let short: Vec<String> = INDEPENDENT_ARGS.iter().map(|s| (*s).to_owned()).collect();
             s.run.log_nonzero_exit(&short, &done, &self.common);
-            return None;
+            return Ok(None);
         }
         let text = String::from_utf8_lossy(&done.stdout);
         let top: BTreeSet<String> = splitlines(&text)
@@ -528,11 +575,12 @@ where
             .filter(|l| !l.is_empty())
             .collect();
         let held: HashSet<&String> = given.iter().collect();
-        (!top.is_empty() && top.iter().all(|t| held.contains(t))).then(|| top.into_iter().collect())
+        Ok((!top.is_empty() && top.iter().all(|t| held.contains(t)))
+            .then(|| top.into_iter().collect()))
     }
 
     /// `blobs(commit)`.
-    pub fn blobs(&self, commit: &str) -> Result<Vec<String>, O::Raised> {
+    pub fn blobs(&self, commit: &str) -> Result<Vec<String>, Raise<O>> {
         let mut s = self.s.borrow_mut();
         let reader = s.reader(&self.common)?;
         let Some(found) = reader.commit(&lower(commit))? else {

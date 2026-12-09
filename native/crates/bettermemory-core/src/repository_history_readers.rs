@@ -27,6 +27,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use crate::fsdata::{Fs, PyErr};
+use crate::git_calls::RunRaised;
 use crate::gitobjects::files::reader::{Fault, MAX_OBJECT_BYTES};
 use crate::gitobjects::files::{ObjectReader, Stop};
 use crate::gitobjects::{Commit, Raised as ObjectRaised, TreeEntry};
@@ -37,7 +38,7 @@ use crate::membership_lines::Raised;
 use crate::membership_migrate::MigrationHistory;
 use crate::membership_records::records::{HistoryReader, IndependentReader, ReachRead};
 use crate::pyvalue::PyStr;
-use crate::repository_history::{GitRun, Objects, RepositoryHistory};
+use crate::repository_history::{GitRun, HistoryError, Objects, RepositoryHistory};
 use crate::unicode::{cps, lower};
 
 /// Whether `FileIO.seek` converts its offset as a C `long long`
@@ -205,6 +206,36 @@ pub trait TallyRaised<E> {
 impl<E: From<ReaderDeclined>> TallyRaised<E> for Fault {
     fn into_tally(self) -> Error<E> {
         fault_error(self)
+    }
+}
+
+/// The class and `str()` of what `_git.run_git` raises past its counts:
+/// `git_read_budget.ReadDeadline()` (no text), the bare `assert` of
+/// `git_read_budget.exhausted` (no text), and the spawn's own exception,
+/// which through `RepositoryHistory` can only be the ValueError of a NUL
+/// in the argv: in the git directory (`--git-dir=`), or in the id
+/// `_commit_body` hands to `cat-file commit` unchecked (every other id is
+/// checked hex or goes on stdin), worded as `host`'s spawn words it.
+pub fn run_raised(raised: RunRaised, host: Spawn) -> (&'static str, &'static str) {
+    match (raised, host) {
+        (RunRaised::ReadDeadline, _) => ("ReadDeadline", ""),
+        (RunRaised::AssertionError, _) => ("AssertionError", ""),
+        (RunRaised::Other, Spawn::Posix) => ("ValueError", "embedded null byte"),
+        (RunRaised::Other, Spawn::Windows) => ("ValueError", "embedded null character"),
+    }
+}
+
+/// A history's raise: the reader's as [`TallyRaised`] maps it, the
+/// runner's as [`run_raised`] names it.
+impl<R: TallyRaised<E>, E> TallyRaised<E> for HistoryError<R> {
+    fn into_tally(self) -> Error<E> {
+        match self {
+            HistoryError::Reader(r) => r.into_tally(),
+            HistoryError::Run(r) => {
+                let (class, text) = run_raised(r, SPAWN);
+                raised(class, text)
+            }
+        }
     }
 }
 
@@ -386,7 +417,8 @@ where
     }
 }
 
-/// `independent` hands git full ids only and raises nothing.
+/// `independent` hands git full ids only; the runner's raise passes out
+/// as the tally's error.
 impl<O, F, G, E> IndependentReader<E> for RepositoryHistory<O, F, G>
 where
     O: Objects,
@@ -395,7 +427,8 @@ where
     G: GitRun,
 {
     fn independent(&self, commits: &[PyStr]) -> Result2<Option<BTreeSet<PyStr>>, E> {
-        let named = RepositoryHistory::independent(self, &texts(commits));
+        let named = RepositoryHistory::independent(self, &texts(commits))
+            .map_err(|r| HistoryError::<O::Raised>::Run(r).into_tally())?;
         Ok(named.map(|n| n.iter().map(|c| cps(c)).collect()))
     }
 }
@@ -445,7 +478,10 @@ where
         HistoryReader::blobs(&*self, commit)
     }
 
-    fn independent(&mut self, of: &[PyStr]) -> Option<Vec<String>> {
+    /// The runner's raise as the tally's error: it leaves
+    /// `location.answer` as the reference's does.
+    fn independent(&mut self, of: &[PyStr]) -> Result<Option<Vec<String>>, HistoryRaised> {
         RepositoryHistory::independent(self, &texts(of))
+            .map_err(|r| HistoryError::<O::Raised>::Run(r).into_tally())
     }
 }

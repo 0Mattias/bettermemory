@@ -104,11 +104,11 @@ impl la::AnswerHistory for Scripted {
             strs(&self.s["blobs"][s(commit)])
         })
     }
-    fn independent(&mut self, of: &[PyStr]) -> Option<Vec<String>> {
+    fn independent(&mut self, of: &[PyStr]) -> Result<Option<Vec<String>>, la::HistoryRaised> {
         self.log("independent", Self::list(of));
-        self.s["independent"]
+        Ok(self.s["independent"]
             .as_array()
-            .map(|a| a.iter().map(|x| x.as_str().unwrap().to_owned()).collect())
+            .map(|a| a.iter().map(|x| x.as_str().unwrap().to_owned()).collect()))
     }
 }
 

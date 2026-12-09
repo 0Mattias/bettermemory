@@ -3,9 +3,10 @@
 
 use std::collections::HashSet;
 
+use bettermemory_core::git_calls::RunRaised;
 use bettermemory_core::gitobjects::{Commit, TreeEntry};
 use bettermemory_core::repository_history::{
-    Done, GitRun, Objects, RepositoryHistory, NULL_DEVICE,
+    Done, GitRun, HistoryError, Objects, RepositoryHistory, NULL_DEVICE,
 };
 use serde_json::{json, Map, Value};
 
@@ -124,7 +125,7 @@ impl GitRun for Script {
         timeout: f64,
         env: &[(String, String)],
         text: bool,
-    ) -> Option<Done> {
+    ) -> Result<Option<Done>, RunRaised> {
         let env = if env.is_empty() {
             Value::Null
         } else {
@@ -146,7 +147,7 @@ impl GitRun for Script {
         );
         let got = self.answers.remove(0);
         if got.is_null() {
-            return None;
+            return Ok(None);
         }
         let stdout = match got.get("ox") {
             Some(x) => unhex(x.as_str().unwrap()),
@@ -157,7 +158,7 @@ impl GitRun for Script {
                 .as_bytes()
                 .to_vec(),
         };
-        Some(Done {
+        Ok(Some(Done {
             returncode: got.get("rc").and_then(Value::as_i64).unwrap_or(0),
             stdout,
             stderr: got
@@ -166,7 +167,7 @@ impl GitRun for Script {
                 .unwrap_or("")
                 .as_bytes()
                 .to_vec(),
-        })
+        }))
     }
     fn log_nonzero_exit(&mut self, args: &[String], done: &Done, at: &str) {
         self.events.push(json!(["log", args, done.returncode, at]));
@@ -176,18 +177,23 @@ impl GitRun for Script {
 pub type Factory = Box<dyn FnMut(&str) -> Result<Reader, String>>;
 pub type History = RepositoryHistory<Reader, Factory, Script>;
 
-/// A history over a case's ``r`` and ``g``, made at ``C``.
-pub fn history(case: &Value) -> History {
+/// The case's reader factory, made at ``C``.
+pub fn factory(case: &Value) -> Factory {
     let spec = case.get("r").cloned().unwrap_or_else(|| json!({}));
     let mut fails = spec.get("mk").and_then(Value::as_u64).unwrap_or(0);
-    let make: Factory = Box::new(move |common: &str| {
+    Box::new(move |common: &str| {
         assert_eq!(common, "C");
         if fails > 0 {
             fails -= 1;
             return Err("OSError".into());
         }
         Ok(Reader(spec.clone()))
-    });
+    })
+}
+
+/// A history over a case's ``r`` and ``g``, made at ``C``.
+pub fn history(case: &Value) -> History {
+    let make = factory(case);
     let answers = case
         .get("g")
         .and_then(Value::as_array)
@@ -211,15 +217,20 @@ fn strs(v: &Value) -> Vec<String> {
         .collect()
 }
 
-fn raised<T>(got: Result<T, String>, f: impl FnOnce(T) -> Value) -> Value {
+fn raised<T>(got: Result<T, HistoryError<String>>, f: impl FnOnce(T) -> Value) -> Value {
     match got {
         Ok(v) => f(v),
-        Err(e) => json!({ "raised": e }),
+        Err(HistoryError::Reader(e)) => json!({ "raised": e }),
+        Err(HistoryError::Run(r)) => panic!("the scripted git raised {r:?}"),
     }
 }
 
 /// One step's answer, spelled as the generator's `_answer`.
-pub fn answer(h: &History, method: &str, arg: &Value) -> Value {
+pub fn answer<G: GitRun>(
+    h: &RepositoryHistory<Reader, Factory, G>,
+    method: &str,
+    arg: &Value,
+) -> Value {
     match method {
         "expand" => raised(h.expand(&strs(arg)), |v| json!(v)),
         "_expand" => raised(h.expand_typed(&strs(arg)), |v| {
@@ -236,7 +247,9 @@ pub fn answer(h: &History, method: &str, arg: &Value) -> Value {
         "reach" => raised(h.reachable_among(&strs(arg)), |r| {
             json!([r.relations, r.bounded, r.handled])
         }),
-        "independent" => json!(h.independent(&strs(arg))),
+        "independent" => json!(h
+            .independent(&strs(arg))
+            .expect("the scripted git raises nothing")),
         "blobs" => raised(h.blobs(arg.as_str().unwrap()), |v| json!(v)),
         _ => panic!("unknown method {method}"),
     }

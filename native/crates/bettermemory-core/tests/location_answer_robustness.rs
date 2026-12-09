@@ -52,8 +52,8 @@ impl la::AnswerHistory for Echo {
     fn blobs(&mut self, c: &[u32]) -> Result<Vec<PyStr>, la::HistoryRaised> {
         Ok(vec![c.to_vec()])
     }
-    fn independent(&mut self, of: &[PyStr]) -> Option<Vec<String>> {
-        Some(of.iter().map(|_| "x".to_owned()).collect())
+    fn independent(&mut self, of: &[PyStr]) -> Result<Option<Vec<String>>, la::HistoryRaised> {
+        Ok(Some(of.iter().map(|_| "x".to_owned()).collect()))
     }
 }
 

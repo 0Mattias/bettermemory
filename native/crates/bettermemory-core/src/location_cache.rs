@@ -8,8 +8,12 @@
 //! `stamp`), git's discovery walk, the uncached capture, the working
 //! tree's record, the above-cache's clear, `config_unchanged` and both
 //! clocks through closures, the discovery variables as a bool. The cache
-//! is a value the caller holds behind its lock. See native/README.md,
-//! "The capture signature and the capture cache".
+//! is a value behind the caller's lock, which `capture` takes only around
+//! the read of an entry, the put with its eviction, and the drop of a
+//! cwd's entries, as the reference holds `_CACHE_LOCK`. See
+//! native/README.md, "The capture signature and the capture cache".
+
+use std::sync::{Mutex, MutexGuard};
 
 use crate::capture::{Capture, State};
 use crate::checkout_token::token_path;
@@ -67,8 +71,10 @@ pub enum DiscoverFailed {
 pub type Discover<'a> = dyn FnMut(&[u8], bool) -> Result<Option<Git>, DiscoverFailed> + 'a;
 /// `signature(cwd)` with `read_head` False.
 pub type SignatureOf<'a> = dyn FnMut(&[u8]) -> Result<Option<Signature>, Declined> + 'a;
-/// `_capture_uncached(cwd, write_token, budget, manifest)`.
-pub type Uncached<'a> = dyn FnMut(&[u8], bool, f64, bool) -> Capture + 'a;
+/// `_capture_uncached(cwd, write_token, budget, manifest)`. What it
+/// raises is the caller's to keep: it answers a [`Declined`] that stops
+/// the capture before anything is put.
+pub type Uncached<'a> = dyn FnMut(&[u8], bool, f64, bool) -> Result<Capture, Declined> + 'a;
 
 /// `(cwd, st_dev, st_ino)`; `id` is None only where `_masked` blanked a
 /// cwd spelled ``token`` (the part reads `("token", None)` there).
@@ -409,8 +415,8 @@ pub struct Effects<'a> {
     pub config_unchanged: &'a mut dyn FnMut(&Capture) -> Result<bool, Declined>,
     /// `_capture_uncached(cwd, write_token, budget, manifest)`.
     pub uncached: &'a mut Uncached<'a>,
-    /// `record_working_tree(git_dir, tree)`.
-    pub record_working_tree: &'a mut dyn FnMut(&PyStr, &PyStr) -> String,
+    /// `record_working_tree(git_dir, tree)`; a raise as for `uncached`.
+    pub record_working_tree: &'a mut dyn FnMut(&PyStr, &PyStr) -> Result<String, Declined>,
 }
 
 /// The switches of `capture` (`budget` defaults to `FETCH_BUDGET`, the
@@ -436,9 +442,17 @@ impl Asked {
     }
 }
 
+/// `with _CACHE_LOCK`: the guard, a poisoned lock taken as it stands (a
+/// panic between two statements under it leaves the entries whole).
+fn lock(cache: &Mutex<Cache>) -> MutexGuard<'_, Cache> {
+    cache
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// `capture(cwd, ...)`.
 pub fn capture(
-    cache: &mut Cache,
+    cache: &Mutex<Cache>,
     fx: &mut Effects<'_>,
     cwd: &[u8],
     asked: Asked,
@@ -450,13 +464,13 @@ pub fn capture(
     if !asked.record_tree || !got.kept_apart || git_dir.is_empty() || root.is_empty() {
         return Ok(got);
     }
-    match (fx.record_working_tree)(&git_dir, &root).as_str() {
+    match (fx.record_working_tree)(&git_dir, &root)?.as_str() {
         "first" => {
             got.tree_recorded = true;
             Ok(got)
         }
         "elsewhere" => {
-            cache.drop_cwd(cwd);
+            lock(cache).drop_cwd(cwd);
             let again = Asked {
                 use_cache: false,
                 ..asked
@@ -469,7 +483,7 @@ pub fn capture(
 
 /// `_capture_cached(cwd, ...)`: `capture` without the tree's record.
 pub fn capture_cached(
-    cache: &mut Cache,
+    cache: &Mutex<Cache>,
     fx: &mut Effects<'_>,
     cwd: &[u8],
     asked: Asked,
@@ -481,15 +495,19 @@ pub fn capture_cached(
         None
     };
     let (now, wall) = (fx.clocks)();
-    if let (Some(before), Some(entry)) = (&before, cache.get(&key)) {
+    let entry = match &before {
+        Some(_) => lock(cache).get(&key).cloned(),
+        None => None,
+    };
+    if let (Some(before), Some(entry)) = (&before, entry) {
         if entry.signature == *before
             && fresh(entry.monotonic, entry.wall, now, wall)
             && (fx.config_unchanged)(&entry.capture)?
         {
-            return Ok(entry.capture.clone());
+            return Ok(entry.capture);
         }
     }
-    let got = (fx.uncached)(cwd, asked.write_token, asked.budget, asked.manifest);
+    let got = (fx.uncached)(cwd, asked.write_token, asked.budget, asked.manifest)?;
     let Some(before) = before else {
         return Ok(got);
     };
@@ -513,7 +531,7 @@ pub fn capture_cached(
         kept.token_written = None;
         kept.token_status = unicode::cps("present");
     }
-    cache.put(
+    lock(cache).put(
         key,
         Entry {
             capture: kept,
@@ -527,7 +545,7 @@ pub fn capture_cached(
 
 /// `capture_token(cwd, ...)`: `capture(...).to_token()`.
 pub fn capture_token(
-    cache: &mut Cache,
+    cache: &Mutex<Cache>,
     fx: &mut Effects<'_>,
     cwd: &[u8],
     write_token: bool,

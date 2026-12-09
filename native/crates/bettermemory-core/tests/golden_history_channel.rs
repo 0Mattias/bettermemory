@@ -21,6 +21,7 @@ use std::time::Instant;
 
 use bettermemory_core::capture::{Capture, Kind, State};
 use bettermemory_core::fsdata::{Flavour, MemFs};
+use bettermemory_core::git_calls::RunRaised;
 use bettermemory_core::gitobjects::files::reader::Fault;
 use bettermemory_core::gitobjects::files::ObjectReader;
 use bettermemory_core::location_answer::{self as la, AnswerHistory, HistoryRaised};
@@ -203,7 +204,7 @@ impl AnswerHistory for Logged<'_> {
         self.note("blobs", one(commit));
         AnswerHistory::blobs(&mut self.h, commit)
     }
-    fn independent(&mut self, _: &[PyStr]) -> Option<Vec<String>> {
+    fn independent(&mut self, _: &[PyStr]) -> Result<Option<Vec<String>>, HistoryRaised> {
         panic!("no question asks git")
     }
 }
@@ -296,9 +297,9 @@ impl GitRun for ScriptGit {
         _timeout: f64,
         _env: &[(String, String)],
         _text: bool,
-    ) -> Option<Done> {
+    ) -> Result<Option<Done>, RunRaised> {
         self.runs.borrow_mut().push(json!(args));
-        self.answers.pop_front().expect("a scripted git answer")
+        Ok(self.answers.pop_front().expect("a scripted git answer"))
     }
     fn log_nonzero_exit(&mut self, _args: &[String], _done: &Done, _at: &str) {}
 }

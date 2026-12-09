@@ -6,6 +6,7 @@
 #![allow(dead_code)]
 
 use bettermemory_core::fsdata::{Flavour, MemFs};
+use bettermemory_core::git_calls::RunRaised;
 use bettermemory_core::gitfile_rule::format::GitFacts;
 use bettermemory_core::gitobjects::files::reader::Fault;
 use bettermemory_core::gitobjects::files::ObjectReader;
@@ -63,11 +64,11 @@ impl GitRun for NoGit {
         _timeout: f64,
         _env: &[(String, String)],
         _text: bool,
-    ) -> Option<Done> {
+    ) -> Result<Option<Done>, RunRaised> {
         self.runs += 1;
         let stdin = stdin.map(|s| String::from_utf8(s.to_vec()).expect("ASCII ids"));
         self.calls.push(json!([args, stdin]));
-        None
+        Ok(None)
     }
     fn log_nonzero_exit(&mut self, _args: &[String], _done: &Done, _at: &str) {
         panic!("git never ran, so it never exited");
@@ -154,7 +155,7 @@ pub fn blobs(h: &History<'_>, a: &Value) -> Value {
         .collect();
     match h.blobs(&text) {
         Ok(found) => json!(found),
-        Err(fault) => error(<Fault as TallyRaised<Declined>>::into_tally(fault)),
+        Err(fault) => error(TallyRaised::<Declined>::into_tally(fault)),
     }
 }
 
