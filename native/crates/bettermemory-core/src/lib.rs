@@ -415,9 +415,11 @@
 //!   in `membership::ladder` (`_liveness_plan`, `prefetch_liveness`,
 //!   `_enclosing`, `_filed_tenant`, `_folder_became_repository`), first
 //!   sight and the silent join in `membership::sight` (`_first_sight`,
-//!   `_join`, with the unbuilt rungs as the trait `SightRungs`), and
-//!   unit membership-4 in `membership::why` (a record's home and the
-//!   membership log rows that decided it: `why`, `_decides`);
+//!   `_join`, with the unbuilt rungs as the trait `SightRungs`), rungs 5
+//!   and 6 in `membership::ask` (`_content_candidates`, `_ask`, `_new`,
+//!   `_display_name`), and unit membership-4 in `membership::why` (a
+//!   record's home and the membership log rows that decided it: `why`,
+//!   `_decides`);
 //! - [`declare`]: `declare.py`'s `declaring_model`, the model a
 //!   declaration opens, with its token writer (`write_token`);
 //! - [`membership_declare`]: the declarations of `membership_declare.py`,

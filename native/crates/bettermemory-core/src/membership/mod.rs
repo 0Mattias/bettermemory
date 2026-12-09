@@ -12,6 +12,7 @@
 //! membprop, membview) add further `impl<S: MembershipStore>
 //! Membership<S>` blocks over the `pub(crate)` state and helpers here.
 
+pub mod ask;
 pub mod history;
 pub mod ladder;
 pub mod legacy;

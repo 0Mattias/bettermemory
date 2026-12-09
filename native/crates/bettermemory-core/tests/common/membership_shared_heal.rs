@@ -126,6 +126,11 @@ fn opt_text(v: Option<&PyValue>) -> Option<PyStr> {
     }
 }
 
+/// A text read whole, by code points (a lone surrogate kept).
+fn text(v: &PyValue) -> PyStr {
+    opt_text(Some(v)).unwrap_or_else(|| panic!("a text, not {v:?}"))
+}
+
 /// `_loc(spec)`.
 pub fn location(spec: &PyValue) -> Location {
     let stamps = spec
@@ -136,7 +141,7 @@ pub fn location(spec: &PyValue) -> Location {
                 .map(|x| {
                     let x = list(x);
                     Stamp {
-                        name: cps(&name(&x[0])),
+                        name: text(&x[0]),
                         numbers: [1, 2, 3, 4].map(|i| int(&x[i]).to_string()),
                     }
                 })
@@ -150,11 +155,11 @@ pub fn location(spec: &PyValue) -> Location {
                 .iter()
                 .map(|f| {
                     let f = list(f);
-                    let dir = cps(&name(&f[1]));
+                    let dir = text(&f[1]);
                     let mut path = dir.clone();
                     path.extend(cps("/bettermemory.toml"));
                     ProjectFileRef {
-                        id: cps(&name(&f[0])),
+                        id: text(&f[0]),
                         name: cps("n"),
                         dir,
                         path,
