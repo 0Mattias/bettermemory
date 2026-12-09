@@ -1,7 +1,7 @@
 //! The plain reads of `store_index.py` that the search path and
 //! `in_force` call, each over a `&Connection`: `ranked_rows`,
-//! `_ranked_batches`, `newest_rows`, `rows_updated_since` and
-//! `inbound_links`. The rule, with the
+//! `_ranked_batches`, `newest_rows`, `rows_updated_since`,
+//! `links_for_many` and `inbound_links`. The rule, with the
 //! reference's lines, is the README's "The plain reads of the index and
 //! the records".
 
@@ -10,10 +10,12 @@ use std::collections::HashMap;
 use rusqlite::{CachedStatement, Connection, Rows, ToSql};
 
 use super::provenance::BATCH;
-use super::record_reads::{col, py_text, rows_of, ReadError};
+use super::record_reads::{bound, col, dedup, encode, marks, py_text, rows_of, ReadError};
+use super::{sql_value, SqlValue};
 use crate::datetime::DateTime;
 use crate::in_force::Inbound;
 use crate::lexicon;
+use crate::pyvalue::PyStr;
 use crate::unicode;
 
 const RANKED: &str = "SELECT rowid FROM memories_fts WHERE memories_fts MATCH ? \
@@ -232,6 +234,80 @@ pub fn rows_updated_since(conn: &Connection, since: &DateTime) -> Result<Vec<i64
     let out = statement
         .query_map([cut], |r| r.get::<_, i64>(0))?
         .collect::<Result<Vec<_>, _>>()?;
+    Ok(out)
+}
+
+/// One stored link row as `links_for_many` gives it: `(type, other id,
+/// note)`, each value as SQLite holds it (the columns are free text, the
+/// note NULL where there is none).
+pub type RawLink = (SqlValue, SqlValue, SqlValue);
+
+/// `links_for_many`'s answer: every id asked, once, in first-asked order,
+/// with its outbound and inbound rows.
+pub type RawLinkMap = Vec<(PyStr, (Vec<RawLink>, Vec<RawLink>))>;
+
+/// `links_for_many(memory_ids)` (309-336): the ids once each, every one
+/// present with two lists; an empty list reads nothing. Two statements,
+/// each one `IN` over every id (unchunked, as the reference's): the
+/// outbound rows ordered by source, type and target, the inbound rows by
+/// target, type and source. Past the linked SQLite's variable limit the
+/// statement fails to prepare (OperationalError "too many SQL
+/// variables"). Both statements through the connection's statement
+/// cache, as `sqlite3` caches each `execute`'s text. An id holding a lone
+/// surrogate raises UnicodeEncodeError as it is bound, after the first
+/// statement is prepared, under the database error the connection still
+/// holds when there is one (a cached statement taken after a failed read
+/// leaves that error in place, as `record_reads::bound` reads it); a text
+/// column that is not UTF-8 raises as its row is fetched.
+pub fn links_for_many(conn: &Connection, memory_ids: &[PyStr]) -> Result<RawLinkMap, ReadError> {
+    let ids = dedup(memory_ids);
+    let mut out: RawLinkMap = ids
+        .iter()
+        .map(|id| (id.clone(), (Vec::new(), Vec::new())))
+        .collect();
+    if ids.is_empty() {
+        return Ok(out);
+    }
+    let at: HashMap<&PyStr, usize> = ids.iter().enumerate().map(|(i, id)| (id, i)).collect();
+    let placeholders = marks(ids.len());
+    let mut texts: Option<Vec<String>> = None;
+    for inbound in [false, true] {
+        let (key, other) = if inbound {
+            ("target_id", "source_id")
+        } else {
+            ("source_id", "target_id")
+        };
+        let mut statement = conn.prepare_cached(&format!(
+            "SELECT {key}, type, {other}, note FROM memory_links \
+             WHERE {key} IN ({placeholders}) ORDER BY {key}, type, {other}"
+        ))?;
+        if texts.is_none() {
+            let encoded = ids.iter().map(|id| encode(id)).collect();
+            texts = Some(bound(conn, encoded)?);
+        }
+        let params: Vec<&dyn ToSql> = texts.iter().flatten().map(|t| t as &dyn ToSql).collect();
+        let mut rows = statement.query(params.as_slice())?;
+        while let Some(row) = rows.next()? {
+            let mut cells = Vec::with_capacity(4);
+            for i in 0..4 {
+                cells.push(sql_value(row.get_ref(i)?)?);
+            }
+            let mut cells = cells.into_iter();
+            let mut next = || cells.next().unwrap_or(SqlValue::Null);
+            let (id, kind, other, note) = (next(), next(), next(), next());
+            // The `IN` matched a bound text, so the key is one of the ids.
+            let slot = match &id {
+                SqlValue::Text(t) => at.get(&unicode::cps(t)).copied(),
+                _ => None,
+            };
+            let Some(slot) = slot else {
+                return Err(ReadError::NotPorted("a link row keyed by an id not asked"));
+            };
+            let lists = &mut out[slot].1;
+            let list = if inbound { &mut lists.1 } else { &mut lists.0 };
+            list.push((kind, other, note));
+        }
+    }
     Ok(out)
 }
 

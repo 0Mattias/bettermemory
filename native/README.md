@@ -95,6 +95,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `response_reason`, `response_trust` | `_response.py`'s `check_reason` (`_named`, `_REASON_PATHS`, `_rejection_note`), `_UNTRUSTED_PROVENANCE`, `_untrusted`, `verdict_and_reason`, `_row_reason`, `_claim_at_index`, `TRUST_UNAVAILABLE_RECOMMENDATION`, `ResponseBuilder.attach_provenance`, `apply_trust_unavailable`, `apply_trust`; `verdict.py`'s `_OBJECTED` and `with_objection` | `response_reason.jsonl` |
 | `response_rejections` | `_response.py`'s `ResponseBuilder.attach_recent_negative_outcomes` and `recent_rejections` (unit objections-2), over `response_objections`' `ObjectionStore` | `response_rejections.jsonl` |
 | `response_objections` | `_response.py`'s `ResponseBuilder.attach_link_annotations`, `_admitted_ids` and `contradicting_ids` (unit objections), over the traits `ObjectionStore` and `ObjectionAdmission` | `response_objections.jsonl`, `response_objections_unicode.jsonl` |
+| `store_bind` | `Store.links_for_many`, `load_one`, `records_linking_to`, `scopes_for`, `negative_uses`, `events_of_kinds`, `links_with_status` and `has_key` bound to `ObjectionStore` and `ShowStore` (unit storebindread1, `StoreReads`), each read error by the reference's class; `store_index.py`'s `links_for_many` in `store::index_reads` | `store_bind_reads.jsonl` |
 | `verdict` | `verdict.py`'s `MemoryVerdict`, `UnresolvedVerdict`, `resolve_verdicts`, `memoised_verdicts`, `memory_verdict`, `_open_legs`, `_verdict` (the commit legs a trait, the path drift read and `unchecked_verdict` closures) | `verdict.jsonl` |
 | `search` | `search.search` over records in memory: the keyword scorer, BM25 and its corpus statistics, the fusion, the rescue-expansion leg, the conversational lane, the trim, each hit's score, relevance and match terms; `_query_biased_snippet` with its memos (`snippet`), `_memory_tokens`, `seed_memory_tokens` and their LRU (`token_cache`), `top_hit_leads_runner_up`; unit search-1b (`hit`): `_build_hit`, `_claim_anchors`; units search-2a and search-2b (`outer`): `search` and `rank` around the ranker, `_filter_candidates`, `candidate_admitted`, `_browse_hits`, `_ranked_hits`, `_query_tokens`, the leg sets, `_record_matched_legs`, `_matched_leg` | `search.jsonl`, `search_ranker.jsonl`, `search_snippet.jsonl`, `search_snippet_unicode.jsonl`, `search_hit.jsonl`, `search_outer.jsonl` |
 | `search_dedup` | `search_dedup` whole: `_raw_content_token_set`, `_content_token_set`, `raw_content_tokens` and its LRU (a value the caller holds), `_pairwise_content_jaccard`, `similarity_bound`, `find_similar`, `find_similar_tombstones`, `find_similar_in` and `find_similar_tombstones_in` over a store trait, `models.snippet_for` | `search_dedup.jsonl`, `search_dedup_unicode.jsonl` |
@@ -4940,8 +4941,188 @@ linear time, 10,000 hits against 1,000, one event naming 100,000 ids,
 windows at the `i64` edges, the widest window against the month that
 holds every event, and `now` at the ends of the calendar).
 
-Left for the store binding: the `ObjectionStore` implementation. Left
-for the search and show bindings: the calls.
+The `ObjectionStore` implementation is `store_bind` (below). Left for
+the search and show bindings: the calls.
+
+## The store's reads bound to the objections and the show (`store_bind`)
+
+`src/store_bind/` (unit storebindread1) binds one store's reads to the two
+traits the response and the show call through:
+`response_objections::ObjectionStore` and `handlers::show::ShowStore`.
+`StoreReads` holds the store's `&Connection` (a writable store's, or a
+`ReopenedReader`'s), `has_key` (true for a writable store,
+`ReopenedReader::has_key` for a reopen), the per-store `&mut UseReads`,
+an optional `&Provenance` for the trust row, and the local-offset closure
+of a naive `since`. Building it from the daemon's open store is
+`bind_show`'s work. The unit also ports `store_index.py`'s
+`links_for_many` once, in `store::index_reads`, and
+`Provenance::links_for` now reads through it. 444 lines in
+`src/store_bind/` and 74 more in `store/index_reads.rs` (`links_for` in
+`store/provenance.rs` keeps its size), 518 in all: the brief's
+prediction of about 330 is missed.
+
+| function | reference lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `links_for_many` | `store_index.py` 309-336 | the connection | built, `store::index_reads::links_for_many` |
+| `Store.links_for_many`, `load_one` (`_active_or_raise` 1011-1031), `records_linking_to` (395-429), `scopes_for` (`store.py` 1876-1893), `negative_uses` (`store_index.py` 954), `events_of_kinds` (`store_events.py` 342) as `ObjectionStore` | as listed | the connection, the use memo, the local offset | built, `store_bind::StoreReads` |
+| `Store.load_one`, `links_with_status` (`store_provenance.py` 229-241), `has_key` (`store.py` 1117-1119) as `ShowStore` | as listed | the connection, the trust reader | built, `store_bind::StoreReads` |
+| the error classes | the reads above | nothing | built, `store_bind::errors` |
+
+Outputs and their tiers:
+
+- T1 (through `memory_show`'s signed show event): what the
+  `ObjectionStore` reads answer `contradicting_ids`: the link rows, the
+  loads, `records_linking_to` and `scopes_for`, and the family of each
+  error, which decides whether `contradicting_ids` falls back, skips or
+  fails.
+- T2 (`memory_show`'s response and refusals): `ShowStore::load_one`'s
+  record or its error's class and text (`str(exc)` of
+  MemoryNotFoundError and TombstonedError), `links_with_status`' inbound
+  rows and trust row, `has_key`.
+- T3: `links_for_many`'s raw rows, `negative_uses`' and
+  `events_of_kinds`' events (read by the objection and rejection passes,
+  whose results are T2), and the over-limit outcome (D1).
+
+Decisions:
+
+- `links_for_many(conn, ids)` takes the ids as code points: each once,
+  in first order, every one present with two empty lists, and an empty
+  list reads nothing. Two statements, each one `IN` over every id,
+  unchunked as the reference's, the outbound rows ordered by source,
+  type and target, the inbound by target, type and source; each value
+  is answered as SQLite holds it (`SqlValue`: the columns are free text
+  under TEXT affinity, so a number stored there reads as its text; the
+  note may be NULL; a BLOB stays a BLOB). An id holding a lone surrogate
+  raises UnicodeEncodeError as the first statement's ids are bound,
+  after it is prepared; a text that is not UTF-8 raises OperationalError
+  as its row is fetched. Both statements go through the connection's
+  statement cache (`prepare_cached`, one entry per text, so per number
+  of ids), as `sqlite3` caches each `execute`'s text, and the bind is
+  read through `record_reads`' bind model: a cached statement taken
+  after a failed read leaves that error on the connection, and the
+  surrogate's bind then raises it (its class, family `Sqlite`), as the
+  reference raises the stale OperationalError with the
+  UnicodeEncodeError as its context. `Provenance::links_for(id)` is
+  `links_for_many([id])[id]`, its `ProvenanceError` mapping as before
+  (a SQLite error or a text that is not UTF-8 is not ported there).
+- Errors, in one place (`store_bind::errors`, which storebindread2
+  reuses). Every crate read error is first the class the reference
+  raises (`BindError::Raised { class, text }`, the text only where the
+  reference's wording is reproduced) or a refusal (`BindError::NotPorted`).
+  `record_reads::ReadError`: `Raised` by its class and `str(exc)`;
+  `Record` by the record error's class (ValidationError among them);
+  `Sqlite` by the class `sqlite3` gives its result code; `Undecodable`
+  OperationalError; `Bind` the class of the database error SQLite holds,
+  without a text (rusqlite's wording is not `str(exc)`); `NotPorted` of
+  a `load_one` is TombstonedError when the id names a tombstone and no
+  memory (the record read refuses a BLOB reason, which `str()` spells as
+  `repr(bytes)`), its text `str(exc)` with the reason spelled so through
+  `SqlValue::py_str`, and a refusal otherwise.
+  `EventReadError`, `store::reads::ReadError` and `ProvenanceError` by
+  their classes, their `NotPorted` (and a store error other than SQLite's
+  or UTF-8's) a refusal. For `ObjectionStore` a class then goes to its
+  family (`errors::family`): `MemoryNotFoundError` and `TombstonedError`
+  by name, the built-in `OSError` subclasses `Os`, the `sqlite3.Error`
+  classes `Sqlite`, any other `Other(class)`. An error the admit filter
+  of `records_linking_to` answers escapes by its class's family.
+- A refusal is never a reference class. `ReadError` has no variant for
+  it, so an `ObjectionStore` read that declines answers
+  `Other("native:not_ported")` and keeps what it met;
+  `StoreReads::take_declined` gives it to the caller, which refuses the
+  call when it holds one (the pass may have caught the `Other`, as
+  `links_for_many`'s and `records_linking_to`'s callers catch every
+  error). `ShowStore`'s error is `BindError` itself.
+- Link values that are not text. `Edge` holds texts and `PyValue` has
+  no `bytes`, so a BLOB type, other id or note is declined
+  (`ObjectionStore::links_for_many`: any BLOB in any row of the answer;
+  `links_with_status`: a BLOB in an inbound row, the only rows the show
+  reads). The reference hands the `bytes` on: no comparison with a link
+  type matches it, `scopes_for` reads `str(b'...')`, and the show would
+  put it in `reverse_links`. A NULL note is None; a stored number is its
+  text, as TEXT affinity stores it. The decline is broad:
+  `contradicting_ids` reads only the `contradicts` rows of the map, so
+  on such a store its answer often does not depend on the BLOB, yet it
+  declines (a random run of the review saw 243 `contradicting_ids` calls
+  declined so). It is not narrowed here: the trait gives one map, which
+  `attach_link_annotations` reads whole. No writer stores a BLOB link
+  value.
+- `scopes_for` encodes every id before it reads: an id holding a lone
+  surrogate (or a code point past U+10FFFF) raises UnicodeEncodeError
+  (family `Other`) before any batch is prepared. The reference builds
+  each batch of up to 500 ids, prepares its statement and then binds it,
+  so a failing prepare of that batch or of an earlier one raises its
+  own error (family `Sqlite`) first (D2). The ids the objections ask for
+  are read from the store, always UTF-8.
+- `negative_uses` and `events_of_kinds` answer each event dict's items
+  as a `response_trust::Row`; an event that is not a dict is declined
+  (`_event_from_columns` never answers one). `events_of_kinds`' events
+  yielded before a raise are dropped with it, as the caller's loop
+  ends there.
+- `links_with_status` reads the links through `links_for_many` (so the
+  two traits answer alike) and the trust row through
+  `Provenance::trust_rows`, after the links as the reference reads them;
+  no reader answers no trust row, as `trust_rows` answers None without a
+  key.
+- No regular expression is involved.
+
+### Stated differences
+
+**D1.** Input: `links_for_many` over more ids than the linked SQLite's
+variable limit. Reference: OperationalError "too many SQL variables" past
+the limit of the SQLite CPython links (32,766 for 3.13.13's 3.50.4 here;
+other builds set 999 or 250,000). This build: the same error, family
+`Sqlite`, past the limit of the SQLite it links (3.54.1, 32,766), so the
+id count at which the two fail follows the two builds. Reason: the one
+`IN` is the reference's, and the limit is each build's. Rows: none (no
+case above a limit is pinned in an ungated file). Test:
+`store_bind_reads_kills.rs::past_the_variable_limit_the_read_is_sqlite3s_error`.
+
+**D2.** Input: a read whose ids hold a lone surrogate, on a connection
+where a statement fails. Reference: (a) `scopes_for` raises the failing
+prepare's OperationalError (family `Sqlite`) where its batch, or an
+earlier batch, fails to prepare; (b) `records_linking_to` after a
+failed read raises UnicodeEncodeError (family `Other`). This build: (a)
+UnicodeEncodeError (family `Other`); (b) the held database error's
+class (family `Sqlite`), as `record_reads`' bind model reads the
+connection's error code. (`links_for_many` answers as the reference
+here: its statements go through the statement cache and the same bind
+model.) Reason:
+which class escapes follows `sqlite3`'s statement cache and its
+`sqlite3_reset` error transfer, which the port does not reproduce; every
+caller (`contradicting_ids`, `attach_link_annotations`,
+`capture_review`) catches `Exception` around these reads, so both
+classes are swallowed alike, and the ids the objections ask for are
+read from the store, always UTF-8. Rows: none (the reference's class
+follows its statement cache). Test:
+`store_bind_reads_kills.rs::a_surrogate_id_is_refused_before_a_failing_read`.
+
+Fixtures: `tests/contract/gen_store_bind_reads.py` writes
+`store_bind_reads.jsonl` (`PYDANTIC_GATED`, mirrored in `gates_of`; 41
+KB). Its store is `gen_store_record_reads`' main store (the records
+written by the reference's row writers) with two records whose links
+cover every type, a link both ways, NULL notes and a self link, and
+`use` and `recall` log rows in and out of the window; the header holds
+its tables and the native test inserts them into the reference's schema.
+23 cases, each a fresh copy with its statements run (a BLOB link type,
+other id or note, a text that is not UTF-8, a number in a link column,
+the links or log table dropped, a record the models refuse, scope lists
+that are not lists, a BLOB tombstone reason), then its calls on one
+binding (so the use memo carries): 70 calls, each answer or class and family pinned, a 1,011-id
+sweep over 3,000 links as count and SHA-256. Every `since` is aware, so
+no answer reads the machine's zone; the stand-in has no key. Not POSIX
+gated (no path, mode or host fact is read), so there is no
+`_not_posix` test. Rust: `golden_store_bind_reads.rs` (every call
+through both traits and the raw read), `store_bind_reads_kills.rs`,
+`store_bind_reads_robustness.rs` (10,000 ids against 1,000 in linear
+time, notes and ids of 1 MiB, NUL and surrogate ids, one id among
+100,000 rows).
+
+Left for later units: the store binding's write half and the binding
+from the daemon's open store (storebindread2, `bind_show`). A
+`BindError::Raised` whose text is None is a class whose wording this
+build does not reproduce (SQLite's, pydantic's): where the show's
+refusal would quote `str(exc)`, `bind_show` declines rather than send
+it without the reference's words.
 
 ## The commit-drift stamps of a search (`_response.py`, `_response_commit_counts.py`)
 
@@ -43086,8 +43267,8 @@ ports it over an open [`StoreFile`] and its [`KeyRing`].
 - `provenance_counts` (218): `SELECT id, provenance FROM memories`, counted
   per label in first-seen order, `unaccounted` for the ids above.
 - `links_with_status` (229): `links_for_many([id])` (`store_index.py`
-  309, its two `memory_links` statements, values as stored) and
-  `trust_rows([id])`'s row for the id.
+  309, read through `store::index_reads::links_for_many`, values as
+  stored) and `trust_rows([id])`'s row for the id.
 - `episode_provenance` (244): `SELECT id, log_mac FROM episodes WHERE id
   IN (...)`; `local` unless the pointer of kind `episode_put` is False.
 
@@ -44571,8 +44752,9 @@ What the reference has and this build does not, by area:
   (`attach_link_annotations`, `_admitted_ids`, `contradicting_ids`:
   `response_objections`) and the recent rejections
   (`ResponseBuilder.attach_recent_negative_outcomes`, `recent_rejections`:
-  `response_rejections`). The `ObjectionStore` implementation (the store
-  binding) and the search and show bindings that call them are not.
+  `response_rejections`), and the `ObjectionStore` implementation is
+  (`store_bind`, unit storebindread1). The search and show bindings that
+  call them are not.
 - The write gates' store side (`credentials.py` and `durability.py` are
   built whole, and `write_gates.py`'s nine gates, `_WRITE_GATES` and
   `apply_write_gates` are built over `GateDeps`, unit h_write_gates-2):

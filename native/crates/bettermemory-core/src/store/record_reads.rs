@@ -254,7 +254,7 @@ pub fn get_many_python_ids(conn: &Connection, ids: &[PyStr]) -> Result<Vec<Memor
 
 /// A Python string bound as SQLite text: UnicodeEncodeError for a lone
 /// surrogate, as `sqlite3` raises it at bind time.
-fn encode(id: &[u32]) -> Result<String, ReadError> {
+pub(super) fn encode(id: &[u32]) -> Result<String, ReadError> {
     unicode::to_string(id).ok_or_else(|| match super::fold::encode_error(id) {
         Some(message) => ReadError::raised("UnicodeEncodeError", &message),
         None => ReadError::NotPorted("a codepoint outside Python's range"),
@@ -264,7 +264,7 @@ fn encode(id: &[u32]) -> Result<String, ReadError> {
 /// A bind's failure, under the database error SQLite still holds on the
 /// connection when there is one (CPython raises that, the bind's error as
 /// its context).
-fn bound<T>(conn: &Connection, result: Result<T, ReadError>) -> Result<T, ReadError> {
+pub(super) fn bound<T>(conn: &Connection, result: Result<T, ReadError>) -> Result<T, ReadError> {
     result.map_err(
         |context| match bettermemory_sys::sqlite_status::current_error(conn) {
             Some(error) => ReadError::Bind {

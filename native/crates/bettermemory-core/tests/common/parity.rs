@@ -361,6 +361,8 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // `str.strip` and the sentence pattern of `first_summary_line` past
         // ASCII (`gen_response_objections`).
         "response_objections_unicode.jsonl" => &[Unicode],
+        // Records read through pydantic models (`gen_store_bind_reads`).
+        "store_bind_reads.jsonl" => &[Pydantic],
         // `str.isalnum`, `str.isspace`, `str.lower` and `re`'s IGNORECASE
         // past ASCII, through the scope mismatch leaves (`gen_scope_match`).
         "scope_match_unicode.jsonl" => &[Unicode],

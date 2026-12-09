@@ -656,6 +656,11 @@
 //! - [`response_objections`]: what a record's links object to a hit or a
 //!   shown record (`attach_link_annotations`, `_admitted_ids`,
 //!   `contradicting_ids`), the store and the admission as traits;
+//! - [`store_bind`]: the store's reads bound to `response_objections`'
+//!   `ObjectionStore` and the show's `ShowStore` over one store's
+//!   connection (`links_for_many`, `load_one`, `records_linking_to`,
+//!   `scopes_for`, `negative_uses`, `events_of_kinds`, `links_with_status`,
+//!   `has_key`), each crate read error mapped to the reference's class;
 //! - [`verdict`]: one staleness verdict per memory (`verdict.py`'s
 //!   `resolve_verdicts`, `memoised_verdicts`, `memory_verdict` and
 //!   `_verdict`), the commit legs a trait and the path drift read a
@@ -924,6 +929,7 @@ pub mod sessions;
 pub mod standing;
 pub mod standing_guard;
 pub mod store;
+pub mod store_bind;
 pub mod store_refusal;
 pub mod supersession;
 pub mod symbols;

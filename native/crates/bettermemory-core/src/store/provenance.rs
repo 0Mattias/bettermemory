@@ -595,36 +595,17 @@ impl<'a> Provenance<'a> {
         Ok(counts)
     }
 
-    /// `links_for_many([id])[id]`: outbound and inbound link rows.
+    /// `links_for_many([id])[id]`: outbound and inbound link rows, read by
+    /// `index_reads::links_for_many`.
     pub fn links_for(&self, memory_id: &str) -> Result<(Vec<Link>, Vec<Link>), ProvenanceError> {
-        let id = [memory_id.to_owned()];
-        let link = |row: Vec<SqlValue>| -> Link {
-            let mut it = row.into_iter();
-            let mut next = || it.next().unwrap_or(SqlValue::Null);
-            let (_, a, b, c) = (next(), next(), next(), next());
-            (a, b, c)
-        };
-        let outbound = self
-            .select(
-                "SELECT source_id, type, target_id, note FROM memory_links \
-                 WHERE source_id IN (?) ORDER BY source_id, type, target_id",
-                &id,
-                4,
-            )?
+        let id = [unicode::cps(memory_id)];
+        let map =
+            super::index_reads::links_for_many(self.file.connection(), &id).map_err(links_error)?;
+        Ok(map
             .into_iter()
-            .map(link)
-            .collect();
-        let inbound = self
-            .select(
-                "SELECT target_id, type, source_id, note FROM memory_links \
-                 WHERE target_id IN (?) ORDER BY target_id, type, source_id",
-                &id,
-                4,
-            )?
-            .into_iter()
-            .map(link)
-            .collect();
-        Ok((outbound, inbound))
+            .next()
+            .map(|(_, links)| links)
+            .unwrap_or_default())
     }
 
     /// `links_with_status`: the links and the record's trust row.
@@ -663,6 +644,25 @@ impl<'a> Provenance<'a> {
             }
         }
         Ok(out)
+    }
+}
+
+/// A link read's error as this reader has always answered it: a SQLite
+/// error, or a text that is not UTF-8, is not ported.
+fn links_error(e: super::record_reads::ReadError) -> ProvenanceError {
+    use super::record_reads::ReadError as R;
+    match e {
+        R::Sqlite(e) | R::Bind { error: e, .. } => e.into(),
+        R::Undecodable => store(StoreError::NotUtf8 {
+            table: "?",
+            column: "?",
+        }),
+        R::Raised { class, message } => ProvenanceError::Raised {
+            class,
+            text: Some(json::utf8_text(&message)),
+        },
+        R::NotPorted(what) => ProvenanceError::NotPorted(what.to_owned()),
+        R::Record(e) => ProvenanceError::NotPorted(format!("a record raised {}", e.class())),
     }
 }
 
