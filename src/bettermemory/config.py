@@ -180,6 +180,18 @@ recall_in_project = true
 # exists for a tier that fires on every session open.
 standing_tier = false
 
+# Owner rules restated at the tool call. The plugin's PreToolUse hook
+# (`bettermemory rule-check`) looks at a call that would write a prose
+# file (.md, .txt and kin) or any file outside the current worktree. If a
+# memory in scope holds a rule line about where planning or documentation
+# goes (one sentence with a normative word, a subject such as "plans" or
+# "documentation", and a place such as "files" or "bettermemory"), the
+# call is paused once per target per session and the rule lines are shown
+# to the model whole, before the write. Repeating the identical call
+# lets it through. Matching is lexical; no model judges. Set false to
+# turn the hook into a no-op.
+rule_check = true
+
 
 # Floor on `applied_count` for inclusion in `memory_health.heavily_used`.
 # Default 3 — at 1 the bucket is dominated by one-off acknowledgements
@@ -495,6 +507,11 @@ class BehaviorConfig:
     # introduction — unlike prompt_recall there is no measured firing
     # bar yet; see DEFAULT_CONFIG for prose.
     standing_tier: bool = False
+    # Owner rules restated at the tool call (`rule_check.check`, wired
+    # to the plugin's PreToolUse hook). Default ON: it reads the store
+    # only for prose-file or out-of-worktree writes and pauses a call
+    # once per target per session. See DEFAULT_CONFIG for prose.
+    rule_check: bool = True
     # Floor on `applied_count` for inclusion in the heavily_used report.
     # Default is 3 — at 1 the bucket is mostly noise (one acknowledgement
     # is not a usage pattern). Raising it sharpens the signal at the cost
@@ -1287,6 +1304,7 @@ def load_config(path: Path | None = None) -> Config:
             prompt_recall=_coerce_bool(behavior_raw.get("prompt_recall"), True),
             recall_in_project=_coerce_bool(behavior_raw.get("recall_in_project"), True),
             standing_tier=_coerce_bool(behavior_raw.get("standing_tier"), False),
+            rule_check=_coerce_bool(behavior_raw.get("rule_check"), True),
             heavily_used_min_applied=_coerce_int(
                 behavior_raw.get("heavily_used_min_applied"),
                 3,

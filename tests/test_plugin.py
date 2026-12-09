@@ -342,6 +342,7 @@ def test_hook_launcher_passes_the_package_range_and_ignores_failure(
         "Stop": ["audit-turn", "--quiet"],
         "SessionStart": ["session-start"],
         "UserPromptSubmit": ["prompt-recall"],
+        "PreToolUse": ["rule-check"],
     }
     assert set(hooks) == set(expected)
     for event, args in expected.items():
@@ -644,3 +645,29 @@ def test_server_json_description_fits_registry_schema() -> None:
         f"server.json description is {len(desc)} chars; the registry schema "
         f"allows 1..100. Shorten it — the README carries the long form."
     )
+
+
+# ---------------------------------------------------------------------------
+# PreToolUse hook: stored owner rules restated at the tool call (ENG-430).
+# ---------------------------------------------------------------------------
+
+
+def test_pretooluse_hook_binds_rule_check_to_the_writing_tools() -> None:
+    """The binding calls `bettermemory rule-check`, keeps the `; exit 0`
+    guard, carries a short timeout (it sits in front of a tool call),
+    and names exactly the tools that can write a file, so every other
+    call never starts the process."""
+    body = json.loads(PLUGIN_HOOKS_PATH.read_text(encoding="utf-8"))
+    [entry] = body["hooks"]["PreToolUse"]
+    assert set(entry["matcher"].split("|")) == {
+        "Write",
+        "Edit",
+        "MultiEdit",
+        "NotebookEdit",
+        "Bash",
+    }
+    [hook] = entry["hooks"]
+    assert hook["type"] == "command"
+    assert "bettermemory rule-check" in hook["command"]
+    assert hook["command"].rstrip().endswith("; exit 0")
+    assert 0 < hook["timeout"] <= 10

@@ -11,6 +11,21 @@ spells out exactly what's stable.
 
 ### Added
 
+- **Stored owner rules restated at the tool call (`bettermemory
+  rule-check`, ENG-430).** A new PreToolUse hook in the plugin looks at
+  Write, Edit, MultiEdit, NotebookEdit and Bash calls. When a call would
+  write a prose file (`.md`, `.txt` and kin) anywhere, or any file
+  outside the current worktree (for Bash, only the redirect and `tee`
+  targets of a heredoc, `echo` or `printf`), it scans the memories in
+  scope for rule lines: one sentence with a normative word, a planning
+  or documentation subject, and a place. If any apply, the call is
+  denied once per target per session with the lines restated whole, so
+  the model reads the rule before the file exists. Repeating the
+  identical call lets it through. Every category is read, because the
+  rulings ENG-430 found were stored as plain facts. Matching is lexical
+  and no model judges. `[behavior] rule_check = false` turns it off.
+  `tests/test_rule_check.py` replays the ENG-430 session.
+
 - **`bettermemory capture`: a Claude Code session in, dated memories
   out.** Step 2 of session capture. The command reads a transcript from
   where the last capture of that session stopped, asks a model for

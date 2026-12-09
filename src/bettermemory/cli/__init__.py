@@ -46,6 +46,7 @@ from . import (
     reindex,
     rename_scope,
     rollback,
+    rule_check_cmd,
     serve,
     session_end_cmd,
     session_start_cmd,
@@ -128,6 +129,7 @@ def _build_parser() -> tuple[
         "session-start": session_start_cmd.add_subparser(sub),
         "session-end": session_end_cmd.add_subparser(sub),
         "prompt-recall": prompt_recall_cmd.add_subparser(sub),
+        "rule-check": rule_check_cmd.add_subparser(sub),
         "consolidate": consolidate.add_subparser(sub),
         "ingest": ingest.add_subparser(sub),
         "capture": capture_cmd.add_subparser(sub),
@@ -198,6 +200,9 @@ def main() -> None:
         return
     if cmd == "prompt-recall":
         prompt_recall_cmd.run(args)
+        return
+    if cmd == "rule-check":
+        rule_check_cmd.run(args)
         return
     if cmd == "consolidate":
         consolidate.run(args)
