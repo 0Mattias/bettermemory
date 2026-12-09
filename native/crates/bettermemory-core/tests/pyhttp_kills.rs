@@ -366,11 +366,16 @@ fn the_request_is_http_client_s_bytes() {
     let want = b"POST /p HTTP/1.1\r\nHost: [::1]\r\nAccept-Encoding: identity\r\n\
         Content-Length: 2\r\nAccept: application/json\r\n\r\n{}";
     assert_eq!(c.sock.sent, want);
-    // A name outside those pinned declines while the engine refuses the check.
+    // The engine compiles `_is_legal_header_name` (bytes classes since
+    // h11head), so any name is checked: a name outside those pinned is
+    // sent, and one with a colon is refused as http.client refuses it.
+    let mut c = Connection::new(Script::new(b""), "h", None, None).unwrap();
+    c.request("GET", "/", &[("X-Other", "1")], None).unwrap();
+    assert!(c.sock.sent.ends_with(b"X-Other: 1\r\n\r\n"));
     let mut c = Connection::new(Script::new(b""), "h", None, None).unwrap();
     assert!(matches!(
-        c.request("GET", "/", &[("X-Other", "1")], None),
-        Err(Error::NotPorted(_))
+        c.request("GET", "/", &[("X:Other", "1")], None),
+        Err(Error::ValueError(m)) if m == "Invalid header name"
     ));
 }
 

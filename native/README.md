@@ -20212,8 +20212,7 @@ What each part reproduces, and the decisions:
   `pyhttp::tests`).
 - Declined (`Error::NotPorted`): a host outside ASCII (`idna`), a URL
   starting `http` (the `Host` from `urlsplit`), a timeout of zero (a
-  non-blocking socket), and a header name outside `KNOWN_NAMES` while the
-  engine refuses `_is_legal_header_name` (below).
+  non-blocking socket).
 - `StdSocket` refuses a port outside 0-65535 with `gaierror` before any
   connection, on every system (D3).
 
@@ -20233,13 +20232,13 @@ flags.
   and `_contains_disallowed_method_pchar_re`, `[\x00-\x1f]`, `search`:
   engine.
 - `client._is_legal_header_name`, `[^:\s][^:\r\n]*` (bytes),
-  `fullmatch`: the engine refuses it (`Feature::BytesCategory`, `\s` in a
-  bytes pattern). It is not written by hand (rule 5 of the decision):
-  `putheader` builds it where the engine can, and until then knows the
-  answer only for `KNOWN_NAMES` (`Host`, `Accept-Encoding`,
-  `Content-Length`, `Transfer-Encoding`, `Accept`, `Content-Type`,
-  `Authorization`: `http.client`'s own and the daemon client's), which
-  `pyhttp.jsonl` pins legal by `re`; any other name declines.
+  `fullmatch`: engine (its bytes classes came with h11head). Where the
+  engine could not build it, `putheader` would answer only for
+  `KNOWN_NAMES` (`Host`, `Accept-Encoding`, `Content-Length`,
+  `Transfer-Encoding`, `Accept`, `Content-Type`, `Authorization`:
+  `http.client`'s own and the daemon client's, which `pyhttp.jsonl` pins
+  legal by `re`) and decline any other name; with the engine it checks
+  every name.
 
 ### Stated differences
 
