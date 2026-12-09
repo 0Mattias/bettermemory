@@ -8,6 +8,8 @@ mod timing;
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -248,11 +250,19 @@ fn a_slow_reader_bounds_the_whole_sendall_by_the_timeout() {
     // `sendall` (3.5 on) gives up at the timeout, counted over all writes.
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
+    let done = Arc::new(AtomicBool::new(false));
+    let stop = Arc::clone(&done);
     let handle = thread::spawn(move || {
         let (mut s, _) = listener.accept().unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
         let mut buf = vec![0u8; 64 << 10];
         let mut read = 0;
-        while let Ok(n @ 1..) = s.read(&mut buf) {
+        // The reader stops once the send is over, not at the end of what
+        // the sender's system still holds queued.
+        while !stop.load(Ordering::SeqCst) {
+            let Ok(n @ 1..) = s.read(&mut buf) else {
+                break;
+            };
             read += n;
             thread::sleep(Duration::from_millis(10));
         }
@@ -263,14 +273,29 @@ fn a_slow_reader_bounds_the_whole_sendall_by_the_timeout() {
     sock.connect("127.0.0.1", &port.to_string(), Some(timeout))
         .unwrap();
     let body = vec![b'b'; 64 << 20];
+    let mut queued = 0;
+    if cfg!(windows) {
+        // Winsock takes the whole of a non-blocking send while what it
+        // holds is under SO_SNDBUF, however large the send: the first
+        // write of a sendall queues all of it and nothing waits (as for
+        // the reference, whose sendall is the same non-blocking loop).
+        // A first body queued, every later write waits for the slow peer
+        // to drain it below SO_SNDBUF, seconds away. Each sendall then
+        // makes at most one wait, so only the bound on that wait is seen
+        // here, not the bound over many writes.
+        sock.sendall(&body).unwrap();
+        queued += body.len();
+    }
     let started = Instant::now();
     let got = sock.sendall(&body).map_err(|e| e.class().to_owned());
     let took = started.elapsed();
+    queued += body.len();
+    done.store(true, Ordering::SeqCst);
     sock.close();
     let read = handle.join().unwrap();
     assert_eq!(got, Err("TimeoutError".into()), "after {took:?}");
     assert!(took < Duration::from_secs(5), "{took:?}");
-    assert!(read < body.len());
+    assert!(read < queued, "{read} of {queued}");
 }
 
 /// A listener that answers one byte at a time, `gap` apart.
