@@ -434,6 +434,10 @@
 //!   `_unresolved_at`, `_unresolved_of`), `session_resolution`,
 //!   `_settle_unresolved` and the answers `_answer_unresolved` and
 //!   `_answer_import`;
+//! - [`membership_resolve`]: the witness tally of `membership_resolve.py`
+//!   (`membership_resolve::tally`: `_tally`, `_at_the_path`, `_strength`,
+//!   `_unordered`) and what a sighting adds (`membership_resolve::observe`:
+//!   `_observe`, with the alias rejoin as an argument);
 //! - [`location_continuity`]: `location.continuity`, witness O where birth
 //!   time cannot decide;
 //! - [`toml`]: `tomllib.loads`, its values and its refusals;

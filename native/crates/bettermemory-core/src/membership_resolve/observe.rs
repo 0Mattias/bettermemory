@@ -1,0 +1,346 @@
+//! What a sighting adds (`membership_resolve.py` 1307-1453, `_observe`):
+//! the head as a witness, the remotes, the root file's binding, the
+//! remote-diverged and file-contradiction questions, an open first-sight
+//! question re-tallied and answered by evidence, the alias rejoin's
+//! lines, the checkout refreshed and a superseded token reminted.
+//!
+//! Effects are arguments. `loc.history` is [`SightReads::history`] and the
+//! iteration orders the re-tally reads are the caller's, as `_first_sight`
+//! takes them. `membership_alias.rejoin(self, k, loc, tenant)` is the
+//! `rejoin` argument: the binding passes [`Membership::rejoin`] with the
+//! same reader, which keeps the bound here at [`MembershipLog`].
+
+use std::collections::BTreeSet;
+
+use crate::capture::location::Location;
+use crate::capture::Kind;
+use crate::location_witness::py_eq;
+use crate::membership::proposals::{Line, Opening};
+use crate::membership::shared_heal::MembershipLog;
+use crate::membership::sight::SightReads;
+use crate::membership::vocab::F;
+use crate::membership::{Error, Membership, Result2};
+use crate::membership_lines::{line_file_contradiction, line_joined, line_remote_diverged};
+use crate::membership_records::records::{
+    Checkout, Proposal, FILE_CONTRADICTION, FIRST_SIGHT, REMOTE_DIVERGED, SUPERSEDED,
+};
+use crate::membership_resolve::tally::{strength, tally_in_order};
+use crate::membership_rows::{root_file, signature};
+use crate::pyvalue::{PyStr, PyValue};
+use crate::unicode::cps;
+
+/// `membership_alias.rejoin(self, k, loc, tenant)`: the lines of an alias
+/// clone's project joined, or of the questions that hold the join.
+pub type Rejoin<'a, S> = dyn FnMut(
+        &mut Membership<S>,
+        &Checkout,
+        &Location,
+        Option<&[u32]>,
+    ) -> Result2<Vec<PyStr>, <S as crate::membership::MembershipStore>::Error>
+    + 'a;
+
+/// Python truthiness of an optional text.
+fn truthy(v: Option<&PyStr>) -> bool {
+    v.is_some_and(|t| !t.is_empty())
+}
+
+/// `loc.root or loc.cwd`.
+fn root_or_cwd(loc: &Location) -> &PyStr {
+    match &loc.root {
+        Some(r) if !r.is_empty() => r,
+        _ => &loc.cwd,
+    }
+}
+
+/// `str(loc.root)`: `None` for no root.
+fn root_text(loc: &Location) -> PyStr {
+    loc.root.clone().unwrap_or_else(|| cps("None"))
+}
+
+fn with(head: &str, tail: &[u32]) -> PyStr {
+    let mut out = cps(head);
+    out.extend_from_slice(tail);
+    out
+}
+
+/// The items of `_signature(loc)`'s tuple.
+fn signature_items(loc: &Location) -> Vec<PyValue> {
+    match &signature(loc) {
+        PyValue::Tuple(items) => items.clone(),
+        other => vec![other.clone()],
+    }
+}
+
+/// `tuple(dict.fromkeys(...))`: the first of each, in order.
+fn first_of_each(items: Vec<PyStr>) -> Vec<PyStr> {
+    let mut seen: BTreeSet<PyStr> = BTreeSet::new();
+    items
+        .into_iter()
+        .filter(|c| seen.insert(c.clone()))
+        .collect()
+}
+
+impl<S: MembershipLog> Membership<S> {
+    /// `_observe(k, loc, tenant, first=, strict=)` (1307-1453): the
+    /// checkout as this sighting leaves it and the lines it adds.
+    #[allow(clippy::too_many_arguments)]
+    pub fn observe(
+        &mut self,
+        k: Checkout,
+        loc: &Location,
+        tenant: Option<&[u32]>,
+        first: bool,
+        strict: bool,
+        reads: SightReads<'_, S::Error>,
+        rejoin: &mut Rejoin<'_, S>,
+    ) -> Result2<(Checkout, Vec<PyStr>), S::Error> {
+        let mut lines: Vec<PyStr> = Vec::new();
+        let pid = self.canon(&k.project)?;
+        let p = self.project(&pid)?;
+        let mut updated = k.clone();
+        let token = if truthy(loc.token.as_ref()) {
+            loc.token.clone()
+        } else {
+            loc.token_written.clone()
+        };
+        // `token in (None, k.token)`: an empty token is the same only as
+        // an empty one, never as no token.
+        let remint = k.token_status == cps(SUPERSEDED)
+            && (token.is_none() || token.as_ref() == k.token.as_ref());
+        if truthy(token.as_ref()) && token != k.token {
+            updated.token = token.clone();
+        }
+        if !remint && loc.token_status != k.token_status && loc.token_status != cps("n/a") {
+            updated.token_status = loc.token_status.clone();
+        }
+        if let Some(head) = loc.head.as_ref().filter(|h| !h.is_empty()) {
+            if !self.has_witness(&pid, head)? {
+                let source = with("head@", &k.id);
+                self.add_witness_in(&pid, head, &source, reads.history)?;
+            }
+        }
+        let remotes: &BTreeSet<PyStr> = &loc.remote_keys;
+        let last: BTreeSet<PyStr> = k.remotes.iter().cloned().collect();
+        let rf = root_file(loc);
+        if !first
+            && !remotes.is_empty()
+            && !last.is_empty()
+            && remotes.is_disjoint(&last)
+            && remotes.is_disjoint(&self.remotes_of(&pid)?)
+        {
+            let others = self.checkouts_of(&pid)?.into_iter().any(|o| {
+                o.id != k.id
+                    && o.common_object_key != k.common_object_key
+                    && o.remotes.iter().any(|r| last.contains(r))
+            });
+            let filed = match rf {
+                Some(f) => self.file_binding_read(&f.id)?.as_deref() == Some(pid.as_slice()),
+                None => false,
+            };
+            if others && !filed && self.open_proposals(Some(&k.id))?.is_empty() {
+                let old_all: Vec<PyStr> = last.iter().cloned().collect();
+                let new_all: Vec<PyStr> = remotes.iter().cloned().collect();
+                let (old, new) = (old_all[0].clone(), new_all[0].clone());
+                let list =
+                    |v: &[PyStr]| PyValue::List(v.iter().cloned().map(PyValue::Str).collect());
+                let at = root_or_cwd(loc);
+                let line = |q: &[u32]| line_remote_diverged(at, &new, &p.name, &pid, &old, Some(q));
+                let o = Opening {
+                    checkout: Some(k.id.clone()),
+                    kind: cps(REMOTE_DIVERGED),
+                    candidates: vec![pid.clone()],
+                    evidence: vec![
+                        (PyValue::str("old"), list(&old_all)),
+                        (PyValue::str("new"), list(&new_all)),
+                    ],
+                    reason: cps(REMOTE_DIVERGED),
+                    line: Line::Of(&line),
+                    distinct: None,
+                };
+                self.open_proposal_with(&o, Some(signature_items(loc)))?;
+            }
+        }
+        let diverged = self
+            .open_proposals(Some(&k.id))?
+            .iter()
+            .any(|x| x.kind == cps(REMOTE_DIVERGED));
+        if !remotes.is_empty() && !diverged {
+            let sorted: Vec<PyStr> = remotes.iter().cloned().collect();
+            self.add_remotes(&pid, &sorted)?;
+            if sorted != updated.remotes {
+                updated.remotes = sorted;
+            }
+        }
+        if (&loc.head, &loc.branch) != (&updated.last_head, &updated.branch) {
+            updated.last_head = loc.head.clone();
+            updated.branch = loc.branch.clone();
+        }
+        let provisional = truthy(p.provisional.as_ref());
+        if let Some(f) = rf {
+            match self.file_binding_read(&f.id)? {
+                None => {
+                    if !provisional || first {
+                        let mut evidence = with("checkout ", &k.id);
+                        evidence.extend(cps(" at "));
+                        evidence.extend(root_text(loc));
+                        if loc.file_tracked == Some(true) {
+                            evidence.extend(cps(" (tracked at HEAD)"));
+                        }
+                        self.bind_file(&f.id, &pid, &evidence, f.boundary, None, Some(&f.dir))?;
+                    }
+                }
+                Some(bound) if bound != pid && !provisional => {
+                    let open = self.open_proposals(Some(&k.id))?;
+                    if !open.iter().any(|x| x.kind == cps(FILE_CONTRADICTION)) {
+                        self.observed_contradiction(&k, loc, &p.name, &pid, &bound, &f.id)?;
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+        if !first {
+            for pr in self.open_proposals(Some(&k.id))? {
+                if pr.kind == cps(REMOTE_DIVERGED) {
+                    if let Some(f) = rf {
+                        if self.file_binding_read(&f.id)?.as_deref() == Some(pid.as_slice()) {
+                            self.close(&pr, &cps("join"), &cps("project_file"), None)?;
+                            continue;
+                        }
+                    }
+                }
+                let sig = signature_items(loc);
+                let mut named = Vec::with_capacity(pr.candidates.len());
+                for c in &pr.candidates {
+                    named.push(self.canon(c)?);
+                }
+                let named = first_of_each(named);
+                let collapsed = named.len() < pr.candidates.len();
+                // `pr.signature == sig`: a tuple against a tuple, item by
+                // item; no stored signature equals one.
+                let same = pr.signature.as_ref().is_some_and(|had| {
+                    had.len() == sig.len() && had.iter().zip(&sig).all(|(a, b)| py_eq(a, b))
+                });
+                if pr.kind != cps(FIRST_SIGHT) || (same && !collapsed) {
+                    continue;
+                }
+                self.put_proposal(&Proposal {
+                    signature: Some(sig),
+                    candidates: named,
+                    ..pr.clone()
+                })?;
+                if let Some(line) = self.observed_answer(&pr, loc, &pid, tenant, strict, reads)? {
+                    lines.push(line);
+                }
+            }
+        }
+        if !first && !strict {
+            lines.extend(rejoin(self, &k, loc, tenant)?);
+        }
+        if (!loc.born() && !truthy(updated.token.as_ref())) || loc.kind == Some(Kind::Folder) {
+            if let Some(m) = &loc.manifest {
+                if updated.manifest.as_ref() != Some(m) {
+                    updated.manifest = Some(m.clone());
+                }
+            }
+        }
+        if updated != k {
+            updated = self.put_checkout(updated)?;
+        }
+        if remint {
+            self.give_token(&updated)?;
+            updated = self.checkout(&k.id)?;
+        }
+        Ok((updated, lines))
+    }
+
+    /// The file-contradiction question (L3), as `_open_proposal` opens it
+    /// with a line that reads the bound project's name after the id is
+    /// minted. The name is read first (the project map is cached, so no
+    /// store call moves); where that read fails, the open questions are
+    /// read and the id minted as `_open_proposal` does before its line
+    /// raises, and the read's error is raised.
+    fn observed_contradiction(
+        &mut self,
+        k: &Checkout,
+        loc: &Location,
+        name: &[u32],
+        pid: &[u32],
+        bound: &[u32],
+        file: &[u32],
+    ) -> Result2<(), S::Error> {
+        let bound_name = match self.project(bound) {
+            Ok(q) => q.name,
+            Err(e) => {
+                let open = self.open_proposals(Some(&k.id))?;
+                if open.iter().any(|x| x.kind == cps(FILE_CONTRADICTION)) {
+                    return Ok(());
+                }
+                self.store
+                    .next_membership_id("proposals", "Q")
+                    .map_err(Error::Store)?;
+                return Err(e);
+            }
+        };
+        let at = root_or_cwd(loc);
+        let line = |q: &[u32]| line_file_contradiction(at, name, pid, &bound_name, bound, Some(q));
+        let o = Opening {
+            checkout: Some(k.id.clone()),
+            kind: cps(FILE_CONTRADICTION),
+            candidates: vec![bound.to_vec()],
+            evidence: vec![(PyValue::str("file"), PyValue::Str(file.to_vec()))],
+            reason: cps(FILE_CONTRADICTION),
+            line: Line::Of(&line),
+            distinct: None,
+        };
+        self.open_proposal_with(&o, Some(signature_items(loc)))?;
+        Ok(())
+    }
+
+    /// An open first-sight question re-tallied (L4): with exactly one
+    /// strong project, no contradiction and not strict, the checkout's
+    /// project is merged into it, the question closed and the joined line
+    /// answered.
+    fn observed_answer(
+        &mut self,
+        pr: &Proposal,
+        loc: &Location,
+        pid: &[u32],
+        tenant: Option<&[u32]>,
+        strict: bool,
+        reads: SightReads<'_, S::Error>,
+    ) -> Result2<Option<PyStr>, S::Error> {
+        let t = tally_in_order(
+            self,
+            loc,
+            reads.history,
+            tenant,
+            &[pid.to_vec()],
+            reads.remote_order,
+            reads.order,
+        )?;
+        let mut strong: Vec<usize> = Vec::new();
+        for (i, (q, c)) in t.cands.iter().enumerate() {
+            let codes: Vec<PyStr> = c.iter().cloned().collect();
+            if strength(self, loc, q, &codes)? >= 2 {
+                strong.push(i);
+            }
+        }
+        if strong.len() != 1 || !t.contradictions.is_empty() || strict {
+            return Ok(None);
+        }
+        let (target, codes) = &t.cands[strong[0]];
+        let codes: Vec<PyStr> = codes.iter().cloned().collect();
+        let by = if codes.contains(&cps(F)) {
+            cps("project_file")
+        } else {
+            with("evidence:", &codes.join(cps("+").as_slice()))
+        };
+        let mut evidence = by.clone();
+        evidence.extend(cps(" for proposal "));
+        evidence.extend_from_slice(&pr.id);
+        self.merge_in(pid, target, &evidence)?;
+        self.close(pr, &with("join:", target), &by, None)?;
+        let name = self.project(target)?.name;
+        Ok(Some(line_joined(root_or_cwd(loc), &name, target, &codes)))
+    }
+}
