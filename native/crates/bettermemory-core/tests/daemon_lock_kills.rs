@@ -50,7 +50,9 @@ impl Script {
 
 fn tail(path: &[u8]) -> String {
     let text = String::from_utf8_lossy(path);
-    let name = text.rsplit('/').next().unwrap_or_default();
+    // `try_lock` spells the path as the host's `Path`: backslashes on
+    // Windows.
+    let name = text.rsplit(['/', '\\']).next().unwrap_or_default();
     // The digest is not what these cases read.
     name.split_once('.')
         .map_or(name.to_owned(), |(_, ext)| ext.to_owned())
@@ -123,6 +125,21 @@ impl StateFs for Folder {
 }
 
 const STATE: &str = "/nonexistent-bm-fixture/state";
+
+/// A POSIX-spelled path as `try_lock` spells it, `str(Path(path))` on
+/// this host: `WindowsPath` turns each slash into a backslash.
+fn host_spelled(path: &str) -> String {
+    if cfg!(windows) {
+        path.replace('/', "\\")
+    } else {
+        path.to_owned()
+    }
+}
+
+/// The bytes of [`host_spelled`].
+fn host_bytes(path: &str) -> Vec<u8> {
+    host_spelled(path).into_bytes()
+}
 
 fn stores(names: &[&str]) -> Vec<PyStr> {
     names
@@ -309,7 +326,10 @@ fn an_os_error_of_the_folder_or_an_open_is_the_os_reason() {
     } else {
         "PermissionError"
     };
-    let head = format!("the daemon locks under {STATE} cannot be taken: {words}: '{STATE}/daemon-");
+    // `str(exc)` names the lock file as `try_lock` spelled it, in its
+    // `repr`: on Windows each backslash shows doubled.
+    let file = host_spelled(&format!("{STATE}/daemon-")).replace('\\', "\\\\");
+    let head = format!("the daemon locks under {STATE} cannot be taken: {words}: '{file}");
     assert!(text.starts_with(&head), "{text}");
     assert!(
         text.ends_with(".lock'") && !text.ends_with(".spawn.lock'"),
@@ -668,7 +688,7 @@ fn the_parent_is_made_before_the_last_part_is_encoded() {
     let mut lfs = Script::new(&log);
     let got = try_lock(&mut lfs, &cps("/s/a/x\u{0}y"));
     assert!(matches!(got, Err(StateError::Value)));
-    assert_eq!(lfs.dirs, [b"/s/a".to_vec()]);
+    assert_eq!(lfs.dirs, [host_bytes("/s/a")]);
     assert!(log.borrow().is_empty());
 
     let log = Log::default();
@@ -681,17 +701,19 @@ fn the_parent_is_made_before_the_last_part_is_encoded() {
         assert!(lfs.dirs.is_empty());
     } else {
         assert!(matches!(got, Err(StateError::Encode)));
-        assert_eq!(lfs.dirs, [b"/s/a".to_vec()]);
+        assert_eq!(lfs.dirs, [host_bytes("/s/a")]);
     }
     assert!(log.borrow().is_empty());
 
-    // The parent of a name under the root, and of a bare name.
+    // The parent of a name under the root, and of a bare name. On Windows
+    // `//x.lock` is a UNC drive with no share, its own parent (3.12 on).
     let log = Log::default();
     let mut lfs = Script::new(&log);
     try_lock(&mut lfs, &cps("/x.lock")).expect("no raise");
     try_lock(&mut lfs, &cps("//x.lock")).expect("no raise");
     try_lock(&mut lfs, &cps("x.lock")).expect("no raise");
-    assert_eq!(lfs.dirs, [b"/".to_vec(), b"//".to_vec(), b".".to_vec()]);
+    let unc = if cfg!(windows) { "//x.lock" } else { "//" };
+    assert_eq!(lfs.dirs, [host_bytes("/"), host_bytes(unc), b".".to_vec()]);
 }
 
 /// Both branches of the path rule: bytes paths carry an escaped byte and
