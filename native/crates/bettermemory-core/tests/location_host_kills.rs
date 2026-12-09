@@ -11,6 +11,7 @@
 
 mod common;
 
+#[cfg(unix)]
 use std::sync::atomic::AtomicI64;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
@@ -540,6 +541,7 @@ fn forget_without_a_cwd_drops_the_project_files_above() {
 /// The uncached capture's raise in these cases: its class and text.
 type Raise = (String, String);
 
+#[cfg(unix)]
 fn overflow() -> Raise {
     ("OverflowError".to_owned(), "too large".to_owned())
 }
