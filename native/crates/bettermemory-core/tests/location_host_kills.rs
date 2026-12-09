@@ -24,7 +24,7 @@ use bettermemory_core::gitfile_rule::gitdir::Ctx;
 use bettermemory_core::githead::discovery::Env as DiscoveryEnv;
 use bettermemory_core::gitobjects::files::ObjectReader;
 use bettermemory_core::gitsystem::ask::{Env, PINS};
-use bettermemory_core::location::capture::{walk_files, ProjectFiles, Walk};
+use bettermemory_core::location::capture::{self as cap, walk_files, ProjectFiles, Walk};
 use bettermemory_core::location_answer as la;
 use bettermemory_core::location_cache::{
     self as lc, Asked, Cache, CwdPart, Declined, Effects, Signature,
@@ -491,11 +491,16 @@ struct Nothing;
 
 impl ProjectFiles for Nothing {
     type Above = Above;
-    fn above_start(&mut self, _cwd: &[u32], root: &[u32]) -> Option<PyStr> {
-        Some(root.to_vec())
+    fn above_start(&mut self, _cwd: &[u32], root: &[u32]) -> Result<Option<PyStr>, cap::Declined> {
+        Ok(Some(root.to_vec()))
     }
-    fn find(&mut self, _: &[u32], _: Option<&[u32]>, _: Option<&Above>) -> Walk<Above> {
-        Walk {
+    fn find(
+        &mut self,
+        _: &[u32],
+        _: Option<&[u32]>,
+        _: Option<&Above>,
+    ) -> Result<Walk<Above>, cap::Declined> {
+        Ok(Walk {
             files: vec![],
             errors: vec![],
             above: Above {
@@ -504,7 +509,7 @@ impl ProjectFiles for Nothing {
             },
             folder: None,
             root: None,
-        }
+        })
     }
 }
 
