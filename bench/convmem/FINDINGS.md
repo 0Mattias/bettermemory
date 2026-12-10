@@ -39,6 +39,7 @@ Baseline recall@5 on this subset is 0.514 (CI half-width about 0.03).
 | PRF, 5 docs, 8 terms | 0.510 | |
 | session score = sum of its top 2 rounds | 0.487 | hurts |
 | session score = sum of its top 3 rounds | 0.471 | hurts |
+| mask the top session, re-query, interleave | 0.515 | multi-hop 0.508 vs 0.506 |
 
 None moves multi-hop outside noise. Term expansion from the first hop
 pulls in words of the session already found, which re-ranks that same
@@ -46,21 +47,18 @@ session, not the second one.
 
 ## What is most likely to lift it
 
-In order of expected effect per unit of work, none of them tested yet:
+In order of expected effect per unit of work, none of them tested yet. Masking the found session and re-querying was tested (table above) and did nothing, which says the same question words cannot reach the second hop at all; the fix has to bring in new words or meaning.
 
 1. **Entity-anchored second pass.** Take the named entity in the
    question (LoCoMo questions almost always name a speaker), search the
    rounds that mention it with the question's content words minus the
    ones already matched by the first hop's session, and fuse. Targets
    exactly the "shares the person, not the words" failure above.
-2. **Exclude-the-first-hop re-query.** Re-run the query with the top
-   session's rounds masked, then interleave the two rankings session by
-   session. Cheap, and unlike PRF it cannot re-rank the found session.
-3. **A dense leg for paraphrase.** Open-domain questions are inferential
+2. **A dense leg for paraphrase.** Open-domain questions are inferential
    ("what fields would she likely pursue") with little lexical overlap.
    `bench/embed_hybrid.py` already measures an embedding leg; it has not
    been run on LoCoMo.
-4. **Write-time fact lines.** One extracted fact per round (who, what,
+3. **Write-time fact lines.** One extracted fact per round (who, what,
    when) gives the second hop a lexical handle. Largest change: it puts a
    model on the write path, which the AML entry rules out.
 
