@@ -437,6 +437,41 @@ impl Parser<'_> {
         self.is(0, ";") || self.t(0).kind == Kind::Newline
     }
 
+    /// `del`'s targets after the keyword, `at` its statement's place.
+    fn del_targets(&mut self, at: i32, start: u32) -> Res<u32> {
+        let mut kids = Vec::new();
+        loop {
+            let by = if kids.is_empty() { 0 } else { 2 };
+            if self.is(0, "*") {
+                // No target is starred: `invalid_del_stmt` reads
+                // on from here.
+                self.read_on(|p| p.run(Seq::Top, at + DEL + by))?;
+                return syntax();
+            }
+            let n = self.run(Seq::One(EXPR), at + DEL + by)?;
+            if let Err(e) = self.target(n, Ctx::Del) {
+                // `invalid_del_stmt` reads the whole list as
+                // `star_expressions`.
+                if self.is(0, ",") {
+                    self.bump();
+                    if !self.ends() {
+                        self.read_on(|p| p.run(Seq::Top, at + DEL + 2))?;
+                    }
+                }
+                return Err(e);
+            }
+            kids.push(n);
+            if !self.is(0, ",") {
+                break;
+            }
+            self.bump();
+            if self.ends() {
+                break;
+            }
+        }
+        Ok(self.mk("Delete", start, &kids))
+    }
+
     /// A node with no children and an identifier, in no context.
     fn ident_node(&mut self, kind: &'static str, start: u32, id: Option<Box<[u32]>>) -> u32 {
         let n = self.mk(kind, start, &[]);
@@ -508,37 +543,13 @@ impl Parser<'_> {
             }
             Some("del") => {
                 self.bump();
-                let mut kids = Vec::new();
-                loop {
-                    let by = if kids.is_empty() { 0 } else { 2 };
-                    if self.is(0, "*") {
-                        // No target is starred: `invalid_del_stmt` reads
-                        // on from here.
-                        self.read_on(|p| p.run(Seq::Top, at + DEL + by))?;
-                        return syntax();
-                    }
-                    let n = self.run(Seq::One(EXPR), at + DEL + by)?;
-                    if let Err(e) = self.target(n, Ctx::Del) {
-                        // `invalid_del_stmt` reads the whole list as
-                        // `star_expressions`.
-                        if self.is(0, ",") {
-                            self.bump();
-                            if !self.ends() {
-                                self.read_on(|p| p.run(Seq::Top, at + DEL + 2))?;
-                            }
-                        }
-                        return Err(e);
-                    }
-                    kids.push(n);
-                    if !self.is(0, ",") {
-                        break;
-                    }
-                    self.bump();
-                    if self.ends() {
-                        break;
-                    }
-                }
-                Ok(self.mk("Delete", start, &kids))
+                // A target deep enough to matter is none (operators, not
+                // brackets, nest that deep): the first pass reads no
+                // further, and `invalid_del_stmt` reads it.
+                let first = std::mem::replace(&mut self.second_reading, true);
+                let read = self.del_targets(at, start);
+                self.second_reading = first;
+                read
             }
             Some(k @ ("global" | "nonlocal")) => {
                 self.bump();

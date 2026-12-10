@@ -660,6 +660,12 @@
 //!   claim-level narrowing (`_weak_tier_evaluation`, `_claim_legs`, both
 //!   resolvers and `resolve_commit_drift`, git and the spelling as traits),
 //!   and the claim anchors and `compute_commit_drift` with its count;
+//! - [`verify_spelling`] and [`verify_layout`]: the spellings a claim's
+//!   path is read under (`verify_spelling.py` whole: `git_bool`,
+//!   `literal_pathspecs`, `Spelled`, `spelled`) and the literal floor
+//!   over the window's listing and the local blobs (`verify_layout.py`
+//!   whole: `literal_floor`, `_read_blobs`, `_single_line_assignments`
+//!   with `ast.parse`'s decoding of bytes);
 //! - [`hook`]: the hooks of `hook.py`, their first unit (the stdin
 //!   payload reader, the pending-retrieval scan and the Stop's
 //!   attribution settlement);
@@ -967,6 +973,8 @@ pub mod verify;
 pub mod verify_anchoring;
 pub mod verify_basis;
 pub mod verify_candidates;
+pub mod verify_layout;
+pub mod verify_spelling;
 pub mod verify_status;
 pub mod witness_questions;
 pub mod write_gates;

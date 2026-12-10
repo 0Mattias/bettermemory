@@ -541,22 +541,32 @@ fn the_second_pass_is_declined_near_the_stack() {
 }
 
 #[test]
-fn a_tokenizer_refusal_comes_first() {
-    // Stated difference: the port reads every token before the grammar,
-    // so a tokenizer refusal later in the source is answered where
-    // 3.13.13, whose tokenizer the parser drives, overflows the stack
-    // first and raises MemoryError.
+fn a_tokenizer_refusal_waits_for_the_parser() {
+    // The reference's parser drives its tokenizer, reading a token only
+    // when a rule asks for it, and the port reads the tokens before a
+    // tokenizer refusal the same way: where 3.13.13's first pass
+    // overflows before the refusal it raises MemoryError, and where its
+    // second pass may, the port declines.
     let parens = format!("{}x{}\n", "[a, ".repeat(201), "]".repeat(201));
     assert_eq!(
         parse(&parens).err(),
-        Some(ExprError::Refused("too many nested parentheses"))
+        Some(ExprError::Declined("stack bound"))
     );
+    for tail in ["x '\n", "x)\n"] {
+        let s = format!("{}{tail}", "-".repeat(5970));
+        assert_eq!(
+            parse(&s).err(),
+            Some(ExprError::Refused("stack")),
+            "{tail:?}"
+        );
+    }
+    // Within the stack's bound the refusal stands.
     assert_eq!(
-        parse(&format!("{}x '\n", "-".repeat(5970))).err(),
+        parse(&format!("{}x '\n", "-".repeat(5900))).err(),
         Some(ExprError::Refused("unterminated string"))
     );
     assert_eq!(
-        parse(&format!("{}x)\n", "-".repeat(5970))).err(),
+        parse(&format!("{}x)\n", "-".repeat(5900))).err(),
         Some(ExprError::Refused("unmatched bracket"))
     );
 }

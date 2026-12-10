@@ -383,6 +383,7 @@ from . import (
     gen_response_history,
     gen_response_drift,
     gen_verify_basis,
+    gen_verify_spelling_layout,
     gen_verify_weak,
     gen_verify_count,
     gen_verify_hit,
@@ -850,6 +851,9 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "response_history": gen_response_history.generate,
     "response_drift": gen_response_drift.generate,
     "verify_basis": gen_verify_basis.generate,
+    "verify_spelling_layout": gen_verify_spelling_layout.generate,
+    "verify_spelling_layout_python": gen_verify_spelling_layout.generate_python,
+    "verify_spelling_layout_posix": gen_verify_spelling_layout.generate_posix,
     "verify_weak": gen_verify_weak.generate,
     "verify_count": gen_verify_count.generate,
     "verify_hit": gen_verify_hit.generate,
@@ -1371,6 +1375,10 @@ PYTHON_VERSION = "3.13.13"
 #: the release (`gen_native_process_menu`).
 PYTHON_GATED = frozenset(
     {
+        # `git_bool` over every code point (`str.strip`, `str.lower` and
+        # `int()` read the release's Unicode database) and the sources whose
+        # parse the release decides (`gen_verify_spelling_layout`).
+        "verify_spelling_layout_python",
         "native_process_menu_python",
         # Its usage errors are `argparse`'s texts, which 3.11 and 3.12
         # word otherwise (battery of 2026-11-24: three rows differ).
@@ -1666,6 +1674,9 @@ PLATFORM_GATED = frozenset(
         # The host's git lists and checks the blobs of a full clone
         # (`gen_origin_patch`).
         "origin_patch_posix",
+        # The host's git reads a tree holding both forms of a name and the
+        # literal claim files' blobs (`gen_verify_spelling_layout`).
+        "verify_spelling_layout_posix",
         "symbols_platform",
         "models_text_platform",
         "location_stamps_platform",
@@ -1871,6 +1882,9 @@ PLATFORM_GATED = frozenset(
 #: (`gen_origin_pathspecs`).
 #: ``origin_patch_posix`` asks the host's git the same way and reads the
 #: memos' keys from the repository's files (`gen_origin_patch`).
+#: ``verify_spelling_layout_posix`` asks the host's git the same way over
+#: a tree holding both forms of a name and reads literal claim files'
+#: blobs (`gen_verify_spelling_layout`).
 #: ``origin_capture_posix`` spells every scripted path as the host's
 #: ``Path`` does, which writes backslashes on Windows, and walks
 #: `posixpath.realpath` over scripted trees (`gen_origin_capture`).
@@ -2062,6 +2076,7 @@ POSIX_ONLY = frozenset(
         "origin_pathspecs_posix",
         "origin_pathspecs_posix_python",
         "origin_patch_posix",
+        "verify_spelling_layout_posix",
         "location_probe",
         "location_probe_python",
         "location_probe_errno",

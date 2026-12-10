@@ -109,6 +109,14 @@ pub fn parse_module_blocks(text: &[u32]) -> Res<Tree> {
     parse_with(text, |p| p.blocks(), STATEMENT_PASS)
 }
 
+/// [`parse_module_blocks`] of `text` where a token's own decoding fails
+/// at offset `cut` of the translated source (a byte UTF-8 does not read,
+/// which `text` holds as U+FFFD): the tokenizer's refusal before `cut`
+/// where there is one, else the refusal at `cut` (`decode`), as
+/// [`refused_before`] answers them.
+pub fn parse_module_blocks_refused_at(text: &[u32], cut: usize) -> ExprError {
+    refused_before(text, Some(cut), "decode", |p| p.blocks(), STATEMENT_PASS)
+}
 impl Parser<'_> {
     /// `statements ENDMARKER`: each statement read into the innermost
     /// block open, which a DEDENT closes. The depth of the deepest

@@ -89,6 +89,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `response_history` | `_DriftPass` location, eligibility to key a row, and lazy whole-history reads in `_response.py` | `response_history.jsonl` |
 | `response_drift` | `_DriftPass`'s row half in `_response.py`: `_DriftKey`, the process's `_DRIFT_MEMO` instance with its `_caches` registration, `lookup` (under `git_read_budget.hit`), `_key`, `_owned`, `unstored`, `store`; `origin_history.Walked` | `response_drift.jsonl` (POSIX only) |
 | `verify_basis`, `verify::status` | `verify_basis.py` whole (`unread_recommendation`, `dates_since`, `date_count_uncertainty`, `_count_since_verify` over the `AnchorWalk` trait) and `verify.py`'s status leaves (`CommitDriftStatus`, `_drift_recommendation`, `_claim_drift_recommendation`, `ResolvedCommitDrift`, `_index_paths`, `_unreadable`, `_gated_claims`, `commit_drift_status`, `staleness_verdict_from_report`), and the claim-level narrowing (`_weak_tier_evaluation`, `_claim_legs`, `_resolve_reachable`, `_resolve_with_claims`, `resolve_commit_drift` over the `DriftGit` and `Spelling` traits, and `LiteralReader`, the `LiteralLines` of the built literal reader), the claim anchors (`commit_drift_anchor_paths`, `_anchor_paths`, `_attested_anchor`, `_RELATIVE_CITATION_RE` on the engine) and the count (`resolve_commit_drift_count`, `_quiescent_drift_applicable`, `_anchor_specs`, `applicable_unread`, `compute_commit_drift`, `_narrow_commit_drift` over the `CountGit` trait) | `verify_basis.jsonl`, `verify_weak.jsonl`, `verify_count.jsonl` |
+| `verify_spelling`, `verify_layout` | `verify_spelling.py` whole (`git_bool`, `literal_pathspecs`, `Spelled` as `verify::weak::Spelling`, `spelled`, `_held`, `_changed` over the `PairsReader` trait) and `verify_layout.py` whole (`literal_floor`, `_read_blobs`, `_single_line_assignments` with `ast.parse`'s decoding of bytes), and `OriginRunner::run_bytes` | `verify_spelling_layout.jsonl`, `verify_spelling_layout_python.jsonl`, `verify_spelling_layout_posix.jsonl` |
 | `hook` | `hook.py`, unit hook-1a: `_read_payload`, `_payload_text`, `_pending_retrievals`, `_emit_hook_attributions` (the store, the recorder, the session join and the clock as arguments), `_ATTRIBUTION_LOOKBACK_SECONDS`, `_STDIN_PAYLOAD_CAP_BYTES` | `hook_leaf.jsonl` |
 | `response_render` | `_response.py`'s `ResponseBuilder.render_hit`, `render_show`, `_SHOW_DEFAULTS`, `_NATIVE_SEP`, `_slashed`, `_path_states`, `_compact_origin`, `_grouped_links` | `response_render.jsonl` |
 | `response_counts` | `_response.py`'s `ResponseBuilder.apply_commit_drift_unread`, `apply_commit_drift_unchecked`, `attach_commit_drift_counts` and `_stamp_hit_drift`, and `_response_commit_counts.count_hits` (unit response-9), over the trait `HitLegs`, which `SearchLegs` implements over `commit_legs::CommitLegs` | `response_counts.jsonl` |
@@ -4605,6 +4606,211 @@ deadline at each scripted read, naive stamps and
 dates. Rust tests: `golden_verify_count`, `verify_count_kills`,
 `verify_count_robustness`, `verify_count_not_posix`, sharing the scripted reads in
 `tests/verify_count_script`.
+
+## The spellings a claim's path is read under and the literal floor (`verify_spelling.py`, `verify_layout.py`)
+
+`verify_spelling.py` (203 lines) and `verify_layout.py` (166 lines) are
+built whole in `src/verify_spelling.rs` and `src/verify_layout.rs`, with
+one method added to `src/origin_git.rs` (`OriginRunner::run_bytes`).
+They answer the two values `verify::weak`'s `DriftGit::spelled` and
+`DriftGit::literal_floor` return; the live `DriftGit` binding is unit
+countgit's.
+
+### The map
+
+| Function | Reference lines | Needs from the machine | Status |
+| --- | --- | --- | --- |
+| `git_bool` | `verify_spelling.py` 35-46 | nothing | built |
+| `literal_pathspecs` | `verify_spelling.py` 49-67 | the value of `GIT_LITERAL_PATHSPECS` (an argument) | built |
+| `Spelled` (`of`, `names`) | `verify_spelling.py` 70-85 | nothing | built (`verify::weak::Spelling`) |
+| `spelled` | `verify_spelling.py` 88-149 | git (`OriginRunner`), the root (`repo_toplevel` over `Reads`), the pairs reader and the literal closure (`SpellGit`) | built |
+| `_held` (`held`) | `verify_spelling.py` 152-186 | git: one `cat-file --batch-check=%(objectname)` | built |
+| `_changed` | `verify_spelling.py` 189-200 | the pairs reader (`PairsReader`) | built |
+| `LiteralFloor` | `verify_layout.py` 22-26 | nothing | reused (`verify::weak::LiteralFloor`) |
+| `literal_floor` | `verify_layout.py` 29-108 | `origin_patch::Effects` (git, the root's reads, the memo's keys and memo), the discovery refusal (a closure) | built |
+| `_read_blobs` (`read_blobs`) | `verify_layout.py` 111-148 | git: one `cat-file --batch` through `OriginRunner::run_bytes`; the discovery refusal | built |
+| `_single_line_assignments` | `verify_layout.py` 151-166 | nothing (`pysyntax::module_expr::parse_module_blocks`) | built |
+
+### Outputs and their tiers
+
+None is stored or signed. `Spelled.chosen` and `declined`, the names
+`literal_pathspecs` makes and `git_bool`'s answer, and `LiteralFloor`'s
+`paths`, `commits` and `listed` are T2: each decides the `commit_drift`
+counts `memory_show`, `memory_search` and `memory_verify` report. The
+blobs `_read_blobs` reads and the sets `_single_line_assignments`
+answers are T2 through the floor. A raise that passes out
+(UnicodeEncodeError of an anchor UTF-8 cannot encode, the parser's
+MemoryError, the discovery rule's ValueError or OSError, `origin_patch`'s
+errors) is T2 by class. The git calls' arguments, standard input and
+timeouts are pinned with the answers; the failures the thread counts
+(`note_failed`, which gates caching) are T3 and pinned too.
+
+### Decisions
+
+- Effects are arguments. `spelled` takes a `SpellGit` (the runner, the
+  reads `repo_toplevel` takes, the literal-pathspec closure, which is
+  `verify::weak::LiteralPathspecs`, and a `PairsReader` standing for
+  `origin_dates.commit_author_sha_pairs_touching_pathspecs`, which unit
+  odatespaths ports; with `toplevel` None the reader resolves the root
+  itself, as the reference's does). `literal_pathspecs` takes the value
+  of `GIT_LITERAL_PATHSPECS` and reads no environment. `literal_floor`
+  takes `origin_patch::Effects` and the discovery refusal as a closure
+  answering `Result<bool, gitdir::Failure>` over
+  `gitfile_rule::discovery::discovery_refusal`, whose rule is generic.
+- `Spelled.chosen` is a `BTreeMap`: no caller reads its order. Its
+  fixture rows list the specs in code point order.
+- `spelled` keeps the reference's order: the dict-ordered dedupe, the
+  variant filter, the empty answer and the anchor-less uncapped answer
+  before any git, `repo_toplevel` only then, one `cat-file` under the
+  anchor or HEAD, then the per-spec choice with its short-circuits (the
+  pairs are read only for a capped spec no tree looked at holds, on
+  dates). The anchor and names go to git's standard input as UTF-8, names
+  in code point order; a name with a line break or a lone surrogate is
+  not asked, and an anchor with a lone surrogate is the reference's
+  UnicodeEncodeError (`origin_git::Error::UnicodeEncode`), raised before
+  git runs. A naive `since` is read as UTC; the reader builds every
+  instant from `%at`, so each pair is aware.
+- `literal_floor` follows the reference line by line: the governed path
+  keys, the names wanted per spelling, the empty floor before any git,
+  the root, `origin_patch::listed`, the changes per wanted path and the
+  typechanges, the recheck of missing blobs through `origin_patch::held`
+  merged over the listing's sizes, the blocked rule against
+  `symbols::MAX_MODULE_BYTES` with a failure noted per path with a blob
+  still missing, the byte budget (a sum of sizes each at most
+  `MAX_MODULE_BYTES`, compared with `>` against `MAX_PATCH_STREAM_BYTES`)
+  before any blob is read, `read_blobs`, then the layouts. Every
+  exclusion of an oversized blob comes before any use of its size, so a
+  size held as `u128::MAX` is never summed.
+- `read_blobs` asks the discovery rule first, then the full-hash test,
+  then git, as the reference's `or` orders them. The rule's `NotPorted`
+  (the Windows flavour's resolutions, ENG-124) passes out as
+  `LayoutError::NotPorted`, a gap and never an answer; its other failures
+  (ValueError, OSError, unsettled) pass out as `LayoutError::Discovery`.
+  git runs through `OriginRunner::run_bytes`, which is `_git.run_git`
+  with `text=False` over the runner's scope, clock, counts and process,
+  without the refused-entry check and without decoding, answering a
+  pending error first. The framing is read byte for byte against the
+  held sizes.
+- `ast.parse` of bytes decodes before it tokenizes, and the port does
+  the same by hand from CPython 3.13's C code (no regular expression): a
+  NUL is a SyntaxError; line ends are folded (`translate_newlines`, a
+  final LF added); a UTF-8 BOM is read (`check_bom`); a coding cookie is
+  looked for on line 1 and, where line 1 holds only blanks and a
+  comment, on line 2, as `get_coding_spec` and `get_normal_name` find
+  it. UTF-8 and the Latin-1 family are decoded; a BOM beside another
+  cookie is a SyntaxError. A name `get_normal_name` leaves as written is
+  looked up as `codecs.lookup` does (lowered, `normalize_encoding`, the
+  alias of that or of it with `.` read as `_`, then the module name)
+  against the keys of `encodings.aliases.aliases` whose codec is `utf_8`
+  or `latin_1`, a fixed table taken from CPython 3.13.13 (the same in
+  3.11, 3.12 and 3.14): `utf8`, `u8`, `cp65001`, `latin1`, `l1`,
+  `iso8859-1`, `cp819` and the like. An alias of UTF-8 decodes the whole
+  source strictly (`translate_into_utf8`), so a byte it does not read is
+  a SyntaxError in a comment too; an alias of Latin-1 reads every byte.
+  Any other codec (a known one such as cp1252 or ascii, or an unknown
+  name, which the reference reads as a SyntaxError) is
+  `LayoutError::NotPorted`. Bytes UTF-8 does not read stand as U+FFFD,
+  found against the comments in one walk over both in order: inside a
+  comment CPython 3.13 reads past them, and elsewhere they are a
+  SyntaxError at their token (UnicodeDecodeError in an f-string, also
+  caught), which the parser meets as a refusal of its tokenizer (below).
+- `pysyntax`'s outcomes map as the reference's `except (SyntaxError,
+  ValueError, RecursionError)` decides: `Refused("stack")` is CPython's
+  MemoryError, which passes out (`LayoutError::MemoryError`), never the
+  empty set; every other `Refused` and `Declined("second pass")` are the
+  empty set; `Declined("name table")`, `Declined("stack bound")` and
+  `Declined("recursion bound")` are `LayoutError::NotPorted`.
+- A refusal of CPython's tokenizer (an unterminated string, a bad number,
+  a 201st open bracket, a byte UTF-8 does not read) is read as CPython
+  reads it, in `pysyntax::module_expr` for every caller: the tokenizer
+  reads a token only when the parser asks for it, and once its
+  SyntaxError is set no second pass runs (`_PyPegen_run_parser`). So the
+  parser's first pass reads the tokens before the refusal, and a
+  MemoryError there passes out; where it takes every one of them it asks
+  for the refused token, and the refusal is the SyntaxError. The rule at
+  the refused token's place asks for it short of the atom, by the rule
+  (`pysyntax::module_expr::ASKED`: `factor` five calls, `inversion`
+  nineteen), and a prefix operator is taken as far short of it: `-` *
+  5,974 + `'abc` is the empty set and one more `-` a MemoryError, where
+  `-` * 5,970 + `x` overflows; `not ` * 5,988 + `'abc` against `not ` *
+  5,970 + `x`. A `del` target that is none (`del -x`) the first pass
+  does not read, and `invalid_del_stmt` reads it with the second pass's
+  error rules, which lie deeper: there a number or `...` lies as deep as
+  a name, a string two calls deeper (an f-string with no field six), a
+  token no operand opens with at its slot (`lambda` or `not` after `-`
+  among them) one call short of the atom, and the refused token's place
+  further short (`second_asked`: two calls more at `factor`, three at
+  `inversion`, a range where no source has shown it):
+  `del ` + `-` * 5,964 + `1`, `del ` + `-` * 5,965 + `$` and `del ` +
+  `-` * 5,971 + `'abc` are the first MemoryErrors, as in the reference.
+  Below them that pass may run out of stack where this port does not
+  know, so the band is declined (`LayoutError::NotPorted`; the reference
+  answers the empty set, `del ` + `-` * 5,963 + `1` among them). Where
+  the first pass fails before the refused token, its second pass reads
+  the tokens again with its error rules, and where that pass may pass
+  `MAXSTACK` (the bound a refusal of the parser's own is held to) the
+  source is declined (`stack bound`,
+  `LayoutError::NotPorted`). A printable ASCII character no operator
+  starts with (`$`, `?`, a backtick) is an OP token in CPython, which
+  its parser refuses, so it is read the same way. The port does not
+  know where that second pass runs out exactly: CPython 3.13.13 raises
+  MemoryError for `b'[' * 188 + b'$'` (SyntaxError at 187), and the port
+  declines from about 150 open brackets (`b'[' * 150 + b'$'` is the
+  empty set on both sides). Before this, every tokenizer refusal was the
+  empty set, under-reading the floor where the reference raises. A node's
+  line and column are read over the decoded, LF-folded text the parser
+  reads: column zero is the start of the text or a position after LF,
+  one line is no LF inside the statement's span.
+- No regular expression is read by these functions (none for the pyre
+  inventory).
+- The Windows flavour: the scripted fixture runs there; the POSIX
+  fixture does not (`verify_spelling_layout_not_posix` records the gap
+  as class os), since the root and the memo key go through `realpath`
+  and the owner's check, which that flavour does not port (ENG-124).
+
+### Fixtures and tests
+
+`tests/contract/gen_verify_spelling_layout.py` writes three files.
+`verify_spelling_layout.jsonl` (not gated) scripts git, the root, the
+pairs reader and the discovery refusal through the modules' own bindings
+and logs every call: `git_bool` over ASCII words and fixed non-ASCII
+cases, `literal_pathspecs` under six values of the variable, `spelled`
+over composed and decomposed twins, capped specs, the anchor's tree and
+HEAD's, a line count that differs, names with line breaks and
+surrogates, naive and aware `since`, and `literal_floor` over every
+branch (the recheck, a typechange, oversized blobs, the budget's edge on
+both sides, framing breaks, a discovery refusal and its raises), and
+`_single_line_assignments` over about a hundred sources (compound
+statements, multi-line and tuple targets, CRLF and lone CR, BOMs and
+cookies, the aliases of UTF-8 and Latin-1, a tab after `coding:`, a
+legacy `print` before a bad constant, tokenizer refusals after 150 open
+brackets and after 201).
+`verify_spelling_layout_python.jsonl` (Python-gated) holds `git_bool`
+over every code point in five templates as a count and a SHA-256, and
+the sources whose parse the release decides (type parameters, nested
+f-string quotes, bytes UTF-8 does not read in a comment, which 3.14
+refuses, and the parser's stack, before a tokenizer refusal too). `verify_spelling_layout_posix.jsonl`
+(POSIX only, platform-gated) asks the host's git in a repository whose
+tree holds both forms of a name, written with plumbing under
+`core.precomposeUnicode=false`.
+
+| test (file: function) | golden file | class |
+| --- | --- | --- |
+| `golden_verify_spelling_layout`: `every_row`; `verify_spelling_layout_kills` (18), `verify_spelling_layout_robustness` (11) | `verify_spelling_layout.jsonl` (the last two none) | i |
+| `golden_verify_spelling_layout`: `the_rows_that_follow_the_release` | `verify_spelling_layout_python.jsonl` | ii (Python) |
+| `golden_verify_spelling_layout_posix`: `every_query_in_a_local_repository` (unix; `verify_spelling_layout_not_posix` records the gap off it as class os) | `verify_spelling_layout_posix.jsonl` | iii (platform) |
+
+### Stated differences
+
+None: every answer is the reference's.
+
+**Left for later units.** The `DriftGit` implementation and the live
+closures (the pairs reader, the discovery refusal over the host's rule,
+the value of `GIT_LITERAL_PATHSPECS`) are unit countgit's. The decoding
+of a coding cookie naming a codec other than UTF-8 and Latin-1 (or no
+codec) is a gap (`LayoutError::NotPorted`), and so is a tokenizer
+refusal after brackets deep enough that the parser's second pass may
+run out of stack.
 
 ## The wire shapes of a search hit and of `memory_show` (`_response.py`)
 
@@ -41142,20 +41348,37 @@ ValueError and RecursionError, so the reference raises out of
 answers `Refused("stack")` so that unit 5d can reproduce that, and
 declines where it cannot tell MemoryError from another answer.
 
-Stated difference: the port reads every token before the grammar, and
-the reference's parser drives its tokenizer, reading a token only when
-a rule asks for it. A tokenizer refusal later in the source therefore
-comes first in the port where the reference's parser overflows before
-reaching it: `[a, ` * 201 + `x` + `]` * 201 is refused as `too many
-nested parentheses` (the reference raises MemoryError inside the 200th
-bracket), `-` * 5,970 + `x '` as `unterminated string` and `-` * 5,970
-+ `x)` as `unmatched bracket`. The same holds where the reference
-raises ValueError at a constant's identifier before the tokenizer's
-refusal (`m(atch -Ｎｏｎｅ` then a blank line is `bracket never closed`).
-`pysyntax_expr_kills::a_tokenizer_refusal_comes_first` pins all three. Only
-a source within the parser's stack bound and a tokenizer refusal is
-concerned; reading tokens on demand would need a streaming
-`module_lex`.
+The reference's parser drives its tokenizer, reading a token only when
+a rule asks for it, while the port reads every token before the
+grammar. Where the tokenizer refuses, the port's parser reads the tokens
+before the refusal, each bracket and f-string closed and the line and
+blocks ended (`module_lex::completed`), as the reference's first pass
+reads them: a MemoryError there stands (`-` * 5,970 + `x '` and `-` *
+5,970 + `x)` raise it, as in the reference); where those tokens go on
+to a module the parser accepts (closed as they are, or with an operand,
+`: pass`, `(): pass` or `= x` after them) the first pass asks for the
+refused token and the tokenizer's SyntaxError is the answer. It asks
+for it short of the atom, in the rule the place calls (`ASKED`: five
+calls for `factor`, nineteen for `inversion`), and takes a prefix
+operator as far short, so the stack counts to there and no further
+(`-` * 5,974 + `'abc` is a SyntaxError, one more `-` a MemoryError);
+under `invalid_del_stmt`'s error rules further short (`second_asked`:
+two calls more at `factor`, three at `inversion`, a range elsewhere);
+`verify_spelling_layout_kills` pins both
+(`a_tokenizer_refusal_after_prefix_operators_is_asked_where_cpython_asks`,
+`a_del_target_is_read_where_the_second_pass_reads_it`). Otherwise the
+first pass may fail before it, its second pass reads the tokens
+again, and where that pass may pass `MAXSTACK` the source is declined
+(`stack bound`): `[a, ` * 201 + `x` + `]` * 201, where the reference
+raises MemoryError inside the 200th bracket. A printable ASCII
+character no operator starts with (`$`, `?`, a backtick) is an OP
+token the reference's parser refuses, and is read so. Stated
+difference: where the reference raises ValueError at a constant's
+identifier before the tokenizer's refusal (`m(atch -Ｎｏｎｅ` then a
+blank line is `bracket never closed`), the tokenizer's refusal stands.
+`pysyntax_expr_kills::a_tokenizer_refusal_waits_for_the_parser` pins
+the first three and `pysyntax_compound_kills::a_tokenizer_refusal_comes_first`
+the last.
 
 No regular expression is involved: the reference is the C parser.
 

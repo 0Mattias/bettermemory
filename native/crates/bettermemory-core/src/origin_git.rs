@@ -279,6 +279,47 @@ impl<'a> OriginRunner<'a> {
         }))
     }
 
+    /// `_git.run_git(args, cwd=cwd, stdin=, timeout=, text=False, env=)`
+    /// over this runner's scope, clock, counts and process: no refused
+    /// entry is checked and nothing is decoded, so the completed process
+    /// carries `Out::Bytes`. `args` and `env` are the caller's whole; a
+    /// pending error is answered first.
+    pub fn run_bytes(
+        &mut self,
+        cwd: &[u8],
+        args: &[PyStr],
+        env: &[(PyStr, PyStr)],
+        timeout: f64,
+        stdin: Option<&[u8]>,
+    ) -> Result<Option<git_run::Completed>, Error> {
+        if let Some(error) = self.pending {
+            return Err(error);
+        }
+        let cwd_text = self.decode(cwd)?;
+        let call = Call {
+            cwd: Some(&cwd_text),
+            timeout,
+            stdin,
+            text: false,
+            env,
+            ..Call::new(args)
+        };
+        let (result, lines) = git_run::run_git(
+            self.context.scope,
+            self.context.clock,
+            self.context.global_unanswered,
+            &mut self.counts.tally,
+            self.process,
+            self.context.env,
+            &call,
+            || self.files.stat_dir(cwd).unwrap_or(false),
+        );
+        for line in lines {
+            self.git_line(line);
+        }
+        result.map_err(Error::Run)
+    }
+
     fn nonzero(&mut self, args: &[PyStr], done: &Completed, cwd: &[u8]) -> Result<(), Error> {
         let cwd_text = self.decode(cwd)?;
         self.git_line(git_run::log_nonzero_exit(

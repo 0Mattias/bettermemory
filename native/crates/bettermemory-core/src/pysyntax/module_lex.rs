@@ -115,6 +115,116 @@ fn err<T>(kind: &'static str) -> Result<T, ModuleError> {
 
 /// The tokens of `text` read as a module, ending with ENDMARKER.
 pub fn module_tokens(text: &[u32]) -> Result<Module, ModuleError> {
+    let source = translated(text)?;
+    let tokens = read(&source)?;
+    Ok(Module { source, tokens })
+}
+
+/// The tokens CPython's tokenizer reads from `text` as its parser asks
+/// for them: a printable ASCII character no operator starts with is an
+/// OP token the parser refuses, and where the tokenizer itself refuses
+/// (before offset `cut` of the translated source, or at `cut`, where a
+/// token's own decoding fails) an ENDMARKER stands in its place, with
+/// that place (None where every token is read). A NUL or a lone surrogate
+/// is refused before any token is read.
+pub fn tokens_before_refusal(text: &[u32], cut: Option<usize>) -> (Module, Option<usize>) {
+    let Ok(source) = translated(text) else {
+        let tokens = vec![token(Kind::EndMarker, 0, 0)];
+        return (
+            Module {
+                source: Vec::new(),
+                tokens,
+            },
+            Some(0),
+        );
+    };
+    let mut tokens = Vec::new();
+    let mut at = read_into(&source, &mut tokens, true)
+        .err()
+        .map(|(_, at)| at);
+    if let Some(cut) = cut.filter(|&cut| at.is_none_or(|at| cut < at)) {
+        tokens.retain(|t| t.end <= cut && t.kind != Kind::EndMarker);
+        at = Some(cut);
+    }
+    if let Some(at) = at {
+        tokens.push(token(Kind::EndMarker, at, at));
+    }
+    (Module { source, tokens }, at)
+}
+
+/// `m`'s tokens before its last (an ENDMARKER standing where the
+/// tokenizer refused), then the name `x` where `operand`, each bracket
+/// and f-string still open closed, the words of `suffix` (each a NAME or
+/// an OP), the
+/// logical line ended and every open block closed: one way those tokens
+/// may go on. Where the parser accepts it, a PEG parser reads every one
+/// of `m`'s tokens and asks for the next.
+pub fn completed(m: &Module, operand: bool, suffix: &[&str]) -> Module {
+    let mut tokens = m.tokens.clone();
+    tokens.pop();
+    let mut source = m.source[..tokens.last().map_or(0, |t| t.end)].to_vec();
+    // Each open bracket's closer, and each open f-string's quote.
+    let (mut open, mut indents): (Vec<(Kind, Vec<u32>)>, usize) = (Vec::new(), 0);
+    for t in &tokens {
+        let text = &m.source[t.start..t.end];
+        match (&t.kind, text) {
+            (Kind::Lex(Tok::Op), &[c @ (0x28 | 0x5B | 0x7B)]) => {
+                let close = if c == 0x28 { 0x29 } else { c + 2 };
+                open.push((Kind::Lex(Tok::Op), vec![close]));
+            }
+            (Kind::FStringStart, _) => {
+                let quote = text.iter().position(|&c| c == 0x27 || c == 0x22);
+                open.push((Kind::FStringEnd, text[quote.unwrap_or(0)..].to_vec()));
+            }
+            (Kind::Lex(Tok::Op), &[0x29 | 0x5D | 0x7D]) | (Kind::FStringEnd, _) => {
+                open.pop();
+            }
+            (Kind::Indent, _) => indents += 1,
+            (Kind::Dedent, _) => indents = indents.saturating_sub(1),
+            _ => {}
+        }
+    }
+    let mut push = |tokens: &mut Vec<ModToken>, kind: Kind, text: &[u32]| {
+        let start = source.len();
+        source.extend_from_slice(text);
+        tokens.push(token(kind, start, source.len()));
+    };
+    let word = |w: &str| -> (Kind, Vec<u32>) {
+        let text: Vec<u32> = w.chars().map(u32::from).collect();
+        if w.chars().all(|c| c.is_ascii_alphabetic()) {
+            (Kind::Lex(Tok::Name), text)
+        } else {
+            (Kind::Lex(Tok::Op), text)
+        }
+    };
+    if operand {
+        let (kind, text) = word("x");
+        push(&mut tokens, kind, &text);
+    }
+    for (kind, text) in open.into_iter().rev() {
+        push(&mut tokens, kind, &text);
+    }
+    for w in suffix {
+        let (kind, text) = word(w);
+        push(&mut tokens, kind, &text);
+    }
+    let last = tokens
+        .iter()
+        .rev()
+        .find(|t| !matches!(t.kind, Kind::Comment | Kind::Nl));
+    if last.is_some_and(|t| !matches!(t.kind, Kind::Newline | Kind::Dedent)) {
+        push(&mut tokens, Kind::Newline, &[NL]);
+    }
+    for _ in 0..indents {
+        push(&mut tokens, Kind::Dedent, &[]);
+    }
+    push(&mut tokens, Kind::EndMarker, &[]);
+    Module { source, tokens }
+}
+
+/// The source checked for NUL and lone surrogates, its line ends
+/// translated and a final newline added.
+fn translated(text: &[u32]) -> Result<Vec<u32>, ModuleError> {
     let mut s = Vec::with_capacity(text.len() + 1);
     let mut it = text.iter().peekable();
     while let Some(&c) = it.next() {
@@ -134,8 +244,7 @@ pub fn module_tokens(text: &[u32]) -> Result<Module, ModuleError> {
     if s.last().is_some_and(|&c| c != NL) {
         s.push(NL);
     }
-    let tokens = read(&s)?;
-    Ok(Module { source: s, tokens })
+    Ok(s)
 }
 
 fn is_name_start(c: u32) -> bool {
@@ -152,12 +261,34 @@ fn token(kind: Kind, start: usize, end: usize) -> ModToken {
 
 /// `tok_get_normal_mode` over the translated source.
 fn read(s: &[u32]) -> Result<Vec<ModToken>, ModuleError> {
+    let mut out = Vec::new();
+    read_into(s, &mut out, false).map_err(|(e, _)| e)?;
+    Ok(out)
+}
+
+/// [`read`] into `out`, which holds the tokens read when it refuses, with
+/// where the reader stood.
+fn read_into(
+    s: &[u32],
+    out: &mut Vec<ModToken>,
+    lenient: bool,
+) -> Result<(), (ModuleError, usize)> {
     let mut lx = Lexer {
         s,
         i: 0,
         out: Vec::new(),
     };
-    let mut out: Vec<ModToken> = Vec::new();
+    read_tokens(&mut lx, out, lenient).map_err(|e| (e, lx.i.min(s.len())))
+}
+
+/// `lenient`: a printable ASCII character no operator starts with is an
+/// OP token, as [`op_or_one_char`] reads it.
+fn read_tokens(
+    lx: &mut Lexer<'_>,
+    out: &mut Vec<ModToken>,
+    lenient: bool,
+) -> Result<(), ModuleError> {
+    let s = lx.s;
     let mut stack: Vec<u32> = Vec::new();
     // The open f-strings, innermost last.
     let mut modes: Vec<Mode> = Vec::new();
@@ -168,7 +299,7 @@ fn read(s: &[u32]) -> Result<Vec<ModToken>, ModuleError> {
     let mut blank = false;
     loop {
         if let Some(m) = modes.last_mut().filter(|m| m.literal) {
-            match fstring_lex::literal(&mut lx, m, &mut named_escape)? {
+            match fstring_lex::literal(lx, m, &mut named_escape)? {
                 Step::Token(t) => out.push(t),
                 Step::End(t) => {
                     out.push(t);
@@ -241,7 +372,7 @@ fn read(s: &[u32]) -> Result<Vec<ModToken>, ModuleError> {
                 return Err(ModuleError::NeedsNameTable);
             }
             out.push(token(Kind::EndMarker, lx.i, lx.i));
-            return Ok(out);
+            return Ok(());
         };
         let start = lx.i;
         match c {
@@ -265,10 +396,9 @@ fn read(s: &[u32]) -> Result<Vec<ModToken>, ModuleError> {
             BS => lx.continuation()?,
             _ => {
                 if c == 0x27 || c == 0x22 {
-                    string(&mut lx, start, false, false, &mut named_escape)?;
+                    string(lx, start, false, false, &mut named_escape)?;
                 } else if is_name_start(c) {
-                    if let Some(t) = name_or_prefix(&mut lx, start, &mut modes, &mut named_escape)?
-                    {
+                    if let Some(t) = name_or_prefix(lx, start, &mut modes, &mut named_escape)? {
                         out.push(t);
                         continue;
                     }
@@ -283,16 +413,44 @@ fn read(s: &[u32]) -> Result<Vec<ModToken>, ModuleError> {
                         continue;
                     }
                     m.before_close(c)?;
-                    lx.op(c, start, &mut stack)?;
+                    if op_or_one_char(lx, c, start, &mut stack, lenient, out)? {
+                        continue;
+                    }
                     if lx.i == start + 1 {
                         m.after_op(c)?;
                     }
-                } else {
-                    lx.op(c, start, &mut stack)?;
+                } else if op_or_one_char(lx, c, start, &mut stack, lenient, out)? {
+                    continue;
                 }
                 let t = lx.out.pop().expect("the reader pushed a token");
                 out.push(token(Kind::Lex(t.tok), t.start, t.end));
             }
+        }
+    }
+}
+
+/// An operator read onto the reader's output (false), or, under
+/// `lenient`, a printable ASCII character no operator starts with (`$`,
+/// `?`, a backtick, a lone `!`) pushed to `out` as one OP token (true):
+/// CPython's tokenizer reads it so (`PyToken_OneChar`), and its parser,
+/// not its tokenizer, refuses it.
+fn op_or_one_char(
+    lx: &mut Lexer<'_>,
+    c: u32,
+    start: usize,
+    stack: &mut Vec<u32>,
+    lenient: bool,
+    out: &mut Vec<ModToken>,
+) -> Result<bool, ModuleError> {
+    match lx.op(c, start, stack) {
+        Err(LexError::Syntax("invalid character")) if lenient && (0x21..0x7F).contains(&c) => {
+            lx.i = start + 1;
+            out.push(token(Kind::Lex(Tok::Op), start, lx.i));
+            Ok(true)
+        }
+        other => {
+            other?;
+            Ok(false)
         }
     }
 }

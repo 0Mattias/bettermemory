@@ -9,7 +9,9 @@
 //! operator awaiting its operand or a bracket awaiting its next element.
 
 use super::lex::{decode_str, Tok};
-use super::module_lex::{module_tokens, Kind, ModToken, Module, ModuleError};
+use super::module_lex::{
+    completed, module_tokens, tokens_before_refusal, Kind, ModToken, Module, ModuleError,
+};
 use std::collections::HashMap;
 
 mod compound;
@@ -17,7 +19,7 @@ mod definition;
 mod matching;
 mod stmt;
 mod typeparams;
-pub use compound::parse_module_blocks;
+pub use compound::{parse_module_blocks, parse_module_blocks_refused_at};
 pub use stmt::parse_module;
 
 /// `MAXSTACK`: the parser's rule calls nested at once.
@@ -85,6 +87,34 @@ const SECOND_PASS: i32 = 20;
 /// of the `star_expressions` `invalid_legacy_expression` reads after it
 /// (`x + x, ` * 994 + `x $` raises MemoryError, 993 SyntaxError).
 const LEGACY: i32 = 6;
+/// Where CPython's tokenizer refuses a token at a slot, the calls the
+/// rule its parser calls there makes before asking for that token, less
+/// than its leaf's (the atom's), by the slot's level: `expression`,
+/// `disjunction`, `conjunction` and `inversion` (memoized, so they ask at
+/// their entry), `comparison` (whose `bitwise_or` asks), the left-recursive
+/// `bitwise_or` to `term`, `factor`, `power` (whose `await_primary` asks),
+/// `await_primary` and `primary`. `-` * 5974 + `'abc` is a SyntaxError and
+/// one more `-` a MemoryError, where `-` * 5969 + `x` parses (five calls,
+/// `factor`'s); `not ` * 5988 + `'abc` against `not ` * 5969 + `x`
+/// (nineteen, `inversion`'s).
+const ASKED: [i32; 16] = [22, 22, 21, 20, 19, 17, 17, 15, 13, 11, 9, 7, 5, 3, 3, 2];
+/// What the second pass's error rules add to [`ASKED`], the fewest and
+/// the most, by the slot's level: two calls below `factor` (`del ` + `-` *
+/// 5970 + `'abc` is a SyntaxError and one more `-` a MemoryError, where
+/// `del ` + `-` * 5963 + `x` is a SyntaxError and one more a MemoryError:
+/// seven calls) and one more below `inversion` (`del ` + `not ` * 5985 +
+/// `'abc` against `del ` + `not ` * 5963 + `x`: twenty-two). Where no
+/// source has shown it, a range: at least three above `inversion`, two or
+/// three between it and `factor`, at most two below `factor`.
+fn second_asked(level: u8) -> (i32, i32) {
+    match level {
+        FACTOR => (2, 2),
+        INV => (3, 3),
+        l if l < INV => (3, 9),
+        l if l < FACTOR => (2, 3),
+        _ => (0, 2),
+    }
+}
 /// The calls `invalid_arithmetic` or `invalid_factor` nests per `not`
 /// after an arithmetic operator (`x` + ` + not x` * 543 raises
 /// MemoryError, 542 SyntaxError).
@@ -378,6 +408,14 @@ pub struct Parser<'m> {
     /// The refusal is a forced token's (`else` without its `:`), which
     /// the first pass raises with no second pass.
     forced: bool,
+    /// Where the tokens [`completed`] added start ([`refused_before`]):
+    /// CPython asks for the refused token in their place, and reads none
+    /// past it.
+    asked: usize,
+    /// What is being read is read by the second pass's error rules alone
+    /// (`invalid_del_stmt`'s `star_expressions`): its leaves lie as that
+    /// pass places them.
+    second_reading: bool,
     /// The last node a parenthesis returned as its value: a walrus there
     /// is no longer bare.
     grouped: u32,
@@ -401,11 +439,12 @@ pub fn parse_expression_module(text: &[u32]) -> Res<Tree> {
 /// A module's tokens read by `read` into a tree, or why not: `margin` is
 /// what the second pass of `read`'s grammar may go past the expression
 /// statement's.
-fn parse_with(text: &[u32], read: impl FnOnce(&mut Parser) -> Res<u32>, margin: i32) -> Res<Tree> {
-    let m = module_tokens(text).map_err(|e| match e {
-        ModuleError::Syntax(k) => ExprError::Refused(k),
-        ModuleError::NeedsNameTable => ExprError::Declined("name table"),
-    })?;
+fn parse_with(text: &[u32], read: impl Fn(&mut Parser) -> Res<u32>, margin: i32) -> Res<Tree> {
+    let m = match module_tokens(text) {
+        Ok(m) => m,
+        Err(ModuleError::Syntax(k)) => return Err(refused_before(text, None, k, read, margin)),
+        Err(ModuleError::NeedsNameTable) => return Err(ExprError::Declined("name table")),
+    };
     let mut p = Parser::new(&m);
     let deepest = match read(&mut p) {
         Ok(d) => d,
@@ -426,6 +465,64 @@ fn parse_with(text: &[u32], read: impl FnOnce(&mut Parser) -> Res<u32>, margin: 
     }
     recursion_answer(1 + deepest, C_RECURSION_LIMIT)?;
     Ok(p.tree)
+}
+
+/// The ways [`refused_before`] tries the tokens before a refusal may go
+/// on ([`completed`]): an operand or not, then after the brackets nothing,
+/// a compound statement's `: pass`, a definition's `(): pass`, or an
+/// assignment's `= x`.
+const GOING_ON: [(bool, &[&str]); 8] = [
+    (false, &[]),
+    (false, &[":", "pass"]),
+    (false, &["(", ")", ":", "pass"]),
+    (false, &["=", "x"]),
+    (true, &[]),
+    (true, &[":", "pass"]),
+    (true, &["(", ")", ":", "pass"]),
+    (true, &["=", "x"]),
+];
+
+/// What `ast.parse` raises where its tokenizer refuses the source (kind
+/// `k`), or where a token's own decoding fails at offset `cut` of the
+/// translated source. CPython's tokenizer reads a token only when the
+/// parser asks for it, and once its SyntaxError is set no second pass
+/// runs (`_PyPegen_run_parser`). The parser's first pass reads the tokens
+/// before the refusal, here read with each bracket and f-string closed
+/// and the line and blocks ended ([`completed`]), and a MemoryError there
+/// stands.
+/// Where one of the ways they may go on ([`GOING_ON`]) makes a module the
+/// parser accepts, the first pass reads them all and asks for the
+/// refused token: the refusal is the answer. Otherwise it may fail
+/// before, and its second pass reads them again with its error rules:
+/// where that pass may pass `MAXSTACK` the source is declined (`stack
+/// bound`), as for a refusal of the parser's own.
+fn refused_before(
+    text: &[u32],
+    cut: Option<usize>,
+    k: &'static str,
+    read: impl Fn(&mut Parser) -> Res<u32>,
+    margin: i32,
+) -> ExprError {
+    let (m, refused) = tokens_before_refusal(text, cut);
+    let whole = completed(&m, false, &[]);
+    let mut p = Parser::asking(&whole, m.tokens.len() - 1);
+    if read(&mut p) == Err(ExprError::Refused("stack")) {
+        return ExprError::Refused("stack");
+    }
+    if !p.unsure && !p.second_pass_bound(margin) {
+        return ExprError::Refused(k);
+    }
+    let asked = refused.is_some()
+        && GOING_ON.iter().any(|&(operand, suffix)| {
+            let whole = completed(&m, operand, suffix);
+            let mut q = Parser::asking(&whole, m.tokens.len() - 1);
+            read(&mut q).is_ok() && !q.unsure
+        });
+    if asked {
+        ExprError::Refused(k)
+    } else {
+        ExprError::Declined("stack bound")
+    }
 }
 
 /// Whether `ast2obj` builds a tree `depth` deep (the Module counted)
@@ -460,9 +557,19 @@ impl<'m> Parser<'m> {
             place: 0,
             placed: 0,
             forced: false,
+            asked: usize::MAX,
+            second_reading: false,
             grouped: u32::MAX,
             opened: HashMap::new(),
         }
+    }
+
+    /// [`Parser::new`] over `m`, whose tokens from index `first` on stand
+    /// where the tokenizer refused ([`completed`]).
+    fn asking(m: &'m Module, first: usize) -> Self {
+        let mut p = Parser::new(m);
+        p.asked = p.toks.partition_point(|&i| (i as usize) < first);
+        p
     }
 
     /// On a line opening with the soft keyword `match`, `match_stmt`'s
@@ -545,7 +652,12 @@ impl<'m> Parser<'m> {
     /// (`placed`, the deepest read); a forced token's refusal has no
     /// second pass.
     fn second_pass_may_overflow(&self, margin: i32) -> bool {
-        !self.forced && BASE + self.reach() + SECOND_PASS + margin + self.placed > MAXSTACK
+        !self.forced && self.second_pass_bound(margin)
+    }
+
+    /// Whether a second pass over every token read may pass `MAXSTACK`.
+    fn second_pass_bound(&self, margin: i32) -> bool {
+        BASE + self.reach() + SECOND_PASS + margin + self.placed > MAXSTACK
     }
 
     /// What may follow `NAME` in `invalid_legacy_expression`: a token
@@ -920,6 +1032,64 @@ impl<'m> Parser<'m> {
         Ok(())
     }
 
+    /// How many calls short of the atom the parser's descent at a slot of
+    /// level `slot` stops on the token there: a prefix operator is taken by
+    /// the rule [`ASKED`] names for its operand's level (`factor` for `-`,
+    /// `+` and `~`, `inversion` for `not`, `await_primary` for `await`), and
+    /// under the second pass's error rules ([`Parser::second_reading`]) a
+    /// token no operand opens with is given up one call short of it.
+    fn short_of_atom(&self, slot: u8) -> (i32, i32) {
+        let level = match self.kw(0) {
+            Some("not") if slot <= INV => INV,
+            Some("await") if slot <= AWAIT => AWAIT,
+            _ if slot <= FACTOR && ["-", "+", "~"].iter().any(|s| self.is(0, s)) => FACTOR,
+            _ if self.second_reading && !self.opens_at(slot) => return (1, 1),
+            _ => return (0, 0),
+        };
+        self.asked_at(level)
+    }
+
+    /// Whether the token at a slot of level `slot` opens an operand there
+    /// (`lambda` only where an expression may stand, `not` where an
+    /// inversion may, `await` where an awaited primary may).
+    fn opens_at(&self, slot: u8) -> bool {
+        match self.kw(0) {
+            Some("lambda") => slot <= EXPR,
+            Some("not") => slot <= INV,
+            Some("await") => slot <= AWAIT,
+            _ => self.is(0, "(") || self.opens_operand(self.t(0)),
+        }
+    }
+
+    /// [`ASKED`] at a slot of level `level`, the fewest and the most, under
+    /// the second pass's error rules [`second_asked`] further.
+    fn asked_at(&self, level: u8) -> (i32, i32) {
+        let asked = ASKED[usize::from(level)];
+        let (fewest, most) = if self.second_reading {
+            second_asked(level)
+        } else {
+            (0, 0)
+        };
+        (asked + fewest, asked + most)
+    }
+
+    /// The fewest and the most calls short of the top slot's leaf at which
+    /// CPython asks for the token there: [`ASKED`] by the slot's level at
+    /// an operator's, a conditional's or a lambda's operand (under the
+    /// second pass's error rules further short by [`second_asked`]), and
+    /// none where adjacent strings read the token after them or at a slot
+    /// of a bracket, where the least depth this port counts lies no deeper
+    /// than where the token is asked (`(((((`, `f'{x=` and `f'{x!r:` after
+    /// a run of `-` show it).
+    fn asked_shift(&self) -> (i32, i32) {
+        match &self.frames.last().expect("a frame").fr {
+            Fr::Op { .. } | Fr::Chain { .. } | Fr::Cond { .. } | Fr::Lam(_) => {
+                self.asked_at(self.spec().0)
+            }
+            _ => (0, 0),
+        }
+    }
+
     /// The level of the slot the top frame fills, whether `:=` may open
     /// it, and the level `*` takes there.
     fn spec(&self) -> (u8, bool, Option<u8>) {
@@ -982,7 +1152,17 @@ impl<'m> Parser<'m> {
             self.leaf_within(if named { -NAMED_IDENT } else { 0 }, 0)?;
             return Err(ExprError::Refused("value"));
         }
-        self.leaf(0)?;
+        // At the refused token's place ([`Parser::asked`]) the rule asks
+        // for it short of the leaf, and past that place CPython reads
+        // nothing.
+        if self.pos <= self.asked {
+            let (fewest, most) = if self.pos == self.asked {
+                self.asked_shift()
+            } else {
+                self.short_of_atom(slot)
+            };
+            self.leaf_within(-most, -fewest)?;
+        }
         let start = self.t(0).start as u32;
         let top = self.frames.len() - 1;
         let op = |kind, lvl, want| Fr::Op {
@@ -1111,7 +1291,7 @@ impl<'m> Parser<'m> {
             },
             Kind::Lex(Tok::Int(_) | Tok::Float(_) | Tok::Imag(_)) => {
                 self.bump();
-                self.leaf(1)?;
+                self.leaf(if self.second_reading { 0 } else { 1 })?;
                 self.mk("Constant", start, &[])
             }
             Kind::Lex(Tok::Str(_) | Tok::Bytes(_)) | Kind::FStringStart => {
@@ -1127,7 +1307,7 @@ impl<'m> Parser<'m> {
             }
             _ if self.is(0, "...") => {
                 self.bump();
-                self.leaf(1)?;
+                self.leaf(if self.second_reading { 0 } else { 1 })?;
                 self.mk("Constant", start, &[])
             }
             _ => {
@@ -1755,7 +1935,17 @@ impl<'m> Parser<'m> {
                     _ => {
                         // The strings' rules are entered before their
                         // action checks the concatenation.
-                        self.leaf(if s.f { 7 } else { 4 })?;
+                        // Under the second pass's error rules a string
+                        // lies two calls less deep, and an f-string with
+                        // no field one (`del ` + `-` * 5961 + `'s'` and
+                        // `del ` + `-` * 5957 + `f'x'` are SyntaxErrors).
+                        let field = s.parts.iter().any(|p| matches!(p, Part::Node(_)));
+                        self.leaf(match (s.f, self.second_reading) {
+                            (true, true) if !field => 6,
+                            (true, _) => 7,
+                            (false, false) => 4,
+                            (false, true) => 2,
+                        })?;
                         if s.bytes && (s.text || s.f) {
                             return syntax();
                         }

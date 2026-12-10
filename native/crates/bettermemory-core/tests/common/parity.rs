@@ -202,6 +202,12 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // The host's git lists and checks a full clone's blobs
         // (`gen_origin_patch`).
         "origin_patch_posix.jsonl" => &[Platform],
+        // The host's git reads a tree holding both forms of a name and the
+        // literal claim files' blobs (`gen_verify_spelling_layout`).
+        "verify_spelling_layout_posix.jsonl" => &[Platform],
+        // `git_bool` over every code point and the sources whose parse the
+        // release decides (`gen_verify_spelling_layout`).
+        "verify_spelling_layout_python.jsonl" => &[Python],
         // `find_control_tokens` past ASCII (`gen_handlers_verify`).
         "handlers_verify_args_unicode.jsonl" => &[Unicode],
         // `Path.resolve` meets a link loop: 3.11 and 3.12 raise RuntimeError.
