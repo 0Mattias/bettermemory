@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+from mcp.types import CallToolResult, TextContent
+
 from bettermemory._search_wire import render_search_text
 
 _REC = "This memory has never been spot-checked since it was written."
@@ -105,6 +107,7 @@ async def test_wire_text_is_slim_and_structured_is_unchanged(config, store, sess
                 "acknowledge_unverifiable": True,
             },
         )
+        assert isinstance(res, CallToolResult)
         payload = res.structured_content or {}
         payload = payload.get("result", payload)
         if isinstance(payload, dict) and payload.get("pending_id"):
@@ -114,9 +117,13 @@ async def test_wire_text_is_slim_and_structured_is_unchanged(config, store, sess
     res = await server.call_tool(
         "memory_search", {"query": "deploy", "auto_scope": False}
     )
+    assert isinstance(res, CallToolResult)
+    assert res.structured_content is not None
     hits = res.structured_content["result"]
     assert hits and all("score" in h for h in hits)
     assert len(res.content) == 1
-    body = json.loads(res.content[0].text)
+    block = res.content[0]
+    assert isinstance(block, TextContent)
+    body = json.loads(block.text)
     assert [h["id"] for h in body["hits"]] == [h["id"] for h in hits]
     assert all("score" not in h for h in body["hits"])
