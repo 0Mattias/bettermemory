@@ -29,6 +29,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `health_summary` | `health_summary.py` whole: `section_names`, `health_summary` (with `_empty`, `_attention`), `health_section`, `SUMMARY_IDS`, `HEADLINE_KEYS` | `health_summary.jsonl` |
 | `health_model` | units health_model-1 and health_model-2 of `health_model.py`: `_ENDORSEMENT_GRACE_DAYS`, `_freshest_touch_ts`, `_has_unresolved_contradiction`, `_is_dead_weight`, `is_hook_telemetry_event`, `applied_tier`, `endorsement_tier`, `TelemetryCoverage`, `_HOOKLESS_REASON`, `MemoryStats`, `MarkerStats`, `ScopeHealth`, `ActorSlice` (each `to_dict`), `explicit_ratio`, `_iso`; `round(x, 3)` through `search::num::round_digits`; unit 2 (`health_model::debt`): `ActorSlices`, `VerificationDebt`, `CommitDriftRow`, `CommitDriftDebt`, `CrossRepoDriftGroup`, `CrossRepoDrift`, `ColdEndorsementMemories`, `SilentMissStats`, `RecentSilentMiss` (each `to_dict`), `clamp_ratio_threshold`, `weakly_endorsed`, `_is_weakly_endorsed`, `unread_fields`, `_unread_dict` and the six caps; unit 3 (`health_model::report`): `Recommendation`, `ProvenanceRow`, `ProvenanceDebt`, `HealthReport` (each `to_dict`), `EpisodeVolume.to_dict` (`episode_volume_dict`), `RECOMMENDATION_KINDS` and the three caps | `health_model.jsonl`, `health_model_debt.jsonl`, `health_model_report.jsonl` |
 | `health_stats` | unit health_stats-1a of `health_stats.py`: `_AccumulatorRollups`, `_parse_silent_miss_event`, `_StatsAccumulator` (`handle_event`, every `_handle_*` handler, `_note_hook_telemetry`, `_note_actor`, `_append_resolution`, `rollups`, `_HANDLERS`) | `health_stats_acc.jsonl`, `health_stats_acc_python.jsonl` |
+| `health_stats::rollups` | units health_stats-1b and health_stats-3 of `health_stats.py`: `_build_actor_slices` (`build_actor_slices` over `ActorCensus`), `_count_post_cutoff`, `_silent_miss_stats`, `_build_recent_silent_misses` (`recent_silent_misses`), `provenance_debt` over the store's reads as a trait (`ProvenanceStore`) | `health_stats_rollups.jsonl` |
 | `health_recommend` | `health_recommend.py` whole (unit health_recommend-1): `_recommend_from_buckets`, `_recommend_from_drift_and_scopes`, `_UNREAD_REMEDIES`, `_recommend_unread`, `_compute_recommendations` over `health_model`'s `HealthReport`; a total past `i64` declined (`NotPorted`) | `health_recommend.jsonl` |
 | `health_render` | `health_render.py` whole (unit health_render-1): `_scopes`, `_header_lines`, `_bucket_lines`, `_marker_and_scope_lines`, `_actor_lines`, `_verification_debt_lines`, `_silent_miss_lines`, `_drift_lines`, `render_text`, `render_json` over `health_model`'s `HealthReport` | `health_render.jsonl` |
 | `eval_model` | unit eval_model-1 of `eval_model.py`: `DEFAULT_SINCE_SPEC`, `DEFAULT_ENDORSEMENT_MIN_RETRIEVALS`, `DEFAULT_SILENT_MISS_LIMIT`, `_WILSON_Z`, `_SINCE_PATTERN` (on the engine), `_SINCE_UNIT_TO_SECONDS`, `_EARLIEST_START`, `EARLIER_RULES`, `RateCI` (`from_counts`, `to_dict`), `_wilson_interval`, `ColdEndorsementMemoriesRow` (`endorsement_ratio`, `to_dict`), `SilentMissCandidate`, `parse_since`, `parse_timestamp_utc`, `parse_window_bound` (`now` an argument), `resolve_window`, `_show_in_window`, `_canonical_top_hit_id`, `_silent_miss_from_event`; unit 2 (`eval_model::rules`): `ThresholdRule`, the rules v1 to v4 and w1, w2, `THRESHOLD_RULES`, `WIDENING_RULES`, `ThresholdSweepRow`, `_ReplayableAudits`, `_collect_replayable_audits`, `_probe_query_display`, `WideningFlaggedTurn`, `WideningMemoryRollup`, `WideningRuleDetail` (each `to_dict`); `_package_version` is the caller's argument; unit 1b (`eval_model::split`): `_with_rule_split` (`with_rule_split`), `surface_rule_split` with its `group_of` and `membership_delta` (`MembershipDelta`); unit 3 (`eval_model::tools`): `_TOOL_EVENT_KIND_TO_TOOL` (with `tool_of_kind`), `TOOLS_WITHOUT_TELEMETRY`, `_KNOWN_SIDE_EFFECT_KINDS`, `_IN_SESSION_SIDE_EFFECT_KINDS` (each with its membership test), `ToolUsageRow` (`to_dict`) | `eval_model.jsonl`, `eval_model_python.jsonl`, `eval_model_rules.jsonl`, `eval_model_split.jsonl`, `eval_model_tools.jsonl` |
@@ -6956,20 +6957,21 @@ claim-anchored commit-drift rows, the scope-typo and rare-scope check,
 asks the machine: the events, the per-memory stats and the tombstoned ids
 are arguments, and no store, clock or file is read. The module is
 `src/health_stats/` (`mod.rs` holds the map below in its doc comment).
-It is cut into units, leaves first; unit health_stats-1a is built
-(`src/health_stats/accumulator.rs`).
+It is cut into units, leaves first; units health_stats-1a
+(`src/health_stats/accumulator.rs`), 1b and 3
+(`src/health_stats/rollups.rs`) are built.
 
 | function | reference lines | needs | unit, status |
 | --- | --- | --- | --- |
 | `_AccumulatorRollups` (`AccumulatorRollups`) | 66-124 | nothing | 1a, built |
 | `_parse_silent_miss_event` (`parse_silent_miss_event`, with `SilentMissEvent`) | 127-175 | `control_tokens.named_tokens`, `time_utils` | 1a, built |
 | `_StatsAccumulator` (`StatsAccumulator`): `__init__` (`new`), `handle_event`, `_handle_search`, `_handle_show`, `_handle_use`, `_handle_update`, `_handle_verify`, `_handle_write`, `_handle_turn_audited`, `_handle_search_miss`, `_handle_miss_ack`, `_handle_silent_miss_cutoff`, `_note_hook_telemetry`, `_note_actor`, `_append_resolution`, `rollups`, `_HANDLERS` | 178-681 | `health_model` (`MemoryStats`, `endorsement_tier`, `is_hook_telemetry_event`), `eval.is_admin_recorded_event`, `events` (`_event_id_list`, `is_audit_row`), `durability.canonical_marker` | 1a, built |
-| `_build_actor_slices`, `_count_post_cutoff`, `_silent_miss_stats`, `_build_recent_silent_misses` | 684-742, 919-1069 | `health_model` | 1b, not built |
+| `_build_actor_slices` (`build_actor_slices`, with `ActorCensus`), `_count_post_cutoff` (`count_post_cutoff`), `_silent_miss_stats` (`silent_miss_stats`), `_build_recent_silent_misses` (`recent_silent_misses`) | 684-740, 919-1069 | `health_model` (`ActorSlice`, `ActorSlices`, `SilentMissStats`, `RecentSilentMiss`, `_iso`) | 1b, built |
 | `_drift_rows_for_candidates`, `_candidate_drift` | 743-918 | claims, verify, origin's walk, `git_read_budget` | 1c, not built |
 | `_SIBLING_SUFFIX_RE`, `_TWO_EDIT_MIN_TAIL`, `_SUBSTITUTION_MIN_TAIL`, `_scope_typo_neighbor`, `_DELETION_INDEX_MAX_LEN`, `_deletion_variants`, `_one_deletions`, `_TailEntry`, `_tail_entry`, `_Buckets`, `_Pool`, `_offer`, `_tail_candidates` | 1076-1401 | `pyre` (`_SIBLING_SUFFIX_RE`) | 2a, not built |
 | `_SegmentWalk`, `_name_part_matches`, `_rare_scopes`, `_settle`, `_edit_distance_within` | 1402-1700 | nothing | 2b, not built |
 | `find_prior_session_boundary` | 1703-1748 | the store's event reads | built in `handlers::search_request::prior` (unit searchfront) |
-| `provenance_debt` | 1750-1776 | the store's trust read | 3, not built |
+| `provenance_debt` (`provenance_debt`, with `ProvenanceStore`) | 1750-1776 | the store's trust read (`has_key`, `provenance_counts`, `unaccounted_ids`), `models.first_summary_line`, `health_model` (`ProvenanceDebt`, `ProvenanceRow`) | 3, built |
 
 Unit 1b is 684-1069 less 743-918, which reads claims, verify and
 origin's walk and forms unit 1c. The scope-typo and rare-scope family is
@@ -7106,6 +7108,109 @@ one second kept, a wrap at `i64::MAX`);
 use of 100,000 duplicate ids linear against a tenth of each through
 `tests/timing`, keeps 100,000 distinct markers, actors and sessions in
 order, and walks values nested 100,000 deep wherever a field is read.
+
+### Units health_stats-1b and health_stats-3: the rollups
+
+`src/health_stats/rollups.rs` folds the walk's record and the store's
+census into the report's actor slices, silent-miss counts, recent misses
+and provenance bucket. Every value ends in
+`memory_admin(action="health")`'s response through `compute_health`, and
+in the health CLI and doctor; none is stored, signed or written. All are
+T2, reproduced exactly: `ActorSlices`, `SilentMissStats`, each
+`RecentSilentMiss` and `ProvenanceDebt`, each through its `to_dict`
+(unit health_model-2 and 3).
+
+What it reproduces, and why:
+
+- `build_actor_slices` takes the seven keyword arguments as one
+  `ActorCensus` of borrowed `InsertionMap`s (`OrderedCounts` for the
+  `Counter`s, a map of counters for the `defaultdict(Counter)` models and
+  principals). The key set is the union of every counter's keys,
+  presence alone: a client present in `models` with an empty counter (a
+  defaultdict read) is sliced. Each count is `Counter.get(key, 0)`, the
+  stored value whatever its sign; the models and principals are copied in
+  their insertion order, and only when the key is present. None is the
+  undeclared bucket, always answered; an empty client is declared. The
+  declared slices sort by memories descending, then by client by code
+  point (`s.client or ""` is the client, never None there); the port
+  compares the counts reversed rather than negating them, so a count of
+  `i64::MIN` sorts last instead of overflowing. No two clients are equal,
+  so the order is total.
+- Datetimes are ordered as Python orders them, through the walk's
+  `before`: by instant when both are aware, by the wall clock when both
+  are naive, TypeError between the two (`HealthStatsError::TypeError`).
+  `count_post_cutoff` keeps a stamp at or after the cutoff, so a stamp at
+  the cutoff's instant spelled with another offset counts; a missing stamp
+  is dropped only when there is a cutoff. `silent_miss_stats` splits the
+  audits on the verdict `"no_signal"` (a `str` of those code points; a
+  missing verdict is miss-capable) and counts each bucket past the cutoff;
+  the misses pass the cutoff, then the tombstone (a present top hit), then
+  the ack (a present event id) in that order, so a naive stamp against an
+  aware cutoff raises even on a tombstoned miss; `acknowledged_event_ids`
+  None is the reference's empty default. The unique memories are the
+  distinct present top hits.
+- `recent_silent_misses` applies the same three filters, keys each
+  survivor by its datetime or, unstamped, by the aware floor
+  (`datetime.min` at UTC), and sorts newest first with equal keys in the
+  order given (Python's `reverse=True` is stable): two stamps in one second,
+  whole and fractional, sort by datetime, not by their text, and a stamp
+  whose instant is before the floor (year 1 at a positive offset) sorts
+  after the unstamped. A sort of two or more keys mixing naive and aware
+  is TypeError: a comparison sort compares every adjacent pair of its
+  answer, and such a mix has one at its boundary, so the port answers
+  TypeError where the reference's sort raises, whatever the cap. `cap` is
+  an `i64` sliced as Python slices (`[:cap]`, a negative cap counting
+  from the end); `compute_health` passes the default,
+  `RECENT_SILENT_MISSES_CAP`. Each row's `ts` is `isoformat_utc` of its
+  own stamp, its offset kept.
+- `provenance_debt` reads the store through `ProvenanceStore`: `has_key`
+  first (no key answers None and reads nothing more), then
+  `provenance_counts` and `unaccounted_ids`, each error passed up as it
+  is. The counts are kept in the order read; the total is every id,
+  repeats and ids no memory holds included; the rows follow the ids,
+  skipping an id no memory holds, up to `PROVENANCE_ROW_CAP` rows; of two
+  memories with one id the last is read, as the reference's dict keeps
+  it. Each row's summary is `first_summary_line(body, 80)`. The trait is
+  not yet implemented for the store: `store::provenance`'s reads answer
+  `String`s and `Reopened::has_key` sits apart; the caller that binds
+  `compute_health` adapts the two (`store/provenance.rs` is unchanged).
+- A bound of the port: each count is an `i64` raised by `checked_add`,
+  past `i64::MAX` declined (`CountOverflow`); no list reaches it.
+
+Golden file `health_stats_rollups.jsonl` (`gen_health_stats_rollups.py`,
+not gated, 28 KB): 47 hand-built cases, each answered by the real
+reference function as `compute_health` calls it (`provenance_debt` over a
+stand-in store with the three reads and `Memory.model_construct` records),
+every dict of an answer written as its ordered pairs: 8 actor censuses
+(the union of keys, the sort and its ties, the empty and the undeclared
+client, zero and negative counts, insertion-ordered models, an empty
+model counter), 6 cutoff counts, 9 silent-miss folds, 16 recent lists
+(caps default, zero, negative and past the length, unstamped rows, one
+second whole and fractional, equal instants at other offsets, the floor,
+the filters, and the TypeError mixes) and 8 provenance buckets (no key,
+the counts' order, unknown and repeated ids, the cap, the last of two
+memories, summaries, offsets); then a sweep of 2,000 drawn inputs from
+seed 20261210, each answered by all four rollups of 1b, by the SHA-256 of
+their answers. Its texts are ASCII but for one client in the BMP, and its
+stamps are forms every supported release reads alike.
+
+Rust tests: `golden_health_stats_rollups.rs` checks every row and the
+sweep, drawing the inputs by the generator's rule;
+`health_stats_rollups_kills.rs` holds the cases a plausible wrong port
+fails (keys from the memory counter alone, an empty model counter
+dropped, the undeclared bucket sorted in, the sort ascending or negated
+past `i64::MIN`, models re-sorted, a strict or field-wise cutoff, the
+verdict split on a missing verdict, the filters read on a missing id, the
+cutoff asked after the tombstone, the recent list sorted by text or with
+the unstamped first, equal instants reordered, a negative cap read as
+zero, a mixed sort let through, a provenance bucket without a key, a
+capped total, the first of two memories, the cap counted over ids, the
+reads out of order or an error swallowed);
+`health_stats_rollups_robustness.rs` claims 1,000,000 misses and audits
+folded and sorted, 100,000 actors sliced and 100,000 ids joined over
+100,000 memories within `TENFOLD` of a tenth through `tests/timing`, and
+counts and caps at both ends of `i64` and a body of 1,000,000 code points
+without panic.
 
 ### Stated differences
 
