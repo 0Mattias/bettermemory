@@ -71,6 +71,7 @@ from . import (
     gen_credentials_gate,
     gen_credentials_spans,
     gen_builder_schema,
+    gen_jiter,
     gen_mcp_call,
     gen_mcp_surface,
     gen_identity_caller,
@@ -645,6 +646,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "credentials_spans": gen_credentials_spans.generate,
     "credentials_spans_unicode": gen_credentials_spans.generate_unicode,
     "builder_schema": gen_builder_schema.generate,
+    "jiter": gen_jiter.generate,
     "mcp_call": gen_mcp_call.generate,
     # Writes mcp_surface_served.jsonl; the key "mcp_surface" is taken above.
     "mcp_surface_served": gen_mcp_surface.generate,
@@ -1590,6 +1592,8 @@ PYDANTIC_GATED = frozenset(
         "history_record",
         "store_bulk",
         "store_bulk_prune",
+        # `from_json` as the MCP SDK reads a body with it (`gen_jiter`).
+        "jiter",
     }
 )
 

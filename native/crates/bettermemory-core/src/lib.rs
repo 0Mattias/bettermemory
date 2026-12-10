@@ -723,6 +723,10 @@
 //!   (`_strip_titles`, `_fold_nullable`) and the served surface
 //!   (`builder::surface`: the instructions, the nine tools and their
 //!   schemas, the `initialize` result and its version negotiation);
+//! - [`jiter`]: pydantic-core 2.50.1's `from_json` (jiter 0.16.0's
+//!   `PythonParse` with its defaults), which the MCP SDK reads a
+//!   streamable HTTP request body with: its values, its messages and
+//!   their positions, its 200 levels and its 4,300-byte integers;
 //! - [`mcp_call`]: the MCP server's request kernel for the handshake era
 //!   (method routing, the initialize gate and its commit, the JSON-RPC
 //!   errors) and the tool call (lookup, the arguments, the forwarders, the
@@ -858,6 +862,7 @@ pub mod identity;
 pub mod in_force;
 pub mod index_check;
 pub mod install_hints;
+pub mod jiter;
 pub mod json;
 pub mod lexicon;
 pub mod location;

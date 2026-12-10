@@ -363,6 +363,8 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         "response_objections_unicode.jsonl" => &[Unicode],
         // Records read through pydantic models (`gen_store_bind_reads`).
         "store_bind_reads.jsonl" => &[Pydantic],
+        // pydantic-core's `from_json`, its values and messages (`gen_jiter`).
+        "jiter.jsonl" => &[Pydantic],
         // `str.isalnum`, `str.isspace`, `str.lower` and `re`'s IGNORECASE
         // past ASCII, through the scope mismatch leaves (`gen_scope_match`).
         "scope_match_unicode.jsonl" => &[Unicode],
