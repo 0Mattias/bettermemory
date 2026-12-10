@@ -13,7 +13,7 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::thread;
 use std::time::Duration;
 
-use bettermemory_core::pyhttp::connection::{KNOWN_NAMES, LEGAL_NAME};
+use bettermemory_core::pyhttp::connection::LEGAL_NAME;
 use bettermemory_core::pyhttp::response::Left;
 use bettermemory_core::pyhttp::{Connection, Error, Response, Socket, StdSocket};
 use bettermemory_core::pyre::regex::Regex;
@@ -341,28 +341,14 @@ fn check_port(row: &Value) {
     assert_eq!(json!(got), row["e"], "{row}");
 }
 
-/// The names the port knows `_is_legal_header_name` for are those the row
-/// pins legal; where the engine builds the pattern it agrees.
+/// The names the port once knew `_is_legal_header_name` for: the engine's
+/// build of the pattern gives each the answer the row pins.
 fn check_known_names(row: &Value) {
-    let pinned: Vec<(String, bool)> = row["kn"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| (p[0].as_str().unwrap().to_owned(), p[1].as_bool().unwrap()))
-        .collect();
-    let names: Vec<&str> = pinned.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, KNOWN_NAMES);
-    assert!(pinned.iter().all(|(_, legal)| *legal));
-    match Regex::new_bytes(LEGAL_NAME, 0) {
-        Ok(re) => {
-            for n in names {
-                assert!(matches!(
-                    re.fullmatch(n.as_bytes(), 0, isize::MAX),
-                    Ok(Some(_))
-                ));
-            }
-        }
-        Err(e) => assert!(format!("{e:?}").contains("BytesCategory"), "{e:?}"),
+    let re = Regex::new_bytes(LEGAL_NAME, 0).expect("the engine builds the pattern");
+    for pair in row["kn"].as_array().unwrap() {
+        let name = pair[0].as_str().unwrap();
+        let legal = matches!(re.fullmatch(name.as_bytes(), 0, isize::MAX), Ok(Some(_)));
+        assert_eq!(json!(legal), pair[1], "{name}");
     }
 }
 

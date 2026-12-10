@@ -1,4 +1,4 @@
-{"cases":258,"fixture":"pyhttp","max_interim":1000,"maxheaders":100,"maxline":65536,"stated_differences":{"D1":"1000 or more interim (100) replies raise HTTPException ('got more than 1000 interim responses'); 3.13 reads on without bound, 3.14 refuses from 100 on","D2":"more than 1000 trailer lines raise HTTPException ('got more than 1000 trailers'); 3.13 reads on without bound, 3.14 refuses past 100","D3":"a port outside 0-65535 raises gaierror before any connection on every system; the reference's getaddrinfo refuses it on macOS and reads it modulo 65536 under glibc"}}
+{"cases":293,"fixture":"pyhttp","max_interim":1000,"maxheaders":100,"maxline":65536,"stated_differences":{"D1":"1000 or more interim (100) replies raise HTTPException ('got more than 1000 interim responses'); 3.13 reads on without bound, 3.14 refuses from 100 on","D2":"more than 1000 trailer lines raise HTTPException ('got more than 1000 trailers'); 3.13 reads on without bound, 3.14 refuses past 100","D3":"a port outside 0-65535 raises gaierror before any connection on every system; the reference's getaddrinfo refuses it on macOS and reads it modulo 65536 under glibc"}}
 {"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello"],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"}
 {"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"he","ll","o",""],"s":["q:GET","g",2,2,2,null],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"}
 {"cl":true,"o":[null,{"ch":false,"h":[["Content-Length","5"]],"len":"5","r":"OK","s":200,"v":11,"wc":false},"hello",""],"s":["q:GET","g",10,3],"sk":false,"x":"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"}
@@ -257,3 +257,38 @@
 {"e":"ValueError","rq":{"hd":[["Accept","a\rb"]],"m":"GET","u":"/"}}
 {"e":"UnicodeEncodeError","rq":{"hd":[["Accept","\u0100"]],"m":"GET","u":"/"}}
 {"e":"UnicodeEncodeError","rq":{"hd":[["\u00c9","1"]],"m":"GET","u":"/"}}
+{"rq":{"hd":[["X-Other","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nX-Other: 1\r\n\r\n"}
+{"rq":{"hd":[["x-custom","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nx-custom: 1\r\n\r\n"}
+{"rq":{"hd":[["-","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\n-: 1\r\n\r\n"}
+{"rq":{"hd":[["!#$%&'*+.^_`|~","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\n!#$%&'*+.^_`|~: 1\r\n\r\n"}
+{"rq":{"hd":[["X Y","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nX Y: 1\r\n\r\n"}
+{"rq":{"hd":[["X ","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nX : 1\r\n\r\n"}
+{"rq":{"hd":[["X\tY","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nX\tY: 1\r\n\r\n"}
+{"rq":{"hd":[["X\u000bY","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nX\u000bY: 1\r\n\r\n"}
+{"rq":{"hd":[["X\fY","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nX\fY: 1\r\n\r\n"}
+{"rq":{"hd":[["X\u0000Y","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nX\u0000Y: 1\r\n\r\n"}
+{"rq":{"hd":[["X\u007f","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nX\u007f: 1\r\n\r\n"}
+{"rq":{"hd":[["\u0000","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\n\u0000: 1\r\n\r\n"}
+{"rq":{"hd":[["\u001cX","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\n\u001cX: 1\r\n\r\n"}
+{"rq":{"hd":[["\u001fX","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\n\u001fX: 1\r\n\r\n"}
+{"rq":{"hd":[["\u007fX","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\n\u007fX: 1\r\n\r\n"}
+{"e":"ValueError","rq":{"hd":[["","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[[":","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[["X:Other","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[["X:","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[[":authority","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[[" X","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[["\tX","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[["\nX","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[["\rX","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[["\u000bX","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[["\fX","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[["X\rY","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[["X\nY","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[["X\r","1"]],"m":"GET","u":"/"}}
+{"e":"ValueError","rq":{"hd":[["X\n","1"]],"m":"GET","u":"/"}}
+{"rq":{"hd":[["host","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nAccept-Encoding: identity\r\nhost: 1\r\n\r\n"}
+{"rq":{"hd":[["accept-encoding","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\naccept-encoding: 1\r\n\r\n"}
+{"rq":{"hd":[["HOST","1"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nAccept-Encoding: identity\r\nHOST: 1\r\n\r\n"}
+{"rq":{"hd":[["X-One","1"],["X-Two","2"]],"m":"GET","u":"/"},"w":"GET / HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAccept-Encoding: identity\r\nX-One: 1\r\nX-Two: 2\r\n\r\n"}
+{"e":"ValueError","rq":{"hd":[["X-One","1"],["X:Two","2"]],"m":"GET","u":"/"}}

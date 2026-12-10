@@ -11,33 +11,22 @@ const IDLE: &str = "Idle";
 const STARTED: &str = "Request-started";
 const SENT: &str = "Request-sent";
 
-/// `_is_legal_header_name`'s pattern, which the engine refuses today
-/// (`\s` in a bytes pattern, `Feature::BytesCategory`).
+/// `_is_legal_header_name`'s pattern (bytes, `fullmatch`).
 pub const LEGAL_NAME: &[u8] = br"[^:\s][^:\r\n]*";
-/// The names whose `_is_legal_header_name` answer `pyhttp.jsonl` pins (all
-/// legal): `http.client`'s own and the daemon client's. Another name
-/// declines while the engine refuses [`LEGAL_NAME`].
-pub const KNOWN_NAMES: [&str; 7] = [
-    "Host",
-    "Accept-Encoding",
-    "Content-Length",
-    "Transfer-Encoding",
-    "Accept",
-    "Content-Type",
-    "Authorization",
-];
 
 /// The checks of `http/client.py` 144-159, built by the engine: a legal
-/// header name (where the engine builds it), an illegal header value, a
-/// URL's and a method's control characters.
-fn checks() -> &'static (Option<Regex>, [Regex; 3]) {
-    static BUILT: OnceLock<(Option<Regex>, [Regex; 3])> = OnceLock::new();
+/// header name, an illegal header value, a URL's and a method's control
+/// characters.
+fn checks() -> &'static (Regex, [Regex; 3]) {
+    static BUILT: OnceLock<(Regex, [Regex; 3])> = OnceLock::new();
     BUILT.get_or_init(|| {
         let s = |p: &str| Regex::new_str(p, 0).expect("the engine builds http.client's check");
         let value = Regex::new_bytes(br"\n(?![ \t])|\r(?![ \t\n])", 0);
         let value = value.expect("the engine builds _is_illegal_header_value");
+        let name = Regex::new_bytes(LEGAL_NAME, 0);
+        let name = name.expect("the engine builds _is_legal_header_name");
         let checks = [value, s("[\x00-\x20\x7f]"), s("[\x00-\x1f]")];
-        (Regex::new_bytes(LEGAL_NAME, 0).ok(), checks)
+        (name, checks)
     })
 }
 
@@ -209,12 +198,7 @@ impl<S: Socket> Connection<S> {
         }
         let (legal, [illegal, ..]) = checks();
         let name = header.as_bytes();
-        let legal = match legal {
-            Some(re) => matches!(re.fullmatch(name, 0, isize::MAX), Ok(Some(_))),
-            None if KNOWN_NAMES.contains(&header) => true,
-            None => return Err(Error::NotPorted("a header name the engine cannot check")),
-        };
-        if !legal {
+        if !matches!(legal.fullmatch(name, 0, isize::MAX), Ok(Some(_))) {
             return Err(Error::ValueError("Invalid header name".into()));
         }
         let value: Vec<u8> = value

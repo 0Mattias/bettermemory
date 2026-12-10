@@ -20803,13 +20803,13 @@ flags.
   and `_contains_disallowed_method_pchar_re`, `[\x00-\x1f]`, `search`:
   engine.
 - `client._is_legal_header_name`, `[^:\s][^:\r\n]*` (bytes),
-  `fullmatch`: engine (its bytes classes came with h11head). Where the
-  engine could not build it, `putheader` would answer only for
-  `KNOWN_NAMES` (`Host`, `Accept-Encoding`, `Content-Length`,
-  `Transfer-Encoding`, `Accept`, `Content-Type`, `Authorization`:
-  `http.client`'s own and the daemon client's, which `pyhttp.jsonl` pins
-  legal by `re`) and decline any other name; with the engine it checks
-  every name.
+  `fullmatch`: engine (its bytes classes came with h11head), built with
+  the other checks, so `putheader` checks every name; the list of names
+  it once knew the answer for and its decline are gone. The `kn` row
+  (`http.client`'s own names and the daemon client's) and the request
+  rows of `gen_pyhttp.HEADER_NAMES` (names legal and not: a colon
+  anywhere, each of the six ASCII whitespace bytes first, a CR or LF
+  later, the empty name, a lower-case `host`) pin its answers.
 
 ### Stated differences
 
@@ -20869,17 +20869,18 @@ asking the reference, whose answer follows the system). Tests:
 `pc` row serves its bytes from a scripted socket whose `recv_into` ends
 at each multiple of `pc` bytes, read through the release's own
 `socket.makefile("rb")`. The request rows run `request` over a socket
-that records what is sent. `pyhttp.jsonl` (not gated, 258 rows, about 51
+that records what is sent. `pyhttp.jsonl` (not gated, 293 rows, about 55
 KB: the generator's rows are byte-identical under 3.11.15, 3.12.13,
 3.13.13 and 3.14.10) holds the reply rows on which every release agrees
 (each branch of the status line, the 100 skip, framing, chunk sizes,
 `will_close`, the line and header caps, the block's end, continuations
 and unix-from lines, a keep-alive connection's states), the D1, D2 and
-D3 rows, `_get_hostport`, the `KNOWN_NAMES` row and the request bytes
+D3 rows, `_get_hostport`, the `kn` row and the request bytes
 (Host with a port, brackets and no zone, `Content-Length` for PATCH,
 POST and PUT and a lower-case method, the caller's fields, the
-refusals). `pyhttp_python.jsonl` (gated on the Python release, 3.13.13's
-alone, a declined header elsewhere) holds 100 and more interim replies,
+refusals, the header names of `HEADER_NAMES`). `pyhttp_python.jsonl`
+(gated on the Python release, 3.13.13's alone, a declined header
+elsewhere) holds 100 and more interim replies,
 101 to 1,000 trailer lines, a continuation after an empty first value
 (3.11 keeps its line end) and the `pc` rows: a sized reply, bytes past
 it, then a 204 on the same connection, read where the buffer held

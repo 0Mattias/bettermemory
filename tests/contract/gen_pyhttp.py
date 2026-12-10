@@ -31,8 +31,10 @@ a string or ``[string, n]`` for that string ``n`` times.
 
 ``hp`` rows are `_get_hostport` (``host``, ``port``): ``h`` and ``p``
 (decimal) or the class raised. The ``kn`` row is `_is_legal_header_name`
-of each header name the native build knows the answer for (its engine
-refuses the pattern's ``\\s`` in a bytes pattern).
+of the header names the native build once knew the answer for, while its
+engine refused the pattern's ``\\s`` in a bytes pattern; the engine now
+builds it, and the ``rq`` rows of ``HEADER_NAMES`` check other names
+through `putheader`.
 
 A ``pc`` row serves its bytes ``x`` from a scripted socket instead, all of
 them from the start, each `recv_into` ending at the next multiple of
@@ -644,8 +646,8 @@ def _hostport_rows() -> list[dict[str, Any]]:
     return rows
 
 
-#: The header names the native build knows `_is_legal_header_name`'s
-#: answer for, while its engine refuses the pattern (`\s` in bytes).
+#: The header names the native build knew `_is_legal_header_name`'s answer
+#: for while its engine refused the pattern (`\s` in bytes); kept as a row.
 KNOWN_NAMES = (
     "Host",
     "Accept-Encoding",
@@ -654,6 +656,52 @@ KNOWN_NAMES = (
     "Accept",
     "Content-Type",
     "Authorization",
+)
+
+
+#: Header lists whose names `putheader` checks with
+#: `_is_legal_header_name` (`[^:\s][^:\r\n]*`, bytes, `fullmatch`): names
+#: outside `KNOWN_NAMES`, legal and not, `\s` being ASCII's six in bytes.
+HEADER_NAMES: tuple[list[list[str]], ...] = tuple(
+    [[name, "1"]]
+    for name in (
+        "X-Other",
+        "x-custom",
+        "-",
+        "!#$%&'*+.^_`|~",
+        "X Y",
+        "X ",
+        "X\tY",
+        "X\x0bY",
+        "X\x0cY",
+        "X\x00Y",
+        "X\x7f",
+        "\x00",
+        "\x1cX",
+        "\x1fX",
+        "\x7fX",
+        "",
+        ":",
+        "X:Other",
+        "X:",
+        ":authority",
+        " X",
+        "\tX",
+        "\nX",
+        "\rX",
+        "\x0bX",
+        "\x0cX",
+        "X\rY",
+        "X\nY",
+        "X\r",
+        "X\n",
+        "host",
+        "accept-encoding",
+        "HOST",
+    )
+) + (
+    [["X-One", "1"], ["X-Two", "2"]],
+    [["X-One", "1"], ["X:Two", "2"]],
 )
 
 
@@ -713,6 +761,7 @@ def _request_rows() -> list[dict[str, Any]]:
         {"m": "GET", "u": "/", "hd": [["Accept", "a\rb"]]},
         {"m": "GET", "u": "/", "hd": [["Accept", "\u0100"]]},
         {"m": "GET", "u": "/", "hd": [["\u00c9", "1"]]},
+        *({"m": "GET", "u": "/", "hd": hd} for hd in HEADER_NAMES),
     )
     for spec in specs:
         host, port = spec.get("host", "127.0.0.1"), spec.get("port", 8765)
