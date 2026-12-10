@@ -3,30 +3,46 @@
 The MCP SDK's streamable HTTP transport reads a request body with
 ``pydantic_core.from_json(body)`` and answers a ``ValueError`` with
 ``Parse error: {e}``; its OAuth helpers read a registration response the
-same way. The native ``jiter::from_json`` is held to it. Each line is one
-input and what ``from_json`` (its defaults: ``allow_inf_nan=True``, no
-partial mode) returned for it, or the error it raised:
+same way. The native ``jiter::from_json`` is held to it. After the header
+each line is one input and what ``from_json`` (its defaults:
+``allow_inf_nan=True``, no partial mode) returned for it, or the error it
+raised:
 
 - ``{"doc": text, "ok": value}``: the value as ``_common.neutral`` writes
   it (a dict's pairs in insertion order, a float by its bits and repr);
 - ``{"doc": text, "ok_sha256": hex}``: a value whose neutral form nests
-  deeper than 100 JSON levels (serde_json stops at 128), by the SHA-256
-  of that form written as the file writes a line;
+  deeper than 100 JSON levels (serde_json stops at 128) or whose line
+  would pass 600 bytes, by the SHA-256 of that form written as the file
+  writes a line;
 - ``{"doc": text, "err": class, "msg": message}``: the exception with its
   whole message, ``at line L column C`` included.
 
-An input that is not ASCII, or that holds two backslashes in a row (read
-again from the file they would look like a UNC path to the host-fact
-guard), is written as ``doc_hex`` in place of ``doc``.
+``doc`` is the input as ASCII text. An input that is not ASCII, or that
+holds two backslashes in a row (read again from the file they would look
+like a UNC path to the host-fact guard), is ``doc_hex``, its bytes in hex.
+Either is a list of pieces ``[unit, count]`` (the unit repeated ``count``
+times, each unit text or hex as the field is) where a run of a unit of up
+to 8 bytes repeated at least 3 times covers 24 bytes or more.
 
-The inputs are built by rule: each literal cut short and spoilt at each
-byte, the number forms and their refusals, each escape and each control
-byte, each kind of bad UTF-8 with and without escapes before it, each
-refusal of arrays and objects, line and column counting, repeated keys,
-the 200-level limit at 200 to 203 levels of each kind, the 4,300-byte
-integer part around its bound, every prefix of a mixed document, and a
-seeded sweep of short inputs over JSON's bytes. The first line is a header
-naming the counts.
+The written inputs are built by rule: each literal cut short and spoilt at
+each byte, the number forms and their refusals (decimals of thousands of
+digits that round only on a far digit among them), each escape and each
+control byte, each kind of bad UTF-8 with and without escapes before it,
+each refusal of arrays and objects (a trailing comma at the end and away
+from it), line and column counting over LF and CRLF lines and multi-byte
+characters, repeated keys, the 200-level limit at 200 to 203 levels of
+each kind and the 4,300-byte integer part around its bound.
+
+The bulk inputs are ``sweep`` rows, each pinned by its rule, ``count``,
+the number that loaded (``ok``) and the SHA-256 of the answers in order
+(``sha256``: `dumps_line` of each outcome as a written row holds it,
+without its input, each ended by a newline): ``short``, inputs of 1 to 12
+bytes over ``alphabet_hex``; ``mutated``, the document ``doc_hex`` after
+one to three edits; ``decimal``, numbers of up to 20 digits, a fraction
+and an exponent; all three drawn by SplitMix64 from ``seed`` as `short`,
+`mutated` and `decimal` write; and ``prefixes``, every prefix of
+``doc_hex``, the empty one first. The header names the counts: ``rows``
+written, ``inputs`` in all, and the written rows' ``outcomes``.
 
 Gated on pydantic-core (``PYDANTIC_GATED``): the parser, its messages and
 its limits are jiter's, which pydantic-core pins; nothing here reads the
@@ -36,7 +52,6 @@ interpreter's Unicode data or the platform.
 from __future__ import annotations
 
 import hashlib
-import random
 from typing import Any
 
 import pydantic_core
@@ -46,6 +61,9 @@ from ._common import dumps_line, neutral
 #: JSON readers stop at some depth (serde_json at 128); a neutral value
 #: nested deeper is recorded by the SHA-256 of its `dumps_line` text.
 _MAX_JSON_DEPTH = 100
+
+#: A value whose line would be longer is recorded by its SHA-256 as well.
+_MAX_SHOWN = 600
 
 
 def _depth(value: Any) -> int:
@@ -66,16 +84,57 @@ def outcome(data: bytes) -> dict[str, Any]:
     except ValueError as exc:
         return {"err": type(exc).__name__, "msg": str(exc)}
     shown = neutral(value)
-    if _depth(shown) > _MAX_JSON_DEPTH:
+    if _depth(shown) > _MAX_JSON_DEPTH or len(dumps_line(shown)) > _MAX_SHOWN:
         text = dumps_line(shown)
         return {"ok_sha256": hashlib.sha256(text.encode("ascii")).hexdigest()}
     return {"ok": shown}
 
 
-def _doc_field(data: bytes) -> dict[str, str]:
-    if data.isascii() and b"\\\\" not in data:
-        return {"doc": data.decode("ascii")}
-    return {"doc_hex": data.hex()}
+def _runs(data: bytes) -> list[tuple[bytes, int]]:
+    """``data`` as pieces: at each place the run of a unit of 1 to 8 bytes
+    covering the most bytes (the shortest unit on a tie) when it repeats
+    at least 3 times over 24 bytes or more, else one literal byte; literal
+    bytes are joined."""
+    out: list[tuple[bytes, int]] = []
+    literal = bytearray()
+    i = 0
+    while i < len(data):
+        best_unit, best_count = 0, 0
+        for unit in range(1, 9):
+            piece = data[i : i + unit]
+            if len(piece) < unit:
+                break
+            count = 1
+            while data[i + count * unit : i + (count + 1) * unit] == piece:
+                count += 1
+            if (
+                count >= 3
+                and unit * count >= 24
+                and unit * count > best_unit * best_count
+            ):
+                best_unit, best_count = unit, count
+        if best_count:
+            if literal:
+                out.append((bytes(literal), 1))
+                literal = bytearray()
+            out.append((data[i : i + best_unit], best_count))
+            i += best_unit * best_count
+        else:
+            literal.append(data[i])
+            i += 1
+    if literal:
+        out.append((bytes(literal), 1))
+    return out
+
+
+def doc_field(data: bytes, name: str = "doc") -> dict[str, Any]:
+    """``{"doc": ...}`` or ``{"doc_hex": ...}``: a string, or pieces."""
+    text = data.isascii() and b"\\\\" not in data
+    key, spell = (name, bytes.decode) if text else (f"{name}_hex", bytes.hex)
+    runs = _runs(data)
+    if len(runs) <= 1 and all(count == 1 for _unit, count in runs):
+        return {key: spell(data)}
+    return {key: [[spell(unit), count] for unit, count in runs]}
 
 
 def _literals() -> list[bytes]:
@@ -112,6 +171,11 @@ def _numbers() -> list[bytes]:
         b"9999999999999999999", b"-9999999999999999999",
         b"1" * 36, b"1" * 37, b"1" * 38, b"1" * 54, b"1" * 55,
         b"123456789012345678901234567890.5", b"1" * 40 + b"e2",
+        b"2.4703282292062327" + b"0" * 700 + b"1e-324",
+        b"1.00000000000000011102230246251565404236316680908203125"
+        + b"0" * 3000 + b"1",
+        b"0." + b"0" * 5000 + b"1e5001", b"1" + b"0" * 4299 + b"e-4299",
+        b"1" * 4300 + b"e5",
     ]  # fmt: skip
     out = list(forms)
     for form in forms[:48]:
@@ -174,6 +238,10 @@ def _structures() -> list[bytes]:
         b'{"\xc3\xa9":1,"\\u00e9":2}', b"1 2", b"1\n\n x", b"\n\n  x",
         b"\r\n[1,\r\n2,]", b"[\n1,\n2\n,\n]", b"\n", b"\n[", b"[\n",
         b'"a\nb"', b'"\t"', b"tx", b"x", b"[x]", b"[-]", b"[1e]", b"[1.]",
+        b"[[1,]]", b'{"a":{"b":1,}}', b"[1,] ", b"[1,\n]x", b"[1,\r\n]x",
+        b'["\xc3\xa9", x]', b'["\xe2\x82\xac",]', b'{"\xf0\x9f\x98\x80":1 x}',
+        b'"\xc3\xa9\xc3\xa9"\r\n,', b'[\r\n"\xc3\xa9",\r\n]',
+        b'\r\n\r\n  "\xe2\x82\xac" 1', b'["\xc3\xa9"\n\n,x]',
     ]  # fmt: skip
 
 
@@ -198,23 +266,109 @@ def _depths() -> list[bytes]:
     return out
 
 
-def _prefixes() -> list[bytes]:
-    doc = (
-        b'{"jsonrpc": "2.0", "id": -12, "method": "tools/call",\n'
-        b' "params": {"name": "s\\u00e9\\ud83d\\ude00\xc3\xa9", "x": [1.5e-3, true, false,'
-        b' null, NaN, -Infinity, {}, []], "y": 12345678901234567890}}'
-    )
-    return [doc[:cut] for cut in range(len(doc) + 1)]
+#: The mixed document whose prefixes and mutations are swept.
+_DOC = (
+    b'{"jsonrpc": "2.0", "id": -12, "method": "tools/call",\n'
+    b' "params": {"name": "s\\u00e9\\ud83d\\ude00\xc3\xa9", "x": [1.5e-3, true, false,'
+    b' null, NaN, -Infinity, {}, []], "y": 12345678901234567890}}'
+)
+
+#: The bytes the short inputs and the edits are drawn from: JSON's own and
+#: a few others (a control byte, UTF-8 and a byte UTF-8 never holds).
+_ALPHABET = b'[]{}:,"\\ \n0123456789-+.eEtrufalsnNIiy\x01\xc3\xa9\xff/'
+
+_MASK = (1 << 64) - 1
 
 
-def _sweep() -> list[bytes]:
-    """Short inputs drawn over JSON's bytes and a few others, seeded."""
-    rng = random.Random(9216)
-    alphabet = b'[]{}:,"\\ \n0123456789-+.eEtrufalsnNIiy\x01\xc3\xa9\xff/'
-    return [
-        bytes(rng.choice(alphabet) for _ in range(rng.randint(1, 12)))
-        for _ in range(600)
-    ]
+class SplitMix64:
+    def __init__(self, seed: int) -> None:
+        self.state = seed & _MASK
+
+    def next(self) -> int:
+        self.state = (self.state + 0x9E3779B97F4A7C15) & _MASK
+        z = self.state
+        z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & _MASK
+        z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & _MASK
+        return z ^ (z >> 31)
+
+    def below(self, n: int) -> int:
+        return self.next() % n
+
+
+def short(rng: SplitMix64) -> bytes:
+    """``1 + below(12)`` bytes, each ``alphabet[below(len)]``."""
+    n = 1 + rng.below(12)
+    return bytes(_ALPHABET[rng.below(len(_ALPHABET))] for _ in range(n))
+
+
+def mutated(rng: SplitMix64) -> bytes:
+    """The document after ``1 + below(3)`` edits, each of three draws in
+    order: the edit (``below(3)``: replace, delete, insert), the place
+    (``below(len + 1)``; a replace or a delete there at the end does
+    nothing) and the byte (``alphabet[below(len)]``)."""
+    body = bytearray(_DOC)
+    for _ in range(1 + rng.below(3)):
+        edit = rng.below(3)
+        at = rng.below(len(body) + 1)
+        byte = _ALPHABET[rng.below(len(_ALPHABET))]
+        if edit == 0 and at < len(body):
+            body[at] = byte
+        elif edit == 1 and at < len(body):
+            del body[at]
+        elif edit == 2:
+            body.insert(at, byte)
+    return bytes(body)
+
+
+def decimal(rng: SplitMix64) -> bytes:
+    """A number, its draws in order: ``-`` when ``below(4) == 0``;
+    ``1 + below(20)`` digits; when ``below(3) != 0``, ``.`` and ``1 +
+    below(20)`` digits; when ``below(2) == 1``, an exponent: ``e`` or ``E``
+    (``below(2)``), none, ``+`` or ``-`` (``below(3)``) and ``1 +
+    below(3)`` digits. Each run of digits draws its length, then each
+    digit as ``below(10)``."""
+
+    def digits() -> bytes:
+        return bytes(48 + rng.below(10) for _ in range(1 + rng.below(20)))
+
+    out = b"-" if rng.below(4) == 0 else b""
+    out += digits()
+    if rng.below(3) != 0:
+        out += b"." + digits()
+    if rng.below(2) == 1:
+        out += (b"e", b"E")[rng.below(2)]
+        out += (b"", b"+", b"-")[rng.below(3)]
+        out += bytes(48 + rng.below(10) for _ in range(1 + rng.below(3)))
+    return out
+
+
+def _digest(inputs: list[bytes]) -> dict[str, Any]:
+    digest = hashlib.sha256()
+    loaded = 0
+    for data in inputs:
+        answer = outcome(data)
+        loaded += "err" not in answer
+        digest.update(dumps_line(answer).encode("ascii") + b"\n")
+    return {"count": len(inputs), "ok": loaded, "sha256": digest.hexdigest()}
+
+
+def _sweeps() -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for name, seed, count, draw in (
+        ("short", 9216, 20000, short),
+        ("mutated", 9217, 5000, mutated),
+        ("decimal", 9218, 20000, decimal),
+    ):
+        rng = SplitMix64(seed)
+        row: dict[str, Any] = {"sweep": name, "seed": seed}
+        if name != "decimal":
+            row["alphabet_hex"] = _ALPHABET.hex()
+        if name == "mutated":
+            row["doc_hex"] = _DOC.hex()
+        rows.append({**row, **_digest([draw(rng) for _ in range(count)])})
+    prefixes = [_DOC[:cut] for cut in range(len(_DOC) + 1)]
+    rows.append({"sweep": "prefixes", "doc_hex": _DOC.hex(), **_digest(prefixes)})
+    return rows
 
 
 def _cases() -> list[bytes]:
@@ -225,24 +379,24 @@ def _cases() -> list[bytes]:
         *_strings(),
         *_structures(),
         *_depths(),
-        *_prefixes(),
-        *_sweep(),
     ]
 
 
 def generate() -> dict[str, bytes]:
     # The rules overlap in places; each input is kept once, first seen.
     inputs = list(dict.fromkeys(_cases()))
-    records = [{**_doc_field(data), **outcome(data)} for data in inputs]
+    records = [{**doc_field(data), **outcome(data)} for data in inputs]
     counts: dict[str, int] = {}
     for record in records:
         kind = "ok" if "err" not in record else record["msg"].split(" at line")[0]
         counts[kind] = counts.get(kind, 0) + 1
+    sweeps = _sweeps()
     header = {
         "fixture": "jiter",
         "pydantic_core": pydantic_core.__version__,
-        "inputs": len(records),
+        "rows": len(records),
+        "inputs": len(records) + sum(row["count"] for row in sweeps),
         "outcomes": counts,
     }
-    lines = [dumps_line(header)] + [dumps_line(r) for r in records]
+    lines = [dumps_line(header)] + [dumps_line(r) for r in records + sweeps]
     return {"jiter.jsonl": ("\n".join(lines) + "\n").encode("ascii")}

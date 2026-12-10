@@ -272,6 +272,15 @@ fn arrays_and_objects_refuse_in_place() {
         "key must be a string at line 1 column 8"
     );
     assert_eq!(msg(b"{\"a\":}"), "expected value at line 1 column 6");
+    // Away from the end of the input, the place of a trailing comma is the
+    // closing bracket's own.
+    assert_eq!(msg(b"[[1,]]"), "trailing comma at line 1 column 5");
+    assert_eq!(
+        msg(b"{\"a\":{\"b\":1,}}"),
+        "trailing comma at line 1 column 13"
+    );
+    assert_eq!(msg(b"[1,] "), "trailing comma at line 1 column 4");
+    assert_eq!(msg(b"[1,\n]x"), "trailing comma at line 2 column 1");
 }
 
 #[test]
@@ -305,4 +314,50 @@ fn lines_and_columns_count_bytes_from_each_newline() {
     assert_eq!(msg(b" "), "EOF while parsing a value at line 1 column 1");
     assert_eq!(line_position(b"ab\ncd", 99), (2, 2));
     assert_eq!(line_position(b"ab\n", 99), (2, 0));
+}
+
+/// Python's `json.loads` taken for jiter answers otherwise on each of these.
+#[test]
+fn python_json_taken_for_jiter_is_told_apart() {
+    // A lone surrogate escape: `json` loads it, jiter refuses it.
+    assert_eq!(
+        msg(b"\"\\ud800\""),
+        "unexpected end of hex escape at line 1 column 8"
+    );
+    assert_eq!(
+        msg(b"\"\\udfff\""),
+        "lone leading surrogate in hex escape at line 1 column 7"
+    );
+    // 202 levels: `json` loads them, jiter stops at its limit.
+    assert_eq!(
+        msg(&nested(202, b"")),
+        "recursion limit exceeded at line 1 column 202"
+    );
+    // A repeated key: the last value, never the first.
+    assert_eq!(
+        ok(b"{\"a\":1,\"a\":2}"),
+        PyValue::Dict(vec![(PyValue::str("a"), int("2"))])
+    );
+    // The column counts the bytes before the place: `json` says one more
+    // at the end of the input (column 1 and 3 here).
+    assert_eq!(msg(b""), "EOF while parsing a value at line 1 column 0");
+    assert_eq!(msg(b"  "), "EOF while parsing a value at line 1 column 2");
+    // NaN and the infinities load.
+    let all = ok(b"[NaN,Infinity,-Infinity]");
+    let PyValue::List(items) = &all else {
+        panic!("not a list: {all:?}")
+    };
+    assert!(matches!(items[0], PyValue::Float(f) if f.is_nan()));
+    assert_eq!(items[1], PyValue::Float(f64::INFINITY));
+    assert_eq!(items[2], PyValue::Float(f64::NEG_INFINITY));
+    // 4,301 digits are not read; with its minus sign 4,300 are not either,
+    // which `json` reads.
+    assert_eq!(
+        msg("1".repeat(4301).as_bytes()),
+        "number out of range at line 1 column 4301"
+    );
+    assert_eq!(
+        msg(format!("-{}", "1".repeat(4300)).as_bytes()),
+        "number out of range at line 1 column 4301"
+    );
 }
