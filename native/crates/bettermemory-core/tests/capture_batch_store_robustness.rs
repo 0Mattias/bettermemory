@@ -7,7 +7,7 @@
 mod capture_batch_store_support;
 mod timing;
 
-use bettermemory_core::capture_batch::store::{self as st, DeferredReview, StoreError};
+use bettermemory_core::capture_batch::store::{self as st, DeferredReview};
 use bettermemory_core::capture_batch::TOKEN_UNKNOWN;
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::log::LogRow;
@@ -107,7 +107,7 @@ fn a_payload_nested_deep_raises_recursion() {
             "capture_close" => st::closes(&mut store).map(|_| ()),
             _ => st::relations_rows(&mut store, None).map(|_| ()),
         };
-        assert_eq!(e, Err(StoreError::Py(PyError::RecursionError)));
+        assert_eq!(e, Err(PyError::RecursionError.into()));
     }
 }
 
@@ -188,7 +188,7 @@ fn the_ends_of_the_calendar_raise_and_never_panic() {
         let got = st::daily_count(&mut store, &mut fx(), Some(&now));
         match want {
             Ok(_) => assert!(got.is_ok(), "{now:?}: {got:?}"),
-            Err(e) => assert_eq!(got, Err(StoreError::Py(e))),
+            Err(e) => assert_eq!(got.unwrap_err().name(), e.name(), "{now:?}"),
         }
     }
     let min = DateTime::from_isoformat(&cps("0001-01-01T00:00:00+00:00")).unwrap();

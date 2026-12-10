@@ -42,17 +42,23 @@ pub const CAPTURE_UNDO: &str = "capture_undo";
 /// `log.CAPTURE_RELATIONS`.
 pub const CAPTURE_RELATIONS: &str = "capture_relations";
 
-/// What a batch operation raised.
+/// What a batch operation raised. Each variant keeps the class and
+/// `str(exc)`, which the reference's Stop paths print.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StoreError {
-    /// What the store raised, as its binding names it.
-    Store(String),
+    /// What the store raised, as its binding names it: the class and
+    /// `str(exc)`.
+    Store { class: String, message: String },
     /// A built-in exception of the reference: `TypeError` (a naive time
     /// ordered against an aware one, an argument that is not an int),
     /// `OverflowError` (a time moved past the years 1 to 9999),
-    /// `RecursionError` (a payload nested too deep), `UnicodeEncodeError`
-    /// (a body with a lone surrogate).
-    Py(PyError),
+    /// `ValueError` (a naive time read in the local zone near either end
+    /// of the calendar), `RecursionError` (a payload nested too deep),
+    /// `UnicodeEncodeError` (a body with a lone surrogate). `message` is
+    /// CPython's `str(exc)` where its text does not depend on the value
+    /// or the release (a naive time against an aware one, a time moved
+    /// past the calendar); elsewhere it is empty.
+    Py { error: PyError, message: String },
     /// `close_batch`'s `ValueError`, with its message.
     Value(String),
     /// `assert opened is not None` (`AssertionError`): the row the store
@@ -66,18 +72,49 @@ impl StoreError {
     /// The class name the reference raises.
     pub fn name(&self) -> &str {
         match self {
-            StoreError::Store(s) => s,
-            StoreError::Py(e) => e.name(),
+            StoreError::Store { class, .. } => class,
+            StoreError::Py { error, .. } => error.name(),
             StoreError::Value(_) => "ValueError",
             StoreError::Assertion => "AssertionError",
             StoreError::Batch(e) => e.name(),
         }
     }
+
+    /// `str(exc)`: empty for the bare `assert`, and for a built-in
+    /// exception whose text the port does not word.
+    pub fn message(&self) -> &str {
+        match self {
+            StoreError::Store { message, .. }
+            | StoreError::Py { message, .. }
+            | StoreError::Value(message) => message,
+            StoreError::Assertion => "",
+            StoreError::Batch(e) => e.message(),
+        }
+    }
+
+    /// A built-in exception with CPython's text.
+    pub fn py(error: PyError, message: &str) -> Self {
+        StoreError::Py {
+            error,
+            message: message.to_owned(),
+        }
+    }
 }
 
+/// CPython's text for a naive time subtracted from an aware one.
+const NAIVE_MINUS_AWARE: &str = "can't subtract offset-naive and offset-aware datetimes";
+/// CPython's text for a naive time compared with an aware one.
+const NAIVE_AGAINST_AWARE: &str = "can't compare offset-naive and offset-aware datetimes";
+/// CPython's text for a time moved past the years 1 to 9999.
+const DATE_OUT_OF_RANGE: &str = "date value out of range";
+
 impl From<PyError> for StoreError {
-    fn from(e: PyError) -> Self {
-        StoreError::Py(e)
+    /// A built-in exception whose text the port does not word.
+    fn from(error: PyError) -> Self {
+        StoreError::Py {
+            error,
+            message: String::new(),
+        }
     }
 }
 
@@ -145,16 +182,23 @@ fn int_arg(value: &PyValue) -> Result<PyValue, StoreError> {
     match value {
         PyValue::Int(_) => Ok(value.clone()),
         PyValue::Bool(b) => Ok(PyValue::int(i128::from(*b))),
-        _ => Err(StoreError::Py(PyError::TypeError)),
+        _ => Err(PyError::TypeError.into()),
     }
 }
 
 /// A text for an error message: a lone surrogate (which Rust's `String`
-/// cannot hold) as U+FFFD.
+/// cannot hold) as U+FFFD. `capture_hook` catches both capture errors
+/// and goes on without reading their text.
 fn lossy(text: &[u32]) -> String {
     text.iter()
         .map(|&c| char::from_u32(c).unwrap_or('\u{fffd}'))
         .collect()
+}
+
+/// `batch.expired(now)`: a naive `now` is CPython's `TypeError`.
+fn expired(b: &Batch, now: &DateTime) -> Result<bool, StoreError> {
+    b.expired(now)
+        .map_err(|e| StoreError::py(e, NAIVE_MINUS_AWARE))
 }
 
 /// `now or utcnow()`: a datetime is always true.
@@ -225,7 +269,7 @@ pub fn open_batches(
     let closed = closed_ids(&closed);
     let mut out = Vec::new();
     for b in batches(store)? {
-        if !closed.contains(&b.batch) && !b.expired(&when)? {
+        if !closed.contains(&b.batch) && !expired(&b, &when)? {
             out.push(b);
         }
     }
@@ -268,8 +312,12 @@ fn surrogatepass(text: &[u32]) -> Vec<u8> {
     out
 }
 
-/// `secrets.compare_digest(a, b)` of two byte strings: every byte of the
-/// longer read whatever differs.
+/// `secrets.compare_digest(a, b)` of two byte strings: true when they are
+/// equal. A length difference sets the result; the loop then reads every
+/// byte of `a` against `b`'s byte at the same place (past `b`'s end, the
+/// byte's complement, which always differs), whatever differed before.
+/// Without the length check an `a` that is a strict prefix of `b` would
+/// pass: the loop never reads `b` past `a`'s end.
 fn compare_digest(a: &[u8], b: &[u8]) -> bool {
     let mut diff = u8::from(a.len() != b.len());
     for (i, &x) in a.iter().enumerate() {
@@ -303,7 +351,7 @@ pub fn batch_for_token(
         return Ok((None, Some(BATCH_CLOSED)));
     }
     let when = now_or(fx, now);
-    if found.expired(&when)? {
+    if expired(&found, &when)? {
         return Ok((None, Some(BATCH_EXPIRED)));
     }
     Ok((Some(found), None))
@@ -778,8 +826,10 @@ fn astimezone_utc(fx: &mut dyn CaptureEffects, dt: &DateTime) -> Result<DateTime
     }
     match dt.to_utc() {
         Some(Ok(utc)) => Ok(utc),
-        Some(Err(DateError::ValueError)) => Err(StoreError::Py(PyError::ValueError)),
-        Some(Err(DateError::OverflowError)) | None => Err(StoreError::Py(PyError::OverflowError)),
+        Some(Err(DateError::ValueError)) => Err(PyError::ValueError.into()),
+        Some(Err(DateError::OverflowError)) | None => {
+            Err(StoreError::py(PyError::OverflowError, DATE_OUT_OF_RANGE))
+        }
     }
 }
 
@@ -799,7 +849,8 @@ pub fn daily_count(
         microsecond: 0,
         ..when
     };
-    let start_us = start.instant_us().ok_or(PyError::TypeError)?;
+    let naive = || StoreError::py(PyError::TypeError, NAIVE_AGAINST_AWARE);
+    let start_us = start.instant_us().ok_or_else(naive)?;
     let failed_out = cps(OUTCOME_FAILED);
     let failed: BTreeSet<PyStr> = closes(store)?
         .into_iter()
@@ -808,7 +859,7 @@ pub fn daily_count(
         .collect();
     let mut count = 0;
     for b in batches(store)? {
-        let opened = b.opened_at.instant_us().ok_or(PyError::TypeError)?;
+        let opened = b.opened_at.instant_us().ok_or_else(naive)?;
         if opened >= start_us && !failed.contains(&b.batch) {
             count += 1;
         }
@@ -837,7 +888,7 @@ pub fn joined_by(
     let since = batch
         .opened_at
         .minus_micros(i128::from(REAUDIT_DEDUP_WINDOW_SECONDS) * 1_000_000)
-        .map_err(|_| PyError::OverflowError)?;
+        .map_err(|_| StoreError::py(PyError::OverflowError, DATE_OUT_OF_RANGE))?;
     let events = store.events_since(&since)?;
     let joined = joined_sessions(
         &events,

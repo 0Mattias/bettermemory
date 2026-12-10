@@ -111,10 +111,13 @@ impl CaptureStore for FakeStore {
 }
 
 /// The patched `utcnow`, `generate_ulid` and `secrets.token_bytes`, with
-/// their draws counted, and a local zone at a fixed offset.
+/// their draws counted and listed in the order they came, and a local zone
+/// at a fixed offset.
 pub struct FakeFx {
     pub clock: DateTime,
     pub draws: [usize; 3],
+    /// Every draw in order: "utcnow", "generate_ulid", "token_bytes".
+    pub order: Vec<&'static str>,
     pub local_offset_us: i64,
 }
 
@@ -123,6 +126,7 @@ impl FakeFx {
         FakeFx {
             clock,
             draws: [0; 3],
+            order: Vec::new(),
             local_offset_us: local_offset_seconds * 1_000_000,
         }
     }
@@ -131,16 +135,19 @@ impl FakeFx {
 impl CaptureEffects for FakeFx {
     fn utcnow(&mut self) -> DateTime {
         self.draws[0] += 1;
+        self.order.push("utcnow");
         self.clock
     }
 
     fn generate_ulid(&mut self) -> PyStr {
         self.draws[1] += 1;
+        self.order.push("generate_ulid");
         cps(&format!("01KCAPTURE{:016}", self.draws[1]))
     }
 
     fn token_bytes(&mut self) -> [u8; TOKEN_BYTES] {
         self.draws[2] += 1;
+        self.order.push("token_bytes");
         [0x11 * self.draws[2] as u8; TOKEN_BYTES]
     }
 

@@ -5,7 +5,9 @@
 //! the token, `record_relations`' `batch` not overridden, a repeated
 //! member's pending ids appended or dropped, a later answer appended
 //! instead of updating, a non-dict relations payload skipped, the expiry
-//! checked before the close, a malformed token read against the log,
+//! checked before the close, a malformed token read against the log, a
+//! stored token that is a strict prefix of the one asked taken as a
+//! match, a member answered with no ids left out of the answers,
 //! watermarks compared as text, a non-settled close counted, the bridge
 //! asked for the write's harness session instead of the Stop's, the
 //! window not an hour before the batch opened, a naive time refused
@@ -165,12 +167,14 @@ fn an_empty_token_is_minted_and_the_ulid_is_drawn_first() {
     assert_eq!(b.token, cps("1111111111111111"));
     assert_eq!(b.batch, cps("01KCAPTURE0000000000000001"));
     assert_eq!(f.draws, [1, 1, 1]);
+    assert_eq!(f.order, ["utcnow", "generate_ulid", "token_bytes"]);
     let given = cps("abc");
     let mut store = FakeStore::new(Vec::new());
     let mut f = fx();
     let b = st::open_batch(&mut store, &mut f, &open_args(&session, Some(&given), &n)).unwrap();
     assert_eq!(b.token, given);
     assert_eq!(f.draws, [1, 1, 0]);
+    assert_eq!(f.order, ["utcnow", "generate_ulid"]);
     // An empty mode is written as given and reads back as the default.
     assert!(store.written[0].payload.contains(r#""mode":"""#));
     assert_eq!(b.mode, cps("checkpoint"));
@@ -210,7 +214,7 @@ fn an_int_argument_takes_a_bool_and_refuses_a_float() {
     let f = PyValue::Float(1.0);
     let mut store = FakeStore::new(Vec::new());
     let e = st::open_batch(&mut store, &mut fx(), &open_args(&session, None, &f)).unwrap_err();
-    assert_eq!(e, StoreError::Py(PyError::TypeError));
+    assert_eq!(e, PyError::TypeError.into());
 }
 
 #[test]
@@ -351,6 +355,36 @@ fn a_malformed_token_is_unknown_without_a_read() {
 }
 
 #[test]
+fn a_stored_token_that_is_a_prefix_of_the_asked_one_is_unknown() {
+    // The stored token's bytes all match the asked token's first bytes;
+    // only the length tells them apart.
+    let mut store = FakeStore::new(vec![
+        open(1, T, "b1", "0123456789abcde", "s1"),
+        open(2, T, "b2", "0123456789abcdef0", "s2"),
+    ]);
+    let (b, why) = st::batch_for_token(&mut store, &mut fx(), &cps(TOK), None).unwrap();
+    assert!(b.is_none());
+    assert_eq!(why, Some(TOKEN_UNKNOWN));
+    store.rows.push(open(3, T, "b3", TOK, "s3"));
+    let (b, why) = st::batch_for_token(&mut store, &mut fx(), &cps(TOK), None).unwrap();
+    assert_eq!(b.unwrap().batch, cps("b3"));
+    assert_eq!(why, None);
+}
+
+#[test]
+fn a_member_answered_with_no_ids_is_kept_with_none() {
+    let mut store = FakeStore::new(vec![log_row(
+        1,
+        T,
+        None,
+        "capture_relations",
+        r#"{"batch":"b1","answers":{"m1":{}}}"#,
+    )]);
+    let got = st::relations_answered(&mut store, &cps("b1")).unwrap();
+    assert_eq!(got, vec![(cps("m1"), Vec::new())]);
+}
+
+#[test]
 fn watermarks_compare_as_numbers_and_only_settled_ones_count() {
     let mut store = FakeStore::new(vec![
         close(1, "b1", "s1", "settled", "99"),
@@ -400,7 +434,11 @@ fn a_batch_opened_at_the_minimum_overflows_the_window() {
     let mut store = FakeStore::new(vec![open(1, "garbage", "b1", TOK, "s1")]);
     let b = batch_of(&mut store, 0);
     let e = st::joined_by(&mut store, &b, None, Some(&cps("x"))).unwrap_err();
-    assert_eq!(e, StoreError::Py(PyError::OverflowError));
+    assert_eq!(
+        e,
+        StoreError::py(PyError::OverflowError, "date value out of range")
+    );
+    assert_eq!(e.message(), "date value out of range");
 }
 
 #[test]
@@ -415,7 +453,11 @@ fn a_naive_time_is_refused_only_when_a_batch_needs_it() {
         .is_empty());
     store.rows.push(open(3, T, "b2", TOK, "s2"));
     let e = st::open_batches(&mut store, &mut fx(), Some(&naive)).unwrap_err();
-    assert_eq!(e, StoreError::Py(PyError::TypeError));
+    assert_eq!(e.name(), "TypeError");
+    assert_eq!(
+        e.message(),
+        "can't subtract offset-naive and offset-aware datetimes"
+    );
 }
 
 #[test]
