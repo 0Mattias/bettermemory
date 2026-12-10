@@ -307,6 +307,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // `str.isspace` and `str.casefold` past the stable code points in
         // `body_hash` and `token_of` (`gen_capture_batch`).
         "capture_batch_unicode.jsonl" => &[Unicode],
+        // `capture_batch_store_posix.jsonl` has no gate: it is POSIX only
+        // (`generate.POSIX_ONLY`: `time.tzset`), which its test's
+        // `#![cfg(unix)]` keeps (`gen_capture_batch_store`).
         // `str.isspace` and `str.splitlines` past ASCII (`gen_machine`).
         "machine_facts_unicode.jsonl" => &[Unicode],
         // Which birth time `os.stat_result` carries is the release's and

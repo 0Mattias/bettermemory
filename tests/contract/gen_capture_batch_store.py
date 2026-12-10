@@ -18,11 +18,17 @@ none is given, `ROW_TS`; `events_since` records the time it was asked
 for and answers the log's events. `models.utcnow` answers `CLOCK`,
 `generate_ulid` the ULIDs ``01KCAPTURE0000000000000001``, ``...02``, and
 `secrets.token_bytes` eight bytes of 0x11, then of 0x22, and so on; the
-case counts the draws of each. The local time zone is ``TZ`` (`LOCAL_TZ`,
-five and a half hours east, no daylight saving) for the whole file.
+case counts the draws of each.
 
-One JSON object per line, keys sorted, ASCII. The first line is the
-header: ``{"k": "store", "cases", "clock", "row_ts", "local_offset",
+``capture_batch_store_posix.jsonl`` holds the `daily_count` cases given a
+naive ``now``, which `datetime.astimezone` reads as the machine's local
+time. The generator sets ``TZ`` (`LOCAL_TZ`, five and a half hours east,
+no daylight saving) around those cases and gives it back; `time.tzset` is
+POSIX only, so the file is POSIX only (`generate.POSIX_ONLY`). No other
+case reads the local zone.
+
+Both files: one JSON object per line, keys sorted, ASCII. The first line
+is the header: ``{"k": "store", "cases", "clock", "row_ts", "local_offset",
 "logs": {name: [[seq, ts, session, kind, payload], ...]}, "events":
 {name: [payload text, ...]}}``. Every other line is a case:
 ``{"k": function, "log", "ev", "a", "o", "e", "w", "since", "draws"}``:
@@ -38,8 +44,14 @@ header: ``{"k": "store", "cases", "clock", "row_ts", "local_offset",
   sorted list; `watermark` as decimal text; `deferred_review`,
   `relations_rows` and `relations_answered` by `neutral`;
   `relations_pending` as ``[[member, [ids]], ...]``;
-- ``e``: ``[class, message]`` of what it raised (the message is compared
-  for `ValueError` and the capture errors only), else null;
+- ``e``: what it raised (`_raised`), else null: ``[class, message]``
+  when the reference's own ``raise`` statement worded it (the capture
+  errors, `close_batch`'s `ValueError` for an outcome outside
+  `_OUTCOMES`), ``[class]`` alone for an exception CPython raises
+  (`TypeError`, `OverflowError`, `ValueError`, `UnicodeEncodeError`,
+  `AssertionError`), whose text is the release's (`datetime` near
+  `datetime.min` says "year 0 is out of range" in 3.13 and "year must be
+  in 1..9999, not 0" in 3.14);
 - ``w``: the rows written, ``[seq, ts, session, kind, payload]``;
 - ``since``: the `isoformat()` of each `events_since` call;
 - ``draws``: ``[utcnow, generate_ulid, token_bytes]`` calls.
@@ -49,7 +61,9 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
+import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -255,7 +269,29 @@ _DUP: list[list[Any]] = [
     [7, T, "s7", "capture_open", '{"batch":"b6","token":"\\ud800","session_id":"s7"}'],
 ]
 
-_LOGS = {"main": _MAIN, "relations": _RELATIONS, "dup": _DUP, "empty": []}
+# A batch whose stored token is a strict prefix of a well-shaped one, one
+# whose token is empty (a prefix of every token), and a closing call that
+# answers a member with no ids.
+_EDGES: list[list[Any]] = [
+    [1, T, "s1", "capture_open", _open("b1", "0123456789abcde", "s1")],
+    [2, T, "s2", "capture_open", _open("b2", "", "s2")],
+    [
+        3,
+        T,
+        None,
+        "capture_member",
+        _p(batch="b1", memory_id="m1", body_hash="h1", review={"pending": ["a"]}),
+    ],
+    [4, T, None, "capture_relations", _p(batch="b1", answers={"m1": {}})],
+]
+
+_LOGS = {
+    "main": _MAIN,
+    "relations": _RELATIONS,
+    "dup": _DUP,
+    "empty": [],
+    "edges": _EDGES,
+}
 
 _EVENTS = {
     "none": [],
@@ -350,6 +386,15 @@ def _encode(fn: str, out: Any) -> Any:
     return out
 
 
+def _raised(e: Exception) -> list[str]:
+    """``e``'s outcome row: ``[class, message]`` when the reference's own
+    ``raise`` statement in `capture` worded it, else ``[class]`` (an
+    exception CPython raised, worded per release)."""
+    last = traceback.extract_tb(e.__traceback__)[-1]
+    own = last.filename == capture.__file__ and (last.line or "").startswith("raise ")
+    return [type(e).__name__, str(e)] if own else [type(e).__name__]
+
+
 def _case(fn: str, log: str, args: dict[str, Any], ev: str = "none") -> dict[str, Any]:
     store = _Store(log, ev)
     draws = [0, 0, 0]
@@ -387,7 +432,7 @@ def _case(fn: str, log: str, args: dict[str, Any], ev: str = "none") -> dict[str
             else:
                 out, err = target(store, **kwargs), None
         except Exception as e:  # noqa: BLE001 - the class is the outcome
-            out, err = None, [type(e).__name__, str(e)]
+            out, err = None, _raised(e)
     return {
         "k": fn,
         "log": log,
@@ -452,8 +497,9 @@ def _reads() -> list[dict[str, Any]]:
             )
     rows.append(_case("open_batches", "empty", {"now": "2026-11-15T10:10:00"}))
     rows.append(_case("open_batches", "dup", {}))
-    tokens = (TOK1, TOK2, TOK3, TOK4, TOK6, "0123456789ABCDEF", "0123456789abcde")
-    tokens += ("0123456789abcdef0", " 0123456789abcdef", "", "zzzzzzzzzzzzzzzz")
+    tokens: tuple[str, ...] = (TOK1, TOK2, TOK3, TOK4, TOK6, "0123456789ABCDEF")
+    tokens += ("0123456789abcde", "0123456789abcdef0", " 0123456789abcdef", "")
+    tokens += ("zzzzzzzzzzzzzzzz",)
     for token in tokens:
         rows.append(_case("batch_for_token", "main", {"token": token}))
     for token, now in (
@@ -467,6 +513,10 @@ def _reads() -> list[dict[str, Any]]:
         ("0123456789ABCDEF", None),
     ):
         rows.append(_case("batch_for_token", "dup", {"token": token, "now": now}))
+    for token in (TOK1, "0123456789abcdee", "0000000000000000"):
+        rows.append(_case("batch_for_token", "edges", {"token": token}))
+    rows.append(_case("relations_answered", "edges", {"batch": "b1"}))
+    rows.append(_case("relations_pending", "edges", {"batch": "b1"}))
     for log in ("main", "dup", "empty"):
         for session in ("s1", "s2", "s3", "s4", "zz"):
             rows.append(_case("watermark", log, {"session_id": session}))
@@ -477,17 +527,26 @@ def _reads() -> list[dict[str, Any]]:
         ("main", "2026-11-14T23:59:59.999+00:00"),
         ("main", "2026-11-15T03:00:00+05:30"),
         ("main", "2026-11-16T00:00:00+00:00"),
-        ("main", "2026-11-15T10:10:00"),
-        ("main", "2026-11-15T05:29:00"),
         ("dup", None),
         ("dup", "0001-01-01T00:00:00+00:00"),
         ("dup", "0001-01-01T00:00:00+05:30"),
-        ("dup", "0001-01-01T05:29:59"),
         ("dup", "9999-12-31T23:59:59-05:00"),
         ("empty", None),
     ):
         rows.append(_case("daily_count", log, {"now": now}))
     return rows
+
+
+def _naive_daily() -> list[dict[str, Any]]:
+    """`daily_count` given a naive ``now``: read in the local zone."""
+    return [
+        _case("daily_count", log, {"now": now})
+        for log, now in (
+            ("main", "2026-11-15T10:10:00"),
+            ("main", "2026-11-15T05:29:00"),
+            ("dup", "0001-01-01T05:29:59"),
+        )
+    ]
 
 
 def _writes() -> list[dict[str, Any]]:
@@ -532,7 +591,7 @@ def _writes() -> list[dict[str, Any]]:
     ):
         rows.append(_case("open_batch", log, open_args(**over)))
 
-    for log, batch, over in (
+    for log, closing, close_over in (
         ("main", B1, {}),
         ("main", B1, {"outcome": "interrupted", "watermark": 0}),
         ("main", B1, {"outcome": "failed", "now": "2026-11-15T10:10:00"}),
@@ -544,17 +603,17 @@ def _writes() -> list[dict[str, Any]]:
         ("relations", BRAW, {}),
         ("empty", BRAW, {"outcome": "expired"}),
     ):
-        args = {
-            "batch": batch,
+        close_args: dict[str, Any] = {
+            "batch": closing,
             "outcome": "settled",
             "watermark": 8192,
             "transcript_bytes": 9000,
         }
-        args.update(over)
-        rows.append(_case("close_batch", log, args))
+        close_args.update(close_over)
+        rows.append(_case("close_batch", log, close_args))
 
     review = {"review_id": "r", "unsafe": 0.25, "pending": ["a"], "n": None}
-    for over in (
+    member_overs: list[dict[str, Any]] = [
         {},
         {"harness_session": "h", "server_session": "ss", "joined_by": "bridge"},
         {"review": review},
@@ -562,8 +621,9 @@ def _writes() -> list[dict[str, Any]]:
         {"body": "  Hello\tWORLD 　 stra\xdfe "},
         {"body": "a\ud800b"},
         {"memory_id": "", "joined_by": ""},
-    ):
-        args = {
+    ]
+    for member_over in member_overs:
+        member_args: dict[str, Any] = {
             "batch": B1,
             "memory_id": "m7",
             "body": "body text",
@@ -571,10 +631,10 @@ def _writes() -> list[dict[str, Any]]:
             "server_session": None,
             "joined_by": "stop_session",
         }
-        args.update(over)
-        rows.append(_case("record_member", "main", args))
+        member_args.update(member_over)
+        rows.append(_case("record_member", "main", member_args))
 
-    for batch, payload, session in (
+    for batch_id, payload, session in (
         ("b1", {}, None),
         ("b1", {"answers": {"m1": {"r2": "unrelated"}}, "changed": ["x"]}, "ss"),
         ("b1", {"batch": "other", "z": 1.5}, None),
@@ -584,10 +644,10 @@ def _writes() -> list[dict[str, Any]]:
             _case(
                 "record_relations",
                 "main",
-                {"batch": batch, "payload": payload, "session": session},
+                {"batch": batch_id, "payload": payload, "session": session},
             )
         )
-    for log, batch, ids, session in (
+    for log, undo_id, ids, session in (
         ("main", "b1", ["m1", "m2"], None),
         ("main", "b1", ["m2", "m2", "zz"], "s"),
         ("main", "b1", [], None),
@@ -599,7 +659,7 @@ def _writes() -> list[dict[str, Any]]:
             _case(
                 "record_undo",
                 log,
-                {"batch": batch, "memory_ids": ids, "session": session},
+                {"batch": undo_id, "memory_ids": ids, "session": session},
             )
         )
     return rows
@@ -685,11 +745,16 @@ def _joins() -> list[dict[str, Any]]:
     return rows
 
 
+def _tzset() -> None:
+    if sys.platform != "win32":
+        time.tzset()
+
+
 @contextmanager
 def _local_zone() -> Iterator[None]:
     old = os.environ.get("TZ")
     os.environ["TZ"] = LOCAL_TZ
-    time.tzset()
+    _tzset()
     try:
         yield
     finally:
@@ -697,13 +762,10 @@ def _local_zone() -> Iterator[None]:
             del os.environ["TZ"]
         else:
             os.environ["TZ"] = old
-        time.tzset()
+        _tzset()
 
 
-def generate() -> dict[str, bytes]:
-    """``capture_batch_store.jsonl``: not gated."""
-    with _local_zone():
-        rows = [*_reads(), *_writes(), *_deferred(), *_joins()]
+def _file(rows: list[dict[str, Any]]) -> bytes:
     header = {
         "k": "store",
         "cases": len(rows),
@@ -713,4 +775,22 @@ def generate() -> dict[str, bytes]:
         "logs": _LOGS,
         "events": _EVENTS,
     }
-    return {"capture_batch_store.jsonl": jsonl([header, *rows])}
+    return jsonl([header, *rows])
+
+
+def generate() -> dict[str, bytes]:
+    """``capture_batch_store.jsonl``: not gated; no case reads the local
+    zone."""
+    return {
+        "capture_batch_store.jsonl": _file(
+            [*_reads(), *_writes(), *_deferred(), *_joins()]
+        )
+    }
+
+
+def generate_posix() -> dict[str, bytes]:
+    """``capture_batch_store_posix.jsonl``: POSIX only (``POSIX_ONLY``),
+    `time.tzset` is not on Windows."""
+    with _local_zone():
+        rows = _naive_daily()
+    return {"capture_batch_store_posix.jsonl": _file(rows)}

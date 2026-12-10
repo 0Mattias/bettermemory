@@ -819,6 +819,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "capture_batch": gen_capture_batch.generate,
     "capture_batch_unicode": gen_capture_batch.generate_unicode,
     "capture_batch_store": gen_capture_batch_store.generate,
+    "capture_batch_store_posix": gen_capture_batch_store.generate_posix,
     "response_hits": gen_response_hits.generate,
     "response_reason": gen_response_reason.generate,
     "response_rejections": gen_response_rejections.generate,
@@ -1894,7 +1895,8 @@ PLATFORM_GATED = frozenset(
 #: ``store_event_reads_naive`` reads a naive instant under a ``TZ`` the
 #: generator sets with `time.tzset`, which Windows lacks
 #: (`gen_store_event_reads`); ``store_use_reads_naive`` likewise
-#: (`gen_store_use_reads`).
+#: (`gen_store_use_reads`); ``capture_batch_store_posix`` likewise, of
+#: `daily_count` given a naive ``now`` (`gen_capture_batch_store`).
 POSIX_ONLY = frozenset(
     {
         # Real stores, key files and modes under a scratch home.
@@ -1913,6 +1915,7 @@ POSIX_ONLY = frozenset(
         "key_directory_posix",
         "store_event_reads_naive",
         "store_use_reads_naive",
+        "capture_batch_store_posix",
         # `os.fsencode` encodes a surrogate with `surrogatepass` on Windows.
         "response_write_posix",
         "attestation_paths_posix",

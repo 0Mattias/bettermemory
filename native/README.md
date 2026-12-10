@@ -79,7 +79,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `response_write` | `_response.py` unit respwrite: `ResponseBuilder.committed`, `review`, `roster`, `similar_to_dict`, `add_similar`, `transient_to_dict`, `credential_to_dict`, `origin_to_dict`, `actor_to_dict` (free functions) | `response_write.jsonl`, `response_write_posix.jsonl` |
 | `handler_write` | `handlers/write.py` unit h_write-1: `_corroborate_duplicate`, `_CaptureWrite`, `_CAPTURE_REFUSAL_HINTS`, `_END_CAPTURE`, `_CAPTURE_TOKEN_HINTS`, `_admit_capture`, `_check_write_policy`, `_write_payload`, `_commit_args`, `_capture_refusal_hint`, `_CommitArgs`, `_ACKNOWLEDGEABLE` (`capture.token_of` re-exported from `capture_batch`) | `handler_write.jsonl` |
 | `capture_batch` | `capture.py` unit capture-1a: `CAPTURE_RULES`, `INSTRUCTION_MAX_CHARS`, `MAX_PROMPT_TIMES`, `_SETUP_NOTE`, `_scopes_line`, `in_session_instruction`, `SOURCE_PREFIX`, `TOKEN_BYTES`, `_TOKEN_RE`, `mint_token`, `token_of`, `body_hash`, `BATCH_TTL`, `MODE_*`, `OUTCOME_*`, `JOINED_BY_*`, the rule names, `CaptureError`, `BatchAlreadyOpenError`, `BatchClosedError`, `Batch`, `Close`, `Member`, `_payload`, `_stamp`, `_int`, `_str`, `_id_lists`, `_batch_of`, `_close_of`, `_member_of` | `capture_batch.jsonl`, `capture_batch_unicode.jsonl` |
-| `capture_batch::store` | `capture.py` units capture-1b and capture-2: `batches`, `closes`, `members`, `open_batches`, `open_batch_for_session`, `batch_for_token`, `open_batch`, `close_batch`, `record_member`, `deferred_review`, `relations_rows`, `relations_answered`, `relations_pending`, `record_relations`, `record_undo`, `undone_hashes`, `undone_ids`, `watermark`, `last_close`, `daily_count`, `joined_by` (the store through `CaptureRows` and `CaptureStore`, the clock, ULID and token bytes through `CaptureEffects`) | `capture_batch_store.jsonl` |
+| `capture_batch::store` | `capture.py` units capture-1b and capture-2: `batches`, `closes`, `members`, `open_batches`, `open_batch_for_session`, `batch_for_token`, `open_batch`, `close_batch`, `record_member`, `deferred_review`, `relations_rows`, `relations_answered`, `relations_pending`, `record_relations`, `record_undo`, `undone_hashes`, `undone_ids`, `watermark`, `last_close`, `daily_count`, `joined_by` (the store through `CaptureRows` and `CaptureStore`, the clock, ULID and token bytes through `CaptureEffects`) | `capture_batch_store.jsonl`, `capture_batch_store_posix.jsonl` (POSIX only) |
 | `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`); unit searchhits (`handlers::search_request::hits`): `memory_search` whole (lines 383-404 and 467-531, under `git_read_budget`'s call scope), `_attach_hit_signals`, `_attach_hit_relations`, with `ObjectionAdmission` for `AdmissionHandle` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl`, `handler_search.jsonl` |
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree` | `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl` |
 | `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`) | `handler_show.jsonl`, `handler_show_posix.jsonl` |
@@ -2385,6 +2385,13 @@ linear growth).
 - T2: `batch_for_token`'s rule names and `joined_by`'s answer (a capture
   refusal's rule, the member row's `joined_by`); the three capture errors
   with their messages.
+- `StoreError` keeps each raise's class and `str(exc)`, which the
+  reference's Stop paths print: `Store { class, message }` as the store's
+  binding names them, `Py { error, message }` for a built-in exception
+  (CPython's text where it does not depend on the value or the release:
+  a naive time against an aware one, a time moved past the calendar;
+  empty elsewhere), `Value` with `close_batch`'s message, and the capture
+  errors with theirs; `StoreError::message` reads it.
 - Read side, reproduced exactly: every reader's records, in the
   reference's order.
 
@@ -2413,7 +2420,10 @@ What each reproduces, and the decisions:
 - `batch_for_token` refuses a token that is not `_TOKEN_RE`'s full match
   before reading the log (the engine's `Regex`, `capture_batch::is_token`),
   compares the `surrogatepass` bytes in constant time, and takes the first
-  batch in log order; closed is answered before expired.
+  batch in log order; closed is answered before expired. The comparison
+  checks the lengths, then reads every byte of the stored token against
+  the asked one, so a stored token that is a strict prefix of the asked
+  one is no match (`TOKEN_UNKNOWN`, as in the reference).
 - `open_batches` reads the closes, then the batches, and compares `now`
   only for a batch with no close, so a naive `now` is `TypeError` only
   then; `open_batch`'s and `close_batch`'s guards are the reference's,
@@ -2437,7 +2447,9 @@ What each reproduces, and the decisions:
   and every caller passes one; a float or a `str` (which `int()` would
   convert) is `TypeError` here.
 - The error messages name a session or batch id with a lone surrogate as
-  U+FFFD (a Rust `String` cannot hold it).
+  U+FFFD (a Rust `String` cannot hold it). No caller shows that text:
+  `capture_hook` catches `BatchAlreadyOpenError` and `BatchClosedError`
+  and answers None or goes on, as in the reference.
 - No regular expression is matched by hand.
 
 ### Stated differences
@@ -2449,25 +2461,40 @@ Fixtures: `tests/contract/gen_capture_batch_store.py` writes
 function over a stand-in `Store` (rows in seq order; a written row one
 past the last seq, its payload by `log.canonical_payload`, stamped `ts`
 or a fixed time) with `utcnow`, `generate_ulid` and
-`secrets.token_bytes` patched and counted, under a fixed local zone
-(+05:30). Four logs (the main one with open, expired, closed, failed,
-duplicate-closed and malformed rows and a big watermark; one of
-relations answered over several calls; one with a shared token, a batch
-at `datetime.min` and offsets; and an empty one) and three event sets.
-Every function is called over them: the readers, the TTL bound and naive
-times, tokens of every shape, every write with its guard's refusal, bad
-outcomes, an empty session, a lone-surrogate body, and `joined_by` over
-the Stop's session, the harness join, the bridge and the minimum. Each
-case pins the answer or the raise, the rows written, the times
-`events_since` was asked for, and the draws. Tests:
-`golden_capture_batch_store`, `capture_batch_store_kills` (the first
-close kept, `>=` at the day's start and the TTL, the day in UTC, the
-empty token minted, the draw order, the guards, the merges in place,
-closed before expired, the token refused unread, numeric watermarks, the
-Stop's session for the join and the hour's window, the undo's order) and
-`capture_batch_store_robustness` (20,000 batches with closes, members and
-answers in linear time, a payload nested 100,000 deep, a megabyte token
-and body, 100,000-key payloads, the ends of the calendar).
+`secrets.token_bytes` patched and counted. Five logs (the main one with
+open, expired, closed, failed, duplicate-closed and malformed rows and a
+big watermark; one of relations answered over several calls; one with a
+shared token, a batch at `datetime.min` and offsets; an empty one; and
+one with a stored token that is a strict prefix of a well-shaped one and
+a member answered with no ids) and three event sets. Every function is
+called over them: the readers, the TTL bound and naive times, tokens of
+every shape, every write with its guard's refusal, bad outcomes, an empty
+session, a lone-surrogate body, and `joined_by` over the Stop's session,
+the harness join, the bridge and the minimum. Each case pins the answer
+or the raise, the rows written, the times `events_since` was asked for,
+and the draws. A raise is its class and message when the reference's own
+`raise` worded it (the capture errors, `close_batch`'s `ValueError`) and
+its class alone when CPython raised it (`TypeError`, `OverflowError`,
+`ValueError`, `UnicodeEncodeError`, `AssertionError`): CPython words
+those per release (`datetime` near `datetime.min` says "year 0 is out of
+range" in 3.13 and "year must be in 1..9999, not 0" in 3.14), and the
+file regenerates byte for byte on 3.11, 3.12, 3.13 and 3.14. The golden
+test reduces the native raise the same way. `capture_batch_store_posix.jsonl`
+(POSIX only) holds `daily_count` given a naive `now`, read in a fixed
+local zone (+05:30) that the generator sets with `time.tzset`, which
+Windows lacks; no other case reads the local zone. Tests:
+`golden_capture_batch_store`, `golden_capture_batch_store_posix` (POSIX
+only; `capture_batch_store_not_posix` records the gap as os),
+`capture_batch_store_kills` (the first close kept, `>=` at the day's
+start and the TTL, the day in UTC, the empty token minted, the draw
+order as one list of draws, the guards, the merges in place, closed
+before expired, the token refused unread, a stored token that is a
+prefix of the asked one, a member answered with no ids, numeric
+watermarks, the Stop's session for the join and the hour's window, the
+undo's order) and `capture_batch_store_robustness` (20,000 batches with
+closes, members and answers in linear time, a payload nested 100,000
+deep, a megabyte token and body, 100,000-key payloads, the ends of the
+calendar).
 
 ## The Stop and UserPromptSubmit hooks (`hook.py`)
 
