@@ -313,6 +313,13 @@ class EpisodeStore:
             # already exists.
             session_dir_was_created = not session_dir.exists()
             session_dir.mkdir(mode=0o700, exist_ok=True)
+            # A session dir that is a symlink (e.g. one that arrived in a
+            # pulled commit) would carry this write outside the store.
+            # The read side already skips symlinked session dirs.
+            if session_dir.is_symlink():
+                raise ValueError(
+                    f"refusing to write episode through symlinked session dir: {session_id!r}"
+                )
             path = session_dir / f"{episode.id}.md"
             self._write_path(path, episode)
             if session_dir_was_created:
