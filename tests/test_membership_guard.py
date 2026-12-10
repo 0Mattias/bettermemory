@@ -233,8 +233,10 @@ def test_a_global_records_named_projects_are_read_in_one_place() -> None:
 def test_what_is_in_force_is_decided_in_one_place() -> None:
     """RS-F7 part 3: the walk over inbound ``supersedes`` and ``extends``
     links is `in_force`'s, and the surfaces that deliver (the brief and
-    the prompt recall, in recall.py) and the standing set (standing.py,
+    the prompt recall, in recall.py; the rule lines restated at the tool
+    call, in rule_check.py, ENG-430) and the standing set (standing.py,
     part 1: a superseded record stands no more) call it."""
     assert _callers("inbound_links") == {"in_force.py"}
-    assert _callers("in_force") == {"recall.py", "standing.py"}
+    assert _callers("in_force") == {"recall.py", "rule_check.py", "standing.py"}
     assert ("in_force", "in_force") in _imports("recall.py")
+    assert ("in_force", "in_force") in _imports("rule_check.py")
