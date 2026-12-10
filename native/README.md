@@ -20784,14 +20784,26 @@ What each part reproduces, and the decisions:
   `pyhttp::tests`).
 - Declined (`Error::NotPorted`): a host outside ASCII (`idna`), a URL
   starting `http` (the `Host` from `urlsplit`), a timeout of zero (a
-  non-blocking socket).
+  non-blocking socket), a header name whose `fullmatch` the engine ends
+  with an error (no answer, so neither legal nor illegal).
+- The request checks' error texts stop before the repr the reference
+  appends: ValueError `Invalid header name` and `Invalid header value`
+  (the reference adds `%r` of the name's or value's bytes), ValueError
+  `method can't contain control characters` and InvalidURL `URL can't
+  contain control characters` (the reference adds the method, URL or
+  host repr and the character found). This is a T3 text difference, not
+  a stated difference: `health` and `post` catch the class and never read
+  the text, so the rows pin the class alone (`gen_pyhttp._error`).
 - `StdSocket` refuses a port outside 0-65535 with `gaierror` before any
   connection, on every system (D3).
 
 **Regular expressions.** These are the standard library's, outside the
 inventory `gen_pyre_atom` scans of the reference, and named here for the
 engine's inventory: each is built by the engine from its own text and
-flags.
+flags. They are pinned through `pyhttp.jsonl` (the reply, `kn` and
+request rows) and are not in the pyre inventory, which
+`gen_pyre_inventory` takes from a scan of `src/bettermemory`'s own calls
+of `re`: `http.client` and `email.feedparser` are not under that tree.
 
 - `feedparser.headerRE`, `^(From |[\041-\071\073-\176]*:|[\t ])`,
   `match`: engine.
@@ -20903,8 +20915,8 @@ holds the ports outside 0-65535 as 3.13.13 over this system's
   HTTP/1.1 and 1.0, IncompleteRead's counts (past `u64` too), `int(...,
   16)` of a chunk size, `int()` of a `Content-Length`, a reply left
   unread, the D1 and D2 bounds, D3 against a listener on the port modulo
-  65,536, a timed-out reader, the request bytes and the name decline, the
-  unix-from line.
+  65,536, a timed-out reader, the request bytes and an illegal name
+  refused, the unix-from line.
 - `pyhttp_robustness` (8): a 64 MB body and its growth, a length no
   stream reaches, a million one-byte chunks and their growth, header
   blocks of 65,535-byte lines and their growth, endless interim replies
@@ -39903,7 +39915,11 @@ ties, 82 spellings of `code` with the 4,300-digit edges, reprs cut on
 two- and four-byte characters) each pinned as the member and the dump or
 the error text (by length and SHA-256 past 2,000 characters), and a
 matrix of 4,320 messages (six keys, four to six values each) pinned by
-count, digest and the member of each. Tests: `golden_mcp_message.rs`,
+count, digest and the member of each. A value, dump or error is a
+string or pieces (`[unit, count]` for a run of 16 or more of one
+character), and an error leaves out each URL line, which a reader puts
+back after the line naming its type from the header's `url`: the file
+is about 115 KB. Tests: `golden_mcp_message.rs`,
 `mcp_message_kills.rs` (the tie and the nested count, the strict id,
 every edge of the lax int, the text's pieces and the cut, `safe_repr`'s
 fallback, the declines; fourteen hand mutants of the module, each killed

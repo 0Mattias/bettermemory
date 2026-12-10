@@ -3,8 +3,10 @@
 //! through `validate`, its member and `model_dump(exclude_unset=True)`
 //! text, or its `ValidationError` text (whole, or by length and SHA-256),
 //! equal to the reference's; the matrix row's cases rebuilt in its order
-//! and compared by count, SHA-256 and the member of each. Gated on
-//! pydantic-core, whose texts these are.
+//! and compared by count, SHA-256 and the member of each. A value, dump
+//! or error is a string or pieces (`[unit, count]` for a run), and an
+//! error's URL lines are put back from the header's `url` after each
+//! `[type=` line. Gated on pydantic-core, whose texts these are.
 
 mod common;
 
@@ -27,6 +29,42 @@ fn value_of(spelled: &str) -> PyValue {
     loads(&cps(spelled)).expect("the row's value reads back")
 }
 
+/// A string, or pieces: a string, or `[unit, count]` for the unit `count`
+/// times.
+fn unpiece(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Array(pieces) => pieces
+            .iter()
+            .map(|p| match p {
+                Value::String(s) => s.clone(),
+                Value::Array(run) => {
+                    let n = usize::try_from(run[1].as_u64().expect("count")).expect("count");
+                    run[0].as_str().expect("unit").repeat(n)
+                }
+                other => panic!("piece: {other}"),
+            })
+            .collect(),
+        other => panic!("pieces: {other}"),
+    }
+}
+
+/// The error text with each URL line put back: after a line whose last
+/// `[type=` names a type, the line pointing at `url` and that type.
+fn restore(short: &str, url: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for line in short.split('\n') {
+        out.push(line.to_owned());
+        if let Some(at) = line.rfind("[type=") {
+            let rest = &line[at + "[type=".len()..];
+            let kind = rest.split(',').next().unwrap_or("");
+            let kind = kind.split(']').next().unwrap_or("");
+            out.push(format!("    For further information visit {url}{kind}"));
+        }
+    }
+    out.join("\n")
+}
+
 /// The answer as the generator spells it: the member and the dump, or the
 /// error text.
 fn answer(raw: &PyValue) -> Result<(String, String), PyStr> {
@@ -47,18 +85,18 @@ fn letter(m: &str) -> char {
     }
 }
 
-fn check_row(row: &Value) {
-    let raw = value_of(row["value"].as_str().unwrap());
+fn check_row(row: &Value, url: &str) {
+    let raw = value_of(&unpiece(&row["value"]));
     match answer(&raw) {
         Ok((kind, dump)) => {
             assert_eq!(Some(kind.as_str()), row["kind"].as_str());
-            assert_eq!(Some(dump.as_str()), row["dump"].as_str());
+            assert_eq!(dump, unpiece(&row["dump"]));
         }
         Err(t) => {
             assert!(row.get("kind").is_none(), "refused a valid message");
             let got = to_string(&t).expect("UTF-8");
             if let Some(want) = row.get("error") {
-                assert_eq!(Some(got.as_str()), want.as_str());
+                assert_eq!(got, restore(&unpiece(want), url));
             } else {
                 assert_eq!(serde_json::json!(t.len()), row["error_len"]);
                 let digest = hex(&Sha256::digest(got.as_bytes()));
@@ -128,6 +166,8 @@ fn every_message_is_read_as_the_reference_reads_it() {
     let rows = jsonl(FILE);
     let header = &rows[0];
     assert_eq!(header["fixture"], "mcp_message");
+    let url = header["url"].as_str().expect("url");
+    assert!(url.starts_with("https://errors.pydantic.dev/"), "{url}");
     let mut ledger = Ledger::new("every_message_is_read_as_the_reference_reads_it", FILE);
     let mut checked = 0;
     for row in &rows[1..] {
@@ -136,7 +176,7 @@ fn every_message_is_read_as_the_reference_reads_it() {
             ledger.case("matrix", || check_matrix(row));
         } else {
             let name = row["name"].as_str().unwrap().to_owned();
-            ledger.case(name, || check_row(row));
+            ledger.case(name, || check_row(row, url));
         }
     }
     assert_eq!(serde_json::json!(checked), header["cases"]);

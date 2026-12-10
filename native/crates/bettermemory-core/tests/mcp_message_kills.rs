@@ -305,7 +305,16 @@ fn values_from_json_never_gives_are_declined() {
         "p"
     ))]))));
     let key = PyValue::Dict(vec![(PyValue::int(1), PyValue::None)]);
-    assert!(declined(&with(key)));
+    assert!(declined(&with(key.clone())));
+    assert_eq!(
+        validate(&with(key)),
+        Err(Refused::NotPorted("a key that is not a str"))
+    );
     let key = PyValue::Dict(vec![(PyValue::Str(vec![0xDC00]), PyValue::None)]);
-    assert!(declined(&with(key)));
+    assert!(declined(&with(key.clone())));
+    // A surrogate key is named as a surrogate, not as a key of another type.
+    assert_eq!(
+        validate(&with(key)),
+        Err(Refused::NotPorted("a lone surrogate"))
+    );
 }

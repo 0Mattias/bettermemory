@@ -198,7 +198,11 @@ impl<S: Socket> Connection<S> {
         }
         let (legal, [illegal, ..]) = checks();
         let name = header.as_bytes();
-        if !matches!(legal.fullmatch(name, 0, isize::MAX), Ok(Some(_))) {
+        // An engine error is no answer: the reference's re answers every
+        // name, so the name declines rather than reading as illegal.
+        let declined = |_| Error::NotPorted("a header name the engine did not check");
+        let found = legal.fullmatch(name, 0, isize::MAX).map_err(declined)?;
+        if found.is_none() {
             return Err(Error::ValueError("Invalid header name".into()));
         }
         let value: Vec<u8> = value

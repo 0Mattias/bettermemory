@@ -480,20 +480,12 @@ pub fn number_int(b: &[u8]) -> Result<String, NotInt> {
 /// (any refusal is `int_parsing`).
 pub fn str_as_int(s: &str) -> Result<String, ErrorType> {
     match number_int(s.as_bytes()) {
-        Ok(text) => return Ok(canonical(&text)),
+        Ok(text) => return Ok(text),
         Err(NotInt::OutOfRange) => return Err(ErrorType::IntParsingSize),
         Err(NotInt::Invalid) => {}
     }
     let cleaned = clean_int_str(s).ok_or(ErrorType::IntParsing)?;
-    number_int(cleaned.as_bytes())
-        .map(|t| canonical(&t))
-        .map_err(|_| ErrorType::IntParsing)
-}
-
-/// The int's text: a JSON integer has no leading zero, so only `-0`
-/// differs from Python's spelling.
-fn canonical(text: &str) -> String {
-    if text == "-0" { "0" } else { text }.to_owned()
+    number_int(cleaned.as_bytes()).map_err(|_| ErrorType::IntParsing)
 }
 
 /// pydantic-core's `clean_int_str`: trimmed (Rust's `trim`), one `+`

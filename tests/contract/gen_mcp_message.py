@@ -16,6 +16,13 @@ fields set, an int against a float and the key order are pinned); one
 that does not gives ``error``, the ``ValidationError``'s ``str()``, or
 past ``digest_past`` characters ``error_len`` and ``error_sha256``.
 
+``value``, ``dump`` and ``error`` are spelled as a string or a list of
+pieces, a string or ``[string, n]`` for that string ``n`` times (runs of
+16 or more of one character). ``error`` leaves out each line
+``    For further information visit <url><type>`` (``url`` in the header)
+that follows a line whose last ``[type=`` names ``<type>``; a reader
+puts each back after that line.
+
 The ``matrix`` row is every message built from the keys and the values
 listed (``null`` for the key left out), in that order with the first key
 varying slowest: ``count`` cases, the SHA-256 of their answers (``ok
@@ -42,6 +49,7 @@ from typing import Any
 import pydantic_core
 from mcp_types import jsonrpc_message_adapter
 from pydantic import ValidationError
+from pydantic.version import version_short
 
 from ._common import jsonl
 
@@ -344,6 +352,72 @@ MATRIX: tuple[tuple[str, tuple[Any, ...]], ...] = (
 )
 
 
+Piece = str | tuple[str, int]
+
+#: The line pydantic-core writes after each error's ``[type=...]``.
+URL_LINE = "    For further information visit "
+
+
+def spell(text: str) -> Any:
+    """``text`` as pieces, runs of 16 or more of one character as
+    ``[c, n]``."""
+    pieces: list[Piece] = []
+    i = 0
+    while i < len(text):
+        j = i
+        while j < len(text) and text[j] == text[i]:
+            j += 1
+        if j - i >= 16:
+            pieces.append((text[i], j - i))
+        elif pieces and isinstance(pieces[-1], str):
+            pieces[-1] += text[i:j]
+        else:
+            pieces.append(text[i:j])
+        i = j
+    out = [p if isinstance(p, str) else [p[0], p[1]] for p in pieces]
+    if not out:
+        return ""
+    return out[0] if len(out) == 1 and isinstance(out[0], str) else out
+
+
+def unspell(spelled: Any) -> str:
+    if isinstance(spelled, str):
+        return spelled
+    return "".join(p if isinstance(p, str) else p[0] * p[1] for p in spelled)
+
+
+def _url() -> str:
+    """The error URL's stem, pydantic's minor version in it."""
+    return f"https://errors.pydantic.dev/{version_short()}/v/"
+
+
+def _type_of(line: str) -> str | None:
+    at = line.rfind("[type=")
+    if at < 0:
+        return None
+    return line[at + len("[type=") :].split(",", 1)[0].split("]", 1)[0]
+
+
+def restore(short: str, url: str) -> str:
+    """The text ``short`` was cut from: each URL line put back."""
+    out = []
+    for line in short.split("\n"):
+        out.append(line)
+        kind = _type_of(line)
+        if kind is not None:
+            out.append(f"{URL_LINE}{url}{kind}")
+    return "\n".join(out)
+
+
+def shorten(text: str, url: str) -> str:
+    """``text`` without its URL lines; ``restore`` gives it back."""
+    short = "\n".join(
+        line for line in text.split("\n") if not line.startswith(URL_LINE)
+    )
+    assert restore(short, url) == text, text
+    return short
+
+
 def _dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=True)
 
@@ -359,15 +433,15 @@ def answer(raw: Any) -> tuple[str, str]:
 
 def _row(name: str, body: str) -> dict[str, Any]:
     raw = pydantic_core.from_json(body)
-    row: dict[str, Any] = {"name": name, "value": _dumps(raw)}
+    row: dict[str, Any] = {"name": name, "value": spell(_dumps(raw))}
     kind, text = answer(raw)
     if kind != "x":
-        row["kind"], row["dump"] = kind, text
+        row["kind"], row["dump"] = kind, spell(text)
     elif len(text) > DIGEST_PAST:
         row["error_len"] = len(text)
         row["error_sha256"] = hashlib.sha256(text.encode("utf-8")).hexdigest()
     else:
-        row["error"] = text
+        row["error"] = spell(shorten(text, _url()))
     return row
 
 
@@ -406,6 +480,7 @@ def generate() -> dict[str, bytes]:
         "fixture": "mcp_message",
         "pydantic_core": pydantic_core.__version__,
         "digest_past": DIGEST_PAST,
+        "url": _url(),
         "cases": len(rows),
     }
     return {"mcp_message.jsonl": jsonl([header, *rows])}
