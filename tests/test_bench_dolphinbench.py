@@ -122,3 +122,27 @@ def test_end_to_end_on_synthetic_checkout(tmp_path: Path) -> None:
     assert res.per_test[0]["evidence_ranks"]["000001"] is not None
     for k in db.K_VALUES:
         assert 0.0 <= res.recall(k) <= res.ceil(k) <= 1.0
+
+
+bd = _load(
+    "bench_dolphinbench_breakdown", _ROOT / "bench" / "dolphinbench" / "breakdown.py"
+)
+
+
+def test_breakdown_recall_matches_runner_definition() -> None:
+    rows = [
+        {"evidence_ranks": {"a": 0}},
+        {"evidence_ranks": {"a": 4, "b": None}},
+        {"evidence_ranks": {"a": None, "b": 12}},
+    ]
+    r1, c1 = bd.recall(rows, 1)
+    assert (r1, c1) == (1 / 3, (1 + 0.5 + 0.5) / 3)
+    r5, c5 = bd.recall(rows, 5)
+    assert (r5, c5) == ((1 + 0.5) / 3, 1.0)
+
+
+def test_breakdown_buckets() -> None:
+    assert bd._size_bucket(1) == "1"
+    assert bd._size_bucket(5) == "3+"
+    assert bd._age_bucket(10) == "< 6 months"
+    assert bd._age_bucket(2000) == "36+ months"
