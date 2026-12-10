@@ -83,6 +83,16 @@ spells out exactly what's stable.
 
 ### Changed
 
+- **`[behavior] core_tool_surface = true` serves only five tools.**
+  `memory_search`, `memory_show`, `memory_write`, `memory_verify` and
+  `memory_record_use` (plus `memory_write_confirm` and
+  `memory_write_cancel` when `require_write_confirmation` is on), for
+  clients that load every tool schema upfront. With short descriptions
+  the served list is 5,069 bytes against 12,212 for the 18-tool default
+  (names, descriptions and input schemas, compact JSON). Off by default:
+  the episode and scope tools it drops are what /loop and the
+  curate-loop skill drive.
+
 - **Tool descriptions are short by default (about 60% smaller tool
   list).** The shipped server now serves each tool with a few sentences
   on what it does, when to call it and its key arguments, from

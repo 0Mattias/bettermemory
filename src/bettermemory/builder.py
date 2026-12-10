@@ -85,6 +85,17 @@ from .store import MemoryStore, Store, StoreSource
 
 log = logging.getLogger("bettermemory")
 
+# The tools `[behavior] core_tool_surface = true` registers: recall, read,
+# remember, re-verify and outcome override. memory_write_confirm and
+# memory_write_cancel join them when require_write_confirmation is on.
+CORE_TOOLS: tuple[str, ...] = (
+    "memory_search",
+    "memory_show",
+    "memory_write",
+    "memory_verify",
+    "memory_record_use",
+)
+
 
 def build_server(
     *,
@@ -284,6 +295,18 @@ def _register_tools(
     # `[behavior] full_tool_descriptions`. See handlers/short_descriptions.py.
     full_descriptions = config.behavior.full_tool_descriptions
 
+    # `[behavior] core_tool_surface`: register only the core set, for clients
+    # that load every tool schema upfront and want the smallest surface.
+    core_only = config.behavior.core_tool_surface
+    core = set(CORE_TOOLS)
+    if config.behavior.require_write_confirmation:
+        core |= {"memory_write_confirm", "memory_write_cancel"}
+
+    def _tool(*, name: str, description: str) -> Any:
+        if core_only and name not in core:
+            return lambda fn: fn
+        return mcp.tool(name=name, description=description)
+
     def _desc(name: str, full: str) -> str:
         if full_descriptions:
             return full
@@ -307,57 +330,57 @@ def _register_tools(
     # full_tool_surface` so the typical client doesn't pay their (long)
     # descriptions in context on every turn. See BehaviorConfig.
     # full_tool_surface for the rationale and the dogfood measurement.
-    mcp.tool(
-        name="memory_search", description=_desc("memory_search", DESC_MEMORY_SEARCH)
-    )(_slim_search_text(handlers.memory_search))
-    mcp.tool(name="memory_show", description=_desc("memory_show", DESC_MEMORY_SHOW))(
+    _tool(name="memory_search", description=_desc("memory_search", DESC_MEMORY_SEARCH))(
+        _slim_search_text(handlers.memory_search)
+    )
+    _tool(name="memory_show", description=_desc("memory_show", DESC_MEMORY_SHOW))(
         handlers.memory_show
     )
-    mcp.tool(name="memory_list", description=_desc("memory_list", DESC_MEMORY_LIST))(
+    _tool(name="memory_list", description=_desc("memory_list", DESC_MEMORY_LIST))(
         handlers.memory_list
     )
-    mcp.tool(
+    _tool(
         name="memory_scope_overview",
         description=_desc("memory_scope_overview", DESC_MEMORY_SCOPE_OVERVIEW),
     )(handlers.memory_scope_overview)
 
-    mcp.tool(name="memory_write", description=_desc("memory_write", DESC_MEMORY_WRITE))(
+    _tool(name="memory_write", description=_desc("memory_write", DESC_MEMORY_WRITE))(
         handlers.memory_write
     )
-    mcp.tool(
+    _tool(
         name="memory_write_confirm",
         description=_desc("memory_write_confirm", DESC_MEMORY_WRITE_CONFIRM),
     )(handlers.memory_write_confirm)
-    mcp.tool(
+    _tool(
         name="memory_write_cancel",
         description=_desc("memory_write_cancel", DESC_MEMORY_WRITE_CANCEL),
     )(handlers.memory_write_cancel)
-    mcp.tool(
-        name="memory_update", description=_desc("memory_update", DESC_MEMORY_UPDATE)
-    )(handlers.memory_update)
+    _tool(name="memory_update", description=_desc("memory_update", DESC_MEMORY_UPDATE))(
+        handlers.memory_update
+    )
 
-    mcp.tool(
-        name="memory_remove", description=_desc("memory_remove", DESC_MEMORY_REMOVE)
-    )(handlers.memory_remove)
+    _tool(name="memory_remove", description=_desc("memory_remove", DESC_MEMORY_REMOVE))(
+        handlers.memory_remove
+    )
 
-    mcp.tool(
-        name="memory_verify", description=_desc("memory_verify", DESC_MEMORY_VERIFY)
-    )(handlers.memory_verify)
+    _tool(name="memory_verify", description=_desc("memory_verify", DESC_MEMORY_VERIFY))(
+        handlers.memory_verify
+    )
 
-    mcp.tool(
+    _tool(
         name="memory_record_use",
         description=_desc("memory_record_use", DESC_MEMORY_RECORD_USE),
     )(handlers.memory_record_use)
-    mcp.tool(
+    _tool(
         name="memory_audit_turn",
         description=_desc("memory_audit_turn", DESC_MEMORY_AUDIT_TURN),
     )(handlers.memory_audit_turn)
 
-    mcp.tool(
+    _tool(
         name="memory_scope_disable",
         description=_desc("memory_scope_disable", DESC_MEMORY_SCOPE_DISABLE),
     )(handlers.memory_scope_disable)
-    mcp.tool(
+    _tool(
         name="memory_scope_enable",
         description=_desc("memory_scope_enable", DESC_MEMORY_SCOPE_ENABLE),
     )(handlers.memory_scope_enable)
@@ -377,17 +400,17 @@ def _register_tools(
     # not whether anything depends on the tool. The per-turn cost was
     # addressed by trimming DESC_EPISODE_SEARCH instead — description
     # prose is not part of the compatibility contract.
-    mcp.tool(
-        name="episode_write", description=_desc("episode_write", DESC_EPISODE_WRITE)
-    )(handlers.episode_write)
-    mcp.tool(
+    _tool(name="episode_write", description=_desc("episode_write", DESC_EPISODE_WRITE))(
+        handlers.episode_write
+    )
+    _tool(
         name="episode_handoff",
         description=_desc("episode_handoff", DESC_EPISODE_HANDOFF),
     )(handlers.episode_handoff)
-    mcp.tool(
+    _tool(
         name="episode_search", description=_desc("episode_search", DESC_EPISODE_SEARCH)
     )(handlers.episode_search)
-    mcp.tool(
+    _tool(
         name="episode_promote",
         description=_desc("episode_promote", DESC_EPISODE_PROMOTE),
     )(handlers.episode_promote)
@@ -396,7 +419,7 @@ def _register_tools(
     # queue, so it surfaces whenever that feature is on — even under the lean
     # surface — and otherwise only under the full surface.
     if config.behavior.full_tool_surface or config.proposals.auto_propose:
-        mcp.tool(
+        _tool(
             name="memory_proposals",
             description=_desc("memory_proposals", DESC_MEMORY_PROPOSALS),
         )(handlers.memory_proposals)
@@ -422,25 +445,25 @@ def _register_tools(
     # / memory_restore as MCP tools, so it requires
     # `full_tool_surface = true`.
     if config.behavior.full_tool_surface:
-        mcp.tool(
+        _tool(
             name="memory_restore",
             description=_desc("memory_restore", DESC_MEMORY_RESTORE),
         )(handlers.memory_restore)
-        mcp.tool(
+        _tool(
             name="memory_list_tombstones",
             description=_desc("memory_list_tombstones", DESC_MEMORY_LIST_TOMBSTONES),
         )(handlers.memory_list_tombstones)
-        mcp.tool(
+        _tool(
             name="memory_health", description=_desc("memory_health", DESC_MEMORY_HEALTH)
         )(handlers.memory_health)
-        mcp.tool(
+        _tool(
             name="memory_curate", description=_desc("memory_curate", DESC_MEMORY_CURATE)
         )(handlers.memory_curate)
-        mcp.tool(
+        _tool(
             name="memory_acknowledge_miss",
             description=_desc("memory_acknowledge_miss", DESC_MEMORY_ACKNOWLEDGE_MISS),
         )(handlers.memory_acknowledge_miss)
-        mcp.tool(
+        _tool(
             name="memory_rename_scope",
             description=_desc("memory_rename_scope", DESC_MEMORY_RENAME_SCOPE),
         )(handlers.memory_rename_scope)
@@ -455,11 +478,11 @@ def _register_tools(
         # runs on every applying memory_curate / auto-consolidate pass,
         # so `bettermemory consolidate --apply` keeps the queue current
         # even though only memory_conflicts can rule on a pair.
-        mcp.tool(
+        _tool(
             name="memory_conflicts",
             description=_desc("memory_conflicts", DESC_MEMORY_CONFLICTS),
         )(handlers.memory_conflicts)
-        mcp.tool(
+        _tool(
             name="episode_patterns",
             description=_desc("episode_patterns", DESC_EPISODE_PATTERNS),
         )(handlers.episode_patterns)
@@ -595,4 +618,4 @@ def _strip_schema_titles(mcp: MCPServer) -> None:
             _strip_titles(output_schema)
 
 
-__all__ = ["build_server", "_register_tools"]
+__all__ = ["CORE_TOOLS", "build_server", "_register_tools"]

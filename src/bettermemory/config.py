@@ -304,6 +304,13 @@ full_tool_surface = false
 # status), which cost several thousand more tokens per turn on clients
 # that load tool schemas upfront.
 full_tool_descriptions = false
+# Smallest tool surface. When true, only memory_search, memory_show,
+# memory_write, memory_verify and memory_record_use are registered (plus
+# memory_write_confirm / memory_write_cancel when require_write_confirmation
+# is on). For clients that load every tool schema upfront. The episode
+# tools, scope tools and memory_scope_overview are not served, so /loop
+# and the curate-loop skill need this off. Overrides full_tool_surface.
+core_tool_surface = false
 
 [scopes]
 # If non-empty, writes with caller-supplied scopes outside this list fail.
@@ -647,6 +654,8 @@ class BehaviorConfig:
     # (tests, embedders) is unchanged; `load_config()` ships the short ones
     # (handlers/short_descriptions.py) unless the user sets this true.
     full_tool_descriptions: bool = True
+    # Opt-in five-tool surface; see DEFAULT_CONFIG and builder.CORE_TOOLS.
+    core_tool_surface: bool = False
 
 
 @dataclass
@@ -1385,6 +1394,9 @@ def load_config(path: Path | None = None) -> Config:
             # Shipped default is SHORT descriptions; see BehaviorConfig.
             full_tool_descriptions=_coerce_bool(
                 behavior_raw.get("full_tool_descriptions"), False
+            ),
+            core_tool_surface=_coerce_bool(
+                behavior_raw.get("core_tool_surface"), False
             ),
         ),
         scopes=ScopesConfig(

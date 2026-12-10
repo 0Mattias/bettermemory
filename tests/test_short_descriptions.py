@@ -96,3 +96,37 @@ _FULL_ONLY = {
     "memory_conflicts",
     "episode_patterns",
 }
+
+
+async def test_core_tool_surface_registers_only_the_core_set(tmp_path) -> None:
+    from bettermemory.builder import CORE_TOOLS
+
+    cfg = Config(
+        storage=StorageConfig(directory=str(tmp_path)),
+        behavior=BehaviorConfig(
+            full_tool_surface=False,
+            full_tool_descriptions=False,
+            core_tool_surface=True,
+        ),
+        proposals=ProposalsConfig(),
+    )
+    mcp = build_server(config=cfg, store=Store(tmp_path), state=SessionState())
+    tools = await mcp.list_tools()
+    assert {t.name for t in tools} == set(CORE_TOOLS)
+    # Measured at 5,069 bytes when introduced (12,212 for the 18-tool default).
+    assert _wire_bytes(tools) <= 6_000, _wire_bytes(tools)
+
+
+async def test_core_tool_surface_keeps_confirm_when_confirmation_is_on(
+    tmp_path,
+) -> None:
+    cfg = Config(
+        storage=StorageConfig(directory=str(tmp_path)),
+        behavior=BehaviorConfig(
+            core_tool_surface=True, require_write_confirmation=True
+        ),
+        proposals=ProposalsConfig(),
+    )
+    mcp = build_server(config=cfg, store=Store(tmp_path), state=SessionState())
+    names = {t.name for t in await mcp.list_tools()}
+    assert {"memory_write_confirm", "memory_write_cancel"} <= names
