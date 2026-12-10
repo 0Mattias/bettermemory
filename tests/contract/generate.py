@@ -72,6 +72,7 @@ from . import (
     gen_credentials_spans,
     gen_builder_schema,
     gen_mcp_call,
+    gen_mcp_message,
     gen_mcp_surface,
     gen_identity_caller,
     gen_identity_roots,
@@ -646,6 +647,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "credentials_spans_unicode": gen_credentials_spans.generate_unicode,
     "builder_schema": gen_builder_schema.generate,
     "mcp_call": gen_mcp_call.generate,
+    "mcp_message": gen_mcp_message.generate,
     # Writes mcp_surface_served.jsonl; the key "mcp_surface" is taken above.
     "mcp_surface_served": gen_mcp_surface.generate,
     "state_files": gen_state.generate,
@@ -1590,6 +1592,9 @@ PYDANTIC_GATED = frozenset(
         "history_record",
         "store_bulk",
         "store_bulk_prune",
+        # The SDK's JSON-RPC envelope union and its error text
+        # (`gen_mcp_message`).
+        "mcp_message",
     }
 )
 

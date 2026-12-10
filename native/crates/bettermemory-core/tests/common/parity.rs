@@ -458,6 +458,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // `\s` and the tokenizer past ASCII (`gen_review_tables`).
         "review_tables_unicode.jsonl" => &[Unicode],
         "models.jsonl" => &[Pydantic],
+        // The SDK's JSON-RPC envelope union and pydantic-core's error text
+        // (`gen_mcp_message`).
+        "mcp_message.jsonl" => &[Pydantic],
         // Episodes read through the model (`gen_store_journal`).
         "store_journal.jsonl" => &[Pydantic],
         // `str.strip`, `str.lower` and NFKC past ASCII (`gen_origin_remote`).

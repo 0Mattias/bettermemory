@@ -728,6 +728,10 @@
 //!   errors) and the tool call (lookup, the arguments, the forwarders, the
 //!   content blocks and `structuredContent` with pydantic-core's JSON, the
 //!   error result and its defang);
+//! - [`mcp_message`]: how the SDK reads one incoming JSON-RPC message
+//!   (`jsonrpc_message_adapter.validate_python`: pydantic-core's smart
+//!   union over the four envelopes, `ErrorData`'s lax `int`, the
+//!   `ValidationError` text);
 //! - [`origin_gitfiles`]: the repository files `origin` reads in-process,
 //!   its first three units (the pure decoders; the leaves that read the
 //!   machine: a file's prefix, a path relative to the root, the root as
@@ -879,6 +883,7 @@ pub mod location_witness;
 pub mod log;
 pub mod machine;
 pub mod mcp_call;
+pub mod mcp_message;
 pub mod membership;
 pub mod membership_alias;
 pub mod membership_declare;
