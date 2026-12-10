@@ -298,6 +298,12 @@ curation_hint_enabled = true
 # curate-loop skill needs it.
 # (memory_proposals also surfaces when [proposals] auto_propose is on.)
 full_tool_surface = false
+# Tool description length. Short by default: each tool is served with a
+# few sentences on what it does, when to call it and its key arguments.
+# Set true to serve the long reference descriptions (every field and
+# status), which cost several thousand more tokens per turn on clients
+# that load tool schemas upfront.
+full_tool_descriptions = false
 
 [scopes]
 # If non-empty, writes with caller-supplied scopes outside this list fail.
@@ -636,6 +642,11 @@ class BehaviorConfig:
     # every run by tests/test_resident_footprint.py, which is where the
     # full measurement lives.
     full_tool_surface: bool = True
+    # Same asymmetry as `full_tool_surface`: the dataclass default serves
+    # the long reference descriptions, so an explicitly-constructed Config
+    # (tests, embedders) is unchanged; `load_config()` ships the short ones
+    # (handlers/short_descriptions.py) unless the user sets this true.
+    full_tool_descriptions: bool = True
 
 
 @dataclass
@@ -1370,6 +1381,10 @@ def load_config(path: Path | None = None) -> Config:
             # `full_tool_surface = true` under [behavior] for the full surface.
             full_tool_surface=_coerce_bool(
                 behavior_raw.get("full_tool_surface"), False
+            ),
+            # Shipped default is SHORT descriptions; see BehaviorConfig.
+            full_tool_descriptions=_coerce_bool(
+                behavior_raw.get("full_tool_descriptions"), False
             ),
         ),
         scopes=ScopesConfig(

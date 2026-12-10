@@ -83,6 +83,20 @@ spells out exactly what's stable.
 
 ### Changed
 
+- **Tool descriptions are short by default (about 60% smaller tool
+  list).** The shipped server now serves each tool with a few sentences
+  on what it does, when to call it and its key arguments, from
+  `handlers/short_descriptions.py`, instead of the long reference text
+  that documents every field and status. The served `tools/list` drops
+  from 34,165 bytes to 13,577 (about 9,760 to 3,880 tokens at 3.5 bytes
+  per token, measured with `bench/toolcost/run.py`), which every client
+  that loads tool schemas upfront pays on every turn. The same 18 tools
+  are registered. `[behavior] full_tool_descriptions = true` serves the
+  long descriptions unchanged; an explicitly constructed `Config` keeps
+  them too, like `full_tool_surface`. `docs/api.md` still carries the
+  reference. `tests/test_short_descriptions.py` caps the shipped list at
+  15,000 bytes and each short description at 800.
+
 - While `[capture] enabled` is on, `[proposals] auto_propose` stands
   down: both read the same user messages, and capture writes what it
   keeps through the gates instead of queueing it.
