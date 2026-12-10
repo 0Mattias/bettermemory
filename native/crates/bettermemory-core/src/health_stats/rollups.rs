@@ -264,6 +264,8 @@ pub fn recent_silent_misses(
             },
         ));
     }
+    // A fast path only: a single survivor cannot mix naive and aware, so
+    // the check below has nothing to find under two.
     if surviving.len() >= 2 {
         let aware = surviving.iter().any(|(k, _)| k.offset_us.is_some());
         let naive = surviving.iter().any(|(k, _)| k.offset_us.is_none());
@@ -338,7 +340,8 @@ pub fn provenance_debt<S: ProvenanceStore>(
     Ok(Some(ProvenanceDebt {
         counts,
         // len(ids): a Vec's length is within i64 on every target the
-        // crate builds for.
+        // crate builds for, so this one count saturates rather than being
+        // declined; the saturation is unreachable (README, the bound).
         unaccounted_total: i64::try_from(ids.len()).unwrap_or(i64::MAX),
         unaccounted: rows,
     }))

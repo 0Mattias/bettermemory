@@ -52,7 +52,7 @@ from datetime import datetime
 from typing import Any
 
 from bettermemory import health_stats as hs
-from bettermemory.models import Memory
+from bettermemory.models import Confidence, Memory, Source
 
 from ._common import dumps_line, jsonl
 
@@ -82,7 +82,11 @@ class _Draw:
 
 
 def _dt(text: str | None) -> datetime | None:
-    return None if text is None else datetime.fromisoformat(text)
+    return None if text is None else _at(text)
+
+
+def _at(text: str) -> datetime:
+    return datetime.fromisoformat(text)
 
 
 def ordered(value: Any) -> Any:
@@ -190,9 +194,21 @@ class _Store:
         return list(self._ids)
 
 
+def _memory(mid: str, scopes: list[str], body: str, created: datetime) -> Memory:
+    return Memory.model_construct(
+        id=mid,
+        created=created,
+        updated=created,
+        scopes=list(scopes),
+        confidence=Confidence.HIGH,
+        source=Source.INFERRED,
+        body=body,
+    )
+
+
 def answer_provenance(c: dict[str, Any]) -> dict[str, Any]:
     memories = [
-        Memory.model_construct(id=mid, scopes=scopes, body=body, created=_dt(created))
+        _memory(mid, scopes, body, _at(created))
         for mid, scopes, body, created in c["memories"]
     ]
     debt = hs.provenance_debt(_Store(c["has_key"], c["counts"], c["ids"]), memories)

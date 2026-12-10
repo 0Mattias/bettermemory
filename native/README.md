@@ -7148,7 +7148,10 @@ What it reproduces, and why:
   the ack (a present event id) in that order, so a naive stamp against an
   aware cutoff raises even on a tombstoned miss; `acknowledged_event_ids`
   None is the reference's empty default. The unique memories are the
-  distinct present top hits.
+  distinct present top hits. The naive/aware TypeError paths here and in
+  `recent_silent_misses` are unreachable through `compute_health`, whose
+  stamps and cutoff all pass through `ensure_utc` first; they are kept for
+  each function's own contract, which the golden file pins.
 - `recent_silent_misses` applies the same three filters, keys each
   survivor by its datetime or, unstamped, by the aware floor
   (`datetime.min` at UTC), and sorts newest first with equal keys in the
@@ -7172,10 +7175,16 @@ What it reproduces, and why:
   memories with one id the last is read, as the reference's dict keeps
   it. Each row's summary is `first_summary_line(body, 80)`. The trait is
   not yet implemented for the store: `store::provenance`'s reads answer
-  `String`s and `Reopened::has_key` sits apart; the caller that binds
-  `compute_health` adapts the two (`store/provenance.rs` is unchanged).
+  `String`s and `Reopened::has_key` sits apart. It will be implemented
+  where `compute_health` is bound, as a thin adapter over
+  `store/provenance.rs`'s reads and `Reopened::has_key`
+  (`store/provenance.rs` is unchanged).
 - A bound of the port: each count is an `i64` raised by `checked_add`,
-  past `i64::MAX` declined (`CountOverflow`); no list reaches it.
+  past `i64::MAX` declined (`CountOverflow`); no list reaches it. The one
+  exception is `provenance_debt`'s `unaccounted_total`, the ids' length,
+  which saturates at `i64::MAX` instead of being declined; a `Vec`'s
+  length fits an `i64` on every target the crate builds for, so the
+  saturation is unreachable.
 
 Golden file `health_stats_rollups.jsonl` (`gen_health_stats_rollups.py`,
 not gated, 28 KB): 47 hand-built cases, each answered by the real
@@ -7207,7 +7216,8 @@ zero, a mixed sort let through, a provenance bucket without a key, a
 capped total, the first of two memories, the cap counted over ids, the
 reads out of order or an error swallowed);
 `health_stats_rollups_robustness.rs` claims 1,000,000 misses and audits
-folded and sorted, 100,000 actors sliced and 100,000 ids joined over
+folded and sorted (100,000 in a debug build, where building the input
+dominates), 100,000 actors sliced and 100,000 ids joined over
 100,000 memories within `TENFOLD` of a tenth through `tests/timing`, and
 counts and caps at both ends of `i64` and a body of 1,000,000 code points
 without panic.

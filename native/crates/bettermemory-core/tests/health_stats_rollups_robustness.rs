@@ -3,7 +3,8 @@
 //!
 //! - 1,000,000 silent misses and audits fold within `TENFOLD` of 100,000
 //!   (`tests/timing`), and the recent list of 1,000,000 survivors sorts
-//!   and caps within it;
+//!   and caps within it; a debug build runs the same claim at 100,000
+//!   over 10,000, so the unoptimised suite stays quick;
 //! - 100,000 declared actors slice and sort within `TENFOLD` of 10,000;
 //! - 100,000 unaccounted ids over 100,000 memories join within `TENFOLD`
 //!   of 10,000 (no scan of the memories per id);
@@ -61,20 +62,27 @@ fn audited(n: usize) -> Vec<(Option<DateTime>, Option<PyStr>)> {
         .collect()
 }
 
+/// The larger of the two miss lists: a million in an optimised build, a
+/// tenth of that in a debug one, where building the input dominates.
+#[cfg(not(debug_assertions))]
+const MANY_MISSES: usize = 1_000_000;
+#[cfg(debug_assertions)]
+const MANY_MISSES: usize = 100_000;
+
 #[test]
 fn a_million_misses_fold_in_linear_time() {
     let tomb: HashSet<PyStr> = (0..100).map(|i| cps(&format!("m{i}"))).collect();
     let acked: BTreeSet<PyStr> = (0..1000).map(|i| cps(&format!("e{}", i * 7))).collect();
     let cutoff = stamp(5);
-    let (sm, sa) = (misses(100_000), audited(100_000));
-    let (lm, la) = (misses(1_000_000), audited(1_000_000));
+    let (sm, sa) = (misses(MANY_MISSES / 10), audited(MANY_MISSES / 10));
+    let (lm, la) = (misses(MANY_MISSES), audited(MANY_MISSES));
     let st = silent_miss_stats(&la, &lm, Some(&cutoff), &tomb, Some(&acked)).unwrap();
-    assert!(st.miss_total > 0 && st.miss_total < 1_000_000);
+    assert!(st.miss_total > 0 && st.miss_total < MANY_MISSES as i64);
     assert!(st.unique_miss_memories <= 5000);
     let rows = recent_silent_misses(&lm, None, &tomb, &acked, 10).unwrap();
     assert_eq!(rows.len(), 10);
     let stamps: Vec<Option<DateTime>> = lm.iter().map(|m| m.ts).collect();
-    assert_eq!(count_post_cutoff(&stamps, None), Ok(1_000_000));
+    assert_eq!(count_post_cutoff(&stamps, None), Ok(MANY_MISSES as i64));
     timing::grows_within(
         "the silent-miss stats",
         timing::TENFOLD,
