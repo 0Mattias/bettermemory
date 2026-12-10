@@ -108,7 +108,9 @@ async def test_wire_text_is_slim_and_structured_is_unchanged(config, store, sess
         payload = res.structured_content or {}
         payload = payload.get("result", payload)
         if isinstance(payload, dict) and payload.get("pending_id"):
-            await server.call_tool("memory_write_confirm", {"pending_id": payload["pending_id"]})
+            await server.call_tool(
+                "memory_write_confirm", {"pending_id": payload["pending_id"]}
+            )
     res = await server.call_tool(
         "memory_search", {"query": "deploy", "auto_scope": False}
     )
