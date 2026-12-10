@@ -11,6 +11,14 @@ spells out exactly what's stable.
 
 ### Added
 
+- **DolphinBench retrieval runner (`bench/dolphinbench/run.py`).** Scores
+  retrieval against DolphinBench's own evidence labels: with each test's
+  request as the only query, recall@k of the history sessions its
+  load-bearing facts cite, printed beside the ceiling. A proxy, not the
+  benchmark's agent task-accuracy score. Upstream data (mem0ai/dolphinbench,
+  Apache-2.0) is sparse-fetched at a pinned commit into a cache outside the
+  tree at run time.
+
 - **Stored owner rules restated at the tool call (`bettermemory
   rule-check`, ENG-430).** A new PreToolUse hook in the plugin looks at
   Write, Edit, MultiEdit, NotebookEdit and Bash calls. When a call would
