@@ -573,6 +573,7 @@ _NOT_DONE: Mapping[str, str] = MappingProxyType(
         "session-start": "the brief was not shown",
         "prompt": "the recall was not shown",
         "stop": "the turn was not audited",
+        "pre-tool": "the stored rules were not checked",
     }
 )
 

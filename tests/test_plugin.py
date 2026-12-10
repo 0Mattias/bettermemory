@@ -379,7 +379,7 @@ def test_every_hook_ends_in_the_guard_and_no_one_shells_operator() -> None:
     """Each shipped hook ends in `; exit 0` and carries no `||` or `&&`,
     which Windows PowerShell 5.1 does not parse."""
     hooks = _command_hooks()
-    assert len(hooks) == 3, hooks
+    assert len(hooks) == 4, hooks
     for hook in hooks:
         command = str(hook["command"])
         assert command.endswith(_HOOK_GUARD), command

@@ -49,7 +49,7 @@ pub const SHUTDOWN_PATH: &str = "/api/v1/admin/shutdown";
 /// `HOOK_PATH`.
 pub const HOOK_PATH: &str = "/api/v1/hook/";
 /// `HOOK_EVENTS`.
-pub const HOOK_EVENTS: [&str; 3] = ["session-start", "stop", "prompt"];
+pub const HOOK_EVENTS: [&str; 4] = ["session-start", "stop", "prompt", "pre-tool"];
 /// `_ALIASES`: each hook word to the event it posts, in the reference's
 /// order.
 pub const ALIASES: [(&str, &str); 3] = [

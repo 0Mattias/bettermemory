@@ -1,6 +1,6 @@
 """The bettermemory daemon: one process that owns the store, the recorder
 and the session registry, serving the MCP surface over streamable HTTP at
-``/mcp`` and the three hook bodies at ``/api/v1/hook/<event>``.
+``/mcp`` and the four hook bodies at ``/api/v1/hook/<event>``.
 
 Binds 127.0.0.1 only. Every request except ``GET /health`` carries the
 bearer token the state file holds (`_daemon_client.write_state`); a
@@ -24,7 +24,7 @@ recall surface's (`recall.session_brief`, `recall.prompt_recall`) and the
 Stop audit's (`hook.audit_transcript`), so a hook is one HTTP round trip
 instead of a process that imports the SDK and opens the store.
 
-The three hook bodies run on the daemon's hook workers and the nine tool
+The four hook bodies run on the daemon's hook workers and the nine tool
 bodies on its tool workers (`_Workers`, two pools): a few long-lived
 threads each, so their store reads and their git work never block the
 event loop the MCP surface is served from, and a tool call waiting on
@@ -817,6 +817,31 @@ def _add_prompt_route(
         return JSONResponse(result.to_response())
 
 
+def _add_pre_tool_route(mcp: MCPServer[Any], config: Config, workers: _Workers) -> None:
+    """Register the PreToolUse hook's endpoint, the rule check (ENG-430)."""
+    from . import rule_check as _rule_check
+
+    @_route(mcp, "/api/v1/hook/pre-tool", ["POST"])
+    async def hook_pre_tool(request: Request) -> Response:
+        payload = await _json_body(request)
+
+        def body(worker_store: Store) -> dict[str, Any]:
+            return _rule_check.pre_tool_check(
+                payload,
+                config=config,
+                store=worker_store,
+                cwd=_cwd_of(payload),
+                posted=_posted(payload),
+            )
+
+        try:
+            result = await workers.run(body)
+        except Exception as exc:  # noqa: BLE001 - reported, never raised at the hook
+            log.warning("hook pre-tool failed: %s: %s", exc.__class__.__name__, exc)
+            return _failed(_rule_check.SURFACE, exc)
+        return JSONResponse(result)
+
+
 def _add_stop_route(
     mcp: MCPServer[Any], config: Config, workers: _Workers, recall_state: RecallState
 ) -> None:
@@ -1028,6 +1053,7 @@ def build_app(
     _add_session_start_route(mcp, config, workers, recall_state)
     _add_prompt_route(mcp, config, workers, recall_state)
     _add_stop_route(mcp, config, workers, recall_state)
+    _add_pre_tool_route(mcp, config, workers)
 
     @_route(mcp, "/api/v1/admin/shutdown", ["POST"])
     async def admin_shutdown(request: Request) -> Response:

@@ -1,4 +1,4 @@
-{"allow":"sorted: Starlette joins a set, whose order follows PYTHONHASHSEED","count":414,"fixture":"daemon_guards","max_body_bytes":4194304,"port":7397,"routes":[["/mcp",null],["/health",["GET","HEAD"]],["/api/v1/hook/session-start",["POST"]],["/api/v1/hook/prompt",["POST"]],["/api/v1/hook/stop",["POST"]],["/api/v1/admin/shutdown",["POST"]]],"token":"fixture-token-not-a-secret"}
+{"allow":"sorted: Starlette joins a set, whose order follows PYTHONHASHSEED","count":414,"fixture":"daemon_guards","max_body_bytes":4194304,"port":7397,"routes":[["/mcp",null],["/health",["GET","HEAD"]],["/api/v1/hook/session-start",["POST"]],["/api/v1/hook/prompt",["POST"]],["/api/v1/hook/stop",["POST"]],["/api/v1/hook/pre-tool",["POST"]],["/api/v1/admin/shutdown",["POST"]]],"token":"fixture-token-not-a-secret"}
 {"k":"tg","r":{"p":"/health","q":""},"t":"/health"}
 {"k":"tg","r":{"p":"/health","q":""},"t":"/%68ealth"}
 {"k":"tg","r":{"p":"/hEALTH","q":""},"t":"/%68EALTH"}

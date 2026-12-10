@@ -287,6 +287,7 @@ pub fn harness(port: Option<u16>, server: Option<(&str, u16)>, health: FixedHeal
             session_start: stub("/api/v1/hook/session-start"),
             prompt: stub("/api/v1/hook/prompt"),
             stop: stub("/api/v1/hook/stop"),
+            pre_tool: stub("/api/v1/hook/pre-tool"),
         },
         mcp: stub("/mcp"),
     };

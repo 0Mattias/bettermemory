@@ -136,7 +136,7 @@ PROOF_REPLY_CAP = 1 << 16
 HOOK_WORDS: frozenset[str] = frozenset(
     {"hook", "session-start", "audit-turn", "prompt-recall"}
 )
-HOOK_EVENTS: tuple[str, ...] = ("session-start", "stop", "prompt")
+HOOK_EVENTS: tuple[str, ...] = ("session-start", "stop", "prompt", "pre-tool")
 _ALIASES = {
     "session-start": "session-start",
     "audit-turn": "stop",
@@ -155,7 +155,7 @@ HOOK_TIMEOUT_SECONDS = 15.0
 #: manifest and the hook share; tests/test_plugin.py pins the manifest to
 #: it, and `hook_budget_seconds` reads it.
 HOOK_HARNESS_TIMEOUT_SECONDS: Mapping[str, float] = MappingProxyType(
-    {"session-start": 20.0, "stop": 30.0, "prompt": 10.0}
+    {"session-start": 20.0, "stop": 30.0, "prompt": 10.0, "pre-tool": 10.0}
 )
 #: What a hook body leaves of its harness timeout for this client's start
 #: (uvx, the daemon's proof) and the reply's way back, in seconds.
@@ -1714,6 +1714,29 @@ def _blackhole_stdout() -> None:
         pass
 
 
+#: The `tool_input` fields of a PreToolUse payload the rule check reads;
+#: the rest (a Write's whole content, an Edit's strings) stays here.
+_PRE_TOOL_INPUT_KEYS = ("file_path", "notebook_path", "command")
+
+
+def _pre_tool_worth_posting(payload: dict[str, Any]) -> bool:
+    """Whether a PreToolUse call would write a file the rule check reads
+    the store for (`_rule_targets.checked_targets`, standard library
+    only). Almost every Write, Edit and Bash call does not, and ends
+    here without a daemon; one that does has its `tool_input` cut to the
+    fields the check reads before it is posted."""
+    from ._rule_targets import checked_targets
+
+    if not checked_targets(payload):
+        return False
+    tool_input = payload.get("tool_input")
+    if isinstance(tool_input, dict):
+        payload["tool_input"] = {
+            k: v for k, v in tool_input.items() if k in _PRE_TOOL_INPUT_KEYS
+        }
+    return True
+
+
 def hook_main(argv: list[str]) -> int:
     """`bettermemory hook <event>` and its three aliases. Always returns 0:
     a hook must never break the harness's turn; a failure is one stderr
@@ -1723,7 +1746,8 @@ def hook_main(argv: list[str]) -> int:
     event, flags, quiet = _parse_hook_argv(argv)
     if event is None:
         print(
-            "usage: bettermemory hook {session-start|stop|prompt} [--quiet] [--dry-run] "
+            "usage: bettermemory hook {session-start|stop|prompt|pre-tool} [--quiet] "
+            "[--dry-run] "
             "[--transcript-path PATH] [--session-id ID] [--prompt TEXT]",
             file=sys.stderr,
         )
@@ -1732,6 +1756,8 @@ def hook_main(argv: list[str]) -> int:
         payload = _read_stdin_payload()
         payload.update(flags)
         payload.setdefault("cwd", os.getcwd())
+        if event == "pre-tool" and not _pre_tool_worth_posting(payload):
+            return 0
         _location_probe(payload)
         payload["quiet"] = quiet
         payload.pop("attended", None)
