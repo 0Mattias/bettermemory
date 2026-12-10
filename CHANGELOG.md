@@ -97,6 +97,19 @@ spells out exactly what's stable.
   reference. `tests/test_short_descriptions.py` caps the shipped list at
   15,000 bytes and each short description at 800.
 
+- **`memory_search` text is about 60% smaller.** The text block a client
+  shows the model is now one block of compact JSON instead of one
+  pretty-printed block per hit. Each distinct verification
+  recommendation appears once per response under `verification_advice`,
+  keyed by the `verification.status` every hit still carries, and
+  `stale_after_days` appears once. Null fields, `updated` when it equals
+  `created`, `provenance` when it is `local` and zero drift counters are
+  left out, and `score`, `match_terms` and `matched_leg` appear only with
+  `BETTERMEMORY_SEARCH_DEBUG=1`. Measured on a 5-hit search over a sample
+  store: 5,678 bytes to 2,185 (about 1,620 to 620 tokens at 3.5 bytes
+  per token). The structured result (`structuredContent`) and the
+  handler's return value are unchanged, and so is the served schema.
+
 - While `[capture] enabled` is on, `[proposals] auto_propose` stands
   down: both read the same user messages, and capture writes what it
   keeps through the gates instead of queueing it.

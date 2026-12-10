@@ -32,9 +32,12 @@ import build_server``) keeps working without churn.
 
 from __future__ import annotations
 
+import functools
 import logging
+from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.types import CallToolResult, TextContent
 
 from ._handlers import (
     DESC_EPISODE_HANDOFF,
@@ -69,6 +72,7 @@ from ._handlers import (
 from . import identity
 from .handlers.short_descriptions import SHORT_DESCRIPTIONS
 from ._response import ResponseBuilder
+from ._search_wire import render_search_text
 from .config import Config, load_config
 from .events import Recorder
 from .session import (
@@ -305,7 +309,7 @@ def _register_tools(
     # full_tool_surface for the rationale and the dogfood measurement.
     mcp.tool(
         name="memory_search", description=_desc("memory_search", DESC_MEMORY_SEARCH)
-    )(handlers.memory_search)
+    )(_slim_search_text(handlers.memory_search))
     mcp.tool(name="memory_show", description=_desc("memory_show", DESC_MEMORY_SHOW))(
         handlers.memory_show
     )
@@ -461,6 +465,29 @@ def _register_tools(
         )(handlers.episode_patterns)
 
     _strip_schema_titles(mcp)
+
+
+def _slim_search_text(fn: Any) -> Any:
+    """Wrap the `memory_search` handler so its TEXT block is the slim form.
+
+    `functools.wraps` keeps the handler's signature and annotations
+    reachable (`__wrapped__`), so the served input and output schemas are
+    unchanged. Returning a `CallToolResult` makes the SDK pass the result
+    through instead of pretty-printing one text block per hit; the
+    structured payload is the handler's list exactly as before, and the
+    SDK still validates it against the output schema. See
+    `_search_wire` for what the text drops and why.
+    """
+
+    @functools.wraps(fn)
+    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        hits = await fn(*args, **kwargs)
+        return CallToolResult(
+            content=[TextContent(type="text", text=render_search_text(hits))],
+            structured_content={"result": hits},
+        )
+
+    return wrapper
 
 
 def _strip_titles(node: object) -> None:
