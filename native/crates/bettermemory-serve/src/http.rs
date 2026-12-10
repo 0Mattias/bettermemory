@@ -45,10 +45,11 @@ pub const MCP_PATH: &str = "/mcp";
 pub const SESSION_START_PATH: &str = "/api/v1/hook/session-start";
 pub const PROMPT_PATH: &str = "/api/v1/hook/prompt";
 pub const STOP_PATH: &str = "/api/v1/hook/stop";
+pub const PRE_TOOL_PATH: &str = "/api/v1/hook/pre-tool";
 pub const SHUTDOWN_PATH: &str = "/api/v1/admin/shutdown";
 
 /// The daemon's route table as `build_app` leaves it, in order: the
-/// SDK's `/mcp` (every method), `/health`, the three hook routes and the
+/// SDK's `/mcp` (every method), `/health`, the four hook routes and the
 /// shutdown route.
 pub const ROUTES: &[Route<'static>] = &[
     Route {
@@ -69,6 +70,10 @@ pub const ROUTES: &[Route<'static>] = &[
     },
     Route {
         path: STOP_PATH,
+        methods: Some(&["POST"]),
+    },
+    Route {
+        path: PRE_TOOL_PATH,
         methods: Some(&["POST"]),
     },
     Route {
@@ -99,6 +104,7 @@ pub struct Hooks {
     pub session_start: Inner,
     pub prompt: Inner,
     pub stop: Inner,
+    pub pre_tool: Inner,
 }
 
 /// What `build_app` takes, as the shell needs it.
@@ -407,6 +413,7 @@ pub async fn serve(shell: &Shell, request: Request<Body>) -> Response<Body> {
             SESSION_START_PATH => &shell.hooks.session_start,
             PROMPT_PATH => &shell.hooks.prompt,
             STOP_PATH => &shell.hooks.stop,
+            PRE_TOOL_PATH => &shell.hooks.pre_tool,
             _ => &shell.mcp,
         },
     };

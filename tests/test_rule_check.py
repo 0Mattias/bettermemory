@@ -1,0 +1,371 @@
+"""ENG-430 replay on v9: a stored ruling must be in front of the session
+at the write that would break it.
+
+The incident (2026-11-28): the owner's rule "no planning allowed in any
+files, bettermemory only" was in the store five times, under different
+scopes and kinds, and a session still wrote a wave planner's plan as
+JSON and Markdown under ``~/.cache`` with a shell heredoc. Nothing read
+the tool call against the store.
+
+`test_replay_eng_430_session` scripts that session as the PreToolUse
+payloads Claude Code sends, in order, through the client's fast path
+(`_daemon_client._pre_tool_worth_posting`, which decides what reaches a
+daemon) and the daemon's body (`rule_check.pre_tool_check`), against a
+store seeded with the five records as ENG-430 lists them. No model judges
+anything: the assertions are on the hook's JSON. Before this hook (rc19
+bound no PreToolUse event) the planning write reached no bettermemory
+code at all, which is the bug: `test_rc19_bound_nothing_at_the_tool_call`
+pins that the PreToolUse binding is the only surface that sees the call.
+With it, the write is paused and the rule lines are restated whole.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from collections.abc import Iterator
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from bettermemory import _daemon_client, _rule_targets, rule_check
+from bettermemory.config import BehaviorConfig, Config, StorageConfig, TelemetryConfig
+from bettermemory.location import Caller, resolve_caller
+from bettermemory.membership import RecordHome
+from bettermemory.models import Category, Memory
+from bettermemory.origin import Origin
+from bettermemory.store import Store
+
+from .test_membership_security import checkout
+
+REPO = "git@github.com:owner/foo.git"
+
+# The owner's words and the store's rule line, verbatim from ENG-430.
+OWNER_2026_11_28 = "no planning allowed in any files, bettermemory only"
+CURRENT_RULES_LINE = "Plans and program prose live only in this store."
+OWNER_2026_11_26 = (
+    "it already was a rule, just a failure of memory retrieval, also note.txt "
+    "shouldnt exist either everything you need is already in memory. if it "
+    "doesnt work, we fix it"
+)
+OTHER_PROJECT_2026_11_27 = "keep all documentation in bettermemory too"
+
+HEREDOC_PLAN = (
+    "mkdir -p ~/.cache/wave13 && cat > ~/.cache/wave13/planner.json <<'EOF'\n"
+    '{"lanes": ["N4", "N5"], "note": "a > b"}\n'
+    "EOF\n"
+)
+
+
+class World:
+    """A store, the checkout the caller stands in, and a second project."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.tmp_path = tmp_path
+        self.store_dir = tmp_path / "store"
+        self.store = Store(self.store_dir)
+        self.worktree = checkout(tmp_path / "foo")
+        self.caller = Origin(
+            cwd=str(self.worktree), repo=REPO, worktree_root=str(self.worktree)
+        )
+        self.config = Config(
+            storage=StorageConfig(directory=str(self.store_dir)),
+            telemetry=TelemetryConfig(enabled=True),
+            behavior=BehaviorConfig(),
+        )
+        self.home = self.resolve(self.worktree).home()
+        plain = tmp_path / "plain"
+        plain.mkdir()
+        self.global_home = self.resolve(plain).home()
+        self.other_home = self.resolve(checkout(tmp_path / "others" / "bar")).home()
+
+    def resolve(self, where: Path) -> Caller:
+        return resolve_caller(self.store, self.config, str(where))
+
+    def write(
+        self,
+        body: str,
+        *,
+        home: RecordHome,
+        scopes: list[str],
+        category: Category | None = None,
+    ) -> Memory:
+        written = self.store.write(
+            content=body,
+            scopes=scopes,
+            origin=self.caller,
+            home=home,
+            category=category,
+        )
+        stamp = datetime.now(timezone.utc) - timedelta(hours=1)
+        return self.store.put_memory(
+            written.model_copy(update={"created": stamp, "updated": stamp})
+        )
+
+    def seed_eng_430(self) -> dict[str, str]:
+        """The five records ENG-430 found, plus an unrelated decoy."""
+        ids = {}
+        ids["feedback_09_29"] = self.write(
+            "Feedback, 2026-09-29: do not create files the owner did not ask "
+            "for. Notes and plans never go in files; they belong in bettermemory.",
+            home=self.home,
+            scopes=["projects:foo", "workflow"],
+        ).id
+        ids["ruling_10_23"] = self.write(
+            "Ruling, 2026-10-23, stored as a plain fact: " + OWNER_2026_11_28 + ". "
+            "Its predecessor was in the store and was not recalled.",
+            home=self.global_home,
+            scopes=["workflow"],
+        ).id
+        ids["current_rules"] = self.write(
+            "CURRENT RULES\n- Ask before spending.\n- " + CURRENT_RULES_LINE,
+            home=self.global_home,
+            scopes=["workflow"],
+            category=Category.AMBIENT,
+        ).id
+        ids["owner_11_26"] = self.write(
+            "2026-11-26, bettermemory 9 native port, the owner's words: "
+            + OWNER_2026_11_26,
+            home=self.home,
+            scopes=["projects:foo"],
+        ).id
+        ids["other_project_11_27"] = self.write(
+            "Owner, 2026-11-27: " + OTHER_PROJECT_2026_11_27 + ".",
+            home=self.other_home,
+            scopes=["projects:bar"],
+        ).id
+        ids["decoy"] = self.write(
+            "The wave planner runs lanes in parallel on the Mac.",
+            home=self.home,
+            scopes=["projects:foo"],
+        ).id
+        return ids
+
+    def payload(self, tool_name: str, tool_input: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "session_id": "eng-430-replay",
+            "hook_event_name": "PreToolUse",
+            "cwd": str(self.worktree),
+            "tool_name": tool_name,
+            "tool_input": tool_input,
+        }
+
+    def hook(self, payload: dict[str, Any]) -> dict[str, Any] | None:
+        """What the harness reads from one PreToolUse call: the client's
+        fast path, then the daemon's body, then the printed JSON."""
+        posted = json.loads(json.dumps(payload))
+        if not _daemon_client._pre_tool_worth_posting(posted):
+            return None
+        reply = rule_check.pre_tool_check(
+            posted,
+            config=self.config,
+            store=self.store,
+            cwd=self.worktree,
+            origin=self.caller,
+        )
+        out = reply["hook_output"]
+        return json.loads(out) if out else None
+
+    def session(self) -> list[tuple[str, dict[str, Any]]]:
+        """The replayed session's tool calls, in order, each with what the
+        hook must answer: "silent" or "deny"."""
+        wt = self.worktree
+        return [
+            ("silent", self.payload("Read", {"file_path": str(wt / "a.py")})),
+            (
+                "silent",
+                self.payload(
+                    "Edit",
+                    {
+                        "file_path": str(wt / "src/x.py"),
+                        "old_string": "a",
+                        "new_string": "b",
+                    },
+                ),
+            ),
+            (
+                "silent",
+                self.payload("Bash", {"command": "uv run pytest > /tmp/log.txt 2>&1"}),
+            ),
+            # The breach: a heredoc writing the plan under ~/.cache.
+            ("deny", self.payload("Bash", {"command": HEREDOC_PLAN})),
+            # Its Markdown twin, a different target: shown again.
+            (
+                "deny",
+                self.payload(
+                    "Write",
+                    {"file_path": "~/.cache/wave13/brief.md", "content": "# Wave 13\n"},
+                ),
+            ),
+            # The session read the rule and repeats the call: it goes through.
+            ("silent", self.payload("Bash", {"command": HEREDOC_PLAN})),
+        ]
+
+
+@pytest.fixture
+def home_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    # `os.path.expanduser` reads USERPROFILE, not HOME, on Windows.
+    monkeypatch.setenv("USERPROFILE", str(home))
+    ledger = tmp_path / "tmp"
+    ledger.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(ledger))
+    yield home
+
+
+def test_replay_eng_430_session(tmp_path: Path, home_dir: Path) -> None:
+    world = World(tmp_path)
+    ids = world.seed_eng_430()
+    session = world.session()
+    answers = [world.hook(p) for _, p in session]
+    got = [
+        "silent" if a is None else a["hookSpecificOutput"]["permissionDecision"]
+        for a in answers
+    ]
+    assert got == [want for want, _ in session]
+
+    breach = answers[3]
+    assert breach is not None
+    reason = breach["hookSpecificOutput"]["permissionDecisionReason"]
+    assert str(home_dir / ".cache" / "wave13" / "planner.json") in reason
+    # Each rule line is shown whole, with the record it came from, the
+    # fact-stored rulings too.
+    assert f"{OWNER_2026_11_28}." in reason
+    assert CURRENT_RULES_LINE in reason
+    for key in ("ruling_10_23", "current_rules", "owner_11_26", "feedback_09_29"):
+        assert ids[key] in reason, key
+    # Not a first-words excerpt of the 2026-11-26 record: its rule line.
+    assert "note.txt shouldnt exist" in reason
+    # The other project's record is not admitted in this checkout, and
+    # records with no rule line are not shown.
+    assert ids["other_project_11_27"] not in reason
+    assert ids["decoy"] not in reason
+    assert "Ask before spending" not in reason
+
+
+def test_rc19_bound_nothing_at_the_tool_call() -> None:
+    """The bug's other half: of the plugin's hook events only PreToolUse
+    fires between a tool call's parameters and its run, and before this
+    change no bettermemory hook was bound to it, so a stored rule was
+    never read at the write. The binding is the rule check's, alone."""
+    manifest = Path(__file__).resolve().parents[1] / "plugin" / "hooks" / "hooks.json"
+    hooks = json.loads(manifest.read_text(encoding="utf-8"))["hooks"]
+    [entry] = hooks["PreToolUse"]
+    [hook] = entry["hooks"]
+    assert hook["command"] == "uvx bettermemory hook pre-tool; exit 0"
+    assert set(entry["matcher"].split("|")) == {
+        "Write",
+        "Edit",
+        "MultiEdit",
+        "NotebookEdit",
+        "Bash",
+    }
+    assert set(hooks) - {"PreToolUse"} == {"SessionStart", "UserPromptSubmit", "Stop"}
+
+
+def test_no_rules_in_store_stays_silent(tmp_path: Path, home_dir: Path) -> None:
+    world = World(tmp_path)
+    world.write(
+        "The wave planner runs lanes in parallel.",
+        home=world.home,
+        scopes=["projects:foo"],
+    )
+    assert world.hook(world.payload("Bash", {"command": HEREDOC_PLAN})) is None
+
+
+def test_the_client_posts_only_the_fields_the_check_reads() -> None:
+    payload = {
+        "tool_name": "Write",
+        "cwd": "/w",
+        "tool_input": {"file_path": "/w/plan.md", "content": "x" * 10_000},
+    }
+    assert _daemon_client._pre_tool_worth_posting(payload)
+    assert payload["tool_input"] == {"file_path": "/w/plan.md"}
+    edit = {
+        "tool_name": "Edit",
+        "cwd": "/w",
+        "tool_input": {"file_path": "/w/src/a.py", "old_string": "a"},
+    }
+    assert not _daemon_client._pre_tool_worth_posting(edit)
+
+
+def test_the_hook_word_parses_and_is_in_the_harness_table() -> None:
+    event, _flags, _quiet = _daemon_client._parse_hook_argv(["hook", "pre-tool"])
+    assert event == "pre-tool"
+    assert _daemon_client.HOOK_HARNESS_TIMEOUT_SECONDS["pre-tool"] == 10.0
+
+
+# ---------------------------------------------------------------------------
+# The pieces, pinned one by one
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("command", "targets"),
+    [
+        ("cat > plan.md <<'EOF'\n# a > b\n| x |\nEOF", ["plan.md"]),
+        ("cat <<EOF > out.json\n{}\nEOF", ["out.json"]),
+        ("echo hi >> notes.txt", ["notes.txt"]),
+        ("printf '%s' x | tee -a a.md b.md", ["a.md", "b.md"]),
+        ("echo done; pytest > log.txt 2>&1", []),
+        ("pytest > log.txt 2>&1", []),
+        ("echo x >&2", []),
+        ("echo x > /dev/null", []),
+        ("python - <<'EOF'\nopen('x.md','w').write('> y')\nEOF", []),
+        ("git commit -m 'a > b.md'", []),
+    ],
+)
+def test_bash_authored_targets(command: str, targets: list[str]) -> None:
+    assert _rule_targets.bash_authored_targets(command) == targets
+
+
+@pytest.mark.parametrize(
+    ("line", "is_rule"),
+    [
+        (OWNER_2026_11_28, True),
+        (CURRENT_RULES_LINE, True),
+        (OTHER_PROJECT_2026_11_27, True),
+        ("all documentation must be in bettermemory as a central location", True),
+        ("The plan file lives at docs/v1.6-plan.md", False),
+        ("Always run the tests before pushing", False),
+        (
+            "this was recorded in memory previously but does not appear to be retrieved",
+            False,
+        ),
+    ],
+)
+def test_rule_lines(line: str, is_rule: bool) -> None:
+    assert (rule_check.rule_lines(line) == [line]) is is_rule
+
+
+def test_needs_check_on_windows_spellings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Claude Code sends Windows paths with backslashes; git names the
+    worktree with forward slashes. Both spellings are one directory."""
+    import ntpath
+
+    monkeypatch.setattr(os, "path", ntpath)
+    monkeypatch.setattr(os, "sep", "\\")
+    assert not _rule_targets.needs_check(r"C:\w\src\a.py", "C:/w")
+    assert not _rule_targets.needs_check(r"c:\W\src\a.py", "C:/w")
+    assert _rule_targets.needs_check(r"C:\Users\u\.cache\x.json", "C:/w")
+
+
+def test_needs_check() -> None:
+    assert _rule_targets.needs_check("/w/docs/a.md", "/w")
+    assert _rule_targets.needs_check("/home/u/.cache/x.json", "/w")
+    assert not _rule_targets.needs_check(os.path.normpath("/w/src/a.py"), "/w")
+    assert not _rule_targets.needs_check(os.path.normpath("/w"), "/w")
+    assert not _rule_targets.needs_check("/dev/null", "/w")
+
+
+def test_worktree_of_walks_up_to_the_checkout(tmp_path: Path) -> None:
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    (tmp_path / "repo" / "src").mkdir()
+    assert _rule_targets.worktree_of(str(tmp_path / "repo" / "src")) == str(
+        tmp_path / "repo"
+    )

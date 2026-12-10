@@ -14,8 +14,12 @@ pub const HOOK_TIMEOUT_SECONDS: f64 = 15.0;
 /// `HOOK_HARNESS_TIMEOUT_SECONDS`: the timeout the plugin's hooks.json
 /// gives each hook, in seconds, in the reference's order. It mirrors the
 /// manifest, which tests/test_plugin.py pins to the reference's mapping.
-pub const HOOK_HARNESS_TIMEOUT_SECONDS: &[(&str, f64)] =
-    &[("session-start", 20.0), ("stop", 30.0), ("prompt", 10.0)];
+pub const HOOK_HARNESS_TIMEOUT_SECONDS: &[(&str, f64)] = &[
+    ("session-start", 20.0),
+    ("stop", 30.0),
+    ("prompt", 10.0),
+    ("pre-tool", 10.0),
+];
 /// `HOOK_MARGIN_SECONDS`: what a hook body leaves of its harness timeout
 /// for the client's start and the reply's way back.
 pub const HOOK_MARGIN_SECONDS: f64 = 2.0;

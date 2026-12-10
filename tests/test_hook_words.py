@@ -128,7 +128,7 @@ def test_hook_help_is_the_clients_usage_line(argv: list[str], tmp_path: Path) ->
     assert done.returncode == 0, done.stderr
     assert done.stdout == ""
     assert done.stderr.startswith(
-        "usage: bettermemory hook {session-start|stop|prompt} [--quiet]"
+        "usage: bettermemory hook {session-start|stop|prompt|pre-tool} [--quiet]"
     )
     assert len(done.stderr.splitlines()) == 1, done.stderr
     assert not (tmp_path / "store").exists()

@@ -31,6 +31,26 @@ The twentieth candidate takes off the config file every setting no user
 or administrator decides, each fixed at the default it had, so no
 default behaviour moves.
 
+#### Added
+
+- **Stored owner rules restated at the tool call (`bettermemory hook
+  pre-tool`, ENG-430).** The plugin binds a PreToolUse hook to Write,
+  Edit, MultiEdit, NotebookEdit and Bash. The client reads the files the
+  call would author (for Bash, the redirect and `tee` targets of a
+  heredoc, `echo` or `printf`) and ends at once, with no daemon, unless
+  one is a prose file (`.md`, `.txt` and kin) or a file outside the
+  worktree. For those the daemon reads the records the caller's
+  auto-scoped search admits, standing or not (ENG-430's rulings were
+  stored as plain facts), in force and labelled local or imported, for
+  rule lines: one sentence with a normative word, a planning or
+  documentation subject and a place. When one applies the call is
+  denied once per target per session with the lines restated whole, so
+  the model reads them before the file exists; repeating the identical
+  call goes through. Matching is lexical and no model judges.
+  `tests/test_rule_check.py` replays the ENG-430 session.
+  (`rule_check.py`, `_rule_targets.py`, `_daemon_client.py`,
+  `daemon.py`; the native route table and hook constants follow)
+
 #### Removed
 
 - **Eleven `[behavior]` keys are fixed values, not settings.**
