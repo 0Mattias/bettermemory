@@ -36,7 +36,15 @@ _FILE_TOOLS: dict[str, str] = {
     "NotebookEdit": "notebook_path",
 }
 
-_HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+# A heredoc's delimiter, bare or in matching quotes. Each quote is its own
+# choice rather than a backreference: the native engine refuses
+# backreferences, and these three choices match exactly what
+# ``(['"]?)NAME\1`` matches.
+_HEREDOC = re.compile(
+    r"<<-?\s*(?:'([A-Za-z_][A-Za-z0-9_]*)'"
+    r'|"([A-Za-z_][A-Za-z0-9_]*)"'
+    r"|([A-Za-z_][A-Za-z0-9_]*))"
+)
 _AUTHORING_COMMANDS = frozenset({"echo", "printf"})
 _SEPARATORS = frozenset({";", "&&", "||", "|", "&", "(", ")", "\n"})
 
@@ -78,7 +86,9 @@ def _strip_heredoc_bodies(command: str) -> tuple[str, bool]:
                 pending.pop(0)
             continue
         kept.append(line)
-        delimiters = [m.group(2) for m in _HEREDOC.finditer(line)]
+        delimiters = [
+            m.group(1) or m.group(2) or m.group(3) for m in _HEREDOC.finditer(line)
+        ]
         if delimiters:
             found = True
             pending.extend(delimiters)
