@@ -638,6 +638,12 @@
 //!   capture token and admission, the policy check, the payload, the
 //!   duplicate's corroboration, the capture refusal hints and the commit's
 //!   arguments, over `WriteDeps`;
+//! - [`handler_write_review`]: `memory_write`'s review rows and refusals
+//!   to the ENG-408 design (h_write-2): the actor fields, the
+//!   review_issued row, the pre-answered review id, the standing guard's
+//!   read, the review fields of a write row, the secret, unsafe and
+//!   refused_standing refusals and the questions-only page, over
+//!   `ReviewDeps`;
 //! - [`capture_batch`]: `capture.py`'s first half (capture-1a): the bar and
 //!   the Stop hook's instruction, the token and the body hash, the batch
 //!   vocabulary and the readers of the capture rows;
@@ -848,6 +854,7 @@ pub mod handler_checks;
 pub mod handler_conflicts;
 pub mod handler_update;
 pub mod handler_write;
+pub mod handler_write_review;
 pub mod handlers;
 pub mod health_model;
 pub mod health_recommend;
