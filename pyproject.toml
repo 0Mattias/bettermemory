@@ -32,7 +32,14 @@ classifiers = [
 ]
 # BOTH halves of the mcp bound are load-bearing, for different reasons.
 #
-# The `>=2.0.0` FLOOR is the port, not a preference. mcp 2.0.0 deleted
+# The FLOOR is the port plus one security move. `>=2.0.0` was the port,
+# not a preference; it was raised to `>=2.2.0` in 8.0.4 because every
+# 2.x release before 2.2.0 carries published advisories, two of them
+# high severity: GHSA-qx49-fqc8-xw99 (OAuth client credentials sent to a
+# server-chosen authorization server) and GHSA-84m7-p3x7-pcfv
+# (Streamable HTTP sessions never reclaimed), plus GHSA-fmmv-w9g8-j3gc,
+# GHSA-5h93-6whr-6q8j, GHSA-w4fh-qvv9-3v23 and GHSA-rwrf-2pqf-9j8j. 2.2.0
+# is the first release that clears all of them. mcp 2.0.0 deleted
 # `mcp.server.fastmcp` outright (the successor is
 # `mcp.server.mcpserver.MCPServer`) and no 1.x ships `mcp.server.mcpserver`
 # — there is NO overlap version, so a package importing a server class has
@@ -62,7 +69,7 @@ classifiers = [
 # constraint keeps expressing our requirement rather than mirroring a
 # dependency's.
 dependencies = [
-    "mcp>=2.0.0,<3.0.0",
+    "mcp>=2.2.0,<3.0.0",
     "pydantic>=2.0,<3.0.0",
     "pyyaml>=6.0",
     "platformdirs>=4.0",
