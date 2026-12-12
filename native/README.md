@@ -112,7 +112,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `toml` | `tomllib.loads` (CPython 3.13): the same documents accepted, the same values (ints of any size, floats to the bit, the four date and time types, insertion-ordered tables), the same refusals with the same message, line and column | `toml.jsonl` |
 | `tool_handlers` | `_handlers.py`, unit handlers-2a: `RefusedError`, `_in_the_way`, `RetryableRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`, `_refusals_as_tool_errors`, `_read_only`, and `ToolHandlers`' `__init__`, `for_request`, `with_store` and `_run`; unit handlers-2b: the nine served methods `memory_search` through `memory_admin` over `ToolBodies`, their argument structs, and the nine `DESC_*` (`tool_handlers::forwarders`, `tool_handlers::descriptions`) | `tool_handlers.jsonl`, `tool_forwarders.jsonl` (and `tool_surface.json`, read) |
 | `bettermemory-serve` (`http`) | `daemon.py`'s app on the wire (unit httpserve): `LocalHostMiddleware`, `BearerAuthMiddleware` and `BodyLimitMiddleware` as `_wire_app` orders them, the body's replay, `/health` and `admin_shutdown` over `daemon_guards`, uvicorn's h11 refusals (`h11_framing`, `h11_refusal`) over the head as h11 received it (`RawHead`), `app`, `serve`, `target_of`, `ROUTES` | `daemon_framing.jsonl`, `daemon_guards.jsonl` and `daemon_http.jsonl` (read) |
-| `bettermemory-serve` (`h11`) | the request head as h11 0.16.0 reads it under uvicorn 0.54.0 (unit h11head): `ReceiveBuffer` (`maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`), `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client`, `Request`'s validation (through `http::h11_headers`), `get_comma_header`, `has_expect_100_continue`, `_keep_alive`, `_body_framing` for a request, `Connection.receive_data` and `next_event` from IDLE with the 16 KiB limit, uvicorn's `_get_upgrade`; `Reader`, `Head`, `Head::request` | `h11_head.jsonl` |
+| `bettermemory-serve` (`h11`) | the request head as h11 0.16.0 reads it under uvicorn 0.54.0 (unit h11head): `ReceiveBuffer` (`maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`), `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client`, `Request`'s validation (through `http::h11_headers`), `get_comma_header`, `has_expect_100_continue`, `_keep_alive`, `_body_framing` for a request, `Connection.receive_data` and `next_event` from IDLE with the 16 KiB limit, uvicorn's `_get_upgrade`; `Reader`, `Head`, `Head::request`. Unit h11body: `ContentLengthReader` with `read_eof` (`Body`), `expect_nothing`, `ReceiveBuffer.maybe_extract_at_most`, `_state.py`'s `ConnectionState` of both roles (`process_error`, `process_keep_alive_disabled`, `process_client_switch_proposal`, `process_event`, the event and state triggered transitions, `start_next_cycle`), `Connection`'s `_extract_next_receive_event` past the head (`PAUSED`), `_process_event` and `_server_switch_event` for the server's events (`Reader::process_server_event`), `states`, `they_are_waiting_for_100_continue`, `their_http_version`, `start_next_cycle`; a chunked body declined | `h11_head.jsonl`, `h11_body.jsonl` |
 | `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards); `_daemon_client.py`'s `PROOF_REPLY_CAP`, `proves`, `Identified`, `identify` over a probe trait, `_warn_unreplaceable` and `_warn_foreign` (unit dc_proof) | `daemon_guards.jsonl`, `daemon_proof_client.jsonl` |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
@@ -18291,15 +18291,16 @@ with no I/O: unit h11head. The map, by reference line, and the cut:
 | Function | Lines | What it needs from the machine | Status |
 | --- | --- | --- | --- |
 | `_abnf` (the four patterns the head needs) | `h11/_abnf.py` 1-132 | nothing | built: `REQUEST_LINE`, `HEADER_FIELD`, `OBS_FOLD`, `BLANK_LINE` through the engine |
-| `ReceiveBuffer`, `maybe_extract_lines`, `is_next_line_obviously_invalid_request_line` | `h11/_receivebuffer.py` 1-153 | nothing | built: `ReceiveBuffer` (`maybe_extract_at_most` and `maybe_extract_next_line` are h11body's) |
+| `ReceiveBuffer`, `maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`, `maybe_extract_at_most` | `h11/_receivebuffer.py` 1-153 | nothing | built: `ReceiveBuffer`, `extract_at_most` (h11body); `maybe_extract_next_line` is the chunked reader's (h11chunked) |
 | `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client` | `h11/_readers.py` 43-91 | nothing | built: `decode_header_lines`, `head::read`, `Reader::read_idle` |
 | `normalize_and_validate`, `Request`'s validation | `h11/_headers.py` 136-207, `h11/_events.py` 41-127 | nothing | built through `http::h11_headers` (httpserve's rule, its Host rule now on the version bytes) |
 | `get_comma_header`, `has_expect_100_continue` | `h11/_headers.py` 209-253, 275-282 | nothing | built: `comma_header`, `Head::expects_continue` |
 | `_keep_alive`, `_body_framing` | `h11/_connection.py` 84-149 | nothing | built: `Head::keep_alive`, `Head::framing` (the request side) |
-| `_process_error`, `_process_event`, `_respond_to_state_changes`, `receive_data`, `_extract_next_receive_event`, `next_event`, the size check | `h11/_connection.py` 255-353, 364-502 | nothing | built: `Reader` from IDLE; SEND_BODY answers `Event::Body` |
-| the client side of `_state.py` | `h11/_state.py` | nothing | built from IDLE: SEND_BODY, CLOSED, ERROR and the switch proposals; DONE, MUST_CLOSE and MIGHT_SWITCH_PROTOCOL follow the body (h11body) |
+| `_process_error`, `_process_event`, `_respond_to_state_changes`, `receive_data`, `_extract_next_receive_event`, `next_event`, the size check | `h11/_connection.py` 255-353, 364-502 | nothing | built: `Reader` (h11head from IDLE, h11body past the head and for the server's events) |
+| `_state.py` whole, both roles | `h11/_state.py` 186-365 | nothing | built: `ConnectionState` (h11body) |
 | `_get_upgrade`, `_should_upgrade` | `h11_impl.py` 140-170 | nothing | built: `Head::upgrade`; no websocket library is installed, so uvicorn warns and serves the request as HTTP |
-| the body readers, `PAUSED`, where the next request begins | `h11/_readers.py` 93-222, `_connection.py` | nothing | h11body, waiting for the decision on `chunk_header_re` |
+| `ContentLengthReader`, `expect_nothing`, `PAUSED`, where the next request begins | `h11/_readers.py` 122-146, 224-250, `_connection.py` 167-253, 354-502 | nothing | built (h11body) |
+| `ChunkedReader` | `h11/_readers.py` 148-211 | nothing | h11chunked, waiting on `chunk_header_re` (a capture under a repeat, `Feature::CaptureInRepeat`) |
 | writing replies, keep-alive across cycles, the 400's bytes, HEAD's empty body, the PRI preface on the wire, `http::app` over a tokio stream | `h11/_writers.py`, `h11_impl.py` 172-279, 280-end | a socket | h11conn |
 
 The outputs and their tiers: which bytes form a head h11 accepts, and the
@@ -18319,7 +18320,7 @@ What it holds:
   the state is ERROR and every later call is refused
   (`Refusal::AfterError`), whatever arrives: bytes after a refused head
   are never read as a request. After a request the state is SEND_BODY and
-  `next_event` answers `Event::Body`, the body reader's turn.
+  the body is the body reader's (unit h11body, below).
 - `ReceiveBuffer::extract_lines`: a buffer that starts with `\n` or
   `\r\n` gives no lines (h11's "no request line received"); else the
   first `\n\r?\n` (`blank_line_regex`) ends the head, each line loses its
@@ -18473,15 +18474,158 @@ it.
 | `serve_h11_head_kills` | obs-fold joined (and into Host and Content-Length), the size limit for an incomplete head only, a CR alone ending no line, a fragment kept (`/health#x` asks for the token through the app), the Host rule on the version bytes (`HTTP/1.2` without Host reaches the app), Content-Length lists split, `chunked` in any case, a refused connection reading nothing more, the body not read here, an extraction starting the blank-line search again, the end of input (the size read before it), HTTP/1.1 read as HTTP/1.1, switch proposals and uvicorn's upgrade, every token character a method |
 | `serve_h11_head_robustness` | a 16 KiB head fed one byte at a time linear against a tenth of it, 100,000 header lines refused as the buffer passes 16 KiB, the same read whole linear against 10,000, the engine's steps over a 16 KiB header line (five values, two failing) and request line (two) at most 8 per byte and at most 2.2 times at twice the length (decision rule 6), 3,000 random streams split at random points without a panic |
 
-Left for later units: h11body (the Content-Length and chunked body
-readers, `PAUSED` after a switch proposal, DONE and MUST_CLOSE, where the
-next request begins) and h11conn (writing replies, keep-alive across
+Left for later units after h11head: h11body (below), h11chunked (the
+chunked body reader) and h11conn (writing replies, keep-alive across
 cycles, uvicorn's 400 on the wire, HEAD's empty body, the PRI preface's
 sequence, serving `http::app` over a tokio stream).
 
+### Bodies and both roles' states (unit h11body)
+
+Unit h11body reads past the head and runs h11's joint state machine
+whole, in `src/h11/state.rs`, `src/h11/body.rs` and `src/h11.rs`. Its
+outputs and their tiers: the `Data` and `EndOfMessage` events (which bytes
+form the body the app receives): T2, the HTTP API. `PAUSED`, `NEED_DATA`
+and the refusals (uvicorn's 400): T2. Both roles' states, keep-alive and
+the switch outcome (when the connection reads the next request or must
+close): T2. No value is stored or signed.
+
+What it holds:
+
+- `ConnectionState` (`_state.py` 186-365): both roles' states (`State`
+  gains SEND_RESPONSE, DONE, MUST_CLOSE, MIGHT_SWITCH_PROTOCOL and
+  SWITCHED_PROTOCOL), `keep_alive` and the pending proposals (`Switch`).
+  `process_event` takes the role, the event's `Kind` and the server's
+  switch event: a switch event needs its proposal (`Misuse::NoProposal`),
+  a `Response` without one clears the proposals, a client's `Request`
+  also moves the server to SEND_RESPONSE, a `Request` under the server
+  or a switch event under the client is `Misuse::Transition` before
+  anything moves (h11's missing key and assert), and an event the table
+  does not hold is `Misuse::Transition`, and what came before the refused
+  transition stays (as in h11, a client's `Request` refused for the
+  server leaves the client in SEND_BODY, and a refused `Response` has
+  already cleared the proposals). The
+  state triggered transitions run to a fixed point in h11's order, so a
+  proposal takes DONE to MIGHT_SWITCH_PROTOCOL before a disabled
+  keep-alive can take it to MUST_CLOSE (a CONNECT over HTTP/1.0), and
+  CLOSED or ERROR on one side turns the other's DONE (or the server's
+  IDLE after the client's CLOSED) into MUST_CLOSE. `start_next_cycle`
+  takes DONE and DONE back to IDLE and refuses any other pair, MUST_CLOSE
+  included (`Misuse::NotReusable`), changing nothing.
+- `Body` (`ContentLengthReader`): `EndOfMessage` once the length is read,
+  else the buffered bytes up to what remains (`ReceiveBuffer::
+  extract_at_most`, `maybe_extract_at_most`), so a body never runs into
+  the next request and a head inside a body is data. The length is a
+  `u128` (20 digits at most). `read_eof` is `Refusal::BodyClosed` with the
+  bytes received and expected; it is reached only through
+  `receive_data(b"")`, which uvicorn never calls (`eof_received` does
+  nothing), so a client's half-close mid-body is no 400 under uvicorn.
+  `expect_nothing`: bytes from a client in DONE, MUST_CLOSE or CLOSED
+  are `Refusal::UnexpectedData` (h11's "Got data when expecting EOF");
+  in DONE `PAUSED` comes first, so only MUST_CLOSE and CLOSED reach it.
+- `Reader::next_event` past the head (`_extract_next_receive_event`):
+  `PAUSED` while the client is DONE with bytes buffered (a pipelined
+  request waits for the response and `start_next_cycle`) and in
+  MIGHT_SWITCH_PROTOCOL or SWITCHED_PROTOCOL; the reader of the client's
+  state; `ConnectionClosed` on an empty, ended buffer; `NEED_DATA`
+  otherwise, measured against the 16 KiB limit only then. A body reader
+  answers `NEED_DATA` only on an empty buffer and `PAUSED` is never
+  measured, so the limit never refuses a body or a paused buffer; it
+  refuses an incomplete head once the next cycle reads it. Each event is
+  processed as `_process_event` does for the client (the proposals, then
+  the transition, then keep-alive and `100-continue`); a refusal puts the
+  client in ERROR with the state triggered transitions after it.
+- `Reader::process_server_event` (`_process_event` for the server, as
+  `send` runs it): `ServerEvent` holds the facts the tables read (the
+  status, and for a `Response` its keep-alive as `_keep_alive` reads the
+  response h11 writes after `_clean_up_response_headers_for_sending`,
+  which h11write computes). A 101 `InformationalResponse` is the upgrade
+  switch, a 2xx `Response` with a CONNECT pending the connect switch
+  (`_server_switch_event`); a response ends the client's wait for
+  `100-continue`, one without keep-alive disables it. A refused event
+  puts the server in ERROR, after which every event is
+  `Misuse::AfterError`. `process_error` is public for a writer's own
+  refusal (h11write). `waiting_for_continue`
+  (`they_are_waiting_for_100_continue`), `their_http_version` (kept
+  across cycles) and `joint` (keep-alive, the proposals) are read by
+  h11conn.
+- A chunked request: the head is read (`Framing::Chunked`), then every
+  `next_event` in its SEND_BODY answers `Event::Declined("h11chunked")`
+  and reads nothing. `chunk_header_re` (`({HEXDIG}){1,20}`) holds a
+  capture under a repeat, which the engine refuses by name
+  (`Feature::CaptureInRepeat`); decision rule 5 forbids respelling it, so
+  it waits for unit h11chunked.
+- `ReceiveBuffer` drops a read prefix lazily (an offset, the storage
+  compacted when new bytes arrive past half of it), as CPython's
+  `bytearray` deletes a prefix without moving the rest: 100,000 pipelined
+  requests in one buffer cost linear time.
+
+Where h11 answers otherwise: a request read while the server is not IDLE
+(the server sent a response before any request) makes h11 raise
+`AttributeError` (its message reads `__name__` off the `(Request,
+CLIENT)` tuple), not a `RemoteProtocolError`; the port answers
+`Refusal::Unhandled` with the same ERROR state, and the golden file pins
+the state. uvicorn's cycle never sends a response before a request, so
+the case does not arise under it.
+
+Regular expressions: none new. `chunk_header_re` is h11chunked's (above).
+
+Fixtures: `h11_body.jsonl` (ungated, 37 KB) is written by
+`tests/contract/gen_h11_body.py` through h11 itself: 50 `feed` rows,
+each a script of operations on one `h11.Connection(SERVER,
+max_incomplete_event_size=16384)`: data drained as uvicorn's
+`handle_events` drains it (one more call after a refusal or
+`ConnectionClosed`; after `EndOfMessage` the next cycle where the server
+is DONE, a stop where the client is MUST_CLOSE), the end of input,
+uvicorn's cycle answering (`Response` with `content-length: 0`, `Data`,
+`EndOfMessage`, `ConnectionClosed` where the server must close,
+`start_next_cycle` and the drain where both are DONE), single server
+events, `start_next_cycle` and single `next_event` calls. Each row holds
+every call's outcome with both states and the flags (keep-alive, the
+client's wait for `100-continue`, the proposals), and the bytes left.
+They cover bodies whole and in pieces, zero length, no Content-Length,
+bytes past a body, three pipelined requests, a body holding a head,
+`Connection: close` and HTTP/1.0 with and without a request behind,
+a closing response, Upgrade refused, accepted (101) and unanswered,
+CONNECT accepted, refused and over HTTP/1.0, `100-continue` answered,
+unasked and refused, a response before the body, bodies over 16 KiB
+whole and in pieces, a paused buffer past 16 KiB, a server error mid-cycle
+and after the response, a refused head answered with the 400, the end of
+input in a body, after a request, between requests and with a request
+pending, the largest declared length, `start_next_cycle` mid-body and from
+MUST_CLOSE, a response before any request, a 101 without a proposal, two
+responses, informational responses, two chunked rows (`owner:
+h11chunked`) and bytes after the end of input. 47 rows whose script starts
+with a chunk of at most 200 bytes pin that chunk cut at every byte, the
+rest of the script after it (2,575 cuts), by count and the SHA-256 of
+the rendered traces. The `digest` row draws 3,000 streams by SplitMix64
+(one to three requests from the row's pools of methods, versions, extra
+header lines and tails, the data cut at up to two points, a response
+each with a drawn status and close, the end of input one time in four)
+and pins the SHA-256 of their traces and the count of each outcome. The
+tests compare the first 16 hex digits through `conflicts::body_hash`.
+The refusal entries are outcome rows: h11's message carries a `repr` or
+counts in text, the port's `Refusal` name (with the counts of
+`BodyClosed`) stands for it, and uvicorn's 400 never shows it.
+
+| test | what |
+| --- | --- |
+| `serve_h11_body_golden` | every feed row's trace call by call and its bytes left, each split row's cuts by count and digest, the digest row's streams by kinds and digest |
+| `serve_h11_body_kills` | a pipelined request PAUSED until the response and `start_next_cycle` refused before it, DONE on an empty buffer needing data, a body ending at its length, a head inside a body read as data, zero length, MUST_CLOSE on `Connection: close`, HTTP/1.0 and a closing response, then bytes refused, a proposal winning over MUST_CLOSE, the size limit never applied to a body or a paused buffer, `start_next_cycle` refused mid-body and a refused client transition changing nothing, a server `Request` or a client switch event moving nothing, the server closing an idle connection (client MUST_CLOSE, then bytes refused), `their_http_version` read from the last request, the end of input in a body (counts up to 20 digits), in DONE and between requests, the switch rules, `100-continue`, a server error closing the client after its message, a request while the server is not IDLE, chunked declined, the fixed point's order, `extract_at_most` |
+| `serve_h11_body_robustness` | a 100 MB declared length in 64 KiB chunks with the buffer never past one chunk, a 1 MiB body in one-byte chunks linear against 100 KiB, 100,000 pipelined requests in one buffer linear against 10,000, the largest declared length, 3,000 random streams with random server events and cycles without a panic |
+| `h11::buffer::tests` (the crate's lib tests) | the read prefix dropped as bytes arrive: 1,000 requests each followed by half the next keep the storage under two requests |
+
+Changes to h11head's code: `State` moved to `src/h11/state.rs` with every
+state; `Event::Body` gave way to `Data`, `EndOfMessage`, `Paused` and
+`Declined`; `Refusal` gained `BodyClosed`, `UnexpectedData` and
+`Unhandled`; `serve_h11_head_kills` reads the body after a head.
+
+Left for later units: h11chunked (`ChunkedReader`, `chunk_header_re`
+after a pyre lift or a ruling) and h11conn (uvicorn's cycle on a socket
+over `process_server_event`).
+
 ### Stated differences
 
-None.
+None (h11head, h11body).
 
 ## The event kinds and their row classes (`events.py`)
 

@@ -231,7 +231,7 @@ fn a_refused_connection_reads_nothing_more() {
 }
 
 #[test]
-fn after_a_head_the_body_is_not_read_here() {
+fn after_a_head_the_body_is_the_body_readers() {
     let mut reader = Reader::new();
     reader
         .receive_data(b"POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n\r\nabcd")
@@ -239,7 +239,7 @@ fn after_a_head_the_body_is_not_read_here() {
     assert!(matches!(reader.next_event(), Event::Request(_)));
     assert_eq!(reader.state(), State::SendBody);
     assert_eq!(reader.trailing_data(), (&b"abcd"[..], false));
-    assert_eq!(reader.next_event(), Event::Body);
+    assert_eq!(reader.next_event(), Event::Data(b"abcd".to_vec()));
 }
 
 #[test]
