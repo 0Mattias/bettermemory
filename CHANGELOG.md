@@ -100,6 +100,43 @@ spells out exactly what's stable.
 
 ### Changed
 
+- **`[behavior] core_tool_surface = true` serves only five tools.**
+  `memory_search`, `memory_show`, `memory_write`, `memory_verify` and
+  `memory_record_use` (plus `memory_write_confirm` and
+  `memory_write_cancel` when `require_write_confirmation` is on), for
+  clients that load every tool schema upfront. With short descriptions
+  the served list is 5,069 bytes against 12,212 for the 18-tool default
+  (names, descriptions and input schemas, compact JSON). Off by default:
+  the episode and scope tools it drops are what /loop and the
+  curate-loop skill drive.
+
+- **Tool descriptions are short by default (about 60% smaller tool
+  list).** The shipped server now serves each tool with a few sentences
+  on what it does, when to call it and its key arguments, from
+  `handlers/short_descriptions.py`, instead of the long reference text
+  that documents every field and status. The served `tools/list` drops
+  from 34,165 bytes to 13,577 (about 9,760 to 3,880 tokens at 3.5 bytes
+  per token, measured with `bench/toolcost/run.py`), which every client
+  that loads tool schemas upfront pays on every turn. The same 18 tools
+  are registered. `[behavior] full_tool_descriptions = true` serves the
+  long descriptions unchanged; an explicitly constructed `Config` keeps
+  them too, like `full_tool_surface`. `docs/api.md` still carries the
+  reference. `tests/test_short_descriptions.py` caps the shipped list at
+  15,000 bytes and each short description at 800.
+
+- **`memory_search` text is about 60% smaller.** The text block a client
+  shows the model is now one block of compact JSON instead of one
+  pretty-printed block per hit. Each distinct verification
+  recommendation appears once per response under `verification_advice`,
+  keyed by the `verification.status` every hit still carries, and
+  `stale_after_days` appears once. Null fields, `updated` when it equals
+  `created`, `provenance` when it is `local` and zero drift counters are
+  left out, and `score`, `match_terms` and `matched_leg` appear only with
+  `BETTERMEMORY_SEARCH_DEBUG=1`. Measured on a 5-hit search over a sample
+  store: 5,678 bytes to 2,185 (about 1,620 to 620 tokens at 3.5 bytes
+  per token). The structured result (`structuredContent`) and the
+  handler's return value are unchanged, and so is the served schema.
+
 - While `[capture] enabled` is on, `[proposals] auto_propose` stands
   down: both read the same user messages, and capture writes what it
   keeps through the gates instead of queueing it.

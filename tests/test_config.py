@@ -269,6 +269,10 @@ def test_default_config_round_trips_through_load_config(tmp_path: Path) -> None:
     # drifting silently. See BehaviorConfig.full_tool_surface and load_config.
     assert fresh.behavior.full_tool_surface is True
     assert loaded.behavior.full_tool_surface is False
+    # Same deliberate exception for description length: embedders get the
+    # long reference descriptions, the shipped server the short ones.
+    assert fresh.behavior.full_tool_descriptions is True
+    assert loaded.behavior.full_tool_descriptions is False
 
 
 # ---------------------------------------------------------------------------
