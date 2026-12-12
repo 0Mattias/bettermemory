@@ -1792,3 +1792,18 @@ async def test_episode_promote_names_a_file_it_could_not_read(
             episode_id="01NOTREALLYANEPISODEIDXXXX",
             scopes=["tools"],
         )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlink creation needs privileges")
+def test_write_refuses_symlinked_session_dir(
+    episode_store: EpisodeStore, tmp_path: Path
+) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    episode_store.episodes_dir.mkdir(parents=True, exist_ok=True)
+    (episode_store.episodes_dir / "sess_link").symlink_to(
+        outside, target_is_directory=True
+    )
+    with pytest.raises(ValueError, match="symlinked"):
+        episode_store.write(session_id="sess_link", body="hello")
+    assert list(outside.iterdir()) == []
