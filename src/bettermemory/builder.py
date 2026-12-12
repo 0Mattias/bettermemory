@@ -581,8 +581,9 @@ def _strip_schema_titles(mcp: MCPServer) -> None:
     moved. `_tool_manager._tools` is private; the whole reach-through
     survived the major intact (verified attribute by attribute against a
     real 2.0.0 install), which is evidence that it is stable, not that it
-    is guaranteed. The floor is `mcp>=2.0.0,<3.0.0`, and the reason it
-    reads that way is the port — `mcp.server.fastmcp` does not exist in
+    is guaranteed. The floor is `mcp>=2.2.0,<3.0.0`: 2.0 because of the
+    port, 2.2 because every earlier 2.x carries published security
+    advisories (see `pyproject.toml`). The 2.0 part is the port — `mcp.server.fastmcp` does not exist in
     2.x and there is no overlap version, so this module could not import
     a server class at all without moving. What has NOT changed is the
     manner the floor binds: raising it to protect a size optimisation

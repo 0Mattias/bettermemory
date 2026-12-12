@@ -81,6 +81,23 @@ spells out exactly what's stable.
   releases, failures and what the user says about themselves. The
   benchmark (`bench/aml`) keeps the base prompt.
 
+### Security
+
+- **The `mcp` floor is now `mcp>=2.2.0` (was `>=2.0.0`).** Every 2.x
+  release before 2.2.0 is covered by published advisories on the MCP
+  Python SDK, two rated high: GHSA-qx49-fqc8-xw99 (the OAuth client
+  could send credentials to an authorization server the MCP server
+  chose) and GHSA-84m7-p3x7-pcfv (Streamable HTTP sessions were never
+  reclaimed). The others are GHSA-fmmv-w9g8-j3gc (2.0.x read HTTP
+  request bodies with no size limit), GHSA-5h93-6whr-6q8j,
+  GHSA-w4fh-qvv9-3v23 and GHSA-rwrf-2pqf-9j8j. 2.2.0 is the first
+  release that clears all six. bettermemory's own stdio server is not
+  exposed to most of them, but the floor decides what a fresh `pip
+  install` may resolve next to every other MCP code in the same
+  environment, so it should not admit a release with open advisories.
+  The lock already resolved 2.3.0; no code changed. Anyone holding
+  `mcp<2.2` must upgrade it alongside bettermemory.
+
 ### Changed
 
 - **`[behavior] core_tool_surface = true` serves only five tools.**
