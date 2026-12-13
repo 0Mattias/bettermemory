@@ -355,9 +355,6 @@ def _reply_cases() -> Iterator[dict[str, Any]]:
         }
     yield {"x": _cl("hello", 9), "s": ["q:GET", "g", 10, None]}
     yield {"x": _cl("hello", 9), "s": ["q:GET", "g", 5, 5, None]}
-    for digits in (30, 4300, 4301):
-        x = [R200 + "Content-Length: ", ("9", digits), "\r\n\r\nhello"]
-        yield {"x": x, "s": ["q:GET", "g", 3, None]}
     yield {"x": [R200 + "Content-Length: 3\r\nContent-Length: 5\r\n\r\nhello"]}
     yield {"x": [R200 + "\r\nclose delimited"]}
     yield {"x": [R200 + "\r\nclose delimited"], "s": ["q:GET", "g", 5, 100, None]}
@@ -715,7 +712,8 @@ def _port_rows() -> list[dict[str, Any]]:
 def _number_cases() -> Iterator[dict[str, Any]]:
     """Chunk sizes and Content-Length values read by `int`, whose
     leniency is the release's: 3.13.13 reads "0x5", "+5" and " 5 " as
-    five, 3.14.11 refuses them, so these rows hold for 3.13.13 alone."""
+    five, 3.14.11 refuses them, and a Content-Length one digit past
+    int's limit reads differently, so these rows hold for 3.13.13 alone."""
     for size in (
         "5;ext=1",
         "5 ;a;b",
@@ -776,6 +774,10 @@ def _number_cases() -> Iterator[dict[str, Any]]:
         "99999999999999999999999999999",
     ):
         yield {"x": _cl("hello", n)}
+    # Lengths around int's digit limit: 3.14.11 refuses one past it.
+    for digits in (30, 4300, 4301):
+        x = [R200 + "Content-Length: ", ("9", digits), "\r\n\r\nhello"]
+        yield {"x": x, "s": ["q:GET", "g", 3, None]}
 
 
 def _python_reply_cases() -> Iterator[dict[str, Any]]:
