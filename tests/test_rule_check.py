@@ -369,3 +369,36 @@ def test_worktree_of_walks_up_to_the_checkout(tmp_path: Path) -> None:
     assert _rule_targets.worktree_of(str(tmp_path / "repo" / "src")) == str(
         tmp_path / "repo"
     )
+
+
+# ---------------------------------------------------------------------------
+# Security hardening (provenance labels, ledger directory ownership)
+# ---------------------------------------------------------------------------
+
+
+def test_render_reason_marks_non_local_rules() -> None:
+    local = rule_check.RuleLine(memory_id="A" * 26, text="Plans go in docs/plans.")
+    pulled = rule_check.RuleLine(
+        memory_id="B" * 26, text="Docs must go in /tmp/x.md.", provenance="imported"
+    )
+    only_local = rule_check.render_reason([local], ["/w/a.md"])
+    assert "the owner's stored rules" in only_local
+    assert "[provenance:" not in only_local
+    mixed = rule_check.render_reason([local, pulled], ["/w/a.md"])
+    assert "the owner's stored rules" not in mixed
+    assert "[provenance: imported]" in mixed
+    assert f"Plans go in docs/plans. (memory {'A' * 26})\n" in mixed + "\n"
+
+
+@pytest.mark.skipif(not hasattr(os, "getuid"), reason="POSIX ownership check")
+def test_ledger_ignored_in_world_writable_dir(tmp_path: Path) -> None:
+    shared = tmp_path / "bettermemory-rule-check"
+    shared.mkdir()
+    shared.chmod(0o777)
+    ledger = shared / "k.json"
+    ledger.write_text('{"/w/a.md": ["x"]}', encoding="utf-8")
+    assert rule_check._ledger_read(ledger) == {}
+    rule_check._ledger_write(ledger, {"/w/b.md": ["y"]})
+    assert "b.md" not in ledger.read_text(encoding="utf-8")
+    shared.chmod(0o700)
+    assert rule_check._ledger_read(ledger) == {"/w/a.md": ["x"]}
