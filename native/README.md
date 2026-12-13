@@ -202,6 +202,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `credentials::gate` | unit 2 of `credentials.py`: `_is_placeholder`, `_looks_like_secret`, `_NUMBER_SUFFIX_RE`, `_DATETIME_SHAPE_RE`, `_PLACEHOLDER_VALUES`, `_PLACEHOLDER_WORDS` and the six patterns the two functions spell inline, each by a hand-written matcher | `credentials_gate.jsonl`, `credentials_gate_unicode.jsonl` |
 | `credentials::spans` | units 3 and 4 of `credentials.py`: `_GENERIC_KEYWORD_RE` and `_URI_USERINFO_RE` (built by the engine from their own text and flags), `CredentialMatch`, `_CONTEXT_CHARS`, `_merged_secret_spans`, `secret_spans`, `_redact_all`, `_safe_snippet`, `find_credential_markers` | `credentials_spans.jsonl`, `credentials_spans_unicode.jsonl` |
 | `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_nullable`; the served surface (`builder::surface`): `INSTRUCTIONS`, the server name, the nine tools `_register_tools` registers with the schemas `_strip_schema_titles` leaves, the `initialize` result with mcp 2.3.0's `_negotiate_initialize`, the empty prompt and resource lists | `builder_schema.jsonl`, `mcp_surface_served.jsonl`, `tool_surface.json` |
+| `jiter` | pydantic-core 2.50.1's `from_json` with its defaults (jiter 0.16.0's `PythonParse`, `Parser`, `NumberAny`, `StringDecoder`, `LinePosition`), as the MCP SDK's streamable HTTP transport reads a request body: the same values (ints of any size, floats to the bit, `NaN` and the infinities, a repeated key in its first place with its last value), the same `ValueError` messages with their byte line and column, the 200 levels below the top value, the 4,300-byte integer part | `jiter.jsonl` |
 | `mcp_call` | the MCP request kernel for the handshake era (`runner.py` `_on_request`, `_on_notify`, `_serialize`, `_negotiate_initialize`; the dispatcher's error data) and the tool call (`_handle_call_tool`, `ToolManager.call_tool`, `Tool.run`, `convert_result`, `_convert_to_content` with pydantic-core's `to_json`, `_Served.call_tool`); the params models, the argument models, the middleware and the tools are arguments | `mcp_call.jsonl`, `mcp_call_platform.jsonl`, the `owner: mcp_call` rows of `mcp_surface_served.jsonl` |
 | `claims`, `claim_drift` | units 1 to 3 of `claims.py`: `Claim.render`, `control_character`, `lone_surrogate`, `_IDENT_RE`, `claim_reason_is_indeterminate`, `path_key`, `_component_forms`, `spellings_capped`, `stored_spellings`, `claim_paths`, `_binding_token` (`_DEF_RE`, `_ASSIGN_RE`), `hunk_lines` (`_HUNK_RE`), `_MARK_HASH_RE`, `_header_path`, `_patch_header_path`; `parse_claim`, `parse_claims`, `load_claims`, `claim_is_addressable`, `governed_claim_paths`, `_rhs_repr`, `string_fragment`, `anchors_from_value` (`claims::literal`); `claim_drift`: `_Headers`, `build_binding_index`, `claim_level_drift`, the trait `LiteralLines` for the literal helpers | `claims.jsonl`, `claims_unicode.jsonl`, `claims_python.jsonl`, `claims_literal.jsonl`, `claim_drift.jsonl`, `claim_drift_unicode.jsonl`, `claim_drift_python.jsonl` |
 | `symbols` | unit symcheck of `symbols.py`: the bounds (`_MAX_*`, `_FILE_SUFFIXES`), `SymbolCitation`, `SymbolDriftReport` (`missing`, `__bool__`, `to_dict`), `check_symbol_citations` over citations already parsed, `_tier`, `_live_root`, `_resolve_module`, `_module_bindings`; `ast.parse` and the name walks are a trait (`ModuleNames`) | `symbols.jsonl`, `symbols_platform.jsonl` |
@@ -40455,6 +40456,144 @@ The finding above (an object held under `default`, `enum` or `const`
 loses its `title`) does not reach the nine served schemas: every
 `default` there is a bool or a string, every `enum` a list of strings,
 and none has a `const`.
+
+## A JSON body read as pydantic-core reads it (`jiter`)
+
+Read against pydantic-core 2.50.1 and the jiter 0.16.0 it is built on
+(`uv.lock`). Call site: `mcp/server/streamable_http.py:581` (mcp 2.3.0)
+reads each POST body with `pydantic_core.from_json(body)` and answers a
+`ValueError` with HTTP 400 and the JSON-RPC error `Parse error: {e}`; the
+SDK's OAuth helpers read a registration response the same way. The module
+reads nothing from the machine and uses no regular expression.
+
+| reference | native | status |
+| --- | --- | --- |
+| `pydantic_core.from_json(data)` with its defaults (`allow_inf_nan=True`, no partial mode, duplicate keys allowed, floats as `float`) | `jiter::from_json` | built |
+| jiter's `PythonParser::parse`, `py_take_value`, `check_take_value` and the array and object steps | `Parser::document`, `take_value`, `check_take_value`, `array`, `object` | built |
+| `NumberAny::decode`, `IntParse::parse`, `NumberFloat::decode` (its `lexical` read) | `Parser::number`, `float` | built |
+| `StringDecoder::decode`, `parse_escape`, `parse_u4` | `Parser::string`, `parse_escape`, `parse_u4`, `to_str` | built |
+| `JsonErrorType`'s `Display` | `Kind::text` | built |
+| `LinePosition::find` | `jiter::line_position` | built |
+
+Outputs and tiers:
+
+- the value `from_json` returns for each input (a `PyValue` of `None`,
+  bools, ints, floats, strs, lists and dicts) and the set of inputs it
+  accepts: T2, the request the MCP server goes on to read;
+- the `ValueError` text, `at line L column C` included: T2, the text the
+  HTTP client receives after `Parse error: `.
+
+Facts pinned:
+
+- Error kinds: the twenty `JsonErrorType` messages `from_json` can raise,
+  each at the byte jiter names. A trailing comma is placed at the closing
+  bracket after it, away from the end of the input as well as at it.
+- Column counting: lines end at each `\n` (a `\r` is a byte of its line,
+  so CRLF lines count it), columns count bytes, not characters, so a
+  multi-byte character before the place moves it right by its length.
+  The column of a place on a `\n` is 0; past the end of the input it is
+  the last line's length, so an empty input is `line 1 column 0`. A bad
+  UTF-8 byte is placed in the decoded bytes after the opening quote, so
+  escapes before it pull it left, and is reported only once the string's
+  closing quote is found.
+- Depth: the top value is free and 200 levels lie below it. 201 nested
+  arrays load; the 202nd, or a scalar inside the 201st, is `recursion
+  limit exceeded` at its own byte. An object's value takes a level and
+  its key does not.
+- Integers of any size are read whole until the integer part (its `-`
+  counted) passes 4,300 bytes; 4,301 bytes is `number out of range`, a
+  float's integer part included. `-` and 4,300 digits are refused, though
+  Python's `int` reads them.
+- Floats are correctly rounded to the bit, decimals of thousands of digits
+  that round only on a far digit among them; out of range they become an
+  infinity or a zero.
+- `NaN`, `Infinity` and `-Infinity` load as floats; `-0` is the int 0 and
+  `-0.0` the float minus zero.
+- A repeated key keeps the place where it first stood and takes its last
+  value.
+- Escapes: each of `\" \\ \/ \b \f \n \r \t \uXXXX`; a surrogate pair
+  joins; a lone half is refused (a high half not followed by `\u` is
+  `unexpected end of hex escape`; a low half alone, or a high half
+  followed by a `\u` escape that is not a low half, is `lone leading
+  surrogate in hex escape`), and the UTF-8 form of a surrogate is
+  `invalid unicode code point`. No lone surrogate leaves `from_json`.
+
+On the HTTP transport a lone surrogate in `protocolVersion` therefore
+never reaches `mcp_call::negotiated`: the body is a 400 Parse error with
+jiter's text.
+
+Fixtures: `tests/contract/gen_jiter.py` writes `jiter.jsonl`, gated on
+pydantic-core (`PYDANTIC_GATED`, mirrored in `gates_of`; the header names
+`pydantic_core` 2.50.1). 69,833 bytes: a header, 729 written rows and 4
+sweep rows, 45,914 inputs in all. Each written row holds an input
+(`doc` as text, `doc_hex` otherwise, long runs spelled as pieces
+`[unit, count]`) and the value as `_common.neutral` writes it (by its
+SHA-256 when nested past 100 levels or longer than 600 bytes), or the
+exception's class and whole message. The written rows: each literal cut
+short and spoilt at each byte, the number forms and their refusals, every
+escape and control byte, each kind of bad UTF-8 with escapes before it,
+surrogate pairs and lone halves, each refusal of arrays and objects, each
+error kind after LF and CRLF lines and multi-byte characters, repeated
+keys, 200 to 203 levels of each kind and the integer part at 4,299 to
+4,302 bytes. The sweep rows pin by count, the number loaded and the
+SHA-256 of the answers in order: 20,000 short inputs over JSON's bytes,
+5,000 edits of a mixed document and 20,000 decimals, each drawn by
+SplitMix64 from the row's seed, and the document's 185 prefixes.
+
+Tests:
+
+- `golden_jiter.rs`: every written row, value for value and type for type
+  (a float by its bits), and each sweep's inputs drawn again by the same
+  rule and compared by count, the number loaded and the digest; it
+  asserts the header's pydantic-core 2.50.1 and fails when no input, or
+  another number of inputs than the header's, is checked.
+- `jiter_kills.rs`: the depth bound (201 nested arrays load, the 202nd
+  does not; 200 nested objects load, the 201st does not), the 4,300-byte
+  bound, every digit kept and `-0` an int zero, rounding and overflow,
+  literals byte by byte, escapes and lone surrogates, a string's quote,
+  backslash, control byte and end at every offset of an eight-byte word
+  with the bytes beside them kept, bad UTF-8's place,
+  each refusal's column (a trailing comma's inside an array and an object
+  included), a repeated key, line and column counting; and Python's
+  `json` taken for jiter, told apart on a lone surrogate, 202 levels, a
+  repeated key's first value, the column at the end of the input, NaN and
+  the infinities, and 4,301 digits.
+- `jiter_robustness.rs`: a million levels stop at the limit on a small
+  stack (2 MiB in debug, 512 KiB in release: about five times the 201
+  levels measured on aarch64 macOS, 352 to 384 KiB in debug and under
+  96 KiB in release; other targets' frames were not measured), numbers and strings of megabytes, every input of two bytes or
+  fewer, a seeded sweep, bad UTF-8 anywhere, 100,000 repeated keys and
+  long strings (plain ASCII, plain multi-byte and escaped) and arrays,
+  each in linear time.
+
+Decisions: the parser is written out from jiter's steps rather than built
+on serde_json, whose messages, places, depth bound and number reads all
+differ. Floats are read by std's correctly rounded parser over the same
+text `lexical` reads, which gives the same bits. A repeated key is found
+through a `HashMap` beside the ordered pairs, so an object of many keys
+stays linear; the map holds each key's decoded UTF-8, borrowed from the
+input when the key has no escape, so a repeat allocates nothing and is
+not widened to code points. The map keeps std's keyed SipHash, so a body
+cannot be built to collide its keys. A string without an escape is checked in
+place rather than copied to a tape, its plain runs are passed over eight
+bytes at a time until a quote, a backslash or a control byte, and an ASCII
+one is widened byte by byte.
+
+Stated differences: none. Every answer is the reference's.
+
+Bound: memory per parsed value exceeds CPython's (each int is a heap
+`String` of its digits, each string is held as `u32` code points, and
+each object builds a `HashMap` of its keys beside its pairs while it is
+read), so the HTTP caller should cap the body's size before it reads it.
+Time is linear in the input: nothing is quadratic and nothing recurses
+past 201 levels. Measured on a release build on aarch64 macOS against
+pydantic-core 2.50.1 (best of five): a 20 MB ASCII string takes about
+four times the reference's time (0.0047 s against 0.0012 s), nearly all
+of it writing the 80 MB of `u32` code points that `PyStr` holds, which
+only a change to `PyStr` itself would remove; 322,580 repeats of one
+58-byte key about 2.4 times (0.0240 s against 0.0102 s), the keyed hash
+of each repeat; 10 million two-byte characters slightly less than the
+reference (0.052 s against 0.060 s).
 
 ## The MCP request kernel and tool call (`mcp_call`)
 
