@@ -46,8 +46,10 @@ An ``rq`` row is the bytes ``w`` `request` writes (``m`` method, ``u`` URL,
 ``pyhttp.jsonl`` holds the rows on which 3.11 to 3.14 agree, the request
 bytes among them; rows with 100 or more interim replies or more than 100
 trailer lines (3.14 refuses them), a continuation after an empty first
-value (3.11 joins it otherwise) and the ``pc`` rows (3.14's buffer is
-128 KiB) go in ``pyhttp_python.jsonl`` (3.13.13 alone, declined under
+value (3.11 joins it otherwise), the chunk sizes and Content-Length
+values read by ``int`` (3.14.11 refuses a sign, a radix prefix,
+underscores and spaces) and the ``pc`` rows (3.14's buffer is 128 KiB)
+go in ``pyhttp_python.jsonl`` (3.13.13 alone, declined under
 any other release); the ports the C library answers go in
 ``pyhttp_platform.jsonl`` (gated on the platform and the release:
 ``getaddrinfo`` refuses them on macOS, glibc reads them modulo 65,536).
@@ -319,36 +321,9 @@ def _reply_cases() -> Iterator[dict[str, Any]]:
     for steps in (None, ["q:GET", "g", 3, 3, 3, 3, None], ["q:GET", "g", 100, 1]):
         yield {"x": good, "s": steps}
     yield {"x": good, "s": ["q:GET", "g", 5, 0, 6, 0, None]}
-    for size in (
-        "5;ext=1",
-        "5 ;a;b",
-        "0x5",
-        "0X5",
-        "+5",
-        "05",
-        " 5 ",
-        "5\x0b",
-        "0_5",
-        "0x_5",
-        "a",
-        "A",
-    ):
-        body = "hello" if size not in ("a", "A") else "helloworld"
-        yield {"x": [CHUNKED + f"{size}\r\n{body}\r\n0\r\n\r\n"]}
-    for size in (
-        "zz",
-        "",
-        "_5",
-        "5_",
-        "5__0",
-        "0x",
-        "- 5",
-        "5 5",
-        "5\x00",
-        "\xa05",
-        "0x_",
-    ):
-        yield {"x": [CHUNKED + f"{size}\r\nhello\r\n0\r\n\r\n"]}
+    # How a chunk size or a Content-Length is read as a number moves by
+    # release (3.14.11 refuses a sign, a radix prefix, underscores and
+    # spaces): those rows are `_number_cases`, in pyhttp_python.jsonl.
     yield {"x": [CHUNKED + "5\r\nhello\r\nzz\r\n"]}
     yield {"x": [CHUNKED + "5\r\nhello\r\nzz\r\n"], "s": ["q:GET", "g", 5, None, None]}
     yield {"x": [CHUNKED + "a\r\nhello"]}
@@ -362,15 +337,6 @@ def _reply_cases() -> Iterator[dict[str, Any]]:
     yield {"x": [CHUNKED + "0\r\n", "T: ", ("t", 65531), "\r\n\r\n"]}
     yield {"x": [CHUNKED, ("0", 65534), "\r\n\r\n"]}
     yield {"x": [CHUNKED, ("0", 65535), "\r\n\r\n"]}
-    yield {"x": [CHUNKED + "-1\r\nhello\r\n0\r\n\r\n"]}
-    yield {"x": [CHUNKED + "-1\r\nhello\r\n0\r\n\r\n"], "s": ["q:GET", "g", 2, None]}
-    yield {"x": [CHUNKED + "-2\r\nhello\r\n0\r\n\r\n"]}
-    yield {"x": [CHUNKED + "-2\r\nhello\r\n0\r\n\r\n"], "s": ["q:GET", "g", 2, None]}
-    yield {"x": [CHUNKED + "ffffffffffffffffffffffffffffffffff\r\nhello"]}
-    yield {
-        "x": [CHUNKED + "ffffffffffffffffffffffffffffffffff\r\nhello"],
-        "s": ["q:GET", "g", 3, 3, None],
-    }
     big = 300_000
     yield {"x": [CHUNKED + f"{big:x}\r\n", ("b", big), "\r\n0\r\n\r\n"]}
     for te in (
@@ -387,27 +353,6 @@ def _reply_cases() -> Iterator[dict[str, Any]]:
                 "3\r\nabc\r\n0\r\n\r\n"
             ]
         }
-    # Content-Length.
-    for n in (
-        "3",
-        "9",
-        "-5",
-        "-0",
-        "5, 5",
-        "+5",
-        "5_0",
-        "0x5",
-        "",
-        " 7 ",
-        "\xa05",
-        "\x1c5",
-        "\x855",
-        "5\xa0",
-        "\u00b2",
-        "1e3",
-        "99999999999999999999999999999",
-    ):
-        yield {"x": _cl("hello", n)}
     yield {"x": _cl("hello", 9), "s": ["q:GET", "g", 10, None]}
     yield {"x": _cl("hello", 9), "s": ["q:GET", "g", 5, 5, None]}
     for digits in (30, 4300, 4301):
@@ -767,6 +712,72 @@ def _port_rows() -> list[dict[str, Any]]:
     return rows
 
 
+def _number_cases() -> Iterator[dict[str, Any]]:
+    """Chunk sizes and Content-Length values read by `int`, whose
+    leniency is the release's: 3.13.13 reads "0x5", "+5" and " 5 " as
+    five, 3.14.11 refuses them, so these rows hold for 3.13.13 alone."""
+    for size in (
+        "5;ext=1",
+        "5 ;a;b",
+        "0x5",
+        "0X5",
+        "+5",
+        "05",
+        " 5 ",
+        "5\x0b",
+        "0_5",
+        "0x_5",
+        "a",
+        "A",
+    ):
+        body = "hello" if size not in ("a", "A") else "helloworld"
+        yield {"x": [CHUNKED + f"{size}\r\n{body}\r\n0\r\n\r\n"]}
+    for size in (
+        "zz",
+        "",
+        "_5",
+        "5_",
+        "5__0",
+        "0x",
+        "- 5",
+        "5 5",
+        "5\x00",
+        "\xa05",
+        "0x_",
+    ):
+        yield {"x": [CHUNKED + f"{size}\r\nhello\r\n0\r\n\r\n"]}
+    yield {"x": [CHUNKED + "-1\r\nhello\r\n0\r\n\r\n"]}
+    yield {"x": [CHUNKED + "-1\r\nhello\r\n0\r\n\r\n"], "s": ["q:GET", "g", 2, None]}
+    yield {"x": [CHUNKED + "-2\r\nhello\r\n0\r\n\r\n"]}
+    yield {"x": [CHUNKED + "-2\r\nhello\r\n0\r\n\r\n"], "s": ["q:GET", "g", 2, None]}
+    yield {"x": [CHUNKED + "ffffffffffffffffffffffffffffffffff\r\nhello"]}
+    yield {
+        "x": [CHUNKED + "ffffffffffffffffffffffffffffffffff\r\nhello"],
+        "s": ["q:GET", "g", 3, 3, None],
+    }
+    # Content-Length.
+    for n in (
+        "3",
+        "9",
+        "-5",
+        "-0",
+        "5, 5",
+        "+5",
+        "5_0",
+        "0x5",
+        "",
+        " 7 ",
+        "\xa05",
+        "\x1c5",
+        "\x855",
+        "5\xa0",
+        "\u00b2",
+        "1e3",
+        "99999999999999999999999999999",
+    ):
+        yield {"x": _cl("hello", n)}
+
+
 def _python_reply_cases() -> Iterator[dict[str, Any]]:
     hello = _cl("hello")
     for n in (100, 101, MAX_INTERIM - 1):
@@ -776,6 +787,7 @@ def _python_reply_cases() -> Iterator[dict[str, Any]]:
     # A continuation after an empty first value: 3.11 keeps the line end.
     yield {"x": [R200 + "A:\r\n b\r\nContent-Length: 2\r\n\r\nok"]}
     yield {"x": [R200 + "A: \t\r\n\t b \r\nContent-Length: 2\r\n\r\nok"]}
+    yield from _number_cases()
     yield from _piece_cases()
 
 
