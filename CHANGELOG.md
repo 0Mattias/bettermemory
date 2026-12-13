@@ -83,6 +83,18 @@ spells out exactly what's stable.
 
 ### Security
 
+- **Git reads take the history as stored and start no other program.**
+  Every git call claim drift makes now sets an empty `GIT_ALLOW_PROTOCOL`
+  (no transport, so a partial clone cannot fetch through a repository's
+  `ext::` remote), turns off replace refs and grafts, drops a caller's
+  `GIT_ALTERNATE_OBJECT_DIRECTORIES` and `GIT_SHALLOW_FILE`, and pins
+  `diff.submodule=short` and `core.fsmonitor=false`. A repository's own
+  config could otherwise make a changed claim read fresh or run a
+  command on a read.
+- **Declared identities lose their Unicode format characters.** A client
+  or model name with a right-to-left override or a zero-width space no
+  longer renders as another name in health, rollback and actor blocks.
+
 - **The `mcp` floor is now `mcp>=2.2.0` (was `>=2.0.0`).** Every 2.x
   release before 2.2.0 is covered by published advisories on the MCP
   Python SDK, two rated high: GHSA-qx49-fqc8-xw99 (the OAuth client
@@ -160,6 +172,19 @@ spells out exactly what's stable.
   `capture_run`, one summary per run. Capture records no `write`
   event, so `bettermemory eval --tool-usage` and the write telemetry in
   `memory_health` count only the model's own writes.
+
+### Fixed
+
+- A `\ No newline at end of file` marker inside a hunk no longer spends
+  one of the hunk's line slots, so editing a last line with no newline
+  no longer reads as an unreadable patch and inflates claim drift.
+- Two captures registering a repository past the alternates registry's
+  cap at once no longer raise KeyError: eviction runs under a lock.
+- `ingest` and doctor's `auto_memory_stranded` check find Claude Code's
+  auto-memory under `CLAUDE_CONFIG_DIR` when it is set.
+- A claim the detector cannot address (a container literal) counts its
+  file in the any-touch leg on both drift bases, so a claims-only memory
+  reads drifted after the commit that falsified it.
 
 ## 8.0.3 - 2026-12-09
 
