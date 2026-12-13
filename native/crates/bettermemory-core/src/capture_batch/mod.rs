@@ -10,6 +10,7 @@
 //! The store's reads and writes of the batches are unit capture-1b's.
 
 pub mod rows;
+pub mod store;
 
 use std::sync::LazyLock;
 
@@ -21,6 +22,7 @@ use crate::review::{SECRET_STATEMENT, STANDING_STATEMENT, UNSAFE_STATEMENT};
 use crate::unicode::{self, casefold, cps, is_space, py_strip};
 
 pub use rows::{batch_of, close_of, member_of, Batch, Close, Member};
+pub use store::{CaptureEffects, CaptureRows, CaptureStore, StoreError};
 
 /// `CAPTURE_RULES`: the owner's bar for a captured memory, byte for byte.
 pub const CAPTURE_RULES: &str = r#"How to write each memory:
