@@ -88,7 +88,7 @@ fn from_events(e: EventsError) -> HealthStatsError {
 }
 
 /// `n += 1` without passing `i64::MAX`.
-fn inc(n: &mut i64) -> Answer<()> {
+pub(super) fn inc(n: &mut i64) -> Answer<()> {
     *n = n.checked_add(1).ok_or(HealthStatsError::CountOverflow)?;
     Ok(())
 }
@@ -154,7 +154,7 @@ impl<K: Clone + Eq + Hash> InsertionMap<K, i64> {
 
 /// `a < b` as Python orders two datetimes: by instant when both are aware,
 /// by the wall clock when both are naive, TypeError between the two.
-fn before(a: &DateTime, b: &DateTime) -> Answer<bool> {
+pub(super) fn before(a: &DateTime, b: &DateTime) -> Answer<bool> {
     match (a.instant_us(), b.instant_us()) {
         (Some(x), Some(y)) => Ok(x < y),
         (None, None) => Ok(a.wall_micros() < b.wall_micros()),
