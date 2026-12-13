@@ -106,11 +106,13 @@ fn the_rows_that_follow_the_release() {
     let rows = common::jsonl(PYTHON);
     let header = &rows[0];
     let mut ledger = Ledger::new("the_rows_that_follow_the_release", PYTHON);
-    if header.get("declined").is_some() {
-        ledger.finish(0);
-        return;
-    }
-    assert_eq!(header["rows"].as_u64().unwrap() as usize, rows.len() - 1);
+    // The header is a case of its own, as in the other files that follow
+    // the release: a file made under another Python is declined, and the
+    // parity step sets that case aside instead of finding no case checked.
+    ledger.case("header", || {
+        assert!(header.get("declined").is_none(), "declined: {header}");
+        assert_eq!(header["rows"].as_u64().unwrap() as usize, rows.len() - 1);
+    });
     for (at, row) in rows[1..].iter().enumerate() {
         match row["k"].as_str().unwrap() {
             "bool_sweep" => ledger.case("bool_sweep", || {
@@ -137,5 +139,5 @@ fn the_rows_that_follow_the_release() {
             other => panic!("unknown kind {other}"),
         }
     }
-    ledger.finish(rows.len() - 1);
+    ledger.finish(rows.len());
 }
