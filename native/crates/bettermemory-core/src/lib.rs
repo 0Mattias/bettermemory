@@ -115,6 +115,10 @@
 //!   for, the dropped supersedes links, the guard's row on commit, the
 //!   policy and request checks, and the scopes and confidence an edit
 //!   leaves;
+//! - [`handler_update_edit`]: what an edit leaves, from `handlers/update.py`
+//!   (unit h_update-2): the category, the body after the five write gates
+//!   with their refusals and override evidence, the links, the guard on
+//!   the change and whether the edit owes its standing answer;
 //! - [`origin_history`]: how `origin` reads a repository's history: the
 //!   leaves and the memo of author dates, and (`origin_history::located`)
 //!   the repository's key, the history guard and the shallow cuts
@@ -870,6 +874,7 @@ pub mod handler_checks;
 pub mod handler_conflicts;
 pub mod handler_host;
 pub mod handler_update;
+pub mod handler_update_edit;
 pub mod handler_write;
 pub mod handler_write_review;
 pub mod handlers;

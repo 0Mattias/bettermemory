@@ -69,6 +69,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `path_drift_steps` | `path_drift_steps.py`: `_check_body_candidates`, its checks and keys as closures | `path_drift_steps.jsonl` |
 | `policy` | `policy.py` whole: `REFUSAL_STATUS`, `_FORCE_KEY`, `_ACKNOWLEDGE_KEY`, `_label`, `PolicyRefusal` (with `event_fields`), `_message`, `check_overrides` | `policy.jsonl` |
 | `handler_update` | unit h_update-1 of `handlers/update.py`: `_CONTROL_TOKEN_HINT`, `_guarded_change`, `_dropped_supersedes`, `_words_written`, `_answer_for`, `_BodyEdit`, `_check_update_policy`, `_check_update_request`, `_new_scopes`, `_new_confidence` | `handler_update.jsonl` |
+| `handler_update_edit` | unit h_update-2 of `handlers/update.py`: `_ROW`, `_new_category`, `_gate_body_edit`, `_credential_gate`, `_control_token_gate`, `_transient_gate`, `_user_claim_gate`, `_truncation_gate`, `_LINK_FORMAT`, `_parse_link`, `_new_links`, `_guard_change`, `_asks_standing` | `handler_update_edit.jsonl`, `handler_update_edit_unicode.jsonl` |
 | `attestation_paths` | `attestation_paths.py` whole: `LiteralPaths`/`ReferencePaths` (`Paths` and its `Kind`), `path_mode`, `interpret_path`, `_may_be_literal`, `joined_path`, `_REFERENCE_ROOT`, `absolute_spelling`, `literal_path`, `reference_path`, `placeholder_spelling`, `target_path`, `record_paths`, `commit_paths`, `compile_targets`, `unverifiable_inputs`, with `ntpath.splitdrive` and both `commonpath`s; the host (`os.name`, `expanduser`, `lstat`, `ntpath.normcase` on Windows) a trait | `attestation_paths.jsonl`, `attestation_paths_posix.jsonl` |
 | `project_file` | units 1 and 2 of `project_file.py`: the constants, `ErrorReason`, `ProjectFile`, `ProjectFileError` (`directory`, `line`), `Found`, `Above`, `mint_id`, `render`, `_ID_RE` (`id_text`), `_bad_name`, `_bad_char`, `_toml_string`; `parse`, `_absolute`, `_evicted`, `_parse_stat`, `_read_bounded`, `_from_table`, `_os_text` | `project_file.jsonl`, `project_file_parse.jsonl`, `project_file_parse_python.jsonl`, `project_file_parse_posix.jsonl` |
 | `project_walk` | unit 3 of `project_file.py`: `Walk` and its properties, `above_start`, `find`, `_walk`, `_look`, `write` (`WriteEffects`), with `path_eq` and `is_relative_to` | `project_walk.jsonl` |
@@ -22575,6 +22576,9 @@ that Unicode too.
 | `owner_prompt_policy_kills` (12), `owner_prompt_policy_robustness` (4) | none | i |
 | `golden_handler_update`: `handler_update_every_case` | `handler_update.jsonl` | i |
 | `handler_update_kills` (18), `handler_update_robustness` (4) | none | i |
+| `golden_handler_update_edit`: `handler_update_edit_every_case` | `handler_update_edit.jsonl` | i |
+| `golden_handler_update_edit`: `handler_update_edit_unicode_every_case` | `handler_update_edit_unicode.jsonl` | ii (Unicode) |
+| `handler_update_edit_kills` (15), `handler_update_edit_robustness` (6) | none | i |
 | `golden_gitconfig_remote_rules`: `gitconfig_remote_rules_every_case` | `gitconfig_remote_rules.jsonl` | i |
 | `gitconfig_remote_rules_robustness` (2) | none | i |
 | `golden_origin_gitfiles`: `origin_gitfiles_leaves_every_case` | `origin_gitfiles_leaves.jsonl` | i |
@@ -46730,7 +46734,8 @@ so it is cut into units, leaves first.
 
 | function | reference lines | needs from the machine | unit | status |
 | --- | --- | --- | --- | --- |
-| `_STANDING_HINT`, `_ROW`, `_STANDING_QUESTION`, `_STANDING_ALSO` | 67-84 | nothing | h_update-4 (ENG-408) | rebuilt to the new design |
+| `_STANDING_HINT`, `_STANDING_QUESTION`, `_STANDING_ALSO` | 67-84 | nothing | h_update-4 (ENG-408) | rebuilt to the new design |
+| `_ROW` | 75 | nothing | h_update-2 | built (h_update-4 imports it) |
 | `_CONTROL_TOKEN_HINT` | 90-100 | nothing | h_update-1 | built |
 | `DESC_MEMORY_UPDATE` | 102-106 | nothing | lane toolforwarders | elsewhere |
 | `_guarded_change` | 109-160 | the store's standing reads and `has_memory` | h_update-1 | built |
@@ -46745,12 +46750,16 @@ so it is cut into units, leaves first.
 | `_answer_standing_only` | 500-569 | the store, the roster | h_update-4 (ENG-408) | rebuilt to the new design |
 | `_new_scopes` | 571-619 | the config | h_update-1 | built |
 | `_new_confidence` | 622-632 | nothing | h_update-1 | built |
-| `_new_category`, `_gate_body_edit` and the body gates, `_truncation_gate`, `_parse_link`, `_new_links`, `_guard_change`, `_asks_standing` | 635-1132 | the gates, the store, the guard | h_update-2 | not built |
+| `_new_category`, `_gate_body_edit` and the body gates, `_truncation_gate`, `_LINK_FORMAT`, `_parse_link`, `_new_links`, `_guard_change`, `_asks_standing` | 635-1132 | the gates, the store, the guard | h_update-2 (ledger h_update-2a and h_update-2b) | built |
 | `_update_fields`, `_commit_update`, `_record_update` | 1135-1295 | the store, the recorder | h_update-3 | not built |
 
 h_update-4 is the composition: `memory_update` and `_answer_standing_only`,
 which call `standing_review` (h_standing_review-1), h_update-2 and
 h_update-3.
+
+h_update-3 is `_update_fields`, `_commit_update` and `_record_update`
+only: the link parser and the guard read, which item 6 of the ENG-408
+design lists under h_update-3, are built in h_update-2.
 
 Outputs of h_update-1 and their tiers:
 
@@ -46846,6 +46855,126 @@ the size cap at its bound, off and negative, surrogates and a pair);
 scripted reads and the recorder, in order. Tests:
 `golden_handler_update`, `handler_update_kills`,
 `handler_update_robustness`.
+
+### h_update-2: what an edit leaves (`handler_update_edit`)
+
+One unit, ledger h_update-2a and h_update-2b, built together in
+`handler_update_edit.rs`: `_ROW` (as `ROW`, which h_update-4 imports),
+`_new_category`, `_gate_body_edit` with the five gates, `_LINK_FORMAT`,
+`_parse_link`, `_new_links`, `_guard_change` and `_asks_standing`, carried
+with the reference's behaviour as the ENG-408 design says.
+`handler_update.rs` is not edited: `BodyEdit`, `Acknowledge`,
+`UpdateError`, `CONTROL_TOKEN_HINT`, `TOOL`, `guarded_change`, `Change` and
+`UpdateReads` are its.
+
+Outputs and their tiers:
+
+- every refusal of the five gates (`status`, `markers` or the lengths,
+  `ends_with`, `hint`): T2, the memory_update reply;
+- the `ValueError` texts of `_new_category`, `_parse_link` and
+  `_new_links`: T2, the tool's refusal;
+- each refusal's `_row` fields: T1, the ``update`` row h_update-4
+  records;
+- `credentials_acknowledged`, `markers_acknowledged`,
+  `user_claims_acknowledged` and `truncation_acknowledged`: T1, the
+  success ``update`` row;
+- the body and links an edit leaves: T1, the stored record;
+- `_guard_change`'s refusal: T2; its `Held`: the T1 ``standing_guard``
+  row `Held::write` writes once the change commits;
+- `_asks_standing`: a decision feeding the T2 reply.
+
+What `handler_update_edit` reproduces:
+
+- `new_category`: the record's category when the call gives none; `fact`
+  or `ambient` (`PROPOSABLE_CATEGORIES`, `models._PROPOSABLE_CATEGORIES`
+  sorted by value, defined here since the crate has no constant for it);
+  any other text, `user-inference` among it, is the `ValueError` naming
+  `['ambient', 'fact']`.
+- `gate_body_edit`: with no content, the record's body and empty
+  evidence; else the body `content.strip() + "\n"` (`py_strip`) through
+  the credential, control-token, transient, user-claim and truncation
+  gates in that order, each run only when the earlier ones passed. Each
+  refusal is a dict whose first key is `ROW` (the row's `status` and its
+  fields: `credential_kinds`, `control_token_kinds`, `markers`,
+  `category` and `claim_phrases`, `previous_length` and `new_length`),
+  then `status`, the markers or the lengths and `ends_with`, and `hint`,
+  in the reference's insertion order, every hint byte for byte. An
+  acknowledged list is non-empty only when the gate's detector hits and
+  its flag is set; `truncation_acknowledged` holds only when all three of
+  the gate's conjuncts do. The control-token kinds are deduplicated in
+  first-seen order. The user-claim gate is skipped when the category left
+  is `user-inference`; its row's `category` is the value or None and its
+  hint names the value, `fact` for None. The truncation gate compares the
+  stripped bodies' lengths in code points with a strict `<`, reads
+  `looks_truncated` on the new body, and `ends_with` is the stripped
+  body's last 60 code points. The record's id, which the reference passes
+  to each gate and none reads, is not an argument.
+- `parse_link`: a non-dict names `type(entry).__name__`; unknown keys are
+  sorted (by `str` of the key) and the least is named by its repr; then
+  a missing `type`, then a missing `target_id`; a `type` outside the link
+  types by its repr, and a `type` that is a list or a dict (also inside a
+  tuple) is the set test's `TypeError`, which `UpdateError::failure`
+  makes `Failure::Other`; a note neither text nor None; then
+  `MemoryLink::from_value`, whose refusal is the `target_id` text with the
+  value's repr (a datetime and a path spelled as their reprs, a datetime
+  named `datetime`). A `str` or repr past the 4,300-digit limit or the
+  recursion limit raises CPython's `ValueError` or `RecursionError` text,
+  at the depth each call site leaves under CPython 3.13.13 on macOS
+  (`pyvalue::repr_limited_within`): 9,998 nested lists or tuples around
+  a value for the f-string's `!r` of `type` and `target_id`, 9,996
+  nested tuples for `str(k)` of a key in the generator `sorted()`
+  drains. The depth follows the release, so
+  only the robustness tests hold it; none of these is reachable from a
+  JSON argument the reference's own parser reads.
+- `new_links`: the record's links when the call gives none; else each
+  entry parsed, its note through `refuse_control_tokens("links[i].note",
+  note)` with the reference's default remedy and why, then the self-link
+  refusal, and only after the loop the 64-entry cap with the count.
+- `guard_change`: `guarded_change` (`UpdateReads`), then
+  `standing_guard::check` with the door `memory_update` and rule S's
+  list. A refusal gains its row first, `{"status": "refused_standing"}`
+  with `"standing_write": True` when the refusal holds it, then the
+  refusal's own keys; otherwise the held words, if any. A store read's
+  error is `EditError::Read`, the guard's `EditError::Guard`.
+- `asks_standing`: no answer given, the body edited, and
+  `GuardDeps::asking`, read last and only when the first two hold, as the
+  reference's `and` chain reads `standing.asking()`.
+
+Decisions:
+
+- One error type, `EditError<E>`: `Update` (the tool's `ValueError`, a
+  note's `ControlTokenError` among them, and the unhashable type's
+  `TypeError`), `Marker` and `Claim` (a detector's fault, unreachable from
+  the reference's patterns), `Read` and `Guard`.
+- The gates are pure functions of the bodies, the category and the
+  flags; the marker dicts are built by `response_write::credential_to_dict`
+  and `transient_to_dict` and `write_gates::control_token_to_dict`, as the
+  reference's `ResponseBuilder` and `ControlTokenHit.to_dict` build them.
+- No pattern is matched here: the detectors are `credentials`,
+  `control_tokens`, `durability`, `user_claims` and `models_text`, each
+  on the engine already.
+
+Golden files: `handler_update_edit.jsonl` (not gated, 141 rows): `_ROW`
+and `_LINK_FORMAT`; 11 category cases; 45 gate cases (no body edit, a
+clean body, each gate alone with and without its flag, two gates at once,
+a control token with every flag set, `user-inference` and a None
+category, the truncation's shrink and terminal edges at equal length and
+one code point shorter); 44 `_parse_link` cases (each error and its
+order, every JSON type, an unhashable type by class only, since 3.14
+rewords that message, bad ULIDs); 16 `_new_links` cases (None, `[]`, a
+note with a control token, a self-link, 64 and 65 entries, the self-link
+and a bad entry past the cap); 17 `_guard_change` scripts (not guarded,
+the switch off, refused, held on words taken as given and checked,
+unseen and empty words, the caller's error, rule S refused and held);
+6 `_asks_standing` cases with `asking` logged when read. Each row pins
+every call to the scripted reads, the switch and the guard's
+collaborators in order. A body the credential detector reads as a secret
+is written in pieces of eight code points.
+`handler_update_edit_unicode.jsonl` (Unicode-gated, 15 rows): `str.strip`
+over Unicode whitespace, lengths and tails in code points, and the
+user-claim, credential, control-token and transient detectors past ASCII.
+Tests: `golden_handler_update_edit`, `handler_update_edit_kills`,
+`handler_update_edit_robustness`.
 
 ### Stated differences
 

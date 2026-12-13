@@ -211,6 +211,8 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // `git_bool` over every code point and the sources whose parse the
         // release decides (`gen_verify_spelling_layout`).
         "verify_spelling_layout_python.jsonl" => &[Python],
+        // The body gates of memory_update past ASCII (`gen_handler_update_edit`).
+        "handler_update_edit_unicode.jsonl" => &[Unicode],
         // `find_control_tokens` past ASCII (`gen_handlers_verify`).
         "handlers_verify_args_unicode.jsonl" => &[Unicode],
         // `Path.resolve` meets a link loop: 3.11 and 3.12 raise RuntimeError.

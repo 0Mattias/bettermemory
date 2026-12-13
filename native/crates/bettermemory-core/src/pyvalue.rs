@@ -377,7 +377,7 @@ pub fn repr_str(text: &[u32]) -> PyStr {
 /// scalar at the bottom too, so 9,997 lists around an int are the most it
 /// writes (9,998 around an empty list).
 pub fn repr(value: &PyValue) -> Result<PyStr, PyError> {
-    repr_with(value, false)
+    repr_with(value, false, crate::json::MAX_DEPTH)
 }
 
 /// `str(value)` as CPython spells it, with its limit on converting an
@@ -390,7 +390,9 @@ pub fn repr(value: &PyValue) -> Result<PyStr, PyError> {
 pub fn py_str_limited(value: &PyValue) -> Result<PyStr, PyError> {
     match value {
         PyValue::Int(digits) if int_past_limit(digits) => Err(PyError::ValueError),
-        PyValue::Tuple(_) | PyValue::List(_) | PyValue::Dict(_) => repr_with(value, true),
+        PyValue::Tuple(_) | PyValue::List(_) | PyValue::Dict(_) => {
+            repr_with(value, true, crate::json::MAX_DEPTH)
+        }
         _ => py_str(value),
     }
 }
@@ -400,9 +402,20 @@ fn int_past_limit(digits: &str) -> bool {
     digits.trim_start_matches('-').len() > INT_MAX_STR_DIGITS
 }
 
+/// `repr(value)` with [`py_str_limited`]'s ValueError for an `int` past
+/// [`INT_MAX_STR_DIGITS`] digits, and RecursionError past `levels` nested
+/// objects instead of [`crate::json::MAX_DEPTH`]: the room CPython leaves
+/// depends on where the repr is asked for (an f-string's `!r` in a
+/// function's frame spells one level more than a call to `repr()`, a
+/// `str()` inside a generator one fewer).
+pub fn repr_limited_within(value: &PyValue, levels: usize) -> Result<PyStr, PyError> {
+    repr_with(value, true, levels)
+}
+
 /// [`repr`], and with `int_limit` [`py_str_limited`]'s ValueError for an
-/// `int` past [`INT_MAX_STR_DIGITS`] digits, checked where `repr` spells it.
-fn repr_with(value: &PyValue, int_limit: bool) -> Result<PyStr, PyError> {
+/// `int` past [`INT_MAX_STR_DIGITS`] digits, checked where `repr` spells it,
+/// RecursionError past `levels` nested objects.
+fn repr_with(value: &PyValue, int_limit: bool, levels: usize) -> Result<PyStr, PyError> {
     enum Piece<'a> {
         Value(&'a PyValue, usize),
         Text(&'static str),
@@ -419,7 +432,7 @@ fn repr_with(value: &PyValue, int_limit: bool) -> Result<PyStr, PyError> {
         };
         // `PyObject_Repr` counts a level for every object it spells, a
         // scalar or an empty container at the bottom included.
-        if depth + 1 > crate::json::MAX_DEPTH {
+        if depth + 1 > levels {
             return Err(PyError::RecursionError);
         }
         match value {

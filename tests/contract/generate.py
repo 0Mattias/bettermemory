@@ -193,6 +193,7 @@ from . import (
     gen_path_drift_steps,
     gen_policy,
     gen_handler_update,
+    gen_handler_update_edit,
     gen_attestation_paths,
     gen_project_file,
     gen_project_walk,
@@ -409,6 +410,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "path_drift_steps": gen_path_drift_steps.generate,
     "policy": gen_policy.generate,
     "handler_update": gen_handler_update.generate,
+    "handler_update_edit": gen_handler_update_edit.generate,
+    "handler_update_edit_unicode": gen_handler_update_edit.generate_unicode,
     "verify_candidates_unicode": gen_verify_candidates.generate_unicode,
     "attestation_paths": gen_attestation_paths.generate,
     "attestation_paths_posix": gen_attestation_paths.generate_posix,
@@ -1052,6 +1055,9 @@ UNIDATA_VERSION = "15.1.0"
 UNICODE_GATED = frozenset(
     {
         "attribution_unicode",
+        # The body gates of memory_update past ASCII: `str.strip`, the
+        # lengths in code points and the detectors (`gen_handler_update_edit`).
+        "handler_update_edit_unicode",
         # `find_control_tokens` over notes and attestations past ASCII.
         "handlers_verify_args_unicode",
         "lexicon",
