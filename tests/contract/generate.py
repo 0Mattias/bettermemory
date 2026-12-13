@@ -844,6 +844,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "capture_batch_unicode": gen_capture_batch.generate_unicode,
     "capture_batch_store": gen_capture_batch_store.generate,
     "capture_batch_store_posix": gen_capture_batch_store.generate_posix,
+    "capture_batch_store_posix_python": gen_capture_batch_store.generate_posix_python,
     "response_hits": gen_response_hits.generate,
     "response_reason": gen_response_reason.generate,
     "response_rejections": gen_response_rejections.generate,
@@ -1392,6 +1393,15 @@ PYTHON_VERSION = "3.13.13"
 #: on the release (`gen_log_keyfiles`, `gen_machine`, `gen_fold`).
 #: ``store_restore_lock_python`` holds the `admit` row of a marker nested
 #: 70,000 lists deep, for the same reason (`gen_restore_lock`).
+#: ``capture_batch_store_posix_python`` holds `daily_count` given a naive
+#: ``now`` on 9999-12-31 before the local midnight in UTC: since 3.12
+#: `local_timezone_from_local` runs `local_to_seconds` again with the other
+#: ``fold`` to detect a gap, and that run probes the local time a day after
+#: the wall time, past the calendar, so the answer is ValueError; 3.11 runs
+#: it once with ``fold`` 0, probes only the day before, and answers the
+#: count (CI run 49142669046, "test (ubuntu-latest, py3.11)", CPython
+#: 3.11.18). Its sibling ``capture_batch_store_posix`` holds every other
+#: naive row and is not gated on the release (`gen_capture_batch_store`).
 #: ``store_restore_lock_hold_python`` holds the hold row of a marker nested
 #: 70,000 lists deep: whether `json.loads` raises RecursionError there is
 #: the interpreter's and the system's, as 3.14 on Linux reads it
@@ -1552,6 +1562,11 @@ PYTHON_GATED = frozenset(
         "log_keyfiles_posix_python",
         "machine_facts_python",
         "fold_python",
+        # `daily_count` given a naive `now` on 9999-12-31: 3.12 and later
+        # probe the local time a day after it to detect a gap, past the
+        # calendar (ValueError); 3.11 probes only the day before and
+        # answers (`gen_capture_batch_store`).
+        "capture_batch_store_posix_python",
         # Link loops, which 3.11 and 3.12 resolve otherwise, and
         # `_ClaimKeys` at the recursion limit (`gen_verify_candidates`).
         "verify_candidates_keys_python",
@@ -1968,8 +1983,9 @@ PLATFORM_GATED = frozenset(
 #: ``store_event_reads_naive`` reads a naive instant under a ``TZ`` the
 #: generator sets with `time.tzset`, which Windows lacks
 #: (`gen_store_event_reads`); ``store_use_reads_naive`` likewise
-#: (`gen_store_use_reads`); ``capture_batch_store_posix`` likewise, of
-#: `daily_count` given a naive ``now`` (`gen_capture_batch_store`).
+#: (`gen_store_use_reads`); ``capture_batch_store_posix`` and
+#: ``capture_batch_store_posix_python`` likewise, of `daily_count` given a
+#: naive ``now`` (`gen_capture_batch_store`).
 POSIX_ONLY = frozenset(
     {
         # Real stores, key files and modes under a scratch home.
@@ -1989,6 +2005,7 @@ POSIX_ONLY = frozenset(
         "store_event_reads_naive",
         "store_use_reads_naive",
         "capture_batch_store_posix",
+        "capture_batch_store_posix_python",
         # `os.fsencode` encodes a surrogate with `surrogatepass` on Windows.
         "response_write_posix",
         "attestation_paths_posix",

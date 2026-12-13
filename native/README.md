@@ -82,7 +82,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `handler_write` | `handlers/write.py` unit h_write-1: `_corroborate_duplicate`, `_CaptureWrite`, `_CAPTURE_REFUSAL_HINTS`, `_END_CAPTURE`, `_CAPTURE_TOKEN_HINTS`, `_admit_capture`, `_check_write_policy`, `_write_payload`, `_commit_args`, `_capture_refusal_hint`, `_CommitArgs`, `_ACKNOWLEDGEABLE` (`capture.token_of` re-exported from `capture_batch`) | `handler_write.jsonl` |
 | `handler_write_review` | `handlers/write.py` unit h_write-2, built to the ENG-408 design: `_actor_fields`, `_record_review_issued`, the pre-answered `_decided_review_id`, `_standing_guard` (the checkout an argument), `_review_fields` without the capture-deferred branch, `_review_refusal`'s secret, unsafe and refused_standing rows, `_REVIEW_SECRET_HINT`, `_REVIEW_UNSAFE_HINT`; new: the refused_standing reply and the questions-only page | `handler_write_review.jsonl`, `handler_write_review_native.jsonl` |
 | `capture_batch` | `capture.py` unit capture-1a: `CAPTURE_RULES`, `INSTRUCTION_MAX_CHARS`, `MAX_PROMPT_TIMES`, `_SETUP_NOTE`, `_scopes_line`, `in_session_instruction`, `SOURCE_PREFIX`, `TOKEN_BYTES`, `_TOKEN_RE`, `mint_token`, `token_of`, `body_hash`, `BATCH_TTL`, `MODE_*`, `OUTCOME_*`, `JOINED_BY_*`, the rule names, `CaptureError`, `BatchAlreadyOpenError`, `BatchClosedError`, `Batch`, `Close`, `Member`, `_payload`, `_stamp`, `_int`, `_str`, `_id_lists`, `_batch_of`, `_close_of`, `_member_of` | `capture_batch.jsonl`, `capture_batch_unicode.jsonl` |
-| `capture_batch::store` | `capture.py` units capture-1b and capture-2: `batches`, `closes`, `members`, `open_batches`, `open_batch_for_session`, `batch_for_token`, `open_batch`, `close_batch`, `record_member`, `deferred_review`, `relations_rows`, `relations_answered`, `relations_pending`, `record_relations`, `record_undo`, `undone_hashes`, `undone_ids`, `watermark`, `last_close`, `daily_count`, `joined_by` (the store through `CaptureRows` and `CaptureStore`, the clock, ULID and token bytes through `CaptureEffects`) | `capture_batch_store.jsonl`, `capture_batch_store_posix.jsonl` (POSIX only) |
+| `capture_batch::store` | `capture.py` units capture-1b and capture-2: `batches`, `closes`, `members`, `open_batches`, `open_batch_for_session`, `batch_for_token`, `open_batch`, `close_batch`, `record_member`, `deferred_review`, `relations_rows`, `relations_answered`, `relations_pending`, `record_relations`, `record_undo`, `undone_hashes`, `undone_ids`, `watermark`, `last_close`, `daily_count`, `joined_by` (the store through `CaptureRows` and `CaptureStore`, the clock, ULID and token bytes through `CaptureEffects`) | `capture_batch_store.jsonl`, `capture_batch_store_posix.jsonl` (POSIX only), `capture_batch_store_posix_python.jsonl` (POSIX only, Python gated) |
 | `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`); unit searchhits (`handlers::search_request::hits`): `memory_search` whole (lines 383-404 and 467-531, under `git_read_budget`'s call scope), `_attach_hit_signals`, `_attach_hit_relations`, with `ObjectionAdmission` for `AdmissionHandle` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl`, `handler_search.jsonl` |
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree` | `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl` |
 | `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`) | `handler_show.jsonl`, `handler_show_posix.jsonl` |
@@ -2614,10 +2614,14 @@ What each reproduces, and the decisions:
 - `CaptureEffects` holds what the reference draws itself: `utcnow`,
   `generate_ulid`, the 8 bytes `secrets.token_hex` draws (`mint_token`),
   and `naive.astimezone(timezone.utc)` for a naive `now` in
-  `daily_count` (the machine's local zone). CPython reads the local
-  time a day either side of the wall time, so on POSIX every wall time
-  on 0001-01-01 or 9999-12-31 is `ValueError` and the days between
-  answer (a UTC time past the calendar is `OverflowError`). On Windows
+  `daily_count` (the machine's local zone). CPython 3.13 reads the
+  local time a day either side of the wall time (the day after in the
+  second `local_to_seconds` run, with the other `fold`, that 3.12 added
+  to detect a gap), so on POSIX every wall time on 0001-01-01 or
+  9999-12-31 is `ValueError` and the days between answer (a UTC time
+  past the calendar is `OverflowError`). 3.11 probes only the day before
+  and answers on 9999-12-31 until the wall time itself passes the
+  calendar in UTC; the build follows 3.13. On Windows
   CPython reads it through `localtime_s`, which refuses a wall time
   before 1970 or after 3000 as `OSError` `[Errno 22] Invalid argument`
   (read from CPython's source, not observed); the effect answers a
@@ -2723,10 +2727,14 @@ file regenerates byte for byte on 3.11, 3.12, 3.13 and 3.14. The golden
 test reduces the native raise the same way. `capture_batch_store_posix.jsonl`
 (POSIX only) holds `daily_count` given a naive `now`, read in a fixed
 local zone (+05:30) that the generator sets with `time.tzset`, which
-Windows lacks, among them the first and last day of the calendar and
-the days next to them; no other case reads the local zone. Tests:
+Windows lacks, among them the first day of the calendar and the days
+next to the first and last; no other case reads the local zone.
+`capture_batch_store_posix_python.jsonl` (POSIX only, `PYTHON_GATED`,
+mirrored in `gates_of`) holds the naive `now` on 9999-12-31, which 3.12
+and later refuse (`ValueError`, the probe a day after is past the
+calendar) and 3.11 answers (CI run 49142669046 on 3.11.18). Tests:
 `golden_capture_batch_store`, `golden_capture_batch_store_posix` (POSIX
-only; `capture_batch_store_not_posix` records the gap as os),
+only, both files; `capture_batch_store_not_posix` records the gap as os),
 `capture_batch_store_kills` (the first close kept, `>=` at the day's
 start and the TTL, the day in UTC, the empty token minted, the draw
 order as one list of draws, the guards, the merges in place, closed

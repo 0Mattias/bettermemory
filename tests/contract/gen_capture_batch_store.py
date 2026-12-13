@@ -25,9 +25,18 @@ naive ``now``, which `datetime.astimezone` reads as the machine's local
 time. The generator sets ``TZ`` (`LOCAL_TZ`, five and a half hours east,
 no daylight saving) around those cases and gives it back; `time.tzset` is
 POSIX only, so the file is POSIX only (`generate.POSIX_ONLY`). No other
-case reads the local zone.
+case reads the local zone. ``capture_batch_store_posix_python.jsonl``
+(POSIX only and gated on the Python release, `generate.PYTHON_GATED`)
+holds the naive ``now`` on 9999-12-31 before the local midnight in UTC,
+which the release decides: 3.12 and later run `local_to_seconds` a second
+time with the other ``fold`` to detect a gap, and that run probes the
+local time a day later, past the calendar (``ValueError``); 3.11 runs it
+once, with ``fold`` 0, probing only the day before, and answers. Read from
+`local_timezone_from_local` in ``Modules/_datetimemodule.c`` of 3.11 and
+3.12; under the pinned 3.13.13 the row is ``ValueError``, under 3.11.15
+and 3.11.18 the count.
 
-Both files: one JSON object per line, keys sorted, ASCII. The first line
+Every file: one JSON object per line, keys sorted, ASCII. The first line
 is the header: ``{"k": "store", "cases", "clock", "row_ts", "local_offset",
 "logs": {name: [[seq, ts, session, kind, payload], ...]}, "events":
 {name: [payload text, ...]}}``. Every other line is a case:
@@ -540,9 +549,10 @@ def _reads() -> list[dict[str, Any]]:
 def _naive_daily() -> list[dict[str, Any]]:
     """`daily_count` given a naive ``now``: read in the local zone.
 
-    CPython probes the local time a day either side of the wall time, so
-    every wall time on 0001-01-01 or 9999-12-31 is ``ValueError`` and the
-    days next to them answer."""
+    CPython probes the local time a day before the wall time, so every
+    wall time on 0001-01-01 is ``ValueError`` and the day after answers,
+    as does 9999-12-30. 9999-12-31 is the release's
+    (`_naive_daily_python`)."""
     return [
         _case("daily_count", log, {"now": now})
         for log, now in (
@@ -552,9 +562,19 @@ def _naive_daily() -> list[dict[str, Any]]:
             ("dup", "0001-01-01T23:59:59.999999"),
             ("dup", "0001-01-02T00:00:00"),
             ("dup", "9999-12-30T23:59:59.999999"),
-            ("dup", "9999-12-31T00:00:00"),
         )
     ]
+
+
+def _naive_daily_python() -> list[dict[str, Any]]:
+    """`daily_count` given a naive ``now`` on 9999-12-31, before the local
+    midnight in UTC: 3.12 and later also probe the local time a day after
+    the wall time (the second `local_to_seconds` run, with the other
+    ``fold``, that detects a gap), which is past the calendar, so the
+    answer is ``ValueError``; 3.11 probes only the day before and counts
+    the batches. From 18:30 on the wall time itself is past the calendar
+    in UTC under every release."""
+    return [_case("daily_count", "dup", {"now": "9999-12-31T00:00:00"})]
 
 
 def _writes() -> list[dict[str, Any]]:
@@ -802,3 +822,12 @@ def generate_posix() -> dict[str, bytes]:
     with _local_zone():
         rows = _naive_daily()
     return {"capture_batch_store_posix.jsonl": _file(rows)}
+
+
+def generate_posix_python() -> dict[str, bytes]:
+    """``capture_batch_store_posix_python.jsonl``: POSIX only
+    (``POSIX_ONLY``) and gated on the Python release (``PYTHON_GATED``):
+    3.11 answers where 3.12 and later raise (`_naive_daily_python`)."""
+    with _local_zone():
+        rows = _naive_daily_python()
+    return {"capture_batch_store_posix_python.jsonl": _file(rows)}

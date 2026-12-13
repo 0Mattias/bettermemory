@@ -320,6 +320,10 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // `capture_batch_store_posix.jsonl` has no gate: it is POSIX only
         // (`generate.POSIX_ONLY`: `time.tzset`), which its test's
         // `#![cfg(unix)]` keeps (`gen_capture_batch_store`).
+        // `daily_count` of a naive `now` on 9999-12-31: 3.12 and later probe
+        // the local time a day after it, past the calendar, where 3.11
+        // answers (`gen_capture_batch_store`).
+        "capture_batch_store_posix_python.jsonl" => &[Python],
         // `str.isspace` and `str.splitlines` past ASCII (`gen_machine`).
         "machine_facts_unicode.jsonl" => &[Unicode],
         // Which birth time `os.stat_result` carries is the release's and
