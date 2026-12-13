@@ -6,7 +6,8 @@
 //!
 //! The three transcript reads of `recall_brief` (`_marker_near`,
 //! `_session_went_on`, `_subagent_marker_near`) are the trait
-//! [`TranscriptLeaves`]; `origin.capture_caller(cwd)` is a closure
+//! [`TranscriptLeaves`], which `recall_brief::TranscriptReads`
+//! implements; `origin.capture_caller(cwd)` is a closure
 //! answering the caller's worktree root; the recorder is built by
 //! `make_recorder` as `settle_unused` builds its own. The clock is an
 //! argument. The `segment_opened` rows and the `unused` rows are signed
@@ -25,9 +26,8 @@ use crate::recall_state::{
 };
 use crate::transcript::CompactMarker;
 
-/// `recall_brief.SUBAGENT_WAIT_SECONDS` (`recall_brief.py` 360): how long
-/// a session's signal waits before its subagents' transcripts are read.
-pub const SUBAGENT_WAIT_SECONDS: i64 = 60;
+/// `recall_brief.SUBAGENT_WAIT_SECONDS`, defined in `recall_brief`.
+pub use crate::recall_brief::SUBAGENT_WAIT_SECONDS;
 
 /// The three transcript reads of `recall_brief`, each answering what it
 /// raises as the reference does.

@@ -1,0 +1,10 @@
+{"agent_id":"[A-Za-z0-9][A-Za-z0-9_-]{0,127}","at":"2026-10-19T12:00:00+00:00","cases":9,"fixture":"recall_brief_reads_posix_python","head":65536,"hook":600,"read":64,"wait":60,"window":60}
+{"f":"folder","p":"a/x.","r":"a/x./subagents"}
+{"f":"marker","p":"@/s.jsonl","t":[["f","s.jsonl",["{\"type\": \"system\", \"subtype\": \"compact_boundary\", \"timestamp\": \"2026-10-19T12:00:01Z\", \"uuid\": \"m1\"}\n",["[",20000],"\n"],1792411200000000000]],"x":"RecursionError"}
+{"f":"went","o":"j","p":"@/s.jsonl","t":[["f","s.jsonl",["{\"type\": \"user\", \"timestamp\": \"2026-10-19T12:02:00Z\"}\n",["[",20000],"\n"],1792411200000000000]],"x":"RecursionError"}
+{"f":"went","o":"j","p":"@/s.jsonl","t":[["f","s.jsonl",["{\"type\": \"system\", \"subtype\": \"compact_boundary\", \"timestamp\": \"2026-10-19T12:00:00Z\", \"uuid\": \"k\"}\n",["[",20000],"\n","{\"type\": \"user\", \"timestamp\": \"2026-10-19T12:02:00Z\"}\n"],1792411200000000000]],"x":"RecursionError"}
+{"f":"transcript","id":"abc","p":"@/a\u0000b.jsonl","x":"ValueError"}
+{"f":"transcript","id":"abc","p_cps":[64,47,97,55296,98,46,106,115,111,110,108],"x":"UnicodeEncodeError"}
+{"f":"transcript","id":"abc","p_cps":[64,47,115,47,55296,0,47,115,46,106,115,111,110,108],"x":"UnicodeEncodeError"}
+{"f":"subagent","p":"@/s.jsonl","t":[["f","s/subagents/agent-a1.jsonl",[["[",20000],"\n","{\"type\": \"system\", \"subtype\": \"compact_boundary\", \"timestamp\": \"2026-10-19T12:00:05Z\", \"uuid\": \"m1\"}\n"],1792411200000000000]],"x":"RecursionError"}
+{"f":"subagent","p":"@/s.jsonl","t":[["f","s/subagents/agent-a1.jsonl",["{\"type\": \"system\", \"subtype\": \"compact_boundary\", \"timestamp\": \"2026-10-19T12:00:05Z\", \"uuid\": \"m1\"}\n"],1792411200000000000],["f","s/subagents/agent-a1.meta.json",[["[",20000]],1792411200000000000]],"x":"RecursionError"}

@@ -512,8 +512,11 @@
 //!   (`recall::compact`);
 //! - [`recall_brief`]: the session brief's selection pieces (the label
 //!   gate `delivered`, the ranking by the owner's words `ranked` and
-//!   `ranked_by`, why a withheld record was withheld) and its render
-//!   (`render_brief`);
+//!   `ranked_by`, why a withheld record was withheld), its render
+//!   (`render_brief`), and the transcript reads behind the compact signal
+//!   (`TranscriptReads`: the marker near a stamp, whether the session's
+//!   conversation went on, a subagent's transcript and the subagent whose
+//!   transcript holds a marker);
 //! - [`recall_state`]: the recall surface's vocabulary, the per-session
 //!   cooldown and its transitions, `SegmentView`, the cooldown rebuilt
 //!   from the session's rows (`rebuild_session`), and the process-wide

@@ -437,6 +437,11 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // The session brief's order by the hybrid scores and its whitespace
         // past ASCII (`gen_recall_brief_select`).
         "recall_brief_select_ranked.jsonl" => &[Unicode, Platform],
+        // Where the JSON decoder stops recursing on a transcript's line
+        // nested 20,000 deep, the stem of a name ending in a dot (3.14
+        // drops the dot) and the glob's raise for a path it cannot
+        // encode (`gen_recall_brief_reads`).
+        "recall_brief_reads_posix_python.jsonl" => &[Python],
         // memory_search whole over the same store and queries: each leg's
         // order follows FTS5's `bm25()` and the tokenizer past ASCII
         // (`gen_handler_search`).

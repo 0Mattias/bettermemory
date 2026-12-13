@@ -127,8 +127,8 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `recall_counters` | `recall_counters.py`, the whole module: `is_surface_row`, `is_surface_show`, `surface_of`, `shown_ids`, `session_of`, `compute_surface_report` and the constants, with `_ids`, `_in_window`, `_attested` (public as `ids_of`, `in_window`, `attested`), `_anchors_conversation`, `_conversation_rows`, `_reshown`, `_next_show`, `_latest_grades` and `_SurfaceTally`; the pick is the caller's closure | `recall_counters.jsonl` |
 | `recall_prompt` | `recall_prompt.py` whole: `_PromptTurn` (`PromptTurn`, `PromptTurnView`), `_prompt_window`, `_settle_before_probe`, `_prompt_probe`, `_record_hold`, `_record_delivery`; the session joins and `recall_admission`'s gate are traits, `Admission.on`, `settle_interrupted` and `_probe_message` closures | `recall_prompt.jsonl` |
 | `control_tokens` | `control_tokens.py`, the whole module: `find_control_tokens`, `control_token_offsets`, `defang_control_tokens`, `folded_quote`, `named_tokens`, `refuse_control_tokens` and its message, the token table, `BARE_NAME_REMEDY`, `_FIELD_WHY` | `control_tokens.jsonl`, `control_tokens_unicode.jsonl` |
-| `recall` | `recall.py`'s first unit: the constants, `WordsSeen` (`remember`, `seen`, `holds`, `clear`), `_fold`, `_bounded`, `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block`; `recall_admission.summarize` and `disputed_marks`; `recall::choose`: `_seen_in_log`, `_seen_in_segment`, `_choose_hits`, `_deliver_recall`, `_unless_standing`, `_contradiction_open`, `HookResult`; `recall::compact`: `confirm_compaction`, `_attribute_compaction`, `SUBAGENT_WAIT_SECONDS` | `recall_render.jsonl`, `recall_render_unicode.jsonl`, `recall_choose.jsonl`, `recall_compact.jsonl` |
-| `recall_brief` | `recall_brief.py`'s first unit: `_BriefSelection`, `_suppressed_reason`, `_ranked_by`, `_delivered`, `_ranked`, `BRIEF_HEADER`, `BRIEF_STANDING_LABEL`, `BRIEF_WORK_LABEL`, `BRIEF_SUMMARY_CHARS`, `_brief_line`, `render_brief` | `recall_brief_select.jsonl`, `recall_brief_select_ranked.jsonl` |
+| `recall` | `recall.py`'s first unit: the constants, `WordsSeen` (`remember`, `seen`, `holds`, `clear`), `_fold`, `_bounded`, `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block`; `recall_admission.summarize` and `disputed_marks`; `recall::choose`: `_seen_in_log`, `_seen_in_segment`, `_choose_hits`, `_deliver_recall`, `_unless_standing`, `_contradiction_open`, `HookResult`; `recall::compact`: `confirm_compaction`, `_attribute_compaction` (with `SUBAGENT_WAIT_SECONDS` re-exported from `recall_brief`) | `recall_render.jsonl`, `recall_render_unicode.jsonl`, `recall_choose.jsonl`, `recall_compact.jsonl` |
+| `recall_brief` | `recall_brief.py`'s first unit: `_BriefSelection`, `_suppressed_reason`, `_ranked_by`, `_delivered`, `_ranked`, `BRIEF_HEADER`, `BRIEF_STANDING_LABEL`, `BRIEF_WORK_LABEL`, `BRIEF_SUMMARY_CHARS`, `_brief_line`, `render_brief`; its second (`recall_brief::transcript_reads`, `TranscriptReads`): `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near`, `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on`, `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript`, `SUBAGENT_WAIT_SECONDS`, `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`, `_agent_type`, `_subagent_marker_near` | `recall_brief_select.jsonl`, `recall_brief_select_ranked.jsonl`, `recall_brief_reads_posix.jsonl`, `recall_brief_reads_posix_python.jsonl` |
 | `recall_state` | `recall_state.py` whole; unit 1: `STATE_MAX_SESSIONS`, `_STATE_KINDS`, the surfaces, `is_settlement`, the subagent fields, `Subagent` (`from_payload`, `fields`), `agent_of`, `taken_back`, `_Signal`, `_SessionRecall`, `SegmentView` (taken over from `recall_settle`), `_view`, `_closing_view`, `_restart`, `_reopen`, `_hold_signal`, `_withdraw`, `_replay`, `rebuild_session` over the store's session read as a trait; unit 2 (`recall_state::held`): `RecallState` (`_sweep`, `_entry`, `_held`, `segment`, `open_segment`, `pending_compaction`, `resolve_compaction`, `attribute_compaction`, `take_closed`, `note_shown`, `claim_delivery`, `claim_brief`, `forget`, `note_settled`, `note_review_roots`) and `SettleState` and `ClaimState` on the state bound to a store (`Bound`, `take_error`) | `recall_state.jsonl`, `recall_state_held.jsonl` |
 | `gitconfig` | the text of one git config file as `gitconfig.py` reads it: `git_entries` and `_value` (the lexer and parser), `_spelled`, the NUL cut of `_parse_config`, `spaced` and the `KEEPS_SPACES_SINCE` rule, `git_int`, `git_bool` | `gitconfig.jsonl` |
 | `git_read_budget`, `git_calls` | `git_read_budget.py` whole (`ReadBudget`, the scopes as a `Scope` value, `_progress` as `Progresses`, `call_scope`, `call`, `health_call`, `async_call`, `reading`, `expired`, `wait_for`, `unread`, `hit`, `allowance`, `exhausted`, `for_resume`); `_git.py`'s tallies, `run_git`'s counts around one call, `printed_path`, `subcommand`, the `log_nonzero_exit` message | `git_read_budget.jsonl` |
@@ -19990,8 +19990,8 @@ are `tests/common/choose.rs`.
 
 Reference lines at 14547b00: `confirm_compaction` 529-648,
 `_attribute_compaction` 651-710. `SUBAGENT_WAIT_SECONDS` (60) is
-`recall_brief.py` 360; it is defined here with a comment naming its home
-until recall_brief-2 takes it over.
+`recall_brief.py` 360; it is defined in `recall_brief` (recall_brief-2)
+and re-exported here, so its callers name it as before.
 
 Outputs and their tiers:
 
@@ -20010,9 +20010,9 @@ Outputs and their tiers:
   take-back, and None; with a marker `resolve_compaction`, the caller's
   capture, `settle_unused` only without an agent, then the row.
 - The three transcript reads of `recall_brief` (`_marker_near`,
-  `_session_went_on`, `_subagent_marker_near`; unbuilt) are the trait
+  `_session_went_on`, `_subagent_marker_near`) are the trait
   `TranscriptLeaves`, each answering what it raises as a `PyException`;
-  the recall_brief unit implements it. `origin.capture_caller(cwd)` is a
+  `recall_brief::TranscriptReads` (recall_brief-2) implements it. `origin.capture_caller(cwd)` is a
   closure answering the caller's worktree root, called only where the
   reference calls it (after a segment opened, and after the take-back)
   and never when `origin` is given. `origin` is the given caller's root
@@ -20100,18 +20100,19 @@ signal, and the orphan notice. The native module is `recall_brief`.
 | `_ranked` | 113-167 | the ranker, the admission, the pool's statistics, the clock | built (recall_brief-1) |
 | `BRIEF_HEADER`, `BRIEF_STANDING_LABEL`, `BRIEF_WORK_LABEL`, `BRIEF_SUMMARY_CHARS` | 171-178 | nothing | built (recall_brief-1) |
 | `_brief_line`, `render_brief` | 181-209 | nothing | built (recall_brief-1) |
-| `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near` | 64, 212-227 | the transcript file | recall_brief-2 |
-| `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on` | 230-306 | the transcript file, read backwards | recall_brief-2 |
-| `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript` | 312-357 | the file system; one pattern through `pyre` | recall_brief-2 |
-| `SUBAGENT_WAIT_SECONDS`, `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`, `_agent_type`, `_subagent_marker_near` | 360-455 | the subagents' transcripts | recall_brief-2 |
-| `_NOTICE_PATH_CHARS`, `_home_as_tilde`, `_notice_path`, `_down_command`, `orphan_notice` | 460-518 | the store's orphans, the home folder | recall_brief-3 (or with 2 if it fits 600 lines) |
+| `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near` | 64, 212-227 | the transcript file | built (recall_brief-2) |
+| `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on` | 230-306 | the transcript file, read backwards | built (recall_brief-2) |
+| `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript` | 312-349 | the file system, the home folder; one pattern through `pyre` | built (recall_brief-2) |
+| `SUBAGENT_WAIT_SECONDS`, `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`, `_agent_type`, `_subagent_marker_near` | 360-455 | the subagents' transcripts and their mtimes | built (recall_brief-2) |
+| `_NOTICE_PATH_CHARS`, `_home_as_tilde`, `_notice_path`, `_down_command`, `orphan_notice` | 460-518 | the store's orphans (`store::create::store_orphans`), `Path.resolve`, `shlex.quote`, the home folder | recall_brief-3 |
 
 The cut, leaves first: recall_brief-1 (built, below) has no reads of its
-own past the traits it is handed. recall_brief-2 implements
-`recall::compact::TranscriptLeaves` over `transcript::compact_marker`,
-`transcript::reverse::ReverseLines` and fsdata, and takes
-`SUBAGENT_WAIT_SECONDS` over from `recall::compact`. recall_brief-3 is
-the orphan notice. `recall._select_brief` (`recall.py` 388-526) is
+own past the traits it is handed. recall_brief-2 (built, below)
+implements `recall::compact::TranscriptLeaves` over
+`transcript::compact_marker`, `transcript::reverse::ReverseLines` and
+fsdata, and takes `SUBAGENT_WAIT_SECONDS` over from `recall::compact`.
+recall_brief-3 is the orphan notice, a unit of its own: it reads
+`store::create::store_orphans`, `Path.resolve` and `shlex.quote`. `recall._select_brief` (`recall.py` 388-526) is
 recall-1's and calls this unit.
 
 ### Unit recall_brief-1, as built (`recall_brief::select`, `recall_brief::render`)
@@ -20228,7 +20229,187 @@ holds 5,000 records ranked and filled (near-linear growth from 500),
 megabyte bodies browsed and rendered (linear growth), limits at the ends
 of `i64` and 100,000 records through the label gate.
 
-What is left: recall_brief-2 and recall_brief-3 (the map above), and
+### Unit recall_brief-2, as built (`recall_brief::transcript_reads`)
+
+Reference lines at e7be72305: `COMPACT_MARKER_WINDOW_SECONDS` 64,
+`_marker_near` 212-227, `_CONVERSATION_TYPES` 230, `_EVER` 235,
+`HOOK_TIMEOUT_SECONDS` 239, `_session_went_on` 242-306, `_AGENT_ID` 312,
+`_subagents_folder` 315-324, `_subagent_transcript` 327-349,
+`SUBAGENT_WAIT_SECONDS` 360, `SUBAGENT_TRANSCRIPTS_READ` 365, `_HEAD_BYTES`
+367, `_first_stamp` 370-379, `_agent_type` 382-395, `_subagent_marker_near`
+398-455. Callers: `recall.py` 595-602 and 681 through `recall::compact`
+(built), and 888 (`_subagent_transcript`, recall-1's later unit).
+
+Outputs and their tiers:
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| `_marker_near`'s `CompactMarker` (key, at) | the `segment_opened` row's `marker` and `opened_at` (`recall::compact`), a signed log payload | T1 by consequence |
+| `_session_went_on`'s bool and its raises | whether the take-back's `segment_opened` row and its `unused` rows are written | T1 by consequence |
+| `_subagent_marker_near`'s `Subagent` (agent_id, agent_type, found_by) and marker | the take-back's `segment_opened` subagent fields | T1 by consequence |
+| `_subagent_transcript`'s path | the file whose marker `recall.py` 888-904 writes | T1 by consequence |
+| `_subagents_folder`'s path | read only by the two above | T3 |
+
+Every answer is reproduced exactly; the unit states no difference. The
+naive-`at` decline is a stated gap and the 3.11 to 3.13 against 3.14
+`is_file` raise a release difference of the reference (both below).
+
+`TranscriptReads { fs, flavour, home, lookup }` holds the effects:
+`fsdata::Fs`, the flavour, what `os.path.expanduser("~")` reads (`HOME`,
+else the user table's entry for the process's user, None for neither)
+and `pwd.getpwnam` for `~name` (`verify_candidates::scan::UserLookup`).
+It implements `recall::compact::TranscriptLeaves`; `subagent_transcript`
+and `path_of` are its own methods and `subagents_folder` a free function.
+Paths are code points, as the trait passes them.
+
+- `path_of` is `Path(text).expanduser()` as `str`: the text spelled as
+  pathlib spells it (`verify_anchoring::attest::pure_text`), then, when
+  its first part starts with `~`, that part through
+  `commit_anchors::expanduser` (`posixpath.expanduser`: the home's
+  trailing slashes stripped, an empty result read as `/`, an unknown
+  user left as it is, a refused name UnicodeEncodeError where
+  `os.fsencode` refuses it, which `pwd.getpwnam` tries before its NUL
+  check, else ValueError), RuntimeError `Could
+  not determine home directory.` when the result still starts with `~`,
+  and the rest joined as `_from_parsed_parts` joins it (`/` and `//`
+  homes keep their root, a home of `.` leaves the rest alone).
+- `subagents_folder` is `path.parent / path.stem / "subagents"`:
+  pathlib's `parent` (the root and `.` are their own) and `stem` (the
+  last suffix off when its dot is neither first nor last: `.hidden`,
+  `x.` and `..` keep their name, `x.tar.gz` loses `.gz`, as CPython
+  3.11 to 3.13 answer; 3.14 gives `x.` the stem `x`), joined as
+  `os.path.join` joins and spelled again.
+- `Path.is_file` and `Path.is_dir` are `stat` with links followed under
+  CPython 3.13.13's rule (`pathlib/_abc.py`): False on ENOENT, ENOTDIR,
+  EBADF and ELOOP (`_IGNORED_ERRNOS`) and on a path `os.fsencode` cannot
+  encode or holding a NUL (ValueError); any other OSError (EACCES on a
+  folder on the way, ENAMETOOLONG, EIO) raises, with the errno's class.
+  3.11 and 3.12 do the same. 3.14 answers through `os.path.isfile` and
+  `os.path.isdir`, False on every OSError: a release difference of the
+  reference, so no fixture row holds an errno other than the four (no
+  unsearchable folder, no name too long).
+- `_marker_near` answers None for no path, an empty one or no regular
+  file there, else `transcript::compact_marker` over `FsOpener` with the
+  60 s window, `CHUNK_BYTES` and `WALK_BYTES`. The RecursionError of a
+  nested line and the TypeError of a naive `at` against an aware stamp
+  pass up as `PyException`s of those classes.
+- `_session_went_on` computes `at + 60 s` before the walk (OverflowError
+  within 60 s of the year 9999's end), then reads `ReverseLines` from
+  the end: blank, broken and non-dict lines are passed over
+  (`transcript::row`), `type` is tested against the frozenset first (a
+  list or dict `type` raises TypeError `unhashable type`; any other value
+  is a member only as the `str` `user` or `assistant`), then
+  `isSidechain is True` (the bool only) and a truthy `agentId`. The first
+  row with a stamp `parse_event_ts` reads decides, by instant, `stamp >
+  at + 60 s`; a row without one is passed over. Only then the newest
+  marker (`compact_marker` with `_EVER`, 36,500 days) is read, and
+  `at - 600 s` computed only when the marker is neither absent nor
+  `opened_on` (OverflowError within 600 s of the year 1's start).
+- `_AGENT_ID` is built by the engine from the reference's pattern text
+  and flags (`pyre::regex::Regex::new_str("[A-Za-z0-9][A-Za-z0-9_-]{0,127}",
+  0)` in a `LazyLock`) and called with `fullmatch`: engine, as the
+  inventory (`pyre_inventory.jsonl`, `recall_brief.py:_AGENT_ID`) says.
+- `_subagent_transcript` expands the path before it tests the id (a
+  `~` path that cannot expand raises for a refused id too), names
+  `agent-<id>.jsonl` unless the id starts with `agent-`, answers the
+  direct file when `is_file`, else the first of `workflows/*/<name>`
+  that `is_file`, else the direct path. The glob is a listing of
+  `workflows` (none when it cannot be listed), each entry a folder by
+  `stat` (links followed, as `DirEntry.is_dir()`), the name kept when
+  `lstat` finds it (a dangling link too, which `is_file` then refuses).
+  A folder path that cannot be encoded raises from the listing, as
+  `os.scandir` does inside the glob: UnicodeEncodeError where
+  `os.fsencode` refuses it (tried first), else ValueError (a NUL). `sorted` orders by the
+  list of parts (`PurePath.__lt__` over `_parts_normcase`), so the run
+  `a` sorts before `a-b`, where text order puts `a-b/` first.
+- `_subagent_marker_near` answers None for no path or no folder there
+  (`is_dir`), then computes `(at - 60 s).timestamp()`: OverflowError
+  near the year 1, and a naive `at` declines (`NotPorted`), since the
+  reference reads it in local time (`mktime`); this is the crate's
+  stated naive-datetime gap (`Not built yet`, `datetime.astimezone` of a
+  naive value), and recall's stamps are always aware. The aware value is
+  `health_model::timestamp` (the microseconds divided once, correctly
+  rounded). The two globs (`agent-*.jsonl` in the folder and in each
+  workflow run, case-sensitive, dot names matched) are sorted together
+  by parts. A hit is skipped when `stat` fails or finds no regular file
+  or `st_mtime` (`sec + nsec * 1e-9` in doubles from `mtime_ns`) is
+  below that timestamp; `_first_stamp` reads at most 65,536 bytes up to
+  the first newline (`readline(_HEAD_BYTES)`), None on an OSError or a
+  line that does not parse to a dict, the RecursionError of a nested
+  line raised; a stamp past `at + 60 s` skips the file. At most 64 are
+  kept. Each kept file whose name after `agent-` (of the stem) `_AGENT_ID`
+  takes is read with `compact_marker` and the 60 s window; the nearest
+  marker by `abs(marker.at - at)` wins, a tie keeping the first. The
+  agent's name is the non-empty `str` `agentType` of
+  `agent-<id>.meta.json` beside it, read to 65,537 bytes and None past
+  65,536, None on an OSError or a ValueError, the RecursionError raised.
+  The answer is `Subagent { agent_id, agent_type, found_by:
+  "transcript" }` with the marker.
+- A raise is a `PyException` with the reference's class; its message is
+  a short text, not CPython's (T3: no raise here reaches a row).
+- The Windows flavour: every read of a path declines (`NotPorted`):
+  pathlib's Windows spelling, its case-insensitive glob and order, and
+  `ntpath.expanduser` are not ported (the crate's stated Windows gap,
+  ENG-124). No path, or an empty one, answers as the reference does.
+
+Regular expressions: `_AGENT_ID`, engine (above).
+
+Tests: `recall_brief_reads_posix.jsonl` (POSIX only: its paths are
+spelled by the host's `Path`; 49 KB, 213 cases) holds `_subagents_folder`
+over pathlib's stem and parent edges and `~` with `HOME`, the user
+table, a named user, an unknown one and none (RuntimeError);
+`_marker_near` over no path, an empty one, a folder, a missing file, a
+dangling link, a loop, a path through a file, a NUL, markers inside, at
+and past the window on both sides, each key rule, the newest by file
+order, a link, a relative path, `~`, another offset and a naive `at`
+(TypeError); `_session_went_on` over the window's edges, sidechain,
+`agentId`, non-dict, malformed, blank and non-UTF-8 lines, rows without
+a stamp, a list and a dict `type` (TypeError), a newest marker equal to
+`opened_on`, older than the hook timeout, at it and newer, another
+offset, a naive `at` and both year bounds (OverflowError, and none where
+`opened_on` decides first); `_subagent_transcript` with ids with and
+without `agent-`, ids `_AGENT_ID` refuses (empty, 129 characters, a
+leading underscore or dash, a space, a dot, a slash, a newline,
+non-ASCII), 128 characters, the direct file, only a workflow's, two
+workflows by parts against text, folders, dangling links and linked
+runs, neither, `~`, and no name in another
+case (the literal name is found by `lstat`, which macOS's
+case-insensitive file system answers and Linux does not); `_subagent_marker_near` with
+no folder, a file there, old mtimes at and past the window's opening,
+late and unreadable first rows, a first row of exactly and past 64 KiB, glob hits
+whose stem `_AGENT_ID` refuses, a folder and a link among them,
+workflows, the nearest marker and ties by parts, 65 alive transcripts
+(the 64 cap, a dead, late or folder hit letting the 65th in, and
+`agent-.jsonl` taking a slot before `_AGENT_ID` refuses it), meta
+files at and past 64 KiB, non-`str`, empty and broken `agentType`s,
+another offset and the year bounds. Its rows answer alike under 3.11,
+3.12, 3.13 and 3.14. `recall_brief_reads_posix_python.jsonl` (Python
+gated, POSIX only, 9 cases) holds the lines nested 20,000 deep: in the
+marker's chunk, the conversation's newest row, a subagent's first row and
+its `.meta.json` (RecursionError where the decoder stops, which follows
+the release and the system), `_subagents_folder` of `a/x.` (the stem
+keeps the dot under 3.11 to 3.13; 3.14 drops it), and
+`_subagent_transcript` of a path holding a NUL (ValueError from the
+glob's scan under 3.13; 3.12 answers the direct path) or a surrogate
+`os.fsencode` refuses (UnicodeEncodeError from the scan). `golden_recall_brief_reads_posix` rebuilds
+each tree in memory (`tests/common/recall_brief_fs.rs`: `MemFs` with
+mtimes by inode and listings in reverse order) and compares every row;
+`recall_brief_reads_not_posix` records the gap off POSIX as class os and
+pins the Windows flavour's decline; `recall_brief_reads_kills` holds the
+stamp by instant, `>` against `>=`, the marker read after the
+conversation, the unhashable `type`, the overflows, the RecursionError,
+the 64 cap off by one, parts against text, an empty `agentType`, the
+per-file `_AGENT_ID` skip, the float mtime at the window's opening, the
+naive decline, the Windows decline, a workflow name `lstat` finds and
+`stat` refuses (PermissionError from `is_file`), a sidechain row of
+false, and UnicodeEncodeError against ValueError for a path and a
+`~user` name; `recall_brief_reads_robustness`
+holds a transcript 64 MiB past its rows (the walk stops at `WALK_BYTES`),
+1,000 against 10,000 subagent transcripts (linear growth), a first line
+and a marker's chunk nested 100,000 deep, the year bounds at every
+offset's end, and a home past `PATH_MAX` (OSError, as 3.13 raises).
+
+What is left: recall_brief-3 (the orphan notice) and
 `recall._select_brief`, recall-1's remainder.
 
 ## The recall surface's per-session state (`recall_state.py`)

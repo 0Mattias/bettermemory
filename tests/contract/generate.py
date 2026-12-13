@@ -339,6 +339,7 @@ from . import (
     gen_recall_choose,
     gen_recall_compact,
     gen_recall_brief_select,
+    gen_recall_brief_reads,
     gen_recall_state,
     gen_ulid,
     gen_durability,
@@ -714,6 +715,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "recall_compact": gen_recall_compact.generate,
     "recall_brief_select": gen_recall_brief_select.generate,
     "recall_brief_select_ranked": gen_recall_brief_select.generate_ranked,
+    "recall_brief_reads_posix": gen_recall_brief_reads.generate,
+    "recall_brief_reads_posix_python": gen_recall_brief_reads.generate_python,
     "recall_state": gen_recall_state.generate,
     "recall_state_held": gen_recall_state.generate_held,
     "fold": gen_fold.generate,
@@ -1483,6 +1486,11 @@ PYTHON_GATED = frozenset(
         # the release spells it (`gen_event_recorder`).
         "event_recorder_python",
         "recorder_store_python_posix",
+        # Where the JSON decoder stops recursing on a transcript's line
+        # nested 20,000 deep, the stem of a name ending in a dot (3.14
+        # drops the dot) and the glob's raise for a path it cannot
+        # encode (`gen_recall_brief_reads`).
+        "recall_brief_reads_posix_python",
         "membership_shared_python",
         "origin_remote_python",
         "claims_python",
@@ -2075,6 +2083,10 @@ POSIX_ONLY = frozenset(
         "store_record_event_posix",
         "recorder_store_posix",
         "recorder_store_python_posix",
+        # Transcripts, links and mtimes under a scratch folder, read
+        # through paths the host's `Path` spells (`gen_recall_brief_reads`).
+        "recall_brief_reads_posix",
+        "recall_brief_reads_posix_python",
         "store_membership",
         "store_membership_native",
         "store_membership_model",
