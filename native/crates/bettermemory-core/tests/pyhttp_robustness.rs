@@ -274,22 +274,25 @@ fn a_slow_reader_bounds_the_whole_sendall_by_the_timeout() {
         .unwrap();
     let body = vec![b'b'; 64 << 20];
     let mut queued = 0;
-    if cfg!(windows) {
-        // Winsock takes the whole of a non-blocking send while what it
-        // holds is under SO_SNDBUF, however large the send: the first
-        // write of a sendall queues all of it and nothing waits (as for
-        // the reference, whose sendall is the same non-blocking loop).
-        // A first body queued, every later write waits for the slow peer
-        // to drain it below SO_SNDBUF, seconds away. Each sendall then
-        // makes at most one wait, so only the bound on that wait is seen
-        // here, not the bound over many writes.
-        sock.sendall(&body).unwrap();
+    // Winsock takes the whole of a non-blocking send while what it holds
+    // is under SO_SNDBUF, however large the send, and CI's runners tune
+    // SO_SNDBUF up as the queue grows: a sendall can queue 64 MiB at once
+    // more than once before a write waits for the slow peer (as for the
+    // reference, whose sendall is the same non-blocking loop). So on
+    // Windows the sendall is repeated until one waits, and the bound seen
+    // is the bound on that wait; elsewhere the first sendall waits.
+    let tries = if cfg!(windows) { 16 } else { 1 };
+    let mut got: Result<(), String> = Ok(());
+    let mut took = Duration::ZERO;
+    for _ in 0..tries {
+        let started = Instant::now();
+        got = sock.sendall(&body).map_err(|e| e.class().to_owned());
+        took = started.elapsed();
         queued += body.len();
+        if got.is_err() {
+            break;
+        }
     }
-    let started = Instant::now();
-    let got = sock.sendall(&body).map_err(|e| e.class().to_owned());
-    let took = started.elapsed();
-    queued += body.len();
     done.store(true, Ordering::SeqCst);
     sock.close();
     let read = handle.join().unwrap();
