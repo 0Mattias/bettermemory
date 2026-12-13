@@ -724,6 +724,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         "gitsystem_ask_unicode.jsonl" => &[Unicode],
         // A version part past `int`'s 4,300 digits.
         "gitsystem_ask_python.jsonl" => &[Python],
+        // Timeouts that meet `subprocess` and `selectors` internals of the
+        // release (`gen_git_process`).
+        "git_process_posix_python.jsonl" => &[Python],
         // `shutil.which` before 3.12 always searches the current folder
         // and keeps a PATHEXT entry's trailing dot.
         "gitsystem_which_windows_python.jsonl" => &[Python],

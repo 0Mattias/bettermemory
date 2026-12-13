@@ -592,7 +592,7 @@ pub struct StdProcessEnv;
 /// A text as the machine's string; ValueError where `os.environ` or
 /// `os.chdir` refuse it (a NUL, or a lone surrogate that cannot be
 /// encoded, whose UnicodeEncodeError is a ValueError).
-fn os_string(text: &[u32]) -> Result<std::ffi::OsString, OsError> {
+pub(crate) fn os_string(text: &[u32]) -> Result<std::ffi::OsString, OsError> {
     if text.contains(&0) {
         return Err(OsError::value());
     }

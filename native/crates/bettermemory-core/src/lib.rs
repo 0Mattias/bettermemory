@@ -541,6 +541,10 @@
 //!   call tallies, `printed_path`, `subcommand` and the nonzero-exit line;
 //! - [`git_run`]: `_git.run_git` whole over a process the caller hands in,
 //!   and `log_nonzero_exit`, the logged lines returned as values;
+//! - [`git_process`]: the live process behind `git_run::GitProcess`
+//!   (`subprocess.run` as `run_git` calls it, over `std::process`): the
+//!   refusals, CPython's program search, the descriptors closed, both
+//!   streams drained and `communicate`'s timeout;
 //! - [`location_stamps`]: a git directory's init stamps and whether its
 //!   file system keeps FILETIME's ticks (the whole module);
 //! - [`location_view`]: `location.py`'s view continuity (`continuity`,
@@ -862,6 +866,7 @@ pub mod float_repr;
 pub mod fsdata;
 pub mod fsutil;
 pub mod git_calls;
+pub mod git_process;
 pub mod git_read_budget;
 pub mod git_run;
 pub mod gitconfig;

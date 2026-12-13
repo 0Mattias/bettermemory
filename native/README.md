@@ -134,6 +134,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `gitconfig` | the text of one git config file as `gitconfig.py` reads it: `git_entries` and `_value` (the lexer and parser), `_spelled`, the NUL cut of `_parse_config`, `spaced` and the `KEEPS_SPACES_SINCE` rule, `git_int`, `git_bool` | `gitconfig.jsonl` |
 | `git_read_budget`, `git_calls` | `git_read_budget.py` whole (`ReadBudget`, the scopes as a `Scope` value, `_progress` as `Progresses`, `call_scope`, `call`, `health_call`, `async_call`, `reading`, `expired`, `wait_for`, `unread`, `hit`, `allowance`, `exhausted`, `for_resume`); `_git.py`'s tallies, `run_git`'s counts around one call, `printed_path`, `subcommand`, the `log_nonzero_exit` message | `git_read_budget.jsonl` |
 | `git_run` | `_git.py`'s `run_git` whole over a `GitProcess` (the command, `_environment`, stdin, the timeout given, both streams as text or bytes, the counts through `git_calls::run_git`, the logged lines as values) and `log_nonzero_exit` | `git_run.jsonl` |
+| `git_process` | the process `_git.run_git` starts, `subprocess.run` over `std::process` (unit `_git-2`): `StdGitProcess` for `git_run::GitProcess`, the refusals, `candidates` and `first_run` (CPython's program search), `not_found` and `exception_text` (the errno class and `str(exc)`), `limit_of` and `past_deadline` (`communicate`'s time left before and after each wait), `windows_join_refuses` and `windows_wait_ms` (the Windows waits' bounds), `spawn_error` and `communicate_error` (the answer to an error), `answer` (`run`'s answer to how the core ended), `windows_write_closes` (whether a failed Windows stdin write still closes the pipe), with `bettermemory_sys::child` (the child's `chdir` and `execve` loop, `communicate` over `poll`) and `bettermemory_sys::close_fds_on_exec` | `git_process_posix.jsonl`, `git_process_posix_python.jsonl` |
 | `location_stamps` | `location_stamps.py` whole: `in_ticks`, `kept_in_ticks`, `stat_each`, `capture_ticks`, `_device_name` (macOS's `os.major`/`os.minor`, and Linux's under a CPython built against glibc or musl), `_drvfs` (the mount table read through `Fs`), `_init_stamps`, `filetime_ns`, `basic_info_ns` (FILE_BASIC_INFO through `Fs::basic_info`, declined by `StdFs`) | `location_stamps.jsonl`, `location_stamps_python.jsonl`, `location_stamps_platform.jsonl` |
 | `location_view` | `location.py`'s view continuity: `_git_dir_at`, `continuity`, `_head_at`, `view_state`, `_carries_project_file`, `_same_number`, with `object_key`, `_at_dotgit`, the project file's parse and the history's `holds` as arguments | `location_view.jsonl`, `location_view_posix.jsonl` |
 | `location_answer` | `location.py`'s client answer and liveness reads: `PROBE_BUDGET`, `path_liveness`, `path_liveness_many`, `_liveness_read`, `answer`, `Exchange`, `_history_of`, with the history (`AnswerHistory`), the re-mint and `view_state` (`ViewRead`) as arguments | `location_answer.jsonl` |
@@ -33873,6 +33874,7 @@ holds a path spelled by the host, an errno or an interpreter's message.
 | `run_git`'s counts around one call | `_git.py` 270-375 | the spawn, `os.path.isdir` | built: `git_calls::run_git` over a `Spawn` outcome |
 | the message `log_nonzero_exit` logs | `_git.py` 378-396 | none | built: `nonzero_exit_line` |
 | `_environment`, `run_git`'s spawn, stdin, stderr, decoding, the log calls, `log_nonzero_exit` | `_git.py` 255-266, 297-396 | the process, `os.environ`, `os.path.isdir` | built: unit `_git-1`, `git_run` (below) |
+| the process `run_git` starts (`subprocess.run`, 331-339, as 350-372 classify it) | `_git.py` 331-372 | `std::process`, `chdir` and `execve`, `poll`, the clock, `fcntl` | built: unit `_git-2`, `git_process` (below) |
 
 Decisions:
 
@@ -33980,8 +33982,9 @@ row holds a host path, an errno name or a C library's text.
   `str(exc)` where the reference logs it) or another exception.
   `gitsystem`'s `Git` is not used: its command has no stdin or stderr and
   cuts output at `OUTPUT_LIMIT`, which `run_git` does not. No process
-  implementation is built here; the crate runs no git yet, and the errno
-  a platform gives for a missing working directory is the implementer's.
+  implementation is built in this unit; unit `_git-2` builds it
+  (`git_process::StdGitProcess`, below), and the errno a platform gives
+  for a missing working directory is the implementer's.
 - The counts, the allowance and the budget's raise are
   `git_calls::run_git`'s, composed: its spawn closure starts the process,
   records the allowed timeout and the `Spawned` value, and answers the
@@ -34019,6 +34022,253 @@ moves, the `isdir` calls, the logged lines and the clock reads; 10
 `log_nonzero_exit` lines, 2 of them as code point lists), `git_run_kills` and `git_run_robustness`
 (2,000,000 invalid UTF-8 bytes in linear time, 100,000 arguments, lone
 surrogates and float extremes).
+
+### Unit `_git-2`, built (`git_process`)
+
+`git_process::StdGitProcess` is the live process behind
+`git_run::GitProcess`: `subprocess.run(command, cwd=, input=,
+capture_output=True, timeout=, check=False, env=)` as `_git.run_git`
+calls it (`_git.py` 331-339), over `std::process`, classified as the
+handlers at 350-372 read it. Every caller already takes the process as
+an argument, so none changed. The `gitsystem::ask::Git` adapter is lane
+gitask's.
+
+| function | reference | what it needs from the machine | status |
+| --- | --- | --- | --- |
+| `StdGitProcess::run`, `prepare` | `subprocess.run`, `_execute_child`'s refusals | none | built |
+| the private `spawn` and `core` | `Popen`, `communicate`, `Popen.wait`, `run`'s kill on the way out | `std::process`, the monotonic clock | built |
+| `candidates`, `first_run` | `_execute_child`'s `executable_list`, `_posixsubprocess`'s exec loop | none (pure) | built |
+| `not_found`, `exception_text`, `spawn_error`, `communicate_error`, `answer` | `_execute_child`'s error, `os.pipe`'s and `fork_exec`'s, `communicate`'s, `winerror_to_errno`, `str(OSError)`, `run_git`'s handlers | `strerror`, an argument | built (pure) |
+| `windows_write_closes` | the Windows `_stdin_write`'s EPIPE and EINVAL, through the C library's `write` and its errno table | none (pure) | built |
+| `limit_of`, `past_deadline` | `_communicate`'s time left through `PollSelector.select`, and `_check_timeout` after it | none (pure) | built |
+| `windows_join_refuses`, `windows_wait_ms` | the Windows `_communicate`'s `Thread.join` and `_wait`'s `WaitForSingleObject` | none (pure) | built |
+| `bettermemory_sys::child::exec_as_cpython`, `spawn_failure`, `first_run` | `_posixsubprocess`'s `child_exec`: `chdir`, then `execve` on each candidate | `chdir`, `execve` | built |
+| `bettermemory_sys::child::communicate` | `Popen._communicate` on POSIX | `poll`, `read`, `write`, `fcntl` | built |
+| `bettermemory_sys::close_fds_on_exec`, `close_bound` | `close_fds=True` | `fcntl`, `getrlimit`, `/dev/fd` | built |
+
+Outputs and their tiers:
+
+- `Spawned::Exited`'s `returncode`, `stdout` and `stderr`: T3 here, but
+  later units parse them into T1 rows (`origin_json`, `verified_*_json`),
+  so they are the exact bytes and code git gave: nothing is decoded, cut
+  or normalised.
+- `Spawned::NotFound` and `Spawned::OsError` texts: T3, WARNING log lines
+  only (`git_run.rs`); pinned as outcome rows.
+- `Spawned::TimedOut` and `Spawned::Other`: T3, the class `run_git`
+  counts or passes through.
+
+What it reproduces, and the decisions:
+
+- Refusals before anything starts answer `Spawned::Other` (the
+  reference's ValueError or UnicodeEncodeError, which `run_git` passes
+  through uncounted): a NUL in an argument, in `cwd`, in a variable's
+  name or value; a code point `fsencode` refuses (a surrogate outside
+  U+DC80-U+DCFF) on POSIX; a variable's name holding `=` (POSIX
+  anywhere, as `_execute_child` checks `b'=' in k`; Windows past its
+  first character, and an empty name, as `_winapi`'s `getenvironment`
+  refuses them). The encoding is `daemon_spawn::os_string`, reused
+  (`gitfile_rule::follow::fsencode` on POSIX). The encoding and the
+  refusals belong to the trait's `run`, not the core, so a later
+  implementation over OS bytes makes its own.
+- The child, on POSIX, is `_posixsubprocess`'s: one fork, whatever the
+  number of candidates. `bettermemory_sys::child::exec_as_cpython` adds
+  a `pre_exec` closure, run after `std` has set up the streams, that
+  changes into `cwd` and then calls `execve(candidate, argv, env)` on
+  each candidate in turn; every string and pointer array is built in the
+  parent, so the child allocates nothing. The closure never returns to
+  `std`'s own `execvp`, so the C library's PATH search, and the
+  `/bin/sh` it runs a file that answers ENOEXEC with, are never reached.
+  `std` reports the code that ends the child through its own pipe.
+- The environment is exactly the one given, in the given order, and
+  nothing of this process's: this process's own `GIT_DIR`,
+  `GIT_WORK_TREE` or `GIT_CONFIG_*` never reach git. `argv` is the
+  command's own, `argv[0]` included.
+- The candidates: `candidates(argv0, PATH)` lists `argv0` itself where
+  it holds a slash, else `os.path.join(dir, argv0)` for each entry of the
+  given environment's PATH (`os.defpath`, `/bin:/usr/bin`, where it has
+  none). An empty entry gives the bare name, which `execve` reads in the
+  child's working directory (a script's interpreter sees `git` as its
+  `$0`); of an empty `argv0` it gives the empty name, ENOENT. `first_run`
+  (the child's own loop, `bettermemory_sys::child::first_run`) moves on
+  at ENOENT and ENOTDIR and keeps the first other code: EACCES for a file
+  without the execute bit, a folder named `git` or a noexec mount,
+  ENOEXEC for a file in no runnable format (a text without `#!`, an
+  empty file, another system's binary), ELOOP for a link loop. A later
+  candidate that starts is run; where none starts the kept code (else
+  the last) is the answer. The same on glibc, musl and macOS: only
+  `execve` is called.
+- The working directory's error: the child's `chdir` fails before any
+  exec, for a missing directory, a file, or a folder without search
+  permission. The search stops, the code is marked as the directory's
+  (`spawn_failure` reads the mark, an `Origin`), and `str(exc)` names
+  `cwd`, as CPython's `noexec:chdir` does. The code of the last `execve`
+  is marked as the program's, and `str(exc)` names `argv[0]`. A spawn
+  that fails in this process, before the fork (a pipe or the fork
+  itself: EMFILE, EAGAIN), carries no mark, and `str(exc)` names no
+  file, as the OSError of `os.pipe` or `fork_exec` (`spawn_error`).
+- Inherited descriptors (`close_fds=True`):
+  `bettermemory_sys::close_fds_on_exec` adds a `pre_exec` closure that
+  marks every descriptor from 3 up close-on-exec (`fcntl` F_GETFD and
+  F_SETFD only), up to a bound read in the parent before the fork
+  (`close_bound`): the highest descriptor `/dev/fd` lists plus 1,024,
+  whatever the soft `RLIMIT_NOFILE`, so a descriptor opened before the
+  limit was lowered is marked too, as CPython closes every descriptor
+  `/dev/fd` lists on macOS and all from 3 up with `close_range` on Linux
+  (65,536 within the soft limit where nothing lists). It marks
+  rather than closes, so `std`'s own error pipe works until exec and a
+  spawn's errno still reaches the parent. Without it `std` passes on a
+  descriptor this process inherited without the flag, and on macOS (no
+  `pipe2`) a pipe another thread's spawn made but had not yet marked,
+  whose reader then waits for an end a live grandchild holds back.
+- Streams, on POSIX: `bettermemory_sys::child::communicate` is
+  `_communicate` over `poll`, in the calling thread. `input=None` leaves
+  stdin inherited, as the reference does; empty bytes close the pipe at
+  once, other bytes are written as the pipe takes them, and the pipe is
+  closed after the last, or at a broken pipe (BrokenPipeError is
+  ignored). stdout and stderr are read in the same loop, so megabytes on
+  both at once and on stdin do not deadlock. Any other error of a write,
+  a read or `poll` is the reference's OSError: the child is killed and
+  reaped and the answer is `OsError` with `str(exc)` `[Errno n]
+  <strerror>`, no filename, never `Exited` over a cut stream.
+- The timeout is `communicate`'s. Before each wait the time left (the
+  timeout less the time since the spawn) is read by `limit_of` as
+  `_communicate` and `PollSelector.select` read it: zero or below
+  (negative zero included) TimeoutExpired; NaN, or `ceil(left * 1e3)`
+  past `poll`'s C `int` (infinity included), the selector's ValueError
+  or OverflowError; else that many milliseconds. Right after each `poll`
+  returns, before anything it found is read, the time is checked again
+  (`past_deadline`, `_check_timeout`'s `_time() > endtime`): a `poll`
+  that wakes past the deadline, late on a loaded machine or after the
+  process was stopped, answers TimedOut even where it brought the last
+  end of file. A timeout of 2147483.6470001 s is past the bound at the
+  spawn and within it a tenth of a microsecond later, as in the
+  reference; one of 2147483.648 s is within it once a millisecond has
+  passed. Once both streams have ended, `Popen.wait`: a look, then
+  sleeps of 1 ms doubling to 50 ms, none past the time left. A
+  grandchild that holds stdin unread, or stdout or stderr open, holds the
+  call to its timeout, as in the reference. Past the timeout the child is
+  killed (SIGKILL, as `Popen.kill`) and reaped and the answer is
+  `TimedOut`; a refused limit kills and reaps it and answers `Other`.
+  Every pipe is closed by then, so nothing reads on: a grandchild that
+  still writes meets a broken pipe, and nothing is kept past the answer.
+  Every child is reaped on every path.
+- The exit code: POSIX `code()`, or `-signal` for a child a signal ended;
+  Windows the DWORD read unsigned, as CPython's `returncode`.
+- The spawn's error is classed as CPython classes its errno
+  (`not_found(code, windows)`): ENOENT on POSIX, and on Windows the
+  codes `winerror_to_errno` maps to ENOENT (2, 3, 15, 18, 53, 67, 161,
+  206) answer `NotFound`; every other code `OsError`. A missing `cwd` is
+  ENOENT on POSIX (`NotFound`, which `run_git` logs as `git cannot run
+  in`) and ERROR_DIRECTORY on Windows (`OsError`). On POSIX `str(exc)`
+  is `[Errno n] <strerror(n)>: '<filename>'`, the filename `repr` of
+  `cwd` where the error is the directory's, else of `argv[0]`
+  (`exception_text`, with `strerror` an argument). It reaches only a
+  WARNING line (T3).
+- The `PATH` the candidates come from is the environment's first `PATH`
+  pair. An `Env` holds each name once: `run_git` passes the environment
+  `gitsystem::ask::environment` builds, which sets each name once, so a
+  repeated name cannot reach this module from `run_git`.
+- Windows is the crate's stated Windows gap (class os, like ENG-124),
+  recorded in `git_process_not_posix`: the program is found by `std`,
+  not by `candidates` and not as `CreateProcess` finds it. CPython's
+  `CreateProcess` searches the folder of the running program, the
+  current folder, the 32-bit and 16-bit system folders and the Windows
+  folder, then the parent's PATH; `std` searches the child's PATH (where
+  the environment sets PATH), the application folder, the system folders
+  and the Windows folder, then the parent's PATH, and never the current
+  folder, so a different `git` can run. The streams are read on a thread
+  each and stdin written on a thread of its own, as CPython's Windows
+  `_communicate` runs them, all awaited within the time left; then
+  `Popen.wait` within what is left. The bounds are the Windows
+  reference's, not `poll`'s: NaN, or a time left past 64-bit
+  nanoseconds, is `Thread.join`'s refusal (`windows_join_refuses`), and
+  `int(left * 1000)` past a DWORD is `_wait`'s OverflowError
+  (`windows_wait_ms`), so a timeout between 2147483.648 s and about
+  4294967.295 s is waited on, as the reference waits. Past the timeout
+  the child is killed and every thread awaited without a limit, as
+  `run`'s `process.communicate()` after the kill joins them, so a
+  grandchild holding a pipe holds the answer as it holds the
+  reference's; then the child is reaped. A thread's error stays its
+  own, as in CPython's threads: a write the C library answers with an
+  errno other than EPIPE or EINVAL leaves stdin open until the core
+  returns, as `_stdin_write` raises before its close
+  (`windows_write_closes`), and a read that fails leaves its stream
+  `None` while the rest runs on, as `_readerthread` dies before it
+  appends. A stream `None` answers `Spawned::Other`, the AttributeError
+  `run_git` raises when it decodes it in text mode; with `text=False`
+  `run_git` returns the CompletedProcess holding `None`, which
+  `Spawned` has no shape for. Neither read nor write fails this way in
+  practice: both read a broken pipe as the end. The text of a spawn's error is this
+  build's own: `strerror` is not ported off unix, so it is `[WinError
+  n]: '<filename>'`, where CPython's `CreateProcess` error is
+  `[WinError n] <message>` and names no file. No golden row covers
+  Windows.
+
+No pattern of `re` is used here.
+
+### Stated differences
+
+None. The difference D1 of the first build (a candidate in no runnable
+format run through `/bin/sh`) is withdrawn: the child now calls
+`execve` itself and skips that file as the reference does.
+
+Fixtures: `gen_git_process.py` drives the reference's own `_git.run_git`
+with `os.environ` replaced by a fixed map whose PATH names folders of
+small `git` sh scripts under a scratch root (the scripts and the layout
+are in the row, the folders by name), no budget active, every row not
+about timing at `timeout=30.0`. Rows are outcome rows: the answer kind,
+the exit code, each stream as hex under 256 bytes, else its length and
+SHA-256, the counts as they moved, and each logged line with the root
+written `<root>` and the C library's text of `[Errno n] <text>: '` left
+out (errno numbers 2, 8, 13 and 20 are the same on Linux and macOS; a
+link loop's ELOOP, 40 on Linux and 62 on macOS, appears only before a
+git that runs). `git_process_posix.jsonl` (45 rows: exit codes, a
+signal, the arguments, an escaped byte, the environment, stdin echoed,
+empty and 4 MB ignored, 3 MB on both streams at once, invalid UTF-8 and
+CR in both modes, no git, the skipped and kept candidates (a file not
+executable, a folder, a missing folder, a file as a folder, a text
+without `#!`, an empty file, another system's binary, a link loop, and
+EACCES and ENOEXEC each kept before the other), an empty PATH entry and
+the bare name it passes, a missing, a file and an unsearchable `cwd`, a
+timeout, both streams closed before a timeout, a grandchild holding
+stdout, a grandchild holding stdin unread, and the refusals) is POSIX
+only and not otherwise gated: each script writes the same bytes under
+dash and bash. `git_process_posix_python.jsonl` (9 rows: timeouts of 0,
+-1, -inf, NaN, infinity, 1e300, 2147483.647 within `poll`'s bound,
+2147493.647 past it by 10 s so that no load moves the answer, and
+2147483.6470001, past it only at the spawn) rests on CPython 3.13's
+`subprocess` and `selectors` internals and is gated on the Python
+release.
+
+Tests: `golden_git_process` (both files, each row's folders made again
+and the call run through `run_git` over `StdGitProcess`, reduced by the
+same rule), `git_process_kills` (the candidate list, the choice, the
+errno classes and `str(exc)` of both platforms, `limit_of` on the time
+left, `past_deadline`, the Windows bounds, `spawn_error` (no file for an
+error before the fork) and `communicate_error`, and `close_bound` (a
+descriptor above the soft limit, a negative one), run everywhere; on
+POSIX `communicate` stopped by the check after a `poll` that found the
+last end of file, and its OSError from a read of a folder; on POSIX a timed-out child gone
+by `kill(pid, 0)`, a sentinel `GIT_DIR` of this process unseen by the
+child, `argv[0]`, a relative candidate read in the child's directory,
+the bare name an empty PATH entry passes and the empty `argv[0]`, a
+text without `#!` and an empty file skipped and never run, ENOEXEC
+alone, ELOOP and EACCES kept, the missing, file and unsearchable `cwd`,
+and the refusals), `git_process_fds` (its own binary: the child of a
+process that holds descriptors 3 and 7 without close-on-exec lists only
+its streams, with a control that sees both, and reads that process's
+stdin where `input=None`; under bash, the child of a process holding
+descriptor 300 above a soft limit of 256 does not list it; a process
+with every descriptor of a soft limit of 64 in use answers `OsError`
+`[Errno 24] Too many open files`, with no file; and calls made while another thread's
+children leave a `sleep 5` behind answer within their timeout),
+`git_process_robustness` (1,000 runs leave no zombie and no descriptor,
+a timed-out run and one whose grandchild holds stdout answer within the
+timeout plus 1.5 s, a grandchild still writing after a timeout ends,
+2,000 missing PATH folders cost this process one fork by its thread's
+clock, 8 MB through stdin, stdout and stderr at once, and a real
+repository's `rev-parse --show-toplevel` where a git is on PATH) and
+`git_process_not_posix`.
 
 ## A record id's text
 

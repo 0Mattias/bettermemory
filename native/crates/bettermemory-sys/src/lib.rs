@@ -10,6 +10,7 @@
 use std::fs::File;
 use std::io;
 
+pub mod child;
 pub mod sqlite_status;
 mod terminal;
 pub use terminal::stdout_columns;
@@ -753,6 +754,69 @@ pub fn start_new_session(cmd: &mut std::process::Command) {
             }
         });
     }
+}
+
+/// `subprocess.Popen(..., close_fds=True)`: the child marks every
+/// descriptor from 3 up close-on-exec between fork and exec, so exec
+/// leaves it none but its standard streams, a descriptor this process
+/// inherited without the flag and a pipe end another thread made in the
+/// same moment included. It marks rather than closes, so the spawn's own
+/// error pipe keeps working until exec. The bound is read here, before
+/// the fork: the highest descriptor `/dev/fd` lists plus 1,024 (room for
+/// descriptors other threads open meanwhile, each taking the lowest free
+/// number), whatever the soft `RLIMIT_NOFILE`, so a descriptor opened
+/// before the limit was lowered is marked too (CPython closes every
+/// descriptor `/dev/fd` lists on macOS, and all from 3 up with
+/// `close_range` on Linux); 65,536 within the soft limit where nothing
+/// lists.
+#[cfg(unix)]
+pub fn close_fds_on_exec(cmd: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    let listed = std::fs::read_dir("/dev/fd").ok().and_then(|dir| {
+        dir.filter_map(|e| e.ok()?.file_name().to_str()?.parse::<i64>().ok())
+            .max()
+    });
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `getrlimit` writes one `rlimit` into the live local passed
+    // and touches no other memory of this process.
+    let soft = match unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } {
+        0 => i64::try_from(limit.rlim_cur).unwrap_or(i64::MAX),
+        _ => i64::MAX,
+    };
+    let bound = close_bound(listed, soft);
+    // SAFETY: the closure runs in the forked child before exec; it calls
+    // only `fcntl` with F_GETFD and F_SETFD, which are async-signal-safe,
+    // allocates nothing and takes no lock. A number that is no open
+    // descriptor answers EBADF and is passed over.
+    unsafe {
+        cmd.pre_exec(move || {
+            for fd in 3..bound {
+                let flags = libc::fcntl(fd, libc::F_GETFD);
+                if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {
+                    libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+                }
+            }
+            Ok(())
+        });
+    }
+}
+
+/// The bound [`close_fds_on_exec`] marks up to, exclusive: the highest
+/// descriptor listed plus 1 and 1,024 more (room for descriptors other
+/// threads open between the listing and the fork, each taking the lowest
+/// free number), not held to `soft` (a descriptor opened before the soft
+/// `RLIMIT_NOFILE` was lowered sits above it); where nothing listed,
+/// 65,536 within `soft`. Always from 0 to a C `int`'s largest.
+pub fn close_bound(listed: Option<i64>, soft: i64) -> i32 {
+    let bound = match listed {
+        Some(top) => top.saturating_add(1 + 1_024),
+        None => soft.min(65_536),
+    };
+    // Always in range after the clamp.
+    i32::try_from(bound.clamp(0, i64::from(i32::MAX))).unwrap_or(i32::MAX)
 }
 
 #[cfg(windows)]

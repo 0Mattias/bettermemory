@@ -146,6 +146,7 @@ from . import (
     gen_handler_show,
     gen_git_read_budget,
     gen_git_run,
+    gen_git_process,
     gen_gitsystem_probe,
     gen_gitsystem_record,
     gen_githead,
@@ -971,6 +972,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "handler_show_posix": gen_handler_show.generate_posix,
     "git_read_budget": gen_git_read_budget.generate,
     "git_run": gen_git_run.generate,
+    "git_process_posix": gen_git_process.generate_posix,
+    "git_process_posix_python": gen_git_process.generate_posix_python,
     "gitsystem_sources_python": gen_gitsystem_sources.generate_python,
     "gitsystem_which_windows_python": (gen_gitsystem_ask.generate_which_windows_python),
     "gitsystem_probe_python": gen_gitsystem_probe.generate_python,
@@ -1269,6 +1272,8 @@ PYTHON_VERSION = "3.13.13"
 #: 32 bits of milliseconds, which the SQLite decides (`gen_store_reads`).
 #: ``gitsystem_record_python`` holds records nested past 1,000 levels,
 #: where `json.loads` raising RecursionError is the interpreter's.
+#: ``git_process_posix_python`` holds timeouts that meet `subprocess` and
+#: `selectors` internals of the release (`gen_git_process`).
 #: ``gitsystem_answers_python`` holds Windows paths a separator then a colon
 #: begins (3.11's `ntpath.splitdrive` reads a drive there) and digit runs
 #: past `int`'s limit. ``gitsystem_probe_python`` checks links and folders
@@ -1436,6 +1441,10 @@ PYTHON_GATED = frozenset(
         "gitsystem_answers_python",
         "gitsystem_probe_python",
         "gitsystem_ask_python",
+        # A timeout of zero, below zero, NaN, infinity or past `poll`'s C
+        # `int` of milliseconds meets `subprocess` and `selectors`
+        # internals of the release (`gen_git_process`).
+        "git_process_posix_python",
         "gitsystem_which_windows_python",
         "gitsystem_sources_python",
         # Stamps whose offset is zero hours, minutes and seconds with a
@@ -1786,6 +1795,9 @@ PLATFORM_GATED = frozenset(
 #: ``store_records`` after each writer call, ``store_returned_posix`` after
 #: each backfill step; ``store_record_event_posix`` opens such stores to
 #: write events into them.
+#: ``git_process_posix`` and ``git_process_posix_python`` start sh scripts
+#: through `subprocess`'s POSIX exec, its signals and errno classes
+#: (`gen_git_process`).
 #: ``githead_posix`` reads links, FIFOs and ENOTDIR, which Windows answers
 #: otherwise (`gen_githead`); ``githead_discovery`` walks trees with links,
 #: FIFOs and modes and reads owners and devices through ``os.lstat`` and
@@ -2103,6 +2115,10 @@ POSIX_ONLY = frozenset(
         # (`gen_conflicts.generate_queue_store`).
         "conflicts_queue_store",
         "githead_posix",
+        # sh scripts, signals and errno classes of a POSIX exec
+        # (`gen_git_process`).
+        "git_process_posix",
+        "git_process_posix_python",
         "gitobjects_files_posix",
         "githead_discovery",
         "gitobjects_reader_posix",
