@@ -364,3 +364,78 @@ async def test_update_acknowledge_credential_records_kinds(
     # ...and the raw secret must never reach the event log — kind only.
     raw = _raw_event_log(store)
     assert _AWS not in raw
+
+
+# ---------------------------------------------------------------------------
+# memory_remove: the tombstone's reason is gated like a body (main b03e46d0)
+# ---------------------------------------------------------------------------
+
+
+async def test_remove_reason_with_credential_warns_and_removes_nothing(
+    server_with_events: tuple[Any, Store],
+) -> None:
+    """The reason is kept in the tombstone and read back in every later
+    `removed_matches`, so a secret in it leaks as one in a body would. The
+    removal is refused before the store is touched, and neither the warning
+    nor the event log carries the value."""
+    server, store = server_with_events
+    created = await _call(
+        server, "memory_write", content="deploy notes.", scopes=["reference"]
+    )
+    res = await _call(
+        server,
+        "memory_remove",
+        id=created["id"],
+        reason=f"rotated; the old key was {_AWS}",
+    )
+    assert res["status"] == "credential_warning"
+    assert [m["kind"] for m in res["markers"]] == ["aws-access-key-id"]
+    assert _AWS not in str(res)
+    assert store.has_memory(created["id"]), "the memory stays active"
+    assert list(store.iter_tombstones()) == []
+    removes = [e for e in store.iter_events() if e["kind"] == "remove"]
+    assert len(removes) == 1
+    assert removes[0]["status"] == "credential_warning"
+    assert removes[0]["credential_kinds"] == ["aws-access-key-id"]
+    assert "reason" not in removes[0]
+    assert _AWS not in _raw_event_log(store)
+
+
+async def test_remove_acknowledge_credential_tombstones_and_records_kinds(
+    server_with_events: tuple[Any, Store],
+) -> None:
+    server, store = server_with_events
+    created = await _call(
+        server, "memory_write", content="aws docs notes.", scopes=["reference"]
+    )
+    reason = f"superseded; the tutorial's example key {_AWS} moved"
+    res = await _call(
+        server,
+        "memory_remove",
+        id=created["id"],
+        reason=reason,
+        acknowledge_credential=True,
+    )
+    assert res["removed"] == created["id"]
+    assert store.get_tombstone(created["id"]).removed_reason == reason
+    (event,) = [e for e in store.iter_events() if e["kind"] == "remove"]
+    assert event["credentials_acknowledged"] == ["aws-access-key-id"]
+    # The tombstone keeps the acknowledged value; the event log does not.
+    assert event["reason"] == (
+        "superseded; the tutorial's example key [redacted:aws-access-key-id] moved"
+    )
+    assert _AWS not in _raw_event_log(store)
+
+
+async def test_remove_clean_reason_is_unchanged(
+    server_with_events: tuple[Any, Store],
+) -> None:
+    server, store = server_with_events
+    created = await _call(
+        server, "memory_write", content="stale notes.", scopes=["reference"]
+    )
+    res = await _call(server, "memory_remove", id=created["id"], reason="stale")
+    assert res["removed"] == created["id"]
+    (event,) = [e for e in store.iter_events() if e["kind"] == "remove"]
+    assert event["reason"] == "stale"
+    assert "credentials_acknowledged" not in event

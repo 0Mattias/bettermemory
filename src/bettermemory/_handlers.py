@@ -502,11 +502,19 @@ class ToolHandlers:
         id: str,
         reason: str,
         said: str | None = None,
+        acknowledge_credential: bool = False,
         ctx: Context | None = None,
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
         return await deps._run(
-            lambda d: _handlers_pkg.memory_remove(d, id, reason, said=said, ctx=ctx)
+            lambda d: _handlers_pkg.memory_remove(
+                d,
+                id,
+                reason,
+                said=said,
+                acknowledge_credential=acknowledge_credential,
+                ctx=ctx,
+            )
         )
 
     @_refusals_as_tool_errors

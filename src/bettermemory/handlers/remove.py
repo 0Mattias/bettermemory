@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import standing as _standing
 from ..control_tokens import refuse_control_tokens
+from ..credentials import find_credential_markers, secret_spans
 from . import _guard
 from . import standing_review as _standing_review
 from ._shared import Context, _advance_turn
@@ -14,7 +15,11 @@ if TYPE_CHECKING:
     from .._handlers import ToolHandlers
 
 
-DESC_MEMORY_REMOVE = "Tombstone a memory with a reason; memory_admin restore undoes it."
+DESC_MEMORY_REMOVE = (
+    "Tombstone a memory with a reason; memory_admin restore undoes it. "
+    "A credential-shaped reason returns credential_warning unless "
+    "acknowledge_credential=True."
+)
 
 
 async def memory_remove(
@@ -22,6 +27,7 @@ async def memory_remove(
     id: str,
     reason: str,
     said: str | None = None,
+    acknowledge_credential: bool = False,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     state = deps.sessions.for_request(ctx)
@@ -31,6 +37,32 @@ async def memory_remove(
     # The tombstone keeps the reason, and a later write that overlaps the
     # body reads it back in `removed_matches` (ENG-189).
     refuse_control_tokens("reason", reason)
+    # The reason is kept in the tombstone, written to the `remove` event and
+    # read back in every later `removed_matches`, so a secret pasted into it
+    # leaks as one in a body would: the same refusal and escape hatch as
+    # memory_write's credential gate, checked before the store is touched.
+    # The warning and the event carry the detector kinds, never the value.
+    credential_hits = find_credential_markers(reason)
+    if credential_hits and not acknowledge_credential:
+        deps.recorder.record(
+            "remove",
+            id=id,
+            status="credential_warning",
+            credential_kinds=[h.kind for h in credential_hits],
+        )
+        return {
+            "status": "credential_warning",
+            "markers": [deps.responses.credential_to_dict(h) for h in credential_hits],
+            "hint": (
+                "The removal reason contains a secret-shaped token (API key, "
+                "private-key PEM, JWT, or a `password=…`-style assignment). "
+                "The reason is kept in the tombstone: describe the secret "
+                "without embedding it, or pass acknowledge_credential=True "
+                "if the value is a documented public/example credential. "
+                "The value is redacted from this warning and the event log "
+                "regardless."
+            ),
+        }
     # A standing memory is removed only on the user's words (unit RS-F7
     # part 5): the guard reads which of the ids are standing.
     refusal = _guard.guard(deps, "memory_remove", [id], said)
@@ -81,7 +113,20 @@ async def memory_remove(
             f"frontmatter, or memory_update with a shorter body — then retry the "
             f"removal. ({exc})"
         ) from exc
-    deps.recorder.record("remove", id=id, reason=reason)
+    if credential_hits:
+        # Acknowledged: the tombstone keeps the reason as given; the event
+        # log gets it with every secret span redacted.
+        logged = reason
+        for start, end, kind in reversed(secret_spans(reason)):
+            logged = f"{logged[:start]}[redacted:{kind}]{logged[end:]}"
+        deps.recorder.record(
+            "remove",
+            id=id,
+            reason=logged,
+            credentials_acknowledged=[h.kind for h in credential_hits],
+        )
+    else:
+        deps.recorder.record("remove", id=id, reason=reason)
     # A standing memory this one replaced comes back into force, held
     # until it is read against the standing roster (ENG-200).
     held = _standing.held_by_removal(deps.store, [id])

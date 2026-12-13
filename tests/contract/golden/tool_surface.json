@@ -276,9 +276,13 @@
    }
   },
   {
-   "description": "Tombstone a memory with a reason; memory_admin restore undoes it.",
+   "description": "Tombstone a memory with a reason; memory_admin restore undoes it. A credential-shaped reason returns credential_warning unless acknowledge_credential=True.",
    "inputSchema": {
     "properties": {
+     "acknowledge_credential": {
+      "default": false,
+      "type": "boolean"
+     },
      "id": {
       "type": "string"
      },

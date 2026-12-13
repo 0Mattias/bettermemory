@@ -172,6 +172,7 @@ tool_args! {
     RemoveArgs ("memory_remove") {
         id, reason;
         said: PyValue = none(),
+        acknowledge_credential: PyValue = no(),
     }
 }
 

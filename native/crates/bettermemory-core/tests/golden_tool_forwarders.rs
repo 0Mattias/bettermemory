@@ -289,7 +289,7 @@ fn descriptions_and_defaults_as_served() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 66);
+    assert_eq!(checked, 67);
 }
 
 #[test]

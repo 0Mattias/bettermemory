@@ -127,7 +127,9 @@ const UPDATE_INPUT: &str = concat!(
 
 const REMOVE_INPUT: &str = concat!(
     r#"{"properties":{"id":{"type":"string"},"reason":{"type":"string"},"#,
-    r#""said":{"type":["string","null"]}},"required":["id","reason"],"type":"object"}"#
+    r#""said":{"type":["string","null"]},"#,
+    r#""acknowledge_credential":{"default":false,"type":"boolean"}},"#,
+    r#""required":["id","reason"],"type":"object"}"#
 );
 
 const VERIFY_INPUT: &str = concat!(
