@@ -205,6 +205,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_nullable`; the served surface (`builder::surface`): `INSTRUCTIONS`, the server name, the nine tools `_register_tools` registers with the schemas `_strip_schema_titles` leaves, the `initialize` result with mcp 2.3.0's `_negotiate_initialize`, the empty prompt and resource lists | `builder_schema.jsonl`, `mcp_surface_served.jsonl`, `tool_surface.json` |
 | `jiter` | pydantic-core 2.50.1's `from_json` with its defaults (jiter 0.16.0's `PythonParse`, `Parser`, `NumberAny`, `StringDecoder`, `LinePosition`), as the MCP SDK's streamable HTTP transport reads a request body: the same values (ints of any size, floats to the bit, `NaN` and the infinities, a repeated key in its first place with its last value), the same `ValueError` messages with their byte line and column, the 200 levels below the top value, the 4,300-byte integer part | `jiter.jsonl` |
 | `mcp_call` | the MCP request kernel for the handshake era (`runner.py` `_on_request`, `_on_notify`, `_serialize`, `_negotiate_initialize`; the dispatcher's error data) and the tool call (`_handle_call_tool`, `ToolManager.call_tool`, `Tool.run`, `convert_result`, `_convert_to_content` with pydantic-core's `to_json`, `_Served.call_tool`); the params models, the argument models, the middleware and the tools are arguments | `mcp_call.jsonl`, `mcp_call_platform.jsonl`, the `owner: mcp_call` rows of `mcp_surface_served.jsonl` |
+| `mcp_message` | how the SDK reads one incoming JSON-RPC message: `jsonrpc_message_adapter.validate_python(raw, by_name=False)` (`streamable_http._handle_post_request`) over the four envelope models of `mcp_types.jsonrpc` with pydantic-core 2.50.1's smart union (the most fields set, nested `ErrorData` counted, the first on a tie), `ErrorData.code`'s lax int (`str_as_int`, `clean_int_str`, jiter's `NumberInt`, `float_as_int`) and the `ValidationError` text (`safe_repr`, the 50-byte cut, the URL) | `mcp_message.jsonl` |
 | `claims`, `claim_drift` | units 1 to 3 of `claims.py`: `Claim.render`, `control_character`, `lone_surrogate`, `_IDENT_RE`, `claim_reason_is_indeterminate`, `path_key`, `_component_forms`, `spellings_capped`, `stored_spellings`, `claim_paths`, `_binding_token` (`_DEF_RE`, `_ASSIGN_RE`), `hunk_lines` (`_HUNK_RE`), `_MARK_HASH_RE`, `_header_path`, `_patch_header_path`; `parse_claim`, `parse_claims`, `load_claims`, `claim_is_addressable`, `governed_claim_paths`, `_rhs_repr`, `string_fragment`, `anchors_from_value` (`claims::literal`); `claim_drift`: `_Headers`, `build_binding_index`, `claim_level_drift`, the trait `LiteralLines` for the literal helpers | `claims.jsonl`, `claims_unicode.jsonl`, `claims_python.jsonl`, `claims_literal.jsonl`, `claim_drift.jsonl`, `claim_drift_unicode.jsonl`, `claim_drift_python.jsonl` |
 | `symbols` | unit symcheck of `symbols.py`: the bounds (`_MAX_*`, `_FILE_SUFFIXES`), `SymbolCitation`, `SymbolDriftReport` (`missing`, `__bool__`, `to_dict`), `check_symbol_citations` over citations already parsed, `_tier`, `_live_root`, `_resolve_module`, `_module_bindings`; `ast.parse` and the name walks are a trait (`ModuleNames`) | `symbols.jsonl`, `symbols_platform.jsonl` |
 | `pysyntax` | unit pylex: the eval-mode tokenizer `ast.literal_eval` meets (`lex::literal_tokens`, `lex::lex`): CPython 3.13.13's lines, names, numbers (with `int`'s 4,300-digit limit), string prefixes and escapes, brackets to 200; `\N{...}` and names past ASCII read since unit claims-6 (`verify_identifier` over the raw run, the parser's NFKC in `literal`). Unit pylit: `ast.literal_eval` over those tokens into a `Literal` and `claims._canonical_repr` (`literal::literal_eval`, `literal::canonical_repr`). Unit pymodlex: the module-mode tokenizer `ast.parse` meets (`module_lex::module_tokens`): logical lines, INDENT and DEDENT, the tab consistency check, the 100-level limit, NUL. Unit pyfstring (claims-5b, first part): its f-string modes (`fstring_lex`): FSTRING_START, FSTRING_MIDDLE and FSTRING_END, the tokens of each field, format specifications, nested f-strings to 149, the decode of literal parts. Unit pyexpr (claims-5b2): the expression grammar `ast.parse` reads over those tokens (`module_expr::parse_expression_module`, `Parser`): acceptance with the first pass's actions, the parser's stack limit and `ast2obj`'s depth, the node arena with the names `symbols._all_names` reads; statements declined. Unit pystmt (claims-5c1): the simple statements (`module_expr::parse_module`, `module_expr::stmt`): assignments, annotations and augmented assignments with their targets in Store context, `del` in Del, `return`, `raise`, `assert`, `yield`, `pass`, `break`, `continue`, `global`, `nonlocal`, `import` and `from` (`_PyPegen_checked_future_import`'s flag), each slot's stack offset, an annotated target read as `assignment`'s group commits, what the second pass reads past a refused target read for its ValueError, a `match` line's subject read first; compound statements and `type` declined. Unit pyblock (claims-5c2a): blocks and the compound statements (`module_expr::parse_module_blocks`, `module_expr::compound`): `if`, `elif`, `else`, `while`, `for`, `with`, `async for` and `async with`, INDENT and DEDENT to 99 levels with each level's and slot's stack offset, the IndentationError of a missing block, the forced `:` of `else`, the second pass counted from the deepest block, the parenthesised `with` tried first; `match` declined through `matching`. Unit claimsdefs (claims-5c2b): the definitions and `try` (`module_expr::definition`): `def` and `async def` with their parameters in `ast.arguments`' order, annotations, defaults and return annotation, `class` with its arguments read as a call's, decorators, and `try` with `except`, `except*`, `else` and `finally`, each slot's stack offset, the forced `:` of `try` and `finally`, each compound statement ending at its block's last token; type parameters declined. Unit pymatch (claims-5c2c): the `match` statement and its patterns (`module_expr::matching`): the subject and its walrus targets, the block of `case` heads, guards, every pattern form with the names it captures, the Attribute names of value, key and class patterns, each slot's stack offset, a pattern's span from the bracket before it. Unit pytypes (claims-5c2d): type parameter lists and the `type` statement (`module_expr::typeparams`): TypeVar, ParamSpec and TypeVarTuple with bounds and defaults after a definition's, a class's or an alias's name, the alias's name in Store context, the bound on `*Ts` or `**P` refused by the first pass, the second pass's reading of an alias's list as a subscript, each slot's stack offset | `pysyntax.jsonl`, `pysyntax_python.jsonl`, `pysyntax_literal.jsonl`, `pysyntax_literal_python.jsonl`, `pysyntax_module.jsonl`, `pysyntax_fstring.jsonl`, `pysyntax_expr.jsonl`, `pysyntax_expr_posix.jsonl`, `pysyntax_stmt.jsonl`, `pysyntax_stmt_posix.jsonl`, `pysyntax_compound.jsonl`, `pysyntax_compound_posix.jsonl`, `pysyntax_definition.jsonl`, `pysyntax_match.jsonl`, `pysyntax_typeparams.jsonl` |
@@ -21805,14 +21806,26 @@ What each part reproduces, and the decisions:
   `pyhttp::tests`).
 - Declined (`Error::NotPorted`): a host outside ASCII (`idna`), a URL
   starting `http` (the `Host` from `urlsplit`), a timeout of zero (a
-  non-blocking socket).
+  non-blocking socket), a header name whose `fullmatch` the engine ends
+  with an error (no answer, so neither legal nor illegal).
+- The request checks' error texts stop before the repr the reference
+  appends: ValueError `Invalid header name` and `Invalid header value`
+  (the reference adds `%r` of the name's or value's bytes), ValueError
+  `method can't contain control characters` and InvalidURL `URL can't
+  contain control characters` (the reference adds the method, URL or
+  host repr and the character found). This is a T3 text difference, not
+  a stated difference: `health` and `post` catch the class and never read
+  the text, so the rows pin the class alone (`gen_pyhttp._error`).
 - `StdSocket` refuses a port outside 0-65535 with `gaierror` before any
   connection, on every system (D3).
 
 **Regular expressions.** These are the standard library's, outside the
 inventory `gen_pyre_atom` scans of the reference, and named here for the
 engine's inventory: each is built by the engine from its own text and
-flags.
+flags. They are pinned through `pyhttp.jsonl` (the reply, `kn` and
+request rows) and are not in the pyre inventory, which
+`gen_pyre_inventory` takes from a scan of `src/bettermemory`'s own calls
+of `re`: `http.client` and `email.feedparser` are not under that tree.
 
 - `feedparser.headerRE`, `^(From |[\041-\071\073-\176]*:|[\t ])`,
   `match`: engine.
@@ -21825,13 +21838,13 @@ flags.
   and `_contains_disallowed_method_pchar_re`, `[\x00-\x1f]`, `search`:
   engine.
 - `client._is_legal_header_name`, `[^:\s][^:\r\n]*` (bytes),
-  `fullmatch`: engine (its bytes classes came with h11head). Where the
-  engine could not build it, `putheader` would answer only for
-  `KNOWN_NAMES` (`Host`, `Accept-Encoding`, `Content-Length`,
-  `Transfer-Encoding`, `Accept`, `Content-Type`, `Authorization`:
-  `http.client`'s own and the daemon client's, which `pyhttp.jsonl` pins
-  legal by `re`) and decline any other name; with the engine it checks
-  every name.
+  `fullmatch`: engine (its bytes classes came with h11head), built with
+  the other checks, so `putheader` checks every name; the list of names
+  it once knew the answer for and its decline are gone. The `kn` row
+  (`http.client`'s own names and the daemon client's) and the request
+  rows of `gen_pyhttp.HEADER_NAMES` (names legal and not: a colon
+  anywhere, each of the six ASCII whitespace bytes first, a CR or LF
+  later, the empty name, a lower-case `host`) pin its answers.
 
 ### Stated differences
 
@@ -21891,17 +21904,18 @@ asking the reference, whose answer follows the system). Tests:
 `pc` row serves its bytes from a scripted socket whose `recv_into` ends
 at each multiple of `pc` bytes, read through the release's own
 `socket.makefile("rb")`. The request rows run `request` over a socket
-that records what is sent. `pyhttp.jsonl` (not gated, 258 rows, about 51
+that records what is sent. `pyhttp.jsonl` (not gated, 244 rows, about 43
 KB: the generator's rows are byte-identical under 3.11.15, 3.12.13,
 3.13.13 and 3.14.10) holds the reply rows on which every release agrees
 (each branch of the status line, the 100 skip, framing, chunk sizes,
 `will_close`, the line and header caps, the block's end, continuations
 and unix-from lines, a keep-alive connection's states), the D1, D2 and
-D3 rows, `_get_hostport`, the `KNOWN_NAMES` row and the request bytes
+D3 rows, `_get_hostport`, the `kn` row and the request bytes
 (Host with a port, brackets and no zone, `Content-Length` for PATCH,
 POST and PUT and a lower-case method, the caller's fields, the
-refusals). `pyhttp_python.jsonl` (gated on the Python release, 3.13.13's
-alone, a declined header elsewhere) holds 100 and more interim replies,
+refusals, the header names of `HEADER_NAMES`). `pyhttp_python.jsonl`
+(gated on the Python release, 3.13.13's alone, a declined header
+elsewhere) holds 100 and more interim replies,
 101 to 1,000 trailer lines, a continuation after an empty first value
 (3.11 keeps its line end) and the `pc` rows: a sized reply, bytes past
 it, then a 204 on the same connection, read where the buffer held
@@ -21923,8 +21937,8 @@ holds the ports outside 0-65535 as 3.13.13 over this system's
   HTTP/1.1 and 1.0, IncompleteRead's counts (past `u64` too), `int(...,
   16)` of a chunk size, `int()` of a `Content-Length`, a reply left
   unread, the D1 and D2 bounds, D3 against a listener on the port modulo
-  65,536, a timed-out reader, the request bytes and the name decline, the
-  unix-from line.
+  65,536, a timed-out reader, the request bytes and an illegal name
+  refused, the unix-from line.
 - `pyhttp_robustness` (8): a 64 MB body and its growth, a length no
   stream reaches, a million one-byte chunks and their growth, header
   blocks of 65,535-byte lines and their growth, endless interim replies
@@ -40985,6 +40999,117 @@ commit's second params check skipped, the lone-surrogate negotiation), `mcp_call
 nested 100,000 deep, a tuple key nested 1,000,000 deep, a 10 MB text, a dict of 100,000 keys folding to
 50,000, 100,000 requests on one connection, each in linear time).
 
+## How an incoming JSON-RPC message is read (`mcp_message`)
+
+Read at e7be7230 against mcp and mcp_types 2.3.0, pydantic 2.14.1 and
+pydantic-core 2.50.1 (its source, and jiter 0.16.0's, read for the
+rules below). `streamable_http._handle_post_request` reads a POST body
+with `pydantic_core.from_json` and then
+`jsonrpc_message_adapter.validate_python(raw, by_name=False)`; a
+`ValidationError` is answered 400 with `Validation error: <str(e)>` and
+`INVALID_PARAMS`. `stdio`, `sse` and the clients call `validate_json`
+instead, which this unit does not build. The module answers the
+message (`Message`: the member, its fields, which optional fields were
+set) or the error's text. It reads nothing from the machine.
+
+| function | where | status |
+| --- | --- | --- |
+| `JSONRPCRequest`, `JSONRPCNotification`, `JSONRPCResponse`, `JSONRPCError`, `ErrorData`, `RequestId`, `jsonrpc_message_adapter` | mcp_types/jsonrpc.py | built (`Message`, `ErrorData`, `RequestId`, `validate`) |
+| smart union | union.rs `validate_smart` | built (`line_errors`) |
+| model fields, the fields-set count | model.rs, model_fields.rs | built (`Model`) |
+| lax `int` from Python | input_python.rs `validate_int`, shared.rs `str_as_int`, `clean_int_str`, `strip_leading_zeros`, `float_as_int` | built |
+| `NumberInt::from_bytes` | jiter number_decoder.rs | built (`number_int`) |
+| `ValidationError.__str__` | validation_exception.rs `display`, `pretty`; tools.rs `safe_repr`, `write_truncated_to_limited_bytes`; location.rs | built (`render`, `safe_repr`, `truncated`) |
+
+### Outputs and their tiers
+
+T2: the member chosen and its values (what the transport routes on), and
+the error text, which goes on the wire. The fields-set flags are T3.
+
+### What it reproduces
+
+- The choice. Every member is tried in order. Among the valid ones the
+  one with the most fields set wins, a nested model's fields added to its
+  parent's (so a valid `error` object, two or three fields, outranks any
+  request), and on a tie the first. pydantic-core breaks a tie on
+  exactness; here no tie it could break arises: only a request without
+  `params` and a response tie (three each), and both are strict (a model
+  built from a dict, `Any` values) with the same `jsonrpc` and `id`. With
+  no member valid, every member's errors in member order, each model's in
+  field order.
+- The fields. `jsonrpc` is `Literal["2.0"]` (`literal_error`); `id` is
+  a strict int (a bool or a float is refused: `id.int`, `id.str`) or a
+  str, nullable only in `JSONRPCError`; `params` (nullable) and `result`
+  are dicts (`dict_type`); `error` is a model (`model_type` naming
+  `ErrorData`); `message` a str; `data` anything. Extra keys are ignored.
+  An optional field given `null` is set, one left out is not:
+  `Message::dump` is `model_dump(exclude_unset=True)`.
+- `ErrorData.code`, a lax int: an int; a bool as 0 or 1; a float that is
+  finite (`finite_number`), whole (`int_from_float`) and strictly
+  between -2**63 and 2**63 (else `int_parsing_size`, which is a float's
+  answer too); a str read by jiter as a JSON integer and nothing after
+  it, where a digit run ending past 4,300 bytes (the sign counted) is
+  `int_parsing_size` whatever follows, else cleaned by `clean_int_str`
+  (Rust's Unicode `trim`, one `+`, the sign aside, leading zeros and
+  underscores within them, a `.0…` tail, underscores between digits;
+  nothing changed is a refusal) and read again, any refusal then
+  `int_parsing`. So `" 12 "`, `"1_000"`, `"1.00"`, `"+5"` and `"0-1"`
+  (-1) read, and `"1."`, `"0x10"`, `"1e3"`, `"1__0"` do not. The value is
+  kept as decimal text of any size; `rpc_error` gives the kernel's
+  `RpcError` where it fits an `i64`.
+- The text: `<n> validation error(s) for union[JSONRPCRequest,
+  JSONRPCNotification,JSONRPCResponse,JSONRPCError]`, then per error its
+  location joined by dots, the message, `[type=…, input_value=…,
+  input_type=…]` and the pydantic 2.14 URL. The input is `repr` (a str by
+  `repr_str`, any other value by `py_str_limited`, with `str`'s digit
+  limit and the recursion limit), or `<unprintable T object>` where that
+  raises, cut past 50 UTF-8 bytes to the first 25 and the last 24 around
+  `...`, each cut moved to a character's edge. The repr is Python's, not
+  pydantic-core's: `repr` of a str escapes each character
+  `str.isprintable` refuses, which reads the interpreter's Unicode tables
+  (14.0 under 3.11, 15.0 under 3.12, 15.1 under 3.13, 16.0 under 3.14),
+  and `repr_str` follows 3.13's. So a character assigned in 15.0, 15.1 or
+  16.0 is printed or escaped by the release; the fixture's inputs hold
+  none (`gen_mcp_message.STABLE_NON_ASCII`).
+- Declined (`Refused::NotPorted`): a value `from_json` never gives (a
+  tuple, a datetime or a path, a key that is not a str, a key given twice
+  in one dict, a lone surrogate anywhere, a code point past U+10FFFF,
+  which no Python str holds, an int whose text passes 4,300 characters). Nesting deeper than `from_json` reads (201 levels of lists,
+  200 of objects) is not declined. Its repr is CPython 3.13's: printed in
+  full to 9,996 levels under a key (9,997 at the top), past that
+  `<unprintable … object>`. Where `repr` gives up follows the release
+  (3.11 counts it against the 1,000-frame recursion limit, 3.12 has its
+  own C limit, 3.14 checks the stack), so this holds for 3.13 only, and
+  no fixture row pins it.
+
+No regular expression is used.
+
+### Fixtures and tests
+
+`tests/contract/gen_mcp_message.py` writes `mcp_message.jsonl`, gated on
+pydantic-core (`PYDANTIC_GATED`, `Gate::Pydantic`): the texts are its,
+and the URL names pydantic's release. The input reprs inside them follow
+the Python release only through a character's printability, and the
+generator refuses any input character past ASCII outside a set whose
+printability is the same from Unicode 14.0 to 16.0, so the file is not
+Python-gated. 181 named rows (each value that is
+not an object, the objects every member refuses, each member valid, the
+ties, 82 spellings of `code` with the 4,300-digit edges, reprs cut on
+two- and four-byte characters) each pinned as the member and the dump or
+the error text (by length and SHA-256 past 2,000 characters), and a
+matrix of 4,320 messages (six keys, four to six values each) pinned by
+count, digest and the member of each. A value, dump or error is a
+string or pieces (`[unit, count]` for a run of 16 or more of one
+character), and an error leaves out each URL line, which a reader puts
+back after the line naming its type from the header's `url`: the file
+is about 115 KB. Tests: `golden_mcp_message.rs`,
+`mcp_message_kills.rs` (the tie and the nested count, the strict id,
+every edge of the lax int, the text's pieces and the cut, `safe_repr`'s
+fallback, the declines, a key given twice among them; fourteen hand mutants of the module, each killed
+by this file alone), `mcp_message_robustness.rs` (params nested 100,000
+deep, a 10 MB text, 100,000 keys, a list of 1,000,000 items, a code of
+1,000,000 characters, each in linear time).
+
 ## What a memory claims (`claims.py`)
 
 Read at 465bc600 (`claims.py`, 1,159 lines). The module holds the claim
@@ -46555,7 +46680,8 @@ What the reference has and this build does not, by area:
   refusal classes, the bundle, the nine forwarders and the `DESC_*` texts
   are built, `tool_handlers`; binding the nine bodies is handlers-2c's;
   the MCP request kernel and `tools/call` are built in `mcp_call`, unit
-  mcpcall; the params, arguments, the other methods, the modern
+  mcpcall, and the incoming message's envelope in `mcp_message`, unit
+  mcpmessage; the params, arguments, the other methods, the modern
   revision and the transports are left), the hooks past the pure leaves of `hook.py`
   (hook-1a, in `hook.rs`) and the Stop audit's front half (hook-2a, a
   sequence over `StopSide` in `hook_stop.rs`) and its settlement half

@@ -73,6 +73,7 @@ from . import (
     gen_builder_schema,
     gen_jiter,
     gen_mcp_call,
+    gen_mcp_message,
     gen_mcp_surface,
     gen_identity_caller,
     gen_identity_roots,
@@ -657,6 +658,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "jiter": gen_jiter.generate,
     "mcp_call": gen_mcp_call.generate,
     "mcp_call_platform": gen_mcp_call.generate_platform,
+    "mcp_message": gen_mcp_message.generate,
     # Writes mcp_surface_served.jsonl; the key "mcp_surface" is taken above.
     "mcp_surface_served": gen_mcp_surface.generate,
     "state_files": gen_state.generate,
@@ -1614,6 +1616,9 @@ PYDANTIC_GATED = frozenset(
         "store_bulk_prune",
         # `from_json` as the MCP SDK reads a body with it (`gen_jiter`).
         "jiter",
+        # The SDK's JSON-RPC envelope union and its error text
+        # (`gen_mcp_message`).
+        "mcp_message",
     }
 )
 
