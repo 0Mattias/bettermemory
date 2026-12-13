@@ -6,7 +6,8 @@
 //! `_DEADLINE`) and the published caller (`identity._CURRENT`) ambiently;
 //! here both are arguments of each call ([`HookScope`], [`Published`]).
 //! The workspace declaration, `_handlers.capture_origin().worktree_root`
-//! and `credentials.secret_spans` are closures the recorder holds.
+//! (given the request's published caller) and `credentials.secret_spans`
+//! are closures the recorder holds.
 //! [`Recorder::warn`] emits each warning when the store call fails.
 
 use crate::event_hook::HookScope;
@@ -160,11 +161,17 @@ impl RecorderWarning<'_> {
 pub type SecretSpans = Box<dyn FnMut(&[u32]) -> Vec<(usize, usize, PyStr)>>;
 /// `identity.workspace_declaration()` over the published caller.
 pub type Declaration = Box<dyn FnMut(&Published) -> Result<Option<(PyStr, PyStr)>, PyException>>;
-/// `_handlers.capture_origin().worktree_root`.
-pub type CaptureWorktree = Box<dyn FnMut() -> Result<Option<PyStr>, PyException>>;
+/// `_handlers.capture_origin().worktree_root` for the request's
+/// published caller (`handler_host::capture_worktree` over the host).
+pub type CaptureWorktree = Box<dyn FnMut(&Published) -> Result<Option<PyStr>, PyException>>;
 
-/// `events.Recorder`.
-pub struct Recorder<S: EventSink> {
+/// `events.Recorder`. `C` is the capture closure: a boxed one by
+/// default; `handler_host::capture_worktree` borrows the host's reads, so
+/// its closure lives no longer than they do and is held unboxed.
+pub struct Recorder<
+    S: EventSink,
+    C: FnMut(&Published) -> Result<Option<PyStr>, PyException> = CaptureWorktree,
+> {
     pub store: S,
     pub session_id: PyStr,
     pub enabled: bool,
@@ -173,7 +180,7 @@ pub struct Recorder<S: EventSink> {
     pub triggered_from: PyStr,
     pub secret_spans: SecretSpans,
     pub declaration: Declaration,
-    pub capture_worktree: CaptureWorktree,
+    pub capture_worktree: C,
     /// The event logger's warning handler.
     pub warn: Box<dyn FnMut(PyStr) -> Result<(), PyException>>,
 }
@@ -200,7 +207,7 @@ fn joined(parts: &[&[u32]]) -> PyStr {
     parts.concat()
 }
 
-impl<S: EventSink> Recorder<S> {
+impl<S: EventSink, C: FnMut(&Published) -> Result<Option<PyStr>, PyException>> Recorder<S, C> {
     /// `session_for_request()`: the published actor's session when its
     /// source is the transport or the header, else this process's.
     pub fn session_for_request(&self, published: &Published) -> PyStr {
@@ -225,7 +232,7 @@ impl<S: EventSink> Recorder<S> {
         if (self.declaration)(published)?.is_none() {
             return Ok(self.worktree_root.clone());
         }
-        (self.capture_worktree)()
+        (self.capture_worktree)(published)
     }
 
     /// `records(kind)`.

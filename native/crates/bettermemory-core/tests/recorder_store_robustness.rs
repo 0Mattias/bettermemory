@@ -28,7 +28,7 @@ fn large_non_scalar_inputs_never_trigger_work_on_a_keyless_connection() {
         triggered_from: vec![],
         secret_spans: Box::new(|_| panic!("unexpected state redaction")),
         declaration: Box::new(|_| Ok(None)),
-        capture_worktree: Box::new(|| unreachable!()),
+        capture_worktree: Box::new(|_: &Published| unreachable!()),
         warn: Box::new(|_| unreachable!()),
     };
     let mut nested = PyValue::int(2);

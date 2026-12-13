@@ -250,6 +250,11 @@
 //!   pair's member summaries and the hint, the scan, and the contradiction
 //!   and compatible verdicts with their link writes inside the queue's
 //!   batch and their `conflict_verdict` rows;
+//! - [`handler_host`]: the capture half of the handlers' host binding:
+//!   `_handlers.capture_origin()` and `origin.capture_caller(cwd)` over
+//!   `origin_capture::Live` and the process's origin cache, the class and
+//!   text of what a capture raises, and the recorder's declaration and
+//!   capture closures for the request's published caller;
 //! - [`records`]: the reference's record models (memory, tombstone,
 //!   episode, origin, actor, link) validated from a payload or a row and
 //!   written back, with pydantic's errors, and the result models
@@ -860,6 +865,7 @@ pub mod gitobjects;
 pub mod gitsystem;
 pub mod handler_checks;
 pub mod handler_conflicts;
+pub mod handler_host;
 pub mod handler_update;
 pub mod handler_write;
 pub mod handler_write_review;

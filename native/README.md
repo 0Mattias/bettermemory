@@ -154,6 +154,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `origin_gitfiles` | units 1 to 3 of `origin_gitfiles.py`: the pure decoders (`_unquote_c_path`, `_quoted_header_path`, `_dequote_named_header`, `_dequote_patch_headers` with `claims.hunk_lines`, `_decode_varint`, `_gitmodules_entries`, `_shortening_refs`), the leaves that read the machine (`machine`: `_read_prefix`, `relative_to_root`, `_spelled_as_git`) and the config facts (`facts`: `_facts_of`, `_rev_parse_dies` and its tables, `_merge_word_dies`, `_git_is_at_least`, `_machine_config_dies`, `_machine_value_dies`, `_config_entries`, `_config_variable_names`, `_hold_directory`, `directories_held`, `_global_attributes_path`) and unit 4 (`root`: `_CONFIG_LIMIT`, `_config_facts` and its memo, `_worktree_config_facts`, `_config_moves_worktree`, `refused_worktree_root`, `first_not_a_directory`) and unit 6 (`attrs`: `attribute_files_signature`, `gitattributes_signature`, `_index_gitmodules` and its memo, `_gitdir_at_root`) and unit 7 (`walk`: `capture_files`, `walk_files_signature`, `located_head`, `files_held`), so the whole module | `origin_gitfiles_leaves.jsonl`, `origin_gitfiles_leaves_python.jsonl`, `origin_gitfiles_machine.jsonl`, `origin_gitfiles_machine_python.jsonl`, `origin_gitfiles_darwin.jsonl`, `origin_gitfiles_facts.jsonl`, `origin_gitfiles_facts_posix.jsonl`, `origin_gitfiles_root_posix.jsonl`, `origin_gitfiles_attrs_posix.jsonl`, `origin_gitfiles_walk_posix.jsonl` |
 | `origin_cache` | the directory signature and bounded capture cache from `origin.py`, with the two clock readings and filesystem inputs supplied by the caller | `origin_cache.jsonl`, `origin_cache_posix.jsonl` |
 | `origin_capture` | unit origin-1 of `origin.py`: `capture`, `_resolved` and `capture_caller` over the reads as a trait (`CaptureReads`, the production binding `Live`), the alternates' registry as a trait (`Registry`), and the process's origin cache (`process_origin_cache`, `clear_origin_cache`) | `origin_capture_posix.jsonl` |
+| `handler_host` | the capture half of the handlers' host binding: `_handlers.capture_origin()` and `origin.capture_caller(cwd)` over `origin_capture::Live` with the process's cache and registry (`capture_origin`, `capture_caller`, `CaptureParts`, and over any reads `capture_origin_over`, `capture_caller_over`), the class and text of a capture's raise (`raised`), and the recorder's closures for the request's published caller (`capture_worktree`, `worktree_of`, `declaration`) | `handler_host.jsonl`, `handler_host_python.jsonl` |
 | `githead` | HEAD and the refs its chain names, from a git directory's files, as `githead.py`'s resolution half reads them: `head_bytes`, `_parse`, `_lookup`, `_packed`, `_resolve`, `head_sha`, `head_ref`, `head_unborn`, `packed_names`, `head_commit` up to the object read; the file system is a trait (`RefFs`: `read`, `lstat_is_dir`) with `StdFs` and `MemFs`; unit githead-1, `githead::discovery`: `stamp`, `find_gitdir`, `gitdir_at`, `locate`, `probed`, `across_filesystems`, `discovery_moved`, `_entry_above`, `_located` and their helpers over `fsdata::Fs`, membership's `Rule`, an `Env` and the owners (`Owners`); unit githead-2, `githead::signature`: `entry_above`, `_stops_at`, `_would_be_git_directory`, `_Undetermined`, `_ref_stamps`, `signature`, and `CtxRefs`, a `RefFs` over a `gitdir::Ctx` | `githead.jsonl`, `githead_posix.jsonl`, `githead_discovery.jsonl`, `githead_signature.jsonl` |
 | `location_probe` | the hook client's namespace probe (`_location_probe.py` 109-187): `_path_state`, `view_path`, `_hostname`, `probe`; unit ntreal, the Windows flavour (`view_path_windows`, `view_path_text`, `probe_windows`) over `fsdata::realpath`'s `FinalPath`, `nt_realpath` and `nt_abspath` (`ntpath.realpath` non-strict with `_readlink_deep` and `_getfinalpathname_nonstrict`, `ntpath.abspath`); the file system is `fsdata`'s `Fs`, the working directory an argument, the host a trait (`Host`: `gethostname`, `strerror` by an errno's name or number) with `StdHost`; `path_gone` and `path_missing` are `gitfile_rule::probe` | `location_probe.jsonl`, `location_probe_python.jsonl`, `location_probe_errno.jsonl`, `ntrealpath_python.jsonl` |
 | `location_caller` | a caller's resolution (`location.py` 1420-1997), unit locstate: the per-process state around a resolution: `process_machine`, `_recorded`, `_clear_machine` (`ProcessMachine`), `_Held`, `_LOCKS`, `_location_lock` (`Locks`, `lock_name`), `_cwd_of`, `_Stand`, `_STANDS`, `_keep_stand`, `_stand_of`, `forget_session`, `_clear_stands` (`Stands`), `_with_file_errors`, `_same_namespace`; every read of the machine a closure | `location_caller_state.jsonl` |
@@ -22415,6 +22416,8 @@ that Unicode too.
 | `origin_cache_kills`, `origin_cache_robustness` | none | i |
 | `golden_origin_capture_posix`: `origin_capture_every_row` (POSIX only; `origin_capture_not_posix` records the gap as os) | `origin_capture_posix.jsonl` | i |
 | `origin_capture_kills` (29), `origin_capture_robustness` (10) | none | i |
+| `golden_handler_host`: `handler_host_every_case`; `handler_host_kills` (8), `handler_host_robustness` (7, five of them unix only) | `handler_host.jsonl` (the last two none) | i |
+| `golden_handler_host`: `handler_host_every_case` | `handler_host_python.jsonl` | ii (Python) |
 | `golden_capture_vocabulary`: `capture_vocabulary_every_case` | `capture_vocabulary.jsonl` | i |
 | `golden_capture_vocabulary`: `capture_vocabulary_python_every_case` | `capture_vocabulary_python.jsonl` | ii (Python) |
 | `capture_vocabulary_robustness` (5) | none | i |
@@ -29106,6 +29109,214 @@ Test: `origin_capture_robustness::live::a_declared_workspace_holding_a_lone_surr
 the hooks' `capture_caller` calls bind `Live` to the request's
 published caller and the process's runner; `resolve_repo_pathspecs` and
 `commit_patch_stream` are lane originspecs'.
+
+## The handlers' capture over the host (`_handlers.py`, `origin.py`, `events.py`)
+
+`handler_host` is the capture half of `host_capture_log`: the origin
+every handler captures for its request, bound to the host. The log half
+(the use-token log and its error channel) is another unit's.
+
+| function | reference lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `_handlers.capture_origin` (`origin.capture`, called with no arguments) | `_handlers.py` 50; `origin.py` 120-268 | what `origin_capture::Live` reads, the request's published caller, the process's origin cache and registry | built: `handler_host::capture_origin`, `capture_origin_over` |
+| `origin.capture_caller` | `origin.py` 292-304 | the same | built: `handler_host::capture_caller`, `capture_caller_over` |
+| the class and text of what a capture raises | `origin.py` 120-304 and the reads under it | none | built: `handler_host::raised` |
+| `Recorder.worktree_for_request`'s capture and declaration | `events.py` 860-868 | the same as `capture_origin` | built: `handler_host::capture_worktree`, `worktree_of`, `declaration`; `event_recorder::Recorder` takes the published caller to its capture closure |
+
+### The handlers' capture (`handler_host`)
+
+**Outputs and their tiers.**
+
+- T1: the five stored fields of the origin `capture_origin` and
+  `capture_caller` answer (`origin_json` of every write, the Stop audit's
+  rows), reproduced by `origin_capture`; and the `worktree_root` the
+  recorder stamps on a row from the same capture (the signed row, through
+  `event_recorder`).
+- T2: the same origin as `memory_show` and `memory_write` render it; the
+  class of what a capture raises, which reaches a tool as
+  `tool_handlers::Failure::Other(class)`, and the text of a ValueError
+  among them, which `refusals_as_tool_errors` turns into a refusal's text.
+- T3: none of its own.
+
+**What each function reproduces.**
+
+- `capture_origin_over(reads)` is `origin_capture::capture(None, None,
+  reads, process_origin_cache(), process_matcher())`: no cwd and no
+  source, so the declaration is read first and names the directory and
+  the source, else the process directory labelled `process-cwd`.
+  `capture_caller_over(cwd, reads)` is `origin_capture::capture_caller`
+  over the same cache and registry. `capture_origin(published, parts)`
+  and `capture_caller(cwd, published, parts)` run them over
+  `origin_capture::Live` for the request's published caller.
+- `CaptureParts` holds what `Live` borrows but the published caller (the
+  environment, `config::Fs`, `getcwd`, the two clocks, the gitfile
+  `Rule`, `Host`, `HeadEnv`, `StampedReads`, `Inputs`, darwin), a reader
+  of the budget `Scope`, the runner's parts (`origin_git::RunnerParts`,
+  which `drift_host` re-exports; the process a `&mut dyn GitProcess`) and
+  `emit`, the host's `bettermemory.origin` and `bettermemory.git`
+  loggers. Each capture reads the scope current when it runs, as the
+  reference's `run_git` reads the `git_read_budget` context variables,
+  so a capture closure kept across requests runs each capture under the
+  budget of the request it serves. Each capture builds its
+  `OriginRunner` from the parts as `drift_host::HostWalk` builds a
+  walk's, so the thread's counts and the first-not-a-directory memo carry
+  from one capture to the next; the lines its runner logged go to `emit`
+  in order as the capture returns, and none is kept.
+- `raised(error)` is the class table: the reference's class for each
+  error a capture lets out, and its text where the error settles it.
+  - `Declaration`: the class and text `identity::workspace_declaration`
+    raised (`RuntimeError`, `Could not determine home directory.`, where
+    `expanduser` finds no home), or its `NotPorted` decline.
+  - A probe's `Run`: `repository_history_readers::run_raised` under this
+    host's spawn: `ReadDeadline` and `AssertionError` with no text, and
+    the spawn's ValueError of a NUL in an argument (`embedded null byte`
+    on POSIX, `embedded null character` on Windows).
+  - `Files`: `_Unsettled` with no text; an OSError by its class (the text
+    is the C library's `strerror` and the path, which the error does not
+    carry); a ValueError with `os.lstat`'s text, `lstat: embedded null
+    character in path` (`realpath`'s strict walk and the head's `lstat`
+    are where discovery meets a NUL); another class by name (a pin
+    record's RecursionError). `gitfile_rule::gitdir::Failure::Value` does
+    not carry which call raised it, and `open`'s ValueError (`embedded
+    null byte`) and `os.stat`'s (`stat: embedded null character in
+    path`) are worded otherwise: a NUL that reached one of those calls
+    under a capture would be given `os.lstat`'s text. No such capture is
+    known: a `.git` file whose `gitdir:` names a path holding a NUL
+    raises nothing in the reference's capture, its target's `os.stat`
+    catching the ValueError first. Carrying the call in `Failure::Value`
+    is a change to `gitfile_rule` and its readers, left to that
+    module.
+  - `RefusedRoot(Value)` and `Resolve(Raised(Value))`: `Path.resolve()`
+    of a root holding a NUL, `os.lstat`'s ValueError and text.
+    `Resolve(Raised(class))` of another class is that class (the probe
+    catches every OSError, so none reaches here).
+  - `Decode` and `UnicodeEncode`: the class (`UnicodeDecodeError`,
+    `ValueError`, `UnicodeEncodeError`) with no text.
+  - `Signature(Discovery(class))`: that class with no text.
+  - Every read this build does not have (`Files(NotPorted)`,
+    `RefusedRoot(NotPorted)`, `Resolve(NotPorted)`, the signature's
+    configuration and file system declines, `Error::NotPorted`): class
+    `NotPorted` and what it is.
+- `worktree_of(capture)` turns a capture into the recorder's closure: the
+  origin's `worktree_root`, a raise as `raised` names it.
+  `capture_worktree(parts)` is `worktree_of` over `capture_origin` and the
+  parts it owns, given the published caller the recorder holds.
+  `declaration(environ, getcwd, fs, flavour)` is the recorder's
+  declaration closure over `identity::workspace_declaration`, a raise as
+  `raised` names it.
+
+**Decisions.**
+
+- `event_recorder::CaptureWorktree` takes `&Published`, and
+  `Recorder::worktree_for_request` passes the published caller it is
+  given: the reference's `_handlers.capture_origin()` reads the request's
+  published caller (`identity._CURRENT`), which the closure had no way to
+  see. `Recorder` gains a second type parameter for the capture closure,
+  `C: FnMut(&Published) -> Result<Option<PyStr>, PyException>`, whose
+  default is the boxed `CaptureWorktree`: `Live`'s parts are borrowed
+  (`Rule`, `Host`, `Inputs` and the runner's process have no owned form),
+  so the host's closure cannot be a `'static` box, and every existing
+  spelling `Recorder<S>` keeps its meaning. A struct literal whose type is
+  not named elsewhere infers `C` from its closure, so the recorder test
+  helper that returns `Recorder<FakeSink>` names its type. `Declaration`
+  stays a `'static` box: it is a pure function of the published caller.
+- The texts an error does not carry are left empty, not guessed. An
+  OSError's and a RecursionError's reach a tool only by class. The
+  UnicodeDecodeError and UnicodeEncodeError of a probe cannot arise
+  through a capture on this build: on POSIX git's output is decoded with
+  surrogateescape, which always encodes again, and under the Windows
+  flavour `host_realpath` declines before any probe runs. A
+  ValueError's text otherwise is the reference's.
+- No regular expression: the unit matches no pattern.
+
+**Windows.** `handler_host` builds on every system: the runner's parts
+are `origin_git::RunnerParts`, not `drift_host`'s, which is built on
+unix alone. The capture declines under the Windows flavour as
+`origin_capture` does (`host_realpath` answers `NotPorted`, Linear
+ENG-124); `raised` names it `NotPorted`. The spawn's ValueError text
+follows the host (`run_raised` with `SPAWN`), and
+`handler_host_kills::every_entry_of_the_class_table` asserts the text of
+each system.
+
+**Fixtures.** `gen_handler_host.generate` writes `handler_host.jsonl`
+(not gated; 25 rows, 8 KB) and `generate_python` writes
+`handler_host_python.jsonl` (Python-gated; 4 rows, 1.5 KB): the rows
+whose raise is `os.lstat`'s ValueError for a NUL, which 3.13 and 3.14
+word `lstat: embedded null character in path` and 3.11 `embedded null
+byte`; the native build answers as 3.13.13. The reads under `origin.capture` are
+scripted as `gen_origin_capture` scripts them, but `_resolved` answers a
+`PurePosixPath` of its directory, so every path is spelled alike on every
+host; the cache is the real `_ORIGIN_CACHE`, cleared before each row, and
+`origin.capture` is wrapped on `origin` and on `_handlers` to log its
+arguments. The rows: `_handlers.capture_origin()` with no declaration,
+a declaration by environment and by header, a declared path past the
+basic plane with a branch and a remote past ASCII, a miss kept then a hit that
+runs no probe, the cache keyed by directory, an indeterminate root never
+kept; `capture_caller` of no cwd with and without a declaration, and of a
+cwd beside a declaration; `Recorder.worktree_for_request` over the real
+`Recorder` with no declaration (its own root, with and without one, no
+capture), a declaration (the captured root, one past the basic plane, None
+outside a repository),
+a measurement row stamped with the captured root and with its own, the
+capture raising during a measurement row's record, and the declaration
+raising; and each variant of the class table the reference can raise,
+from the read that raises it (the declaration's RuntimeError, the root
+probe's `ReadDeadline`, `AssertionError`, ValueErrors and
+PermissionError, the remote's and the branch's `ReadDeadline`, and
+`capture_caller` of a cwd whose root raises). A raise is `[class,
+text]`, the text null for an OSError subclass, whose text follows the
+host and which reaches a tool by class alone (an outcome row; the
+header's `host_text`). The classes passed through by name (a pin
+record's RecursionError out of discovery or the signature) are pinned by
+`handler_host_kills` alone: the golden guard refuses a RecursionError
+row in an ungated file, whatever raised it.
+
+**Tests.** `golden_handler_host` runs every row of both files through scripted reads
+that log as the generator's do, the recorder rows through a real
+`Recorder` whose declaration and capture closure (`worktree_of` over
+`capture_origin_over`) read the one script, and checks the arguments,
+the reads in order, the origin or the raise through `raised`. The
+arguments are read from each capture's reads: no cwd where it read the
+declaration first, else the directory it resolved first, and the source
+of a capture given a cwd from the origin it answered (a source that
+reaches no output, where the capture raised or was given no cwd, is the
+fixture's). Texts are compared code point for code point, astral ones
+whole.
+`handler_host_kills` (8): the published caller not passed to the capture
+closure, the declaration not consulted first, `worktree_of`'s answer and
+raise, `capture_origin` with a cwd or a source, `capture_caller` of a cwd
+reading a declaration, captures that do not share the process's cache,
+every entry of the class table (each class and text, every decline
+`NotPorted`), and the declaration builder (none, the published caller's
+header declaration, the environment's, the RuntimeError of no home).
+`handler_host_robustness` (7): a thousand and
+ten thousand captures through the process cache grow within `TENFOLD`; a
+declared path of 100,000 code points with lone surrogates and a raise of
+a million characters; on unix `capture_origin` and `capture_caller` over
+`Live` in a scratch folder, git's discovery bounded by
+`GIT_CEILING_DIRECTORIES` at the folder's parent and git scripted (the
+published caller's declared folder, a hit that runs no git, the process
+directory, a posted cwd, and the line each run of git logged, in order),
+the recorder's `capture_worktree` over the same parts for a declaring
+and a silent published caller, the warning and then the debug line of a
+declared folder that is not there reaching `emit`, and one capture
+closure kept across a change of scope: git runs under no budget, and a
+spent budget raises `ReadDeadline` with no text; and a capture in a
+folder holding a `.git` directory whose probes after the root each fail,
+its three lines emitted in the order the probes ran.
+
+### Stated differences
+
+None: the unit answers as the reference.
+
+**Left for later units.** `ShowCaller::capture_origin` (`show.rs`,
+`Option<Origin>`), `handler_write`'s `capture_origin`
+(`Option<CapturedOrigin>`) and `request_caller`'s `FnOnce() ->
+CapturedOrigin` have no error channel for what a capture raises: their
+binders (bind_show, bind_search, handlers-2c) widen them to take
+`capture_origin`'s `Result` and map the error with `raised`. Recall's
+and the hooks' `capture_caller` calls, `StopSide`'s recorder, the
+per-tool bindings, and the use-token log are left.
 
 ## The repository files origin reads in-process (`origin_gitfiles.py`)
 
@@ -46519,10 +46730,10 @@ What the reference has and this build does not, by area:
   Git probes, `origin_cache`'s signature and cache, `origin_reach`'s root,
   head and reachable-walk reads (origin-3a), `origin_reach::walk`'s walk
   since an anchor with its memo (origin-3b) and `origin_pathspecs`' claim
-  pathspecs and patch stream (origin-4 and origin-5). Binding its `Live`
-  reads is left: in the handlers' `capture_origin` and in recall's and the
-  hooks' `capture_caller`, while registration and lookup wiring stay with
-  the capture's consumers.
+  pathspecs and patch stream (origin-4 and origin-5). `handler_host`
+  binds its `Live` reads for the handlers' `capture_origin`; binding them
+  in recall's and the hooks' `capture_caller` is left, while registration
+  and lookup wiring stay with the capture's consumers.
   Other work remains in `location.py` past its view continuity, the
   capture's filesystem leaves and its capture signature and cache
   (`continuity`, `view_state`, their helpers and unit 1's leaves in
@@ -46663,7 +46874,8 @@ What the reference has and this build does not, by area:
 - This machine's id past its record, clone rule, facts, file reads and
   open: `machine.py`'s `check_import_fork`.
 - Wiring the telemetry recorder and its signed store adapter into
-  `StopSide` and the handlers.
+  `StopSide` and the per-tool bindings (`handler_host` builds the
+  recorder's declaration and capture closures).
 - The daemon past its HTTP app's pure decisions (the three middlewares, their
   order, the `/health` endpoint and `admin_shutdown`'s body are built in
   `daemon_guards` and `daemon_proof`, unit httpguards; the HTTP shell

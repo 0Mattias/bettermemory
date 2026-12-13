@@ -28,22 +28,18 @@
 //! which a budget would catch); [`settle`] puts the kept error back in
 //! its place on the way out.
 
-use std::sync::atomic::AtomicI64;
 use std::sync::Arc;
 
 use crate::admission::DriftScope;
 use crate::claim_drift::LiteralLines;
 use crate::commit_anchors::PathHost;
 use crate::commit_legs::{DriftPasses, LegError};
-use crate::fsdata::Flavour;
 use crate::git_calls::RunRaised;
 use crate::git_read_budget::Scope;
-use crate::git_run::GitProcess;
 use crate::gitfile_rule::follow::fsencode;
-use crate::gitsystem::ask::Env;
 use crate::origin_dates::memo::Timestamps;
-use crate::origin_git::{Context, Counts, Error as GitError, Files, Line, OriginRunner};
-use crate::origin_gitfiles::root::NotADirectorySeen;
+pub use crate::origin_git::RunnerParts;
+use crate::origin_git::{Context, Error as GitError, Line, OriginRunner};
 use crate::origin_history::{ReachableWalk, Unwalked, Walked};
 use crate::origin_reach::{commits_since_anchor, walk_memo, Error as WalkError, Reads};
 use crate::response_drift::{drift_memo, DriftReads, HitArgs, HitResolver, LookupError, Resolve};
@@ -53,22 +49,6 @@ use crate::verify::weak::{LiteralPathspecs, Place, WeakError};
 
 /// What [`HostWalk`] answers in place of a walk's own error.
 pub const STAND_IN: WeakError = WeakError::NaiveAware;
-
-/// What a walk's runner is built from, but the budget scope: the scope is
-/// the hit's, given at each walk (`OriginRunner`'s `Context` without
-/// `scope`, and its process, files and counts).
-pub struct RunnerParts<'r> {
-    pub flavour: Flavour,
-    pub clock: &'r dyn Fn() -> f64,
-    pub env: &'r Env,
-    /// `git_calls::UNANSWERED` in the process.
-    pub global_unanswered: &'r AtomicI64,
-    pub first_not_a_directory: &'r mut NotADirectorySeen,
-    pub process: &'r mut dyn GitProcess,
-    pub files: &'r mut dyn Files,
-    /// The calling thread's counts, which every walk's runner shares.
-    pub counts: &'r mut Counts,
-}
 
 /// `origin.commits_since_anchor(cwd, anchor, toplevel=, head=, walked=)`
 /// over the host's git and readers and the process's walk memo, each walk

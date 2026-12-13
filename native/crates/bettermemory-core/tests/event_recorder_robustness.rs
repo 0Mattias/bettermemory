@@ -94,7 +94,7 @@ fn long_kind_and_deep_value() {
             triggered_from: Vec::new(),
             secret_spans: Box::new(|_: &[u32]| Vec::new()),
             declaration: Box::new(|_: &Published| Ok(None)),
-            capture_worktree: Box::new(|| Ok(None)),
+            capture_worktree: Box::new(|_: &Published| Ok(None)),
             warn: Box::new(|_| panic!("the store accepted the row")),
         };
         let scope = HookScope::new();

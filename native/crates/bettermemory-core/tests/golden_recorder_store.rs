@@ -165,7 +165,7 @@ mod posix {
             triggered_from: cps("hook"),
             secret_spans: Box::new(secret_spans),
             declaration: Box::new(|_| Ok(None)),
-            capture_worktree: Box::new(|| unreachable!()),
+            capture_worktree: Box::new(|_: &Published| unreachable!()),
             warn: Box::new(|_| panic!("rich logger bypassed")),
         };
         for (index, step) in case["steps"].as_array().unwrap().iter().enumerate() {

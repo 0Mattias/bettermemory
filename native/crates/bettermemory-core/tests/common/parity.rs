@@ -191,6 +191,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // Python 3.13 changed sort-run detection for partially ordered keys.
         "signed_key_sort_posix_python.jsonl" => &[Python],
         "origin_git_python.jsonl" => &[Python],
+        // `os.lstat`'s ValueError for a NUL, worded by the release
+        // (`gen_handler_host`).
+        "handler_host_python.jsonl" => &[Python],
         "origin_git_posix.jsonl" | "origin_match_posix.jsonl" | "origin_pathspecs_posix.jsonl" => {
             &[Platform]
         }

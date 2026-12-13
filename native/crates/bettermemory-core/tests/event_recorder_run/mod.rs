@@ -179,7 +179,7 @@ pub fn recorder(row: &Value) -> (Recorder<FakeSink>, Rc<RefCell<Vec<Call>>>) {
         .map(|_| caller(&row["pub"]).actor)
         .filter(|a| !a.is_empty());
     let cap = row["cap"].clone();
-    let rec = Recorder {
+    let rec: Recorder<FakeSink> = Recorder {
         store: FakeSink {
             fail,
             published: published_actor,
@@ -203,7 +203,7 @@ pub fn recorder(row: &Value) -> (Recorder<FakeSink>, Rc<RefCell<Vec<Call>>>) {
                 .filter(|w| w.declared())
                 .map(|w| (w.path.clone().unwrap(), w.source.clone())))
         }),
-        capture_worktree: Box::new(move || match &cap {
+        capture_worktree: Box::new(move |_: &Published| match &cap {
             Value::Object(o) => Err(PyException {
                 class: "RuntimeError".to_owned(),
                 message: message(&o["raise"]),

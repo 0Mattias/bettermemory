@@ -127,6 +127,23 @@ pub struct Context<'a> {
     pub first_not_a_directory: &'a mut NotADirectorySeen,
 }
 
+/// What an `OriginRunner` is built from, but the budget scope, which each
+/// run is given: `Context` without `scope`, and the runner's process,
+/// files and counts (`drift_host`'s walks, `handler_host`'s captures).
+pub struct RunnerParts<'r> {
+    pub flavour: Flavour,
+    pub clock: &'r dyn Fn() -> f64,
+    pub env: &'r Env,
+    /// `git_calls::UNANSWERED` in the process.
+    pub global_unanswered: &'r AtomicI64,
+    pub first_not_a_directory: &'r mut NotADirectorySeen,
+    pub process: &'r mut dyn GitProcess,
+    pub files: &'r mut dyn Files,
+    /// The calling thread's counts, which every runner built from these
+    /// parts shares.
+    pub counts: &'r mut Counts,
+}
+
 pub struct OriginRunner<'a> {
     context: Context<'a>,
     process: &'a mut dyn GitProcess,

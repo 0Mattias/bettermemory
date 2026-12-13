@@ -226,6 +226,7 @@ from . import (
     gen_origin_history,
     gen_origin_cache,
     gen_origin_capture,
+    gen_handler_host,
     gen_origin_dates_reads,
     gen_origin_dates_memo,
     gen_origin_dates_paths,
@@ -568,6 +569,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "origin_cache": gen_origin_cache.generate,
     "origin_cache_posix": gen_origin_cache.generate_posix,
     "origin_capture_posix": gen_origin_capture.generate_posix,
+    "handler_host": gen_handler_host.generate,
+    "handler_host_python": gen_handler_host.generate_python,
     "origin_dates_reads": gen_origin_dates_reads.generate,
     "origin_dates_memo": gen_origin_dates_memo.generate,
     "origin_dates_paths": gen_origin_dates_paths.generate,
@@ -1435,6 +1438,9 @@ PYTHON_GATED = frozenset(
         "store_rows_leaves_python",
         "signed_key_sort_posix_python",
         "origin_git_python",
+        # `os.lstat`'s ValueError for a NUL, which 3.11 words "embedded
+        # null byte" (`gen_handler_host`).
+        "handler_host_python",
         # A file with parts after it, and a link loop met past a missing
         # part: 3.13's `realpath` refuses the one and leaves the other
         # unresolved, 3.11 and 3.12 read past the first and refuse the

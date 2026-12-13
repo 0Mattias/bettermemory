@@ -40,7 +40,7 @@ fn recorder<S: EventSink>(store: S) -> Recorder<S> {
         triggered_from: vec![],
         secret_spans: Box::new(secret_spans),
         declaration: Box::new(|_| Ok(None)),
-        capture_worktree: Box::new(|| unreachable!()),
+        capture_worktree: Box::new(|_: &Published| unreachable!()),
         warn: Box::new(|_| panic!("expected a structured logger")),
     }
 }
