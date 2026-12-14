@@ -30,6 +30,10 @@
 //!   environment, the state folder a daemon started by hand enters, the
 //!   owner-only log, the detached launch over a process trait, and the
 //!   message of a child that exited before it answered;
+//! - [`daemon_wait`]: how a client waits for its store's daemon: the
+//!   proven answer, the session's versions and the restart warning, the
+//!   wait on a child it started or on a lock holder, and the machine's
+//!   child launcher;
 //! - [`daemon_lock`]: the store's advisory locks (`try_lock`,
 //!   `acquire_lock`, `release_lock`, `daemon_locks`) and `pid_alive`;
 //! - [`in_force`]: what is in force at delivery (`in_force.py` whole):
@@ -844,6 +848,7 @@ pub mod daemon_lock;
 pub mod daemon_proof;
 pub mod daemon_spawn;
 pub mod daemon_state;
+pub mod daemon_wait;
 pub mod datetime;
 pub mod declare;
 pub mod difflib;

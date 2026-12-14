@@ -804,6 +804,47 @@ pub fn close_fds_on_exec(cmd: &mut std::process::Command) {
     }
 }
 
+/// `subprocess.Popen(..., close_fds=True)` on POSIX: the child keeps only
+/// descriptors 0, 1 and 2 across exec. Between fork and exec every
+/// descriptor from 3 up to a bound that lacks `FD_CLOEXEC` is closed; one
+/// that has it closes at exec anyway, and is left open until then (the
+/// standard library reports a failed exec through such a pipe). The cost
+/// follows the descriptors open, not the descriptor limit, which may be
+/// unlimited (`ulimit -n unlimited` makes `sysconf(_SC_OPEN_MAX)` 2**63 - 1
+/// on macOS), as CPython's own walk does:
+/// - Linux and Android: `close_range(3, ~0, CLOSE_RANGE_CLOEXEC)` marks
+///   every descriptor from 3 to close at exec (Linux 5.11); where the
+///   kernel refuses it, the descriptors `getdents64` lists in
+///   `/proc/self/fd` (into a buffer on the stack, as CPython's
+///   `_close_open_fds_safe` reads it); where that cannot be opened, the
+///   walk below.
+/// - Elsewhere, and the last resort on Linux: every descriptor from 3 up
+///   to a bound read here, before the fork: `sysconf(_SC_OPEN_MAX)` (256
+///   where it is indeterminate) no higher than `getdtablesize()` (the
+///   kernel's own ceiling on a new descriptor: macOS clamps it to
+///   `kern.maxfilesperproc`; not on Linux, where it is the soft limit), or
+///   one past the highest descriptor `/dev/fd` lists, where that is
+///   higher (a descriptor opened before the limit was lowered).
+#[cfg(unix)]
+pub fn close_fds_above_stdio(cmd: &mut std::process::Command) {
+    use std::os::unix::process::CommandExt;
+    let bound = close_fds_bound();
+    // SAFETY: the closure runs in the forked child before exec; it makes
+    // only system calls (`close_range`, `open`, `getdents64`, `fcntl`,
+    // `close`), which are async-signal-safe, on integers and a buffer on
+    // its own stack, allocating nothing and taking no lock.
+    unsafe {
+        cmd.pre_exec(move || {
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            if close_fds_linux() {
+                return Ok(());
+            }
+            close_fds_walk(bound);
+            Ok(())
+        });
+    }
+}
+
 /// The bound [`close_fds_on_exec`] marks up to, exclusive: the highest
 /// descriptor listed plus 1 and 1,024 more (room for descriptors other
 /// threads open between the listing and the fork, each taking the lowest
@@ -817,6 +858,187 @@ pub fn close_bound(listed: Option<i64>, soft: i64) -> i32 {
     };
     // Always in range after the clamp.
     i32::try_from(bound.clamp(0, i64::from(i32::MAX))).unwrap_or(i32::MAX)
+}
+
+/// Closes, in the child, every descriptor from 3 to `bound` that lacks
+/// `FD_CLOEXEC`.
+#[cfg(unix)]
+fn close_fds_walk(bound: libc::c_int) {
+    for fd in 3..bound {
+        close_unless_cloexec(fd);
+    }
+}
+
+/// Closes `fd` in the child unless it closes at exec anyway.
+#[cfg(unix)]
+fn close_unless_cloexec(fd: libc::c_int) {
+    // SAFETY: `fcntl` and `close` take integers; a descriptor that is not
+    // open answers -1 and is left.
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFD);
+        if flags != -1 && flags & libc::FD_CLOEXEC == 0 {
+            libc::close(fd);
+        }
+    }
+}
+
+/// `close_range` with `CLOSE_RANGE_CLOEXEC`, else the descriptors listed
+/// in `/proc/self/fd`, in the child: whether either ran.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn close_fds_linux() -> bool {
+    /// `CLOSE_RANGE_CLOEXEC` of `<linux/close_range.h>`.
+    const CLOSE_RANGE_CLOEXEC: libc::c_uint = 1 << 2;
+    let low: libc::c_uint = 3;
+    // SAFETY: `close_range` takes integers and touches no memory.
+    let marked = unsafe {
+        libc::syscall(
+            libc::SYS_close_range,
+            low,
+            libc::c_uint::MAX,
+            CLOSE_RANGE_CLOEXEC,
+        )
+    };
+    if marked == 0 {
+        return true;
+    }
+    // SAFETY: the path is a NUL-terminated literal.
+    let dir = unsafe {
+        libc::open(
+            c"/proc/self/fd".as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if dir == -1 {
+        return false;
+    }
+    let mut buffer = [0u8; 4096];
+    loop {
+        // SAFETY: `buffer` is a live array of the length given, which the
+        // call writes.
+        let read =
+            unsafe { libc::syscall(libc::SYS_getdents64, dir, buffer.as_mut_ptr(), buffer.len()) };
+        let Ok(read) = usize::try_from(read) else {
+            break;
+        };
+        if read == 0 {
+            break;
+        }
+        let mut at = 0;
+        // A `linux_dirent64`: d_ino (8 bytes), d_off (8), d_reclen (2),
+        // d_type (1), then the NUL-terminated name.
+        while at + 19 < read {
+            let length = usize::from(u16::from_ne_bytes([buffer[at + 16], buffer[at + 17]]));
+            if length == 0 {
+                break;
+            }
+            let mut fd: libc::c_int = 0;
+            let mut digits = 0;
+            for &byte in &buffer[at + 19..read.min(at + length)] {
+                if !byte.is_ascii_digit() {
+                    break;
+                }
+                fd = fd
+                    .saturating_mul(10)
+                    .saturating_add(libc::c_int::from(byte - b'0'));
+                digits += 1;
+            }
+            if digits > 0 && fd >= 3 && fd != dir {
+                close_unless_cloexec(fd);
+            }
+            at += length;
+        }
+    }
+    // SAFETY: `dir` is the descriptor opened above.
+    unsafe { libc::close(dir) };
+    true
+}
+
+/// The walk's bound, read in the parent: see [`close_fds_above_stdio`].
+#[cfg(unix)]
+fn close_fds_bound() -> libc::c_int {
+    // SAFETY: `sysconf` takes an integer and touches no memory of this
+    // process.
+    let open_max = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) };
+    let open_max = if open_max < 0 { 256 } else { open_max };
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    let open_max = {
+        // SAFETY: `getdtablesize` takes nothing and touches no memory.
+        let table = unsafe { libc::getdtablesize() };
+        if table > 0 {
+            open_max.min(libc::c_long::from(table))
+        } else {
+            open_max
+        }
+    };
+    let listed = std::fs::read_dir("/dev/fd")
+        .map(|entries| {
+            entries
+                .filter_map(|entry| {
+                    entry
+                        .ok()?
+                        .file_name()
+                        .to_str()?
+                        .parse::<libc::c_long>()
+                        .ok()
+                })
+                .max()
+                .map_or(0, |fd| fd.saturating_add(1))
+        })
+        .unwrap_or(0);
+    libc::c_int::try_from(open_max.max(listed)).unwrap_or(libc::c_int::MAX)
+}
+
+/// `os.set_inheritable(fd, inheritable)`: `FD_CLOEXEC` cleared or set on
+/// the descriptor `file` holds.
+#[cfg(unix)]
+pub fn set_inheritable(file: &File, inheritable: bool) -> io::Result<()> {
+    use std::os::unix::io::AsRawFd;
+    let fd = file.as_raw_fd();
+    // SAFETY: `fd` is the open descriptor `file` borrows; `fcntl` with
+    // F_GETFD and F_SETFD reads and writes only the descriptor's flags.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+    if flags == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    let flags = if inheritable {
+        flags & !libc::FD_CLOEXEC
+    } else {
+        flags | libc::FD_CLOEXEC
+    };
+    // SAFETY: as above.
+    if unsafe { libc::fcntl(fd, libc::F_SETFD, flags) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// `os.getsid(pid)`: the session id of process `pid`.
+#[cfg(unix)]
+pub fn getsid(pid: u32) -> io::Result<u32> {
+    let pid = libc::pid_t::try_from(pid).map_err(|_| io::Error::from_raw_os_error(libc::ESRCH))?;
+    // SAFETY: `getsid` takes an integer and touches no memory of this
+    // process.
+    let sid = unsafe { libc::getsid(pid) };
+    u32::try_from(sid).map_err(|_| io::Error::last_os_error())
+}
+
+/// `os.waitpid(pid, 0)`: waits for child `pid` to exit and reaps it; its
+/// raw wait status. A child the standard library started is then gone to
+/// its `Child::try_wait`, which answers ECHILD.
+#[cfg(unix)]
+pub fn waitpid(pid: u32) -> io::Result<i32> {
+    let pid = libc::pid_t::try_from(pid).map_err(|_| io::Error::from_raw_os_error(libc::ECHILD))?;
+    let mut status: libc::c_int = 0;
+    loop {
+        // SAFETY: `status` is a live c_int the call writes.
+        if unsafe { libc::waitpid(pid, &mut status, 0) } != -1 {
+            return Ok(status);
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -1258,6 +1480,109 @@ mod tests {
         // SAFETY (test): as above.
         assert_eq!(unsafe { libc::getsid(0) }, before);
         assert_ne!(before, pid);
+        assert_eq!(
+            super::getsid(std::process::id()).expect("getsid") as i32,
+            before
+        );
+        assert!(super::getsid(u32::MAX).is_err());
+    }
+
+    /// A descriptor made inheritable reaches a child unless
+    /// `close_fds_above_stdio` closes it; the standard library's own
+    /// exec-error pipe stays open (a missing program is still an error of
+    /// the spawn).
+    #[cfg(unix)]
+    #[test]
+    fn close_fds_keeps_only_stdio_across_exec() {
+        use std::os::unix::io::AsRawFd;
+        let file = std::fs::File::open("/dev/null").expect("open");
+        super::set_inheritable(&file, true).expect("inheritable");
+        let probe = format!("true >&{} 2>/dev/null", file.as_raw_fd());
+        let run = |close: bool| {
+            let mut cmd = std::process::Command::new("/bin/sh");
+            cmd.args(["-c", &probe]);
+            if close {
+                super::close_fds_above_stdio(&mut cmd);
+            }
+            cmd.status().expect("spawn").success()
+        };
+        assert!(run(false), "an inheritable descriptor reaches the child");
+        assert!(!run(true), "close_fds closes it");
+        let mut missing = std::process::Command::new("/no/such/program");
+        super::close_fds_above_stdio(&mut missing);
+        let error = missing.spawn().expect_err("a missing program");
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        super::set_inheritable(&file, false).expect("not inheritable");
+        assert!(!run(false), "a CLOEXEC descriptor does not reach the child");
+    }
+
+    /// The cost of `close_fds_above_stdio` follows the descriptors open,
+    /// not the limit: with the soft descriptor limit raised to the hard
+    /// one (unlimited where the hard one is, as macOS accepts), a spawn
+    /// still closes an inheritable descriptor and returns within seconds.
+    /// A walk to `sysconf(_SC_OPEN_MAX)` took about 0.13 s at 1,048,576
+    /// and minutes at unlimited (2**31 - 1 descriptors after the clamp).
+    /// Seen on macOS (hard limit unlimited); on Linux the hard limit of
+    /// the machine sets how far this reaches.
+    #[cfg(unix)]
+    #[test]
+    fn close_fds_at_a_raised_limit_takes_no_walk_to_it() {
+        use std::os::unix::io::AsRawFd;
+        let mut old = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        // SAFETY (test): `old` is a live rlimit the call writes.
+        assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut old) }, 0);
+        let raised = libc::rlimit {
+            rlim_cur: old.rlim_max,
+            rlim_max: old.rlim_max,
+        };
+        // SAFETY (test): `raised` is a live rlimit the call reads.
+        let set = unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &raised) };
+        let bound = super::close_fds_bound();
+        // SAFETY (test): `getdtablesize` takes nothing.
+        let table = unsafe { libc::getdtablesize() };
+        let file = std::fs::File::open("/dev/null").expect("open");
+        super::set_inheritable(&file, true).expect("inheritable");
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.args(["-c", &format!("true >&{} 2>/dev/null", file.as_raw_fd())]);
+        super::close_fds_above_stdio(&mut cmd);
+        let began = std::time::Instant::now();
+        let status = cmd.status();
+        let took = began.elapsed();
+        // SAFETY (test): `old` is the rlimit read above.
+        unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &old) };
+        assert!(!status.expect("spawn").success(), "close_fds closes it");
+        assert!(
+            took < std::time::Duration::from_secs(10),
+            "spawn at soft limit {} (set {set}) took {took:?}",
+            raised.rlim_cur
+        );
+        // macOS: under an unlimited soft limit `sysconf(_SC_OPEN_MAX)` is
+        // 2**63 - 1 and `getdtablesize` is kern.maxfilesperproc, which
+        // bounds the walk (a few descriptors listed above it aside).
+        #[cfg(target_os = "macos")]
+        if set == 0 && raised.rlim_cur == libc::RLIM_INFINITY {
+            assert!(table > 0 && table < libc::c_int::MAX, "{table}");
+            assert!(bound < libc::c_int::MAX, "{bound}");
+        }
+        let _ = (bound, table);
+    }
+
+    /// `waitpid` reaps a child behind the standard library's back.
+    #[cfg(unix)]
+    #[test]
+    fn waitpid_reaps_a_child() {
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", "exit 3"])
+            .spawn()
+            .expect("spawn");
+        let status = super::waitpid(child.id()).expect("waitpid");
+        assert!(libc::WIFEXITED(status));
+        assert_eq!(libc::WEXITSTATUS(status), 3);
+        let error = child.try_wait().expect_err("reaped already");
+        assert_eq!(error.raw_os_error(), Some(libc::ECHILD));
     }
 
     /// This process is still active; pid 0 (the idle process, which

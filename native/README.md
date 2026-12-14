@@ -44,6 +44,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `native_text`, `caches`, `daemon_client`, `install_hints` | `native_text.py` 15-40 (`has_surrogates`, `utf8_text`, `encoded_json`, `origin_projection`), `_caches.py` whole (`register` under a key, `clear_all`), `_daemon_client.py` 149-172 (`STORE_FILENAME` re-exported, `START_TIMEOUT_SECONDS`, `HOOK_TIMEOUT_SECONDS`, `HOOK_HARNESS_TIMEOUT_SECONDS`, `HOOK_MARGIN_SECONDS`, `hook_budget_seconds`), `_install_hints.py` 41-130 (every spelling) | `native_text.jsonl`, `daemon_client.jsonl`, `install_hints.jsonl` |
 | `daemon_state` | `_daemon_client.py` 87-99 but 95 and 97 (`STATE_DIR_ENV`, `_STORE_DIR_ENV`, `_KEYS_DIR_ENV`, `_PATH_ENVS`, `DEFAULT_PORT`, `SHUTDOWN_PATH`, `HOOK_PATH`), 139-144 (`HOOK_EVENTS`, `_ALIASES`), 185-209 (the timeouts, `_STDIN_CAP_BYTES`, `_STATE_KEYS`, `DAEMON_HELD_STATUS`, `LOCK_WAIT_SECONDS`), `resolve_state_dir`, `_folded_entry`, `canonical_store_path` with its cache, `state_file_for`, `log_file_for`, `read_state`, `read_state_file`, `write_state`, `remove_state`, `lock_file_for`, `spawn_lock_file_for`; `_fsutil.replace_atomic` | `daemon_state.jsonl`, `daemon_state_darwin.jsonl`, `daemon_state_writes.jsonl`, `state_files.json` (read) |
 | `daemon_spawn` | `_daemon_client.py` 816-1035: `Started`, `DaemonExited`, `_LOG_TAIL_BYTES`, `_last_log_line`, `start_daemon`, `daemon_process_env`, `_pin_keys_dir`, `enter_state_dir`, `_spawn`, `_open_log` (`Launch`, `LogFs` with `StdLogFs`, `ProcessEnv` with `StdProcessEnv`) | `daemon_spawn.jsonl` |
+| `daemon_wait` | `_daemon_client.py` 196, 1038-1190 but `held_lock_reason`, 1285-1297: `_answering`, `_session_version` with `_SESSION_VERSIONS` and `_RESTART_TOLD` (`SessionVersions`), `wait_for_daemon`, `start_and_wait`, `_held_elsewhere`, `_lock_free`, and the machine's child launcher (`StdLaunch`, `Children`, `spawn_daemon`) | `daemon_wait.jsonl`, `daemon_wait_posix.jsonl` |
 | `daemon_lock` | `_daemon_client.py` 375-476 and 484-510 (unit dc_lock): `try_lock`, `acquire_lock` (the clock and pause a `Clock`), `release_lock`, `daemon_locks` (a guard value that gives the locks back in reverse order on drop), `pid_alive`; the lock files through `LockFs` (`StdLockFs`: `flock` on POSIX, byte 0 on Windows) and the process calls through `Processes` (`StdProcesses`: `bettermemory_sys::kill_zero`, `process_still_active`) | `daemon_lock.jsonl` |
 | `transcript` | `transcript.py` whole: `CHUNK_BYTES`, `WALK_BYTES`, `ReverseLines`, `_row`, `_prompt_id`, `StopTurn`, `_Pending`, `stop_turn`, `InterruptedTurn`, `interrupted_turns`, `owner_words`, `CompactMarker`, `compact_marker`; the file (`Opener`) and `owner_prompt.py` (`OwnerPrompt`) are traits | `transcript.jsonl`, `transcript_python.jsonl`, `transcript_turns.jsonl` |
 | `origin_history` | `origin_history.py`'s first unit: the pins, `HistoryUnread`, `unanswered`, `note_unread`, `read_lines`, `author_instant`, `author_dates`, `log_stdin`, `ReachableWalk.shas_touching`, the author-date memo (`recall`, `checked_cut`, `base_for`, `remember`, `remember_failure`) as a value with the clock an argument, the tally of walks; its second unit (`src/origin_history/located.rs`): `located_key`, `history_guard`, `cuts`, `shallow_file`, `cuts_in` | `origin_history.jsonl`, `origin_history_located.jsonl`, `origin_history_located_modes.jsonl`, `origin_history_cuts.jsonl` |
@@ -21182,8 +21183,8 @@ into units, leaves first.
 | dc_proof | 513-673 (`health`, `proves`, `identify`, the warnings), extending `daemon_proof`, which lane httpguards creates with `valid_nonce`, `health_proof`, `HOST`, `HEALTH_PATH` and `PROOF_STATE_KEY` (95, 97, 126) | an HTTP GET to the loopback, a nonce | partly built: the proof part (131, 566-671); `health` (513-537) is unit dc_health |
 | dc_post | 674-815 (`NotProven`, `proof_failure`, `_proven_connection`, `post`) | a TCP connection | not built |
 | dc_spawn (`daemon_spawn`) | 816-1035 (`Started`, `DaemonExited`, `_last_log_line`, `start_daemon`, `daemon_process_env`, `_pin_keys_dir`, `enter_state_dir`, `_spawn`, `_open_log`) | a child process (`Launch`), this process's environment and folder (`ProcessEnv`), the log's open, stat, mode and read (`LogFs`), `os.path.realpath`, the home and the user table | built |
-| dc_wait | 1038-1179 (`_answering`, `_session_version`, `wait_for_daemon`, `start_and_wait`) | the clock, the probe | not built |
-| dc_stop | 1180-1393 (`held_lock_reason`, `shutdown_daemon`, the stop waits, `version_key`, `_keeps`) | signals, the port, the lock | not built |
+| dc_wait (`daemon_wait`) | 1038-1177 (`_answering`, `_session_version`, `wait_for_daemon`, `start_and_wait`), 1180-1190 (`_held_elsewhere`), 1285-1297 (`_lock_free`), and the std `Launch` with the child's poll | the clock, the probe, the lock files, `os.path.exists`, a child process and its exit status | built |
+| dc_stop | 1193-1393 but 1285-1297 (`held_lock_reason`, `shutdown_daemon`, the stop waits, `version_key`, `_keeps`) | signals, the port, the lock | not built |
 | dc_ensure | 1394-1554 (`ensure_daemon`, `resolved_store_path`, `daemon_env_for`, `package_version`) | all of the above | not built |
 | dc_hookclient | 1555-1790 (`_read_stdin_payload`, `_parse_hook_argv`, `_location_probe`, `_membership_rounds`, `_failure`, `hook_main`) | stdin, stdout, the location probe | not built |
 
@@ -21681,6 +21682,222 @@ relative store, a launch that raises, an unknown `~user`).
 - `daemon_spawn_not_posix` (not unix): the gap as class os, and the
   Windows flavour's decline.
 
+### Unit dc_wait, built (`daemon_wait`)
+
+`_daemon_client.py` as read at e7be72305: `_POLL_SECONDS` 196,
+`_answering` 1038-1049, `_SESSION_VERSIONS`, `_RESTART_TOLD` and
+`_session_version` 1052-1090, `wait_for_daemon` 1093-1130,
+`start_and_wait` 1133-1177, `_held_elsewhere` 1180-1190 and `_lock_free`
+1285-1297; and the machine's side of `subprocess.Popen` as `_spawn`
+calls it (`Launch`, unit dc_spawn) with `Popen.poll()`.
+
+The outputs and their tiers:
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| `wait_for_daemon` and `start_and_wait`'s state or None, and the errors they pass out | the hook's and the CLI's decision to post or to report | T3 |
+| `DaemonExited`'s status, last log line and log path | its message, a hook's failure line (dc_spawn's table) | exact (feeds T2) |
+| the restart warning's line | a stderr line every client prints | T2 |
+| `_held_elsewhere` and `_lock_free`'s answer | the decision to start a daemon or to wait | T3 |
+| the std launcher's child: its session, folder, stdio and environment | the daemon process | T3 |
+
+No stored value.
+
+What each part reproduces, and the decisions:
+
+- Effects are arguments. `Client` carries a `daemon_state::Host` (the
+  lock file's name and `os.path.exists` through its `fsdata::Fs`), the
+  state file's `StateFs`, the `daemon_proof::Probe`, the nonce's 16 bytes
+  (a closure; `daemon_proof::system_random` is the machine's, its error
+  an OSError), the `daemon_lock::Clock` and the session's versions. The
+  lock files are a `LockFs`, the child's status a `Children`, the log a
+  `LogFs`, and `start_and_wait`'s spawn a closure the caller hands in
+  (`spawn_daemon` over the machine), given the children so the launcher
+  that starts the child also answers its poll.
+- `answering` is `_answering`: `read_state`, then `identify` with a
+  fresh nonce and the half-second timeout (`IDENTIFY_TIMEOUT`), then
+  `session_version` of a daemon that proved itself. Every raise passes
+  out (`WaitError`: `State`, `Raise`, `Exited`).
+- `session_version` is `_session_version` over a `SessionVersions` the
+  caller owns (the reference's two module globals): a store that is not a
+  non-empty `str` is skipped; `seen` is `str(state.get("version"))`
+  (`py_str_limited`: `"None"` where the key is missing or None, `9` and
+  `"9"` alike, a ValueError past 4,300 digits passes out before anything
+  is noted); the first version of a store is the session's; another
+  version is warned of once per (store, version), the pair noted before
+  `state["port"]` and `state["pid"]` are read, so their KeyError passes
+  out once and the next call is silent. The warning is answered as its
+  line, `msg % args` with `str()` of each argument; where `str()` of the
+  port or the pid raises (an int past 4,300 digits) `logging` reports a
+  formatting error and raises nothing, so the answer is that class
+  (`Warning = Result<PyStr, PyError>`). Emitting the line, on the logger
+  `bettermemory._daemon_client` at WARNING, is the caller's.
+- `wait_for_daemon` reads the deadline once; each round asks
+  `answering` first; with a child, a status from `poll` asks `answering`
+  once more, then `DAEMON_HELD_STATUS` (75) drops the child and the next
+  round starts without a pause, and any other status (0 included: `poll()
+  is not None`) raises `DaemonExited` with `last_log_line`; then the
+  deadline (`>=`) and a pause of `POLL_SECONDS`. `DaemonExited`'s store is
+  the text the caller passed, which callers spell as `str(Path)`.
+- `start_and_wait` reads the deadline, derives the lock file's name
+  (`file_for(.., StateFile::Lock)`), and while `held_elsewhere` answers
+  true asks `answering`, then the deadline, then pauses; once free it
+  spawns and hands `wait_for_daemon` `wait_timeout(deadline, now)`, which
+  is `max(deadline - now, _POLL_SECONDS)` as Python's `max` picks (the
+  first argument unless the pause is greater, so a NaN stays). No spawn
+  lock is taken here: `spawn_lock_file_for` is used by `daemon_locks` and
+  `ensure_daemon` (dc_ensure).
+- `held_elsewhere` is `_held_elsewhere`: `os.path.exists` is `Fs::stat`
+  succeeding, a path that cannot be encoded or holds a NUL absent (the
+  reference's ValueError is caught there), so a missing lock file is free
+  and is never made. `lock_free` is `_lock_free`: `try_lock`'s
+  `StateError::Os` (its folder's or its open's OSError, a FIFO's
+  UnsupportedOperation included) reads as free, any other error (a lone
+  surrogate, a NUL) passes out, and a lock taken is given back at once.
+- `StdLaunch` is `Launch<std::fs::File>` and `Children`. Its `spawn`
+  checks what `Popen` checks before a process starts, in CPython's order
+  (`_execute_child`, then `_posixsubprocess.fork_exec`): an empty argument
+  list (IndexError, `StateError::Index`); each environment entry in turn,
+  its name encoded (UnicodeEncodeError), a name holding `=` refused
+  (ValueError), its value encoded; the program encoded, and a program
+  named without a folder refused (ValueError) where the environment's
+  `PATH` holds a NUL, as `executable_list` joins each of its entries with
+  the name; each argument in turn encoded, then
+  refused where it holds a NUL; a NUL in an environment entry; the folder
+  encoded, then refused where it holds a NUL. A refusal is kept and
+  `spawn_daemon` (`daemon_spawn::spawn` over `StdLaunch` and `StdLogFs`)
+  raises its class in place of the launch's `io::Error`, which
+  `daemon_spawn` would map to OSError: `ensure_daemon` catches OSError and
+  answers None, while the reference's ValueError passes out. Then a
+  `Command` with `env_clear` and the environment exactly, the folder,
+  stdin null, stdout and stderr each a `try_clone` of the log
+  (stderr=STDOUT is a duplicate of the same open file),
+  `bettermemory_sys::start_new_session` (`setsid` in the child) where
+  `new_session` is set, and `bettermemory_sys::close_fds_above_stdio`
+  where `close_fds` is: between fork and exec every descriptor from 3
+  that lacks `FD_CLOEXEC` is closed (one that has it closes at exec), so
+  the daemon holds only 0 to 2, as `close_fds=True` leaves it. The cost
+  follows the descriptors open, not the descriptor limit (unlimited makes
+  `sysconf(_SC_OPEN_MAX)` 2**63 - 1 on macOS): on Linux
+  `close_range(3, ~0, CLOSE_RANGE_CLOEXEC)`, else the descriptors
+  `getdents64` lists in `/proc/self/fd`; elsewhere, and on Linux where
+  neither is there, a walk up to `sysconf(_SC_OPEN_MAX)` no higher than
+  `getdtablesize()` (macOS clamps it to `kern.maxfilesperproc`; Linux
+  does not) or one past the highest descriptor `/dev/fd` lists before
+  the fork. Each child is kept by pid. `poll` is
+  `try_wait`: the exit code, on unix a signal as its negative number, on
+  Windows the DWORD; ECHILD (the child reaped elsewhere) is 0 as
+  `_internal_poll` sets it, and so is a pid this launcher did not start;
+  another error is None. A program named without a folder is looked up by
+  the C library over the child's `PATH`, or its default where the
+  environment has none (Python's `os.defpath` elsewhere); `_spawn` passes
+  an absolute program.
+- The Windows flavour declines (ENG-124): the lock file's name and the
+  spawn resolve paths, which `fsdata` does not port under it. Off POSIX
+  `StdLaunch::spawn` declines too (NotPorted): Windows `Popen` hands
+  `list2cmdline`'s text and lone surrogates to `CreateProcessW`, refuses
+  an empty environment name and an `=` only after a name's first
+  character (so `=C:` passes), and inherits only the standard handles
+  (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`), none of which the standard
+  library's `Command` offers; and `uid` answers 0 there, where the
+  reference has no `getuid`. `daemon_wait_not_posix` records both.
+- No pattern here is a regular expression.
+
+Left for later units: `held_lock_reason` (dc_stop, over `held_elsewhere`),
+`ensure_daemon` and its spawn lock (dc_ensure), the machine's `Probe`
+(dc_health), and emitting the warning line through the CLI's logging.
+
+### Stated differences
+
+- The child's environment holds the names and values given, but in the
+  order of their names: `Command` keeps its variables in a sorted map,
+  where `Popen(env=dict)` builds `envp` in the dict's order
+  (`daemon_process_env`'s copy, then the pinned names). A daemon reading
+  `os.environ` by name sees no difference.
+
+#### Fixtures and tests
+
+`tests/contract/gen_daemon_wait.py` writes two files.
+`daemon_wait.jsonl` (43 cases, every platform) runs the reference with
+`time.monotonic` and `time.sleep`, `read_state`, `identify`,
+`_held_elsewhere`, `lock_file_for`, `_spawn`, the child's `poll` and
+`_last_log_line` scripted, and `wait_for_daemon` watched for the timeout
+`start_and_wait` hands it: `_session_version` sequences (10: repeats, a
+return to the first version, two stores, a missing and a None version,
+`9` and `"9"`, a float, a bool, a list and a dict, a store empty, an int
+or None, a missing port, 4,300 and 4,301 digits in the version, the port
+and the pid, a lone surrogate and a `%` in the version, a surrogate in
+the store), `wait_for_daemon` (20: answered at once and later, the
+deadline met exactly and passed, an unproven answer, timeouts of 0 and
+-1, a child exiting with 1, 0, -9 and -15, with 75 and then an answer or
+the deadline, a child that never exits, the second answer after an exit,
+a probe raising, the restart warning, a reading of 17 significant digits
+one step below the deadline) and `start_and_wait` (12: a free
+lock, a holder that answers, is waited out or frees the lock, the 0.02
+floor on what is left, a spawn raising, a child exiting, held status,
+a timeout of 0, the warning). Each row is the call trace and the
+outcome. `daemon_wait_posix.jsonl` (39 cases, POSIX only:
+`flock`, a FIFO, sessions, POSIX `Popen`): `_held_elsewhere` and
+`_lock_free` over real lock files (missing, free, held by another open,
+a folder, a FIFO, under a missing folder or a file, a NUL, a surrogate
+escape, a lone surrogate) with whether the path exists afterwards;
+`Popen`'s refusals as `_spawn` calls it (20: no program, and NULs, lone
+surrogates and `=` in the arguments, the environment and the folder, a
+NUL in the `PATH` of a program named without a folder,
+ordered so that each check's place shows); and a live `_spawn` whose
+command is a Python child writing relations to its log (a descriptor
+the parent made inheritable closed, its own session and process group,
+the state folder as its folder, stdin null, stderr with stdout in the
+log, the environment given and nothing else).
+
+- `golden_daemon_wait`: every case, the same script answering one level
+  lower (state file bytes through a `StateFs`, a `/health` reply whose
+  proof is computed over the port's nonce, a lock file that exists in a
+  `MemFs` and a `LockFs`), so the port's own composition runs. The
+  `["wait", t]` entry is computed with `wait_timeout` over the reading
+  after the spawn, as no double sees the hand-over inside
+  `start_and_wait` (`daemon_wait_kills` pins it). Floats are read with
+  `serde_json`'s `float_roundtrip` (a dev-dependency feature), which
+  reads 17 significant digits exactly.
+- `golden_daemon_wait_posix` (POSIX): the lock rows over `StdFs` and
+  `StdLockFs`; the refusal rows through `StdLaunch::spawn`; the live row
+  through `spawn_daemon` and `StdLaunch` with a shell child, which
+  reports whether a descriptor this process made inheritable is open
+  (`true >&N`), its process group (`ps -o pgid=`), `pwd -P` and stdin
+  against `/dev/null` by `stat -L`, then waits for a file while this
+  process reads its session (`bettermemory_sys::getsid`: macOS shows no
+  session id to a shell); and `awk` printing `ENVIRON` as the child, its
+  environment exactly the one given, and `Popen`'s refusals and a
+  missing program through `spawn_daemon`.
+- `daemon_wait_kills` (16, 18 on POSIX): no pause before the first probe,
+  the deadline read once, what is left handed to the wait, 75 waiting on
+  without a pause, a status of 0 raising, the second answer after an exit,
+  an unproven answer, a held lock waited on with nothing spawned, a
+  missing lock file not made, an encoding error absent to `held_elsewhere`
+  and raised by `lock_free`, an open's OSError free and a free lock given
+  back, one warning per version with `None` spelled, a line that cannot be
+  formatted and a KeyError after the pair is noted, an unknown pid polled
+  as reaped, each probe given the hex of the bytes drawn for it, a lock
+  path holding a NUL absent even to a `stat` that would find it; on POSIX
+  a child a signal ended polled as the negative signal and one reaped
+  elsewhere (`bettermemory_sys::waitpid`) as 0.
+- `daemon_wait_robustness` (3): 100,000 rounds of a wait in linear time
+  (tenfold against 10,000), a clock that jumps past the deadline, to
+  infinity, or back, and versions of a megabyte, of 4,300 digits and of a
+  million digits, and one nested 100,000 deep. A restart line from a store
+  and a version of 10 MB each takes tens of milliseconds in release, over
+  ten times the reference's formatting of it: the line is built as code
+  points (four bytes each) where CPython keeps compact ASCII; the state
+  file the daemon writes holds no such version, and 200,000 distinct
+  versions take about half the reference's time.
+- `daemon_wait_not_posix` (not unix): the gap as class os, the Windows
+  flavour's decline and the launcher's.
+- `bettermemory-sys`: `close_fds_above_stdio` (an inheritable descriptor
+  closed, the exec-error pipe kept, and a spawn at the soft descriptor
+  limit raised to the hard one, unlimited on macOS, within ten seconds),
+  `set_inheritable`, `getsid` and
+  `waitpid`, each tested there.
+
 ### Unit dc_lock, built (`daemon_lock`)
 
 The outputs and their tiers:
@@ -21794,10 +22011,10 @@ What each part reproduces, and the decisions:
   `daemon_state::StateFs` the provided method `owner_only_dir_at` (its
   default names the path given and knows no number).
 - No pattern here is a regular expression.
-- Left for later units: `_held_elsewhere`, `held_lock_reason`,
-  `_holds_lock`, `_lock_free` (dc_stop), the spawn lock's use in
-  `start_and_wait` (dc_wait), and the callers in backup, key_lifecycle,
-  doctor and daemon_cmd.
+- Left for later units: `_held_elsewhere` and `_lock_free` (dc_wait),
+  `held_lock_reason` and `_holds_lock` (dc_stop), the spawn lock's use in
+  `ensure_daemon` (dc_ensure; `start_and_wait` takes none), and the
+  callers in backup, key_lifecycle, doctor and daemon_cmd.
 
 No stated differences and no reference findings.
 
@@ -22533,6 +22750,8 @@ that Unicode too.
 | `golden_daemon_state`: `daemon_state_darwin_every_case` (unix) | `daemon_state_darwin.jsonl` | iii (platform) |
 | `golden_daemon_state_writes`: `daemon_state_writes_every_case` | `daemon_state_writes.jsonl` | i |
 | `golden_daemon_spawn`: `daemon_spawn_every_case` (unix; `daemon_spawn_not_posix` records the gap off it as class os and pins the Windows flavour's decline); `daemon_spawn_kills` (18), `daemon_spawn_robustness` (8) | `daemon_spawn.jsonl` (the last two none) | i |
+| `golden_daemon_wait`: `daemon_wait_every_case`; `daemon_wait_kills` (16, 18 on POSIX), `daemon_wait_robustness` (3) | `daemon_wait.jsonl` (the last two none) | i |
+| `golden_daemon_wait_posix`: `daemon_wait_posix_every_case`, `the_child_gets_the_environment_exactly`, `the_launch_refuses_what_popen_refuses` (unix; `daemon_wait_not_posix` records the gap off it as class os and pins the Windows flavour's decline and the launcher's) | `daemon_wait_posix.jsonl` | i |
 | `golden_datetime`: `datetime_every_case` | `datetime.jsonl` | i |
 | `golden_origin_history`: `origin_history_every_case`; `origin_history_kills` (12), `origin_history_robustness` (5) | `origin_history.jsonl` (the last two none) | i |
 | `golden_origin_git`: `scripted_processes` | `origin_git.jsonl` | i |
@@ -47455,8 +47674,9 @@ What the reference has and this build does not, by area:
   state files are built in `daemon_state`, unit dcstate, its locks and
   `pid_alive` in `daemon_lock`, unit dc_lock, its proof check,
   `identify` and the two warnings in `daemon_proof`, unit dc_proof, its
-  spawn in `daemon_spawn`, unit dc_spawn, and the `http.client` it posts
-  through in `pyhttp`, unit pyhttp), the MCP tools (of `_handlers.py` the
+  spawn in `daemon_spawn`, unit dc_spawn, its wait for a daemon to answer
+  and the child's launch in `daemon_wait`, unit dc_wait, and the
+  `http.client` it posts through in `pyhttp`, unit pyhttp), the MCP tools (of `_handlers.py` the
   refusal classes, the bundle, the nine forwarders and the `DESC_*` texts
   are built, `tool_handlers`; binding the nine bodies is handlers-2c's;
   the MCP request kernel and `tools/call` are built in `mcp_call`, unit

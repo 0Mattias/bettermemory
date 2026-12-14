@@ -100,6 +100,9 @@ pub enum StateError {
     Json(PyError),
     /// RecursionError: a state file nested past `json.loads`' budget.
     Recursion,
+    /// IndexError: `subprocess.Popen` given no program
+    /// (`daemon_wait::StdLaunch`).
+    Index,
     /// The reference asks what is not ported here.
     NotPorted,
 }
@@ -116,6 +119,7 @@ impl StateError {
             StateError::Type => "TypeError",
             StateError::Json(e) => e.name(),
             StateError::Recursion => "RecursionError",
+            StateError::Index => "IndexError",
             StateError::NotPorted => "NotPorted",
         }
     }
