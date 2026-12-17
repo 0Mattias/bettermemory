@@ -9,6 +9,7 @@
 //! [`unicode::is_re_digit`], `str.strip()` is [`unicode::is_space`].
 
 pub mod literal;
+pub mod oracle;
 
 pub use literal::{
     anchors_from_value, claim_is_addressable, governed_claim_paths, load_claims, parse_claim,

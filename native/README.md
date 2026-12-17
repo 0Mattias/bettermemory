@@ -220,6 +220,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `mcp_message` | how the SDK reads one incoming JSON-RPC message: `jsonrpc_message_adapter.validate_python(raw, by_name=False)` (`streamable_http._handle_post_request`) over the four envelope models of `mcp_types.jsonrpc` with pydantic-core 2.50.1's smart union (the most fields set, nested `ErrorData` counted, the first on a tie), `ErrorData.code`'s lax int (`str_as_int`, `clean_int_str`, jiter's `NumberInt`, `float_as_int`) and the `ValidationError` text (`safe_repr`, the 50-byte cut, the URL) | `mcp_message.jsonl` |
 | `mcp_stdio` | the SDK's stdio transport on the wire (`stdio_server`'s reader and writer): stdin's bytes cut into lines as `TextIOWrapper(encoding="utf-8", errors="replace")` reads them (incremental UTF-8 replacement, CPython's held surrogate half, universal newlines, the read that hands each line on), each line through `validate_json` (found to answer as `validate_python(from_json(line))` on every input compared) or dropped without a reply, each outgoing dump framed with `os.linesep` (`frame`, `LINESEP`) | `mcp_stdio.jsonl` |
 | `claims`, `claim_drift` | units 1 to 3 of `claims.py`: `Claim.render`, `control_character`, `lone_surrogate`, `_IDENT_RE`, `claim_reason_is_indeterminate`, `path_key`, `_component_forms`, `spellings_capped`, `stored_spellings`, `claim_paths`, `_binding_token` (`_DEF_RE`, `_ASSIGN_RE`), `hunk_lines` (`_HUNK_RE`), `_MARK_HASH_RE`, `_header_path`, `_patch_header_path`; `parse_claim`, `parse_claims`, `load_claims`, `claim_is_addressable`, `governed_claim_paths`, `_rhs_repr`, `string_fragment`, `anchors_from_value` (`claims::literal`); `claim_drift`: `_Headers`, `build_binding_index`, `claim_level_drift`, the trait `LiteralLines` for the literal helpers | `claims.jsonl`, `claims_unicode.jsonl`, `claims_python.jsonl`, `claims_literal.jsonl`, `claim_drift.jsonl`, `claim_drift_unicode.jsonl`, `claim_drift_python.jsonl` |
+| `claims::oracle` | unit 4 of `claims.py`, the declare-time oracle: `_resolve_claim_path`, `_occupancy`, `_is_regular_file` and `check_claim`, over `Fs` and `symbols`' path helpers, the parsed module read through the trait `ModuleBindings` | `claims_oracle.jsonl`, `claims_oracle_posix.jsonl` (POSIX only) |
 | `symbols` | unit symcheck of `symbols.py`: the bounds (`_MAX_*`, `_FILE_SUFFIXES`), `SymbolCitation`, `SymbolDriftReport` (`missing`, `__bool__`, `to_dict`), `check_symbol_citations` over citations already parsed, `_tier`, `_live_root`, `_resolve_module`, `_module_bindings`; `ast.parse` and the name walks are a trait (`ModuleNames`) | `symbols.jsonl`, `symbols_platform.jsonl` |
 | `pysyntax` | unit pylex: the eval-mode tokenizer `ast.literal_eval` meets (`lex::literal_tokens`, `lex::lex`): CPython 3.13.13's lines, names, numbers (with `int`'s 4,300-digit limit), string prefixes and escapes, brackets to 200; `\N{...}` and names past ASCII read since unit claims-6 (`verify_identifier` over the raw run, the parser's NFKC in `literal`). Unit pylit: `ast.literal_eval` over those tokens into a `Literal` and `claims._canonical_repr` (`literal::literal_eval`, `literal::canonical_repr`). Unit pymodlex: the module-mode tokenizer `ast.parse` meets (`module_lex::module_tokens`): logical lines, INDENT and DEDENT, the tab consistency check, the 100-level limit, NUL. Unit pyfstring (claims-5b, first part): its f-string modes (`fstring_lex`): FSTRING_START, FSTRING_MIDDLE and FSTRING_END, the tokens of each field, format specifications, nested f-strings to 149, the decode of literal parts. Unit pyexpr (claims-5b2): the expression grammar `ast.parse` reads over those tokens (`module_expr::parse_expression_module`, `Parser`): acceptance with the first pass's actions, the parser's stack limit and `ast2obj`'s depth, the node arena with the names `symbols._all_names` reads; statements declined. Unit pystmt (claims-5c1): the simple statements (`module_expr::parse_module`, `module_expr::stmt`): assignments, annotations and augmented assignments with their targets in Store context, `del` in Del, `return`, `raise`, `assert`, `yield`, `pass`, `break`, `continue`, `global`, `nonlocal`, `import` and `from` (`_PyPegen_checked_future_import`'s flag), each slot's stack offset, an annotated target read as `assignment`'s group commits, what the second pass reads past a refused target read for its ValueError, a `match` line's subject read first; compound statements and `type` declined. Unit pyblock (claims-5c2a): blocks and the compound statements (`module_expr::parse_module_blocks`, `module_expr::compound`): `if`, `elif`, `else`, `while`, `for`, `with`, `async for` and `async with`, INDENT and DEDENT to 99 levels with each level's and slot's stack offset, the IndentationError of a missing block, the forced `:` of `else`, the second pass counted from the deepest block, the parenthesised `with` tried first; `match` declined through `matching`. Unit claimsdefs (claims-5c2b): the definitions and `try` (`module_expr::definition`): `def` and `async def` with their parameters in `ast.arguments`' order, annotations, defaults and return annotation, `class` with its arguments read as a call's, decorators, and `try` with `except`, `except*`, `else` and `finally`, each slot's stack offset, the forced `:` of `try` and `finally`, each compound statement ending at its block's last token; type parameters declined. Unit pymatch (claims-5c2c): the `match` statement and its patterns (`module_expr::matching`): the subject and its walrus targets, the block of `case` heads, guards, every pattern form with the names it captures, the Attribute names of value, key and class patterns, each slot's stack offset, a pattern's span from the bracket before it. Unit pytypes (claims-5c2d): type parameter lists and the `type` statement (`module_expr::typeparams`): TypeVar, ParamSpec and TypeVarTuple with bounds and defaults after a definition's, a class's or an alias's name, the alias's name in Store context, the bound on `*Ts` or `**P` refused by the first pass, the second pass's reading of an alias's list as a subscript, each slot's stack offset | `pysyntax.jsonl`, `pysyntax_python.jsonl`, `pysyntax_literal.jsonl`, `pysyntax_literal_python.jsonl`, `pysyntax_module.jsonl`, `pysyntax_fstring.jsonl`, `pysyntax_expr.jsonl`, `pysyntax_expr_posix.jsonl`, `pysyntax_stmt.jsonl`, `pysyntax_stmt_posix.jsonl`, `pysyntax_compound.jsonl`, `pysyntax_compound_posix.jsonl`, `pysyntax_definition.jsonl`, `pysyntax_match.jsonl`, `pysyntax_typeparams.jsonl` |
 | `store::mint` | the text of a record id as `models.generate_ulid` mints it from its milliseconds and ten random bytes, `int(time.time() * 1000)` and its 48-bit mask, `is_valid_ulid` and the milliseconds `review.ulid_time` reads | `ulid.jsonl` |
@@ -44683,9 +44684,9 @@ does not have yet, so the module is cut into units, leaves first.
 | `path_key`, `_component_forms`, `spellings_capped`, `stored_spellings` | 389-437 | Unicode tables (NFC, NFD) | built (unit 1) |
 | `claim_paths` | 440-445 | nothing | built (unit 1) |
 | `claim_is_addressable`, `governed_claim_paths` | 448-518 | `ast.literal_eval` | built (unit 2) |
-| `_resolve_claim_path`, `_occupancy`, `_is_regular_file` | 521-586 | the file system (`resolve`, `lstat`, `stat`), `path_missing` | unit 4 |
+| `_resolve_claim_path`, `_occupancy`, `_is_regular_file` | 521-586 | the file system (`resolve`, `lstat`, `stat`), `path_missing` | built (unit 4, `claims::oracle`) |
 | `claim_reason_is_indeterminate` | 601-604 | nothing | built (unit 1) |
-| `check_claim` | 607-715 | the file system, `ast.parse` of a module | unit 4 (and a Python parser) |
+| `check_claim` | 607-715 | the file system, `ast.parse` of a module | built (unit 4, `claims::oracle`), its module read through the trait `ModuleBindings` (5d binds it to the parser) |
 | `_binding_token` | 718-733 | Unicode tables | built (unit 1) |
 | `_rhs_repr`, `string_fragment`, `anchors_from_value` | 736-803 | `ast.literal_eval`, `repr` | built (unit 2) |
 | `_header_path` | 815-822 | nothing | built (unit 1) |
@@ -44997,9 +44998,77 @@ odd one-line streams).
 
 ### Left for later units
 
-Unit 4 above (the oracle `check_claim`), and an implementation of
-`claim_drift::LiteralLines` over unit 2's literal reader. Nothing in
-units 1 to 3 reads a file, a clock or git.
+An implementation of `claim_drift::LiteralLines` over unit 2's literal
+reader, and of unit 4's `ModuleBindings` over the module parser (5d).
+Nothing in units 1 to 3 reads a file, a clock or git.
+
+### Unit 4: the declare-time oracle (`claims::oracle`)
+
+`check_claim(claim, root, machine, modules)` answers None where the
+claim holds, else the reason, or `Declined::NotPorted`.
+
+- **The root** is the text of the `Path` the reference is given
+  (`handler_claims::posix_path_text` spells it), resolved against the
+  machine's working directory; the machine and its path helpers
+  (`resolve`, `fsencode`, `is_relative_to`, `is_kind`, `read_text`) are
+  `symbols`', now shared within the crate.
+- **`_resolve_claim_path`**: a path opening with `/` or `~`, one whose
+  second character is `:`, and one with an empty, `.` or `..` part are
+  refused before the tree is read; then the root resolved, the path
+  joined and resolved, and containment asked of the two resolved paths.
+  A resolution that raises is None.
+- **`_occupancy`** is `lstat` read three ways: occupied, nothing there
+  (`gitfile_rule::probe::path_missing`: ENOENT or ENOTDIR), or cannot
+  tell (any other error, a ValueError included).
+- **The order of the answers is the reference's**: the path that does
+  not resolve; for an absence claim, occupied, cannot tell, holds; then
+  cannot tell, not a regular file (`os.path.isfile`: links followed, any
+  error no), the path claim holding; then the size bound (`>` two
+  mebibytes), the read (`errors="replace"`, universal newlines), the
+  parse, and the symbol or literal lookup. The first assignment to the
+  name decides, a non-literal first assignment included.
+- **The parsed module** comes through `ModuleBindings::bindings`: the
+  top-level `def`, `async def` and `class` names, and each top-level
+  single-target assignment to a plain name with its canonical `repr`,
+  None where `ast.literal_eval` raises. The trait reads every such
+  assignment where the reference reads the first that matches; each is
+  read alone, so the answer is the same.
+- **Stated differences**: under `Flavour::Windows` a claim whose path
+  passes the spelling rules is declined at the root's resolution
+  (`realpath` is not ported there). A link loop, on which 3.11 and
+  3.12's `Path.resolve` raises RuntimeError out of `check_claim`, is
+  read as 3.13 reads it (the resolution goes as far as it can), as in
+  `symbols`.
+
+Fixtures (`gen_claims_oracle.py`): `claims_oracle.jsonl` (16 cases, 124
+claims, 39,538 bytes; every host and release) holds trees of plain
+files and directories: every path rule; path, absence, symbol and
+literal claims over a module with rebinding, a double target, an
+annotated assignment, an attribute target, a call, a set, nested and
+conditional bindings and a `def` sharing a constant's name; files that
+do not parse, hold a NUL, hold bytes that are not UTF-8, end lines with
+CR, are empty, are exactly at the size bound and one byte past it; and
+the root spelled ten ways, as a file and as a missing directory.
+`claims_oracle_posix.jsonl` (5 cases, 79 claims, 13,513 bytes; POSIX
+only, made as a user) holds links inside the tree, out of it, dangling
+and through a parent, a root reached through a link, a FIFO, a mode-000
+file and a mode-000 directory, with a root beneath one. Each file's
+`ast.parse` read is recorded with the SHA-256 of its text, and a native
+test replays it by that digest. Both files answer alike under Python
+3.11 to 3.14 (run here under each).
+
+| test | file | class |
+| --- | --- | --- |
+| `golden_claims_oracle`: `claims_oracle_every_case`, and the same trees under the Windows flavour (the same refusal where the path is refused by its spelling, a decline elsewhere) | `claims_oracle.jsonl` | i |
+| `golden_claims_oracle_posix` (POSIX only, the tree written to a scratch directory and read through `StdFs`; `claims_oracle_not_posix` records the gap as class os) | `claims_oracle_posix.jsonl` | i |
+
+Checked by hand that ten mutants fail them: the drive rule asked of
+three characters, `~` not refused, a `.` part allowed, containment not
+asked, every `lstat` error read as nothing there, the size bound
+inclusive, a non-file taken as a file, the last binding deciding, an
+indeterminate path taken on, and an unreadable file read as empty. One
+survives and cannot be reached: a `stat` that fails after `isfile`
+answered yes.
 
 ## Symbol citations checked against a module (`symbols.py`)
 
@@ -50406,10 +50475,12 @@ What the reference has and this build does not, by area:
 - Each hit's signals and drift report: `claims.py` past its leaves,
   its literal reader, its drift index, its module tokenizer (unit
   5a) and that tokenizer's f-string modes (unit 5b, first part) (the
-  declare-time oracle: 5c1, the blocks 5c2a, the definitions and `try`
-  5c2b, the statement grammar's `match` 5c2c and type parameters with
-  the `type` statement 5c2d being built in `pysyntax::module_expr`, and
-  the binding read 5d),
+  declare-time oracle `check_claim` is built in `claims::oracle` over
+  a trait for the parsed module; of the parser, 5c1, the blocks 5c2a,
+  the definitions and `try` 5c2b, the statement grammar's `match` 5c2c
+  and type parameters with the `type` statement 5c2d are being built in
+  `pysyntax::module_expr`, and the binding read 5d that implements the
+  trait is not built),
   `verify_candidates.py` past the validation of one candidate, its
   three extraction patterns (`_BACKTICK_RE`, `_BARE_RE`,
   `_DOMAIN_ROUTE_RE`) and the candidate scan (`_normalize_for_compare`

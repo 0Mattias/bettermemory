@@ -142,6 +142,7 @@ from . import (
     gen_gitsystem_sources,
     gen_handler_checks,
     gen_handler_claims,
+    gen_claims_oracle,
     gen_cli_index_cmd,
     gen_request_caller,
     gen_handler_search_request,
@@ -1001,6 +1002,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "gitsystem_sources": gen_gitsystem_sources.generate,
     "handler_checks": gen_handler_checks.generate,
     "handler_claims": gen_handler_claims.generate,
+    "claims_oracle": gen_claims_oracle.generate,
+    "claims_oracle_posix": gen_claims_oracle.generate_posix,
     "cli_index_cmd": gen_cli_index_cmd.generate,
     "cli_index_cmd_posix": gen_cli_index_cmd.generate_posix,
     "cli_index_cmd_python": gen_cli_index_cmd.generate_python,
@@ -2092,6 +2095,9 @@ POSIX_ONLY = frozenset(
         # `Path`, `_NATIVE_SEP`, and `os.fsencode` of an origin (ENG-305).
         "handler_show_posix",
         "symbols_platform",
+        # Links, a FIFO, a mode-000 file and a mode-000 directory
+        # (`gen_claims_oracle`).
+        "claims_oracle_posix",
         "checkout_token_read",
         "checkout_token_read_posix",
         "checkout_token_write",

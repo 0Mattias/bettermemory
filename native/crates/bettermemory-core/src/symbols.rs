@@ -219,7 +219,7 @@ pub fn tier(symbol: &[u32], top_level: &BTreeSet<PyStr>, anywhere: &BTreeSet<PyS
 
 /// `os.fsencode`, with a code point that does not encode written as a
 /// NUL (both raise ValueError where the path is stated).
-fn fsencode(text: &[u32]) -> Vec<u8> {
+pub(crate) fn fsencode(text: &[u32]) -> Vec<u8> {
     let mut out = Vec::with_capacity(text.len());
     for &cp in text {
         match char::from_u32(cp) {
@@ -235,7 +235,7 @@ fn fsencode(text: &[u32]) -> Vec<u8> {
 }
 
 /// `Path(path).resolve(strict=False)`: None where it raised ValueError.
-fn resolve<F: Fs + ?Sized>(
+pub(crate) fn resolve<F: Fs + ?Sized>(
     path: &[u8],
     machine: &Machine<'_, F>,
 ) -> Result<Option<Vec<u8>>, Declined> {
@@ -247,7 +247,7 @@ fn resolve<F: Fs + ?Sized>(
 }
 
 /// Whether `os.stat(path)` answers this kind; any error is no.
-fn is_kind<F: Fs + ?Sized>(path: &[u8], kind: Kind, machine: &Machine<'_, F>) -> bool {
+pub(crate) fn is_kind<F: Fs + ?Sized>(path: &[u8], kind: Kind, machine: &Machine<'_, F>) -> bool {
     machine.fs.stat(path).is_ok_and(|st| st.kind == kind)
 }
 
@@ -323,7 +323,7 @@ pub fn resolve_module<F: Fs + ?Sized>(
 
 /// `PurePosixPath(target).is_relative_to(root)` of two resolved paths: a
 /// component prefix.
-fn is_relative_to(target: &[u8], root: &[u8]) -> bool {
+pub(crate) fn is_relative_to(target: &[u8], root: &[u8]) -> bool {
     if target == root {
         return true;
     }
@@ -336,7 +336,7 @@ fn is_relative_to(target: &[u8], root: &[u8]) -> bool {
 /// `path.read_text(encoding="utf-8", errors="replace")`: the bytes
 /// decoded with each bad sequence a U+FFFD, and the universal newlines
 /// of text mode (`\r\n` and `\r` read as `\n`).
-fn read_text<F: Fs + ?Sized>(path: &[u8], machine: &Machine<'_, F>) -> Option<Vec<u32>> {
+pub(crate) fn read_text<F: Fs + ?Sized>(path: &[u8], machine: &Machine<'_, F>) -> Option<Vec<u32>> {
     let mut file = machine.fs.open(path).ok()?;
     let mut data = Vec::new();
     loop {
