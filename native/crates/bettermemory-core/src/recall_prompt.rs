@@ -247,7 +247,7 @@ pub fn settle_before_probe<S: SettleStore, A, R, C: TurnCaller>(
                 message: cps("date value out of range"),
             },
             // previous_audit_at fails only on the date arithmetic.
-            SettleError::TypeError | SettleError::State => {
+            SettleError::TypeError | SettleError::State | SettleError::Recorded => {
                 unreachable!("previous_audit_at raises only OverflowError")
             }
         }),

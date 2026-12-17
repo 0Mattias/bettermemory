@@ -98,6 +98,9 @@ pub enum Fault<E> {
     Transcript(PyError),
     Os(OsError),
     NotPorted,
+    /// `recorder.record` raised; the recorder keeps what it raised
+    /// (`hook_host::HookRecorder::take_error`).
+    Recorded,
 }
 
 /// The keyword arguments of `_probe_message` past the store and the
@@ -329,7 +332,9 @@ where
         let PyValue::Dict(pairs) = &fields else {
             unreachable!("turn_audited_fields answers a dict")
         };
-        recorder.record("turn_audited", pairs.clone());
+        recorder
+            .try_record("turn_audited", pairs.clone())
+            .map_err(|_| Fault::Recorded)?;
         settled.push(prompt_id.clone());
     }
     Ok(settled)

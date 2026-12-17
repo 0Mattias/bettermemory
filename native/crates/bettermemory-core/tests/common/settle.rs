@@ -230,6 +230,7 @@ fn err(e: SettleError) -> PyValue {
         SettleError::OverflowError => "OverflowError",
         SettleError::TypeError => "TypeError",
         SettleError::State => "State",
+        SettleError::Recorded => "Recorded",
     };
     PyValue::Dict(vec![(PyValue::str("err"), PyValue::str(name))])
 }

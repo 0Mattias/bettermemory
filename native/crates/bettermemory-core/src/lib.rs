@@ -272,6 +272,10 @@
 //!   `origin_capture::Live` and the process's origin cache, the class and
 //!   text of what a capture raises, and the recorder's declaration and
 //!   capture closures for the request's published caller;
+//! - [`hook_host`]: the hooks' and recall's `origin.capture_caller(cwd)`
+//!   bound to the host for the request's published caller, and the
+//!   recorder a hook builds over `event_recorder::Recorder`, which keeps
+//!   its first raise and writes nothing after it;
 //! - [`records`]: the reference's record models (memory, tombstone,
 //!   episode, origin, actor, link) validated from a payload or a row and
 //!   written back, with pydantic's errors, and the result models
@@ -948,6 +952,7 @@ pub mod history_record;
 pub mod history_render;
 pub mod history_rows;
 pub mod hook;
+pub mod hook_host;
 pub mod hook_settle;
 pub mod hook_stop;
 pub mod hook_stop_side;

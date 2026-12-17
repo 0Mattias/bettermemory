@@ -277,6 +277,7 @@ pub fn err_form(e: &CompactError<&'static str>) -> Value {
             "TypeError".into()
         }
         CompactError::Settle(SettleError::State) => "State".into(),
+        CompactError::Settle(SettleError::Recorded) => "Recorded".into(),
     };
     json!({ "err": class })
 }

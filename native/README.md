@@ -162,6 +162,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `origin_cache` | the directory signature and bounded capture cache from `origin.py`, with the two clock readings and filesystem inputs supplied by the caller | `origin_cache.jsonl`, `origin_cache_posix.jsonl` |
 | `origin_capture` | unit origin-1 of `origin.py`: `capture`, `_resolved` and `capture_caller` over the reads as a trait (`CaptureReads`, the production binding `Live`), the alternates' registry as a trait (`Registry`), and the process's origin cache (`process_origin_cache`, `clear_origin_cache`) | `origin_capture_posix.jsonl` |
 | `handler_host` | the capture half of the handlers' host binding: `_handlers.capture_origin()` and `origin.capture_caller(cwd)` over `origin_capture::Live` with the process's cache and registry (`capture_origin`, `capture_caller`, `CaptureParts`, and over any reads `capture_origin_over`, `capture_caller_over`), the class and text of a capture's raise (`raised`), and the recorder's closures for the request's published caller (`capture_worktree`, `worktree_of`, `declaration`) | `handler_host.jsonl`, `handler_host_python.jsonl` |
+| `hook_host` | the hooks' and recall's capture and recorder bound to the host: `hook._origin_for(cwd)` and `origin.capture_caller(cwd).worktree_root` for the request's published caller (`origin_for`, `capture_root`, over any reads `origin_for_over`, `capture_root_over`, and the closures `compact_capture`, `recorder_capture`), and the recorder a hook builds over `event_recorder::Recorder` (`HookRecorder`, `Kept`) implementing `recall_settle::Recorder`, its first raise kept and passed up by the settlements (`SettleError::Recorded`, `interrupted::Fault::Recorded`) | `hook_host.jsonl` |
 | `githead` | HEAD and the refs its chain names, from a git directory's files, as `githead.py`'s resolution half reads them: `head_bytes`, `_parse`, `_lookup`, `_packed`, `_resolve`, `head_sha`, `head_ref`, `head_unborn`, `packed_names`, `head_commit` up to the object read; the file system is a trait (`RefFs`: `read`, `lstat_is_dir`) with `StdFs` and `MemFs`; unit githead-1, `githead::discovery`: `stamp`, `find_gitdir`, `gitdir_at`, `locate`, `probed`, `across_filesystems`, `discovery_moved`, `_entry_above`, `_located` and their helpers over `fsdata::Fs`, membership's `Rule`, an `Env` and the owners (`Owners`); unit githead-2, `githead::signature`: `entry_above`, `_stops_at`, `_would_be_git_directory`, `_Undetermined`, `_ref_stamps`, `signature`, and `CtxRefs`, a `RefFs` over a `gitdir::Ctx` | `githead.jsonl`, `githead_posix.jsonl`, `githead_discovery.jsonl`, `githead_signature.jsonl` |
 | `location_probe` | the hook client's namespace probe (`_location_probe.py` 109-187): `_path_state`, `view_path`, `_hostname`, `probe`; unit ntreal, the Windows flavour (`view_path_windows`, `view_path_text`, `probe_windows`) over `fsdata::realpath`'s `FinalPath`, `nt_realpath` and `nt_abspath` (`ntpath.realpath` non-strict with `_readlink_deep` and `_getfinalpathname_nonstrict`, `ntpath.abspath`); the file system is `fsdata`'s `Fs`, the working directory an argument, the host a trait (`Host`: `gethostname`, `strerror` by an errno's name or number) with `StdHost`; `path_gone` and `path_missing` are `gitfile_rule::probe` | `location_probe.jsonl`, `location_probe_python.jsonl`, `location_probe_errno.jsonl`, `ntrealpath_python.jsonl` |
 | `location_caller` | a caller's resolution (`location.py` 1420-1997), unit locstate: the per-process state around a resolution: `process_machine`, `_recorded`, `_clear_machine` (`ProcessMachine`), `_Held`, `_LOCKS`, `_location_lock` (`Locks`, `lock_name`), `_cwd_of`, `_Stand`, `_STANDS`, `_keep_stand`, `_stand_of`, `forget_session`, `_clear_stands` (`Stands`), `_with_file_errors`, `_same_namespace`; every read of the machine a closure | `location_caller_state.jsonl` |
@@ -24240,6 +24241,7 @@ that Unicode too.
 | `origin_capture_kills` (29), `origin_capture_robustness` (10) | none | i |
 | `golden_handler_host`: `handler_host_every_case`; `handler_host_kills` (8), `handler_host_robustness` (7, five of them unix only) | `handler_host.jsonl` (the last two none) | i |
 | `golden_handler_host`: `handler_host_every_case` | `handler_host_python.jsonl` | ii (Python) |
+| `golden_hook_host`: `hook_host_every_case`; `hook_host_kills` (11), `hook_host_robustness` (6, three of them unix only) | `hook_host.jsonl` (the last two none) | i |
 | `golden_capture_vocabulary`: `capture_vocabulary_every_case` | `capture_vocabulary.jsonl` | i |
 | `golden_capture_vocabulary`: `capture_vocabulary_python_every_case` | `capture_vocabulary_python.jsonl` | ii (Python) |
 | `capture_vocabulary_robustness` (5) | none | i |
@@ -31255,6 +31257,164 @@ binders (bind_show, bind_search, handlers-2c) widen them to take
 `capture_origin`'s `Result` and map the error with `raised`. Recall's
 and the hooks' `capture_caller` calls, `StopSide`'s recorder, the
 per-tool bindings, and the use-token log are left.
+
+## The hooks' capture and recorder over the host (`hook.py`, `origin.py`, `events.py`, `recall_settle.py`)
+
+`hook_host` binds `origin.capture_caller(cwd)`, as the hooks and recall
+call it, and the telemetry recorder a hook and recall build, to the host,
+over `handler_host`'s capture and `event_recorder::Recorder`.
+
+| function | reference lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `hook._origin_for` (`origin.capture_caller(cwd)`) | `hook.py` 250-255; `origin.py` 292-304 | what `origin_capture::Live` reads, the request's published caller, the process's origin cache and registry | built: `hook_host::origin_for`, `origin_for_over` |
+| recall's `_origin.capture_caller(cwd).worktree_root` | `recall.py` 620, 703, 912, 947, 1048, 1691 | the same | built: `hook_host::capture_root`, `capture_root_over`; `compact_capture` builds `recall::compact::Capture` |
+| `events.Recorder(store=, session_id=, enabled=, worktree_root=, triggered_from=)` as a hook builds it | `events.py` 826-951 | the signed store's sink (`store::recorder::StoreEventSink`), the events logger, the request's scope and published caller | built: `hook_host::HookRecorder`, `Kept`, `recorder_capture` |
+| `recorder.record` letting a row's raise out of the settlements | `recall_settle.py` 265, 334, 446, 531 | none | built: `SettleError::Recorded`, `interrupted::Fault::Recorded` |
+
+### The hooks' capture and recorder (`hook_host`)
+
+**Outputs and their tiers.**
+
+- T1: every row the recorder writes into the signed log, its fields
+  (the `worktree_root` stamped from the request's declaration or the
+  recorder's own, `triggered_from`, the state fields kept with telemetry
+  off), and whether any row is written after a raise; the captured
+  origin and worktree root for a hook's cwd, which the Stop's rows and
+  recall's `segment_opened` rows carry.
+- T2: the class and text of a capture's or a row's raise where a hook's
+  output carries it (the hook client reports the class).
+- T3: the same class and text elsewhere; the warning texts the events
+  logger is given (`event <kind> not recorded: <text>`, `state row <kind>
+  not recorded, the call fails: <class>: <text>`), which
+  `event_recorder` builds.
+
+**What each function reproduces.**
+
+- `origin_for_over(cwd, reads)` is `handler_host::capture_caller_over`,
+  a raise named by `handler_host::raised`: no cwd captures the
+  declaration, else the process directory (`capture()`); a cwd is
+  captured as the process cwd it was (`source` `process-cwd`), whatever
+  is declared. `origin_for(cwd, published, parts)` runs it over `Live`
+  for the request's published caller: a hook the daemon serves runs under
+  the identity `identity.bind_transcript` published for it, which the
+  binder passes. `capture_root_over` and `capture_root` answer the
+  origin's `worktree_root`, what recall stamps on `segment_opened` and
+  hands `settle_unused`.
+- `compact_capture(published, parts)` is `recall::compact::Capture` over
+  `capture_root`, for `confirm_compaction`'s `capture_caller(cwd)`.
+- `recorder_capture(parts)` is the recorder's capture closure:
+  `_handlers.capture_origin().worktree_root`, which is `capture_root` of
+  no cwd (`capture_caller(None)` is `capture()`), for the published
+  caller the recorder passes.
+- `HookRecorder::new(spec, store, declaration, capture, scope,
+  published, warn, kept)` is `Recorder(store=, session_id=, enabled=,
+  worktree_root=, triggered_from=)` from a `recall_settle::RecorderSpec`,
+  `attribution` empty (the dataclass's default), the store's
+  `credentials.secret_spans`, the declaration
+  (`handler_host::declaration`) and capture closures, and the request's
+  `HookScope` and `Published`. It implements `recall_settle::Recorder`:
+  `suppressed` is `HookScope::is_suppressed`; `try_record` is
+  `record_typed`, its error the reference's exception (a state row's
+  failure after its warning, the declaration's and the capture's raise
+  on either row class, a keyword bound twice, a key that is not a `str`
+  as `keywords must be strings`), and a measurement row's sink failure
+  is warned and swallowed as `event_recorder` decides.
+- The first raise is kept: `record`, infallible in the trait, keeps it,
+  and after it neither `record` nor `try_record` writes anything
+  (`try_record` answers the kept raise again). The raise goes to a
+  `Kept` slot the builder shares, read once with `take_error` or
+  `Kept::take`: `settle_unused` and `settle_interrupted` build their
+  recorder inside and drop it, so the raise must outlive it.
+- `settle_shown`, `settle_unused` and `review_unanswered` call
+  `try_record` and answer `SettleError::Recorded` at a row's raise;
+  `settle_interrupted` answers `Fault::Recorded`. The reference's
+  `recorder.record` at `recall_settle.py` 265, 334, 446 and 531 sits
+  in no `try`, so its raise leaves the function: no later row is
+  written, and `note_settled` and `note_review_roots` are not called.
+  Both variants are units, as `SettleError::State` is: the exception
+  stays in the recorder and the caller raises it. Recorders that keep
+  the trait's default `try_record` never raise, so every existing
+  fixture answers as before. `recall_prompt`'s `previous_audit_at`
+  records nothing, and `Recorded` joins its `unreachable!` arm.
+
+**Decisions.**
+
+- `HookRecorder` is generic over the sink (`S: EventSink`): the host's is
+  `StoreEventSink`, and the tests read a double that logs each
+  `record_event` call as the generator's does.
+- The logger is a closure given the warning's text (`Warn`): the
+  `bettermemory.events` logger at WARNING; a raise from it is the
+  recorder's raise, as a raising logging handler's is in the reference.
+- `event_recorder::Recorder`'s own `warn` is never read: `record_typed`
+  is always given the logger.
+- No regular expression: the unit matches no pattern.
+
+**Windows.** `hook_host` builds on every system. A capture over `Live`
+declines under the Windows flavour as `handler_host`'s does
+(`host_realpath` answers `NotPorted`, Linear ENG-124), named `NotPorted`
+by `raised`. The recorder holds nothing of the platform.
+
+**Fixtures.** `gen_hook_host.generate` writes `hook_host.jsonl` (not
+gated; 49 rows, 29 KB). Capture rows: `hook._origin_for(cwd)` and
+`origin.capture_caller(cwd)` over `origin.capture`'s reads scripted as
+`gen_handler_host` scripts them (its `_patches`), through the real
+`_ORIGIN_CACHE` cleared before each row: no cwd with and without a
+declaration, a posted cwd beside a declaration, past the basic plane,
+outside a repository, a cache hit, an indeterminate root never kept, and
+each class of the class table raised from the declaration, the root (with
+and without a cwd), the remote and the branch. A raise is `[class,
+text]`; the text is null for a class whose text follows the host
+(`host_text`), for a variant whose text follows the Python release
+(`release_text`: `os.lstat`'s ValueError for a NUL) and for a TypeError
+of a keyword bound twice, whose text names the callable as the release
+spells it (`class_only`): outcome rows. Recorder rows: a real
+`events.Recorder` over a store double whose `record_event` logs every
+keyword and raises `sqlite3.OperationalError('database is locked')` on
+the chosen call: state and measurement rows, telemetry off, a
+`triggered_from` stamped and a field of that name kept, a given
+`worktree_root` and `session`, a declaration (the captured root, and
+none outside a repository), the store locked on a state row and on a
+measurement row, the declaration and the capture raising on either
+class, a measurement row with telemetry off reading no declaration,
+`events.suppressed()`, and keywords bound twice; the calls run until one
+raises, and the warnings are `[prefix, text]`. Settle rows:
+`settle_shown`, `settle_unused` and `review_unanswered` over
+`gen_recall_settle`'s fakes with that recorder, every row written, and
+the first, second or third `use` row raising (the raise passes up, no
+later row, nothing noted).
+
+**Tests.** `golden_hook_host` runs every row: the capture rows through
+`origin_for_over` and again from a cleared cache through
+`capture_root_over`; the recorder rows through `try_record` and again
+through `record` (the same rows, warnings and reads, and the raise given
+back once by `take_error`); the settle rows over `common::settle`'s fakes
+with the recorder's rows in their log, a `Recorded` answer read from the
+`Kept` slot. `hook_host_kills` (11): the published caller passed to the
+declaration and the capture, a posted cwd's root rather than the
+declaration's or the process's, `record` keeping its raise and writing
+nothing after it, the raise outliving its recorder, a measurement
+failure warned and swallowed, a state failure warned then raised, a
+raising logger, suppression (nothing written, no declaration read, a
+keyword bound twice still raising), and `settle_shown`, `settle_unused`
+and `review_unanswered` stopping at a failed row.
+`hook_host_robustness` (6, three of them unix only): ten thousand rows
+through one recorder grow within `TENFOLD`; a hundred thousand calls
+after a kept raise write nothing; a field of a million code points with
+lone surrogates; on unix `origin_for`, `capture_root`, `compact_capture`,
+`recorder_capture` and a recorder over `Live` in a scratch folder, git's
+discovery bounded by `GIT_CEILING_DIRECTORIES` at the folder's parent
+and git scripted.
+
+### Stated differences
+
+None: the unit answers as the reference.
+
+**Left for later units.** `StopSide`'s implementation (hook-2w) calls
+`origin_for` for its `origin_for`, `HookRecorder::new` for its
+`new_recorder` and `try_record` for its `record`; it needs
+`recall.caller_admission`, the audit, the sessions and the store opener,
+none bound. The handlers' `HostLog` (hostlog), the hook client and its
+routes, and recall's own bindings of `capture_root` (recall-2) are left.
 
 ## The repository files origin reads in-process (`origin_gitfiles.py`)
 

@@ -47,6 +47,11 @@ pub enum SettleError {
     /// the store failed. The state keeps what it raised
     /// (`recall_state::Bound::take_error`); nothing is recorded after it.
     State,
+    /// `recorder.record` raised: a state row's write, the declaration or
+    /// the capture. The recorder keeps what it raised
+    /// (`hook_host::HookRecorder::take_error`); nothing is recorded or
+    /// noted after it.
+    Recorded,
 }
 
 /// Why `store.load_one` refused: `MemoryNotFoundError`, `TombstonedError`.
@@ -222,7 +227,8 @@ pub struct Shown<'a> {
 /// `settle_shown`: the segment's shown ids not settled, not excluded and
 /// not used yet, matched against the reply; one `use` row per match; the
 /// ids settled. A raise of `state.segment` propagates before anything is
-/// read or recorded.
+/// read or recorded; a row's raise propagates before any later row and
+/// before the ids are noted settled.
 pub fn settle_shown(
     store: &mut dyn SettleStore,
     recorder: &mut dyn Recorder,
@@ -281,7 +287,9 @@ pub fn settle_shown(
         if let Some(c) = a.client_model {
             fields.push((s("client_model"), PyValue::Str(c.to_vec())));
         }
-        recorder.record("use", fields);
+        recorder
+            .try_record("use", fields)
+            .map_err(|_| SettleError::Recorded)?;
         settled.push(m.memory_id);
     }
     if !settled.is_empty() {
@@ -357,20 +365,22 @@ pub fn settle_unused<R: Recorder>(
             continue;
         }
         let (surface, shown_event_id) = closed.shown_by[id].clone();
-        recorder.record(
-            "use",
-            vec![
-                (s("ids"), ids_value(std::slice::from_ref(id))),
-                (s("outcome"), s("unused")),
-                (s("auto"), PyValue::Bool(false)),
-                (s("attribution"), s("hook")),
-                (s("surface"), surface),
-                (s("shown_event_id"), shown_event_id),
-                (s("segment"), closed.segment.clone()),
-                (s("harness"), PyValue::Str(key.0.clone())),
-                (s("rule"), s(RULE)),
-            ],
-        );
+        recorder
+            .try_record(
+                "use",
+                vec![
+                    (s("ids"), ids_value(std::slice::from_ref(id))),
+                    (s("outcome"), s("unused")),
+                    (s("auto"), PyValue::Bool(false)),
+                    (s("attribution"), s("hook")),
+                    (s("surface"), surface),
+                    (s("shown_event_id"), shown_event_id),
+                    (s("segment"), closed.segment.clone()),
+                    (s("harness"), PyValue::Str(key.0.clone())),
+                    (s("rule"), s(RULE)),
+                ],
+            )
+            .map_err(|_| SettleError::Recorded)?;
         settled.push(id.clone());
     }
     Ok(settled)
@@ -466,18 +476,20 @@ pub fn review_unanswered(
     }
     let mut review_sessions: Vec<PyStr> = sessions.iter().cloned().collect();
     review_sessions.sort();
-    recorder.record(
-        REVIEW_UNANSWERED,
-        vec![
-            (s("count"), PyValue::int(open_roots.len() as i128)),
-            (s("root_ids"), ids_value(&open_roots)),
-            (s("session_id"), PyValue::Str(key.1.clone())),
-            (s("review_sessions"), ids_value(&review_sessions)),
-            (s("segment"), view.segment.clone()),
-            (s("harness"), PyValue::Str(key.0.clone())),
-            (s("triggered_from"), s("stop_hook")),
-        ],
-    );
+    recorder
+        .try_record(
+            REVIEW_UNANSWERED,
+            vec![
+                (s("count"), PyValue::int(open_roots.len() as i128)),
+                (s("root_ids"), ids_value(&open_roots)),
+                (s("session_id"), PyValue::Str(key.1.clone())),
+                (s("review_sessions"), ids_value(&review_sessions)),
+                (s("segment"), view.segment.clone()),
+                (s("harness"), PyValue::Str(key.0.clone())),
+                (s("triggered_from"), s("stop_hook")),
+            ],
+        )
+        .map_err(|_| SettleError::Recorded)?;
     state.note_review_roots(&key, &open_roots, now);
     Ok(open_roots)
 }
