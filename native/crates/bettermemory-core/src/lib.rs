@@ -467,6 +467,9 @@
 //!   `_settle_part_questions`, the init below a checkout's root
 //!   (`_declare_below_root`, `_declare_subproject`) and the join and
 //!   separate answers to every question (`_answer_join`, `_answer_new`);
+//!   and unit mdecl4 (`membership_declare::declare`): `declare`,
+//!   `_declared`, `_join_question`, `_question_of` and `_declare`, with
+//!   the view a declaration's directory is read as taken as an argument;
 //! - [`membership_resolve`]: the witness tally of `membership_resolve.py`
 //!   (`membership_resolve::tally`: `_tally`, `_at_the_path`, `_strength`,
 //!   `_unordered`) and what a sighting adds (`membership_resolve::observe`:

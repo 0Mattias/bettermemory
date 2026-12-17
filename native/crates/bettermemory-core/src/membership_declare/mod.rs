@@ -23,11 +23,14 @@
 //! questions (`_settle_part_questions`), the init below a checkout's root
 //! (`_declare_below_root`, `_declare_subproject`) and the join and
 //! separate answers to every proposal kind (`_answer_join`,
-//! `_answer_new`). The declaring functions themselves (`declare`,
-//! `_declared`, `_join_question`, `_question_of`, `_declare`) are unit
-//! mdecl4.
+//! `_answer_new`).
+//!
+//! In [`declare`] (unit mdecl4) the declaring functions themselves:
+//! `declare`, `_declared`, `_join_question`, `_question_of` and
+//! `_declare`, with the view a directory is read as taken as an argument.
 
 pub mod answers;
+pub mod declare;
 pub mod moves;
 pub mod unresolved;
 

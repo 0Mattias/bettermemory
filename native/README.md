@@ -196,7 +196,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `membership_folder` | unit mresfolder of `membership_resolve.py`: `_resolve_folder`, `_asked_folder`, `_declared_folder`, `_declared_dirs`, `_DECLARED`, as an inherent block of `Membership` with rung two and the declared spellings as arguments (`FolderReads`) | `membership_folder.jsonl` |
 | `membership_subproject` | unit mressub of `membership_resolve.py`: `_subproject_line`, `_nested_answer`, `_subproject`, as an inherent block of `Membership`, with `Location.nested_files` as `nested_files` | `membership_subproject.jsonl` |
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
-| `membership_declare` | unit mdecl1 of `membership_declare.py`: `_merge`, `_merging_projects` and `Membership.merge` of `membership.py`, `_absorb`, `_unmerge`; in `membership_declare::moves`: `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_split`, `parts_in`, `_reparent_parts`, `_move_record`; unit mdecl2 in `membership_declare::unresolved`: `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of`, `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import`; unit mdecl3 in `membership_declare::answers`: `_settle_part_questions`, `_declare_below_root`, `_declare_subproject`, `_answer_join`, `_answer_new`, `_COMMANDS` (`COMMANDS`) | `membership_declare_moves.jsonl`, `membership_declare_unresolved.jsonl`, `membership_declare_answers.jsonl` |
+| `membership_declare` | unit mdecl1 of `membership_declare.py`: `_merge`, `_merging_projects` and `Membership.merge` of `membership.py`, `_absorb`, `_unmerge`; in `membership_declare::moves`: `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_split`, `parts_in`, `_reparent_parts`, `_move_record`; unit mdecl2 in `membership_declare::unresolved`: `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of`, `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import`; unit mdecl3 in `membership_declare::answers`: `_settle_part_questions`, `_declare_below_root`, `_declare_subproject`, `_answer_join`, `_answer_new`, `_COMMANDS` (`COMMANDS`); unit mdecl4 in `membership_declare::declare`: `declare`, `_declared`, `_join_question`, `_question_of`, `_declare` | `membership_declare_moves.jsonl`, `membership_declare_unresolved.jsonl`, `membership_declare_answers.jsonl`, `membership_declare_entry.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
 | `printable`, `membership_lines` | `_printable.printable`, `quoted`; `membership_lines`' `folder_said`, `run_in`, `_named`, `_answer`, L1 to L10, `line_unresolved`, `line_restated` with `REASON_SAID`, and the lines without a number (the whole module); a question's row as `_proposal_from` and `_restatement` read it for the restated line | `membership_lines.jsonl`, `membership_lines_python.jsonl`, `membership_lines_unicode.jsonl` |
 | `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report`; unit 2b (`probe`): `_Run.prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root`; unit 3a (`roots`): `_Run._gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl`, `membership_migrate_roots.jsonl`, `membership_migrate_probe.jsonl` |
@@ -16562,9 +16562,9 @@ clock and the token writer are the model's seams.
 | function | lines | needs | status |
 | --- | --- | --- | --- |
 | `_merge`, `_merging_projects` | 73-120 | the store | built (mdecl1) |
-| `declare`, `_declared` | 121-186 | the store, the log | mdecl4 |
+| `declare`, `_declared` | 121-186 | the store, the log, the view a folder is read as | built (mdecl4) |
 | `_settle_part_questions` | 188-202 | the store | built (mdecl3) |
-| `_join_question`, `_question_of`, `_declare` | 204-318 | the store, the log, the token writer | mdecl4 |
+| `_join_question`, `_question_of`, `_declare` | 204-318 | the store, the log, the token writer | built (mdecl4) |
 | `_declare_below_root`, `_declare_subproject`, `_answer_join`, `_answer_new` | 320-516 | the store, the log, the token writer | built (mdecl3) |
 | `_rehome_checkout`, `_move_checkout`, `_join_checkout` | 517-552 | the store, the log | built (mdecl1) |
 | `_absorb`, `_unmerge` | 554-590 | the store | built (mdecl1) |
@@ -17020,8 +17020,142 @@ not read, and an unspellable `dir` raises after the mint
 `tests/common/membership_declare_answers.rs`, which runs on the store of
 `tests/common/membership_declare_moves.rs`),
 `membership_declare_answers_kills`,
-`membership_declare_answers_robustness`. Left for later units: mdecl4
-above.
+`membership_declare_answers_robustness`. Left for later units: mdecl4,
+built below.
+
+### Unit mdecl4 (declentry)
+
+`src/membership_declare/declare.rs` holds `declare` (with
+`declare_in`), `declared_row` (`_declared`), `join_question`,
+`question_of` and `declare_one` (`_declare`) over `MembershipLog`, the
+last unit of the module. The reference lines are as at this unit:
+121-152, 155-185, 204-221, 223-249 and 252-317. The callers
+(`cli/project_cmd.py`, `cli/memory_move_cmd.py`,
+`handlers/questions.py`) are later units; they bind the view.
+
+What the machine gives it, and how. `declare` reads
+`view_path(decl.directory)` (`location.view_path`, which is
+`_location_probe.view_path`) before its transaction; here it is the
+argument `view_path`, a closure called once, only for a directory that
+is not None, before the call opens, and an error it answers passes out
+with nothing read. The callers bind it to `location_probe::view_path`,
+which declines on Windows. `_DIR_PATHS` is a `Flavour`: the host's in
+`declare`, any in `declare_in`, and the same flavour reaches
+`declared_below_in` (`_declared_below`) and `dir_key` in `question_of`,
+so a Windows flavour folds the case of the root and of a part
+question's folder alike.
+
+Outputs and their tiers. The `resolution_joined` and `resolution_new`
+log rows, and every row the built writers write through `declare`
+(bindings, moves, merges, splits, closes, the token file through the
+`TokenWriter` seam), are T1. `Declared.project` and the ValueError texts
+reach the questions tool's reply and the command line's one-line
+refusal (T2); `Declared.rows` and `remint_checkout` are read inside the
+call, as the reference reads them. Which question `join_question` and
+`question_of` choose is T3 deciding T1 writes. The AssertionError,
+KeyError and RecursionError classes are T3.
+
+- `declare_in` opens one call (`Membership::call`), reads the ids of
+  every open proposal (no checkout) before and after `declare_one`, and
+  writes the `_declared` row only when none of them closed, a proposal
+  of another checkout included. For a declaration naming a checkout it
+  then reads the checkout anew and settles its part questions
+  (`settle_part_questions`), inside the same call.
+- `declared_row` writes nothing for an `init_new` below the checkout's
+  root (the checkout read anew); a `join` writes `resolution_joined`
+  with checkout, project, witnesses `["declaration"]`, principal and
+  proposal, then `said` when it is not None (an empty `said` is
+  written); a `new` or an `init_new` writes `resolution_new` with
+  `reused_path` false; any other action writes nothing.
+- `join_question` takes the target with its merges followed, and answers
+  the first question whose candidates (merges followed) or whose
+  `imported_project`, only where it is a str, hold it; else the first
+  question that is not a `subproject_contradiction`. Every candidate of
+  each question before the match is read, so ten thousand proposals are
+  each scanned once.
+- `question_of` sends a join with a target to `join_question`; drops
+  part questions for `new`, a `join` without a target and an `init_new`
+  whose directory is at the root; for an `init_new` below the root keeps
+  only part questions whose `dir_key(str(evidence.get("dir") or ""))`
+  equals the declaration's folder, after the reference's assert on the
+  directory. That list is built in full, as the reference builds it: a
+  later part question whose folder `str()` refuses (an int past 4,300
+  digits, a value past `repr`'s depth) raises though an earlier one
+  matched, with CPython's text (`Exceeds the limit (4300 digits) for
+  integer string conversion; ...`, `maximum recursion depth exceeded
+  while getting the repr of an object`). Of two part questions of the
+  folder the first listed is answered. An `init_new` with no directory
+  keeps every question, a part's included.
+- `declare_one` raises each ValueError at the reference's point, after
+  the reads before it: a move without a record or a target, an unjoin
+  without a target, an action other than those two without a checkout
+  (`{action} is made in a checkout`), an absorb without a target, a
+  named proposal not open (`proposal {id} is already answered`, after
+  the proposal is read; an unknown one is KeyError), a join with no
+  question and no target, an init action without a file id (after the
+  question is chosen) and any other action (`unknown declaration
+  {action!r}`, through `repr_str`). The init branches answer a chosen
+  question (`init_new` only), go below the root to
+  `declare_below_root`, or bind at the root (to a new split project for
+  `init_new`) with evidence `{by}: bettermemory project {action}` and
+  no checkout; `init_rebind` then lifts the boundary unless the
+  declaration keeps one and closes each open `file_contradiction` of
+  the checkout as `rebind` by `by`.
+
+A ValueError text that would hold a lone surrogate (an action or a
+proposal id) holds U+FFFD in its place, since `Raised.message` is a
+`String`; the callers pass fixed actions and ids are minted ASCII, so no
+store or command reaches it (`membership_declare_entry_kills`,
+`a_lone_surrogate_in_a_value_error_text_is_shown_as_u_fffd`).
+
+No regular expression is involved.
+
+Reference findings, reproduced. Each is on a T1 write or a T2 reply, so
+the port answers as the reference at origin/v9 does (after a556dc03,
+which keeps a part question out of a join's fallback):
+
+- ENG-295 and ENG-262 still show: a `project join <target>` at a
+  checkout whose part question offers the target before its checkout
+  question answers the part question and leaves the checkout's project
+  where it was (no merge). Rows: `membership_declare_entry.jsonl`, the
+  join of K1 to P3 with QS1 before QA1. A join with no target, or with
+  a target no question offers, no longer answers a part question.
+- ENG-263 still shows: a join that answers the checkout's question
+  leaves a part question whose file is unbound open (the join of K1 with
+  QS1 and QA1), and `settle_part_questions` closes only part questions
+  whose file is now bound inside the checkout's chain.
+- An `init_new` with no directory answers the checkout's first open
+  question even when it is a part question, minting a part (the
+  `init_new` of K1 with QS1 before QA1).
+
+Fixtures: `gen_membership_declare_entry.py` writes
+`membership_declare_entry.jsonl` (not gated, about 125 KB): the
+reference's `declare` over `_Answers` of
+`gen_membership_declare_answers` with a fixed clock, session `S1`, a
+recording token writer (which writes none where a case says `nw`), every
+view live, and `membership_declare.view_path` replaced by a stub that
+records each path and answers the case's `vp` or the path. The header
+holds the world, with the pool of proposals under `proposals`; each case
+names the proposals the store holds (`qs`) in order. 119 cases pin the
+`Declared` or the raised class (with its text for KeyError and
+ValueError), the store calls in order, the rows, the writer's calls and
+the paths viewed: every action (join with and without a target, a
+proposal named open, answered, unknown and of another checkout, new,
+init, init_new at the root, below it and with no directory, init_rebind
+with and without a boundary and an outer tenant (written where the
+boundary tops its chain, K9's P5) and with file contradictions open, move, unjoin, absorb, unknown actions with quote
+characters and an empty one), each ValueError branch, `join_question`
+over candidates, merged candidates and targets and `imported_project`
+as a str and a number (each also where the match is not the fallback's
+answer), part questions offering the target and not, `question_of`'s
+folders (same, unnormalised, different, missing, a number, two of the
+same folder in either order), the `_declared` row written and skipped, `said` None and set,
+a re-mint left to the caller, and part questions settled after. Tests:
+`golden_membership_declare_entry` (with its double in
+`tests/common/membership_declare_entry.rs` over the doubles of
+`membership_declare_answers` and `membership_declare_moves`),
+`membership_declare_entry_kills`, `membership_declare_entry_robustness`.
+The module is complete.
 
 ## The fold check
 
