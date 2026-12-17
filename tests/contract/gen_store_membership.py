@@ -5,7 +5,8 @@ the `_clear_native` each runs), `record_membership`, `membership_rows`
 `next_membership_id`, `next_membership_number`, `committed_seq`,
 `in_batch`, `wrote_record` and `membership_store_id`
 (`membership_log` and `reissue_membership_store_id` are left to
-``store_membership-2``).
+``store_membership-2``, whose file also holds `machine.check_import_fork`,
+unit machinefork).
 
 The native build ports them (``native/``, `store::membership`) and is held
 to this file. The cases run as ``store_records_b.jsonl``'s do
@@ -46,6 +47,7 @@ import json
 from contextlib import ExitStack
 from typing import Any
 
+from bettermemory.machine import check_import_fork
 from bettermemory.native_text import encoded_json
 from bettermemory.store import Store
 
@@ -448,6 +450,10 @@ def generate() -> dict[str, bytes]:
 #   payload, prev_mac, mac]``;
 # - ``reissue``: `reissue_membership_store_id(record_id=, source=,
 #   session=)` with `secrets.token_hex` scripted to answer ``token``;
+# - ``fork``: `machine.check_import_fork(store, record_store_id=,
+#   record_id=, source=)` (unit machinefork), ``carried`` the store id the
+#   record carries or null, with `secrets.token_hex` scripted to answer
+#   ``token`` where the step forks; null, or ``[old, new]``;
 # - ``table``: every row of a table as SQLite holds it, in rowid order
 #   (past `TABLE_ROWS` rows, their count and the SHA-256 of their
 #   `encoded_json` text).
@@ -502,6 +508,16 @@ def _native_one(store: Store, call: dict[str, Any]) -> Any:
                 session=call.get("session"),
             )
         )
+    if what == "fork":
+        if "token" in call:
+            TOKENS.queue.append(call["token"])
+        forked = check_import_fork(
+            store,
+            record_store_id=arg(call["carried"]),
+            record_id=call["record"],
+            source=call["source"],
+        )
+        return None if forked is None else list(forked)
     if what == "table":
         return Table(
             list(r)
@@ -553,6 +569,20 @@ def _native_run(store: Store, call: dict[str, Any]) -> Any:
                 out.append(native_answer(_native_one(store, inner)))
         return out
     return native_answer(_native_one(store, call))
+
+
+#: The membership store id the fixture stores are created with.
+OWN_STORE = "fedcba9876543210fedcba9876543210"
+
+
+def fork(carried: Any, record: str, source: str = "import.json", **kw: Any) -> Any:
+    return {
+        "call": "fork",
+        "carried": carried,
+        "record": record,
+        "source": source,
+        **kw,
+    }
 
 
 def native_cases() -> list[dict[str, Any]]:
@@ -875,6 +905,70 @@ def native_cases() -> list[dict[str, Any]]:
                             "token": "e" * 32,
                         },
                     ],
+                ),
+                {"call": "table", "table": "meta"},
+            ],
+        },
+        {
+            "name": "import_fork",
+            "steps": [
+                call("store_id"),
+                # No fork: no id carried, another store's id, and ids that
+                # differ from this store's by case, length or a surrogate.
+                fork(None, "R9"),
+                fork("0123456789abcdef0123456789abcdef", "R9"),
+                fork(OWN_STORE.upper(), "R9"),
+                fork(OWN_STORE + " ", "R9"),
+                fork(OWN_STORE[:-1], "R9"),
+                fork("", "R9"),
+                fork(native(OWN_STORE + "\udc00"), "R9"),
+                # This store's own export brought back: its home names the
+                # record.
+                put("home", HOME),
+                fork(OWN_STORE, "R1"),
+                # A fork: the id is this store's and it never wrote R9.
+                fork(OWN_STORE, "R9", token="a" * 32),
+                call("store_id"),
+                # The id moved on, so the old one is another store's now.
+                fork(OWN_STORE, "R10"),
+                fork("a" * 32, "R1"),
+                # A record id that begins a written one is not that record.
+                fork("a" * 32, "R", source="", token="b" * 32),
+                call(
+                    "batch",
+                    steps=[
+                        put("machine", m("M001")),
+                        fork("b" * 32, "R1"),
+                        fork("b" * 32, "R11", source="sync", token="c" * 32),
+                        call("store_id"),
+                        fork("b" * 32, "R12"),
+                    ],
+                ),
+                {"call": "log", "kinds": ["store_forked"]},
+                # A memory row of the log names R2: this store wrote it.
+                sql(
+                    (
+                        "INSERT INTO log(ts, session, kind, payload, prev_mac, mac) "
+                        "VALUES ('t', 's', 'memory_put', "
+                        "'{\"id\":\"R2\",\"n\":1}', 'p', 'm')",
+                        [],
+                    ),
+                    (
+                        "INSERT INTO log(ts, session, kind, payload, prev_mac, mac) "
+                        "VALUES ('t', 's', 'review_put', "
+                        "'{\"id\":\"R3\"}', 'p', 'm')",
+                        [],
+                    ),
+                ),
+                fork("c" * 32, "R2"),
+                # With no id in meta: a record carrying none is not read
+                # against the store; any other raises.
+                sql(("DELETE FROM meta WHERE key = 'membership_store_id'", [])),
+                fork(None, "R3"),
+                fork("c" * 32, "R3"),
+                call(
+                    "batch",
+                    steps=[put("machine", m("M002")), fork("", "R3")],
                 ),
                 {"call": "table", "table": "meta"},
             ],

@@ -241,7 +241,9 @@
 //! - [`machine`]: this machine's id, its first three units (the identity
 //!   record, the id minted from given bytes, the clone rule; the hardware
 //!   id, the hostname, the id file's object and the two files read;
-//!   `open_machine` and `_write_record`, with the machine's own reads);
+//!   `open_machine` and `_write_record`, with the machine's own reads),
+//!   and (`machine::fork`) `check_import_fork`, the rule by which a store
+//!   copied whole takes a new store id;
 //! - [`search`]: `search.search` over records in memory, bit for bit,
 //!   the query-biased snippet and its memos, the token cache, each hit
 //!   with its drift report and the page's claim anchors (`hit`), and the

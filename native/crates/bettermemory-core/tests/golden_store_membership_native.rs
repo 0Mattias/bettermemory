@@ -20,6 +20,7 @@ use std::path::Path;
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::json::{self, DumpOptions};
 use bettermemory_core::log::{Key, LogRow};
+use bettermemory_core::machine::fork;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::membership as m;
@@ -323,6 +324,41 @@ fn one(t: &mut Target<'_, '_>, call: &Value) -> Result<Answer, WriteError> {
                 )?,
             };
             PyValue::List(vec![PyValue::str(&old), PyValue::str(&new)])
+        }
+        "fork" => {
+            let carried = match &call["carried"] {
+                Value::Null => None,
+                given => Some(match &arg(given) {
+                    PyValue::Str(text) => text.clone(),
+                    other => panic!("a carried id {other:?}"),
+                }),
+            };
+            let record = call["record"].as_str().expect("record");
+            let source = call["source"].as_str().expect("source");
+            let mut token = call.get("token").and_then(Value::as_str).map(str::to_owned);
+            let forked = match t {
+                Target::Store(s, p) => {
+                    p.tokens.extend(token.take());
+                    fork::check_import_fork(s, *p, carried.as_deref(), record, source)?
+                        .map(|(ids, _)| ids)
+                }
+                Target::Tx(x, path) => fork::check_import_fork_in(
+                    x,
+                    path,
+                    &mut || {
+                        token
+                            .take()
+                            .ok_or_else(|| io::Error::other("an unscripted token"))
+                    },
+                    carried.as_deref(),
+                    record,
+                    source,
+                )?,
+            };
+            match forked {
+                None => PyValue::None,
+                Some(ids) => PyValue::List(vec![PyValue::str(&ids.old), PyValue::str(&ids.new)]),
+            }
         }
         "table" => {
             let table = call["table"].as_str().expect("table");

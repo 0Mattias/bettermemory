@@ -14,6 +14,7 @@
 use crate::pyvalue::{self, PyError, PyStr, PyValue};
 
 pub mod facts;
+pub mod fork;
 pub mod open;
 
 /// `MACHINE_ID_FILE`.

@@ -76,7 +76,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `project_file` | units 1 and 2 of `project_file.py`: the constants, `ErrorReason`, `ProjectFile`, `ProjectFileError` (`directory`, `line`), `Found`, `Above`, `mint_id`, `render`, `_ID_RE` (`id_text`), `_bad_name`, `_bad_char`, `_toml_string`; `parse`, `_absolute`, `_evicted`, `_parse_stat`, `_read_bounded`, `_from_table`, `_os_text` | `project_file.jsonl`, `project_file_parse.jsonl`, `project_file_parse_python.jsonl`, `project_file_parse_posix.jsonl` |
 | `project_walk` | unit 3 of `project_file.py`: `Walk` and its properties, `above_start`, `find`, `_walk`, `_look`, `write` (`WriteEffects`), with `path_eq` and `is_relative_to` | `project_walk.jsonl` |
 | `log` | the row MAC (HMAC-SHA256 written on `sha2`, RFC 4231-checked), `fingerprint`, the key ring (in memory), the head and origin files, rekey rows, `verify_chain` and its report; `log::ring`, the key ring's files (unit log-1): the id check, the paths, `load_current` with `KeyUnreadableError` and `_dangling_link`, `retire_current`, `read_origin`, `write_origin`, `name_origin_key`, `replace_origin`, `read_binding`, `rebind_store`; `log::segments` (`Segment`, `chain_trust` with the caller's key, `chain_segments`) and `log::replaced` (`HISTORY_REPLACED`, `history_replaced_kind`, `history_replaced_row`, `append_history_replaced`) | `log_chain.jsonl`, `log_keyring.jsonl`, `log_keyfiles.jsonl`, `log_keyfiles_posix.jsonl`, `log_keyfiles_posix_python.jsonl`, `log_keyfiles_darwin.jsonl`, `ring_binding_paths.jsonl`, `ring_binding_path_codecs.jsonl`, `log_segments.jsonl`, `log_replaced.jsonl`, `log_replaced_store.jsonl` |
-| `machine` | unit 1 of `machine.py`: `MachineFacts` (`to_dict`, `from_dict` with `str()` of the id file's parts), `MachineIdentity`, `_identity_from`, `identity_to_json`, `new_machine_id` from given bytes, `is_clone`; unit 2 (`machine::facts`): `_ID_RE`, `_LINUX_MACHINE_ID`, the hardware memo, `_darwin_hardware`, `_linux_hardware`, `_windows_hardware`, `read_hardware_id`, `current_hostname`, `_file_object`, `_read_id`, `_read_record`; unit 3 (`machine::open`): `_write_record`, `open_machine`, `StdMachine` (`gethostuuid`, the `ioreg` spawn) | `machine_identity.jsonl`, `machine_identity_python.jsonl`, `machine_facts.jsonl`, `machine_facts_python.jsonl`, `machine_facts_unicode.jsonl`, `machine_facts_platform.jsonl`, `machine_open.jsonl`, `machine_open_platform.jsonl` |
+| `machine` | unit 1 of `machine.py`: `MachineFacts` (`to_dict`, `from_dict` with `str()` of the id file's parts), `MachineIdentity`, `_identity_from`, `identity_to_json`, `new_machine_id` from given bytes, `is_clone`; unit 2 (`machine::facts`): `_ID_RE`, `_LINUX_MACHINE_ID`, the hardware memo, `_darwin_hardware`, `_linux_hardware`, `_windows_hardware`, `read_hardware_id`, `current_hostname`, `_file_object`, `_read_id`, `_read_record`; unit 3 (`machine::open`): `_write_record`, `open_machine`, `StdMachine` (`gethostuuid`, the `ioreg` spawn) | `machine_identity.jsonl`, `machine_identity_python.jsonl`, `machine_facts.jsonl`, `machine_facts_python.jsonl`, `machine_facts_unicode.jsonl`, `machine_facts_platform.jsonl`, `machine_open.jsonl`, `machine_open_platform.jsonl`; unit machinefork (`machine::fork`): `check_import_fork` on a store with no transaction open and inside one (`check_import_fork_in`), `Forked`, pinned by the `import_fork` case of `store_membership_native.jsonl` |
 | `pyvalue` | the Python values these meet (a `str` may hold a lone surrogate), `int()`, `str()` (`py_str`, and `py_str_limited` with the 4,300-digit `int` limit), `repr()` | through the above |
 | `verify_status`, `attribution` | `verify_status.py` whole (`compute_verification_status`, `remote_verification_status`, `VerificationStatus.to_dict`, the three recommendations) and `attribution.py` whole (`attribute_uses`, `_candidate_sentences`, `_normalize`, `_content_token_set`, `_sentence_matches`, the three patterns) | `verify_status.jsonl`, `attribution.jsonl`, `attribution_unicode.jsonl` |
 | `response_rows` | `_response.py` unit resphit: `SIMILAR_HITS_SHOWN`, `ResponseBuilder.__init__`, `hit_to_dict`, `summary_to_dict`, `tombstone_summary_to_dict` | `response_hits.jsonl` |
@@ -7040,7 +7040,7 @@ machine. `check_import_fork` decides when a store takes a new store id.
 | `_read_id`, `_read_record` | 279-295 | two files | unit 2, built |
 | `_write_record` | 298-311 | `atomic_write_bytes`, the clock | unit 3, built (the clock an argument) |
 | `open_machine` | 314-383 | the state directory, both facts, randomness | unit 3, built (facts, clock and bytes arguments) |
-| `check_import_fork` | 389-403 | a store open for writing | with the store's membership unit |
+| `check_import_fork` | 389-403 | a store open for writing | unit machinefork, built (`machine::fork`) |
 
 ### The cut
 
@@ -7054,8 +7054,8 @@ is three units, leaves first.
   with its memo, the hostname, the id file's object, `_read_id` (with
   `_ID_RE`, a fixed-width character class, by hand) and `_read_record`.
 - Unit 3: `_write_record` and `open_machine`, the clock and the random
-  bytes as arguments. `check_import_fork` waits for the store's
-  membership id.
+  bytes as arguments. `check_import_fork` waited for the store's
+  membership id (unit machinefork, below).
 
 ### Unit 1, as built (`machine`)
 
@@ -7219,7 +7219,7 @@ answers; an empty value or an unclosed one moves to the next place.
 
 Left for unit 3: `_write_record`, `open_machine`, and the machine's own
 `HardwareSource` (the `gethostuuid` call and the `ioreg` spawn).
-`check_import_fork` stays with the store's membership unit.
+`check_import_fork` is unit machinefork's.
 
 #### Findings about the reference (reproduced, pinned)
 
@@ -7305,8 +7305,7 @@ source as it is now: `_write_record` 298-311, `open_machine` 314-383.
   in the workspace to read MachineGuid. This is the crate's stated
   Windows gap (ENG-124), recorded by `machine_open_not_posix` (class os).
 - The default `state_dir` (`resolve_state_dir`) is not ported: the state
-  directory is a required argument. `check_import_fork` stays with the
-  store's membership unit.
+  directory is a required argument. `check_import_fork` is unit machinefork's.
 
 Regular expressions: none in this unit.
 
@@ -7336,6 +7335,69 @@ Regular expressions: none in this unit.
 | `machine_open_robustness` (3): a facts file a million deep, records of a million code points, `ioreg` output of four million line breaks (each tenfold within `TENFOLD`) | none | i |
 | `machine_open_not_posix` (1, Windows only): `open_machine` declines (ENG-124) | none (ledger entry names `machine_open.jsonl`) | os |
 | `bettermemory-sys`: `gethostuuid_answers_the_same_bytes_on_macos_only` | none | os (macOS seen; None asserted elsewhere) |
+
+### Unit machinefork, as built (`machine::fork`)
+
+`check_import_fork` (`machine.py` 389-403, read at 03d31cc8) is the fork
+rule of design 8.7 (E26 e): a record that carries this store's own store
+id and that this store never wrote shows the store was copied whole and
+both copies wrote, and the store takes a new id with a `store_forked`
+row. `cli/membership_cmd.py`'s import runs it for each record a document
+homes. It is the last function of `machine.py`; the module is built
+whole.
+
+| function | lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `check_import_fork` | 389-403 | the store open for writing, randomness for a fork's new id | built (`check_import_fork`, `check_import_fork_in`, `Forked`) |
+
+Outputs and their tiers: the new store id in meta and the `store_forked`
+row are T1 (a stored value and a signed log row; both are written by
+`store::membership`'s reissue, which this unit calls and does not
+change). The answer, None or `(old, new)`, is T3.
+
+What it reproduces, in the reference's order:
+
+- A record that carries no store id is no fork and the store is not
+  read: a store whose meta holds no id still answers None.
+- Any carried id, the empty one too, reads `membership_store_id`
+  (RuntimeError where meta holds none, before the record is looked up)
+  and is compared as Python compares two `str` values. The carried id is
+  given as code points, so one holding a lone surrogate, which no stored
+  id equals, is compared and answers None.
+- `wrote_record`: a home that names the record, or a `memory_put`,
+  `tombstone_put` or `episode_put` row whose payload holds its `"id"`
+  pair, makes it the store's own export brought back. A row of another
+  kind does not, and a record id that begins a written one is another
+  record.
+- The reissue, with no session. The new id is drawn only for a fork:
+  through `Provider::membership_store_id` before `BEGIN` on a store with
+  no transaction open, and through the caller's `draw` before the
+  reissue's nested transaction inside one (`check_import_fork_in`, the
+  reference inside a `Store.batch()`), where the reads see the
+  transaction's own writes.
+- The record id and the source are `&str`, as the store's writers take
+  them: a text holding a lone surrogate, which the reference's bind
+  refuses with UnicodeEncodeError, cannot be given.
+
+Stated differences: none. Regular expressions: none. No crate is added.
+
+Fixtures and tests: `gen_store_membership.py` gains the call `fork` and
+the case `import_fork` of `store_membership_native.jsonl` (25 steps: no
+id carried, another store's id, ids differing by case, length and a lone
+surrogate, the store's own record by its home and by a log row, three
+forks, one of them inside a batch with a no-fork before and after it, the
+old id after a fork, a record id that begins a written one, and a meta
+without the id read outside and inside a batch), each step with its
+answer, log rows, clock reads and state digest.
+`golden_store_membership_native.rs` replays it through both forms.
+`machine_fork_kills.rs` holds eight cases a plausible wrong port fails:
+the store read for a record that carries no id, the record looked up
+before the id, a draw where nothing forks, a loose comparison, a
+surrogate dropped, a row of another kind taken for a write, a session or
+another source on the row, a transaction blind to its own writes, and a
+failed draw that writes. No robustness test is added: the unit holds no
+loop and no recursion, and its reads are `store::membership`'s, whose
+robustness test holds them.
 
 ## What is in force at delivery (`in_force.py`)
 
@@ -50327,8 +50389,6 @@ What the reference has and this build does not, by area:
   inventory proof (pyre-7) and the failure memo (pyre-9): the
   cross-check of the hand-written matchers (pyre-8), the first-character
   scan filter (pyre-9b) and replacement templates (pyre-10).
-- This machine's id past its record, clone rule, facts, file reads and
-  open: `machine.py`'s `check_import_fork`.
 - Wiring the telemetry recorder and its signed store adapter into
   `StopSide` and the per-tool bindings (`handler_host` builds the
   recorder's declaration and capture closures).
