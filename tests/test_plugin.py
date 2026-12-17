@@ -343,6 +343,7 @@ def test_hook_launcher_passes_the_package_range_and_ignores_failure(
         "SessionStart": ["session-start"],
         "UserPromptSubmit": ["prompt-recall"],
         "PreToolUse": ["rule-check"],
+        "PostToolUse": ["external-check"],
     }
     assert set(hooks) == set(expected)
     for event, args in expected.items():
@@ -669,5 +670,40 @@ def test_pretooluse_hook_binds_rule_check_to_the_writing_tools() -> None:
     [hook] = entry["hooks"]
     assert hook["type"] == "command"
     assert "bettermemory rule-check" in hook["command"]
+    assert hook["command"].rstrip().endswith("; exit 0")
+    assert 0 < hook["timeout"] <= 10
+
+
+# ---------------------------------------------------------------------------
+# PostToolUse hook: memories written after outside content are labeled.
+# ---------------------------------------------------------------------------
+
+
+def test_posttooluse_hook_binds_external_check_to_the_memory_writers() -> None:
+    """The binding calls `bettermemory external-check`, keeps the
+    `; exit 0` guard and a short timeout, and its matcher selects
+    bettermemory's three writing tools under the server names Claude
+    Code gives them, and nothing else."""
+    import re
+
+    body = json.loads(PLUGIN_HOOKS_PATH.read_text(encoding="utf-8"))
+    [entry] = body["hooks"]["PostToolUse"]
+    matcher = re.compile(entry["matcher"])
+    for name in (
+        "mcp__bettermemory__memory_write",
+        "mcp__bettermemory__memory_write_confirm",
+        "mcp__plugin_bettermemory_bettermemory__memory_update",
+    ):
+        assert matcher.fullmatch(name), name
+    for name in (
+        "mcp__bettermemory__memory_search",
+        "mcp__bettermemory__memory_show",
+        "mcp__other__memory_write",
+        "WebFetch",
+    ):
+        assert not matcher.fullmatch(name), name
+    [hook] = entry["hooks"]
+    assert hook["type"] == "command"
+    assert "bettermemory external-check" in hook["command"]
     assert hook["command"].rstrip().endswith("; exit 0")
     assert 0 < hook["timeout"] <= 10

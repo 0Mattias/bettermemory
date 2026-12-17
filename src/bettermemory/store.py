@@ -50,6 +50,7 @@ from .models import (
     SCHEMA_VERSION,
     Category,
     Confidence,
+    ExternalInput,
     Memory,
     MemoryLink,
     MemorySummary,
@@ -258,6 +259,7 @@ class MemoryStore(Protocol):
         claims: list[str] | None = None,
         links: list[Any] | None = None,
         actor: Actor | dict[str, Any] | None = None,
+        external_input: ExternalInput | dict[str, Any] | None = None,
     ) -> Memory: ...
     def update(
         self,
@@ -281,6 +283,7 @@ class MemoryStore(Protocol):
         check_expected: bool = False,
     ) -> Memory: ...
     def record_corroboration(self, memory_id: str) -> Memory: ...
+    def set_external_input(self, memory_id: str, label: ExternalInput) -> Memory: ...
     def tombstone(
         self, memory_id: str, reason: str, *, session_id: str | None = None
     ) -> Path: ...
@@ -681,8 +684,14 @@ class Store:
         claims: list[str] | None = None,
         links: list[Any] | None = None,
         actor: Actor | dict[str, Any] | None = None,
+        external_input: ExternalInput | dict[str, Any] | None = None,
     ) -> Memory:
         """Create a new memory. Generates ID, slug, filename.
+
+        `external_input` is the label a capture run sets when the
+        segment it captured from came after outside input
+        (`external_input.label_at`); the live write path stamps it
+        afterwards instead, through `set_external_input`.
 
         `actor` is who is writing — the `identity.Actor` the handler
         resolved for the request, or its dict (a staged pending-write
@@ -729,6 +738,11 @@ class Store:
                 else MemoryLink.model_validate(entry)
                 for entry in (links or [])
             ],
+            external_input=(
+                ExternalInput.model_validate(external_input)
+                if isinstance(external_input, dict)
+                else external_input
+            ),
         )
         path = self._path_for(memory)
         with _locked(path):
@@ -887,6 +901,9 @@ class Store:
             carried_over: dict[str, object] = {
                 "corroborations": current.corroborations,
                 "last_corroborated": current.last_corroborated,
+                # Store-owned too: a `memory_update` must neither clear
+                # the external-input label nor set its confirmation.
+                "external_input": current.external_input,
             }
             if preserve_verification:
                 # Cross-axis race: `mark_verified` bumps `last_verified_at`
@@ -1271,6 +1288,48 @@ class Store:
                 max_yaml_bytes=_lifecycle_redump_yaml_cap(current_yaml),
             )
             # perf: index upsert under lock is intentional — see audit H1.
+            _index_upsert_quietly(
+                self.root,
+                new_memory,
+                filename=existing_path.name,
+                content_sha256=content_sha,
+            )
+        return new_memory
+
+    def set_external_input(self, memory_id: str, label: ExternalInput) -> Memory:
+        """Write the external-input label onto a stored memory without
+        touching `updated` or its verification state.
+
+        The two callers are the `external-check` hook, stamping a label
+        on the memory a `memory_write` just created, and `bettermemory
+        external confirm`, setting `confirmed_at`. Neither is a content
+        edit, so like `record_corroboration` this re-dumps the record
+        with one field changed, under the same lock, recheck and size
+        caps. Raises `MemoryNotFoundError` when the id is not active.
+        """
+        self.ensure()
+        existing_path = self._find_path_for_id(memory_id)
+        if existing_path is None:
+            raise MemoryNotFoundError(f"no memory with id {memory_id}")
+        with _locked(existing_path):
+            if not _id_still_at_path(existing_path, memory_id):
+                raise MemoryNotFoundError(
+                    f"no memory with id {memory_id} (raced with "
+                    f"concurrent tombstone or rename)"
+                )
+            existing = self._load_path(existing_path)
+            new_memory = existing.model_copy(update={"external_input": label})
+            try:
+                current_size = existing_path.stat().st_size
+            except OSError:
+                current_size = 0
+            current_yaml = _serialized_frontmatter_bytes(_memory_metadata(existing))
+            content_sha = self._write_path(
+                existing_path,
+                new_memory,
+                max_file_bytes=_lifecycle_redump_cap(current_size),
+                max_yaml_bytes=_lifecycle_redump_yaml_cap(current_yaml),
+            )
             _index_upsert_quietly(
                 self.root,
                 new_memory,
@@ -2663,6 +2722,7 @@ def _parse_memory_file(path: Path) -> Memory:
             links=links,
             corroborations=corroborations,
             last_corroborated=last_corroborated,
+            external_input=_load_external_input(meta.get("external_input")),
         )
     except KeyError as exc:
         raise ValueError(f"{path}: missing field {exc.args[0]}") from exc
@@ -3847,6 +3907,13 @@ def _memory_metadata(memory: Memory) -> dict[str, object]:
         meta["corroborations"] = memory.corroborations
     if memory.last_corroborated is not None:
         meta["last_corroborated"] = memory.last_corroborated
+    # The external-input label is omitted when absent, the same
+    # absence-as-signal rule as the rollup above: a record written with
+    # no outside input in its session is byte-identical to before.
+    if memory.external_input is not None:
+        meta["external_input"] = memory.external_input.model_dump(
+            mode="json", exclude_none=True
+        )
     # Verified-claims lists are omitted when empty — same noise-floor
     # rationale as `last_verified_at`. They populate as a unit on
     # the `memory_verify` event that captured them.
@@ -4018,6 +4085,20 @@ def _load_commit_sha(value: object) -> str | None:
         return None
     candidate = value.strip().lower()
     return candidate if is_full_commit_sha(candidate) else None
+
+
+def _load_external_input(value: object) -> ExternalInput | None:
+    """The `external_input` frontmatter block, or None. A malformed block
+    loads as a label with no tools rather than as no label: the label
+    withholds, so a hand-edit that breaks it must not lift it."""
+    if value is None:
+        return None
+    if isinstance(value, dict):
+        try:
+            return ExternalInput.model_validate(value)
+        except ValueError:
+            pass
+    return ExternalInput()
 
 
 def _load_str_list(value: object) -> list[str]:

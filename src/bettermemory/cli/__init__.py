@@ -37,6 +37,7 @@ from . import (
     episodes,
     eval as eval_cmd,
     export,
+    external_cmd,
     health_cmd,
     ingest,
     init as init_cmd,
@@ -130,6 +131,8 @@ def _build_parser() -> tuple[
         "session-end": session_end_cmd.add_subparser(sub),
         "prompt-recall": prompt_recall_cmd.add_subparser(sub),
         "rule-check": rule_check_cmd.add_subparser(sub),
+        "external-check": external_cmd.add_check_subparser(sub),
+        "external": external_cmd.add_subparser(sub),
         "consolidate": consolidate.add_subparser(sub),
         "ingest": ingest.add_subparser(sub),
         "capture": capture_cmd.add_subparser(sub),
@@ -203,6 +206,12 @@ def main() -> None:
         return
     if cmd == "rule-check":
         rule_check_cmd.run(args)
+        return
+    if cmd == "external-check":
+        external_cmd.run_check(args)
+        return
+    if cmd == "external":
+        external_cmd.run(args, root_parser=parser, sub_parser=subparsers["external"])
         return
     if cmd == "consolidate":
         consolidate.run(args)

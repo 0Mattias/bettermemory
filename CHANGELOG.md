@@ -11,6 +11,27 @@ spells out exactly what's stable.
 
 ### Added
 
+- **External-input label: memories written after outside content wait
+  for the owner.** A memory a session writes after it called WebFetch,
+  WebSearch or another server's MCP tool is labeled `external input,
+  unconfirmed` in a new `external_input` frontmatter block. The runtime
+  sets the label from the transcript, never the model: a PostToolUse
+  hook (`bettermemory external-check`) on `memory_write`,
+  `memory_write_confirm` and `memory_update`, and `bettermemory capture`
+  for each segment that ends after such a call. Until the owner runs
+  `bettermemory external confirm <id>` in a terminal, the memory stays
+  stored and searchable but is left out of the three surfaces that put
+  memory text in front of the model without a tool call: rule-check
+  restatement, the session-start standing tier (a pointer instead of
+  the body) and the prompt-recall snippet. Why: rule-check restates any
+  in-scope sentence shaped like a rule as the owner's ruling, so a
+  sentence from a fetched page stored once came back as an owner rule
+  at the next prose write, and provenance (`local`, `synced`, ...)
+  cannot see a write the session itself made. `memory_update` cannot
+  clear the label, and an update after outside input relabels a
+  confirmed memory. `memory_show` and `memory_list(with_bodies=True)`
+  carry the block when present. Records without it are byte-identical.
+
 - **Stored owner rules restated at the tool call (`bettermemory
   rule-check`, ENG-430).** A new PreToolUse hook in the plugin looks at
   Write, Edit, MultiEdit, NotebookEdit and Bash calls. When a call would

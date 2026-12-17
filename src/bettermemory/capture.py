@@ -84,6 +84,7 @@ from . import identity
 from . import session_capture as sc
 from ._fsutil import atomic_write_bytes, ensure_owner_only_dir, flock_excl
 from .credentials import _redact_all
+from .external_input import ExternalCall, external_calls, label_at
 from .handlers._shared import _validate_write_payload
 from .handlers.write import (
     CAPTURE_GATES,
@@ -94,7 +95,7 @@ from .handlers.write import (
     apply_write_gates,
 )
 from .hook import _SYNTHETIC_USER_PREFIXES
-from .models import Category, Memory, generate_ulid, utcnow
+from .models import Category, ExternalInput, Memory, generate_ulid, utcnow
 from .origin import Origin
 from .origin import capture as capture_origin
 from .proposals import Proposal, ProposalQueue
@@ -881,7 +882,12 @@ class _Writer:
     # memory per run instead of one per captured memory.
     tokens: dict[tuple[str, datetime], set[str]] = field(default_factory=dict)
 
-    def write(self, item: sc.Captured, segment: Segment) -> MemoryOutcome:
+    def write(
+        self,
+        item: sc.Captured,
+        segment: Segment,
+        external: ExternalInput | None = None,
+    ) -> MemoryOutcome:
         config = self.bundle.config
         if _is_open_plan(item, segment):
             return MemoryOutcome(
@@ -926,6 +932,8 @@ class _Writer:
                 return outcome("invalid", reason=str(exc))
             payload["origin"] = self.origin
             payload["actor"] = identity.current_actor()
+            if external is not None:
+                payload["external_input"] = external
             gc = GateContext(
                 payload=payload,
                 force=False,
@@ -1311,6 +1319,14 @@ def _run(
         dry_run=dry_run,
     )
 
+    # Outside input anywhere before a segment's end labels what is
+    # captured from it (`external_input.py`). Scanned from byte 0, not
+    # from the watermark: a page fetched in an earlier run's stretch of
+    # the session is still in the context this stretch was written in.
+    calls: list[ExternalCall] = (
+        external_calls(transcript, upto=read.end_offset) if segments else []
+    )
+
     processed = 0
     for index, segment in enumerate(segments):
         if processed >= max_segments:
@@ -1352,8 +1368,9 @@ def _run(
             break
         try:
             items = sc.parse_capture(reply.text, segment.turns)
+            external = label_at(calls, segment.end_offset)
             for item in items:
-                seg_report.memories.append(writer.write(item, segment))
+                seg_report.memories.append(writer.write(item, segment, external))
         except Exception as exc:
             # The call was made and paid for; whatever broke after it
             # (the store, the disk) must start the backoff too, or every

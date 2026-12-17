@@ -170,7 +170,7 @@ def test_a_failure_after_the_model_call_starts_the_backoff(
     or the next turn would pay for the same segment again."""
     write_transcript(transcript, BEAGLE, cwd=workdir)
 
-    def broken(self: Any, item: Any, segment: Any) -> Any:
+    def broken(self: Any, item: Any, segment: Any, external: Any = None) -> Any:
         raise OSError("disk full")
 
     monkeypatch.setattr(cap._Writer, "write", broken)
