@@ -23,14 +23,21 @@ mod common;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use bettermemory_core::membership::MembershipStore;
+use bettermemory_core::capture::location::Location;
+use bettermemory_core::capture::State;
+use bettermemory_core::handlers::verify::stamp::{stamp, Attested};
+use bettermemory_core::location_resolve::{Caller, CallerModel, RecordHome};
+use bettermemory_core::machine::MachineIdentity;
+use bettermemory_core::membership::{MembershipStore, Query};
 use bettermemory_core::membership_lines::Raised;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::records::{Memory, Tombstone};
+use bettermemory_core::store::caller::Resolution;
 use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::home::{Answer, Home};
 use bettermemory_core::store::membership_binding::MembershipBinding;
 use bettermemory_core::store::open::open_for_writing;
+use bettermemory_core::store::record_reads::load_one;
 use bettermemory_core::store::tables::EpisodeArgs;
 use bettermemory_core::store::writers::{
     Put, PutTombstone, RecordWriteError, Relink, Trim, Update, Verify, WriteArgs,
@@ -109,6 +116,150 @@ macro_rules! at_depth {
         $b.in_transaction(|$tx| $held, |$s, $p| $own)
             .map(|(v, _)| v)
     };
+}
+
+/// The caller's model as `_stamp` uses it, over the store itself: the
+/// generator's `_StampModel`.
+struct StampModel {
+    b: MembershipBinding,
+    refuse: bool,
+}
+
+impl StampModel {
+    /// `self.home(record_id) is None`.
+    fn homeless(&self, id: &[u32]) -> Result<bool, RecordWriteError> {
+        let query = Query {
+            where_: Some(vec![(unicode::cps("record_id"), PyValue::Str(id.to_vec()))]),
+            column_in: None,
+            order_by: Vec::new(),
+        };
+        let rows = self.b.membership_rows("homes", &query)?;
+        Ok(rows.is_empty())
+    }
+}
+
+impl CallerModel for StampModel {
+    type Error = RecordWriteError;
+
+    fn record_machine(&mut self, _: &MachineIdentity) -> Result<(), RecordWriteError> {
+        unreachable!("a stamp records no machine")
+    }
+
+    fn resolve(&mut self, _: &Location, _: bool) -> Result<Resolution, RecordWriteError> {
+        unreachable!("a stamp resolves nothing")
+    }
+
+    fn session_resolution(
+        &mut self,
+        _: &Location,
+        _: &Resolution,
+        _: &[u32],
+    ) -> Result<Option<Resolution>, RecordWriteError> {
+        unreachable!("a stamp resolves nothing")
+    }
+
+    fn unresolved_home(
+        &mut self,
+        _: &Location,
+        session: Option<&[u32]>,
+    ) -> Result<RecordHome, RecordWriteError> {
+        let session = session.map_or("None".to_owned(), |s| {
+            unicode::to_string(s).expect("a session")
+        });
+        Ok(RecordHome {
+            project: unicode::cps(&format!("U-{session}")),
+            checkout: None,
+            rule: unicode::cps("provisional"),
+        })
+    }
+
+    fn add_witness(
+        &mut self,
+        project: &[u32],
+        head: &[u32],
+        source: &[u32],
+        history: Option<&[u32]>,
+    ) -> Result<(), RecordWriteError> {
+        if self.refuse {
+            return Err(RecordWriteError::from(Raised {
+                class: "ValueError",
+                message: "a witness refused".to_owned(),
+            }));
+        }
+        assert!(history.is_none());
+        let head = unicode::to_string(&head[..8]).expect("a head");
+        let source = unicode::to_string(source).expect("a source");
+        let row = PyValue::Dict(vec![
+            (PyValue::str("project"), PyValue::Str(project.to_vec())),
+            (
+                PyValue::str("remote_key"),
+                PyValue::str(&format!("{head}:{source}:None")),
+            ),
+        ]);
+        self.b
+            .put_membership(&unicode::cps("project_remote"), &row, None)?;
+        Ok(())
+    }
+}
+
+/// The generator's `Caller`: a location of its head and session alone, a
+/// resolution of its outcome, project and checkout.
+fn stamp_caller(b: &MembershipBinding, who: &Value) -> Option<Caller<StampModel>> {
+    if who.is_null() {
+        return None;
+    }
+    let opt = |name: &str| who[name].as_str().map(unicode::cps);
+    let location = Location {
+        machine: unicode::cps("M1"),
+        cwd: unicode::cps("/w/r"),
+        state: State::Repo,
+        root: None,
+        kind: None,
+        git_dir: None,
+        object_key: None,
+        common_object_key: None,
+        root_object_key: None,
+        head: opt("head"),
+        branch: None,
+        ref_tips: Vec::new(),
+        remote_keys: Default::default(),
+        alias_keys: Default::default(),
+        shallow: false,
+        token: None,
+        token_written: None,
+        token_status: unicode::cps("absent"),
+        stamps: Vec::new(),
+        ticks: None,
+        files: Vec::new(),
+        file_tracked: None,
+        evicted: false,
+        detail: Vec::new(),
+        manifest: None,
+        session: opt("session"),
+    };
+    let resolution = Resolution {
+        outcome: opt("outcome").expect("an outcome"),
+        project: opt("project"),
+        checkout: opt("checkout"),
+        rule: unicode::cps("stamped"),
+        proposal: None,
+        candidates: Vec::new(),
+        witnesses: Vec::new(),
+        chain: Vec::new(),
+        tenant: None,
+        lines: Vec::new(),
+        rows: Vec::new(),
+        remint_token: false,
+    };
+    Some(Caller {
+        location,
+        history: None,
+        resolution,
+        model: StampModel {
+            b: b.clone(),
+            refuse: who["refuse"].as_bool().expect("refuse"),
+        },
+    })
 }
 
 /// A sub-step of a batch, or a step at depth 0.
@@ -223,6 +374,46 @@ fn run(b: &MembershipBinding, call: &Value) -> Result<Value, RecordWriteError> {
             .delete_tombstone(p, id, session)
             .map(|d| (d.value, d.committed)))
         .map(|()| Value::Null),
+        "stamp" => {
+            let snapshot = b
+                .with_connection(|c| load_one(c, &unicode::cps(id)))
+                .expect("the snapshot");
+            for sub in call["between"].as_array().expect("between") {
+                run(b, sub).expect("a step between the load and the stamp");
+            }
+            let given = |name: &str| kw.get(name).map(py);
+            let values = [
+                given("verified_paths"),
+                given("verified_commits"),
+                given("verified_versions"),
+                given("verified_absent_paths"),
+                given("verified_path_targets"),
+                given("verified_absent_path_targets"),
+                given("claims"),
+                given("verified_head"),
+            ];
+            let attested = Attested {
+                verified_paths: values[0].as_ref(),
+                verified_commits: values[1].as_ref(),
+                verified_versions: values[2].as_ref(),
+                verified_absent_paths: values[3].as_ref(),
+                verified_path_targets: values[4].as_ref(),
+                verified_absent_path_targets: values[5].as_ref(),
+                claims: values[6].as_ref(),
+                verified_head: values[7].as_ref(),
+            };
+            let mut caller = stamp_caller(b, &call["caller"]);
+            let home_it = call["home_it"].as_bool().expect("home_it");
+            stamp(
+                b,
+                caller.as_mut(),
+                &snapshot,
+                home_it,
+                attested,
+                &mut |model: &mut StampModel, id| model.homeless(id),
+            )
+            .map(|m| text(&m))
+        }
         "verify" => {
             let paths = kw.get("verified_paths").map(py);
             let head = kw.get("verified_head").map(py);

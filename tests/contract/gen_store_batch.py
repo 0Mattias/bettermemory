@@ -26,6 +26,18 @@ Returned values: a record's or tombstone's canonical payload text, an
 episode's (``model_dump(mode="json")``), the standing row's, a membership
 row's sequence number, or null.
 
+A ``stamp`` step (the ``stamp_`` cases) is `handlers.verify._stamp` over
+the snapshot `Store.load_one` answers for its ``id``, the steps of its
+``between`` run after the load and before the stamp. Its ``caller`` is
+null (no caller) or the reference's `Caller` made of a location holding
+``head`` and ``session``, a resolution of ``outcome``, ``project`` and
+``checkout`` (rule ``stamped``) and a model over the store itself
+(`_StampModel`): ``home`` reads the ``homes`` table, ``unresolved_home``
+answers the project ``U-<session>`` with rule ``provisional``, and
+``add_witness`` puts the ``project_remote`` row
+``<commit[:8]>:<source>:<history>`` or, with ``refuse``, raises
+ValueError. ``kw`` holds the attestations given; the rest are None.
+
 Refusals as `gen_store_write._refusal` records them: sqlite3's errors by
 class, a ValidationError by its first line, the rest by ``str()``; every
 text compared is the product's own wording or a ``repr`` of a plain str.
@@ -61,10 +73,14 @@ import json
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 from bettermemory import membership_alias as ma
+from bettermemory.handlers import verify as hv
+from bettermemory.location import Caller
 from bettermemory.log import canonical_payload
+from bettermemory.membership_records import Resolution
 from bettermemory.models import Memory, TombstonedMemory, record_payload
 from bettermemory.store import Store
 from bettermemory.store_schema import RecordHome, StandingAnswer
@@ -141,6 +157,12 @@ def refuse_insert(table: str, n: int) -> dict[str, Any]:
 
 DROP_REFUSAL = raw("DROP TRIGGER temp.refused")
 
+
+#: A temporary trigger that fails the insert of a home row.
+REFUSE_HOME = raw(
+    "CREATE TEMP TRIGGER refused BEFORE INSERT ON main.homes "
+    "BEGIN SELECT RAISE(ABORT, 'refused'); END"
+)
 
 REMOTE = {"project": "P001", "remote_key": "r1"}
 CONFLICT = {
@@ -336,6 +358,222 @@ def cases() -> list[dict[str, Any]]:
     ]
 
 
+def caller(
+    project: str | None = "P001",
+    checkout: str | None = "C1",
+    *,
+    outcome: str = "resolved",
+    head: str | None = HEAD,
+    session: str | None = "s9",
+    refuse: bool = False,
+) -> dict[str, Any]:
+    """A caller of `_stamp`: its resolution's outcome, project and
+    checkout, its location's head and session, and whether its model's
+    `add_witness` raises."""
+    return {
+        "outcome": outcome,
+        "project": project,
+        "checkout": checkout,
+        "head": head,
+        "session": session,
+        "refuse": refuse,
+    }
+
+
+def stamp(
+    n: int,
+    who: dict[str, Any] | None,
+    *between: dict[str, Any],
+    home_it: bool = True,
+    **kw: Any,
+) -> dict[str, Any]:
+    """`handlers.verify._stamp` over the snapshot `load_one` answers, with
+    the steps `between` run after the load and before the stamp."""
+    return call(
+        "stamp",
+        id=ulid(n),
+        caller=who,
+        between=list(between),
+        home_it=home_it,
+        kw=kw,
+        session=None,
+    )
+
+
+def home_row(n: int) -> dict[str, Any]:
+    row = {
+        "record_id": ulid(n),
+        "kind": "memory",
+        "project": "P009",
+        "checkout": None,
+        "rule": "given",
+        "decided": "2001-02-03T04:05:06.000000Z",
+    }
+    return call("membership", kind="home", row=row)
+
+
+def stamp_cases() -> list[dict[str, Any]]:
+    """`_stamp`: the stamp, the home and the witness in one batch."""
+    return [
+        {
+            # The stamp, the caller's home and its witness; the second
+            # stamp finds the home and writes the stamp and a witness.
+            "name": "stamp_homes_and_witnesses",
+            "steps": [
+                put(1),
+                stamp(1, caller(), verified_paths=["src/a.py"], verified_head=HEAD),
+                stamp(1, caller(checkout=None), claims=["claim one"]),
+                stamp(1, caller(checkout=""), verified_commits=["c1"]),
+            ],
+        },
+        {
+            # A home another writer gave stands; `home_it` False reads no
+            # home and writes none; no caller writes the stamp alone.
+            "name": "stamp_keeps_a_home",
+            "steps": [
+                put(1),
+                put(2),
+                put(3),
+                home_row(1),
+                stamp(1, caller()),
+                stamp(2, caller(), home_it=False),
+                stamp(3, None, verified_versions=["v1"]),
+                stamp(3, None, home_it=False),
+            ],
+        },
+        {
+            # No witness without a project, in global or without a head;
+            # a resolution that read nothing homes the record at the
+            # location's provisional project.
+            "name": "stamp_callers",
+            "steps": [
+                put(1),
+                put(2),
+                put(3),
+                put(4),
+                put(5),
+                stamp(1, caller(project=None)),
+                stamp(2, caller(project="global", checkout=None)),
+                stamp(3, caller(head=None)),
+                stamp(4, caller(head="")),
+                stamp(5, caller(outcome="indeterminate")),
+                put(6),
+                stamp(6, caller(outcome="deferred", session=None)),
+            ],
+        },
+        {
+            # The compare of both snapshot fields: an update or a stamp
+            # that landed after the load refuses this one, and nothing of
+            # it is written.
+            "name": "stamp_stale_snapshot",
+            "steps": [
+                put(1),
+                put(2),
+                stamp(1, caller(), update(1, body="edited after the load")),
+                stamp(2, caller(), verify(2)),
+                stamp(2, caller()),
+            ],
+        },
+        {
+            # A refusal after the stamp takes the stamp and the home back:
+            # the witness's, the home row's, the stamp's own (a head that is
+            # none, a record removed after the load).
+            "name": "stamp_rolls_back",
+            "steps": [
+                put(1),
+                put(2),
+                stamp(1, caller(refuse=True)),
+                batch(REFUSE_HOME, stamp(1, caller()), DROP_REFUSAL),
+                stamp(1, caller(), verified_head="not a head"),
+                stamp(2, caller(), tomb(2)),
+                stamp(1, caller()),
+            ],
+        },
+        {
+            # Inside a batch already held the stamp joins it: a refused
+            # stamp is taken back alone and the batch goes on; an aborted
+            # batch takes a landed stamp back with it.
+            "name": "stamp_in_a_batch",
+            "steps": [
+                put(1),
+                put(2),
+                batch(
+                    stamp(1, caller(refuse=True)),
+                    write("written beside a refused stamp"),
+                    stamp(2, caller()),
+                ),
+                batch(stamp(1, caller()), raise_=True),
+                stamp(1, caller()),
+            ],
+        },
+    ]
+
+
+class _StampModel:
+    """The caller's model as `_stamp` uses it, over the store itself."""
+
+    def __init__(self, store: Store, refuse: bool) -> None:
+        self.store = store
+        self.refuse = refuse
+
+    def home(self, record_id: str) -> Any:
+        rows = self.store.membership_rows("homes", where={"record_id": record_id})
+        return rows[0] if rows else None
+
+    def unresolved_home(self, loc: Any, *, session: str | None) -> RecordHome:
+        return RecordHome(f"U-{session}", None, "provisional")
+
+    def add_witness(
+        self, project_id: str, commit: str, *, source: str, history: Any = None
+    ) -> None:
+        if self.refuse:
+            raise ValueError("a witness refused")
+        key = f"{commit[:8]}:{source}:{history}"
+        self.store.put_membership(
+            "project_remote", {"project": project_id, "remote_key": key}
+        )
+
+
+_ATTESTED = (
+    "verified_paths",
+    "verified_commits",
+    "verified_versions",
+    "verified_absent_paths",
+    "verified_path_targets",
+    "verified_absent_path_targets",
+    "claims",
+    "verified_head",
+)
+
+
+def _stamp(store: Store, step: dict[str, Any]) -> str:
+    snapshot = store.load_one(step["id"])
+    for sub in step["between"]:
+        _one(store, sub)
+    who = step["caller"]
+    made: Any = None
+    if who is not None:
+        made = Caller(
+            location=cast(
+                "Any",
+                SimpleNamespace(session=who["session"], head=who["head"], history=None),
+            ),
+            resolution=Resolution(
+                who["outcome"], who["project"], who["checkout"], "stamped"
+            ),
+            model=cast("Any", _StampModel(store, who["refuse"])),
+        )
+    kw = {name: step["kw"].get(name) for name in _ATTESTED}
+    got = hv._stamp(
+        cast("Any", SimpleNamespace(store=store)),
+        made,
+        snapshot,
+        home_it=step["home_it"],
+        **kw,
+    )
+    return _payload(record_payload(got))
+
+
 def _payload(value: Any) -> str:
     return canonical_payload(value)
 
@@ -345,6 +583,8 @@ def _one(store: Store, step: dict[str, Any]) -> Any:
     session = step["session"]
     if what == "batch":
         return _batch(store, step)
+    if what == "stamp":
+        return _stamp(store, step)
     if what in ("sql", "raw"):
         for statement in step["statements"]:
             store._conn.execute(statement)
@@ -467,7 +707,7 @@ def generate() -> dict[str, bytes]:
         }
     ]
     with world():
-        runs = [run_case(c, _one) for c in cases()]
+        runs = [run_case(c, _one) for c in cases() + stamp_cases()]
     opened = runs[0]["opened"]
     for run in runs:
         if run.pop("opened") != opened:
