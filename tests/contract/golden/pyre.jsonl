@@ -20,7 +20,7 @@
 {"flags":0,"fullmatch":[false,true,false],"kills":"NOT_LITERAL not the negation","literal":75,"negated":true,"part":"kill","pattern":"[^K]","sre_flags":32,"texts":["K","k",""],"unit":"pyre-1"}
 {"flags":2,"fullmatch":[false,true,true],"kills":"NOT_LITERAL not the negation","literal":49,"negated":true,"part":"kill","pattern":"[^1]","sre_flags":34,"texts":["1","2","\u0011"],"unit":"pyre-1"}
 {"MAXGROUPS":1073741823,"MAXREPEAT":4294967295,"MAXWIDTH":"18446744073709551616","at":["AT_BEGINNING","AT_BEGINNING_STRING","AT_BOUNDARY","AT_NON_BOUNDARY","AT_END","AT_END_STRING"],"category":["CATEGORY_DIGIT","CATEGORY_NOT_DIGIT","CATEGORY_SPACE","CATEGORY_NOT_SPACE","CATEGORY_WORD","CATEGORY_NOT_WORD"],"flags":{"ASCII":256,"DEBUG":128,"DOTALL":16,"IGNORECASE":2,"LOCALE":4,"MULTILINE":8,"UNICODE":32,"VERBOSE":64},"part":"tree.constants"}
-{"feature":["Backreference","NamedCharacter","SetWarning","Verbose","Ascii","Locale","Debug","Conditional","AtomicGroup","Possessive","NotBoundary","NotDigit","NotWord","NullableLoop","CaptureInRepeat","CaptureInLookaround","ChoiceInLookbehind","ClassPastBmpIgnorecase","BytesCategory","BytesBoundary","BytesIgnorecase","Nesting","Nodes","Template","Group","Alternation","UnicodeGroupName"],"part":"tree.names","why":{"AsciiLocale":"ASCII and LOCALE flags are incompatible","AsciiUnicode":"ASCII and UNICODE flags are incompatible","BadEscape":"bad escape %s","BadEscapeEnd":"bad escape (end of pattern)","BadGroupName":"bad character in group name %r","BadRange":"bad character range %s-%s","FlagOnAndOff":"bad inline flags: flag turned on and off","GlobalFlagsNotAtStart":"global flags not at the start of the expression","IncompleteEscape":"incomplete escape %s","InlineIncompatible":"bad inline flags: flags 'a', 'u' and 'L' are incompatible","InlineLocaleStr":"bad inline flags: cannot use 'L' flag with a str pattern","InlineUnicodeBytes":"bad inline flags: cannot use 'u' flag with a bytes pattern","InvalidGroupReference":"invalid group reference %d","LocaleStr":"cannot use LOCALE flag with a str pattern","LookbehindGroup":"cannot refer to group defined in the same lookbehind subpattern","MinGreaterThanMax":"min repeat greater than max repeat","MissingBrace":"missing {","MissingCharacterName":"missing character name","MissingColon":"missing :","MissingFlag":"missing flag","MissingFlagEnd":"missing -, : or )","MissingGroupName":"missing group name","MultipleRepeat":"multiple repeat","NothingToRepeat":"nothing to repeat","OctalRange":"octal escape value %s outside of range 0-0o377","OpenGroup":"cannot refer to an open group","Redefinition":"redefinition of group name %r as group %d; was group %d","TooManyGroups":"too many groups","TurnOffTypeFlags":"bad inline flags: cannot turn off flags 'a', 'u' and 'L'","UnbalancedParenthesis":"unbalanced parenthesis","UnexpectedEnd":"unexpected end of pattern","UnicodeBytes":"cannot use UNICODE flag with a bytes pattern","UnknownExtension":"unknown extension ?%s","UnknownFlag":"unknown flag","UnknownGroupName":"unknown group name %r","UnterminatedComment":"missing ), unterminated comment","UnterminatedName":"missing %s, unterminated name","UnterminatedSet":"unterminated character set","UnterminatedSubpattern":"missing ), unterminated subpattern"}}
+{"feature":["Backreference","NamedCharacter","SetWarning","Verbose","Ascii","Locale","Debug","Conditional","AtomicGroup","Possessive","NotBoundary","NotDigit","NotWord","NullableLoop","CaptureInLookaround","ChoiceInLookbehind","ClassPastBmpIgnorecase","BytesCategory","BytesBoundary","BytesIgnorecase","Nesting","Nodes","Template","Group","Alternation","UnicodeGroupName"],"part":"tree.names","why":{"AsciiLocale":"ASCII and LOCALE flags are incompatible","AsciiUnicode":"ASCII and UNICODE flags are incompatible","BadEscape":"bad escape %s","BadEscapeEnd":"bad escape (end of pattern)","BadGroupName":"bad character in group name %r","BadRange":"bad character range %s-%s","FlagOnAndOff":"bad inline flags: flag turned on and off","GlobalFlagsNotAtStart":"global flags not at the start of the expression","IncompleteEscape":"incomplete escape %s","InlineIncompatible":"bad inline flags: flags 'a', 'u' and 'L' are incompatible","InlineLocaleStr":"bad inline flags: cannot use 'L' flag with a str pattern","InlineUnicodeBytes":"bad inline flags: cannot use 'u' flag with a bytes pattern","InvalidGroupReference":"invalid group reference %d","LocaleStr":"cannot use LOCALE flag with a str pattern","LookbehindGroup":"cannot refer to group defined in the same lookbehind subpattern","MinGreaterThanMax":"min repeat greater than max repeat","MissingBrace":"missing {","MissingCharacterName":"missing character name","MissingColon":"missing :","MissingFlag":"missing flag","MissingFlagEnd":"missing -, : or )","MissingGroupName":"missing group name","MultipleRepeat":"multiple repeat","NothingToRepeat":"nothing to repeat","OctalRange":"octal escape value %s outside of range 0-0o377","OpenGroup":"cannot refer to an open group","Redefinition":"redefinition of group name %r as group %d; was group %d","TooManyGroups":"too many groups","TurnOffTypeFlags":"bad inline flags: cannot turn off flags 'a', 'u' and 'L'","UnbalancedParenthesis":"unbalanced parenthesis","UnexpectedEnd":"unexpected end of pattern","UnicodeBytes":"cannot use UNICODE flag with a bytes pattern","UnknownExtension":"unknown extension ?%s","UnknownFlag":"unknown flag","UnknownGroupName":"unknown group name %r","UnterminatedComment":"missing ), unterminated comment","UnterminatedName":"missing %s, unterminated name","UnterminatedSet":"unterminated character set","UnterminatedSubpattern":"missing ), unterminated subpattern"}}
 {"dump":"[]","part":"tree.dump","pattern":"","tree":[]}
 {"dump":"[(LITERAL, 97)]","part":"tree.dump","pattern":"a","tree":[["lit",97]]}
 {"dump":"[(LITERAL, 0), (LITERAL, 1114111), (LITERAL, 55296)]","part":"tree.dump","pattern":"~x00~U0010ffff~ud800","tree":[["lit",0],["lit",1114111],["lit",55296]]}
@@ -426,7 +426,7 @@
 {"answer":"=0,18446744073709551616","part":"parse.repeat","pattern":"a*|b"}
 {"answer":"!UnterminatedSubpattern@2","part":"parse.repeat","pattern":"a*("}
 {"answer":"!UnbalancedParenthesis@2","part":"parse.repeat","pattern":"a*)"}
-{"answer":"?CaptureInRepeat@0","part":"parse.repeat","pattern":"(a)*"}
+{"answer":"=0,18446744073709551616","part":"parse.repeat","pattern":"(a)*"}
 {"answer":"!BadEscapeEnd@2","part":"parse.repeat","pattern":"a*~"}
 {"answer":"!BadEscapeEnd@4","part":"parse.repeat","pattern":"a{2}~"}
 {"answer":"!BadEscapeEnd@2","part":"parse.repeat","pattern":"a{~"}
@@ -462,7 +462,7 @@
 {"part":"parse.width","tree":[["max",2,2,[["max",4294967294,4294967294,[["max",4294967294,4294967294,[["lit",97]]]]]]]],"width":["18446744073709551616","18446744073709551616"]}
 {"part":"parse.width","tree":[["max",0,4294967294,[["max",0,null,[["lit",97]]]]]],"width":["0","18446744073709551616"]}
 {"part":"parse.width","tree":[["max",4294967294,4294967294,[["max",0,0,[["lit",97]]]]]],"width":["0","0"]}
-{"count":20000,"fragments":["a","b","[ab]",".","^","$","~b","~d","~A","*","+","?","{","}",",","0","2","{2}","{,3}","{2,}","{1,2}","{3,2}","{0}","{4294967295}","{4294967294}","*?","+?","??","*+","{2}?","{2}+","(",")","|","~","~{","~*"],"part":"parse.sweep","seed":20261121,"sha256":"755918bb02fc51160cd7a17a52afeb9590d112de2212c6a1a63d7f0231ee9337"}
+{"count":20000,"fragments":["a","b","[ab]",".","^","$","~b","~d","~A","*","+","?","{","}",",","0","2","{2}","{,3}","{2,}","{1,2}","{3,2}","{0}","{4294967295}","{4294967294}","*?","+?","??","*+","{2}?","{2}+","(",")","|","~","~{","~*"],"part":"parse.sweep","seed":20261121,"sha256":"c546114951b36ea826bc09a74b9fa250a0a53612c41f7e8b14b356c7460fc4be"}
 {"count":4000,"part":"parse.width_sweep","seed":20261121,"sha256":"b9326eea52febbc7dc945d5bacb2f7d3f01d781f94d82d3ca106959ba6ca6b64"}
 {"answer":"=1,1 g2 f32","part":"parse.group","pattern":"(a)"}
 {"answer":"=0,0 g2 f32","part":"parse.group","pattern":"()"}
@@ -475,7 +475,7 @@
 {"answer":"=4,4 g1 f32","part":"parse.group","pattern":"(?:a(?:b)c)d"}
 {"answer":"=0,18446744073709551616 g1 f32","part":"parse.group","pattern":"(?:a)*"}
 {"answer":"=0,18446744073709551616 g1 f32","part":"parse.group","pattern":"(?:ab)*"}
-{"answer":"?CaptureInRepeat@0","part":"parse.group","pattern":"(a)*"}
+{"answer":"=0,18446744073709551616 g2 f32","part":"parse.group","pattern":"(a)*"}
 {"answer":"=1,1 g2 f32","part":"parse.group","pattern":"(a|b)"}
 {"answer":"=1,1 g1 f32","part":"parse.group","pattern":"(?:a|b)"}
 {"answer":"=3,3 g1 f32","part":"parse.group","pattern":"(?:ab|cd)e"}
@@ -737,19 +737,19 @@
 {"answer":"?NullableLoop@0","part":"parse.refuse","pattern":"(?:a{0,2})+"}
 {"answer":"=1,18446744073709551616 g1 f32","part":"parse.refuse","pattern":"(?:a{1,2})+"}
 {"answer":"?NullableLoop@0","part":"parse.refuse","pattern":"(?i:a?)*"}
-{"answer":"?CaptureInRepeat@0","part":"parse.refuse","pattern":"(a)*"}
-{"answer":"?CaptureInRepeat@0","part":"parse.refuse","pattern":"(a)+"}
-{"answer":"?CaptureInRepeat@0","part":"parse.refuse","pattern":"(a){2}"}
-{"answer":"?CaptureInRepeat@0","part":"parse.refuse","pattern":"(a){0,2}"}
-{"answer":"?CaptureInRepeat@0","part":"parse.refuse","pattern":"(a)*?"}
+{"answer":"=0,18446744073709551616 g2 f32","part":"parse.refuse","pattern":"(a)*"}
+{"answer":"=1,18446744073709551616 g2 f32","part":"parse.refuse","pattern":"(a)+"}
+{"answer":"=2,2 g2 f32","part":"parse.refuse","pattern":"(a){2}"}
+{"answer":"=0,2 g2 f32","part":"parse.refuse","pattern":"(a){0,2}"}
+{"answer":"=0,18446744073709551616 g2 f32","part":"parse.refuse","pattern":"(a)*?"}
 {"answer":"=0,1 g2 f32","part":"parse.refuse","pattern":"(a)?"}
 {"answer":"=1,1 g2 f32","part":"parse.refuse","pattern":"(a){1}"}
 {"answer":"=0,1 g2 f32","part":"parse.refuse","pattern":"(a){0,1}"}
-{"answer":"?CaptureInRepeat@0","part":"parse.refuse","pattern":"(?:(a)b)*"}
+{"answer":"=0,18446744073709551616 g2 f32","part":"parse.refuse","pattern":"(?:(a)b)*"}
 {"answer":"?NullableLoop@0","part":"parse.refuse","pattern":"(?:(a)?)+"}
 {"answer":"=0,1 g3 f32","part":"parse.refuse","pattern":"((a)?)?"}
 {"answer":"=0,1 g2 f32","part":"parse.refuse","pattern":"(?:(?:(a))?)?"}
-{"answer":"?CaptureInRepeat@0","part":"parse.refuse","pattern":"(?P<n>a)+"}
+{"answer":"=1,18446744073709551616 g2 f32","part":"parse.refuse","pattern":"(?P<n>a)+"}
 {"answer":"?CaptureInLookaround@0","part":"parse.refuse","pattern":"(?=(a))"}
 {"answer":"?CaptureInLookaround@0","part":"parse.refuse","pattern":"(?!(a))"}
 {"answer":"?CaptureInLookaround@0","part":"parse.refuse","pattern":"(?<=(a))"}
@@ -758,8 +758,8 @@
 {"answer":"=0,0 g1 f32","part":"parse.refuse","pattern":"(?=(?i:a))"}
 {"answer":"?CaptureInLookaround@0","part":"parse.refuse","pattern":"(?=a(?=(b)))"}
 {"answer":"=0,0 g2 f32","part":"parse.refuse","pattern":"((?=a))"}
-{"answer":"?CaptureInRepeat@0","part":"parse.refuse","pattern":"(?:x|(a))*"}
-{"answer":"?CaptureInRepeat@0","part":"parse.refuse","pattern":"(?:(?i:(a))b)*"}
+{"answer":"=0,18446744073709551616 g2 f32","part":"parse.refuse","pattern":"(?:x|(a))*"}
+{"answer":"=0,18446744073709551616 g2 f32","part":"parse.refuse","pattern":"(?:(?i:(a))b)*"}
 {"answer":"?CaptureInLookaround@0","part":"parse.refuse","pattern":"(?:b(?=(a)))+"}
 {"answer":"?NotBoundary@0","part":"parse.refuse","pattern":"~B|~W"}
 {"answer":"?NotWord@0","part":"parse.refuse","pattern":"~W|~B"}
@@ -775,14 +775,14 @@
 {"answer":"?ChoiceInLookbehind@0","part":"parse.refuse","pattern":"(?<=x(?:ab|cd))"}
 {"answer":"?NotBoundary@0","part":"parse.refuse","pattern":"~B~D"}
 {"answer":"?NotDigit@0","part":"parse.refuse","pattern":"~D~B"}
-{"answer":"?CaptureInRepeat@0","part":"parse.refuse","pattern":"(a)*~B"}
+{"answer":"?NotBoundary@0","part":"parse.refuse","pattern":"(a)*~B"}
 {"answer":"?NullableLoop@0","part":"parse.refuse","pattern":"(?:~B)*"}
 {"answer":"?NullableLoop@0","part":"parse.refuse","pattern":"(?:a?)*(a)*"}
 {"answer":"?NullableLoop@0","part":"parse.refuse","pattern":"(?:(a)?)*"}
 {"answer":"?CaptureInLookaround@0","part":"parse.refuse","pattern":"(?<=(a|bc))"}
 {"answer":"?Verbose@0","flags":64,"part":"parse.refuse","pattern":"(a)*"}
 {"answer":"?Ascii@0","flags":256,"part":"parse.refuse","pattern":"(?:a?)*"}
-{"answer":"?CaptureInRepeat@0","part":"parse.refuse","pattern":"(~W)*"}
+{"answer":"?NotWord@0","part":"parse.refuse","pattern":"(~W)*"}
 {"answer":"=1,1 g32 f32","part":"parse.refuse","pattern":"(((((((((((((((((((((((((((((((a)))))))))))))))))))))))))))))))"}
 {"answer":"=1,1 g33 f32","part":"parse.refuse","pattern":"((((((((((((((((((((((((((((((((a))))))))))))))))))))))))))))))))"}
 {"answer":"?Nesting@0","part":"parse.refuse","pattern":"(((((((((((((((((((((((((((((((((a)))))))))))))))))))))))))))))))))"}

@@ -13,7 +13,8 @@
 //!   pyre-3a); `SubPattern::getwidth` is in [`tree`]; `parse` itself, with
 //!   `_parse_sub`, the groups, lookarounds and inline flags, and
 //!   `fix_flags` (unit pyre-3b); `refusal`, the matcher's subset over the
-//!   finished tree, and its nesting bound (unit pyre-3c).
+//!   finished tree, and its nesting bound (unit pyre-3c); a capture under
+//!   a repeat of more than one is built since unit pyre-caprep.
 //! - [`charset`]: a class compiled as `_optimize_charset` compiles it, the
 //!   opcode `_compile` chooses for it and the test of one code point
 //!   against it (unit pyre-4a).

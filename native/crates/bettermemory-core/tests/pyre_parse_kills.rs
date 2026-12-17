@@ -466,14 +466,22 @@ fn nullable_loops_are_refused_by_their_maximum() {
     );
 }
 
-/// Captures: under a repeat of more than one at any depth, and inside a
-/// lookaround, refused; under `?` or `{1}`, and a lookaround inside a
-/// capture, built. In a lookaround the lookaround's name comes first.
+/// Captures: inside a lookaround, refused; under a repeat of any maximum
+/// at any depth (since unit pyre-caprep), under `?` or `{1}`, and a
+/// lookaround inside a capture, built. Under a nullable loop the loop's
+/// name comes first, in a lookaround the lookaround's.
 #[test]
-fn captures_under_loops_and_in_lookarounds_are_refused() {
-    assert_eq!(full("(a)*", 0), "?CaptureInRepeat@0");
-    assert_eq!(full("(a){2}", 0), "?CaptureInRepeat@0");
-    assert_eq!(full("(?:(a)b)*", 0), "?CaptureInRepeat@0");
+fn captures_in_lookarounds_are_refused_and_under_loops_built() {
+    assert_eq!(counted("(a)*", true, 0), "=0,18446744073709551616 g2 f32");
+    assert_eq!(counted("(a){2}", true, 0), "=2,2 g2 f32");
+    assert_eq!(
+        counted("(?:(a)b)*", true, 0),
+        "=0,18446744073709551616 g2 f32"
+    );
+    assert_eq!(counted("((a){2}){1,20}", true, 0), "=2,40 g3 f32");
+    // What a capture under a loop hid is now named.
+    assert_eq!(full("(a)*\\B", 0), "?NotBoundary@0");
+    assert_eq!(full("(?:b(?=(a)))+", 0), "?CaptureInLookaround@0");
     // The loop is met before the capture it holds.
     assert_eq!(full("(?:(a)?)+", 0), "?NullableLoop@0");
     assert_eq!(counted("(a)?", true, 0), "=0,1 g2 f32");
@@ -539,8 +547,13 @@ fn the_predicate_over_a_tree_built_by_hand() {
         del_flags: 0,
         body: sub(vec![lit('a')]),
     };
-    let tree = sub(vec![Node::MaxRepeat(0, 2, sub(vec![capture]))]);
-    assert_eq!(format!("{:?}", refusal(&tree, 0)), "Some(CaptureInRepeat)");
+    let tree = sub(vec![Node::MaxRepeat(0, 2, sub(vec![capture.clone()]))]);
+    assert_eq!(format!("{:?}", refusal(&tree, 0)), "None");
+    let looked = sub(vec![Node::Assert(1, sub(vec![capture]))]);
+    assert_eq!(
+        format!("{:?}", refusal(&looked, 0)),
+        "Some(CaptureInLookaround)"
+    );
     assert_eq!(format!("{:?}", refusal(&tree, LOCALE)), "Some(Locale)");
     assert_eq!(format!("{:?}", refusal(&sub(vec![]), 0)), "None");
     // A branch of no alternatives holds no body and does not nest.

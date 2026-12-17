@@ -91,7 +91,7 @@ const WHYS: [Why; 39] = [
     Why::UnicodeBytes,
     Why::AsciiLocale,
 ];
-const FEATURES: [Feature; 27] = [
+const FEATURES: [Feature; 26] = [
     Feature::Backreference,
     Feature::NamedCharacter,
     Feature::SetWarning,
@@ -106,7 +106,6 @@ const FEATURES: [Feature; 27] = [
     Feature::NotDigit,
     Feature::NotWord,
     Feature::NullableLoop,
-    Feature::CaptureInRepeat,
     Feature::CaptureInLookaround,
     Feature::ChoiceInLookbehind,
     Feature::ClassPastBmpIgnorecase,
@@ -184,19 +183,18 @@ fn feature_index(feature: Feature) -> usize {
         Feature::NotDigit => 11,
         Feature::NotWord => 12,
         Feature::NullableLoop => 13,
-        Feature::CaptureInRepeat => 14,
-        Feature::CaptureInLookaround => 15,
-        Feature::ChoiceInLookbehind => 16,
-        Feature::ClassPastBmpIgnorecase => 17,
-        Feature::BytesCategory => 18,
-        Feature::BytesBoundary => 19,
-        Feature::BytesIgnorecase => 20,
-        Feature::Nesting => 21,
-        Feature::Nodes => 22,
-        Feature::Template => 23,
-        Feature::Group => 24,
-        Feature::Alternation => 25,
-        Feature::UnicodeGroupName => 26,
+        Feature::CaptureInLookaround => 14,
+        Feature::ChoiceInLookbehind => 15,
+        Feature::ClassPastBmpIgnorecase => 16,
+        Feature::BytesCategory => 17,
+        Feature::BytesBoundary => 18,
+        Feature::BytesIgnorecase => 19,
+        Feature::Nesting => 20,
+        Feature::Nodes => 21,
+        Feature::Template => 22,
+        Feature::Group => 23,
+        Feature::Alternation => 24,
+        Feature::UnicodeGroupName => 25,
     }
 }
 

@@ -222,12 +222,12 @@ pub fn parse(pattern: &[u32], istext: bool, flags: u32) -> Built<(SubPattern, St
 /// (`Feature::Nesting`).
 pub const MATCH_DEPTH: usize = 32;
 
-/// Where the walk of [`refusal`] stands: how deep, under a repeat of more
-/// than one, inside a lookaround, inside a lookbehind.
+/// Where the walk of [`refusal`] stands: how deep, inside a lookaround,
+/// inside a lookbehind. A repeat is not counted: a capture under one is
+/// built (unit pyre-caprep).
 #[derive(Clone, Copy, Default)]
 struct Within {
     depth: usize,
-    repeat: bool,
     look: bool,
     behind: bool,
 }
@@ -263,7 +263,6 @@ fn item_refusal(node: &Node, within: Within, istext: bool) -> Option<Feature> {
             ..
         } => match group {
             Some(_) if within.look => Some(Feature::CaptureInLookaround),
-            Some(_) if within.repeat => Some(Feature::CaptureInRepeat),
             _ => flag_refusal(add_flags | del_flags),
         },
         Node::MaxRepeat(_, max, body) | Node::MinRepeat(_, max, body)
@@ -303,8 +302,6 @@ pub fn refusal_of(tree: &SubPattern, flags: u32, istext: bool) -> Option<Feature
         }
         let inner = Within {
             depth: within.depth + 1,
-            repeat: within.repeat
-                || matches!(node, Node::MaxRepeat(_, max, _) | Node::MinRepeat(_, max, _) if *max > 1),
             look: within.look || matches!(node, Node::Assert(..) | Node::AssertNot(..)),
             behind: within.behind || matches!(node, Node::Assert(-1, _) | Node::AssertNot(-1, _)),
         };

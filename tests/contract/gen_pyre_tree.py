@@ -142,7 +142,6 @@ FEATURE = [
     "NotDigit",
     "NotWord",
     "NullableLoop",
-    "CaptureInRepeat",
     "CaptureInLookaround",
     "ChoiceInLookbehind",
     "ClassPastBmpIgnorecase",

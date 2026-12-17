@@ -181,6 +181,8 @@
 //!   replacement; every pattern of the reference proven against `re`
 //!   (tests only); the call-owned memo that keeps the hostile texts of
 //!   the reference's patterns linear in steps, and the steps of a call;
+//!   a capture group under a repeat of more than one, with `re`'s group
+//!   values;
 //! - [`models_text`]: the text helpers of `models.py`: a memory's slug
 //!   and file name, its summary line, the truncation heuristic and the
 //!   search snippets;

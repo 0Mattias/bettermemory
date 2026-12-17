@@ -715,10 +715,9 @@ pub enum Feature {
     NotDigit,
     NotWord,
     /// A repeat of more than one over a body that can match empty; a
-    /// capture under such a repeat or inside a lookaround; a choice
-    /// inside a lookbehind (pyre-3).
+    /// capture inside a lookaround; a choice inside a lookbehind (pyre-3).
+    /// A capture under a repeat of more than one is built (pyre-caprep).
     NullableLoop,
-    CaptureInRepeat,
     CaptureInLookaround,
     ChoiceInLookbehind,
     /// A class member past the BMP under IGNORECASE; a category, `\b` or

@@ -400,7 +400,7 @@ def _bodies(op: Any, av: Any) -> list[Any]:
 
 
 def _item_refusal(
-    op: Any, av: Any, repeat: bool, look: bool, behind: bool, text: bool = True
+    op: Any, av: Any, look: bool, behind: bool, text: bool = True
 ) -> str | None:
     if op is C.AT and av is C.AT_NON_BOUNDARY:
         return "NotBoundary"
@@ -414,8 +414,6 @@ def _item_refusal(
     if op is C.SUBPATTERN:
         if av[0] is not None and look:
             return "CaptureInLookaround"
-        if av[0] is not None and repeat:
-            return "CaptureInRepeat"
         return _flag_refusal(av[1] | av[2])
     if op in (C.MAX_REPEAT, C.MIN_REPEAT) and av[1] > 1 and av[2].getwidth()[0] == 0:
         return "NullableLoop"
@@ -427,7 +425,6 @@ def _item_refusal(
 def _refusal(
     items: Any,
     depth: int = 0,
-    repeat: bool = False,
     look: bool = False,
     behind: bool = False,
     text: bool = True,
@@ -436,7 +433,7 @@ def _refusal(
     bodies, depth first. No line of `re` holds it: it is the engine's
     subset, written here as the port writes it."""
     for op, av in items:
-        what = _item_refusal(op, av, repeat, look, behind, text)
+        what = _item_refusal(op, av, look, behind, text)
         if what is not None:
             return what
         bodies = _bodies(op, av)
@@ -444,7 +441,6 @@ def _refusal(
             return "Nesting"
         inner = (
             depth + 1,
-            repeat or (op in (C.MAX_REPEAT, C.MIN_REPEAT) and av[1] > 1),
             look or op in (C.ASSERT, C.ASSERT_NOT),
             behind or (op in (C.ASSERT, C.ASSERT_NOT) and av[0] < 0),
         )
@@ -852,7 +848,8 @@ REFUSALS: list[str | bytes | tuple[str | bytes, int]] = [
     "(?:a{0,2})+",
     "(?:a{1,2})+",
     "(?i:a?)*",
-    # A capture under a repeat of more than one, or in a lookaround.
+    # A capture under a repeat of more than one (built since unit
+    # pyre-caprep), or in a lookaround (refused).
     "(a)*",
     "(a)+",
     "(a){2}",
@@ -874,7 +871,7 @@ REFUSALS: list[str | bytes | tuple[str | bytes, int]] = [
     "(?=(?i:a))",
     "(?=a(?=(b)))",
     "((?=a))",
-    # The repeat marks every level below it, not only its own body.
+    # A capture at every level below a repeat is built.
     "(?:x|(a))*",
     "(?:(?i:(a))b)*",
     # A capture in a lookaround in a repeat: the lookaround is named first.

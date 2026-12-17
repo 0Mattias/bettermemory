@@ -57,7 +57,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `origin_reach` | Units origin-3a and origin-3b of `origin.py`: `repo_toplevel`, `repo_toplevel_and_head`, `toplevel_and_head_from_files`, `head_sha`, `commit_reachable` and `_walk_reachable`, over `OriginRunner` and the `Reads` trait (`RepositoryReads` over the ported readers); `origin_reach::walk`: the walk memo (`_WALK_MEMO`, `_WALK_TIMED_OUT`, `_clear_walk_memo`, `_timed_out_walk`, `_keep_timed_out_walk`), `commits_since_anchor` and `_held_anchor` (`WalkReads` adds the walk's signature reads) | `origin_reach.jsonl`, `origin_reach_posix.jsonl`, `origin_reach_walk.jsonl`, `origin_reach_walk_posix.jsonl` |
 | `unicode` | NFC/NFD/NFKC/NFKD, `str.lower`/`upper`/`casefold` (final sigma included), `unicodedata.category`/`combining`, `str.isalpha` and kin, `re`'s `\w` and `\d`; XID_Start, XID_Continue and `str.isidentifier` (`unicode::xid`); the names `\N{...}` reads, `getcode` of `unicodedata._ucnhash_CAPI` without named sequences (`unicode::names::lookup`, `stored`; unit claims-6) | `unicode.jsonl`, `unicode_sequences.jsonl`, `unicode_xid.jsonl`, `unicode_names.jsonl` |
 | `use_tokens` | the per-turn use-token bookkeeping of `handlers/_shared.py`: `_drain_expired_use_tokens`, `_emit_expired_use_tokens`, `_advance_turn`, `_event_ts_epoch`, `_scan_settled_use_events`, `_already_recorded_pending_ids` and its alias `_hook_attributed_pending_ids`, `_attach_use_tokens`; the recorder and its log are a trait (`UseLog`) | `use_tokens.jsonl`, `use_tokens_python.jsonl` |
-| `pyre` | the regular expression engine, whose reference is CPython 3.13.13's `re`. Unit 1: `_sre.unicode_tolower`, `sre_upper_unicode` and `_sre.unicode_iscased` (`fold::sre_lower`, `sre_upper`, `sre_iscased`), `re._casefix._EXTRA_CASES` (`extra_cases`), the literal under IGNORECASE as `_compiler._compile` emits it, LOCALE and the ASCII fold refused (`Lit`). Unit pyre-2, `re` as it reads a pattern: `re._parser`'s tree (`SubPattern` and its items) and `str(tree)`, the comparison of two items as Python compares them, `State` (`groups`, `opengroup`, `closegroup`, `checkgroup`, `checklookbehindgroup`), the names of `re`'s errors and of what the engine refuses, the `Tokenizer` (`match`, `get`, `getwhile`, `getuntil`, `tell`, `seek`, `error`), `_escape`, `_class_escape`, `_uniq`, the sets and flat sequences `_parse` reads (`parse_flat`), `re.escape`. Unit pyre-3a: the repeats of `_parse` with their errors (`parse::repeat`) and `SubPattern.getwidth` (`SubPattern::getwidth`). Unit pyre-3b: `re._parser.parse` (`parse::parse`) with `_parse_sub` and its rewrites, the groups, lookarounds and inline flags of `_parse`, the unpacking of plain groups, `Tokenizer.checkgroupname`, `_parse_flags` and `fix_flags`; `parse_flat` reads through it. Unit pyre-3c: the matcher's subset over the finished tree (`parse::refusal`, wired at the end of `parse`), with its nesting bound `MATCH_DEPTH`. Unit pyre-4a: `re._compiler._optimize_charset` with `_mk_bitmap` and `_bytes_to_codes` (`charset::optimize_charset`), the opcode the `IN` branch of `_compile` chooses, with the engine's refusals (`compile_class`), and `_sre`'s test of one code point against a class (`Charset::contains`). Unit pyre-4b: a parsed tree lowered to the engine's arena of nodes threaded by `next` (`lower::lower`), `_compiler._simple` (`simple`) and `_combine_flags` (`combine_flags`), the classing of each repeat as REPEAT_ONE, MIN_REPEAT_ONE or REPEAT with MAX_UNTIL or MIN_UNTIL, the lookbehind errors of `_compile`, the arena cap. Unit pyre-5a: a lowered program run as `_sre` answers `Pattern.match`, `fullmatch` and `search` with `pos` and `endpos` (`exec::exec`), with the step count, a budget and fallible growth. Unit pyre-5b: `_sre`'s ASSERT and ASSERT_NOT (`Op::Look`, `Op::LookEnd`) run in `exec` as sub-attempts on the same stack; `supports` refuses nothing. Unit pyre-6a: `re.compile` of a `str` or bytes pattern (`regex::Regex::new`, `new_bytes`), `Pattern.pattern`, `flags`, `groups`, `groupindex`, `Pattern.match`, `fullmatch`, `search`, `finditer` and `findall` with `pos` and `endpos` and `_sre`'s `must_advance` (`advance`), `re.Match` (`Match`). Unit pyre-6b: `Pattern.sub`, `subn` and `split` with a count, a literal or a function replacement, a literal holding a backslash refused as a template (`replace::ReplaceError::Template`). Unit pyre-7 (tests only): every pattern of the reference the engine runs, built from its own text and flags, against `re` over texts that tell its mutants apart, the four data-built families, the tripwire on the reference's sites. Unit pyre-9: the call-owned memo (`memo::Memo`, `Setting`, `Way`, `Stats`, `last_call`, `premises`; `exec::exec_with`), failure bits per node and position, runs and failed ends per repeat, the steps of a whole call | `pyre.jsonl`, `pyre_unicode.jsonl`, `pyre_python.jsonl`, `pyre_lower.jsonl`, `pyre_exec.jsonl`, `pyre_api.jsonl`, `pyre_inventory.jsonl`, `pyre_memo.jsonl`, `pyre_bytes.jsonl` (unit h11head: the categories of a bytes pattern) |
+| `pyre` | the regular expression engine, whose reference is CPython 3.13.13's `re`. Unit 1: `_sre.unicode_tolower`, `sre_upper_unicode` and `_sre.unicode_iscased` (`fold::sre_lower`, `sre_upper`, `sre_iscased`), `re._casefix._EXTRA_CASES` (`extra_cases`), the literal under IGNORECASE as `_compiler._compile` emits it, LOCALE and the ASCII fold refused (`Lit`). Unit pyre-2, `re` as it reads a pattern: `re._parser`'s tree (`SubPattern` and its items) and `str(tree)`, the comparison of two items as Python compares them, `State` (`groups`, `opengroup`, `closegroup`, `checkgroup`, `checklookbehindgroup`), the names of `re`'s errors and of what the engine refuses, the `Tokenizer` (`match`, `get`, `getwhile`, `getuntil`, `tell`, `seek`, `error`), `_escape`, `_class_escape`, `_uniq`, the sets and flat sequences `_parse` reads (`parse_flat`), `re.escape`. Unit pyre-3a: the repeats of `_parse` with their errors (`parse::repeat`) and `SubPattern.getwidth` (`SubPattern::getwidth`). Unit pyre-3b: `re._parser.parse` (`parse::parse`) with `_parse_sub` and its rewrites, the groups, lookarounds and inline flags of `_parse`, the unpacking of plain groups, `Tokenizer.checkgroupname`, `_parse_flags` and `fix_flags`; `parse_flat` reads through it. Unit pyre-3c: the matcher's subset over the finished tree (`parse::refusal`, wired at the end of `parse`), with its nesting bound `MATCH_DEPTH`. Unit pyre-4a: `re._compiler._optimize_charset` with `_mk_bitmap` and `_bytes_to_codes` (`charset::optimize_charset`), the opcode the `IN` branch of `_compile` chooses, with the engine's refusals (`compile_class`), and `_sre`'s test of one code point against a class (`Charset::contains`). Unit pyre-4b: a parsed tree lowered to the engine's arena of nodes threaded by `next` (`lower::lower`), `_compiler._simple` (`simple`) and `_combine_flags` (`combine_flags`), the classing of each repeat as REPEAT_ONE, MIN_REPEAT_ONE or REPEAT with MAX_UNTIL or MIN_UNTIL, the lookbehind errors of `_compile`, the arena cap. Unit pyre-5a: a lowered program run as `_sre` answers `Pattern.match`, `fullmatch` and `search` with `pos` and `endpos` (`exec::exec`), with the step count, a budget and fallible growth. Unit pyre-5b: `_sre`'s ASSERT and ASSERT_NOT (`Op::Look`, `Op::LookEnd`) run in `exec` as sub-attempts on the same stack; `supports` refuses nothing. Unit pyre-6a: `re.compile` of a `str` or bytes pattern (`regex::Regex::new`, `new_bytes`), `Pattern.pattern`, `flags`, `groups`, `groupindex`, `Pattern.match`, `fullmatch`, `search`, `finditer` and `findall` with `pos` and `endpos` and `_sre`'s `must_advance` (`advance`), `re.Match` (`Match`). Unit pyre-6b: `Pattern.sub`, `subn` and `split` with a count, a literal or a function replacement, a literal holding a backslash refused as a template (`replace::ReplaceError::Template`). Unit pyre-7 (tests only): every pattern of the reference the engine runs, built from its own text and flags, against `re` over texts that tell its mutants apart, the four data-built families, the tripwire on the reference's sites. Unit pyre-9: the call-owned memo (`memo::Memo`, `Setting`, `Way`, `Stats`, `last_call`, `premises`; `exec::exec_with`), failure bits per node and position, runs and failed ends per repeat, the steps of a whole call. Unit pyre-caprep: the refusal `CaptureInRepeat` lifted (`parse::refusal`), a capture under a repeat of more than one run as sre's REPEAT with MAX_UNTIL and MIN_UNTIL keeps its marks | `pyre.jsonl`, `pyre_unicode.jsonl`, `pyre_python.jsonl`, `pyre_lower.jsonl`, `pyre_exec.jsonl`, `pyre_api.jsonl`, `pyre_inventory.jsonl`, `pyre_memo.jsonl`, `pyre_bytes.jsonl` (unit h11head: the categories of a bytes pattern), `pyre_caprep.jsonl` (unit pyre-caprep: a capture under a repeat of more than one, built with `re`'s group values) |
 | `models_text` | unit 2 of `models.py`, the text helpers: `make_slug` (`_LEADING_DATE_RE`, `_SLUG_RE`), `build_filename`, `_word_ending_at`, `looks_truncated` (`_BODY_TERMINALS`), `first_summary_line` (`_SENTENCE_END_RE`, `_ABBREVIATIONS`), `snippet_for`, `snippet_window`, `_truncate_at_word` (the last two moved here from `search_dedup`) | `models_text.jsonl`, `models_text_unicode.jsonl`, `models_text_platform.jsonl` |
 | `records::summaries` | unit 3 of `models.py`, the result models: `MemoryHit` (`MemoryHit::new` with the model's defaults), `MemorySummary` and `TombstonedSummary` (`of` a record, as `store_records.list_summaries` and `list_tombstones` build them), and the two listings' scope filters (`summaries`, `tombstone_summaries`) | `models_hits.jsonl` |
 | `standing` | unit 1 of `standing.py`, the store-free half: `TAU_STANDING`, `SOURCE_*`, `SOURCES`, `BATCH`, `_CALL`, `_ANSWER_FORMAT` (and `review`'s `RELATED_CAP`, `RELATED_TEXT_CHARS`, `STANDING_STATEMENT`, re-exported), `asking`, `is_standing`, `check_probability`, `answered_by`, `answer_of`, `record_text`, `backlog_line`, `held_lines`, `held_line`, `question`, `batch_hint`; unit 2, the store reads: the body sha memo (`SHA_BOUND`, `clear_shas`), `current`, `answers`, `Backlog`, `backlog`, `guarded_ids`, `makes_standing`, `held_ids`, `standing_ids`, `refusal_rows`, `held_by_removal` over `StandingStore` and `Admission` | `standing.jsonl`, `standing_reads.jsonl` |
@@ -24882,8 +24882,9 @@ the state is left with, and names the first refusal:
     `\W`, alone or in a set): `NotDigit` or `NotWord`, the first such
     member. `\S` is built.
   - A capture inside a lookaround (`CaptureInLookaround`), or under a
-    repeat whose maximum is more than one (`CaptureInRepeat`); a capture
-    under `?` or `{1}` is built. Then a group's scoped flags, turned on
+    repeat whose maximum is more than one (`CaptureInRepeat`, lifted by
+    unit pyre-caprep: see "Captures under repeats"); a capture under `?`
+    or `{1}` is built. Then a group's scoped flags, turned on
     or off, by the same three names as the global ones.
   - A repeat whose maximum is more than one over a body whose least
     width (`getwidth`) is 0: `NullableLoop`.
@@ -25880,6 +25881,113 @@ of `src/bettermemory` does not hold: h11 0.16.0's `request_line_re`,
 `blank_line_regex` (`h11/_receivebuffer.py`, under `re.MULTILINE`),
 pinned by `h11_head.jsonl`; `serve_h11_head_robustness` claims the steps
 of the first two over a 16 KiB line.
+
+### Captures under repeats (unit pyre-caprep)
+
+Unit pyre-caprep lifts the refusal `CaptureInRepeat`: a capture group
+under a repeat whose maximum is more than one (`(x){1,20}`, `(a|b)*`,
+`(?:(a)b)+?`) is parsed, lowered and matched with CPython 3.13.13 `re`'s
+group values. It was asked by unit h11chunked: h11's `chunk_header_re`
+(`h11/_abnf.py` 112-132, compiled from bytes) holds
+`(?P<chunk_size>([0-9A-Fa-f]){1,20})`, and decision rule 5 forbids
+respelling it. The lift changes no line of the matcher: it removes the
+refusal and the `Feature::CaptureInRepeat` variant (nothing answers it
+any more), and is held by its own evidence below.
+
+**What `re` does.** `re._compiler._simple` refuses a repeat body that
+holds a group, so such a repeat is REPEAT with MAX_UNTIL (greedy) or
+MIN_UNTIL (lazy), never REPEAT_ONE. Each iteration saves the marks and
+`lastindex` before it runs (`LASTMARK_SAVE`, `MARK_PUSH`) and gives them
+back when a backtrack undoes it (`MARK_POP`, `LASTMARK_RESTORE`). So a
+group holds the span of the last iteration that set it on the path that
+matched; a mark of an earlier iteration survives a later iteration that
+takes a path without the group (`(?:(a)|b)*` on `ab`: group 1 is
+`(0, 1)`); a mark an undone iteration set returns to the value before it,
+which may be an earlier iteration's (`(?:(a)(b)?)+b` on `abab`: group 2
+is `(1, 2)`); `lastindex` is the group closed last (`((a)b)*` on `abab`:
+1, the enclosing group closes after the inner one). The C source was not
+on the machine the unit was built on (decision section 8, risk 2); these
+rules are read from `re`'s answers, pinned below.
+
+**Why the engine already answers so.** `lower` unrolls a repeat that is
+not REPEAT_ONE into copies of its body joined by `Op::Split` nodes (unit
+pyre-4b), each copy holding its own `Op::Mark` nodes for the same slots.
+`exec` keeps one trail of mark and `lastindex` writes, and every choice
+point records the trail's length and unwinds to it when it is taken
+(unit pyre-5a). An iteration is entered through a Split, so undoing it
+gives back exactly the marks and the `lastindex` it wrote, which is what
+`MARK_POP` and `LASTMARK_RESTORE` do, and a later iteration that writes
+no mark leaves the earlier ones in place. sre restores only the marks up
+to the saved `lastmark` where no repeat encloses the choice point
+(BRANCH, REPEAT_ONE and the tail of an outermost MIN_UNTIL push no
+marks); a write above that `lastmark` is hidden, not restored. Outside a
+repeat a mark at or below the saved `lastmark` belongs to a group opened
+before the choice point, which the failed path cannot write again, so
+the trail's full restore and sre's partial one agree; inside a repeat sre
+pushes the marks too. No input was found on which they differ (the
+differential below).
+
+**The memo (pyre-9).** Its premises (`memo::premises`, decision condition
+6) are that no op reads a mark, with no backreference, no conditional and
+no loop over a nullable body. A capture under a repeat writes marks and
+reads none, so whether the rest of the pattern reaches an accepted end
+from a (node, position) is still a function of that pair, whatever marks
+the path that reached it holds. The bits record failures only, so the
+first path that succeeds, and its marks, are those of plain
+backtracking. No premise changes and `premises` is unchanged.
+
+**What stays refused.** `CaptureInLookaround`, `NullableLoop` (a capture
+under a nullable loop, `(?:(a)?)+`, stays refused by that name, met
+before the capture), `ChoiceInLookbehind` and the nesting bound. A
+pattern a capture under a repeat used to hide now answers its next
+refusal: `(a)*\B` is `NotBoundary`, `(\W)*` `NotWord`. A repeat of a
+group is unrolled, so `((a){1,100}){1,100}` passes the arena's 4,096
+nodes and is `Nodes`, as an unrolled repeat without a group already was.
+
+**Outputs and tiers.** The match outcome, the span of the match and of
+each group, `lastindex` and `lastgroup`, under `match`, `fullmatch`,
+`search`, `finditer`, `findall`, `sub`, `subn` and `split`. The engine has
+no tier of its own: each answer is held to the tier of the calling
+unit's pattern (T2 for h11chunked's `chunk_header_re`).
+
+**Patterns.** This unit reproduces no pattern of the reference; it is
+part of the engine (decision rule 1). `gen_pyre_inventory.py` and
+`pyre_inventory.jsonl` are unchanged: no site of `src/bettermemory`
+holds a capture under a repeat of more than one (decision section 3,
+item 7), and no site's answer moved.
+
+**What changed in earlier rows.** In `pyre.jsonl` the header's list of
+`Feature` names lost `CaptureInRepeat`, and the 14 rows that answered it
+are now accepted (`parse.repeat` `(a)*`, `parse.group` `(a)*`, and twelve
+`parse.refuse` rows, of which `(a)*\B` and `(\W)*` now answer
+`NotBoundary` and `NotWord`). In `pyre_python.jsonl` (gated on the
+Python release) `parse.tree` gained the dumps of the ten `parse.refuse`
+patterns now built, and the `pyre-3` count of its header moved from 183
+to 193. No other golden file changed. `golden_pyre_tree` lost the
+variant from its list of names; `pyre_parse_kills` asserts the trees
+that were refusals.
+
+#### Fixtures and tests of pyre-caprep
+
+`gen_pyre_caprep.py` writes `pyre_caprep.jsonl` (not gated: every text is
+ASCII, no row holds IGNORECASE or a reversed window).
+
+| part | rows | holds |
+| --- | --- | --- |
+| `caprep.case` | 49 | hand-written patterns over their texts, the whole window: greedy and lazy `*`, `+` and `{m,n}` over a captured unit, alternation inside the repeated group, undone iterations, groups around the repeat, nested repeats with captures at two depths, named groups, anchors, bytes, and h11's `chunk_header_re` over valid and invalid chunk lines; each call answers `match`, `fullmatch`, `search` and `finditer` with every group's span, `lastindex`, the window and `lastgroup`, `findall`, and `split` and `subn` with the function `_swap` |
+| `caprep.refuse` | 6 | the refusals that stay, by name |
+| `caprep.sweep` | 1 | 3,000 patterns drawn from a SplitMix64 by `_draw` (alternation, groups, named groups and plain groups to depth 3, every repeat of `QUANTS`, greedy and lazy), each over 8 texts of `abc` at the windows `(0, n)` and `(1, n)`: 1,657 patterns built and 1,343 refused (most as `NullableLoop`), 25,151 calls, as counts and the SHA-256 of the answers |
+
+| test | what |
+| --- | --- |
+| `golden_pyre_caprep` | every row; each case and the sweep under the three ways of condition 7 (plain, the memo from the first step, as shipped), each held to `re`'s answer; the sweep's patterns and texts drawn again by the same rule |
+| `pyre_caprep_kills` | a mark of an undone iteration given back (to an earlier iteration's value, not unset), a mark not reset per iteration, `lastindex` the group closed last (the enclosing group, opened first), h11's chunk header and its `lastgroup`, the memo pruning a path whose marks differ (it must wake), `findall` and `split` reading the last iteration, the refusals that stay |
+| `pyre_caprep_robustness` | six shapes at a megabyte as shipped (64 KiB in a debug build): `(a){1,20}` under `finditer` over a run of `a`, h11's `chunk_header_re` searched over a run of hex digits with no line end and run over chunk lines, `(?:(a)|b)*c` searched over `ab` repeated, `((a)+)+b` and `(?:(a)|a)*b` searched over a run of `a`; steps at most `c * (len + 64)` with `c` per shape (also each call's budget), `steps(2n) <= 2.2 * steps(n)`, the peak of choice points pinned (heap frames, one or two per iteration of a loop over a group); every shape at 200,000 code points and a loop of groups over the whole text on a 64 KiB thread; counts at the bounds of `u32` refused as `Nodes` or `Overflow`, a repeat of a repeat under `+` doubling its copies to `Nodes`, groups under `*` 16 deep built and 17 deep `Nesting`; a failing search at ten times the text within thirty times the time (`tests/timing`) |
+
+Beyond the golden file, a differential run while the unit was built
+compared the engine with `re` on 156,080 calls of random patterns of the
+same grammar (two seeds, texts up to 14 code points, every method with
+its detail), under the three ways: no difference.
 
 ## The text helpers of `models.py`
 
