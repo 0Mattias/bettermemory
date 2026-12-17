@@ -20,6 +20,7 @@
 //! stating a NUL byte there. Under [`Flavour::Windows`] `realpath` is not
 //! ported, and a gate that must resolve a path answers [`Refused::NotPorted`].
 
+pub mod bound;
 pub mod checks;
 pub mod handler;
 pub mod respond;

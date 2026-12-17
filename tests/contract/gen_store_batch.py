@@ -39,12 +39,19 @@ answers the project ``U-<session>`` with rule ``provisional``, and
 ValueError (OSError ``the disk is gone`` for ``"os"``). ``kw`` holds the
 attestations given; the rest are None.
 
-A ``stamp_or_stale`` step is `handlers.verify._stamp_or_stale` over the
-same snapshot and caller, called for the id ``named``, its ``home_it``
-made of the caller's own tree read with no anchor (or of no anchoring),
-with a recorder that keeps what it is told. It returns ``stamped`` (the
-record's payload text or null), ``stale`` (the stale payload's text or
-null) and ``events`` (the text of the ``[kind, event]`` pairs recorded).
+A ``stamp_or_stale`` step is the end of `handlers.verify.memory_verify`
+(866-885) over the same snapshot and caller: `_stamp_or_stale` called
+for the id ``named`` and read at ``at`` (``anchor``: whether it is given
+an anchor; ``anchoring``: whether it is given one, whose `caller_root`
+is ``caller_root``; ``live_root``), then for a stamped record
+`_verify_response` with ``note`` and a symbol report of ``symbols``
+(``[symbol, module, binding]`` rows under ``checked``, ``unresolved``
+and ``unconfirmed``), with a recorder that keeps what it is told. The
+two target maps of ``kw`` are lists of ``[path, target]``. It returns
+``stamped`` (the record's payload text or null), ``stale`` (the stale
+payload's text or null), ``response`` (the response's text, or null
+without a stamp) and ``events`` (the text of the ``[kind, event]`` pairs
+recorded).
 
 Refusals as `gen_store_write._refusal` records them: sqlite3's errors by
 class, a ValidationError by its first line, the rest by ``str()``; every
@@ -92,8 +99,10 @@ from bettermemory.membership_records import Resolution
 from bettermemory.models import Memory, TombstonedMemory, record_payload
 from bettermemory.store import Store
 from bettermemory.store_schema import RecordHome, StandingAnswer
+from bettermemory.symbols import SymbolCitation, SymbolDriftReport
 
 from ._sandbox import world
+from .gen_handlers_verify import _sym
 from .gen_log import STORE_ID
 from bettermemory import membership as mm
 
@@ -408,20 +417,50 @@ def stamp(
     )
 
 
+#: A tree no machine has, so `realpath` answers it as it is spelled.
+TREE = "/bm-no-such-root/tree"
+
+
+def read_at(
+    live_root: str | None = TREE,
+    caller_root: str | None = TREE,
+    *,
+    anchor: bool = False,
+    anchoring: bool = True,
+) -> dict[str, Any]:
+    """Where `_stamp_or_stale` is told the record was read: whether it
+    has an anchor, whether the caller was resolved (`anchoring`) and that
+    anchoring's `caller_root`, and the live root."""
+    return {
+        "anchor": anchor,
+        "anchoring": anchoring,
+        "caller_root": caller_root,
+        "live_root": live_root,
+    }
+
+
 def stamp_or_stale(
     n: int,
     who: dict[str, Any] | None,
     *between: dict[str, Any],
-    home_it: bool = True,
+    at: dict[str, Any] | None = None,
     named: int | None = None,
+    note: str | None = None,
+    symbols: dict[str, Any] | None = None,
     **kw: Any,
 ) -> dict[str, Any]:
-    """`handlers.verify._stamp_or_stale` over the same snapshot, called
-    for the id `named` (the snapshot's own unless given), with a recorder
-    that keeps what it is told."""
-    step = stamp(n, who, *between, home_it=home_it, **kw)
+    """The end of `memory_verify` (866-885) over the same snapshot:
+    `_stamp_or_stale` called for the id `named` (the snapshot's own unless
+    given) and read at `at`, then for a stamped record `_verify_response`
+    with `note` and a symbol report of `symbols`, with a recorder that
+    keeps what it is told."""
+    step = stamp(n, who, *between, **kw)
+    del step["home_it"]
     step["call"] = "stamp_or_stale"
     step["named"] = ulid(n if named is None else named)
+    step["at"] = read_at() if at is None else at
+    step["note"] = note
+    step["symbols"] = _sym() if symbols is None else symbols
     return step
 
 
@@ -541,9 +580,11 @@ def stamp_cases() -> list[dict[str, Any]]:
                 put(1),
                 put(2),
                 put(3),
-                stamp_or_stale(1, caller(), verified_paths=["src/a.py"]),
+                stamp_or_stale(
+                    1, caller(), verified_paths=["src/a.py"], note="read it"
+                ),
                 stamp_or_stale(1, caller(), update(1, body="edited after the load")),
-                stamp_or_stale(2, None, verify(2), home_it=False, named=3),
+                stamp_or_stale(2, None, verify(2), at=read_at(None), named=3),
                 stamp_or_stale(3, caller(), tomb(3)),
                 stamp_or_stale(2, caller()),
             ],
@@ -564,6 +605,68 @@ def stamp_cases() -> list[dict[str, Any]]:
                     stamp_or_stale(2, caller(refuse="os")),
                     stamp_or_stale(1, caller(), verify(1)),
                     stamp_or_stale(1, caller()),
+                ),
+            ],
+        },
+        {
+            # The home follows where the record was read: the caller's
+            # own tree with no anchor homes it; an anchor, another tree,
+            # no live root, a caller with no live view or no resolved
+            # caller leave it without one.
+            "name": "stamp_or_stale_homes_the_callers_tree",
+            "steps": [
+                *(put(n) for n in range(1, 7)),
+                stamp_or_stale(1, caller()),
+                stamp_or_stale(2, caller(), at=read_at(anchor=True)),
+                stamp_or_stale(3, caller(), at=read_at(TREE + "/sub")),
+                stamp_or_stale(4, caller(), at=read_at(None)),
+                stamp_or_stale(5, caller(), at=read_at(caller_root=None)),
+                stamp_or_stale(6, caller(), at=read_at(anchoring=False)),
+            ],
+        },
+        {
+            # Everything the body attests reaches the stamp as given, an
+            # empty list and an empty map clearing what was stored and
+            # None keeping it; the response carries the stamped record,
+            # the note and the symbol report, and its event is recorded.
+            "name": "stamp_or_stale_attests_and_responds",
+            "steps": [
+                put(1),
+                stamp_or_stale(
+                    1,
+                    caller(),
+                    note="checked \u00e9 by hand",
+                    symbols=_sym(
+                        checked=[
+                            ("resolve", "src/a.py", "top_level"),
+                            ("gone", "src/a.py", "absent"),
+                        ],
+                        unresolved=[("other", "src/b.py", "unresolved")],
+                    ),
+                    verified_paths=["src/a.py", "docs/b.md"],
+                    verified_commits=["c1", "c2"],
+                    verified_versions=["v1"],
+                    verified_absent_paths=["old.py"],
+                    verified_path_targets=[
+                        ["src/a.py", "src/a.py"],
+                        ["docs/b.md", None],
+                    ],
+                    verified_absent_path_targets=[["old.py", "old.py"]],
+                    claims=["src/a.py :: resolve"],
+                    verified_head=HEAD,
+                ),
+                stamp_or_stale(1, None),
+                stamp_or_stale(
+                    1,
+                    None,
+                    verified_paths=[],
+                    verified_commits=[],
+                    verified_versions=[],
+                    verified_absent_paths=[],
+                    verified_path_targets=[],
+                    verified_absent_path_targets=[],
+                    claims=[],
+                    symbols=_sym(unconfirmed=[("x", "src/a.py", "unconfirmed")]),
                 ),
             ],
         },
@@ -652,23 +755,41 @@ class _Recorder:
 def _or_stale(
     store: Store, step: dict[str, Any], made: Any, snapshot: Memory, kw: dict[str, Any]
 ) -> Any:
-    """`_stamp_or_stale` with the `home_it` the step names: the caller's
-    own tree read with no anchor, or no anchoring at all."""
+    """`_stamp_or_stale` read where the step says, then
+    `_verify_response` of what it stamped."""
     recorder = _Recorder()
-    anchoring = SimpleNamespace(caller_root="/") if step["home_it"] else None
+    deps = cast("Any", SimpleNamespace(store=store, recorder=recorder))
+    at = step["at"]
+    anchoring = (
+        SimpleNamespace(caller_root=at["caller_root"]) if at["anchoring"] else None
+    )
+    for name in ("verified_path_targets", "verified_absent_path_targets"):
+        if kw[name] is not None:
+            kw[name] = dict(kw[name])
     stamped, stale = hv._stamp_or_stale(
-        cast("Any", SimpleNamespace(store=store, recorder=recorder)),
+        deps,
         step["named"],
         made,
         snapshot,
         anchoring=cast("Any", anchoring),
-        anchor=None,
-        live_root="/",
+        anchor=cast("Any", object() if at["anchor"] else None),
+        live_root=at["live_root"],
         **kw,
     )
+    response = None
+    if stamped is not None:
+        rows = step["symbols"]
+        report = SymbolDriftReport(
+            *(
+                tuple(SymbolCitation(*row) for row in rows[name])
+                for name in ("checked", "unresolved", "unconfirmed")
+            )
+        )
+        response = _payload(hv._verify_response(deps, stamped, step["note"], report))
     return {
         "stamped": None if stamped is None else _payload(record_payload(stamped)),
         "stale": None if stale is None else _payload(stale),
+        "response": response,
         "events": _payload(recorder.events),
     }
 

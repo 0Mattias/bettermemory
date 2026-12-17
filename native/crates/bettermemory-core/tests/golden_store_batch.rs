@@ -25,13 +25,16 @@ use std::rc::Rc;
 
 use bettermemory_core::capture::location::Location;
 use bettermemory_core::capture::State;
+use bettermemory_core::fsdata::{Flavour, MemFs};
+use bettermemory_core::handlers::verify::bound::{self, Given};
 use bettermemory_core::handlers::verify::handler::Refusal;
-use bettermemory_core::handlers::verify::stamp::{stamp, stamp_or_stale, Attested, Catch, Outcome};
+use bettermemory_core::handlers::verify::stamp::{stamp, Attested, Catch, Outcome};
+use bettermemory_core::handlers::verify::{Machine, Refused};
 use bettermemory_core::location_resolve::{Caller, CallerModel, RecordHome};
 use bettermemory_core::machine::MachineIdentity;
 use bettermemory_core::membership::{MembershipStore, Query};
 use bettermemory_core::membership_lines::Raised;
-use bettermemory_core::pyvalue::PyValue;
+use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::records::{Memory, Tombstone};
 use bettermemory_core::store::caller::Resolution;
 use bettermemory_core::store::create::Provider;
@@ -44,6 +47,7 @@ use bettermemory_core::store::write::WriteError;
 use bettermemory_core::store::writers::{
     Put, PutTombstone, RecordWriteError, Relink, Trim, Update, Verify, WriteArgs,
 };
+use bettermemory_core::symbols::{Binding, SymbolCitation, SymbolDriftReport};
 use bettermemory_core::{json, unicode};
 use common::opened::{self, differing, state};
 use common::parity::Ledger;
@@ -156,6 +160,12 @@ impl From<Raised> for Stopped {
 impl From<Refusal> for Stopped {
     fn from(e: Refusal) -> Self {
         Stopped::Refused(e)
+    }
+}
+
+impl From<Refused> for Stopped {
+    fn from(e: Refused) -> Self {
+        unreachable!("a POSIX machine declines nothing: {e:?}")
     }
 }
 
@@ -307,6 +317,179 @@ fn stamp_caller(b: &MembershipBinding, who: &Value) -> Option<Caller<StampModel>
     })
 }
 
+/// A list of texts, None for null or a key not given.
+fn texts(v: Option<&Value>) -> Option<Vec<PyStr>> {
+    let rows = v?.as_array()?;
+    Some(
+        rows.iter()
+            .map(|x| unicode::cps(x.as_str().expect("a text")))
+            .collect(),
+    )
+}
+
+/// A target map given as `[path, target]` rows.
+fn target_rows(v: Option<&Value>) -> Option<Vec<(PyStr, Option<PyStr>)>> {
+    let rows = v?.as_array()?;
+    Some(
+        rows.iter()
+            .map(|row| {
+                let path = unicode::cps(row[0].as_str().expect("a path"));
+                (path, row[1].as_str().map(unicode::cps))
+            })
+            .collect(),
+    )
+}
+
+fn citations(v: &Value) -> Vec<SymbolCitation> {
+    v.as_array()
+        .expect("citations")
+        .iter()
+        .map(|row| SymbolCitation {
+            symbol: unicode::cps(row[0].as_str().expect("a symbol")),
+            module: unicode::cps(row[1].as_str().expect("a module")),
+            binding: match row[2].as_str().expect("a binding") {
+                "top_level" => Binding::TopLevel,
+                "nested" => Binding::Nested,
+                "absent" => Binding::Absent,
+                "unresolved" => Binding::Unresolved,
+                "unconfirmed" => Binding::Unconfirmed,
+                other => panic!("no binding {other}"),
+            },
+        })
+        .collect()
+}
+
+/// A `stamp_or_stale` step: the end of `memory_verify` from the snapshot
+/// on, over a machine whose disk holds nothing (so `realpath` answers
+/// each root as it is spelled, as the generator's roots are on any
+/// machine).
+fn ended(
+    b: &MembershipBinding,
+    call: &Value,
+    caller: Option<&mut Caller<StampModel>>,
+    snapshot: &Memory,
+) -> Result<Value, RecordWriteError> {
+    let kw = &call["kw"];
+    let named = unicode::cps(call["named"].as_str().expect("named"));
+    let fs = MemFs::new(Flavour::Posix);
+    let m = Machine {
+        fs: &fs,
+        flavour: Flavour::Posix,
+        cwd: Some(b"/"),
+    };
+    let at = &call["at"];
+    let root_read = Cell::new(false);
+    let mut caller_root = || {
+        root_read.set(true);
+        at["caller_root"].as_str().map(unicode::cps)
+    };
+    let anchor = at["anchor"].as_bool().expect("anchor");
+    let anchoring = at["anchoring"].as_bool().expect("anchoring");
+    let live_root = at["live_root"].as_str().map(unicode::cps);
+    let lists = [
+        texts(kw.get("verified_paths")),
+        texts(kw.get("verified_commits")),
+        texts(kw.get("verified_versions")),
+        texts(kw.get("verified_absent_paths")),
+        texts(kw.get("claims")),
+    ];
+    let maps = [
+        target_rows(kw.get("verified_path_targets")),
+        target_rows(kw.get("verified_absent_path_targets")),
+    ];
+    let head = kw
+        .get("verified_head")
+        .and_then(Value::as_str)
+        .map(unicode::cps);
+    let given = Given {
+        verified_paths: lists[0].as_deref(),
+        verified_commits: lists[1].as_deref(),
+        verified_versions: lists[2].as_deref(),
+        verified_absent_paths: lists[3].as_deref(),
+        verified_path_targets: maps[0].as_deref(),
+        verified_absent_path_targets: maps[1].as_deref(),
+        claims: lists[4].as_deref(),
+        verified_head: head.as_deref(),
+    };
+    let events = RefCell::new(Vec::new());
+    let mut record = |event| {
+        events.borrow_mut().push(PyValue::List(vec![
+            PyValue::str("verify"),
+            PyValue::Dict(event),
+        ]));
+        Ok(())
+    };
+    let out = bound::stamp_or_stale(
+        &m,
+        b,
+        &named,
+        caller,
+        snapshot,
+        bound::ReadAt {
+            anchor,
+            caller_root: anchoring.then_some(&mut caller_root as &mut dyn FnMut() -> _),
+            live_root: live_root.as_deref(),
+        },
+        given,
+        &mut |model: &mut StampModel, id| Ok(model.homeless(id)?),
+        Catch {
+            concurrent: &|e: &Stopped| match e {
+                Stopped::Write(RecordWriteError::Concurrent {
+                    memory_id,
+                    current_updated,
+                }) => Some((memory_id.clone(), *current_updated)),
+                _ => None,
+            },
+            os_error: &|e: &Stopped| match e {
+                Stopped::Write(e) if e.class() == "OSError" => e.text(),
+                _ => None,
+            },
+            record: &mut record,
+        },
+    );
+    // `anchoring.caller_root` is read only where there is no anchor.
+    assert_eq!(root_read.get(), anchoring && !anchor);
+    let said = |events: &RefCell<Vec<PyValue>>| {
+        json::canonical_payload(&PyValue::List(events.borrow().clone())).expect("events")
+    };
+    match out {
+        Ok(Outcome::Stamped(stamped)) => {
+            let symbols = &call["symbols"];
+            let report = SymbolDriftReport {
+                checked: citations(&symbols["checked"]),
+                unresolved: citations(&symbols["unresolved"]),
+                unconfirmed: citations(&symbols["unconfirmed"]),
+            };
+            let note = call["note"].as_str().map(unicode::cps);
+            let response =
+                bound::respond::<Stopped>(&stamped, note.as_deref(), &report, &mut record)
+                    .unwrap_or_else(|_| unreachable!("the recorder raises nothing"));
+            Ok(json!({
+                "stamped": text(&stamped),
+                "stale": null,
+                "response": json::canonical_payload(&response).expect("response"),
+                "events": said(&events),
+            }))
+        }
+        Ok(Outcome::Stale(stale)) => Ok(json!({
+            "stamped": null,
+            "stale": json::canonical_payload(&stale).expect("stale"),
+            "response": null,
+            "events": said(&events),
+        })),
+        Err(e) => {
+            assert_eq!(said(&events), "[]", "a raise records nothing");
+            Err(match e {
+                Stopped::Write(e) => e,
+                Stopped::Refused(Refusal(said)) => RecordWriteError::from(Raised {
+                    class: "ValueError",
+                    message: unicode::to_string(&said).expect("its words"),
+                }),
+            })
+        }
+    }
+}
+
 /// A sub-step of a batch, or a step at depth 0.
 fn run(b: &MembershipBinding, call: &Value) -> Result<Value, RecordWriteError> {
     let session = call["session"].as_str();
@@ -448,61 +631,10 @@ fn run(b: &MembershipBinding, call: &Value) -> Result<Value, RecordWriteError> {
                 verified_head: values[7].as_ref(),
             };
             let mut caller = stamp_caller(b, &call["caller"]);
-            let home_it = call["home_it"].as_bool().expect("home_it");
             if what == "stamp_or_stale" {
-                let named = unicode::cps(call["named"].as_str().expect("named"));
-                let mut events = Vec::new();
-                let out = stamp_or_stale(
-                    b,
-                    &named,
-                    caller.as_mut(),
-                    &snapshot,
-                    home_it,
-                    attested,
-                    &mut |model: &mut StampModel, id| Ok(model.homeless(id)?),
-                    Catch {
-                        concurrent: &|e: &Stopped| match e {
-                            Stopped::Write(RecordWriteError::Concurrent {
-                                memory_id,
-                                current_updated,
-                            }) => Some((memory_id.clone(), *current_updated)),
-                            _ => None,
-                        },
-                        os_error: &|e: &Stopped| match e {
-                            Stopped::Write(e) if e.class() == "OSError" => e.text(),
-                            _ => None,
-                        },
-                        record: &mut |event| {
-                            events.push(PyValue::List(vec![
-                                PyValue::str("verify"),
-                                PyValue::Dict(event),
-                            ]));
-                            Ok(())
-                        },
-                    },
-                );
-                let events = json::canonical_payload(&PyValue::List(events)).expect("events");
-                return match out {
-                    Ok(Outcome::Stamped(m)) => {
-                        Ok(json!({"stamped": text(&m), "stale": null, "events": events}))
-                    }
-                    Ok(Outcome::Stale(said)) => Ok(json!({
-                        "stamped": null,
-                        "stale": json::canonical_payload(&said).expect("stale"),
-                        "events": events,
-                    })),
-                    Err(e) => {
-                        assert_eq!(events, "[]", "a raise records nothing");
-                        Err(match e {
-                            Stopped::Write(e) => e,
-                            Stopped::Refused(Refusal(said)) => RecordWriteError::from(Raised {
-                                class: "ValueError",
-                                message: unicode::to_string(&said).expect("its words"),
-                            }),
-                        })
-                    }
-                };
+                return ended(b, call, caller.as_mut(), &snapshot);
             }
+            let home_it = call["home_it"].as_bool().expect("home_it");
             stamp(
                 b,
                 caller.as_mut(),
