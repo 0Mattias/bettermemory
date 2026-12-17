@@ -809,6 +809,10 @@
 //!   cut into lines as `TextIOWrapper` reads them, UTF-8 replaced and
 //!   universal newlines; each line read as `validate_json` reads it, or
 //!   dropped; each outgoing dump framed with `os.linesep`);
+//! - [`mcp_params`]: the params models of the handshake surface: whether
+//!   mcp 2.3.0 accepts a request's or a notification's params, the 2025
+//!   surface model and the handler's own model together, under pydantic's
+//!   lax validation (`SdkParams`, the kernel's `Params`);
 //! - [`origin_gitfiles`]: the repository files `origin` reads in-process,
 //!   its first three units (the pure decoders; the leaves that read the
 //!   machine: a file's prefix, a path relative to the root, the root as
@@ -969,6 +973,7 @@ pub mod log;
 pub mod machine;
 pub mod mcp_call;
 pub mod mcp_message;
+pub mod mcp_params;
 pub mod mcp_stdio;
 pub mod membership;
 pub mod membership_alias;

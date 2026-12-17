@@ -123,6 +123,24 @@ pub struct Invalid;
 /// request or a notification: valid or refused.
 pub trait Params {
     fn validate(&self, method: &str, params: Option<&PyValue>) -> Result<(), Invalid>;
+
+    /// The same answer with the params the port cannot judge told apart
+    /// (the reason names the unit); by default `validate`'s. The kernel
+    /// reads this one.
+    fn judge(&self, method: &str, params: Option<&PyValue>) -> Judged {
+        match self.validate(method, params) {
+            Ok(()) => Judged::Valid,
+            Err(Invalid) => Judged::Invalid,
+        }
+    }
+}
+
+/// A `Params` answer: taken, refused (-32602), or declined.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Judged {
+    Valid,
+    Invalid,
+    NotPorted(&'static str),
 }
 
 /// A tool call's arguments, by tool, as the forwarders take them: held
@@ -277,8 +295,10 @@ impl Kernel<'_> {
         match answer {
             Err(e) => Reply::Error(e),
             Ok(Reply::Result(r)) if name.as_deref() == Some("initialize") => {
-                if self.params.validate("initialize", params).is_err() {
-                    return Reply::Error(RpcError::invalid_params());
+                match self.params.judge("initialize", params) {
+                    Judged::Valid => {}
+                    Judged::Invalid => return Reply::Error(RpcError::invalid_params()),
+                    Judged::NotPorted(why) => return Reply::NotPorted(why),
                 }
                 conn.client_params = Some(params.cloned().unwrap_or(PyValue::Dict(vec![])));
                 conn.protocol_version = negotiated(params);
@@ -304,10 +324,20 @@ impl Kernel<'_> {
         if MODERN_ONLY.contains(&name) {
             return Err(RpcError::method_not_found(method));
         }
-        if HANDSHAKE_METHODS.contains(&name) && self.params.validate(name, params).is_err() {
-            return Err(RpcError::invalid_params());
+        // A decline waits for the point where the reference's handler
+        // validates: a refusal on the way (lookup, the gate) answers first.
+        let mut declined = None;
+        if HANDSHAKE_METHODS.contains(&name) {
+            match self.params.judge(name, params) {
+                Judged::Valid => {}
+                Judged::Invalid => return Err(RpcError::invalid_params()),
+                Judged::NotPorted(why) => declined = Some(why),
+            }
         }
         if name == "initialize" {
+            if let Some(why) = declined {
+                return Ok(Reply::NotPorted(why));
+            }
             return Ok(Reply::Result(initialize_result(
                 negotiated(params),
                 self.version,
@@ -318,6 +348,9 @@ impl Kernel<'_> {
         }
         if !conn.initialize_accepted() && name != INIT_EXEMPT {
             return Err(RpcError::invalid_params());
+        }
+        if let Some(why) = declined {
+            return Ok(Reply::NotPorted(why));
         }
         Ok(Reply::Result(match name {
             "ping" => ping_result(),
@@ -375,6 +408,8 @@ impl Kernel<'_> {
     /// `ServerRunner._on_notify`: `notifications/initialized` with params
     /// that validate opens the gate, inside the chain; every other
     /// notification is dropped (no handler of this server acts on one).
+    /// No notification's model holds a field the port declines, so only
+    /// `Judged::Valid` opens it.
     pub async fn notify<C: Chain>(
         &self,
         conn: &mut Connection,
@@ -386,10 +421,7 @@ impl Kernel<'_> {
         let _ = chain
             .call(method, async || {
                 if to_string(method).as_deref() == Some("notifications/initialized")
-                    && self
-                        .params
-                        .validate("notifications/initialized", params)
-                        .is_ok()
+                    && self.params.judge("notifications/initialized", params) == Judged::Valid
                 {
                     opened.set(true);
                 }

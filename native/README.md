@@ -214,6 +214,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `builder` | `builder.py`'s two pure schema scrubs: `_strip_titles`, `_fold_nullable`; the served surface (`builder::surface`): `INSTRUCTIONS`, the server name, the nine tools `_register_tools` registers with the schemas `_strip_schema_titles` leaves, the `initialize` result with mcp 2.3.0's `_negotiate_initialize`, the empty prompt and resource lists | `builder_schema.jsonl`, `mcp_surface_served.jsonl`, `tool_surface.json` |
 | `jiter` | pydantic-core 2.50.1's `from_json` with its defaults (jiter 0.16.0's `PythonParse`, `Parser`, `NumberAny`, `StringDecoder`, `LinePosition`), as the MCP SDK's streamable HTTP transport reads a request body: the same values (ints of any size, floats to the bit, `NaN` and the infinities, a repeated key in its first place with its last value), the same `ValueError` messages with their byte line and column, the 200 levels below the top value, the 4,300-byte integer part | `jiter.jsonl` |
 | `mcp_call` | the MCP request kernel for the handshake era (`runner.py` `_on_request`, `_on_notify`, `_serialize`, `_negotiate_initialize`; the dispatcher's error data) and the tool call (`_handle_call_tool`, `ToolManager.call_tool`, `Tool.run`, `convert_result`, `_convert_to_content` with pydantic-core's `to_json`, `_Served.call_tool`); the params models, the argument models, the middleware and the tools are arguments | `mcp_call.jsonl`, `mcp_call_platform.jsonl`, the `owner: mcp_call` rows of `mcp_surface_served.jsonl` |
+| `mcp_params` | the params models of the handshake surface (`methods.validate_client_request`, `validate_client_notification`, the `_v2025_11_25` wire models; the handlers' `mcp_types._types` params models and `_negotiate_initialize`) under pydantic-core's lax validation, `FileUrl` over the `url` crate's host rules; `SdkParams` is the kernel's `Params` | `mcp_params.jsonl` (gated on pydantic-core) |
 | `mcp_message` | how the SDK reads one incoming JSON-RPC message: `jsonrpc_message_adapter.validate_python(raw, by_name=False)` (`streamable_http._handle_post_request`) over the four envelope models of `mcp_types.jsonrpc` with pydantic-core 2.50.1's smart union (the most fields set, nested `ErrorData` counted, the first on a tie), `ErrorData.code`'s lax int (`str_as_int`, `clean_int_str`, jiter's `NumberInt`, `float_as_int`) and the `ValidationError` text (`safe_repr`, the 50-byte cut, the URL) | `mcp_message.jsonl` |
 | `mcp_stdio` | the SDK's stdio transport on the wire (`stdio_server`'s reader and writer): stdin's bytes cut into lines as `TextIOWrapper(encoding="utf-8", errors="replace")` reads them (incremental UTF-8 replacement, CPython's held surrogate half, universal newlines, the read that hands each line on), each line through `validate_json` (found to answer as `validate_python(from_json(line))` on every input compared) or dropped without a reply, each outgoing dump framed with `os.linesep` (`frame`, `LINESEP`) | `mcp_stdio.jsonl` |
 | `claims`, `claim_drift` | units 1 to 3 of `claims.py`: `Claim.render`, `control_character`, `lone_surrogate`, `_IDENT_RE`, `claim_reason_is_indeterminate`, `path_key`, `_component_forms`, `spellings_capped`, `stored_spellings`, `claim_paths`, `_binding_token` (`_DEF_RE`, `_ASSIGN_RE`), `hunk_lines` (`_HUNK_RE`), `_MARK_HASH_RE`, `_header_path`, `_patch_header_path`; `parse_claim`, `parse_claims`, `load_claims`, `claim_is_addressable`, `governed_claim_paths`, `_rhs_repr`, `string_fragment`, `anchors_from_value` (`claims::literal`); `claim_drift`: `_Headers`, `build_binding_index`, `claim_level_drift`, the trait `LiteralLines` for the literal helpers | `claims.jsonl`, `claims_unicode.jsonl`, `claims_python.jsonl`, `claims_literal.jsonl`, `claim_drift.jsonl`, `claim_drift_unicode.jsonl`, `claim_drift_python.jsonl` |
@@ -43011,7 +43012,7 @@ the machine.
 | `_negotiate_initialize`, `_handle_initialize` | runner.py 421-445 | nothing | built (`negotiated`, then `builder::surface::initialize_result`) |
 | `handler_exception_to_error_data`, the code 0 catch-all | jsonrpc_dispatcher.py 92-106, 771-785 | nothing | built (`RpcError`) |
 | `Connection.initialize_accepted` | connection.py 333-337 | nothing | built |
-| `CLIENT_REQUESTS`, `validate_client_request`, `serialize_server_result` | methods.py 57-127, 486-501, 634-656 | pydantic | the method sets built (`HANDSHAKE_METHODS`); the models are mcp_params (the `Params` argument) |
+| `CLIENT_REQUESTS`, `validate_client_request`, `serialize_server_result` | methods.py 57-127, 486-501, 634-656 | pydantic | the method sets built (`HANDSHAKE_METHODS`); the models built in `mcp_params` (`SdkParams`, the `Params` argument) |
 | `MCPServer._handle_call_tool`, `call_tool` | server.py 437-456, 533-548 | the tool table | built (`Kernel::call_tool`) |
 | `ToolManager.call_tool` | tool_manager.py 76-87 | the tool table | built (lookup in `builder::surface::TOOLS`) |
 | `Tool.run` | tools/base.py 132-213 | pydantic | built (argument validation is mcp_args: the `Arguments` argument) |
@@ -43177,11 +43178,12 @@ No regular expression is used.
 
 ### Arguments, not dependencies
 
-`Params` (mcp_params: the 2025 models of initialize, ping, tools/list,
-tools/call, prompts/list, resources/list, resources/templates/list and
-notifications/initialized, answering valid or refused; the kernel calls it
-once per spec request, standing for both the surface's model and the
-handler's own params model, whose refusals are the same error),
+`Params` (`mcp_params::SdkParams`, below: the surface's model and the
+handler's own params model together, answering valid or refused through
+`validate`, and through `judge` valid, refused or declined, which is what
+the kernel reads; the kernel asks once per spec request, as both
+refusals are the same error, and answers a decline with
+`Reply::NotPorted` after lookup and the gate),
 `Arguments` (mcp_args: pydantic's argument validation and its
 `ValidationError` text), `Chain` (the middleware, in
 `identity::wire::middleware`'s shape: the method and the rest of the
@@ -43193,7 +43195,6 @@ The kernel is an async fn with no runtime; the tests poll it with
 
 ### Not this unit
 
-- mcp_params: the eight params models (about 250 lines).
 - mcp_args: the argument models and their `ValidationError` text (about
   450 lines).
 - mcp_rest: `prompts/get` and `resources/read`, the two served methods
@@ -43248,7 +43249,9 @@ Python release (the lock pins one pydantic-core for every interpreter CI
 runs), so no row is gated.
 
 Tests: `golden_mcp_call.rs` (every row through the kernel over the real
-forwarders with the stub as the body and doubles for `Params` and
+forwarders with the stub as the body, the real params models
+(`SdkParams`, so the `owner: mcp_params` steps are answered too, and each
+refused `initialize` step is checked to commit nothing) and a double for
 `Arguments`; the eight `owner: mcp_call` rows of
 `mcp_surface_served.jsonl`, by name, refused with -32602 and nothing
 committed), `mcp_call_kills.rs` (the gate open before `initialize`, `ping`
@@ -43259,6 +43262,153 @@ a float tie rounded up, a null `arguments` passed on as null, the
 commit's second params check skipped, the lone-surrogate negotiation), `mcp_call_robustness.rs` (a value
 nested 100,000 deep, a tuple key nested 1,000,000 deep, a 10 MB text, a dict of 100,000 keys folding to
 50,000, 100,000 requests on one connection, each in linear time).
+
+### The params models (`mcp_params`)
+
+Read at 824a0b9b against mcp and mcp_types 2.3.0, pydantic 2.14.1 and
+pydantic-core 2.50.1, in site-packages. Every lax rule below was read off
+the reference models as they run, not from their documentation.
+
+| function | lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `CLIENT_REQUESTS`, `CLIENT_NOTIFICATIONS` at a handshake version | methods.py 57-154 | nothing | built (`surface_model`: every handshake version maps a method to the same `_v2025_11_25` class, which the generator asserts, so no version is taken) |
+| `_body`, `validate_client_request`, `validate_client_notification` | methods.py 448-501, 560-575 | pydantic | built (`surface`) |
+| the 2025 wire models (`InitializeRequest`, `PingRequest`, `ListToolsRequest`, `CallToolRequest`, `ListPromptsRequest`, `GetPromptRequest`, `ListResourcesRequest`, `ListResourceTemplatesRequest`, `ReadResourceRequest`, `SubscribeRequest`, `UnsubscribeRequest`, `SetLevelRequest`, `CompleteRequest` and its ref union; `InitializedNotification`, `CancelledNotification`, `ProgressNotification`, `RootsListChangedNotification`) | `_v2025_11_25/__init__.py` | pydantic | built (the `S_*` and `N_*` tables) |
+| the handler's params check | runner.py 193-216, 421-424 | pydantic | built (`handler`) |
+| the handlers' models (`RequestParams` and `RequestParamsMeta`, `PaginatedRequestParams`, `InitializeRequestParams`, `ClientCapabilities` and its members, `Implementation`, `Icon`, `CallToolRequestParams`, `GetPromptRequestParams`, `ReadResourceRequestParams`, `TaskMetadata`, `InputResponse` and the content blocks under it) | `_types.py`; lowlevel/server.py 149-243 | pydantic | built (the `M_*` tables) |
+| `FileUrl` | pydantic-core's url validator over the `url` crate | the `url` and `idna` crates | built where the host is ASCII after percent-decoding and holds no `xn--` label; declined otherwise (`Verdict::NotPorted`) |
+
+Outputs and their tiers: one, whether a request's or a notification's
+params are valid (`verdict`; `surface` and `handler` are its two sides;
+`SdkParams::judge` is the kernel's answer). It is T2: it decides
+whether the client receives a result or -32602 `Invalid request
+parameters`. No text and no stored value come out of the unit.
+
+What it reproduces:
+
+- Valid means the surface model accepts and, where the server validates
+  with a model of its own, that model accepts too: `initialize`
+  (`_negotiate_initialize` over `params or {}`), `ping` (`RequestParams`),
+  the four list methods (`PaginatedRequestParams`), `tools/call`,
+  `prompts/get` and `resources/read`. The methods with no handler
+  (`completion/complete`, `logging/setLevel`, the subscribe pair) and
+  every notification (`build_server` registers no notification handler)
+  answer on the surface alone. A method of no surface answers None.
+  The reference validates the handler's side after lookup and the gate;
+  the kernel asks once before, and both refusals are the same -32602.
+- Absent params and JSON null are one: the surface omits them, so a
+  method whose params are required refuses; the handler reads `{}`.
+- `by_name=False` reads aliases only: `protocol_version` and
+  `client_info` are extra keys, and extra keys pass in every model. The
+  handler's `_meta` is `RequestParamsMeta`, a `TypedDict` that takes its
+  model's `to_camel` alias: its `progressToken` is `str | int` and takes
+  no None, where the surface's `Meta` takes None, so
+  `{"_meta": {"progressToken": null}}` is valid on the surface and
+  refused by the handler. Only the handler reads `inputResponses`,
+  `requestState` and `capabilities.extensions`.
+- A smart union is valid when any member is (the completion ref, the four
+  `InputResponse` members, the content blocks, `str | int`). A field with
+  a default is optional; null is a value its type must take (`type` of a
+  content block refuses null and may be missing).
+- The lax readings, as pydantic-core 2.50.1 makes them in Python mode:
+  - `str`: a str only, lone surrogates included.
+  - `int`: a bool, any int, a float with no fraction strictly inside
+    ±2^63, or a text `str_as_int` reads: trimmed as Rust trims (U+0085
+    and U+2003 go, U+001C stays); a `.` followed only by zeros (at least
+    one) ends it; one sign may lead, and a digit must follow it. A
+    leading `0` and the run of `0` and `_` after it are dropped
+    (`strip_leading_zeros`) and what follows is read again, a `-`
+    included: `0-1` is -1, `0__1` and `0_-_1` are ints, while `0+1`,
+    `-0-1` (two signs), `0-01` and `0__` are not. The rest is a JSON int
+    (no leading zero) whose underscores, none doubled and none last, are
+    dropped, of at most 4,300 characters with a `-` counted. The rule
+    was swept against the reference over every text of up to six
+    characters of `01_-+. 9` (299,593 texts, none differing). One pass
+    over the code points stops at the 4,301st digit.
+  - `float`: a bool, an int that converts without overflow (2^1024 minus
+    2^970 and above refused), a float, or a text Rust's `f64` parser
+    reads once trimmed, or untrimmed with its underscores dropped where
+    none is first or last or doubled (`"1_e5"`, `"i_nf"` and `"1._5"`
+    read; `" 1_0 "` does not). NaN and the infinities are taken;
+    `priority` is bounded to [0, 1], which NaN fails.
+  - `bool`: a bool, 0 or 1 as an int or a float, or one of `0`, `off`,
+    `f`, `false`, `n`, `no`, `1`, `on`, `t`, `true`, `y`, `yes` in any
+    ASCII case, untrimmed.
+  - `dict[str, T]`: a dict whose keys are str; a list: a list or a tuple;
+    a literal: the exact text; a model or a `TypedDict`: a dict.
+- `FileUrl` follows the `url` crate's WHATWG parse. A lone surrogate is
+  refused; C0 controls and spaces are trimmed and tab, LF and CR removed;
+  the scheme must be `file` in any case. For that scheme only the host
+  can fail: the text after two slashes (either kind) up to `/`, `\`, `?`
+  or `#`; empty, or a Windows drive letter, is no host. A host in
+  brackets is the crate's IPv6 parser (`parse_ipv6addr`, an embedded IPv4
+  of four parts without leading zeros, each at most 255). Any other host
+  is percent-decoded; bytes that are not UTF-8 are refused (lossy
+  decoding gives U+FFFD, which UTS 46 disallows), a forbidden domain code
+  point is refused, and a host that ends in a number goes through the
+  IPv4 parser (at most four parts, decimal, `0x` or octal, the last part
+  bounded by the parts before it).
+- Declined: a host that is not ASCII after percent-decoding, or that has
+  a label starting `xn--` in any case, needs UTS 46 mapping and punycode
+  validation, which the crate does not carry: `Verdict::NotPorted`.
+  `SdkParams::judge` answers it `Judged::NotPorted`, and the kernel
+  answers the request `Reply::NotPorted` at the point the reference's
+  handler validates (after lookup and the gate, so a refusal on the way
+  is still -32602); the reference accepts `file://ñ/` and
+  `file://xn--nxa/` and refuses `file://xn--a/`. `SdkParams::validate`,
+  which has no decline, refuses it. Only a root's `uri` under
+  `inputResponses` reaches it, and only where no other member of the
+  union accepts the value and no other field refuses. Rows `idna_*` of
+  `mcp_params.jsonl`.
+- No regular expression is used. A model is a table of fields (`F`: the
+  alias, the type, whether required) over a small type grammar (`Ty`);
+  nesting is bounded by the tables, so no value is walked deeper than the
+  models go, and every check is linear in the value.
+
+### Stated differences
+
+None.
+
+### Fixtures and tests (`mcp_params`)
+
+`tests/contract/gen_mcp_params.py` writes `mcp_params.jsonl`, gated on
+pydantic-core (`PYDANTIC_GATED`). It builds the reference server as
+`gen_mcp_call` does, asserts which methods have a handler and of what
+type, and answers each case through `validate_client_request` or
+`validate_client_notification` and through the handler's model
+(`ServerRunner._negotiate_initialize` for `initialize`). 620 rows, each
+with `verdicts` (the surface's, the handler's or `-`, and both): absent,
+null, `{}` and a list as params for every method; each lax kind against
+one field (`str`, `int`, `float`, the bounded `priority`, `bool`,
+`str | int` on both sides, a dict, a list, a literal, an elicitation's
+values, 88 `FileUrl` texts); texts of 4,300 characters spelled by a
+`fill`; every required field missing and null; each capability member;
+`_meta` on both sides; each `InputResponse` member and its breakages; the
+ref union; each notification. Params are JSON text with single quotes for
+double quotes (`params_sq`), or hex where they hold a backslash. The
+`sweep` row pins 400 cases a method drawn by splitmix64 (a base params
+value mutated one to three times with values and keys of a palette) by
+count and SHA-256 of their verdicts.
+
+Tests: `golden_mcp_params.rs` (every row, each through
+`SdkParams::validate` and `SdkParams::judge` too; the `idna_` rows
+counted as declined, judged `Judged::NotPorted` and refused by
+`validate`; the sweep regenerated by the same rule),
+`mcp_params_kills.rs` (a strict type taken for the lax one, a missing
+`clientInfo.version` accepted, extra keys refused, null taken for
+missing, the handler's side skipped, absent params validated on the
+surface as `{}`, field names read for aliases, the int, float and bool
+bounds, the int's leading-zero strip, the unions, the `FileUrl` host
+rules and the decline, and the kernel over `SdkParams` and a declining
+double: the decline answered `Reply::NotPorted` after lookup and the
+gate, never -32602, and never opening the gate),
+`mcp_params_robustness.rs` (values nested 100,000 deep in each place the
+models hold one, dicts of 100,000 keys, ints and texts of a million
+digits, hosts and IPv6 literals of a million characters, each in linear
+time). `golden_mcp_call.rs` runs the kernel over `SdkParams`.
+
+Not this unit: UTS 46 for `FileUrl` hosts past ASCII and punycode labels
+(mcp_params_idna).
 
 ## How an incoming JSON-RPC message is read (`mcp_message`)
 

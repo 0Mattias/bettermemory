@@ -341,6 +341,8 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // Where pydantic-core's serializer stops: 255 deep for CPython, 99
         // on Windows (`gen_mcp_call`).
         "mcp_call_platform.jsonl" => &[Platform],
+        // Lax validation of the MCP params models (`gen_mcp_params`).
+        "mcp_params.jsonl" => &[Pydantic],
         // A real id file's birth time through `open_machine` (`gen_machine`).
         "machine_open_platform.jsonl" => &[Python, Platform],
         // `str.isspace`, `str.istitle`, the general category and `\w`, `\d`

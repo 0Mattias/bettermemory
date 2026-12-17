@@ -8,12 +8,13 @@
 //! pydantic-core's serializer stops is the platform's
 //! (`content::MAX_DEPTH`).
 //!
-//! The params models (mcp_params) and the argument models (mcp_args) are
-//! doubles: the params double knows the well-formed shapes and the eight
-//! refused `initialize` params; the arguments double fills the
-//! forwarders' defaults, and for an `owner: mcp_args` row answers the
-//! validation text the row's reply holds after the prefix. A step marked
-//! `owner: mcp_rest` is declined (`Reply::NotPorted`).
+//! The params models are the real ones (`mcp_params::SdkParams`), so the
+//! steps marked `owner: mcp_params` are answered here too, and a refused
+//! `initialize` is checked to commit nothing. The argument models
+//! (mcp_args) are a double: it fills the forwarders' defaults, and for an
+//! `owner: mcp_args` row answers the validation text the row's reply holds
+//! after the prefix. A step marked `owner: mcp_rest` is declined
+//! (`Reply::NotPorted`).
 
 mod common;
 
@@ -24,8 +25,9 @@ use std::task::{Context, Poll, Waker};
 
 use bettermemory_core::json::{dumps, loads, DumpOptions};
 use bettermemory_core::mcp_call::{
-    Arguments, Call, Connection, Forwarders, Invalid, Kernel, NoMiddleware, Params, Reply,
+    Arguments, Call, Connection, Forwarders, Kernel, NoMiddleware, Reply,
 };
+use bettermemory_core::mcp_params::SdkParams;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::store::schema::Absent;
 use bettermemory_core::tool_handlers::forwarders::*;
@@ -56,72 +58,6 @@ fn ready<F: Future>(f: F) -> F::Output {
     match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
         Poll::Ready(v) => v,
         Poll::Pending => panic!("the kernel awaited"),
-    }
-}
-
-/// The well-formed params of the handshake surface, and every refusal the
-/// eight `initialize` rows pin.
-struct ParamsDouble;
-
-fn is_str(v: Option<&PyValue>) -> bool {
-    matches!(v, Some(PyValue::Str(_)))
-}
-
-fn is_dict(v: Option<&PyValue>) -> bool {
-    matches!(v, Some(PyValue::Dict(_)))
-}
-
-fn absent_or(v: Option<&PyValue>, ok: fn(Option<&PyValue>) -> bool) -> bool {
-    matches!(v, None | Some(PyValue::None)) || ok(v)
-}
-
-impl Params for ParamsDouble {
-    fn validate(&self, method: &str, params: Option<&PyValue>) -> Result<(), Invalid> {
-        let needs = [
-            "initialize",
-            "tools/call",
-            "completion/complete",
-            "logging/setLevel",
-            "resources/subscribe",
-            "resources/unsubscribe",
-            "resources/read",
-            "prompts/get",
-        ];
-        let Some(p) = params else {
-            return if needs.contains(&method) {
-                Err(Invalid)
-            } else {
-                Ok(())
-            };
-        };
-        let g = |k: &str| p.get(k);
-        let ok = is_dict(Some(p))
-            && absent_or(g("_meta"), is_dict)
-            && match method {
-                "initialize" => {
-                    is_str(g("protocolVersion"))
-                        && is_dict(g("capabilities"))
-                        && is_dict(g("clientInfo"))
-                        && is_str(g("clientInfo").and_then(|c| c.get("name")))
-                        && is_str(g("clientInfo").and_then(|c| c.get("version")))
-                }
-                "tools/list" | "prompts/list" | "resources/list" | "resources/templates/list" => {
-                    absent_or(g("cursor"), is_str)
-                }
-                "tools/call" => is_str(g("name")) && absent_or(g("arguments"), is_dict),
-                "completion/complete" => is_dict(g("ref")) && is_dict(g("argument")),
-                "logging/setLevel" => is_str(g("level")),
-                "prompts/get" => is_str(g("name")),
-                "resources/subscribe" | "resources/unsubscribe" | "resources/read" => {
-                    is_str(g("uri"))
-                }
-                _ => true,
-            };
-        if ok {
-            Ok(())
-        } else {
-            Err(Invalid)
-        }
     }
 }
 
@@ -350,7 +286,7 @@ impl World {
             retryable: &retryable,
         };
         let kernel = Kernel {
-            params: &ParamsDouble,
+            params: &SdkParams,
             arguments: &self.args,
             tools: &tools,
             version: VERSION,
@@ -366,7 +302,7 @@ impl World {
             retryable: &retryable,
         };
         let kernel = Kernel {
-            params: &ParamsDouble,
+            params: &SdkParams,
             arguments: &self.args,
             tools: &tools,
             version: VERSION,
@@ -443,7 +379,7 @@ fn every_row_of_mcp_call() {
     let rows = &rows_of(FILE, "mcp_call");
     let world = World::new();
     let mut calls = call_connection(&world);
-    let (mut checked, mut steps, mut owned) = (0, 0, 0);
+    let (mut checked, mut steps, mut owned, mut refused_inits) = (0, 0, 0, 0);
     for row in rows {
         let case = row["case"].as_str().unwrap();
         match row["kind"].as_str().unwrap() {
@@ -453,8 +389,13 @@ fn every_row_of_mcp_call() {
                     let method = cps(step["method"].as_str().unwrap());
                     let params = params_of(step);
                     if step.get("id").is_some() {
+                        let before = conn.clone();
                         let reply = world.request(&mut conn, &method, params.as_ref());
                         check_reply(step, &reply, &format!("{case} step {i}"));
+                        if method == cps("initialize") && matches!(reply, Reply::Error(_)) {
+                            assert_eq!(conn, before, "{case} step {i}: a refused initialize");
+                            refused_inits += 1;
+                        }
                     } else {
                         world.notify(&mut conn, &method, params.as_ref());
                         assert!(step.get("reply_text").is_none());
@@ -471,7 +412,7 @@ fn every_row_of_mcp_call() {
         }
         checked += 1;
     }
-    assert!(steps > 0 && owned > 0);
+    assert!(steps > 0 && owned > 0 && refused_inits > 0);
     eprintln!("{FILE}: {steps} steps, {owned} owned by other units");
     common::assert_count(FILE, checked, rows.len());
 }
