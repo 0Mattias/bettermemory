@@ -897,6 +897,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "handlers_verify_gates_python": gen_handlers_verify.generate_gates_python,
     "handlers_verify_checks": gen_handlers_verify.generate_checks,
     "handlers_verify_respond": gen_handlers_verify.generate_respond,
+    "handlers_verify_handler": gen_handlers_verify.generate_handler,
     "witness_questions": gen_witness_questions.generate,
     "verify_anchoring_sparse": gen_verify_anchoring_sparse.generate,
     "verify_anchoring_anchor": gen_verify_anchoring_anchor.generate,

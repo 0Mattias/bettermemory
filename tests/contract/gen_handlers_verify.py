@@ -90,6 +90,21 @@ records its ``event`` (the kind and the keywords in call order, as
   ``[path, target]`` or null), ``note`` and a symbol report of
   ``symbols``: ``[symbol, module, binding]`` rows under ``checked``,
   ``unresolved`` and ``unconfirmed``.
+
+``handlers_verify_handler.jsonl`` (every platform) holds `memory_verify`
+itself with every step it calls replaced by a stub, so a case is the
+order of its steps and what each was given (``calls``). ``args`` are the
+tool's arguments (``mode`` its ``path_mode``); ``site`` is what
+`_verify_read_site` answers (``anchoring`` a bool, ``anchor`` null or
+its root in a list); `compile_targets` answers a fixed function of its
+values (a value in backticks is left out of the legacy list and targets
+its bare name, a value starting ``?`` targets None); `record_paths`
+answers ``stored`` or ``stored_absent``, the snapshot's claims are
+``stored_claims``; `_verify_claims` answers each claim prefixed ``n:``;
+`_verified_head` answers ``head``; `_stamp_or_stale` answers the stamped
+record or, with ``stale``, a stale payload; the step named by ``raise``
+raises ValueError after it is recorded. ``o`` is ``response``, ``stale``
+or ``{"refused": message}``.
 """
 
 from __future__ import annotations
@@ -1354,3 +1369,258 @@ def generate_respond() -> dict[str, bytes]:
     lines = _respond_lines()
     header = {"k": "header", "count": len(lines)}
     return {"handlers_verify_respond.jsonl": jsonl([header, *lines])}
+
+
+def _hcase(**kw: Any) -> dict[str, Any]:
+    args = {
+        "note": None,
+        "paths": None,
+        "commits": None,
+        "versions": None,
+        "absent": None,
+        "claims": None,
+        "mode": "auto",
+    }
+    args.update(kw.pop("args", {}))
+    site = {"origin_root": "/o", "anchoring": False, "anchor": None, "live_root": "/o"}
+    site.update(kw.pop("site", {}))
+    case = {
+        "args": args,
+        "site": site,
+        "stored": [],
+        "stored_absent": [],
+        "stored_claims": [],
+        "head": None,
+        "stale": False,
+        "raise": None,
+    }
+    case.update(kw)
+    return case
+
+
+_ANCHORED = {
+    "origin_root": None,
+    "anchoring": True,
+    "anchor": ["/home"],
+    "live_root": "/home",
+}
+_STANDIN = {"origin_root": None, "anchoring": True, "anchor": [None], "live_root": None}
+_ALL = {
+    "note": "checked",
+    "paths": ["a.py", "`b.py`", "?c"],
+    "commits": ["abc"],
+    "versions": ["1.2"],
+    "absent": ["gone.py", "`old.py`"],
+    "claims": ["one", "two"],
+}
+_STEPS = (
+    "advance_turn",
+    "check_args",
+    "load",
+    "read_site",
+    "compile",
+    "unseen",
+    "claims",
+    "record_paths",
+    "evidence",
+    "symbols",
+    "head",
+    "stamp",
+    "respond",
+)
+
+HANDLER_CASES: list[dict[str, Any]] = [
+    _hcase(),
+    _hcase(stored=["s.py"], stored_absent=["x"], stored_claims=["c"]),
+    _hcase(stored_absent=["x"]),
+    _hcase(stored_claims=["c"], head="c" * 40),
+    _hcase(args=_ALL),
+    _hcase(args=_ALL, site=_ANCHORED, head="d" * 40),
+    _hcase(args=_ALL, site=_STANDIN),
+    _hcase(args=_ALL, site={"origin_root": "/o", "anchoring": True, "live_root": None}),
+    _hcase(
+        args={"paths": [], "absent": [], "claims": []},
+        stored=["s"],
+        stored_claims=["c"],
+    ),
+    _hcase(args={"paths": [], "absent": None, "claims": []}, stored_absent=["x"]),
+    _hcase(args={"paths": ["?a", "?b"]}),
+    _hcase(args={"paths": ["a", "a", "`a`"], "mode": "literal"}),
+    _hcase(args={"absent": ["a"], "mode": "reference"}, site=_ANCHORED),
+    _hcase(args={"mode": "Auto"}),
+    _hcase(args={"mode": ""}, raise_="read_site"),
+    _hcase(args={"mode": "bogus", "paths": ["a"]}, site=_ANCHORED),
+    _hcase(args=_ALL, stale=True),
+    _hcase(stale=True, site=_ANCHORED),
+    *[_hcase(args=_ALL, site=_ANCHORED, raise_=step) for step in _STEPS],
+    _hcase(raise_="record_paths"),
+    _hcase(raise_="compile", args={"absent": ["a"]}),
+]
+for _c in HANDLER_CASES:
+    if "raise_" in _c:
+        _c["raise"] = _c.pop("raise_")
+
+
+def _handler_lines() -> list[dict[str, Any]]:
+    import asyncio
+
+    out = []
+    for case in HANDLER_CASES:
+        calls: list[Any] = []
+        args, site = case["args"], case["site"]
+
+        def said(name: str, *given: Any) -> None:
+            calls.append([name, *given])
+            if case["raise"] == name:
+                raise ValueError(f"refused at {name}")
+
+        anchoring = "anchoring" if site["anchoring"] else None
+        anchor = (
+            None
+            if site["anchor"] is None
+            else types.SimpleNamespace(root=site["anchor"][0])
+        )
+        snap = types.SimpleNamespace(body="the body", claims=case["stored_claims"])
+        deps = types.SimpleNamespace(
+            sessions=types.SimpleNamespace(for_request=lambda ctx: "state"),
+            recorder="recorder",
+        )
+
+        def advance(state: Any, recorder: Any) -> None:
+            assert (state, recorder) == ("state", "recorder")
+            said("advance_turn")
+
+        def check(*lists: Any) -> None:
+            said("check_args", *lists)
+
+        def load(d: Any, rid: str) -> Any:
+            said("load", rid)
+            return snap
+
+        def read_site(d: Any, rid: str, snapshot: Any) -> Any:
+            assert snapshot is snap
+            said("read_site", rid)
+            who = "caller" if anchoring else None
+            return site["origin_root"], anchoring, who, anchor, site["live_root"]
+
+        def compile_(values: Any, *, root: Any, mode: Any, absent: bool = False) -> Any:
+            said("compile", list(values), root, mode, absent)
+            legacy = [v for v in values if not v.startswith("`")]
+            return legacy, {
+                v: (None if v.startswith("?") else v.strip("`")) for v in values
+            }
+
+        def unseen(
+            checked: Any, snapshot: Any, origin_root: Any, anc: Any, live: Any
+        ) -> None:
+            assert snapshot is snap and anc is anchor
+            assert checked is None or type(checked).__name__ == "LiteralPaths"
+            said(
+                "unseen", None if checked is None else list(checked), origin_root, live
+            )
+
+        def claims_(claims: Any, snapshot: Any, origin_root: Any, anc: Any) -> Any:
+            assert snapshot is snap and anc is anchor
+            said("claims", claims, origin_root)
+            return None if claims is None else [f"n:{c}" for c in claims]
+
+        def paths_of(snapshot: Any, absent: bool = False) -> Any:
+            assert snapshot is snap
+            said("record_paths", absent)
+            return case["stored_absent"] if absent else case["stored"]
+
+        def evidence(rid: str, body: str, origin_root: Any, **kw: Any) -> None:
+            assert body == "the body" and kw.pop("anchor") is anchor
+            flags = [
+                kw.pop(k)
+                for k in ("attests_paths", "attests_absence", "declares_claims")
+            ]
+            assert not kw
+            said("evidence", rid, origin_root, *flags)
+
+        def symbols(body: str, **kw: Any) -> Any:
+            assert body == "the body" and kw["anchor"] is anchor and len(kw) == 2
+            said("symbols", kw["worktree_root"])
+            return "symbols"
+
+        def head(snapshot: Any, anchoring_: Any, anc: Any, origin_root: Any) -> Any:
+            assert snapshot is snap and anc is anchor
+            said("head", anchoring_ is not None, origin_root)
+            return case["head"]
+
+        def stamp(d: Any, rid: str, who: Any, snapshot: Any, **kw: Any) -> Any:
+            assert snapshot is snap and kw.pop("anchor") is anchor
+            pairs = lambda m: None if m is None else [[k, v] for k, v in m.items()]  # noqa: E731
+            given = [
+                rid,
+                who is not None,
+                kw.pop("anchoring") is not None,
+                kw.pop("live_root"),
+                kw.pop("verified_paths"),
+                kw.pop("verified_commits"),
+                kw.pop("verified_versions"),
+                kw.pop("verified_absent_paths"),
+                pairs(kw.pop("verified_path_targets")),
+                pairs(kw.pop("verified_absent_path_targets")),
+                kw.pop("claims"),
+                kw.pop("verified_head"),
+            ]
+            assert not kw
+            said("stamp", *given)
+            if case["stale"]:
+                return None, {"status": "stale"}
+            return "stamped", None
+
+        def respond(d: Any, stamped: Any, note: Any, sym: Any) -> Any:
+            assert (stamped, sym) == ("stamped", "symbols")
+            said("respond", note)
+            return {"verified": "m1"}
+
+        stubs = {
+            "_advance_turn": advance,
+            "_check_verify_args": check,
+            "_load_verify_snapshot": load,
+            "_verify_read_site": read_site,
+            "compile_targets": compile_,
+            "_refuse_unseen_attestations": unseen,
+            "_verify_claims": claims_,
+            "record_paths": paths_of,
+            "_refuse_evidence_free_stamp": evidence,
+            "check_symbol_citations": symbols,
+            "_verified_head": head,
+            "_stamp_or_stale": stamp,
+            "_verify_response": respond,
+        }
+        patches = [mock.patch.object(hv, name, stub) for name, stub in stubs.items()]
+        for p in patches:
+            p.start()
+        try:
+            got = asyncio.run(
+                hv.memory_verify(
+                    cast(Any, deps),
+                    "m1",
+                    args["note"],
+                    args["paths"],
+                    args["commits"],
+                    args["versions"],
+                    args["absent"],
+                    args["claims"],
+                    None,
+                    args["mode"],
+                )
+            )
+            o: Any = "stale" if got == {"status": "stale"} else "response"
+            assert o == "stale" or got == {"verified": "m1"}
+        except ValueError as exc:
+            o = {"refused": str(exc)}
+        finally:
+            for p in patches:
+                p.stop()
+        out.append({**case, "o": o, "calls": calls})
+    return out
+
+
+def generate_handler() -> dict[str, bytes]:
+    lines = _handler_lines()
+    header = {"k": "header", "count": len(lines)}
+    return {"handlers_verify_handler.jsonl": jsonl([header, *lines])}
