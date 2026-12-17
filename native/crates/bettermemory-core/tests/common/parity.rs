@@ -258,6 +258,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "claims_python.jsonl"
         // `datetime.fromisoformat` at its edges (`gen_cli_common`).
         | "cli_common_python.jsonl"
+        // `cli_context_posix.jsonl` has no gate: it is POSIX only
+        // (`generate.POSIX_ONLY`: host `Path` spellings and hard links),
+        // which its test's `#![cfg(unix)]` keeps (`gen_cli_context`).
         // `argparse`'s exits under the CLI root parser (`gen_cli_root`).
         | "cli_root_python.jsonl"
         // The `index` parser's exits and bare help (`gen_cli_index_cmd`).

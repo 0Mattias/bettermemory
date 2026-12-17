@@ -50,6 +50,7 @@ from . import (
     gen_checkout_token_remint,
     gen_cli,
     gen_cli_common,
+    gen_cli_context,
     gen_cli_log_args,
     gen_cli_eval,
     gen_cli_log_verify_process,
@@ -666,6 +667,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "standing_guard": gen_standing_guard.generate,
     "cli_surface": gen_cli.generate,
     "cli_common": gen_cli_common.generate,
+    "cli_context_posix": gen_cli_context.generate,
     "cli_open_policy": gen_cli_open_policy.generate,
     "cli_read_only_path": gen_cli_read_only_path.generate,
     "cli_read_only_path_posix": gen_cli_read_only_path.generate_posix,
@@ -2060,6 +2062,9 @@ POSIX_ONLY = frozenset(
         "external_anchor_files_posix",
         # Real project symlinks and surrogateescaped environment bytes.
         "cli_read_only_path_posix",
+        # `cli_context` over real config, store and bundle files: paths
+        # spelled by the host's `Path`, and hard links (`gen_cli_context`).
+        "cli_context_posix",
         "key_directory_posix",
         "store_event_reads_naive",
         "store_use_reads_naive",

@@ -991,7 +991,7 @@ fn expanded(world: &World, text: &str) -> Result<String, Raised> {
 }
 
 /// `Config.resolved_directory()` and the warning it logs.
-fn resolved_directory(
+pub(crate) fn resolved_directory(
     world: &World,
     config: &Config,
     notices: &mut Vec<String>,

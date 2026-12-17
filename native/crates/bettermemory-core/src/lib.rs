@@ -782,7 +782,9 @@
 //!   projects, the legacy checkouts and the prior views);
 //! - [`entry`] and [`cli`]: the process entry's hook-word routing, and
 //!   the CLI's shared leaves (`cli::common`: the refusals, the
-//!   key-unreadable line, the migration line, the ISO cutoff parser) and
+//!   key-unreadable line, the migration line, the ISO cutoff parser; and
+//!   `cli::common::context`: the owner's open, `cli_context` and
+//!   `cli_recorder`, with the opener and the run at open as arguments) and
 //!   the CLI root (`cli::root`: the root parser and `main`'s dispatch over
 //!   command modules taken as trait objects), `bettermemory eval`'s
 //!   parser, flag checks and window plan (`cli::eval`, unit cli_eval-1a),

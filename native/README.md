@@ -207,7 +207,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `cli::common::read_only_path` (POSIX) | `cli._common.read_only_store_path`, `Config.resolved_directory` with the physical filesystem | `cli_read_only_path.jsonl`, `cli_read_only_path_posix.jsonl` |
 | `store::key_directory` (POSIX) | `log.default_keys_dir`, `store_schema.resolve_keys_dir` and the explicit key-directory selection in `store_open._open_connected` | `key_directory_posix.jsonl` |
 | `store::key_directory` (Windows) | the Windows Path, home expansion and LocalAppData lookup used by the same signing-key selector | `key_directory_windows.jsonl` |
-| `entry`, `cli::common`, `cli::root` | `_entry.route_hook_word`, `main`, `_daemon_client.HOOK_WORDS`; `cli/_common.py`'s `_refuse`, `exit_if_bundle_file`, `key_unreadable_line`, `exit_if_key_unreadable`, `migration_line`, `parse_iso_cutoff`; `cli/__init__.py`'s `_build_parser`, `_add_hook_subparser`, `main` (`cli::root`) | `cli_common.jsonl`, `cli_common_python.jsonl`, `cli_root.jsonl`, `cli_root_python.jsonl`, `cli_registry.jsonl` |
+| `entry`, `cli::common`, `cli::root` | `_entry.route_hook_word`, `main`, `_daemon_client.HOOK_WORDS`; `cli/_common.py`'s `_refuse`, `exit_if_bundle_file`, `key_unreadable_line`, `exit_if_key_unreadable`, `migration_line`, `parse_iso_cutoff`, `open_owner_store`, `CliContext`, `cli_context`, `cli_recorder` (`cli::common::context`); `cli/__init__.py`'s `_build_parser`, `_add_hook_subparser`, `main` (`cli::root`) | `cli_common.jsonl`, `cli_common_python.jsonl`, `cli_context_posix.jsonl`, `cli_root.jsonl`, `cli_root_python.jsonl`, `cli_registry.jsonl` |
 | `cli::log_report` | Ordered signed-log verification report, plain text, pretty JSON and exit status from `cli/log_cmd.py` | `cli_log_report.jsonl` |
 | `cli::log_verify` (POSIX) | `cli/log_cmd.py`'s `_cli_log_verify` (`verify`, the test seam `verify_with`), with stated difference D1 (ENG-320): a write between the private copy and the head read ends with the kept-changing line | `cli_log_verify_process_posix.jsonl`, `cli_log_verify_kept_posix.jsonl` (both POSIX only) |
 | `credentials::prefixed` | unit 1 of `credentials.py`: `_PREFIXED_DETECTORS` (the twelve vendor-prefixed shapes, each by a hand-written matcher), `_is_masked_token`, `_is_spent_run`, `_MIN_BODY_DIVERSITY` | `credentials_prefixed.jsonl`, `credentials_prefixed_unicode.jsonl` |
@@ -42507,7 +42507,11 @@ Read at 6cf944e5. `_entry.py` (38 lines) whole, and the leaves of
 | `parse_iso_cutoff` | 376-477 | the clock (`now`, an argument) | built |
 | `read_only_store_path` | 54–73 | POSIX config, cwd, environment, passwd and filesystem | built (`cli::common::read_only_path`) |
 | `open_read_only` | 75–127 | path stat, bundle check, supplied read-only opener | built (`cli::common`) |
-| `open_owner_store`, `CliContext`, `cli_context`, `migrate_at_open`, `run_migration_at_open`, `cli_recorder` | the rest | the config, the store, the recorder | cli__common-1b, not built |
+| `open_owner_store` | 183-198 | `Store.open_or_create` (an argument) | built (`cli::common::context`) |
+| `CliContext` | 201-212 | nothing | built |
+| `cli_context` | 215-257 | the config's world and first-run write, the bundle check, the opener, the run at open and `store.close()` (arguments) | built |
+| `migrate_at_open`, `run_migration_at_open` | 260-317 | the store, the machine id, the migration | built in `membership_migrate::at_open` (lane ownerstart); `cli_context` takes the run as its hook |
+| `cli_recorder` | 331-373 | the session id's randomness, the recorder's declaration, capture and warning closures (arguments) | built |
 
 ### The signing-key directory selected by a POSIX Store
 
@@ -42682,11 +42686,110 @@ path containing a NUL raises ValueError with the CPython 3.13 wording,
 `stat: embedded null character in path`. Python 3.12 and 3.14 agree.
 Python 3.11 raises `embedded null byte`. OS argument vectors exclude NUL.
 
+### The owner's store and the command context
+
+`cli::common::context` (`src/cli/common/context.rs`) builds
+`open_owner_store`, `CliContext`, `cli_context` and `cli_recorder`
+(`cli/_common.py` 183-257 and 331-373, confirmed at e9cf9a0f). Every
+effect is an argument, and no line is written: each one the reference
+writes on stderr is returned.
+
+Outputs and their tiers:
+
+| Output | Ends up | Tier |
+| --- | --- | --- |
+| the refusal lines and their exit codes (bundle, key file, refused store) | the CLI's stderr; `cli_surface` pins none of them (its texts are help pages) | T3, compared whole |
+| the first-run notice, the config warnings, the run at open's line | stderr and the `bettermemory.config` log | T3, compared whole |
+| `CliContext`'s config, directory and store; the close on a raising run | the command's own values | T3 |
+| the recorder's fields (`session_id`, `enabled`, `attribution`, `triggered_from`, `worktree_root`, the spans) | every row the recorder writes, through the built `Recorder` and `StoreEventSink` | T1 through the recorder |
+
+- `open_owner_store(path, open)`: `open` is `Store.open_or_create`, whose
+  error is `OwnerOpenError`: `KeyUnreadable` (ended through
+  `key_unreadable_line`, exit 1), `Refused(str(exc))` (`bettermemory:
+  {exc}` through `printable` and a line feed, exit 1: stated difference
+  D1) or `Other(E)`, passed out unchanged
+  (`OwnerError::Raised`).
+- `cli_context(world, create, guards, open, migrate, close)` and
+  `cli_context_with`, which also takes the bundle check (the plain form
+  passes `store_refusal::bundle_refusal`): the config is loaded with
+  `config::create::load_config_creating` at `world.locations.user_config`
+  (`load_config()` creates the file by default), the directory resolved by
+  `config::report::resolved_directory` (made `pub(crate)` for this), the
+  bundle refused through `exit_if_bundle_file` before anything opens the
+  store, the owner's open made, and then the run at open. `migrate` is
+  `Option<&mut dyn FnMut(T, &Config) -> (T, Result<Option<String>, M>)>`
+  (`MigrateHook`), None for `migrate=False`: the hook takes the store by
+  value and hands it back on every path. On `Err` the store goes to
+  `close` (the reference's `except BaseException: store.close(); raise`)
+  and the error passes out as `ContextError::Migrate`; on `Ok` its line is
+  returned in `ContextRun::migrated` exactly as the hook gave it. A config
+  or directory error is `ContextError::Config(Raised)`, a raising bundle
+  check `ContextError::Bundle` (on the Windows flavour, the crate's
+  `Failure::NotPorted` where it would resolve a path: ENG-124, the
+  crate-wide Windows gap), and no open follows any of them.
+  `ContextRun` also carries `created` (the first-run notice, when the
+  default file was written) and `warnings` (the loader's, then the
+  directory's system-directory warning, in order).
+- `CliContext<T>` holds the config, `str(directory)` as the world spells
+  it, and the store.
+- `cli_recorder(ctx, sink, attribution, session_id, triggered_from, fx,
+  host)`: `sink` makes the recorder's store from `&ctx.store` (the binding
+  passes a `StoreEventSink`); the session id is the given one unless it is
+  None or empty (`session_id or SessionState().session_id`), else
+  `session::new_session_id(fx)`, one `token_hex(8)` draw; `enabled` is
+  `[telemetry] enabled`; `worktree_root` None; `secret_spans` is
+  `store::recorder::secret_spans`; `RecorderHost` hands in the declaration,
+  capture and warning closures the reference reads ambiently.
+
+The CLI binding supplies `Store.open_or_create` (with
+`refuse_unmigrated_v8`) as the opener and implements the hook over
+`membership_migrate::at_open::migrate_at_open` with `T` its `Parts`,
+writing the run's log lines to their loggers. ENG-352 (two owner openers
+racing at create) belongs to that opener, not here. ENG-405 and ENG-406
+(the CLI's output encoding and a closed stdout) concern how the binary
+writes the returned lines, not this unit. No regular expression is
+involved.
+
+`tests/contract/gen_cli_context.py` writes `cli_context_posix.jsonl`
+(POSIX only: the rows' paths are spelled by the host's `Path`, and the
+bundle cases use hard links). It runs the reference's `cli_context` over
+real files in a scratch root (the config absent and created, present with
+telemetry off and a removed key that warns, naming a directory, and
+malformed; `BETTERMEMORY_DIR` naming a directory, a missing one, a bundle
+and a hard-linked store file, or unset with a project directory or the
+home default), with `Store.open_or_create` scripted (the stand-in, a
+`KeyUnreadableError`, a `StoreRefusedError` with and without a line
+break, another error) and
+`migrate_at_open` a stub that writes its line or raises: 72 rows pinning
+the calls in order, the close among them, stderr, the exit code or the
+class of what escaped (an outcome row: a malformed config's message quotes
+`tomllib`, worded by the release), the warnings and the context. Twelve
+rows pin `cli_recorder`'s fields with `secrets.token_hex` patched in
+`session`. The tests: `golden_cli_context_posix` (unix),
+`cli_context_kills` (unix: it runs over real scratch files through
+`SystemFs`) and `cli_context_not_posix`, which records the gap as class
+os.
+
+### Stated differences
+
+**D1**. Input: `Store.open_or_create` raises `StoreRefusedError` whose
+text holds a line break or another unprintable character (a refused
+schema object's name it quotes, a path). Reference: `open_owner_store`
+writes `bettermemory: {exc}` as it is, so the one line its documentation
+promises becomes two, and a raw escape reaches the terminal. This build:
+the line goes through `printable`, as the key file's line
+(`key_unreadable_line`) already does; a text with nothing unprintable is
+unchanged. Reason: the opener documents one line, and the daemon's last
+log line, which `up` and the hooks quote, must not be forged by a name in
+the store. Rows: `cli_context_posix.jsonl`, difference D1 (8 rows). Test:
+`cli_context_kills.rs::open_owner_store_alone` and
+`golden_cli_context_posix.rs::cli_context_every_case`.
+
 ### Left for later
 
-cli__common-1b: `open_owner_store`, `CliContext`, `cli_context`, `migrate_at_open`,
-`run_migration_at_open` and `cli_recorder`, which need the config's
-loader, the store's opens and the recorder.
+Nothing of `cli/_common.py` but the CLI binding's wiring: the opener
+`Store.open_or_create` and the hook over `migrate_at_open`, which the
+binding supplies.
 
 ## The CLI root (`cli/__init__.py`)
 

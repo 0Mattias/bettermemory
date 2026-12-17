@@ -1,8 +1,13 @@
 //! `cli/_common.py`, its POSIX read-only store selection, supplied-path opener,
 //! and parser-free leaves: `_refuse`, `exit_if_bundle_file`, `key_unreadable_line`,
 //! `exit_if_key_unreadable`, `migration_line` and `parse_iso_cutoff`.
-//! The owner-store command context follows separately.
+//! The owner-store opener and the command context are in [`context`].
 
+pub mod context;
+pub use context::{
+    cli_context, cli_context_with, cli_recorder, open_owner_store, CliContext, ContextError,
+    ContextRun, MigrateHook, OwnerError, OwnerOpenError, RecorderHost,
+};
 mod read_only;
 pub use read_only::{
     open_read_only, open_read_only_with, Diagnostic, ReadOnlyError, ReaderFailure, StatFailure,
