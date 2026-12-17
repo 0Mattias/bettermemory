@@ -175,6 +175,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `gitfile_rule` | the rule a `.git` entry is followed by, whole on POSIX (units 1, 2a, 2b, 3, 4 and 5): `_parse_gitfile` (both flavours of `os.path`), `_gitfile_target`, `_small_text`, `_headref_content`, `_judge_format` and `object_format` (the git on PATH as data), `path_gone`/`path_missing`, the bounded reads with the time bound as data; 2a: `gitdir`, git's reading of a git directory (`_read`, `_real`, `_real_to_last`, `_valid_headref`, `_git_common`, `_git_read`); 2b: `identity` (`_names_here`, `_names_folder`, `_same_folder`, `_is_link`, `_tree_of`, `_working_tree_of`); 3: `trust` (`tree_format`, `own_refusal`, `inside_reading`, `reads_worktree_config`, `object_format_at`, `_common_of`, `_commondir`, `_foreign_commondir`, `_registered`, `_is_git_directory`); 4: `follow` (`gitfile_refusal`, `_refusal`, `_recorded_reading`, `_spells`, `_read_recorded`, `earliest_naming`, `names_git_dir`, `_entry_names`, and `gitdir_pin`'s `recorded` with the text of a pin record); 5: `discovery` (`Entry`, `judge`, `Reading`, `reading_at`, `_entry_reading`, `discovery_reading`, `discovery_refusal`, `toplevel_agrees`); unit gitfiletrust: `gitdir::common_read` (git's reading of `commondir`, which `_git_common` maps), `_commondir` corrected where git names a directory (ENG-342), and the pin record read without waiting (ENG-337) | `gitfile_leaves.jsonl`, `gitfile_leaves_posix.jsonl`, `gitdir_read.jsonl`, `gitdir_read_python.jsonl`, `gitfile_identity.jsonl`, `gitfile_identity_python.jsonl`, `gitfile_trust.jsonl`, `gitfile_trust_python.jsonl`, `gitfile_trust_git_posix.jsonl`, `gitfile_fifo_posix.jsonl`, `gitfile_follow.jsonl`, `gitfile_follow_python.jsonl`, `gitfile_pin_text.jsonl`, `gitfile_pin_text_python.jsonl`, `gitfile_discovery.jsonl`, `gitfile_discovery_python.jsonl` |
 | `gitdir_pin` | the write side of `gitdir_pin.py`: `pins_dir` (the state directory an argument), `_name`, `put` with `_create` and `_create_in_place`, `writable` (D1: a stat that fails for a reason other than absence answers False), `PinFs` over `StdFs`, and `Store`, the live `Records` and `PinStore` that keeps each record's file by git directory | `gitdir_pin.jsonl`, `gitdir_pin_write_posix.jsonl` |
 | `handler_checks` | unit 1 of `handlers/_shared.py`, the write-payload validators: `_validate_scope_count`, `_validate_content_size`, `_validate_content_floor`, `_validate_write_payload` (with `models.validate_scope` and `capture.token_of`), and the constants `_USE_OUTCOMES`, `_WRITE_CATEGORIES`, `_AMBIENT_LONG_BODY_WORDS`, `_NOTE_MAX_LEN` | `handler_checks.jsonl` |
+| `handler_claims` | unit 2 of `handlers/_shared.py` (h__shared-2): `_CLAIM_REMEDY` and `_validate_declared_claims`, the declared-claims check `memory_write` and `memory_verify` share, over the crate's claim parsers, with `os.path.isdir` and `check_claim` as closures | `handler_claims.jsonl` |
 | `request_caller` | unit 3 of `handlers/_shared.py`: `request_cwd`, `has_home`, `caller_anchoring` (with the `Request` it hands `location.resolve_caller`), over `RolledBack` (`store_versions.writes_rolled_back`) | `request_caller.jsonl`, `request_caller_posix.jsonl` (POSIX only) |
 | `cli::index_cmd` | `cli/index_cmd.py` whole: `add_subparser` (the `index` and `index rebuild` parsers, registered by `cli::root::build_product_parser`), `run`, `_refuse`, `_rebuild` over `IndexStore` and the owner's open; `ProductEnded::Index` | `cli_index_cmd.jsonl`, `cli_index_cmd_posix.jsonl` (POSIX only), `cli_index_cmd_python.jsonl`, and `cli_surface.json`'s `index` parsers |
 | `checkout_token` | the checkout token's text: `random_crockford` and `mint` from given bytes, `valid`, `Lineage.read`, `lineage`, `_link` (BLAKE2b written out), `successor`, `succeeds`, `token_path`, `render`, `parse`, `_cut_short`, `_malformed_detail`; its reads (`checkout_token::read`): `read`, `_read_at`, `_read_text`, `_open_plain`, `_read_all`, `_clear_nonblock`, with `_os_text`; its write (`checkout_token::write`): `write`, `_guard`, `_existing`, `_info_dir`, `_create`, `_write_temp`, `_fs_now`, `_sweep`, `_place`, `_after_race`, `_failed`, `_unlink_quietly`, `TokenWrite`; its re-mint (`checkout_token::remint`): `remint`, `_replace_named`, `_claim`, `_wait_for`, `_take`, `_blocked`, `_holder`, `_claim_read`, `_break`, `_break_marks`, `_release`, `_remove_holding`, `replace_atomic`'s retry | `checkout_token.jsonl`, `checkout_token_read.jsonl`, `checkout_token_read_posix.jsonl` (POSIX only), `checkout_token_write.jsonl`, `checkout_token_write_posix.jsonl` (POSIX only), `checkout_token_remint.jsonl`, `checkout_token_remint_posix.jsonl` (POSIX only) |
@@ -35972,9 +35973,8 @@ its unit 1) and `standing_guard` (`handlers/_guard.py` whole). Every
 collaborator not yet built is a trait; nothing here reads the machine.
 
 The cut of `handlers/_shared.py`: unit 1 (built) is the validators; unit
-2 is `_CLAIM_REMEDY` and `_validate_declared_claims`, drafted with this
-unit and left for a follow-up because the two modules together passed
-the 600-line bound (651 lines with it); unit 3 (h__shared-3) is
+2 (h__shared-2, built in `handler_claims`) is `_CLAIM_REMEDY` and
+`_validate_declared_claims`; unit 3 (h__shared-3) is
 `request_cwd`, `has_home` and `caller_anchoring`. The rest of the module
 (the SDK `Context` alias, the per-handler bookkeeping helpers past line
 474) is mapped by the units that need it.
@@ -35986,7 +35986,7 @@ the 600-line bound (651 lines with it); unit 3 (h__shared-3) is
 | `_validate_content_size` | _shared 157-184 | nothing | built (`utf8_len` is `content.encode("utf-8")`) |
 | `_validate_content_floor` | _shared 187-215 | nothing | built (`token_count` is `len(str.split())`) |
 | `_validate_write_payload` (with `models.validate_scope`, models 179-188, and `capture.token_of`, capture 189-194) | _shared 218-298 | nothing | built |
-| `_CLAIM_REMEDY`, `_validate_declared_claims` | _shared 305-430 | `os.path.isdir` (a closure); the claim parsers and `check_claim` (a trait `ClaimOracle`) | unit 2, not built (drafted: see below) |
+| `_CLAIM_REMEDY`, `_validate_declared_claims` | _shared 305-430 | `os.path.isdir` and `check_claim` (closures) | built (`handler_claims`, unit h__shared-2) |
 | `request_cwd`, `has_home`, `caller_anchoring` | _shared 433-474 | the origin capture, the store, the caller's resolution | built (`request_caller`, unit h__shared-3) |
 | `_HINT`, `_RULE_S_HINT`, `_UNSEEN`, `Words`, `read_words`, `record`, `Held`, `check`, `guard` | _guard 58-195 | the store, the standing question, the caller, the prompt hook's words, the recorder (`GuardDeps`) | built |
 
@@ -36016,18 +36016,37 @@ the 600-line bound (651 lines with it); unit 3 (h__shared-3) is
   (`pyvalue::repr_str` per item); the allowed list sorted by code point,
   the unknown scopes in their order with repeats; the enum lists in
   declaration order, the category list sorted.
-- **Unit 2, as drafted.** `_validate_declared_claims` takes a trait
-  `ClaimOracle` (`parse_claims`, `parse_claim(raw).render()`,
-  `check_claim`, each error as its `ValueError` text) and `os.path.isdir`
-  as a closure, and calls `claims::claim_reason_is_indeterminate` and
-  `control_tokens::refuse_control_tokens` directly, in the reference's
-  order: the raw claims refused for control tokens, then parsed, then
-  each raw claim's canonical render refused. Its fixture rows replay
-  scripted parsers, `check_claim` reasons and `isdir` answers. One
-  difference to settle there: the reference hands `Path(worktree_root)`
-  to `isdir` and `check_claim` (`Path("")` is `.`, a trailing separator
-  is dropped, backslashes on Windows), so the port must pass that
-  spelling or state the root's domain.
+**`handler_claims` (unit h__shared-2, `_shared` 305-430).**
+`validate_declared_claims(flavour, claims, worktree_root, surface,
+anchor_rule, refusal, isdir, check_claim)` answers the canonical
+rendered claims or `ClaimsError`.
+
+- **The reference's order is kept**: every raw claim refused for a
+  control token (`claims[i]`, `_CLAIM_REMEDY`) before any is parsed;
+  `parse_claims`; each raw claim's canonical render refused for a token
+  the raw text does not spell; an empty list answered with no root
+  asked for; the missing root's refusal by surface (the anchor's rule
+  first, then for `memory_write` what git said, then the surface's own
+  words); `os.path.isdir`; `check_claim` for every parsed claim, a
+  failure not ending the walk; the contradicted claims refused before
+  the unchecked ones (`claim_reason_is_indeterminate`), each list in
+  declaration order. A reason of the empty text is a failure, as `is
+  not None` reads it.
+- **The parsers are the crate's** (`claims::literal`), not a trait as
+  first drafted: they were built since. `ClaimsError::Value` is any
+  ValueError, a `ControlTokenError` included; `ClaimsError::Gap` is a
+  literal value the crate's tables cannot read.
+- **The root** reaches `isdir` and `check_claim` as
+  `str(PurePosixPath(worktree_root))` (`posix_path_text`: empty and `.`
+  parts and a trailing `/` dropped, exactly two leading slashes kept,
+  `.` for nothing, `..` kept); the refusal of a root that is no
+  directory quotes the root as it was given (`repr`).
+- **Stated difference**: under `Flavour::Windows` the check answers
+  `ClaimsError::NotPorted` where the POSIX flavour first spells its
+  root (`WindowsPath`'s spelling is not ported), having asked nothing.
+  Every refusal before that point is the reference's on any host.
+- The `isinstance` refusal of a `claims` that is no list of `str` is
+  the JSON layer's (`CLAIMS_TYPE_REFUSAL`).
 
 **`standing_guard`.** `GuardDeps` carries `guarded_ids`, `asking`, the
 caller (its checkout and an opaque value `refusal_rows` takes), the
@@ -36046,7 +36065,29 @@ joined by one space, on Unicode whitespace.
 reference validators directly; `gen_standing_guard.py`
 (`standing_guard.jsonl`) calls the guard with its collaborators replaced
 by scripted answers, which each row records with the log of calls; the
-Rust test replays them through a stub `GuardDeps`. `handler_checks.jsonl` ends
+Rust test replays them through a stub `GuardDeps`.
+`gen_handler_claims.py` (`handler_claims.jsonl`, 62 cases, 23,140
+bytes) calls `_validate_declared_claims` with `os.path.isdir` and
+`check_claim` replaced by stubs that answer the case's `isdir` and
+`reasons` and record what they were asked, and with `pathlib.Path`
+replaced by `PurePosixPath`, so the file is the POSIX flavour's on
+every host. Its cases: nothing declared; the rendered forms with
+duplicates collapsed; a control token in a raw claim at its index, read
+before an earlier claim's parse refusal, and one only the canonical
+form spells; the parsers' refusals and the 64-entry cap at and past
+it; the missing root under each surface, rule and git refusal; a root
+that is no directory (quoted, with a non-ASCII letter and a lone
+surrogate); eighteen spellings of the root; and contradicted and
+unchecked claims alone and together. `golden_handler_claims.rs` compares
+the answer and the calls, then runs every case under the Windows
+flavour: the same refusal where the reference asked nothing, a decline
+with nothing asked elsewhere. Checked by hand that ten mutants fail it:
+the canonical form not read for tokens, the tokens read after the
+parse, three leading slashes kept as two, a `.` part kept, `isdir`
+given the raw root, the refusal quoting the spelled root, the two
+failure lists swapped, git's refusal named under another surface, the
+walk ended at its first failure, and an empty list sent on to the root.
+`handler_checks.jsonl` ends
 with a digest row over 4,000 payloads drawn by a 64-bit linear
 congruential generator from fixed pools. Neither file is gated: the
 answers are `str` methods on whitespace no Unicode release since 14.0
@@ -36056,6 +36097,7 @@ changed, `repr` of `str` and the encoder's text, the same under Python
 | test | file | class |
 | --- | --- | --- |
 | `golden_handler_checks` | `handler_checks.jsonl` | i |
+| `golden_handler_claims` | `handler_claims.jsonl` | i |
 | `golden_standing_guard` | `standing_guard.jsonl` | i |
 | `handler_checks_kills`, `standing_guard_kills` | none | i |
 | `handler_checks_robustness`, `standing_guard_robustness` | none | i |

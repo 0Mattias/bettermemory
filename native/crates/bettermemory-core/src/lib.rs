@@ -870,6 +870,9 @@
 //!   (a record opened without waiting, ENG-337);
 //! - [`handler_checks`]: the write-payload validators of
 //!   `handlers/_shared.py`, its first unit;
+//! - [`handler_claims`]: the declared-claims check of
+//!   `handlers/_shared.py` (305-430, its second unit:
+//!   `_validate_declared_claims`);
 //! - [`request_caller`]: the caller a request reads claims for and whether
 //!   a record has a home (`handlers/_shared.py` 433-474, its third unit:
 //!   `request_cwd`, `has_home`, `caller_anchoring`);
@@ -939,6 +942,7 @@ pub mod githead;
 pub mod gitobjects;
 pub mod gitsystem;
 pub mod handler_checks;
+pub mod handler_claims;
 pub mod handler_conflicts;
 pub mod handler_host;
 pub mod handler_log;
