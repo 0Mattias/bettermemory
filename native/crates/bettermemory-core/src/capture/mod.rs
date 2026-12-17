@@ -33,18 +33,33 @@ pub const STAMPS_MAX: usize = 8;
 pub const FILES_MAX: usize = 64;
 pub const FILE_ERRORS_MAX: usize = 64;
 
-/// The native limit on how deep `str()` of a key item may nest before it
-/// is RecursionError, counting the value itself as 1 and every object
-/// below it (a scalar at the bottom too): 9,999 for a top-level key
-/// (``object`` and the like), 9,997 inside ``files``. This is the port's
-/// own limit, not a parity claim: it equals what CPython 3.13 does on
-/// Linux and macOS release builds, called on a fresh thread (its C limit
-/// is 10,000 there; it is 3,000 on Windows, 1,000 on Windows ARM64, 500
-/// in debug builds, and a caller deeper in C calls has less). The golden
-/// file records only depths far from every platform's limit; the
-/// boundary is tested natively (`capture_vocabulary_robustness`).
-pub const STR_DEPTH_TOP: usize = 9999;
-pub const STR_DEPTH_FILES: usize = 9997;
+/// The limit on how deep `str()` of a key item may nest before it is
+/// RecursionError, counting the value itself as 1 and every object below
+/// it (a scalar at the bottom too), for a top-level key (``object`` and
+/// the like): the host's [`crate::pylimits::C_RECURSION_LIMIT`] less
+/// [`STR_DEPTH_TOP_OFFSET`], 9,999 on Linux and macOS, 2,999 on Windows
+/// x64 and 999 on Windows arm64. It is what CPython 3.13's release build
+/// does called on a fresh thread (500 in a debug build, and a caller
+/// deeper in C calls has less). The golden file records only depths far
+/// from every platform's limit; the boundary is tested natively
+/// (`capture_vocabulary_robustness`, `depth_bounds_kills`).
+pub const STR_DEPTH_TOP: usize = crate::pylimits::below_c_limit(STR_DEPTH_TOP_OFFSET);
+/// [`STR_DEPTH_TOP`] inside ``files``: the limit less
+/// [`STR_DEPTH_FILES_OFFSET`], 9,997 on Linux and macOS, 2,997 on Windows
+/// x64 and 997 on Windows arm64.
+pub const STR_DEPTH_FILES: usize = crate::pylimits::below_c_limit(STR_DEPTH_FILES_OFFSET);
+
+/// The C recursion budget `from_token` spends before a top-level key
+/// item: measured on CPython 3.13.13 for macOS arm64 at the top of a
+/// fresh thread, where a key item of 9,998 lists around an int is read and
+/// one of 9,999 raises, against a limit of 10,000. That it holds on
+/// Windows is a claim of this build, checked by
+/// `depth_bounds_reference_cross` against a Windows reference.
+pub const STR_DEPTH_TOP_OFFSET: usize = 1;
+/// The same inside ``files``, where `str()` runs within the generator
+/// `tuple()` drains, two C calls deeper: 9,996 lists are read and 9,997
+/// raise on macOS arm64.
+pub const STR_DEPTH_FILES_OFFSET: usize = 3;
 
 /// The keys of a token, in `to_token`'s order.
 pub const TOKEN_KEYS: [&str; 29] = [

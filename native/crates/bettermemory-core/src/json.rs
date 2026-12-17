@@ -251,15 +251,26 @@ fn python_key_lt(
     Ok(false)
 }
 
-/// The deepest nesting of containers the reference reads or writes: CPython
-/// 3.13's C JSON decoder and encoder and `repr` raise RecursionError on the
-/// 9,999th nested container (measured through `json.loads`,
-/// `log.canonical_payload`, `KeyRing.read_head`, `KeyRing.read_origin` and
-/// `log._rekey_fingerprints`, and `json.dumps` with and without an
-/// indent; see the README). The native reader and
-/// writer are iterative, so the limit is a choice, made equal to the
-/// reference's: anything deeper is RecursionError here too.
-pub const MAX_DEPTH: usize = 9998;
+/// The deepest nesting of containers the reference reads or writes:
+/// CPython 3.13's C JSON decoder and encoder and `repr` raise
+/// RecursionError on the container one past it. It is the host's
+/// [`crate::pylimits::C_RECURSION_LIMIT`] less [`MAX_DEPTH_OFFSET`]:
+/// 9,998 on Linux and macOS, 2,998 on Windows x64 and 998 on Windows
+/// arm64. The native reader and writer are iterative, so the limit is a
+/// choice, made equal to the reference's: anything deeper is
+/// RecursionError here too.
+pub const MAX_DEPTH: usize = crate::pylimits::below_c_limit(MAX_DEPTH_OFFSET);
+
+/// The C recursion budget the JSON call sites spend before the first
+/// container: measured on CPython 3.13.13 for macOS arm64 at the top of a
+/// fresh thread, where `json.loads`, `json.dumps` (compact, indented,
+/// `default=str`), `log.canonical_payload`, `repr`, and the head file,
+/// origin file and rekey payload reads under `verify_chain` all take
+/// 9,998 nested containers and raise RecursionError at 9,999
+/// (`json_edges.jsonl`) against a limit of 10,000. That the offset is the
+/// same on Windows is a claim of this build, checked by
+/// `depth_bounds_reference_cross` against a Windows reference.
+pub const MAX_DEPTH_OFFSET: usize = 2;
 
 enum Frame<'a> {
     List {

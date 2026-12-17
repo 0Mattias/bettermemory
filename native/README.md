@@ -23,6 +23,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | module | reproduces | pinned by |
 | --- | --- | --- |
 | `json` | `json.dumps` as each call site spells values (`log.canonical_payload` and nine more forms, `review.canonical_json`), `json.loads` | `canonical_json.jsonl`, `json_edges.jsonl` |
+| `pylimits` | `Py_C_RECURSION_LIMIT` of the host's CPython 3.13.13 build (`C_RECURSION_LIMIT`, by `cfg`) and `below_c_limit`, which `json::MAX_DEPTH`, `machine::STR_MAX_DEPTH`, `capture::STR_DEPTH_TOP` and `STR_DEPTH_FILES` are written from | none new (`json_edges.jsonl` and `machine_identity_python.jsonl` pin the POSIX values) |
 | `in_force` | `in_force.py` whole: `InForce` (with `history`), `in_force` and its inner `newest`, `newest_head`, `admitted_sources`, `head`; the store's reads and the admission are traits (`LinkReader`, `RecordView`) | `in_force.jsonl` |
 | `admission` | `admission.py` 59-163 beside `store::caller`'s `Admission` and `NO_RESOLUTION` (re-exported): `DriftScope`, `CountedRecords`, `EveryRecord` (with `admits_row`), `EVERY_RECORD`, `admitted_nothing`, and (unit admission-1) `recorded_caller` | unit tests, `admission_recorded.jsonl` |
 | `admission_handle` | `admission.py` 166-385, `Admission` as one stateful handle (unit admissionhandle): `of` (`new`), `on`, `nothing`, `in_project`, `project_home`, `prime` (`try_prime`), `home`, `admits`, `admits_project`, `admits_row`, `admits_id` (`try_admits_id`), `admitted_ids`, `relation`, `same_project`, `drift_counts` (`try_drift_counts`), `counted`, `admitted_projects`, `admits_global`; the homes rows read through `HomesSource`; `search::outer::Admission`, `in_force::RecordView`, `admission::DriftScope` and `standing::Admission` over it; `pool_admission`, the search pool's table | `admission_handle.jsonl` |
@@ -5925,7 +5926,8 @@ The bound `detect_path_drift` (verify_candidates unit 4), and
 ## Limits and key material
 
 JSON is read and written without recursion, as is `repr`, and a value
-nested deeper than `json::MAX_DEPTH` (9998 containers) is RecursionError.
+nested deeper than `json::MAX_DEPTH` (9998 containers on Linux and macOS,
+the host's C recursion limit less 2: see `pylimits`) is RecursionError.
 That is where the reference stops when called from the top of a fresh
 stack: on Python 3.13.13, `json.loads`, `json.dumps` (compact, indented,
 `default=str`), `log.canonical_payload` (its outer dict included),
@@ -5968,6 +5970,113 @@ and no error type carries key bytes. The bytes sit in a `Zeroizing` buffer,
 wiped on drop. The store unit, when it reads key files, must keep their
 bytes in such a zeroize-on-drop wrapper from the read on (`Key::new` takes
 the `Vec` without copying it), not in a plain `Vec<u8>` or `String`.
+
+## Depth bounds of the C recursion limit (`pylimits`)
+
+CPython 3.13 counts the nesting of C calls that recurse (the JSON decoder
+and encoder, `repr` and `str()` of a container, `ast2obj`) against
+`Py_C_RECURSION_LIMIT`, fixed when the interpreter is built
+(`Include/cpython/pystate.h`): 10,000 on a release build for Linux and
+macOS, 3,000 on Windows x64, 1,000 on Windows arm64. Its other arms (500
+for a debug build, 800 on s390x, 3,000 on Android, 4,000 under the address
+sanitizer, 5,000 on wasi) are not targets of this crate.
+`pylimits::C_RECURSION_LIMIT` holds the three targeted values under the
+`cfg` arms `pysyntax::module_expr` had, and `module_expr` re-exports it.
+Every depth bound measured against the limit is written as the limit less
+an offset, the C frames its call path holds before the first container,
+measured at the site and stated in the offset's doc comment
+(`pylimits::below_c_limit`). On Linux and macOS each bound keeps the value
+it had, so no golden row moves; on Windows the bounds follow the host's
+smaller limit, as the reference there does. Python 3.14 has no such limit
+(it guards the C stack): the bounds are 3.13.13's, as the build pins it,
+and the rows that differ under 3.14 stay in the existing Python-gated
+files.
+
+Why the bounds follow the host: with the POSIX bound on Windows the port
+would write a stored payload nested 2,999 to 9,998 deep that the Windows
+reference cannot read back (RecursionError in its own verify), a state the
+rollback rule forbids. Following the host keeps every platform's port
+within its reference. The cost is the reference's own: a store written on
+Linux or macOS with nesting past about 2,998 reads as RecursionError on
+Windows in the port as it does in the reference (ENG-336 is the
+reference's defect that a writer accepts such a value at all; it is not
+changed here).
+
+### Outputs and tiers
+
+- `json::MAX_DEPTH` (the deepest nesting `json::loads`, `json::dumps`,
+  `canonical_payload` and `repr` take): T1, as the depth up to which a
+  stored or signed payload, a key ring's head file and origin file are
+  read and written; T2 where the texts that render those payloads reach
+  the model (`history_render`, `eval_render`). The bounds derived from it
+  follow it: `pyvalue::repr`, `handler_update_edit`'s
+  `FSTRING_REPR_LEVELS` and `SORTED_STR_LEVELS`, `recall_state`'s kind
+  name, `history`'s detail.
+- `machine::STR_MAX_DEPTH` (`str()` in `MachineFacts.from_dict`): T1, the
+  machine identity `machine.json` holds.
+- `capture::STR_DEPTH_TOP` and `STR_DEPTH_FILES` (`str()` of a key item
+  in `Capture.from_token`, at the top and inside ``files``): T1, the keys
+  a capture stores; T2 in the location hook's text
+  (`location_hook`, `location_answer`, `location_witness`,
+  `membership_lines` read `STR_DEPTH_TOP`).
+- Which bound applies on Windows: decided here as the host's (the
+  recommended option of the unit's brief), the tier of the bounds as
+  above.
+
+### The offsets
+
+| Bound | Offset | Linux, macOS | Windows x64 | Windows arm64 | Measured |
+| --- | --- | --- | --- | --- | --- |
+| `json::MAX_DEPTH` | 2 | 9,998 | 2,998 | 998 | `json.loads`, `json.dumps` (every form), `log.canonical_payload`, `repr`, the head, origin and rekey reads of `verify_chain`: 9,998 containers taken, 9,999 RecursionError (`json_edges.jsonl`) |
+| `machine::STR_MAX_DEPTH` | 1 | 9,999 | 2,999 | 999 | `MachineFacts.from_dict`: 9,998 lists around an int spelled, 9,999 RecursionError (`machine_identity_python.jsonl`) |
+| `capture::STR_DEPTH_TOP` | 1 | 9,999 | 2,999 | 999 | `Capture.from_token`, a top-level key item: 9,998 lists around an int read, 9,999 RecursionError |
+| `capture::STR_DEPTH_FILES` | 3 | 9,997 | 2,997 | 997 | the same inside ``files`` (`str()` within the generator `tuple()` drains): 9,996 read, 9,997 RecursionError |
+
+Each offset was measured on CPython 3.13.13 for macOS arm64 at the top of
+a fresh thread. That the same offsets hold on Windows is a claim this
+build makes and does not measure locally: `depth_bounds_reference_cross`
+asks the host's CPython 3.13 for the deepest nesting each site accepts and
+compares. It runs on Windows when `BM_REFERENCE_PYTHON` names a CPython
+3.13 that imports bettermemory and is recorded NOT RUN otherwise (class
+os); on another host it runs only when `BM_DEPTH_BOUNDS_ANY_HOST` is set
+too, which reproduces the table's POSIX column here.
+`depth_bounds_kills` holds each bound to the limit less its offset on
+every target, the limit to the header's value for the target, the POSIX
+values to those the golden files pin, and each site to taking its bound
+and refusing one past it. CI run 48389309464 saw depths 9,997 and 9,998
+raise in `from_dict` on Windows, which the Windows bound (2,999) now
+answers as the reference does.
+
+### Every depth bound in the crate
+
+| Bound | Value | Source | Tier |
+| --- | --- | --- | --- |
+| `json::MAX_DEPTH` | limit less 2 | the C recursion limit (this section) | T1, T2 |
+| `machine::STR_MAX_DEPTH` | limit less 1 | the C recursion limit (this section) | T1 |
+| `capture::STR_DEPTH_TOP` | limit less 1 | the C recursion limit (this section) | T1, T2 |
+| `capture::STR_DEPTH_FILES` | limit less 3 | the C recursion limit (this section) | T1 |
+| `pysyntax::module_expr::C_RECURSION_LIMIT` | the limit (re-exported) | `ast2obj`'s check, from the C depth its caller holds (`START_DEPTH`, `START_BAND`) | T3 |
+| `mcp_call::content::MAX_DEPTH` | 99 on Windows, 255 elsewhere | pydantic-core's `RECURSION_GUARD_LIMIT` (2.50.1), already by platform | T2 |
+| `verify_candidates::keys::RECURSION_LIMIT` | 1,000 | `sys.getrecursionlimit()`, the same on every platform | T3 |
+| `membership_rows::JSONABLE_DEPTH` | 900 | `_jsonable`'s Python recursion under `sys.getrecursionlimit()` | T1 |
+| `store::membership::SURROGATE_FRAMES` | 998 | `has_surrogates`' Python frames under `sys.getrecursionlimit()` | T1 |
+| `toml::NESTING_BUDGET` | 995 | `tomllib`'s Python recursion under `sys.getrecursionlimit()` | T3 |
+| `json::REVIEW_THAW_LIMIT` | 1,000 | `review._thawed`'s Python recursion under `sys.getrecursionlimit()` | T1 |
+| `pysyntax::module_expr::MAXSTACK` | 6,000 | the PEG parser's `MAXSTACK` | T3 |
+| `pysyntax::fstring_lex::MAX_EXPR_NESTING` | 3 | the tokenizer's f-string nesting | T3 |
+| `argparse::subparsers::MAX_DEPTH` | 100 | the port's bound on nested subparsers | T3 |
+| `pyre::parse::MAX_DEPTH`, `MATCH_DEPTH`; `pyre::lower::MAX_DEPTH` | 100; 32; 32 | `sre_parse`'s and the engine's own nesting | T3 |
+| `gitconfig::tree::INCLUDE_DEPTH`, `gitconfig::wildmatch::WM_DEPTH`, `githead::PEEL_DEPTH`, `gitobjects::files::ALT_DEPTH` | 10, 150, 8, 5 | git's own depths | T3 |
+
+Only the first four follow the C recursion limit and are written from
+`pylimits`; the Python-level ones follow `sys.getrecursionlimit()`'s
+1,000, the same on every platform, and stay literals. A bound derived from
+`json::MAX_DEPTH` (`pyvalue::repr`, `handler_update_edit`,
+`recall_state`, `history`) moves with it.
+
+### Stated differences
+
+None.
 
 ## Store key state and signed checkpoints (store_keys-2a)
 
@@ -6597,7 +6706,7 @@ Regular expressions: none in this unit (`_ID_RE` is unit 2's).
 | test (file: function) | golden file | class |
 | --- | --- | --- |
 | `golden_machine_identity`: `machine_identity_every_case` | `machine_identity.jsonl` (77 cases: 28 `from_dict`, 27 `_identity_from`, 10 `is_clone` and a sweep of all 4,096 pairs of 64 facts by digest, 10 `new_machine_id` and a sweep of 4,096 ids by digest) | i |
-| `golden_machine_identity`: `machine_identity_python_every_case` | `machine_identity_python.jsonl` (24 cases: the recursion bound of `str()` for lists, tuples and dicts, at the device and the birth time) | Python release, platform (CPython 3.13's C recursion limit is 10,000 on macOS and Linux and 3,000 on Windows, where CI run 48389309464 saw depths 9,997 and 9,998 raise; the port's bound is the 10,000's) |
+| `golden_machine_identity`: `machine_identity_python_every_case` | `machine_identity_python.jsonl` (24 cases: the recursion bound of `str()` for lists, tuples and dicts, at the device and the birth time) | Python release, platform (CPython 3.13's C recursion limit is 10,000 on macOS and Linux and 3,000 on Windows, where CI run 48389309464 saw depths 9,997 and 9,998 raise; the port's bound follows the host's limit, `pylimits`) |
 | `machine_identity_kills` (7) | none | i |
 | `machine_identity_robustness` (3): 400,000-element lists and dicts, 4 million surrogates, a million nested tuples, a 5-million-digit int, `i128` bounds | none | i |
 
@@ -37651,10 +37760,10 @@ no such limit, and a general fix there would touch every caller that
 spells a `PyValue::Int` (the JSON writer, `repr`, the log payload), so it
 is left to its own change. It raises RecursionError past the port's own
 depth limit, 9,999 levels at a top-level key and 9,997 inside ``files``
-(`STR_DEPTH_TOP`, `STR_DEPTH_FILES`): what CPython 3.13 does on Linux and
-macOS on a fresh thread, not a parity claim, since its C limit is 3,000
-on Windows, less on ARM64 and debug builds, and a caller deeper in C has
-less. The reference's RecursionError here is a property of the
+on Linux and macOS (`STR_DEPTH_TOP`, `STR_DEPTH_FILES`, the host's C
+recursion limit less 1 and less 3: see `pylimits`, which makes them 2,999
+and 2,997 on Windows x64): what CPython 3.13's release build does on a
+fresh thread; a debug build and a caller deeper in C have less. The reference's RecursionError here is a property of the
 interpreter build and its stack, not of the reference: it differs
 between Python 3.13 and 3.14, and under 3.14 between Linux (where CI saw
 `from_token` return None for a key item 100,000 deep) and macOS (where

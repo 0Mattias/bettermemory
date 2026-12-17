@@ -32,8 +32,20 @@ pub const ID_LENGTH: usize = 26;
 pub const INT_MAX_STR_DIGITS: usize = 4300;
 /// The most objects `str()` of a nested value spells, counted from the
 /// value itself, before RecursionError (CPython 3.13.13, called from
-/// `MachineFacts.from_dict`).
-pub const STR_MAX_DEPTH: usize = 9999;
+/// `MachineFacts.from_dict`): the host's
+/// [`crate::pylimits::C_RECURSION_LIMIT`] less [`STR_MAX_DEPTH_OFFSET`],
+/// 9,999 on Linux and macOS, 2,999 on Windows x64 and 999 on Windows
+/// arm64.
+pub const STR_MAX_DEPTH: usize = crate::pylimits::below_c_limit(STR_MAX_DEPTH_OFFSET);
+
+/// The C recursion budget `from_dict`'s `str()` spends before the value:
+/// measured on CPython 3.13.13 for macOS arm64 at the top of a fresh
+/// thread, where 9,998 lists around an int are spelled and 9,999 raise
+/// (`machine_identity_python.jsonl`) against a limit of 10,000. CI run
+/// 48389309464 saw depths 9,997 and 9,998 raise on Windows, where the
+/// limit is 3,000; that the offset holds there is a claim of this build,
+/// checked by `depth_bounds_reference_cross` against a Windows reference.
+pub const STR_MAX_DEPTH_OFFSET: usize = 1;
 
 /// The id file's object: (device, inode, birth time in ns or None).
 pub type IdFile = (PyStr, PyStr, Option<PyStr>);

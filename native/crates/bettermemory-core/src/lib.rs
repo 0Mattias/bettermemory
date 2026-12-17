@@ -17,6 +17,9 @@
 //!   drain and its event, the settled-`use` scan, the hits' tokens);
 //! - [`json`]: `json.dumps` as the reference's call sites spell values
 //!   (the log payload's canonical text among them) and `json.loads`;
+//! - [`pylimits`]: the C recursion limit of the host's CPython 3.13.13
+//!   build, which `json::MAX_DEPTH`, `machine::STR_MAX_DEPTH`,
+//!   `capture::STR_DEPTH_TOP` and `STR_DEPTH_FILES` are written from;
 //! - [`native_text`]: exact native strings at UTF-8 boundaries (the
 //!   surrogate test, `utf8_text`, `encoded_json`, `origin_projection`);
 //! - [`caches`], [`daemon_client`] and [`install_hints`]: the registry of
@@ -965,6 +968,7 @@ pub mod printable;
 pub mod project_file;
 pub mod project_walk;
 pub mod pyhttp;
+pub mod pylimits;
 pub mod pyre;
 pub mod pysyntax;
 pub mod pyvalue;
