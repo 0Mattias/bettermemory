@@ -64,6 +64,14 @@ the generation.
 A pattern that folds case, or whose alphabet or fragments go past
 ASCII, reads the Unicode tables: its row is in ``pyre_unicode.jsonl``
 (`unicode_rows`), the rest in ``pyre_inventory.jsonl``.
+
+**The port's own patterns** (`PORT_OWN`): a pattern the native build runs
+that the reference does not, the corrected pattern of a stated
+difference. Each is an ``inventory.pattern`` row made as a reference
+pattern's is, under a site id ``port:<file>:<name>`` that no reference
+site holds, seeded from `PORT_SEED`, with ``own`` true and ``steps``, the
+most steps per code point the native build's tests allow it (decision
+rule 6).
 """
 
 from __future__ import annotations
@@ -207,6 +215,23 @@ BUILDERS = frozenset(
 #: The counts each ``sub``, ``subn`` and ``split`` line is run with: all,
 #: and one (the reference's ``maxsplit=1`` and ``count=1`` sites).
 REPLACE_COUNTS = (0, 1)
+
+#: The port's own patterns: site id, pattern, flags, the methods the native
+#: build calls, and the steps per code point its robustness test allows.
+PORT_OWN: list[tuple[str, str, int, list[str], int]] = [
+    (
+        # Stated difference D1 of the conflict scan (Linear ENG-427): the
+        # reference's `_CLAUSE_SPLIT_RE` without a cut at a dot between a
+        # digit and a word character. One lookbehind and one lookahead of
+        # width one: linear (conflicts_robustness.rs).
+        "port:conflicts.rs:CLAUSE_SPLIT_CORRECTED",
+        r"(?:[;!?\n]|(?<!\d)\.|\.(?!\w))+",
+        0,
+        ["split"],
+        16,
+    ),
+]
+PORT_SEED = 10_000
 #: The methods of a site that make its pattern's row hold ``replace``.
 REPLACING = {"sub", "subn", "split"}
 #: The SHA-256 of the site lines (`_site_lines`), one per line.
@@ -875,11 +900,21 @@ def _builder_rows() -> list[dict[str, Any]]:
     return out
 
 
+def _port_rows() -> list[dict[str, Any]]:
+    out = []
+    for i, (site, pattern, flags, used, steps) in enumerate(PORT_OWN):
+        row = _row(PORT_SEED + i, pattern, flags, [site], {site: used})
+        assert not _unicode(row), f"{site} reads past ASCII: pyre_unicode.jsonl"
+        out.append({**row, "own": True, "steps": steps})
+    return out
+
+
 def rows() -> list[dict[str, Any]]:
     lines, patterns = _all()
     return [
         {"part": "inventory.sites", "sites": lines},
         *[r for r in patterns if not _unicode(r)],
+        *_port_rows(),
         *[r for r in _builder_rows() if not r["flags"] & re.IGNORECASE],
     ]
 

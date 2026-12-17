@@ -3,14 +3,21 @@
 //! signals and the guards over a pair, `pick_keeper`, `from_dict` and
 //! `to_dict`, the scan and `find_conflict_candidates`, and the seeded
 //! sweep of memory sets by count and digest.
+//!
+//! Stated difference D1 (Linear ENG-427): the rows that carry
+//! `difference` hold this build's answer, each names an id the header's
+//! `stated_differences` states, a stated id has rows, the Unicode file
+//! holds none, and a row that carries `reference` (the reference's own
+//! answer) is answered otherwise here.
 
 mod common;
 
 use bettermemory_core::conflicts::{
     body_hash, body_signals, clause_polarity, conflict_signal, find_conflict_candidates,
     find_dedup_with_skips, has_negation, numeric_divergence, pair_id, pick_keeper, polarity_flip,
-    ConflictCandidate, ConflictError, DedupCandidate, PolaritySkippedPair, CLAUSE_SPLIT_PATTERN,
-    DEFAULT_JACCARD_THRESHOLD, NEGATION_MARKERS, NEGATION_TOKEN_PATTERN, VALID_STATUSES,
+    ConflictCandidate, ConflictError, DedupCandidate, PolaritySkippedPair, CLAUSE_SPLIT_CORRECTED,
+    CLAUSE_SPLIT_PATTERN, DEFAULT_JACCARD_THRESHOLD, NEGATION_MARKERS, NEGATION_TOKEN_PATTERN,
+    VALID_STATUSES,
 };
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::{repr, PyStr, PyValue};
@@ -432,12 +439,86 @@ fn every_case(name: &str, test: &str) {
     ledger.finish(in_file);
 }
 
+/// The rows of `lines` that carry `difference`, each naming an id the
+/// header states, every stated id named by a row; the header's split is
+/// this build's wherever it states one.
+fn stated_rows<'a>(name: &str, lines: &'a [Value]) -> Vec<&'a Value> {
+    let header = &lines[0];
+    let stated = header.get("stated_differences");
+    let rows: Vec<&Value> = lines[1..]
+        .iter()
+        .filter(|c| c.get("difference").is_some())
+        .collect();
+    for row in &rows {
+        let id = row["difference"].as_str().expect("an id");
+        assert!(
+            stated.is_some_and(|s| s.get(id).is_some()),
+            "{name}: difference {id} is not in the header"
+        );
+    }
+    if let Some(Value::Object(ids)) = stated {
+        assert!(
+            !rows.is_empty(),
+            "{name}: the header states a difference no row carries"
+        );
+        for id in ids.keys() {
+            assert!(
+                rows.iter().any(|r| r["difference"] == json!(id)),
+                "{name}: no row carries {id}"
+            );
+        }
+        assert_eq!(header["d1_split"], json!(CLAUSE_SPLIT_CORRECTED), "{name}");
+    }
+    rows
+}
+
 #[test]
 fn conflicts_every_case() {
     every_case("conflicts.jsonl", "conflicts_every_case");
+    let lines = jsonl("conflicts.jsonl");
+    let rows = stated_rows("conflicts.jsonl", &lines);
+    assert!(!rows.is_empty(), "conflicts.jsonl: no row carries D1");
+    eprintln!("conflicts.jsonl: {} rows carry D1", rows.len());
 }
 
 #[test]
 fn conflicts_unicode_every_case() {
     every_case("conflicts_unicode.jsonl", "conflicts_unicode_every_case");
+    let lines = jsonl("conflicts_unicode.jsonl");
+    assert!(
+        stated_rows("conflicts_unicode.jsonl", &lines).is_empty(),
+        "a stated difference in a gated file"
+    );
+}
+
+/// Each row that carries the reference's answer is answered otherwise
+/// here: `r` against the value, or each key of the object (the scan's `d`
+/// and `f`, the sweep's digest).
+#[test]
+fn conflicts_d1_rows_are_not_the_reference() {
+    let lines = jsonl("conflicts.jsonl");
+    let header = &lines[0];
+    let mut checked = 0;
+    for (i, case) in lines[1..].iter().enumerate() {
+        let Some(theirs) = case.get("reference") else {
+            continue;
+        };
+        let got = answer(case, header);
+        match case["k"].as_str().expect("k") {
+            "scan" | "sweep" => {
+                let keys = theirs.as_object().expect("an object of keys");
+                assert!(!keys.is_empty(), "case {i}: an empty reference");
+                for (key, value) in keys {
+                    assert_ne!(
+                        &got[key.as_str()],
+                        value,
+                        "case {i}: {key} is the reference's"
+                    );
+                }
+            }
+            _ => assert_ne!(&got["r"], theirs, "case {i}: the reference's answer"),
+        }
+        checked += 1;
+    }
+    assert!(checked > 0, "no row carries the reference's answer");
 }

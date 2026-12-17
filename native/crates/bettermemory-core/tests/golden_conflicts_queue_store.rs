@@ -14,6 +14,11 @@
 //! cases and calls are the header's counts. POSIX only, as the fixture is
 //! (`store_rows_written.jsonl`'s store); `conflicts_queue_not_posix.rs`
 //! records the gap elsewhere.
+//!
+//! Stated difference D1 (Linear ENG-427): a step that carries
+//! `difference` holds this build's record (the clocks it replays among
+//! them), names an id the header states, and its answer, log rows and
+//! table differ here from each of those its `reference` holds.
 
 #![cfg(unix)]
 
@@ -91,7 +96,8 @@ fn queue_step(
     Ok(json!({ "r": outs }))
 }
 
-fn run(case: &Value, header: &Value) -> Result<usize, String> {
+/// The calls checked, and of them the D1 steps.
+fn run(case: &Value, header: &Value) -> Result<(usize, usize), String> {
     let name = case["case"].as_str().expect("name");
     let dir = scratch("queue");
     let c = dir.0.join("c");
@@ -102,6 +108,8 @@ fn run(case: &Value, header: &Value) -> Result<usize, String> {
         .map_err(|e| format!("{name}: the open refused: {e}"))?;
     let path = store.path().display().to_string();
     let mut checked = 0;
+    let mut moved = 0;
+    let stated = header.get("stated_differences");
     for step in case["steps"].as_array().expect("steps") {
         if let Some(sql) = step.get("sql") {
             store
@@ -169,10 +177,30 @@ fn run(case: &Value, header: &Value) -> Result<usize, String> {
                 step["table"]
             ));
         }
+        if let Some(id) = step.get("difference") {
+            let id = id.as_str().expect("an id");
+            if stated.is_none_or(|s| s.get(id).is_none()) {
+                return Err(format!("{label}: {id} is not in the header"));
+            }
+            let theirs = &step["reference"];
+            let mut compared = 0;
+            for (key, mine) in [("outcome", &got), ("rows", &appended), ("table", &after)] {
+                if let Some(value) = theirs.get(key) {
+                    if mine == value {
+                        return Err(format!("{label}: {key} is the reference's"));
+                    }
+                    compared += 1;
+                }
+            }
+            if compared == 0 {
+                return Err(format!("{label}: a reference with nothing to compare"));
+            }
+            moved += 1;
+        }
         checked += 1;
     }
     store.close().map_err(|e| format!("{name}: close: {e}"))?;
-    Ok(checked)
+    Ok((checked, moved))
 }
 
 #[test]
@@ -201,12 +229,20 @@ fn every_queue_call_writes_as_the_reference() {
     assert_eq!(in_file, count("calls"), "{name}: calls against the header");
     let mut failures = Vec::new();
     let mut calls = 0;
+    let mut moved = 0;
     for case in &lines {
         match run(case, &header) {
-            Ok(n) => calls += n,
+            Ok((n, d)) => {
+                calls += n;
+                moved += d;
+            }
             Err(e) => failures.push(e),
         }
     }
+    assert!(
+        !failures.is_empty() || (moved > 0) == header.get("stated_differences").is_some(),
+        "{name}: {moved} D1 steps against the header"
+    );
     assert!(calls > 0 || !failures.is_empty(), "no call checked");
     assert!(
         !failures.is_empty() || calls == count("calls"),

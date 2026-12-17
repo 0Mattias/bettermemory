@@ -1,4 +1,4 @@
-{"cases":33,"fixture":"conflicts_unicode","markers":["arent","cannot","cant","couldnt","didnt","doesnt","dont","isnt","neither","never","no","none","nor","not","shouldnt","wasnt","werent","without","wont","wouldnt"],"now":"2026-01-02T03:04:05.678901+00:00","patterns":["[a-z0-9]+","[.;!?\\n]+"],"statuses":["pending","confirmed","dismissed"],"threshold":"3fe8000000000000","u":"2024-03-01T12:00:00+00:00"}
+{"cases":32,"fixture":"conflicts_unicode","markers":["arent","cannot","cant","couldnt","didnt","doesnt","dont","isnt","neither","never","no","none","nor","not","shouldnt","wasnt","werent","without","wont","wouldnt"],"now":"2026-01-02T03:04:05.678901+00:00","patterns":["[a-z0-9]+","[.;!?\\n]+"],"statuses":["pending","confirmed","dismissed"],"threshold":"3fe8000000000000","u":"2024-03-01T12:00:00+00:00"}
 {"k":"neg","r":false,"x":"\u0130SNT"}
 {"k":"neg","r":true,"x":"\ufb01 not"}
 {"k":"neg","r":true,"x":"NOT \ufb01"}
@@ -13,7 +13,6 @@
 {"k":"clause","r":[["naiv"],[]],"x":"na\u00efve caf\u00e9. NOT caf\u00e9"}
 {"k":"sig","r":[false,["5432","port","\u0665\u0664\u0663\u0662"],[],["5432"]],"x":"port \u0665\u0664\u0663\u0662 and 5432"}
 {"k":"sig","r":[true,["5432","port"],["5433"],["5433"]],"x":"port \uff15\uff14\uff13\uff12; not 5433"}
-{"k":"sig","r":[false,["0","27","3","version","xii"],[],["3.27.0"]],"x":"version \u216b and 3.27.0"}
 {"k":"sig","r":[true,[],["5432","caf"],["5432"]],"x":"Caf\u00e9 NOT 5432"}
 {"k":"pair","r":[false,true,"numeric"],"x":"Caf\u00e9 listens on 5432.","y":"Caf\u00e9 listens on 5433."}
 {"k":"pair","r":[false,false,null],"x":"Caf\u00e9 listens on \u0665\u0664\u0663\u0662.","y":"Caf\u00e9 listens on \u0665\u0664\u0663\u0663."}

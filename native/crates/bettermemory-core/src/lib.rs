@@ -252,8 +252,9 @@
 //! - [`conflicts`]: corpus-level contradiction candidates: the queue row
 //!   (`ConflictCandidate`, its dict form and its two hashes), the
 //!   pairwise dedup scan with the negation and numeric guards that file a
-//!   disagreement instead of crowning a keeper, and the queue over the
-//!   store's `conflicts` table (`conflicts::queue`: load, file, fold a
+//!   disagreement instead of crowning a keeper (its clause split keeps a
+//!   version's dot inside its clause, stated difference D1), and the queue
+//!   over the store's `conflicts` table (`conflicts::queue`: load, file, fold a
 //!   scan in, resolve a verdict, split the judgeable rows, count the
 //!   pending ones) through store traits;
 //! - [`handler_conflicts`]: the conflicts action of `memory_admin`,

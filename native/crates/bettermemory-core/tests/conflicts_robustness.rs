@@ -8,8 +8,19 @@
 //! over 200 such memories takes 0.14 s and over 2,000 8.85 s;
 //! `_body_signals` of a million code points 0.02 to 0.42 s by shape; the
 //! scan of two such bodies 0.78 s.
+//!
+//! This build's clause split (stated difference D1) takes steps within
+//! `SPLIT_STEPS_PER_CHAR` of the text's length over texts dense in what
+//! its lookbehind and lookahead read, and twice the text within 2.2 times
+//! the steps (decision rule 6): one lookbehind of width one and one
+//! lookahead of width one per dot, no repeat inside either.
 
+mod common;
 mod timing;
+
+use bettermemory_core::conflicts::{clause_polarity, CLAUSE_SPLIT_CORRECTED};
+use bettermemory_core::pyre::memo;
+use bettermemory_core::pyre::regex::Regex;
 
 use bettermemory_core::conflicts::{
     body_hash, body_signals, find_conflict_candidates, find_dedup_with_skips, pair_id,
@@ -223,4 +234,71 @@ fn from_dict_at_every_bound() {
     // A pair id over ids of a million code points.
     let long = repeat("\u{1F600}", 1_000_000);
     assert!(pair_id(&long, &long).expect("an id").starts_with("cf-"));
+}
+
+/// `CLAUSE_SPLIT_CORRECTED.split` steps per code point, at most (15.00
+/// measured on `1.-` repeated, 14.67 on `1..`, 13.67 on `a. `, 5.00 on
+/// `;.!`). `pyre_inventory.jsonl`'s row for the pattern holds it.
+const SPLIT_STEPS_PER_CHAR: u64 = 16;
+
+#[test]
+fn the_corrected_split_takes_linear_steps() {
+    let re = Regex::new_str(CLAUSE_SPLIT_CORRECTED, 0).expect("the engine builds it");
+    for unit in [
+        "1.",
+        "1.1",
+        "1.x",
+        "x.1",
+        ".",
+        "1..",
+        "a. ",
+        "\u{661}.x",
+        ";.!",
+        "1.-",
+    ] {
+        for n in [10_000, 100_000, 500_000] {
+            let small = repeat(unit, n);
+            let large = repeat(unit, 2 * n);
+            re.split(small.as_slice(), 0).expect("str");
+            let s = memo::last_call().steps;
+            re.split(large.as_slice(), 0).expect("str");
+            let l = memo::last_call().steps;
+            println!(
+                "{unit:?} {n}: {s} steps ({:.2}/cp), {l} at 2n",
+                s as f64 / small.len() as f64
+            );
+            for (len, got) in [(small.len(), s), (large.len(), l)] {
+                assert!(
+                    got <= SPLIT_STEPS_PER_CHAR * len as u64,
+                    "{unit:?} at {len}: {got} steps"
+                );
+            }
+            assert!(l * 10 <= s * 22, "{unit:?} {n}: {l} against {s}");
+        }
+    }
+    // A million code points of version dots through the whole polarity.
+    let body = repeat("not 1.x ", 1_000_000);
+    let (asserted, negated) = clause_polarity(&body).expect("polarity");
+    assert!(asserted.is_empty());
+    // The reference cuts at each dot and answers `([], ["1"])`.
+    assert_eq!(negated.into_iter().collect::<Vec<_>>(), ["1", "x"]);
+}
+
+/// The inventory's row for the port's pattern holds its text and this
+/// test's bound.
+#[test]
+fn the_inventory_row_holds_the_pattern_and_its_bound() {
+    let site = "port:conflicts.rs:CLAUSE_SPLIT_CORRECTED";
+    let rows: Vec<serde_json::Value> = common::jsonl("pyre_inventory.jsonl")
+        .into_iter()
+        .filter(|r| r["sites"] == serde_json::json!([site]))
+        .collect();
+    assert_eq!(rows.len(), 1, "the port pattern's row");
+    assert_eq!(rows[0]["own"], serde_json::json!(true));
+    assert_eq!(rows[0]["steps"], serde_json::json!(SPLIT_STEPS_PER_CHAR));
+    let spelled: String = CLAUSE_SPLIT_CORRECTED
+        .chars()
+        .map(|c| if c == '\\' { '~' } else { c })
+        .collect();
+    assert_eq!(rows[0]["pattern"], serde_json::json!(spelled));
 }

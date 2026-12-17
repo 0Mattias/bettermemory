@@ -107,7 +107,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `search` | `search.search` over records in memory: the keyword scorer, BM25 and its corpus statistics, the fusion, the rescue-expansion leg, the conversational lane, the trim, each hit's score, relevance and match terms; `_query_biased_snippet` with its memos (`snippet`), `_memory_tokens`, `seed_memory_tokens` and their LRU (`token_cache`), `top_hit_leads_runner_up`; unit search-1b (`hit`): `_build_hit`, `_claim_anchors`; units search-2a and search-2b (`outer`): `search` and `rank` around the ranker, `_filter_candidates`, `candidate_admitted`, `_browse_hits`, `_ranked_hits`, `_query_tokens`, the leg sets, `_record_matched_legs`, `_matched_leg` | `search.jsonl`, `search_ranker.jsonl`, `search_snippet.jsonl`, `search_snippet_unicode.jsonl`, `search_hit.jsonl`, `search_outer.jsonl` |
 | `search_dedup` | `search_dedup` whole: `_raw_content_token_set`, `_content_token_set`, `raw_content_tokens` and its LRU (a value the caller holds), `_pairwise_content_jaccard`, `similarity_bound`, `find_similar`, `find_similar_tombstones`, `find_similar_in` and `find_similar_tombstones_in` over a store trait, `models.snippet_for` | `search_dedup.jsonl`, `search_dedup_unicode.jsonl` |
 | `supersession` | units supersession-1a and 1b of `supersession.py`: `CHANGE_CUES`, `_CUE_RE` (`cue_pattern`), the other patterns, `_VALUE_PREPS`, `_CUE_TOKENS`, the claim and floor constants, `SupersessionMatch` (`note`, `detector`), `SupersessionReport`, `change_cues`, `_word_tokens` and its cache, `anchored_values`, `_proper_nouns`, `value_tokens`, `anchor_tokens`, `_numeric_token_set`, `_numeric_shape`, `values_are_kin`, `_content_stream`, `_context`, `_surface_forms`, `_surface_form`; `claim_sized` and `_strip_provenance` re-exported from `store::digest`; the detector: `_one_claim_replaced`, `_floor`, `_SCORE_BATCH`, `detect_supersession` (with `_claims_among` and `_detect`), `detect_supersession_in` (with `_best_first` and its heap) over the `SupersessionStore` trait, `_rule` | `supersession_features.jsonl`, `supersession_features_unicode.jsonl`, `supersession_detect.jsonl`, `supersession_detect_unicode.jsonl` |
-| `conflicts` | unit conflicts-1 of `conflicts.py`: `_VALID_STATUSES`, `_body_hash`, `_pair_id`, `ConflictCandidate` (`to_dict`, `from_dict`), `DedupCandidate`, `PolaritySkippedPair`, `ConflictingPair`, `_pick_keeper`, `_find_dedup_with_skips`, `_NEGATION_MARKERS`, `_has_negation`, `_numeric_divergence`, `_clause_polarity`, `_body_signals`, `_polarity_flip`, `_conflict_signal`, `_polarity_skip`, `_find_dedup_jaccard`, `skip_to_candidate`, `find_conflict_candidates` (the clock an argument); unit conflicts-2 (`conflicts::queue`): `CONFLICTS_FILENAME`, `ConflictQueue` (`load`, `pending`, `file_pair`, `upsert_scan`, `_judged_content_changed`, `resolve`, `_replace_all`) over the store's traits (`ConflictRows`, `ConflictWrites`, `QueueStore`; the writable store, its transaction and `Batched`), `scan_conflicts`, `split_judgeable`, `conflicts_pending_count` (the clock, the warning sink and `before_stamp` arguments) | `conflicts.jsonl`, `conflicts_unicode.jsonl`, `conflicts_queue.jsonl`, `conflicts_queue_store.jsonl` |
+| `conflicts` | unit conflicts-1 of `conflicts.py`: `_VALID_STATUSES`, `_body_hash`, `_pair_id`, `ConflictCandidate` (`to_dict`, `from_dict`), `DedupCandidate`, `PolaritySkippedPair`, `ConflictingPair`, `_pick_keeper`, `_find_dedup_with_skips`, `_NEGATION_MARKERS`, `_has_negation`, `_numeric_divergence`, `_clause_polarity`, `_body_signals`, `_polarity_flip`, `_conflict_signal`, `_polarity_skip`, `_find_dedup_jaccard`, `skip_to_candidate`, `find_conflict_candidates` (the clock an argument); unit conflicts-2 (`conflicts::queue`): `CONFLICTS_FILENAME`, `ConflictQueue` (`load`, `pending`, `file_pair`, `upsert_scan`, `_judged_content_changed`, `resolve`, `_replace_all`) over the store's traits (`ConflictRows`, `ConflictWrites`, `QueueStore`; the writable store, its transaction and `Batched`), `scan_conflicts`, `split_judgeable`, `conflicts_pending_count` (the clock, the warning sink and `before_stamp` arguments); unit conflictclause: `_clause_polarity`'s split corrected (`CLAUSE_SPLIT_CORRECTED`, stated difference D1, Linear ENG-427) | `conflicts.jsonl`, `conflicts_unicode.jsonl`, `conflicts_queue.jsonl`, `conflicts_queue_store.jsonl` (D1 rows), `pyre_inventory.jsonl` (the port pattern's row) |
 | `handler_conflicts` | `handlers/conflicts.py` whole (unit h_conflicts-1): `memory_conflicts`, the hint texts, `_pending_hint`, `_render_pending`, `_SHARED_LEAD_CHARS`, `_sides`, `_load_active_member`, `_member_bodies`, `_clear_contradicts_links`, `_resolve_verdict`, over the queue's traits and the store's `load_one`, `load_all` and the batch's `update` (`MemberReads`, `MemberWrites`, `ConflictStore`; the session, the recorder, the clock and the warning sink arguments) | `handler_conflicts.jsonl` |
 | `records` | the record models (`models.Memory`, `TombstonedMemory`, `Episode`, `MemoryLink`, `Origin`, `Actor`) in pydantic's lax Python mode: validation from a log payload (`model_validate`) and from a row (`store_rows._row_to_memory`, `_row_to_tombstone`, `_row_to_episode`, with `_dt`, `_load_json`, `_row_origin`, `_path_targets`), the payload text (`canonical_payload` of `record_payload` / `model_dump(mode="json")`) and the column values written back, the errors (class, title, ordered `(loc, type)` pairs), the record selects on a store file | `models.jsonl`, `models_rows.jsonl`, `models_stores.jsonl` |
 | `history` | `history.py`'s first two units: `read_snapshot`, `_rows_naming`, `_with_linking_versions`, `_with_restores`, `_replaced_rows`, `_payload`, `_mapping`, `_subject`, `_names_as_event`, `_link_types` over a store's connection; `_RowVerifier` and `_set` | `history_rows.jsonl`, `history_rows_python.jsonl`, `history_rows_mac.jsonl` |
@@ -10491,7 +10491,7 @@ handler that lists and judges pairs is h_conflicts-1; the write path's
 | `_find_dedup_with_skips` | 407-428 | nothing | built (`find_dedup_with_skips`) |
 | `_NEGATION_TOKEN_RE`, `_has_negation` | 470-484 | the engine | built (`has_negation`) |
 | `_numeric_divergence` | 487-496 | nothing | built |
-| `_CLAUSE_SPLIT_RE`, `_clause_polarity` | 511-538 | the engine, the tokenizer | built (`clause_polarity`) |
+| `_CLAUSE_SPLIT_RE`, `_clause_polarity` | 511-540 | the engine, the tokenizer | built (`clause_polarity`; its split corrected by unit conflictclause, stated difference D1) |
 | `_BodySignals`, `_body_signals` | 541-566 | the engine, the tokenizer | built (`BodySignals`, `body_signals`) |
 | `_polarity_flip`, `_conflict_signal` | 569-609 | nothing | built |
 | `_polarity_skip`, `_find_dedup_jaccard` | 612-689 | the tokenizer | built (`find_dedup_jaccard`; `_polarity_skip` private) |
@@ -10530,8 +10530,10 @@ handler that lists and judges pairs is h_conflicts-1; the write path's
   `unicode::lower`, drops U+2019 and `'` (a left quote U+2018 stays and
   splits a contraction), and asks whether any `[a-z0-9]+` match is a
   marker: the class is ASCII, so `ﬁ` is no token and `İ` lowers to `i`
-  and a combining dot. `clause_polarity` splits on `[.;!?\n]+` (empty
-  pieces kept and skipped as tokenless; a comma is no boundary), files
+  and a combining dot. `clause_polarity` splits on the reference's
+  `[.;!?\n]+` less one cut, a dot between a digit and a word character
+  (unit conflictclause, stated difference D1; empty pieces kept and
+  skipped as tokenless; a comma is no boundary), files
   each clause's raw content tokens as negated or asserted whole, and
   drops from each side what the other holds. `body_signals` reads all
   four signals off `strip_provenance(body)`, so a transcript stamp that
@@ -10541,11 +10543,11 @@ handler that lists and judges pairs is h_conflicts-1; the write path's
   negates); `numeric_divergence` is mutual (each side holds a number the
   other lacks); `conflict_signal` names polarity first. The reference's
   own documented gap stands: both bodies negating and a single term
-  swapping polarity pass both rules. So does a second one the review
-  found (Linear ENG-427): the clause split also cuts at a dot between
-  digits, so "18.x is not supported; 20.x is supported" against its
-  inverse reads no flip and is proposed as a duplicate. The port keeps
-  it until the reference changes.
+  swapping polarity pass both rules. A second one the review found
+  (Linear ENG-427), the clause split cutting at a dot between digits so
+  that "18.x is not supported; 20.x is supported." against its inverse
+  reads no flip and is proposed as a duplicate, is corrected here by
+  unit conflictclause (stated difference D1).
 - **The keeper.** `pick_keeper` raises `ConflictingPair` before any tier
   (a `ConflictError` variant the scan alone catches; every other error
   goes on). A signal not given is computed from the body, `a`'s first.
@@ -10573,11 +10575,14 @@ handler that lists and judges pairs is h_conflicts-1; the write path's
   `ConflictError::Pattern` or `Call` (and `Numeric` for
   `supersession::numeric_token_set`), never a panic.
 
-**Patterns.** `_NEGATION_TOKEN_RE` (`findall`) and `_CLAUSE_SPLIT_RE`
-(`split`) are the engine's `Regex`, built once from the reference's own
-text with no flags (the clause pattern is a raw string: its `\n` is two
-characters the parser reads as a newline). Both are in the engine's
-inventory already (T1), so nothing is added to it.
+**Patterns.** `_NEGATION_TOKEN_RE` (`findall`) is the engine's `Regex`,
+built once from the reference's own text with no flags. `_CLAUSE_SPLIT_RE`
+stays in the crate as `CLAUSE_SPLIT_PATTERN`, the reference's text (a raw
+string: its `\n` is two characters the parser reads as a newline), and
+both are in the engine's inventory as reference patterns. The split
+`clause_polarity` runs is the port's own `CLAUSE_SPLIT_CORRECTED`
+(`split`), built through the engine the same way and added to the
+inventory as a port pattern (unit conflictclause).
 
 **Platforms.** Nothing here reads the machine: no path, no errno, no
 locale. The similarities are one IEEE division each, the same on every
@@ -10794,12 +10799,13 @@ fixtures hold.
   upsert back, and the scan fails until the row is changed. Only a row
   written past the log holds a BLOB. Reproduced: case `cells`, step 11.
 - **Linear ENG-427** (conflicts-1's detection, T1 through this unit).
-  The clause split at a dot between digits reads "18.x is not supported;
-  20.x is supported." against its inverse as no flip, so
+  The reference's clause split at a dot between digits reads "18.x is
+  not supported; 20.x is supported." against its inverse as no flip, so
   `scan_conflicts` files no row for the pair (the dedup proposes it as a
-  duplicate instead). Reproduced: `conflicts_queue.jsonl`'s second `scan`
-  case (`added` 0, no put) and case `lifecycle`'s last step of the store
-  file.
+  duplicate instead). Corrected by unit conflictclause (stated
+  difference D1): `conflicts_queue.jsonl`'s second `scan` case and case
+  `lifecycle`'s last step of the store file hold the filed row, with the
+  reference's answer (`added` 0, no put) beside it.
 
 #### Fixtures and tests
 
@@ -10818,7 +10824,7 @@ hashed surrogate rolled back, collection with deletes before puts,
 deferral with the second count, repeated ids in the table, the fresh
 pairs and the snapshot (a repeated memory read as its last where a
 stored hash is checked), and the store raising at each call;
-`scan_conflicts` with ENG-427's pair and a naive raise; `resolve` over
+`scan_conflicts` with ENG-427's pair (a D1 row) and a naive raise; `resolve` over
 every status refusal, the re-check, the hashes, the note, `before_stamp`
 logging, writing and raising; `split_judgeable`; the pending count; and
 `_judged_content_changed` alone (a repeated memory id among its
@@ -10894,6 +10900,114 @@ counts over its 40 memories: 780 at NaN, -inf, `f64::MIN_POSITIVE` and
 caller (handlers, health). The handler that lists and judges pairs, with
 `before_stamp`'s link writes and the `conflict_scan` and
 `conflict_verdict` rows, is h_conflicts-1 ("The conflicts handler").
+
+### Unit conflictclause, built (the corrected clause split)
+
+Unit conflictclause corrects Linear ENG-427 in `clause_polarity`
+(reference `_CLAUSE_SPLIT_RE` 511, `_clause_polarity` 514-540): a dot
+with a digit before it and a word character after it is no clause
+boundary, so a version clause (`18.x is not supported`) keeps its
+polarity, and a pair whose clauses differ only across a version number is
+a polarity conflict, filed and listed, not proposed as a duplicate. Every
+reader of the split inherits it unchanged: `body_signals` (541-566),
+`polarity_flip` and `conflict_signal` (569-609), `pick_keeper`'s refusal
+(347-404), both dedup paths (407-484, 629-689), `find_conflict_candidates`
+and `scan_conflicts` (914-), whose one caller outside the module is
+`handlers/conflicts.py` 89. Nothing else changes: the reference's
+documented gaps (both bodies negating, a single term swapping) and
+`numeric_divergence` stand.
+
+**Outputs and tiers.** The conflict rows `scan_conflicts` files and their
+log rows (`put_conflict` through `store::tables`): T1. A row filed for a
+version-inverse pair is a pair with a detector, a row the reference's
+validators accept, so the change is inside the rollback rule; it is
+still a T1 change, held for the orchestrating session's decision before
+the fold. The pairs and dedup proposals `memory_conflicts` shows
+(`handler_conflicts`): T2, through a contract ledger line ("a pair whose
+clauses differ only across a version number such as 18.x is a polarity
+conflict, filed and listed, not proposed as a duplicate"); no row of
+`handler_conflicts.jsonl` moves (its generator, run with the corrected
+split, writes the committed bytes). `clause_polarity`'s token sets and the
+signal names: T3 internals feeding both.
+
+**The pattern.** `CLAUSE_SPLIT_CORRECTED` is
+`(?:[;!?\n]|(?<!\d)\.|\.(?!\w))+`, a `str` pattern with Python 3's
+Unicode `\d` and `\w`, built through the engine's `Regex` (decision rule
+1; lookarounds are built, pyre-5b) and called through `split` as the
+reference calls its own. A dot cuts when no digit precedes it or no word
+character follows it, so `18.x`, `3.14`, `v1.2.3`, `18._x` and the
+decimal digits of other scripts (`١٨.x`, `१८.x`, fullwidth `１８.x`) stay
+whole, while `ends in 3. Next`, `3...x`, `3..x`, `3.-x`, a dot at the end
+of the text and a dot after a letter (`x.18`) still cut; a comma is still
+no boundary. `CLAUSE_SPLIT_PATTERN` keeps the reference's text, which the
+engine's inventory holds as a reference pattern. The corrected pattern is
+in `pyre_inventory.jsonl` as a port pattern (`gen_pyre_inventory.PORT_OWN`:
+site `port:conflicts.rs:CLAUSE_SPLIT_CORRECTED`, `own` true, `steps` 16),
+run over its texts and mutants as every inventory row is. Its step bound
+(decision rule 6): one lookbehind and one lookahead of width one per
+dot and no repeat inside either, so `split` takes at most 16 steps per
+code point over texts dense in digits, dots and word characters (15.00
+measured on `1.-` repeated, 14.67 on `1..`), and
+twice the text within 2.2 times the steps
+(`conflicts_robustness::the_corrected_split_takes_linear_steps`).
+
+**Fixtures.** `gen_conflicts.d1_clause_split` runs the reference's own
+code with the corrected split in place of `_CLAUSE_SPLIT_RE` for one call
+(the reference's source unchanged), and `d1_row` writes each row as this
+build answers it, with the reference's answer beside it under
+`reference` where they differ. `conflicts.jsonl` (311 cases, 265
+before) gains 45 cases over version clauses and one from the Unicode
+file: both orders, each side alone, beside
+ordinary sentences, the digits of other scripts, a dot before a hyphen,
+a tab, a space, the end and a run of dots, `pick_keeper` and the scan; 32
+of its rows carry D1, among them an existing `sig` row
+(`version 3.27.0 and v2 ...`) and the seeded sweep, whose digest is this
+build's with the reference's beside it. One row, `sig` of
+`version Ⅻ and 3.27.0`, left `conflicts_unicode.jsonl` (now 32 cases) for
+`conflicts.jsonl`: D1 moves it, and a stated difference never sits in a
+gated file, so it carries `difference` and no `reference`; the generation
+fails if a row of the Unicode file would move. `conflicts_queue.jsonl`'s
+second `scan` case and `conflicts_queue_store.jsonl`'s `lifecycle` step
+18 (the version pair beside the sudo pair) carry D1: the pair is filed
+(`added` 1, its put and log row), with the reference's record of each key
+that differs beside it.
+
+**Tests.** The golden tests compare every row as before; each also
+counts the rows that carry `difference` (none in the Unicode file; at
+least one wherever the header states D1; each id in the header) and,
+for every row that carries `reference`, answers it here and asserts the
+answer is not the reference's (`conflicts_d1_rows_are_not_the_reference`,
+`conflicts_queue_d1_cases_are_not_the_reference`, the D1 step check of
+`every_queue_call_writes_as_the_reference`). `conflicts_kills` adds
+`a_version_dot_keeps_its_clause` (a split that keeps the reference's cut,
+or one with ASCII classes, fails it) and
+`the_dots_the_reference_cuts_still_cut` (a split with no dot,
+with only `(?<!\d)\.` or with only `\.(?!\w)` fails it).
+`conflicts_robustness` adds the step bound and a million code points of
+version clauses through `clause_polarity`.
+
+### Stated differences
+
+**D1** (Linear ENG-427). Input: a body with a dot between a digit and a
+word character inside a clause, such as the pair "18.x is not supported;
+20.x is supported." and "18.x is supported; 20.x is not supported.".
+Reference: `_CLAUSE_SPLIT_RE` (`[.;!?\n]+`) cuts at that dot, so the
+version lands in a clause of its own, its negation is filed against `x`
+and `supported` only, and the terms both clauses hold drop out: each body
+reads `([18, 20], [])`, the pair carries no signal, `_pick_keeper` crowns
+a keeper and the scan proposes a duplicate where `scan_conflicts` files
+nothing. This build: `CLAUSE_SPLIT_CORRECTED` keeps the dot inside its
+clause, the bodies read `([20], [18])` and `([18], [20])`, the pair is a
+polarity conflict, `pick_keeper` raises `ConflictingPair("polarity")`
+and `scan_conflicts` files the pair. On `version Ⅻ and 3.27.0` the
+reference (read on CPython 3.13.13 only) asserts `0`, `27`, `3`,
+`version`, `xii` and this build `3.27.0`, `version`, `xii`. Reason: the
+reference's split contradicts its own purpose (scoping negation to the
+clause it sits in), and the dedup tombstones one of two memories that
+disagree about which version is supported. Rows: `conflicts.jsonl`,
+difference D1 (32 rows); `conflicts_queue.jsonl`, difference D1 (1
+row); `conflicts_queue_store.jsonl`, difference D1 (1 step). Test:
+`conflicts_kills.rs::a_version_dot_keeps_its_clause`.
 
 ## The conflicts handler (`handlers/conflicts.py`)
 
@@ -25039,6 +25153,14 @@ the answers are the same: only ordered windows from `0` and `1` are run.
 Importing the modules in a child interpreter is the one step that reads
 the host; every module imports on macOS, and the generator fails if one
 does not.
+
+After the reference's rows, `pyre_inventory.jsonl` holds the port's own
+patterns (`PORT_OWN`), the corrected pattern of a stated difference that
+the reference does not run: each an `inventory.pattern` row made as the
+others are, under a site id `port:<file>:<name>` no reference site holds,
+with `own` true and `steps`, the steps per code point the unit's own
+robustness test allows (decision rule 6). One today: the conflict scan's
+`CLAUSE_SPLIT_CORRECTED` (unit conflictclause, stated difference D1).
 
 | test | cases | what |
 | --- | --- | --- |

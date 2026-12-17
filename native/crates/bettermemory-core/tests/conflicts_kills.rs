@@ -1,6 +1,8 @@
 //! Inputs on which a plausible wrong conflict scan answers otherwise than
 //! the reference. Each expected value is the reference's (CPython
-//! 3.13.13), read from `conflicts.py` as `gen_conflicts` runs it.
+//! 3.13.13), read from `conflicts.py` as `gen_conflicts` runs it, except
+//! in the tests of stated difference D1 (Linear ENG-427), which expect
+//! this build's corrected clause split and name the reference's answer.
 
 use bettermemory_core::conflicts::{
     body_hash, body_signals, clause_polarity, conflict_signal, find_conflict_candidates,
@@ -332,4 +334,92 @@ fn a_nan_threshold_admits_every_pair() {
     assert_eq!(cands[0].similarity, 0.0);
     let (cands, _, _) = find_dedup_with_skips(&ms, None).expect("a scan");
     assert!(cands.is_empty());
+}
+
+fn polarity(body: &str) -> (Vec<String>, Vec<String>) {
+    let (a, n) = clause_polarity(&cps(body)).expect("polarity");
+    (a.into_iter().collect(), n.into_iter().collect())
+}
+
+fn strs(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| (*s).to_owned()).collect()
+}
+
+const VER_A: &str = "18.x is not supported; 20.x is supported.";
+const VER_B: &str = "18.x is supported; 20.x is not supported.";
+
+/// D1. The reference cuts `18.x` at its dot, files the negated `x
+/// supported` away from `18`, drops the terms both clauses hold, and so
+/// proposes the inverse pair as a duplicate (`[["18", "20"], []]` for
+/// either body, no signal, the attested side kept). Here the version
+/// keeps its clause: the pair is a polarity conflict and no keeper is
+/// picked. A split that never cuts at a dot also passes this; the next
+/// test kills it.
+#[test]
+fn a_version_dot_keeps_its_clause() {
+    assert_eq!(polarity(VER_A), (strs(&["20"]), strs(&["18"])));
+    assert_eq!(polarity(VER_B), (strs(&["18"]), strs(&["20"])));
+    assert_eq!(signal(VER_A, VER_B), Some("polarity"));
+    assert_eq!(signal(VER_B, VER_A), Some("polarity"));
+    let a = mem("a", VER_A, U, &["src/a.py"]);
+    let b = mem("b", VER_B, U, &[]);
+    assert_eq!(
+        pick_keeper(&a, &b, None, None).err(),
+        Some(ConflictError::ConflictingPair("polarity"))
+    );
+    let skipped = find_dedup_with_skips(&[a, b], None).expect("a scan");
+    assert!(skipped.0.is_empty(), "proposed as a duplicate");
+    assert_eq!(skipped.1.len(), 1);
+    // The underscore is a word character; the digits of other scripts are
+    // digits (a split with ASCII classes cuts both).
+    assert_eq!(
+        polarity("18._x is not supported; 20._x is supported."),
+        (strs(&["20"]), strs(&["18"]))
+    );
+    assert_eq!(
+        polarity("\u{661}\u{668}.x is not supported; \u{662}\u{660}.x is supported."),
+        (strs(&["\u{662}\u{660}"]), strs(&["\u{661}\u{668}"]))
+    );
+    assert_eq!(
+        polarity("Use v1.2.3; not v1.2.4"),
+        (strs(&["2.3", "use"]), strs(&["2.4"]))
+    );
+}
+
+/// D1 leaves every other cut of the reference: a dot after a letter, a dot
+/// before a space, a tab, a non-word character or the end, a run of dots,
+/// and a digit of another script before a space. Each answer here is the
+/// reference's too. A split that drops the dot (`[;!?\n]+`), keeps only
+/// `(?<!\d)\.` or only `\.(?!\w)` fails one of them.
+#[test]
+fn the_dots_the_reference_cuts_still_cut() {
+    for (body, asserted, negated) in [
+        ("not 3. x", &["x"][..], &["3"][..]),
+        ("not 3.\tx", &["x"], &["3"]),
+        ("not 3.", &[], &["3"]),
+        ("not 3...x", &["x"], &["3"]),
+        ("not 3..x", &["x"], &["3"]),
+        ("It ends in 3. Not 4", &["3", "end"], &["4"]),
+        (
+            "x.18 is not supported; y.20 is supported.",
+            &["20", "x", "y"],
+            &["18"],
+        ),
+        ("\u{663}. not x", &["\u{663}"], &["x"]),
+    ] {
+        assert_eq!(polarity(body), (strs(asserted), strs(negated)), "{body:?}");
+    }
+    // A dot before a hyphen cuts, so this pair reads as the reference reads
+    // it: no flip, a duplicate.
+    assert_eq!(
+        polarity("18.-x is not supported; 20.x is supported."),
+        (strs(&["18", "20"]), strs(&[]))
+    );
+    assert_eq!(
+        signal(
+            "18.-x is not supported; 20.-x is supported.",
+            "18.-x is supported; 20.-x is not supported."
+        ),
+        None
+    );
 }
