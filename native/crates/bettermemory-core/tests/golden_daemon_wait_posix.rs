@@ -380,7 +380,12 @@ fn the_child_gets_the_environment_exactly() {
     )
     .expect("the spawn");
     assert_eq!(status, 0);
-    let mut got: Vec<&str> = text.lines().collect();
+    // gawk puts its own search paths into `ENVIRON` where the
+    // environment names none.
+    let mut got: Vec<&str> = text
+        .lines()
+        .filter(|l| !l.starts_with("AWKPATH=") && !l.starts_with("AWKLIBPATH="))
+        .collect();
     got.sort_unstable();
     let state = format!("BETTERMEMORY_STATE_DIR={}/s", s.text());
     let store = format!("BETTERMEMORY_DIR={}/st", s.text());
