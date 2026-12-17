@@ -84,9 +84,12 @@ impl CaptureReads for Reads {
     }
 }
 
+/// The rows a recorder holds: each kind with its payload.
+type RowList = Rc<RefCell<Vec<(PyStr, Option<PyValue>)>>>;
+
 /// The kinds and roots of the rows written; the `fail`th call raising.
 #[derive(Clone, Default)]
-struct Rows(Rc<RefCell<Vec<(PyStr, Option<PyValue>)>>>, usize);
+struct Rows(RowList, usize);
 
 impl EventSink for Rows {
     fn record_event(
