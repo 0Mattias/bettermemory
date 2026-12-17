@@ -12,8 +12,14 @@
 //!   its Content-Length body, `PAUSED` until the next cycle, or h11's
 //!   refusal and the ERROR state after it, over h11's joint state machine
 //!   of both roles, which the server's events also drive.
+//! - [`h11_write`]: the send side of h11 (unit h11write): the response
+//!   events' validation with `normalize_and_validate` over the app's
+//!   headers, `set_comma_header`, `write_headers`, `write_any_response`,
+//!   the Content-Length, chunked and HTTP/1.0 body writers, and the reason
+//!   phrase uvicorn sends for a status.
 
 #![forbid(unsafe_code)]
 
 pub mod h11;
+pub mod h11_write;
 pub mod http;

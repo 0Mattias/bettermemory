@@ -330,6 +330,7 @@ from . import (
     gen_daemon_guards,
     gen_h11_head,
     gen_h11_body,
+    gen_h11_write,
     gen_pyhttp,
     gen_tool_forwarders,
     gen_event_hook,
@@ -715,6 +716,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "daemon_guards": gen_daemon_guards.generate,
     "h11_head": gen_h11_head.generate,
     "h11_body": gen_h11_body.generate,
+    "h11_write": gen_h11_write.generate,
+    "h11_write_python": gen_h11_write.generate_python,
     "pyhttp": gen_pyhttp.generate,
     "pyhttp_python": gen_pyhttp.generate_python,
     "pyhttp_platform": gen_pyhttp.generate_platform,
@@ -1462,6 +1465,9 @@ PYTHON_GATED = frozenset(
         "cli_index_cmd_python",
         # 3.11 and 3.12 raise RuntimeError where `Path.resolve` meets a link loop.
         "handlers_verify_gates_python",
+        # `http.HTTPStatus`'s phrases as uvicorn's `STATUS_PHRASES` sends them:
+        # 3.11 and 3.12 name 413, 414, 416 and 422 otherwise (`gen_h11_write`).
+        "h11_write_python",
         "symbols_platform",
         "models_text_platform",
         "location_stamps_platform",

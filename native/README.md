@@ -119,6 +119,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `tool_handlers` | `_handlers.py`, unit handlers-2a: `RefusedError`, `_in_the_way`, `RetryableRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`, `_refusals_as_tool_errors`, `_read_only`, and `ToolHandlers`' `__init__`, `for_request`, `with_store` and `_run`; unit handlers-2b: the nine served methods `memory_search` through `memory_admin` over `ToolBodies`, their argument structs, and the nine `DESC_*` (`tool_handlers::forwarders`, `tool_handlers::descriptions`) | `tool_handlers.jsonl`, `tool_forwarders.jsonl` (and `tool_surface.json`, read) |
 | `bettermemory-serve` (`http`) | `daemon.py`'s app on the wire (unit httpserve): `LocalHostMiddleware`, `BearerAuthMiddleware` and `BodyLimitMiddleware` as `_wire_app` orders them, the body's replay, `/health` and `admin_shutdown` over `daemon_guards`, uvicorn's h11 refusals (`h11_framing`, `h11_refusal`) over the head as h11 received it (`RawHead`), `app`, `serve`, `target_of`, `ROUTES` | `daemon_framing.jsonl`, `daemon_guards.jsonl` and `daemon_http.jsonl` (read) |
 | `bettermemory-serve` (`h11`) | the request head as h11 0.16.0 reads it under uvicorn 0.54.0 (unit h11head): `ReceiveBuffer` (`maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`), `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client`, `Request`'s validation (through `http::h11_headers`), `get_comma_header`, `has_expect_100_continue`, `_keep_alive`, `_body_framing` for a request, `Connection.receive_data` and `next_event` from IDLE with the 16 KiB limit, uvicorn's `_get_upgrade`; `Reader`, `Head`, `Head::request`. Unit h11body: `ContentLengthReader` with `read_eof` (`Body`), `expect_nothing`, `ReceiveBuffer.maybe_extract_at_most`, `_state.py`'s `ConnectionState` of both roles (`process_error`, `process_keep_alive_disabled`, `process_client_switch_proposal`, `process_event`, the event and state triggered transitions, `start_next_cycle`), `Connection`'s `_extract_next_receive_event` past the head (`PAUSED`), `_process_event` and `_server_switch_event` for the server's events (`Reader::process_server_event`), `states`, `they_are_waiting_for_100_continue`, `their_http_version`, `start_next_cycle`; a chunked body declined; stated difference D1 (a request read while the server is not IDLE refused as `Unhandled` where h11 raises `AttributeError`, unreachable under uvicorn) | `h11_head.jsonl`, `h11_body.jsonl` |
+| `bettermemory-serve` (`h11_write`) | the send side of h11 0.16.0 under uvicorn 0.54.0 (unit h11write): `Response` and `InformationalResponse` (status ranges, then `write_any_response`), `Data`, `EndOfMessage`, `normalize_and_validate` with `_parsed=False` (`_field_name_re`, `_field_value_re`, `_content_length_re` through the engine; Content-Length merged, Transfer-Encoding held to `chunked`), `set_comma_header` with `bytes.title`, `write_headers`, `ContentLengthWriter`, `ChunkedWriter`, `Http10Writer` (`BodyWriter`, `WRITERS[SEND_BODY]`), `LocalProtocolError` texts with `bytes` repr, uvicorn's `STATUS_PHRASES` (`status_phrase`, CPython 3.13.13's table) | `h11_write.jsonl`, `h11_write_python.jsonl` |
 | `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards); `_daemon_client.py`'s `PROOF_REPLY_CAP`, `proves`, `Identified`, `identify` over a probe trait, `_warn_unreplaceable` and `_warn_foreign` (unit dc_proof) | `daemon_guards.jsonl`, `daemon_proof_client.jsonl` |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
@@ -19819,6 +19820,147 @@ before the server is IDLE answered as Refusal::Unhandled). Rows:
 and "a server error after the response"). Test:
 `serve_h11_body_golden.rs::serve_h11_body_golden` (`stated`), and
 `serve_h11_body_kills` pins the state.
+
+## The send side of h11 (`h11_write`, `bettermemory-serve`)
+
+uvicorn's `H11Protocol.send` builds `h11.Response(status_code=status,
+headers=default_headers + the app's headers, reason=STATUS_PHRASES[status])`,
+then `h11.Data` and `h11.EndOfMessage`, and `Connection.send` writes each
+through the writer its state chooses (`WRITERS`). The module `h11_write` of
+`crates/bettermemory-serve` builds and writes those events with no I/O:
+unit h11write. Which writer serves a response, and the headers h11 sets
+before sending (`_clean_up_response_headers_for_sending`), are the
+connection's (unit h11conn), which calls these functions.
+
+| Function | Lines | What it needs from the machine | Status |
+| --- | --- | --- | --- |
+| `_content_length_re`, `_field_name_re`, `_field_value_re` | `h11/_headers.py` 72-74, `h11/_abnf.py` 17-61 | nothing | built: `CONTENT_LENGTH`, `FIELD_NAME`, `FIELD_VALUE` through the engine (`WRITE_PATTERNS`, `write_patterns`) |
+| `normalize_and_validate(headers, _parsed=False)` | `h11/_headers.py` 152-206 | nothing | built: `normalize_and_validate`, `Headers`, `Header` |
+| `set_comma_header` | `h11/_headers.py` 256-272 | nothing | built: `set_comma_header`, `title` (`bytes.title`) |
+| `Response`, `InformationalResponse` | `h11/_events.py` 128-256 | nothing | built: `Response::new`, `Response::informational`, `Response::with_headers` (an instance of `Headers`) |
+| `Data`, `EndOfMessage` | `h11/_events.py` 259-354 | nothing | built: `Data`, `EndOfMessage::new` |
+| `validate`, `LocalProtocolError` | `h11/_util.py` 12-95 | nothing | built: `LocalProtocolError` with `message` (the `bytes` repr through `bytes_repr`) and `status_hint` |
+| `write_headers`, `write_any_response` | `h11/_writers.py` 22-59 | nothing | built |
+| `ContentLengthWriter`, `ChunkedWriter`, `Http10Writer`, `WRITERS[SEND_BODY]` | `h11/_writers.py` 62-145 | nothing | built: the three writers, `Framing`, `BodyWriter::of` |
+| `write_request`, `WRITERS[(CLIENT, IDLE)]` | `h11/_writers.py` 36-40 | nothing | not ported: the daemon never sends a request |
+| `STATUS_PHRASES` | `uvicorn/protocols/http/h11_impl.py` 31-38 | the release's `http.HTTPStatus` | built: `PHRASES`, `status_phrase` |
+
+Outputs and tiers. Every byte a writer emits (the status line, the
+headers in their order, the body framing): T2, the HTTP API on the wire.
+Whether an event is refused: T2, since a refusal is uvicorn's 500 path.
+The `LocalProtocolError` text: T3 (uvicorn logs it and never sends it); the
+port reproduces it anyway, `bytes` repr included. No stored value.
+
+What each function reproduces:
+
+- `normalize_and_validate`: each name through `_field_name_re` and then
+  its value through `_field_value_re` by `fullmatch`, header by header, so
+  the first refused header in order decides the refusal, a name before
+  its value. The name is lowercased in ASCII only. A Content-Length value
+  is split at commas, each piece stripped of ASCII whitespace; pieces
+  that differ are "conflicting Content-Length headers"; the one value must
+  match `[0-9]+` and hold at most 20 digits ("bad Content-Length"); a
+  later Content-Length with the same text is dropped and one with other
+  text conflicts (`05` and `5` conflict). A Transfer-Encoding is
+  lowercased and kept; anything but `chunked` and a second one are
+  refused with hint 501. Host and every other header pass as they are.
+- `set_comma_header(headers, name, values)`: every header whose lowercase
+  name equals `name` removed (a `name` not in lowercase removes nothing,
+  as in h11), one header per value appended under `title(name)`, and the
+  whole list validated again.
+- `Response::new` and `Response::informational`: the headers validated
+  first, then the status held to [200, 1000) or [100, 200); the reason and
+  version are kept as given. `write_any_response` refuses a version other
+  than `1.1` and writes `HTTP/1.1 <code> <reason>` with the reason
+  unchecked (uvicorn's table is its only source), then `write_headers`:
+  every Host header first in order, then the rest, each `raw_name:
+  value`, and a blank line.
+- `ContentLengthWriter`: the count goes down by each piece before the
+  check, so a piece past the length is refused whole and nothing of it is
+  written; the end refuses a count not at zero ("Too little data") before
+  it refuses trailers. A length past `i128::MAX` is held at it (h11's 20
+  digits never reach it). `ChunkedWriter` writes a non-empty piece as its
+  length in lowercase hex, CRLF, the bytes, CRLF, writes nothing for an
+  empty piece, and ends with `0`, CRLF and the trailers through
+  `write_headers`. `Http10Writer` writes the bytes and refuses trailers.
+- `status_phrase(status)`: `None` outside 100-599 (uvicorn's lookup raises
+  `KeyError`), else the phrase, empty for a code `HTTPStatus` does not
+  name. The table follows CPython 3.13.13 (`generate.py`'s
+  `PYTHON_VERSION`): under 3.11 and 3.12, 413 is "Request Entity Too
+  Large", 414 "Request-URI Too Long", 416 "Requested Range Not
+  Satisfiable" and 422 "Unprocessable Entity"; 3.13 says "Content Too
+  Large", "URI Too Long", "Range Not Satisfiable" and "Unprocessable
+  Content" (the battery's regeneration under 3.11.15 and 3.12.13 differs
+  on exactly these four rows). The `http` crate's reasons differ again (413 "Payload Too
+  Large", 418 "I'm a teapot") and are not used.
+
+A writer takes `write: &mut dyn FnMut(&[u8])`, as h11's writers take a
+`write` callable: it holds nothing between pieces, so a 100 MB body in
+64 KiB chunks is streamed with no copy kept.
+
+Regular expressions: `_content_length_re`, `_field_name_re` and
+`_field_value_re` are h11's own text built by the engine
+(`pyre::regex::Regex::new_bytes`, flags 0) and called through `fullmatch`
+as `validate` calls them; trivial ones included (decision rule 1). Their
+inventory is `WRITE_PATTERNS` beside `h11::PATTERNS`, and
+`h11_write.jsonl`'s header pins their texts, which the generator checks
+against h11's compiled patterns. The request side's `http::h11_headers`
+skips them because the reader's `header_field_re` has matched already;
+the send side does not, so an app's CR or LF in a value is refused and
+never reaches the wire.
+
+Fixtures: `h11_write.jsonl` (ungated, 26 KB) is written by
+`tests/contract/gen_h11_write.py`, which drives h11's event constructors
+and writers directly: 64 `nv` rows (odd case and order, every class of
+byte in a value, names outside the token set, `bytes` repr quoting,
+Content-Length present, merged, conflicting, empty, signed, 20 and 21
+digits, Transfer-Encoding forms), 39 `resp` rows (each status class, the
+bounds 99, 100, 199, 200, 999, 1000, unknown codes, the 64-bit edges,
+reasons with tab, CRLF, NUL, DEL and bytes past ASCII, versions, a header
+refused before the status and the version, Host ordering, 40 headers),
+17 `set` rows, 28 `body` rows (each writer: exact, too much in one and in
+a later piece, too little, trailers, 20 digits, chunk sizes 15, 16, 255,
+256, 4096 and 65536, empty pieces, trailer refusals), 9 `sweep` rows
+(each of the 256 bytes in a name, in a value at each place, in a
+Content-Length and a Transfer-Encoding), 6 `phrase` rows outside 100-599,
+and a `digest` row: 4,000 header lists drawn by SplitMix64 from the row's
+pools, each rendered as `write_headers` of the list and of the list after
+`set_comma_header(b"connection", [b"close"])`, or the refusal's text,
+pinned by count, accepted count and SHA-256 (the test compares the first
+16 hex digits through `conflicts::body_hash`). `h11_write_python.jsonl`
+(10 KB, `PYTHON_GATED`, `Gate::Python` in `gates_of`) holds
+`STATUS_PHRASES[s]` for every status 100-599; its generator never raises
+under another release, where the phrases differ and the gate records it.
+
+| test | what |
+| --- | --- |
+| `serve_h11_write_golden` | `serve_h11_write_golden`: every row of `h11_write.jsonl`, the patterns' texts and their build; `serve_h11_write_phrases_by_python`: the 500 phrases, strict where the files were made under 3.13.13, a differing one set aside and named otherwise (class ii) |
+| `serve_h11_write_kills` | a value with CR, LF, NUL, VT, FF or edge whitespace refused (a skipped value pattern writes it), names outside the token set refused, the name before the value and the first header first, the phrases of 413, 418 and 422 against the `http` crate's, an unknown code empty and outside 100-599 none, Content-Length lists merged and repeats dropped (`05` conflicts), Transfer-Encoding lowercased and once, Host first, HTTP/1.1 only and the status ranges, the reason written as given, a chunk's size in lowercase hex (16 is `10`) and an empty piece writing nothing, too little before trailers and too much refused whole, 20 digits past `u64`, HTTP/1.0 trailers, `set_comma_header` replacing every same name and `title` past a digit, the `bytes` repr |
+| `serve_h11_write_robustness` | 10,000 headers normalized, set and written linear against 1,000, a 1 MB value through the value pattern linear against 100 KB, 10,000 equal Content-Lengths kept as one, a 100 MB body in 64 KiB chunks through each writer with no piece larger than a chunk handed on, the 64-bit status edges and a `u128::MAX` length, 3,000 random header lists without a panic and with no line end written inside a header |
+
+Rust source: 639 lines (`src/h11_write.rs`).
+
+### Stated differences
+
+None (h11write). Two refusals of the reference cannot arise by type and
+are not ported: `_ResponseBase`'s `status code must be integer` (an ASGI
+app's `200.0` passes uvicorn's `STATUS_PHRASES` lookup, which `200`
+equals by hash, and h11 refuses it, uvicorn's 500) and `bytesify`'s
+`TypeError` or `UnicodeEncodeError` on a name or value that is neither
+bytes-like nor ASCII text. Here the status is an
+`i64` and each name and value is bytes; holding an app's status and
+headers to those types is the app shell's part.
+
+`Header` and `Headers` keep their fields private: a list comes only out
+of `normalize_and_validate` or `set_comma_header` (or is the empty
+`Headers::default()`), so nothing `write_headers` emits has skipped the
+field patterns (two `compile_fail` doctests on `Header` and `Headers`
+pin it). h11's own `Headers([...])` can be built unchecked; the port
+does not offer that.
+
+Left for later units: h11conn (the writer chosen from the joint state,
+`_clean_up_response_headers_for_sending` over `set_comma_header`,
+`send_failed`, uvicorn's cycle on a socket).
 
 ## The event kinds and their row classes (`events.py`)
 

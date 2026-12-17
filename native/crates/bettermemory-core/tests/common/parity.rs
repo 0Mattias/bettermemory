@@ -430,6 +430,12 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // continuation after an empty first value, and the bytes past a
         // reply the reader's buffer holds (`gen_pyhttp`).
         "pyhttp_python.jsonl" => &[Python],
+        // `http.HTTPStatus`'s phrases as uvicorn's `STATUS_PHRASES` sends
+        // them: 3.11 and 3.12 name 413, 414, 416 and 422
+        // otherwise
+        // (`gen_h11_write`; read by the serve crate's
+        // `serve_h11_write_golden`).
+        "h11_write_python.jsonl" => &[Python],
         // The ports outside 0-65535, `getaddrinfo`'s answers (`gen_pyhttp`).
         "pyhttp_platform.jsonl" => &[Python, Platform],
         // `str.strip`, `str.lower`, `str.isalnum` and `re`'s `\s` and `\d`

@@ -1,0 +1,165 @@
+{"count":164,"fixture":"h11_write","h11":"0.16.0","max_digits":20,"patterns":{"_content_length_re":["[0-9]+",0],"_field_name_re":["[-!#$%&'*+.^_`|~0-9a-zA-Z]+",0],"_field_value_re":["([^\\x00\\s]+(?:[ \\t]+[^\\x00\\s]+)*)?",0]},"read":"nv: normalize_and_validate; resp: Response or InformationalResponse then write_any_response; set: set_comma_header; body: WRITERS[SEND_BODY] over Data and EndOfMessage; sweep: every byte at @; phrase: STATUS_PHRASES outside 100-599; digest: SplitMix64 header lists rendered and hashed. e: [message, hint]."}
+{"h":[],"id":"empty","k":"nv","r":[]}
+{"h":[["Content-Type","application/json"],["X-A","b"]],"id":"plain","k":"nv","r":[["Content-Type","content-type","application/json"],["X-A","x-a","b"]]}
+{"h":[["X-Z","1"],["hOsT","a"],["CONTENT-length","3"],["Host","b"]],"id":"odd-case-order","k":"nv","r":[["X-Z","x-z","1"],["hOsT","host","a"],["CONTENT-length","content-length","3"],["Host","host","b"]]}
+{"h":[["X-A",""]],"id":"empty-value","k":"nv","r":[["X-A","x-a",""]]}
+{"h":[["X-A","a  b\t\tc"]],"id":"inner-space-tab","k":"nv","r":[["X-A","x-a","a  b\t\tc"]]}
+{"e":["Illegal header value b' a'",400],"h":[["X-A"," a"]],"id":"leading-space","k":"nv"}
+{"e":["Illegal header value b'a '",400],"h":[["X-A","a "]],"id":"trailing-space","k":"nv"}
+{"e":["Illegal header value b'a\\t'",400],"h":[["X-A","a\t"]],"id":"trailing-tab","k":"nv"}
+{"e":["Illegal header value b' '",400],"h":[["X-A"," "]],"id":"only-space","k":"nv"}
+{"e":["Illegal header value b'a\\x00b'",400],"h":[["X-A","a\u0000b"]],"id":"nul","k":"nv"}
+{"e":["Illegal header value b'a\\rb'",400],"h":[["X-A","a\rb"]],"id":"cr","k":"nv"}
+{"e":["Illegal header value b'a\\nb'",400],"h":[["X-A","a\nb"]],"id":"lf","k":"nv"}
+{"e":["Illegal header value b'a\\r\\nX-Evil: 1'",400],"h":[["X-A","a\r\nX-Evil: 1"]],"id":"crlf-split","k":"nv"}
+{"e":["Illegal header value b'a\\x0bb'",400],"h":[["X-A","a\u000bb"]],"id":"vt","k":"nv"}
+{"e":["Illegal header value b'a\\x0cb'",400],"h":[["X-A","a\fb"]],"id":"ff","k":"nv"}
+{"h":[["X-A","a\u001fb"]],"id":"unit-sep","k":"nv","r":[["X-A","x-a","a\u001fb"]]}
+{"h":[["X-A","\u007f"]],"id":"del","k":"nv","r":[["X-A","x-a","\u007f"]]}
+{"h":[["X-A","\u0080\u00a0\u00ff"]],"id":"high","k":"nv","r":[["X-A","x-a","\u0080\u00a0\u00ff"]]}
+{"h":[["X-A","\u0085"]],"id":"nbsp-alone","k":"nv","r":[["X-A","x-a","\u0085"]]}
+{"h":[["X-A",[["v",5000]]]],"id":"long-value","k":"nv","r":[["X-A","x-a",[["v",5000]]]]}
+{"e":["Illegal header name b''",400],"h":[["","a"]],"id":"name-empty","k":"nv"}
+{"e":["Illegal header name b'X A'",400],"h":[["X A","a"]],"id":"name-space","k":"nv"}
+{"e":["Illegal header name b'X:A'",400],"h":[["X:A","a"]],"id":"name-colon","k":"nv"}
+{"e":["Illegal header name b'X-A '",400],"h":[["X-A ","a"]],"id":"name-trailing-space","k":"nv"}
+{"e":["Illegal header name b'X-\\xe9'",400],"h":[["X-\u00e9","a"]],"id":"name-high","k":"nv"}
+{"e":["Illegal header name b\"a'b\\x00\"",400],"h":[["a'b\u0000","a"]],"id":"name-quote","k":"nv"}
+{"e":["Illegal header name b'a\\'\"b'",400],"h":[["a'\"b","a"]],"id":"name-both-quotes","k":"nv"}
+{"h":[["X-A","it's\u0001"]],"id":"value-quote-repr","k":"nv","r":[["X-A","x-a","it's\u0001"]]}
+{"h":[["!#$%&'*+-.^_`|~09azAZ","a"]],"id":"name-every-token","k":"nv","r":[["!#$%&'*+-.^_`|~09azAZ","!#$%&'*+-.^_`|~09azaz","a"]]}
+{"e":["Illegal header name b'X A'",400],"h":[["X A","a\u0000"]],"id":"name-before-value","k":"nv"}
+{"e":["Illegal header value b'\\x00'",400],"h":[["X-A","\u0000"],["X B","a"]],"id":"first-refusal-wins","k":"nv"}
+{"h":[["Content-Length","5"]],"id":"cl","k":"nv","r":[["Content-Length","content-length","5"]]}
+{"h":[["Content-Length","0"]],"id":"cl-zero","k":"nv","r":[["Content-Length","content-length","0"]]}
+{"h":[["Content-Length","5, 5,5"]],"id":"cl-list-equal","k":"nv","r":[["Content-Length","content-length","5"]]}
+{"e":["conflicting Content-Length headers",400],"h":[["Content-Length","5, 6"]],"id":"cl-list-differ","k":"nv"}
+{"e":["conflicting Content-Length headers",400],"h":[["Content-Length","5,,5"]],"id":"cl-list-empty-member","k":"nv"}
+{"e":["conflicting Content-Length headers",400],"h":[["Content-Length","5,"]],"id":"cl-trailing-comma","k":"nv"}
+{"e":["bad Content-Length",400],"h":[["Content-Length",""]],"id":"cl-empty","k":"nv"}
+{"e":["bad Content-Length",400],"h":[["Content-Length",","]],"id":"cl-comma","k":"nv"}
+{"e":["bad Content-Length",400],"h":[["Content-Length","abc"]],"id":"cl-alpha","k":"nv"}
+{"e":["bad Content-Length",400],"h":[["Content-Length","-1"]],"id":"cl-minus","k":"nv"}
+{"e":["bad Content-Length",400],"h":[["Content-Length","+1"]],"id":"cl-plus","k":"nv"}
+{"e":["bad Content-Length",400],"h":[["Content-Length","1.0"]],"id":"cl-dot","k":"nv"}
+{"e":["bad Content-Length",400],"h":[["Content-Length","0x10"]],"id":"cl-hex","k":"nv"}
+{"e":["bad Content-Length",400],"h":[["Content-Length","1 0"]],"id":"cl-space-inside","k":"nv"}
+{"h":[["Content-Length","99999999999999999999"]],"id":"cl-20-digits","k":"nv","r":[["Content-Length","content-length","99999999999999999999"]]}
+{"e":["bad Content-Length",400],"h":[["Content-Length","100000000000000000000"]],"id":"cl-21-digits","k":"nv"}
+{"h":[["Content-Length","00000000000000000000"]],"id":"cl-leading-zeros","k":"nv","r":[["Content-Length","content-length","00000000000000000000"]]}
+{"h":[["Content-Length","5"],["content-length","5"]],"id":"cl-twice-equal","k":"nv","r":[["Content-Length","content-length","5"]]}
+{"e":["conflicting Content-Length headers",400],"h":[["Content-Length","5"],["Content-Length","6"]],"id":"cl-twice-differ","k":"nv"}
+{"e":["conflicting Content-Length headers",400],"h":[["Content-Length","5"],["Content-Length","05"]],"id":"cl-zero-padded","k":"nv"}
+{"h":[["Content-Length","5,5"],["Content-Length","5"]],"id":"cl-list-then-one","k":"nv","r":[["Content-Length","content-length","5"]]}
+{"e":["bad Content-Length",400],"h":[["Content-Length","5"],["Content-Length","x"]],"id":"cl-second-bad","k":"nv"}
+{"e":["bad Content-Length",400],"h":[["Content-Length","\u00b2"]],"id":"cl-high-digit","k":"nv"}
+{"h":[["Transfer-Encoding","chunked"]],"id":"te","k":"nv","r":[["Transfer-Encoding","transfer-encoding","chunked"]]}
+{"h":[["Transfer-Encoding","ChUnKeD"]],"id":"te-case","k":"nv","r":[["Transfer-Encoding","transfer-encoding","chunked"]]}
+{"e":["Only Transfer-Encoding: chunked is supported",501],"h":[["Transfer-Encoding","gzip"]],"id":"te-gzip","k":"nv"}
+{"e":["Only Transfer-Encoding: chunked is supported",501],"h":[["Transfer-Encoding","gzip, chunked"]],"id":"te-list","k":"nv"}
+{"e":["multiple Transfer-Encoding headers",501],"h":[["Transfer-Encoding","chunked"],["Transfer-Encoding","chunked"]],"id":"te-twice","k":"nv"}
+{"h":[["Transfer-Encoding","chunked"],["Content-Length","5"]],"id":"te-and-cl","k":"nv","r":[["Transfer-Encoding","transfer-encoding","chunked"],["Content-Length","content-length","5"]]}
+{"e":["multiple Transfer-Encoding headers",501],"h":[["Transfer-Encoding","chunked"],["Transfer-Encoding","x"]],"id":"te-twice-bad-second","k":"nv"}
+{"e":["Only Transfer-Encoding: chunked is supported",501],"h":[["Transfer-Encoding",""]],"id":"te-empty","k":"nv"}
+{"e":["Only Transfer-Encoding: chunked is supported",501],"h":[["Transfer-Encoding","chun\u00cbed"]],"id":"te-kelvin","k":"nv"}
+{"h":[["Host","a"],["Host","b"],["X","c"]],"id":"host-many","k":"nv","r":[["Host","host","a"],["Host","host","b"],["X","x","c"]]}
+{"cls":"R","h":[["Content-Type","text/plain"],["X-Z","1"],["host","h"],["Content-Length","2"]],"id":"ok","k":"resp","reason":"OK","s":200,"v":"1.1","w":[["HTTP/1.1 200 OK\r\nhost: h\r\nContent-Type: text/plain\r\nX-Z: 1\r\nContent-Length: 2\r\n\r\n",1]]}
+{"cls":"R","h":[],"id":"no-headers","k":"resp","reason":"No Content","s":204,"v":"1.1","w":"HTTP/1.1 204 No Content\r\n\r\n"}
+{"cls":"R","h":[],"id":"empty-reason","k":"resp","reason":"","s":200,"v":"1.1","w":"HTTP/1.1 200 \r\n\r\n"}
+{"cls":"R","h":[],"id":"lowest","k":"resp","reason":"x","s":200,"v":"1.1","w":"HTTP/1.1 200 x\r\n\r\n"}
+{"cls":"R","h":[],"id":"unknown-code","k":"resp","reason":"","s":299,"v":"1.1","w":"HTTP/1.1 299 \r\n\r\n"}
+{"cls":"R","h":[],"id":"highest","k":"resp","reason":"","s":999,"v":"1.1","w":"HTTP/1.1 999 \r\n\r\n"}
+{"cls":"R","h":[["X-A","b"]],"id":"not-found","k":"resp","reason":"Not Found","s":404,"v":"1.1","w":"HTTP/1.1 404 Not Found\r\nX-A: b\r\n\r\n"}
+{"cls":"R","h":[],"id":"server-error","k":"resp","reason":"Internal Server Error","s":500,"v":"1.1","w":"HTTP/1.1 500 Internal Server Error\r\n\r\n"}
+{"cls":"R","h":[],"id":"599","k":"resp","reason":"","s":599,"v":"1.1","w":"HTTP/1.1 599 \r\n\r\n"}
+{"cls":"R","h":[],"id":"600","k":"resp","reason":"","s":600,"v":"1.1","w":"HTTP/1.1 600 \r\n\r\n"}
+{"at":"new","cls":"R","e":["Response status_code should be in range [200, 1000), not 199",400],"h":[],"id":"below","k":"resp","reason":"","s":199,"v":"1.1"}
+{"at":"new","cls":"R","e":["Response status_code should be in range [200, 1000), not 1000",400],"h":[],"id":"1000","k":"resp","reason":"","s":1000,"v":"1.1"}
+{"at":"new","cls":"R","e":["Response status_code should be in range [200, 1000), not 0",400],"h":[],"id":"zero","k":"resp","reason":"","s":0,"v":"1.1"}
+{"at":"new","cls":"R","e":["Response status_code should be in range [200, 1000), not -1",400],"h":[],"id":"negative","k":"resp","reason":"","s":-1,"v":"1.1"}
+{"at":"new","cls":"R","e":["Response status_code should be in range [200, 1000), not 9223372036854775807",400],"h":[],"id":"i64-max","k":"resp","reason":"","s":9223372036854775807,"v":"1.1"}
+{"at":"new","cls":"R","e":["Response status_code should be in range [200, 1000), not -9223372036854775808",400],"h":[],"id":"i64-min","k":"resp","reason":"","s":-9223372036854775808,"v":"1.1"}
+{"cls":"I","h":[],"id":"info-100","k":"resp","reason":"Continue","s":100,"v":"1.1","w":"HTTP/1.1 100 Continue\r\n\r\n"}
+{"cls":"I","h":[["Upgrade","websocket"],["Connection","upgrade"]],"id":"info-101","k":"resp","reason":"Switching Protocols","s":101,"v":"1.1","w":[["HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: upgrade\r\n\r\n",1]]}
+{"cls":"I","h":[],"id":"info-199","k":"resp","reason":"","s":199,"v":"1.1","w":"HTTP/1.1 199 \r\n\r\n"}
+{"at":"new","cls":"I","e":["InformationalResponse status_code should be in range [100, 200), not 99",400],"h":[],"id":"info-99","k":"resp","reason":"","s":99,"v":"1.1"}
+{"at":"new","cls":"I","e":["InformationalResponse status_code should be in range [100, 200), not 200",400],"h":[],"id":"info-200","k":"resp","reason":"OK","s":200,"v":"1.1"}
+{"at":"new","cls":"I","e":["InformationalResponse status_code should be in range [100, 200), not -5",400],"h":[],"id":"info-negative","k":"resp","reason":"","s":-5,"v":"1.1"}
+{"cls":"R","h":[],"id":"reason-tab-space","k":"resp","reason":"a b\tc","s":200,"v":"1.1","w":"HTTP/1.1 200 a b\tc\r\n\r\n"}
+{"cls":"R","h":[],"id":"reason-crlf","k":"resp","reason":"OK\r\nX-Evil: 1","s":200,"v":"1.1","w":"HTTP/1.1 200 OK\r\nX-Evil: 1\r\n\r\n"}
+{"cls":"R","h":[],"id":"reason-nul-del","k":"resp","reason":"\u0000\u007f","s":200,"v":"1.1","w":"HTTP/1.1 200 \u0000\u007f\r\n\r\n"}
+{"cls":"R","h":[],"id":"reason-high","k":"resp","reason":"\u0080\u00e9\u00ff","s":200,"v":"1.1","w":"HTTP/1.1 200 \u0080\u00e9\u00ff\r\n\r\n"}
+{"cls":"R","h":[],"id":"reason-teapot","k":"resp","reason":"I'm a Teapot","s":418,"v":"1.1","w":"HTTP/1.1 418 I'm a Teapot\r\n\r\n"}
+{"at":"write","cls":"R","e":["I only send HTTP/1.1",400],"h":[],"id":"version-1.0","k":"resp","reason":"OK","s":200,"v":"1.0"}
+{"at":"write","cls":"R","e":["I only send HTTP/1.1",400],"h":[],"id":"version-empty","k":"resp","reason":"OK","s":200,"v":""}
+{"at":"write","cls":"R","e":["I only send HTTP/1.1",400],"h":[],"id":"version-2","k":"resp","reason":"OK","s":200,"v":"2"}
+{"at":"write","cls":"R","e":["I only send HTTP/1.1",400],"h":[],"id":"version-1.1-space","k":"resp","reason":"OK","s":200,"v":"1.1 "}
+{"at":"write","cls":"I","e":["I only send HTTP/1.1",400],"h":[],"id":"info-version-1.0","k":"resp","reason":"Continue","s":100,"v":"1.0"}
+{"at":"new","cls":"R","e":["Illegal header name b'X A'",400],"h":[["X A","b"]],"id":"bad-header-before-status","k":"resp","reason":"","s":1000,"v":"1.1"}
+{"at":"new","cls":"R","e":["Illegal header value b'\\n'",400],"h":[["X-A","\n"]],"id":"bad-header-before-version","k":"resp","reason":"","s":200,"v":"1.0"}
+{"cls":"R","h":[["A","1"],["HOST","x"],["B","2"],["host","y"],["Host","z"]],"id":"hosts-first","k":"resp","reason":"OK","s":200,"v":"1.1","w":"HTTP/1.1 200 OK\r\nHOST: x\r\nhost: y\r\nHost: z\r\nA: 1\r\nB: 2\r\n\r\n"}
+{"cls":"R","h":[["Content-Length","3, 3"],["content-length","3"]],"id":"cl-merged","k":"resp","reason":"OK","s":200,"v":"1.1","w":"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\n"}
+{"at":"new","cls":"R","e":["conflicting Content-Length headers",400],"h":[["Content-Length","3"],["Content-Length","4"]],"id":"cl-conflict","k":"resp","reason":"OK","s":200,"v":"1.1"}
+{"cls":"R","h":[["TRANSFER-ENCODING","CHUNKED"]],"id":"te-upper","k":"resp","reason":"OK","s":200,"v":"1.1","w":"HTTP/1.1 200 OK\r\nTRANSFER-ENCODING: chunked\r\n\r\n"}
+{"cls":"R","h":[["X-0","v0"],["X-1","v1"],["X-2","v2"],["X-3","v3"],["X-4","v4"],["X-5","v5"],["X-6","v6"],["X-7","v7"],["X-8","v8"],["X-9","v9"],["X-10","v10"],["X-11","v11"],["X-12","v12"],["X-13","v13"],["X-14","v14"],["X-15","v15"],["X-16","v16"],["X-17","v17"],["X-18","v18"],["X-19","v19"],["X-20","v20"],["X-21","v21"],["X-22","v22"],["X-23","v23"],["X-24","v24"],["X-25","v25"],["X-26","v26"],["X-27","v27"],["X-28","v28"],["X-29","v29"],["X-30","v30"],["X-31","v31"],["X-32","v32"],["X-33","v33"],["X-34","v34"],["X-35","v35"],["X-36","v36"],["X-37","v37"],["X-38","v38"],["X-39","v39"]],"id":"many","k":"resp","reason":"OK","s":200,"v":"1.1","w":[["HTTP/1.1 200 OK\r\nX-0: v0\r\nX-1: v1\r\nX-2: v2\r\nX-3: v3\r\nX-4: v4\r\nX-5: v5\r\nX-6: v6\r\nX-7: v7\r\nX-8: v8\r\nX-9: v9\r\nX-10: v10\r\nX-11: v11\r\nX-12: v12\r\nX-13: v13\r\nX-14: v14\r\nX-15: v15\r\nX-16: v16\r\nX-17: v17\r\nX-18: v18\r\nX-19: v19\r\nX-20: v20\r\nX-21: v21\r\nX-22: v22\r\nX-23: v23\r\nX-24: v24\r\nX-25: v25\r\nX-26: v26\r\nX-27: v27\r\nX-28: v28\r\nX-29: v29\r\nX-30: v30\r\nX-31: v31\r\nX-32: v32\r\nX-33: v33\r\nX-34: v34\r\nX-35: v35\r\nX-36: v36\r\nX-37: v37\r\nX-38: v38\r\nX-39: v39\r\n\r\n",1]]}
+{"h":[["Connection","keep-alive"],["Content-Length","5"],["X-A","b"],["connection","upgrade"]],"id":"connection-close","k":"set","name":"connection","r":[["Content-Length","content-length","5"],["X-A","x-a","b"],["Connection","connection","close"]],"vals":["close"]}
+{"h":[["Connection","keep-alive"],["Content-Length","5"],["X-A","b"],["connection","upgrade"]],"id":"drop-length","k":"set","name":"content-length","r":[["Connection","connection","keep-alive"],["X-A","x-a","b"],["connection","connection","upgrade"]],"vals":[]}
+{"h":[["Connection","keep-alive"],["Content-Length","5"],["X-A","b"],["connection","upgrade"]],"id":"chunked","k":"set","name":"transfer-encoding","r":[["Connection","connection","keep-alive"],["Content-Length","content-length","5"],["X-A","x-a","b"],["connection","connection","upgrade"],["Transfer-Encoding","transfer-encoding","chunked"]],"vals":["chunked"]}
+{"h":[["Connection","keep-alive"],["Content-Length","5"],["X-A","b"],["connection","upgrade"]],"id":"two-values","k":"set","name":"connection","r":[["Content-Length","content-length","5"],["X-A","x-a","b"],["Connection","connection","close"],["Connection","connection","upgrade"]],"vals":["close","upgrade"]}
+{"h":[["Connection","keep-alive"],["Content-Length","5"],["X-A","b"],["connection","upgrade"]],"id":"absent-name","k":"set","name":"x-new","r":[["Connection","connection","keep-alive"],["Content-Length","content-length","5"],["X-A","x-a","b"],["connection","connection","upgrade"],["X-New","x-new","v"]],"vals":["v"]}
+{"h":[],"id":"title-digits","k":"set","name":"x-a1b-2c","r":[["X-A1B-2C","x-a1b-2c","v"]],"vals":["v"]}
+{"h":[],"id":"title-mixed","k":"set","name":"x_ab.cd~e","r":[["X_Ab.Cd~E","x_ab.cd~e","v"]],"vals":["v"]}
+{"h":[["Connection","keep-alive"],["Content-Length","5"],["X-A","b"],["connection","upgrade"]],"id":"title-name-upper","k":"set","name":"Connection","r":[["Connection","connection","keep-alive"],["Content-Length","content-length","5"],["X-A","x-a","b"],["connection","connection","upgrade"],["Connection","connection","close"]],"vals":["close"]}
+{"e":["Illegal header name b'X Y'",400],"h":[["Connection","keep-alive"],["Content-Length","5"],["X-A","b"],["connection","upgrade"]],"id":"bad-name","k":"set","name":"x y","vals":["v"]}
+{"e":["Illegal header value b'close\\r\\nX-Evil: 1'",400],"h":[["Connection","keep-alive"],["Content-Length","5"],["X-A","b"],["connection","upgrade"]],"id":"bad-value","k":"set","name":"connection","vals":["close\r\nX-Evil: 1"]}
+{"e":["conflicting Content-Length headers",400],"h":[["Connection","keep-alive"],["Content-Length","5"],["X-A","b"],["connection","upgrade"]],"id":"length-conflict","k":"set","name":"content-length","vals":["5","6"]}
+{"h":[["Content-Length","5"]],"id":"length-into-existing","k":"set","name":"x-other","r":[["Content-Length","content-length","5"],["X-Other","x-other","1"]],"vals":["1"]}
+{"e":["bad Content-Length",400],"h":[],"id":"length-bad","k":"set","name":"content-length","vals":["x"]}
+{"e":["Only Transfer-Encoding: chunked is supported",501],"h":[],"id":"te-gzip","k":"set","name":"transfer-encoding","vals":["gzip"]}
+{"e":["multiple Transfer-Encoding headers",501],"h":[],"id":"te-twice","k":"set","name":"transfer-encoding","vals":["chunked","chunked"]}
+{"h":[],"id":"empty-list","k":"set","name":"connection","r":[],"vals":[]}
+{"e":["Illegal header name b'X-\\xe9'",400],"h":[],"id":"high-byte-name","k":"set","name":"x-\u00e9","vals":["v"]}
+{"f":["content-length","5"],"id":"cl-exact","k":"body","ops":[["d","hello"],["eom",[]]],"tr":[["w","hello"],["w",""]]}
+{"f":["content-length","5"],"id":"cl-exact-two","k":"body","ops":[["d","he"],["d","llo"],["eom",[]]],"tr":[["w","he"],["w","llo"],["w",""]]}
+{"f":["content-length","0"],"id":"cl-zero","k":"body","ops":[["eom",[]]],"tr":[["w",""]]}
+{"f":["content-length","0"],"id":"cl-zero-empty-data","k":"body","ops":[["d",""],["eom",[]]],"tr":[["w",""],["w",""]]}
+{"f":["content-length","3"],"id":"cl-too-much","k":"body","ops":[["d","hello"],["eom",[]]],"tr":[["e","Too much data for declared Content-Length",400]]}
+{"f":["content-length","3"],"id":"cl-too-much-second","k":"body","ops":[["d","he"],["d","ll"]],"tr":[["w","he"],["e","Too much data for declared Content-Length",400]]}
+{"f":["content-length","3"],"id":"cl-too-much-after-exact","k":"body","ops":[["d","abc"],["d","d"]],"tr":[["w","abc"],["e","Too much data for declared Content-Length",400]]}
+{"f":["content-length","5"],"id":"cl-too-little","k":"body","ops":[["d","hel"],["eom",[]]],"tr":[["w","hel"],["e","Too little data for declared Content-Length",400]]}
+{"f":["content-length","5"],"id":"cl-nothing","k":"body","ops":[["eom",[]]],"tr":[["e","Too little data for declared Content-Length",400]]}
+{"f":["content-length","2"],"id":"cl-trailers","k":"body","ops":[["d","ab"],["eom",[["X-T","1"]]]],"tr":[["w","ab"],["e","Content-Length and trailers don't mix",400]]}
+{"f":["content-length","2"],"id":"cl-too-little-and-trailers","k":"body","ops":[["eom",[["X-T","1"]]]],"tr":[["e","Too little data for declared Content-Length",400]]}
+{"f":["content-length","99999999999999999999"],"id":"cl-huge","k":"body","ops":[["d","x"],["eom",[]]],"tr":[["w","x"],["e","Too little data for declared Content-Length",400]]}
+{"f":["content-length","4"],"id":"cl-binary","k":"body","ops":[["d","\u0000\r\n\u00ff"],["eom",[]]],"tr":[["w","\u0000\r\n\u00ff"],["w",""]]}
+{"f":["chunked"],"id":"chunked","k":"body","ops":[["d","hello"],["d","xxxxxxxxxxxxxxxx"],["eom",[]]],"tr":[["w","5\r\nhello\r\n"],["w","10\r\nxxxxxxxxxxxxxxxx\r\n"],["w","0\r\n\r\n"]]}
+{"f":["chunked"],"id":"chunked-empty-data","k":"body","ops":[["d",""],["d","a"],["d",""],["eom",[]]],"tr":[["w",""],["w","1\r\na\r\n"],["w",""],["w","0\r\n\r\n"]]}
+{"f":["chunked"],"id":"chunked-sizes","k":"body","ops":[["d","aaaaaaaaaaaaaaa"],["d",[["b",255]]],["d",[["c",256]]],["d",[["d",4096]]]],"tr":[["w","f\r\naaaaaaaaaaaaaaa\r\n"],["w",[["ff\r\n",1],["b",255],["\r\n",1]]],["w",[["100\r\n",1],["c",256],["\r\n",1]]],["w",[["1000\r\n",1],["d",4096],["\r\n",1]]]]}
+{"f":["chunked"],"id":"chunked-64k","k":"body","ops":[["d",[["e",65536]]],["eom",[]]],"tr":[["w",[["10000\r\n",1],["e",65536],["\r\n",1]]],["w","0\r\n\r\n"]]}
+{"f":["chunked"],"id":"chunked-only-eom","k":"body","ops":[["eom",[]]],"tr":[["w","0\r\n\r\n"]]}
+{"f":["chunked"],"id":"chunked-trailers","k":"body","ops":[["d","a"],["eom",[["X-T","1"],["host","h"],["Etag","\"x\""]]]],"tr":[["w","1\r\na\r\n"],["w","0\r\nhost: h\r\nX-T: 1\r\nEtag: \"x\"\r\n\r\n"]]}
+{"f":["chunked"],"id":"chunked-trailer-cl","k":"body","ops":[["eom",[["Content-Length","1, 1"]]]],"tr":[["w","0\r\nContent-Length: 1\r\n\r\n"]]}
+{"f":["chunked"],"id":"chunked-trailer-bad-name","k":"body","ops":[["d","a"],["eom",[["X T","1"]]]],"tr":[["w","1\r\na\r\n"],["e","Illegal header name b'X T'",400]]}
+{"f":["chunked"],"id":"chunked-trailer-bad-value","k":"body","ops":[["eom",[["X-T","a\r\nb"]]]],"tr":[["e","Illegal header value b'a\\r\\nb'",400]]}
+{"f":["chunked"],"id":"chunked-trailer-te","k":"body","ops":[["eom",[["Transfer-Encoding","gzip"]]]],"tr":[["e","Only Transfer-Encoding: chunked is supported",501]]}
+{"f":["chunked"],"id":"chunked-binary","k":"body","ops":[["d","0\r\n\r\n"],["eom",[]]],"tr":[["w","5\r\n0\r\n\r\n\r\n"],["w","0\r\n\r\n"]]}
+{"f":["http/1.0"],"id":"http10","k":"body","ops":[["d","hello"],["d",""],["d","x"],["eom",[]]],"tr":[["w","hello"],["w",""],["w","x"],["w",""]]}
+{"f":["http/1.0"],"id":"http10-only-eom","k":"body","ops":[["eom",[]]],"tr":[["w",""]]}
+{"f":["http/1.0"],"id":"http10-trailers","k":"body","ops":[["d","a"],["eom",[["X-T","1"]]]],"tr":[["w","a"],["e","can't send trailers to HTTP/1.0 client",400]]}
+{"f":["http/1.0"],"id":"http10-bad-trailers","k":"body","ops":[["eom",[["X T","1"]]]],"tr":[["e","Illegal header name b'X T'",400]]}
+{"codes":"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.n.....nn..n..n..........nnnnnnn..........................nnn.............................n.n.nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn","id":"name-alone","k":"sweep","tpl":["@","v"]}
+{"codes":"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn.n.....nn..n..n..........nnnnnnn..........................nnn.............................n.n.nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn","id":"name-middle","k":"sweep","tpl":["a@b","v"]}
+{"codes":"v........vvvvv..................v...............................................................................................................................................................................................................................","id":"value-alone","k":"sweep","tpl":["X-A","@"]}
+{"codes":"v.........vvvv..................................................................................................................................................................................................................................................","id":"value-middle","k":"sweep","tpl":["X-A","a@b"]}
+{"codes":"v........vvvvv..................v...............................................................................................................................................................................................................................","id":"value-start","k":"sweep","tpl":["X-A","@b"]}
+{"codes":"v........vvvvv..................v...............................................................................................................................................................................................................................","id":"value-end","k":"sweep","tpl":["X-A","a@"]}
+{"codes":"v.........vvvv..................................................................................................................................................................................................................................................","id":"value-between-spaces","k":"sweep","tpl":["X-A","a @ b"]}
+{"codes":"vllllllllvvvvvllllllllllllllllllvlllllllllllllll..........llllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll","id":"content-length","k":"sweep","tpl":["Content-Length","1@"]}
+{"codes":"vttttttttvvvvvttttttttttttttttttvttttttttttttttttttttttttttttttttttt.ttttttttttttttttttttttttttttttt.ttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttttt","id":"transfer-encoding","k":"sweep","tpl":["Transfer-Encoding","chunke@"]}
+{"id":"phrase--1","k":"phrase","r":null,"s":-1}
+{"id":"phrase-0","k":"phrase","r":null,"s":0}
+{"id":"phrase-99","k":"phrase","r":null,"s":99}
+{"id":"phrase-600","k":"phrase","r":null,"s":600}
+{"id":"phrase-999","k":"phrase","r":null,"s":999}
+{"id":"phrase-1000","k":"phrase","r":null,"s":1000}
+{"accepted":1907,"count":4000,"id":"digest","k":"digest","pools":{"names":[["X-A",20],["Host",6],["host",4],["Content-Length",10],["content-length",4],["Transfer-Encoding",6],["Connection",8],["connection",4],["X A",2],["",1],["X-\u00e9",1],["!#~",2]],"values":[["",4],["0",6],["5",8],["5, 5",4],["5,6",3],["05",2],["chunked",8],["CHUNKED",3],["gzip",3],["close",6],["keep-alive, Upgrade",4],["a b",4],[" a",2],["a\r\nb",1],["\u0000",1],["\u0080\u00ff",2],["999999999999999999999",1]]},"seed":7507836442893710437,"sha256":"c869b208aafc7e30216e8fe7c67822ec5aa8b193a92b68659ab265d28cacdf60"}
