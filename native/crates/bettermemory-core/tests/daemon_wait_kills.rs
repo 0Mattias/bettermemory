@@ -404,7 +404,14 @@ fn an_encoding_error_is_absent_to_the_probe_and_raised_by_the_lock() {
     let nul = cps("/x\0");
     assert_eq!(held_elsewhere(&fs, &mut lfs, &nul), Ok(false));
     assert_eq!(lock_free(&mut lfs, &nul), Err(StateError::Value));
-    assert_eq!(lock_free(&mut lfs, &path), Err(StateError::Encode));
+    // A lone surrogate cannot be encoded for a POSIX open; on Windows,
+    // where the reference opens it, the lock declines it.
+    let refused = if cfg!(unix) {
+        StateError::Encode
+    } else {
+        StateError::NotPorted
+    };
+    assert_eq!(lock_free(&mut lfs, &path), Err(refused));
 }
 
 /// A `LockFs` whose open fails as the OS fails it.
