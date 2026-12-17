@@ -143,6 +143,7 @@ fn native(f: &str, a: &[PyValue]) -> PyStr {
     match f {
         "printable" => printable::printable(&t(0)),
         "quoted" => printable::quoted(&t(0)),
+        "quoted_name" => printable::quoted_name(&t(0)),
         "folder_said" => ml::folder_said(o(&q(0)), o(&q(1))),
         "run_in" => ml::run_in(o(&q(0)), o(&q(1))),
         "named" => ml::named(&t(0), &t(1)),
@@ -341,15 +342,125 @@ fn hex32(line: &[u32]) -> String {
         .collect()
 }
 
-fn run(test: &str, file: &str, records: &[PyValue], base_row: Option<&PyValue>) {
+/// The texts of `quoted_sweep`: every text of at most `max_len`
+/// characters of `alphabet`, shortest first, then in the alphabet's order
+/// (the generator's `itertools.product`).
+fn sweep_texts(alphabet: &[u32], max_len: usize) -> Vec<PyStr> {
+    let mut out: Vec<PyStr> = vec![Vec::new()];
+    let mut level: Vec<PyStr> = vec![Vec::new()];
+    for _ in 0..max_len {
+        let mut next = Vec::new();
+        for t in &level {
+            for &c in alphabet {
+                let mut u = t.clone();
+                u.push(c);
+                next.push(u);
+            }
+        }
+        out.extend(next.iter().cloned());
+        level = next;
+    }
+    out
+}
+
+/// Count and SHA-256 of `f` over `texts`, the outputs' UTF-8 in order.
+fn digest(texts: impl Iterator<Item = PyStr>, f: impl Fn(&[u32]) -> PyStr) -> (usize, String) {
+    let mut h = Sha256::new();
+    let mut n = 0;
+    for t in texts {
+        let out = f(&t);
+        h.update(
+            unicode::to_string(&out)
+                .expect("no surrogate in an output")
+                .as_bytes(),
+        );
+        n += 1;
+    }
+    let hex = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    (n, hex)
+}
+
+/// A stated difference's row: its id is one the header names, and the
+/// port's answer is not the reference's (both checked here, the kills
+/// half of the rule). Returns whether the row carries one.
+fn stated(record: &PyValue, got: Option<&[u32]>, ids: &[PyValue], label: &str) -> bool {
+    let Some(id) = record.get("difference") else {
+        assert!(
+            record.get("reference").is_none(),
+            "{label}: a reference without a difference"
+        );
+        return false;
+    };
+    assert!(
+        ids.contains(id),
+        "{label}: difference {} not in the header",
+        shown(id)
+    );
+    let reference = field(record, "reference");
+    if let Some(got) = got {
+        assert!(
+            !same(got, reference),
+            "{label}: the port answers the reference's text"
+        );
+    }
+    true
+}
+
+fn run(test: &str, file: &str, records: &[PyValue], base_row: Option<&PyValue>) -> usize {
+    run_stated(test, file, records, base_row, &[])
+}
+
+/// `run`, with the ids of the stated differences the file's header
+/// names; returns the rows that carry one.
+fn run_stated(
+    test: &str,
+    file: &str,
+    records: &[PyValue],
+    base_row: Option<&PyValue>,
+    ids: &[PyValue],
+) -> usize {
     let mut ledger = Ledger::new(test, file);
     let mut total = 0;
+    let mut differences = 0;
     for (i, record) in records.iter().enumerate() {
         let f = match field(record, "f") {
             PyValue::Str(t) => unicode::to_string(t).expect("a name"),
             other => panic!("not a name: {other:?}"),
         };
+        if f == "quoted_sweep" {
+            let alphabet = cps_of(field(record, "alphabet"));
+            let max_len = int(field(record, "max_len")) as usize;
+            let (n, h) = digest(
+                sweep_texts(&alphabet, max_len).into_iter(),
+                printable::quoted,
+            );
+            total += 1;
+            let label = format!("line {} quoted_sweep", i + 1);
+            let ok =
+                n == int(field(record, "n")) as usize && PyValue::str(&h) == *field(record, "h");
+            assert!(!ledger.differs_fatally(&label, ok), "{label}: got {n} {h}");
+            continue;
+        }
+        if f == "quoted_name_digest" {
+            let after = opt_int(field(record, "after")).map(|a| a as u32);
+            let texts = (0..0x11_0000u32).map(|cp| {
+                let mut t = vec![cp];
+                t.extend(after);
+                t
+            });
+            let (n, h) = digest(texts, printable::quoted_name);
+            total += 1;
+            let label = format!("line {} quoted_name_digest after {after:?}", i + 1);
+            let ok =
+                n == int(field(record, "n")) as usize && PyValue::str(&h) == *field(record, "h");
+            assert!(!ledger.differs_fatally(&label, ok), "{label}: got {n} {h}");
+            continue;
+        }
         if let Some(each) = record.get("each") {
+            assert!(
+                record.get("difference").is_none(),
+                "an each record states none"
+            );
             let outs = list(field(record, "o"));
             for (cp, want) in list(each).iter().zip(outs) {
                 let cp = int(cp) as u32;
@@ -410,6 +521,7 @@ fn run(test: &str, file: &str, records: &[PyValue], base_row: Option<&PyValue>) 
                 "{label}: got {got:?}, want {}",
                 shown(want)
             );
+            differences += usize::from(stated(record, got.as_deref().ok(), ids, &label));
             continue;
         }
         let args = list(field(record, "a"));
@@ -424,8 +536,10 @@ fn run(test: &str, file: &str, records: &[PyValue], base_row: Option<&PyValue>) 
             unicode::to_string(&got),
             shown(want)
         );
+        differences += usize::from(stated(record, Some(&got), ids, &label));
     }
     ledger.finish(total);
+    differences
 }
 
 fn cps_of(v: &PyValue) -> Vec<u32> {
@@ -478,12 +592,32 @@ fn membership_lines_every_case() {
     .map(|k| unicode::cps(k))
     .collect();
     assert_eq!(kinds, native_kinds);
-    run(
+    assert_eq!(
+        cps_of(field(tables, "d1_quote_like")),
+        printable::NAME_QUOTE_LIKE
+    );
+    assert_eq!(
+        cps_of(field(tables, "d1_invisible")),
+        printable::NAME_INVISIBLE
+    );
+    let ignorable: Vec<(u32, u32)> = list(field(tables, "d1_default_ignorable"))
+        .iter()
+        .map(|r| (int(&list(r)[0]) as u32, int(&list(r)[1]) as u32))
+        .collect();
+    assert_eq!(ignorable, printable::DEFAULT_IGNORABLE);
+    let PyValue::Dict(named) = field(tables, "stated_differences") else {
+        panic!("stated_differences is a map")
+    };
+    let ids: Vec<PyValue> = named.iter().map(|(k, _)| k.clone()).collect();
+    assert_eq!(ids, vec![PyValue::str("D1")]);
+    let differences = run_stated(
         "membership_lines_every_case",
         "membership_lines.jsonl",
         &all[1..],
         Some(field(tables, "row")),
+        &ids,
     );
+    assert!(differences > 0, "the header names D1 and no row carries it");
 }
 
 #[test]

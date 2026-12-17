@@ -4,7 +4,10 @@
 //! never timed).
 
 use bettermemory_core::membership_lines::{self as ml, Candidate, ImportCandidate};
-use bettermemory_core::printable::{printable, printable_into, quoted, quoted_into};
+use bettermemory_core::printable::{
+    default_ignorable, printable, printable_into, quoted, quoted_into, quoted_name,
+    quoted_name_into, unprintable, NAME_INVISIBLE, NAME_QUOTE_LIKE,
+};
 use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::unicode;
 
@@ -21,6 +24,9 @@ fn cps(text: &str) -> PyStr {
 const TURN: [u32; 7] = [0x1B, 0x202E, 0xE0001, 0xD800, 0x22, 0x201D, 0x5C];
 const PRINTABLE_WIDTH: [usize; 7] = [4, 6, 10, 6, 1, 1, 1];
 const QUOTED_WIDTH: [usize; 7] = [5, 7, 11, 7, 2, 6, 2];
+/// What `quoted_name` writes for each: `\u001b`, `\u202e`, the pair
+/// `\udb40\udc01`, `\uD800`, `\"`, `\u201d`, `\\`.
+const QUOTED_NAME_WIDTH: [usize; 7] = [6, 6, 12, 6, 2, 6, 2];
 
 fn hostile(n: usize) -> PyStr {
     TURN.iter().copied().cycle().take(n).collect()
@@ -298,4 +304,51 @@ fn restated_line_of_every_code_point() {
             );
         }
     }
+}
+
+/// `quoted_name` (the membership lines' quoting, stated difference D1):
+/// a mebibyte of the hostile turn, and at 64 KiB, 256 KiB and 1 MiB an
+/// output exactly the length the per-character rule gives, appended into
+/// a buffer at most twice that (linear work, counted, never timed).
+#[test]
+fn quoted_name_grows_linearly() {
+    let plain = vec![u32::from(b'a'); MIB];
+    assert_eq!(quoted_name(&plain).len(), MIB + 2);
+    for n in [64 * 1024, 256 * 1024, MIB] {
+        let text = hostile(n);
+        let mut out = Vec::new();
+        quoted_name_into(&text, &mut out);
+        assert_eq!(
+            out.len(),
+            by_rule(&QUOTED_NAME_WIDTH, n) + 2,
+            "quoted_name at {n}"
+        );
+        assert!(out.capacity() <= 2 * out.len(), "quoted_name buffer at {n}");
+    }
+}
+
+/// Every code point once in one name: nothing `printable` escapes, no
+/// default-ignorable character, no added lookalike and no Pi or Pf comes
+/// through raw; a run of a million double marks on a space is escaped
+/// mark by mark, each standing on an escape.
+#[test]
+fn quoted_name_of_every_code_point() {
+    let all: PyStr = (0..0x11_0000).collect();
+    let q = quoted_name(&all);
+    for &c in &q[1..q.len() - 1] {
+        assert!(
+            !(unprintable(c)
+                || default_ignorable(c)
+                || NAME_QUOTE_LIKE.contains(&c)
+                || NAME_INVISIBLE.contains(&c)
+                || matches!(unicode::category(c), "Pi" | "Pf")
+                || (0xD800..0xE000).contains(&c)),
+            "U+{c:04X} survives quoted_name"
+        );
+    }
+    let mut on_space = vec![0x20];
+    on_space.extend(std::iter::repeat_n(0x030B, MIB));
+    // Every mark stands on a space or an escape, so every one is escaped
+    // (`quoted` keeps all but the first, on the first escape's last digit).
+    assert_eq!(quoted_name(&on_space).len(), 6 * MIB + 3);
 }

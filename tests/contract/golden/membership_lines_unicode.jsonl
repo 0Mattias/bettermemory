@@ -460,3 +460,5 @@
 {"a":[{"range":[1097728,1114112]}],"f":"printable","o":{"h":"2faf7968dde5424d02e616c624f5a2a5878129f96bd8790dfde696ca4b89337a","n":16384}}
 {"a":[{"range":[1097728,1114112]}],"f":"quoted","o":{"h":"caa7a324bfc673f90045a82b347ed19afba75e411e8bae3db9b91dce425b0d23","n":16386}}
 {"a":[{"after":779,"range":[1097728,1114112]}],"f":"quoted","o":{"h":"310b63514050dd731785b2f20486b17d7c43882d1c1c39f8bbe699f7b79ff751","n":114690}}
+{"after":null,"f":"quoted_name_digest","h":"c009d8443ebaee86407d583b107e5d0cc78c5ef70b1b7cd458ddeb1b806ac6cf","n":1114112}
+{"after":779,"f":"quoted_name_digest","h":"71767fd70a20ba9e81ce1280991baefdf46f19b225c2896bc2a66fc320adfff4","n":1114112}

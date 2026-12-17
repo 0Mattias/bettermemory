@@ -6,13 +6,16 @@
 //! `REASON_UNNAMED` and `line_restated` (407-594).
 //!
 //! Every text a folder, a repository or a document can choose goes
-//! through [`quoted`]; ids, counts and composed text through
+//! through `quoted`, which this build writes as
+//! [`crate::printable::quoted_name`] (stated difference D1, ENG-335: an
+//! injective quoting that leaves no quote lookalike or invisible
+//! character raw); ids, counts and composed text through
 //! [`printable`], as the reference writes them. An optional text the
 //! reference tests by truth (`if question:`) is absent when empty too;
 //! one it tests against None (`folder`, `ref`, `machine`, `path`) is not.
 
 use crate::capture::{str_of, STR_DEPTH_TOP};
-use crate::printable::{printable_into, quoted_into};
+use crate::printable::{printable_into, quoted_name_into};
 use std::collections::HashMap;
 
 use crate::pyvalue::{py_int, PyError, PyStr, PyValue};
@@ -82,7 +85,7 @@ impl Out {
         self
     }
     fn q(&mut self, text: &[u32]) -> &mut Out {
-        quoted_into(text, &mut self.0);
+        quoted_name_into(text, &mut self.0);
         self
     }
     fn p(&mut self, text: &[u32]) -> &mut Out {
