@@ -307,6 +307,28 @@ class MemoryLink(BaseModel):
         return v
 
 
+class ExternalInput(BaseModel):
+    """The external-input label (`external_input.py`): the session that
+    wrote the memory had called a tool returning outside text first.
+
+    `tools` names those tools in call order (capped at
+    `external_input.MAX_TOOLS`), `seen_at` is when the first was called.
+    `confirmed_at` is set by `bettermemory external confirm` alone, when
+    the owner has read the memory and takes it as theirs; until then the
+    surfaces that deliver without a tool call withhold it. Stored as an
+    additive frontmatter block, written only when the label exists.
+    """
+
+    tools: list[str] = Field(default_factory=list)
+    seen_at: datetime | None = None
+    confirmed_at: datetime | None = None
+
+    @field_validator("tools")
+    @classmethod
+    def _cap_tools(cls, v: list[str]) -> list[str]:
+        return [str(t)[:200] for t in v][:8]
+
+
 # ---------------------------------------------------------------------------
 # Models
 # ---------------------------------------------------------------------------
@@ -416,6 +438,12 @@ class Memory(BaseModel):
     needs a dedup rejection that prose-sized bodies do not reach, so
     the nudge never fired. Additive frontmatter fields — legacy
     memories load as 0 / None.
+
+    `external_input` is the label `external_input.py` describes: the
+    writing session had read outside text (a web page, another MCP
+    server) first. Store-owned like the corroboration rollup: only
+    `Store.set_external_input` changes it, and `Store.update` re-copies
+    it from disk. None on every record written without one.
     """
 
     id: str
@@ -438,6 +466,7 @@ class Memory(BaseModel):
     links: list[MemoryLink] = Field(default_factory=list)
     corroborations: int = Field(default=0, ge=0)
     last_corroborated: datetime | None = None
+    external_input: ExternalInput | None = None
 
     @field_validator("scopes")
     @classmethod
@@ -1111,6 +1140,7 @@ def _truncate_at_word(text: str, max_chars: int) -> str:
 __all__ = [
     "Category",
     "Confidence",
+    "ExternalInput",
     "Source",
     "Memory",
     "MemoryHit",

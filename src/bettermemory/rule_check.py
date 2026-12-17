@@ -293,6 +293,7 @@ def rule_lines(body: str) -> list[str]:
 
 def find_rules(root: Path, *, repo: str | None, worktree: str | None) -> list[RuleLine]:
     """Rule lines from every memory the caller's searches would admit."""
+    from .external_input import unconfirmed as unconfirmed_external
     from .search import candidate_admitted
     from .store import _parse_memory_file, iter_active_memory_paths
 
@@ -321,6 +322,11 @@ def find_rules(root: Path, *, repo: str | None, worktree: str | None) -> list[Ru
             repo_filter=repo,
             worktree_filter=worktree,
         ):
+            continue
+        if unconfirmed_external(memory):
+            # Written after outside input and not yet confirmed by the
+            # owner (`external_input.py`): its lines are not restated as
+            # the owner's rules.
             continue
         for line in rule_lines(memory.body):
             if line in seen:

@@ -13,6 +13,7 @@ import sqlite3
 from typing import TYPE_CHECKING, Any
 
 from .._response import (
+    external_input_to_dict,
     isoformat,
     isoformat_optional,
     trust_unavailable_recommendation,
@@ -178,6 +179,13 @@ async def memory_show(
                 "last_corroborated": isoformat_optional(memory.last_corroborated),
             }
             if memory.corroborations
+            else {}
+        ),
+        # The external-input label (`external_input.py`), omitted when
+        # the record has none.
+        **(
+            {"external_input": external}
+            if (external := external_input_to_dict(memory)) is not None
             else {}
         ),
         "verified_paths": list(memory.verified_paths),

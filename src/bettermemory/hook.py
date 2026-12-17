@@ -124,6 +124,8 @@ from .audit import (
 from .config import Config, load_config
 from .events import Recorder, redact_query
 from .events import iter_events_window
+from .external_input import UNCONFIRMED_LABEL
+from .external_input import unconfirmed as unconfirmed_external
 from .models import utcnow
 from . import identity
 from .origin import Origin, capture as capture_origin
@@ -787,8 +789,14 @@ def _render_recall_block(
     provenance: str | None = None,
     remote_stamp: bool = False,
     trust_unavailable: bool = False,
+    external: bool = False,
 ) -> str:
     """Render the injected context block for a miss-verdict report.
+
+    `external` marks a top hit written after outside input and not yet
+    confirmed by the owner (`external_input.py`): the pointer names the
+    label and the snippet is withheld, since a snippet is body text
+    delivered without a tool call.
 
     `provenance` is the index's label for the top hit (schema v7). It is
     rendered as a `[provenance: <label>]` suffix on the pointer line only
@@ -828,6 +836,8 @@ def _render_recall_block(
             kept.append(scope)
         scopes = (", ".join(kept) + ", …") if kept else "…"
     snippet = " ".join(hit.snippet.split())
+    if external:
+        snippet = "(snippet withheld until the owner confirms this memory)"
     pointer = f"- {hit.id} [{scopes}]"
     if trust_unavailable:
         # The index could not be read, so the label is not "local by
@@ -838,6 +848,8 @@ def _render_recall_block(
     elif provenance is not None and provenance != "local":
         qualifier = ", unverified here" if remote_stamp else ""
         pointer += f" [provenance: {provenance}{qualifier}]"
+    if external:
+        pointer += f" [{UNCONFIRMED_LABEL}]"
     frame = (
         "bettermemory recall (score-gated: a stored memory ranks high for "
         "this prompt; most turns get no injection):\n"
@@ -864,6 +876,17 @@ def _carries_a_stamp(store: Store, memory_id: str) -> bool:
         return store.load_one(memory_id).last_verified_at is not None
     except Exception:
         return False
+
+
+def _unconfirmed_external(store: Store, memory_id: str) -> bool:
+    """Whether the record behind `memory_id` carries an unconfirmed
+    external-input label. One file read, paid only on a delivery; a
+    record that cannot be read reads as labelled, because the label
+    withholds and an unknown must not lift it."""
+    try:
+        return unconfirmed_external(store.load_one(memory_id))
+    except Exception:  # noqa: BLE001 — a hook never raises on a read
+        return True
 
 
 def run_prompt_recall(
@@ -987,6 +1010,7 @@ def run_prompt_recall(
         provenance=provenance,
         remote_stamp=remote_stamp,
         trust_unavailable=rows is None,
+        external=_unconfirmed_external(store, top_hit.id),
     )
     recorder = Recorder(
         root=root,

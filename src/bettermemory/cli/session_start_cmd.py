@@ -582,6 +582,8 @@ def _standing_section(
     doctor` is the surface that reports it.
     """
     from .. import index as _index
+    from ..external_input import UNCONFIRMED_LABEL
+    from ..external_input import unconfirmed as unconfirmed_external
     from ..models import Category, utcnow
     from ..provenance import LOCAL
     from ..store import _parse_memory_file
@@ -632,6 +634,11 @@ def _standing_section(
             label = "unclassified"
         if label != LOCAL:
             pointers.append((memory, label))
+            continue
+        if unconfirmed_external(memory):
+            # A body written after outside input is not delivered
+            # without a tool call until the owner confirms it.
+            pointers.append((memory, UNCONFIRMED_LABEL))
             continue
         drift = detect_path_drift(
             memory.body,

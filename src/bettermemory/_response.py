@@ -92,7 +92,12 @@ def trust_unavailable_recommendation(root: Path) -> str:
     return TRUST_UNAVAILABLE_RECOMMENDATION
 
 
-__all__ = ["ResponseBuilder", "isoformat", "isoformat_optional"]
+__all__ = [
+    "ResponseBuilder",
+    "external_input_to_dict",
+    "isoformat",
+    "isoformat_optional",
+]
 
 
 # `isoformat` / `isoformat_optional` are the public names this module
@@ -117,6 +122,20 @@ NEGATIVE_OUTCOME_WINDOW_DAYS = 30
 # the full lists outgrew the clients' tool-output limits. The write event
 # keeps every id.
 SIMILAR_HITS_SHOWN = 5
+
+
+def external_input_to_dict(memory: Any) -> dict[str, Any] | None:
+    """The `external_input` block `memory_show` and
+    `memory_list(with_bodies=True)` carry, or None when the record has
+    no label (the key is then omitted, absence-as-signal)."""
+    label = getattr(memory, "external_input", None)
+    if label is None:
+        return None
+    return {
+        "tools": list(label.tools),
+        "seen_at": isoformat_optional(label.seen_at),
+        "confirmed_at": isoformat_optional(label.confirmed_at),
+    }
 
 
 class ResponseBuilder:
@@ -427,6 +446,12 @@ class ResponseBuilder:
         if memory.corroborations:
             out["corroborations"] = memory.corroborations
             out["last_corroborated"] = isoformat_optional(memory.last_corroborated)
+        # The external-input label, omitted when absent like the rollup:
+        # the session that wrote this had read outside text first, and
+        # `confirmed_at` stays null until the owner confirms it.
+        external = external_input_to_dict(memory)
+        if external is not None:
+            out["external_input"] = external
         return out
 
     # ---- write / update / restore commit responses ----------------------
