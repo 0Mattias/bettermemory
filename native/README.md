@@ -193,6 +193,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `membership_resolve::tally`, `membership_resolve::observe` | `_tally`, `_at_the_path`, `_strength`, `_unordered`; ordered and fallible reads on the membership model; what a sighting adds, `_observe` (unit mresobserve) | `membership_tally.jsonl`, `membership_observe.jsonl` |
 | `membership` | unit membership-1 of `membership.py`: `_PATH_LIVENESS`, `__init__`, `reads_here`, `open`, `_call`, `_stamp`, `_put`, `_delete`, `_event`, `_all_projects`, `project`, `projects`, `canonical`, `_canon`, `named`, `chain_of`, `_members`, `_members_index`, `_witnessed`, `_checkouts_by_project`, `_name`, `_put_project`, `_mint_project`, `_witness_query`, `_witness_rows`, `witness_commits`, `_has_witness`, `_has_witnesses`, `file_binding`, `_file_binding`, `_checkouts`, `checkout`, `checkouts`, `_checkouts_of`, `_put_checkout`; the store trait `MembershipStore`; unit membership-2: `add_witness`, `_add_witness`, `_remotes_of`, `_add_remotes`, `_bind_file`, `_file_flag`, `_lift_boundary`, `_make_boundary`, `_refresh_object`, `_put_view`, `_register`; unit membership-3: `view_state`, `live_view`, `_live_state`, `liveness_held`, `_continuity`, `_confirms`, `_by_common`, `_by_pointer`, `_holds`, `_held`, `_rewritten`, `_most_specific`, `_specific`, `_independent`; unit membership-2b: `record_machine`, `machines`, `_open_proposals`, `proposal`, `_put_proposal`, `_open_proposal`, `_close`, `open_proposal`, `restate_proposal`; unit mqueries of `membership_queries.py` in `queries`: `home`, `homes`, `_home_from`, `admit_recall`, `restated`, `_written_afresh`, `_restatement`, `filed_elsewhere`, the trait `ScopeReader`; unit membership-4a: `_touch_view`, `_checkout_name`, `_give_token`, `token_written`, `_foreign`; unit mlegacy in `legacy`: `pending`, `settle_legacy_questions`, `below_root`, `_declared_below`, `_record_counts`, `_records_by_project`, and `first_output` of `membership_queries.py`; rung 2 of `membership_resolve.py` in `rung`: `_token_now`, `_token_read`, `_by_object`, `_rung_two`; the ladder's plan and leaves of `membership_resolve.py` in `ladder`: `_liveness_plan`, `prefetch_liveness`, `_enclosing`, `_filed_tenant`, `_folder_became_repository`, `Location.enclosing_files`; first sight of `membership_resolve.py` in `sight`: `_first_sight`, `_join`, the trait `SightRungs`; rungs 5 and 6 of `membership_resolve.py` in `ask`: `_content_candidates`, `_ask`, `_new`, `_display_name`; unit membership-4 in `why`: `why`, `_decides` | `membership_core.jsonl`, `membership_core_unicode.jsonl`, `membership_writes.jsonl`, `membership_views.jsonl`, `membership_proposals.jsonl`, `membership_queries.jsonl`, `membership_touch.jsonl`, `membership_legacy.jsonl`, `membership_rung.jsonl`, `membership_ladder.jsonl`, `membership_sight.jsonl`, `membership_ask.jsonl`, `membership_why.jsonl` |
 | `membership_folder` | unit mresfolder of `membership_resolve.py`: `_resolve_folder`, `_asked_folder`, `_declared_folder`, `_declared_dirs`, `_DECLARED`, as an inherent block of `Membership` with rung two and the declared spellings as arguments (`FolderReads`) | `membership_folder.jsonl` |
+| `membership_subproject` | unit mressub of `membership_resolve.py`: `_subproject_line`, `_nested_answer`, `_subproject`, as an inherent block of `Membership`, with `Location.nested_files` as `nested_files` | `membership_subproject.jsonl` |
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
 | `membership_declare` | unit mdecl1 of `membership_declare.py`: `_merge`, `_merging_projects` and `Membership.merge` of `membership.py`, `_absorb`, `_unmerge`; in `membership_declare::moves`: `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_split`, `parts_in`, `_reparent_parts`, `_move_record`; unit mdecl2 in `membership_declare::unresolved`: `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of`, `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import`; unit mdecl3 in `membership_declare::answers`: `_settle_part_questions`, `_declare_below_root`, `_declare_subproject`, `_answer_join`, `_answer_new`, `_COMMANDS` (`COMMANDS`) | `membership_declare_moves.jsonl`, `membership_declare_unresolved.jsonl`, `membership_declare_answers.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
@@ -15236,7 +15237,7 @@ a plain folder's resolution (`_resolve_folder`, `_asked_folder`,
 | `_first_sight`, `_join` | 954-1144 | the store, the clock, the history reader | built (mressight) in `membership::sight` |
 | `_content_candidates`, `_ask`, `_new`, `_display_name` | 1147-1301 | the store, the clock | built (mresask) in `membership::ask` |
 | `_observe` | 1307-1453 | the store, the clock, the token writer, the history reader, `membership_alias.rejoin` (an argument) | built (mresobserve) in `membership_resolve::observe` |
-| `_subproject_line`, `_nested_answer`, `_subproject` | 1459-1563 | the store | later |
+| `_subproject_line`, `_nested_answer`, `_subproject` | 1459-1563 | the store, the clock | built (mressub) in `membership_subproject`, with `Location.nested_files` (`membership_records.py` 516-527) |
 | `_resolve_folder`, `_asked_folder`, `_declared_folder`, `_DECLARED`, `_declared_dirs` | 1569-1804 | the store, the clock, rung two and the declared spellings (arguments) | built (mresfolder) in `membership_folder` |
 | `prefetch_declared`, `_declared_todo` | 1807-1903 | the store, the file system (`view_path` under `bounded_reads`) | later (mresprefetch) |
 | `_unordered` | 1905-1924 | none | built in `membership_resolve::tally` |
@@ -15848,6 +15849,107 @@ the harness in `tests/membership_observe_cases`, over the store of
 
 Left for later: the binding's `SightRungs::observe` (with `_ask`,
 `_new` and `_caller`), which passes `Membership::rejoin` as `rejoin`.
+
+### The subprojects (`_subproject`, unit mressub)
+
+`membership_subproject` (`src/membership_subproject.rs`) holds the
+nested project files of a sighting: `_subproject_line` (1459-1475),
+`_nested_answer` (1478-1497) and `_subproject` (1500-1563), with
+`Location.nested_files` (`membership_records.py` 516-527) as the free
+function `nested_files(loc)`, beside `membership::ladder::enclosing_files`.
+It is an inherent `impl<S: MembershipLog> Membership<S>` block outside
+`src/membership/` and `src/membership_resolve/`, as `membership_folder`
+is; `_caller` (mresrepo) reaches it through the pinned signature
+`subproject(&mut self, loc: &Location, k: &Checkout, pid: &[u32]) ->
+Result2<(Option<PyStr>, Vec<PyStr>), S::Error>`.
+
+Outputs and their tiers. The minted project with its `project_minted`
+row, the `project_file` binding with its `project_file_bound` row, the
+`subproject_contradiction` proposal row with its `proposal_opened` row,
+and the boundary rows `_file_flag` writes are T1, written through the
+model's writers (`mint_project`, `bind_file`, `open_proposal_with`,
+`file_flag`). The question's line (`line_subproject`) and the
+file-flag lines are hook text (T2), built by the built
+`membership_lines`. The parent answered is T1 where `_caller` puts it
+in the recorded `Resolution`'s project. The accepted answer chosen and
+the walk's stop are T3; each decides T1 writes.
+
+- `nested_files(loc)`: none for a location without a root or a folder
+  location; else the files whose folder is not the root
+  (`membership_records::paths::same_path`) and is inside it
+  (`capture::paths::inside`), nearest first.
+- `Membership::nested_answer(checkout_id, directory)`: one read of the
+  checkout's `subproject_contradiction` proposals (`where` checkout,
+  kind); each row through `proposal_from`; an answered one whose answer
+  starts `join:` and whose evidence `dir`, through Python's `str()`
+  (`py_str_limited`: `None`, a number, a bool or a nested list spelled
+  as the reference spells them; `""` where the key is missing), is the
+  same path as the folder. The latest by `(len(id), id)` wins, so Q1000
+  is later than Q999 and the first of equal ids is kept; its answer
+  past `join:`.
+- `Membership::subproject(loc, k, pid)`: `(None, [])` with nothing read
+  where no file is nested or the location is a folder. Otherwise the
+  files outermost first, with parent and base starting at `pid`; per
+  file `nested_answer` and `_file_binding` (`file_binding_read`, the
+  projects not read afresh). An accepted answer whose canonical equals
+  the binding flags the file and becomes parent and base. An unbound
+  file mints `f.name` (or the folder's basename where the name is
+  empty) with reason `nested_file`, the parent and the parent's tenant
+  (ENG-281 reproduced: the tenant is the parent's, as the reference
+  reads it), binds it with evidence `nested file <path> in checkout
+  <id>`, its boundary, checkout and folder, and the part becomes the
+  parent. A binding whose chain holds the base flags the file and
+  becomes the parent. Else a `subproject_contradiction` question is
+  opened only where none is open on the checkout (candidates the
+  binding, evidence `file`, `dir`, `path`, `parent`, `name` in that
+  order, reason the kind, no signature) and the walk stops. The parent
+  is answered only where it differs from `pid`.
+- `Membership::subproject_line(f, bound, base, parent, q)`: the
+  question's line for the id `q`, the three projects' names read.
+
+Decisions. The reference builds the line inside `_open_proposal` from
+a closure that reads the three names once the id is minted; the port
+reads the names just before the call, from the projects the walk has
+just read (`chain_of` read them, so no store call moves). Where a name
+is missing, the reference raises its KeyError from inside
+`_open_proposal`, after reading the open questions and minting the id;
+the port makes those two store calls and then raises the same KeyError,
+so the calls match. `str()` of an int past CPython's digit limit raises
+ValueError and of a value nested past the crate's repr depth raises
+RecursionError (the depth at which CPython stops follows the release;
+T3, so the class is kept and the depth is not pinned). No regular
+expression is involved, no path is resolved and no file is read. The
+unit states no difference from the reference.
+
+Fixtures: `tests/contract/gen_membership_subproject.py` drives the
+reference's three functions and `Location.nested_files` over
+`gen_membership_folder`'s store (`_SightStub` with the `proposal` kind),
+a fixed clock and the session `S1`, and writes
+`membership_subproject.jsonl` (not gated: every path and name is ASCII,
+no file system is read). Each row pins the answer and the store calls
+in order, the rows put and recorded among them. Cases cover the nested
+files (none, the root, a folder above, a prefix that is not a parent, a
+trailing slash, a dot segment, a folder location, a root of None, an
+empty root, a kind of None), no nested files, a folder location, a
+root of None, one and three unbound files, a file with and without a
+name, a boundary file, bindings inside the chain, to the repository's
+own project and outside it (asked, the walk stopped), a question
+already open and open questions of another kind or checkout, an
+accepted answer equal to the binding and one differing, an answer with
+no binding, Q999 and Q1000 in both orders, answers of another folder,
+with no dir, a number, None, a bool, a float, a nested list and a dict,
+not answered, not a join and with no answer, a trailing slash, boundary
+flags added and dropped, merged bindings, the parent's tenant (a
+boundary parent and another pid), an unknown pid, a binding to an
+unknown project, store failures at reads and writes, and the line's
+text for question ids. Tests: `golden_membership_subproject`,
+`membership_subproject_kills`, `membership_subproject_robustness` (with
+the harness in `tests/membership_subproject_cases`, over
+`tests/membership_sight_cases`).
+
+Left for later: the call from `_caller` (mresrepo), which takes
+`subproject` as an argument; the binding (callermodel) passes this
+method.
 
 ### A plain folder's resolution (`_resolve_folder`, unit mresfolder)
 

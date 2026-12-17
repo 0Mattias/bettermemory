@@ -1,0 +1,285 @@
+//! The subprojects of the resolution ladder (`membership_resolve.py`
+//! 1459-1563), unit mressub: `_subproject_line` (a part's question's
+//! line, built from the question's id), `_nested_answer` (the latest
+//! answered `join:` of the checkout's subproject questions about a
+//! folder) and `_subproject` (the nested project files minted, bound,
+//! flagged or questioned at a sighting, the parent answered and the
+//! lines), with `Location.nested_files` (`membership_records.py`
+//! 516-527) as the free function [`nested_files`].
+//!
+//! The methods are an inherent block of [`Membership`] kept outside
+//! `src/membership/` and `src/membership_resolve/`, so the later
+//! `_caller` binding (`mresrepo`) reaches `subproject` by its pinned
+//! signature. No file is read, no path is resolved and no regular
+//! expression is used.
+
+use crate::capture::location::{Location, ProjectFileRef};
+use crate::capture::paths::inside;
+use crate::capture::Kind;
+use crate::membership::proposals::{Line, Opening};
+use crate::membership::shared_heal::MembershipLog;
+use crate::membership::{Error, Membership, Query, Result2};
+use crate::membership_lines::{line_subproject, Raised};
+use crate::membership_records::paths::{basename, same_path};
+use crate::membership_records::records::{ANSWERED, SUBPROJECT_CONTRADICTION};
+use crate::membership_rows::proposal_from;
+use crate::pyvalue::{py_str_limited, PyError, PyStr, PyValue};
+use crate::unicode::cps;
+
+/// The prefix of an accepted subproject answer.
+const JOIN: &str = "join:";
+
+/// `ValueError`'s text where `str()` of an int passes the digit limit.
+const INT_DIGITS: &str = "Exceeds the limit (4300 digits) for integer string conversion; \
+                          use sys.set_int_max_str_digits() to increase the limit";
+
+/// `Location.nested_files`: the project files strictly inside the
+/// repository, between the cwd and the root, nearest first; none for a
+/// folder location or a location without a root.
+pub fn nested_files(loc: &Location) -> Vec<&ProjectFileRef> {
+    let Some(root) = &loc.root else {
+        return Vec::new();
+    };
+    if loc.kind == Some(Kind::Folder) {
+        return Vec::new();
+    }
+    loc.files
+        .iter()
+        .filter(|f| !same_path(&f.dir, root) && inside(&f.dir, root))
+        .collect()
+}
+
+fn s(v: &[u32]) -> PyValue {
+    PyValue::Str(v.to_vec())
+}
+
+/// `str(value)` for an evidence value, Python's raise kept by its class.
+fn py_text<E>(value: &PyValue) -> Result2<PyStr, E> {
+    py_str_limited(value).map_err(|e| {
+        let message = match e {
+            PyError::ValueError if matches!(value, PyValue::Int(_)) => INT_DIGITS.to_string(),
+            _ => String::new(),
+        };
+        Error::Raised(Raised {
+            class: e.name(),
+            message,
+        })
+    })
+}
+
+/// The three names `_subproject_line` reads, each read as
+/// `self.project(id).name` reads it.
+struct Names {
+    bound: PyStr,
+    base: PyStr,
+    parent: PyStr,
+}
+
+impl<S: MembershipLog> Membership<S> {
+    /// `_subproject_line(f, bound, base, parent)` (1459-1475): the line
+    /// of a part's question for the question id `q`.
+    pub fn subproject_line(
+        &mut self,
+        f: &ProjectFileRef,
+        bound: &[u32],
+        base: &[u32],
+        parent: &[u32],
+        q: &[u32],
+    ) -> Result2<PyStr, S::Error> {
+        let n = self.subproject_names(bound, base, parent)?;
+        Ok(line_of(f, bound, &n, q))
+    }
+
+    fn subproject_names(
+        &mut self,
+        bound: &[u32],
+        base: &[u32],
+        parent: &[u32],
+    ) -> Result2<Names, S::Error> {
+        Ok(Names {
+            bound: self.project(bound)?.name,
+            base: self.project(base)?.name,
+            parent: self.project(parent)?.name,
+        })
+    }
+
+    /// `_nested_answer(checkout_id, directory)` (1478-1497): the answer
+    /// past `join:` of the latest answered subproject question of the
+    /// checkout whose evidence `dir` (through `str()`) is the folder,
+    /// latest by `(len(id), id)`; None where there is none.
+    pub fn nested_answer(
+        &mut self,
+        checkout_id: &[u32],
+        directory: &[u32],
+    ) -> Result2<Option<PyStr>, S::Error> {
+        let rows = self.read(
+            "proposals",
+            &Query {
+                where_: Some(vec![
+                    (cps("checkout"), s(checkout_id)),
+                    (cps("kind"), PyValue::str(SUBPROJECT_CONTRADICTION)),
+                ]),
+                ..Query::default()
+            },
+        )?;
+        let (answered, join) = (cps(ANSWERED), cps(JOIN));
+        let empty = PyValue::str("");
+        let mut latest: Option<(usize, PyStr, PyStr)> = None;
+        for row in &rows {
+            let pr = proposal_from(row).map_err(Error::Raised)?;
+            let Some(answer) = pr.answer.as_ref() else {
+                continue;
+            };
+            if pr.state != answered || !answer.starts_with(&join) {
+                continue;
+            }
+            let dir = py_text(pr.evidence.get("dir").unwrap_or(&empty))?;
+            if !same_path(&dir, directory) {
+                continue;
+            }
+            let later = latest
+                .as_ref()
+                .is_none_or(|(n, id, _)| (pr.id.len(), &pr.id) > (*n, id));
+            if later {
+                latest = Some((pr.id.len(), pr.id.clone(), answer[join.len()..].to_vec()));
+            }
+        }
+        Ok(latest.map(|(_, _, a)| a))
+    }
+
+    /// `_subproject(loc, k, pid)` (1500-1563): the nested project files,
+    /// outermost first, each flagged where an accepted answer names its
+    /// binding or its binding's chain holds the base, minted and bound
+    /// where unbound, or questioned (one open subproject question per
+    /// checkout) where bound outside the chain, which stops the walk.
+    /// Answers the parent where it differs from `pid`, and the lines.
+    pub fn subproject(
+        &mut self,
+        loc: &Location,
+        k: &crate::membership_records::records::Checkout,
+        pid: &[u32],
+    ) -> Result2<(Option<PyStr>, Vec<PyStr>), S::Error> {
+        let nested = nested_files(loc);
+        if nested.is_empty() || loc.kind == Some(Kind::Folder) {
+            return Ok((None, Vec::new()));
+        }
+        let mut parent = pid.to_vec();
+        let mut base = pid.to_vec();
+        let mut lines: Vec<PyStr> = Vec::new();
+        for f in nested.into_iter().rev() {
+            let accepted = self.nested_answer(&k.id, &f.dir)?;
+            let bound = self.file_binding_read(&f.id)?;
+            if let (Some(a), Some(b)) = (&accepted, &bound) {
+                if *b == self.canon(a)? {
+                    lines.extend(self.file_flag(f, b)?);
+                    parent = b.clone();
+                    base = b.clone();
+                    continue;
+                }
+            }
+            let Some(bound) = bound else {
+                let name = if f.name.is_empty() {
+                    basename(&f.dir)
+                } else {
+                    f.name.clone()
+                };
+                let tenant = self.project(&parent)?.tenant;
+                let sp = self.mint_project(
+                    &name,
+                    &cps("nested_file"),
+                    None,
+                    Some(parent.clone()),
+                    tenant,
+                    false,
+                    false,
+                )?;
+                let mut evidence = cps("nested file ");
+                evidence.extend_from_slice(&f.path);
+                evidence.extend(cps(" in checkout "));
+                evidence.extend_from_slice(&k.id);
+                self.bind_file(
+                    &f.id,
+                    &sp.id,
+                    &evidence,
+                    f.boundary,
+                    Some(&k.id),
+                    Some(&f.dir),
+                )?;
+                parent = sp.id;
+                continue;
+            };
+            if self.chain_of(Some(&bound))?.contains(&base) {
+                lines.extend(self.file_flag(f, &bound)?);
+                parent = bound;
+                continue;
+            }
+            let kind = cps(SUBPROJECT_CONTRADICTION);
+            if !self
+                .open_proposals(Some(&k.id))?
+                .iter()
+                .any(|x| x.kind == kind)
+            {
+                self.ask_subproject(f, k, &bound, &base, &parent)?;
+            }
+            break;
+        }
+        let answer = (parent != pid).then_some(parent);
+        Ok((answer, lines))
+    }
+
+    /// The `_open_proposal` call of `_subproject`. The line's names are
+    /// read before the call, from the projects the walk has just read;
+    /// where one is missing, the reference raises its KeyError from
+    /// inside `_open_proposal` once the open questions are read and the
+    /// id minted, so those two store calls are made first here too.
+    fn ask_subproject(
+        &mut self,
+        f: &ProjectFileRef,
+        k: &crate::membership_records::records::Checkout,
+        bound: &[u32],
+        base: &[u32],
+        parent: &[u32],
+    ) -> Result2<(), S::Error> {
+        let names = match self.subproject_names(bound, base, parent) {
+            Ok(n) => n,
+            Err(e) => {
+                self.open_proposals(Some(&k.id))?;
+                self.store
+                    .next_membership_id("proposals", "Q")
+                    .map_err(Error::Store)?;
+                return Err(e);
+            }
+        };
+        let line = |q: &[u32]| line_of(f, bound, &names, q);
+        let kind = cps(SUBPROJECT_CONTRADICTION);
+        let opening = Opening {
+            checkout: Some(k.id.clone()),
+            kind: kind.clone(),
+            candidates: vec![bound.to_vec()],
+            evidence: vec![
+                (PyValue::str("file"), s(&f.id)),
+                (PyValue::str("dir"), s(&f.dir)),
+                (PyValue::str("path"), s(&f.path)),
+                (PyValue::str("parent"), s(parent)),
+                (PyValue::str("name"), s(&f.name)),
+            ],
+            reason: kind,
+            line: Line::Of(&line),
+            distinct: None,
+        };
+        self.open_proposal_with(&opening, None)?;
+        Ok(())
+    }
+}
+
+fn line_of(f: &ProjectFileRef, bound: &[u32], n: &Names, q: &[u32]) -> PyStr {
+    line_subproject(
+        &f.path,
+        &n.bound,
+        bound,
+        &n.base,
+        &n.parent,
+        &f.dir,
+        Some(q),
+    )
+}

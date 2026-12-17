@@ -444,6 +444,10 @@
 //!   of `membership_resolve.py` (`_resolve_folder`, `_asked_folder`,
 //!   `_declared_folder`, `_declared_dirs`), an inherent block of the
 //!   membership model outside `src/membership/`;
+//! - [`membership_subproject`]: the subprojects of the resolution
+//!   ladder, unit mressub of `membership_resolve.py` (`_subproject_line`,
+//!   `_nested_answer`, `_subproject`) with `Location.nested_files`, an
+//!   inherent block of the membership model outside `src/membership/`;
 //! - [`declare`]: `declare.py`'s `declaring_model`, the model a
 //!   declaration opens, with its token writer (`write_token`);
 //! - [`membership_declare`]: the declarations of `membership_declare.py`,
@@ -951,6 +955,7 @@ pub mod membership_records;
 pub mod membership_resolve;
 pub mod membership_rows;
 pub mod membership_shared;
+pub mod membership_subproject;
 pub mod mirror_format;
 pub mod models_text;
 pub mod native_text;
