@@ -1,0 +1,19 @@
+{"cases":18,"fixture":"gitfile_trust_git_posix","git":"2.54.0","links":{"lfold":"fold","lnk":"evil/sub"},"repos":["main","evil/main","fold/main","t\t","t\u00a0"]}
+{"class":"named","dir":"=<scratch>/main","g":"main/worktrees/plain","git":"=<scratch>/main","k":"plain","t":"../..\n"}
+{"class":"named","dir":"=<scratch>/main","g":"main/worktrees/crlf","git":"=<scratch>/main","k":"crlf","t":"../..\r\n"}
+{"class":"named","dir":"=<scratch>/main","g":"main/worktrees/abs","git":"=<scratch>/main","k":"abs","t":"<root>/main"}
+{"class":"named","dir":"=<scratch>/evil/main","g":"main/worktrees/link","git":"=<scratch>/evil/main","k":"link","t":"../../../lnk/../main"}
+{"class":"named","dir":"3c736372617463683e2f7409","g":"main/worktrees/tab","git":"3c736372617463683e2f7409","k":"tab","t":"../../../t\t"}
+{"class":"named","dir":"3c736372617463683e2f74c2a0","g":"main/worktrees/nbsp","git":"3c736372617463683e2f74c2a0","k":"nbsp","t":"../../../t\u00a0"}
+{"class":"dies","g":"main/worktrees/lead","git":null,"k":"lead","t":" ../.."}
+{"class":"named","dir":"=<scratch>/main/worktrees/space/ ","g":"main/worktrees/space","git":"=<scratch>/main/worktrees/space/ ","inner":" ","k":"space","t":" \n"}
+{"class":"named","dir":"=<scratch>/main/worktrees/nl","g":"main/worktrees/nl","git":"=<scratch>/main/worktrees/nl","k":"nl","own":true,"t":"\n"}
+{"class":"dies","g":"main/worktrees/zero","git":null,"k":"zero","t":""}
+{"class":"dies","g":"main/worktrees/nul","git":"=<scratch>/main","k":"nul","t":"../..\u0000x"}
+{"class":"dies","g":"main/worktrees/midmiss","git":null,"k":"midmiss","t":"../nothing/../.."}
+{"class":"named","dir":"=<scratch>/main","g":"main/worktrees/ref64","git":"=<scratch>/main","k":"ref64","t":{"n":65531,"p":"../..","x":"/"}}
+{"class":"dies","g":"main/worktrees/ref64x","git":"=<scratch>/main","k":"ref64x","t":{"n":65532,"p":"../..","x":"/"}}
+{"class":"dies","g":"main/worktrees/dir","git":null,"k":"dir","t":{"dir":true}}
+{"class":"dies","g":"main/worktrees/lock","git":null,"k":"lock","m":"000","t":"../.."}
+{"class":"missing","g":"main/worktrees/nofile","git":"=<scratch>/main/worktrees/nofile","k":"nofile","own":true}
+{"class":"named","dir":"=<scratch>/fold/main","g":"lfold/main/worktrees/wt","git":"=<scratch>/fold/main","k":"linked","t":"../..\n"}

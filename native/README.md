@@ -173,7 +173,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `hook_settle` | the Stop audit's settlement half (`hook.py` 728-946, unit hook-2b): `_settle_stop_turn`, `_record_stop_rows`, `_count_stop_reviews`, `_settle_stop_interrupted`, as `Settlement`, the `StopSettle` over any `StopSide` | `hook_settle.jsonl` |
 | `fsutil` | units 1 and 2 of `_fsutil.py`: `unlink_retrying` with `_REPLACE_ATTEMPTS` and `_REPLACE_BACKOFF_S` (the Windows retry over a `Remover` trait, the platform an argument; `winerror_is_eacces`, CPython's `winerror_to_errno` for EACCES), `bounded_stream_read` as `BufferedReader.read` reads; `flock_excl` (`lock_path`, a guard held until dropped) and its Windows branch `_flock_windows` over an `Msvcrt` trait, with `FLOCK_TIMEOUT_SECONDS` and the process-wide `_FLOCK_WARNED` | `fsutil.jsonl`, `fsutil_python.jsonl`, `fsutil_flock.jsonl`, `fsutil_flock_python.jsonl`, `fsutil_flock_platform.jsonl` |
 | `gitobjects` | unit 1 of `gitobjects.py`, the byte parsers: `_loose_header`, `_varint`, `_entry_header`, `_delta_sizes`, `_apply_delta`, `_hex_name`, `_hex_at`, `_parse_commit`, `_parse_tree`, `committed_at`, `parent_lines`, `commit_fingerprint`, `_unquote_c`, `_alternate_entries`, `_parse_index` and `_PackIndex`'s `find`, `starting`, `offset`; integers of any width (`Wide`); unit 2, `gitobjects::stream`: `_Stream.read`, `_Stream.read_to_end`, `_chain`, `_inflate_at`, `_listed_in`, `_take` over a file handle that is a trait (`Handle`: `seek`, `read`), inflating through `zlib-rs` driven as CPython's `zlib.decompressobj` drives zlib; unit 3, `gitobjects::files`: `ObjectReader`'s loaded state (`__init__`, `_load`, `_object_format`, `_object_dirs`, `_link_alternates`, `_list_new`, `_rescan`, `_open`, `_read_whole`, `object_dirs`, `complete`, `evicted`), `_is_evicted`, `_dir_key`, over `fsdata`'s `Fs` (with `seek`), an open file behind `Handle` (`FsHandle`); unit 4, `gitobjects::files::reader`: `ObjectReader`'s `has`, `has_many`, `name_length`, `resolve`, `header`, `read`, `commit`, `tree`, `fingerprint`, `_raw`, `_places`, `_object`, `_take_loose`, `_loose`, `_packed` | `gitobjects.jsonl`, `gitobjects_python.jsonl`, `gitobjects_streams.jsonl`, `gitobjects_files.jsonl`, `gitobjects_files_posix.jsonl`, `gitobjects_reader.jsonl`, `gitobjects_reader_zlib.jsonl`, `gitobjects_reader_posix.jsonl` |
-| `gitfile_rule` | the rule a `.git` entry is followed by, whole on POSIX (units 1, 2a, 2b, 3, 4 and 5): `_parse_gitfile` (both flavours of `os.path`), `_gitfile_target`, `_small_text`, `_headref_content`, `_judge_format` and `object_format` (the git on PATH as data), `path_gone`/`path_missing`, the bounded reads with the time bound as data; 2a: `gitdir`, git's reading of a git directory (`_read`, `_real`, `_real_to_last`, `_valid_headref`, `_git_common`, `_git_read`); 2b: `identity` (`_names_here`, `_names_folder`, `_same_folder`, `_is_link`, `_tree_of`, `_working_tree_of`); 3: `trust` (`tree_format`, `own_refusal`, `inside_reading`, `reads_worktree_config`, `object_format_at`, `_common_of`, `_commondir`, `_foreign_commondir`, `_registered`, `_is_git_directory`); 4: `follow` (`gitfile_refusal`, `_refusal`, `_recorded_reading`, `_spells`, `_read_recorded`, `earliest_naming`, `names_git_dir`, `_entry_names`, and `gitdir_pin`'s `recorded` with the text of a pin record); 5: `discovery` (`Entry`, `judge`, `Reading`, `reading_at`, `_entry_reading`, `discovery_reading`, `discovery_refusal`, `toplevel_agrees`) | `gitfile_leaves.jsonl`, `gitfile_leaves_posix.jsonl`, `gitdir_read.jsonl`, `gitdir_read_python.jsonl`, `gitfile_identity.jsonl`, `gitfile_identity_python.jsonl`, `gitfile_trust.jsonl`, `gitfile_trust_python.jsonl`, `gitfile_follow.jsonl`, `gitfile_follow_python.jsonl`, `gitfile_pin_text.jsonl`, `gitfile_pin_text_python.jsonl`, `gitfile_discovery.jsonl`, `gitfile_discovery_python.jsonl` |
+| `gitfile_rule` | the rule a `.git` entry is followed by, whole on POSIX (units 1, 2a, 2b, 3, 4 and 5): `_parse_gitfile` (both flavours of `os.path`), `_gitfile_target`, `_small_text`, `_headref_content`, `_judge_format` and `object_format` (the git on PATH as data), `path_gone`/`path_missing`, the bounded reads with the time bound as data; 2a: `gitdir`, git's reading of a git directory (`_read`, `_real`, `_real_to_last`, `_valid_headref`, `_git_common`, `_git_read`); 2b: `identity` (`_names_here`, `_names_folder`, `_same_folder`, `_is_link`, `_tree_of`, `_working_tree_of`); 3: `trust` (`tree_format`, `own_refusal`, `inside_reading`, `reads_worktree_config`, `object_format_at`, `_common_of`, `_commondir`, `_foreign_commondir`, `_registered`, `_is_git_directory`); 4: `follow` (`gitfile_refusal`, `_refusal`, `_recorded_reading`, `_spells`, `_read_recorded`, `earliest_naming`, `names_git_dir`, `_entry_names`, and `gitdir_pin`'s `recorded` with the text of a pin record); 5: `discovery` (`Entry`, `judge`, `Reading`, `reading_at`, `_entry_reading`, `discovery_reading`, `discovery_refusal`, `toplevel_agrees`); unit gitfiletrust: `gitdir::common_read` (git's reading of `commondir`, which `_git_common` maps), `_commondir` corrected where git names a directory (ENG-342), and the pin record read without waiting (ENG-337) | `gitfile_leaves.jsonl`, `gitfile_leaves_posix.jsonl`, `gitdir_read.jsonl`, `gitdir_read_python.jsonl`, `gitfile_identity.jsonl`, `gitfile_identity_python.jsonl`, `gitfile_trust.jsonl`, `gitfile_trust_python.jsonl`, `gitfile_trust_git_posix.jsonl`, `gitfile_fifo_posix.jsonl`, `gitfile_follow.jsonl`, `gitfile_follow_python.jsonl`, `gitfile_pin_text.jsonl`, `gitfile_pin_text_python.jsonl`, `gitfile_discovery.jsonl`, `gitfile_discovery_python.jsonl` |
 | `gitdir_pin` | the write side of `gitdir_pin.py`: `pins_dir` (the state directory an argument), `_name`, `put` with `_create` and `_create_in_place`, `writable` (D1: a stat that fails for a reason other than absence answers False), `PinFs` over `StdFs`, and `Store`, the live `Records` and `PinStore` that keeps each record's file by git directory | `gitdir_pin.jsonl`, `gitdir_pin_write_posix.jsonl` |
 | `handler_checks` | unit 1 of `handlers/_shared.py`, the write-payload validators: `_validate_scope_count`, `_validate_content_size`, `_validate_content_floor`, `_validate_write_payload` (with `models.validate_scope` and `capture.token_of`), and the constants `_USE_OUTCOMES`, `_WRITE_CATEGORIES`, `_AMBIENT_LONG_BODY_WORDS`, `_NOTE_MAX_LEN` | `handler_checks.jsonl` |
 | `request_caller` | unit 3 of `handlers/_shared.py`: `request_cwd`, `has_home`, `caller_anchoring` (with the `Request` it hands `location.resolve_caller`), over `RolledBack` (`store_versions.writes_rolled_back`) | `request_caller.jsonl`, `request_caller_posix.jsonl` (POSIX only) |
@@ -47465,9 +47465,10 @@ Two are equivalent, said at the site: `core.bare` read as
 and `read_head` without the folder check (a folder's `read` fails, which
 is None too).
 
-**What the reference does that git does not mean** (reported, not
-changed; the port follows the reference). The review checked each against
-git 2.54.0 in scratch repositories:
+**What the reference does that git does not mean** (reported here and
+followed by unit 3; unit gitfiletrust corrects the cases where git names a
+directory, ENG-342, below). The review checked each against git 2.54.0 in
+scratch repositories:
 - **A `commondir` longer than the bound:** git reads the whole file and
   dies; `_commondir` cuts it at `_GITFILE_LIMIT` and uses the cut text.
 - **Stripping:** `../..` followed by CRLF works in both. `../..` followed
@@ -47935,6 +47936,136 @@ not changed; the port follows the reference):
   followed and rooted at its folder, while `discovery_reading` says git
   is run with the variable removed and so reads that other repository
   through the file. Fixture rows `lwx` under `"env"`.
+
+### Unit gitfiletrust: `commondir` as git reads it (ENG-342) and the pin record read without waiting (ENG-337), as built (confirmed at 03d31cc8)
+
+**The cut, confirmed.** Reference at 03d31cc8: `_common_of` 985-998,
+`_commondir` 1001-1010, `_foreign_commondir` 1021-1034, `_registered`
+1037-1045, `_git_common` 1207-1232, `_real_to_last` 1147-1164;
+`gitdir_pin._read` 186-200. Native before: `trust::commondir` through
+`read_head` and `stripped_text`, and `gitdir::git_common`.
+
+**Outputs and tiers.**
+
+| Output | Where it ends up | Tier |
+|---|---|---|
+| the common directory `commondir` answers, and through it `common_of`, `foreign_commondir` and `is_git_directory` | the decision follow, discovery and the location readers take | T3 |
+| its object key | the checkout's common key in membership and location rows | T1, moved only in the corrected cases below, inside the rollback rule (the reference's validators take any key; no schema revision or tokenizer fingerprint moves) |
+| the refusal reasons naming a common directory (`not_registered`, a foreign `commondir`'s) | a refusal's text | T3 |
+| the pin record read | whether a pinned follow is found | T3 |
+
+**`gitdir::common_read(ctx, gitdir) -> Result<CommonRead, Failure>`**
+(crate-private) is `_git_common`'s read-and-resolve step, taken out of
+`git_common` whole: `Missing` where `path_missing` reads the file as
+absent, `Named(dir)` with `dir` resolved by `real_to_last`, `Dies` in
+every case `git_common` answered `_Unsettled` (unreadable for another
+reason, empty, over `_REF_LIMIT`, a NUL once trailing CR and LF are cut,
+a path `real_to_last` declines). `git_common` maps it (`Missing` to
+`(gitdir, False)`, `Named` to `(dir, True)`, `Dies` to `_Unsettled`); its
+goldens do not move. A ValueError and the Windows decline pass out as
+before.
+
+**`trust::commondir`** keeps its signature and answers in three ways:
+no file, None (the reference's answer); a file git dies on, the
+reference's answer computed as before (`read_head` to `_GITFILE_LIMIT`,
+`stripped_text`, `normpath`: None for an empty or whitespace-only text,
+the cut text for one past 1 MiB), so nothing git refuses gains an answer
+and nothing the reference trusts there loses it; a file git reads as
+naming a directory, the reference's spelling where it and git's
+directory both exist and are one file (`samefile`), else git's
+directory. An ordinary worktree (`../..`, CRLF, `./`, a git directory
+reached through a linked folder, a relative git directory) keeps the
+reference's bytes, so its stored common key does not move. No caller
+changed: `registered` still decides trust in `common_of` and
+`foreign_commondir`, and every caller takes the answer as before.
+
+**`gitdir_pin::read_file`** opens with `Fs::open` (`O_NONBLOCK`) and reads
+only a regular file (`fstat`); a FIFO, socket or device is no record, as
+an unreadable file is. A regular file reads as before. The other
+`open_waiting` callers (location_cache, origin_history, origin_gitfiles,
+origin_match, machine facts, location leaves) are origin's and
+location's reads and stay (ENG-397's family).
+
+The Windows flavour stays declined whole (ENG-124).
+
+#### Stated differences
+
+**D1** (ENG-342). Input: a worktree's `commondir` that git reads as
+naming a directory the reference does not name: a link before `..`
+(`../../../lnk/../main` with `lnk -> evil/sub`), a tab, NBSP or leading
+space git keeps and the reference strips (`../..\t`, `../..` then NBSP,
+` x`), bytes that are not UTF-8 (`../..\xff`), and a whitespace-only
+file (` \n`, `\n`). Reference: `normpath` of the stripped, `replace`-decoded
+text, or None for an empty one; for the link case `<root>/main`, which
+`_registered` trusts, so `_common_of` keys the folder on `main` and
+`_is_git_directory` answers True. This build: git's directory
+(`<root>/evil/main`, `<root>/main/worktrees/..\t`, the `\xff` byte kept,
+the git directory itself for `\n`); not registered there, so
+`common_of` answers `(git_dir, False)`, `is_git_directory` False, and
+`foreign_commondir` names `evil/main`. Reason: git uses that directory
+(`rev-parse --git-common-dir`, git 2.54.0), so the reference trusts an
+object store git does not use, the direction that joins two projects.
+Rows: `gitfile_trust.jsonl`, difference ENG-342 (19 queries, two of them
+unit 3's `n` rows for ` \n` and `../\xff..`, which moved).
+Test: `gitfile_trust_kills.rs::a_link_before_dotdot_names_the_directory_git_uses`,
+`bytes_git_keeps_are_kept`, `no_stated_row_answers_as_the_reference`.
+
+**D2** (ENG-337). Input: a FIFO at a worktree's `gitdir`, at its
+`commondir`, or at a pin record. Reference: `_small_text`, `_commondir`
+and `gitdir_pin._read` open with a blocking `open()` and wait for a
+writer (recorded as `waits`: each run in a child under a two-second
+alarm). This build: None at once (the leaves since unit 1, and now the
+pin record read). Reason: a planted FIFO must not hang membership's
+reading of a folder. Rows: `gitfile_fifo_posix.jsonl`, difference
+ENG-337 (3 rows). Test: `golden_gitfile_fifo_posix.rs::every_row_answers_without_waiting`,
+`gitfile_trust_kills.rs::a_pin_record_that_is_not_a_regular_file_is_no_record`.
+
+**Where git dies, the reference's answer stands** (not a difference): a
+leading space before `..` (` ../..`), whitespace around the text
+(`  ../..  \t`), a missing folder before `..` (`../nothing/../..`), a
+text over `_REF_LIMIT` or past `_GITFILE_LIMIT`, a NUL, an empty, mode-000
+or folder `commondir`. There the reference may still trust `main` where
+git refuses; ENG-342 asks this build never to answer None or the git
+directory where the reference names a directory, and
+`gitfile_trust_kills.rs::where_git_dies_the_reference_answer_stands`
+holds it.
+
+**Fixtures.** `gitfile_trust.jsonl` gains a case (16 worktrees under
+`main`, a linked folder, 72 queries) and its header
+`stated_differences`; each `n`, `c`, `F` and `i` query is answered by the
+reference and by `_eng_342_commondir` (the generator's corrected
+`_commondir`, built on the reference's own `_git_common`), and a query
+they answer apart carries both. No such query walks a regular file
+before a dot part, so 3.11's strict walk answers as 3.13's and the rows
+stay ungated; `gitfile_trust_python.jsonl` does not move.
+`gitfile_trust_git_posix.jsonl` (POSIX only; written only where the git
+on PATH is 2.54.0, otherwise the committed file is kept): 18 git
+directories, each with git's `rev-parse --path-format=absolute
+--git-common-dir` (None where git exits non-zero) beside this build's
+class. `golden_gitfile_trust.rs` asserts the class, that a directory git
+names equals this build's where both name one, that git's failure is
+this build's `Dies`, and on disk that `trust::commondir` names the same
+object as git. `gitfile_fifo_posix.jsonl` (POSIX only):
+`golden_gitfile_fifo_posix.rs` runs each read on a thread with a
+20-second release. `gitfile_fifo_not_posix.rs` records both POSIX files'
+gap on Windows (class os).
+
+**What git does that `_git_common` does not reproduce** (reported, kept):
+git 2.54.0 reads a `commondir` holding a NUL up to the NUL
+(`../..\0x` names `main`) and reads one over 64 KiB whole (65,537 bytes
+of `../..////...` names `main`), where `_git_common` dies on both. Both
+are `Dies` here, so `commondir` keeps the reference's answer (the same
+directory, or for the NUL a path holding it); the git fixture pins them
+as `dies` beside git's answer.
+
+No regular expression is involved.
+
+Size: `gitdir.rs` grew by 36 lines of Rust source, comments included (the
+enum, `common_read`, the map), `trust.rs` by 38 (`reference_commondir`,
+`same_object`, the three-way `commondir`), `gitdir_pin.rs` by 8: 82 in
+all, within the 150 planned. `commondir` reads git's way first and the
+reference's only where git names a directory or dies, so a long file is
+read twice, each to its own bound (`trust_robustness.rs` counts both).
 
 ### Findings about the reference (reproduced, pinned; native agrees)
 

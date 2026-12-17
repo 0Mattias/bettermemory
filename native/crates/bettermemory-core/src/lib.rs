@@ -863,10 +863,12 @@
 //!   statement;
 //! - [`gitfile_rule`]: the rule a `.git` entry is followed by, whole on
 //!   POSIX: from a `gitdir:` file's bytes to the judge of an entry and the
-//!   walk git's discovery makes;
+//!   walk git's discovery makes, a `commondir` read as git reads it where
+//!   git names a directory (ENG-342);
 //! - [`gitdir_pin`]: the write side of the pin records (`gitdir_pin.py`):
 //!   their folder, file name and bytes, the exclusive first record, `put`,
-//!   `writable`, and the live store `follow` and `record_working_tree` take;
+//!   `writable`, and the live store `follow` and `record_working_tree` take
+//!   (a record opened without waiting, ENG-337);
 //! - [`handler_checks`]: the write-payload validators of
 //!   `handlers/_shared.py`, its first unit;
 //! - [`request_caller`]: the caller a request reads claims for and whether

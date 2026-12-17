@@ -9,6 +9,11 @@
 //! (`StdFs`), the working directory the case's own and the git on PATH
 //! as the case's data. On disk the ungated file is also asked of the
 //! reference Python live (NOT RUN without `BM_REFERENCE_PYTHON`).
+//!
+//! A query the corrected `_commondir` answers otherwise (ENG-342) holds
+//! this build's answer under `"v"`, the reference's under `"reference"`
+//! and `"difference"`, an id the header's `"stated_differences"` names;
+//! the live reference is held to `"reference"` there.
 
 #![cfg(unix)]
 
@@ -16,7 +21,7 @@ mod common;
 
 use bettermemory_core::fsdata::{Flavour, Fs, MemFs, Node, StdFs};
 use bettermemory_core::gitfile_rule::format::GitFacts;
-use bettermemory_core::gitfile_rule::gitdir::{Ctx, Failure};
+use bettermemory_core::gitfile_rule::gitdir::{git_common, Ctx, Failure};
 use bettermemory_core::gitfile_rule::trust::{
     common_of, commondir, foreign_commondir, inside_reading, is_git_directory, object_format_at,
     own_refusal, reads_worktree_config, registered, tree_format, Refusal,
@@ -28,13 +33,45 @@ use sha2::{Digest, Sha256};
 
 const PLAIN: &str = "gitfile_trust.jsonl";
 const GATED: &str = "gitfile_trust_python.jsonl";
+const GIT: &str = "gitfile_trust_git_posix.jsonl";
 const MEM_ROOT: &str = "/<scratch>";
 
 fn cases(file: &str) -> (Value, Vec<Value>) {
     let lines = jsonl(file);
     let cases = lines[1..].to_vec();
     assert_eq!(lines[0]["cases"].as_u64(), Some(cases.len() as u64));
+    stated(&lines[0], &cases);
     (lines[0].clone(), cases)
+}
+
+/// Every query's `"difference"` is an id the header names, and a header
+/// that names one has a query carrying it. Answers the number carrying one.
+fn stated(header: &Value, cases: &[Value]) -> usize {
+    let empty = serde_json::Map::new();
+    let named = header
+        .get("stated_differences")
+        .map_or(&empty, |v| v.as_object().expect("a map"));
+    let mut differing = 0;
+    for case in cases {
+        for q in case["q"].as_array().unwrap() {
+            if let Some(id) = q.get("difference") {
+                let id = id.as_str().expect("an id");
+                assert!(named.contains_key(id), "{id} is not in the header");
+                assert!(q.get("reference").is_some(), "{q}: no reference answer");
+                differing += 1;
+            }
+        }
+    }
+    assert!(
+        named.is_empty() || differing > 0,
+        "the header names a difference no query carries"
+    );
+    differing
+}
+
+/// A query as this build must answer it: `"p"` and `"v"`.
+fn wanted(q: &Value) -> Value {
+    json!({"p": q["p"], "v": q["v"]})
 }
 
 fn b(data: &[u8]) -> String {
@@ -314,7 +351,7 @@ fn in_memory(test: &str, file: &str) {
             .iter()
             .zip(case["q"].as_array().unwrap())
         {
-            if mine != theirs {
+            if *mine != wanted(theirs) {
                 failures.push(format!("#{i}: native {mine} reference {theirs}"));
             }
         }
@@ -472,13 +509,15 @@ fn on_disk(test: &str, file: &str) {
             .iter()
             .zip(case["q"].as_array().unwrap())
         {
-            if mine != theirs {
+            if *mine != wanted(theirs) {
                 failures.push(format!("#{i}: native {mine} reference {theirs}"));
             }
         }
         if let Some(Ok(python)) = &python {
             let gv = case.get("gv").and_then(Value::as_str).unwrap_or("2.54");
-            let asked: Vec<(String, &Value)> = got
+            // The live reference answers as the row's `"reference"` where
+            // the row states a difference.
+            let asked: Vec<(String, &Value)> = case["q"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -487,14 +526,14 @@ fn on_disk(test: &str, file: &str) {
                     (!query.contains(&0))
                         .then(|| String::from_utf8(query).ok())
                         .flatten()
-                        .map(|s| (s, &q["v"]))
+                        .map(|s| (s, q.get("reference").unwrap_or(&q["v"])))
                 })
                 .collect();
             let queries: Vec<String> = asked.iter().map(|(q, _)| q.clone()).collect();
             let theirs = reference_answers(python, root, gv, &queries);
             for ((query, mine), want) in asked.iter().zip(theirs) {
                 if **mine != want {
-                    failures.push(format!("#{i} {query}: native {mine} reference {want}"));
+                    failures.push(format!("#{i} {query}: row {mine} reference {want}"));
                 }
             }
         }
@@ -511,4 +550,209 @@ fn gitfile_trust_every_case_on_disk() {
 #[test]
 fn gitfile_trust_gated_on_disk() {
     on_disk("golden_gitfile_trust_gated_stdfs", GATED);
+}
+
+#[test]
+fn gitfile_trust_states_its_difference() {
+    let (header, cases) = cases(PLAIN);
+    assert!(header["stated_differences"].get("ENG-342").is_some());
+    assert!(stated(&header, &cases) > 0);
+}
+
+/// Builds the git fixture's tree under `root` (on disk where `disk`,
+/// else into `fs`): the header's repositories and links, then each row's
+/// git directory with its `commondir`.
+fn git_tree(header: &Value, rows: &[Value], root: &str, mut put: impl FnMut(&[u8], GitNode)) {
+    let at = |rel: &str| format!("{root}/{rel}").into_bytes();
+    let repo = |put: &mut dyn FnMut(&[u8], GitNode), rel: &str| {
+        put(&at(&format!("{rel}/objects")), GitNode::Dir);
+        put(&at(&format!("{rel}/refs")), GitNode::Dir);
+        put(
+            &at(&format!("{rel}/HEAD")),
+            GitNode::File(b"ref: refs/heads/main\n".to_vec()),
+        );
+    };
+    for name in header["repos"].as_array().unwrap() {
+        repo(&mut put, name.as_str().unwrap());
+    }
+    put(&at("evil/sub"), GitNode::Dir);
+    for (name, to) in header["links"].as_object().unwrap() {
+        put(
+            &at(name),
+            GitNode::Link(to.as_str().unwrap().as_bytes().to_vec()),
+        );
+    }
+    for row in rows {
+        // The linked folder's worktree is written through its target.
+        let asked = row["g"].as_str().unwrap();
+        let rel = &asked
+            .strip_prefix("lfold/")
+            .map_or_else(|| asked.to_owned(), |r| format!("fold/{r}"));
+        if row.get("own").is_some() {
+            repo(&mut put, rel);
+        } else {
+            put(
+                &at(&format!("{rel}/HEAD")),
+                GitNode::File(b"ref: refs/heads/main\n".to_vec()),
+            );
+        }
+        if let Some(inner) = row.get("inner") {
+            repo(&mut put, &format!("{rel}/{}", inner.as_str().unwrap()));
+        }
+        let file = at(&format!("{rel}/commondir"));
+        match row.get("t") {
+            None => {}
+            Some(Value::Object(map)) if map.contains_key("dir") => put(&file, GitNode::Dir),
+            Some(t) => put(&file, GitNode::File(text(t, root))),
+        }
+        if let Some(m) = row.get("m") {
+            put(
+                &file,
+                GitNode::Mode(u32::from_str_radix(m.as_str().unwrap(), 8).unwrap()),
+            );
+        }
+    }
+}
+
+enum GitNode {
+    Dir,
+    File(Vec<u8>),
+    Link(Vec<u8>),
+    Mode(u32),
+}
+
+/// This build's classification of a git directory's `commondir`, through
+/// `git_common` (a thin map over the one reading `trust::commondir` uses).
+fn git_class<F: Fs>(fs: &F, root: &str, gitdir: &[u8]) -> Value {
+    let ctx = Ctx {
+        fs,
+        flavour: Flavour::Posix,
+        cwd: root.as_bytes(),
+    };
+    match git_common(&ctx, gitdir) {
+        Ok((dir, true)) => json!({"class": "named", "dir": spelled(&dir, root)}),
+        Ok((dir, false)) => {
+            assert_eq!(dir, gitdir, "no file: the git directory is its own");
+            json!({"class": "missing"})
+        }
+        Err(Failure::Unsettled) => json!({"class": "dies"}),
+        Err(other) => panic!("{other:?}"),
+    }
+}
+
+/// git 2.54.0's own `rev-parse --git-common-dir` against this build:
+/// where git names a directory and this build reads one, the same one;
+/// where git exits non-zero, this build reads that git dies. Rows where
+/// this build reads that git dies and git names a directory (a NUL, a
+/// file over `_REF_LIMIT`) are the reference's `_git_common`, pinned by
+/// class (README).
+fn git_rows<F: Fs>(fs: &F, root: &str, rows: &[Value], failures: &mut Vec<String>) -> usize {
+    let mut checked = 0;
+    for row in rows {
+        let gitdir = format!("{root}/{}", row["g"].as_str().unwrap()).into_bytes();
+        let got = git_class(fs, root, &gitdir);
+        let mut want = json!({"class": row["class"]});
+        if let Some(dir) = row.get("dir") {
+            want["dir"] = dir.clone();
+        }
+        if got != want {
+            failures.push(format!("{}: native {got} row {want}", row["k"]));
+        }
+        match (&row["git"], row["class"].as_str().unwrap()) {
+            (Value::Null, "dies") => {}
+            (Value::Null, class) => {
+                failures.push(format!("{}: git died, native {class}", row["k"]))
+            }
+            (git, "named") if *git != row["dir"] => {
+                failures.push(format!("{}: git {git}, native {}", row["k"], row["dir"]));
+            }
+            (git, "missing") if *git != spelled(&gitdir, root) => {
+                failures.push(format!("{}: git {git}, native its own", row["k"]));
+            }
+            _ => {}
+        }
+        checked += 1;
+    }
+    checked
+}
+
+#[test]
+fn gitfile_trust_git_in_memory() {
+    let lines = jsonl(GIT);
+    let (header, rows) = (&lines[0], &lines[1..]);
+    assert_eq!(header["cases"].as_u64(), Some(rows.len() as u64));
+    let ledger = Ledger::new("golden_gitfile_trust_git", GIT);
+    let mut fs = MemFs::new(Flavour::Posix);
+    fs.insert(MEM_ROOT.as_bytes(), Node::Dir);
+    git_tree(header, rows, MEM_ROOT, |path, node| match node {
+        GitNode::Dir => fs.insert(path, Node::Dir),
+        GitNode::File(data) => fs.insert(path, Node::File(data)),
+        GitNode::Link(to) => fs.insert(path, Node::Link(to)),
+        GitNode::Mode(m) => fs.set_mode(path, m),
+    });
+    let mut failures = Vec::new();
+    let checked = git_rows(&fs, MEM_ROOT, rows, &mut failures);
+    assert_eq!(checked, rows.len());
+    ledger.settle(rows.len(), &failures);
+}
+
+#[test]
+fn gitfile_trust_git_on_disk() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let lines = jsonl(GIT);
+    let (header, rows) = (&lines[0], &lines[1..]);
+    let ledger = Ledger::new("golden_gitfile_trust_git_stdfs", GIT);
+    let base = Scratch(fresh_dir("bm-trust-git"));
+    refuse_root(&base.0);
+    let root = base.0.to_str().unwrap().to_owned();
+    git_tree(header, rows, &root, |path, node| {
+        let path = std::path::Path::new(std::ffi::OsStr::from_bytes(path));
+        match node {
+            GitNode::Dir => std::fs::create_dir_all(path).unwrap(),
+            GitNode::File(data) => {
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, data).unwrap();
+            }
+            GitNode::Link(to) => symlink(std::ffi::OsStr::from_bytes(&to), path).unwrap(),
+            GitNode::Mode(m) => {
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(m)).unwrap();
+            }
+        }
+    });
+    let mut failures = Vec::new();
+    let checked = git_rows(&StdFs, &root, rows, &mut failures);
+    // `trust::commondir` names git's directory wherever git names one and
+    // this build reads one: the same object (the reference's spelling
+    // where that names it).
+    let ctx = Ctx {
+        fs: &StdFs,
+        flavour: Flavour::Posix,
+        cwd: root.as_bytes(),
+    };
+    for row in rows
+        .iter()
+        .filter(|r| r["class"] == "named" && !r["git"].is_null())
+    {
+        let gitdir = format!("{root}/{}", row["g"].as_str().unwrap()).into_bytes();
+        let got = commondir(&ctx, &gitdir)
+            .unwrap()
+            .expect("a common directory");
+        let git = replaced(
+            &unspelled(row["git"].as_str().unwrap()),
+            b"<scratch>",
+            root.as_bytes(),
+        );
+        let same = |p: &[u8]| std::fs::canonicalize(std::ffi::OsStr::from_bytes(p)).ok();
+        if same(&got).is_none() || same(&got) != same(&git) {
+            failures.push(format!(
+                "{}: commondir {:?}",
+                row["k"],
+                String::from_utf8_lossy(&got)
+            ));
+        }
+    }
+    drop(base);
+    assert_eq!(checked, rows.len());
+    ledger.settle(rows.len(), &failures);
 }

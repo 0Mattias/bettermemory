@@ -252,23 +252,38 @@ pub fn valid_headref<F: Fs + ?Sized>(
     }
 }
 
-/// `_git_common(gitdir)`: the directory a `commondir` file names (from
-/// `gitdir` unless absolute), resolved by [`real_to_last`], and True; or
-/// `gitdir` itself and False where there is no such file (`path_missing`).
-/// `_Unsettled` for one that cannot be read, is empty, over
-/// `_REF_LIMIT`, or holds a NUL once its line ends are cut.
-pub fn git_common<F: Fs + ?Sized>(
+/// What git makes of a git directory's `commondir` file
+/// (`get_common_dir_noenv`), read once by [`common_read`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum CommonRead {
+    /// No such file (`path_missing`): the git directory is its own.
+    Missing,
+    /// The directory the file names, from the git directory unless
+    /// absolute, resolved by [`real_to_last`].
+    Named(Vec<u8>),
+    /// git dies: the file cannot be read for a reason other than its
+    /// absence, is empty, is over `_REF_LIMIT`, holds a NUL once its line
+    /// ends are cut, or names a path [`real_to_last`] declines.
+    Dies,
+}
+
+/// The read-and-resolve step of `_git_common(gitdir)`: one reading of
+/// `commondir`, shared by [`git_common`] and `trust::commondir`. A
+/// ValueError (a NUL in `gitdir`) and the Windows flavour's decline pass
+/// out.
+pub(crate) fn common_read<F: Fs + ?Sized>(
     ctx: &Ctx<'_, F>,
     gitdir: &[u8],
-) -> Result<(Vec<u8>, bool), Failure> {
+) -> Result<CommonRead, Failure> {
     let content = match read(ctx, &ctx.join(gitdir, b"commondir"), REF_LIMIT, true) {
         Ok(content) => content,
         Err(Failure::Os(e)) => {
             if path_missing(Raised::from(e)) {
-                return Ok((gitdir.to_vec(), false));
+                return Ok(CommonRead::Missing);
             }
-            return Err(Failure::Unsettled);
+            return Ok(CommonRead::Dies);
         }
+        Err(Failure::Unsettled) => return Ok(CommonRead::Dies),
         Err(other) => return Err(other),
     };
     let end = content
@@ -277,14 +292,35 @@ pub fn git_common<F: Fs + ?Sized>(
         .map_or(0, |i| i + 1);
     let target = &content[..end];
     if content.is_empty() || content.len() > REF_LIMIT || target.contains(&0) {
-        return Err(Failure::Unsettled);
+        return Ok(CommonRead::Dies);
     }
     let name = if hostpath::isabs(ctx.flavour, target) {
         target.to_vec()
     } else {
         ctx.join(gitdir, target)
     };
-    Ok((real_to_last(ctx, &name)?, true))
+    match real_to_last(ctx, &name) {
+        Ok(dir) => Ok(CommonRead::Named(dir)),
+        Err(Failure::Unsettled) => Ok(CommonRead::Dies),
+        Err(other) => Err(other),
+    }
+}
+
+/// `_git_common(gitdir)`: the directory a `commondir` file names (from
+/// `gitdir` unless absolute), resolved by [`real_to_last`], and True; or
+/// `gitdir` itself and False where there is no such file (`path_missing`).
+/// `_Unsettled` for one that cannot be read, is empty, over
+/// `_REF_LIMIT`, or holds a NUL once its line ends are cut
+/// ([`common_read`]).
+pub fn git_common<F: Fs + ?Sized>(
+    ctx: &Ctx<'_, F>,
+    gitdir: &[u8],
+) -> Result<(Vec<u8>, bool), Failure> {
+    match common_read(ctx, gitdir)? {
+        CommonRead::Missing => Ok((gitdir.to_vec(), false)),
+        CommonRead::Named(dir) => Ok((dir, true)),
+        CommonRead::Dies => Err(Failure::Unsettled),
+    }
 }
 
 /// `_git_found(candidate, fetch=..., read=...)`: git's `is_git_directory`:

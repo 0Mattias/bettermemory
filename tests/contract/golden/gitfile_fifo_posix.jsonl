@@ -1,0 +1,5 @@
+{"count":4,"fixture":"gitfile_fifo_posix","stated_differences":{"ENG-337":"a FIFO read on membership's path (a worktree's gitdir, commondir, a pin record) reads as nothing at once; the reference's open waits for a writer"}}
+{"difference":"ENG-337","k":"gitdir","path":"main/worktrees/wt/gitdir","r":null,"reference":"waits"}
+{"difference":"ENG-337","k":"commondir","path":"main/worktrees/wt","r":null,"reference":"waits"}
+{"difference":"ENG-337","k":"pin","path":"pinned","r":null,"reference":"waits"}
+{"k":"pin","path":"plain","r":"=<scratch>"}

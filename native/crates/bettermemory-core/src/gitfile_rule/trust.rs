@@ -25,7 +25,7 @@ use crate::gitconfig::file::read_git_config;
 use crate::gitconfig::{git_bool, spaced, Entry, KEEPS_SPACES_SINCE};
 
 use super::format::{judge_format, Format, GitFacts};
-use super::gitdir::{git_common, Ctx, Failure};
+use super::gitdir::{common_read, git_common, CommonRead, Ctx, Failure};
 use super::hostpath;
 use super::identity::names_here;
 use super::{stripped_text, GITFILE_LIMIT};
@@ -367,11 +367,14 @@ fn read_head<F: Fs>(
     Ok(Some(out))
 }
 
-/// `_commondir(git_dir)`: the common directory `git_dir`'s `commondir`
-/// file names, or None. The first `_GITFILE_LIMIT` bytes are used, a
-/// longer file cut there, as the reference reads it.
-pub fn commondir<F: Fs>(ctx: &Ctx<'_, F>, git_dir: &[u8]) -> Result<Option<Vec<u8>>, Failure> {
-    posix(ctx)?;
+/// The reference's `_commondir(git_dir)`: the first `_GITFILE_LIMIT`
+/// bytes of `commondir`, a longer file cut there, decoded with `replace`,
+/// stripped of Python's whitespace and joined to `git_dir` lexically
+/// (`normpath`); None where the open or read raises or the text is empty.
+fn reference_commondir<F: Fs>(
+    ctx: &Ctx<'_, F>,
+    git_dir: &[u8],
+) -> Result<Option<Vec<u8>>, Failure> {
     let Some(data) = read_head(ctx, &join(git_dir, b"commondir"), GITFILE_LIMIT)? else {
         return Ok(None);
     };
@@ -383,6 +386,41 @@ pub fn commondir<F: Fs>(ctx: &Ctx<'_, F>, git_dir: &[u8]) -> Result<Option<Vec<u
         Flavour::Posix,
         &join(git_dir, rel.as_bytes()),
     )))
+}
+
+/// Whether `a` and `b` both exist and are one file (`os.path.samefile`);
+/// any error is false.
+fn same_object<F: Fs>(ctx: &Ctx<'_, F>, a: &[u8], b: &[u8]) -> Result<bool, Failure> {
+    let (Ok(a), Ok(b)) = (ctx.at(a), ctx.at(b)) else {
+        return Ok(false);
+    };
+    match samefile(ctx.fs, &a, &b) {
+        Ok(Some(same)) => Ok(same),
+        Ok(None) => Err(Failure::NotPorted),
+        Err(_) => Ok(false),
+    }
+}
+
+/// `_commondir(git_dir)`, corrected (ENG-342): the common directory
+/// `git_dir`'s `commondir` file names, or None, read three ways by git's
+/// own reading ([`common_read`]). No file: None, as the reference. A file
+/// git dies on: the reference's answer exactly
+/// ([`reference_commondir`]), so nothing git refuses gains an answer the
+/// reference does not give. A file git reads as naming a directory: the
+/// reference's spelling where it names the same file system object, so
+/// an ordinary worktree keeps its bytes; otherwise git's directory (a link
+/// before `..`, whitespace or bytes git keeps and the reference strips or
+/// replaces).
+pub fn commondir<F: Fs>(ctx: &Ctx<'_, F>, git_dir: &[u8]) -> Result<Option<Vec<u8>>, Failure> {
+    posix(ctx)?;
+    match common_read(ctx, git_dir)? {
+        CommonRead::Missing => Ok(None),
+        CommonRead::Dies => reference_commondir(ctx, git_dir),
+        CommonRead::Named(dir) => match reference_commondir(ctx, git_dir)? {
+            Some(spelled) if same_object(ctx, &spelled, &dir)? => Ok(Some(spelled)),
+            _ => Ok(Some(dir)),
+        },
+    }
 }
 
 /// `_registered(git_dir, common)`: whether `realpath(git_dir)`'s folder

@@ -212,10 +212,18 @@ pub fn create_in_place<F: PinFs + ?Sized>(
     }
 }
 
-/// `open(path, "rb").read(_MAX_BYTES + 1)`, None where it raises.
+/// `open(path, "rb").read(_MAX_BYTES + 1)`, None where it raises; opened
+/// without waiting (ENG-337): a FIFO, socket or device, on which the
+/// reference's open waits or whose read it reads, is no record, as a file
+/// that cannot be read is. A regular file reads as the reference reads it.
 fn read_file<F: Fs + ?Sized>(fs: &F, path: &[u8]) -> Option<Vec<u8>> {
-    let mut file = fs.open_waiting(path).ok()?;
-    let data = fs.read(&mut file, PIN_MAX_BYTES + 1).ok();
+    let mut file = fs.open(path).ok()?;
+    let data = match fs.fstat(&mut file) {
+        Ok(st) if st.kind == crate::fsdata::Kind::Regular => {
+            fs.read(&mut file, PIN_MAX_BYTES + 1).ok()
+        }
+        _ => None,
+    };
     let _ = fs.close(file);
     data
 }

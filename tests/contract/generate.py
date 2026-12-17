@@ -1082,6 +1082,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "gitfile_identity_python": gen_identity.generate_python,
     "gitfile_trust": gen_trust.generate,
     "gitfile_trust_python": gen_trust.generate_python,
+    "gitfile_trust_git_posix": gen_trust.generate_git_posix,
+    "gitfile_fifo_posix": gen_trust.generate_fifo_posix,
     "gitfile_discovery": gen_discovery.generate,
     "gitfile_discovery_python": gen_discovery.generate_python,
     "gitfile_pin_text": gen_follow.generate_text,
@@ -1892,6 +1894,9 @@ PLATFORM_GATED = frozenset(
 #: trees with links, hard links and modes (`gen_identity`);
 #: ``gitfile_trust`` and ``gitfile_trust_python`` read configs and
 #: ``commondir`` files over links and modes (`gen_trust`);
+#: ``gitfile_trust_git_posix`` runs the host's git over such files (and is
+#: written only under git 2.54.0, else left as committed), and
+#: ``gitfile_fifo_posix`` makes FIFOs (`gen_trust`);
 #: ``gitfile_follow`` and ``gitfile_follow_python`` follow ``.git`` entries
 #: over links, modes and pin records (`gen_follow`);
 #: ``gitfile_discovery`` and ``gitfile_discovery_python`` judge ``.git``
@@ -2301,6 +2306,8 @@ POSIX_ONLY = frozenset(
         "gitfile_identity_python",
         "gitfile_trust",
         "gitfile_trust_python",
+        "gitfile_trust_git_posix",
+        "gitfile_fifo_posix",
         "gitfile_discovery",
         "gitfile_discovery_python",
         "gitfile_follow",

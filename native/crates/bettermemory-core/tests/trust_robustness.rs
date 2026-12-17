@@ -163,7 +163,13 @@ fn a_commondir_is_read_to_its_bound_only() {
         cwd: b"/",
     };
     assert_eq!(commondir(&c, b"/w"), Ok(Some(b"/m".to_vec())));
-    assert!(fs.bytes.get() <= GITFILE_LIMIT, "{}", fs.bytes.get());
+    // Two bounded readings (ENG-342): git's, to `_REF_LIMIT` and one byte
+    // past, then the reference's, to `_GITFILE_LIMIT`.
+    assert!(
+        fs.bytes.get() <= GITFILE_LIMIT + (1 << 16) + 1,
+        "{}",
+        fs.bytes.get()
+    );
 }
 
 /// `config.worktree` of 3,000 entries costs about 10 times one of 300
