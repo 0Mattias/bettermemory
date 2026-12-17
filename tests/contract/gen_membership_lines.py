@@ -55,19 +55,6 @@ Three files, one JSON object per line, keys sorted, ASCII:
   SHA-256. These bytes are `unicodedata.category` and `str.isalnum` of the
   running Python's Unicode data (they differ under 3.11's 14.0.0).
 
-Stated difference D1 (ENG-335): this build quotes a membership line's
-values with `quoted_name` (`_d1_quoted_name` here), injective and
-escaping the quote lookalikes and invisible characters `quoted` leaves
-raw. A row of ``membership_lines.jsonl`` whose answer that moves holds
-this build's answer under ``o``, the reference's under ``reference`` and
-``"difference": "D1"``; the tables row names D1 in
-``stated_differences`` and pins the added tables. ``quoted_name`` rows
-answer the reference's `quoted` beside this build's text; the
-``quoted_sweep`` row pins `quoted` over every text of at most two
-characters of `_SWEEP` (count and SHA-256). ``membership_lines_unicode.jsonl``
-ends with two ``quoted_name_digest`` rows (this build's model over every
-code point, alone and before U+030B). No gated row carries a difference.
-
 A text is a JSON string where it holds no backslash and no surrogate,
 ``{"c": [code points]}`` where it holds a surrogate, else ``{"b":
 [parts]}`` as an output below; a long text is a recipe ``{"r": [[text,
@@ -85,9 +72,7 @@ Recorded paths and names are synthetic.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
-import json
 import re
 import sys
 import itertools
@@ -211,9 +196,6 @@ def _cps(t: _Text) -> Iterator[int]:
 _CALLS: dict[str, Callable[..., str]] = {
     "printable": _printable.printable,
     "quoted": _printable.quoted,
-    # The reference's quoting of a name in a membership line is `quoted`;
-    # this build's is `_d1_quoted_name` (`_d1_answer`).
-    "quoted_name": _printable.quoted,
     "folder_said": ml.folder_said,
     "run_in": ml.run_in,
     "named": ml._named,
@@ -276,178 +258,8 @@ def _deep_built(a: Any) -> Any:
 
 
 def _case(f: str, args: Sequence[Any]) -> dict[str, Any]:
-    built = [_deep_built(a) for a in args]
-    out = _CALLS[f](*built)
-    record = {"f": f, "a": [_spelled(a) for a in args], "o": _output(out)}
-    return _stated(record, out, _d1_answer(f, built))
-
-
-# --- stated difference D1 (ENG-335) --------------------------------------------
-#
-# This build quotes the texts of a membership line with `quoted_name`, not
-# `quoted`: JSON's escaping first (so the quoting is injective), then every
-# character `quoted` escapes, the double-quote lookalikes and the invisible
-# characters it leaves raw, as its JSON escape. A row whose answer this
-# moves keeps the corrected answer under ``o`` and gains ``reference`` (the
-# reference's answer) and ``difference``. `printable` and `quoted` are not
-# changed and keep the reference's answers.
-
-#: Drawn like a double quote, missed by `_QUOTE_LIKE` and Pi/Pf.
-_D1_QUOTE_LIKE = frozenset(
-    "\u05f3\u2034\u2057\u275d\u275e\U0001f676\U0001f677\U0001f678"
-)
-#: Invisible and not default-ignorable: the Braille pattern blank.
-_D1_INVISIBLE = frozenset("\u2800")
-#: Default_Ignorable_Code_Point of Unicode 15.1.0
-#: (DerivedCoreProperties-15.1.0.txt), inclusive ranges, merged.
-_D1_DEFAULT_IGNORABLE = (
-    (0x00AD, 0x00AD), (0x034F, 0x034F), (0x061C, 0x061C), (0x115F, 0x1160),
-    (0x17B4, 0x17B5), (0x180B, 0x180F), (0x200B, 0x200F), (0x202A, 0x202E),
-    (0x2060, 0x206F), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF),
-    (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A),
-    (0xE0000, 0xE0FFF),
-)  # fmt: skip
-
-_D1_LINE = (
-    "membership lines quote a value injectively (JSON escaping first) and "
-    "escape the double-quote lookalikes and invisible characters quoted "
-    "leaves raw (ENG-335)"
-)
-
-
-def _d1_escaped(ch: str, base: str) -> bool:
-    c = ord(ch)
-    return (
-        unicodedata.category(ch) in _printable._UNPRINTABLE
-        or _printable._quote_like(ch, base)
-        or ch in _D1_QUOTE_LIKE
-        or ch in _D1_INVISIBLE
-        or any(lo <= c <= hi for lo, hi in _D1_DEFAULT_IGNORABLE)
-    )
-
-
-def _d1_quoted_name(text: str) -> str:
-    """This build's quoting of a name (native `printable::quoted_name`):
-    `json.dumps(text, ensure_ascii=False)`, each character `_d1_escaped`
-    names written as its JSON escape, a lone surrogate as ``\\uD800``
-    (uppercase hex, never read as half of an astral pair)."""
-    out = ['"']
-    # The value's last character written raw that is not a mark; "" at the
-    # start and after an escape, so U+030B/U+030E never stand raw on an
-    # escape's last hex digit (`quoted` keeps them there).
-    base = ""
-    for ch in text:
-        c = ord(ch)
-        if ch in '"\\' or c < 0x20:
-            out.append(json.dumps(ch)[1:-1])
-        elif 0xD800 <= c <= 0xDFFF:
-            out.append(f"\\u{c:04X}")
-        elif _d1_escaped(ch, base):
-            out.append(json.dumps(ch)[1:-1])
-        else:
-            out.append(ch)
-            if not unicodedata.category(ch).startswith("M"):
-                base = ch
-            continue
-        base = ""
-    out.append('"')
-    return "".join(out)
-
-
-@contextlib.contextmanager
-def _d1() -> Iterator[None]:
-    """The membership lines with this build's quoting in place of `quoted`."""
-    saved = getattr(ml, "quoted")  # noqa: B009 - the module's global
-    setattr(ml, "quoted", _d1_quoted_name)  # noqa: B010 - the module's global
-    try:
-        yield
-    finally:
-        setattr(ml, "quoted", saved)  # noqa: B010
-
-
-def _d1_answer(f: str, built: list[Any]) -> str | None:
-    """This build's answer to a case, None where it is the reference's by
-    construction (`printable`, `quoted`)."""
-    if f in ("printable", "quoted"):
-        return None
-    if f == "quoted_name":
-        return _d1_quoted_name(built[0])
-    with _d1():
-        return _CALLS[f](*built)
-
-
-def _stated(record: dict[str, Any], out: str, fixed: str | None) -> dict[str, Any]:
-    """The record with this build's answer, the reference's kept beside it
-    where the two differ."""
-    if fixed is not None and fixed != out:
-        record["o"] = _output(fixed)
-        record["reference"] = _output(out)
-        record["difference"] = "D1"
-    return record
-
-
-def _d1_texts() -> list[str]:
-    """The fourteen characters ENG-335 names, each after a letter and
-    alone, and the three pairs `quoted` prints alike."""
-    named = "\u275d\u275e\U0001f676\U0001f677\U0001f678\u2057\u2034\u05f3"
-    named += "\u3164\u115f\uffa0\u2800\u034f\u17b4"
-    out = [f"a{c}b {c}" for c in named]
-    out += ["a\nb", "a\\nb", "\x1b", "\\x1b", "\u202e", "\\u202e"]
-    out += ['"', "\\", "\t", "\ud800", "\ud800\udc00", "\U00010000", "\U000e0001"]
-    out += ["\udb40\udc01", "o\u030b", " \u030b", "\n\u030b", "\ufe0f", "\u2764\ufe0f"]
-    out += ["\u201d\u030b", "\x1b\u030e", "o\ufe0f\u030b", "\u030b\u030b"]
-    return out
-
-
-#: The alphabet of the short-string sweep: ASCII a JSON escape or an
-#: escape's spelling uses, controls, quote marks and lookalikes, invisible
-#: characters, surrogates alone, astral characters and marks; every one
-#: stable from Unicode 14 to 16 (`_stable`).
-_SWEEP = (
-    'a0 D"\\\tnux1b\n\x1b\x7f\x85\xad\xe9\u0301\u030b\u034f\u2033\u201d'
-    "\u200b\u2028\u202e\u275d\u2800\u3164\ue000\ufe0f\ud800\udbff\udc00"
-    "\udfff\U00010000\U0001f676\U000e0001"
-)
-
-
-def _sweep_texts() -> Iterator[str]:
-    """Every text of at most two characters of `_SWEEP`, shortest first,
-    then in the alphabet's order (`itertools.product`)."""
-    for k in range(3):
-        for t in itertools.product(_SWEEP, repeat=k):
-            yield "".join(t)
-
-
-def _sweep() -> dict[str, Any]:
-    """`quoted` of every sweep text, by count and SHA-256 of the outputs'
-    UTF-8 in order: the reference's bytes, which `quoted` keeps. The
-    native test also proves `quoted_name` injective over the same texts."""
-    assert all(_stable(ord(c)) for c in _SWEEP)
-    h = hashlib.sha256()
-    n = 0
-    for text in _sweep_texts():
-        h.update(_printable.quoted(text).encode("utf-8"))
-        n += 1
-    return {
-        "f": "quoted_sweep",
-        "alphabet": [ord(c) for c in _SWEEP],
-        "max_len": 2,
-        "n": n,
-        "h": h.hexdigest(),
-    }
-
-
-def _d1_digest(after: int | None) -> dict[str, Any]:
-    """`_d1_quoted_name` of every code point, alone or with `after` written
-    after it, by count and SHA-256 of the outputs' UTF-8 in order (this
-    build's model; its categories are the running Unicode's)."""
-    h = hashlib.sha256()
-    n = 0
-    tail = "" if after is None else chr(after)
-    for cp in range(0x110000):
-        h.update(_d1_quoted_name(chr(cp) + tail).encode("utf-8"))
-        n += 1
-    return {"f": "quoted_name_digest", "after": after, "n": n, "h": h.hexdigest()}
+    out = _CALLS[f](*[_deep_built(a) for a in args])
+    return {"f": f, "a": [_spelled(a) for a in args], "o": _output(out)}
 
 
 # --- texts --------------------------------------------------------------------
@@ -828,10 +640,6 @@ def _tables() -> dict[str, Any]:
         "reason_unnamed": ml.REASON_UNNAMED,
         "kinds": _KINDS[:7],
         "row": _BASE_ROW,
-        "stated_differences": {"D1": _D1_LINE},
-        "d1_quote_like": sorted(ord(c) for c in _D1_QUOTE_LIKE),
-        "d1_invisible": sorted(ord(c) for c in _D1_INVISIBLE),
-        "d1_default_ignorable": [list(r) for r in _D1_DEFAULT_IGNORABLE],
     }
 
 
@@ -843,10 +651,6 @@ def _split() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         stable = all(_stable(c) for c in _cps(text))
         for f in ("printable", "quoted"):
             (ungated if stable else gated).append(_case(f, [text]))
-    for text in _d1_texts():
-        assert all(_stable(c) for c in map(ord, text)), text
-        ungated.append(_case("quoted_name", [text]))
-    ungated.append(_sweep())
     for case in [*_lines(), *_restated()]:
         assert all(_stable(c) for c in _texts_of(case["a"])), case
         ungated.append(case)
@@ -892,8 +696,6 @@ def generate() -> dict[str, bytes]:
 def generate_python() -> dict[str, bytes]:
     """``membership_lines_python.jsonl``: gated on the Python release."""
     deep = [r for r in _rows() if _at_the_limit(r)]
-    # A stated difference never sits in a gated file.
-    assert not any("difference" in r for r in deep)
     header = {
         "k": "python",
         "python": f"{sys.version_info.major}.{sys.version_info.minor}",
@@ -906,9 +708,6 @@ def generate_python() -> dict[str, bytes]:
 def generate_unicode() -> dict[str, bytes]:
     """``membership_lines_unicode.jsonl``: gated on the Unicode version."""
     gated = _split()[1] + list(_unicode_cases())
-    # A stated difference never sits in a gated file.
-    assert not any("difference" in r for r in gated)
-    gated += [_d1_digest(None), _d1_digest(0x030B)]
     return {"membership_lines_unicode.jsonl": jsonl(gated)}
 
 
@@ -976,15 +775,6 @@ def _grid(at: str | None) -> dict[str, Any]:
         for k in _KINDS
         for r in _REASONS
     ]
-    with _d1():
-        fixed = [
-            hashlib.sha256(
-                _CALLS["line_restated"](*[*base[:1], k, r, *base[3:]]).encode("utf-8")
-            ).hexdigest()[:32]
-            for k in _KINDS
-            for r in _REASONS
-        ]
-    assert fixed == outs, "D1 moves no grid line: its texts hold nothing it escapes"
     return {
         "f": "restated_grid",
         "a": base,
@@ -1198,18 +988,13 @@ def _row_case(row: dict[str, Any], at: str | None = None) -> dict[str, Any]:
     out: Any
     try:
         pr = _proposal_from(_built_row(row))
-        line = _restatement(_Gone(), pr, at)  # type: ignore[arg-type]
-        with _d1():
-            fixed: str | None = _restatement(_Gone(), pr, at)  # type: ignore[arg-type]
-        out = _output(line)
+        out = _output(_restatement(_Gone(), pr, at))  # type: ignore[arg-type]
     except Exception as e:  # noqa: BLE001 - every raise is the answer
         message: str | None = str(e) if _worded_alike(e) else None
         out = {"raised": [type(e).__name__, message]}
-        line, fixed = "", None
     changed = {k: v for k, v in row.items() if k not in _BASE_ROW or _BASE_ROW[k] != v}
     dropped = sorted(set(_BASE_ROW) - set(row))
-    record = {"f": "restated_row", "d": changed, "drop": dropped, "at": at, "o": out}
-    return _stated(record, line, fixed)
+    return {"f": "restated_row", "d": changed, "drop": dropped, "at": at, "o": out}
 
 
 def _rows() -> list[dict[str, Any]]:

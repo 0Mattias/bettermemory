@@ -200,7 +200,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
 | `membership_declare` | unit mdecl1 of `membership_declare.py`: `_merge`, `_merging_projects` and `Membership.merge` of `membership.py`, `_absorb`, `_unmerge`; in `membership_declare::moves`: `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_split`, `parts_in`, `_reparent_parts`, `_move_record`; unit mdecl2 in `membership_declare::unresolved`: `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of`, `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import`; unit mdecl3 in `membership_declare::answers`: `_settle_part_questions`, `_declare_below_root`, `_declare_subproject`, `_answer_join`, `_answer_new`, `_COMMANDS` (`COMMANDS`); unit mdecl4 in `membership_declare::declare`: `declare`, `_declared`, `_join_question`, `_question_of`, `_declare` | `membership_declare_moves.jsonl`, `membership_declare_unresolved.jsonl`, `membership_declare_answers.jsonl`, `membership_declare_entry.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
-| `printable`, `membership_lines` | `_printable.printable`, `quoted`; `quoted_name`, the membership lines' corrected quoting (ENG-335, stated difference D1); `membership_lines`' `folder_said`, `run_in`, `_named`, `_answer`, L1 to L10, `line_unresolved`, `line_restated` with `REASON_SAID`, and the lines without a number (the whole module); a question's row as `_proposal_from` and `_restatement` read it for the restated line | `membership_lines.jsonl`, `membership_lines_python.jsonl`, `membership_lines_unicode.jsonl` |
+| `printable`, `membership_lines` | `_printable.printable`, `quoted`; `membership_lines`' `folder_said`, `run_in`, `_named`, `_answer`, L1 to L10, `line_unresolved`, `line_restated` with `REASON_SAID`, and the lines without a number (the whole module); a question's row as `_proposal_from` and `_restatement` read it for the restated line | `membership_lines.jsonl`, `membership_lines_python.jsonl`, `membership_lines_unicode.jsonl` |
 | `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report`; unit 2b (`probe`): `_Run.prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root`; unit 3a (`roots`): `_Run._gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl`, `membership_migrate_roots.jsonl`, `membership_migrate_probe.jsonl` |
 | `store_refusal` | `_store_refusal.py` whole: `bundle_refusal`, `_may_be_bundle_manifest`, `restore_state`, `_record_lock_held`, `_restore_marker`, `_restore_marker_at`, `_describe_restore`, `restore_refusal`, `store_refusal` and the constants; `json::loads_bytes` (`json.loads` of bytes) | `store_refusal.jsonl`, `store_refusal_posix.jsonl` |
 | `cli::common::read_only_path` (POSIX) | `cli._common.read_only_store_path`, `Config.resolved_directory` with the physical filesystem | `cli_read_only_path.jsonl`, `cli_read_only_path_posix.jsonl` |
@@ -41693,10 +41693,9 @@ then `"`, and `quoted(" " + "\u030e" * 3)` escapes the first mark and keeps the 
 still cannot close its own quote (the `"` is always escaped), but a
 double-quote-like mark appears raw where the rule meant to escape it.
 
-Known (ENG-335; pinned in `membership_lines.jsonl` as the reference's
-`quoted` behaves, every code point involved stable from Unicode 14 to 16).
-`quoted` itself still reproduces all three for its other callers; the
-membership lines correct them (below, "The membership lines' quoting"):
+Known and reproduced (a reviewer's, being filed; pinned in
+`membership_lines.jsonl` as the reference behaves, every code point
+involved stable from Unicode 14 to 16):
 
 - `quoted` is not injective: a control character and the ASCII spelling of
   its escape print the same (`quoted("\n")` and `quoted("\\n")` are both
@@ -41706,132 +41705,6 @@ membership lines correct them (below, "The membership lines' quoting"):
   U+2034, U+05F3.
 - Invisible characters not of category Cc, Cf, Cs, Zl or Zp come through
   raw: U+3164, U+115F, U+FFA0, U+2800, U+034F, U+17B4.
-
-### The membership lines' quoting (ENG-335)
-
-Read at 03d31cc8: `_printable.py` `printable` 19-43, `_UNPRINTABLE` 46,
-`_QUOTATION_MARKS` 50-54, `_QUOTE_CONFUSABLES` 68-71, `_QUOTE_LIKE` 77,
-`_QUOTE_CATEGORIES` 80, `_QUOTE_COMBINING` 89, `_quote_like` 92-97,
-`quoted` 100-125; `membership_lines.py` `_named` 105-108 and every line
-written through it, `quoted` and `_answer`. `history.py` re-exports
-`quoted`, so `membership_resolve.py`'s `quoted` is the same function.
-
-The split. `quoted` and `quoted_into` keep the reference's bytes: their
-other callers write T1 values or texts held to the reference
-(`membership_resolve/tally.rs`, the token_shared_no_commit line joined
-into a proposal row's evidence; the store's refusal texts in
-`store/steps.rs`, `store/upgrade.rs` and `store/write.rs`;
-`membership_rows.rs`, `project_file.rs`, `cli/membership_health.rs`,
-`control_tokens.rs`, `membership_migrate/report.rs`). The corrected
-quoting is a function of its own beside them, `quoted_name` and
-`quoted_name_into` (`src/printable.rs`), and only the membership lines'
-`Out::q` (`membership_lines.rs`) calls it. `printable` and
-`printable_into` are unchanged.
-
-Outputs and their tiers:
-
-| Output | Where it ends up | Tier |
-|---|---|---|
-| a quoted value in a membership line (`quoted_name`, through `Out::q`) | hook text the model reads | T2, corrected (D1) |
-| the same line stored as a proposal row's `line` (`membership/ask.rs`, `line_first_sight` handed to `open_proposal_with`) | a stored row | T1, corrected (D1), inside the rollback rule: the reference's validators accept any text in a proposal row's line |
-| `quoted`/`quoted_into` for every other caller | evidence lines, store refusals, project file, CLI reports | the reference's bytes, unchanged |
-
-The correction moves a stored T1 value as well as hook text, so it was
-a choice held for the owner; the owner's standing ruling for this wave is
-that the brief's recommended option is taken, and it is (D1 below).
-
-`quoted_name(text)`: `json.dumps(text, ensure_ascii=False)` first (`"`
-as `\"`, `\` as `\\`, the C0 controls as `\b`, `\f`, `\n`, `\r`,
-`\t` or `\u00XX`), then each character JSON left raw that is
-unprintable (`printable`'s Cc, Cf, Cs, Zl and Zp), quote-like
-(`_quote_like` with the U+030B/U+030E base rule kept, plus
-`NAME_QUOTE_LIKE`: U+05F3, U+2034, U+2057, U+275D, U+275E, U+1F676 to
-U+1F678), default-ignorable (`DEFAULT_IGNORABLE`, Default_Ignorable_Code_Point
-of Unicode 15.1.0, DerivedCoreProperties-15.1.0.txt, 17 merged ranges,
-4,174 code points) or the Braille pattern blank U+2800 (`NAME_INVISIBLE`)
-is written as its JSON escape: `\uXXXX` lowercase, an astral one as its
-lowercase surrogate pair. A lone surrogate is written `\uD800`, uppercase,
-so two lone halves never print as the astral character their pair spells.
-`base` is the value's last character written raw that is not a mark,
-none at the start and after any escape: a U+030B or U+030E stands raw only
-on a letter or a digit of the value. `quoted` tracks the last character
-written, so after an escape its base is the escape's last hex digit and
-the mark is kept raw, drawn as a double quote over the digit (the finding
-above); `quoted_name` escapes it. The six invisible characters
-ENG-335 names are covered: U+3164, U+115F, U+FFA0, U+034F and U+17B4 are
-default-ignorable, U+2800 is listed.
-
-Why it is injective: every backslash of the value is doubled and every
-escape starts with a single backslash, so the text reads back as a JSON
-string with one parse; a raw character is never `"` or `\`. JSON
-decoding (`json::loads`) gives the value back for every code point alone
-and every text of the test sweep, save a lone high surrogate written
-directly before a lone low one, which JSON joins into one character; that
-value still prints apart (uppercase against lowercase hex). A value with
-no character the correction adds an escape for prints exactly as
-`quoted` prints it.
-
-The default-ignorable table was transcribed from the
-Default_Ignorable_Code_Point table the local cargo cache holds
-(`regex-syntax` 0.8.11, generated from Unicode 16.0.0); the property is
-unchanged from 15.1.0 to 16.0.0 in those ranges, and a test checks the
-15.1.0 categories against it (every Cf outside the property's stated
-exclusions, the Prepended_Concatenation_Mark characters, U+FFF9 to U+FFFB
-and U+13430 to U+1343F, is in the table).
-
-#### Stated differences
-
-**D1** (ENG-335). Input: a value quoted in a membership line that holds
-a character `printable` escapes, a double-quote lookalike outside
-`_QUOTE_LIKE` and Pi/Pf, or an invisible character outside Cc, Cf, Cs, Zl
-and Zp. Reference: `quoted` escapes with `printable` before JSON, so
-`"a\nb"` and `"a\\nb"` print alike (likewise ESC and `\x1b`, U+202E and
-`\u202e`), and U+275D, U+275E, U+1F676 to U+1F678, U+2057, U+2034,
-U+05F3, U+3164, U+115F, U+FFA0, U+2800, U+034F and U+17B4 come through
-raw, as does a U+030B or U+030E after an escape (`quoted("\u201d\u030b")`
-keeps the mark on the escape's last digit). This build: `quoted_name`,
-JSON first, then those characters and every default-ignorable one
-escaped, and a double mark escaped unless it stands on a letter or a digit
-of the value; injective. Reason: a crafted folder,
-repository or project name could print like another name, hide characters
-or imitate a closing quote where a hook asks the model which project to
-join. Rows: `membership_lines.jsonl`, difference D1 (109 rows: 24
-`quoted_name`, 84 line rows, 1 `restated_row`). Test:
-`golden_membership_lines.rs::membership_lines_every_case` (every row's
-answer, the D1 count, the port never answering a row's `reference`),
-`printable_kills.rs::the_three_pairs_print_apart`,
-`printable_kills.rs::the_named_characters_are_escaped`,
-`printable_kills.rs::the_combining_base_rule`.
-
-Fixtures added: in `membership_lines.jsonl` (not gated) the tables row
-gains `stated_differences`, `d1_quote_like`, `d1_invisible` and
-`d1_default_ignorable`; 24 `quoted_name` rows (the fourteen characters
-after a letter and alone, the three pairs both ways, `"`, `\`, a tab, the
-lone surrogates and their pair, an astral escape and its halves, U+030B
-on a letter and a space, U+FE0F alone and after U+2764), each with
-`reference` (the reference's `quoted`) where they differ; and a
-`quoted_sweep` row, `quoted` of every text of at most two characters of a
-38-character alphabet (1,483 texts) by count and SHA-256, which pins
-`quoted` to the reference over the sweep. The generator computes D1 in
-`_d1_quoted_name` and a line's corrected answer by calling the reference's
-line with `membership_lines.quoted` replaced by it (`_d1`), so the file
-regenerates byte for byte from the reference. In
-`membership_lines_unicode.jsonl` (gated on Unicode, no difference row) two
-`quoted_name_digest` rows: `_d1_quoted_name` of every code point alone
-and followed by U+030B, count and SHA-256 (this build's model; its
-categories are the running Unicode's). No row of the Python- or
-Unicode-gated file moved.
-
-Tests added: `printable_kills` (11: the table sorted, disjoint, merged
-and 4,174 long; every Cf in it but the exclusions; the fourteen named
-characters escaped and decoded back; the three pairs apart; a lone
-surrogate uppercase; every code point round-tripping through
-`json::loads` and printing as `quoted` where nothing is added;
-injectivity and round trip over 8,703 sweep texts, where `quoted` is not
-injective; plain texts as the reference; the base rule, a double mark
-after an escape escaped; `quoted`
-unchanged; the lines on `quoted_name`); `membership_lines_robustness`
-gains `quoted_name_grows_linearly` and `quoted_name_of_every_code_point`.
 
 ### Not ported, or not expressible natively
 
