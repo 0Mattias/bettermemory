@@ -36,7 +36,15 @@ null (no caller) or the reference's `Caller` made of a location holding
 answers the project ``U-<session>`` with rule ``provisional``, and
 ``add_witness`` puts the ``project_remote`` row
 ``<commit[:8]>:<source>:<history>`` or, with ``refuse``, raises
-ValueError. ``kw`` holds the attestations given; the rest are None.
+ValueError (OSError ``the disk is gone`` for ``"os"``). ``kw`` holds the
+attestations given; the rest are None.
+
+A ``stamp_or_stale`` step is `handlers.verify._stamp_or_stale` over the
+same snapshot and caller, called for the id ``named``, its ``home_it``
+made of the caller's own tree read with no anchor (or of no anchoring),
+with a recorder that keeps what it is told. It returns ``stamped`` (the
+record's payload text or null), ``stale`` (the stale payload's text or
+null) and ``events`` (the text of the ``[kind, event]`` pairs recorded).
 
 Refusals as `gen_store_write._refusal` records them: sqlite3's errors by
 class, a ValidationError by its first line, the rest by ``str()``; every
@@ -365,11 +373,11 @@ def caller(
     outcome: str = "resolved",
     head: str | None = HEAD,
     session: str | None = "s9",
-    refuse: bool = False,
+    refuse: bool | str = False,
 ) -> dict[str, Any]:
     """A caller of `_stamp`: its resolution's outcome, project and
     checkout, its location's head and session, and whether its model's
-    `add_witness` raises."""
+    `add_witness` raises: a ValueError, or for ``"os"`` an OSError."""
     return {
         "outcome": outcome,
         "project": project,
@@ -398,6 +406,23 @@ def stamp(
         kw=kw,
         session=None,
     )
+
+
+def stamp_or_stale(
+    n: int,
+    who: dict[str, Any] | None,
+    *between: dict[str, Any],
+    home_it: bool = True,
+    named: int | None = None,
+    **kw: Any,
+) -> dict[str, Any]:
+    """`handlers.verify._stamp_or_stale` over the same snapshot, called
+    for the id `named` (the snapshot's own unless given), with a recorder
+    that keeps what it is told."""
+    step = stamp(n, who, *between, home_it=home_it, **kw)
+    step["call"] = "stamp_or_stale"
+    step["named"] = ulid(n if named is None else named)
+    return step
 
 
 def home_row(n: int) -> dict[str, Any]:
@@ -506,13 +531,49 @@ def stamp_cases() -> list[dict[str, Any]]:
                 stamp(1, caller()),
             ],
         },
+        {
+            # `_stamp_or_stale`: the stamp as it is; a stale snapshot
+            # recorded and answered, whichever writer moved the record,
+            # and nothing written; the record gone raises as the store
+            # words it.
+            "name": "stamp_or_stale_answers_a_stale_snapshot",
+            "steps": [
+                put(1),
+                put(2),
+                put(3),
+                stamp_or_stale(1, caller(), verified_paths=["src/a.py"]),
+                stamp_or_stale(1, caller(), update(1, body="edited after the load")),
+                stamp_or_stale(2, None, verify(2), home_it=False, named=3),
+                stamp_or_stale(3, caller(), tomb(3)),
+                stamp_or_stale(2, caller()),
+            ],
+        },
+        {
+            # An OSError under the stamp is a ValueError naming the id
+            # the tool was called with and takes the stamp back; any
+            # other error is raised as it is.
+            "name": "stamp_or_stale_words_an_os_error",
+            "steps": [
+                put(1),
+                put(2),
+                stamp_or_stale(1, caller(refuse="os")),
+                stamp_or_stale(1, caller(refuse="os"), named=2),
+                stamp_or_stale(1, caller(refuse=True)),
+                batch(REFUSE_HOME, stamp_or_stale(2, caller()), DROP_REFUSAL),
+                batch(
+                    stamp_or_stale(2, caller(refuse="os")),
+                    stamp_or_stale(1, caller(), verify(1)),
+                    stamp_or_stale(1, caller()),
+                ),
+            ],
+        },
     ]
 
 
 class _StampModel:
     """The caller's model as `_stamp` uses it, over the store itself."""
 
-    def __init__(self, store: Store, refuse: bool) -> None:
+    def __init__(self, store: Store, refuse: bool | str) -> None:
         self.store = store
         self.refuse = refuse
 
@@ -526,6 +587,8 @@ class _StampModel:
     def add_witness(
         self, project_id: str, commit: str, *, source: str, history: Any = None
     ) -> None:
+        if self.refuse == "os":
+            raise OSError("the disk is gone")
         if self.refuse:
             raise ValueError("a witness refused")
         key = f"{commit[:8]}:{source}:{history}"
@@ -546,7 +609,7 @@ _ATTESTED = (
 )
 
 
-def _stamp(store: Store, step: dict[str, Any]) -> str:
+def _stamp(store: Store, step: dict[str, Any]) -> Any:
     snapshot = store.load_one(step["id"])
     for sub in step["between"]:
         _one(store, sub)
@@ -564,6 +627,8 @@ def _stamp(store: Store, step: dict[str, Any]) -> str:
             model=cast("Any", _StampModel(store, who["refuse"])),
         )
     kw = {name: step["kw"].get(name) for name in _ATTESTED}
+    if step["call"] == "stamp_or_stale":
+        return _or_stale(store, step, made, snapshot, kw)
     got = hv._stamp(
         cast("Any", SimpleNamespace(store=store)),
         made,
@@ -572,6 +637,40 @@ def _stamp(store: Store, step: dict[str, Any]) -> str:
         **kw,
     )
     return _payload(record_payload(got))
+
+
+class _Recorder:
+    """A recorder that keeps what it is told."""
+
+    def __init__(self) -> None:
+        self.events: list[list[Any]] = []
+
+    def record(self, kind: str, **event: Any) -> None:
+        self.events.append([kind, event])
+
+
+def _or_stale(
+    store: Store, step: dict[str, Any], made: Any, snapshot: Memory, kw: dict[str, Any]
+) -> Any:
+    """`_stamp_or_stale` with the `home_it` the step names: the caller's
+    own tree read with no anchor, or no anchoring at all."""
+    recorder = _Recorder()
+    anchoring = SimpleNamespace(caller_root="/") if step["home_it"] else None
+    stamped, stale = hv._stamp_or_stale(
+        cast("Any", SimpleNamespace(store=store, recorder=recorder)),
+        step["named"],
+        made,
+        snapshot,
+        anchoring=cast("Any", anchoring),
+        anchor=None,
+        live_root="/",
+        **kw,
+    )
+    return {
+        "stamped": None if stamped is None else _payload(record_payload(stamped)),
+        "stale": None if stale is None else _payload(stale),
+        "events": _payload(recorder.events),
+    }
 
 
 def _payload(value: Any) -> str:
@@ -583,7 +682,7 @@ def _one(store: Store, step: dict[str, Any]) -> Any:
     session = step["session"]
     if what == "batch":
         return _batch(store, step)
-    if what == "stamp":
+    if what in ("stamp", "stamp_or_stale"):
         return _stamp(store, step)
     if what in ("sql", "raw"):
         for statement in step["statements"]:

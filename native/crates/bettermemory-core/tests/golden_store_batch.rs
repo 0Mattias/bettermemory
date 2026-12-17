@@ -25,7 +25,8 @@ use std::rc::Rc;
 
 use bettermemory_core::capture::location::Location;
 use bettermemory_core::capture::State;
-use bettermemory_core::handlers::verify::stamp::{stamp, Attested};
+use bettermemory_core::handlers::verify::handler::Refusal;
+use bettermemory_core::handlers::verify::stamp::{stamp, stamp_or_stale, Attested, Catch, Outcome};
 use bettermemory_core::location_resolve::{Caller, CallerModel, RecordHome};
 use bettermemory_core::machine::MachineIdentity;
 use bettermemory_core::membership::{MembershipStore, Query};
@@ -39,6 +40,7 @@ use bettermemory_core::store::membership_binding::MembershipBinding;
 use bettermemory_core::store::open::open_for_writing;
 use bettermemory_core::store::record_reads::load_one;
 use bettermemory_core::store::tables::EpisodeArgs;
+use bettermemory_core::store::write::WriteError;
 use bettermemory_core::store::writers::{
     Put, PutTombstone, RecordWriteError, Relink, Trim, Update, Verify, WriteArgs,
 };
@@ -122,7 +124,39 @@ macro_rules! at_depth {
 /// generator's `_StampModel`.
 struct StampModel {
     b: MembershipBinding,
-    refuse: bool,
+    /// The class `add_witness` raises, if it does.
+    refuse: Option<&'static str>,
+}
+
+/// What `_stamp_or_stale` raises: the stamp's own error, or the
+/// handler's ValueError.
+enum Stopped {
+    Write(RecordWriteError),
+    Refused(Refusal),
+}
+
+impl From<RecordWriteError> for Stopped {
+    fn from(e: RecordWriteError) -> Self {
+        Stopped::Write(e)
+    }
+}
+
+impl From<WriteError> for Stopped {
+    fn from(e: WriteError) -> Self {
+        Stopped::Write(e.into())
+    }
+}
+
+impl From<Raised> for Stopped {
+    fn from(e: Raised) -> Self {
+        Stopped::Write(e.into())
+    }
+}
+
+impl From<Refusal> for Stopped {
+    fn from(e: Refusal) -> Self {
+        Stopped::Refused(e)
+    }
 }
 
 impl StampModel {
@@ -180,10 +214,14 @@ impl CallerModel for StampModel {
         source: &[u32],
         history: Option<&[u32]>,
     ) -> Result<(), RecordWriteError> {
-        if self.refuse {
+        if let Some(class) = self.refuse {
+            let message = match class {
+                "OSError" => "the disk is gone",
+                _ => "a witness refused",
+            };
             return Err(RecordWriteError::from(Raised {
-                class: "ValueError",
-                message: "a witness refused".to_owned(),
+                class,
+                message: message.to_owned(),
             }));
         }
         assert!(history.is_none());
@@ -257,7 +295,14 @@ fn stamp_caller(b: &MembershipBinding, who: &Value) -> Option<Caller<StampModel>
         resolution,
         model: StampModel {
             b: b.clone(),
-            refuse: who["refuse"].as_bool().expect("refuse"),
+            refuse: match &who["refuse"] {
+                Value::Bool(false) => None,
+                Value::Bool(true) => Some("ValueError"),
+                other => {
+                    assert_eq!(other, "os");
+                    Some("OSError")
+                }
+            },
         },
     })
 }
@@ -374,7 +419,7 @@ fn run(b: &MembershipBinding, call: &Value) -> Result<Value, RecordWriteError> {
             .delete_tombstone(p, id, session)
             .map(|d| (d.value, d.committed)))
         .map(|()| Value::Null),
-        "stamp" => {
+        what @ ("stamp" | "stamp_or_stale") => {
             let snapshot = b
                 .with_connection(|c| load_one(c, &unicode::cps(id)))
                 .expect("the snapshot");
@@ -404,6 +449,60 @@ fn run(b: &MembershipBinding, call: &Value) -> Result<Value, RecordWriteError> {
             };
             let mut caller = stamp_caller(b, &call["caller"]);
             let home_it = call["home_it"].as_bool().expect("home_it");
+            if what == "stamp_or_stale" {
+                let named = unicode::cps(call["named"].as_str().expect("named"));
+                let mut events = Vec::new();
+                let out = stamp_or_stale(
+                    b,
+                    &named,
+                    caller.as_mut(),
+                    &snapshot,
+                    home_it,
+                    attested,
+                    &mut |model: &mut StampModel, id| Ok(model.homeless(id)?),
+                    Catch {
+                        concurrent: &|e: &Stopped| match e {
+                            Stopped::Write(RecordWriteError::Concurrent {
+                                memory_id,
+                                current_updated,
+                            }) => Some((memory_id.clone(), *current_updated)),
+                            _ => None,
+                        },
+                        os_error: &|e: &Stopped| match e {
+                            Stopped::Write(e) if e.class() == "OSError" => e.text(),
+                            _ => None,
+                        },
+                        record: &mut |event| {
+                            events.push(PyValue::List(vec![
+                                PyValue::str("verify"),
+                                PyValue::Dict(event),
+                            ]));
+                            Ok(())
+                        },
+                    },
+                );
+                let events = json::canonical_payload(&PyValue::List(events)).expect("events");
+                return match out {
+                    Ok(Outcome::Stamped(m)) => {
+                        Ok(json!({"stamped": text(&m), "stale": null, "events": events}))
+                    }
+                    Ok(Outcome::Stale(said)) => Ok(json!({
+                        "stamped": null,
+                        "stale": json::canonical_payload(&said).expect("stale"),
+                        "events": events,
+                    })),
+                    Err(e) => {
+                        assert_eq!(events, "[]", "a raise records nothing");
+                        Err(match e {
+                            Stopped::Write(e) => e,
+                            Stopped::Refused(Refusal(said)) => RecordWriteError::from(Raised {
+                                class: "ValueError",
+                                message: unicode::to_string(&said).expect("its words"),
+                            }),
+                        })
+                    }
+                };
+            }
             stamp(
                 b,
                 caller.as_mut(),
