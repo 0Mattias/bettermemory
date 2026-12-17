@@ -21,6 +21,7 @@
 //! ported, and a gate that must resolve a path answers [`Refused::NotPorted`].
 
 pub mod checks;
+pub mod respond;
 pub mod stamp;
 
 use std::collections::HashSet;

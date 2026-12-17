@@ -1,6 +1,7 @@
 //! Every case of `handlers_verify_checks.jsonl` (class i, POSIX only)
 //! against `handlers::verify::checks`: where the record is read, the
-//! unseen attestations, the claims and the stamp's HEAD, over the
+//! unseen attestations, the claims, the stamp's HEAD and whether the
+//! stamp homes the record (`respond::home_it`), over the
 //! header's tree in memory (`MemFs`), the effects being the generator's
 //! stubs (`tests/contract/gen_handlers_verify.py`), their calls compared
 //! too.
@@ -16,6 +17,7 @@ use bettermemory_core::handlers::verify::checks::{
     refuse_unseen_attestations, verified_head, verify_claims, verify_read_site, Declared,
     OriginFacts, SiteEffects, SURFACE,
 };
+use bettermemory_core::handlers::verify::respond::home_it;
 use bettermemory_core::handlers::verify::{AnchorFacts, Machine, ReadAt, Refused};
 use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::unicode::{cps, to_string};
@@ -242,6 +244,31 @@ fn answer(fs: &MemFs, case: &Value) -> (Value, Value, Option<bool>) {
                 },
             );
             opt_back(head.as_deref())
+        }
+        "home_it" => {
+            let spec = &case["anchoring"];
+            let live_root = at(&case["live_root"]);
+            let mut read = || {
+                calls.borrow_mut().push(json!(["caller_root"]));
+                at(&spec["caller_root"])
+            };
+            let caller_root: Option<&mut dyn FnMut() -> Option<PyStr>> = if spec.is_null() {
+                None
+            } else {
+                Some(&mut read)
+            };
+            match home_it(
+                &m,
+                !case["anchor"].is_null(),
+                caller_root,
+                live_root.as_deref(),
+            ) {
+                Ok(homes) => {
+                    calls.borrow_mut().push(json!(["stamp", homes]));
+                    Value::Null
+                }
+                Err(r) => refused(r),
+            }
         }
         other => panic!("unknown check {other}"),
     };

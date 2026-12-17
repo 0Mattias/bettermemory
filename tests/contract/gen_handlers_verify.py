@@ -69,7 +69,27 @@ calls are recorded in ``calls``:
 - ``head``: `_verified_head` over an origin ``{"repo": ..., "wt": ...}``
   (null: none), ``anchoring`` as for ``site``, ``anchor``,
   ``origin_root``; `_worktree_root_is_live` answers ``live`` and
-  `head_sha` ``head``, recorded ``["head", str(path)]``.
+  `head_sha` ``head``, recorded ``["head", str(path)]``;
+- ``home_it``: `_stamp_or_stale` over a stub `_stamp`, recorded
+  ``["stamp", home_it]``, with ``anchor``, an ``anchoring`` (null: none)
+  whose `caller_root` is recorded where it is read, and ``live_root``.
+
+``handlers_verify_respond.jsonl`` (every platform) holds what the handler
+says around its stamp; `deps.recorder.record` is a stub and each case
+records its ``event`` (the kind and the keywords in call order, as
+``[name, value]`` pairs) beside ``o``, whose dict is spelled as
+``[name, value]`` pairs too, a nested dict likewise:
+
+- ``stale``: `_stamp_or_stale` where `_stamp` raises
+  `ConcurrentUpdateError(id, updated)`; ``updated`` is an ISO text;
+- ``oserror``: `_stamp_or_stale` where `_stamp` raises
+  ``OSError(*args)``; ``text`` is ``str()`` of it and ``o`` the
+  ValueError's message;
+- ``response``: `_verify_response` over a record of ``memory`` (its
+  datetimes ISO texts, ``targets`` and ``absent_targets`` lists of
+  ``[path, target]`` or null), ``note`` and a symbol report of
+  ``symbols``: ``[symbol, module, binding]`` rows under ``checked``,
+  ``unresolved`` and ``unconfirmed``.
 """
 
 from __future__ import annotations
@@ -715,6 +735,17 @@ def _gates_file(name: str, gated: bool) -> dict[str, bytes]:
     return {f"{name}.jsonl": jsonl([header, *lines])}
 
 
+_STAMP_KW = (
+    "verified_paths",
+    "verified_commits",
+    "verified_versions",
+    "verified_absent_paths",
+    "verified_path_targets",
+    "verified_absent_path_targets",
+    "claims",
+    "verified_head",
+)
+
 D_HOME = {"declared_root": "@/tree", "rule": "home_checkout"}
 D_STAND = {"declared_root": None, "rule": "caller_checkout_same_project"}
 O_BOTH = {"repo": "r", "wt": "@/tree"}
@@ -768,6 +799,15 @@ def _head(origin: Any, anchor: Any, **kw: Any) -> dict[str, Any]:
         "origin_root": kw.get("origin_root"),
         "live": kw.get("live", True),
         "head": kw.get("head", "c" * 40),
+    }
+
+
+def _home_it(anchor: Any, anchoring: Any, live_root: Any) -> dict[str, Any]:
+    return {
+        "f": "home_it",
+        "anchor": anchor,
+        "anchoring": anchoring,
+        "live_root": live_root,
     }
 
 
@@ -843,6 +883,19 @@ CHECK_CASES: list[dict[str, Any]] = [
     _head(O_BARE, None, origin_root="@/tree"),
     _head(O_REPO, None, origin_root="@/other"),
     _head(O_WT, None, origin_root="@/tree", anchoring={"anchor": A_LIVE}),
+    # whether the stamp homes the record
+    _home_it(None, {"caller_root": "@/tree"}, "@/tree"),
+    _home_it(None, {"caller_root": "@/link"}, "@/tree"),
+    _home_it(None, {"caller_root": "@/tree/sub/.."}, "@/tree/"),
+    _home_it(None, {"caller_root": "@/tree/sub"}, "@/tree"),
+    _home_it(None, {"caller_root": "@/other"}, "@/tree"),
+    _home_it(None, {"caller_root": None}, "@/tree"),
+    _home_it(None, {"caller_root": "@/tree"}, None),
+    _home_it(None, {"caller_root": "@/missing"}, "@/missing"),
+    _home_it(None, None, "@/tree"),
+    _home_it(A_LIVE, {"caller_root": "@/tree"}, "@/tree"),
+    _home_it(A_STAND, {"caller_root": "@/tree"}, "@/tree"),
+    _home_it(A_NONE, None, None),
 ]
 
 
@@ -1001,6 +1054,38 @@ def _check_lines(root: str) -> list[dict[str, Any]]:
             run = lambda: hv._verify_claims(  # noqa: E731
                 case["claims"], cast(Any, snap), at(case["origin"]), cast(Any, declared)
             )
+        elif f == "home_it":
+            spec = case["anchoring"]
+
+            class _Anchoring:
+                @property
+                def caller_root(self) -> Any:
+                    calls.append(["caller_root"])
+                    return at(spec["caller_root"])
+
+            def stamped(deps: Any, who: Any, snapshot: Any, **kw: Any) -> Any:
+                calls.append(["stamp", kw.pop("home_it")])
+                assert (deps, who, snapshot) == ("deps", "who", "snap")
+                assert kw == dict.fromkeys(_STAMP_KW, "x")
+                return "stamped"
+
+            patches.append(mock.patch.object(hv, "_stamp", stamped))
+
+            def stamp_it() -> Any:
+                got = hv._stamp_or_stale(
+                    cast(Any, "deps"),
+                    "m1",
+                    cast(Any, "who"),
+                    cast(Any, "snap"),
+                    anchoring=cast(Any, None if spec is None else _Anchoring()),
+                    anchor=_anchor(case["anchor"], at),
+                    live_root=at(case["live_root"]),
+                    **cast(Any, dict.fromkeys(_STAMP_KW, "x")),
+                )
+                assert cast(Any, got) == ("stamped", None)
+                return None
+
+            run = stamp_it
         else:
             o_spec = case["origin"]
             origin = (
@@ -1067,3 +1152,205 @@ def _make_tree(root: str) -> None:
             fh.write("x\n")
     for link, target in LINKS:
         os.symlink(target.replace("@", root), os.path.join(root, link))
+
+
+def _mem(**kw: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "id": "01J00000000000000000000001",
+        "last_verified_at": "2026-11-15T08:09:10.123456+00:00",
+        "updated": "2026-11-14T01:02:03+00:00",
+        "paths": [],
+        "commits": [],
+        "versions": [],
+        "absent": [],
+        "targets": None,
+        "absent_targets": None,
+        "claims": [],
+        "head": None,
+    }
+    base.update(kw)
+    return base
+
+
+def _sym(checked: Any = (), unresolved: Any = (), unconfirmed: Any = ()) -> Any:
+    return {
+        "checked": [list(c) for c in checked],
+        "unresolved": [list(c) for c in unresolved],
+        "unconfirmed": [list(c) for c in unconfirmed],
+    }
+
+
+def _resp(memory: dict[str, Any], note: Any = None, symbols: Any = None) -> Any:
+    return {
+        "f": "response",
+        "memory": memory,
+        "note": note,
+        "symbols": symbols or _sym(),
+    }
+
+
+RESPOND_CASES: list[dict[str, Any]] = [
+    {
+        "f": "stale",
+        "id": "01J00000000000000000000001",
+        "updated": "2026-11-15T08:09:10+00:00",
+    },
+    {"f": "stale", "id": "m \u00e9", "updated": "2026-11-15T08:09:10.000001+00:00"},
+    {"f": "stale", "id": "", "updated": "2026-11-15T08:09:10.5+02:00"},
+    {"f": "stale", "id": "naive", "updated": "0001-01-01T00:00:00"},
+    {"f": "oserror", "id": "m1", "args": [28, "No space left on device"]},
+    {"f": "oserror", "id": "m1", "args": [13, "Permission denied", "/s/memory.sqlite"]},
+    {"f": "oserror", "id": "m \u00e9", "args": ["disk gone"]},
+    {"f": "oserror", "id": "", "args": []},
+    _resp(_mem()),
+    _resp(_mem(last_verified_at=None), note=""),
+    _resp(
+        _mem(updated="2026-11-14T01:02:03.000004+00:00"),
+        note="checked \u2713 by reading",
+    ),
+    _resp(
+        _mem(
+            paths=["src/a.py", "b/"],
+            commits=["abc123"],
+            versions=["1.2", "3"],
+            absent=["gone.py"],
+            claims=["path exists: src/a.py", "claim two"],
+            head="c" * 40,
+        ),
+        note="all of them",
+    ),
+    _resp(_mem(targets=[], absent_targets=[])),
+    _resp(
+        _mem(
+            paths=["a.py", "`b.py`"],
+            targets=[["a.py", "a.py"], ["`b.py`", None]],
+            absent=["old.py"],
+            absent_targets=[["old.py", "old.py"]],
+        )
+    ),
+    _resp(_mem(absent_targets=[["z", None], ["a", "a"]])),
+    _resp(_mem(head="")),
+    _resp(_mem(claims=["one"]), symbols=_sym(checked=[["f", "a.py", "top_level"]])),
+    _resp(
+        _mem(head="d" * 64),
+        note="n",
+        symbols=_sym(
+            checked=[
+                ["f", "a.py", "top_level"],
+                ["g", "a.py", "absent"],
+                ["h", "b.py", "nested"],
+                ["k \u00e9", "c.py", "absent"],
+            ],
+            unresolved=[["u", "nowhere.py", "unresolved"]],
+        ),
+    ),
+    _resp(_mem(), symbols=_sym(unresolved=[["u", "nowhere.py", "unresolved"]])),
+    _resp(_mem(), symbols=_sym(unconfirmed=[["s", "a.py", "unconfirmed"]])),
+    _resp(
+        _mem(),
+        symbols=_sym(
+            checked=[["g", "a.py", "absent"]],
+            unconfirmed=[["s", "a.py", "unconfirmed"], ["t", "a.py", "unconfirmed"]],
+        ),
+    ),
+]
+
+
+def _pairs(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {"d": [[k, _pairs(v)] for k, v in value.items()]}
+    if isinstance(value, list):
+        return [_pairs(v) for v in value]
+    return value
+
+
+def _respond_lines() -> list[dict[str, Any]]:
+    from datetime import datetime
+
+    from bettermemory.store import ConcurrentUpdateError
+    from bettermemory.symbols import SymbolCitation, SymbolDriftReport
+
+    out = []
+    for case in RESPOND_CASES:
+        events: list[Any] = []
+
+        def record(kind: str, **fields: Any) -> None:
+            events.append([kind, [[k, _pairs(v)] for k, v in fields.items()]])
+
+        deps = types.SimpleNamespace(recorder=types.SimpleNamespace(record=record))
+        extra: dict[str, Any] = {}
+        f = case["f"]
+        if f in ("stale", "oserror"):
+            if f == "stale":
+                raised: Exception = ConcurrentUpdateError(
+                    case["id"], datetime.fromisoformat(case["updated"])
+                )
+            else:
+                raised = OSError(*case["args"])
+                extra["text"] = str(raised)
+
+            def stamped(*a: Any, raised: Exception = raised, **kw: Any) -> Any:
+                raise raised
+
+            with mock.patch.object(hv, "_stamp", stamped):
+                try:
+                    got = hv._stamp_or_stale(
+                        cast(Any, deps),
+                        case["id"],
+                        None,
+                        cast(Any, "snap"),
+                        anchoring=None,
+                        anchor=None,
+                        live_root=None,
+                        **cast(Any, dict.fromkeys(_STAMP_KW)),
+                    )
+                    assert got[0] is None
+                    o: Any = _pairs(got[1])
+                except ValueError as exc:
+                    o = str(exc)
+        else:
+            mem = case["memory"]
+
+            def when(text: Any) -> Any:
+                return None if text is None else datetime.fromisoformat(text)
+
+            def targets(rows: Any) -> Any:
+                return None if rows is None else {k: v for k, v in rows}
+
+            memory = types.SimpleNamespace(
+                id=mem["id"],
+                last_verified_at=when(mem["last_verified_at"]),
+                updated=when(mem["updated"]),
+                verified_paths=tuple(mem["paths"]),
+                verified_commits=tuple(mem["commits"]),
+                verified_versions=tuple(mem["versions"]),
+                verified_absent_paths=tuple(mem["absent"]),
+                verified_path_targets=targets(mem["targets"]),
+                verified_absent_path_targets=targets(mem["absent_targets"]),
+                claims=tuple(mem["claims"]),
+                verified_head=mem["head"],
+            )
+            sym = case["symbols"]
+            report = SymbolDriftReport(
+                **{
+                    name: tuple(
+                        SymbolCitation(symbol=s_, module=m_, binding=b_)
+                        for s_, m_, b_ in sym[name]
+                    )
+                    for name in ("checked", "unresolved", "unconfirmed")
+                }
+            )
+            o = _pairs(
+                hv._verify_response(
+                    cast(Any, deps), cast(Any, memory), case["note"], report
+                )
+            )
+        assert len(events) <= 1
+        out.append({**case, **extra, "o": o, "event": events[0] if events else None})
+    return out
+
+
+def generate_respond() -> dict[str, bytes]:
+    lines = _respond_lines()
+    header = {"k": "header", "count": len(lines)}
+    return {"handlers_verify_respond.jsonl": jsonl([header, *lines])}

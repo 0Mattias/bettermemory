@@ -1,4 +1,4 @@
-{"count":65,"dirs":["tree","tree/sub","other"],"files":["tree/f.txt","tree/sub/g.txt"],"k":"header","links":[["link","@/tree"],["rel","tree"],["loop","loop"],["dangling","nope"],["tree/up",".."],["filelink","tree/f.txt"]]}
+{"count":77,"dirs":["tree","tree/sub","other"],"files":["tree/f.txt","tree/sub/g.txt"],"k":"header","links":[["link","@/tree"],["rel","tree"],["loop","loop"],["dangling","nope"],["tree/up",".."],["filelink","tree/f.txt"]]}
 {"anchoring":{"anchor":{"convicting":true,"root":"@/tree"}},"calls":[["has_home","m1"],["caller_anchoring"],["for_record","m1","@/tree"]],"cwd":"@/other","f":"site","homed":true,"live":true,"o":{"anchor":true,"anchoring":true,"live_root":"@/tree","origin_root":null},"origin":true,"wt":"@/tree"}
 {"anchoring":{"anchor":{"convicting":false,"root":"@/tree"}},"calls":[["has_home","m1"],["caller_anchoring"],["for_record","m1","@/tree"]],"cwd":"@/other","f":"site","homed":true,"live":true,"o":{"anchor":true,"anchoring":true,"live_root":"@/tree","origin_root":null},"origin":true,"wt":"@/tree"}
 {"anchoring":{"anchor":{"convicting":true,"root":null}},"calls":[["has_home","m1"],["caller_anchoring"],["for_record","m1","@/tree"]],"cwd":"@/other","f":"site","homed":true,"live":true,"o":{"anchor":true,"anchoring":true,"live_root":null,"origin_root":null},"origin":true,"wt":"@/tree"}
@@ -64,3 +64,15 @@
 {"anchor":null,"anchoring":null,"calls":[],"f":"head","head":"cccccccccccccccccccccccccccccccccccccccc","live":true,"o":null,"origin":{"repo":null,"wt":null},"origin_root":"@/tree"}
 {"anchor":null,"anchoring":null,"calls":[["live","@/other"],["head","@/other"]],"f":"head","head":"cccccccccccccccccccccccccccccccccccccccc","live":true,"o":"cccccccccccccccccccccccccccccccccccccccc","origin":{"repo":"r","wt":null},"origin_root":"@/other"}
 {"anchor":null,"anchoring":{"anchor":{"convicting":true,"root":"@/tree"}},"calls":[["live","@/tree"],["head","@/tree"]],"f":"head","head":"cccccccccccccccccccccccccccccccccccccccc","live":true,"o":"cccccccccccccccccccccccccccccccccccccccc","origin":{"repo":null,"wt":"@/tree"},"origin_root":"@/tree"}
+{"anchor":null,"anchoring":{"caller_root":"@/tree"},"calls":[["caller_root"],["stamp",true]],"f":"home_it","live_root":"@/tree","o":null}
+{"anchor":null,"anchoring":{"caller_root":"@/link"},"calls":[["caller_root"],["stamp",true]],"f":"home_it","live_root":"@/tree","o":null}
+{"anchor":null,"anchoring":{"caller_root":"@/tree/sub/.."},"calls":[["caller_root"],["stamp",true]],"f":"home_it","live_root":"@/tree/","o":null}
+{"anchor":null,"anchoring":{"caller_root":"@/tree/sub"},"calls":[["caller_root"],["stamp",false]],"f":"home_it","live_root":"@/tree","o":null}
+{"anchor":null,"anchoring":{"caller_root":"@/other"},"calls":[["caller_root"],["stamp",false]],"f":"home_it","live_root":"@/tree","o":null}
+{"anchor":null,"anchoring":{"caller_root":null},"calls":[["caller_root"],["stamp",false]],"f":"home_it","live_root":"@/tree","o":null}
+{"anchor":null,"anchoring":{"caller_root":"@/tree"},"calls":[["caller_root"],["stamp",false]],"f":"home_it","live_root":null,"o":null}
+{"anchor":null,"anchoring":{"caller_root":"@/missing"},"calls":[["caller_root"],["stamp",true]],"f":"home_it","live_root":"@/missing","o":null}
+{"anchor":null,"anchoring":null,"calls":[["stamp",false]],"f":"home_it","live_root":"@/tree","o":null}
+{"anchor":{"convicting":true,"root":"@/tree"},"anchoring":{"caller_root":"@/tree"},"calls":[["stamp",false]],"f":"home_it","live_root":"@/tree","o":null}
+{"anchor":{"convicting":false,"root":"@/tree"},"anchoring":{"caller_root":"@/tree"},"calls":[["stamp",false]],"f":"home_it","live_root":"@/tree","o":null}
+{"anchor":{"convicting":true,"root":null},"anchoring":null,"calls":[["stamp",false]],"f":"home_it","live_root":null,"o":null}
