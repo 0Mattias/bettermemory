@@ -154,7 +154,7 @@ fn text(s: &[u32]) -> String {
 /// point that is no scalar value (a lone surrogate from a surrogateescape
 /// file name) is spelled `\x{..}`, so two paths share a key only when
 /// they are equal.
-fn board_key(path: &[u32]) -> String {
+pub(crate) fn board_key(path: &[u32]) -> String {
     let mut out = String::with_capacity(path.len());
     for &c in path {
         match char::from_u32(c) {

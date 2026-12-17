@@ -205,6 +205,10 @@ pub struct Membership<S: MembershipStore> {
     /// `_live`: liveness read in a `liveness_held` span, by what each read
     /// depends on; None outside one.
     pub(crate) live: Option<HashMap<LiveKey, PyStr>>,
+    /// `_live[(_DECLARED, folder)]`: the spelling `prefetch_declared` read
+    /// for each declared folder in the open `liveness_held` span; opened
+    /// and cleared with `live`, so it is empty outside a span.
+    pub(crate) spellings: HashMap<PyStr, PyStr>,
     /// `_ancestry`: git's reading of tied witnesses, read before the write
     /// transaction by the resolution that wanted it; None where no
     /// resolution can read it outside its transaction.
@@ -232,6 +236,7 @@ impl<S: MembershipStore> Membership<S> {
             rows: Vec::new(),
             remint: None,
             live: None,
+            spellings: HashMap::new(),
             ancestry: None,
         }
     }

@@ -1,9 +1,12 @@
-//! A plain folder's resolution (`membership_resolve.py` 1569-1804), unit
-//! mresfolder: `_resolve_folder` (a folder project's checkout found by
-//! its object, asked about, minted at first sight, declared, re-keyed or
-//! joined on F and C), `_asked_folder` (the folder checkout an open
-//! first-sight question names), `_declared_folder` and `_declared_dirs`
-//! (the folders a declaration bound the project file in).
+//! A plain folder's resolution (`membership_resolve.py` 1569-1903),
+//! units mresfolder and mresprefetch: `_resolve_folder` (a folder
+//! project's checkout found by its object, asked about, minted at first
+//! sight, declared, re-keyed or joined on F and C), `_asked_folder` (the
+//! folder checkout an open first-sight question names),
+//! `_declared_folder` and `_declared_dirs` (the folders a declaration
+//! bound the project file in), and `prefetch_declared` with
+//! `_declared_todo` (those folders read before the transaction, their
+//! spellings kept in the liveness span).
 //!
 //! The methods are an inherent block of [`Membership`] kept outside
 //! `src/membership/`, so the later `SightRungs` binding (`mresrepo`)
@@ -12,17 +15,24 @@
 //! (`_by_object(loc)`, which needs `loc.history` and `_shared_remint`
 //! the caller holds) and the spelling `prefetch_declared` kept for a
 //! declared folder in the open liveness span (the reference's
-//! `self._live[(_DECLARED, folder)]`), whose storage is the later unit
-//! mresprefetch's. `_DIR_PATHS` is a [`Flavour`]: the host's in
-//! `resolve_folder` and `declared_folder`, any in their `_in` forms.
+//! `self._live[(_DECLARED, folder)]`), which a caller reads from
+//! [`Membership::declared_spellings`]. `view_path` and the board of
+//! bounded reads are arguments of `prefetch_declared`. `_DIR_PATHS` is a
+//! [`Flavour`]: the host's in `resolve_folder`, `declared_folder` and
+//! `prefetch_declared`, any in their `_in` forms.
 
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use crate::capture::location::{Location, ObjectKey, Sameness};
+use crate::capture::State;
 use crate::fsdata::Flavour;
 use crate::json;
+use crate::location_answer::{board_key, PROBE_BUDGET};
+use crate::location_reads::{bounded_reads, Board, Job, Read, ReadFn};
 use crate::location_witness::py_eq;
 use crate::membership::ladder::key_dict;
 use crate::membership::shared_heal::{log_each, MembershipLog};
@@ -35,6 +45,7 @@ use crate::membership_records::records::{manifest_match, Checkout, FIRST_SIGHT, 
 use crate::membership_records::same_number;
 use crate::membership_rows::{root_file, signature};
 use crate::pyvalue::{PyStr, PyValue};
+use crate::session::OrderedMap;
 use crate::store::caller::Resolution;
 use crate::unicode::{cps, to_string};
 
@@ -54,6 +65,50 @@ pub type ByObject<'a, S> = &'a mut dyn FnMut(
 /// The spelling `prefetch_declared` kept for a declared folder in the
 /// open liveness span; None outside a span or where none was kept.
 pub type Declared<'a> = &'a dyn Fn(&[u32]) -> Option<PyStr>;
+
+/// The batch of reads `prefetch_declared_in` runs over the folders to
+/// read, in order: each folder's spelling, None where its read gave no
+/// `str` (it raised or did not answer in time); None for the whole batch
+/// where the batch failed, so nothing is kept.
+pub type DeclaredBatch<'a> = Box<dyn FnOnce(&[PyStr]) -> Option<Vec<Option<PyStr>>> + Send + 'a>;
+
+/// `view_path(folder)`, the read of one declared folder, with its error.
+pub type ViewRead<E> = Arc<dyn Fn(&[u32]) -> Result<PyStr, E> + Send + Sync>;
+
+/// What `beside` runs on the calling thread while the folders are read.
+pub type Beside<'a, S, X> = &'a mut dyn FnMut(&mut Membership<S>) -> Result<(), X>;
+
+/// `bounded_reads([(folder, _DECLARED, lambda: view_path(folder)) ...],
+/// PROBE_BUDGET)` on `board`, each folder under its board key: a value is
+/// a spelling, a read that raised or did not answer gives none, and a
+/// batch that panicked (no thread could start) fails.
+fn declared_reads<E: Clone + Send + 'static>(
+    board: &Board<String, PyStr, E>,
+    read: &ViewRead<E>,
+    todo: &[PyStr],
+) -> Option<Vec<Option<PyStr>>> {
+    let jobs: Vec<Job<String, PyStr, E>> = todo
+        .iter()
+        .map(|folder| {
+            let (r, f) = (Arc::clone(read), folder.clone());
+            let job: ReadFn<PyStr, E> = Box::new(move || r(&f));
+            (board_key(folder), DECLARED.to_string(), job)
+        })
+        .collect();
+    let got = catch_unwind(AssertUnwindSafe(|| {
+        bounded_reads(board, jobs, PROBE_BUDGET, false)
+    }))
+    .ok()?
+    .ok()?;
+    Some(
+        got.into_iter()
+            .map(|r| match r {
+                Read::Value(s) => Some(s),
+                Read::Unanswered | Read::NotRead => None,
+            })
+            .collect(),
+    )
+}
 
 /// What `_resolve_folder` reads past the store.
 pub struct FolderReads<'a, S: MembershipLog> {
@@ -479,5 +534,145 @@ impl<S: MembershipLog> Membership<S> {
             Ok(ControlFlow::Continue(()))
         })?;
         Ok(out)
+    }
+
+    /// `prefetch_declared(locs, beside, kept)` (1807-1877) with the host's
+    /// `_DIR_PATHS`: the declared folders of `locs` read with `read`
+    /// (`view_path`) on `board`, each bounded by `PROBE_BUDGET`, and kept
+    /// for the open span; what `beside` raises is raised after.
+    #[allow(clippy::type_complexity)]
+    pub fn prefetch_declared<E, X>(
+        &mut self,
+        locs: &[Location],
+        beside: Option<&mut dyn FnMut(&mut Membership<S>) -> Result<(), X>>,
+        kept: Option<&mut OrderedMap<PyStr, Option<PyStr>>>,
+        read: Arc<dyn Fn(&[u32]) -> Result<PyStr, E> + Send + Sync>,
+        board: &Board<String, PyStr, E>,
+    ) -> Result<(), X>
+    where
+        E: Clone + Send + 'static,
+    {
+        let board = board.clone();
+        let batch: DeclaredBatch<'_> = Box::new(move |todo| declared_reads(&board, &read, todo));
+        self.prefetch_declared_in(Flavour::host(), locs, beside, kept, batch)
+    }
+
+    /// `prefetch_declared` with `dir_paths` as `_DIR_PATHS` and the batch
+    /// of reads `batch`. Outside a span or inside a store batch nothing is
+    /// read and `beside` runs. Inside, `kept`'s spellings are put in the
+    /// span, then the folders `_declared_todo` names for `locs` that
+    /// `kept` does not hold are read in code-point order. With `beside`
+    /// they are read on a thread of their own while `beside` runs here;
+    /// where that thread cannot start, `beside` runs first. A batch that
+    /// fails keeps nothing; else each spelling goes in the span, and each
+    /// read (None where it gave none) in `kept`, before `beside`'s raise
+    /// is passed on.
+    pub fn prefetch_declared_in<X>(
+        &mut self,
+        dir_paths: Flavour,
+        locs: &[Location],
+        beside: Option<Beside<'_, S, X>>,
+        kept: Option<&mut OrderedMap<PyStr, Option<PyStr>>>,
+        batch: DeclaredBatch<'_>,
+    ) -> Result<(), X> {
+        let mut todo: Vec<PyStr> = Vec::new();
+        if self.live.is_some() && !self.store.in_batch() {
+            if let Some(k) = kept.as_deref() {
+                for (folder, spelling) in k.iter() {
+                    if let Some(sp) = spelling {
+                        self.spellings.insert(folder.clone(), sp.clone());
+                    }
+                }
+            }
+            let mut found = BTreeSet::new();
+            for loc in locs {
+                found.extend(self.declared_todo_in(dir_paths, loc));
+            }
+            let held = |d: &PyStr| kept.as_deref().is_some_and(|k| k.get(d).is_some());
+            todo = found.into_iter().filter(|d| !held(d)).collect();
+        }
+        if self.live.is_none() || todo.is_empty() {
+            return match beside {
+                Some(beside) => beside(self),
+                None => Ok(()),
+            };
+        }
+        let Some(beside) = beside else {
+            let got = batch(&todo);
+            self.keep_declared(&todo, got, kept);
+            return Ok(());
+        };
+        let slot = Mutex::new(Some(batch));
+        let take = || slot.lock().ok().and_then(|mut b| b.take());
+        let ran = std::thread::scope(|scope| {
+            let worker = std::thread::Builder::new()
+                .name("bettermemory-declared".into())
+                .spawn_scoped(scope, || take().and_then(|b| b(&todo)))
+                .ok()?;
+            let outcome = catch_unwind(AssertUnwindSafe(|| beside(self)));
+            Some((outcome, worker.join().ok().flatten()))
+        });
+        match ran {
+            Some((outcome, got)) => {
+                self.keep_declared(&todo, got, kept);
+                outcome.unwrap_or_else(|unwound| resume_unwind(unwound))
+            }
+            None => {
+                // No thread could start: `beside` first, the reads after.
+                beside(self)?;
+                let got = take().and_then(|b| b(&todo));
+                self.keep_declared(&todo, got, kept);
+                Ok(())
+            }
+        }
+    }
+
+    /// `keep(read)`: nothing where the batch failed; else each spelling in
+    /// the span and each read in `kept`, in the folders' order.
+    fn keep_declared(
+        &mut self,
+        todo: &[PyStr],
+        got: Option<Vec<Option<PyStr>>>,
+        mut kept: Option<&mut OrderedMap<PyStr, Option<PyStr>>>,
+    ) {
+        let Some(got) = got else {
+            return;
+        };
+        for (folder, value) in todo.iter().zip(got) {
+            if let Some(sp) = &value {
+                self.spellings.insert(folder.clone(), sp.clone());
+            }
+            if let Some(k) = kept.as_deref_mut() {
+                k.insert(folder.clone(), value);
+            }
+        }
+    }
+
+    /// `_declared_todo(loc, live)` (1880-1903) with `dir_paths` as
+    /// `_DIR_PATHS`: the folders, sorted, of the declarations that bound
+    /// `loc`'s project file while its project has no checkout, whose
+    /// stored spelling is not `loc`'s and that the span does not hold;
+    /// none without a root file, for an unreadable location, or where a
+    /// read of the tables raises.
+    pub fn declared_todo_in(&mut self, dir_paths: Flavour, loc: &Location) -> BTreeSet<PyStr> {
+        let Some(f) = root_file(loc) else {
+            return BTreeSet::new();
+        };
+        if loc.state == State::Indeterminate {
+            return BTreeSet::new();
+        }
+        let at = dir_key(dir_paths, here(loc));
+        let Ok(Some(bound)) = self.file_binding_read(&f.id) else {
+            return BTreeSet::new();
+        };
+        if !matches!(self.checkouts_of(&bound), Ok(c) if c.is_empty()) {
+            return BTreeSet::new();
+        }
+        let Ok(dirs) = self.declared_dirs(&f.id) else {
+            return BTreeSet::new();
+        };
+        dirs.into_iter()
+            .filter(|d| dir_key(dir_paths, d) != at && !self.spellings.contains_key(d))
+            .collect()
     }
 }

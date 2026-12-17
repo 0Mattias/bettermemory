@@ -449,7 +449,9 @@
 //! - [`membership_folder`]: a plain folder's resolution, unit mresfolder
 //!   of `membership_resolve.py` (`_resolve_folder`, `_asked_folder`,
 //!   `_declared_folder`, `_declared_dirs`), an inherent block of the
-//!   membership model outside `src/membership/`;
+//!   membership model outside `src/membership/`; unit mresprefetch:
+//!   `prefetch_declared` and `_declared_todo`, the declared folders read
+//!   before the transaction and kept in the liveness span;
 //! - [`membership_subproject`]: the subprojects of the resolution
 //!   ladder, unit mressub of `membership_resolve.py` (`_subproject_line`,
 //!   `_nested_answer`, `_subproject`) with `Location.nested_files`, an

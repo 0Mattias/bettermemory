@@ -100,18 +100,44 @@ impl<S: MembershipStore> Membership<S> {
     /// `liveness_held()` (1015-1028): `f` runs with the liveness it reads
     /// kept; a span inside another keeps the outer one's.
     pub fn liveness_held<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        if self.live.is_some() {
+        if !self.open_span() {
             return f(self);
         }
-        self.live = Some(HashMap::new());
         // The reference clears the span in a `finally`: an unwind out of
         // `f` clears it too before it goes on.
         let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
-        self.live = None;
+        self.close_span();
         match out {
             Ok(out) => out,
             Err(unwound) => std::panic::resume_unwind(unwound),
         }
+    }
+
+    /// The opening of a `liveness_held` span: the views' liveness and the
+    /// declared folders' spellings start empty. Where a span is open it
+    /// is kept, and false is answered.
+    pub(crate) fn open_span(&mut self) -> bool {
+        if self.live.is_some() {
+            return false;
+        }
+        self.live = Some(HashMap::new());
+        self.spellings = HashMap::new();
+        true
+    }
+
+    /// The closing of a `liveness_held` span: both maps cleared.
+    pub(crate) fn close_span(&mut self) {
+        self.live = None;
+        self.spellings = HashMap::new();
+    }
+
+    /// The spellings `prefetch_declared` kept in the open span by folder
+    /// (`_live[(_DECLARED, folder)]`), as a copy; empty outside a span.
+    pub fn declared_spellings(&self) -> HashMap<PyStr, PyStr> {
+        if self.live.is_none() {
+            return HashMap::new();
+        }
+        self.spellings.clone()
     }
 
     /// The liveness values a span holds.

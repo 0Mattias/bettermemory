@@ -196,7 +196,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `membership_rows` | `membership_rows.py` whole: `_key_columns`, `_key_from`, `TICKS_KEY`, `_stamps_from`, `_ticks_from`, `_stamps_json`, `_view_from`, `_checkout_from`, `_checkout_row`, `_project_from`, `_project_row`, `_proposal_from`, `_proposal_row`, `_jsonable`, `_signature` (with `Location.root_file`), `_unwritten`, `_Tally`; `dict()` of a value in `membership_lines` (`dict_of`) | `membership_rows.jsonl`, `membership_rows_python.jsonl` |
 | `membership_resolve::tally`, `membership_resolve::observe`, `membership_resolve::resolve` | `_tally`, `_at_the_path`, `_strength`, `_unordered`; ordered and fallible reads on the membership model; what a sighting adds, `_observe` (unit mresobserve); the ladder's entry, `resolve`, `_resolve`, `_caller`, `_resolve_repository` and the `SightRungs` binding `Rungs` (unit mresrepo) | `membership_tally.jsonl`, `membership_observe.jsonl`, `membership_resolve.jsonl` |
 | `membership` | unit membership-1 of `membership.py`: `_PATH_LIVENESS`, `__init__`, `reads_here`, `open`, `_call`, `_stamp`, `_put`, `_delete`, `_event`, `_all_projects`, `project`, `projects`, `canonical`, `_canon`, `named`, `chain_of`, `_members`, `_members_index`, `_witnessed`, `_checkouts_by_project`, `_name`, `_put_project`, `_mint_project`, `_witness_query`, `_witness_rows`, `witness_commits`, `_has_witness`, `_has_witnesses`, `file_binding`, `_file_binding`, `_checkouts`, `checkout`, `checkouts`, `_checkouts_of`, `_put_checkout`; the store trait `MembershipStore`; unit membership-2: `add_witness`, `_add_witness`, `_remotes_of`, `_add_remotes`, `_bind_file`, `_file_flag`, `_lift_boundary`, `_make_boundary`, `_refresh_object`, `_put_view`, `_register`; unit membership-3: `view_state`, `live_view`, `_live_state`, `liveness_held`, `_continuity`, `_confirms`, `_by_common`, `_by_pointer`, `_holds`, `_held`, `_rewritten`, `_most_specific`, `_specific`, `_independent`; unit membership-2b: `record_machine`, `machines`, `_open_proposals`, `proposal`, `_put_proposal`, `_open_proposal`, `_close`, `open_proposal`, `restate_proposal`; unit mqueries of `membership_queries.py` in `queries`: `home`, `homes`, `_home_from`, `admit_recall`, `restated`, `_written_afresh`, `_restatement`, `filed_elsewhere`, the trait `ScopeReader`; unit membership-4a: `_touch_view`, `_checkout_name`, `_give_token`, `token_written`, `_foreign`; unit mlegacy in `legacy`: `pending`, `settle_legacy_questions`, `below_root`, `_declared_below`, `_record_counts`, `_records_by_project`, and `first_output` of `membership_queries.py`; rung 2 of `membership_resolve.py` in `rung`: `_token_now`, `_token_read`, `_by_object`, `_rung_two`; the ladder's plan and leaves of `membership_resolve.py` in `ladder`: `_liveness_plan`, `prefetch_liveness`, `_enclosing`, `_filed_tenant`, `_folder_became_repository`, `Location.enclosing_files`; first sight of `membership_resolve.py` in `sight`: `_first_sight`, `_join`, the trait `SightRungs`; rungs 5 and 6 of `membership_resolve.py` in `ask`: `_content_candidates`, `_ask`, `_new`, `_display_name`; unit membership-4 in `why`: `why`, `_decides` | `membership_core.jsonl`, `membership_core_unicode.jsonl`, `membership_writes.jsonl`, `membership_views.jsonl`, `membership_proposals.jsonl`, `membership_queries.jsonl`, `membership_touch.jsonl`, `membership_legacy.jsonl`, `membership_rung.jsonl`, `membership_ladder.jsonl`, `membership_sight.jsonl`, `membership_ask.jsonl`, `membership_why.jsonl` |
-| `membership_folder` | unit mresfolder of `membership_resolve.py`: `_resolve_folder`, `_asked_folder`, `_declared_folder`, `_declared_dirs`, `_DECLARED`, as an inherent block of `Membership` with rung two and the declared spellings as arguments (`FolderReads`) | `membership_folder.jsonl` |
+| `membership_folder` | unit mresfolder of `membership_resolve.py`: `_resolve_folder`, `_asked_folder`, `_declared_folder`, `_declared_dirs`, `_DECLARED`, as an inherent block of `Membership` with rung two and the declared spellings as arguments (`FolderReads`); unit mresprefetch: `prefetch_declared` and `_declared_todo`, the declared folders read beside the views' liveness and their spellings kept in the liveness span (`Membership::declared_spellings`) | `membership_folder.jsonl`, `membership_prefetch.jsonl` |
 | `membership_subproject` | unit mressub of `membership_resolve.py`: `_subproject_line`, `_nested_answer`, `_subproject`, as an inherent block of `Membership`, with `Location.nested_files` as `nested_files` | `membership_subproject.jsonl` |
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
 | `membership_declare` | unit mdecl1 of `membership_declare.py`: `_merge`, `_merging_projects` and `Membership.merge` of `membership.py`, `_absorb`, `_unmerge`; in `membership_declare::moves`: `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_split`, `parts_in`, `_reparent_parts`, `_move_record`; unit mdecl2 in `membership_declare::unresolved`: `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of`, `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import`; unit mdecl3 in `membership_declare::answers`: `_settle_part_questions`, `_declare_below_root`, `_declare_subproject`, `_answer_join`, `_answer_new`, `_COMMANDS` (`COMMANDS`); unit mdecl4 in `membership_declare::declare`: `declare`, `_declared`, `_join_question`, `_question_of`, `_declare` | `membership_declare_moves.jsonl`, `membership_declare_unresolved.jsonl`, `membership_declare_answers.jsonl`, `membership_declare_entry.jsonl` |
@@ -15667,7 +15667,7 @@ a plain folder's resolution (`_resolve_folder`, `_asked_folder`,
 | `_observe` | 1307-1453 | the store, the clock, the token writer, the history reader, `membership_alias.rejoin` (an argument) | built (mresobserve) in `membership_resolve::observe` |
 | `_subproject_line`, `_nested_answer`, `_subproject` | 1459-1563 | the store, the clock | built (mressub) in `membership_subproject`, with `Location.nested_files` (`membership_records.py` 516-527) |
 | `_resolve_folder`, `_asked_folder`, `_declared_folder`, `_DECLARED`, `_declared_dirs` | 1569-1804 | the store, the clock, rung two and the declared spellings (arguments) | built (mresfolder) in `membership_folder` |
-| `prefetch_declared`, `_declared_todo` | 1807-1903 | the store, the file system (`view_path` under `bounded_reads`) | later (mresprefetch) |
+| `prefetch_declared`, `_declared_todo` | 1807-1903 | the store, `view_path` and the board of `bounded_reads` (arguments) | built (mresprefetch) in `membership_folder` |
 | `_unordered` | 1905-1924 | none | built in `membership_resolve::tally` |
 
 ### The ladder's entry (`membership_resolve::resolve`, unit mresrepo)
@@ -16622,11 +16622,120 @@ Tests: `golden_membership_folder`, `membership_folder_kills`,
 `membership_folder_robustness` (with the harness in
 `tests/membership_folder_cases`, over `tests/membership_sight_cases`).
 
-Left for later: `prefetch_declared` and `_declared_todo` (1807-1903,
-mresprefetch), which read the declared folders with `view_path` under
-`bounded_reads` and keep their spellings in the liveness span; the
-binding of `by_object` and `declared` to them is `_resolve`'s
-(mresrepo).
+Left for later: the binding of `by_object` and `declared` in `_resolve`
+(mresrepo), which calls `prefetch_declared` inside its span and passes
+the snapshot `declared_spellings` as `declared`; and the migration's
+frame (`membership_migrate.py` 332-375), which holds one span around a
+`Run` through `Membership::open_span` and `close_span`.
+
+#### Reading the declared folders (`prefetch_declared`, unit mresprefetch)
+
+`membership_folder` also holds `prefetch_declared` (1807-1877) and
+`_declared_todo` (1880-1903): before a resolution's or the migration's
+transaction, each folder a declaration bound one of the locations'
+project files in is read as a view records it (`view_path`) and its
+spelling kept for the open `liveness_held` span, where
+`declared_folder` compares it (review M D2, ENG-156, ENG-204, ENG-213).
+
+Outputs and their tiers. Nothing is written. The spellings kept in the
+span and the entries put in `kept` are T3: they decide
+`declared_folder`, whose writes are T1. What `beside` raises is passed
+on unchanged (T3).
+
+Where the spellings live. The reference keeps them in `_live` under
+`(_DECLARED, folder)` beside the views' liveness. `Membership.live` is
+keyed by `LiveKey` only, so `Membership` gains one field, `spellings`
+(by folder), opened empty and cleared with `live`: `liveness_held` now
+calls `Membership::open_span` (opens a span where none is open and
+says whether it did) and `close_span` (clears both maps), on its return
+and on an unwind alike, and an inner span keeps the outer one's maps.
+`Membership::declared_spellings()` answers a copy of the span's
+spellings (empty outside a span). `FolderReads::declared` cannot borrow
+the model while `resolve_folder` holds it mutably, so a caller takes the
+snapshot after `prefetch_declared` returns and passes `&|f|
+snap.get(f).cloned()`; it answers what `_live.get((_DECLARED, folder))`
+answers, since only `prefetch_declared` writes that key and it runs
+before `_call`.
+
+- `Membership::prefetch_declared(locs, beside, kept, read, board)`, the
+  host's `_DIR_PATHS`: `read` stands for `view_path(folder)` (bound by
+  callers to `location_probe::view_path`), `board` is the
+  `location_reads::Board` the reads go through, each job
+  `(board_key(folder), "declared_dir", read(folder))` under
+  `location_answer::PROBE_BUDGET` without `raises`. `board_key` is
+  `location_answer`'s (a backslash doubled, a code point that is no
+  scalar value as `\x{..}`), so a folder holding a lone surrogate is read
+  under its own key. A value is a spelling; `Unanswered` and `NotRead`
+  give none; a batch that panics (no thread could start) fails.
+- `Membership::prefetch_declared_in(dir_paths, locs, beside, kept,
+  batch)` holds the rule, the batch of reads an argument
+  (`DeclaredBatch`: the folders in order to each one's spelling or
+  None, or None for a failed batch). Outside a span or inside the
+  store's transaction (`MembershipStore::in_batch`) nothing is read and
+  `beside` runs. Inside, `kept`'s string values go into the span first;
+  the folders to read are the union of `_declared_todo` over `locs`
+  less `kept`'s keys, in code-point order (`BTreeSet` of code points);
+  with none `beside` runs alone. With `beside` the batch runs on one
+  scoped thread named `bettermemory-declared` while `beside` runs on the
+  calling thread with the model; only the folders and the batch cross
+  to it. Where the thread cannot start, `beside` runs first and the
+  reads after it, as the reference's `RuntimeError` path does. The
+  reads are kept before `beside`'s error is returned, and before an
+  unwind out of `beside` goes on (the reference's `finally`). A failed
+  batch keeps nothing and leaves `kept` alone; otherwise each spelling
+  goes into the span and each folder into `kept` (None where it gave
+  none), in job order.
+- `Membership::declared_todo_in(dir_paths, loc)`: none without a root
+  file or for an unreadable location (`State::Indeterminate`); else,
+  with `here` the `dir_key` of the root or cwd, none where
+  `_file_binding` raises or answers None, where `_checkouts_of` raises or
+  answers any checkout, or where `declared_dirs` raises (the reference's
+  bare `except Exception`); else the declared folders whose `dir_key`
+  differs from `here` and that the span does not hold, sorted.
+
+Decisions. Effects are arguments: `view_path` and the board come from
+the caller, and the reads run through `bounded_reads`, so a folder that
+hangs (ENG-337 lies under `view_path`, not here) costs one budget and is
+not kept. The batch is a `Send` closure, so the model (not `Send`) never
+crosses a thread. A panic of the batch on its thread counts as a failed
+batch, as the reference's `keep` catches what `reading.result` raises.
+The scripted batch of `prefetch_declared_in` answers one value per
+folder; the reference's `zip(strict=True)` would raise on a batch of
+another length, which `bounded_reads` never answers. The thread that
+cannot start is not reachable from a test here, so that path is
+covered by reading only. No regular expression is used. The unit states
+no difference from the reference.
+
+Fixtures: `tests/contract/gen_membership_prefetch.py` runs the
+reference's two functions over `gen_membership_folder`'s store
+(`_SightStub` with the `proposal` kind) with compact
+`project_file_bound` rows, `membership_resolve.bounded_reads` replaced
+by a recorder of each job's folder and kind that checks the budget and
+answers scripted values (the reference's `UNANSWERED` and `NOT_READ`
+sentinels among them) or raises, `view_path` by a stub no case reaches,
+a `beside` stub that logs `["beside"]` and may raise, and `_DIR_PATHS`
+POSIX; it writes `membership_prefetch.jsonl` (not gated: no file system,
+no host or release text; 47 KB, 48 cases). Cases cover no span, the
+store's transaction (with and without `beside`, with `kept`), the reads
+in code-point order (astral after U+FFFF), `kept` seeding with string
+and None values, no root file, an unreadable location, an unbound file,
+a project with a checkout, folders equal to here after `dir_key`, folders
+already in the span, store failures, two and three locations sharing
+folders, a failing batch (with and without `beside`, `beside` raising),
+values that are not strings, `beside` raising after the reads are kept,
+no `beside`, a root of None, and `_declared_todo` alone over the same
+branches. Each pins the raise, the jobs in order, the span's spellings
+after, `kept` after, and the store and `beside` calls in order. Tests:
+`golden_membership_prefetch`, `membership_prefetch_kills` (the span's
+two maps cleared together on an error and an unwind, an inner span
+keeping the outer's spellings, nothing read in a transaction or outside
+a span, the reads on their own named thread while `beside` runs, reads
+kept before an unwind out of `beside`, each folder under its own board
+key, the snapshot a copy) and `membership_prefetch_robustness` (10,000
+declared folders in linear time, a read hung past `PROBE_BUDGET` not
+kept with the call back within three budgets and a slow `beside` costing
+no second budget by the wall clock, a payload nested 100,000 deep, a
+megabyte folder), with the harness in `tests/membership_prefetch_cases`.
 
 ## The declaring model (`declare.py`)
 
