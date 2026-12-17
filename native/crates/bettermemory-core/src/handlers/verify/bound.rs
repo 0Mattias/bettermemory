@@ -12,21 +12,37 @@
 //! The store is the [`MembershipBinding`] the handler and the caller's
 //! model share; the recorder is a closure, as it is one for the stale
 //! event.
+//!
+//! [`verify_claims`] is `_verify_claims` (558-596) over the tree, unit
+//! h_verify-2f: `checks::verify_claims` with `_validate_declared_claims`
+//! bound to `handler_claims`, `_refuse_stale_stored_claims` to the gate
+//! of unit h_verify-1, and `check_claim` under both to `claims::oracle`.
+//! The disk is the machine's [`Fs`]; the parsed module still comes
+//! through `ModuleBindings`.
 
+use std::cell::{Cell, RefCell};
+
+use super::checks::{self, Declared, SURFACE};
 use super::handler::Refusal;
 use super::respond::{home_it, verify_response, Stamped, Targets};
 use super::stamp::{self, Attested, Catch, Homeless, Outcome};
-use super::{Machine, Refused};
-use crate::fsdata::Fs;
+use super::{refuse_stale_stored_claims, AnchorFacts, Machine, Refused};
+use crate::claims::oracle::{check_claim, ModuleBindings};
+use crate::claims::{claim_reason_is_indeterminate, load_claims, Claim};
+use crate::fsdata::{Fs, Kind};
+use crate::handler_claims::{validate_declared_claims, ClaimsError};
 use crate::location_resolve::{Caller, CallerModel};
 use crate::membership_lines::Raised;
+use crate::pysyntax::literal::LiteralError;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::Memory;
 use crate::store::membership_binding::MembershipBinding;
 use crate::store::write::WriteError;
 use crate::store::writers::RecordWriteError;
-use crate::symbols::SymbolDriftReport;
+use crate::symbols::{self, fsencode, SymbolDriftReport};
+use crate::unicode::cps;
 use crate::use_tokens::Row;
+use crate::verify_anchoring::anchor::ClaimAnchor;
 
 /// Where the record was read, as `_stamp_or_stale` asks it for `home_it`.
 pub struct ReadAt<'a> {
@@ -131,4 +147,113 @@ pub fn respond<E>(
     let said = verify_response(Stamped::from(stamped), note, symbol_drift);
     record(said.event)?;
     Ok(said.response)
+}
+
+/// What [`verify_claims`] gives in place of the claims to store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClaimsStopped {
+    /// The reference's ValueError, or the Windows decline.
+    Refused(Refused),
+    /// A claim's value needs a table the crate does not hold: the
+    /// reference answers, the port cannot say how.
+    Gap(LiteralError),
+}
+
+/// `_verify_claims(claims, snapshot, origin_root, anchor)` over the
+/// machine's disk: the claims to store. `stored` is `snapshot.claims`.
+///
+/// Where the working directory cannot be read (`m.cwd` None), a relative
+/// root is no directory and no claim resolves under it, as `os.stat` and
+/// `Path.resolve` raise OSError there.
+pub fn verify_claims<F, B>(
+    m: &Machine<'_, F>,
+    modules: &B,
+    claims: Option<&[PyStr]>,
+    stored: &[PyStr],
+    origin_root: Option<&[u32]>,
+    anchor: Option<&ClaimAnchor>,
+) -> Result<Option<Vec<PyStr>>, ClaimsStopped>
+where
+    F: Fs + ?Sized,
+    B: ModuleBindings + ?Sized,
+{
+    // A working directory holding a NUL resolves nothing: every relative
+    // path under it raises ValueError, which each reader here catches as
+    // it catches the OSError of a directory that is gone.
+    let tree = symbols::Machine {
+        fs: m.fs,
+        flavour: m.flavour,
+        cwd: m.cwd.unwrap_or(b"\0"),
+    };
+    let declined = Cell::new(false);
+    let gap: RefCell<Option<LiteralError>> = RefCell::new(None);
+    let oracle = |claim: &Claim, root: &[u32]| match check_claim(claim, root, &tree, modules) {
+        Ok(reason) => reason,
+        Err(symbols::Declined::NotPorted) => {
+            declined.set(true);
+            None
+        }
+    };
+    let isdir = |root: &[u32]| {
+        let mut path = fsencode(root);
+        if path.first() != Some(&b'/') {
+            let Some(cwd) = m.cwd else { return false };
+            let mut joined = cwd.to_vec();
+            joined.push(b'/');
+            joined.append(&mut path);
+            path = joined;
+        }
+        m.fs.stat(&path).is_ok_and(|st| st.kind == Kind::Directory)
+    };
+    let facts = anchor.map(|a| AnchorFacts {
+        root: a.root.as_deref().map(cps),
+        convicting: a.convicting(),
+    });
+    let declared = anchor.map(|a| Declared {
+        declared_root: a.declared_root().map(cps),
+        rule: cps(&a.rule),
+    });
+    let out = checks::verify_claims(
+        claims,
+        !stored.is_empty(),
+        origin_root,
+        declared.as_ref(),
+        |claims, root, rule| {
+            validate_declared_claims(m.flavour, claims, root, SURFACE, rule, None, isdir, oracle)
+                .map_err(|e| match e {
+                    ClaimsError::Value(message) => Refused::ValueError(message),
+                    ClaimsError::NotPorted => Refused::NotPorted,
+                    ClaimsError::Gap(g) => {
+                        *gap.borrow_mut() = Some(g);
+                        Refused::NotPorted
+                    }
+                })
+        },
+        || {
+            refuse_stale_stored_claims(
+                m,
+                stored,
+                origin_root,
+                facts.as_ref(),
+                |stored| {
+                    let values: Vec<PyValue> =
+                        stored.iter().map(|c| PyValue::Str(c.clone())).collect();
+                    load_claims(&values).unwrap_or_else(|g| {
+                        *gap.borrow_mut() = Some(g);
+                        Vec::new()
+                    })
+                },
+                oracle,
+                Claim::render,
+                claim_reason_is_indeterminate,
+            )
+        },
+    );
+    if let Some(g) = gap.take() {
+        return Err(ClaimsStopped::Gap(g));
+    }
+    if declined.get() {
+        return Err(ClaimsStopped::Refused(Refused::NotPorted));
+    }
+    out.map_err(ClaimsStopped::Refused)
 }

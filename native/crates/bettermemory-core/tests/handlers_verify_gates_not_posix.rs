@@ -45,3 +45,15 @@ fn the_posix_handlers_verify_checks_fixture_has_no_case_here() {
         &["paths resolve through ntpath on Windows, which fsdata does not port".to_owned()],
     );
 }
+
+#[test]
+fn the_posix_handlers_verify_claims_fixture_has_no_case_here() {
+    common::parity::record(
+        "golden_handlers_verify_claims",
+        "handlers_verify_claims.jsonl",
+        "os",
+        0,
+        &["every case of the fixture".to_owned()],
+        &["paths resolve through ntpath on Windows, which fsdata does not port".to_owned()],
+    );
+}
