@@ -419,6 +419,21 @@ fn exited(mut logged: PyStr, exit: Exit) -> Outcome {
 /// `_cli_log_verify(json_out=, parser=, anchor_files=)` (374-419) for the
 /// build `version`. `parser` is the `log` parser.
 pub fn verify(args: &VerifyArgs, parser: &Formatted<'_>, version: &str) -> Outcome {
+    verify_with(args, parser, version, &mut || {})
+}
+
+/// [`verify`] with `between` run once the store is open (for a closed WAL
+/// store, once its private copy is taken, and after the reader's key state
+/// was read) and before the check loads the key ring, whose head file it
+/// reads ([`StoreFile::log_verify_loading`]). A test commits a row there,
+/// as a writer would; [`verify`] runs nothing. No text changes.
+#[doc(hidden)]
+pub fn verify_with(
+    args: &VerifyArgs,
+    parser: &Formatted<'_>,
+    version: &str,
+    between: &mut dyn FnMut(),
+) -> Outcome {
     let mut logged: PyStr = Vec::new();
     // Every anchor before the store: a file that is not one is a usage
     // error, reported before any work and never as a verdict.
@@ -499,6 +514,7 @@ pub fn verify(args: &VerifyArgs, parser: &Formatted<'_>, version: &str) -> Outco
             .map_err(|e| StoreError::Refused(format!("{e:?}")))?;
         Ok((ring, fingerprint))
     };
+    between();
     let verified = match store.log_verify_loading(&mut load) {
         Ok(verified) => verified,
         Err(error) => return unread(logged, &error),

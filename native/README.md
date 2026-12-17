@@ -203,6 +203,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `store::key_directory` (Windows) | the Windows Path, home expansion and LocalAppData lookup used by the same signing-key selector | `key_directory_windows.jsonl` |
 | `entry`, `cli::common`, `cli::root` | `_entry.route_hook_word`, `main`, `_daemon_client.HOOK_WORDS`; `cli/_common.py`'s `_refuse`, `exit_if_bundle_file`, `key_unreadable_line`, `exit_if_key_unreadable`, `migration_line`, `parse_iso_cutoff`; `cli/__init__.py`'s `_build_parser`, `_add_hook_subparser`, `main` (`cli::root`) | `cli_common.jsonl`, `cli_common_python.jsonl`, `cli_root.jsonl`, `cli_root_python.jsonl`, `cli_registry.jsonl` |
 | `cli::log_report` | Ordered signed-log verification report, plain text, pretty JSON and exit status from `cli/log_cmd.py` | `cli_log_report.jsonl` |
+| `cli::log_verify` (POSIX) | `cli/log_cmd.py`'s `_cli_log_verify` (`verify`, the test seam `verify_with`), with stated difference D1 (ENG-320): a write between the private copy and the head read ends with the kept-changing line | `cli_log_verify_process_posix.jsonl`, `cli_log_verify_kept_posix.jsonl` (both POSIX only) |
 | `credentials::prefixed` | unit 1 of `credentials.py`: `_PREFIXED_DETECTORS` (the twelve vendor-prefixed shapes, each by a hand-written matcher), `_is_masked_token`, `_is_spent_run`, `_MIN_BODY_DIVERSITY` | `credentials_prefixed.jsonl`, `credentials_prefixed_unicode.jsonl` |
 | `credentials::gate` | unit 2 of `credentials.py`: `_is_placeholder`, `_looks_like_secret`, `_NUMBER_SUFFIX_RE`, `_DATETIME_SHAPE_RE`, `_PLACEHOLDER_VALUES`, `_PLACEHOLDER_WORDS` and the six patterns the two functions spell inline, each by a hand-written matcher | `credentials_gate.jsonl`, `credentials_gate_unicode.jsonl` |
 | `credentials::spans` | units 3 and 4 of `credentials.py`: `_GENERIC_KEYWORD_RE` and `_URI_USERINFO_RE` (built by the engine from their own text and flags), `CredentialMatch`, `_CONTEXT_CHARS`, `_merged_secret_spans`, `secret_spans`, `_redact_all`, `_safe_snippet`, `find_credential_markers` | `credentials_spans.jsonl`, `credentials_spans_unicode.jsonl` |
@@ -40812,6 +40813,10 @@ the executable.
 These differences from the reference stand, each on purpose or named
 for a later unit:
 
+- A write that lands between the private copy and the head read ends the
+  check with the kept-changing line on stderr, exit 1, where the
+  reference reports `tampered` (stated difference D1, ENG-320; "`log
+  verify` while a writer commits" below).
 - Where the reference ends in an exception nobody catches, Python prints
   a traceback and exits 1; this build prints one line, `bettermemory: log
   verify stopped: <what>`, and exits 1
@@ -40944,6 +40949,89 @@ tests are `golden_cli_root` (the same stand-ins in
 
 Individual command handlers, the hook client and the stdio shim have
 their own units.
+
+### `log verify` while a writer commits (unit logverifykept)
+
+A closed WAL store is read through a private copy (`store_schema._snapshot`
+inside `connect_read_only`, 1472 and 1498; `StoreFile::open` here), and the
+head file in the keys directory is read later, when the check loads the
+key ring (`Store.log_verify` there, `StoreFile::log_verify_loading` here). A writer that commits between the two moves the head
+past the copy's last row. The reference (`cli/log_cmd.py`
+`_cli_log_verify`, 374-419) reads that head as a removed tail: a report
+with status `tampered` on stdout and exit 1. This build has ended such a
+check with `StoreError::KeptChanging` since the fold check's private-copy
+rule (`StoreFile::copy_is_behind`, "A writer during the fold" above), and
+`log verify` writes that error through `unread` as one line on stderr,
+exit 1. The unit writes that ending down as stated difference D1 and pins
+it beside the reference's own report.
+
+Outputs and their tiers:
+
+- `bettermemory log verify`'s exit status, stdout and stderr when a write
+  lands between the copy and the head read: T2 (the command's output).
+  Stated difference D1, a change to the contract that needs its contract
+  ledger line.
+- `cli::log_verify::verify_with(args, parser, version, between)`: no
+  output of its own (a test seam). `between` runs once the store is open
+  (the copy taken, the reader's key state read) and before
+  `StoreFile::log_verify_loading` loads the key ring and reads its head
+  file; `verify` passes a closure that does nothing, so no text and no
+  decision of the command changes. The store's own seam
+  (`log_verify_loading_with`) runs too late for this case: its `between`
+  follows the row batches, and the ring with its head was loaded before
+  them.
+
+`cli_log_verify_kept_posix.jsonl` (POSIX only, as its sibling
+`cli_log_verify_process_posix.jsonl` is: the store is selected by the
+POSIX rules; not gated on the Python release, since it holds no
+`argparse` text) holds four runs of the reference as a child process
+(`gen_cli_log_verify_kept`), each over a case of `store_files.jsonl`
+rebuilt under a fresh root with the root spelled `<root>`. In the child
+`store_schema._snapshot` is wrapped to note the copy it took, and
+`Store.log_verify` to commit first, once a copy was taken, one fixed
+record to the source store through `Store.put_memory`: the write lands
+after the open read the key ring's state and before the head is read,
+where this build's seam runs. A write inside `_snapshot` itself would land
+before that state read as well, and the reference would add a warning that
+the key ring holds a history the file does not carry.
+
+| Case | Store | Writer | Answer |
+| --- | --- | --- | --- |
+| `write_after_the_copy` | `intact` | one record | D1: exit 1, stdout empty, the kept-changing line; the reference's `tampered` report (`head tail_deleted at seq 9`) beside it |
+| `quiet` | `intact` | none | the `ok` report, as `cli_log_verify_process_posix.jsonl`'s `intact` row holds it |
+| `tail_removed_before_the_copy` | `truncated_tail` | none | `tampered`, as that file's `truncated_tail` row holds it |
+| `head_ahead_before_the_copy` | `intact`, its head file rewritten to name seq 9 | none | `tampered` with the fold `ok`: the only complaint is the head, as in D1, but nobody wrote the store |
+
+`cli_log_verify_kept.rs` (POSIX) runs each row through
+`cli::root::product_main` in the test process with `verify_with`, the
+writer committing through a `WritableStore` (`open_for_writing`,
+`mutate`), and compares status and both streams byte for byte; it fails
+when no row is checked, when a row's difference id is not in the header,
+or when the header names a difference no row carries. A kills test holds
+that on every row carrying `reference` this build's answer is not the
+reference's, and that the reference's is the `tampered` report. Four
+named tests hold D1's line byte for byte, the quiet store's `ok` report
+(the seam changes nothing), the removed tail's `tampered` report and the
+head-ahead store's (a real removal is never told as "nothing was found
+wrong"; a copy whose source nobody wrote keeps its report, even where
+the head is its only complaint). `cli_log_verify_kept_not_posix.rs`
+records the Windows gap (class os).
+
+### Stated differences
+
+**D1** (ENG-320). Input: `bettermemory log verify` over a closed WAL
+store, read through a private copy, where a writer commits to the store
+after the copy is taken and before the head file is read. Reference:
+`bettermemory log verify: tampered` on stdout, the head read as
+`tail_deleted` at the writer's seq, exit 1. This build:
+`bettermemory: log verify stopped: the store's log could not be read: the
+store kept changing while it was checked; nothing was found wrong; run the
+check again` on stderr, stdout empty, exit 1. Reason: nothing was removed
+from the log; the copy cannot be read forward, and a tampered verdict for a
+writer's commit is a false alarm the user can only clear by running the
+check again. Rows: `cli_log_verify_kept_posix.jsonl`, difference D1 (1
+row). Test:
+`cli_log_verify_kept.rs::a_write_after_the_copy_ends_kept_changing_and_never_tampered`.
 
 ## The credential detectors
 

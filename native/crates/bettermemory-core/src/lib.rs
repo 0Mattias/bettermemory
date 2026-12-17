@@ -747,8 +747,12 @@
 //!   the CLI's shared leaves (`cli::common`: the refusals, the
 //!   key-unreadable line, the migration line, the ISO cutoff parser) and
 //!   the CLI root (`cli::root`: the root parser and `main`'s dispatch over
-//!   command modules taken as trait objects), and `bettermemory eval`'s
-//!   parser, flag checks and window plan (`cli::eval`, unit cli_eval-1a);
+//!   command modules taken as trait objects), `bettermemory eval`'s
+//!   parser, flag checks and window plan (`cli::eval`, unit cli_eval-1a),
+//!   and `bettermemory log verify` on POSIX (`cli::log_cmd`,
+//!   `cli::log_verify`, with its test seam `verify_with` and stated
+//!   difference D1, ENG-320: a write between the private copy and the head
+//!   read ends with the kept-changing line);
 //! - [`origin_remote`]: a remote URL read into the triple `origin`
 //!   compares, with `urllib.parse.urlparse` as CPython 3.13.13 has it;
 //! - [`credentials`]: the write gate's credential detectors, whole: the

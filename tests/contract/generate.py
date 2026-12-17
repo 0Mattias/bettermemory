@@ -53,6 +53,7 @@ from . import (
     gen_cli_log_args,
     gen_cli_eval,
     gen_cli_log_verify_process,
+    gen_cli_log_verify_kept,
     gen_cli_registry,
     gen_cli_log_report,
     gen_cli_membership_health,
@@ -659,6 +660,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "native_process_entry": gen_native_process_entry.generate,
     "native_process_menu_python": gen_native_process_menu.generate,
     "cli_log_verify_process_posix": gen_cli_log_verify_process.generate,
+    "cli_log_verify_kept_posix": gen_cli_log_verify_kept.generate,
     "credentials_prefixed": gen_credentials_prefixed.generate,
     "credentials_prefixed_unicode": gen_credentials_prefixed.generate_unicode,
     "credentials_gate": gen_credentials_gate.generate,
@@ -1993,6 +1995,9 @@ POSIX_ONLY = frozenset(
     {
         # Real stores, key files and modes under a scratch home.
         "cli_log_verify_process_posix",
+        # Its sibling's real stores, with a writer committing to one while
+        # `log verify` reads its private copy (`gen_cli_log_verify_kept`).
+        "cli_log_verify_kept_posix",
         # `index rebuild` and `has_home` over real stores bound to their
         # resolved POSIX path, as `store_respell` is.
         "cli_index_cmd_posix",
