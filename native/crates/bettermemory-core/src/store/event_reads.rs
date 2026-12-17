@@ -8,12 +8,13 @@
 //! with the reference's lines, is the README's "The event reads".
 
 use std::collections::BTreeSet;
+use std::ops::ControlFlow;
 
 use rusqlite::{Connection, ToSql};
 
 use super::rows::{event_from_columns, event_from_raw};
 use super::upgrade;
-use super::{log_row, sql_value, SqlValue, StoreError, LOG_SELECT};
+use super::{sql_value, value_of, SqlValue, StoreError, LOG_SELECT};
 use crate::datetime::DateTime;
 use crate::json::{dumps, DumpOptions};
 use crate::log::LogRow;
@@ -117,45 +118,152 @@ fn walk<T>(
     conn: &Connection,
     sql: &str,
     params: &[&dyn ToSql],
-    each: impl FnMut(&rusqlite::Row<'_>) -> Result<Option<T>, EventReadError>,
+    each: impl FnMut(Columns) -> Result<Option<T>, EventReadError>,
 ) -> Read<T> {
     let mut items = Vec::new();
-    let error = walk_each(conn, sql, params, each, &mut |item| items.push(item));
+    let error = walk_each(conn, sql, params, each, &mut |item| {
+        items.push(item);
+        ControlFlow::Continue(())
+    });
     Read { items, error }
 }
 
+/// The seven columns of [`LOG_SELECT`] as `sqlite3` fetches a row.
+type Columns = Vec<SqlValue>;
+
+const LOG_COLUMNS: [&str; 7] = ["seq", "ts", "session", "kind", "payload", "prev_mac", "mac"];
+
+/// `sqlite3`'s fetch of the current row: every selected column decoded,
+/// in column order, so the first text that is not UTF-8 is the one that
+/// raises.
+fn fetch(row: &rusqlite::Row<'_>) -> Result<Columns, EventReadError> {
+    let mut columns = Vec::with_capacity(LOG_COLUMNS.len());
+    for (i, name) in LOG_COLUMNS.iter().enumerate() {
+        columns.push(value_of(row.get_ref(i)?, "log", name).map_err(EventReadError::Store)?);
+    }
+    Ok(columns)
+}
+
 /// Walks `sql` with `params`, each row through `each` (None skips it) and
-/// what it gives to `sink` as it is read; the raise that stopped the walk.
+/// what it gives to `sink` as it is read, until `sink` breaks: no row
+/// after that one is fetched. The raise that stopped the walk.
+///
+/// The order is the `sqlite3` cursor's, which reads one row ahead:
+/// `execute` steps to the first row, and each `next` fetches the current
+/// row (decoding its columns, [`fetch`]) and then steps to the one after.
+/// A step that fails raises from that `next`, so the row fetched before it
+/// is never handed over; the reference's generator body (`each` here) runs
+/// only on a row whose `next` returned.
 fn walk_each<T>(
     conn: &Connection,
     sql: &str,
     params: &[&dyn ToSql],
-    mut each: impl FnMut(&rusqlite::Row<'_>) -> Result<Option<T>, EventReadError>,
-    sink: &mut dyn FnMut(T),
+    each: impl FnMut(Columns) -> Result<Option<T>, EventReadError>,
+    sink: &mut dyn FnMut(T) -> ControlFlow<()>,
+) -> Option<EventReadError> {
+    let mut opened = false;
+    drive(conn, sql, params, each, sink, &mut opened)
+}
+
+/// [`walk_each`] of `sql`, read instead with `fallback` when `sql` raises
+/// an `OperationalError` inside `execute`: `try: rows =
+/// self._conn.execute(sql) except sqlite3.OperationalError: rows =
+/// self._conn.execute(fallback)`. `execute` prepares, binds and steps to
+/// the first row, so a failure in any of the three (a refused hint, an
+/// interrupt, a busy store) is retried; nothing has been handed over by
+/// then. A raise after the first step is the walk's.
+fn walk_each_or<T>(
+    conn: &Connection,
+    sql: &str,
+    fallback: &str,
+    params: &[&dyn ToSql],
+    mut each: impl FnMut(Columns) -> Result<Option<T>, EventReadError>,
+    sink: &mut dyn FnMut(T) -> ControlFlow<()>,
+) -> Option<EventReadError> {
+    let mut opened = false;
+    match drive(conn, sql, params, &mut each, sink, &mut opened) {
+        Some(e) if !opened && e.class() == "OperationalError" => {
+            let mut opened = false;
+            drive(conn, fallback, params, &mut each, sink, &mut opened)
+        }
+        other => other,
+    }
+}
+
+/// The walk of [`walk_each`]; `opened` is set once `execute`'s share of
+/// it (prepare, bind, the first step) has returned.
+fn drive<T>(
+    conn: &Connection,
+    sql: &str,
+    params: &[&dyn ToSql],
+    mut each: impl FnMut(Columns) -> Result<Option<T>, EventReadError>,
+    sink: &mut dyn FnMut(T) -> ControlFlow<()>,
+    opened: &mut bool,
 ) -> Option<EventReadError> {
     let run = (|| -> Result<(), EventReadError> {
         let mut stmt = conn.prepare_cached(sql)?;
         let mut rows = stmt.query(params)?;
-        while let Some(row) = rows.next()? {
-            if let Some(item) = each(row)? {
-                sink(item);
+        let first = rows.next()?;
+        *opened = true;
+        let Some(first) = first else {
+            return Ok(());
+        };
+        let mut columns = fetch(first)?;
+        loop {
+            let after = rows.next()?;
+            if let Some(item) = each(columns)? {
+                if sink(item).is_break() {
+                    break;
+                }
             }
+            let Some(row) = after else {
+                break;
+            };
+            columns = fetch(row)?;
         }
         Ok(())
     })();
     run.err()
 }
 
-/// `Store._event_from_raw` of a fetched row: `sqlite3` decodes every
-/// selected column when it fetches the row, so a text that is not UTF-8
-/// in any of the seven raises.
-fn raw_event(row: &rusqlite::Row<'_>) -> Result<Option<PyValue>, EventReadError> {
-    let names = ["seq", "ts", "session", "kind", "payload", "prev_mac", "mac"];
-    let mut columns = Vec::with_capacity(7);
-    for (i, name) in names.iter().enumerate() {
-        let v = sql_value(row.get_ref(i)?).map_err(EventReadError::Store)?;
-        columns.push(((*name).to_owned(), v));
-    }
+/// `LogRow(int(raw[0]), str(raw[1]), ...)` of fetched columns: seq is the
+/// rowid alias, an INTEGER.
+fn log_row_of(columns: Columns) -> Result<LogRow, EventReadError> {
+    let mut it = columns.into_iter();
+    let mut next = || it.next().unwrap_or(SqlValue::Null);
+    let seq = match next() {
+        SqlValue::Integer(i) => i,
+        other => {
+            return Err(EventReadError::Store(StoreError::Type {
+                table: "log",
+                column: "seq",
+                found: other.type_name(),
+            }))
+        }
+    };
+    let ts = next().py_str();
+    let session = match next() {
+        SqlValue::Null => None,
+        other => Some(other.py_str()),
+    };
+    Ok(LogRow {
+        seq,
+        ts,
+        session,
+        kind: next().py_str(),
+        payload: next().py_str(),
+        prev_mac: next().py_str(),
+        mac: next().py_str(),
+    })
+}
+
+/// `Store._event_from_raw` of a fetched row.
+fn raw_event(columns: Columns) -> Result<Option<PyValue>, EventReadError> {
+    let columns = LOG_COLUMNS
+        .iter()
+        .map(|name| (*name).to_owned())
+        .zip(columns)
+        .collect();
     event_from_raw(&Row { columns }).map_err(EventReadError::Record)
 }
 
@@ -177,13 +285,16 @@ pub fn visit_events(
     visit: &mut dyn FnMut(PyValue),
 ) -> Option<EventReadError> {
     let sql = format!("{LOG_SELECT} WHERE seq > ? ORDER BY seq");
-    walk_each(conn, &sql, &[&since_seq], telemetry_event, visit)
+    walk_each(conn, &sql, &[&since_seq], telemetry_event, &mut |event| {
+        visit(event);
+        ControlFlow::Continue(())
+    })
 }
 
 /// One row of [`iter_events`]: None for a kind that is not telemetry or
 /// a payload that is not a JSON object.
-fn telemetry_event(row: &rusqlite::Row<'_>) -> Result<Option<PyValue>, EventReadError> {
-    let r: LogRow = log_row(row).map_err(EventReadError::Store)?;
+fn telemetry_event(columns: Columns) -> Result<Option<PyValue>, EventReadError> {
+    let r: LogRow = log_row_of(columns)?;
     let session = r.session.as_deref().map(unicode::cps);
     event_from_columns(
         &unicode::cps(&r.ts),
@@ -196,8 +307,23 @@ fn telemetry_event(row: &rusqlite::Row<'_>) -> Result<Option<PyValue>, EventRead
 
 /// `iter_events_backward`: the telemetry rows newest first.
 pub fn iter_events_backward(conn: &Connection) -> Read<PyValue> {
-    let sql = format!("{LOG_SELECT} ORDER BY seq DESC");
-    walk(conn, &sql, &[], raw_event)
+    walk(conn, &backward_sql(), &[], raw_event)
+}
+
+fn backward_sql() -> String {
+    format!("{LOG_SELECT} ORDER BY seq DESC")
+}
+
+/// [`iter_events_backward`] one row at a time, as the reference's
+/// generator is advanced: `visit` sees each row as it is read, and when it
+/// breaks no later row is read (the reference's cursor stops at the
+/// caller's `break`). The raise that stopped the walk, if the walk met one
+/// before `visit` broke.
+pub fn visit_events_backward(
+    conn: &Connection,
+    visit: &mut dyn FnMut(PyValue) -> ControlFlow<()>,
+) -> Option<EventReadError> {
+    walk_each(conn, &backward_sql(), &[], raw_event, visit)
 }
 
 /// `capture_rows`: the rows of `kinds` that are capture kinds, after
@@ -220,9 +346,7 @@ pub fn capture_rows(conn: &Connection, kinds: &[PyStr], since_seq: i64) -> Read<
     );
     let mut params: Vec<&dyn ToSql> = names.iter().map(|n| n as &dyn ToSql).collect();
     params.push(&since_seq);
-    walk(conn, &sql, &params, |row| {
-        log_row(row).map(Some).map_err(EventReadError::Store)
-    })
+    walk(conn, &sql, &params, |columns| log_row_of(columns).map(Some))
 }
 
 /// `_iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")`. A naive
@@ -370,8 +494,10 @@ pub fn events_of_kinds(
 }
 
 /// `session_events_of_kinds`: the telemetry rows of `kinds` recorded under
-/// `session`, in log order, through `log_by_session`; a store that refuses
-/// the hint (OperationalError) is read without it.
+/// `session`, in log order, through `log_by_session`; when the hinted
+/// `execute` raises an OperationalError (a store without the index, or an
+/// interrupt or busy store before the first row) the rows are read without
+/// the hint ([`walk_each_or`]).
 pub fn session_events_of_kinds(
     conn: &Connection,
     session: &[u32],
@@ -391,14 +517,13 @@ pub fn session_events_of_kinds(
         );
         let mut params: Vec<&dyn ToSql> = vec![&session];
         params.extend(names.iter().map(|n| n as &dyn ToSql));
-        let sql = match conn.prepare(&hinted) {
-            Err(e) if sqlite_class(&e) == "OperationalError" => {
-                hinted.replace(" INDEXED BY log_by_session", "")
-            }
-            Err(e) => return Err(e.into()),
-            Ok(_) => hinted,
-        };
-        Ok(walk(conn, &sql, &params, raw_event))
+        let plain = hinted.replace(" INDEXED BY log_by_session", "");
+        let mut items = Vec::new();
+        let error = walk_each_or(conn, &hinted, &plain, &params, raw_event, &mut |item| {
+            items.push(item);
+            ControlFlow::Continue(())
+        });
+        Ok(Read { items, error })
     };
     run().unwrap_or_else(Read::failed)
 }

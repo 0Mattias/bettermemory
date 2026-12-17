@@ -8,16 +8,19 @@
 //! place, a tuple status holding a list or a dict raising `TypeError`,
 //! a corroboration that raises leaving the reject alone, and a tuple or
 //! a dict keyed by False or 0.0 as `matches` read as the reference reads
-//! them.
+//! them, and a `write` row's raise dropped where the reference raises it.
 
 use bettermemory_core::durability::TransientMatch;
+use bettermemory_core::event_recorder::PyException;
 use bettermemory_core::handler_write::*;
 use bettermemory_core::identity::Actor;
 use bettermemory_core::origin_model::CapturedOrigin;
 use bettermemory_core::policy::{check_overrides_with, PolicyRefusal};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::records;
+use bettermemory_core::store::exception::StoreException;
 use bettermemory_core::tool_handlers::Failure;
+use bettermemory_core::tool_handlers::SqliteFailure;
 use bettermemory_core::unicode::cps;
 use bettermemory_core::write_gates::{GateContext, Reject};
 
@@ -40,13 +43,16 @@ struct D {
     bump: Option<Result<Option<i128>, &'static str>>,
     calls: Vec<String>,
     rows: Vec<PyValue>,
+    /// What `record` raises after it keeps the row.
+    raises: Option<StoreException>,
 }
 
 impl WriteDeps for D {
     type Batch = B;
     type Caller = ();
-    fn record(&mut self, _kind: &str, fields: PyValue) {
+    fn record(&mut self, _kind: &str, fields: PyValue) -> Result<(), StoreException> {
         self.rows.push(fields);
+        self.raises.clone().map_or(Ok(()), Err)
     }
     fn limits(&self) -> WriteLimits {
         WriteLimits {
@@ -460,4 +466,56 @@ fn the_acknowledgeable_statuses_are_the_three() {
         ["scope_mismatch", "transient_warning", "user_claim_warning"]
     );
     assert!(!ACKNOWLEDGEABLE.contains(&"credential_warning"));
+}
+
+/// `database is locked` as the store raises it.
+fn locked() -> StoreException {
+    let mut e = StoreException::from(PyException {
+        class: "OperationalError".into(),
+        message: cps("database is locked"),
+    });
+    e.sqlite_code = Some(5);
+    e
+}
+
+#[test]
+fn a_write_row_that_raises_is_raised_in_place_of_the_refusal() {
+    let busy = Err(Failure::Sqlite(SqliteFailure {
+        code: Some(5),
+        text: cps("database is locked"),
+    }));
+    // The capture's refusal row.
+    let mut d = D {
+        why: Some(BATCH_CLOSED),
+        raises: Some(locked()),
+        ..D::default()
+    };
+    let got = admit_capture(&mut d, &cps("s"), &cps("t"), &[]).map(|_| ());
+    assert_eq!(got, busy);
+    assert_eq!(d.rows.len(), 1);
+    // The policy's refusal row: the store's raise, not the policy text.
+    let mut d = D {
+        forbid_force: true,
+        raises: Some(locked()),
+        ..D::default()
+    };
+    let flags = Flags {
+        force: true,
+        ..Flags::default()
+    };
+    assert_eq!(check_write_policy(&mut d, flags), busy);
+    assert_eq!(d.rows.len(), 1);
+    // A ValueError subclass the store raises is refused with its text.
+    let mut d = D {
+        forbid_force: true,
+        raises: Some(StoreException::from(PyException {
+            class: "StoreVersionError".into(),
+            message: cps("a later writer"),
+        })),
+        ..D::default()
+    };
+    assert_eq!(
+        check_write_policy(&mut d, flags),
+        Err(Failure::Value(cps("a later writer")))
+    );
 }

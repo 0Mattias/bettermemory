@@ -434,6 +434,7 @@ pub fn raised(e: &ShowError<&'static str, &'static str, &'static str>) -> Value 
         ShowError::Drift(_) => "ValueError".to_owned(),
         ShowError::Origin(_) => "UnicodeEncodeError".to_owned(),
         ShowError::Render(f) => format!("{f:?}"),
+        ShowError::Recorder(e) => e.exception.class.clone(),
         other => format!("{other:?}"),
     };
     json!({ "raise": class })
@@ -490,6 +491,11 @@ pub fn run(header: &Value, case: &Value, flavour: Flavour) -> (Vec<Value>, Vec<V
     };
     let sid = header["sid"].as_str().expect("a session id");
     let mut rec = Rec::new(sid);
+    // A kind whose row the store refuses as locked (no golden case sets it).
+    rec.fail = case
+        .get("fail")
+        .and_then(Value::as_str)
+        .map(|kind| (kind.to_owned(), super::handler_log::store_error("locked")));
     let state = SessionState::new(&mut fx);
     for scope in case
         .get("disabled")

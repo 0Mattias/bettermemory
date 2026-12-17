@@ -30,6 +30,7 @@ pub mod gitobjects;
 pub mod gitobjects_files;
 pub mod gitobjects_reader;
 pub mod handler_conflicts;
+pub mod handler_log;
 pub mod handler_search;
 pub mod handler_show;
 pub mod handler_update;

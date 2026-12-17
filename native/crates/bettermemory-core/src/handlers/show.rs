@@ -37,6 +37,7 @@ use crate::response_trust::{
 use crate::response_write::{actor_to_dict, origin_to_dict, UnicodeEncodeError};
 use crate::session::{Effects, SessionState};
 use crate::standing::{answers, asking, held_ids, question, ReadError, StandingStore};
+use crate::store::exception::StoreException;
 use crate::store::provenance::TrustRow;
 use crate::unicode::cps;
 use crate::use_tokens::{advance_turn, UseLog, UseTokenError};
@@ -130,6 +131,8 @@ pub enum ShowError<S, O, L> {
     Objections(O),
     /// What a response applier or `render_show` raises.
     Render(Fault),
+    /// What `recorder.record("show", ...)` raised, as it was raised.
+    Recorder(StoreException),
 }
 
 impl<S, O, L> From<Raised> for ShowError<S, O, L> {
@@ -549,7 +552,8 @@ where
                 }),
             ),
         ],
-    );
+    )
+    .map_err(ShowError::Recorder)?;
     let mut parse = |raw: &[u32]| {
         parse_claim(raw)
             .map(|c| (cps(c.kind.name()), c.rel_path))

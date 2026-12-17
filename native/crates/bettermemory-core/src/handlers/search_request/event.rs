@@ -8,6 +8,7 @@ use crate::datetime::DateTime;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::summaries::MemoryHit;
 use crate::search::lane::relevance_label_v2;
+use crate::store::exception::StoreException;
 use crate::time_utils::isoformat_utc_optional;
 use crate::use_tokens::UseLog;
 
@@ -35,6 +36,8 @@ pub enum EventError {
     KeyError(&'static str),
     /// `len()` of a value that has none (TypeError).
     NoLength,
+    /// What `recorder.record` raised, as it was raised.
+    Recorder(StoreException),
 }
 
 fn key(text: &str) -> PyValue {
@@ -152,8 +155,7 @@ pub fn record_search(
     if let Some(excluded) = ev.exclude_scopes.filter(|e| !e.is_empty()) {
         row.push((key("exclude_scopes"), strs(excluded)));
     }
-    recorder.record("search", row);
-    Ok(())
+    recorder.record("search", row).map_err(EventError::Recorder)
 }
 
 /// A Python `int` held as canonical decimal text.

@@ -22,6 +22,7 @@ use crate::conflicts::{
 };
 use crate::control_tokens::{refuse_control_tokens, BARE_NAME_REMEDY, FIELD_WHY};
 use crate::datetime::DateTime;
+use crate::handler_log::recorder_failure;
 use crate::pyvalue::{list_sort, repr_str, PyError, PyStr, PyValue};
 use crate::recall::choose::SUMMARY_CHARS;
 use crate::recall::render::summarize;
@@ -166,6 +167,7 @@ fn is(text: &[u32], word: &str) -> bool {
 fn use_token_failure(e: UseTokenError) -> Failure {
     match e {
         UseTokenError::Int(PyError::ValueError) => Failure::Value(cps(&e.message())),
+        UseTokenError::Store(raised) => recorder_failure(raised),
         other => Failure::Other(cps(other.name())),
     }
 }
@@ -348,7 +350,8 @@ where
             .map(|(k, n)| (s(k), PyValue::Int(n.to_string())))
             .collect();
         out.push((s("scan"), PyValue::Dict(fields.clone())));
-        log.record("conflict_scan", fields);
+        log.record("conflict_scan", fields)
+            .map_err(recorder_failure)?;
         gc_deferred = Some(counters.gc_deferred);
     }
     let mut pending = ConflictQueue::new(&mut *store)
@@ -561,7 +564,8 @@ where
                 "compatible",
                 ("memories_rewritten", rewritten),
             ),
-        );
+        )
+        .map_err(recorder_failure)?;
         let links: Vec<PyValue> = cleared
             .iter()
             .map(|(src, tgt)| {
@@ -650,7 +654,8 @@ where
             "contradiction",
             ("link_written", PyValue::Bool(link_written)),
         ),
-    );
+    )
+    .map_err(recorder_failure)?;
     let status = if resolved.is_some() {
         "confirmed"
     } else {

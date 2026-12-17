@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use bettermemory_core::float_repr;
 use bettermemory_core::pyvalue::{repr, PyStr, PyValue};
 use bettermemory_core::session::{PendingUseToken, SessionState};
+use bettermemory_core::store::exception::StoreException;
 use bettermemory_core::use_tokens::{self, Row, UseLog, UseTokenError};
 use serde_json::{json, Map, Value};
 
@@ -20,6 +21,8 @@ pub struct Rec {
     pub q: u64,
     pub it: u64,
     pub pl: u64,
+    /// A kind whose row raises, after it is logged in `w`, and what.
+    pub fail: Option<(String, StoreException)>,
 }
 
 impl Rec {
@@ -31,6 +34,7 @@ impl Rec {
             q: 0,
             it: 0,
             pl: 0,
+            fail: None,
         }
     }
 }
@@ -40,9 +44,13 @@ fn text(p: &[u32]) -> String {
 }
 
 impl UseLog for Rec {
-    fn record(&mut self, kind: &str, fields: Row) {
+    fn record(&mut self, kind: &str, fields: Row) -> Result<(), StoreException> {
         let r = repr(&PyValue::Dict(fields)).unwrap();
         self.w.push(json!([kind, text(&r)]));
+        match &self.fail {
+            Some((k, raised)) if k == kind => Err(raised.clone()),
+            _ => Ok(()),
+        }
     }
 
     fn session_for_request(&mut self) -> PyStr {
@@ -50,13 +58,17 @@ impl UseLog for Rec {
         self.sid.clone()
     }
 
-    fn events_backward(&mut self) -> Box<dyn Iterator<Item = Row> + '_> {
+    fn events_backward(
+        &mut self,
+        visit: &mut dyn FnMut(Result<Row, StoreException>) -> std::ops::ControlFlow<()>,
+    ) {
         self.it += 1;
-        let pl = &mut self.pl;
-        Box::new(self.rows.iter().map(move |r| {
-            *pl += 1;
-            r.clone()
-        }))
+        for r in &self.rows {
+            self.pl += 1;
+            if visit(Ok(r.clone())).is_break() {
+                break;
+            }
+        }
     }
 }
 

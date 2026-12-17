@@ -22,6 +22,7 @@ use bettermemory_core::response_rows::ResponseBuilder;
 use bettermemory_core::search::hit::Drift;
 use bettermemory_core::search::outer::{Admission, EffectError};
 use bettermemory_core::session::{self, SessionState};
+use bettermemory_core::store::exception::StoreException;
 use bettermemory_core::store::pool::{self, PoolReader};
 use bettermemory_core::store::StoreFile;
 use bettermemory_core::unicode;
@@ -270,14 +271,17 @@ pub struct Rec {
 }
 
 impl UseLog for Rec {
-    fn record(&mut self, kind: &str, fields: Row) {
+    fn record(&mut self, kind: &str, fields: Row) -> Result<(), StoreException> {
         self.rows.push((kind.to_owned(), fields));
+        Ok(())
     }
     fn session_for_request(&mut self) -> PyStr {
         self.session.clone()
     }
-    fn events_backward(&mut self) -> Box<dyn Iterator<Item = Row> + '_> {
-        Box::new(std::iter::empty())
+    fn events_backward(
+        &mut self,
+        _: &mut dyn FnMut(Result<Row, StoreException>) -> std::ops::ControlFlow<()>,
+    ) {
     }
 }
 

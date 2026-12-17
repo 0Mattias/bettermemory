@@ -14,6 +14,7 @@ use bettermemory_core::handler_conflicts::{
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::records::{LinkType, Memory, MemoryLink};
 use bettermemory_core::session::{Effects, SessionState};
+use bettermemory_core::store::exception::StoreException;
 use bettermemory_core::tool_handlers::Failure;
 use bettermemory_core::unicode;
 use bettermemory_core::use_tokens::{Row, UseLog};
@@ -326,14 +327,17 @@ pub struct Recorder {
 }
 
 impl UseLog for Recorder {
-    fn record(&mut self, kind: &str, fields: Row) {
+    fn record(&mut self, kind: &str, fields: Row) -> Result<(), StoreException> {
         self.w.push(json!([kind, enc(&PyValue::Dict(fields))]));
+        Ok(())
     }
     fn session_for_request(&mut self) -> PyStr {
         unicode::cps("sess_fixture")
     }
-    fn events_backward(&mut self) -> Box<dyn Iterator<Item = Row> + '_> {
-        Box::new(std::iter::empty())
+    fn events_backward(
+        &mut self,
+        _: &mut dyn FnMut(Result<Row, StoreException>) -> std::ops::ControlFlow<()>,
+    ) {
     }
 }
 

@@ -12,11 +12,13 @@
 //! [`attach_use_tokens`] take the lock themselves.
 
 use std::collections::{BTreeSet, HashMap};
+use std::ops::ControlFlow;
 
 use crate::datetime;
 use crate::events::truthy;
 use crate::pyvalue::{py_int, PyError, PyStr, PyValue};
 use crate::session::{Effects, Inner, PendingUseToken, SessionState, DEFAULT_USE_TOKEN_TTL_TURNS};
+use crate::store::exception::StoreException;
 use crate::unicode;
 
 /// One row of the event log: a dict's items in order.
@@ -24,13 +26,23 @@ pub type Row = Vec<(PyValue, PyValue)>;
 
 /// The recorder and its store, as the bookkeeping reads them.
 pub trait UseLog {
-    /// `recorder.record(kind, **fields)`, the keywords in call order.
-    fn record(&mut self, kind: &str, fields: Row);
+    /// `recorder.record(kind, **fields)`, the keywords in call order:
+    /// `Err` with what the recorder raises (a state row's failure, the
+    /// declaration's or the capture's error on either row class, the
+    /// keyword `TypeError`, the warning handler's error), the exception
+    /// itself so a busy store stays a `RetryableRefusal`.
+    fn record(&mut self, kind: &str, fields: Row) -> Result<(), StoreException>;
     /// `recorder.session_for_request()`.
     fn session_for_request(&mut self) -> PyStr;
-    /// `recorder.store.iter_events_backward()`: newest first, each row
-    /// pulled only when the scan asks for it.
-    fn events_backward(&mut self) -> Box<dyn Iterator<Item = Row> + '_>;
+    /// `for event in recorder.store.iter_events_backward()`: each row
+    /// newest first handed to `visit` as it is read, and none read after
+    /// `visit` breaks, as the reference's cursor stops at the scan's
+    /// `break`. An `Err` is the raise that stops the reference's
+    /// generator, handed over after the rows before it, and is the last.
+    fn events_backward(
+        &mut self,
+        visit: &mut dyn FnMut(Result<Row, StoreException>) -> ControlFlow<()>,
+    );
 }
 
 /// An exception the reference raises here, with Python's text.
@@ -47,12 +59,15 @@ pub enum UseTokenError {
     /// A hit whose id is not a `str`: the session's maps hold `str` keys
     /// only, so this is declined (the reference files any hashable id).
     NotPorted,
+    /// What the recorder or the event read raised, as it was raised.
+    Store(StoreException),
 }
 
 impl UseTokenError {
     /// `type(e).__name__`.
-    pub fn name(&self) -> &'static str {
+    pub fn name(&self) -> &str {
         match self {
+            UseTokenError::Store(e) => &e.exception.class,
             UseTokenError::Unhashable(_) => "TypeError",
             UseTokenError::Int(e) => e.name(),
             UseTokenError::MissingId => "KeyError",
@@ -68,6 +83,14 @@ impl UseTokenError {
             UseTokenError::Int(_) => "cannot convert float infinity to integer".into(),
             UseTokenError::MissingId => "'id'".into(),
             UseTokenError::NotPorted => "a hit id that is not a str".into(),
+            // A lone surrogate, which no `String` holds, reads as U+FFFD;
+            // `Store`'s exception keeps the code points.
+            UseTokenError::Store(e) => e
+                .exception
+                .message
+                .iter()
+                .map(|&c| char::from_u32(c).unwrap_or('\u{FFFD}'))
+                .collect(),
         }
     }
 }
@@ -186,17 +209,26 @@ pub fn scan_settled_use_events(
     oldest_pending_issued_at: f64,
 ) -> Result<BTreeSet<PyStr>, UseTokenError> {
     let mut out = BTreeSet::new();
-    for event in log.events_backward() {
+    let mut stopped = Ok(());
+    log.events_backward(&mut |event| {
+        let event = match event {
+            Ok(event) => event,
+            Err(raised) => {
+                stopped = Err(UseTokenError::Store(raised));
+                return ControlFlow::Break(());
+            }
+        };
         let ev_ts = event_ts_epoch(get(&event, "ts"));
         if ev_ts.is_some_and(|t| t < oldest_pending_issued_at) {
-            break;
+            return ControlFlow::Break(());
         }
         if !is_str(get(&event, "kind"), "use") {
-            continue;
+            return ControlFlow::Continue(());
         }
         let session = or(get(&event, "session"), get(&event, "session_id"));
         if let Some(t) = session.and_then(unhashable) {
-            return Err(UseTokenError::Unhashable(t));
+            stopped = Err(UseTokenError::Unhashable(t));
+            return ControlFlow::Break(());
         }
         let ours = match session {
             Some(PyValue::Str(s)) => {
@@ -205,15 +237,19 @@ pub fn scan_settled_use_events(
             _ => false,
         };
         if !ours {
-            continue;
+            return ControlFlow::Continue(());
         }
-        let Some(ev_ts) = ev_ts else { continue };
+        let Some(ev_ts) = ev_ts else {
+            return ControlFlow::Continue(());
+        };
         let ids = or(get(&event, "ids"), get(&event, "memory_ids"));
         let ids = match ids {
             Some(v) if truthy(v) => v,
-            _ => continue,
+            _ => return ControlFlow::Continue(()),
         };
-        let PyValue::List(ids) = ids else { continue };
+        let PyValue::List(ids) = ids else {
+            return ControlFlow::Continue(());
+        };
         for mid in ids {
             let PyValue::Str(mid) = mid else { continue };
             if let Some(&issued) = pending_issued_at.get(mid) {
@@ -222,7 +258,9 @@ pub fn scan_settled_use_events(
                 }
             }
         }
-    }
+        ControlFlow::Continue(())
+    });
+    stopped?;
     Ok(out)
 }
 
@@ -336,8 +374,8 @@ pub fn emit_expired_use_tokens(
             (PyValue::str("turns_since_issue"), PyValue::int(turns)),
             (PyValue::str("reason"), PyValue::str("wall_clock_ttl")),
         ],
-    );
-    Ok(())
+    )
+    .map_err(UseTokenError::Store)
 }
 
 /// `_advance_turn(state, recorder, override_ids=)`: everything under one
@@ -362,7 +400,8 @@ pub fn advance_turn(
                 (PyValue::str("auto"), PyValue::Bool(true)),
                 (PyValue::str("attribution"), PyValue::str("auto")),
             ],
-        );
+        )
+        .map_err(UseTokenError::Store)?;
     }
     Ok(())
 }

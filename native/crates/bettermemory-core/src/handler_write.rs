@@ -13,11 +13,13 @@
 //! units not yet built comes through [`WriteDeps`].
 
 use crate::handler_checks::{validate_write_payload, WriteArgs, WritePayload};
+use crate::handler_log::recorder_failure;
 use crate::identity::Actor;
 use crate::origin_model::CapturedOrigin;
 use crate::policy::PolicyRefusal;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::search_dedup::SimilarHit;
+use crate::store::exception::StoreException;
 use crate::tool_handlers::Failure;
 use crate::unicode::cps;
 use crate::write_gates::{GateContext, Reject};
@@ -198,8 +200,11 @@ pub trait WriteDeps {
     type Batch: CaptureBatchId;
     /// `location.Caller`, kept in the payload by `_payload_caller`.
     type Caller;
-    /// `recorder.record(kind, **fields)`, `fields` a dict in order.
-    fn record(&mut self, kind: &str, fields: PyValue);
+    /// `recorder.record(kind, **fields)`, `fields` a dict in order: `Err`
+    /// with what the recorder raises (`write` is a state row, so its
+    /// sink's failure too), the exception itself so a busy store stays
+    /// retryable ([`recorder_failure`]).
+    fn record(&mut self, kind: &str, fields: PyValue) -> Result<(), StoreException>;
     /// `config.scopes.allowed` and three `config.behavior` values.
     fn limits(&self) -> WriteLimits;
     /// `policy.check_overrides(config, tool, force=, acknowledge=)`.
@@ -336,7 +341,8 @@ pub fn admit_capture<D: WriteDeps>(
     if let Some(b) = &batch {
         fields.push(("capture_batch", PyValue::Str(b.batch())));
     }
-    deps.record("write", dict(fields));
+    deps.record("write", dict(fields))
+        .map_err(recorder_failure)?;
     let hint = lookup(&CAPTURE_TOKEN_HINTS, &rule).ok_or_else(|| other("KeyError"))?;
     Ok(Admission::Refused(dict(vec![
         ("status", PyValue::str("capture_refused")),
@@ -358,7 +364,8 @@ pub fn check_write_policy<D: WriteDeps>(deps: &mut D, flags: Flags) -> Result<()
     match deps.check_overrides("memory_write", flags.force, &acknowledge) {
         Ok(()) => Ok(()),
         Err(refused) => {
-            deps.record("write", refused.event_fields());
+            deps.record("write", refused.event_fields())
+                .map_err(recorder_failure)?;
             Err(Failure::Value(cps(&refused.to_string())))
         }
     }

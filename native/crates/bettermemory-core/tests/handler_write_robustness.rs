@@ -29,8 +29,13 @@ struct D(usize);
 impl WriteDeps for D {
     type Batch = B;
     type Caller = ();
-    fn record(&mut self, _kind: &str, _fields: PyValue) {
+    fn record(
+        &mut self,
+        _kind: &str,
+        _fields: PyValue,
+    ) -> Result<(), bettermemory_core::store::exception::StoreException> {
         self.0 += 1;
+        Ok(())
     }
     fn limits(&self) -> WriteLimits {
         WriteLimits::default()

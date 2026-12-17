@@ -15,6 +15,9 @@
 //! - [`use_tokens`]: the per-turn use-token bookkeeping of
 //!   `handlers/_shared.py` (the turn bump and its auto-commit, the expiry
 //!   drain and its event, the settled-`use` scan, the hits' tokens);
+//! - [`handler_log`]: the handlers' event log over the telemetry
+//!   recorder and the store's backward event read (`HostLog`), with the
+//!   recorder's and the read's raises carried as the store exception;
 //! - [`json`]: `json.dumps` as the reference's call sites spell values
 //!   (the log payload's canonical text among them) and `json.loads`;
 //! - [`pylimits`]: the C recursion limit of the host's CPython 3.13.13
@@ -891,6 +894,7 @@ pub mod gitsystem;
 pub mod handler_checks;
 pub mod handler_conflicts;
 pub mod handler_host;
+pub mod handler_log;
 pub mod handler_update;
 pub mod handler_update_edit;
 pub mod handler_write;

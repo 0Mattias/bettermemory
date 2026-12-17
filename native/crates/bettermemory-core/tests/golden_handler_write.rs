@@ -160,8 +160,13 @@ impl WriteDeps for Scripted<'_> {
     type Batch = Batch;
     type Caller = PyStr;
 
-    fn record(&mut self, kind: &str, fields: PyValue) {
+    fn record(
+        &mut self,
+        kind: &str,
+        fields: PyValue,
+    ) -> Result<(), bettermemory_core::store::exception::StoreException> {
         self.rows.push(json!([kind, jv(&fields)]));
+        Ok(())
     }
 
     fn limits(&self) -> WriteLimits {
