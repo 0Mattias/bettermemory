@@ -16,13 +16,19 @@
 //!   `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`,
 //!   `_agent_type` and `_subagent_marker_near` (64, 212-455): the reads
 //!   behind `recall::compact::TranscriptLeaves` ([`transcript_reads`]);
-//! - recall_brief-3, not built: the orphan notice (`_home_as_tilde`,
-//!   `_notice_path`, `_down_command`, `orphan_notice`, 460-518).
+//! - recall_brief-3, built: the orphan notice (`_NOTICE_PATH_CHARS`,
+//!   `_home_as_tilde`, `_notice_path`, `_down_command`, `orphan_notice`,
+//!   458-518) over `store::create::store_orphans` ([`orphan`]).
 
+pub mod orphan;
 pub mod render;
 pub mod select;
 pub mod transcript_reads;
 
+pub use orphan::{
+    down_command, home_as_tilde, notice_path, orphan_notice, shlex_quote, NoticeHost, OrphanError,
+    NOTICE_PATH_CHARS,
+};
 pub use render::{
     render_brief, Marks, BRIEF_HEADER, BRIEF_STANDING_LABEL, BRIEF_SUMMARY_CHARS, BRIEF_WORK_LABEL,
 };

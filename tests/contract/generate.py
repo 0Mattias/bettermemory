@@ -353,6 +353,7 @@ from . import (
     gen_recall_compact,
     gen_recall_brief_select,
     gen_recall_brief_reads,
+    gen_recall_brief_orphan,
     gen_recall_state,
     gen_ulid,
     gen_durability,
@@ -753,6 +754,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "recall_brief_select_ranked": gen_recall_brief_select.generate_ranked,
     "recall_brief_reads_posix": gen_recall_brief_reads.generate,
     "recall_brief_reads_posix_python": gen_recall_brief_reads.generate_python,
+    "recall_brief_orphan_posix": gen_recall_brief_orphan.generate,
     "recall_state": gen_recall_state.generate,
     "recall_state_held": gen_recall_state.generate_held,
     "fold": gen_fold.generate,
@@ -2182,6 +2184,9 @@ POSIX_ONLY = frozenset(
         # through paths the host's `Path` spells (`gen_recall_brief_reads`).
         "recall_brief_reads_posix",
         "recall_brief_reads_posix_python",
+        # A store, its orphans and links under a scratch folder, its paths
+        # spelled by the host's `Path` (`gen_recall_brief_orphan`).
+        "recall_brief_orphan_posix",
         "store_membership",
         "store_membership_native",
         "store_membership_model",

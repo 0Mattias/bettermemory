@@ -134,7 +134,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `recall_prompt` | `recall_prompt.py` whole: `_PromptTurn` (`PromptTurn`, `PromptTurnView`), `_prompt_window`, `_settle_before_probe`, `_prompt_probe`, `_record_hold`, `_record_delivery`; the session joins and `recall_admission`'s gate are traits, `Admission.on`, `settle_interrupted` and `_probe_message` closures | `recall_prompt.jsonl` |
 | `control_tokens` | `control_tokens.py`, the whole module: `find_control_tokens`, `control_token_offsets`, `defang_control_tokens`, `folded_quote`, `named_tokens`, `refuse_control_tokens` and its message, the token table, `BARE_NAME_REMEDY`, `_FIELD_WHY` | `control_tokens.jsonl`, `control_tokens_unicode.jsonl` |
 | `recall` | `recall.py`'s first unit: the constants, `WordsSeen` (`remember`, `seen`, `holds`, `clear`), `_fold`, `_bounded`, `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block`; `recall_admission.summarize` and `disputed_marks`; `recall::choose`: `_seen_in_log`, `_seen_in_segment`, `_choose_hits`, `_deliver_recall`, `_unless_standing`, `_contradiction_open`, `HookResult`; `recall::compact`: `confirm_compaction`, `_attribute_compaction` (with `SUBAGENT_WAIT_SECONDS` re-exported from `recall_brief`) | `recall_render.jsonl`, `recall_render_unicode.jsonl`, `recall_choose.jsonl`, `recall_compact.jsonl` |
-| `recall_brief` | `recall_brief.py`'s first unit: `_BriefSelection`, `_suppressed_reason`, `_ranked_by`, `_delivered`, `_ranked`, `BRIEF_HEADER`, `BRIEF_STANDING_LABEL`, `BRIEF_WORK_LABEL`, `BRIEF_SUMMARY_CHARS`, `_brief_line`, `render_brief`; its second (`recall_brief::transcript_reads`, `TranscriptReads`): `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near`, `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on`, `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript`, `SUBAGENT_WAIT_SECONDS`, `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`, `_agent_type`, `_subagent_marker_near` | `recall_brief_select.jsonl`, `recall_brief_select_ranked.jsonl`, `recall_brief_reads_posix.jsonl`, `recall_brief_reads_posix_python.jsonl` |
+| `recall_brief` | `recall_brief.py`'s first unit: `_BriefSelection`, `_suppressed_reason`, `_ranked_by`, `_delivered`, `_ranked`, `BRIEF_HEADER`, `BRIEF_STANDING_LABEL`, `BRIEF_WORK_LABEL`, `BRIEF_SUMMARY_CHARS`, `_brief_line`, `render_brief`; its second (`recall_brief::transcript_reads`, `TranscriptReads`): `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near`, `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on`, `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript`, `SUBAGENT_WAIT_SECONDS`, `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`, `_agent_type`, `_subagent_marker_near`; its third (`recall_brief::orphan`): `_NOTICE_PATH_CHARS`, `_home_as_tilde`, `_notice_path`, `_down_command`, `orphan_notice` | `recall_brief_select.jsonl`, `recall_brief_select_ranked.jsonl`, `recall_brief_reads_posix.jsonl`, `recall_brief_reads_posix_python.jsonl`, `recall_brief_orphan_posix.jsonl` |
 | `recall_state` | `recall_state.py` whole; unit 1: `STATE_MAX_SESSIONS`, `_STATE_KINDS`, the surfaces, `is_settlement`, the subagent fields, `Subagent` (`from_payload`, `fields`), `agent_of`, `taken_back`, `_Signal`, `_SessionRecall`, `SegmentView` (taken over from `recall_settle`), `_view`, `_closing_view`, `_restart`, `_reopen`, `_hold_signal`, `_withdraw`, `_replay`, `rebuild_session` over the store's session read as a trait; unit 2 (`recall_state::held`): `RecallState` (`_sweep`, `_entry`, `_held`, `segment`, `open_segment`, `pending_compaction`, `resolve_compaction`, `attribute_compaction`, `take_closed`, `note_shown`, `claim_delivery`, `claim_brief`, `forget`, `note_settled`, `note_review_roots`) and `SettleState` and `ClaimState` on the state bound to a store (`Bound`, `take_error`) | `recall_state.jsonl`, `recall_state_held.jsonl` |
 | `gitconfig` | the text of one git config file as `gitconfig.py` reads it: `git_entries` and `_value` (the lexer and parser), `_spelled`, the NUL cut of `_parse_config`, `spaced` and the `KEEPS_SPACES_SINCE` rule, `git_int`, `git_bool` | `gitconfig.jsonl` |
 | `git_read_budget`, `git_calls` | `git_read_budget.py` whole (`ReadBudget`, the scopes as a `Scope` value, `_progress` as `Progresses`, `call_scope`, `call`, `health_call`, `async_call`, `reading`, `expired`, `wait_for`, `unread`, `hit`, `allowance`, `exhausted`, `for_resume`); `_git.py`'s tallies, `run_git`'s counts around one call, `printed_path`, `subcommand`, the `log_nonzero_exit` message | `git_read_budget.jsonl` |
@@ -21613,7 +21613,7 @@ signal, and the orphan notice. The native module is `recall_brief`.
 | `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on` | 230-306 | the transcript file, read backwards | built (recall_brief-2) |
 | `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript` | 312-349 | the file system, the home folder; one pattern through `pyre` | built (recall_brief-2) |
 | `SUBAGENT_WAIT_SECONDS`, `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`, `_agent_type`, `_subagent_marker_near` | 360-455 | the subagents' transcripts and their mtimes | built (recall_brief-2) |
-| `_NOTICE_PATH_CHARS`, `_home_as_tilde`, `_notice_path`, `_down_command`, `orphan_notice` | 460-518 | the store's orphans (`store::create::store_orphans`), `Path.resolve`, `shlex.quote`, the home folder | recall_brief-3 |
+| `_NOTICE_PATH_CHARS`, `_home_as_tilde`, `_notice_path`, `_down_command`, `orphan_notice` | 458-518 | the store's orphans (`store::create::store_orphans`), `Path.resolve`, `shlex.quote`, the home folder | built (recall_brief-3) |
 
 The cut, leaves first: recall_brief-1 (built, below) has no reads of its
 own past the traits it is handed. recall_brief-2 (built, below)
@@ -21927,8 +21927,139 @@ holds a transcript 64 MiB past its rows (the walk stops at `WALK_BYTES`),
 and a marker's chunk nested 100,000 deep, the year bounds at every
 offset's end, and a home past `PATH_MAX` (OSError, as 3.13 raises).
 
-What is left: recall_brief-3 (the orphan notice) and
-`recall._select_brief`, recall-1's remainder.
+What is left: `recall._select_brief`, recall-1's remainder (the orphan
+notice is recall_brief-3, below).
+
+### Unit recall_brief-3, as built (`recall_brief::orphan`)
+
+Reference lines at e9cf9a0f: `_NOTICE_PATH_CHARS` 458-460,
+`_home_as_tilde` 463-471, `_notice_path` 474-481, `_down_command`
+484-494, `orphan_notice` 497-518. Its caller, `session_brief`
+(`recall.py` 976), is recall-2 and not built: this unit answers the
+text only.
+
+Outputs and their tiers:
+
+| output | where it ends up | tier |
+| --- | --- | --- |
+| `orphan_notice`'s text | the line the session brief leads with, read by the model and the owner | T2 |
+| `_down_command`, `_notice_path`, `_home_as_tilde` | the notice | T2 through the notice |
+| `orphan_notice`'s raises (OperationalError, ValueError of `store_orphans`) | the brief's caller | T3 (outcome rows) |
+
+Every answer is the reference's but for the two stated differences
+below.
+
+`orphan_notice(conn, store_path, host)` takes the store's connection and
+its file's path (no store type) and a `NoticeHost { fs, flavour, cwd,
+home, own_home }`: the file system `realpath` walks, the flavour,
+`os.getcwd()` for a relative store path, `HOME` (None where unset) and
+`pwd.getpwuid(os.getuid()).pw_dir` as a closure (None for its KeyError),
+asked only with `HOME` unset.
+
+- `store_orphans` (`store::create`, built) is read first; no orphan
+  answers the empty text before any path is read. Its raises pass up as
+  `OrphanError::Store` (a text not UTF-8: sqlite3's OperationalError).
+- `str(store.path)` is `store::versions::path_text` (pathlib's
+  spelling); `.name` and `.parent` follow pathlib (`.` and the root are
+  their own parents). `parent.resolve()` is non-strict
+  `fsdata::realpath::realpath` over the host's file system and working
+  directory, spelled again by pathlib.
+- `Path.home()` is 3.13's `Path("~").expanduser()`: `HOME`, else the user
+  table's home of the process's user, through `commit_anchors::expanduser`
+  (trailing slashes stripped, an empty result read as `/`), RuntimeError
+  `Could not determine home directory.` when neither answers, spelled
+  again by pathlib (`//` and `.` collapse). It is asked twice, as the
+  reference asks it: in `_down_command`, after the resolve, and in
+  `_notice_path`. Inside the notice a RuntimeError reads as no home (D1).
+- `home_as_tilde(shown, home)` leaves the text alone for a home that is
+  empty or slashes only (the reference's guard of `""` and `/`, with `//`
+  added: D2), and otherwise replaces the home,
+  trailing slashes stripped, by `~` where the text equals the home or
+  continues it with a `/`: `/h/user` is not under `/h/u`.
+- `notice_path` cuts a text past 200 code points to its first and last
+  `(200 - 3) // 2 = 98`, joined by `...` (199 code points).
+- `shlex_quote` is `shlex.quote`: `''` for the empty text, the text
+  itself when `_find_unsafe` finds nothing, else the text in single
+  quotes with each `'` spelled `'"'"'`. `~` is unsafe, so the home's `~`
+  is always quoted, which `down` expands itself.
+- The newest saved file is the last of `store_orphans`' list (oldest
+  first by `orphan_order`), its name decoded as `os.fsdecode` decodes it.
+
+Regular expressions: `shlex._find_unsafe`
+(`re.compile(r'[^\w@%+=:,./-]', re.ASCII).search`, `Lib/shlex.py`) is a
+standard-library pattern, so it is not in `pyre_inventory.jsonl`. The
+engine refuses `re.ASCII` by name (`Feature::Ascii`), and a refusal is
+not worked around (the decision's rule 5), so the pattern is matched by
+hand: a single negated class with no choice, a code point being safe
+only when it is an ASCII letter or digit, `_` or one of `@%+=:,./-`
+(`unsafe_for_shell`), as the argparse unit matches `\s+` under ASCII.
+The fixture's header pins the sweep over all 1,114,112 code points (the
+72 that `shlex.quote` leaves alone); `recall_brief_orphan_kills` asserts
+the engine's refusal and checks the hand matcher against the engine built
+under UNICODE over every ASCII code point, where the flag changes
+nothing. When the engine accepts `re.ASCII`, the hand matcher gives way
+to it.
+
+The Windows flavour: `realpath` and `expanduser` decline under it
+(`NotPorted`, the crate's stated Windows gap, ENG-124), so a notice that
+names an orphan declines; a store with none answers the empty text as
+the reference does.
+
+Tests: `recall_brief_orphan_posix.jsonl` (POSIX only: its paths are
+spelled by the host's `Path` and its trees hold links; 34 KB, 55 cases)
+holds stores made by the reference's `Store.create` over orphans saved
+beside them first (so meta's `created_after_orphans` is the reference's
+own save): no orphans, one, three made out of order (the newest named),
+the newest and then every listed orphan gone from disk, a file that is
+no orphan's; `HOME` as the store folder, with a trailing slash, a folder
+above it, a sibling whose name starts with the home's, `/`, `""`, `//`,
+a relative home and one with `//` and `.`; `HOME` unset with the user
+table's answer (`@`, `@/`, `/`) and with none (D1, below); notice
+paths of 199, 200, 201 and 250 code points and a cut through non-ASCII
+letters; a store folder reached through a link (inside and outside the
+home); folder names needing no quoting and a space, a quote, `$`, `é`, a
+tab, a backslash, `~`, `!` and two quotes, under the home and at the
+root; relative store paths (`s` and `.`, whose parent is `.`); and meta
+bytes that are not UTF-8 (OperationalError). Its header holds the
+`shlex.quote` sweep and texts. The rows answer alike under 3.11 to 3.14.
+`golden_recall_brief_orphan_posix` rebuilds each tree on disk under a
+scratch folder (`StdFs`), writes the meta row the reference wrote into a
+store file and passes each row's `HOME` and user-table answer as
+arguments; `recall_brief_orphan_not_posix` records the gap off POSIX and
+pins the Windows decline; `recall_brief_orphan_kills` holds the cut at
+200, the 98 kept at each end, the newest orphan on disk, the home matched
+to a separator and the guard, the quoted `~`, the empty quote, `\w` under
+ASCII and the engine check, the user table asked only without `HOME`;
+`recall_brief_orphan_robustness` holds a path of 1,000,000 code points
+and a text of quotes (linear growth) and 10,000 orphans named (1,000
+against 10,000 by the wall clock).
+
+### Stated differences
+
+**D1**. Input: a store with an orphan to name while there is no home
+(`HOME` unset and no user-table entry for the process's user). Reference:
+`Path.home()` raises RuntimeError `Could not determine home directory.`
+out of `orphan_notice`, and `session_brief` (`recall.py` 976) lets it
+out, so the data-loss alarm and the brief are lost. This build: the
+notice is shown with the paths as they are, no `~` (as under a home of
+`/`). Reason: the `~` is cosmetic; the alarm exists to be shown whatever
+else the brief holds (`recall.py` 780-784). Rows:
+`recall_brief_orphan_posix.jsonl`, difference D1 (1 row; the file is
+POSIX only, which does not change the reference's answer here: it raises
+on every POSIX host). Test:
+`recall_brief_orphan_kills.rs::the_newest_orphan_on_disk_is_named`.
+
+**D2**. Input: `_home_as_tilde` with a home of slashes only, `//`.
+Reference: the guard tests `("", os.sep)` only, so `//` strips to the
+empty text and every absolute path reads as under it (`/h/u/s` becomes
+`~/h/u/s`). This build: guarded as `/` is, the path as it is. Reason: a
+home of `/` and of `//` name the same folder. `Path.home()` never answers
+`//` (`posixpath.expanduser` strips it to `/`), so no notice reaches it
+and no row holds it. Rows: none. Test:
+`recall_brief_orphan_kills.rs::the_home_matches_only_up_to_a_separator`.
+
+What is left: `session_brief` (recall-2), which places the notice at the
+head of the brief.
 
 ## The recall surface's per-session state (`recall_state.py`)
 

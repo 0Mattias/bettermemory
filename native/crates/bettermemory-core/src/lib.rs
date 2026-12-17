@@ -548,7 +548,8 @@
 //!   (`render_brief`), and the transcript reads behind the compact signal
 //!   (`TranscriptReads`: the marker near a stamp, whether the session's
 //!   conversation went on, a subagent's transcript and the subagent whose
-//!   transcript holds a marker);
+//!   transcript holds a marker), and the orphan notice the brief leads
+//!   with after a lost store (`orphan_notice`);
 //! - [`recall_state`]: the recall surface's vocabulary, the per-session
 //!   cooldown and its transitions, `SegmentView`, the cooldown rebuilt
 //!   from the session's rows (`rebuild_session`), and the process-wide
