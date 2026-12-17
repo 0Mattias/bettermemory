@@ -4,7 +4,9 @@
 //! taken before the spawn lock, ESRCH and EPERM swapped, a pid of 0
 //! reaching `kill`, the poll's deadline off by one step, and the Windows
 //! bound at 2**31. The file system, clock and processes are scripted (`MemFs` for
-//! the store paths), so these run on every platform.
+//! the store paths), so these run on every platform, but for the six that
+//! state POSIX spellings of the state folder and the stores, which
+//! `daemon_locks` spells under the host's flavour: those run on POSIX.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -213,6 +215,9 @@ fn the_spawn_lock_is_taken_first_and_given_back_last_in_reverse() {
     );
 }
 
+// POSIX spellings over a POSIX `MemFs`: `daemon_locks` spells under the
+// host's flavour, so on Windows these paths are spelled another way.
+#[cfg(unix)]
 #[test]
 fn a_lock_path_already_taken_is_skipped() {
     let log = Log::default();
@@ -236,6 +241,9 @@ fn a_lock_path_already_taken_is_skipped() {
     assert_eq!(block.held(), 4);
 }
 
+// POSIX spellings over a POSIX `MemFs`: `daemon_locks` spells under the
+// host's flavour, so on Windows these paths are spelled another way.
+#[cfg(unix)]
 #[test]
 fn a_held_daemon_lock_names_the_store_and_gives_back_the_spawn_lock() {
     let log = Log::default();
@@ -275,6 +283,9 @@ fn a_held_daemon_lock_names_the_store_and_gives_back_the_spawn_lock() {
     );
 }
 
+// POSIX spellings over a POSIX `MemFs`: `daemon_locks` spells under the
+// host's flavour, so on Windows these paths are spelled another way.
+#[cfg(unix)]
 #[test]
 fn an_os_error_of_the_folder_or_an_open_is_the_os_reason() {
     let fs = MemFs::new(Flavour::Posix);
@@ -538,6 +549,9 @@ fn the_lock_file_is_made_as_open_a_plus_b_makes_it() {
 
 /// The folder `mkdir` refused is the one the reason names: an ancestor
 /// of the state folder where that is what failed.
+// POSIX spellings over a POSIX `MemFs`: `daemon_locks` spells under the
+// host's flavour, so on Windows these paths are spelled another way.
+#[cfg(unix)]
 #[test]
 fn the_reason_names_the_folder_mkdir_refused() {
     let fs = MemFs::new(Flavour::Posix);
@@ -594,6 +608,9 @@ fn an_errno_without_a_name_keeps_its_number() {
 /// A lock file that cannot seek (a FIFO): the open raises
 /// UnsupportedOperation, which `daemon_locks` reports in its own words,
 /// not as a lock held elsewhere.
+// POSIX spellings over a POSIX `MemFs`: `daemon_locks` spells under the
+// host's flavour, so on Windows these paths are spelled another way.
+#[cfg(unix)]
 #[test]
 fn a_file_that_cannot_seek_raises_and_is_no_holder() {
     let unseekable = || -> Numbered { OsError::of_class(PyErr::UnsupportedOperation).into() };
@@ -629,6 +646,9 @@ fn a_file_that_cannot_seek_raises_and_is_no_holder() {
 }
 
 /// The held reason spells a respelled store as `str(Path)` does.
+// POSIX spellings over a POSIX `MemFs`: `daemon_locks` spells under the
+// host's flavour, so on Windows these paths are spelled another way.
+#[cfg(unix)]
 #[test]
 fn the_held_reason_spells_the_store_as_a_path() {
     let fs = MemFs::new(Flavour::Posix);
