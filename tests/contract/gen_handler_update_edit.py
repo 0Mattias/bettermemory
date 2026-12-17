@@ -1,6 +1,7 @@
 """Fixture: what an edit leaves, from ``handlers/update.py`` (unit
 h_update-2): ``handler_update_edit.jsonl`` and
-``handler_update_edit_unicode.jsonl``.
+``handler_update_edit_unicode.jsonl`` and
+``handler_update_edit_python.jsonl``.
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/handler_update_edit.rs``. The
@@ -22,7 +23,7 @@ key shape. A link entry is written by `J`: `V`, with a float as
 ``{"$f": repr}``. A link is ``[type, target_id, note]``. ``o`` is the
 answer, or ``{"err": class, "m": text}`` (``m`` left out where the text
 follows the Python release: the unhashable link type, which 3.14
-rewords).
+rewords). A tuple, which only the gated file holds, is ``{"$t": [...]}``.
 
 Rows by ``k``:
 
@@ -52,6 +53,8 @@ every text in it is the reference's own or a `repr` of an ASCII `str`
 or `float`. ``handler_update_edit_unicode.jsonl`` holds bodies past ASCII
 (`str.strip` over Unicode whitespace, the user-claim detector's case and
 apostrophes, the lengths in code points), gated on the Unicode data.
+``handler_update_edit_python.jsonl`` holds the unhashable link type's
+`TypeError` with its text, which follows the Python release, gated on it.
 """
 
 from __future__ import annotations
@@ -96,13 +99,16 @@ def C(text: str | None) -> Any:
 
 
 def J(value: Any) -> Any:
-    """A link entry: `V`, with a float as its repr."""
+    """A link entry: `V`, with a float as its repr and a tuple as
+    ``{"$t": [...]}``."""
     if isinstance(value, float):
         return {"$f": repr(value)}
     if isinstance(value, dict):
         return {"$d": [[J(k), J(v)] for k, v in value.items()]}
     if isinstance(value, list):
         return [J(v) for v in value]
+    if isinstance(value, tuple):
+        return {"$t": [J(v) for v in value]}
     return V(value)
 
 
@@ -653,6 +659,40 @@ def generate() -> dict[str, bytes]:
         *_asks_rows(),
     ]
     return _file("handler_update_edit", rows)
+
+
+def _unhashable_rows() -> Iterator[dict[str, Any]]:
+    """`_parse_link` over a link type the set test cannot hash, with the
+    `TypeError`'s text: a list, a dict, a tuple holding each in both
+    orders (tuplehash raises on the first unhashable item), and nested.
+    3.11 to 3.13 word it ``unhashable type: 'list'``, 3.14 ``cannot use
+    'list' as a set element (unhashable type: 'list')``; each release
+    records its own text and the native build gives 3.13.13's."""
+    types_: tuple[Any, ...] = (
+        [S],
+        {},
+        {"a": 1},
+        ([S], {}),
+        ({}, [S]),
+        (S, [S]),
+        (S, ({},)),
+        ((S, ([S], {})),),
+        [[S]],
+    )
+    for type_ in types_:
+        entry = {"type": type_, "target_id": ID(1)}
+        try:
+            U._parse_link(0, entry)
+            raise AssertionError("an unhashable type passed")
+        except TypeError as exc:
+            out = _err(exc)
+        yield {"k": "link", "i": 0, "e": J(entry), "o": out}
+
+
+def generate_python() -> dict[str, bytes]:
+    """The unhashable link type's `TypeError` text
+    (``handler_update_edit_python.jsonl``, gated on the Python release)."""
+    return _file("handler_update_edit_python", list(_unhashable_rows()))
 
 
 def generate_unicode() -> dict[str, bytes]:

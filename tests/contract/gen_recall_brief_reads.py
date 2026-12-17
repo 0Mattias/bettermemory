@@ -24,7 +24,8 @@ directory while it runs), calls the real function and records its answer.
 - ``t``: the tree, each entry ``["d", rel]`` (a folder), ``["f", rel,
   content, mtime_ns]`` (a file), ``["l", rel, target]`` (a symbolic link)
   or ``["n", prefix, count, suffix, content, mtime_ns]`` (files named
-  ``prefix`` + the index in three digits + ``suffix``); a content is a
+  ``prefix`` + the index in three digits + ``suffix``), and ``["m", rel]``
+  (the folder ``rel`` set to mode 000 once the rest is built); a content is a
   list of pieces, each a text (UTF-8), ``[text, count]`` (repeated) or
   ``{"h": hex}``;
 - ``r``: the answer (a marker ``[key, at]``, a subagent ``[agent_id,
@@ -45,7 +46,14 @@ keeps its name under 3.11 to 3.13; 3.14 drops the dot), and the glob of
 a folder path holding a NUL or a surrogate `os.fsencode` refuses, whose
 raise from the scan follows the release (3.13 raises ValueError for a
 NUL and UnicodeEncodeError for the surrogate; 3.12 answers the direct
-path for a NUL).
+path for a NUL). It also holds the reads that meet an OSError outside
+`pathlib`'s ignored errnos: a workflow's link into a mode-000 folder
+(`is_file`), a subagents folder under a mode-000 folder (`is_dir`) and a
+name past ``NAME_MAX`` (ENAMETOOLONG, from `is_file` and `is_dir`).
+3.11 to 3.13 raise there (PermissionError, OSError) and 3.14 answers
+False, so each release records its own answer and the native build gives
+3.13.13's. The generator refuses to run as root (`refuse_root`), whose
+answers about a mode-000 folder are not a user's.
 """
 
 from __future__ import annotations
@@ -113,6 +121,8 @@ def meta(name: str, *pieces: Any) -> list[Any]:
 
 TRANSCRIPT = "@/s.jsonl"
 NESTED = ["[", 20_000]
+#: The longest name of one path component, in bytes, on macOS and Linux.
+NAME_MAX = 255
 
 
 def _folder_cases() -> Iterator[dict[str, Any]]:
@@ -452,6 +462,16 @@ def _transcript_cases() -> Iterator[dict[str, Any]]:
     yield tr("abc", p="@/a\ud800b.jsonl", g="python")
     yield tr("abc", p="@/s/\ud800\u0000/s.jsonl", g="python")
     yield tr("", p="@/a\u0000b.jsonl")
+    # A workflow's link into a folder the process may not search: `is_file`
+    # raises PermissionError under 3.11 to 3.13; 3.14 answers False and so
+    # the direct path.
+    yield tr(
+        "abc",
+        f("locked/agent-abc.jsonl", conv(0)),
+        ["l", "s/subagents/workflows/w/agent-abc.jsonl", "@/locked/agent-abc.jsonl"],
+        ["m", "locked"],
+        g="python",
+    )
 
 
 def _subagent_cases() -> Iterator[dict[str, Any]]:
@@ -641,6 +661,26 @@ def _subagent_cases() -> Iterator[dict[str, Any]]:
     # A first line or a `.meta.json` nested past the decoder's depth.
     yield sa(agent("agent-a1.jsonl", NESTED, "\n", boundary(5)), g="python")
     yield sa(agent("agent-a1.jsonl", boundary(5)), meta("agent-a1", NESTED), g="python")
+    # The subagents folder reached through a folder the process may not
+    # search: `is_dir` raises PermissionError under 3.11 to 3.13; 3.14
+    # answers False and so None.
+    yield sa(
+        f("locked/s/subagents/agent-a1.jsonl", conv(0), boundary(5)),
+        ["m", "locked"],
+        p="@/locked/s.jsonl",
+        g="python",
+    )
+    # A name past NAME_MAX: `is_dir` raises OSError (ENAMETOOLONG) under
+    # 3.11 to 3.13; 3.14 answers None.
+    yield sa(p="@/" + "n" * (NAME_MAX + 1) + ".jsonl", g="python")
+
+
+def _long_name_cases() -> Iterator[dict[str, Any]]:
+    """`_marker_near` of a transcript whose name is past ``NAME_MAX``:
+    `is_file` raises OSError (ENAMETOOLONG) under 3.11 to 3.13; 3.14
+    answers False and so None."""
+    yield {"f": "marker", "p": "@/" + "n" * (NAME_MAX + 1) + ".jsonl", "g": "python"}
+    yield {"f": "marker", "p": "@/" + "n" * (NAME_MAX - 6) + ".jsonl", "g": "python"}
 
 
 def _cases() -> Iterator[dict[str, Any]]:
@@ -649,6 +689,7 @@ def _cases() -> Iterator[dict[str, Any]]:
     yield from _went_cases()
     yield from _transcript_cases()
     yield from _subagent_cases()
+    yield from _long_name_cases()
 
 
 def _content(pieces: list[Any]) -> bytes:
@@ -681,10 +722,20 @@ def _build(root: Path, tree: list[Any]) -> None:
         elif kind == "n":
             for i in range(entry[2]):
                 put(f"{entry[1]}{i:03d}{entry[3]}", _content(entry[4]), entry[5])
-        else:
+        elif kind == "l":
             path = root / entry[1]
             path.parent.mkdir(parents=True, exist_ok=True)
             os.symlink(entry[2].replace("@", str(root)), path)
+    for entry in tree:
+        if entry[0] == "m":
+            (root / entry[1]).chmod(0)
+
+
+def _unlock(root: Path, tree: list[Any]) -> None:
+    """Give the folders `_build` set to mode 000 their search back."""
+    for entry in tree:
+        if entry[0] == "m":
+            (root / entry[1]).chmod(0o700)
 
 
 class _Pw:
@@ -753,6 +804,8 @@ def _run(case: dict[str, Any], root: Path) -> dict[str, Any]:
             answer = _call(case, text)
         except Exception as exc:  # noqa: BLE001 - the class is the answer
             return {"x": type(exc).__name__}
+        finally:
+            _unlock(root, case.get("t", []))
     if isinstance(answer, str):
         return text_field("r", answer.replace(text, "@"))
     if isinstance(answer, list):

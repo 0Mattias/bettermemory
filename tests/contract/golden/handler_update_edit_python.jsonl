@@ -1,0 +1,10 @@
+{"cases":9,"fixture":"handler_update_edit_python"}
+{"e":{"$d":[["type",["supersedes"]],["target_id","01M8A000000000000000000001"]]},"i":0,"k":"link","o":{"err":"TypeError","m":"unhashable type: 'list'"}}
+{"e":{"$d":[["type",{"$d":[]}],["target_id","01M8A000000000000000000001"]]},"i":0,"k":"link","o":{"err":"TypeError","m":"unhashable type: 'dict'"}}
+{"e":{"$d":[["type",{"$d":[["a",1]]}],["target_id","01M8A000000000000000000001"]]},"i":0,"k":"link","o":{"err":"TypeError","m":"unhashable type: 'dict'"}}
+{"e":{"$d":[["type",{"$t":[["supersedes"],{"$d":[]}]}],["target_id","01M8A000000000000000000001"]]},"i":0,"k":"link","o":{"err":"TypeError","m":"unhashable type: 'list'"}}
+{"e":{"$d":[["type",{"$t":[{"$d":[]},["supersedes"]]}],["target_id","01M8A000000000000000000001"]]},"i":0,"k":"link","o":{"err":"TypeError","m":"unhashable type: 'dict'"}}
+{"e":{"$d":[["type",{"$t":["supersedes",["supersedes"]]}],["target_id","01M8A000000000000000000001"]]},"i":0,"k":"link","o":{"err":"TypeError","m":"unhashable type: 'list'"}}
+{"e":{"$d":[["type",{"$t":["supersedes",{"$t":[{"$d":[]}]}]}],["target_id","01M8A000000000000000000001"]]},"i":0,"k":"link","o":{"err":"TypeError","m":"unhashable type: 'dict'"}}
+{"e":{"$d":[["type",{"$t":[{"$t":["supersedes",{"$t":[["supersedes"],{"$d":[]}]}]}]}],["target_id","01M8A000000000000000000001"]]},"i":0,"k":"link","o":{"err":"TypeError","m":"unhashable type: 'list'"}}
+{"e":{"$d":[["type",[["supersedes"]]],["target_id","01M8A000000000000000000001"]]},"i":0,"k":"link","o":{"err":"TypeError","m":"unhashable type: 'list'"}}

@@ -51,10 +51,28 @@ fn raised(e: PyException) -> Value {
     json!({ "x": e.class })
 }
 
+/// The row's tree: `BriefFs::build` over its entries but `["m", rel]`,
+/// each of which then sets the folder `rel` to mode 000 (`MemFs::lock`),
+/// so a read through it answers PermissionError from `stat` and its
+/// listing, as the generator's `chmod(0)` does.
+fn tree(row: &Value) -> BriefFs {
+    let entries: Vec<Value> = row
+        .get("t")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let (locks, rest): (Vec<Value>, Vec<Value>) = entries.into_iter().partition(|e| e[0] == "m");
+    let mut fs = BriefFs::build(Some(&Value::Array(rest)));
+    for e in &locks {
+        fs.mem.lock(e[1].as_str().expect("a folder").as_bytes());
+    }
+    fs
+}
+
 /// The row's answer from the native build, in the fixture's shape, `@`
 /// already read as the root (so the expected answer is read so too).
 fn run(row: &Value, header: &Value) -> Value {
-    let fs = BriefFs::build(row.get("t"));
+    let fs = tree(row);
     let path: Option<Vec<u32>> = match &row["p"] {
         Value::Null if row.get("p_cps").is_none() => None,
         // As code points: a path may hold a lone surrogate.
@@ -192,4 +210,33 @@ fn recall_brief_reads_nested_lines_by_release() {
         "golden_recall_brief_reads_posix_python",
         "recall_brief_reads_posix_python.jsonl",
     );
+}
+
+/// The rows of a mode-000 folder and of a name past `NAME_MAX` pin
+/// CPython 3.13.13's raise from `is_file` and `is_dir` (3.14 answers
+/// False there): PermissionError for each locked tree, OSError for the
+/// name, which the file holds as written.
+#[test]
+fn recall_brief_reads_raise_outside_the_ignored_errnos() {
+    let lines = jsonl("recall_brief_reads_posix_python.jsonl");
+    let header = &lines[0];
+    let mut seen = (0, 0);
+    for row in &lines[1..] {
+        let locked = row["t"]
+            .as_array()
+            .is_some_and(|t| t.iter().any(|e| e[0] == "m"));
+        let long = row["p"]
+            .as_str()
+            .is_some_and(|p| p.split('/').any(|n| n.len() > 255));
+        if locked {
+            assert_eq!(row["x"], "PermissionError", "{}", row["f"]);
+            assert_eq!(run(row, header), json!({ "x": "PermissionError" }));
+            seen.0 += 1;
+        } else if long {
+            assert_eq!(row["x"], "OSError", "{}", row["f"]);
+            assert_eq!(run(row, header), json!({ "x": "OSError" }));
+            seen.1 += 1;
+        }
+    }
+    assert_eq!(seen, (2, 2), "the locked and the long-name rows");
 }

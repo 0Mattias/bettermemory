@@ -71,7 +71,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `path_drift_steps` | `path_drift_steps.py`: `_check_body_candidates`, its checks and keys as closures | `path_drift_steps.jsonl` |
 | `policy` | `policy.py` whole: `REFUSAL_STATUS`, `_FORCE_KEY`, `_ACKNOWLEDGE_KEY`, `_label`, `PolicyRefusal` (with `event_fields`), `_message`, `check_overrides` | `policy.jsonl` |
 | `handler_update` | unit h_update-1 of `handlers/update.py`: `_CONTROL_TOKEN_HINT`, `_guarded_change`, `_dropped_supersedes`, `_words_written`, `_answer_for`, `_BodyEdit`, `_check_update_policy`, `_check_update_request`, `_new_scopes`, `_new_confidence` | `handler_update.jsonl` |
-| `handler_update_edit` | unit h_update-2 of `handlers/update.py`: `_ROW`, `_new_category`, `_gate_body_edit`, `_credential_gate`, `_control_token_gate`, `_transient_gate`, `_user_claim_gate`, `_truncation_gate`, `_LINK_FORMAT`, `_parse_link`, `_new_links`, `_guard_change`, `_asks_standing` | `handler_update_edit.jsonl`, `handler_update_edit_unicode.jsonl` |
+| `handler_update_edit` | unit h_update-2 of `handlers/update.py`: `_ROW`, `_new_category`, `_gate_body_edit`, `_credential_gate`, `_control_token_gate`, `_transient_gate`, `_user_claim_gate`, `_truncation_gate`, `_LINK_FORMAT`, `_parse_link`, `_new_links`, `_guard_change`, `_asks_standing` | `handler_update_edit.jsonl`, `handler_update_edit_unicode.jsonl`, `handler_update_edit_python.jsonl` |
 | `attestation_paths` | `attestation_paths.py` whole: `LiteralPaths`/`ReferencePaths` (`Paths` and its `Kind`), `path_mode`, `interpret_path`, `_may_be_literal`, `joined_path`, `_REFERENCE_ROOT`, `absolute_spelling`, `literal_path`, `reference_path`, `placeholder_spelling`, `target_path`, `record_paths`, `commit_paths`, `compile_targets`, `unverifiable_inputs`, with `ntpath.splitdrive` and both `commonpath`s; the host (`os.name`, `expanduser`, `lstat`, `ntpath.normcase` on Windows) a trait | `attestation_paths.jsonl`, `attestation_paths_posix.jsonl` |
 | `project_file` | units 1 and 2 of `project_file.py`: the constants, `ErrorReason`, `ProjectFile`, `ProjectFileError` (`directory`, `line`), `Found`, `Above`, `mint_id`, `render`, `_ID_RE` (`id_text`), `_bad_name`, `_bad_char`, `_toml_string`; `parse`, `_absolute`, `_evicted`, `_parse_stat`, `_read_bounded`, `_from_table`, `_os_text` | `project_file.jsonl`, `project_file_parse.jsonl`, `project_file_parse_python.jsonl`, `project_file_parse_posix.jsonl` |
 | `project_walk` | unit 3 of `project_file.py`: `Walk` and its properties, `above_start`, `find`, `_walk`, `_look`, `write` (`WriteEffects`), with `path_eq` and `is_relative_to` | `project_walk.jsonl` |
@@ -20537,8 +20537,9 @@ Paths are code points, as the trait passes them.
   folder on the way, ENAMETOOLONG, EIO) raises, with the errno's class.
   3.11 and 3.12 do the same. 3.14 answers through `os.path.isfile` and
   `os.path.isdir`, False on every OSError: a release difference of the
-  reference, so no fixture row holds an errno other than the four (no
-  unsearchable folder, no name too long).
+  reference, so only the Python-gated file holds an errno other than the
+  four (an unsearchable folder, a name too long), each release recording
+  its own answer.
 - `_marker_near` answers None for no path, an empty one or no regular
   file there, else `transcript::compact_marker` over `FsOpener` with the
   60 s window, `CHUNK_BYTES` and `WALK_BYTES`. The RecursionError of a
@@ -20635,14 +20636,22 @@ workflows, the nearest marker and ties by parts, 65 alive transcripts
 files at and past 64 KiB, non-`str`, empty and broken `agentType`s,
 another offset and the year bounds. Its rows answer alike under 3.11,
 3.12, 3.13 and 3.14. `recall_brief_reads_posix_python.jsonl` (Python
-gated, POSIX only, 9 cases) holds the lines nested 20,000 deep: in the
+gated, POSIX only) holds the lines nested 20,000 deep: in the
 marker's chunk, the conversation's newest row, a subagent's first row and
 its `.meta.json` (RecursionError where the decoder stops, which follows
 the release and the system), `_subagents_folder` of `a/x.` (the stem
 keeps the dot under 3.11 to 3.13; 3.14 drops it), and
 `_subagent_transcript` of a path holding a NUL (ValueError from the
 glob's scan under 3.13; 3.12 answers the direct path) or a surrogate
-`os.fsencode` refuses (UnicodeEncodeError from the scan). `golden_recall_brief_reads_posix` rebuilds
+`os.fsencode` refuses (UnicodeEncodeError from the scan). Five more
+of its rows (14 cases) hold the raises outside the ignored errnos, which
+3.14 answers as False: a workflow's link into a mode-000 folder
+(PermissionError from `is_file`), a subagents folder under a mode-000
+folder (PermissionError from `is_dir`), and a transcript name of 256
+bytes for `_marker_near` and `_subagent_marker_near` (OSError,
+ENAMETOOLONG) beside one of 255 bytes (None); the generator refuses to
+run as root, and the test locks the folder with `MemFs::lock`.
+`golden_recall_brief_reads_posix` rebuilds
 each tree in memory (`tests/common/recall_brief_fs.rs`: `MemFs` with
 mtimes by inode and listings in reverse order) and compares every row;
 `recall_brief_reads_not_posix` records the gap off POSIX as class os and
@@ -23057,6 +23066,7 @@ that Unicode too.
 | `handler_update_kills` (18), `handler_update_robustness` (4) | none | i |
 | `golden_handler_update_edit`: `handler_update_edit_every_case` | `handler_update_edit.jsonl` | i |
 | `golden_handler_update_edit`: `handler_update_edit_unicode_every_case` | `handler_update_edit_unicode.jsonl` | ii (Unicode) |
+| `golden_handler_update_edit`: `handler_update_edit_python_every_case` | `handler_update_edit_python.jsonl` | ii (Python) |
 | `handler_update_edit_kills` (15), `handler_update_edit_robustness` (6) | none | i |
 | `golden_gitconfig_remote_rules`: `gitconfig_remote_rules_every_case` | `gitconfig_remote_rules.jsonl` | i |
 | `gitconfig_remote_rules_robustness` (2) | none | i |
@@ -47796,6 +47806,13 @@ is written in pieces of eight code points.
 `handler_update_edit_unicode.jsonl` (Unicode-gated, 15 rows): `str.strip`
 over Unicode whitespace, lengths and tails in code points, and the
 user-claim, credential, control-token and transient detectors past ASCII.
+`handler_update_edit_python.jsonl` (gated on the Python release, 9 rows)
+holds the unhashable link type's `TypeError` with its text (a list, a
+dict, a tuple holding each in both orders, nested tuples and lists),
+which 3.11 to 3.13 word `unhashable type: 'list'` and 3.14 `cannot use
+'list' as a set element (unhashable type: 'list')`, as ENG-380's twin in
+`use_tokens_python.jsonl` does: each release records its own text, and
+the native build gives 3.13.13's.
 Tests: `golden_handler_update_edit`, `handler_update_edit_kills`,
 `handler_update_edit_robustness`.
 

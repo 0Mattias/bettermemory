@@ -1,5 +1,7 @@
-//! Every case of `handler_update_edit.jsonl` and
-//! `handler_update_edit_unicode.jsonl` against `handler_update_edit`:
+//! Every case of `handler_update_edit.jsonl`,
+//! `handler_update_edit_unicode.jsonl` and `handler_update_edit_python.jsonl`
+//! (the unhashable link type's `TypeError` text, gated on the Python
+//! release) against `handler_update_edit`:
 //! each row's answer and every call it made to the scripted reads, the
 //! standing switch and the guard's collaborators, in order.
 
@@ -39,7 +41,7 @@ fn texts(v: &Value) -> Vec<PyStr> {
     v.as_array().expect("a list").iter().map(t).collect()
 }
 
-/// A link entry written by `J`.
+/// A link entry written by `J` (a tuple as `{"$t": [...]}`).
 fn py(v: &Value) -> PyValue {
     match v {
         Value::Null => PyValue::None,
@@ -50,6 +52,8 @@ fn py(v: &Value) -> PyValue {
         Value::Object(o) => {
             if let Some(f) = o.get("$f") {
                 PyValue::Float(f.as_str().unwrap().parse().unwrap())
+            } else if let Some(items) = o.get("$t") {
+                PyValue::Tuple(items.as_array().unwrap().iter().map(py).collect())
             } else if let Some(d) = o.get("$d") {
                 let pairs = d.as_array().unwrap();
                 PyValue::Dict(pairs.iter().map(|p| (py(&p[0]), py(&p[1]))).collect())
@@ -390,4 +394,17 @@ fn handler_update_edit_every_case() {
 #[test]
 fn handler_update_edit_unicode_every_case() {
     every_case("handler_update_edit_unicode.jsonl", 1);
+}
+
+/// Each row is the unhashable link type's `TypeError` with CPython
+/// 3.13.13's text, which the native build gives under every release.
+#[test]
+fn handler_update_edit_python_every_case() {
+    every_case("handler_update_edit_python.jsonl", 1);
+    let all = common::jsonl("handler_update_edit_python.jsonl");
+    for r in &all[1..] {
+        assert_eq!(r["o"]["err"], "TypeError", "{r}");
+        let m = r["o"]["m"].as_str().expect("the text is pinned");
+        assert!(m.starts_with("unhashable type: '"), "3.13.13's text: {m}");
+    }
 }

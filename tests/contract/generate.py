@@ -416,6 +416,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "handler_update": gen_handler_update.generate,
     "handler_update_edit": gen_handler_update_edit.generate,
     "handler_update_edit_unicode": gen_handler_update_edit.generate_unicode,
+    "handler_update_edit_python": gen_handler_update_edit.generate_python,
     "verify_candidates_unicode": gen_verify_candidates.generate_unicode,
     "attestation_paths": gen_attestation_paths.generate,
     "attestation_paths_posix": gen_attestation_paths.generate_posix,
@@ -1476,6 +1477,9 @@ PYTHON_GATED = frozenset(
         # `os.lstat`'s ValueError for a NUL, which 3.11 words "embedded
         # null byte" (`gen_handler_host`).
         "handler_host_python",
+        # The TypeError's text of an unhashable link type, which 3.14
+        # words otherwise (`gen_handler_update_edit`).
+        "handler_update_edit_python",
         # A file with parts after it, and a link loop met past a missing
         # part: 3.13's `realpath` refuses the one and leaves the other
         # unresolved, 3.11 and 3.12 read past the first and refuse the
@@ -1520,8 +1524,9 @@ PYTHON_GATED = frozenset(
         "recorder_store_python_posix",
         # Where the JSON decoder stops recursing on a transcript's line
         # nested 20,000 deep, the stem of a name ending in a dot (3.14
-        # drops the dot) and the glob's raise for a path it cannot
-        # encode (`gen_recall_brief_reads`).
+        # drops the dot), the glob's raise for a path it cannot encode,
+        # and `is_file` and `is_dir` on EACCES and ENAMETOOLONG, which 3.14
+        # answers False (`gen_recall_brief_reads`).
         "recall_brief_reads_posix_python",
         "membership_shared_python",
         "origin_remote_python",

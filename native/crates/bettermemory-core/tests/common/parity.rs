@@ -213,6 +213,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         "verify_spelling_layout_python.jsonl" => &[Python],
         // The body gates of memory_update past ASCII (`gen_handler_update_edit`).
         "handler_update_edit_unicode.jsonl" => &[Unicode],
+        // The TypeError's text of an unhashable link type, which 3.14
+        // words otherwise (`gen_handler_update_edit`).
+        "handler_update_edit_python.jsonl" => &[Python],
         // `find_control_tokens` past ASCII (`gen_handlers_verify`).
         "handlers_verify_args_unicode.jsonl" => &[Unicode],
         // `Path.resolve` meets a link loop: 3.11 and 3.12 raise RuntimeError.
@@ -445,8 +448,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         "recall_brief_select_ranked.jsonl" => &[Unicode, Platform],
         // Where the JSON decoder stops recursing on a transcript's line
         // nested 20,000 deep, the stem of a name ending in a dot (3.14
-        // drops the dot) and the glob's raise for a path it cannot
-        // encode (`gen_recall_brief_reads`).
+        // drops the dot), the glob's raise for a path it cannot encode,
+        // and `is_file` and `is_dir` on EACCES and ENAMETOOLONG, which 3.14
+        // answers False (`gen_recall_brief_reads`).
         "recall_brief_reads_posix_python.jsonl" => &[Python],
         // memory_search whole over the same store and queries: each leg's
         // order follows FTS5's `bm25()` and the tokenizer past ASCII
