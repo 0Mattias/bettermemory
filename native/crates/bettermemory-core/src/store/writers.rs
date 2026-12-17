@@ -56,6 +56,14 @@ pub enum RecordWriteError {
     /// The reference's own exception: its class and its message
     /// (`args[0]`). [`RecordWriteError::text`] is `str(exc)`.
     Raised { class: &'static str, message: PyStr },
+    /// `ConcurrentUpdateError(memory_id, current_updated)`
+    /// (`store_schema.py` 1038-1052): the snapshot a caller wrote from is
+    /// stale; `current_updated` is the stored stamp when the check
+    /// failed.
+    Concurrent {
+        memory_id: PyStr,
+        current_updated: DateTime,
+    },
     /// Reading the stored row raised (`_row_to_memory`).
     Record(RecordError),
     /// [`WriterNotPorted`].
@@ -74,6 +82,7 @@ impl RecordWriteError {
     pub fn class(&self) -> String {
         match self {
             RecordWriteError::Raised { class, .. } => (*class).to_owned(),
+            RecordWriteError::Concurrent { .. } => CONCURRENT.to_owned(),
             RecordWriteError::Record(e) => e.class().to_owned(),
             RecordWriteError::NotPorted(_) => "native:not_ported".to_owned(),
             RecordWriteError::Write(WriteError::Refused { class, .. }) => (*class).to_owned(),
@@ -102,12 +111,30 @@ impl RecordWriteError {
             } else {
                 message.clone()
             }),
+            RecordWriteError::Concurrent {
+                memory_id,
+                current_updated,
+            } => Some(concurrent_text(memory_id, current_updated)),
             RecordWriteError::Write(WriteError::Refused { text, .. }) => {
                 text.as_deref().map(unicode::cps)
             }
             _ => None,
         }
     }
+}
+
+/// The class of [`RecordWriteError::Concurrent`].
+pub const CONCURRENT: &str = "ConcurrentUpdateError";
+
+/// `str(ConcurrentUpdateError(memory_id, current_updated))`.
+fn concurrent_text(memory_id: &[u32], current_updated: &DateTime) -> PyStr {
+    let mut out = unicode::cps("memory ");
+    out.extend_from_slice(memory_id);
+    out.extend(unicode::cps(&format!(
+        " was updated concurrently (your snapshot is stale; stored updated={})",
+        current_updated.isoformat()
+    )));
+    out
 }
 
 /// Whether SQLite refused `e` as a write through a read-only connection
@@ -130,6 +157,14 @@ impl std::fmt::Display for RecordWriteError {
             RecordWriteError::Raised { class, message } => {
                 write!(f, "{class}: {}", json::utf8_text(message))
             }
+            RecordWriteError::Concurrent {
+                memory_id,
+                current_updated,
+            } => write!(
+                f,
+                "{CONCURRENT}: {}",
+                json::utf8_text(&concurrent_text(memory_id, current_updated))
+            ),
             RecordWriteError::Record(e) => write!(f, "the stored record raised {}", e.class()),
             RecordWriteError::NotPorted(WriterNotPorted::Blob(column)) => {
                 write!(f, "the native build does not read a blob in {column}")
@@ -868,15 +903,11 @@ fn update_in(
 ) -> Result<Memory, RecordWriteError> {
     let current = active_or_raise(tx, &memory.fields.id)?;
     if !update.force && dt_differ(&current.fields.updated, &memory.fields.updated) {
-        let id = text_id(&memory.fields.id)?;
-        return Err(refused(
-            "ConcurrentUpdateError",
-            format!(
-                "memory {id} was updated concurrently (your snapshot is stale; \
-                 stored updated={})",
-                current.fields.updated.isoformat()
-            ),
-        ));
+        text_id(&memory.fields.id)?;
+        return Err(RecordWriteError::Concurrent {
+            memory_id: memory.fields.id.clone(),
+            current_updated: current.fields.updated,
+        });
     }
     let mut new = memory.clone();
     new.fields.updated = tx.wall_now()?;
@@ -1259,14 +1290,10 @@ fn mark_verified_in(
         ) || given(verify.expected_updated)
             .is_some_and(|e| opt_dt_differ(Some(&existing.fields.updated), Some(e))))
     {
-        return Err(refused(
-            "ConcurrentUpdateError",
-            format!(
-                "memory {memory_id} was updated concurrently (your snapshot is stale; \
-                 stored updated={})",
-                existing.fields.updated.isoformat()
-            ),
-        ));
+        return Err(RecordWriteError::Concurrent {
+            memory_id: unicode::cps(memory_id),
+            current_updated: existing.fields.updated,
+        });
     }
     let now = tx.wall_now()?;
     let dumped = existing.dump();

@@ -459,6 +459,7 @@ fn caught(e: &RecordWriteError) -> bool {
         RecordWriteError::Write(WriteError::Sqlite(_) | WriteError::RolledBack(_)) => true,
         RecordWriteError::Write(WriteError::Refused { class, .. }) => caught_class(class),
         RecordWriteError::Raised { class, .. } => caught_class(class),
+        RecordWriteError::Concurrent { .. } => caught_class(super::writers::CONCURRENT),
         RecordWriteError::Record(r) => caught_class(r.class()),
         RecordWriteError::Write(_) => false,
     }

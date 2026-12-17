@@ -3231,9 +3231,11 @@ port answers both (`Said`: the keywords of `recorder.record("verify",
   empty map is one), and `symbol_drift` only for a report holding a
   citation, with its `note` (`ADVISORY_NOTE`) only where one is missing.
 
-Left out: the `try` itself. The native `Store.mark_verified` raises
-ConcurrentUpdateError as a class and a message, without the id and the
-stored time as values, so binding `stale` to it waits for the handler.
+Left out: the `try` itself. The native `Store.mark_verified` and
+`Store.update` raise ConcurrentUpdateError as
+`RecordWriteError::Concurrent`, which carries `memory_id` and
+`current_updated` as the reference's exception does (its class and text
+are unchanged), so a binder gives the two to `stale`.
 
 Fixtures: `handlers_verify_respond.jsonl` (21 cases, every platform: 4
 stale answers, 4 OSErrors, 13 responses) and 12 `home_it` cases in
@@ -3290,8 +3292,8 @@ present.
 
 Left for h_verify-2: `Steps` bound to the units above over a real
 store (with `_load_verify_snapshot` as `load_one`, and the `try` around
-`_stamp`, for which the native ConcurrentUpdateError must carry its id
-and time), and the JSON layer that fills `Arg`.
+`_stamp`, giving `RecordWriteError::Concurrent`'s id and time to
+`stale`), and the JSON layer that fills `Arg`.
 
 ## The search handler's ranking front (`handlers/search.py`, unit searchfront)
 
@@ -50404,8 +50406,7 @@ What the reference has and this build does not, by area:
 - `handlers/verify.py` past its pure gates, its checks, `_stamp`, what
   it says around the stamp and its own body over `Steps`: `Steps` bound
   to those units over a real store, with `_load_verify_snapshot` and the
-  `try` around `_stamp` (the native ConcurrentUpdateError carries no
-  values), and the JSON layer (h_verify-2).
+  `try` around `_stamp`, and the JSON layer (h_verify-2).
 - `handlers/search.py` past its ranking front (`memory_search` 405-466
   except 427-428, `_prior_session_boundary`, `_candidate_pool`,
   `_rank_pool`, `_record_search` and

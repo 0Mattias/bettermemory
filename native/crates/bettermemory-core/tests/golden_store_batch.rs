@@ -412,6 +412,22 @@ fn run(b: &MembershipBinding, call: &Value) -> Result<Value, RecordWriteError> {
                 attested,
                 &mut |model: &mut StampModel, id| model.homeless(id),
             )
+            .inspect_err(|e| {
+                // A stale snapshot's refusal carries the id and the
+                // stored stamp its text (compared below) is made of.
+                if let RecordWriteError::Concurrent {
+                    memory_id,
+                    current_updated,
+                } = e
+                {
+                    assert_eq!(memory_id, &unicode::cps(id));
+                    let said = e.text().expect("its text");
+                    let stamp = unicode::cps(&format!("={})", current_updated.isoformat()));
+                    assert!(said.ends_with(&stamp));
+                } else {
+                    assert_ne!(e.class(), "ConcurrentUpdateError");
+                }
+            })
             .map(|m| text(&m))
         }
         "verify" => {
