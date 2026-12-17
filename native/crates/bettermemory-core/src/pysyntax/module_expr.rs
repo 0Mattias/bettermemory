@@ -31,7 +31,12 @@ const BASE: i32 = 31;
 /// lower the depth at which a bracket's contents are first parsed.
 const TOP_DISCOUNT: i32 = 60;
 /// `Py_C_RECURSION_LIMIT`, which `ast2obj` holds the tree's depth to.
-pub use crate::pylimits::C_RECURSION_LIMIT;
+#[cfg(all(windows, target_arch = "aarch64"))]
+pub const C_RECURSION_LIMIT: u32 = 1000;
+#[cfg(all(windows, not(target_arch = "aarch64")))]
+pub const C_RECURSION_LIMIT: u32 = 3000;
+#[cfg(not(windows))]
+pub const C_RECURSION_LIMIT: u32 = 10_000;
 /// The C recursion depth `ast.parse` starts `ast2obj` at when a Python
 /// script calls it, and the most further callers may add.
 pub const START_DEPTH: u32 = 3;
