@@ -20,6 +20,7 @@
 //! stating a NUL byte there. Under [`Flavour::Windows`] `realpath` is not
 //! ported, and a gate that must resolve a path answers [`Refused::NotPorted`].
 
+pub mod checks;
 pub mod stamp;
 
 use std::collections::HashSet;

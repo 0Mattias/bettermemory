@@ -43,6 +43,33 @@ records what they were asked in ``calls``:
   ``anchoring`` null or ``{"anchor": ...}`` that `for_record` answers.
 
 An anchor is ``{"root": ..., "convicting": bool}``.
+
+``handlers_verify_checks.jsonl`` (POSIX only, over the same tree) holds
+the checks between the snapshot and the stamp, each over stubs whose
+calls are recorded in ``calls``:
+
+- ``site``: `_verify_read_site` over a snapshot whose origin (``origin``
+  false: none) recorded ``wt``. `has_home` answers ``homed``,
+  `request_cwd` ``cwd``, `caller_anchoring` an anchoring whose
+  `for_record` answers ``anchoring["anchor"]`` (recorded with its
+  ``origin_root``), `_worktree_root_is_live` ``live``. ``o`` holds
+  ``origin_root``, whether an anchoring, a caller and an anchor came
+  back, and ``live_root``;
+- ``unseen``: `_refuse_unseen_attestations` over ``paths`` (null: none
+  passed), `record_paths` answering ``stored`` (``asked``: whether it was
+  read) and `unverifiable_attestations` answering ``unseen``, recorded
+  ``["anchor", entries, stored]`` or ``["root", worktree_root, entries,
+  stored]``, ``stored`` being its keyword (false where not passed);
+- ``claims``: `_verify_claims` over ``claims`` and a snapshot storing
+  ``stored``; `_validate_declared_claims` answers ``valid`` (or raises
+  ``{"raise": message}``), recorded with its ``worktree_root``,
+  ``surface`` and ``anchor_rule``; `_refuse_stale_stored_claims` raises
+  ``stale`` where it is not null. An anchor here is ``{"declared_root":
+  ..., "rule": ...}``;
+- ``head``: `_verified_head` over an origin ``{"repo": ..., "wt": ...}``
+  (null: none), ``anchoring`` as for ``site``, ``anchor``,
+  ``origin_root``; `_worktree_root_is_live` answers ``live`` and
+  `head_sha` ``head``, recorded ``["head", str(path)]``.
 """
 
 from __future__ import annotations
@@ -686,3 +713,357 @@ def _gates_file(name: str, gated: bool) -> dict[str, bytes]:
         "links": LINKS,
     }
     return {f"{name}.jsonl": jsonl([header, *lines])}
+
+
+D_HOME = {"declared_root": "@/tree", "rule": "home_checkout"}
+D_STAND = {"declared_root": None, "rule": "caller_checkout_same_project"}
+O_BOTH = {"repo": "r", "wt": "@/tree"}
+O_REPO = {"repo": "r", "wt": None}
+O_WT = {"repo": None, "wt": "@/tree"}
+O_BARE = {"repo": None, "wt": None}
+
+
+def _site(homed: bool, wt: Any, cwd: Any, anchoring: Any, **kw: Any) -> dict[str, Any]:
+    return {
+        "f": "site",
+        "homed": homed,
+        "origin": kw.get("origin", True),
+        "wt": wt,
+        "cwd": cwd,
+        "anchoring": anchoring,
+        "live": kw.get("live", True),
+    }
+
+
+def _unseen(paths: Any, stored: list[str], unseen: list[str], **kw: Any) -> Any:
+    return {
+        "f": "unseen",
+        "paths": paths,
+        "stored": stored,
+        "origin": kw.get("origin"),
+        "anchor": kw.get("anchor"),
+        "live_root": kw.get("live_root"),
+        "unseen": unseen,
+    }
+
+
+def _claims(claims: Any, stored: list[str], **kw: Any) -> dict[str, Any]:
+    return {
+        "f": "claims",
+        "claims": claims,
+        "stored": stored,
+        "origin": kw.get("origin"),
+        "anchor": kw.get("anchor"),
+        "valid": kw.get("valid", ["normal"]),
+        "stale": kw.get("stale"),
+    }
+
+
+def _head(origin: Any, anchor: Any, **kw: Any) -> dict[str, Any]:
+    return {
+        "f": "head",
+        "origin": origin,
+        "anchoring": kw.get("anchoring"),
+        "anchor": anchor,
+        "origin_root": kw.get("origin_root"),
+        "live": kw.get("live", True),
+        "head": kw.get("head", "c" * 40),
+    }
+
+
+CHECK_CASES: list[dict[str, Any]] = [
+    # where the record is read
+    _site(True, "@/tree", "@/other", {"anchor": A_LIVE}),
+    _site(True, "@/tree", "@/other", {"anchor": A_STAND}),
+    _site(True, "@/tree", "@/other", {"anchor": A_NONE}),
+    _site(True, "@/tree", None, {"anchor": None}),
+    _site(True, None, "@/tree", {"anchor": A_LIVE}, origin=False),
+    _site(False, "@/tree", "@/tree", {"anchor": None}),
+    _site(False, "@/tree", "@/tree/sub", {"anchor": A_LIVE}),
+    _site(False, "@/tree", "@/link/sub", {"anchor": None}, live=False),
+    _site(False, "@/link", "@/tree", {"anchor": None}),
+    _site(False, "@/tree", "@/other", {"anchor": A_LIVE}),
+    _site(False, "@/tree", "@/other", {"anchor": A_LIVE}, live=False),
+    _site(False, "@/tree", None, {"anchor": A_LIVE}),
+    _site(False, "@/missing", "@/missing", {"anchor": None}, live=False),
+    _site(False, None, "@/tree", {"anchor": A_LIVE}),
+    _site(False, None, "@/tree", {"anchor": A_LIVE}, origin=False),
+    _site(False, "@/tree/", "@/tree", {"anchor": None}),
+    _site(False, "@/tre", "@/tree", {"anchor": A_LIVE}),
+    # unseen attestations
+    _unseen(["a.py"], ["s.py"], []),
+    _unseen(["a.py", "b.py"], [], ["a.py"]),
+    _unseen(["a.py", "b.py", "c.py"], [], ["a.py", "c.py"], live_root="@/tree"),
+    _unseen(["a.py"], [], ["a.py"], anchor=A_LIVE, live_root="@/other"),
+    _unseen(["a.py"], [], [], anchor=A_STAND),
+    _unseen(["@/tree/f.txt"], [], ["@/tree/f.txt"], origin="@/tree"),
+    _unseen([], ["s.py"], ["s.py"], origin="@/tree"),
+    _unseen([], [], [], anchor=A_LIVE),
+    _unseen(None, [], ["x"], origin="@/tree"),
+    _unseen(None, ["s.py"], [], origin="@/tree"),
+    _unseen(None, ["s.py", "t.py"], ["t.py"], origin="@/tree"),
+    _unseen(None, ["s.py"], ["s.py"], origin="@/missing"),
+    _unseen(None, ["s.py"], ["s.py"], origin=None, live_root="@/tree"),
+    _unseen(None, ["s.py"], ["s.py"], origin="@/tree", anchor=A_LIVE),
+    _unseen(None, ["s.py"], ["s.py"], origin="@/tree", anchor=A_STAND),
+    _unseen(None, ["s.py"], [], anchor=A_NONE),
+    # claims
+    _claims(None, []),
+    _claims(None, [], stale="never asked"),
+    _claims(None, ["stored one"]),
+    _claims(None, ["stored one"], stale="a stored claim no longer holds"),
+    _claims(None, ["stored one"], origin="@/tree", anchor=D_HOME, stale="stale"),
+    _claims([], ["stored one"], stale="never asked", valid={"raise": "never"}),
+    _claims([], [], anchor=D_HOME),
+    _claims(["one"], [], origin="@/tree"),
+    _claims(["one", "two"], ["stored one"], origin=None, valid=["one", "two"]),
+    _claims(["one"], [], origin="@/tree", anchor=D_HOME),
+    _claims(["one"], [], origin="@/tree", anchor=D_STAND, valid=[]),
+    _claims(["one"], ["s"], origin="@/tree", valid={"raise": "claim one is false"}),
+    _claims(["one"], ["s"], anchor=D_STAND, valid={"raise": "x"}, stale="never"),
+    # the stamp's HEAD
+    _head(O_BOTH, A_LIVE),
+    _head(O_BOTH, A_LIVE, head=None),
+    _head(O_BOTH, A_STAND),
+    _head(O_BOTH, A_NONE),
+    _head(None, A_LIVE),
+    _head(O_BARE, A_LIVE, anchoring={"anchor": A_LIVE}),
+    _head(O_REPO, A_LIVE),
+    _head(O_REPO, A_LIVE, anchoring={"anchor": None}),
+    _head(O_REPO, A_LIVE, anchoring={"anchor": A_NONE}),
+    _head(
+        O_REPO, A_LIVE, anchoring={"anchor": {"root": "@/other", "convicting": False}}
+    ),
+    _head(O_WT, {"root": "@/other", "convicting": True}, anchoring={"anchor": A_NONE}),
+    _head(O_BOTH, None, origin_root="@/tree"),
+    _head(O_BOTH, None, origin_root="@/tree", head=None),
+    _head(O_BOTH, None, origin_root="@/tree", live=False),
+    _head(O_BOTH, None),
+    _head(None, None, origin_root="@/tree"),
+    _head(O_BARE, None, origin_root="@/tree"),
+    _head(O_REPO, None, origin_root="@/other"),
+    _head(O_WT, None, origin_root="@/tree", anchoring={"anchor": A_LIVE}),
+]
+
+
+def _check_lines(root: str) -> list[dict[str, Any]]:
+    def at(text: Any) -> Any:
+        if isinstance(text, str):
+            return text.replace("@", root)
+        if isinstance(text, list):
+            return [at(x) for x in text]
+        return text
+
+    def back(text: Any) -> Any:
+        if isinstance(text, str):
+            return text.replace(root, "@")
+        if isinstance(text, list):
+            return [back(x) for x in text]
+        return text
+
+    out = []
+    for case in CHECK_CASES:
+        calls: list[Any] = []
+        extra: dict[str, Any] = {}
+        run: Callable[[], Any]
+        f = case["f"]
+
+        def anchoring_of(spec: Any, with_root: bool) -> Any:
+            if spec is None:
+                return None
+            held = _anchor(spec["anchor"], at)
+
+            def for_record(rid: str, **kw: Any) -> Any:
+                if with_root:
+                    calls.append(["for_record", rid, back(kw["origin_root"])])
+                else:
+                    assert not kw
+                    calls.append(["for_record", rid])
+                return held
+
+            return types.SimpleNamespace(for_record=for_record)
+
+        def live(r: str) -> bool:
+            calls.append(["live", back(r)])
+            return bool(case["live"])
+
+        patches: list[Any] = [mock.patch("os.getcwd", lambda: root + "/tree")]
+        if f == "site":
+            origin = (
+                types.SimpleNamespace(worktree_root=at(case["wt"]))
+                if case["origin"]
+                else None
+            )
+            snap = types.SimpleNamespace(id="m1", origin=origin)
+            deps = types.SimpleNamespace(store="the store", config="the config")
+
+            def has_home(store: Any, rid: str) -> bool:
+                assert store == "the store"
+                calls.append(["has_home", rid])
+                return bool(case["homed"])
+
+            def request_cwd() -> Any:
+                calls.append(["request_cwd"])
+                return at(case["cwd"])
+
+            def caller_anchoring(store: Any, config: Any) -> Any:
+                assert (store, config) == ("the store", "the config")
+                calls.append(["caller_anchoring"])
+                return anchoring_of(case["anchoring"], True), "the caller"
+
+            patches += [
+                mock.patch.object(hv, "has_home", has_home),
+                mock.patch.object(hv, "request_cwd", request_cwd),
+                mock.patch.object(hv, "caller_anchoring", caller_anchoring),
+                mock.patch.object(hv, "_worktree_root_is_live", live),
+            ]
+
+            def site() -> dict[str, Any]:
+                origin_root, anchoring, who, anchor, live_root = hv._verify_read_site(
+                    cast(Any, deps), "m1", cast(Any, snap)
+                )
+                assert (who is None) == (anchoring is None)
+                return {
+                    "origin_root": origin_root,
+                    "anchoring": anchoring is not None,
+                    "anchor": anchor is not None,
+                    "live_root": live_root,
+                }
+
+            run = site
+        elif f == "unseen":
+            anchor = _anchor(case["anchor"], at)
+            extra["asked"] = False
+
+            def unverifiable(entries: Any, /, **kw: Any) -> list[str]:
+                stored = kw.get("stored", False)
+                if "anchor" in kw:
+                    assert kw["anchor"] is anchor
+                    calls.append(["anchor", back(list(entries)), stored])
+                else:
+                    root_kw = back(kw["worktree_root"])
+                    calls.append(["root", root_kw, back(list(entries)), stored])
+                return cast("list[str]", at(case["unseen"]))
+
+            def paths_of(snapshot: Any) -> list[str]:
+                assert snapshot == "the snapshot"
+                extra["asked"] = True
+                return cast("list[str]", at(case["stored"]))
+
+            patches += [
+                mock.patch.object(hv, "unverifiable_attestations", unverifiable),
+                mock.patch.object(hv, "record_paths", paths_of),
+            ]
+            run = lambda: hv._refuse_unseen_attestations(  # noqa: E731
+                at(case["paths"]),
+                cast(Any, "the snapshot"),
+                at(case["origin"]),
+                anchor,
+                at(case["live_root"]),
+            )
+        elif f == "claims":
+            spec = case["anchor"]
+            declared = (
+                None
+                if spec is None
+                else types.SimpleNamespace(
+                    declared_root=at(spec["declared_root"]), rule=spec["rule"]
+                )
+            )
+            snap = types.SimpleNamespace(claims=case["stored"])
+
+            def validate(claims: list[str], **kw: Any) -> list[str]:
+                assert set(kw) == {"worktree_root", "surface", "anchor_rule"}
+                calls.append(
+                    [
+                        "validate",
+                        claims,
+                        back(kw["worktree_root"]),
+                        kw["surface"],
+                        kw["anchor_rule"],
+                    ]
+                )
+                valid = case["valid"]
+                if isinstance(valid, dict):
+                    raise ValueError(valid["raise"])
+                return cast("list[str]", valid)
+
+            def stale(stored: list[str], origin_root: Any, **kw: Any) -> None:
+                assert stored == case["stored"] and kw == {"anchor": declared}
+                calls.append(["stale", back(origin_root)])
+                if case["stale"] is not None:
+                    raise ValueError(case["stale"])
+
+            patches += [
+                mock.patch.object(hv, "_validate_declared_claims", validate),
+                mock.patch.object(hv, "_refuse_stale_stored_claims", stale),
+            ]
+            run = lambda: hv._verify_claims(  # noqa: E731
+                case["claims"], cast(Any, snap), at(case["origin"]), cast(Any, declared)
+            )
+        else:
+            o_spec = case["origin"]
+            origin = (
+                None
+                if o_spec is None
+                else types.SimpleNamespace(
+                    repo=o_spec["repo"], worktree_root=at(o_spec["wt"])
+                )
+            )
+            snap = types.SimpleNamespace(id="m1", origin=origin)
+            anchor = _anchor(case["anchor"], at)
+
+            def head_sha(path: Any) -> Any:
+                calls.append(["head", back(str(path))])
+                return case["head"]
+
+            patches += [
+                mock.patch.object(hv, "head_sha", head_sha),
+                mock.patch.object(hv, "_worktree_root_is_live", live),
+            ]
+            run = lambda: hv._verified_head(  # noqa: E731
+                cast(Any, snap),
+                cast(Any, anchoring_of(case["anchoring"], False)),
+                anchor,
+                at(case["origin_root"]),
+            )
+        with patches[0]:
+            for p in patches[1:]:
+                p.start()
+            try:
+                o: Any = back(run())
+                if isinstance(o, dict):
+                    o = {k: back(v) for k, v in o.items()}
+            except ValueError as exc:
+                o = {"refused": back(str(exc))}
+            finally:
+                for p in patches[1:]:
+                    p.stop()
+        out.append({**case, **extra, "o": o, "calls": calls})
+    return out
+
+
+def generate_checks() -> dict[str, bytes]:
+    refuse_root()
+    with tempfile.TemporaryDirectory() as raw:
+        root = os.path.realpath(raw)
+        _make_tree(root)
+        lines = _check_lines(root)
+    header = {
+        "k": "header",
+        "count": len(lines),
+        "dirs": DIRS,
+        "files": FILES,
+        "links": LINKS,
+    }
+    return {"handlers_verify_checks.jsonl": jsonl([header, *lines])}
+
+
+def _make_tree(root: str) -> None:
+    for d in DIRS:
+        os.makedirs(os.path.join(root, d), exist_ok=True)
+    for f in FILES:
+        with open(os.path.join(root, f), "w", encoding="ascii") as fh:
+            fh.write("x\n")
+    for link, target in LINKS:
+        os.symlink(target.replace("@", root), os.path.join(root, link))

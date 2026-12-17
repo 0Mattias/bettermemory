@@ -85,7 +85,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `capture_batch` | `capture.py` unit capture-1a: `CAPTURE_RULES`, `INSTRUCTION_MAX_CHARS`, `MAX_PROMPT_TIMES`, `_SETUP_NOTE`, `_scopes_line`, `in_session_instruction`, `SOURCE_PREFIX`, `TOKEN_BYTES`, `_TOKEN_RE`, `mint_token`, `token_of`, `body_hash`, `BATCH_TTL`, `MODE_*`, `OUTCOME_*`, `JOINED_BY_*`, the rule names, `CaptureError`, `BatchAlreadyOpenError`, `BatchClosedError`, `Batch`, `Close`, `Member`, `_payload`, `_stamp`, `_int`, `_str`, `_id_lists`, `_batch_of`, `_close_of`, `_member_of` | `capture_batch.jsonl`, `capture_batch_unicode.jsonl` |
 | `capture_batch::store` | `capture.py` units capture-1b and capture-2: `batches`, `closes`, `members`, `open_batches`, `open_batch_for_session`, `batch_for_token`, `open_batch`, `close_batch`, `record_member`, `deferred_review`, `relations_rows`, `relations_answered`, `relations_pending`, `record_relations`, `record_undo`, `undone_hashes`, `undone_ids`, `watermark`, `last_close`, `daily_count`, `joined_by` (the store through `CaptureRows` and `CaptureStore`, the clock, ULID and token bytes through `CaptureEffects`) | `capture_batch_store.jsonl`, `capture_batch_store_posix.jsonl` (POSIX only), `capture_batch_store_posix_python.jsonl` (POSIX only, Python gated) |
 | `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`); unit searchhits (`handlers::search_request::hits`): `memory_search` whole (lines 383-404 and 467-531, under `git_read_budget`'s call scope), `_attach_hit_signals`, `_attach_hit_relations`, with `ObjectionAdmission` for `AdmissionHandle` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl`, `handler_search.jsonl` |
-| `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree`; unit h_verify-2a (`handlers::verify::stamp`): `_stamp`, the stamp, the record's home and the caller's HEAD witness in one batch of the store | `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl`, `store_batch.jsonl`'s `stamp` cases (POSIX only) |
+| `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree`; unit h_verify-2a (`handlers::verify::stamp`): `_stamp`, the stamp, the record's home and the caller's HEAD witness in one batch of the store; unit h_verify-2b (`handlers::verify::checks`): `_verify_read_site`, `_refuse_unseen_attestations`, `_verify_claims`, `_verified_head` | `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl`, `handlers_verify_checks.jsonl` (POSIX only), `store_batch.jsonl`'s `stamp` cases (POSIX only) |
 | `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`); and (POSIX, unit countgit) the count leg's git over the host, `HostCountGit` (the eight reads `verify.py` binds by import under each hit's scope, the kept error put back by `settle`), with `origin_history::timestamps_memo` | `handler_show.jsonl`, `handler_show_posix.jsonl`, `drift_git_posix.jsonl` |
 | `verify_anchoring` | units 1a and 1b of `verify_anchoring.py`: `_config_switch`, the index constants, `_index_varint`, `_parse_skip_index`, `_SkipIndex` (`skips`, `_holds`, `_any_below`); `_sparse_enabled`, `_parts_below`, `_SKIP_MEMO_CAP`, `_SKIP_MEMO` (`SkipMemo`), `_clear_skip_memo`, `_skip_index`, `_absent_by_sparsity`; unit 2a: `PathDriftReport`, the anchoring vocabulary, `ClaimAnchor`, `Anchoring`; unit attest: `_is_absolute_attestation`, `_join_under`, `_resolves_under`, `_worktree_root_is_live`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations`; unit passes: `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations`, `_check_anchored_attestations`, `_is_checkable_citation`, `_check_anchored_citations`; unit detect: `holds_commit`, `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead` (`report`), `_detect_anchored` | `verify_anchoring_sparse.jsonl`, `verify_anchoring_skip.jsonl`, `verify_anchoring_anchor.jsonl`, `verify_anchoring_attest.jsonl`, `verify_anchoring_attest_unicode.jsonl`, `verify_anchoring_attest_posix.jsonl`, `verify_anchoring_passes.jsonl`, `verify_anchoring_passes_unicode.jsonl`, `verify_anchoring_detect.jsonl` |
 | `anchor_host` | `verify_anchoring.py`'s module functions bound to the host (unit anchorhost): `_claim_key`, `_path_exists`, `_absent_by_sparsity` (with the binder's `_SKIP_MEMO`), `_resolves_under`, `os.path.isdir`, `_is_multi_segment_routelike`, `_worktree_root_is_live` and `_RELATIVE_CITATION_RE` as `HostReads`; `detect_path_drift` over them as the search's `Drift` and the verdict's path-drift closure (`HostDrift`) | `anchor_host_posix.jsonl` |
@@ -2867,7 +2867,8 @@ stamp's transaction. It is cut in two units.
 | `_within`, `_is_callers_tree` | 299-307, 310-320 | `realpath`, the working directory | built (h_verify-1) |
 | `_ATTESTATION_REMEDY`, `_check_verify_args` | 389, 392-436 | nothing (`refuse_control_tokens`) | built (h_verify-1) |
 | `_stamp` | 323-386 | the store's batch, the caller and its model | built (h_verify-2a) |
-| `_load_verify_snapshot` and the handler | 438-885 | the store, the caller, git | unit h_verify-2 |
+| `_verify_read_site`, `_refuse_unseen_attestations`, `_verify_claims`, `_verified_head` | 451-487, 490-555, 558-596, 599-639 | the store's home row, the request's directory, the caller's anchoring, the claim and attestation oracles and `head_sha`, as closures; `realpath` | built (h_verify-2b) |
+| `_load_verify_snapshot`, `_stamp_or_stale`, `_verify_response` and the handler | 438-448, 642-885 | the store, the caller, the recorder | unit h_verify-2 |
 
 ### Search request arguments and full records
 
@@ -3146,8 +3147,68 @@ implemented over the binding). Checked by hand that four mutants fail
 it: either expected value not passed, `home_it` not read, and `decided`
 taken from `updated`.
 
-Left for h_verify-2: `_load_verify_snapshot` and the handler
-`h_memory_verify` (lines 438-885), with the JSON layer that fills `Arg`.
+### What h_verify-2b reproduces (`handlers::verify::checks`)
+
+The four checks `memory_verify` runs between its snapshot and its stamp.
+Every effect is a closure, called where the reference calls it and not
+otherwise; the anchoring and the anchor of `verify_read_site` are the
+caller's own types.
+
+- `verify_read_site` (`_verify_read_site`, 451-487): `has_home` first;
+  a homed record has no origin root and its caller is resolved without
+  the request's directory being read. A record with no home row has the
+  worktree its origin recorded as its origin root, and its caller is
+  resolved only where `request_cwd()` is within that root (`_within`,
+  h_verify-1). `for_record` is given the origin's worktree root. The
+  live root is the anchor's root where there is an anchor (None
+  included), else the origin root where `_worktree_root_is_live` answers
+  true. The caller `caller_anchoring` pairs with the anchoring is part of
+  the anchoring's type here.
+- `refuse_unseen_attestations` (`_refuse_unseen_attestations`, 490-555):
+  a list that holds entries is asked of `unverifiable_attestations` at
+  the anchor, or with none at the live root, and what comes back unseen
+  is refused in the reference's words; an empty list passes unasked; no
+  list reads `record_paths` and, where it holds entries, runs
+  `refuse_unverifiable_stored_attestations` (h_verify-1). The closure's
+  last argument says the stored arm asked; the reference passes
+  `stored=True` there with an anchor alone.
+- `verify_claims` (`_verify_claims`, 558-596): an empty list is stored
+  as it is; a list goes to `_validate_declared_claims` with the anchor's
+  `declared_root` and `rule` (`Declared`), or with no anchor the origin
+  root and no rule, under the surface `memory_verify` (`SURFACE`); no
+  list runs the stored claims' check only where the snapshot stores
+  claims, and answers None.
+- `verified_head` (`_verified_head`, 599-639): under an anchor,
+  `head_sha` at the anchor's root where the anchor convicts, has a
+  root, the origin names a repository or a worktree and `_record_root`
+  answers one (asking `for_record` only for an origin that recorded no
+  worktree); with no anchor, at the origin root where the origin names a
+  repository or a worktree and the root is live. The conditions are read
+  in the reference's order, so no closure is asked past the first that
+  fails.
+
+Stated differences: `record_paths` is read once where the reference
+reads it twice (it is pure); `head_sha` is given the root as text where
+the reference gives `Path(root)`, so the closure makes the path.
+
+Fixtures: `handlers_verify_checks.jsonl` (65 cases, POSIX only, over
+the tree of `handlers_verify_gates.jsonl`): 17 of the read site, 16 of
+the unseen attestations, 13 of the claims and 19 of the stamp's HEAD,
+each with the calls its stubs received.
+
+Tests: `golden_handlers_verify_checks.rs` (Ledger; answers and calls
+compared); the gap on Windows is recorded in
+`handlers_verify_gates_not_posix.rs`. Checked by hand that eight
+mutants fail the golden test: the caller always resolved, the fresh
+list read at the origin root, a stand-in anchor stamping a head, the
+claims validated at the origin root under an anchor, the stored claims
+checked where none are stored, an origin naming only a worktree read as
+naming no tree, a dead origin root kept as the live root, and the
+stored arm not said to be one.
+
+Left for h_verify-2: `_load_verify_snapshot`, `_stamp_or_stale`,
+`_verify_response` and the handler `h_memory_verify`, with the JSON
+layer that fills `Arg`.
 
 ## The search handler's ranking front (`handlers/search.py`, unit searchfront)
 
@@ -50257,8 +50318,9 @@ What the reference has and this build does not, by area:
   moving the existing callers onto it, and strict `ntpath.realpath`.
 - `datetime.astimezone` of a naive value (the reference reads it as the
   machine's local time).
-- `handlers/verify.py` past its pure gates and `_stamp`:
-  `_load_verify_snapshot` and the handler itself (h_verify-2).
+- `handlers/verify.py` past its pure gates, its checks and `_stamp`:
+  `_load_verify_snapshot`, `_stamp_or_stale`, `_verify_response` and the
+  handler itself (h_verify-2).
 - `handlers/search.py` past its ranking front (`memory_search` 405-466
   except 427-428, `_prior_session_boundary`, `_candidate_pool`,
   `_rank_pool`, `_record_search` and

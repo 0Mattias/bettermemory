@@ -895,6 +895,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "handlers_verify_args_unicode": gen_handlers_verify.generate_args_unicode,
     "handlers_verify_gates": gen_handlers_verify.generate_gates,
     "handlers_verify_gates_python": gen_handlers_verify.generate_gates_python,
+    "handlers_verify_checks": gen_handlers_verify.generate_checks,
     "witness_questions": gen_witness_questions.generate,
     "verify_anchoring_sparse": gen_verify_anchoring_sparse.generate,
     "verify_anchoring_anchor": gen_verify_anchoring_anchor.generate,
@@ -2082,6 +2083,7 @@ POSIX_ONLY = frozenset(
         # The gates resolve paths through `posixpath`; `ntpath` asks Windows.
         "handlers_verify_gates",
         "handlers_verify_gates_python",
+        "handlers_verify_checks",
         # Passes opened at `str(Path(cwd))`, anchors read through the host's
         # `Path`, `_NATIVE_SEP`, and `os.fsencode` of an origin (ENG-305).
         "handler_show_posix",
