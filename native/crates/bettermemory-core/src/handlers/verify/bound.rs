@@ -24,23 +24,40 @@
 //! worktree_root=origin_root, anchor=anchor)` (862-864), unit h_verify-2g:
 //! the parser of unit symbols-1b and the checker over the same disk, the
 //! anchor read as its `root` and `convicting`.
+//!
+//! [`refuse_evidence_free`] is `_refuse_evidence_free_stamp` (220-285)
+//! over the host, unit h_verify-2h: the gate of unit h_verify-1 with
+//! `_worktree_root_is_live` and `detect_path_drift` bound to
+//! [`HostDrift`].
+//!
+//! [`refuse_unseen`] is `_refuse_unseen_attestations` (490-555) over the
+//! host, unit h_verify-2i: the gate of unit h_verify-2b with
+//! `unverifiable_attestations` bound to [`HostDrift::unverifiable`].
 
 use std::cell::{Cell, RefCell};
 
-use super::checks::{self, Declared, SURFACE};
-use super::handler::Refusal;
+use super::checks::{self, refuse_unseen_attestations, Declared, SURFACE};
+use super::handler::{Evidence, Refusal};
 use super::respond::{home_it, verify_response, Stamped, Targets};
 use super::stamp::{self, Attested, Catch, Homeless, Outcome};
-use super::{refuse_stale_stored_claims, AnchorFacts, Machine, Refused};
+use super::{
+    refuse_evidence_free_stamp, refuse_stale_stored_claims, AnchorFacts, DriftLists, Machine,
+    ReadAt as GateReadAt, Refused,
+};
+use crate::anchor_host::{ClaimRead, HostDrift};
+use crate::attestation_paths::{Kind as PathsKind, Paths};
 use crate::claims::oracle::{check_claim, ModuleBindings};
 use crate::claims::{claim_reason_is_indeterminate, load_claims, Claim};
 use crate::fsdata::{Fs, Kind};
+use crate::gitfile_rule::bounded::Answers;
+use crate::gitfile_rule::follow::Records;
 use crate::handler_claims::{validate_declared_claims, ClaimsError};
 use crate::location_resolve::{Caller, CallerModel};
 use crate::membership_lines::Raised;
 use crate::pysyntax::literal::LiteralError;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::Memory;
+use crate::search::hit::Drift;
 use crate::store::membership_binding::MembershipBinding;
 use crate::store::write::WriteError;
 use crate::store::writers::RecordWriteError;
@@ -49,6 +66,8 @@ use crate::symbols::{self, fsencode, ModuleNames, SymbolDriftReport};
 use crate::unicode::cps;
 use crate::use_tokens::Row;
 use crate::verify_anchoring::anchor::ClaimAnchor;
+use crate::verify_anchoring::detect::DriftError;
+use crate::verify_anchoring::passes::ReadAnchor;
 
 /// Where the record was read, as `_stamp_or_stale` asks it for `home_it`.
 pub struct ReadAt<'a> {
@@ -291,4 +310,158 @@ where
         convicting: a.convicting(),
     });
     check_body(body, origin_root, anchor.as_ref(), &tree, names)
+}
+
+/// What [`refuse_evidence_free`] or [`refuse_unseen`] gives in place of
+/// letting the stamp go on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HostStopped {
+    /// The reference's ValueError, or the Windows decline of a
+    /// suggestion's path.
+    Refused(Refused),
+    /// What `_worktree_root_is_live`, `detect_path_drift` or
+    /// `unverifiable_attestations` raised, or its decline.
+    Drift(DriftError),
+}
+
+/// `_refuse_evidence_free_stamp(id, snapshot.body, origin_root, ...,
+/// anchor=anchor)` over the host `drift` reads, which is the disk `m`
+/// names.
+///
+/// The gate's two readers answer plain values, so the first raise of
+/// either is kept, nothing is read after it, and it is raised once the
+/// gate returns: the gate writes nothing, so the class is the
+/// reference's.
+pub fn refuse_evidence_free<F, A, R>(
+    m: &Machine<'_, F>,
+    drift: &mut HostDrift<'_, F, A, R>,
+    memory_id: &[u32],
+    body: &[u32],
+    origin_root: Option<&[u32]>,
+    evidence: Evidence,
+    anchor: Option<&ClaimAnchor>,
+) -> Result<(), HostStopped>
+where
+    F: Fs,
+    A: Answers + ?Sized,
+    R: Records + ?Sized,
+{
+    let facts = anchor.map(|a| AnchorFacts {
+        root: a.root.as_deref().map(cps),
+        convicting: a.convicting(),
+    });
+    let raised: RefCell<Option<DriftError>> = RefCell::new(None);
+    let paths = drift.paths;
+    let drift = RefCell::new(drift);
+    let none = Paths {
+        kind: PathsKind::Plain,
+        items: Vec::new(),
+    };
+    let texts = |list: Vec<String>| list.iter().map(|p| cps(p)).collect::<Vec<PyStr>>();
+    let gate = refuse_evidence_free_stamp(
+        m,
+        memory_id,
+        body,
+        origin_root,
+        evidence.attests_paths,
+        evidence.attests_absence,
+        evidence.declares_claims,
+        facts.as_ref(),
+        |root| match drift.borrow().root_is_live(root) {
+            Ok(live) => live,
+            Err(e) => {
+                *raised.borrow_mut() = Some(DriftError::Raised(e));
+                false
+            }
+        },
+        |body, at| {
+            if raised.borrow().is_some() {
+                return DriftLists::default();
+            }
+            let read = anchor.map(|anchor| ClaimRead { anchor, paths });
+            let (root, read) = match at {
+                GateReadAt::Anchor(_) => (None, read.as_ref().map(|r| r as &dyn ReadAnchor)),
+                GateReadAt::WorktreeRoot(root) => (root, None),
+            };
+            match drift.borrow_mut().detect(body, &none, &none, root, read) {
+                Ok(report) => DriftLists {
+                    checked: texts(report.checked),
+                    missing: texts(report.missing),
+                    expected_absent: texts(report.expected_absent),
+                },
+                Err(e) => {
+                    *raised.borrow_mut() = Some(e);
+                    DriftLists::default()
+                }
+            }
+        },
+    );
+    if let Some(e) = raised.into_inner() {
+        return Err(HostStopped::Drift(e));
+    }
+    gate.map_err(HostStopped::Refused)
+}
+
+/// `_refuse_unseen_attestations(checked_paths, snapshot, origin_root,
+/// anchor, live_root)` over the host `drift` reads, which is the disk `m`
+/// names. `checked_paths` is the handler's `LiteralPaths` of the targets
+/// it compiled (None: no list passed); `stored` is
+/// `record_paths(snapshot)`, read only where none was.
+///
+/// The first raise of `unverifiable_attestations` is kept and raised once
+/// the gate returns, as [`refuse_evidence_free`] keeps its readers'.
+pub fn refuse_unseen<F, A, R>(
+    m: &Machine<'_, F>,
+    drift: &mut HostDrift<'_, F, A, R>,
+    checked_paths: Option<&[PyStr]>,
+    stored: &Paths,
+    origin_root: Option<&[u32]>,
+    anchor: Option<&ClaimAnchor>,
+    live_root: Option<&[u32]>,
+) -> Result<(), HostStopped>
+where
+    F: Fs,
+    A: Answers + ?Sized,
+    R: Records + ?Sized,
+{
+    let facts = anchor.map(|a| AnchorFacts {
+        root: a.root.as_deref().map(cps),
+        convicting: a.convicting(),
+    });
+    let mut raised: Option<DriftError> = None;
+    let gate = refuse_unseen_attestations(
+        m,
+        checked_paths,
+        || stored.items.clone(),
+        origin_root,
+        facts.as_ref(),
+        live_root,
+        &mut |entries, at, of_record| {
+            if raised.is_some() {
+                return Vec::new();
+            }
+            let paths = Paths {
+                kind: if of_record {
+                    stored.kind
+                } else {
+                    PathsKind::Literal
+                },
+                items: entries.to_vec(),
+            };
+            let (root, anchor) = match at {
+                GateReadAt::Anchor(_) => (None, anchor),
+                GateReadAt::WorktreeRoot(root) => (root, None),
+            };
+            drift
+                .unverifiable(&paths, root, anchor, of_record)
+                .unwrap_or_else(|e| {
+                    raised = Some(e);
+                    Vec::new()
+                })
+        },
+    );
+    if let Some(e) = raised {
+        return Err(HostStopped::Drift(e));
+    }
+    gate.map_err(HostStopped::Refused)
 }

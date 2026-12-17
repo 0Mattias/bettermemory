@@ -85,7 +85,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `capture_batch` | `capture.py` unit capture-1a: `CAPTURE_RULES`, `INSTRUCTION_MAX_CHARS`, `MAX_PROMPT_TIMES`, `_SETUP_NOTE`, `_scopes_line`, `in_session_instruction`, `SOURCE_PREFIX`, `TOKEN_BYTES`, `_TOKEN_RE`, `mint_token`, `token_of`, `body_hash`, `BATCH_TTL`, `MODE_*`, `OUTCOME_*`, `JOINED_BY_*`, the rule names, `CaptureError`, `BatchAlreadyOpenError`, `BatchClosedError`, `Batch`, `Close`, `Member`, `_payload`, `_stamp`, `_int`, `_str`, `_id_lists`, `_batch_of`, `_close_of`, `_member_of` | `capture_batch.jsonl`, `capture_batch_unicode.jsonl` |
 | `capture_batch::store` | `capture.py` units capture-1b and capture-2: `batches`, `closes`, `members`, `open_batches`, `open_batch_for_session`, `batch_for_token`, `open_batch`, `close_batch`, `record_member`, `deferred_review`, `relations_rows`, `relations_answered`, `relations_pending`, `record_relations`, `record_undo`, `undone_hashes`, `undone_ids`, `watermark`, `last_close`, `daily_count`, `joined_by` (the store through `CaptureRows` and `CaptureStore`, the clock, ULID and token bytes through `CaptureEffects`) | `capture_batch_store.jsonl`, `capture_batch_store_posix.jsonl` (POSIX only), `capture_batch_store_posix_python.jsonl` (POSIX only, Python gated) |
 | `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`); unit searchhits (`handlers::search_request::hits`): `memory_search` whole (lines 383-404 and 467-531, under `git_read_budget`'s call scope), `_attach_hit_signals`, `_attach_hit_relations`, with `ObjectionAdmission` for `AdmissionHandle` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl`, `handler_search.jsonl` |
-| `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree`; unit h_verify-2a (`handlers::verify::stamp`): `_stamp`, the stamp, the record's home and the caller's HEAD witness in one batch of the store, and `_stamp_or_stale`'s `try` around it; unit h_verify-2b (`handlers::verify::checks`): `_verify_read_site`, `_refuse_unseen_attestations`, `_verify_claims`, `_verified_head`; unit h_verify-2c (`handlers::verify::respond`): `_stamp_or_stale`'s `home_it`, stale answer and OSError words, `_verify_response`; unit h_verify-2d (`handlers::verify::handler`): `memory_verify`'s body over its steps; unit h_verify-2e (`handlers::verify::bound`): the handler's end over a real store, `_stamp_or_stale` whole and `_verify_response` with its event recorded; unit h_verify-2f (`bound::verify_claims`): `_verify_claims` over the tree; unit h_verify-2g (`bound::symbol_drift`): the handler's `check_symbol_citations` over the tree | `handlers_verify_handler.jsonl`, `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl`, `handlers_verify_checks.jsonl` (POSIX only), `handlers_verify_claims.jsonl` (POSIX only), `handlers_verify_respond.jsonl`, `store_batch.jsonl`'s `stamp` and `stamp_or_stale` cases (POSIX only) |
+| `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree`; unit h_verify-2a (`handlers::verify::stamp`): `_stamp`, the stamp, the record's home and the caller's HEAD witness in one batch of the store, and `_stamp_or_stale`'s `try` around it; unit h_verify-2b (`handlers::verify::checks`): `_verify_read_site`, `_refuse_unseen_attestations`, `_verify_claims`, `_verified_head`; unit h_verify-2c (`handlers::verify::respond`): `_stamp_or_stale`'s `home_it`, stale answer and OSError words, `_verify_response`; unit h_verify-2d (`handlers::verify::handler`): `memory_verify`'s body over its steps; unit h_verify-2e (`handlers::verify::bound`): the handler's end over a real store, `_stamp_or_stale` whole and `_verify_response` with its event recorded; unit h_verify-2f (`bound::verify_claims`): `_verify_claims` over the tree; unit h_verify-2g (`bound::symbol_drift`): the handler's `check_symbol_citations` over the tree; unit h_verify-2h (`bound::refuse_evidence_free`): `_refuse_evidence_free_stamp` over the host; unit h_verify-2i (`bound::refuse_unseen`): `_refuse_unseen_attestations` over the host | `handlers_verify_handler.jsonl`, `handlers_verify_evidence.jsonl` and `handlers_verify_unseen.jsonl` (POSIX only), `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl`, `handlers_verify_checks.jsonl` (POSIX only), `handlers_verify_claims.jsonl` (POSIX only), `handlers_verify_respond.jsonl`, `store_batch.jsonl`'s `stamp` and `stamp_or_stale` cases (POSIX only) |
 | `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`); and (POSIX, unit countgit) the count leg's git over the host, `HostCountGit` (the eight reads `verify.py` binds by import under each hit's scope, the kept error put back by `settle`), with `origin_history::timestamps_memo` | `handler_show.jsonl`, `handler_show_posix.jsonl`, `drift_git_posix.jsonl` |
 | `verify_anchoring` | units 1a and 1b of `verify_anchoring.py`: `_config_switch`, the index constants, `_index_varint`, `_parse_skip_index`, `_SkipIndex` (`skips`, `_holds`, `_any_below`); `_sparse_enabled`, `_parts_below`, `_SKIP_MEMO_CAP`, `_SKIP_MEMO` (`SkipMemo`), `_clear_skip_memo`, `_skip_index`, `_absent_by_sparsity`; unit 2a: `PathDriftReport`, the anchoring vocabulary, `ClaimAnchor`, `Anchoring`; unit attest: `_is_absolute_attestation`, `_join_under`, `_resolves_under`, `_worktree_root_is_live`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations`; unit passes: `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations`, `_check_anchored_attestations`, `_is_checkable_citation`, `_check_anchored_citations`; unit detect: `holds_commit`, `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead` (`report`), `_detect_anchored` | `verify_anchoring_sparse.jsonl`, `verify_anchoring_skip.jsonl`, `verify_anchoring_anchor.jsonl`, `verify_anchoring_attest.jsonl`, `verify_anchoring_attest_unicode.jsonl`, `verify_anchoring_attest_posix.jsonl`, `verify_anchoring_passes.jsonl`, `verify_anchoring_passes_unicode.jsonl`, `verify_anchoring_detect.jsonl` |
 | `anchor_host` | `verify_anchoring.py`'s module functions bound to the host (unit anchorhost): `_claim_key`, `_path_exists`, `_absent_by_sparsity` (with the binder's `_SKIP_MEMO`), `_resolves_under`, `os.path.isdir`, `_is_multi_segment_routelike`, `_worktree_root_is_live` and `_RELATIVE_CITATION_RE` as `HostReads`; `detect_path_drift` over them as the search's `Drift` and the verdict's path-drift closure (`HostDrift`) | `anchor_host_posix.jsonl` |
@@ -2876,6 +2876,8 @@ stamp's transaction. It is cut in two units.
 | the handler's end, `_stamp_or_stale` whole and `_verify_response` recorded | 642-714, 717-773, 866-885 | the store, the caller, the recorder as a closure, `realpath` | built (h_verify-2e) |
 | `_verify_claims` over the tree | 558-596 | the disk; the parsed module through `ModuleBindings` | built (h_verify-2f) |
 | the symbol report of the body | 862-864 | the disk; the module's names through `ModuleNames` | built (h_verify-2g) |
+| `_refuse_evidence_free_stamp` over the host | 220-285 | the disk and the repository rule, through `anchor_host::HostDrift` | built (h_verify-2h) |
+| `_refuse_unseen_attestations` over the host | 490-555 | the same, through `HostDrift::unverifiable` | built (h_verify-2i) |
 | `_load_verify_snapshot`, and the other steps of `Steps` bound to the units | 438-448 | the store, the caller, the disk, Git, the recorder | unit h_verify-2 |
 
 ### Search request arguments and full records
@@ -3334,8 +3336,10 @@ present.
 
 Left for h_verify-2: the other steps of `Steps` bound to the units
 above (with `_load_verify_snapshot` as `load_one`, h_verify-2f's
-function as its claims step, h_verify-2g's as its symbol step and
-h_verify-2e's two as its last two), and the JSON layer that fills `Arg`.
+function as its claims step, h_verify-2g's as its symbol step,
+h_verify-2h's as its evidence step, h_verify-2i's as its unseen-paths
+step and h_verify-2e's two as its last two), and the JSON layer that
+fills `Arg`.
 
 ### What h_verify-2e reproduces (`handlers::verify::bound`)
 
@@ -3446,6 +3450,118 @@ missing, a relative anchor root, and a suppressed citation. Tests:
 flavour. Checked by hand that three mutants fail it: the anchor not
 passed, every anchor taken to convict, and the origin's root read where
 the anchor has none.
+
+### What h_verify-2h reproduces (`bound::refuse_evidence_free`)
+
+`_refuse_evidence_free_stamp` (220-285) with nothing left as a closure:
+`refuse_evidence_free(m, drift, memory_id, body, origin_root, evidence,
+anchor)` is the gate of unit h_verify-1 with `_worktree_root_is_live`
+bound to `HostDrift::root_is_live` and `detect_path_drift(body, ...)` to
+`HostDrift::detect` with no attested paths, under the anchor (a
+`ClaimRead` over the binder's path rules) or at the origin root where it
+is live. `m` names the same disk for `_relative_to_root`.
+
+- The gate's two readers answer plain values. The first raise of either
+  is kept, nothing is read after it, and it is raised once the gate
+  returns (`EvidenceStopped::Drift`); the gate writes nothing, so the
+  class is the reference's. `EvidenceStopped::Refused` is the ValueError,
+  or the Windows decline of a suggestion's path.
+- A relative root is asked of the file system as it is recorded, as
+  every reader of the crate asks a relative path: the file system reads
+  it under the process's working directory, which is the directory
+  `os.getcwd()` answers on a live host. The tests make the tree's root
+  the process's directory while the gates read.
+- Under the Windows flavour the gate declines at its first read. A POSIX
+  root that `ntpath` joins no citation under reads nothing, and the gate
+  lets the stamp go on there as it does where evidence is named.
+
+Fixtures: `handlers_verify_evidence.jsonl`
+(`gen_handlers_verify_evidence`, 53 cases; POSIX only, as
+`anchor_host_posix.jsonl` is): the reference's function, nothing
+replaced, over that fixture's scratch tree with nine more files. Each
+evidence flag alone (nothing read); no evidence and no anchor, with
+absolute and relative citations, the origin root live, missing, a file,
+a link, a subdirectory, relative and spelled with `~`, every citation
+gone, a route-like path, `~` citations, a sparse checkout, links folded
+to one target, and eight, nine and ten resolving citations (the listing
+is cut at eight "and 1 more"); under an anchor of each kind, its root
+preferred to the origin's, missing, None, relative, spelled with `~` or
+with `..`; and a user no one knows in
+the body, the root and the anchor (nothing resolves, nothing is raised).
+
+Tests: `golden_handlers_verify_evidence.rs` (the tree on disk, `StdFs`)
+and the same rows under the Windows flavour. Checked by hand that six
+mutants fail it: the anchor's root not given to the gate, the origin
+root not passed to the read, the missing list dropped, another list
+read as the checked one, the liveness answer inverted, and the refusal
+dropped. One
+survives: the anchored read replaced by a read at the anchor's root.
+With no attested path the two fill the three lists the gate reads alike
+unless the anchor translates absolute paths, and a translation comes
+from the membership model, which the fixture's anchors are built
+without; it is to be pinned with the read site.
+
+Reference finding: a relative `origin_root` that is live (`w` from the
+tree's parent) anchors no relative citation, yet the refusal's
+suggestions are spelled relative to it.
+
+### What h_verify-2i reproduces (`bound::refuse_unseen`)
+
+`_refuse_unseen_attestations` (490-555) with nothing left as a closure:
+`refuse_unseen(m, drift, checked_paths, stored, origin_root, anchor,
+live_root)` is the gate of unit h_verify-2b with
+`unverifiable_attestations` bound to the host.
+
+- `HostDrift::unverifiable(verified_paths, worktree_root, anchor,
+  stored)` (`anchor_host`) is `unverifiable_attestations` with its three
+  module functions bound as the drift read binds them:
+  `_normalize_for_compare` to `verify_candidates::scan`, `_path_exists`
+  and `_absent_by_sparsity` to `HostReads`, with the binder's skip memo.
+  The first raise is kept and raised after the call. `ClaimRead` is the
+  anchor's `AnchorView` as it is its `ReadAnchor`.
+- A list passed is read as `LiteralPaths`, which is what the handler
+  builds from the targets it compiled. With none passed, `stored` is
+  `record_paths(snapshot)` with its class: the legacy list as
+  `ReferencePaths`, or the targets that are not None as `LiteralPaths`.
+- `HostStopped` is shared with h_verify-2h: the ValueError, or what the
+  read raised.
+
+Fixtures: `handlers_verify_unseen.jsonl` (`gen_handlers_verify_evidence`,
+59 cases; POSIX only), the reference's function over the same tree. A
+list passed: empty over a stored miss; present, missing and repeated
+entries; links, a dangling link and a folder; `~`, `$HOME` and
+`${HOME}`; blank and padded entries; relative entries with no root, a
+live one, a link, a missing one, a relative one and an origin root
+alone; dotted spellings; placeholder and reference spellings read as
+they are typed; a sparse checkout; under an anchor of each kind (a
+stand-in refuses only what it can see is gone, a sparse entry is not
+refused, and the caller's own checkout refuses a fresh relative miss
+but not a stored one). No list passed: the legacy list under each root, reference
+spellings (a line suffix is dropped; backticks and prose are not), targets in
+place of the legacy list (None targets skipped, an empty map), a sparse
+checkout and each anchor. A user no one knows: `RuntimeError` leaves the
+gate from an entry, a live root or an anchor's root, and is not raised
+for a stored reference entry.
+
+Tests: `golden_handlers_verify_evidence.rs` reads both files in one
+test, and runs each row again under the Windows flavour. Checked by
+hand that eleven mutants fail it: the stored list read as literal, the
+passed list read as references, the anchored read replaced by a read at
+the anchor's root, the live root not passed, the stored flag always off
+or always on, the kept raise dropped, the anchor's declared root read as
+None, every anchor taken to convict, sparsity never asked, and repeated
+answers folded. Two survive and cannot be told apart here: the gate's
+own copy of `convicting` (it reads the root alone), and a raise of
+`_normalize_for_compare` swallowed (`_path_exists` of the same text
+raises it next).
+
+Reference findings:
+
+- A relative entry repeated as its absolute spelling is refused twice
+  (`@/w/src/gone.py, @/w/src/gone.py`), and `~/absent.md` with
+  `${HOME}/absent.md` likewise: the refusal counts spellings.
+- With a list passed, `~nosuchuser/x.py` ends the call with
+  `RuntimeError` where the same entry stored is passed over.
 
 ## The search handler's ranking front (`handlers/search.py`, unit searchfront)
 

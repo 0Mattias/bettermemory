@@ -144,6 +144,7 @@ from . import (
     gen_handler_claims,
     gen_claims_oracle,
     gen_handlers_verify_claims,
+    gen_handlers_verify_evidence,
     gen_cli_index_cmd,
     gen_request_caller,
     gen_handler_search_request,
@@ -901,6 +902,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "handlers_verify_gates_python": gen_handlers_verify.generate_gates_python,
     "handlers_verify_checks": gen_handlers_verify.generate_checks,
     "handlers_verify_claims": gen_handlers_verify_claims.generate,
+    "handlers_verify_evidence": gen_handlers_verify_evidence.generate,
+    "handlers_verify_unseen": gen_handlers_verify_evidence.generate_unseen,
     "handlers_verify_respond": gen_handlers_verify.generate_respond,
     "handlers_verify_handler": gen_handlers_verify.generate_handler,
     "witness_questions": gen_witness_questions.generate,
@@ -2101,6 +2104,11 @@ POSIX_ONLY = frozenset(
         "handlers_verify_checks",
         # A refusal quotes a root with `repr` (`gen_handlers_verify_claims`).
         "handlers_verify_claims",
+        # The scratch tree of `anchor_host_posix`, read by the evidence gate
+        # and the unseen-paths gate
+        # (`gen_handlers_verify_evidence`).
+        "handlers_verify_evidence",
+        "handlers_verify_unseen",
         # Passes opened at `str(Path(cwd))`, anchors read through the host's
         # `Path`, `_NATIVE_SEP`, and `os.fsencode` of an origin (ENG-305).
         "handler_show_posix",

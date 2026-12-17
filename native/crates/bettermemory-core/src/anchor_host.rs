@@ -34,13 +34,16 @@ use crate::search::hit::Drift;
 use crate::unicode;
 use crate::verify::anchors::{relative_citations, AnchorError};
 use crate::verify_anchoring::anchor::{AnchorPaths, ClaimAnchor, UNANCHORED};
-use crate::verify_anchoring::attest::{resolves_under, worktree_root_is_live, FlavouredFs, RealFs};
+use crate::verify_anchoring::attest::{
+    resolves_under, unverifiable_attestations, worktree_root_is_live, AnchorView, FlavouredFs,
+    Reads, RealFs,
+};
 use crate::verify_anchoring::detect::{detect_path_drift, DriftError, DriftReads, Effects};
 use crate::verify_anchoring::passes::{CitationMatches, ClaimReads, ReadAnchor};
 use crate::verify_anchoring::report::PathDriftReport;
 use crate::verify_anchoring::skip::{absent_by_sparsity, parts_below, sparse_enabled, SkipMemo};
 use crate::verify_candidates::keys::{self, claim_key, is_multi_segment_routelike, path_exists};
-use crate::verify_candidates::scan::{ScanError, UserHome, UserLookup};
+use crate::verify_candidates::scan::{normalize_for_compare, ScanError, UserHome, UserLookup};
 
 const SLASH: u32 = '/' as u32;
 const TILDE: u32 = '~' as u32;
@@ -425,6 +428,23 @@ impl ReadAnchor for ClaimRead<'_> {
     }
 }
 
+impl AnchorView for ClaimRead<'_> {
+    fn root(&self) -> Option<PyStr> {
+        ReadAnchor::root(self)
+    }
+    fn convicting(&self) -> bool {
+        self.anchor.convicting()
+    }
+    fn declared_root(&self) -> Option<PyStr> {
+        self.anchor
+            .declared_root()
+            .map(|r| r.chars().map(u32::from).collect())
+    }
+    fn absolute(&self, path: &[u32]) -> (Option<PyStr>, String) {
+        ReadAnchor::absolute(self, path)
+    }
+}
+
 /// The binder: `detect_path_drift` over [`HostReads`], the kept raise
 /// raised after it returns.
 pub struct HostDrift<'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized> {
@@ -500,6 +520,82 @@ impl<'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized> HostDrift<'a, F, A, R>
     /// The verdict closure's first error, taken.
     pub fn take_error(&mut self) -> Option<DriftError> {
         self.error.take()
+    }
+
+    /// `unverifiable_attestations(verified_paths, worktree_root=, anchor=,
+    /// stored=)` over the same host: `_normalize_for_compare`,
+    /// `_path_exists` and `_absent_by_sparsity` bound as the drift read
+    /// binds them, the first raise kept and raised after the call. The
+    /// Windows flavour declines at the first read.
+    pub fn unverifiable(
+        &mut self,
+        verified_paths: &Paths,
+        worktree_root: Option<&[u32]>,
+        anchor: Option<&ClaimAnchor>,
+        stored: bool,
+    ) -> Result<Vec<PyStr>, DriftError> {
+        let kept = Kept::default();
+        let (home, lookup) = (self.home, self.lookup);
+        let expand = |p: &[u32]| expanduser(p, home, lookup);
+        let ctx = self.rule.ctx;
+        let host = host_of(ctx.fs, ctx.flavour, &expand);
+        let reads = RefCell::new(HostReads {
+            rule: self.rule,
+            env: self.env,
+            home,
+            lookup,
+            cwd: self.cwd,
+            memo: &mut *self.memo,
+            kept: &kept,
+        });
+        let normalize = |p: &[u32]| {
+            if reads.borrow().stopped() {
+                return p.to_vec();
+            }
+            normalize_for_compare(p, home, &mut |n| lookup(n)).unwrap_or_else(|e| {
+                kept.keep(ScanError::from(e).into());
+                p.to_vec()
+            })
+        };
+        let exists = |p: &[u32]| reads.borrow_mut().path_exists(p);
+        let mut sparse = |p: &[u32]| reads.borrow_mut().absent_by_sparsity(p);
+        let paths = self.paths;
+        let read = anchor.map(|anchor| ClaimRead { anchor, paths });
+        let answer = unverifiable_attestations(
+            &host,
+            verified_paths,
+            worktree_root,
+            read.as_ref().map(|r| r as &dyn AnchorView),
+            stored,
+            &mut Reads {
+                normalize_for_compare: &normalize,
+                path_exists: &exists,
+                absent_by_sparsity: &mut sparse,
+            },
+        );
+        match kept.take() {
+            Some(e) => Err(e),
+            None => answer.map_err(DriftError::Raised),
+        }
+    }
+
+    /// `_worktree_root_is_live(root)` over the same host. A relative
+    /// root is asked of the file system as it is recorded, which reads it
+    /// under the process's working directory, as every reader of the
+    /// crate asks a relative path. The Windows flavour declines.
+    pub fn root_is_live(&self, root: &[u32]) -> Result<bool, Raised> {
+        let ctx = self.rule.ctx;
+        if ctx.flavour == Flavour::Windows {
+            return Err(Raised::NotPorted);
+        }
+        let (home, lookup) = (self.home, self.lookup);
+        let expand = |p: &[u32]| expanduser(p, home, lookup);
+        let host = host_of(ctx.fs, ctx.flavour, &expand);
+        let real = FlavouredFs {
+            fs: ctx.fs,
+            flavour: ctx.flavour,
+        };
+        worktree_root_is_live(&host, &real, root)
     }
 }
 
