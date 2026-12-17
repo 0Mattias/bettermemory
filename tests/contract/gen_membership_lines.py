@@ -357,7 +357,7 @@ def _d1_quoted_name(text: str) -> str:
 @contextlib.contextmanager
 def _d1() -> Iterator[None]:
     """The membership lines with this build's quoting in place of `quoted`."""
-    saved = ml.quoted
+    saved = getattr(ml, "quoted")  # noqa: B009 - the module's global
     setattr(ml, "quoted", _d1_quoted_name)  # noqa: B010 - the module's global
     try:
         yield

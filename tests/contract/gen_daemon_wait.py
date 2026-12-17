@@ -671,6 +671,8 @@ print("stderr line", file=sys.stderr, flush=True)
 
 
 def _live_row() -> dict[str, Any]:
+    if sys.platform == "win32":
+        raise RuntimeError("the live row is made on POSIX")
     with _scratch() as root:
         real_popen = subprocess.Popen
 
