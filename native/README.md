@@ -117,7 +117,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `toml` | `tomllib.loads` (CPython 3.13): the same documents accepted, the same values (ints of any size, floats to the bit, the four date and time types, insertion-ordered tables), the same refusals with the same message, line and column | `toml.jsonl` |
 | `tool_handlers` | `_handlers.py`, unit handlers-2a: `RefusedError`, `_in_the_way`, `RetryableRefusal`, `KeptWriteRefusal`, `store_refusal`, `_ABSENT`, `_kept_or_retryable`, `_refusals_as_tool_errors`, `_read_only`, and `ToolHandlers`' `__init__`, `for_request`, `with_store` and `_run`; unit handlers-2b: the nine served methods `memory_search` through `memory_admin` over `ToolBodies`, their argument structs, and the nine `DESC_*` (`tool_handlers::forwarders`, `tool_handlers::descriptions`) | `tool_handlers.jsonl`, `tool_forwarders.jsonl` (and `tool_surface.json`, read) |
 | `bettermemory-serve` (`http`) | `daemon.py`'s app on the wire (unit httpserve): `LocalHostMiddleware`, `BearerAuthMiddleware` and `BodyLimitMiddleware` as `_wire_app` orders them, the body's replay, `/health` and `admin_shutdown` over `daemon_guards`, uvicorn's h11 refusals (`h11_framing`, `h11_refusal`) over the head as h11 received it (`RawHead`), `app`, `serve`, `target_of`, `ROUTES` | `daemon_framing.jsonl`, `daemon_guards.jsonl` and `daemon_http.jsonl` (read) |
-| `bettermemory-serve` (`h11`) | the request head as h11 0.16.0 reads it under uvicorn 0.54.0 (unit h11head): `ReceiveBuffer` (`maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`), `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client`, `Request`'s validation (through `http::h11_headers`), `get_comma_header`, `has_expect_100_continue`, `_keep_alive`, `_body_framing` for a request, `Connection.receive_data` and `next_event` from IDLE with the 16 KiB limit, uvicorn's `_get_upgrade`; `Reader`, `Head`, `Head::request`. Unit h11body: `ContentLengthReader` with `read_eof` (`Body`), `expect_nothing`, `ReceiveBuffer.maybe_extract_at_most`, `_state.py`'s `ConnectionState` of both roles (`process_error`, `process_keep_alive_disabled`, `process_client_switch_proposal`, `process_event`, the event and state triggered transitions, `start_next_cycle`), `Connection`'s `_extract_next_receive_event` past the head (`PAUSED`), `_process_event` and `_server_switch_event` for the server's events (`Reader::process_server_event`), `states`, `they_are_waiting_for_100_continue`, `their_http_version`, `start_next_cycle`; a chunked body declined | `h11_head.jsonl`, `h11_body.jsonl` |
+| `bettermemory-serve` (`h11`) | the request head as h11 0.16.0 reads it under uvicorn 0.54.0 (unit h11head): `ReceiveBuffer` (`maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`), `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client`, `Request`'s validation (through `http::h11_headers`), `get_comma_header`, `has_expect_100_continue`, `_keep_alive`, `_body_framing` for a request, `Connection.receive_data` and `next_event` from IDLE with the 16 KiB limit, uvicorn's `_get_upgrade`; `Reader`, `Head`, `Head::request`. Unit h11body: `ContentLengthReader` with `read_eof` (`Body`), `expect_nothing`, `ReceiveBuffer.maybe_extract_at_most`, `_state.py`'s `ConnectionState` of both roles (`process_error`, `process_keep_alive_disabled`, `process_client_switch_proposal`, `process_event`, the event and state triggered transitions, `start_next_cycle`), `Connection`'s `_extract_next_receive_event` past the head (`PAUSED`), `_process_event` and `_server_switch_event` for the server's events (`Reader::process_server_event`), `states`, `they_are_waiting_for_100_continue`, `their_http_version`, `start_next_cycle`; a chunked body declined; stated difference D1 (a request read while the server is not IDLE refused as `Unhandled` where h11 raises `AttributeError`, unreachable under uvicorn) | `h11_head.jsonl`, `h11_body.jsonl` |
 | `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards); `_daemon_client.py`'s `PROOF_REPLY_CAP`, `proves`, `Identified`, `identify` over a probe trait, `_warn_unreplaceable` and `_warn_foreign` (unit dc_proof) | `daemon_guards.jsonl`, `daemon_proof_client.jsonl` |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
@@ -19077,12 +19077,12 @@ What it holds:
   requests in one buffer cost linear time.
 
 Where h11 answers otherwise: a request read while the server is not IDLE
-(the server sent a response before any request) makes h11 raise
-`AttributeError` (its message reads `__name__` off the `(Request,
-CLIENT)` tuple), not a `RemoteProtocolError`; the port answers
-`Refusal::Unhandled` with the same ERROR state, and the golden file pins
-the state. uvicorn's cycle never sends a response before a request, so
-the case does not arise under it.
+(the server sent a response before any request, or is in ERROR) makes
+h11 raise `AttributeError` (its message reads `__name__` off the
+`(Request, CLIENT)` tuple), not a `RemoteProtocolError`; the port answers
+`Refusal::Unhandled` with the same ERROR state. This is stated difference
+D1 below. uvicorn's cycle never sends a response before a request, nor an
+event that puts the server in ERROR, so the case does not arise under it.
 
 Regular expressions: none new. `chunk_header_re` is h11chunked's (above).
 
@@ -19126,7 +19126,7 @@ counts in text, the port's `Refusal` name (with the counts of
 
 | test | what |
 | --- | --- |
-| `serve_h11_body_golden` | every feed row's trace call by call and its bytes left, each split row's cuts by count and digest, the digest row's streams by kinds and digest |
+| `serve_h11_body_golden` | every feed row's trace call by call and its bytes left, each split row's cuts by count and digest, the digest row's streams by kinds and digest, the rows of D1 (named in the header, the reference's class beside them, never this build's answer) |
 | `serve_h11_body_kills` | a pipelined request PAUSED until the response and `start_next_cycle` refused before it, DONE on an empty buffer needing data, a body ending at its length, a head inside a body read as data, zero length, MUST_CLOSE on `Connection: close`, HTTP/1.0 and a closing response, then bytes refused, a proposal winning over MUST_CLOSE, the size limit never applied to a body or a paused buffer, `start_next_cycle` refused mid-body and a refused client transition changing nothing, a server `Request` or a client switch event moving nothing, the server closing an idle connection (client MUST_CLOSE, then bytes refused), `their_http_version` read from the last request, the end of input in a body (counts up to 20 digits), in DONE and between requests, the switch rules, `100-continue`, a server error closing the client after its message, a request while the server is not IDLE, chunked declined, the fixed point's order, `extract_at_most` |
 | `serve_h11_body_robustness` | a 100 MB declared length in 64 KiB chunks with the buffer never past one chunk, a 1 MiB body in one-byte chunks linear against 100 KiB, 100,000 pipelined requests in one buffer linear against 10,000, the largest declared length, 3,000 random streams with random server events and cycles without a panic |
 | `h11::buffer::tests` (the crate's lib tests) | the read prefix dropped as bytes arrive: 1,000 requests each followed by half the next keep the storage under two requests |
@@ -19142,7 +19142,23 @@ over `process_server_event`).
 
 ### Stated differences
 
-None (h11head, h11body).
+None for h11head.
+
+**D1**. Input: a request read while the server is not IDLE (a `Response`
+sent before any request, or the server in ERROR after a refused event).
+Reference: h11 0.16.0 raises `AttributeError` out of `next_event` (it
+reads `__name__` off the `(Request, CLIENT)` tuple), the client then in
+ERROR. This build: `Reader::next_event` answers `Refusal::Unhandled`, the
+client in the same ERROR state, and the next call `Misuse::AfterError` as
+in h11. Reason: h11's answer is a defect of its own error path, not a
+protocol answer; uvicorn's cycle never sends a response before a request
+nor an event that puts the server in ERROR, so the case is unreachable
+under it (contract ledger: unreachable: h11 AttributeError on a request
+before the server is IDLE answered as Refusal::Unhandled). Rows:
+`h11_body.jsonl`, difference D1 (2 rows: "a response before any request"
+and "a server error after the response"). Test:
+`serve_h11_body_golden.rs::serve_h11_body_golden` (`stated`), and
+`serve_h11_body_kills` pins the state.
 
 ## The event kinds and their row classes (`events.py`)
 
@@ -22130,7 +22146,7 @@ The outputs and their tiers:
 | --- | --- | --- |
 | the lock and spawn-lock files: their names (`daemon_state::file_for`), their creation (`open(path, "a+b")`: read and append, mode 0o666 before the umask, never truncated) and the locked range (`flock` of the whole file on POSIX, byte 0 on Windows) | files on disk a Python daemon and a native client lock alike; another range or mode lets both hold one store | T1 |
 | `try_lock` and `acquire_lock` held or None, `release_lock` | none of these | T3 |
-| `daemon_locks`' reason | the command-line output of `backup restore`, `key` and `log accept-history` (`cli_surface` does not pin it) | T3, word for word on both branches (the OSError rows quote `os.strerror` for EEXIST and ENOTDIR, alike on macOS and glibc) |
+| `daemon_locks`' reason | the command-line output of `backup restore`, `key` and `log accept-history` (`cli_surface` does not pin it) | T3, word for word on both branches (the OSError rows quote `os.strerror` for EEXIST and ENOTDIR, alike on macOS and glibc), its paths spelled as the host's `str(Path)` (unit nativeleaves) |
 | `pid_alive`'s answer and its raise | a decision of `down`, `ensure_daemon` and the stop waits | T3 |
 
 What each part reproduces, and the decisions:
@@ -22193,7 +22209,11 @@ What each part reproduces, and the decisions:
   elsewhere gives "a bettermemory daemon {is starting|serves} {store}
   (it holds {lock path}); close every session using bettermemory (Claude
   Code, Codex, ...), run `bettermemory down`, then run `bettermemory
-  {command}` again", the store spelled as `str(Path)`. An OSError of the
+  {command}` again", the store spelled as `str(Path)`. The state folder
+  and each store are spelled under the host's flavour (`HOST_FLAVOUR`,
+  `WindowsPath` on Windows), as `try_lock` spells its lock path, so the
+  reason's paths read as the reference's do on each host (unit
+  nativeleaves). An OSError of the
   folder, a name's derivation or a lock file's folder or open gives "the
   daemon locks under {state_dir} cannot be taken: {exc}" with the error
   (`Refusal::error`, with the OS's number). `{exc}` is `str(exc)`:
@@ -22226,9 +22246,11 @@ What each part reproduces, and the decisions:
   `getuid` and `start_new_session` (a `pre_exec` that calls `setsid()`,
   its failure the spawn's error) under unix, and `process_still_active`
   under Windows, each with a test in its module.
-- The Windows flavour declines (ENG-124): `daemon_locks` names its lock
+- The Windows flavour declines (ENG-124): `daemon_locks` spells the
+  state folder and the store as `WindowsPath` does, then names its lock
   files through `daemon_state::file_for`, whose canonical path declines
-  under the Windows flavour where the reference on Windows answers.
+  under the Windows flavour where the reference on Windows answers. No
+  Windows path is spelled POSIX before that decline.
   On Windows `try_lock` and `acquire_lock` also decline a path holding a
   lone surrogate (above). `daemon_lock_not_posix` records both.
 - `fsdata::PyErr` gains `UnsupportedOperation`, and
@@ -22278,6 +22300,11 @@ user running it), `True`, `False` and the bounds 2**31-1, 2**31, 2**32-1,
   EROFS keeping its number, a file that cannot seek raised, a respelled
   store in the held reason, a NUL as ValueError, the parent made before
   the last part is encoded, and both branches of `encode_path`.
+- `daemon_lock::tests` (the crate's lib tests): the lock file's parent
+  under both flavours, and the state folder and store spelled as
+  `str(WindowsPath)` and `str(PosixPath)` spell them, the host's flavour
+  the one `try_lock` uses (unit nativeleaves). `daemon_lock.jsonl` is
+  unchanged on POSIX.
 - `daemon_lock_robustness` (4): a million store files cycling over 50
   names (each lock path opened once), linear growth over ten times the
   list, a 1 MB store path, and pids at and past every bound, a megabyte

@@ -1,9 +1,11 @@
 //! `daemon_lock.jsonl` has no Windows case: its locks are `flock`'s, its
 //! pids `os.kill`'s and its modes POSIX modes. `golden_daemon_lock.rs`
 //! runs on POSIX only; here the gap is recorded, with the crate's Windows
-//! gap (ENG-124): `daemon_locks` names its lock files through the
-//! canonical store path, which declines under the Windows flavour where
-//! the reference on Windows answers; and `try_lock` declines a path
+//! gap (ENG-124): `daemon_locks` spells its state folder and each store
+//! file as `str(WindowsPath)` does, as `try_lock` spells its lock path,
+//! then names its lock files through the canonical store path, which
+//! declines under the Windows flavour where the reference on Windows
+//! answers; and `try_lock` declines a path
 //! holding a lone surrogate, which CPython on Windows passes to the wide
 //! calls and opens, as this build passes paths as UTF-8. The Windows
 //! branches are pinned here: `pid_alive` passes a pid ctypes converts as its DWORD to
@@ -29,7 +31,7 @@ fn the_posix_daemon_lock_fixture_has_no_case_here() {
         &[
             "the fixture holds flock locks, os.kill and POSIX modes; Windows has no case"
                 .to_owned(),
-            "the canonical store path declines under the Windows flavour (ENG-124)".to_owned(),
+            "the state folder and store are spelled as WindowsPath, then the canonical store path declines under the Windows flavour (ENG-124)".to_owned(),
             "a lock path holding a lone surrogate declines (NotPorted)".to_owned(),
         ],
     );

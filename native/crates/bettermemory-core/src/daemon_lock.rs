@@ -113,6 +113,13 @@ fn parent_under(flavour: Flavour, path: &[u32]) -> PyStr {
     }
 }
 
+/// `str(Path(path))` under `flavour`: how [`daemon_locks`] spells the
+/// state folder and each store file in its refusal, as [`try_lock`]
+/// spells its lock path. A path the flavour cannot spell declines.
+fn spelled(flavour: Flavour, path: &[u32]) -> Result<PyStr, StateError> {
+    pure_text(flavour, path).map_err(|_| StateError::NotPorted)
+}
+
 /// What taking a lock raised: an OSError, with the path `str(exc)` names
 /// (none for UnsupportedOperation), or another error.
 enum Fault {
@@ -301,7 +308,7 @@ pub fn daemon_locks<'a, F: Fs + ?Sized, S: StateFs, L: LockFs>(
     store_files: &[PyStr],
     command: &str,
 ) -> Result<DaemonLocks<'a, L>, StateError> {
-    let dir = pure_text(Flavour::Posix, state_dir).map_err(|_| StateError::NotPorted)?;
+    let dir = spelled(HOST_FLAVOUR, state_dir)?;
     let mut block = DaemonLocks {
         reason: None,
         lfs,
@@ -337,7 +344,7 @@ fn take<F: Fs + ?Sized, S: StateFs, L: LockFs>(
         .map_err(|(error, at)| Fault::Os(error, Some(ancestor_text(dir, &at))))?;
     let mut seen: HashSet<PyStr> = HashSet::new();
     for store in store_files {
-        let store = pure_text(Flavour::Posix, store).map_err(|_| StateError::NotPorted)?;
+        let store = spelled(HOST_FLAVOUR, store)?;
         let pair = [
             (
                 file_for(host, dir, &store, StateFile::SpawnLock)?,
@@ -555,5 +562,38 @@ mod tests {
         assert_eq!(under(p, r"C:\d\x.lock"), ".");
         assert_eq!(under(p, "/x.lock"), "/");
         assert_eq!(under(p, "x.lock"), ".");
+    }
+
+    fn text(flavour: Flavour, path: &str) -> String {
+        spelled(flavour, &cps(path))
+            .expect("spelled")
+            .iter()
+            .map(|&c| char::from_u32(c).expect("char"))
+            .collect()
+    }
+
+    /// `str(WindowsPath(p))` and `str(PosixPath(p))` of a state folder and
+    /// a store file, as the refusal of `daemon_locks` spells them.
+    #[test]
+    fn the_state_folder_and_store_are_spelled_as_the_hosts_path() {
+        let w = Flavour::Windows;
+        assert_eq!(text(w, "C:/Users/a/state/"), r"C:\Users\a\state");
+        assert_eq!(text(w, r"C:\Users\a\\state\."), r"C:\Users\a\state");
+        assert_eq!(text(w, "c:/s/./memory.db"), r"c:\s\memory.db");
+        assert_eq!(text(w, "//srv/share/s"), r"\\srv\share\s");
+        assert_eq!(text(w, ""), ".");
+        let p = Flavour::Posix;
+        assert_eq!(text(p, "/tmp/a//state/"), "/tmp/a/state");
+        assert_eq!(text(p, r"C:\Users\a\state"), r"C:\Users\a\state");
+        assert_eq!(text(p, "//s/./memory.db"), "//s/memory.db");
+        assert_eq!(text(p, ""), ".");
+        // The host's flavour is the one `try_lock` spells its lock path in.
+        let host = if cfg!(windows) { w } else { p };
+        assert_eq!(HOST_FLAVOUR, host);
+        let parent = parent_under(
+            HOST_FLAVOUR,
+            &spelled(HOST_FLAVOUR, &cps("s/d/x.lock")).expect("spelled"),
+        );
+        assert_eq!(parent, spelled(HOST_FLAVOUR, &cps("s/d")).expect("spelled"));
     }
 }

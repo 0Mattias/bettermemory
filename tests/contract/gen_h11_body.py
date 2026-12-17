@@ -50,6 +50,16 @@ SHA-256 of the rendered traces (``render``), joined by ``--`` lines.
 
 The ``digest`` row: seeded streams by SplitMix64 (``draw``), each run as
 its script, and the SHA-256 of the rendered traces.
+
+Stated difference D1: a request read while the server is not IDLE (a
+response sent before any request, or the server in ERROR) makes h11 raise
+``AttributeError`` (it reads ``__name__`` off the ``(Request, CLIENT)``
+tuple). The port refuses it as ``Unhandled`` with the same ERROR state
+(``_d1_request_while_server_not_idle``). A row whose run meets it keeps the
+corrected trace under ``tr`` and gains ``reference`` (the class h11 raised,
+recorded from h11) and ``difference``. uvicorn's cycle never sends a
+response before a request, nor an event that puts the server in ERROR, so
+the case does not arise under it.
 """
 
 from __future__ import annotations
@@ -69,6 +79,14 @@ MAX = 16384
 SPLIT_MAX = 200
 SEED = 0x6831_3162_6F64_7900
 COUNT = 3000
+
+#: The stated differences, by id (the header's ``stated_differences``).
+STATED = {
+    "D1": (
+        "a request read while the server is not IDLE: h11 raises AttributeError, "
+        "this build refuses it as Unhandled with the same ERROR state"
+    ),
+}
 
 #: h11's own messages past the head, as the port names them.
 MISUSE = {
@@ -96,6 +114,8 @@ class Run:
     def __init__(self) -> None:
         self.conn = h11.Connection(h11.SERVER, max_incomplete_event_size=MAX)
         self.trace: list[list[Any]] = []
+        #: What h11 itself raised where this build states D1.
+        self.reference: dict[str, str] | None = None
 
     def record(self, kind: str, payload: Any) -> None:
         c = self.conn
@@ -126,9 +146,11 @@ class Run:
             else:
                 self.record("X", KIND[_cut(message)])
             return "X"
-        except AttributeError:
+        except AttributeError as exc:
             # h11 reads ``__name__`` off the ``(Request, CLIENT)`` tuple.
-            self.record("X", "Unhandled")
+            assert "__name__" in str(exc), exc
+            self.reference = {"class": type(exc).__name__}
+            self.record("X", _d1_request_while_server_not_idle())
             return "X"
         if event is h11.NEED_DATA:
             self.record("N", None)
@@ -252,6 +274,12 @@ class Run:
             self.next()
 
 
+def _d1_request_while_server_not_idle() -> str:
+    """D1: this build's answer where h11 raises AttributeError on a request
+    read while the server is not IDLE: the refusal ``Unhandled``."""
+    return "Unhandled"
+
+
 def play(ops: list[list[Any]]) -> Run:
     run = Run()
     for op in ops:
@@ -299,6 +327,9 @@ def _feed(name: str, ops: list[list[Any]]) -> dict[str, Any]:
         "tr": run.trace,
         "rest": _spell(_l1(run.conn.trailing_data[0])),
     }
+    if run.reference is not None:
+        row["reference"] = run.reference
+        row["difference"] = "D1"
     if any(entry[0] == "Y" for entry in run.trace):
         row["owner"] = "h11chunked"
     if ops[0][0] == "d" and 1 < len(ops[0][1]) <= SPLIT_MAX:
@@ -607,11 +638,13 @@ def generate() -> dict[str, bytes]:
         "count": len(rows),
         "h11": _version.__version__,
         "max_incomplete_event_size": MAX,
+        "stated_differences": STATED,
         "read": (
             "feed: ops on one h11.Connection(SERVER, max_incomplete_event_size=16384) "
             "drained as uvicorn drains it; tr one entry per call [kind, payload, "
             "client, server, flags]; rest the bytes left. split: the first chunk cut "
-            "at every byte, traces rendered and hashed. digest: SplitMix64 streams."
+            "at every byte, traces rendered and hashed. digest: SplitMix64 streams. "
+            "reference and difference: the rows of a stated difference."
         ),
     }
     return {"h11_body.jsonl": jsonl([header, *rows])}
