@@ -21,19 +21,30 @@
 mod common;
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Mutex;
 
+use bettermemory_core::anchor_host::{expanduser, HostDrift};
 use bettermemory_core::capture::location::Location;
 use bettermemory_core::capture::State;
-use bettermemory_core::fsdata::{Flavour, MemFs};
+use bettermemory_core::commit_anchors::{HostPaths, PathHost};
+use bettermemory_core::datetime::DateTime;
+use bettermemory_core::fsdata::{Flavour, MemFs, StdFs};
+use bettermemory_core::gitfile_rule::discovery::Rule;
+use bettermemory_core::gitfile_rule::follow::NoRecords;
+use bettermemory_core::gitfile_rule::gitdir::Ctx;
+use bettermemory_core::githead::discovery::Env;
 use bettermemory_core::handlers::verify::bound::{self, Given};
-use bettermemory_core::handlers::verify::handler::Refusal;
+use bettermemory_core::handlers::verify::handler::{memory_verify, Args, Refusal};
 use bettermemory_core::handlers::verify::stamp::{stamp, Attested, Catch, Outcome};
+use bettermemory_core::handlers::verify::steps::{Bound, Seams};
 use bettermemory_core::handlers::verify::{Machine, Refused};
 use bettermemory_core::location_resolve::{Caller, CallerModel, RecordHome};
 use bettermemory_core::machine::MachineIdentity;
 use bettermemory_core::membership::{MembershipStore, Query};
 use bettermemory_core::membership_lines::Raised;
+use bettermemory_core::pysyntax::literal::LiteralError;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::records::{Memory, Tombstone};
 use bettermemory_core::store::caller::Resolution;
@@ -41,14 +52,23 @@ use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::home::{Answer, Home};
 use bettermemory_core::store::membership_binding::MembershipBinding;
 use bettermemory_core::store::open::open_for_writing;
-use bettermemory_core::store::record_reads::load_one;
+use bettermemory_core::store::record_reads::{load_one, ReadError};
 use bettermemory_core::store::tables::EpisodeArgs;
 use bettermemory_core::store::write::WriteError;
 use bettermemory_core::store::writers::{
     Put, PutTombstone, RecordWriteError, Relink, Trim, Update, Verify, WriteArgs,
 };
+use bettermemory_core::symbols::extract::ExtractError;
 use bettermemory_core::symbols::{Binding, SymbolCitation, SymbolDriftReport};
+use bettermemory_core::use_tokens::Row;
+use bettermemory_core::verify_anchoring::anchor::{
+    AnchorPaths, Anchoring, CallerView, Checkout, Home as AnchorHome, MembershipModel,
+    UnknownCheckout, View,
+};
+use bettermemory_core::verify_anchoring::detect::DriftError;
+use bettermemory_core::verify_anchoring::skip::SkipMemo;
 use bettermemory_core::{json, unicode};
+use common::anchor_host::{nobody, world, GIT};
 use common::opened::{self, differing, state};
 use common::parity::Ledger;
 use common::record_calls::{fixed_answer, fixed_home, py, refusal};
@@ -137,6 +157,32 @@ struct StampModel {
 enum Stopped {
     Write(RecordWriteError),
     Refused(Refusal),
+    /// The snapshot's read raised.
+    Read(ReadError),
+}
+
+impl From<ReadError> for Stopped {
+    fn from(e: ReadError) -> Self {
+        Stopped::Read(e)
+    }
+}
+
+impl From<DriftError> for Stopped {
+    fn from(e: DriftError) -> Self {
+        unreachable!("no drift read of the fixture raises: {e:?}")
+    }
+}
+
+impl From<LiteralError> for Stopped {
+    fn from(e: LiteralError) -> Self {
+        unreachable!("no claim of the fixture needs a table: {e:?}")
+    }
+}
+
+impl From<ExtractError> for Stopped {
+    fn from(e: ExtractError) -> Self {
+        unreachable!("the citation patterns build: {e:?}")
+    }
 }
 
 impl From<RecordWriteError> for Stopped {
@@ -165,7 +211,10 @@ impl From<Refusal> for Stopped {
 
 impl From<Refused> for Stopped {
     fn from(e: Refused) -> Self {
-        unreachable!("a POSIX machine declines nothing: {e:?}")
+        match e {
+            Refused::ValueError(said) => Stopped::Refused(Refusal(said)),
+            Refused::NotPorted => unreachable!("a POSIX machine declines nothing"),
+        }
     }
 }
 
@@ -485,6 +534,310 @@ fn ended(
                     class: "ValueError",
                     message: unicode::to_string(&said).expect("its words"),
                 }),
+                Stopped::Read(_) => unreachable!("the snapshot was read before"),
+            })
+        }
+    }
+}
+
+/// The tree a `memory_verify` step reads: its resolved root (the
+/// process's working directory while the fixture runs) and the module
+/// reads of the fixture's header.
+struct Tree {
+    root: String,
+    bindings: Value,
+    names: Value,
+}
+
+static TREE: Mutex<Option<Tree>> = Mutex::new(None);
+
+/// The generator's `_Model`: the membership model as `Anchoring` calls
+/// it, from the step's world.
+struct World(Value);
+
+fn opt(v: &Value) -> Option<String> {
+    v.as_str().map(str::to_owned)
+}
+
+impl World {
+    fn checkout_of(id: &str, spec: &Value) -> Checkout {
+        let list = |v: &Value| -> Vec<Value> { v.as_array().expect("a list").clone() };
+        Checkout {
+            id: id.to_owned(),
+            project: opt(&spec["project"]).expect("project"),
+            remotes: list(&spec["remotes"])
+                .iter()
+                .map(|r| opt(r).unwrap())
+                .collect(),
+            views: list(&spec["views"])
+                .iter()
+                .map(|v| View {
+                    machine: opt(&v[0]).expect("machine"),
+                    path: opt(&v[1]).expect("path"),
+                })
+                .collect(),
+        }
+    }
+    fn home_of(v: &Value) -> AnchorHome {
+        AnchorHome {
+            project: opt(&v[0]).expect("project"),
+            checkout: opt(&v[1]),
+        }
+    }
+}
+
+impl MembershipModel for World {
+    fn homes(&self, ids: &[String]) -> HashMap<String, AnchorHome> {
+        ids.iter()
+            .filter_map(|i| self.home(i).map(|h| (i.clone(), h)))
+            .collect()
+    }
+    fn home(&self, id: &str) -> Option<AnchorHome> {
+        self.0["homes"].get(id).map(World::home_of)
+    }
+    fn live_view(&self, k: &Checkout) -> Option<String> {
+        self.0["live"].get(&k.id).and_then(opt)
+    }
+    fn checkout(&self, id: &str) -> Result<Checkout, UnknownCheckout> {
+        self.0["checkouts"]
+            .get(id)
+            .map(|spec| World::checkout_of(id, spec))
+            .ok_or(UnknownCheckout)
+    }
+    fn anchor(&self, id: &str, _: Option<&CallerView>) -> (Option<String>, String) {
+        let a = &self.0["anchors"][id];
+        (opt(&a[0]), opt(&a[1]).expect("a rule"))
+    }
+    fn checkouts(&self) -> Vec<Checkout> {
+        let all = self.0["checkouts"].as_object().expect("checkouts");
+        all.iter().map(|(k, v)| World::checkout_of(k, v)).collect()
+    }
+    fn canonical(&self, project: Option<&str>) -> Option<String> {
+        project.map(str::to_owned)
+    }
+    fn translate(&self, path: &str, _: Option<&CallerView>) -> (String, String) {
+        (path.to_owned(), "checkout".to_owned())
+    }
+    fn machine(&self) -> String {
+        opt(&self.0["machine"]).expect("machine")
+    }
+}
+
+/// `verify_anchoring`'s path rules over the host, owned.
+struct Paths(PathHost);
+
+impl AnchorPaths for Paths {
+    fn expected_home(&self, path: &str, roots: &[PyStr]) -> bool {
+        HostPaths::new(&self.0).expected_home(path, roots)
+    }
+    fn relative_under(&self, path: &str, root: Option<&str>) -> Option<String> {
+        HostPaths::new(&self.0).relative_under(path, root)
+    }
+    fn inside(&self, path: &str, root: &str) -> bool {
+        HostPaths::new(&self.0).inside(path, root)
+    }
+}
+
+/// What a `memory_verify` step replaces of the handler's module: the
+/// turn, the request's directory, the caller with its anchoring (the
+/// step's `between` run first), `head_sha` and the recorder.
+struct Replaced<'a> {
+    b: &'a MembershipBinding,
+    call: &'a Value,
+    host: PathHost,
+    home: PyStr,
+    turns: usize,
+    events: Vec<PyValue>,
+}
+
+impl Seams for Replaced<'_> {
+    type Model = StampModel;
+    type Error = Stopped;
+
+    fn advance_turn(&mut self) -> Result<(), Stopped> {
+        self.turns += 1;
+        Ok(())
+    }
+
+    fn request_cwd(&mut self) -> Option<PyStr> {
+        self.call["cwd"].as_str().map(unicode::cps)
+    }
+
+    fn caller_anchoring(&mut self) -> Result<(Anchoring, Caller<StampModel>), Stopped> {
+        for sub in self.call["between"].as_array().expect("between") {
+            run(self.b, sub).expect("a step between the snapshot and the stamp");
+        }
+        let who = &self.call["caller"];
+        let home = self.home.clone();
+        let anchoring = Anchoring::new(
+            Rc::new(World(self.call["world"].clone())),
+            Some(CallerView {
+                checkout: opt(&who["checkout"]),
+            }),
+            Rc::new(|root: &str, sha: &str| panic!("holds_commit({root}, {sha})")),
+            Rc::new(Paths(self.host.clone())),
+            Rc::new(move |path: &str| {
+                let expanded = expanduser(&unicode::cps(path), Some(&home), &nobody)
+                    .unwrap_or_else(|_| unreachable!("nobody is looked up"));
+                unicode::to_string(&expanded).expect("a text")
+            }),
+        );
+        Ok((anchoring, stamp_caller(self.b, who).expect("a caller")))
+    }
+
+    fn head_sha(&mut self, root: &[u32]) -> Option<PyStr> {
+        let root = unicode::to_string(root).expect("a root");
+        self.call["heads"]
+            .get(&root)
+            .and_then(Value::as_str)
+            .map(unicode::cps)
+    }
+
+    fn record(&mut self, event: Row) -> Result<(), Stopped> {
+        self.events.push(PyValue::List(vec![
+            PyValue::str("verify"),
+            PyValue::Dict(event),
+        ]));
+        Ok(())
+    }
+
+    fn homeless(&mut self, model: &mut StampModel, id: &[u32]) -> Result<bool, Stopped> {
+        Ok(model.homeless(id)?)
+    }
+
+    fn concurrent(error: &Stopped) -> Option<(PyStr, DateTime)> {
+        match error {
+            Stopped::Write(RecordWriteError::Concurrent {
+                memory_id,
+                current_updated,
+            }) => Some((memory_id.clone(), *current_updated)),
+            _ => None,
+        }
+    }
+
+    fn os_error(error: &Stopped) -> Option<PyStr> {
+        match error {
+            Stopped::Write(e) if e.class() == "OSError" => e.text(),
+            _ => None,
+        }
+    }
+}
+
+/// A `memory_verify` step: the whole handler over the store and the
+/// scratch tree, the step's `@` the tree's root going in and coming out.
+fn whole(b: &MembershipBinding, call: &Value) -> Result<Value, RecordWriteError> {
+    let guard = TREE.lock().unwrap_or_else(|e| e.into_inner());
+    let tree = guard.as_ref().expect("the fixture's tree");
+    let root = tree.root.as_str();
+    let placed: Value =
+        serde_json::from_str(&serde_json::to_string(call).unwrap().replace('@', root)).unwrap();
+    let call = &placed;
+    let ctx = Ctx {
+        fs: &StdFs,
+        flavour: Flavour::Posix,
+        cwd: root.as_bytes(),
+    };
+    let rule = Rule {
+        ctx: &ctx,
+        answers: &StdFs,
+        records: &NoRecords,
+        env: None,
+        git: &GIT,
+    };
+    let env = Env::default();
+    let home = unicode::cps(&format!("{root}/home"));
+    let host = PathHost::here(Ok(unicode::cps(root)));
+    let paths = HostPaths::new(&host);
+    let mut memo = SkipMemo::new();
+    let mut drift = HostDrift::new(
+        &rule,
+        &env,
+        Some(&home),
+        &nobody,
+        root.as_bytes(),
+        &mut memo,
+        &paths,
+    );
+    let m = Machine {
+        fs: &StdFs,
+        flavour: Flavour::Posix,
+        cwd: Some(root.as_bytes()),
+    };
+    let modules = common::claims_oracle::Replay::of(&json!({"n": tree.bindings}));
+    let names = common::symbols::Replay::of(&json!({"n": tree.names}));
+    let given = &call["args"];
+    let lists = [
+        texts(given.get("verified_paths")),
+        texts(given.get("verified_commits")),
+        texts(given.get("verified_versions")),
+        texts(given.get("verified_absent_paths")),
+        texts(given.get("claims")),
+    ];
+    let note = given.get("note").and_then(Value::as_str).map(unicode::cps);
+    let mode = unicode::cps(
+        given
+            .get("path_mode")
+            .map_or("auto", |m| m.as_str().unwrap()),
+    );
+    let args = Args {
+        note: note.as_deref(),
+        verified_paths: lists[0].as_deref(),
+        verified_commits: lists[1].as_deref(),
+        verified_versions: lists[2].as_deref(),
+        verified_absent_paths: lists[3].as_deref(),
+        claims: lists[4].as_deref(),
+        path_mode: &mode,
+    };
+    let mut bound = Bound {
+        m: &m,
+        store: b,
+        drift: &mut drift,
+        modules: &modules,
+        names: &names,
+        seams: Replaced {
+            b,
+            call,
+            host: host.clone(),
+            home: home.clone(),
+            turns: 0,
+            events: Vec::new(),
+        },
+    };
+    let id = unicode::cps(call["id"].as_str().expect("id"));
+    let out = memory_verify(&mut bound, &id, args);
+    assert_eq!(*modules.misses.borrow(), 0, "a module no file decodes to");
+    assert_eq!(*names.misses.borrow(), 0, "a module no file decodes to");
+    let said = |v: &PyValue| {
+        json::canonical_payload(v)
+            .expect("a payload")
+            .replace(root, "@")
+    };
+    let raised = |class: String, text: Option<PyStr>| {
+        let text = text.expect("its words");
+        RecordWriteError::from(Raised {
+            class: Box::leak(class.into_boxed_str()),
+            message: unicode::to_string(&text)
+                .expect("a text")
+                .replace(root, "@"),
+        })
+    };
+    match out {
+        Ok(result) => Ok(json!({
+            "result": said(&result),
+            "events": said(&PyValue::List(bound.seams.events)),
+            "turns": bound.seams.turns,
+        })),
+        Err(e) => {
+            assert!(bound.seams.events.is_empty(), "a raise records nothing");
+            assert_eq!(bound.seams.turns, 1);
+            Err(match e {
+                Stopped::Write(e) => e,
+                Stopped::Refused(Refusal(text)) => raised("ValueError".into(), Some(text)),
+                // The store's own error, which prints its message's `repr`.
+                Stopped::Read(ReadError::Raised { class, message }) => {
+                    raised(class.to_owned(), Some(message))
+                }
+                Stopped::Read(e) => panic!("the snapshot's read failed: {}", e.class()),
             })
         }
     }
@@ -675,6 +1028,7 @@ fn run(b: &MembershipBinding, call: &Value) -> Result<Value, RecordWriteError> {
                 .map(|d| (d.value, d.committed)))
             .map(|m| text(&m))
         }
+        "memory_verify" => whole(b, call),
         "corroborate" => at_depth!(b, |tx| tx.record_corroboration(id, session), |s, p| s
             .record_corroboration(p, id, session)
             .map(|d| (d.value, d.committed)))
@@ -879,6 +1233,40 @@ fn every_writer_in_a_batch_writes_as_the_reference() {
         "every_writer_in_a_batch_writes_as_the_reference",
         "store_batch.jsonl",
     );
+    ledger.settle(lines.len(), &failures);
+}
+
+/// `handlers_verify_whole.jsonl`: `handlers::verify::steps::Bound` under
+/// `handler::memory_verify`, the header's tree built on the disk and the
+/// process's working directory its root while the cases run (a record
+/// read at the live tree records the relative root `w`).
+#[cfg(unix)]
+#[test]
+fn the_whole_verify_runs_as_the_reference() {
+    const FILE: &str = "handlers_verify_whole.jsonl";
+    let mut lines = common::jsonl(FILE);
+    let header = lines.remove(0);
+    let made = world(&header["tree"], "whole");
+    let before = std::env::current_dir().expect("a working directory");
+    std::env::set_current_dir(&made.root).expect("the tree's root");
+    *TREE.lock().unwrap() = Some(Tree {
+        root: made.root.clone(),
+        bindings: header["nb"].clone(),
+        names: header["ns"].clone(),
+    });
+    let mut failures = Vec::new();
+    let mut steps = 0;
+    for c in &lines {
+        match case(c, &header) {
+            Ok(n) => steps += n,
+            Err(e) => failures.push(e),
+        }
+    }
+    *TREE.lock().unwrap() = None;
+    std::env::set_current_dir(before).expect("back");
+    assert!(steps > 0 || !failures.is_empty(), "no step checked");
+    eprintln!("{FILE}: {} cases, {steps} steps checked", lines.len());
+    let ledger = Ledger::new("the_whole_verify_runs_as_the_reference", FILE);
     ledger.settle(lines.len(), &failures);
 }
 

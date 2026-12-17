@@ -25,6 +25,7 @@ pub mod checks;
 pub mod handler;
 pub mod respond;
 pub mod stamp;
+pub mod steps;
 
 use std::collections::HashSet;
 

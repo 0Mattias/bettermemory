@@ -21,7 +21,9 @@
 
 use std::cell::RefCell;
 
-use crate::attestation_paths::{FsHost, Host, PathRefs, Paths, Raised};
+use crate::attestation_paths::{
+    compile_targets, FsHost, Host, Mode, PathRefs, Paths, Raised, Targets,
+};
 use crate::fsdata::{Flavour, Fs};
 use crate::gitfile_rule::bounded::Answers;
 use crate::gitfile_rule::discovery::Rule;
@@ -577,6 +579,22 @@ impl<'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized> HostDrift<'a, F, A, R>
             Some(e) => Err(e),
             None => answer.map_err(DriftError::Raised),
         }
+    }
+
+    /// `compile_targets(values, root=root, mode=mode, absent=absent)`
+    /// with the same host's `expanduser`.
+    pub fn compile_targets(
+        &self,
+        values: &[PyStr],
+        root: Option<&[u32]>,
+        mode: Mode,
+        absent: bool,
+    ) -> Result<(Vec<PyStr>, Targets), Raised> {
+        let (home, lookup) = (self.home, self.lookup);
+        let expand = |p: &[u32]| expanduser(p, home, lookup);
+        let ctx = self.rule.ctx;
+        let host = host_of(ctx.fs, ctx.flavour, &expand);
+        compile_targets(&host, values, root, mode, absent)
     }
 
     /// `_worktree_root_is_live(root)` over the same host. A relative
