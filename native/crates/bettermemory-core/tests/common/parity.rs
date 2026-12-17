@@ -205,6 +205,8 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // The host's git lists and checks a full clone's blobs
         // (`gen_origin_patch`).
         "origin_patch_posix.jsonl" => &[Platform],
+        // The host's git answers the count leg's reads (`gen_drift_git_posix`).
+        "drift_git_posix.jsonl" => &[Platform],
         // The host's git reads a tree holding both forms of a name and the
         // literal claim files' blobs (`gen_verify_spelling_layout`).
         "verify_spelling_layout_posix.jsonl" => &[Platform],

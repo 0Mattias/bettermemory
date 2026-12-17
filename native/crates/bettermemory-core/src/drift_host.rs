@@ -28,6 +28,8 @@
 //! which a budget would catch); [`settle`] puts the kept error back in
 //! its place on the way out.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::admission::DriftScope;
@@ -47,29 +49,96 @@ use crate::verify::count::{CountGit, CountReads};
 use crate::verify::hit::HitDrift;
 use crate::verify::weak::{LiteralPathspecs, Place, WeakError};
 
-/// What [`HostWalk`] answers in place of a walk's own error.
+pub mod count_git;
+pub use count_git::{CountError, HostCountGit, HostParts, PathInputs};
+
+/// What [`HostWalk`] and the count git answer in place of an error they
+/// keep.
 pub const STAND_IN: WeakError = WeakError::NaiveAware;
+
+/// An error the host kept in place of the stand-in it answered: the
+/// walk's, or a count read's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Kept {
+    Walk(WalkError),
+    Count(CountError),
+}
+
+/// What the walk and the count git share: one set of runner parts (one
+/// process, one `Files`, one tally), one `Reads`, the log every runner
+/// built from them appends to, and the first error either kept.
+pub struct Shared<'w, 'r> {
+    pub parts: RunnerParts<'r>,
+    pub reads: &'w mut dyn Reads,
+    /// The lines every runner logged, in order.
+    pub lines: Vec<Line>,
+    kept: Option<Kept>,
+}
+
+impl Shared<'_, '_> {
+    /// `body` over a runner built from the parts under `scope`, its lines
+    /// appended to the log.
+    pub fn run<T>(
+        &mut self,
+        scope: &Scope,
+        body: impl FnOnce(&mut OriginRunner<'_>, &mut dyn Reads) -> T,
+    ) -> T {
+        let parts = &mut self.parts;
+        let mut runner = OriginRunner::new(
+            Context {
+                flavour: parts.flavour,
+                scope,
+                clock: parts.clock,
+                env: parts.env,
+                global_unanswered: parts.global_unanswered,
+                first_not_a_directory: &mut *parts.first_not_a_directory,
+            },
+            &mut *parts.process,
+            &mut *parts.files,
+            &mut *parts.counts,
+        );
+        let answer = body(&mut runner, &mut *self.reads);
+        self.lines.append(&mut runner.lines);
+        answer
+    }
+
+    /// Keep `error` unless one is kept already.
+    pub fn keep(&mut self, error: Kept) {
+        self.kept.get_or_insert(error);
+    }
+
+    /// Whether an error is kept.
+    pub fn kept(&self) -> bool {
+        self.kept.is_some()
+    }
+}
+
+/// The cell [`HostWalk`] and the count git read through.
+pub type SharedCell<'w, 'r> = Rc<RefCell<Shared<'w, 'r>>>;
 
 /// `origin.commits_since_anchor(cwd, anchor, toplevel=, head=, walked=)`
 /// over the host's git and readers and the process's walk memo, each walk
 /// under the scope it is given, keeping the first error a walk raised
 /// besides the deadline.
 pub struct HostWalk<'w, 'r> {
-    pub parts: RunnerParts<'r>,
-    pub reads: &'w mut dyn Reads,
-    /// The lines every walk's runner logged, in order.
-    pub lines: Vec<Line>,
-    error: Option<WalkError>,
+    shared: SharedCell<'w, 'r>,
 }
 
 impl<'w, 'r> HostWalk<'w, 'r> {
     pub fn new(parts: RunnerParts<'r>, reads: &'w mut dyn Reads) -> Self {
         HostWalk {
-            parts,
-            reads,
-            lines: Vec::new(),
-            error: None,
+            shared: Rc::new(RefCell::new(Shared {
+                parts,
+                reads,
+                lines: Vec::new(),
+                kept: None,
+            })),
         }
+    }
+
+    /// The cell the walk reads through, which the count git shares.
+    pub fn shared(&self) -> &SharedCell<'w, 'r> {
+        &self.shared
     }
 
     /// One walk, as `resolve_hit_drift` asks for it, its git under
@@ -88,43 +157,31 @@ impl<'w, 'r> HostWalk<'w, 'r> {
         unwalked: &mut Unwalked,
     ) -> Result<Option<Arc<ReachableWalk>>, WeakError> {
         let cwd = fsencode(at.cwd).unwrap_or_default();
-        let parts = &mut self.parts;
-        let mut runner = OriginRunner::new(
-            Context {
-                flavour: parts.flavour,
-                scope,
-                clock: parts.clock,
-                env: parts.env,
-                global_unanswered: parts.global_unanswered,
-                first_not_a_directory: &mut *parts.first_not_a_directory,
-            },
-            &mut *parts.process,
-            &mut *parts.files,
-            &mut *parts.counts,
-        );
-        let found = commits_since_anchor(
-            walk_memo(),
-            &mut runner,
-            &mut *self.reads,
-            unwalked,
-            Some(&cwd),
-            anchor,
-            (at.toplevel, Some(head)),
-            Some(walked),
-        );
-        self.lines.append(&mut runner.lines);
+        let mut shared = self.shared.borrow_mut();
+        let found = shared.run(scope, |runner, reads| {
+            commits_since_anchor(
+                walk_memo(),
+                runner,
+                reads,
+                unwalked,
+                Some(&cwd),
+                anchor,
+                (at.toplevel, Some(head)),
+                Some(walked),
+            )
+        });
         found.map_err(|e| match e {
             WalkError::Git(GitError::Run(RunRaised::ReadDeadline)) => WeakError::ReadDeadline,
             e => {
-                self.error.get_or_insert(e);
+                shared.keep(Kept::Walk(e));
                 STAND_IN
             }
         })
     }
 
-    /// The first error a walk raised, taken.
-    pub fn take_error(&mut self) -> Option<WalkError> {
-        self.error.take()
+    /// The first error the walk or the count git kept, taken.
+    pub fn take_error(&mut self) -> Option<Kept> {
+        self.shared.borrow_mut().kept.take()
     }
 }
 
@@ -134,6 +191,11 @@ impl<'w, 'r> HostWalk<'w, 'r> {
 /// answers its fallback and reports it through `DriftGit::deadline`).
 pub trait ScopedCountGit {
     fn under<'s>(&'s self, scope: &'s Scope) -> Box<dyn CountGit + 's>;
+    /// Whether a read kept an error that [`settle`] puts back: the
+    /// resolution's answer is then the stand-in, never memoized.
+    fn kept(&self) -> bool {
+        false
+    }
 }
 
 /// `verify.resolve_hit_drift` as a pass calls it, its walk and its count
@@ -173,7 +235,13 @@ impl<E> Resolve<E> for HostResolver<'_, '_, '_> {
             unwalked: &mut *self.unwalked,
             walk: &mut walk,
         };
-        resolver.resolve(hit, walked, timestamps)
+        let answer = resolver.resolve(hit, walked, timestamps);
+        // A count read that kept an error answered its fallback: the
+        // resolution is replaced here, before the pass can memoize it.
+        if self.git.kept() {
+            return Err(LookupError::Drift(STAND_IN));
+        }
+        answer
     }
 }
 
@@ -202,20 +270,24 @@ where
     }
 }
 
-/// What escapes the legs over the host: a walk's own error, or the legs'.
+/// What escapes the legs over the host: the walk's own error, a count
+/// read's, or the legs'.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostError<E> {
     Walk(WalkError),
+    Count(CountError),
     Legs(LegError<LookupError<E>>),
 }
 
-/// The legs' error with the walk's kept error put back in its place: the
-/// stand-in a walk answered is the error it kept.
+/// The legs' error with the kept error put back in its place: the
+/// stand-in the walk or the count git answered is the first error either
+/// kept.
 pub fn settle<E>(walk: &mut HostWalk<'_, '_>, error: LegError<LookupError<E>>) -> HostError<E> {
     match (error, walk.take_error()) {
-        (LegError::Pass(LookupError::Drift(e)), Some(kept)) if e == STAND_IN => {
-            HostError::Walk(kept)
-        }
+        (LegError::Pass(LookupError::Drift(e)), Some(kept)) if e == STAND_IN => match kept {
+            Kept::Walk(kept) => HostError::Walk(kept),
+            Kept::Count(kept) => HostError::Count(kept),
+        },
         (other, _) => HostError::Legs(other),
     }
 }

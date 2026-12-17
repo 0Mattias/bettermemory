@@ -392,6 +392,7 @@ from . import (
     gen_verify_anchoring_anchor,
     gen_commit_anchors,
     gen_commit_legs,
+    gen_drift_git_posix,
     gen_verify_anchoring_attest,
     gen_verify_anchoring_detect,
     gen_verify_anchoring_passes,
@@ -511,6 +512,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "doctor_store_posix": gen_doctor_store.generate_posix,
     "doctor_store_sqlite": gen_doctor_store.generate_sqlite,
     "doctor_store_plain": gen_doctor_store.generate_plain,
+    "drift_git_posix": gen_drift_git_posix.generate_posix,
     "store_docfreq_store": gen_store_docfreq_store.generate,
     "store_docfreq_store_b": gen_store_docfreq_store.generate_b,
     "store_docfreq_advance": gen_store_docfreq_store.generate_advance,
@@ -1760,6 +1762,9 @@ PLATFORM_GATED = frozenset(
         # The host's git lists and checks the blobs of a full clone
         # (`gen_origin_patch`).
         "origin_patch_posix",
+        # The host's git answers the count leg's reads and whole
+        # resolutions in a full and a shallow clone (`gen_drift_git_posix`).
+        "drift_git_posix",
         # The host's git reads a tree holding both forms of a name and the
         # literal claim files' blobs (`gen_verify_spelling_layout`).
         "verify_spelling_layout_posix",
@@ -1971,6 +1976,8 @@ PLATFORM_GATED = frozenset(
 #: (`gen_origin_pathspecs`).
 #: ``origin_patch_posix`` asks the host's git the same way and reads the
 #: memos' keys from the repository's files (`gen_origin_patch`).
+#: ``drift_git_posix`` asks the host's git the same way for the count
+#: leg's reads (`gen_drift_git_posix`).
 #: ``verify_spelling_layout_posix`` asks the host's git the same way over
 #: a tree holding both forms of a name and reads literal claim files'
 #: blobs (`gen_verify_spelling_layout`).
@@ -2186,6 +2193,7 @@ POSIX_ONLY = frozenset(
         "origin_pathspecs_posix",
         "origin_pathspecs_posix_python",
         "origin_patch_posix",
+        "drift_git_posix",
         "verify_spelling_layout_posix",
         "location_probe",
         "location_probe_python",

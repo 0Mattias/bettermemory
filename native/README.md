@@ -87,7 +87,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `capture_batch::store` | `capture.py` units capture-1b and capture-2: `batches`, `closes`, `members`, `open_batches`, `open_batch_for_session`, `batch_for_token`, `open_batch`, `close_batch`, `record_member`, `deferred_review`, `relations_rows`, `relations_answered`, `relations_pending`, `record_relations`, `record_undo`, `undone_hashes`, `undone_ids`, `watermark`, `last_close`, `daily_count`, `joined_by` (the store through `CaptureRows` and `CaptureStore`, the clock, ULID and token bytes through `CaptureEffects`) | `capture_batch_store.jsonl`, `capture_batch_store_posix.jsonl` (POSIX only), `capture_batch_store_posix_python.jsonl` (POSIX only, Python gated) |
 | `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`); unit searchhits (`handlers::search_request::hits`): `memory_search` whole (lines 383-404 and 467-531, under `git_read_budget`'s call scope), `_attach_hit_signals`, `_attach_hit_relations`, with `ObjectionAdmission` for `AdmissionHandle` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl`, `handler_search.jsonl` |
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree` | `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl` |
-| `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`) | `handler_show.jsonl`, `handler_show_posix.jsonl` |
+| `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`); and (POSIX, unit countgit) the count leg's git over the host, `HostCountGit` (the eight reads `verify.py` binds by import under each hit's scope, the kept error put back by `settle`), with `origin_history::timestamps_memo` | `handler_show.jsonl`, `handler_show_posix.jsonl`, `drift_git_posix.jsonl` |
 | `verify_anchoring` | units 1a and 1b of `verify_anchoring.py`: `_config_switch`, the index constants, `_index_varint`, `_parse_skip_index`, `_SkipIndex` (`skips`, `_holds`, `_any_below`); `_sparse_enabled`, `_parts_below`, `_SKIP_MEMO_CAP`, `_SKIP_MEMO` (`SkipMemo`), `_clear_skip_memo`, `_skip_index`, `_absent_by_sparsity`; unit 2a: `PathDriftReport`, the anchoring vocabulary, `ClaimAnchor`, `Anchoring`; unit attest: `_is_absolute_attestation`, `_join_under`, `_resolves_under`, `_worktree_root_is_live`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations`; unit passes: `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations`, `_check_anchored_attestations`, `_is_checkable_citation`, `_check_anchored_citations`; unit detect: `holds_commit`, `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead` (`report`), `_detect_anchored` | `verify_anchoring_sparse.jsonl`, `verify_anchoring_skip.jsonl`, `verify_anchoring_anchor.jsonl`, `verify_anchoring_attest.jsonl`, `verify_anchoring_attest_unicode.jsonl`, `verify_anchoring_attest_posix.jsonl`, `verify_anchoring_passes.jsonl`, `verify_anchoring_passes_unicode.jsonl`, `verify_anchoring_detect.jsonl` |
 | `anchor_host` | `verify_anchoring.py`'s module functions bound to the host (unit anchorhost): `_claim_key`, `_path_exists`, `_absent_by_sparsity` (with the binder's `_SKIP_MEMO`), `_resolves_under`, `os.path.isdir`, `_is_multi_segment_routelike`, `_worktree_root_is_live` and `_RELATIVE_CITATION_RE` as `HostReads`; `detect_path_drift` over them as the search's `Drift` and the verdict's path-drift closure (`HostDrift`) | `anchor_host_posix.jsonl` |
 | `commit_anchors` | `commit_anchors.py` whole (unit commit_anchors-1): `UNMAPPED_ANCHOR`, `UNMAPPED_REASON`, `relative_under`, `expected_home`, `CommitAnchors`, `project_commit_anchors`, and `HostPaths` (`verify_anchoring`'s `AnchorPaths` over them) | `commit_anchors.jsonl`, `commit_anchors_posix.jsonl` |
@@ -3546,8 +3546,9 @@ constructor of the legs' `DriftPasses` over the host.
   `origin._git` reads `_ACTIVE` and `_ROOT` inside `_DriftPass.lookup`.
   A count read past the deadline reports it through
   `DriftGit::deadline`, and the hit answers `(True, CALL_BUDGET)`.
-- No host `ScopedCountGit` exists yet, and the golden rows run the legs
-  over scripted passes, not over a git repository.
+- The host's `ScopedCountGit` is `drift_host::HostCountGit` (unit
+  countgit, the next section); the golden rows here run the legs over
+  scripted passes, not over a git repository.
 - Known defects are reproduced, not corrected: ENG-305 (on POSIX,
   `origin_to_dict` raises UnicodeEncodeError for an origin holding a
   lone surrogate, after the use token is issued; on Windows
@@ -3599,11 +3600,171 @@ None.
 ### Left for later
 
 The tool's JSON layer and its registration (handlers-2b), the store's
-real `ShowStore` and `ShowObjections` (the SQLite reads), the host's
-`ScopedCountGit` that `HostResolver` reads, and the binding
+real `ShowStore` and `ShowObjections` (the SQLite reads), and the binding
 that implements `ShowCaller` over `caller_anchoring` and
 `capture_origin` and hands `memory_show` a builder of `drift_passes`. The search handler's
 use of `drift_host` is h_search's.
+
+## The count leg's git over the host (`drift_host::count_git`)
+
+`verify.py` binds its git reads by import (reference lines 118-165):
+`origin`'s `repo_toplevel`, `resolve_repo_pathspecs` and
+`commit_patch_stream`, `origin_dates`'
+`commit_author_timestamps_touching_pathspecs`,
+`commit_author_sha_pairs_touching_pathspecs` and `paths_in_history`,
+`origin_patch`'s `too_large` and `local_patch_window`, and
+`verify_spelling.literal_pathspecs`. Each reads git through `origin._git`
+under the hit's `git_read_budget` scope, which `_DriftPass.lookup`
+binds. The binding has no reference function of its own: it answers
+exactly what those calls answer, in the same order of git calls, on the
+same tally. Unit countgit builds it as `drift_host::HostCountGit`
+(`src/drift_host/count_git.rs`, POSIX only, 444 lines) with the shared
+cell, the kept-error path and `settle` in `src/drift_host.rs`, and the
+process's timestamps memo in `src/origin_history.rs`.
+
+| Function | Reference lines | Rust | Status |
+|---|---|---|---|
+| `origin.repo_toplevel` (bound) | verify.py 131-138 | `CountGit::repo_toplevel` over `origin_reach::repo_toplevel` | built |
+| `origin.resolve_repo_pathspecs` (bound) | verify.py 131-138 | `DriftGit::resolve_repo_pathspecs` over `origin_pathspecs::resolve_repo_pathspecs`, `PathReads` from `PathInputs` and the rule's file system | built |
+| `origin.commit_patch_stream` (bound) | verify.py 131-138 | `DriftGit::commit_patch_stream` over `origin_pathspecs::commit_patch_stream` | built |
+| `origin_dates.commit_author_timestamps_touching_pathspecs` (bound) | verify.py 140-144 | `CountGit::commit_author_timestamps_touching_pathspecs` over `origin_dates::paths`, `Asks` over `HostFiles` and `timestamps_memo()` | built |
+| `origin_dates.commit_author_sha_pairs_touching_pathspecs` (bound) | verify.py 140-144 | `DriftGit::commit_author_sha_pairs_touching_pathspecs` | built |
+| `origin_dates.paths_in_history` (bound) | verify.py 140-144 | `DriftGit::paths_in_history` | built |
+| `origin_patch.too_large`, `local_patch_window` (bound) | verify.py 146 | `DriftGit::too_large`, `local_patch_window` over `origin_patch`, `Effects` over `HostKeys` and `patch_memo()` | built |
+| `verify_spelling.literal_pathspecs` (bound) | verify.py 165 | `HostCountGit::literal_pathspecs`, `GIT_LITERAL_PATHSPECS` read from the runner's environment | built |
+| `origin_history._TIMESTAMPS_MEMO`, `_clear_timestamps_memo` | origin_history.py 256-266 | `origin_history::timestamps_memo`, `clear_timestamps_memo`, registered with `caches` under `origin_history._clear_timestamps_memo` | built |
+| `verify_spelling.spelled` (bound), first branch | verify.py 156; verify_spelling.py 115-121 | `DriftGit::spelled`: `Own` (`Spelled()`) with no git where no spec has a second stored spelling or passes the bound | built |
+| `verify_spelling.spelled` past its first branch, `verify_layout.literal_floor` (bound) | verify.py 156, 147 | a kept `CountError::NotPorted` refusal, answering `Own` and None | not built (lane countgitspell) |
+
+### The outputs and their tiers
+
+- T2: every `CountGit` and `DriftGit` answer (the commit-drift counts
+  and bindings of `memory_show`, `memory_search` and `memory_verify`);
+  `DriftGit::deadline` (CALL_BUDGET in the hit's drift); the kept error
+  `settle` puts back (`HostError::Count`, the tool's error text).
+- T3: the process's timestamps memo, the shared tally and the live
+  `literal_pathspecs` closure.
+- No T1 value is written here.
+
+### Decisions
+
+- One set of host parts. `HostWalk` keeps `RunnerParts`, its one
+  `origin_reach::Reads`, the log every runner appends to and the kept
+  error in one `Shared` value behind an `Rc<RefCell>` (`SharedCell`).
+  `HostCountGit::new` takes that cell (`HostWalk::shared`), so the walk
+  and the count spend one `GitProcess`, one `Files`, one `Counts` (the
+  reference's thread-local tally) and one `Reads`. Each read builds its
+  `OriginRunner` from the cell under the hit's scope (`Shared::run`), as
+  each walk does, and appends its lines to the same log. `HostWalk`'s
+  walk answers as before; its fields moved into the cell, so a caller
+  reads the tally through `walk.shared()`.
+- `PathReads`' inputs (the `PathHost`, the home and the `UserLookup`)
+  sit in a `RefCell` of the count git (`PathInputs`), since `DriftGit`
+  takes `&self` and `PathReads` needs `&mut UserLookup`; the file system
+  is the rule's.
+- The kept error. `DriftGit` answers no error, so a read that meets one
+  besides the deadline keeps it in the cell's slot (the first error the
+  walk or the count meets, whichever came first: `Kept::Walk` or
+  `Kept::Count`), answers its fallback (None or false), and every later
+  read of the call answers its fallback with no git. The errors are
+  `origin_reach::Error` (the runner's, the readers', `origin_dates`' and
+  `origin_pathspecs`'), `origin_patch::Error` (its `Reach` folded into
+  `CountError::Reach`), and the refusal of a leg not built here.
+  `ScopedCountGit` gained `kept()`; `HostResolver::resolve` asks it right
+  after the resolution and, when an error is kept, answers
+  `Err(LookupError::Drift(STAND_IN))` in place of the resolution, before
+  `DriftPass::lookup` can keep an `Ok` resolution for the memo
+  (response_drift.rs 478-509). `settle` answers `HostError::Count` for a
+  kept count error, `HostError::Walk` for the walk's.
+- The deadline. A read whose runner raises `ReadDeadline` answers its
+  fallback and sets the hit's flag, which `DriftGit::deadline` reports;
+  the hit's later reads run no git, the deadline is never kept, and the
+  next hit's `under` starts with a flag of its own.
+- The cwd and the root are code points (`Place`), encoded by the
+  runner's flavour (surrogateescape on POSIX, surrogatepass on Windows)
+  as `origin_patch` and `origin_dates` encode them. The readers read the
+  cwd only to find the root: where a root is given and the cwd cannot be
+  encoded, an empty cwd is passed and never read; where none is given,
+  the read keeps `UnicodeEncode`, the reference's UnicodeEncodeError
+  from the git process's cwd.
+- `HostKeys` (origin_patch.rs 137) and `HostFiles` (origin_dates/paths.rs
+  65) are folded at construction: both are built per read from one
+  `HostParts` (the rule, the owner check, discovery's variables,
+  `_HISTORY_ENV` and HEAD's reads); neither module changes.
+- The timestamps memo is the process's one (`timestamps_memo()`, a
+  `Mutex` over `TimestampsMemo<Held>`, `Held` being the guard
+  `HostFiles` holds), registered with `caches` on first use as
+  `origin_patch` registers its own. The pathspec readers' cut check reads
+  it here; the whole-history dates closure `HostResolver` is given
+  (`bind_show`'s) must read and write this same memo, or the cuts the
+  dates read remembered are missed. The `DriftOrigin` `calls` closure the
+  host builds (response_drift.rs 692) must read the same shared `Counts`
+  (`walk.shared()`), or the pass's failure tally misses the count's
+  failures.
+- The live `literal_pathspecs` reads `GIT_LITERAL_PATHSPECS` from the
+  environment the runner holds (`RunnerParts::env`), the one the
+  reference reads from `os.environ`; it is the closure
+  `HostResolver::literal_pathspecs` receives.
+- The live `GitProcess` (lane gitproc) is not used: the process stays
+  inside `RunnerParts`.
+- The Windows flavour: every reader that declines (the dates readers'
+  shallow file, the root's `realpath`) answers `NotPorted`, which is
+  kept and put back at `settle`; where the reference on Windows answers,
+  this build raises. That is the crate's Windows gap (ENG-124), recorded
+  in `drift_git_not_posix.rs`.
+- Known defects pass up through the legs and stay reproduced: ENG-251
+  (a shallow clone's classification, the `shallow` rows of the fixture),
+  ENG-253, ENG-274, ENG-283, and ENG-353 (a git timeout read as no
+  repository, `repo_toplevel`'s).
+- No regular expression is used here.
+- `spelled` is asked on every count, not only for literal claims
+  (verify.py 797, 873, 1025, 1141): a refusal kept on every call would
+  replace every live count with the stand-in. Its first branch, which
+  reads no git (every spec has one stored spelling and none passes the
+  bound: `Spelled()`), is built here over `claims::stored_spellings` and
+  `spellings_capped`; any other spec keeps the refusal, so a claim path
+  with a second spelling (a name normalisation changes) is refused until
+  lane countgitspell.
+
+### Fixtures and tests
+
+- `tests/contract/gen_drift_git_posix.py` writes `drift_git_posix.jsonl`
+  (POSIX only and platform-gated, as `origin_patch_posix.jsonl` is: the
+  host's git writes every answer): repositories made in a temporary
+  directory with HOME and git's global and system config isolated (four
+  commits with a deletion, a `--depth 2` clone over `file://`, a folder
+  outside any repository), 29 calls of the reference functions
+  `verify.py` binds, with the arguments the binding forwards, and 9
+  `verify.resolve_hit_drift` rows whose claims are empty (so no
+  `spelled` or `literal_floor` call is made), one with
+  `GIT_LITERAL_PATHSPECS` set; each with the five tallies.
+- Rust: `golden_drift_git_posix.rs` (unix: every row through
+  `HostCountGit` under a hit's scope, the hits through `HostResolver`,
+  over a `GitProcess` running the host's git); `drift_git_not_posix.rs`
+  (records the gap, class os); `drift_git_kills.rs` (unix: a count error
+  kept, answered as the fallback, ending the git; settle puts back the
+  count's error; the first of the count's and the walk's errors is the
+  one settled, in either order; a spent budget answers through
+  `DriftGit::deadline` and keeps nothing, and the next hit reads on;
+  every read spends its hit's budget; one tally, one `Reads` and one log
+  with the walk; `spelled` and `literal_floor` keep a refusal that is no
+  reference class; a kept count error leaves the pass nothing to
+  memoize); `drift_git_robustness.rs` (unix: a cwd no file name holds,
+  reads after a kept error linear with no git, 100,000 pathspecs, 10,000
+  hits over one count git). `drift_host_kills.rs` reads the tally and the
+  kept error through the shared cell.
+
+### Stated differences
+
+None.
+
+### Left for later
+
+`spelled` past its first branch and `literal_floor` (the
+`verify_spelling` and `verify_layout` legs with the pairs reader and the
+discovery refusal, lane countgitspell); the `ShowCaller` binding; `bind_show`'s wiring of
+`drift_passes`; `MemoLeaves` over `origin_history::located`; the
+whole-history dates closure `HostResolver` already takes.
 
 ## External signed-chain anchor files (`anchor.py`)
 

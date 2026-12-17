@@ -753,7 +753,9 @@
 //! - `drift_host` (POSIX): the commit legs' drift passes over the host's
 //!   readers, the process's per-hit memo and the walk bound to
 //!   `origin.commits_since_anchor`, which both tools that read a commit
-//!   leg open;
+//!   leg open; and the count leg's git over the host
+//!   (`drift_host::count_git`: the reads `verify.py` binds by import, under
+//!   each hit's budget scope, sharing the walk's runner parts);
 //! - [`printable`] and [`membership_lines`]: text made safe to show, and
 //!   the lines shown about which project a folder belongs to;
 //! - [`membership_migrate`]: the migration to the membership model, units

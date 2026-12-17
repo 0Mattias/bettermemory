@@ -26,7 +26,7 @@ use bettermemory_core::claims::Claim;
 use bettermemory_core::commit_legs::LegError;
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::drift_host::{
-    settle, HostError, HostResolver, HostWalk, RunnerParts, ScopedCountGit, STAND_IN,
+    settle, HostError, HostResolver, HostWalk, Kept, RunnerParts, ScopedCountGit, STAND_IN,
 };
 use bettermemory_core::fsdata::realpath::Unresolved;
 use bettermemory_core::fsdata::Flavour;
@@ -162,7 +162,7 @@ fn walk_once(
     script: Value,
     anchor: &str,
     head: &str,
-) -> (Result<Option<usize>, WeakError>, usize, Option<Error>) {
+) -> (Result<Option<usize>, WeakError>, usize, Option<Kept>) {
     let mut host = Host::new(script);
     let mut plain = Scripted(host.world.clone());
     let mut raised = Raising(Scripted(host.world.clone()), VecDeque::new());
@@ -210,7 +210,7 @@ fn a_walk_error_is_kept_and_answered_as_the_stand_in() {
     let (answer, _, kept) = walk_once(true, &Scope::default(), json!([]), SHA, SHA);
     assert_eq!(answer, Err(STAND_IN));
     assert_ne!(STAND_IN, WeakError::ReadDeadline, "a budget would catch it");
-    assert_eq!(kept, Some(Error::NotPorted));
+    assert_eq!(kept, Some(Kept::Walk(Error::NotPorted)));
 }
 
 /// `origin.commits_since_anchor` lets the runner's `ReadDeadline` out,
@@ -263,10 +263,13 @@ fn a_failed_walk_is_replayed_from_the_walked_map() {
     let first = walk.walk(&scope, &mut walked, at, &anchor, &head, &mut unwalked);
     assert_eq!(first.map(|w| w.is_none()), Ok(true));
     assert_eq!(walked.len(), 1, "the failed walk is remembered");
-    let failed_once = walk.parts.counts.tally.failed;
+    let failed_once = walk.shared().borrow().parts.counts.tally.failed;
     let second = walk.walk(&scope, &mut walked, at, &anchor, &head, &mut unwalked);
     assert_eq!(second.map(|w| w.is_none()), Ok(true));
-    assert_eq!(walk.parts.counts.tally.failed, failed_once + 1);
+    assert_eq!(
+        walk.shared().borrow().parts.counts.tally.failed,
+        failed_once + 1
+    );
     drop(walk);
     assert_eq!(host.calls(), 3, "the second walk runs no git");
 }
@@ -291,7 +294,7 @@ fn the_first_walk_error_is_the_one_kept() {
         let answer = walk.walk(&scope, &mut walked, at, &cps(SHA), &cps(SHA), &mut unwalked);
         assert_eq!(answer.map(|_| ()), Err(STAND_IN));
     }
-    assert_eq!(walk.take_error(), Some(Error::NotPorted));
+    assert_eq!(walk.take_error(), Some(Kept::Walk(Error::NotPorted)));
     assert_eq!(walk.take_error(), None, "taken once");
 }
 
@@ -406,7 +409,7 @@ impl ScopedCountGit for ScopedScript {
 /// A lookup's answer, the walk's kept error and the git it ran.
 type Looked = (
     Result<(bool, HitDrift), LookupError<&'static str>>,
-    Option<Error>,
+    Option<Kept>,
     usize,
 );
 

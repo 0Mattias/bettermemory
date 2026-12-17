@@ -21,9 +21,11 @@
 //! surrogate is a value like any other.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
+use crate::caches;
 use crate::datetime::{DateTime, LAST_SECOND};
+use crate::origin_gitfiles::facts::Held;
 use crate::pyvalue::PyStr;
 
 mod located;
@@ -464,6 +466,31 @@ impl<G: PartialEq + Clone> TimestampsMemo<G> {
             self.failed.drain(..over);
         }
     }
+}
+
+/// The key `_clear_timestamps_memo` is registered under with [`caches`].
+pub const CLEAR_TIMESTAMPS_KEY: &str = "origin_history._clear_timestamps_memo";
+
+/// `_TIMESTAMPS_MEMO` and `_TIMESTAMPS_FAILED` of the process, under the
+/// guard `origin_dates::paths::HostFiles` holds (its `ShallowHold::Held`):
+/// the pathspec readers' cut check reads it, and the whole-history dates
+/// read writes it.
+static TIMESTAMPS_MEMO: LazyLock<Mutex<TimestampsMemo<Held>>> = LazyLock::new(|| {
+    caches::register(CLEAR_TIMESTAMPS_KEY, clear_timestamps_memo);
+    Mutex::new(TimestampsMemo::new())
+});
+
+/// The process's one timestamps memo, locked (`_TIMESTAMPS_LOCK`),
+/// registered with [`caches`] on first use.
+pub fn timestamps_memo() -> MutexGuard<'static, TimestampsMemo<Held>> {
+    TIMESTAMPS_MEMO
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// `_clear_timestamps_memo`.
+pub fn clear_timestamps_memo() {
+    timestamps_memo().clear();
 }
 
 /// `_Unwalked`: the walks given up on and why the last was, as a value
