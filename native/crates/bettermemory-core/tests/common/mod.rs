@@ -45,6 +45,7 @@ pub mod location_host;
 pub mod location_reads;
 pub mod location_stamps;
 pub mod location_view;
+pub mod mcp_http;
 pub mod membership_core;
 pub mod membership_legacy;
 pub mod membership_proposals;

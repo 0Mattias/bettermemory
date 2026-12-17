@@ -801,6 +801,11 @@
 //!   errors) and the tool call (lookup, the arguments, the forwarders, the
 //!   content blocks and `structuredContent` with pydantic-core's JSON, the
 //!   error result and its defang);
+//! - [`mcp_http`]: the daemon's `/mcp` route as the SDK's stateless
+//!   streamable HTTP app answers it (the body cap, the era header, the
+//!   Content-Type, Host and Origin checks, the method and Accept checks,
+//!   the parse and message refusals, 202, and the kernel's response as
+//!   `model_dump_json` writes it);
 //! - [`mcp_message`]: how the SDK reads one incoming JSON-RPC message
 //!   (`jsonrpc_message_adapter.validate_python`: pydantic-core's smart
 //!   union over the four envelopes, `ErrorData`'s lax `int`, the
@@ -972,6 +977,7 @@ pub mod location_witness;
 pub mod log;
 pub mod machine;
 pub mod mcp_call;
+pub mod mcp_http;
 pub mod mcp_message;
 pub mod mcp_params;
 pub mod mcp_stdio;

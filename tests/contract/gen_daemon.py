@@ -33,6 +33,7 @@ from unittest.mock import patch
 
 from starlette.testclient import TestClient
 
+import bettermemory
 from bettermemory import _daemon_client, identity, location
 from bettermemory.config import (
     BehaviorConfig,
@@ -104,13 +105,21 @@ def _app(w: World, cfg: Config) -> Iterator[tuple[TestClient, list[int], Store]]
     try:
         _migrate_at_start(store, cfg)
         calls: list[int] = []
-        app = build_app(
-            config=cfg,
-            store=store,
-            token=TOKEN,
-            shutdown=lambda: calls.append(1),
-            version=VERSION,
-        )
+        # `build_server` reads `bettermemory.__version__` for the MCP
+        # serverInfo while the app is built: the fixture version, so no row
+        # moves with each release.
+        kept_version = bettermemory.__version__
+        bettermemory.__version__ = VERSION
+        try:
+            app = build_app(
+                config=cfg,
+                store=store,
+                token=TOKEN,
+                shutdown=lambda: calls.append(1),
+                version=VERSION,
+            )
+        finally:
+            bettermemory.__version__ = kept_version
         with TestClient(app, base_url=BASE) as client:
             yield client, calls, store
     finally:

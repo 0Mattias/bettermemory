@@ -121,6 +121,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `bettermemory-serve` (`h11`) | the request head as h11 0.16.0 reads it under uvicorn 0.54.0 (unit h11head): `ReceiveBuffer` (`maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`), `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client`, `Request`'s validation (through `http::h11_headers`), `get_comma_header`, `has_expect_100_continue`, `_keep_alive`, `_body_framing` for a request, `Connection.receive_data` and `next_event` from IDLE with the 16 KiB limit, uvicorn's `_get_upgrade`; `Reader`, `Head`, `Head::request`. Unit h11body: `ContentLengthReader` with `read_eof` (`Body`), `expect_nothing`, `ReceiveBuffer.maybe_extract_at_most`, `_state.py`'s `ConnectionState` of both roles (`process_error`, `process_keep_alive_disabled`, `process_client_switch_proposal`, `process_event`, the event and state triggered transitions, `start_next_cycle`), `Connection`'s `_extract_next_receive_event` past the head (`PAUSED`), `_process_event` and `_server_switch_event` for the server's events (`Reader::process_server_event`), `states`, `they_are_waiting_for_100_continue`, `their_http_version`, `start_next_cycle`; a chunked body declined; stated difference D1 (a request read while the server is not IDLE refused as `Unhandled` where h11 raises `AttributeError`, unreachable under uvicorn) | `h11_head.jsonl`, `h11_body.jsonl` |
 | `bettermemory-serve` (`h11_write`) | the send side of h11 0.16.0 under uvicorn 0.54.0 (unit h11write): `Response` and `InformationalResponse` (status ranges, then `write_any_response`), `Data`, `EndOfMessage`, `normalize_and_validate` with `_parsed=False` (`_field_name_re`, `_field_value_re`, `_content_length_re` through the engine; Content-Length merged, Transfer-Encoding held to `chunked`), `set_comma_header` with `bytes.title`, `write_headers`, `ContentLengthWriter`, `ChunkedWriter`, `Http10Writer` (`BodyWriter`, `WRITERS[SEND_BODY]`), `LocalProtocolError` texts with `bytes` repr, uvicorn's `STATUS_PHRASES` (`status_phrase`, CPython 3.13.13's table) | `h11_write.jsonl`, `h11_write_python.jsonl` |
 | `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards); `_daemon_client.py`'s `PROOF_REPLY_CAP`, `proves`, `Identified`, `identify` over a probe trait, `_warn_unreplaceable` and `_warn_foreign` (unit dc_proof) | `daemon_guards.jsonl`, `daemon_proof_client.jsonl` |
+| `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
 | `event_redact` | `events.py`'s second unit: `_SECRET_PATTERNS`, `_strip_known_secrets` and `redact_query` (`credentials.secret_spans` passed in), `NAMED_EVENT_FIELDS`, `named_event_fields`, `_named_inside`, `_named_entries`, `_redact_event_fields`; with `store_rows.event_import_payload`, `IMPORTED_FROM_V8` and `_ROW_COLUMNS` (`store::rows`) and `time_utils.isoformat_utc_optional` and `ensure_utc` (`time_utils`) | `event_redact.jsonl` |
@@ -19547,9 +19548,11 @@ apart from the core's; they read the golden files through
   is the shell's (the `/health` rows, the four without a token, wrong
   and non-Bearer tokens, the body over the cap, 405, 404, `/mcp`
   without a token, a foreign Host, shutdown and its one call), in file
-  order through one app; the 8 rows of the hook routes (d_hookroutes)
-  and `/mcp` (mcp_http) are named and checked only for reaching their
-  service; a row of neither list fails the test.
+  order through one app; the 3 `/mcp` rows (initialize, the initialized
+  notification, tools/list) through an app whose `/mcp` is unit
+  mcp_http's service, checked whole as the file records them; the 5
+  rows of the hook routes (d_hookroutes) are named and checked only for
+  reaching their service; a row of none of the lists fails the test.
 - `serve_http_kills`: the decoded path routed, checked for the token and
   capped (`/%68ealth`, `/api%2Fv1/...`), an absolute target, the order
   of the checks and no body read without the token, the cap's bounds
@@ -19573,8 +19576,228 @@ apart from the core's; they read the golden files through
 
 Left for later units: the h11-faithful connection reader that makes the
 `RawHead` (h11wire), binding the socket and serving `app` through that
-reader (d_serve), the hook routes' bodies (d_hookroutes), `/mcp`
-(mcp_http), the lifespan and the pools' close (daemon_min).
+reader (d_serve), the hook routes' bodies (d_hookroutes), the lifespan
+and the pools' close (daemon_min). `/mcp` is unit mcp_http's (below).
+
+### Stated differences
+
+None.
+
+## The MCP route over HTTP (`mcp_http`, `bettermemory-serve`)
+
+`daemon._wire_app` (939-950) mounts the SDK's app at `/mcp`:
+`streamable_http_app(streamable_http_path="/mcp", stateless_http=True,
+json_response=True, host=HOST)` of mcp 2.3.0, behind the daemon's own
+three checks. `mcp_http` holds the reply that app gives a request that
+passed those checks, as a function over the method, the header list the
+ASGI scope holds and the body; the serve crate's `mcp` module is the
+service that carries it as the shell's `/mcp` route (`Shell::mcp`). Read
+at 824a0b9b against mcp and mcp_types 2.3.0 and Starlette 1.10.0 in
+site-packages.
+
+| Function | Reference lines | What it needs from the machine | Status |
+| --- | --- | --- | --- |
+| `streamable_http_app`'s security settings | server.py 743-790 | nothing | built: `ALLOWED_HOSTS`, `ALLOWED_ORIGINS` |
+| `RequestBodyLimitMiddleware` | transport_security.py 126-183, streamable_http_manager.py 114 | the body's chunks | built: `declared_too_large`, `too_large`; the count is `daemon_guards::BodyCount` |
+| `_handle_request` (era routing) | streamable_http_manager.py 183-204 | nothing | built: `era`; the modern era declined (mcp_modern) |
+| `_handle_stateless_request` | streamable_http_manager.py 206-259 | the kernel | built: a `Connection` born ready per request |
+| `TransportSecurityMiddleware.validate_request` | transport_security.py 50-123 | nothing | built: `security` |
+| `check_accept_headers`, `_check_content_type`, `_validate_accept_header` | streamable_http.py 87-104, 521-546 | nothing | built: `accepts`, `json_content` |
+| `_create_error_response`, `_create_json_response` | streamable_http.py 381-428 | pydantic-core | built: `error`, `envelope`, `json_reply` over `content::to_json_compact` |
+| `_handle_request`, `_handle_post_request` (JSON branch) | streamable_http.py 497-727 | the parser, the message union, the kernel | built: `reply` |
+| GET | streamable_http.py 728-760 | nothing | the 406 built; the event stream declined (mcp_http_sse) |
+| DELETE, other methods | streamable_http.py 825-846, 879-893 | nothing | built |
+| the dispatcher's envelopes | jsonrpc_dispatcher.py 795-810 | nothing | built: `envelope` |
+| `serve`'s `/mcp` service | (the ASGI call) | the body, the kernel's implementations | built: `mcp::service`, `mcp::Parts` |
+
+The outputs and their tiers: every status, header list in order and body
+the route answers is T2 (the HTTP API); the JSON-RPC response or error
+bytes for a request are T2 (the MCP responses); the 202 for a
+notification or a response is T2, and what the notification does to the
+connection is T3 and discarded with the connection at the end of the
+request. Nothing is stored.
+
+In the reference's order, for one request:
+
+1. The body cap, before anything else (`RequestBodyLimitMiddleware`
+   wraps the whole handler): the first Content-Length header read as
+   `int` of its latin-1 text, 413 where it is past 4 MiB; then the body
+   read whole, 413 on the chunk that passes 4 MiB, whatever the
+   Content-Length said. This holds for every method and before the era
+   and the security checks: a body over the cap with a portless Host, no
+   Content-Type or a modern era header is 413. `int` of a `str` strips
+   ASCII whitespace and U+0085 and U+00A0 (`int(bytes)`, which the
+   daemon's own cap reads, strips only ASCII; neither strips U+001C to
+   U+001F), so `int_of_latin1` maps those two to a space and then reads
+   as `daemon_guards::int_of_bytes`. The 413 is `Response("Request body
+   too large", 413)`: a `content-length` and no content-type, unlike the
+   daemon's own 413.
+2. The era: the first `mcp-protocol-version` header, latin-1, compared
+   whole with `HANDSHAKE_PROTOCOL_VERSIONS`. Outside them (an unknown
+   date, `2026-07-28`, the empty text, a trailing space) the request is
+   the modern era's and is declined (`NotPorted`, unit mcp_modern). With
+   no header the stateless connection is born at `2025-03-26`
+   (`DEFAULT_NEGOTIATED_VERSION`), else at the header's version:
+   `Connection.from_envelope(version, None, None)`, so
+   `mcp_call::Connection { initialized: true, client_params: None,
+   protocol_version }`, and the kernel's initialize gate is open for
+   every request.
+3. The security checks, in `validate_request`'s order, each on the first
+   header of its name (names compared as bytes, as `Headers.get`
+   compares the scope's lowercased names; the era is read the same way):
+   for a POST, a Content-Type starting
+   `application/json` in any case (400 "Invalid Content-Type header");
+   then a non-empty Host equal to one of `127.0.0.1:*`, `localhost:*`,
+   `[::1]:*` or starting with one's text before the `*`, compared as
+   given (421 "Invalid Host header"); then, where there is a non-empty
+   Origin, the same over the three `http://` origins (403 "Invalid
+   Origin header"). The daemon's own check passes a bare loopback name
+   and any case; this one does not, so `Host: 127.0.0.1` and `Host:
+   LOCALHOST:7397` reach `/mcp` and are 421 there. The three are plain
+   `Response`s: a length and no content-type.
+4. The method, compared as sent (`post` is not POST): GET without
+   `text/event-stream`, `text/*` or `*/*` in its Accept is 406 "Not
+   Acceptable: Client must accept text/event-stream", with one the
+   standalone event stream, declined (`NotPorted`, unit mcp_http_sse);
+   DELETE is 405 "Method Not Allowed: Session termination not supported"
+   (no session id in stateless mode); any other method but POST is 405
+   "Method Not Allowed" with `allow: GET, POST, DELETE`.
+5. A POST's Accept: the first Accept header split at `,`, each part
+   `str.strip`ped (ASCII whitespace, U+001C to U+001F, U+0085, U+00A0),
+   cut at `;`, stripped again and lowercased; `application/json`,
+   `application/*` or `*/*` is needed, else 406 "Not Acceptable: Client
+   must accept application/json". Then `_check_content_type`: the first
+   Content-Type cut at `;`, split at `,`, a part stripped equal to
+   `application/json` exactly, else 415 "Unsupported Media Type:
+   Content-Type must be application/json" (`Application/JSON` passes the
+   security check and is 415 here).
+6. The body: where the client went away before its end, Starlette's
+   `ClientDisconnect` reaches the POST handler's catch-all, 500 with
+   code -32603 "Error handling POST request". `pydantic_core.from_json`
+   refusing is 400, code -32700, "Parse error: " and its text. The
+   message union refusing is 400, code -32602, "Validation error: " and
+   its text.
+7. A notification, a response or an error is 202 with an empty body
+   (`content-type: application/json`, `content-length: 0`), and a
+   notification then goes to the kernel (`Kernel::notify`) through the
+   chain. A request goes to `Kernel::request` with its params (`null`
+   read as absent, as `JSONRPCRequest.params` holds it) and its answer is
+   200, `{"jsonrpc":"2.0","id":<id>,"result":...}` or `"error":...`.
+
+An error the transport writes is `JSONRPCError(id=None,
+error=ErrorData(code, message))` dumped with `exclude_unset`: `id` is
+`null` and there is no `data`. Its headers are `content-type:
+application/json`, then any `allow`, then `content-length`, as
+Starlette's `init_headers` appends the length after the given headers.
+The response to a request keeps the request's id: an int in canonical
+decimal (`identity::wire::request_id_text`), a text through the writer.
+The bytes are `model_dump_json(by_alias=True, exclude_unset=True)`'s,
+written by `mcp_call::content`'s writer in its compact mode
+(`to_json_compact`): no indent, `,` and `:`, serde_json's escapes (C0
+controls escaped, DEL, non-ASCII and U+2028 raw), floats in `ryu`'s
+layout, a NaN or an infinity `null` (`ser_json_inf_nan`). A field's
+value is refused past `content::MAX_DEPTH` with the model itself counted
+at none (on macOS a result 255 dicts deep with an int inside is written,
+256 deep refused; Windows' bound is taken as the same rule over its 99,
+not read there). The kernel's own dump of a tool's result is one level
+stricter, so no result it gives is refused here. A lone surrogate, which
+`from_json` never gives, in any value, a nested key, `error.message` or
+`error.data` would be refused, and is answered as the reference's
+catch-all answers it, 500 "Error handling POST request". A top-level
+result key holding one, which no kernel result has (their top-level keys
+are fixed), the reference writes as U+FFFD for each byte of its
+`surrogatepass` encoding (`result` is a `dict[str, Any]`, whose typed key
+is written lossily) and answers 200; this build refuses it as any other
+and answers 500.
+
+Arguments, not dependencies: the body parser (`JsonBody`, unit mcpjson's
+`jiter::from_json`), the message union (`Messages`, unit mcpmessage's
+`mcp_message::validate`, mapped to `Incoming`; `Incoming::Refused(None)`
+declines the reply until unit mcp_envelope_text gives the validation
+text), and the kernel with its `Params`, `Arguments`, `Tools`, `Chain`
+and the product version. `reply` is an async fn with no runtime; `now`
+polls a future once with `Waker::noop`.
+
+The service (`bettermemory-serve`'s `mcp`): `service(Parts, chain)` is
+an `http::Inner`. It reads the header list from the request's `RawHead`
+through `h11_headers` (the headers h11 hands the app: names lowercased,
+values trimmed of spaces and tabs, a Content-Length list folded), else
+from the `HeaderMap`; answers 413 on the declared length; reads the body
+frame by frame through `BodyCount` (a body error is the client going
+away); then, in a synchronous step, builds the `Kernel` over its own
+`Arc`s of `Send + Sync` implementations and a chain made for the
+request, and polls `reply` once. A HEAD request's reply goes with its
+status and headers and no body (`http::respond`), as uvicorn sends none
+and as the shell's own routes answer HEAD. The `Kernel` holds trait
+objects with
+no `Send` bound, so it never lives across an await, and `mcp_call` is
+unchanged. A reply that waits (a middleware that waits on a waker) and
+every declined request answer 501 with the unit's name: a decline, not
+the reference's answer.
+
+No regular expression is used (the SDK's `SESSION_ID_PATTERN` is read
+only in stateful mode).
+
+The release pin of `daemon_http.jsonl` is fixed: `gen_daemon` sets
+`bettermemory.__version__` to `0.0.0+fixture` while `build_app` builds the
+server, so the `mcp.initialize` row holds the fixture version as
+`serverInfo.version` and no longer moves with each release; the other
+rows regenerate byte for byte.
+
+Fixtures: `tests/contract/gen_mcp_http.py` writes `mcp_http.jsonl` (not
+gated, about 98 KB). It builds the real `build_app` over a sandbox store
+(port 7397, `__version__` `0.0.0+fixture` while it builds), runs its
+lifespan in Starlette's `TestClient` and sends each row as an ASGI
+request through that client's event loop, so the headers are exactly the
+row's and every row passes the daemon's checks: the body cap (declared,
+unreadable, with `int`'s whitespace, the first of two, streamed, a
+lying length, before the security checks, on GET and DELETE), the era
+(each handshake version, the modern and unknown ones, the first of two),
+Content-Type, Host and Origin and their order, every method, Accept
+forms and wildcards, parse failures (empty, truncated, bad UTF-8, a lone
+surrogate in an initialize, the nesting bound, a disconnect), message
+refusals (`owner: mcp_envelope_text`), notifications and responses
+(202; a float or bool `id` makes a notification), and the requests the
+kernel answers without tools (initialize under each version, ping with
+int, big, negative, text and escaped ids, the three lists, the
+unhandled methods, an unknown tool, refused params). `x_parse` is the
+parser's text computed apart from the app; `x_valid` marks a body the
+union refuses. Rows of `owner: mcp_args` (a tool's arguments refused),
+`mcp_rest` (`prompts/get`), `mcp_modern` and `mcp_http_sse` belong to
+those units.
+
+Tests:
+
+- `golden_mcp_http`: every row through the cap and `reply` with doubles
+  of the parser (`json::loads`, refusing with `x_parse`), the union
+  (refusing with the row's own text after `Validation error: `), the
+  params models and the argument models (the row's validation text for
+  `owner: mcp_args`): status, headers in order and body bytes whole; an
+  `mcp_envelope_text` row is also declined without its text, and the
+  `mcp_rest`, `mcp_modern` and `mcp_http_sse` rows are declined.
+- `mcp_http_kills`: the checks reordered, the cap after a security
+  check or read off the header only, `int`'s and `str.strip`'s
+  whitespace confused, the daemon's Host rule taken for the SDK's, the
+  first header of a name not the one read, the gate closed on a
+  stateless request, the id dropped from an error, a 202 with a body or
+  headers in another order, a disconnect, `null` params passed on, a
+  refused text, the chain skipped, the compact writer's floats, escapes
+  and depth.
+- `mcp_http_robustness`: a body at the cap and one past it, 100,000
+  one-byte chunks and 20,000 headers (each against a tenth, `TENFOLD`),
+  every latin-1 byte in every header read, Content-Length at and past
+  the integer bounds, an Accept of 100,000 types.
+- `serve_mcp_http` (serve crate): every row through the app with the
+  real service, the head as a `RawHead`; where h11 refuses the head (two
+  Host headers, a Content-Length that is not plain digits or two that
+  differ) h11's 400, and the four rows whose values h11 trims are named.
+- `serve_daemon_http`: the three `/mcp` rows of `daemon_http.jsonl`
+  checked whole through the service.
+
+Left for later units: the modern era (mcp_modern), the GET event stream
+(mcp_http_sse), the validation text (mcp_envelope_text), and the real
+parser and union, which units mcpjson and mcpmessage built beside this
+one and the fold wires into `Parts`.
 
 ### Stated differences
 
@@ -42835,8 +43058,6 @@ skips them. The `order` row lists the served tool
 names and each tool's key order, its schemas' key order and their
 properties' order. `tool_surface.json` (`gen_mcp.surface`, the
 in-process `list_tools`) is read whole and compared as values.
-`daemon_http.jsonl`'s `mcp.initialize` row pins the release string
-(`9.0.0rc19`) as `serverInfo.version`; mcp_http is to fix it.
 
 Tests: `golden_mcp_surface.rs` (every row, each list under each of the
 five requests; `tool_surface.json` whole;

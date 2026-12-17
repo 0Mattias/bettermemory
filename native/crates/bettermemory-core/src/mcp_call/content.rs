@@ -34,11 +34,24 @@ pub enum Unconverted {
 /// `pydantic_core.to_json(value, fallback=str, indent=2).decode()`.
 pub fn to_json(value: &PyValue) -> Result<PyStr, Unconverted> {
     let mut out = Vec::new();
-    write(value, 1, &mut out)?;
+    write(value, 1, false, &mut out)?;
     Ok(out)
 }
 
-fn write(value: &PyValue, depth: usize, out: &mut PyStr) -> Result<(), Unconverted> {
+/// A field's value in a model's `model_dump_json()` (the transport's
+/// JSON-RPC response, `by_alias=True, exclude_unset=True`): the same
+/// writer with no indent, `,` and `:` between items, a NaN or an infinity
+/// written `null` (`ser_json_inf_nan="null"`), a key's text as in JSON
+/// mode. The field's value sits at `depth`, the model itself counted at
+/// none: a result 255 dicts deep with an int inside is written and 256 is
+/// refused.
+pub fn to_json_compact(value: &PyValue, depth: usize) -> Result<PyStr, Unconverted> {
+    let mut out = Vec::new();
+    write(value, depth, true, &mut out)?;
+    Ok(out)
+}
+
+fn write(value: &PyValue, depth: usize, compact: bool, out: &mut PyStr) -> Result<(), Unconverted> {
     if depth > MAX_DEPTH {
         return Err(Unconverted::Unexpected);
     }
@@ -46,19 +59,32 @@ fn write(value: &PyValue, depth: usize, out: &mut PyStr) -> Result<(), Unconvert
         PyValue::None => out.extend(cps("null")),
         PyValue::Bool(b) => out.extend(cps(if *b { "true" } else { "false" })),
         PyValue::Int(digits) => out.extend(cps(digits)),
+        PyValue::Float(f) if compact && !f.is_finite() => out.extend(cps("null")),
         PyValue::Float(f) => out.extend(cps(&float_text(*f))),
         PyValue::Str(s) => quoted(s, out)?,
         PyValue::DateTime(_) | PyValue::Path(_) => return Err(Unconverted::NotPorted),
-        PyValue::List(items) | PyValue::Tuple(items) => {
-            container(out, depth, '[', ']', items.iter(), |item, d, out| {
-                write(item, d, out)
-            })?
-        }
-        PyValue::Dict(pairs) => container(out, depth, '{', '}', pairs.iter(), |(k, v), d, out| {
-            quoted(&key_text(k, false).ok_or(Unconverted::NotPorted)?, out)?;
-            out.extend(cps(": "));
-            write(v, d, out)
-        })?,
+        PyValue::List(items) | PyValue::Tuple(items) => container(
+            out,
+            depth,
+            compact,
+            '[',
+            ']',
+            items.iter(),
+            |item, d, out| write(item, d, compact, out),
+        )?,
+        PyValue::Dict(pairs) => container(
+            out,
+            depth,
+            compact,
+            '{',
+            '}',
+            pairs.iter(),
+            |(k, v), d, out| {
+                quoted(&key_text(k, compact).ok_or(Unconverted::NotPorted)?, out)?;
+                out.extend(cps(if compact { ":" } else { ": " }));
+                write(v, d, compact, out)
+            },
+        )?,
     }
     Ok(())
 }
@@ -66,6 +92,7 @@ fn write(value: &PyValue, depth: usize, out: &mut PyStr) -> Result<(), Unconvert
 fn container<T>(
     out: &mut PyStr,
     depth: usize,
+    compact: bool,
     open: char,
     close: char,
     items: impl ExactSizeIterator<Item = T>,
@@ -74,11 +101,15 @@ fn container<T>(
     out.push(open as u32);
     let empty = items.len() == 0;
     for (i, item) in items.enumerate() {
-        out.extend(cps(if i == 0 { "\n" } else { ",\n" }));
-        out.extend(std::iter::repeat_n(0x20, 2 * depth));
+        if compact {
+            out.extend(cps(if i == 0 { "" } else { "," }));
+        } else {
+            out.extend(cps(if i == 0 { "\n" } else { ",\n" }));
+            out.extend(std::iter::repeat_n(0x20, 2 * depth));
+        }
         each(item, depth + 1, out)?;
     }
-    if !empty {
+    if !empty && !compact {
         out.push(0x0A);
         out.extend(std::iter::repeat_n(0x20, 2 * (depth - 1)));
     }

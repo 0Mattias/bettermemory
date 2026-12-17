@@ -3,15 +3,22 @@
 //! shutdown route) is replayed in file order through one app, as the
 //! generator sent them to one `build_app` through Starlette's TestClient
 //! (Host `127.0.0.1:7397`, a JSON body with its Content-Length). The
-//! rows a later unit answers are named here; each still goes through the
-//! app, which must hand it to the service its route names.
+//! `/mcp` rows are checked whole through an app whose `/mcp` is the real
+//! service (`mcp::service`, unit mcp_http) over doubles of its arguments.
+//! The rows of the hook routes, which a later unit answers, are named
+//! here; each still goes through the app, which must hand it to the
+//! service its route names.
 
 mod support;
+
+#[path = "support/mcp_doubles.rs"]
+mod doubles;
 
 use std::sync::atomic::Ordering;
 
 use axum::body::Body;
-use bettermemory_serve::http::{MCP_PATH, PROMPT_PATH, SESSION_START_PATH, STOP_PATH};
+use bettermemory_serve::http::{PROMPT_PATH, SESSION_START_PATH, STOP_PATH};
+use doubles::{mcp_app, ArgsDouble, MessageDouble, Parser};
 use serde_json::Value;
 use support::{assert_count, cps, harness, jsonl, send, FixedHealth, Got, PORT, TOKEN};
 
@@ -37,17 +44,17 @@ const SHELL_ROWS: &[&str] = &[
     "shutdown",
 ];
 
-/// Rows a later unit answers: the hook routes (d_hookroutes) and `/mcp`
-/// (mcp_http). Here only the dispatch to the supplied service is checked.
+/// Rows `/mcp`'s service answers (mcp_http), checked whole.
+const MCP_ROWS: &[&str] = &["mcp.initialize", "mcp.initialized", "mcp.tools_list"];
+
+/// Rows a later unit answers: the hook routes (d_hookroutes). Here only
+/// the dispatch to the supplied service is checked.
 const LATER_ROWS: &[&str] = &[
     "malformed_body",
     "body_not_object",
     "session_start.no_session",
     "prompt.missing_fields",
     "stop.missing_fields",
-    "mcp.initialize",
-    "mcp.initialized",
-    "mcp.tools_list",
 ];
 
 /// The `/health` source of the generator's run, its placeholders kept.
@@ -181,9 +188,21 @@ async fn every_shell_row_of_daemon_http() {
     assert!(read.contains(&format!("token '{TOKEN}'")), "{read}");
     // No port is passed: the Host check takes any port on a loopback name.
     let h = harness(None, Some(("127.0.0.1", PORT)), health());
-    let (mut checked, mut later) = (0usize, 0usize);
+    let mcp = mcp_app(
+        None,
+        Parser::default(),
+        MessageDouble::default(),
+        ArgsDouble::default(),
+        health(),
+    );
+    let (mut checked, mut later, mut served) = (0usize, 0usize, 0usize);
     for r in &lines[1..] {
         let case = r["case"].as_str().unwrap();
+        if MCP_ROWS.contains(&case) {
+            check_reply(r, &send(&mcp, request_of(r)).await);
+            served += 1;
+            continue;
+        }
         let got = send(&h.router, request_of(r)).await;
         if SHELL_ROWS.contains(&case) {
             check_reply(r, &got);
@@ -197,7 +216,7 @@ async fn every_shell_row_of_daemon_http() {
         } else if LATER_ROWS.contains(&case) {
             // The stub of the route the row names answered it.
             let path = r["request"]["path"].as_str().unwrap();
-            let routed = [SESSION_START_PATH, PROMPT_PATH, STOP_PATH, MCP_PATH]
+            let routed = [SESSION_START_PATH, PROMPT_PATH, STOP_PATH]
                 .into_iter()
                 .find(|p| *p == path)
                 .unwrap_or_else(|| panic!("{case} names no supplied route"));
@@ -213,6 +232,12 @@ async fn every_shell_row_of_daemon_http() {
         }
     }
     assert_eq!(later, LATER_ROWS.len());
+    assert_count(
+        "serve_daemon_http::every_shell_row_of_daemon_http (mcp)",
+        FILE,
+        served,
+        MCP_ROWS.len(),
+    );
     assert_eq!(h.shutdowns.load(Ordering::SeqCst), 1);
     assert_count(
         "serve_daemon_http::every_shell_row_of_daemon_http",
