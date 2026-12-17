@@ -85,6 +85,7 @@ import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -2046,7 +2047,7 @@ QUEUE_KEYS = ("r", "calls", "table", "warn", "asked")
 
 
 def generate_queue() -> dict[str, bytes]:
-    lines = [d1_row(lambda c=c: _queue_case(c), QUEUE_KEYS) for c in _queue_cases()]
+    lines = [d1_row(partial(_queue_case, c), QUEUE_KEYS) for c in _queue_cases()]
     lines.append(d1_row(_queue_sweep, ("lines", "sha256")))
     header: dict[str, Any] = {
         "fixture": "conflicts_queue",

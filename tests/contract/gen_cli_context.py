@@ -33,10 +33,10 @@ import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
-from bettermemory import config, managed, session
+from bettermemory import config, managed
 from bettermemory._printable import printable
 from bettermemory.cli import _common
 from bettermemory.log import KeyUnreadableError
@@ -202,7 +202,7 @@ def _case(config_kind: str, dir_kind: str, opener: str, migrate: str) -> dict[st
             except Exception as exc:  # noqa: BLE001 - pinned by class
                 row["raised"] = type(exc).__name__
             else:
-                assert ctx.store is store
+                assert cast("Any", ctx.store) is store
                 row["context"] = {
                     **text_field("directory", scrub(str(ctx.directory))),
                     "telemetry": ctx.config.telemetry.enabled,
@@ -243,7 +243,7 @@ def _recorder(telemetry: bool, given: str | None, triggered: str) -> dict[str, A
         kwargs["session_id"] = given
     if triggered:
         kwargs["triggered_from"] = triggered
-    with patch.object(session.secrets, "token_hex", token_hex):
+    with patch("secrets.token_hex", token_hex):
         rec = _common.cli_recorder(ctx, **kwargs)
     assert rec.store is store
     return {

@@ -110,7 +110,7 @@ def read_lines(cuts: list[bytes]) -> list[tuple[int, str]]:
     wrapper = io.TextIOWrapper(
         io.BufferedReader(raw), encoding="utf-8", errors="replace"
     )
-    out = []
+    out: list[tuple[int, str]] = []
     while True:
         line = wrapper.readline()
         if not line:

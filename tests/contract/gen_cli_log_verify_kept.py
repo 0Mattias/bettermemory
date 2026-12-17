@@ -185,7 +185,7 @@ def _run(
     def scrubbed(raw: bytes) -> str:
         return raw.decode("utf-8").replace(str(root), ROOT)
 
-    answer = {
+    answer: dict[str, Any] = {
         "code": done.returncode,
         "out": scrubbed(done.stdout),
         "err": scrubbed(done.stderr),
