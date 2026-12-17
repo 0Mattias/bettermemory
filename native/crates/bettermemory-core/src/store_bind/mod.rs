@@ -10,6 +10,7 @@
 
 pub mod errors;
 mod objection;
+mod standing;
 
 use rusqlite::Connection;
 
@@ -18,6 +19,7 @@ use crate::store::provenance::Provenance;
 use crate::use_reads::UseReads;
 
 pub use errors::BindError;
+pub use standing::{Marks, NativeMark, StandingReads, StoreMarks};
 
 /// One store's reads: its connection (a writable store's, or a reopened
 /// reader's), whether the open holds the store's key, the per-store memo

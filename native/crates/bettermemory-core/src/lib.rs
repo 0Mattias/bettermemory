@@ -726,6 +726,12 @@
 //!   connection (`links_for_many`, `load_one`, `records_linking_to`,
 //!   `scopes_for`, `negative_uses`, `events_of_kinds`, `links_with_status`,
 //!   `has_key`), each crate read error mapped to the reference's class;
+//!   and the standing reads bound to `standing::reads::StandingStore` and
+//!   `in_force::LinkReader` (`StandingReads`: `body_of`, `standing_rows`,
+//!   `digest_unanswered_ids`, `returned_rows`, `standing_candidate_ids`,
+//!   `get_many`, `tombstone_links`, `inbound_links`, `held_ids`) with
+//!   `digest_mark` as a `MarkSource` (`StoreMarks`), the first error the
+//!   reference raises carried and every later read empty;
 //! - [`verdict`]: one staleness verdict per memory (`verdict.py`'s
 //!   `resolve_verdicts`, `memoised_verdicts`, `memory_verdict` and
 //!   `_verdict`), the commit legs a trait and the path drift read a

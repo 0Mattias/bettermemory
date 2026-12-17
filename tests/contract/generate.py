@@ -864,6 +864,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "response_objections": gen_response_objections.generate,
     "response_objections_unicode": gen_response_objections.generate_unicode,
     "store_bind_reads": gen_store_bind_reads.generate,
+    "store_bind_standing": gen_store_bind_reads.generate_standing,
     "verdict": gen_verdict.generate,
     "response_render": gen_response_render.generate,
     "response_counts": gen_response_counts.generate,
@@ -1660,6 +1661,7 @@ PYDANTIC_GATED = frozenset(
         "store_record_reads",
         # Records read through the models (`gen_store_bind_reads`).
         "store_bind_reads",
+        "store_bind_standing",
         "store_records_b",
         "store_records_c",
         "store_records_d",

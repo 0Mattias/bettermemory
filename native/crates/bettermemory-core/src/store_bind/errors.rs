@@ -5,12 +5,17 @@
 
 use rusqlite::Connection;
 
+use crate::digest_reads::ReadError as DigestReadError;
 use crate::pyvalue::PyStr;
 use crate::response_objections::ReadError as Family;
+use crate::standing::ReadError as StandingError;
+use crate::store::caller::ModelError;
 use crate::store::event_reads::EventReadError;
 use crate::store::provenance::ProvenanceError;
 use crate::store::reads::{self, failure_of};
-use crate::store::record_reads::ReadError;
+use crate::store::record_reads::{CandidateError, ReadError};
+use crate::store::write::WriteError;
+use crate::store::writers::RecordWriteError;
 use crate::store::{sql_value, SqlValue, StoreError};
 use crate::unicode;
 
@@ -169,5 +174,52 @@ pub fn provenance(e: ProvenanceError) -> BindError {
             text: text.map(|t| unicode::cps(&t)),
         },
         ProvenanceError::NotPorted(what) => BindError::NotPorted(what),
+    }
+}
+
+/// A raised class, or a refusal where the class is the port's own
+/// (`native:...`).
+fn named(class: String) -> BindError {
+    if class.starts_with("native:") {
+        BindError::NotPorted(class)
+    } else {
+        BindError::class(&class)
+    }
+}
+
+/// A digest read's error (`digest_reads`): the class it names.
+pub fn digest(e: DigestReadError) -> BindError {
+    BindError::class(e.class())
+}
+
+/// `standing_candidate_ids`' error: the digest's class, or the record
+/// read's as [`record`] maps it.
+pub fn candidate(e: CandidateError, conn: &Connection) -> BindError {
+    match e {
+        CandidateError::Digest(e) => digest(e),
+        CandidateError::Read(e) => record(e, conn, None),
+    }
+}
+
+/// `returned_rows`' error: a SQLite failure by the class `sqlite3` gives
+/// its result code, any other by its class.
+pub fn returned(e: RecordWriteError) -> BindError {
+    match e {
+        RecordWriteError::Write(WriteError::Sqlite(ref s)) => sqlite(s),
+        other => named(other.class()),
+    }
+}
+
+/// What `standing.held_ids` raised: NotFoundError, UnicodeEncodeError,
+/// the membership model's class or the date's; a naive `updated` and a
+/// model read not ported are refusals.
+pub fn standing(e: StandingError) -> BindError {
+    match e {
+        StandingError::NotFound(_) => BindError::class("NotFoundError"),
+        StandingError::Unencodable => BindError::class("UnicodeEncodeError"),
+        StandingError::Model(ModelError::Raised(class)) => BindError::class(class),
+        StandingError::Model(ModelError::NotPorted(what)) => BindError::NotPorted(what.to_owned()),
+        StandingError::Date(d) => BindError::class(d.name()),
+        StandingError::NaiveUpdated => BindError::NotPorted("a naive updated".to_owned()),
     }
 }

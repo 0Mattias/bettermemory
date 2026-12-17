@@ -103,7 +103,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `response_reason`, `response_trust` | `_response.py`'s `check_reason` (`_named`, `_REASON_PATHS`, `_rejection_note`), `_UNTRUSTED_PROVENANCE`, `_untrusted`, `verdict_and_reason`, `_row_reason`, `_claim_at_index`, `TRUST_UNAVAILABLE_RECOMMENDATION`, `ResponseBuilder.attach_provenance`, `apply_trust_unavailable`, `apply_trust`; `verdict.py`'s `_OBJECTED` and `with_objection` | `response_reason.jsonl` |
 | `response_rejections` | `_response.py`'s `ResponseBuilder.attach_recent_negative_outcomes` and `recent_rejections` (unit objections-2), over `response_objections`' `ObjectionStore` | `response_rejections.jsonl` |
 | `response_objections` | `_response.py`'s `ResponseBuilder.attach_link_annotations`, `_admitted_ids` and `contradicting_ids` (unit objections), over the traits `ObjectionStore` and `ObjectionAdmission` | `response_objections.jsonl`, `response_objections_unicode.jsonl` |
-| `store_bind` | `Store.links_for_many`, `load_one`, `records_linking_to`, `scopes_for`, `negative_uses`, `events_of_kinds`, `links_with_status` and `has_key` bound to `ObjectionStore` and `ShowStore` (unit storebindread1, `StoreReads`), each read error by the reference's class; `store_index.py`'s `links_for_many` in `store::index_reads` | `store_bind_reads.jsonl` |
+| `store_bind` | `Store.links_for_many`, `load_one`, `records_linking_to`, `scopes_for`, `negative_uses`, `events_of_kinds`, `links_with_status` and `has_key` bound to `ObjectionStore` and `ShowStore` (unit storebindread1, `StoreReads`), each read error by the reference's class; `store_index.py`'s `links_for_many` in `store::index_reads`; `Store.body_of`, `standing_rows`, `digest_unanswered_ids`, `returned_rows`, `standing_candidate_ids`, `get_many`, `tombstone_links`, `inbound_links` and `standing.held_ids` bound to `StandingStore` and `LinkReader`, `digest_mark` to `MarkSource`, the first raise carried (unit storebindread2, `StandingReads`, `StoreMarks`) | `store_bind_reads.jsonl`, `store_bind_standing.jsonl` |
 | `verdict` | `verdict.py`'s `MemoryVerdict`, `UnresolvedVerdict`, `resolve_verdicts`, `memoised_verdicts`, `memory_verdict`, `_open_legs`, `_verdict` (the commit legs a trait, the path drift read and `unchecked_verdict` closures) | `verdict.jsonl` |
 | `search` | `search.search` over records in memory: the keyword scorer, BM25 and its corpus statistics, the fusion, the rescue-expansion leg, the conversational lane, the trim, each hit's score, relevance and match terms; `_query_biased_snippet` with its memos (`snippet`), `_memory_tokens`, `seed_memory_tokens` and their LRU (`token_cache`), `top_hit_leads_runner_up`; unit search-1b (`hit`): `_build_hit`, `_claim_anchors`; units search-2a and search-2b (`outer`): `search` and `rank` around the ranker, `_filter_candidates`, `candidate_admitted`, `_browse_hits`, `_ranked_hits`, `_query_tokens`, the leg sets, `_record_matched_legs`, `_matched_leg` | `search.jsonl`, `search_ranker.jsonl`, `search_snippet.jsonl`, `search_snippet_unicode.jsonl`, `search_hit.jsonl`, `search_outer.jsonl` |
 | `search_dedup` | `search_dedup` whole: `_raw_content_token_set`, `_content_token_set`, `raw_content_tokens` and its LRU (a value the caller holds), `_pairwise_content_jaccard`, `similarity_bound`, `find_similar`, `find_similar_tombstones`, `find_similar_in` and `find_similar_tombstones_in` over a store trait, `models.snippet_for` | `search_dedup.jsonl`, `search_dedup_unicode.jsonl` |
@@ -5853,11 +5853,124 @@ time, notes and ids of 1 MiB, NUL and surrogate ids, one id among
 100,000 rows).
 
 Left for later units: the store binding's write half and the binding
-from the daemon's open store (storebindread2, `bind_show`). A
+from the daemon's open store (`bind_show`, `bind_search`; the standing
+reads are storebindread2's, below). A
 `BindError::Raised` whose text is None is a class whose wording this
 build does not reproduce (SQLite's, pydantic's): where the show's
 refusal would quote `str(exc)`, `bind_show` declines rather than send
 it without the reference's words.
+
+### The standing reads (unit storebindread2)
+
+`src/store_bind/standing.rs` binds the reads `standing.py` and
+`in_force.py` make to one store: `StandingReads` implements
+`standing::reads::StandingStore` and `in_force::LinkReader`, and
+`StoreMarks` is `Store.digest_mark` as a `digest_reads::MarkSource`.
+`StandingReads` holds the store's `&Connection`, its path as its
+warnings name it (`standing_candidate_ids` reads it), `tau_set`
+(whether the write review is in force, `review.current_tau() is not
+None`, as `standing::reads::held_ids` takes it) and the marks
+(`Marks`). `errors.rs` gains the mappings of the errors these reads
+meet. 308 lines in `standing.rs`, 52 more in `errors.rs` and 2 in
+`mod.rs`, 362 in all (with 6 of `lib.rs`' module list, 368): the
+brief's prediction of about 320 is missed; the cap of 600 holds.
+
+| function | reference lines | needs from the machine | status |
+| --- | --- | --- | --- |
+| `Store.body_of`, `get_many`, `standing_rows`, `standing_candidate_ids`, `tombstone_links` | `store_records.py` 305-310, 329-338, 242-302, 432-453, 606-616 | the connection; the mark for the candidates | built, `StandingReads` over `store::record_reads` and `store::tombstone_reads` |
+| `Store.returned_rows` | `store.py` 1458-1462, `store_returned.py` 270-298 | the connection | built, `StandingReads` over `store::returned` |
+| `Store.digest_unanswered_ids` | `store_digest.py` 824-842 | the connection, the mark | built, `StandingReads` over `digest_reads` |
+| `Store.inbound_links` | `store_index.py` 339-366 | the connection | built, `StandingReads` over `store::index_reads` |
+| `standing.held_ids` | `standing.py` 297-313 | the reads above, `tau_set` | built, `StandingReads` over `standing::reads::held_ids` |
+| `Store.digest_mark` | `store_digest.py` 476 | the writing store | built, `StoreMarks` over `WritableStore::digest_mark` |
+
+Outputs and their tiers:
+
+- T2 (`memory_show`'s and `memory_search`'s standing and in-force
+  text): the standing rows, held ids, returned marks, candidate ids,
+  unanswered ids, records, inbound links and tombstone links.
+- T1 (through the built `digest_mark`): a digest brought current under
+  `standing_candidate_ids` or `digest_unanswered_ids` (both ask
+  `digest_mark(build=False)`, which applies the rows a built digest is
+  behind by); none is brought current after a carried error.
+- T3: the carried error (`failed()`); its class, which the caller
+  surfaces, is T2.
+
+Decisions:
+
+- The carried error. Every method but `tombstone_links` has no error
+  slot. Where the reference raises out of a read (a `sqlite3` error,
+  JSONDecodeError or ValidationError of a row reader, ENG-322's corrupt
+  `links_json` among them; `held_ids`' NotFoundError,
+  UnicodeEncodeError, the membership model's class, the date's
+  OverflowError; OverflowError and IndexError out of `digest_mark`; any
+  other class `digest_mark` lets out, `DigestMarkError::Raised`), the
+  binding keeps the first error, answers that read empty, and from then
+  on answers every method empty (`None`, an empty list or set, `Ok([])`
+  for `tombstone_links`, and `Some([])` for the two digest reads) without
+  touching the store or the mark. That is how the binding carries the
+  reference's exception: the caller (`bind_show`, `bind_search`) checks
+  `failed()` before any write or signed event and raises its class, so
+  no digest is built and no event is signed after the reference had
+  raised. A read the port declines is carried the same way, as
+  `BindError::NotPorted`, never a reference class, as storebindread1's
+  `take_declined` is.
+- `tombstone_links`' NotFoundError (no tombstone for the id,
+  `store_records.py` 611-612) is an ordinary answer: it goes back as
+  `ReadError::NotFound(id)` and is never carried. A failure
+  `standing::ReadError` has no variant for is carried and answered
+  `Ok([])`.
+- `held_ids` answers empty when any read inside it carried an error,
+  never the ids read before it: the reference raised out of the whole
+  call.
+- `returned_rows` answers the marked ids once each, in the order the
+  reference's dict keeps (first sight); a SQLite failure is mapped by
+  its result code, so a `returned` table without its columns is
+  OperationalError, while a missing table holds no marks.
+- The marks. `StoreMarks` holds a shared borrow of a `NativeMark` (the
+  writing store implements it with `WritableStore::digest_mark`, which
+  takes `&self`), so one shared borrow of the store gives the binding
+  both its connection and its marks. `DigestMarkError::Overflow` and
+  `Index` are `MarkError`'s; `Raised(class)` is kept, the mark answers
+  None, and `StandingReads` carries the class after the read. `Marks`
+  is the writing store's (`Store`), one the caller gives (`Given`: a
+  reopened reader's connection has no native `digest_mark`), or none
+  (`Absent`): then `digest_unanswered_ids` and `standing_candidate_ids`
+  decline (carried as `NotPorted`), and every other read answers.
+- `standing_candidate_ids`' digest warning (`record_reads`' `Answer`
+  warning) is kept as a log line the caller reads (`warnings()`).
+- A standing row whose scopes hold a value that is not a `str` is
+  declined: `StandingRow` holds texts, and the reference hands the value
+  on to the admission. No writer stores one.
+- No regular expression is involved.
+
+### Stated differences
+
+None.
+
+Fixtures: `tests/contract/gen_store_bind_reads.py` writes a second file,
+`store_bind_standing.jsonl` (`PYDANTIC_GATED`, mirrored in `gates_of`;
+22 KB): `store_bind_reads`' store with `base_sql` run on it (record 1's
+and 5's standing answers current for their bodies, 6's stale, `returned`
+marks on four records and an id with none), 18 cases, each with its SQL
+(the membership tables dropped, the digest's dropped, a corrupt and an
+invalid tombstone `links_json`, a `returned` table without its columns,
+row columns that are not UTF-8 or not JSON, a record the models refuse,
+a scope that is not a `str`), the review in force or not, and what the
+stand-in's `digest_mark` answers (a mark, None, OverflowError,
+IndexError, RuntimeError); 72 calls, a case's on one binding, each
+answer with the marks it asked, each raise by class, and each call after
+a raise as the class the binding then carries. Rust:
+`golden_store_bind_standing.rs` (every call through both traits over
+`StoreMarks`), `store_bind_standing_kills.rs` (a `tombstone_links`
+NotFound followed by reads that still answer; the mark absent; a given
+mark asked without a build and its error carried; on a writing store a
+store error followed by no `digest_mark` call, no digest row and no log
+row), `store_bind_standing_robustness.rs` (`standing_rows` over 10,000
+records against 1,000 in linear time, and read back by id in batches; a
+`links_json` nested 100,000 deep, carried without a panic). Not POSIX
+gated; the writing-store kill is `#[cfg(unix)]`, as the created store's
+other tests are.
 
 ## The commit-drift stamps of a search (`_response.py`, `_response_commit_counts.py`)
 

@@ -61,9 +61,23 @@ import json
 import sqlite3
 from datetime import datetime
 from typing import Any, cast
+from unittest import mock
 
-from bettermemory import store_events, store_index, store_provenance, store_records
-from bettermemory.store import MemoryNotFoundError, Store, TombstonedError
+from bettermemory import (
+    standing,
+    store_digest,
+    store_events,
+    store_index,
+    store_provenance,
+    store_records,
+    store_rows,
+)
+from bettermemory.store import (
+    MemoryNotFoundError,
+    NotFoundError,
+    Store,
+    TombstonedError,
+)
 from bettermemory.store_rows import _write_memory_row
 
 from . import gen_store_record_reads as rr
@@ -526,3 +540,392 @@ def _file() -> bytes:
 
 def generate() -> dict[str, bytes]:
     return {"store_bind_reads.jsonl": _file()}
+
+
+# -- store_bind_standing.jsonl ----------------------------------------------
+#
+# The standing reads `StandingReads` binds (`StandingStore` and
+# `LinkReader`): `Store.body_of`, `standing_rows`, `digest_unanswered_ids`,
+# `returned_rows`, `standing_candidate_ids`, `get_many`,
+# `tombstone_links`, `inbound_links` and `standing.held_ids`, the
+# reference's own functions on a stand-in over the store above, with the
+# header's ``base_sql`` run on it first (standing rows current and stale,
+# ``returned`` marks). A case is ``{"case", "sql", "tau", "mark", "calls",
+# "out"}``: ``tau`` is whether the write review is in force
+# (`standing.current_tau` patched), ``mark`` what the stand-in's
+# `digest_mark` answers (a mark, null for None, or the class it raises).
+# Every call runs on one stand-in, the body sha memo cleared at the case's
+# start.
+#
+# An answer is ``{"ok": value, "marks": [build, ...]}``, ``marks`` being
+# the `digest_mark` calls the read made; ``standing_candidate_ids`` adds
+# ``"warned"`` (whether the digest read logged its warning). A raise is
+# ``{"raised": class, "marks": [...]}``, except `tombstone_links`'
+# NotFoundError, an ordinary answer (``{"not_found": true}``) after which
+# the reads go on. After the first raise the reference's caller has
+# stopped: each later call is ``{"carried": class}``, the class the
+# binding then holds, and the binding answers it empty without a mark.
+# A standing row holding a scope that is not a str is a row the binding
+# declines (``"declined": true`` beside the reference's answer; such a
+# call is a case's last).
+
+
+class _Standing:
+    """The reads the standing half makes, the reference's own functions."""
+
+    body_of = store_records.body_of
+    standing_rows = store_records.standing_rows
+    get_many = store_records.get_many
+    tombstone_links = store_records.tombstone_links
+    standing_candidate_ids = store_records.standing_candidate_ids
+    digest_ambient_ids = store_digest.digest_ambient_ids
+    digest_unanswered_ids = store_digest.digest_unanswered_ids
+    inbound_links = store_index.inbound_links
+    returned_rows = Store.returned_rows
+
+    def __init__(self, conn: sqlite3.Connection, mark: Any) -> None:
+        self._conn = conn
+        self._path = rr.STORE_PATH
+        self._mark = mark
+        self.marks: list[bool] = []
+
+    def digest_mark(self, build: bool = True) -> str | None:
+        self.marks.append(build)
+        if self._mark in _MARK_RAISES:
+            raise _MARK_RAISES[self._mark]()
+        return cast("str | None", self._mark)
+
+
+#: What the stand-in's `digest_mark` raises, by the case's ``mark``.
+_MARK_RAISES: dict[str, type[Exception]] = {
+    "OverflowError": OverflowError,
+    "IndexError": IndexError,
+    "RuntimeError": RuntimeError,
+}
+
+
+def _standing_base() -> list[str]:
+    """Record 1's and 5's answers current (for their bodies), 6's stale,
+    and marks on 1, 2, 5, 6 and an id with no record."""
+    u = ulid
+    sha = store_rows.body_sha256
+    out = [
+        f"UPDATE standing SET body_sha256 = '{sha('one' + chr(10) + 'more')}' "
+        f"WHERE record_id = '{u(1)}'",
+    ]
+    for n, probability, digest in ((5, 0.8, sha("five")), (6, 0.7, "s6")):
+        out.append(
+            "INSERT INTO standing (record_id, probability, body_sha256, source, "
+            f"answered_by, answered) VALUES ('{u(n)}', {probability}, '{digest}', "
+            f"'model', 'm', '{rr.STAMP}')"
+        )
+    for n in (1, 2, 5, 6, 77):
+        out.append(
+            "INSERT INTO returned (record_id, via, returned) "
+            f"VALUES ('{u(n)}', 'restore', '{rr.STAMP}')"
+        )
+    return out
+
+
+def _memory(m: Any) -> list[str]:
+    return [m.id, m.body]
+
+
+def _standing_call(seat: _Standing, call: list[Any], tau: bool) -> Any:
+    fn, args = call[0], call[1:]
+    store = cast(Store, seat)
+    if fn == "body_of":
+        return store_records.body_of(store, args[0])
+    if fn == "standing_rows":
+        return [
+            [
+                r["id"],
+                r["category"],
+                r["updated"],
+                list(r["scopes"]),
+                r["recorded"],
+                r["log_mac"],
+                r["probability"],
+                r["body_sha256"],
+            ]
+            for r in store_records.standing_rows(store, args[0])
+        ]
+    if fn == "returned_rows":
+        return list(Store.returned_rows(store, args[0]))
+    if fn == "digest_unanswered_ids":
+        return store_digest.digest_unanswered_ids(store)
+    if fn == "standing_candidate_ids":
+        return store_records.standing_candidate_ids(store, args[0])
+    if fn == "get_many":
+        return [_memory(m) for m in store_records.get_many(store, args[0])]
+    if fn == "tombstone_links":
+        return [
+            [link.type.value, link.target_id, link.note]
+            for link in store_records.tombstone_links(store, args[0])
+        ]
+    if fn == "inbound_links":
+        found = store_index.inbound_links(store, args[0], args[1])
+        return [[k, [list(r) for r in v]] for k, v in sorted(found.items())]
+    if fn == "held_ids":
+        with mock.patch.object(standing, "current_tau", lambda: 0.5 if tau else None):
+            return sorted(standing.held_ids(store, args[0]))
+    raise ValueError(fn)
+
+
+def _declines(call: list[Any], answer: Any) -> bool:
+    """`StandingReads` declines a standing row with a scope not a str."""
+    return call[0] == "standing_rows" and any(
+        not isinstance(s, str) for row in answer for s in row[3]
+    )
+
+
+def _standing_outcomes(
+    seat: _Standing, calls: list[list[Any]], tau: bool
+) -> list[dict[str, Any]]:
+    outs: list[dict[str, Any]] = []
+    carried: str | None = None
+    for call in calls:
+        if carried is not None:
+            outs.append({"carried": carried})
+            continue
+        seat.marks = []
+        try:
+            with mock.patch.object(store_digest.log, "warning") as warned:
+                out: dict[str, Any] = {"ok": _standing_call(seat, call, tau)}
+            if call[0] == "standing_candidate_ids":
+                out["warned"] = warned.called
+            if _declines(call, out["ok"]):
+                out["declined"] = True
+        except NotFoundError:
+            if call[0] != "tombstone_links":
+                raise
+            out = {"not_found": True}
+        except Exception as exc:  # noqa: BLE001 - the class is the answer
+            carried = type(exc).__name__
+            out = {"raised": carried}
+        out["marks"] = list(seat.marks)
+        outs.append(out)
+    return outs
+
+
+StandingCase = tuple[str, list[str], bool, Any, list[list[Any]]]
+
+
+def _standing_cases() -> list[StandingCase]:
+    u = ulid
+    walked = ["supersedes", "extends"]
+    held = [u(1), u(2), u(5), u(6), u(77)]
+    return [
+        (
+            "reads",
+            [],
+            True,
+            "m",
+            [
+                ["body_of", u(1)],
+                ["body_of", u(9)],
+                ["body_of", u(77)],
+                ["standing_rows", None],
+                ["standing_rows", [u(6), u(1), u(6), u(77)]],
+                ["returned_rows", None],
+                ["returned_rows", [u(6), u(1), u(77), u(6), u(3)]],
+                ["returned_rows", []],
+                ["digest_unanswered_ids"],
+                ["standing_candidate_ids", 0.3],
+                ["standing_candidate_ids", None],
+                ["get_many", [u(2), u(77), u(1), u(2)]],
+                ["get_many", []],
+                ["tombstone_links", u(10)],
+                ["tombstone_links", u(9)],
+                ["tombstone_links", u(2)],
+                ["standing_rows", [u(5)]],
+                ["inbound_links", [u(2), u(1), u(77), u(2)], walked],
+                ["inbound_links", [u(2)], []],
+                ["held_ids", held],
+                ["held_ids", []],
+                ["held_ids", [u(6), u(3)]],
+            ],
+        ),
+        ("untaued", [], False, "m", [["held_ids", held], ["returned_rows", [u(1)]]]),
+        (
+            "digest_missing",
+            [],
+            True,
+            None,
+            [
+                ["digest_unanswered_ids"],
+                ["standing_candidate_ids", 0.3],
+                ["standing_rows", [u(1)]],
+            ],
+        ),
+        (
+            "digest_overflow",
+            [],
+            True,
+            "OverflowError",
+            [
+                ["standing_candidate_ids", 0.3],
+                ["digest_unanswered_ids"],
+                ["held_ids", held],
+                ["tombstone_links", u(2)],
+            ],
+        ),
+        (
+            "digest_index",
+            [],
+            True,
+            "IndexError",
+            [["digest_unanswered_ids"], ["body_of", u(1)], ["get_many", [u(1)]]],
+        ),
+        (
+            "digest_raised",
+            [],
+            True,
+            "RuntimeError",
+            [["standing_candidate_ids", 0.3], ["standing_rows", None]],
+        ),
+        (
+            "bare",
+            ["DROP TABLE homes", "DROP TABLE standing", "DROP TABLE returned"],
+            True,
+            "m",
+            [
+                ["standing_rows", None],
+                ["returned_rows", None],
+                ["returned_rows", [u(1)]],
+                ["held_ids", held],
+                ["digest_unanswered_ids"],
+                ["standing_candidate_ids", 0.3],
+            ],
+        ),
+        (
+            "digest_gone",
+            ["DROP TABLE digest_records"],
+            True,
+            "m",
+            [
+                ["standing_candidate_ids", 0.3],
+                ["digest_unanswered_ids"],
+                ["standing_rows", [u(1)]],
+            ],
+        ),
+        (
+            "tomb_corrupt",
+            [rr._tomb(10, "links_json", "'['")],
+            True,
+            "m",
+            [
+                ["tombstone_links", u(9)],
+                ["tombstone_links", u(10)],
+                ["standing_candidate_ids", 0.3],
+                ["held_ids", held],
+                ["tombstone_links", u(2)],
+            ],
+        ),
+        (
+            "tomb_invalid_link",
+            [rr._tomb(10, "links_json", '\'[{"type": "bogus", "target_id": "x"}]\'')],
+            True,
+            "m",
+            [["tombstone_links", u(10)], ["get_many", [u(1)]]],
+        ),
+        (
+            "returned_broken",
+            ["DROP TABLE returned", "CREATE TABLE returned (record_id TEXT)"],
+            True,
+            "m",
+            [
+                ["held_ids", [u(1)]],
+                ["standing_candidate_ids", 0.3],
+                ["digest_unanswered_ids"],
+            ],
+        ),
+        (
+            "rows_bad_json",
+            [rr._mems(1, "scopes_json", "'['")],
+            True,
+            "m",
+            [["standing_rows", [u(5)]], ["standing_rows", [u(1)]], ["body_of", u(5)]],
+        ),
+        (
+            "rows_not_utf8",
+            [rr._mems(5, "updated", BAD)],
+            True,
+            "m",
+            [["standing_rows", None], ["inbound_links", [u(2)], walked]],
+        ),
+        (
+            "body_not_utf8",
+            [rr._mems(1, "body", BAD)],
+            True,
+            "m",
+            [["body_of", u(1)], ["held_ids", held]],
+        ),
+        (
+            "held_not_utf8",
+            [rr._mems(5, "body", BAD)],
+            True,
+            "m",
+            [["held_ids", [u(1)]], ["held_ids", [u(5), u(1)]], ["held_ids", [u(1)]]],
+        ),
+        (
+            "get_many_invalid",
+            [rr._mems(1, "confidence", "'bogus'")],
+            True,
+            "m",
+            [
+                ["get_many", [u(2)]],
+                ["get_many", [u(2), u(1)]],
+                ["standing_rows", [u(2)]],
+            ],
+        ),
+        (
+            "links_gone",
+            ["DROP TABLE memory_links"],
+            True,
+            "m",
+            [["inbound_links", [u(2)], []], ["inbound_links", [u(2)], walked]],
+        ),
+        (
+            "scope_not_str",
+            [rr._mems(5, "scopes_json", "'[1, \"x\"]'")],
+            True,
+            "m",
+            [["standing_rows", [u(1)]], ["standing_rows", [u(5)]]],
+        ),
+    ]
+
+
+def _standing_file() -> bytes:
+    base = _standing_base()
+    lines: list[Any] = []
+    try:
+        for name, sql, tau, mark, calls in _standing_cases():
+            standing._clear_shas()
+            conn = _store()
+            for statement in [*base, *sql]:
+                conn.execute(statement)
+            seat = _Standing(conn, mark)
+            line: dict[str, Any] = {
+                "case": name,
+                "tau": tau,
+                "mark": mark,
+                "calls": calls,
+                "out": _standing_outcomes(seat, calls, tau),
+            }
+            if sql:
+                line["sql"] = sql
+            lines.append(line)
+    finally:
+        standing._clear_shas()
+    header = {
+        "fixture": "store_bind_standing",
+        "cases": len(lines),
+        "base_sql": base,
+        "tables": rr._dump(_store()),
+    }
+    return jsonl([header, *lines])
+
+
+def generate_standing() -> dict[str, bytes]:
+    return {"store_bind_standing.jsonl": _standing_file()}
