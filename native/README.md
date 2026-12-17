@@ -214,6 +214,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `jiter` | pydantic-core 2.50.1's `from_json` with its defaults (jiter 0.16.0's `PythonParse`, `Parser`, `NumberAny`, `StringDecoder`, `LinePosition`), as the MCP SDK's streamable HTTP transport reads a request body: the same values (ints of any size, floats to the bit, `NaN` and the infinities, a repeated key in its first place with its last value), the same `ValueError` messages with their byte line and column, the 200 levels below the top value, the 4,300-byte integer part | `jiter.jsonl` |
 | `mcp_call` | the MCP request kernel for the handshake era (`runner.py` `_on_request`, `_on_notify`, `_serialize`, `_negotiate_initialize`; the dispatcher's error data) and the tool call (`_handle_call_tool`, `ToolManager.call_tool`, `Tool.run`, `convert_result`, `_convert_to_content` with pydantic-core's `to_json`, `_Served.call_tool`); the params models, the argument models, the middleware and the tools are arguments | `mcp_call.jsonl`, `mcp_call_platform.jsonl`, the `owner: mcp_call` rows of `mcp_surface_served.jsonl` |
 | `mcp_message` | how the SDK reads one incoming JSON-RPC message: `jsonrpc_message_adapter.validate_python(raw, by_name=False)` (`streamable_http._handle_post_request`) over the four envelope models of `mcp_types.jsonrpc` with pydantic-core 2.50.1's smart union (the most fields set, nested `ErrorData` counted, the first on a tie), `ErrorData.code`'s lax int (`str_as_int`, `clean_int_str`, jiter's `NumberInt`, `float_as_int`) and the `ValidationError` text (`safe_repr`, the 50-byte cut, the URL) | `mcp_message.jsonl` |
+| `mcp_stdio` | the SDK's stdio transport on the wire (`stdio_server`'s reader and writer): stdin's bytes cut into lines as `TextIOWrapper(encoding="utf-8", errors="replace")` reads them (incremental UTF-8 replacement, CPython's held surrogate half, universal newlines, the read that hands each line on), each line through `validate_json` (found to answer as `validate_python(from_json(line))` on every input compared) or dropped without a reply, each outgoing dump framed with `os.linesep` (`frame`, `LINESEP`) | `mcp_stdio.jsonl` |
 | `claims`, `claim_drift` | units 1 to 3 of `claims.py`: `Claim.render`, `control_character`, `lone_surrogate`, `_IDENT_RE`, `claim_reason_is_indeterminate`, `path_key`, `_component_forms`, `spellings_capped`, `stored_spellings`, `claim_paths`, `_binding_token` (`_DEF_RE`, `_ASSIGN_RE`), `hunk_lines` (`_HUNK_RE`), `_MARK_HASH_RE`, `_header_path`, `_patch_header_path`; `parse_claim`, `parse_claims`, `load_claims`, `claim_is_addressable`, `governed_claim_paths`, `_rhs_repr`, `string_fragment`, `anchors_from_value` (`claims::literal`); `claim_drift`: `_Headers`, `build_binding_index`, `claim_level_drift`, the trait `LiteralLines` for the literal helpers | `claims.jsonl`, `claims_unicode.jsonl`, `claims_python.jsonl`, `claims_literal.jsonl`, `claim_drift.jsonl`, `claim_drift_unicode.jsonl`, `claim_drift_python.jsonl` |
 | `symbols` | unit symcheck of `symbols.py`: the bounds (`_MAX_*`, `_FILE_SUFFIXES`), `SymbolCitation`, `SymbolDriftReport` (`missing`, `__bool__`, `to_dict`), `check_symbol_citations` over citations already parsed, `_tier`, `_live_root`, `_resolve_module`, `_module_bindings`; `ast.parse` and the name walks are a trait (`ModuleNames`) | `symbols.jsonl`, `symbols_platform.jsonl` |
 | `pysyntax` | unit pylex: the eval-mode tokenizer `ast.literal_eval` meets (`lex::literal_tokens`, `lex::lex`): CPython 3.13.13's lines, names, numbers (with `int`'s 4,300-digit limit), string prefixes and escapes, brackets to 200; `\N{...}` and names past ASCII read since unit claims-6 (`verify_identifier` over the raw run, the parser's NFKC in `literal`). Unit pylit: `ast.literal_eval` over those tokens into a `Literal` and `claims._canonical_repr` (`literal::literal_eval`, `literal::canonical_repr`). Unit pymodlex: the module-mode tokenizer `ast.parse` meets (`module_lex::module_tokens`): logical lines, INDENT and DEDENT, the tab consistency check, the 100-level limit, NUL. Unit pyfstring (claims-5b, first part): its f-string modes (`fstring_lex`): FSTRING_START, FSTRING_MIDDLE and FSTRING_END, the tokens of each field, format specifications, nested f-strings to 149, the decode of literal parts. Unit pyexpr (claims-5b2): the expression grammar `ast.parse` reads over those tokens (`module_expr::parse_expression_module`, `Parser`): acceptance with the first pass's actions, the parser's stack limit and `ast2obj`'s depth, the node arena with the names `symbols._all_names` reads; statements declined. Unit pystmt (claims-5c1): the simple statements (`module_expr::parse_module`, `module_expr::stmt`): assignments, annotations and augmented assignments with their targets in Store context, `del` in Del, `return`, `raise`, `assert`, `yield`, `pass`, `break`, `continue`, `global`, `nonlocal`, `import` and `from` (`_PyPegen_checked_future_import`'s flag), each slot's stack offset, an annotated target read as `assignment`'s group commits, what the second pass reads past a refused target read for its ValueError, a `match` line's subject read first; compound statements and `type` declined. Unit pyblock (claims-5c2a): blocks and the compound statements (`module_expr::parse_module_blocks`, `module_expr::compound`): `if`, `elif`, `else`, `while`, `for`, `with`, `async for` and `async with`, INDENT and DEDENT to 99 levels with each level's and slot's stack offset, the IndentationError of a missing block, the forced `:` of `else`, the second pass counted from the deepest block, the parenthesised `with` tried first; `match` declined through `matching`. Unit claimsdefs (claims-5c2b): the definitions and `try` (`module_expr::definition`): `def` and `async def` with their parameters in `ast.arguments`' order, annotations, defaults and return annotation, `class` with its arguments read as a call's, decorators, and `try` with `except`, `except*`, `else` and `finally`, each slot's stack offset, the forced `:` of `try` and `finally`, each compound statement ending at its block's last token; type parameters declined. Unit pymatch (claims-5c2c): the `match` statement and its patterns (`module_expr::matching`): the subject and its walrus targets, the block of `case` heads, guards, every pattern form with the names it captures, the Attribute names of value, key and class patterns, each slot's stack offset, a pattern's span from the bracket before it. Unit pytypes (claims-5c2d): type parameter lists and the `type` statement (`module_expr::typeparams`): TypeVar, ParamSpec and TypeVarTuple with bounds and defaults after a definition's, a class's or an alias's name, the alias's name in Store context, the bound on `*Ts` or `**P` refused by the first pass, the second pass's reading of an alias's list as a subscript, each slot's stack offset | `pysyntax.jsonl`, `pysyntax_python.jsonl`, `pysyntax_literal.jsonl`, `pysyntax_literal_python.jsonl`, `pysyntax_module.jsonl`, `pysyntax_fstring.jsonl`, `pysyntax_expr.jsonl`, `pysyntax_expr_posix.jsonl`, `pysyntax_stmt.jsonl`, `pysyntax_stmt_posix.jsonl`, `pysyntax_compound.jsonl`, `pysyntax_compound_posix.jsonl`, `pysyntax_definition.jsonl`, `pysyntax_match.jsonl`, `pysyntax_typeparams.jsonl` |
@@ -42589,6 +42590,148 @@ fallback, the declines, a key given twice among them; fourteen hand mutants of t
 by this file alone), `mcp_message_robustness.rs` (params nested 100,000
 deep, a 10 MB text, 100,000 keys, a list of 1,000,000 items, a code of
 1,000,000 characters, each in linear time).
+
+## How the stdio transport reads and writes the wire (`mcp_stdio`)
+
+Read at e9cf9a0f against mcp 2.3.0 (`mcp/server/stdio.py`,
+`mcp/shared/jsonrpc_dispatcher.py`), pydantic 2.14.1 and pydantic-core
+2.50.1, the versions `uv.lock` pins. The shim serves this transport
+(`shim.py` 525: `async with stdio_server() as (stdin, stdout)`).
+`stdio_server` re-wraps stdin's buffer as `TextIOWrapper(buffer,
+encoding="utf-8", errors="replace")`, iterates it by line and passes each
+line to `jsonrpc_message_adapter.validate_json(line, by_name=False)`; an
+exception goes down the read stream instead of a message, and the
+dispatcher, which the server gives no `on_stream_exception` observer,
+logs it at debug level and drops it, so a refused line gets no reply.
+stdout is `TextIOWrapper(buffer, encoding="utf-8")`, written `json +
+"\n"` and flushed per message. The module reads nothing from the
+machine: the bytes arrive as arguments, the dump is an argument, and the
+line separator is a parameter with one cfg-set constant.
+
+| function | where | needs from the machine | status |
+| --- | --- | --- | --- |
+| stdin's text layer: `TextIOWrapper` with `errors="replace"`, the incremental UTF-8 decoder, `IncrementalNewlineDecoder`, `readline` as `async for line in stdin` calls it | stdio.py 176, 184-197 | stdin's bytes (an argument) | built (`LineReader`, `read_lines`) |
+| each line through `validate_json(line, by_name=False)`, an exception sent instead | stdio.py 187-195 | nothing | built (`read_line`, `Inbound`) |
+| the exception dropped without a reply | jsonrpc_dispatcher.py 543-560 (`_dispatch`, 555-558) | nothing | built (`Inbound::Dropped`) |
+| stdout's text layer and the writer: `json + "\n"`, each line feed as `os.linesep`, strict UTF-8 | stdio.py 179, 199-206 | `os.linesep` (`LINESEP`) | built (`frame`, `frame_here`) |
+| `model_dump_json(by_alias=True, exclude_unset=True)` | stdio.py 203 | nothing | an argument (lane mcphttp's compact writer) |
+| `_claim_fd`, `_dup_above_std`, `_open_*_diversion`, `_restore_fd`, `_is_backed_by_fd` (descriptors diverted to the null device and stderr, restored on exit) | stdio.py 65-160 | descriptors (`F_DUPFD_CLOEXEC`, `dup2`) | serve_stdio, with bettermemory-sys |
+| the dispatcher loop, concurrent requests and their reply order, cancellation | jsonrpc_dispatcher.py | tasks | serve_stdio |
+
+### Outputs and their tiers
+
+- Which lines become which messages (the member and every field) and
+  which are dropped: T2, as whether and what the MCP server answers.
+- The bytes written per outgoing message: T2.
+- Which read hands a line on: T2 with the lines, since a line held back
+  is answered later.
+
+No stored value, no signed value. Known reference defects: none.
+
+### What it reproduces
+
+- UTF-8 with `errors="replace"`, incrementally. A sequence cut between
+  reads is joined; one that cannot be completed is U+FFFD, one for each
+  maximal subpart (CPython's rule, and Rust's `Utf8Error::error_len`); a
+  sequence still incomplete at the end of input is one U+FFFD. A byte
+  order mark stays in the line (`utf-8`, not `utf-8-sig`), and JSON does
+  not read it, so that line is dropped. One case is CPython's own: its
+  stateful decoder holds a read's last two bytes when they are 0xED and
+  a byte of 0xA0 to 0xBF (`unicode_decode_utf8`'s "truncated surrogate"
+  case, kept for `surrogatepass`), though under `replace` they can only
+  become two U+FFFD. The text before them is handed on at once; what
+  this changes is a `"\r"` just before them, which waits with them.
+  Found by the decode sweep below, not from the documentation.
+- Universal newlines (`newline=None`): `"\n"`, `"\r\n"` and a lone
+  `"\r"` each end a line and are handed on as `"\n"`. A `"\r"` that ends
+  what has been decoded so far is held until the next read or the end of
+  input says whether a `"\n"` follows, so the line it ends is handed on
+  with the next read. A `"\r"` in a message's whitespace splits it into
+  two lines, both dropped. U+2028, U+2029, U+0085, a vertical tab, a
+  form feed and U+001C to U+001E (`str.splitlines` breaks) end no line.
+  The last line may lack its newline. A line of any length is read
+  whole. `read_lines` gives each line with the index of the read that
+  handed it on (the number of reads for the end of input), which is the
+  index of the cut the reference's last raw read came from.
+- The message. `validate_json` reads the line in pydantic-core's JSON
+  mode. Each question the task names was put to the reference, both
+  ways, on 251 named inputs and 60,000 random mutations of four messages
+  (`gen_mcp_stdio`'s rows pin the named ones): `NaN`, `Infinity` and
+  `-Infinity` read as floats; a lone-surrogate escape is refused; the
+  nesting limit is 200 levels of arrays or objects below the top value;
+  an integer of any size up to 4,300 bytes of integer part reads; a
+  repeated key keeps its last value for a model field and for a dict
+  (`params`, `result`, nested values) in the place it first stood; the
+  strict `id` refuses a float, `1.0` included, and a bool (so such a line
+  with a `method` is a notification); `ErrorData.code` takes a bool, a
+  whole float in range and a string as `str_as_int` reads it; the line's
+  `"\n"` is whitespace; a byte order mark is refused. In every case JSON
+  mode took the same member with the same values, or refused, exactly as
+  `validate_python(from_json(line))` does. So `read_line` is
+  `jiter::from_json` and `mcp_message::validate`, and the JSON-mode code
+  the task bounded at about 120 lines is none: no line is answered
+  `NotPorted` for want of it. `Inbound::NotPorted` stays for a decline of
+  `validate`, which no value `from_json` gives reaches.
+- The writer: `frame(json, linesep)` is `(json + "\n")` with every line
+  feed written as `linesep` and encoded as UTF-8; `frame_here` takes
+  `LINESEP`, `"\r\n"` on Windows and `"\n"` elsewhere (`os.linesep`),
+  both branches tested (`each_line_feed_is_written_as_the_line_separator`).
+  A `&str` holds no lone surrogate, which the reference's strict encoder
+  would refuse; a dump never holds one in the reference either.
+
+### Decisions
+
+- A refused line's `ValidationError` text is never read, and
+  `mcp_message::validate` builds it anyway: a function that chooses the
+  member without the text would be an edit to `mcp_message.rs`, which
+  this unit may not make. The cost is linear in the line (a `repr` of the
+  value per missing field, about eleven per refused object):
+  `a_long_refused_line_costs_linear_time` holds it, and the reference,
+  which formats the exception only when debug logging is on, does less
+  work there.
+- `LineReader` passes over a read's text a run at a time, between line
+  ends, so a ten-megabyte line in reads of one byte is linear.
+
+No regular expression is used.
+
+### Fixtures and tests
+
+`tests/contract/gen_mcp_stdio.py` writes `mcp_stdio.jsonl` (about 53 KB),
+gated on pydantic-core (`PYDANTIC_GATED`, `Gate::Pydantic`): the verdicts
+are its. It feeds each row's cuts to a `TextIOWrapper` built as stdio.py
+builds it, over a `BufferedReader` over a scripted raw stream (a raw
+read never crosses a cut), and validates each line with the adapter. 145
+rows: 138 streams (each line end, held and split across reads, each
+`str.splitlines` break, invalid, overlong, surrogate and truncated UTF-8,
+the held surrogate half, the byte order mark, each grammar question
+above, 30 spellings of `code`, each member valid and refused, a line of
+a megabyte read whole and cut), each line pinned with its read and its
+member and dump or `dropped`; five write rows (four real dumps and a
+text with line feeds of its own, each framed with `"\n"` and `"\r\n"`,
+written by `TextIOWrapper(newline=...)`, so not by the host); and two
+sweeps by count and SHA-256: every string of one to three bytes over 27
+bytes read whole and one byte per read (20,439 streams), and 4,000
+mutated streams cut into reads of one to eight bytes by a 64-bit linear
+congruential generator the test reproduces (5,774 lines, 4,586
+dropped). No row holds an escaped backslash, whose JSON line would hold
+a run of four backslashes, which the host-fact guard reads as a UNC
+path; the kills test reads one. Tests: `golden_mcp_stdio.rs`,
+`mcp_stdio_kills.rs` (a lone
+`"\r"` ending a line and splitting a message, a `"\r"` at a read's end
+waiting, U+2028 and the other breaks ending none, a split sequence
+joined, the byte order mark, JSON mode's answers, a dropped line
+answered with nothing, `"\r\n"` written on Windows, the last line, the
+held surrogate half), `mcp_stdio_robustness.rs` (a ten-megabyte line
+whole and in 4 KB reads, 100,000 lines in one read, one byte per read,
+a megabyte of random bytes, a ten-megabyte refused line, a 15 MB frame;
+each cost linear by `timing`).
+
+### Left for serve_stdio
+
+The descriptor claim and diversion (`_claim_fd` and its helpers,
+bettermemory-sys work), the read and write loops over real descriptors,
+the dispatcher, concurrent requests and their reply order, and
+cancellation.
 
 ## What a memory claims (`claims.py`)
 

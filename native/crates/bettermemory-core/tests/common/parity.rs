@@ -499,6 +499,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // The SDK's JSON-RPC envelope union and pydantic-core's error text
         // (`gen_mcp_message`).
         "mcp_message.jsonl" => &[Pydantic],
+        // The stdio transport's verdicts are `validate_json`'s
+        // (`gen_mcp_stdio`).
+        "mcp_stdio.jsonl" => &[Pydantic],
         // Episodes read through the model (`gen_store_journal`).
         "store_journal.jsonl" => &[Pydantic],
         // `str.strip`, `str.lower` and NFKC past ASCII (`gen_origin_remote`).
