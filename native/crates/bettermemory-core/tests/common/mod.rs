@@ -6,6 +6,8 @@
 
 pub mod admission_handle;
 pub mod admission_table;
+#[cfg(unix)]
+pub mod anchor_host;
 pub mod argparse;
 pub mod attestation_paths;
 pub mod audit_probe;

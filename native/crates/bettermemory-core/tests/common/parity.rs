@@ -360,6 +360,9 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "verify_anchoring_attest_unicode.jsonl"
         // `str.lower` of the extension over every code point.
         | "verify_anchoring_passes_unicode.jsonl"
+        // `anchor_host_posix.jsonl` has no gate: it is POSIX only
+        // (`generate.POSIX_ONLY`: links, `posixpath`), which its test's
+        // `#![cfg(unix)]` keeps (`gen_anchor_host`).
         | "lexicon_spelling_tables.json"
         | "unicode.jsonl"
         | "unicode_sequences.jsonl"

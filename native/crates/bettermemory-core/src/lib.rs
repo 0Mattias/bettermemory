@@ -650,6 +650,10 @@
 //!   with its memo; the drift report and the claim anchors; the attestation
 //!   write gate; the attestation and citation read passes; the drift
 //!   readers `detect_path_drift` and `holds_commit`);
+//! - [`anchor_host`]: `verify_anchoring`'s module functions bound to the
+//!   host's file system and repository rule (`HostReads`, the first raise
+//!   kept and raised after the read), and `detect_path_drift` over them as
+//!   the search's `Drift` and the verdict's closure (`HostDrift`);
 //! - [`commit_anchors`]: `commit_anchors.py` whole (`relative_under`,
 //!   `expected_home`, `project_commit_anchors`, and `HostPaths`, the
 //!   anchors' path rules over them), the cwd, the home and the user
@@ -839,6 +843,7 @@
 pub mod admission;
 pub mod admission_handle;
 pub mod anchor;
+pub mod anchor_host;
 pub mod argparse;
 pub mod attestation_paths;
 pub mod attribution;

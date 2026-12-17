@@ -393,6 +393,7 @@ from . import (
     gen_verify_anchoring_attest,
     gen_verify_anchoring_detect,
     gen_verify_anchoring_passes,
+    gen_anchor_host,
     gen_response_leaf,
     gen_response_history,
     gen_response_drift,
@@ -881,6 +882,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "verify_anchoring_detect": gen_verify_anchoring_detect.generate,
     "verify_anchoring_passes": gen_verify_anchoring_passes.generate,
     "verify_anchoring_passes_unicode": gen_verify_anchoring_passes.generate_unicode,
+    "anchor_host_posix": gen_anchor_host.generate_posix,
     "response_leaf": gen_response_leaf.generate,
     "response_history": gen_response_history.generate,
     "response_drift": gen_response_drift.generate,
@@ -1978,6 +1980,9 @@ PLATFORM_GATED = frozenset(
 #: ``verify_anchoring_detect`` spells candidates through the host's `Path`
 #: and locates repositories through `os.path.realpath`
 #: (`gen_verify_anchoring_detect`);
+#: ``anchor_host_posix`` reads a scratch tree with links and a sparse
+#: checkout through the reference's own module functions
+#: (`gen_anchor_host`);
 #: ``commit_anchors_posix`` holds the rows that reach `ntpath.relpath`, which
 #: asks `nt._getfullpathname` on Windows, or expand a ``~`` path, which
 #: `ntpath.expanduser` reads from ``USERPROFILE`` (`gen_commit_anchors`);
@@ -2058,6 +2063,7 @@ POSIX_ONLY = frozenset(
         "write_gates_chain_posix",
         "verify_anchoring_attest_posix",
         "verify_anchoring_detect",
+        "anchor_host_posix",
         "commit_anchors_posix",
         "commit_legs_posix",
         "handler_search_expand_posix",

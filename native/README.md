@@ -89,6 +89,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree` | `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl` |
 | `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`) | `handler_show.jsonl`, `handler_show_posix.jsonl` |
 | `verify_anchoring` | units 1a and 1b of `verify_anchoring.py`: `_config_switch`, the index constants, `_index_varint`, `_parse_skip_index`, `_SkipIndex` (`skips`, `_holds`, `_any_below`); `_sparse_enabled`, `_parts_below`, `_SKIP_MEMO_CAP`, `_SKIP_MEMO` (`SkipMemo`), `_clear_skip_memo`, `_skip_index`, `_absent_by_sparsity`; unit 2a: `PathDriftReport`, the anchoring vocabulary, `ClaimAnchor`, `Anchoring`; unit attest: `_is_absolute_attestation`, `_join_under`, `_resolves_under`, `_worktree_root_is_live`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations`; unit passes: `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations`, `_check_anchored_attestations`, `_is_checkable_citation`, `_check_anchored_citations`; unit detect: `holds_commit`, `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead` (`report`), `_detect_anchored` | `verify_anchoring_sparse.jsonl`, `verify_anchoring_skip.jsonl`, `verify_anchoring_anchor.jsonl`, `verify_anchoring_attest.jsonl`, `verify_anchoring_attest_unicode.jsonl`, `verify_anchoring_attest_posix.jsonl`, `verify_anchoring_passes.jsonl`, `verify_anchoring_passes_unicode.jsonl`, `verify_anchoring_detect.jsonl` |
+| `anchor_host` | `verify_anchoring.py`'s module functions bound to the host (unit anchorhost): `_claim_key`, `_path_exists`, `_absent_by_sparsity` (with the binder's `_SKIP_MEMO`), `_resolves_under`, `os.path.isdir`, `_is_multi_segment_routelike`, `_worktree_root_is_live` and `_RELATIVE_CITATION_RE` as `HostReads`; `detect_path_drift` over them as the search's `Drift` and the verdict's path-drift closure (`HostDrift`) | `anchor_host_posix.jsonl` |
 | `commit_anchors` | `commit_anchors.py` whole (unit commit_anchors-1): `UNMAPPED_ANCHOR`, `UNMAPPED_REASON`, `relative_under`, `expected_home`, `CommitAnchors`, `project_commit_anchors`, and `HostPaths` (`verify_anchoring`'s `AnchorPaths` over them) | `commit_anchors.jsonl`, `commit_anchors_posix.jsonl` |
 | `commit_legs` | `commit_legs.py` whole (unit commit_legs-1): `UNCONFIRMED`, `NO_HISTORY`, `NO_HOME`, the four recommendations (`RECOMMENDATIONS`, `unchecked_recommendations`), `CommitLegUnchecked`, `unchecked_recommendation`, `unchecked_verdict`, `names_a_repository`, `counted_at_caller`, `_AtHome`, and `CommitLegs` (`active`, `prime`, `lookup`, `read_root`, `store`) over the `Passes` and `LegAnchoring` traits, with `DriftPasses` (`Passes` over `DriftPass`) and `Bound` (the verdict's `CommitLegs`) | `commit_legs.jsonl`, `commit_legs_posix.jsonl` |
 | `response_links`, `response_memo`, `verdict_signals` | `_response_links.py` whole (`candidate_link_rows`), `_response.py`'s drift memo (`_clear_drift_memo`, `_recall_drift`, `_remember_drift`, as the generic `DriftMemo`) and `verify.py`'s verdict ladder (`_commit_leg_escalates`, `verdict_from_signals`, `compute_staleness_verdict`, the verdict strings) | `response_leaf.jsonl` |
@@ -4096,6 +4097,154 @@ store question, the caught `ValueError` of an alternates entry),
 surrogates answered as the reference answers them, a lone surrogate in
 a report path declining; a 100,000-digit name; linear time in the
 number of attestations).
+
+## Path drift read over the host (`anchor_host`)
+
+`native/crates/bettermemory-core/src/anchor_host.rs` (unit anchorhost)
+binds the module functions `verify_anchoring.detect_path_drift` reads to
+the live host, and builds `detect_path_drift` over them as the search's
+`_build_hit` (search.py 1074) and the verdict (verdict.py 312) call it.
+Reference lines confirmed at e9cf9a0f: `_claim_key` (verify_candidates.py
+346-383), `_path_exists` (1239-1248), `_is_multi_segment_routelike`,
+`_absent_by_sparsity` (verify_anchoring.py 847-890), `_resolves_under`
+(1526-1548), `_worktree_root_is_live` (1551-1584), `detect_path_drift`
+(893-988). The `Anchoring` over the caller's membership model is left to
+unit callermodel: it comes in as the `ReadAnchor` a read is given.
+
+### The map
+
+| function | reference | needs from the machine | status |
+| --- | --- | --- | --- |
+| `HostReads::key` | `_claim_key` | `realpath` (the file system), `expanduser` (home, user lookup) | built |
+| `HostReads::path_exists` | `_path_exists` | `stat`, `Path.expanduser` | built |
+| `HostReads::absent_by_sparsity` | `_absent_by_sparsity` | the rule's file system, discovery's `Env`, `expanduser` over bytes, the binder's `SkipMemo` | built |
+| `HostReads::resolves_under` | `_resolves_under` | `realpath`, the process's cwd | built |
+| `HostReads::isdir` | `os.path.isdir` | `stat` | built |
+| `HostReads::routelike` | `_is_multi_segment_routelike` | `stat`, the home | built |
+| `HostReads::root_is_live` | `_worktree_root_is_live` | `stat`, `expanduser` | built |
+| `citations` | `_RELATIVE_CITATION_RE.finditer` | nothing (the engine) | built |
+| `effects`, `HostDrift` (`Drift`, `verdict_drift`, `take_error`) | `detect_path_drift` as search and verdict call it | all of the above | built |
+
+### Outputs and their tiers
+
+- The `PathDriftReport` of a hit and of the verdict: T2 (search hits and
+  `memory_show`'s `path_drift` block, the verdict word).
+- The show event's path-drift counts: T1 (signed), through `memory_show`.
+- The kept error raised after the verdict, and the kept raise of a claim
+  read raised after `detect_path_drift`: T2, the reference's class.
+
+### What it reproduces
+
+- `HostReads` borrows the gitfile `Rule` (its file system, flavour,
+  bounded-read `Answers` and pin `Records`), discovery's `Env`, the home
+  (`HOME`) and the user lookup (`pwd.getpwnam`), the process's cwd bytes
+  and the binder's `SkipMemo`. The attest `RealFs` is the rule's file
+  system under its flavour (`FlavouredFs`), and the `attestation_paths`
+  host an `FsHost` over the same file system with `posixpath.expanduser`
+  over the same home and lookup.
+- `key` is `claim_key`, `path_exists` is `path_exists`, `routelike` is
+  `is_multi_segment_routelike` (`verify_candidates::keys`); `isdir` is
+  `os.path.isdir`, False on every OSError and ValueError (a NUL, a code
+  point `os.fsencode` refuses). `resolves_under` and `root_is_live` are
+  `attest::resolves_under` (with the cwd `HostReads` holds, never the
+  root) and `attest::worktree_root_is_live`, their `Result` passed through.
+- `absent_by_sparsity` raises as the reference's does, in its order:
+  `os.path.expanduser` of the `str` first (a name `getpwnam` refuses is
+  ValueError), then `skip::absent_by_sparsity` over the `os.fsencode`d
+  bytes with `posixpath.expanduser` over bytes (`expanduser_bytes`: the
+  name `os.fsdecode`d for the lookup, the home `os.fsencode`d). A path
+  `os.fsencode` refuses walks up to its nearest folder as the reference
+  does (the refused name passes into the tail) and raises
+  UnicodeEncodeError only where that folder lies in a sparse checkout's
+  working tree, where the reference encodes the tail; elsewhere it
+  answers False. The skip memo is the binder's: it lives across
+  requests as the reference's process-wide `_SKIP_MEMO` does.
+- The reference keys a read's paths through `_ClaimKeys`, one memo per
+  read; `key` calls `claim_key` on every ask. Both answer the same key for
+  every path the disk does not change during the read; the memo's
+  `RecursionError` on a path about a thousand components deep is
+  CPython's recursion limit, which the unit rule does not ask a T3 read
+  to reproduce, and it is not reproduced.
+- `citations` is `verify::anchors::relative_citations` (the pattern on
+  `pyre`, the engine's inventory already holding it); the engine's
+  `MemoryError` is kept as the read's first raise and no span is answered.
+- `ClaimRead` is a `ClaimAnchor` as the drift read reads it, its
+  translation through the `AnchorPaths` the binder holds; with no
+  translation a path is its own target under the rule `absolute`.
+- Under the Windows flavour every read declines (`Raised::NotPorted`,
+  kept as the read's raise), the crate's stated Windows gap (ENG-124),
+  recorded in `anchor_host_not_posix`.
+
+Raises through traits that carry none. `ClaimReads::{key, path_exists,
+absent_by_sparsity}` and `DriftReads::routelike` answer plain values while
+the functions bound to them raise. `HostReads` keeps the first raise of
+any method (`Kept`), answers a fixed value from then on (`key` the path as
+given, every bool False, `resolves_under` and `root_is_live` False) and
+reads nothing more; `HostDrift::detect` raises the kept error right after
+`detect_path_drift` returns, before any error that call returned (which
+can only come later in the reference's order). The verdict's closure
+(`PathDriftFn`, `handlers::search_request::expand::PathDrift`) answers no
+error: `HostDrift::verdict_drift` keeps the first `DriftError`, answers the
+empty report then and for every later call without reading, and
+`take_error` hands it to the caller to raise right after the verdict.
+
+Known defects. ENG-283 (`_normalize_for_compare` lets
+`Path.expanduser`'s RuntimeError out for a stored `~name` target) is
+reproduced (T2): `path_exists` answers `Raised::Home`, `HostReads` keeps
+it, and the binder raises it after `detect_path_drift`, pinned by an
+outcome row (an anchor rooted at `~nosuchuser/w`) and a kills case.
+
+Patterns: `_RELATIVE_CITATION_RE` on `pyre` (rule 1 of the engine's
+decision), through `relative_citations`. No other pattern.
+
+### Stated differences
+
+**D1**. Input: a drift read whose claim read raises (ENG-283's
+RuntimeError, `expanduser`'s ValueError, `os.fsencode`'s
+UnicodeEncodeError, a sparse-checkout reading's raise, the engine's
+MemoryError), and a verdict whose `detect_path_drift` raises. Reference:
+raises at the read, mid-pass, and mid-verdict. This build: finishes the
+pure pass without reading anything more and raises the same class right
+after `detect_path_drift` (after the verdict for the verdict's closure).
+Reason: the traits the passes call answer plain values; `detect_path_drift`
+and the verdict write nothing, so the class, the text and every stored
+value are the same, and only the point of the raise moves. Rows: none (the
+outcome rows of `anchor_host_posix.jsonl` are the same on both sides).
+Test: `anchor_host_kills::nothing_is_read_after_a_kept_raise`,
+`anchor_host_kills::the_verdict_closure_keeps_its_first_error`.
+
+### Fixtures and tests
+
+`tests/contract/gen_anchor_host.py` writes `anchor_host_posix.jsonl`
+(POSIX only: links on disk, paths spelled by `posixpath`, discovery
+through `os.path.realpath`). Its first row is the scratch tree (`@` its
+resolved root): files, a linked file, a dangling link, a linked root and
+a sparse checkout whose `.git` holds `config`, `config.worktree`,
+`info/sparse-checkout` and an index git 2.54 wrote once (stat fields
+zeroed, trailer recomputed), pinned in hex, so no git runs and the rows
+follow the pinned bytes. Each drift row runs the reference's own
+`detect_path_drift` with `HOME` set, every `GIT_*` unset and the skip
+memo cleared: present, missing, linked, `~` and route-like citations,
+relative citations under a live, a linked and a missing root, attested
+and absent paths, anchors built directly (convicting, stand-in, rootless,
+linked, sparse) and ENG-283 as an outcome row (`{"raised": class}`). No
+row uses a linked common directory, a FIFO or device `.git`, or
+`GIT_COMMON_DIR` (ENG-342, ENG-337, ENG-365, gitfiletrust's).
+
+Tests: `golden_anchor_host_posix` (the tree rebuilt under the system's
+temporary folder, `StdFs` as the file system and its `Answers`,
+`NoRecords`), `anchor_host_not_posix` (class os), `anchor_host_kills` (a
+kept raise dropped, a read after a kept raise, the second raise kept, the
+memo not kept by the binder, `isdir` raising, a citation error dropped,
+the verdict closure's error not kept, the cwd of `resolves_under` taken
+from the root, the Windows flavour answering, the bytes `expanduser`),
+`anchor_host_robustness` (a body citing 100,000 paths, a path of
+1,000,000 code points and one 2,000 components deep through every read,
+time linear in the number of attestations).
+
+Left for later units: the `Anchoring` over the caller's model
+(callermodel), the commit legs (countgit), and the search and show bodies
+that hold a `HostDrift` (bindsearch, bind_show).
 
 ## Commit anchors through the checkout views (`commit_anchors.py`)
 
