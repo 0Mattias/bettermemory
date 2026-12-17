@@ -472,8 +472,10 @@
 //!   the view a declaration's directory is read as taken as an argument;
 //! - [`membership_resolve`]: the witness tally of `membership_resolve.py`
 //!   (`membership_resolve::tally`: `_tally`, `_at_the_path`, `_strength`,
-//!   `_unordered`) and what a sighting adds (`membership_resolve::observe`:
-//!   `_observe`, with the alias rejoin as an argument);
+//!   `_unordered`), what a sighting adds (`membership_resolve::observe`:
+//!   `_observe`, with the alias rejoin as an argument) and the ladder's
+//!   entry (`membership_resolve::resolve`: `resolve`, `_resolve`,
+//!   `_caller`, `_resolve_repository` and the `SightRungs` binding);
 //! - [`location_continuity`]: `location.continuity`, witness O where birth
 //!   time cannot decide;
 //! - [`toml`]: `tomllib.loads`, its values and its refusals;

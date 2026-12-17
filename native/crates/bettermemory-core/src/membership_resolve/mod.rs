@@ -1,6 +1,7 @@
-//! Witness tallying and evidence strength, and what a sighting adds, from the
-//! membership resolution ladder.
+//! Witness tallying and evidence strength, what a sighting adds, and the
+//! ladder's entry (`resolve`), from the membership resolution ladder.
 pub mod observe;
+pub mod resolve;
 pub mod tally;
 
 use std::collections::BTreeSet;

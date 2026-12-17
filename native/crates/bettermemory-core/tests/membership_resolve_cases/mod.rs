@@ -1,0 +1,574 @@
+//! The spelling of `membership_resolve.jsonl`
+//! (`tests/contract/gen_membership_resolve.py`): each case run through the
+//! native `Membership::resolve_by` over the recording store of
+//! `membership_sight_cases` and the reader of `membership_observe_cases`
+//! (with git's reading where the case asks), with `_subproject`,
+//! `prefetch_declared`, `_token_read`, `_shared_remint`, `rejoin` and
+//! `planned` stubs that log their arguments into the store's log, as the
+//! generator's do, and the drawn locations. `_DIR_PATHS` is POSIX for
+//! every case, so the rows compare on Windows too.
+
+#![allow(dead_code)]
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
+
+use bettermemory_core::capture::location::Location;
+use bettermemory_core::fsdata::Flavour;
+use bettermemory_core::membership::ladder::Unread;
+use bettermemory_core::membership::sight::{Call, Sight, SightReads, Witnesses};
+use bettermemory_core::membership::{Error, Result2};
+use bettermemory_core::membership_folder::Declared;
+use bettermemory_core::membership_lines::Raised;
+use bettermemory_core::membership_records::records::{
+    Checkout, HistoryReader, IndependentReader, NeedIndependent, ReachRead,
+};
+use bettermemory_core::membership_resolve::resolve::{Attempt, ResolveError, Resolver, Rungs};
+use bettermemory_core::pyvalue::{PyStr, PyValue};
+use bettermemory_core::session::OrderedMap;
+use bettermemory_core::store::caller::Resolution;
+use bettermemory_core::unicode::to_string;
+
+use super::common::membership_core::raised;
+use super::common::membership_rows::{dec, enc, field, list, name, Lcg};
+use super::membership_observe_cases::Reader;
+use super::sight::{history_order, location, model, text, Model, SightStore};
+
+fn s(t: &str) -> PyValue {
+    PyValue::str(t)
+}
+
+fn l(items: Vec<PyValue>) -> PyValue {
+    PyValue::List(items)
+}
+
+fn st(v: &[u32]) -> PyValue {
+    PyValue::Str(v.to_vec())
+}
+
+fn opt(v: Option<&[u32]>) -> PyValue {
+    v.map_or(PyValue::None, st)
+}
+
+fn strs(v: &[PyStr]) -> PyValue {
+    l(v.iter().map(|x| st(x)).collect())
+}
+
+fn texts(v: Option<&PyValue>) -> Vec<PyStr> {
+    v.map_or_else(Vec::new, |v| list(v).iter().map(text).collect())
+}
+
+fn flag(v: Option<&PyValue>) -> bool {
+    v == Some(&PyValue::Bool(true))
+}
+
+/// The history the case gives: `_Reader`, or `_Git` where it can ask git.
+pub struct GitReader {
+    pub inner: Reader,
+}
+
+impl<E> HistoryReader<E> for GitReader {
+    fn holds(&self, c: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        self.inner.holds(c)
+    }
+    fn holds_objects(&self, ids: &[PyStr]) -> Result2<BTreeSet<PyStr>, E> {
+        self.inner.holds_objects(ids)
+    }
+    fn fingerprint(&self, c: &[u32]) -> Result2<Option<PyStr>, E> {
+        self.inner.fingerprint(c)
+    }
+    fn parents(&self, c: &[u32]) -> Result2<Vec<PyStr>, E> {
+        self.inner.parents(c)
+    }
+    fn reachable_among(&self, c: &[PyStr]) -> Result2<ReachRead, E> {
+        HistoryReader::<E>::reachable_among(&self.inner, c)
+    }
+    fn blobs(&self, c: &[u32]) -> Result2<Vec<PyStr>, E> {
+        self.inner.blobs(c)
+    }
+}
+
+impl<E> IndependentReader<E> for GitReader {
+    fn independent(&self, commits: &[PyStr]) -> Result2<Option<BTreeSet<PyStr>>, E> {
+        let spec = &self.inner.spec;
+        self.inner
+            .store
+            .0
+            .borrow_mut()
+            .log
+            .push(l(vec![s("independent"), strs(commits)]));
+        Ok(match spec.get("answer") {
+            None | Some(PyValue::None) => None,
+            Some(a) => Some(texts(Some(a)).into_iter().collect()),
+        })
+    }
+}
+
+/// `_resolution(res)` with the rows as the ints the reference holds.
+pub fn resolution(r: &Resolution) -> PyValue {
+    enc(&l(vec![
+        st(&r.outcome),
+        opt(r.project.as_deref()),
+        opt(r.checkout.as_deref()),
+        st(&r.rule),
+        opt(r.proposal.as_deref()),
+        strs(&r.candidates),
+        l(r.witnesses
+            .iter()
+            .map(|(p, c)| l(vec![st(p), strs(c)]))
+            .collect()),
+        strs(&r.chain),
+        opt(r.tenant.as_deref()),
+        strs(&r.lines),
+        l(r.rows
+            .iter()
+            .map(|x| PyValue::int(x.parse().expect("a row number")))
+            .collect()),
+        PyValue::Bool(r.remint_token),
+    ]))
+}
+
+/// `_sighting(case, reader)`: evicted and its detail from the case.
+pub fn sighting(case: &PyValue) -> (Location, Vec<PyStr>) {
+    let (mut loc, keys) = location(case);
+    let spec = case.get("loc");
+    loc.evicted = flag(spec.and_then(|l| l.get("ev")));
+    loc.detail = spec.and_then(|l| l.get("d")).map_or_else(Vec::new, text);
+    (loc, keys)
+}
+
+/// What a run answered: the spelled answer and the `declared` map after.
+pub struct Ran {
+    pub o: PyValue,
+    pub kept: Option<PyValue>,
+    pub calls: PyValue,
+    pub got: Result<Resolution, ResolveError<PyStr>>,
+}
+
+fn note(fake: &super::common::membership_core::Fake, entry: Vec<PyValue>) {
+    fake.0.borrow_mut().log.push(l(entry));
+}
+
+/// The case's answer through `attempt` as `_resolve`: `real` is the
+/// native ladder or a mutation of it.
+pub fn run_by(case: &PyValue, real: Attempt<'_, SightStore>) -> Ran {
+    let mut m = model(case);
+    let fake = Rc::clone(&m.store().inner);
+    fake.0.borrow_mut().outer = flag(case.get("outer"));
+    let (loc, keys) = sighting(case);
+    let order = history_order(case);
+    let spec = case.get("history").filter(|h| **h != PyValue::None);
+    let reader = spec.map(|spec| GitReader {
+        inner: Reader {
+            spec: spec.clone(),
+            store: Rc::clone(&fake),
+        },
+    });
+    let git = spec.is_some_and(|h| flag(h.get("git")));
+    let reads = SightReads {
+        history: reader.as_ref().map(|r| r as &dyn HistoryReader<PyStr>),
+        git: reader
+            .as_ref()
+            .filter(|_| git)
+            .map(|r| r as &dyn IndependentReader<PyStr>),
+        remote_order: &keys,
+        order: &order,
+    };
+    let f = Rc::clone(&fake);
+    let remint_answer = flag(case.get("remint"));
+    let mut remint = move |k: &Checkout, _: &Location, found: Option<&PyStr>| {
+        note(
+            &f,
+            vec![s("remint"), st(&k.id), opt(found.map(Vec::as_slice))],
+        );
+        Ok(remint_answer)
+    };
+    let f = Rc::clone(&fake);
+    let disk = case
+        .get("disk")
+        .cloned()
+        .unwrap_or(PyValue::Dict(Vec::new()));
+    let mut token_read = move |git_dir: &PyStr| {
+        note(&f, vec![s("read"), st(git_dir)]);
+        Ok(match disk.get(&to_string(git_dir).expect("ASCII")) {
+            Some(PyValue::Str(t)) => Some(t.clone()),
+            _ => None,
+        })
+    };
+    let sub = case.get("sub").filter(|v| **v != PyValue::None).cloned();
+    let mut subproject = move |m: &mut Model, _: &Location, k: &Checkout, pid: &[u32]| {
+        m.store().note(l(vec![s("subproject"), st(&k.id), st(pid)]));
+        Ok(match &sub {
+            None => (None, Vec::new()),
+            Some(v) => {
+                let v = list(v);
+                (Some(text(&v[0])), texts(Some(&v[1])))
+            }
+        })
+    };
+    let rejoined = texts(case.get("rejoin"));
+    let mut rejoin = move |m: &mut Model, k: &Checkout, _: &Location, tenant: Option<&[u32]>| {
+        m.store().note(l(vec![s("rejoin"), st(&k.id), opt(tenant)]));
+        Ok(rejoined.clone())
+    };
+    let mut planned = |m: &mut Model, ps: &[PyStr], _: &Location, k: Option<&Checkout>| {
+        let mut ps = ps.to_vec();
+        ps.sort();
+        m.store().note(l(vec![
+            s("planned"),
+            strs(&ps),
+            opt(k.map(|k| k.id.as_slice())),
+        ]));
+        Ok((Vec::new(), Vec::new()))
+    };
+    let spellings: HashMap<PyStr, PyStr> = match case.get("spellings") {
+        Some(PyValue::Dict(items)) => items.iter().map(|(k, v)| (text(k), text(v))).collect(),
+        _ => HashMap::new(),
+    };
+    let kept_now: Rc<RefCell<HashMap<PyStr, PyStr>>> = Rc::default();
+    let k2 = Rc::clone(&kept_now);
+    let raises = flag(case.get("prefetch_raises"));
+    let mut prefetch =
+        move |m: &mut Model,
+              at: &Location,
+              beside: &mut dyn FnMut(&mut Model) -> Result<(), Unread>,
+              kept: Option<&mut OrderedMap<PyStr, Option<PyStr>>>| {
+            let shown = kept.map_or(PyValue::None, |k| {
+                l(k.iter()
+                    .map(|(f, v)| l(vec![st(f), opt(v.as_deref())]))
+                    .collect())
+            });
+            m.store()
+                .note(l(vec![s("prefetch"), l(vec![st(&at.cwd)]), shown]));
+            beside(m)?;
+            k2.borrow_mut().extend(spellings.clone());
+            if raises {
+                return Err(Unread::Raised(Raised {
+                    class: "ValueError",
+                    message: "unread".into(),
+                }));
+            }
+            Ok(())
+        };
+    let mut snapshot = |_: &Model| kept_now.borrow().clone();
+    let file = |_: &[u32]| Ok(None);
+    let mut needs: Vec<Vec<PyStr>> = case.get("needs").map_or_else(Vec::new, |n| {
+        list(n).iter().map(|c| texts(Some(c))).collect()
+    });
+    needs.reverse();
+    let mut attempt = |m: &mut Model,
+                       r: &mut Resolver<'_, SightStore>,
+                       at: &Location,
+                       strict: bool,
+                       kept: Declared<'_>| {
+        m.store()
+            .note(l(vec![s("attempt"), opt(at.token.as_deref())]));
+        if let Some(commits) = needs.pop() {
+            return Err(Sight::Need(NeedIndependent { commits }));
+        }
+        real(m, r, at, strict, kept)
+    };
+    let mut declared: Option<OrderedMap<PyStr, Option<PyStr>>> =
+        case.get("declared").map(|d| match d {
+            PyValue::Dict(items) => {
+                let mut map = OrderedMap::default();
+                for (k, v) in items {
+                    let v = match v {
+                        PyValue::Str(t) => Some(t.clone()),
+                        _ => None,
+                    };
+                    map.insert(text(k), v);
+                }
+                map
+            }
+            _ => panic!("a declared map"),
+        });
+    let mut r = Resolver {
+        rungs: Rungs {
+            reads,
+            rejoin: &mut rejoin,
+            file: &file,
+            subproject: &mut subproject,
+        },
+        remint: &mut remint,
+        token_read: &mut token_read,
+        planned: &mut planned,
+        prefetch: &mut prefetch,
+        declared_snapshot: &mut snapshot,
+        dir_paths: Flavour::Posix,
+    };
+    let strict = flag(case.get("strict"));
+    let got = m.resolve_by(&mut r, &loc, strict, declared.as_mut(), &mut attempt);
+    assert!(m.ancestry.is_none(), "the ancestry outlived the resolution");
+    let o = match &got {
+        Ok(res) => resolution(res),
+        Err(ResolveError::Sight(Sight::Need(n))) => {
+            PyValue::Dict(vec![(s("need"), strs(&n.commits))])
+        }
+        Err(ResolveError::Sight(Sight::Model(e))) => raised(e),
+        Err(ResolveError::Unread(Unread::Raised(e))) => raised(&Error::Raised(e.clone())),
+        Err(ResolveError::Unread(u)) => panic!("no case's prefetch asks: {u:?}"),
+    };
+    let kept = declared.map(|d| {
+        l(d.iter()
+            .map(|(f, v)| l(vec![st(f), opt(v.as_deref())]))
+            .collect())
+    });
+    let calls = enc(&PyValue::List(fake.0.borrow().log.clone()));
+    Ran {
+        o,
+        kept,
+        calls,
+        got,
+    }
+}
+
+/// The case's answer through the native ladder, or through `_caller`
+/// alone where the case names its arguments (``caller``): the
+/// generator's attempt `_caller(k, loc, "direct", outcome, [], None,
+/// proposal=..., witnesses=...)` at checkout ``k``.
+pub fn run(case: &PyValue) -> Ran {
+    let Some(direct) = case.get("caller") else {
+        return run_by(case, &mut |m, r, at, strict, kept| {
+            m.resolve_ladder(r, at, strict, kept)
+        });
+    };
+    let k = text(field(direct, "k"));
+    let outcome = name(field(direct, "outcome"));
+    let proposal = direct
+        .get("proposal")
+        .filter(|p| **p != PyValue::None)
+        .map(text);
+    let witnesses: Option<Witnesses> = match direct.get("witnesses") {
+        Some(PyValue::Dict(items)) => Some(
+            items
+                .iter()
+                .map(|(p, codes)| (text(p), texts(Some(codes))))
+                .collect(),
+        ),
+        _ => None,
+    };
+    let rule: PyStr = "direct".chars().map(u32::from).collect();
+    run_by(case, &mut |m: &mut Model,
+                       r: &mut Resolver<'_, SightStore>,
+                       at: &Location,
+                       _: bool,
+                       _: Declared<'_>| {
+        let k = m.checkout(&k)?;
+        let call = Call {
+            rule: &rule,
+            outcome: &outcome,
+            enclosing: &[],
+            tenant: None,
+            lines: &[],
+            proposal: proposal.as_deref(),
+            candidates: &[],
+            witnesses: witnesses.as_ref(),
+        };
+        Ok(r.rungs.caller_at(m, &k, at, call)?)
+    })
+}
+
+// -- the drawn locations ----------------------------------------------------------------
+
+fn set(row: &PyValue, cols: &[(&str, PyValue)]) -> PyValue {
+    let PyValue::Dict(items) = row else {
+        panic!("a row")
+    };
+    let mut items = items.clone();
+    for (c, v) in cols {
+        match items.iter_mut().find(|(k, _)| k == &s(c)) {
+            Some(slot) => slot.1 = v.clone(),
+            None => items.push((s(c), v.clone())),
+        }
+    }
+    PyValue::Dict(items)
+}
+
+fn ostr(v: Option<&str>) -> PyValue {
+    v.map_or(PyValue::None, s)
+}
+
+const A40: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const BIRTH: &str = "1700000000.5";
+
+/// `_q(qid, line)` over `_PROPOSAL`.
+pub fn question(qid: &str, line: &str) -> PyValue {
+    PyValue::Dict(vec![
+        (s("id"), s(qid)),
+        (s("checkout"), s("K1")),
+        (s("kind"), s("remote_diverged")),
+        (s("candidates_json"), l(vec![s("P1"), s("P2")])),
+        (s("evidence_json"), PyValue::Dict(Vec::new())),
+        (s("reason"), s("two")),
+        (s("line"), s(line)),
+        (s("state"), s("open")),
+        (s("answer"), PyValue::None),
+        (s("answered_by"), PyValue::None),
+        (
+            s("signature_json"),
+            l(vec![
+                s("h"),
+                l(vec![s("k")]),
+                PyValue::None,
+                s("tok"),
+                PyValue::Bool(false),
+            ]),
+        ),
+        (s("opened"), s("2026-01-01T00:00:00")),
+    ])
+}
+
+/// `_drawn(rng)`: one location drawn as the generator draws it, over the
+/// header's base rows.
+pub fn drawn(rng: &mut Lcg, bases: &PyValue) -> PyValue {
+    let base = |n: &str| dec(field(bases, n));
+    let pool = ["P1", "P2", "P3"];
+    let mut loc: Vec<(PyValue, PyValue)> = Vec::new();
+    let state = ["repo", "repo", "repo", "outside", "indeterminate"][rng.next(5)];
+    loc.push((s("st"), s(state)));
+    loc.push((s("ev"), PyValue::Bool(rng.next(4) == 0)));
+    loc.push((s("d"), s(["", "HEAD", "x"][rng.next(3)])));
+    if rng.next(2) == 1 {
+        loc.push((s("h"), s(A40)));
+    }
+    loc.push((
+        s("t"),
+        ostr([None, Some("tok"), Some("other")][rng.next(3)]),
+    ));
+    let o = match rng.next(3) {
+        0 => l(vec![s("16777220"), s("123"), PyValue::None]),
+        1 => l(vec![s("16777220"), s("123"), s(BIRTH)]),
+        _ => PyValue::None,
+    };
+    loc.push((s("o"), o));
+    if rng.next(3) == 0 {
+        loc.push((s("r"), PyValue::None));
+        loc.push((s("cwd"), s("/w/c")));
+    }
+    let mut files = Vec::new();
+    if rng.next(2) == 1 {
+        let b = rng.next(2) == 1;
+        files.push(l(vec![
+            s("F9"),
+            s("ws"),
+            s("/w"),
+            PyValue::Bool(b),
+            PyValue::None,
+        ]));
+    }
+    if rng.next(2) == 1 {
+        let b = rng.next(2) == 1;
+        files.push(l(vec![
+            s("F1"),
+            s("own"),
+            s("/w/r"),
+            PyValue::Bool(b),
+            PyValue::None,
+        ]));
+    }
+    loc.push((s("files"), l(files)));
+    let mut checkouts = Vec::new();
+    let mut views = Vec::new();
+    if rng.next(2) == 1 {
+        let project = pool[rng.next(3)];
+        let birth = [None, Some(BIRTH)][rng.next(2)];
+        let token = [None, Some("tok")][rng.next(2)];
+        checkouts.push(set(
+            &base("checkout"),
+            &[
+                ("id", s("K1")),
+                ("project", s(project)),
+                ("object_birth", ostr(birth)),
+                ("token", ostr(token)),
+            ],
+        ));
+        views.push(base("view"));
+    }
+    let mut files = Vec::new();
+    if rng.next(2) == 1 {
+        files.push(PyValue::Dict(vec![
+            (s("file_id"), s("F1")),
+            (s("project"), s(pool[rng.next(3)])),
+            (s("evidence"), s("e")),
+        ]));
+    }
+    let mut projects = Vec::new();
+    for p in pool {
+        let parent = if p == "P3" {
+            PyValue::None
+        } else {
+            ostr([None, Some("P3")][rng.next(2)])
+        };
+        let tenant = ostr([None, Some("W1")][rng.next(2)]);
+        let boundary = PyValue::int(i128::from(rng.next(4) == 0));
+        projects.push(set(
+            &base("project"),
+            &[
+                ("id", s(p)),
+                ("name", s(&p.to_lowercase())),
+                ("parent", parent),
+                ("tenant", tenant),
+                ("boundary", boundary),
+            ],
+        ));
+    }
+    let mut proposals = Vec::new();
+    if !checkouts.is_empty() && rng.next(2) == 1 {
+        proposals.push(question("Q1", "bettermemory: \"/w/r\" one line"));
+    }
+    let mut witnesses = Vec::new();
+    if rng.next(2) == 1 {
+        witnesses.push(PyValue::Dict(vec![
+            (s("project"), s(pool[rng.next(3)])),
+            (s("commit_id"), s(A40)),
+            (s("arrival"), PyValue::int(1)),
+            (s("fingerprint"), PyValue::None),
+        ]));
+    }
+    let mut history = PyValue::None;
+    if rng.next(2) == 1 {
+        let holds = if rng.next(2) == 1 {
+            vec![s(A40)]
+        } else {
+            Vec::new()
+        };
+        history = PyValue::Dict(vec![(s("holds"), l(holds))]);
+    }
+    let mut sub = PyValue::None;
+    if rng.next(3) == 0 {
+        sub = l(vec![s(pool[rng.next(3)]), l(vec![s("sub")])]);
+    }
+    let strict = rng.next(2) == 1;
+    let outer = rng.next(5) == 0;
+    let table = |rows: Vec<PyValue>| enc(&l(rows));
+    let tables = PyValue::Dict(vec![
+        (s("checkout_views"), table(views)),
+        (s("checkouts"), table(checkouts)),
+        (s("project_files"), table(files)),
+        (s("project_witnesses"), table(witnesses)),
+        (s("projects"), table(projects)),
+        (s("proposals"), table(proposals)),
+    ]);
+    PyValue::Dict(vec![
+        (s("n"), s("drawn")),
+        (s("tables"), tables),
+        (s("loc"), PyValue::Dict(loc)),
+        (s("history"), history),
+        (s("sub"), sub),
+        (s("strict"), PyValue::Bool(strict)),
+        (s("outer"), PyValue::Bool(outer)),
+    ])
+}
+
+/// The rows of the golden file by name, expanded over the header's bases.
+pub fn named(all: &[PyValue]) -> BTreeMap<String, PyValue> {
+    let bases = field(&all[0], "base");
+    all.iter()
+        .skip(1)
+        .map(|r| super::heal::expand(r, bases))
+        .filter(|c| name(field(c, "n")) != "drawn")
+        .map(|c| (name(field(&c, "n")), c))
+        .collect()
+}

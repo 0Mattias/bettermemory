@@ -1,0 +1,714 @@
+"""Fixtures: the ladder's entry (``membership_resolve.jsonl``).
+
+The native build reads them in
+``native/crates/bettermemory-core/src/membership_resolve/resolve.rs``.
+This pins `resolve`, `_resolve`, `_caller` and `_resolve_repository` of
+`membership_resolve` over the real `Membership` on the recording store of
+`gen_membership_folder` (`_SightStub` with the ``proposal`` kind), every
+rung they reach the reference's own (`_rung_two`, `_first_sight`, `_ask`,
+`_new`, `_observe`, `_resolve_folder`, `_settle_unresolved` and the
+rest), with these replaced by stubs that log their arguments into the
+store's log and answer the case's values: `_subproject` (``sub``),
+`prefetch_declared` (which runs ``beside`` itself and then keeps the
+case's ``spellings`` in the liveness span; ``prefetch_raises`` makes it
+raise after), `_token_read` (``disk``) and `_shared_remint` (``remint``)
+as `gen_membership_rung` stubs them, `membership_alias.rejoin`
+(``rejoin``) and `membership_alias.planned` (which answers nothing). The
+history is `gen_membership_tally`'s `_Objects`, or with ``git`` a reader
+that also answers `independent` (``answer``). ``needs`` names commit sets
+`_resolve` raises `NeedIndependent` for, one per attempt, before the
+real one runs; ``outer`` opens the caller's batch; ``declared`` is the
+``declared`` map passed in; ``caller`` makes each attempt `_caller` at
+its checkout ``k`` with its ``outcome``, ``proposal`` and ``witnesses``
+in place of the ladder, for the arguments no rung passes it. ``_DIR_PATHS`` is ``posixpath`` for every
+case, so no row follows the host.
+
+A case holds ``n`` (its name), ``tables``, ``log``, ``fail``, ``loc`` (a
+sighting as `gen_membership_ladder` spells it, with ``ev`` evicted and
+``d`` its detail), ``keys``, ``shallow``, ``states``, ``history`` and
+``strict``. It records ``o`` (the whole `Resolution` as
+`gen_membership_folder` spells it, ``{"need": commits}`` or ``{"raised":
+[class, text]}``), ``kept`` (the ``declared`` map after) and ``calls``:
+the store, reader and stub calls in order. The drawn row pins 1,000
+locations drawn by `_Lcg` from ``seed``: ``count`` and the SHA-256 of
+their answers and calls in order.
+
+The cases are made in a child process whose ``PYTHONHASHSEED`` is fixed,
+as `gen_membership_sight` makes them: a tally's sets reach the order of
+its witnesses, so ``order`` records it. Not gated: every path and name is
+ASCII, no file system is read (no case's checkout has a view a restated
+first sight would read a project file under), and nothing nests deep.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import os
+import posixpath
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+from bettermemory import membership as mm
+from bettermemory import membership_records as mrec
+from bettermemory import membership_resolve as mr
+from bettermemory.membership_records import NeedIndependent
+
+from ._common import jsonl
+from .gen_membership_core import _now, _raised, _spelled
+from .gen_membership_folder import _resolution, _Stub
+from .gen_membership_ladder import _bases, _k, _p, _v, _z
+from .gen_membership_observe import _Reader
+from .gen_membership_rows import _PROPOSAL, _Lcg, enc
+from .gen_membership_shared_heal import _JOIN, _KEPT, _LATER, _LOC, _THERE
+from .gen_membership_sight import _location, _observed
+from .gen_membership_views import _w
+
+_SEED = 20261213
+_DRAWS = 1000
+_HASH_SEED = "1"
+_A, _B, _C = "a" * 40, "b" * 40, "c" * 40
+_D, _I = "16777220", "123"
+_BIRTH = "1700000000.5"
+_BORN = [_D, _I, _BIRTH]
+
+
+class _Git(_Reader):
+    """`gen_membership_observe`'s reader that is an `IndependentReader`:
+    each reading logged."""
+
+    def independent(self, commits: Any) -> Any:
+        self.calls.append(["independent", list(commits)])
+        answer = self.spec.get("answer")
+        return None if answer is None else frozenset(answer)
+
+
+def _sighting(case: dict[str, Any], reader: Any) -> Any:
+    spec = case.get("loc", {})
+    return dataclasses.replace(
+        _location(case, reader),
+        evicted=spec.get("ev", False),
+        detail=spec.get("d", ""),
+    )
+
+
+def _run(case: dict[str, Any]) -> dict[str, Any]:  # noqa: PLR0915
+    stub = _Stub(case.get("tables", {}), case.get("log", []))
+    stub.fail = case.get("fail")
+    stub.outer = case.get("outer", False)
+    log = stub.log
+    states = case.get("states", {})
+    m = mm.Membership(
+        stub,  # type: ignore[arg-type]
+        "M1",
+        liveness=lambda k, v: str(states.get(v.path, "gone")),
+        now=lambda: _now(["2026-03-04T05:06:07", 0]),
+    )
+
+    def shared(k: Any, loc: Any, found: Any) -> bool:
+        log.append(["remint", k.id, found])
+        return bool(case.get("remint", False))
+
+    disk = case.get("disk", {})
+
+    def read(git_dir: str) -> Any:
+        log.append(["read", git_dir])
+        return disk.get(git_dir)
+
+    sub = case.get("sub")
+
+    def subproject(loc: Any, k: Any, pid: str) -> Any:
+        log.append(["subproject", k.id, pid])
+        return (None, []) if sub is None else (sub[0], list(sub[1]))
+
+    spellings = case.get("spellings", {})
+
+    def prefetch(locs: Any, *, beside: Any, kept: Any) -> None:
+        log.append(
+            [
+                "prefetch",
+                [loc.cwd for loc in locs],
+                None if kept is None else [[f, s] for f, s in kept.items()],
+            ]
+        )
+        beside()
+        for f, s in spellings.items():
+            m._live[(mr._DECLARED, f)] = s  # type: ignore[index]
+        if case.get("prefetch_raises"):
+            raise ValueError("unread")
+
+    def rejoin(model: Any, k: Any, at: Any, tenant: Any) -> list[str]:
+        assert model is m
+        log.append(["rejoin", k.id, tenant])
+        return list(case.get("rejoin", []))
+
+    def planned(model: Any, projects: Any, at: Any, k: Any = None) -> Any:
+        assert model is m
+        log.append(["planned", sorted(projects), None if k is None else k.id])
+        return [], []
+
+    needs = [tuple(n) for n in case.get("needs", [])]
+    real = m._resolve
+
+    direct = case.get("caller")
+
+    def attempt(loc: Any, strict: bool) -> Any:
+        log.append(["attempt", loc.token])
+        if needs:
+            raise NeedIndependent(needs.pop(0))
+        if direct is not None:
+            return m._caller(
+                m.checkout(direct["k"]),
+                loc,
+                "direct",
+                direct["outcome"],
+                [],
+                None,
+                proposal=direct.get("proposal"),
+                witnesses=direct.get("witnesses"),
+            )
+        return real(loc, strict)
+
+    m._shared_remint = shared  # type: ignore[method-assign]
+    m._subproject = subproject  # type: ignore[method-assign]
+    m.prefetch_declared = prefetch  # type: ignore[method-assign,assignment]
+    m._resolve = attempt  # type: ignore[method-assign]
+    spec = case.get("history")
+    reader = None
+    if spec is not None:
+        reader = (_Git if spec.get("git") else _Reader)(spec, log)
+    loc = _sighting(case, reader)
+    declared = case.get("declared")
+    kept = None if declared is None else dict(declared)
+    out = dict(case)
+    order = _observed(case)
+    if order is not None:
+        out["order"] = order
+    out["tables"] = _spelled(case.get("tables", {}))
+    saved = mrec._DIR_PATHS
+    mrec._DIR_PATHS = posixpath
+    try:
+        with (
+            patch.object(mr, "_token_read", read),
+            patch.object(mr, "rejoin", rejoin),
+            patch.object(mr, "planned", planned),
+        ):
+            res = mr.resolve(m, loc, strict=case.get("strict", False), declared=kept)
+        out["o"] = enc(_resolution(res))
+    except NeedIndependent as e:
+        out["o"] = {"need": list(e.commits)}
+    except Exception as e:  # noqa: BLE001
+        out["o"] = _raised(e)
+    finally:
+        mrec._DIR_PATHS = saved
+    assert m._ancestry is None and m._live is None
+    if kept is not None:
+        out["kept"] = [[f, s] for f, s in kept.items()]
+    out["calls"] = enc(log)
+    return out
+
+
+# -- the cases --------------------------------------------------------------------------
+
+
+def _projects(*extra: dict[str, Any]) -> list[dict[str, Any]]:
+    out = {p["id"]: p for p in [_p("P1"), _p("P2"), _p("P3")]}
+    for p in extra:
+        out[p["id"]] = p
+    return list(out.values())
+
+
+def _case(n: str, **kw: Any) -> dict[str, Any]:
+    tables = {"projects": _projects()}
+    for t in (
+        "projects",
+        "project_remotes",
+        "project_witnesses",
+        "project_files",
+        "checkouts",
+        "checkout_views",
+        "proposals",
+        "homes",
+    ):
+        if t in kw:
+            tables[t] = kw.pop(t)
+    return {"n": n, "tables": tables, **kw}
+
+
+#: A checkout of P1 at the sighting's object and birth, seen at /w/r.
+_KNOWN = _k("K1", "P1", object_birth=_BIRTH, token="tok", git_dir="/w/r/.git")
+_SEEN = [_v("K1", "/w/r", 1)]
+_HERE = {"o": _BORN, "t": "tok", "h": _A}
+
+
+def _q(qid: str, line: str, **kw: Any) -> dict[str, Any]:
+    return (
+        dict(
+            _PROPOSAL,
+            id=qid,
+            checkout="K1",
+            kind="remote_diverged",
+            candidates_json=["P1", "P2"],
+            evidence_json={},
+            line=line,
+        )
+        | kw
+    )
+
+
+def _ladder_cases() -> list[dict[str, Any]]:
+    known = {"checkouts": [_KNOWN], "checkout_views": _SEEN}
+    ws = [["F9", "ws", "/w", True, None]]
+    folder = {
+        "kind": "folder",
+        "st": "outside",
+        "r": "/w/f",
+        "cwd": "/w/f",
+        "g": None,
+        "o": ["1", "50", None],
+        "files": [["F1", "fold", "/w/f", False, None]],
+    }
+    return [
+        _case("unreadable", loc={"st": "indeterminate", "d": "denied"}),
+        _case("unreadable_in_batch", loc={"st": "indeterminate"}, outer=True),
+        _case("evicted_known", loc=dict(_HERE, ev=True, d="HEAD"), **known),
+        _case(
+            "evicted_known_by_token",
+            loc={"ev": True, "t": "tok", "o": [_D, _I, None]},
+            checkouts=[_k("K1", "P1", token="tok")],
+            checkout_views=_SEEN,
+        ),
+        _case("evicted_unknown", loc={"ev": True, "r": None, "cwd": "/w/c"}),
+        # `loc.root or loc.cwd`: an empty root is no root.
+        _case("evicted_unknown_empty_root", loc={"ev": True, "r": "", "cwd": "/w/c"}),
+        _case(
+            "evicted_unknown_detail",
+            loc={"ev": True, "d": "bettermemory.toml", "files": ws},
+        ),
+        _case("outside", loc={"st": "outside", "r": None, "kind": None, "cwd": "/w/c"}),
+        _case(
+            "outside_in_workspace",
+            loc={"st": "outside", "r": None, "kind": None, "cwd": "/w/c", "files": ws},
+        ),
+        _case("folder_first_sight", loc=folder, enclosing=[]),
+        _case(
+            "folder_known",
+            loc=folder,
+            projects=_projects(_p("P4", folder=1)),
+            project_files=[{"file_id": "F1", "project": "P4", "evidence": "e"}],
+            checkouts=[
+                _k(
+                    "K4",
+                    "P4",
+                    kind="folder",
+                    object_device="1",
+                    object_inode="50",
+                    git_dir=None,
+                )
+            ],
+            checkout_views=[_v("K4", "/w/f", 1)],
+        ),
+        _case(
+            "folder_declared_spelling",
+            loc=folder,
+            spellings={"/w/f": "/w/f"},
+            declared={"/w/x": None},
+        ),
+        # The declaration's stored folder is not the location's; the
+        # spelling `prefetch_declared` kept for it is.
+        _case(
+            "folder_declared_through_spelling",
+            loc=dict(
+                folder,
+                r="/w/link",
+                cwd="/w/link",
+                files=[["F1", "fold", "/w/link", False, None]],
+            ),
+            projects=_projects(_p("P4", folder=1)),
+            project_files=[{"file_id": "F1", "project": "P4", "evidence": "e"}],
+            log=[["project_file_bound", _BOUND_BY_DECLARATION]],
+            spellings={"/w/real": "/w/link"},
+        ),
+        _case(
+            "folder_declared_spelling_elsewhere",
+            loc=dict(
+                folder,
+                r="/w/link",
+                cwd="/w/link",
+                files=[["F1", "fold", "/w/link", False, None]],
+            ),
+            projects=_projects(_p("P4", folder=1)),
+            project_files=[{"file_id": "F1", "project": "P4", "evidence": "e"}],
+            log=[["project_file_bound", _BOUND_BY_DECLARATION]],
+            spellings={"/w/real": "/w/other"},
+        ),
+    ]
+
+
+#: A `project_file_bound` row of a declaration made in /w/real.
+_BOUND_BY_DECLARATION = json.dumps(
+    {"file_id": "F1", "project": "P4", "evidence": "declaration:u", "dir": "/w/real"}
+)
+
+
+def _repository_cases() -> list[dict[str, Any]]:
+    later = dict(_LATER, object_birth=None)
+    heal = [_KEPT, later, dict(_THERE)]
+    lr = dict(_LOC)
+    homes = [{"checkout": "K2", "project": "P2", "record_id": "r1"}]
+    return [
+        _case("rung_two_birth", loc=_HERE, checkouts=[_KNOWN], checkout_views=_SEEN),
+        _case(
+            "rung_two_token",
+            loc={"t": "tok", "o": [_D, _I, None], "h": _A},
+            checkouts=[_k("K1", "P1", token="tok")],
+            checkout_views=_SEEN,
+        ),
+        _case(
+            "rung_two_first",
+            loc=lr,
+            checkouts=heal,
+            homes=homes,
+            log=[_JOIN],
+            remint=True,
+        ),
+        _case("rung_two_settled", loc=lr, checkouts=heal, log=[_JOIN], remint=True),
+        _case(
+            "folder_became_repository",
+            loc={
+                "files": [["F1", "fold", "/w/r", False, None]],
+                "ro": ["1", "50", None],
+            },
+            projects=_projects(_p("P4", folder=1)),
+            project_files=[{"file_id": "F1", "project": "P4", "evidence": "e"}],
+            checkouts=[
+                _k(
+                    "K4",
+                    "P4",
+                    kind="folder",
+                    object_device="1",
+                    object_inode="50",
+                    git_dir=None,
+                )
+            ],
+            checkout_views=[_v("K4", "/w/r", 1)],
+        ),
+        _case(
+            "by_common",
+            loc={"kind": "linked", "c": ["5", "6", "b"], "o": ["7", "8", None]},
+            checkouts=[
+                _k("K1", "P2", common_device="5", common_inode="6", common_birth="b")
+            ],
+            checkout_views=[_v("K1", "/w/main", 1)],
+        ),
+        _case("first_sight_new", loc={"h": _A}, history={"holds": []}),
+        _case(
+            "first_sight_join",
+            loc={"h": _A},
+            keys=["up"],
+            project_remotes=[{"project": "P2", "remote_key": "up"}],
+            project_witnesses=[_w("P2", _A, 1)],
+            history={"holds": [_A]},
+        ),
+        _case(
+            "first_sight_asks",
+            keys=["up"],
+            project_remotes=[{"project": "P2", "remote_key": "up"}],
+        ),
+        _case(
+            "first_sight_superseded",
+            loc={"h": _A, "t": "tok1", "g": "/w/r/.git"},
+            history={"holds": [_A]},
+            project_witnesses=[_w("P1", _A, 1), _w("P2", _C, 2)],
+            checkouts=[_k("K5", "P2", token="tok1", object_device="9")],
+            checkout_views=[_v("K5", "/w/q", 1)],
+        ),
+        _case(
+            "first_sight_superseded_asks",
+            loc={"t": "tok1"},
+            keys=["up"],
+            project_remotes=[{"project": "P1", "remote_key": "up"}],
+            checkouts=[_k("K5", "P2", token="tok1", object_device="9")],
+            checkout_views=[_v("K5", "/w/q", 1)],
+            history={"holds": []},
+        ),
+        _case("store_fails", loc=_HERE, fail=["record", 1], **_KNOWN_TABLES),
+        _case(
+            "token_read_now",
+            loc=dict(_HERE, t=None, w=None),
+            disk={"/w/r/.git": "tok"},
+            checkouts=[_KNOWN],
+            checkout_views=_SEEN,
+        ),
+        _case(
+            "in_batch", loc=_HERE, outer=True, checkouts=[_KNOWN], checkout_views=_SEEN
+        ),
+        _case(
+            "rejoin_lines",
+            loc=_HERE,
+            rejoin=["rejoined"],
+            checkouts=[_KNOWN],
+            checkout_views=_SEEN,
+        ),
+        _case("prefetch_raises", loc=_HERE, prefetch_raises=True, **_KNOWN_TABLES),
+    ]
+
+
+_KNOWN_TABLES = {"checkouts": [_KNOWN], "checkout_views": _SEEN}
+
+_TIE = {
+    "loc": {"h": _A},
+    "keys": ["up"],
+    "project_remotes": [
+        {"project": "P1", "remote_key": "up"},
+        {"project": "P2", "remote_key": "up"},
+    ],
+    "project_witnesses": [_w("P1", _A, 1), _w("P2", _B, 2)],
+}
+
+
+def _need_cases() -> list[dict[str, Any]]:
+    git = {"holds": [_A, _B], "git": True}
+    return [
+        _case("need_answered", history=dict(git, answer=[_B]), **_TIE),
+        _case("need_answered_none", history=git, **_TIE),
+        _case("need_without_git", history={"holds": [_A, _B]}, **_TIE),
+        _case("need_in_batch", history=dict(git, answer=[_B]), outer=True, **_TIE),
+        _case("need_once", needs=[[_A, _C]], history=dict(git, answer=[_A]), **_TIE),
+        _case(
+            "need_twice",
+            needs=[[_A, _C], [_B, _C]],
+            history=dict(git, answer=[_C]),
+            **_TIE,
+        ),
+        _case("need_raised_without_git", needs=[[_A, _C]], history={"holds": []}),
+        _case("need_raised_without_history", needs=[[_A, _C]]),
+        _case(
+            "need_raised_in_batch",
+            needs=[[_A, _C]],
+            history=dict(git, answer=[_A]),
+            outer=True,
+        ),
+    ]
+
+
+def _caller_cases() -> list[dict[str, Any]]:
+    own = [["F1", "own", "/w/r", True, None]]
+    bound = [{"file_id": "F1", "project": "P1", "evidence": "e"}]
+    return [
+        _case(
+            "caller_own_root_file",
+            loc=dict(_HERE, files=own),
+            project_files=bound,
+            **_KNOWN_TABLES,
+        ),
+        _case(
+            "caller_own_root_file_elsewhere",
+            loc=dict(_HERE, files=own),
+            project_files=[{"file_id": "F1", "project": "P2", "evidence": "e"}],
+            **_KNOWN_TABLES,
+        ),
+        _case(
+            "caller_subproject",
+            loc=_HERE,
+            sub=["P2", ["a sub line"]],
+            projects=_projects(_p("P2", parent="P1")),
+            **_KNOWN_TABLES,
+        ),
+        _case("caller_subproject_empty", loc=_HERE, sub=["", []], **_KNOWN_TABLES),
+        _case(
+            "caller_boundary_in_chain",
+            loc=_HERE,
+            projects=_projects(_p("P1", parent="B1"), _p("B1", boundary=1, folder=1)),
+            **_KNOWN_TABLES,
+        ),
+        _case(
+            "caller_boundary_in_enclosing",
+            loc=dict(_HERE, files=[["F9", "ws", "/w", True, None]]),
+            projects=_projects(_p("B1", boundary=1, folder=1)),
+            project_files=[{"file_id": "F9", "project": "B1", "evidence": "e"}],
+            **_KNOWN_TABLES,
+        ),
+        # ENG-252: a known checkout outside the workspace that assigned its
+        # project a tenant keeps that tenant.
+        _case(
+            "ENG-252",
+            loc=_HERE,
+            projects=_projects(_p("P1", tenant="W1"), _p("W1", boundary=1, folder=1)),
+            **_KNOWN_TABLES,
+        ),
+        # ENG-281: a sub-project carried into a boundary by a merge resolves
+        # with its own tenant where no boundary is in its chain.
+        _case(
+            "ENG-281",
+            loc=_HERE,
+            sub=["P2", []],
+            projects=_projects(
+                _p("P2", parent="P1", tenant="W1"), _p("W1", boundary=1, folder=1)
+            ),
+            **_KNOWN_TABLES,
+        ),
+        _case(
+            "caller_open_proposals",
+            loc=_HERE,
+            proposals=[
+                _q("Q1", 'bettermemory: "/w/r" one line'),
+                _q("Q2", 'bettermemory: "/w/r" one line'),
+                _q("Q3", "old line", state="answered"),
+            ],
+            **_KNOWN_TABLES,
+        ),
+        _case(
+            "caller_open_proposal_restated",
+            loc=_HERE,
+            proposals=[_q("Q2", "a line not quoted", kind="file_contradiction")],
+            **_KNOWN_TABLES,
+        ),
+        # `_caller` called directly (``caller``) where no rung reaches it
+        # so: witness codes out of order, whose sort is `_caller`'s; the
+        # caller GLOBAL, whose tenant is not read; an empty proposal, which
+        # an open question's id replaces (`proposal or pr.id`).
+        _case(
+            "caller_direct_witnesses_unsorted",
+            loc=_HERE,
+            caller={
+                "k": "K1",
+                "outcome": "ask",
+                "witnesses": {"P1": ["R", "Hb", "C"], "P2": ["T", "F"]},
+            },
+            **_KNOWN_TABLES,
+        ),
+        _case(
+            "caller_direct_global",
+            loc=_HERE,
+            sub=["global", []],
+            caller={"k": "K1", "outcome": "silent"},
+            **_KNOWN_TABLES,
+        ),
+        _case(
+            "caller_direct_empty_proposal",
+            loc=_HERE,
+            caller={"k": "K1", "outcome": "silent", "proposal": ""},
+            proposals=[_q("Q1", 'bettermemory: "/w/r" one line')],
+            **_KNOWN_TABLES,
+        ),
+    ]
+
+
+# -- the drawn locations ----------------------------------------------------------------
+
+
+def _drawn(rng: _Lcg) -> dict[str, Any]:
+    """One location drawn as the Rust test draws it."""
+    pool = ["P1", "P2", "P3"]
+    loc: dict[str, Any] = {}
+    loc["st"] = ["repo", "repo", "repo", "outside", "indeterminate"][rng.next(5)]
+    loc["ev"] = rng.next(4) == 0
+    loc["d"] = ["", "HEAD", "x"][rng.next(3)]
+    if rng.next(2):
+        loc["h"] = _A
+    loc["t"] = [None, "tok", "other"][rng.next(3)]
+    loc["o"] = [[_D, _I, None], _BORN, None][rng.next(3)]
+    if rng.next(3) == 0:
+        loc["r"] = None
+        loc["cwd"] = "/w/c"
+    files = []
+    if rng.next(2):
+        files.append(["F9", "ws", "/w", rng.next(2) == 1, None])
+    if rng.next(2):
+        files.append(["F1", "own", "/w/r", rng.next(2) == 1, None])
+    loc["files"] = files
+    checkouts: list[Any] = []
+    views: list[Any] = []
+    if rng.next(2):
+        checkouts.append(
+            _k(
+                "K1",
+                pool[rng.next(3)],
+                object_birth=[None, _BIRTH][rng.next(2)],
+                token=[None, "tok"][rng.next(2)],
+            )
+        )
+        views.append(_v("K1", "/w/r", 1))
+    project_files = []
+    if rng.next(2):
+        project_files.append(
+            {"file_id": "F1", "project": pool[rng.next(3)], "evidence": "e"}
+        )
+    projects = [
+        _p(
+            p,
+            parent=[None, "P3"][rng.next(2)] if p != "P3" else None,
+            tenant=[None, "W1"][rng.next(2)],
+            boundary=int(rng.next(4) == 0),
+        )
+        for p in pool
+    ]
+    proposals = []
+    if checkouts and rng.next(2):
+        proposals.append(_q("Q1", 'bettermemory: "/w/r" one line'))
+    witnesses = []
+    if rng.next(2):
+        witnesses.append(_w(pool[rng.next(3)], _A, 1))
+    history: Any = None
+    if rng.next(2):
+        history = {"holds": [_A] if rng.next(2) else []}
+    sub = None
+    if rng.next(3) == 0:
+        sub = [pool[rng.next(3)], ["sub"]]
+    return {
+        "n": "drawn",
+        "tables": {
+            "projects": projects,
+            "project_witnesses": witnesses,
+            "project_files": project_files,
+            "checkouts": checkouts,
+            "checkout_views": views,
+            "proposals": proposals,
+        },
+        "loc": loc,
+        "history": history,
+        "sub": sub,
+        "strict": rng.next(2) == 1,
+        "outer": rng.next(5) == 0,
+    }
+
+
+def _digest_row() -> dict[str, Any]:
+    rng = _Lcg(_SEED)
+    answers = []
+    for _ in range(_DRAWS):
+        got = _run(_drawn(rng))
+        answers.append([got["o"], got["calls"]])
+    text = json.dumps(answers, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return {
+        "n": "drawn",
+        "seed": _SEED,
+        "count": _DRAWS,
+        "sha256": hashlib.sha256(text.encode()).hexdigest(),
+    }
+
+
+def _rows() -> list[Any]:
+    """Every row past the header, made in this process."""
+    cases = [*_ladder_cases(), *_repository_cases(), *_need_cases(), *_caller_cases()]
+    return [*[_z(_run(c)) for c in cases], _digest_row()]
+
+
+def generate() -> dict[str, bytes]:
+    child = (
+        "from tests.contract.gen_membership_resolve import _rows; "
+        "import json; print(json.dumps(_rows()))"
+    )
+    output = subprocess.check_output(
+        [sys.executable, "-c", child],
+        cwd=Path(__file__).resolve().parents[2],
+        env={**os.environ, "PYTHONHASHSEED": _HASH_SEED},
+        text=True,
+    )
+    header = {"n": "header", "base": _bases(), "hash_seed": _HASH_SEED}
+    return {"membership_resolve.jsonl": jsonl([header, *json.loads(output)])}

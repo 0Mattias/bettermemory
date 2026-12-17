@@ -192,7 +192,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `membership_shared` | unit 1 of `membership_shared.py`: its constants, `_shared_remint` and `_view_made` over carriers given as a closure, `_continues`, `_in_ticks`, `_carried_in_ticks`, `_ticked`, `_read_here`, `_moved_under`, `_read_as_now`, `_loose`, `_exact`, `_made_by`, `_same_files`, `_same_file`, `_asked_where`, `_decides`, `_declared_answer`, `_joined_silently_by_token`, `_by_declaration`, `_asks`; unit 2a in `membership::shared_heal`: `_carriers`, `_restamped`, `_healed`, `_chosen`, `retired_into`, `_folded`, and the `MembershipLog` trait; unit 2b in `membership::shared_ask`: `_ask_which`, `_retire_into`, `_asked_at`, `_asked_here`, `_unseen`, `_asked_plan` | `membership_shared.jsonl`, `membership_shared_python.jsonl`, `membership_shared_heal.jsonl`, `membership_shared_ask.jsonl` |
 | `membership_alias` | units malias1 and malias2 of `membership_alias.py`: `_KEPT`, `_MARKS`, `_DECLARING`, the memos `_PASSED`, `_HOLDS`, `_DECLARED`, `_SCANNED` and `_FIRST` with `_kept`, `_keep` and `_clear`, `rejoin`, `_held`, `_keys`, `planned`, `_target`, `_alias_clones`, `_settled`, `_minted_on`, `_first_remotes`, `_committed`, `_loads`, `_declared`, `_says`, `_moved_into`, `_values`, over the `AliasLog` trait; unit storebatch: `AliasLog` over the bound writing store (`store::membership_binding`) with the open store's memo identity (`WritableStore::memo_id`, forgotten when the store drops) | `membership_alias_rules.jsonl`, `membership_alias_rejoin.jsonl`, `membership_alias_store.jsonl` (POSIX only) |
 | `membership_rows` | `membership_rows.py` whole: `_key_columns`, `_key_from`, `TICKS_KEY`, `_stamps_from`, `_ticks_from`, `_stamps_json`, `_view_from`, `_checkout_from`, `_checkout_row`, `_project_from`, `_project_row`, `_proposal_from`, `_proposal_row`, `_jsonable`, `_signature` (with `Location.root_file`), `_unwritten`, `_Tally`; `dict()` of a value in `membership_lines` (`dict_of`) | `membership_rows.jsonl`, `membership_rows_python.jsonl` |
-| `membership_resolve::tally`, `membership_resolve::observe` | `_tally`, `_at_the_path`, `_strength`, `_unordered`; ordered and fallible reads on the membership model; what a sighting adds, `_observe` (unit mresobserve) | `membership_tally.jsonl`, `membership_observe.jsonl` |
+| `membership_resolve::tally`, `membership_resolve::observe`, `membership_resolve::resolve` | `_tally`, `_at_the_path`, `_strength`, `_unordered`; ordered and fallible reads on the membership model; what a sighting adds, `_observe` (unit mresobserve); the ladder's entry, `resolve`, `_resolve`, `_caller`, `_resolve_repository` and the `SightRungs` binding `Rungs` (unit mresrepo) | `membership_tally.jsonl`, `membership_observe.jsonl`, `membership_resolve.jsonl` |
 | `membership` | unit membership-1 of `membership.py`: `_PATH_LIVENESS`, `__init__`, `reads_here`, `open`, `_call`, `_stamp`, `_put`, `_delete`, `_event`, `_all_projects`, `project`, `projects`, `canonical`, `_canon`, `named`, `chain_of`, `_members`, `_members_index`, `_witnessed`, `_checkouts_by_project`, `_name`, `_put_project`, `_mint_project`, `_witness_query`, `_witness_rows`, `witness_commits`, `_has_witness`, `_has_witnesses`, `file_binding`, `_file_binding`, `_checkouts`, `checkout`, `checkouts`, `_checkouts_of`, `_put_checkout`; the store trait `MembershipStore`; unit membership-2: `add_witness`, `_add_witness`, `_remotes_of`, `_add_remotes`, `_bind_file`, `_file_flag`, `_lift_boundary`, `_make_boundary`, `_refresh_object`, `_put_view`, `_register`; unit membership-3: `view_state`, `live_view`, `_live_state`, `liveness_held`, `_continuity`, `_confirms`, `_by_common`, `_by_pointer`, `_holds`, `_held`, `_rewritten`, `_most_specific`, `_specific`, `_independent`; unit membership-2b: `record_machine`, `machines`, `_open_proposals`, `proposal`, `_put_proposal`, `_open_proposal`, `_close`, `open_proposal`, `restate_proposal`; unit mqueries of `membership_queries.py` in `queries`: `home`, `homes`, `_home_from`, `admit_recall`, `restated`, `_written_afresh`, `_restatement`, `filed_elsewhere`, the trait `ScopeReader`; unit membership-4a: `_touch_view`, `_checkout_name`, `_give_token`, `token_written`, `_foreign`; unit mlegacy in `legacy`: `pending`, `settle_legacy_questions`, `below_root`, `_declared_below`, `_record_counts`, `_records_by_project`, and `first_output` of `membership_queries.py`; rung 2 of `membership_resolve.py` in `rung`: `_token_now`, `_token_read`, `_by_object`, `_rung_two`; the ladder's plan and leaves of `membership_resolve.py` in `ladder`: `_liveness_plan`, `prefetch_liveness`, `_enclosing`, `_filed_tenant`, `_folder_became_repository`, `Location.enclosing_files`; first sight of `membership_resolve.py` in `sight`: `_first_sight`, `_join`, the trait `SightRungs`; rungs 5 and 6 of `membership_resolve.py` in `ask`: `_content_candidates`, `_ask`, `_new`, `_display_name`; unit membership-4 in `why`: `why`, `_decides` | `membership_core.jsonl`, `membership_core_unicode.jsonl`, `membership_writes.jsonl`, `membership_views.jsonl`, `membership_proposals.jsonl`, `membership_queries.jsonl`, `membership_touch.jsonl`, `membership_legacy.jsonl`, `membership_rung.jsonl`, `membership_ladder.jsonl`, `membership_sight.jsonl`, `membership_ask.jsonl`, `membership_why.jsonl` |
 | `membership_folder` | unit mresfolder of `membership_resolve.py`: `_resolve_folder`, `_asked_folder`, `_declared_folder`, `_declared_dirs`, `_DECLARED`, as an inherent block of `Membership` with rung two and the declared spellings as arguments (`FolderReads`) | `membership_folder.jsonl` |
 | `membership_subproject` | unit mressub of `membership_resolve.py`: `_subproject_line`, `_nested_answer`, `_subproject`, as an inherent block of `Membership`, with `Location.nested_files` as `nested_files` | `membership_subproject.jsonl` |
@@ -15650,14 +15650,14 @@ a plain folder's resolution (`_resolve_folder`, `_asked_folder`,
 | --- | --- | --- | --- |
 | `_tally` | 133-263 | the store and history | built in `membership_resolve::tally` |
 | `_at_the_path`, `_strength` | 266-326 | the store | built in `membership_resolve::tally` |
-| `resolve` | 332-395 | the store, a transaction, the history reader | later (with `_resolve`) |
+| `resolve` | 332-395 | the store, a transaction, the history reader | built (mresrepo) in `membership_resolve::resolve` |
 | `_token_now` | 398-431 | the token file (a closure) | built (mresrung) |
 | `_token_read` | 434-451 | the token file's stat and read, a bounded read | built (mresrung) |
 | `_by_object`, `_rung_two` | 454-516 | the store, the history reader, `_shared_remint` (a closure) | built (mresrung) |
 | `_liveness_plan`, `prefetch_liveness`, `_PREFETCH_WORKERS` | 519-654 | the store, `membership_alias.planned` and `_shared_remint` (closures), the liveness | built (ladderleaves) in `membership::ladder` |
-| `_resolve` | 657-719 | the store, a transaction | later |
+| `_resolve` | 657-719 | the store, a transaction | built (mresrepo) in `membership_resolve::resolve` |
 | `_enclosing`, `_filed_tenant` | 722-783 | the store, the clock | built (ladderleaves) in `membership::ladder` |
-| `_caller`, `_resolve_repository` | 786-893 | the store | later |
+| `_caller`, `_resolve_repository` | 786-893 | the store | built (mresrepo) in `membership_resolve::resolve` |
 | `_folder_became_repository` | 896-951 | the store | built (ladderleaves) in `membership::ladder` |
 | `_first_sight`, `_join` | 954-1144 | the store, the clock, the history reader | built (mressight) in `membership::sight` |
 | `_content_candidates`, `_ask`, `_new`, `_display_name` | 1147-1301 | the store, the clock | built (mresask) in `membership::ask` |
@@ -15666,6 +15666,128 @@ a plain folder's resolution (`_resolve_folder`, `_asked_folder`,
 | `_resolve_folder`, `_asked_folder`, `_declared_folder`, `_DECLARED`, `_declared_dirs` | 1569-1804 | the store, the clock, rung two and the declared spellings (arguments) | built (mresfolder) in `membership_folder` |
 | `prefetch_declared`, `_declared_todo` | 1807-1903 | the store, the file system (`view_path` under `bounded_reads`) | later (mresprefetch) |
 | `_unordered` | 1905-1924 | none | built in `membership_resolve::tally` |
+
+### The ladder's entry (`membership_resolve::resolve`, unit mresrepo)
+
+`membership_resolve::resolve` holds `resolve` (332-395), `_resolve`
+(657-719), `_caller` (786-847) and `_resolve_repository` (850-893) as
+methods of `Membership` (`resolve`, `resolve_by`, `resolve_ladder`,
+`resolve_repository`) and of the binding `Rungs` (`caller_at`).
+
+Effects are arguments, held by a `Resolver`: `loc.history` with the same
+reader where it can ask git and the iteration orders the tally reads
+(`SightReads`), `_shared_remint`, `_token_read`, `membership_alias.planned`
+and `membership_alias.rejoin`, the root project file a restated question
+reads (`ProjectFileId`), `_DIR_PATHS` (a `Flavour`, the host's in the
+product), and three methods other lanes build: `_subproject` (lane
+mressub, `Subproject`), `prefetch_declared` (lane mresprefetch,
+`Prefetch`, which runs `beside` itself) and the declared spellings
+`prefetch_declared` kept in the liveness span (`DeclaredSnapshot`, read
+once right after the prefetch, inside the span; `_resolve_folder` reads
+them through `Declared` over that snapshot). The snapshot is equivalent
+to the reference's reads of `self._live[(_DECLARED, folder)]`: only
+`prefetch_declared` writes those keys and it runs before the call. The
+binding unit callermodel passes the real methods.
+
+`Rungs` implements `SightRungs`: `_ask`, `_new` and
+`_content_candidates` are `membership::ask`'s methods given the binding
+itself, `_observe` is `Membership::observe` with the binding's `rejoin`,
+and `_caller` is `caller_at`. `_shared_remint` lives in the `Resolver`
+beside `Rungs`, not in it: `_resolve_folder` takes the binding as its
+rungs and rung two as a closure over `_shared_remint` at once, so the two
+are disjoint borrows.
+
+Outputs and their tiers:
+
+- `resolution_indeterminate`, `resolution_deferred` and
+  `resolution_joined` log rows, and every row the reused rungs write: T1.
+- The `Resolution` (outcome, project, checkout, rule, proposal,
+  candidates, witnesses, chain, tenant, rows, `remint_token`): T1 where
+  the caller records it, T2 where hook text reads it.
+- The lines: T2 (hook text).
+- The `NeedIndependent` retry and the ancestry map: T3.
+
+What each reproduces:
+
+- `resolve`: the liveness span; outside a caller's batch
+  `prefetch_declared` with `beside` reading `_liveness_plan(loc)` into
+  `prefetch_liveness`, and the ancestry an empty map (None inside a
+  batch); each attempt in `_call`: `_token_now` (its location kept for
+  the next attempt, as the reference rebinds `loc`), `_resolve`,
+  `_settle_unresolved`, and the rows and whether a re-mint is pending read
+  inside the call. A `NeedIndependent` rolls the call back (it is carried
+  through `call` as a raise, the need kept beside it) and is answered by
+  git and retried only outside a batch and where the history can ask git;
+  otherwise it passes out (`ResolveError::Sight`). The ancestry is set to
+  None after the loop on every path out of it; a raise of
+  `prefetch_declared` passes out unchanged (`ResolveError::Unread`)
+  before the ancestry is touched, as in the reference.
+- `_resolve`: an unreadable location writes `resolution_indeterminate`
+  and answers INDETERMINATE; then `_enclosing` and `_filed_tenant`; an
+  evicted location resolves by its object (`object:{how}:file_evicted`)
+  or writes `resolution_deferred` and answers DEFERRED with
+  `line_deferred(root or cwd, detail or "HEAD")`; outside a repository
+  and not a folder, GLOBAL; a folder through `_resolve_folder`; else
+  `_resolve_repository`; the enclosing folders' lines first.
+- `_caller`: `_asked_here`, `_settle_part_questions`, the own root file's
+  flag lines where it is bound to the checkout's project, `_subproject`,
+  the chain (its own, then the enclosing ones not in it), the first
+  boundary in it as tenant, else the caller project's tenant where none
+  is given and the caller is not global (the reference at origin/v9,
+  after 3e974ec8), every open question's restated line once (SILENT
+  turning ASK, `proposal or pr.id`), the witnesses' codes sorted. The
+  test `shown not in out` reads a set of the lines held, so 2,000 open
+  questions cost linear time; the answer is the reference's.
+- `_resolve_repository`: rung two (touched, re-stamped, `_ask_which`
+  with the first, `_retire_into` the settled one by `heal`, observed;
+  rule `object` for birth, else `object+{how}`), the folder `git init`
+  turned into a repository (`rekeyed:F+O`), the shared object store
+  (registered, observed, `resolution_joined` with witnesses `[S]`,
+  `{pid: {S}}`), then first sight, the checkout given a token where its
+  token was superseded.
+
+`resolve_by` takes the attempt (`_resolve`) as an argument, as the
+fixture stubs it to raise `NeedIndependent` for scripted commit sets: the
+reference's `_independent` raises once per resolution, so a second retry
+is reachable only through such a stub.
+
+Fixtures: `gen_membership_resolve.py` writes `membership_resolve.jsonl`
+(not gated, about 143 KB): the reference's `resolve` over the recording
+store of `gen_membership_folder` with every rung its own and the
+effects above stubbed (each logging its arguments into the store's log),
+`_DIR_PATHS` POSIX for every case, 52 named cases (each branch of the
+four functions, the retry once, twice, without git and inside a batch,
+an empty root, a declared folder matched through its kept spelling,
+`ENG-252` and `ENG-281`, and three whose attempt is `_caller` called
+directly with arguments no rung passes it: witness codes out of order,
+the caller GLOBAL, an empty proposal) and 1,000 drawn locations pinned
+by count and SHA-256 of the answers and calls. No pattern is involved
+and no file is read. Tests: `golden_membership_resolve` (every row),
+`membership_resolve_kills` (a rung out of order, a folder resolved as a
+repository, git asked inside a batch or once too often, SILENT kept
+under an open question, the rows read outside the call, the tenant
+choice, the declared spellings ignored, the witness codes unsorted, a
+GLOBAL caller's tenant read, an empty proposal kept) and `membership_resolve_robustness` (2,000 open questions on one
+checkout, a chain 1,000 deep, 100 distinct commit sets retried).
+
+Reference cases reported, reproduced as the reference answers:
+
+- ENG-252 (case `ENG-252`): a known checkout of a project whose tenant a
+  workspace assigned, sighted outside that workspace with no boundary in
+  its chain, resolves with that tenant (`W1`): the project's own memories
+  stay visible to it. `_caller`'s part of the fix (3e974ec8) holds at
+  origin/v9.
+- ENG-281 (case `ENG-281`): a sub-project whose tenant a merge carried,
+  with no boundary in its chain, resolves with its own tenant (`W1`).
+- ENG-392: `Membership::call` and `chain_of` are reused unchanged.
+
+Windows: `_resolve_folder` is reached with the `Resolver`'s `dir_paths`;
+the crate's Windows gap (ENG-124) is that of `membership_folder`.
+
+Left for later: the binding unit callermodel wires the real
+`_subproject`, `prefetch_declared`, `Membership::declared_spellings`,
+`rejoin`, `planned`, `_shared_remint`, `_token_read` and the project
+file reader into a `Resolver`.
 
 ### Membership tally and witness strength
 
