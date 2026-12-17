@@ -47,6 +47,7 @@ the cut text does not depend on the length of the scratch folder's path.
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import tempfile
 from collections.abc import Iterator
@@ -175,6 +176,23 @@ QUOTED = [
 ]
 
 
+#: `shlex._find_unsafe`'s pattern through 3.13. From 3.14 `shlex.quote`
+#: tests a text against a table of the same safe characters and holds no
+#: pattern; the header's ``safe`` sweep pins that the set is the same.
+_UNSAFE = re.compile(r"[^\w@%+=:,./-]", re.ASCII)
+
+
+def _unsafe() -> re.Pattern[str]:
+    """The pattern `shlex.quote` searches for a character to quote."""
+    find = getattr(shlex, "_find_unsafe", None)
+    if find is None:
+        return _UNSAFE
+    pattern: re.Pattern[str] = find.__self__
+    if (pattern.pattern, pattern.flags) != (_UNSAFE.pattern, _UNSAFE.flags):
+        raise AssertionError(f"shlex quotes by another pattern: {pattern!r}")
+    return pattern
+
+
 def _safe() -> str:
     """Every code point `shlex.quote` leaves as it is, alone (the sweep
     over all 1,114,112; surrogates included)."""
@@ -295,13 +313,14 @@ def _file() -> bytes:
                 rows.append(_row(case, _run(case, root, base / f"k{i}")))
     finally:
         os.chdir(saved)
+    unsafe = _unsafe()
     header = {
         "fixture": "recall_brief_orphan_posix",
         "cases": len(rows),
         "chars": rb._NOTICE_PATH_CHARS,
         "store": STORE,
-        "unsafe": shlex._find_unsafe.__self__.pattern,  # type: ignore[attr-defined]
-        "unsafe_flags": shlex._find_unsafe.__self__.flags,  # type: ignore[attr-defined]
+        "unsafe": unsafe.pattern,
+        "unsafe_flags": unsafe.flags,
         "safe": _safe(),
         "quote": [[t, shlex.quote(t)] for t in QUOTED],
         "stated_differences": STATED_DIFFERENCES,
