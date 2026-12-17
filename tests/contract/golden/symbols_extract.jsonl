@@ -1,0 +1,225 @@
+{"cases":224,"fixture":"symbols_extract"}
+{"f":32,"id":"_SYMBOL_IN_MODULE","k":"pat","p":"`{1,2}(?P<sym>[A-Za-z_][A-Za-z0-9_]*(?:\\.[A-Za-z_][A-Za-z0-9_]*){0,3})(?:\\(\\))?`{1,2}\\*{0,2}(?:\\s[A-Za-z][A-Za-z-]{1,14}){0,2}\\s+in\\s+`{1,2}(?P<mod>[A-Za-z0-9_.][\\w./-]{0,255}\\.py)`{1,2}"}
+{"f":34,"id":"_SUPPRESSING_PROSE","k":"pat","p":"\\b(?:lived|moved|used\\s+to|previously|formerly|no\\s+longer|was|were|removed|dropped|renamed|once|before|pre-\\w+|until|old|former|not|never|no|nowhere|isn't|wasn't|doesn't|didn't|instead\\s+of|rather\\s+than|would\\s+be|should\\s+be|will\\s+be|planned|proposed|such\\s+as|for\\s+example|for\\s+instance|like|say|imagine|suppose|e\\.?g\\.?|i\\.?e\\.?)\\b"}
+{"b":"","c":[],"k":"x"}
+{"b":"no citation here","c":[],"k":"x"}
+{"b":"`foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"see `foo` in `pkg/a.py` for it","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"``foo`` in ``pkg/a.py``","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"``foo` in `pkg/a.py``","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"```foo``` in ```a.py```","c":[],"k":"x"}
+{"b":"`foo()` in `a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo(x)` in `a.py`","c":[],"k":"x"}
+{"b":"`foo()()` in `a.py`","c":[],"k":"x"}
+{"b":"`a.b` in `a.py`","c":[["a.b","a.py"]],"k":"x"}
+{"b":"`a.b.c.d` in `a.py`","c":[["a.b.c.d","a.py"]],"k":"x"}
+{"b":"`a.b.c.d.e` in `a.py`","c":[],"k":"x"}
+{"b":"`a.b.c.d()` in `a.py`","c":[["a.b.c.d","a.py"]],"k":"x"}
+{"b":"`a..b` in `a.py`","c":[],"k":"x"}
+{"b":"`.a` in `a.py`","c":[],"k":"x"}
+{"b":"`a.` in `a.py`","c":[],"k":"x"}
+{"b":"`1a` in `a.py`","c":[],"k":"x"}
+{"b":"`_a1` in `a.py`","c":[["_a1","a.py"]],"k":"x"}
+{"b":"`a-b` in `a.py`","c":[],"k":"x"}
+{"b":"` foo` in `a.py`","c":[],"k":"x"}
+{"b":"**`foo`** in `a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo`* in `a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo`*** in `a.py`","c":[],"k":"x"}
+{"b":"`foo`**lives in `a.py`","c":[],"k":"x"}
+{"b":"`foo` lives in `a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo` is defined in `a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo` is defined right in `a.py`","c":[],"k":"x"}
+{"b":"`foo`, defined in `a.py`","c":[],"k":"x"}
+{"b":"`foo` defined, in `a.py`","c":[],"k":"x"}
+{"b":"`foo` re-exported in `a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo` -x in `a.py`","c":[],"k":"x"}
+{"b":"`foo` a in `a.py`","c":[],"k":"x"}
+{"b":"`foo` ab in `a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo` aaaaaaaaaaaaaaa in `a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo` aaaaaaaaaaaaaaaa in `a.py`","c":[],"k":"x"}
+{"b":"`foo` x1 in `a.py`","c":[],"k":"x"}
+{"b":"`foo`  defined in `a.py`","c":[],"k":"x"}
+{"b":"`foo` defined  in `a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo`\tin\n`a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo`\u000bin\f`a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo`\u001cin\u001f`a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo`\u0000in `a.py`","c":[],"k":"x"}
+{"b":"`foo`in `a.py`","c":[],"k":"x"}
+{"b":"`foo` in`a.py`","c":[],"k":"x"}
+{"b":"`foo` IN `a.py`","c":[],"k":"x"}
+{"b":"`foo` in in `a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo` in in in `a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo` in in in in `a.py`","c":[],"k":"x"}
+{"b":"`foo` in `x.py`","c":[["foo","x.py"]],"k":"x"}
+{"b":"`foo` in `.py`","c":[],"k":"x"}
+{"b":"`foo` in `..py`","c":[["foo","..py"]],"k":"x"}
+{"b":"`foo` in `./a.py`","c":[["foo","./a.py"]],"k":"x"}
+{"b":"`foo` in `../a.py`","c":[["foo","../a.py"]],"k":"x"}
+{"b":"`foo` in `/abs/a.py`","c":[],"k":"x"}
+{"b":"`foo` in `-a.py`","c":[],"k":"x"}
+{"b":"`foo` in `a b.py`","c":[],"k":"x"}
+{"b":"`foo` in `a.pyc`","c":[],"k":"x"}
+{"b":"`foo` in `a.py.py`","c":[["foo","a.py.py"]],"k":"x"}
+{"b":"`foo` in `a.PY`","c":[],"k":"x"}
+{"b":"`foo` in `a.py `","c":[],"k":"x"}
+{"b":"`foo` in `pkg\\a.py`","c":[],"k":"x"}
+{"b":"`foo` in `9_.-/x.py`","c":[["foo","9_.-/x.py"]],"k":"x"}
+{"b":"`foo` in a.py","c":[],"k":"x"}
+{"b":"foo in `a.py`","c":[],"k":"x"}
+{"b":"`foo` in `a.md`","c":[],"k":"x"}
+{"b":"`foo` in `mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.py`","c":[["foo","mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.py"]],"k":"x"}
+{"b":"`foo` in `mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.py`","c":[["foo","mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.py"]],"k":"x"}
+{"b":"`foo` in `mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.py`","c":[],"k":"x"}
+{"b":"`foo` in `mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.py`","c":[],"k":"x"}
+{"b":"`foo` in `mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm.py`","c":[],"k":"x"}
+{"b":"`vvvvvvvvvvvvvvvvvvvvvvvv.vvvvvvvvvvvvvvvvvvvvvvvv.vvvvvvvvvvvvvvvvvvvvvvvv.vvvvvvvvvvvvvvvvvvvvv` in `a.py`","c":[["vvvvvvvvvvvvvvvvvvvvvvvv.vvvvvvvvvvvvvvvvvvvvvvvv.vvvvvvvvvvvvvvvvvvvvvvvv.vvvvvvvvvvvvvvvvvvvvv","a.py"]],"k":"x"}
+{"b":"`vvvvvvvvvvvvvvvvvvvvvvvv.vvvvvvvvvvvvvvvvvvvvvvvv.vvvvvvvvvvvvvvvvvvvvvvvv.vvvvvvvvvvvvvvvvvvvvvv` in `a.py`","c":[],"k":"x"}
+{"b":"`vvvvvvvvvvvvvvvvvvvvvvvv.vvvvvvvvvvvvvvvvvvvvvvvv.vvvvvvvvvvvvvvvvvvvvvvvv.vvvvvvvvvvvvvvvvvvvvvvv` in `a.py`","c":[],"k":"x"}
+{"b":"`vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv` in `a.py`","c":[["vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv","a.py"]],"k":"x"}
+{"b":"`vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv` in `a.py`","c":[],"k":"x"}
+{"b":"`mod.cfg` in `a.py`","c":[],"k":"x"}
+{"b":"`mod.ini` in `a.py`","c":[],"k":"x"}
+{"b":"`mod.json` in `a.py`","c":[],"k":"x"}
+{"b":"`mod.jsonl` in `a.py`","c":[],"k":"x"}
+{"b":"`mod.md` in `a.py`","c":[],"k":"x"}
+{"b":"`mod.py` in `a.py`","c":[],"k":"x"}
+{"b":"`mod.sh` in `a.py`","c":[],"k":"x"}
+{"b":"`mod.toml` in `a.py`","c":[],"k":"x"}
+{"b":"`mod.txt` in `a.py`","c":[],"k":"x"}
+{"b":"`mod.yaml` in `a.py`","c":[],"k":"x"}
+{"b":"`mod.yml` in `a.py`","c":[],"k":"x"}
+{"b":"`py` in `a.py`","c":[],"k":"x"}
+{"b":"`sh` in `a.py`","c":[],"k":"x"}
+{"b":"`md` in `a.py`","c":[],"k":"x"}
+{"b":"`pyx` in `a.py`","c":[["pyx","a.py"]],"k":"x"}
+{"b":"`PY` in `a.py`","c":[["PY","a.py"]],"k":"x"}
+{"b":"`Py` in `a.py`","c":[["Py","a.py"]],"k":"x"}
+{"b":"`a.py.x` in `a.py`","c":[["a.py.x","a.py"]],"k":"x"}
+{"b":"`a.PY` in `a.py`","c":[["a.PY","a.py"]],"k":"x"}
+{"b":"`a.b.json` in `a.py`","c":[],"k":"x"}
+{"b":"`json.loads` in `a.py`","c":[["json.loads","a.py"]],"k":"x"}
+{"b":"lived `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"moved `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"used to `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"used  to `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"used `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"previously `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"formerly `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"no longer `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"was `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"were `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"removed `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"dropped `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"renamed `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"once `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"before `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"pre-3 `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"pre- `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"pre `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"until `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"old `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"former `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"not `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"never `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"no `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"nowhere `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"isn't `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"wasn't `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"doesn't `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"didn't `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"instead of `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"instead `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"rather than `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"would be `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"should be `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"will be `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"planned `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"proposed `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"such as `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"for example `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"for instance `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"like `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"say `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"imagine `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"suppose `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"e.g. `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"eg `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"e.g `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"i.e. `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"ie `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"WAS `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"Not `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"E.G. `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"wasnt `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"notable `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"snot `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"is `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"now `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"know `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"olden `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"likes `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"said `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"die `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"leg `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"`foo` was in `a.py`","c":[],"k":"x"}
+{"b":"`foo` is not in `a.py`","c":[],"k":"x"}
+{"b":"`foo` now in `a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo` in `old/a.py`","c":[],"k":"x"}
+{"b":"`foo` in `olden/a.py`","c":[["foo","olden/a.py"]],"k":"x"}
+{"b":"`foo` in `no.py`","c":[],"k":"x"}
+{"b":"`foo` in `not_x.py`","c":[["foo","not_x.py"]],"k":"x"}
+{"b":"`foo` in `pkg/like.py`","c":[],"k":"x"}
+{"b":"`foo` in `pkg/a.py` no","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"`like` in `a.py`","c":[],"k":"x"}
+{"b":"`not_x` in `a.py`","c":[["not_x","a.py"]],"k":"x"}
+{"b":"`no.x` in `a.py`","c":[],"k":"x"}
+{"b":"`x.say()` in `a.py`","c":[],"k":"x"}
+{"b":"`was`  x `foo` in `a.py`","c":[],"k":"x"}
+{"b":"was qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq`foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"was qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq`foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"wasqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq`foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"xno qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq`foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"xno qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq`foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"xno qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq`foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"was. q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"`foo` in `pkg/a.py` was","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"`foo` in `pkg/a.py` and `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"`foo` in `a.py` and `foo` in `b.py` and `bar` in `a.py`","c":[["foo","a.py"],["foo","b.py"],["bar","a.py"]],"k":"x"}
+{"b":"`b` in `a.py`; `a` in `a.py`; `b` in `a.py`","c":[["b","a.py"],["a","a.py"]],"k":"x"}
+{"b":"`s0` in `a.py`; `s1` in `a.py`; `s2` in `a.py`; `s3` in `a.py`; `s4` in `a.py`; `s5` in `a.py`; `s6` in `a.py`; `s7` in `a.py`;","c":[["s0","a.py"],["s1","a.py"],["s2","a.py"],["s3","a.py"],["s4","a.py"],["s5","a.py"],["s6","a.py"],["s7","a.py"]],"k":"x"}
+{"b":"`s0` in `a.py`; `s1` in `a.py`; `s2` in `a.py`; `s3` in `a.py`; `s4` in `a.py`; `s5` in `a.py`; `s6` in `a.py`; `s7` in `a.py`; `s8` in `a.py`;","c":[["s0","a.py"],["s1","a.py"],["s2","a.py"],["s3","a.py"],["s4","a.py"],["s5","a.py"],["s6","a.py"],["s7","a.py"]],"k":"x"}
+{"b":"`s0` in `a.py`; `s1` in `a.py`; `s2` in `a.py`; `s0` in `a.py`; `s1` in `a.py`; `s2` in `a.py`; `s0` in `a.py`; `s1` in `a.py`; `s2` in `a.py`; `s0` in `a.py`; `s1` in `a.py`; `s2` in `a.py`;","c":[["s0","a.py"],["s1","a.py"],["s2","a.py"]],"k":"x"}
+{"b":"never `t0` in `a.py`; q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q  `s1` in `a.py`; never `t2` in `a.py`; q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q  `s3` in `a.py`; never `t4` in `a.py`; q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q  `s5` in `a.py`; never `t6` in `a.py`; q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q  `s7` in `a.py`; never `t8` in `a.py`; q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q  `s9` in `a.py`; never `t10` in `a.py`; q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q  `s11` in `a.py`; never `t12` in `a.py`; q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q  `s13` in `a.py`; never `t14` in `a.py`; q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q  `s15` in `a.py`; never `t16` in `a.py`; q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q  `s17` in `a.py`; never `t18` in `a.py`; q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q q  `s19` in `a.py`;","c":[["s1","a.py"],["s3","a.py"],["s5","a.py"],["s7","a.py"],["s9","a.py"],["s11","a.py"],["s13","a.py"],["s15","a.py"]],"k":"x"}
+{"b":"`a` in `b.py` in `c.py`","c":[["a","b.py"]],"k":"x"}
+{"b":"`a` in `b.py``c` in `d.py`","c":[["a","b.py"]],"k":"x"}
+{"b":"`a` in `b.py`` in `c.py`","c":[["a","b.py"]],"k":"x"}
+{"b":"`a` in `b.py` then `b.py` in `c.py`","c":[["a","b.py"]],"k":"x"}
+{"b":"`a` `b` in `c.py`","c":[["b","c.py"]],"k":"x"}
+{"b":"`a` in `b` in `c.py`","c":[["b","c.py"]],"k":"x"}
+{"b":"`a`\n`b` in\n\n`c.py`\n","c":[["b","c.py"]],"k":"x"}
+{"b":{"n":32749,"post":"`foo` in `pkg/a.py`","rep":"q"},"c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":{"n":32750,"post":"`foo` in `pkg/a.py`","rep":"q"},"c":[],"k":"x"}
+{"b":{"n":32751,"post":"`foo` in `pkg/a.py`","rep":"q"},"c":[],"k":"x"}
+{"b":{"n":32768,"post":"`foo` in `pkg/a.py`","rep":"q"},"c":[],"k":"x"}
+{"b":{"n":32748,"post":"`foo` in `pkg/a.py`","rep":"q"},"c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":{"n":16384,"post":"`foo` in `pkg/a.py`","rep":"q "},"c":[],"k":"x"}
+{"b":{"n":16384,"post":"`bar` in `a.py`","pre":"`foo` in `pkg/a.py` ","rep":"q "},"c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":{"n":32753,"post":"`foo` in `a.py``","rep":"q"},"c":[["foo","a.py"]],"k":"x"}
+{"b":{"n":32752,"post":"`foo` in `a.py``b.py`","rep":"q"},"c":[["foo","a.py"]],"k":"x"}
+{"b":"`top` in `pkg/a.py`, `mark` in `pkg/a.py`, `gone` in `pkg/a.py` and `VALUE` lives in `pkg/b.py`; `x` in `pkg/none.py`; `y` in `b.py`.","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":["top in pkg/a.py","mark in pkg/a.py","gone in pkg/a.py","VALUE in pkg/b.py"],"missing":["gone in pkg/a.py"],"unresolved":["x in pkg/none.py","y in b.py"]},"w":"@"}
+{"b":"`gone` was in `pkg/a.py`, never `top` in `pkg/a.py`.","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":[],"missing":[],"unresolved":[]},"w":"@"}
+{"b":"`gone` was in `pkg/a.py`; and long after that `VALUE()` in `pkg/b.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":[],"missing":[],"unresolved":[]},"w":"@"}
+{"b":"","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":[],"missing":[],"unresolved":[]},"w":"@"}
+{"b":"`top` in `pkg/a.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":[],"missing":[],"unresolved":[]}}
+{"b":"`gone` in `pkg/a.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":[],"missing":[],"unresolved":[]},"w":"@/missing"}
+{"b":"`Store.mark` in `pkg/a.py` and `Store.gone` in `pkg/a.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":["Store.mark in pkg/a.py","Store.gone in pkg/a.py"],"missing":[],"unresolved":[]},"w":"@/."}
+{"a":["@","home_checkout"],"b":"`top` in `pkg/a.py` and `gone` in `pkg/a.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":["top in pkg/a.py","gone in pkg/a.py"],"missing":["gone in pkg/a.py"],"unresolved":[]}}
+{"a":["@","checkout"],"b":"`top` in `pkg/a.py` and `gone` in `pkg/a.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":["top in pkg/a.py","gone in pkg/a.py"],"missing":["gone in pkg/a.py"],"unresolved":[]}}
+{"a":["@","absolute"],"b":"`top` in `pkg/a.py` and `gone` in `pkg/a.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":["top in pkg/a.py","gone in pkg/a.py"],"missing":["gone in pkg/a.py"],"unresolved":[]}}
+{"a":["@","caller_checkout_same_project"],"b":"`top` in `pkg/a.py` and `gone` in `pkg/a.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":["top in pkg/a.py"],"missing":[],"unconfirmed":["gone in pkg/a.py"],"unresolved":[]}}
+{"a":["@","unanchored"],"b":"`top` in `pkg/a.py` and `gone` in `pkg/a.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":["top in pkg/a.py"],"missing":[],"unconfirmed":["gone in pkg/a.py"],"unresolved":[]}}
+{"a":["@","home_checkout"],"b":"`top` in `pkg/a.py` and `gone` in `pkg/a.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":["top in pkg/a.py","gone in pkg/a.py"],"missing":["gone in pkg/a.py"],"unresolved":[]},"w":"@/missing"}
+{"a":[null,"home_checkout"],"b":"`top` in `pkg/a.py` and `gone` in `pkg/a.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":[],"missing":[],"unresolved":[]},"w":"@"}
+{"a":["@/missing","home_checkout"],"b":"`top` in `pkg/a.py` and `gone` in `pkg/a.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":[],"missing":[],"unresolved":[]},"w":"@"}
+{"a":["pkg/..","unanchored"],"b":"`top` in `pkg/a.py` and `gone` in `pkg/a.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":["top in pkg/a.py"],"missing":[],"unconfirmed":["gone in pkg/a.py"],"unresolved":[]},"w":"@"}
+{"a":["@","home_checkout"],"b":"was `top` in `pkg/a.py` and `gone` in `pkg/a.py`","f":{"pkg/a.py":"class Store:\n    def mark(self):\n        pass\ndef top():\n    pass\n","pkg/b.py":"VALUE = 2\n"},"k":"chk","n":{"pkg/a.py":{"h":"9c4fb4a846c1359e50a0904b06ee453eede521d28f8941836fc401cbb60c9404","v":[["Store","top"],["Store","mark","self","top"]]},"pkg/b.py":{"h":"3da6c4b355804b265ecef19dfe5945fe2790a8cc38dc9d0547fb1634c94cbbe7","v":[["VALUE"],["VALUE"]]}},"r":{"checked":[],"missing":[],"unresolved":[]}}

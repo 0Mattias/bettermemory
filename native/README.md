@@ -85,7 +85,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `capture_batch` | `capture.py` unit capture-1a: `CAPTURE_RULES`, `INSTRUCTION_MAX_CHARS`, `MAX_PROMPT_TIMES`, `_SETUP_NOTE`, `_scopes_line`, `in_session_instruction`, `SOURCE_PREFIX`, `TOKEN_BYTES`, `_TOKEN_RE`, `mint_token`, `token_of`, `body_hash`, `BATCH_TTL`, `MODE_*`, `OUTCOME_*`, `JOINED_BY_*`, the rule names, `CaptureError`, `BatchAlreadyOpenError`, `BatchClosedError`, `Batch`, `Close`, `Member`, `_payload`, `_stamp`, `_int`, `_str`, `_id_lists`, `_batch_of`, `_close_of`, `_member_of` | `capture_batch.jsonl`, `capture_batch_unicode.jsonl` |
 | `capture_batch::store` | `capture.py` units capture-1b and capture-2: `batches`, `closes`, `members`, `open_batches`, `open_batch_for_session`, `batch_for_token`, `open_batch`, `close_batch`, `record_member`, `deferred_review`, `relations_rows`, `relations_answered`, `relations_pending`, `record_relations`, `record_undo`, `undone_hashes`, `undone_ids`, `watermark`, `last_close`, `daily_count`, `joined_by` (the store through `CaptureRows` and `CaptureStore`, the clock, ULID and token bytes through `CaptureEffects`) | `capture_batch_store.jsonl`, `capture_batch_store_posix.jsonl` (POSIX only), `capture_batch_store_posix_python.jsonl` (POSIX only, Python gated) |
 | `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`); unit searchhits (`handlers::search_request::hits`): `memory_search` whole (lines 383-404 and 467-531, under `git_read_budget`'s call scope), `_attach_hit_signals`, `_attach_hit_relations`, with `ObjectionAdmission` for `AdmissionHandle` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl`, `handler_search.jsonl` |
-| `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree`; unit h_verify-2a (`handlers::verify::stamp`): `_stamp`, the stamp, the record's home and the caller's HEAD witness in one batch of the store, and `_stamp_or_stale`'s `try` around it; unit h_verify-2b (`handlers::verify::checks`): `_verify_read_site`, `_refuse_unseen_attestations`, `_verify_claims`, `_verified_head`; unit h_verify-2c (`handlers::verify::respond`): `_stamp_or_stale`'s `home_it`, stale answer and OSError words, `_verify_response`; unit h_verify-2d (`handlers::verify::handler`): `memory_verify`'s body over its steps; unit h_verify-2e (`handlers::verify::bound`): the handler's end over a real store, `_stamp_or_stale` whole and `_verify_response` with its event recorded; unit h_verify-2f (`bound::verify_claims`): `_verify_claims` over the tree | `handlers_verify_handler.jsonl`, `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl`, `handlers_verify_checks.jsonl` (POSIX only), `handlers_verify_claims.jsonl` (POSIX only), `handlers_verify_respond.jsonl`, `store_batch.jsonl`'s `stamp` and `stamp_or_stale` cases (POSIX only) |
+| `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree`; unit h_verify-2a (`handlers::verify::stamp`): `_stamp`, the stamp, the record's home and the caller's HEAD witness in one batch of the store, and `_stamp_or_stale`'s `try` around it; unit h_verify-2b (`handlers::verify::checks`): `_verify_read_site`, `_refuse_unseen_attestations`, `_verify_claims`, `_verified_head`; unit h_verify-2c (`handlers::verify::respond`): `_stamp_or_stale`'s `home_it`, stale answer and OSError words, `_verify_response`; unit h_verify-2d (`handlers::verify::handler`): `memory_verify`'s body over its steps; unit h_verify-2e (`handlers::verify::bound`): the handler's end over a real store, `_stamp_or_stale` whole and `_verify_response` with its event recorded; unit h_verify-2f (`bound::verify_claims`): `_verify_claims` over the tree; unit h_verify-2g (`bound::symbol_drift`): the handler's `check_symbol_citations` over the tree | `handlers_verify_handler.jsonl`, `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl`, `handlers_verify_checks.jsonl` (POSIX only), `handlers_verify_claims.jsonl` (POSIX only), `handlers_verify_respond.jsonl`, `store_batch.jsonl`'s `stamp` and `stamp_or_stale` cases (POSIX only) |
 | `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`); and (POSIX, unit countgit) the count leg's git over the host, `HostCountGit` (the eight reads `verify.py` binds by import under each hit's scope, the kept error put back by `settle`), with `origin_history::timestamps_memo` | `handler_show.jsonl`, `handler_show_posix.jsonl`, `drift_git_posix.jsonl` |
 | `verify_anchoring` | units 1a and 1b of `verify_anchoring.py`: `_config_switch`, the index constants, `_index_varint`, `_parse_skip_index`, `_SkipIndex` (`skips`, `_holds`, `_any_below`); `_sparse_enabled`, `_parts_below`, `_SKIP_MEMO_CAP`, `_SKIP_MEMO` (`SkipMemo`), `_clear_skip_memo`, `_skip_index`, `_absent_by_sparsity`; unit 2a: `PathDriftReport`, the anchoring vocabulary, `ClaimAnchor`, `Anchoring`; unit attest: `_is_absolute_attestation`, `_join_under`, `_resolves_under`, `_worktree_root_is_live`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations`; unit passes: `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations`, `_check_anchored_attestations`, `_is_checkable_citation`, `_check_anchored_citations`; unit detect: `holds_commit`, `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead` (`report`), `_detect_anchored` | `verify_anchoring_sparse.jsonl`, `verify_anchoring_skip.jsonl`, `verify_anchoring_anchor.jsonl`, `verify_anchoring_attest.jsonl`, `verify_anchoring_attest_unicode.jsonl`, `verify_anchoring_attest_posix.jsonl`, `verify_anchoring_passes.jsonl`, `verify_anchoring_passes_unicode.jsonl`, `verify_anchoring_detect.jsonl` |
 | `anchor_host` | `verify_anchoring.py`'s module functions bound to the host (unit anchorhost): `_claim_key`, `_path_exists`, `_absent_by_sparsity` (with the binder's `_SKIP_MEMO`), `_resolves_under`, `os.path.isdir`, `_is_multi_segment_routelike`, `_worktree_root_is_live` and `_RELATIVE_CITATION_RE` as `HostReads`; `detect_path_drift` over them as the search's `Drift` and the verdict's path-drift closure (`HostDrift`) | `anchor_host_posix.jsonl` |
@@ -221,7 +221,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `mcp_stdio` | the SDK's stdio transport on the wire (`stdio_server`'s reader and writer): stdin's bytes cut into lines as `TextIOWrapper(encoding="utf-8", errors="replace")` reads them (incremental UTF-8 replacement, CPython's held surrogate half, universal newlines, the read that hands each line on), each line through `validate_json` (found to answer as `validate_python(from_json(line))` on every input compared) or dropped without a reply, each outgoing dump framed with `os.linesep` (`frame`, `LINESEP`) | `mcp_stdio.jsonl` |
 | `claims`, `claim_drift` | units 1 to 3 of `claims.py`: `Claim.render`, `control_character`, `lone_surrogate`, `_IDENT_RE`, `claim_reason_is_indeterminate`, `path_key`, `_component_forms`, `spellings_capped`, `stored_spellings`, `claim_paths`, `_binding_token` (`_DEF_RE`, `_ASSIGN_RE`), `hunk_lines` (`_HUNK_RE`), `_MARK_HASH_RE`, `_header_path`, `_patch_header_path`; `parse_claim`, `parse_claims`, `load_claims`, `claim_is_addressable`, `governed_claim_paths`, `_rhs_repr`, `string_fragment`, `anchors_from_value` (`claims::literal`); `claim_drift`: `_Headers`, `build_binding_index`, `claim_level_drift`, the trait `LiteralLines` for the literal helpers | `claims.jsonl`, `claims_unicode.jsonl`, `claims_python.jsonl`, `claims_literal.jsonl`, `claim_drift.jsonl`, `claim_drift_unicode.jsonl`, `claim_drift_python.jsonl` |
 | `claims::oracle` | unit 4 of `claims.py`, the declare-time oracle: `_resolve_claim_path`, `_occupancy`, `_is_regular_file` and `check_claim`, over `Fs` and `symbols`' path helpers, the parsed module read through the trait `ModuleBindings` | `claims_oracle.jsonl`, `claims_oracle_posix.jsonl` (POSIX only) |
-| `symbols` | unit symcheck of `symbols.py`: the bounds (`_MAX_*`, `_FILE_SUFFIXES`), `SymbolCitation`, `SymbolDriftReport` (`missing`, `__bool__`, `to_dict`), `check_symbol_citations` over citations already parsed, `_tier`, `_live_root`, `_resolve_module`, `_module_bindings`; `ast.parse` and the name walks are a trait (`ModuleNames`) | `symbols.jsonl`, `symbols_platform.jsonl` |
+| `symbols` | unit symcheck of `symbols.py`: the bounds (`_MAX_*`, `_FILE_SUFFIXES`), `SymbolCitation`, `SymbolDriftReport` (`missing`, `__bool__`, `to_dict`), `check_symbol_citations` over citations already parsed, `_tier`, `_live_root`, `_resolve_module`, `_module_bindings`; `ast.parse` and the name walks are a trait (`ModuleNames`); unit symbols-1b (`symbols::extract`): `_SYMBOL_IN_MODULE`, `_SUPPRESSING_PROSE`, `_SUPPRESSION_LOOKBACK`, `extract_symbol_citations`, and `check_symbol_citations` taking a body (`check_body`) | `symbols.jsonl`, `symbols_platform.jsonl`, `symbols_extract.jsonl`, `symbols_extract_unicode.jsonl` |
 | `pysyntax` | unit pylex: the eval-mode tokenizer `ast.literal_eval` meets (`lex::literal_tokens`, `lex::lex`): CPython 3.13.13's lines, names, numbers (with `int`'s 4,300-digit limit), string prefixes and escapes, brackets to 200; `\N{...}` and names past ASCII read since unit claims-6 (`verify_identifier` over the raw run, the parser's NFKC in `literal`). Unit pylit: `ast.literal_eval` over those tokens into a `Literal` and `claims._canonical_repr` (`literal::literal_eval`, `literal::canonical_repr`). Unit pymodlex: the module-mode tokenizer `ast.parse` meets (`module_lex::module_tokens`): logical lines, INDENT and DEDENT, the tab consistency check, the 100-level limit, NUL. Unit pyfstring (claims-5b, first part): its f-string modes (`fstring_lex`): FSTRING_START, FSTRING_MIDDLE and FSTRING_END, the tokens of each field, format specifications, nested f-strings to 149, the decode of literal parts. Unit pyexpr (claims-5b2): the expression grammar `ast.parse` reads over those tokens (`module_expr::parse_expression_module`, `Parser`): acceptance with the first pass's actions, the parser's stack limit and `ast2obj`'s depth, the node arena with the names `symbols._all_names` reads; statements declined. Unit pystmt (claims-5c1): the simple statements (`module_expr::parse_module`, `module_expr::stmt`): assignments, annotations and augmented assignments with their targets in Store context, `del` in Del, `return`, `raise`, `assert`, `yield`, `pass`, `break`, `continue`, `global`, `nonlocal`, `import` and `from` (`_PyPegen_checked_future_import`'s flag), each slot's stack offset, an annotated target read as `assignment`'s group commits, what the second pass reads past a refused target read for its ValueError, a `match` line's subject read first; compound statements and `type` declined. Unit pyblock (claims-5c2a): blocks and the compound statements (`module_expr::parse_module_blocks`, `module_expr::compound`): `if`, `elif`, `else`, `while`, `for`, `with`, `async for` and `async with`, INDENT and DEDENT to 99 levels with each level's and slot's stack offset, the IndentationError of a missing block, the forced `:` of `else`, the second pass counted from the deepest block, the parenthesised `with` tried first; `match` declined through `matching`. Unit claimsdefs (claims-5c2b): the definitions and `try` (`module_expr::definition`): `def` and `async def` with their parameters in `ast.arguments`' order, annotations, defaults and return annotation, `class` with its arguments read as a call's, decorators, and `try` with `except`, `except*`, `else` and `finally`, each slot's stack offset, the forced `:` of `try` and `finally`, each compound statement ending at its block's last token; type parameters declined. Unit pymatch (claims-5c2c): the `match` statement and its patterns (`module_expr::matching`): the subject and its walrus targets, the block of `case` heads, guards, every pattern form with the names it captures, the Attribute names of value, key and class patterns, each slot's stack offset, a pattern's span from the bracket before it. Unit pytypes (claims-5c2d): type parameter lists and the `type` statement (`module_expr::typeparams`): TypeVar, ParamSpec and TypeVarTuple with bounds and defaults after a definition's, a class's or an alias's name, the alias's name in Store context, the bound on `*Ts` or `**P` refused by the first pass, the second pass's reading of an alias's list as a subscript, each slot's stack offset | `pysyntax.jsonl`, `pysyntax_python.jsonl`, `pysyntax_literal.jsonl`, `pysyntax_literal_python.jsonl`, `pysyntax_module.jsonl`, `pysyntax_fstring.jsonl`, `pysyntax_expr.jsonl`, `pysyntax_expr_posix.jsonl`, `pysyntax_stmt.jsonl`, `pysyntax_stmt_posix.jsonl`, `pysyntax_compound.jsonl`, `pysyntax_compound_posix.jsonl`, `pysyntax_definition.jsonl`, `pysyntax_match.jsonl`, `pysyntax_typeparams.jsonl` |
 | `store::mint` | the text of a record id as `models.generate_ulid` mints it from its milliseconds and ten random bytes, `int(time.time() * 1000)` and its 48-bit mask, `is_valid_ulid` and the milliseconds `review.ulid_time` reads | `ulid.jsonl` |
 | `store::restore_lock` | the reader's side (`reading`) and the writing open's admission: `_take`, `_file_key`, `_Target`, `_read_marker`, `read_marker`, `describe`, `RestoreLockedError` (running, unfinished and replaced wordings), `restore_state`, `_identity`, `_refuse_restored`, `_RecordCheck`, `_record_admission`, `admit`; on Windows `_open_store_handle`, `_behind_handle` (compiled there, untested); a restore's hold: `_HELD`, `_this_thread_holds`, `RestoreLock` (`mark`, `release`), `held_here`, `acquire`, `probe`, `_holder`, `unlock`, `state_finding` | `store_restore_lock.json`, `store_restore_lock_hold.json`, `store_restore_lock_hold_python.json`, `store_restore_lock_python.json` (POSIX only) |
@@ -2875,6 +2875,7 @@ stamp's transaction. It is cut in two units.
 | `_stamp_or_stale`'s `try` around `_stamp` | 663-714 | the stamp, and the recorder as a closure | built (h_verify-2a) |
 | the handler's end, `_stamp_or_stale` whole and `_verify_response` recorded | 642-714, 717-773, 866-885 | the store, the caller, the recorder as a closure, `realpath` | built (h_verify-2e) |
 | `_verify_claims` over the tree | 558-596 | the disk; the parsed module through `ModuleBindings` | built (h_verify-2f) |
+| the symbol report of the body | 862-864 | the disk; the module's names through `ModuleNames` | built (h_verify-2g) |
 | `_load_verify_snapshot`, and the other steps of `Steps` bound to the units | 438-448 | the store, the caller, the disk, Git, the recorder | unit h_verify-2 |
 
 ### Search request arguments and full records
@@ -3333,8 +3334,8 @@ present.
 
 Left for h_verify-2: the other steps of `Steps` bound to the units
 above (with `_load_verify_snapshot` as `load_one`, h_verify-2f's
-function as its claims step and h_verify-2e's two as its last two), and
-the JSON layer that fills `Arg`.
+function as its claims step, h_verify-2g's as its symbol step and
+h_verify-2e's two as its last two), and the JSON layer that fills `Arg`.
 
 ### What h_verify-2e reproduces (`handlers::verify::bound`)
 
@@ -3423,6 +3424,28 @@ named, the anchor's root taken for its declared root, every anchor
 taken to convict, the rule not passed, any file taken for a directory,
 a relative root read with the working directory gone, and the anchor
 not given to the stored-claims gate.
+
+### What h_verify-2g reproduces (`bound::symbol_drift`)
+
+The handler's `check_symbol_citations(snapshot.body,
+worktree_root=origin_root, anchor=anchor)` (862-864):
+`symbol_drift(m, names, body, origin_root, anchor)` is
+`symbols::extract::check_body` over the machine's disk, the crate's
+`ClaimAnchor` read for `root` and `convicting()`. With no working
+directory a relative root is not confirmed and the report is empty, by
+the same means as h_verify-2f.
+
+Fixtures: the `chk` rows of `symbols_extract.jsonl`
+(`gen_symbols_extract`), ten of them under a `ClaimAnchor`: each
+convicting rule (a name bound nowhere is missing), the caller's checkout
+of the same project and `unanchored` (it is unconfirmed), the anchor's
+root read in place of the origin's whether it is a tree, None or
+missing, a relative anchor root, and a suppressed citation. Tests:
+`golden_symbols_extract.rs` runs every `chk` row through
+`symbol_drift`, again with no working directory and under the Windows
+flavour. Checked by hand that three mutants fail it: the anchor not
+passed, every anchor taken to convict, and the origin's root read where
+the anchor has none.
 
 ## The search handler's ranking front (`handlers/search.py`, unit searchfront)
 
@@ -45136,10 +45159,10 @@ the module is cut into units, the checker first.
 | function | lines | needs from the machine | status |
 | --- | --- | --- | --- |
 | `_MAX_CITATIONS_PER_BODY`, `_MAX_MODULE_PATH_LEN`, `_MAX_SYMBOL_LEN`, `_MAX_BODY_SCAN_CHARS`, `_MAX_MODULE_BYTES`, `_FILE_SUFFIXES` | 98-136 | nothing | built (symcheck) |
-| `_SYMBOL_IN_MODULE`, `_SUPPRESSING_PROSE` (re.I), `_SUPPRESSION_LOOKBACK` | 137-182 | the regular expression engine | symbols-1b |
+| `_SYMBOL_IN_MODULE`, `_SUPPRESSING_PROSE` (re.I), `_SUPPRESSION_LOOKBACK` | 137-182 | the regular expression engine | built (symbols-1b) |
 | `SymbolCitation`, `SymbolDriftReport` | 183-255 | nothing | built (symcheck) |
-| `extract_symbol_citations` | 256-288 | the two patterns | symbols-1b |
-| `check_symbol_citations` | 289-357 | the file system, `ast.parse` | built (symcheck), citations an argument |
+| `extract_symbol_citations` | 256-288 | the two patterns | built (symbols-1b) |
+| `check_symbol_citations` | 289-357 | the file system, `ast.parse` | built (symcheck) over citations, (symbols-1b) over a body |
 | `_tier` | 358-378 | nothing | built (symcheck) |
 | `_live_root` | 380-392 | `Path.resolve`, `is_dir` | built (symcheck) |
 | `_resolve_module` | 393-421 | `Path.resolve`, `is_file` | built (symcheck) |
@@ -45152,7 +45175,7 @@ the module is cut into units, the checker first.
 `&[u32]` (`PyStr`): a citation may hold a lone surrogate.
 
 - The bounds are constants of the same names; the ones the checker does
-  not read (the extraction's caps) wait for symbols-1b's use.
+  not read (the extraction's caps) are read by symbols-1b.
 - `SymbolCitation` with `Binding` (the five strings), `text` is
   `__str__`. `SymbolDriftReport` with `missing`, `truthy` (`__bool__`)
   and `to_dict` (keys in the reference's order, `unconfirmed` only when
@@ -45195,8 +45218,8 @@ the module is cut into units, the checker first.
 
 Patterns: the checker reads none. `_SYMBOL_IN_MODULE` and
 `_SUPPRESSING_PROSE` are new patterns under the decision's rule 4: they
-are never matched by hand and wait for the engine (symbols-1b), and both
-go into the engine's inventory with that unit.
+are never matched by hand; the engine runs both since symbols-1b, and
+both are in the engine's inventory.
 
 Fixtures (`gen_symbols`): each case a tree in a fresh scratch directory,
 the citations given to `check_symbol_citations` in place of the parser's
@@ -45235,10 +45258,70 @@ the tree to disk and reads it through `StdFs`.
 
 ### Left for later units
 
-symbols-1b: `extract_symbol_citations` with `_SYMBOL_IN_MODULE` and
-`_SUPPRESSING_PROSE` on the engine, and `check_symbol_citations` taking
-a body. With the Python parser (claims-5c): `_top_level_names` and
-`_all_names` as a `ModuleNames`.
+With the Python parser (claims-5c): `_top_level_names` and `_all_names`
+as a `ModuleNames`.
+
+### Unit symbols-1b, built (`symbols::extract`)
+
+`src/symbols/extract.rs` (no dependency added).
+
+- `SYMBOL_IN_MODULE` and `SUPPRESSING_PROSE` are the reference's two
+  pattern texts with their flags (`re.I` on the second), built once by
+  the engine; `PATTERNS` names them by their inventory ids. Both were in
+  the engine's inventory already (`pyre_inventory.jsonl`, and
+  `pyre_unicode.jsonl` for the one that folds case), so nothing is
+  matched by hand and nothing was added there.
+- `extract_symbol_citations(body)`: the first `MAX_BODY_SCAN_CHARS` code
+  points, `finditer` of the first pattern, each match dropped when its
+  symbol is longer than 96 or its module longer than 256, when the
+  symbol's last dotted part is one of `FILE_SUFFIXES`, or when the
+  second pattern is found in the window; then each pair once in the
+  order of its first match, at most eight.
+- The window is the 60 code points before the match with the match, cut
+  as a text of its own, as the reference's slice is: `\b` at its start
+  reads no code point before it, so a word the cut bisects is read from
+  the cut (`xno` 57 code points back suppresses as `no`).
+- `check_body(body, worktree_root, anchor, machine, names)` is
+  `check_symbol_citations` as the reference spells it: the parser, then
+  the checker of unit symcheck. `BodyError` is the checker's decline or
+  the parser's fault (`ExtractError`: a pattern the engine did not build,
+  or a call that answered no value; neither is reachable from these
+  patterns).
+
+Fixtures (`gen_symbols_extract`): `symbols_extract.jsonl` (ungated, 224
+rows) holds the two patterns with their flags, 205 ASCII bodies (the
+backtick counts, `()`, dotted names, bold, the interposed words and
+their bounds, the spaces `\s` reads below U+0080, module spellings, the
+length bounds on both sides, every file suffix, each alternative of the
+suppressing prose with words that only contain one, the window's edge
+and its cut inside a word, repeats, the cap of eight, overlaps, and the
+scan's cap with a citation ending at it, cut by it and past it) and
+seventeen bodies checked against a tree (`chk`, ten under an anchor,
+see h_verify-2g). `symbols_extract_unicode.jsonl`
+(gated on the Unicode data version, 47 rows) holds the bodies past
+ASCII: `\w` in a module path, spaces past ASCII, the fold (U+017F,
+the Kelvin sign, U+0130), boundaries beside letters, digits and marks
+past ASCII, lone surrogates, and windows counted in code points over
+astral text.
+
+Mutants, each killed by `golden_symbols_extract`: the scan not capped,
+each length bound off by one either way, the suffix test dropped or
+read from the first dotted part, the window one code point longer or
+shorter, without the match, or searched in place with `pos` (the cut's
+boundary lost), the repeat test on the symbol alone or dropped, the cap
+off by one, the fold dropped, the two groups swapped, and the body's
+citations truncated before the checker.
+
+Reference findings:
+
+- The suppressing prose is searched in the citation's own text, so a
+  citation that names one of its words never reads: `` `foo` in
+  `old/a.py` ``, `` `foo` in `no.py` ``, `` `like` in `a.py` `` and
+  `` `x.say()` in `a.py` `` are all dropped, silently. A module under a
+  directory called `old`, `former`, `before` or `like` cannot be cited.
+- A bare symbol spelled as a file suffix (`` `py` ``, `` `sh` ``,
+  `` `md` ``) is dropped as a path though it holds no dot.
+- U+0130 then `.e.` suppresses as `i.e.` (the fold of U+0130 is `i`).
 
 ## Python source as CPython reads it (`pysyntax`)
 
@@ -50659,9 +50742,8 @@ What the reference has and this build does not, by area:
   `handlers::search_request::hits` and `::expand`): `memory_search`
   427-428 (`capture_origin` and `caller_anchoring`, the caller's) and
   the forwarder.
-- `symbols.py` past its checker: `extract_symbol_citations` with
-  `_SYMBOL_IN_MODULE` and `_SUPPRESSING_PROSE` (symbols-1b), and
-  `_top_level_names` and `_all_names` with the Python parser.
+- `symbols.py` past its parser and checker: `_top_level_names` and
+  `_all_names` with the Python parser.
 
 ## Records and their errors
 

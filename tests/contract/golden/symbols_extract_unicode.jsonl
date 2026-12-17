@@ -1,0 +1,48 @@
+{"cases":47,"fixture":"symbols_extract_unicode"}
+{"b":"`foo` in `pkg/m\u00f3dulo.py`","c":[["foo","pkg/m\u00f3dulo.py"]],"k":"x"}
+{"b":"`foo` in `pkg/\u0967\u0968.py`","c":[["foo","pkg/\u0967\u0968.py"]],"k":"x"}
+{"b":"`foo` in `\u00e9.py`","c":[],"k":"x"}
+{"b":"`foo` in `a\u00b7b.py`","c":[],"k":"x"}
+{"b":"`foo` in `a\u0301.py`","c":[],"k":"x"}
+{"b":"`foo` in `a\u200b.py`","c":[],"k":"x"}
+{"b":"`foo` in `\ud801\udc00x.py`","c":[],"k":"x"}
+{"b":"`foo` in `x\ud801\udc00.py`","c":[["foo","x\ud801\udc00.py"]],"k":"x"}
+{"b":"`f\u00f3o` in `a.py`","c":[],"k":"x"}
+{"b":"`foo\u00b2` in `a.py`","c":[],"k":"x"}
+{"b":"\uff40foo\uff40 in `a.py`","c":[],"k":"x"}
+{"b":"`foo`\u00a0in\u00a0`a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo`\u2003in\u2003`a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo`\u3000in\u3000`a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo`\u0085in\u0085`a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo`\u2028in\u2028`a.py`","c":[["foo","a.py"]],"k":"x"}
+{"b":"`foo`\u200bin\u200b`a.py`","c":[],"k":"x"}
+{"b":"`foo`\ufeffin\ufeff`a.py`","c":[],"k":"x"}
+{"b":"`foo` \u00e9t\u00e9 in `a.py`","c":[],"k":"x"}
+{"b":"`foo` \uff49\uff4e `a.py`","c":[],"k":"x"}
+{"b":"wa\u017f `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"li\u212ae `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"\u017fay `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"\u0130.e. `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"n\u00f6t `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"NO\u0301 `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"\uff4e\uff4f `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"\u00e9no `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"\u00e9 no `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"no\u00e9 `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"no\u0301 `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"\u4e2dno `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"\u0663no `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"no\u2019t `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"isn\u2019t `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"pre-\u00e9 `foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":"pre-\u0301 `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"was \ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00`foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"was \ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00`foo` in `pkg/a.py`","c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":"xno \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9`foo` in `pkg/a.py`","c":[],"k":"x"}
+{"b":[55296,32,96,102,111,111,96,32,105,110,32,96,112,107,103,47,97,46,112,121,96],"c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":[119,97,115,32,57343,32,96,102,111,111,96,32,105,110,32,96,112,107,103,47,97,46,112,121,96],"c":[],"k":"x"}
+{"b":[96,102,111,111,96,32,105,110,32,96,97,55296,46,112,121,96],"c":[],"k":"x"}
+{"b":[96,102,111,111,56448,96,32,105,110,32,96,97,46,112,121,96],"c":[],"k":"x"}
+{"b":"`foo` in `pkg/a.py` \u00e9 `bar` in `b.py` \u2014 `foo` in `pkg/a.py`","c":[["foo","pkg/a.py"],["bar","b.py"]],"k":"x"}
+{"b":{"n":32749,"post":"`foo` in `pkg/a.py`","rep":"\u00e9"},"c":[["foo","pkg/a.py"]],"k":"x"}
+{"b":{"n":32750,"post":"`foo` in `pkg/a.py`","rep":"\ud83d\ude00"},"c":[],"k":"x"}

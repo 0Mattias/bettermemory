@@ -222,6 +222,7 @@ from . import (
     gen_claims,
     gen_claim_drift,
     gen_symbols,
+    gen_symbols_extract,
     gen_pysyntax,
     gen_pysyntax_literal,
     gen_pysyntax_module,
@@ -1051,6 +1052,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "claim_drift_python": gen_claim_drift.generate_python,
     "symbols": gen_symbols.generate,
     "symbols_platform": gen_symbols.generate_platform,
+    "symbols_extract": gen_symbols_extract.generate,
+    "symbols_extract_unicode": gen_symbols_extract.generate_unicode,
     "pysyntax": gen_pysyntax.generate_stable,
     "pysyntax_python": gen_pysyntax.generate,
     "pysyntax_literal": gen_pysyntax_literal.generate_stable,
@@ -1165,6 +1168,9 @@ UNICODE_GATED = frozenset(
         # `str.lower`, the tokenizer, `str.strip`, `float`'s digits and
         # spaces and `repr` past ASCII (`gen_conflicts`).
         "conflicts_unicode",
+        # `re`'s word, space and boundary classes and its fold past ASCII
+        # (`gen_symbols_extract`).
+        "symbols_extract_unicode",
         # The queue's writes over a real store: the tokenizer's index text
         # and the digest's rows, as `store_rows_written` (`gen_conflicts`).
         "conflicts_queue_store",

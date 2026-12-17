@@ -19,6 +19,11 @@
 //! of unit h_verify-1, and `check_claim` under both to `claims::oracle`.
 //! The disk is the machine's [`Fs`]; the parsed module still comes
 //! through `ModuleBindings`.
+//!
+//! [`symbol_drift`] is the handler's `check_symbol_citations(snapshot.body,
+//! worktree_root=origin_root, anchor=anchor)` (862-864), unit h_verify-2g:
+//! the parser of unit symbols-1b and the checker over the same disk, the
+//! anchor read as its `root` and `convicting`.
 
 use std::cell::{Cell, RefCell};
 
@@ -39,7 +44,8 @@ use crate::records::Memory;
 use crate::store::membership_binding::MembershipBinding;
 use crate::store::write::WriteError;
 use crate::store::writers::RecordWriteError;
-use crate::symbols::{self, fsencode, SymbolDriftReport};
+use crate::symbols::extract::{check_body, BodyError};
+use crate::symbols::{self, fsencode, ModuleNames, SymbolDriftReport};
 use crate::unicode::cps;
 use crate::use_tokens::Row;
 use crate::verify_anchoring::anchor::ClaimAnchor;
@@ -256,4 +262,33 @@ where
         return Err(ClaimsStopped::Refused(Refused::NotPorted));
     }
     out.map_err(ClaimsStopped::Refused)
+}
+
+/// `check_symbol_citations(snapshot.body, worktree_root=origin_root,
+/// anchor=anchor)` over the machine's disk.
+///
+/// Where the working directory cannot be read (`m.cwd` None), a relative
+/// root is not confirmed and the report is empty, as `Path.resolve`
+/// raises OSError there.
+pub fn symbol_drift<F, N>(
+    m: &Machine<'_, F>,
+    names: &N,
+    body: &[u32],
+    origin_root: Option<&[u32]>,
+    anchor: Option<&ClaimAnchor>,
+) -> Result<SymbolDriftReport, BodyError>
+where
+    F: Fs + ?Sized,
+    N: ModuleNames + ?Sized,
+{
+    let tree = symbols::Machine {
+        fs: m.fs,
+        flavour: m.flavour,
+        cwd: m.cwd.unwrap_or(b"\0"),
+    };
+    let anchor = anchor.map(|a| symbols::Anchor {
+        root: a.root.as_deref().map(cps),
+        convicting: a.convicting(),
+    });
+    check_body(body, origin_root, anchor.as_ref(), &tree, names)
 }

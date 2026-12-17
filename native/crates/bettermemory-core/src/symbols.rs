@@ -4,8 +4,8 @@
 //! `_module_bindings`.
 //!
 //! The parser of citations (`extract_symbol_citations`, with the patterns
-//! `_SYMBOL_IN_MODULE` and `_SUPPRESSING_PROSE`) waits for the regular
-//! expression engine, so the checker takes the citations as an argument.
+//! `_SYMBOL_IN_MODULE` and `_SUPPRESSING_PROSE`) is [`extract`] (unit
+//! symbols-1b); the checker here takes the citations as an argument.
 //! The module's names come from `ast.parse` and `_top_level_names` /
 //! `_all_names`, which wait for a Python parser: they reach the checker
 //! through [`ModuleNames`]. The file system is [`Fs`]; `Path.resolve`
@@ -16,6 +16,8 @@
 //! U+DCFF as the byte they escape); a code point that does not encode is
 //! written as a NUL, since both raise ValueError at the first `lstat` of
 //! the component that holds it, which every caller here reads as None.
+
+pub mod extract;
 
 use std::collections::{BTreeMap, BTreeSet};
 
