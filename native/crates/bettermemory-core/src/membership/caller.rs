@@ -15,17 +15,26 @@ use std::rc::Rc;
 use super::sight::SightReads;
 use super::{Membership, Result2};
 use crate::capture::location::Location;
+use crate::checkout_token::read::Fault;
+use crate::checkout_token::remint::remint;
+use crate::checkout_token::write::{Machine as TokenMachine, TokenFs};
+use crate::checkout_token::Lineage;
 use crate::fsdata::Flavour;
+use crate::gitfile_rule::gitdir::Ctx;
+use crate::handler_host::NOT_PORTED;
 use crate::location_resolve::{CallerModel, RecordHome};
 use crate::machine::MachineIdentity;
 use crate::membership_alias::AliasLog;
 use crate::membership_folder::DeclaredBatch;
+use crate::membership_lines::Raised;
+use crate::membership_records::records::Checkout;
 use crate::membership_records::records::{HistoryReader, IndependentReader};
 use crate::membership_resolve::resolve::ResolveError;
 use crate::membership_resolve::wired::Host;
 use crate::membership_resolve::HistoryOrder;
 use crate::pyvalue::PyStr;
 use crate::store::caller::Resolution;
+use crate::unicode::{cps, to_string};
 
 /// The host's side of a resolution.
 pub trait Machine<E> {
@@ -117,4 +126,74 @@ impl<S: AliasLog, H: Machine<S::Error>> CallerModel for OnMachine<S, H> {
             .borrow_mut()
             .add_witness(project, head, source, reader)?)
     }
+}
+
+/// What a token's write raised, kept for the model call that asked it.
+pub type WriteRaised = Rc<RefCell<Option<Raised>>>;
+
+/// `checkout_token.remint(git_dir, policy=..., bare=..., replacing=...)`
+/// as `_caller`'s `write_token` calls it (`location_resolve::Hands`'
+/// `remint`): the token and the status. The hand cannot fail where the
+/// reference's call raises, so a raise is kept in `raised`, with the
+/// exception's class, and [`writer_of`] passes it out of the model call;
+/// what this answers then is not read. A write this build does not port
+/// is kept under the class [`NOT_PORTED`].
+pub fn reminter<F: TokenFs + 'static>(
+    fs: F,
+    flavour: Flavour,
+    cwd: Vec<u8>,
+    mut machine: Box<dyn TokenMachine>,
+    raised: WriteRaised,
+) -> impl FnMut(&[u32], bool, bool, Option<Lineage>) -> (Option<PyStr>, PyStr) + 'static {
+    move |git_dir, policy, bare, replacing| {
+        let ctx = Ctx {
+            fs: &fs,
+            flavour,
+            cwd: &cwd,
+        };
+        let made = match to_string(git_dir) {
+            Some(g) => remint(
+                &ctx,
+                machine.as_mut(),
+                &g,
+                policy,
+                bare,
+                replacing.as_ref(),
+                false,
+            ),
+            None => Err(Fault::NotPorted),
+        };
+        match made {
+            Ok(made) => (made.token.map(|t| cps(&t)), cps(made.status.name())),
+            Err(fault) => {
+                let class = match fault {
+                    Fault::Raised(e) => e.class.name(),
+                    Fault::NotPorted => NOT_PORTED,
+                };
+                raised.borrow_mut().get_or_insert(Raised {
+                    class,
+                    message: String::new(),
+                });
+                (None, PyStr::new())
+            }
+        }
+    }
+}
+
+/// The model's `TokenWriter` over the writer `_caller` makes:
+/// `write_token(k)` asks it with `k.lineage`. A raise the write kept in
+/// `raised` is the writer's `Err`, which passes out of the model call
+/// that gave the token, as the reference's exception does.
+pub fn writer_of(
+    writer: crate::location_resolve::TokenWriter<'static>,
+    raised: WriteRaised,
+) -> super::TokenWriter {
+    let writer = RefCell::new(writer);
+    Box::new(move |k: &Checkout| {
+        let got = (writer.borrow_mut())(k.lineage());
+        match raised.borrow().clone() {
+            Some(kept) => Err(kept),
+            None => Ok(got),
+        }
+    })
 }

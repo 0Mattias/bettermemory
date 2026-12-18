@@ -16636,9 +16636,33 @@ No fixture: the unit maps arguments and keeps a raise. Tests: three in
 `location_host_kills` (the arguments as asked, a raise kept with nothing
 captured after it, the unencodable cwd).
 
-Left for later (callermodel-5): `Hands` of `location_resolve` over
-`Captures`, `OnMachine` on `Live` and the pin store, with the token
-writer.
+### The token writer a resolution gives its model (`membership::caller`, unit callermodel-5)
+
+`_caller`'s `write_token(k)` reaches the model in two parts. `reminter`
+is the `remint` hand of `location_resolve::Hands` over a token file
+system: `checkout_token.remint(git_dir, policy=..., bare=...,
+replacing=...)`, answering the token and the status. `writer_of` turns
+the writer `_caller` makes over that hand into the model's
+`TokenWriter`: it asks with `k.lineage`.
+
+The hand cannot fail where the reference's call raises. A raise is kept
+in a slot both parts share, with the exception's class (`NotPorted` for
+a write this build does not port, such as a git directory it cannot
+spell), and `writer_of` gives it as the writer's `Err`: the model call
+that asked for the token stops with it, as the reference's exception
+leaves the transaction, and the placeholder the hand answered is not
+read.
+
+No fixture: `write_token` is a closure of `_caller`, and `remint`
+itself is pinned by `checkout_token_remint.jsonl`. Tests:
+`membership_caller_writer` (POSIX), four: the lineage as asked, a kept
+raise as the `Err`, a write over real files (policy off and a bare
+repository skipped, a token minted and written), and a write that
+cannot run kept under its class.
+
+Left for later (callermodel-6): `Hands` of `location_resolve` whole,
+over `Captures`, `OnMachine` on `Live` with this writer, the pin store's
+`_earlier_tree` and `_machineless`.
 
 ### Membership tally and witness strength
 
@@ -51113,7 +51137,9 @@ What the reference has and this build does not, by area:
   `CallerModel` is `membership::caller::OnMachine`, callermodel-2, and
   its `Machine` over a live host is `membership::live::Live`,
   callermodel-3, the `Capturer` is `location_host::Captures`,
-  callermodel-4, and what is left is `Hands` over them). Of `location_git.py`, the binding of
+  callermodel-4, the token writer is `membership::caller::writer_of`
+  over `reminter`, callermodel-5, and what is left is `Hands` over
+  them). Of `location_git.py`, the binding of
   `probed`, `_sources_once`, `_SYMBOLIC_HEAD`, `_ABOVE` and
   `_clear_above` are built (unit locglue), and the live remotes read with
   the conversion of `gitsystem::record::Sources` into the remotes'
