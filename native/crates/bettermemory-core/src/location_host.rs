@@ -534,7 +534,7 @@ where
         flavour: ctx.flavour,
         cwd: ctx.cwd,
     };
-    let records = Store::new(own, host.state_dir.map(<[u8]>::to_vec), || pin_token());
+    let records = Store::new(own, host.state_dir.map(<[u8]>::to_vec), pin_token);
     let clock = host.clock;
     let mut steps_clock = || clock();
     let mut read = |c: &[u32], g: &[u32], b: &[u32]| (host.remotes)(c, g, b);
