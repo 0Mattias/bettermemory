@@ -130,3 +130,93 @@ fn a_cached_capture_is_the_uncached_one_over_the_live_steps() {
     assert_eq!(ran, 1, "the second capture is the cache's");
     assert_eq!(budget, 0.25, "the budget asked is the steps'");
 }
+
+/// `capture_on`: the same capture over one host's readers, the remotes
+/// read once for two captures.
+#[test]
+fn a_capture_over_one_host_is_the_steps_capture_cached() {
+    use bettermemory_core::location::leaves::HOST_PLATFORM;
+    use bettermemory_core::location_host::{capture_on, CaptureHost};
+    use bettermemory_core::location_reads::Board;
+    use location_steps_support::{HostA, Tokens};
+    use std::os::unix::fs::MetadataExt;
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    let top = Scratch::new("onhost");
+    let repo = top.0.join("r");
+    for dir in ["objects", "refs/heads", "info"] {
+        std::fs::create_dir_all(repo.join(".git").join(dir)).unwrap();
+    }
+    std::fs::write(repo.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+    std::fs::write(repo.join(".git/config"), "[core]\n\tbare = false\n").unwrap();
+    let here = top.0.as_os_str().as_bytes().to_vec();
+    let at = repo.as_os_str().as_bytes().to_vec();
+    let empty = || Remotes {
+        keys: Vec::new(),
+        aliases: Vec::new(),
+        sources: Vec::new(),
+        files: Vec::new(),
+        declined: None,
+    };
+    let (direct, _) = location_steps_support::capture_in(
+        &top.0,
+        &here,
+        &cps(repo.to_str().unwrap()),
+        false,
+        true,
+        Some(empty()),
+    );
+    let direct = direct.expect("the steps capture the repository");
+
+    let fs = StdFs;
+    let ctx = Ctx {
+        fs: &fs,
+        flavour: Flavour::Posix,
+        cwd: &here,
+    };
+    let env = DiscoveryEnv {
+        ceilings: Some(here.clone()),
+        ..DiscoveryEnv::default()
+    };
+    let start = Instant::now();
+    let board = Board::new(Arc::new(move || start.elapsed().as_secs_f64()));
+    let mut tokens = Tokens {
+        euid: std::fs::metadata(&top.0).unwrap().uid(),
+        start,
+    };
+    let reads = Cell::new(0);
+    let mut remotes = |_: &[u32], _: &[u32], _: &[u32]| {
+        reads.set(reads.get() + 1);
+        Ok(empty())
+    };
+    let mut unchanged = |_: &Capture| Ok(true);
+    let above = AboveCache::new(CACHE_CAP);
+    let cache = Mutex::new(Cache::default());
+    let mut host = CaptureHost {
+        ctx: &ctx,
+        answers: &fs,
+        git: &FACTS,
+        env: &env,
+        state_dir: None,
+        pin_token: &token,
+        host: &HostA,
+        board: &board,
+        report: true,
+        platform: HOST_PLATFORM,
+        stamps: (stamps_platform(), MOUNTINFO),
+        token: &mut tokens,
+        clock: &|| (10.0, 1000.0),
+        remotes: &mut remotes,
+        config_unchanged: &mut unchanged,
+        darwin: cfg!(target_os = "macos"),
+        mode_bits: MODE_T_BITS,
+        above: &above,
+        cache: &cache,
+    };
+    let first = capture_on(&mut host, &at, Asked::new(false)).expect("a capture");
+    let second = capture_on(&mut host, &at, Asked::new(false)).expect("the cache's");
+    assert_eq!(first, direct);
+    assert_eq!(second, direct);
+    assert_eq!(reads.get(), 1, "the second capture is the cache's");
+}

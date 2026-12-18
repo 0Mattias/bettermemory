@@ -16744,9 +16744,25 @@ Test: `a_stopped_capture_resolves_nothing` in `golden_membership_wired`
 (over each wired case run through the hands with the capture stopped,
 that error and no call to the store).
 
-Left for later (callermodel-10): one host that owns the file system,
-the runner, the boards, the capture's readers and the store, and gives
-`resolve_caller` these hands for a request.
+### `capture` over one host (`location_host::capture_on`, unit callermodel-10)
+
+`CaptureHost` lends everything `capture(cwd, ...)` reads of a host: the
+file system and working directory, the bounded reader of recorded
+trees, git's facts, the discovery variables, the state directory of the
+pin records, the machine's names and clocks, the fetch board, the
+stamps' platform, the token's machine, the remotes read with
+`config_unchanged`, and the two caches. `capture_on` builds the live
+steps, the project files and the object reads over it, binds them with
+`uncached_live`, and runs `capture_in`. The pin records are one store
+for the rule the steps follow and one for the cache's record of the
+tree, both over the same state directory.
+
+Test: in `location_host_uncached_posix`, over a scratch repository the
+capture is the steps' own, and a second capture reads no remotes.
+
+Left for later (callermodel-11): the model's half of one host (the
+store, `Live` with the runner, the liveness, `open_machine`) joined to
+this one, giving `resolve_caller` its hands for a request.
 
 ### Membership tally and witness strength
 

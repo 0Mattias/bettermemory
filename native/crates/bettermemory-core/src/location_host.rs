@@ -470,3 +470,134 @@ where
         crate::location::capture::capture_uncached(steps, files, above, reads, &opts, &cwd)
     }
 }
+
+// ---------------------------------------------------------------------------
+// `capture` over one host.
+
+/// Everything `capture(cwd, ...)` reads of a host, lent for one capture
+/// or many: the file system with its working directory, the bounded
+/// reader of recorded trees, the git on PATH, the discovery variables,
+/// the state directory of the pin records, the machine's names and
+/// clocks, the fetch board, the stamps' platform, the token's machine,
+/// the remotes read with `config_unchanged`, and the two caches.
+pub struct CaptureHost<'a, F, A>
+where
+    F: crate::checkout_token::write::TokenFs + PinFs + Clone + Send + 'static,
+    A: Answers + ?Sized,
+{
+    pub ctx: &'a Ctx<'a, F>,
+    pub answers: &'a A,
+    pub git: &'a GitFacts,
+    pub env: &'a DiscoveryEnv,
+    /// None where `resolve_state_dir` raises.
+    pub state_dir: Option<&'a [u8]>,
+    /// The token a pin record's temporary name takes.
+    pub pin_token: &'a dyn Fn() -> [u8; 6],
+    pub host: &'a dyn crate::location_probe::Host,
+    pub board: &'a crate::location_reads::Board<&'static str, (), crate::fsdata::PyErr>,
+    /// `REPORT_BIRTH` and `sys.platform` for `object_key`.
+    pub report: bool,
+    pub platform: crate::location::leaves::Platform,
+    /// The platform and mount table `location_stamps` reads.
+    pub stamps: (crate::location_stamps::Platform, &'a [u8]),
+    pub token: &'a mut dyn crate::checkout_token::write::Machine,
+    /// `(time.monotonic(), time.time())`.
+    pub clock: &'a dyn Fn() -> (f64, f64),
+    pub remotes: &'a mut crate::location::steps::ReadRemotes<'a>,
+    pub config_unchanged: &'a mut dyn FnMut(&Capture) -> Result<bool, Declined>,
+    /// `sys.platform == "darwin"`.
+    pub darwin: bool,
+    /// The host's `MODE_T_BITS`.
+    pub mode_bits: u32,
+    /// The project files above, kept between captures.
+    pub above: &'a crate::location::capture::AboveCache<crate::project_file::Above>,
+    pub cache: &'a Mutex<Cache>,
+}
+
+/// `capture(cwd, write_token=..., budget=..., manifest=..., use_cache=...,
+/// record_tree=...)` over `host`: [`capture_in`] with the uncached
+/// capture run by the live steps ([`uncached_live`]).
+pub fn capture_on<F, A>(
+    host: &mut CaptureHost<'_, F, A>,
+    cwd: &[u8],
+    asked: Asked,
+) -> Result<Capture, CaptureError<crate::location::capture::Declined>>
+where
+    F: crate::checkout_token::write::TokenFs + PinFs + Clone + Send + 'static,
+    A: Answers + ?Sized,
+{
+    let ctx = host.ctx;
+    let env = host.env;
+    let pin_token = host.pin_token;
+    let own = Ctx {
+        fs: ctx.fs,
+        flavour: ctx.flavour,
+        cwd: ctx.cwd,
+    };
+    let records = Store::new(own, host.state_dir.map(<[u8]>::to_vec), || pin_token());
+    let clock = host.clock;
+    let mut steps_clock = || clock();
+    let mut read = |c: &[u32], g: &[u32], b: &[u32]| (host.remotes)(c, g, b);
+    let mut steps = crate::location::steps::Live {
+        rule: Rule {
+            ctx,
+            answers: host.answers,
+            records: &records,
+            env: env.git_common_dir.as_deref().filter(|v| !v.is_empty()),
+            git: host.git,
+        },
+        env: ld::Env {
+            git_dir: env.git_dir.as_deref(),
+            work_tree: env.git_work_tree.as_deref(),
+        },
+        discovery: env,
+        host: host.host,
+        board: host.board,
+        budget: asked.budget,
+        report: host.report,
+        platform: host.platform,
+        stamps: crate::location_stamps::Machine {
+            fs: ctx.fs,
+            platform: host.stamps.0,
+            mountinfo: host.stamps.1,
+        },
+        token: &mut *host.token,
+        clock: &mut steps_clock,
+        remotes: &mut read,
+    };
+    let mut files = crate::location::steps::LiveFiles {
+        fs: ctx.fs,
+        flavour: ctx.flavour,
+        cwd: crate::gitsystem::record::surrogateescape(ctx.cwd),
+        darwin: host.darwin,
+    };
+    let mut objects =
+        crate::location::steps::LiveObjects::new(ctx.fs, ctx.flavour, ctx.cwd, *host.git);
+    let mut uncached = uncached_live(
+        &mut steps,
+        &mut files,
+        host.above,
+        &mut objects,
+        host.mode_bits,
+    );
+    let mut clocks = || clock();
+    let mut mint = || pin_token();
+    capture_in(
+        host.cache,
+        Live {
+            ctx,
+            answers: host.answers,
+            git: host.git,
+            env,
+            state_dir: host.state_dir,
+            token: &mut mint,
+        },
+        Caller {
+            clocks: &mut clocks,
+            config_unchanged: &mut *host.config_unchanged,
+            uncached: &mut uncached,
+        },
+        cwd,
+        asked,
+    )
+}
