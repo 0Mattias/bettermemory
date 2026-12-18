@@ -24,8 +24,8 @@ use bettermemory_core::pyvalue::PyValue;
 use common::membership_rows::{field, int, lines, name, same, Lcg};
 use common::parity::Ledger;
 use membership_resolve_cases::{
-    drawn, machineless_caller, on_machine_case, run_on_machine, run_through_hands, run_wired,
-    through_hands_case,
+    drawn, machineless_caller, on_machine_case, opened_caller, run_on_machine, run_through_hands,
+    run_wired, through_hands_case,
 };
 
 const FILE: &str = "membership_wired.jsonl";
@@ -136,6 +136,81 @@ fn the_hands_resolve_a_caller_without_its_machine() {
     let model = called.model.model.borrow();
     assert_eq!(model.machine, no_machine);
     assert!(model.token_writer().is_none());
+}
+
+struct NoPaths;
+
+impl bettermemory_core::verify_anchoring::anchor::AnchorPaths for NoPaths {
+    fn expected_home(&self, _: &str, _: &[bettermemory_core::pyvalue::PyStr]) -> bool {
+        panic!("the caller's root asks no path rule")
+    }
+    fn relative_under(&self, _: &str, _: Option<&str>) -> Option<String> {
+        panic!("the caller's root asks no path rule")
+    }
+    fn inside(&self, _: &str, _: &str) -> bool {
+        panic!("the caller's root asks no path rule")
+    }
+}
+
+struct NoCwd;
+
+impl bettermemory_core::gitfile_rule::hostpath::text::Process for NoCwd {
+    fn getcwd(
+        &self,
+    ) -> Result<bettermemory_core::pyvalue::PyStr, bettermemory_core::fsdata::PyErr> {
+        panic!("no case's path is relative")
+    }
+}
+
+/// `Anchoring(caller.model, caller.resolution)` over a resolved caller
+/// reads the model the resolution wrote through: the caller's root is
+/// none, or a view of its checkout on this machine, and nothing is kept.
+#[test]
+fn the_anchoring_of_a_caller_reads_its_model() {
+    use bettermemory_core::membership::anchoring::{anchoring_of, settle, AnchorHost};
+    use bettermemory_core::unicode::to_string;
+    use std::rc::Rc;
+
+    let all = lines(FILE);
+    let bases = field(&all[0], "base");
+    let (mut asked, mut rooted) = (0, 0);
+    for raw in &all[1..] {
+        let case = heal::expand(raw, bases);
+        if case.get("sha256").is_some() || !through_hands_case(&case) {
+            continue;
+        }
+        let Some(called) = opened_caller(&case) else {
+            continue;
+        };
+        let Some(checkout) = called.resolution.checkout.clone() else {
+            continue;
+        };
+        let host = AnchorHost {
+            process: Rc::new(NoCwd),
+            holds_commit: Rc::new(|_: &str, _: &str| panic!("the caller's root asks no commit")),
+            paths: Rc::new(NoPaths),
+            expanduser: Rc::new(|p: &str| p.to_string()),
+        };
+        let (mut anchoring, kept) = anchoring_of(&called, host);
+        let root = anchoring.caller_root();
+        assert!(settle(&kept).is_ok(), "nothing is kept");
+        asked += 1;
+        let Some(root) = root else { continue };
+        let model = called.model.model.borrow();
+        let k = model.checkout(&checkout).expect("the caller's checkout");
+        let views: Vec<String> = k
+            .views_on(&model.machine)
+            .iter()
+            .map(|v| to_string(&v.path).expect("text"))
+            .collect();
+        assert!(views.contains(&root), "{root} is none of {views:?}");
+        rooted += 1;
+    }
+    // The cases' views are gone to their liveness, so most have no root.
+    assert!(
+        asked >= 10 && rooted <= asked,
+        "{asked} asked, {rooted} rooted"
+    );
 }
 
 fn through(

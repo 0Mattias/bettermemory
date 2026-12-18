@@ -16709,7 +16709,25 @@ repository (a capture through the cache is the one `capture_uncached`
 gives directly, the budget reaches the steps, and a second capture is
 the cache's without the steps).
 
-Left for later (callermodel-8): one host that owns the file system, the
+### The anchoring of a resolved caller (`membership::anchoring::anchoring_of`, unit callermodel-8)
+
+`anchoring_of` is `caller_anchoring`'s last line,
+`Anchoring(caller.model, caller.resolution)`, for a caller whose model
+is `OnMachine`: a `ModelView` over the very model the resolution wrote
+through, the resolution whole, and the host's part (`AnchorHost`: the
+process for the model's path rules, `holds_commit`, the path rules and
+`expanduser`). It answers the anchoring with the slot its first raise
+is kept in (`settle`). With `membership::hands` it is what
+`request_caller::caller_anchoring` takes for its two closures.
+
+Test: `the_anchoring_of_a_caller_reads_its_model` in
+`golden_membership_wired`: over each wired case that resolves to a
+checkout through the hands, the anchoring's caller root is none or a
+view of that checkout on this machine, and nothing is kept.
+`Anchoring` over `ModelView` itself is pinned by
+`membership_anchoring.jsonl`.
+
+Left for later (callermodel-9): one host that owns the file system, the
 runner, the boards, the capture's readers and the store, and gives
 `resolve_caller` these hands for a request.
 

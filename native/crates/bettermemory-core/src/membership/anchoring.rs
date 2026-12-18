@@ -22,7 +22,8 @@ use crate::pyvalue::{PyStr, PyValue};
 use crate::store::caller::{Resolution, Val};
 use crate::unicode::{cps, to_string};
 use crate::verify_anchoring::anchor::{
-    CallerView, Checkout, Home, MembershipModel, UnknownCheckout, View,
+    AnchorPaths, Anchoring, CallerView, Checkout, ExpandFn, HoldsFn, Home, MembershipModel,
+    UnknownCheckout, View,
 };
 
 /// The first raise of the model, shared with whoever settles it.
@@ -218,4 +219,55 @@ impl<S: ScopeReader> MembershipModel for ModelView<S> {
     fn machine(&self) -> String {
         self.ask(String::new(), |m| plain(&m.machine))
     }
+}
+
+/// What `Anchoring` reads of the host.
+pub struct AnchorHost {
+    /// `os.getcwd` and Windows' full path, for the model's path rules.
+    pub process: Rc<dyn Process>,
+    /// `holds_commit(root, sha)`, or a memo of it.
+    pub holds_commit: HoldsFn,
+    pub paths: Rc<dyn AnchorPaths>,
+    /// `os.path.expanduser`.
+    pub expanduser: ExpandFn,
+}
+
+/// `Anchoring(caller.model, caller.resolution)` (`caller_anchoring`'s
+/// last line) for a caller whose model is
+/// [`super::caller::OnMachine`]: the anchoring reads the model the
+/// resolution wrote through, with the slot its first raise is kept in
+/// ([`settle`]). A checkout id this build cannot spell is kept as not
+/// ported.
+pub fn anchoring_of<S, H>(
+    caller: &crate::location_resolve::Caller<super::caller::OnMachine<S, H>>,
+    host: AnchorHost,
+) -> (Anchoring, Kept<S::Error>)
+where
+    S: ScopeReader + crate::membership_alias::AliasLog + 'static,
+{
+    let view = ModelView::new(
+        Rc::clone(&caller.model.model),
+        Some(caller.resolution.clone()),
+        host.process,
+    );
+    let kept = view.kept();
+    let checkout = match &caller.resolution.checkout {
+        None => None,
+        Some(id) => {
+            let spelled = to_string(id);
+            if spelled.is_none() {
+                kept.borrow_mut()
+                    .get_or_insert(not_ported("a checkout id that is no text"));
+            }
+            spelled
+        }
+    };
+    let anchoring = Anchoring::new(
+        Rc::new(view),
+        Some(CallerView { checkout }),
+        host.holds_commit,
+        host.paths,
+        host.expanduser,
+    );
+    (anchoring, kept)
 }

@@ -65,6 +65,16 @@ fn texts(v: Option<&PyValue>) -> Vec<PyStr> {
     v.map_or_else(Vec::new, |v| list(v).iter().map(text).collect())
 }
 
+/// No case reads a declared scope.
+impl bettermemory_core::membership::queries::ScopeReader for SightStore {
+    fn declared_scopes(
+        &self,
+        _: &[PyStr],
+    ) -> Result<std::collections::HashMap<PyStr, Vec<PyStr>>, PyStr> {
+        Ok(std::collections::HashMap::new())
+    }
+}
+
 /// `_SightStub`: the recording store, the case's log rows read as
 /// `Store.membership_log` reads them.
 pub struct SightStore {

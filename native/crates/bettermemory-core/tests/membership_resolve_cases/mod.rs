@@ -770,6 +770,11 @@ pub fn machineless_caller(case: &PyValue) -> Called {
         .expect("the model resolves an unread location")
 }
 
+/// The case's caller with its machine open, where it resolves.
+pub fn opened_caller(case: &PyValue) -> Option<Called> {
+    called(case, true).0.ok()
+}
+
 /// A caller over the case's store and machine.
 pub type Called = Caller<OnMachine<SightStore, CaseMachine>>;
 
