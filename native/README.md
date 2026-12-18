@@ -195,7 +195,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `membership_alias` | units malias1 and malias2 of `membership_alias.py`: `_KEPT`, `_MARKS`, `_DECLARING`, the memos `_PASSED`, `_HOLDS`, `_DECLARED`, `_SCANNED` and `_FIRST` with `_kept`, `_keep` and `_clear`, `rejoin`, `_held`, `_keys`, `planned`, `_target`, `_alias_clones`, `_settled`, `_minted_on`, `_first_remotes`, `_committed`, `_loads`, `_declared`, `_says`, `_moved_into`, `_values`, over the `AliasLog` trait; unit storebatch: `AliasLog` over the bound writing store (`store::membership_binding`) with the open store's memo identity (`WritableStore::memo_id`, forgotten when the store drops) | `membership_alias_rules.jsonl`, `membership_alias_rejoin.jsonl`, `membership_alias_store.jsonl` (POSIX only) |
 | `membership_rows` | `membership_rows.py` whole: `_key_columns`, `_key_from`, `TICKS_KEY`, `_stamps_from`, `_ticks_from`, `_stamps_json`, `_view_from`, `_checkout_from`, `_checkout_row`, `_project_from`, `_project_row`, `_proposal_from`, `_proposal_row`, `_jsonable`, `_signature` (with `Location.root_file`), `_unwritten`, `_Tally`; `dict()` of a value in `membership_lines` (`dict_of`) | `membership_rows.jsonl`, `membership_rows_python.jsonl` |
 | `membership_resolve::tally`, `membership_resolve::observe`, `membership_resolve::resolve` | `_tally`, `_at_the_path`, `_strength`, `_unordered`; ordered and fallible reads on the membership model; what a sighting adds, `_observe` (unit mresobserve); the ladder's entry, `resolve`, `_resolve`, `_caller`, `_resolve_repository` and the `SightRungs` binding `Rungs` (unit mresrepo) | `membership_tally.jsonl`, `membership_observe.jsonl`, `membership_resolve.jsonl` |
-| `membership` | unit membership-1 of `membership.py`: `_PATH_LIVENESS`, `__init__`, `reads_here`, `open`, `_call`, `_stamp`, `_put`, `_delete`, `_event`, `_all_projects`, `project`, `projects`, `canonical`, `_canon`, `named`, `chain_of`, `_members`, `_members_index`, `_witnessed`, `_checkouts_by_project`, `_name`, `_put_project`, `_mint_project`, `_witness_query`, `_witness_rows`, `witness_commits`, `_has_witness`, `_has_witnesses`, `file_binding`, `_file_binding`, `_checkouts`, `checkout`, `checkouts`, `_checkouts_of`, `_put_checkout`; the store trait `MembershipStore`; unit membership-2: `add_witness`, `_add_witness`, `_remotes_of`, `_add_remotes`, `_bind_file`, `_file_flag`, `_lift_boundary`, `_make_boundary`, `_refresh_object`, `_put_view`, `_register`; unit membership-3: `view_state`, `live_view`, `_live_state`, `liveness_held`, `_continuity`, `_confirms`, `_by_common`, `_by_pointer`, `_holds`, `_held`, `_rewritten`, `_most_specific`, `_specific`, `_independent`; unit membership-2b: `record_machine`, `machines`, `_open_proposals`, `proposal`, `_put_proposal`, `_open_proposal`, `_close`, `open_proposal`, `restate_proposal`; unit mqueries of `membership_queries.py` in `queries`: `home`, `homes`, `_home_from`, `admit_recall`, `restated`, `_written_afresh`, `_restatement`, `filed_elsewhere`, the trait `ScopeReader`; unit mqanchor in `anchor`: `anchor`, `_view_is_live_here`, `translate`; unit membership-4a: `_touch_view`, `_checkout_name`, `_give_token`, `token_written`, `_foreign`; unit mlegacy in `legacy`: `pending`, `settle_legacy_questions`, `below_root`, `_declared_below`, `_record_counts`, `_records_by_project`, and `first_output` of `membership_queries.py`; rung 2 of `membership_resolve.py` in `rung`: `_token_now`, `_token_read`, `_by_object`, `_rung_two`; the ladder's plan and leaves of `membership_resolve.py` in `ladder`: `_liveness_plan`, `prefetch_liveness`, `_enclosing`, `_filed_tenant`, `_folder_became_repository`, `Location.enclosing_files`; first sight of `membership_resolve.py` in `sight`: `_first_sight`, `_join`, the trait `SightRungs`; rungs 5 and 6 of `membership_resolve.py` in `ask`: `_content_candidates`, `_ask`, `_new`, `_display_name`; unit membership-4 in `why`: `why`, `_decides` | `membership_core.jsonl`, `membership_core_unicode.jsonl`, `membership_writes.jsonl`, `membership_views.jsonl`, `membership_proposals.jsonl`, `membership_queries.jsonl`, `membership_anchor.jsonl`, `membership_touch.jsonl`, `membership_legacy.jsonl`, `membership_rung.jsonl`, `membership_ladder.jsonl`, `membership_sight.jsonl`, `membership_ask.jsonl`, `membership_why.jsonl` |
+| `membership` | unit membership-1 of `membership.py`: `_PATH_LIVENESS`, `__init__`, `reads_here`, `open`, `_call`, `_stamp`, `_put`, `_delete`, `_event`, `_all_projects`, `project`, `projects`, `canonical`, `_canon`, `named`, `chain_of`, `_members`, `_members_index`, `_witnessed`, `_checkouts_by_project`, `_name`, `_put_project`, `_mint_project`, `_witness_query`, `_witness_rows`, `witness_commits`, `_has_witness`, `_has_witnesses`, `file_binding`, `_file_binding`, `_checkouts`, `checkout`, `checkouts`, `_checkouts_of`, `_put_checkout`; the store trait `MembershipStore`; unit membership-2: `add_witness`, `_add_witness`, `_remotes_of`, `_add_remotes`, `_bind_file`, `_file_flag`, `_lift_boundary`, `_make_boundary`, `_refresh_object`, `_put_view`, `_register`; unit membership-3: `view_state`, `live_view`, `_live_state`, `liveness_held`, `_continuity`, `_confirms`, `_by_common`, `_by_pointer`, `_holds`, `_held`, `_rewritten`, `_most_specific`, `_specific`, `_independent`; unit membership-2b: `record_machine`, `machines`, `_open_proposals`, `proposal`, `_put_proposal`, `_open_proposal`, `_close`, `open_proposal`, `restate_proposal`; unit mqueries of `membership_queries.py` in `queries`: `home`, `homes`, `_home_from`, `admit_recall`, `restated`, `_written_afresh`, `_restatement`, `filed_elsewhere`, the trait `ScopeReader`; unit mqanchor in `anchor`: `anchor`, `_view_is_live_here`, `translate`; unit mqmodel in `anchoring`: `ModelView`, the model as `verify_anchoring.Anchoring` reads it; unit membership-4a: `_touch_view`, `_checkout_name`, `_give_token`, `token_written`, `_foreign`; unit mlegacy in `legacy`: `pending`, `settle_legacy_questions`, `below_root`, `_declared_below`, `_record_counts`, `_records_by_project`, and `first_output` of `membership_queries.py`; rung 2 of `membership_resolve.py` in `rung`: `_token_now`, `_token_read`, `_by_object`, `_rung_two`; the ladder's plan and leaves of `membership_resolve.py` in `ladder`: `_liveness_plan`, `prefetch_liveness`, `_enclosing`, `_filed_tenant`, `_folder_became_repository`, `Location.enclosing_files`; first sight of `membership_resolve.py` in `sight`: `_first_sight`, `_join`, the trait `SightRungs`; rungs 5 and 6 of `membership_resolve.py` in `ask`: `_content_candidates`, `_ask`, `_new`, `_display_name`; unit membership-4 in `why`: `why`, `_decides` | `membership_core.jsonl`, `membership_core_unicode.jsonl`, `membership_writes.jsonl`, `membership_views.jsonl`, `membership_proposals.jsonl`, `membership_queries.jsonl`, `membership_anchor.jsonl`, `membership_anchoring.jsonl`, `membership_touch.jsonl`, `membership_legacy.jsonl`, `membership_rung.jsonl`, `membership_ladder.jsonl`, `membership_sight.jsonl`, `membership_ask.jsonl`, `membership_why.jsonl` |
 | `membership_folder` | unit mresfolder of `membership_resolve.py`: `_resolve_folder`, `_asked_folder`, `_declared_folder`, `_declared_dirs`, `_DECLARED`, as an inherent block of `Membership` with rung two and the declared spellings as arguments (`FolderReads`); unit mresprefetch: `prefetch_declared` and `_declared_todo`, the declared folders read beside the views' liveness and their spellings kept in the liveness span (`Membership::declared_spellings`) | `membership_folder.jsonl`, `membership_prefetch.jsonl` |
 | `membership_subproject` | unit mressub of `membership_resolve.py`: `_subproject_line`, `_nested_answer`, `_subproject`, as an inherent block of `Membership`, with `Location.nested_files` as `nested_files` | `membership_subproject.jsonl` |
 | `declare` | `declare.py` whole: `declaring_model` and its inner `write_token`, with the re-mint, the machine row's write, the liveness and the clock as arguments | `declare.jsonl` |
@@ -15972,6 +15972,67 @@ store's calls and the liveness reads in order. Test:
 ValueError of `rebase`, which a path inside the matched view never
 raises.
 
+### Unit mqmodel (the model as `Anchoring` reads it)
+
+`src/membership/anchoring.rs`: `ModelView`, the trait
+`verify_anchoring::anchor::MembershipModel` over a `Membership` shared
+(`Rc<RefCell<_>>`) with the caller that resolved against it, as
+`caller_anchoring` builds `Anchoring(caller.model, caller.resolution)`.
+No reference function is new here; the unit binds two built halves, and
+the fixture pins the reference's `Anchoring` over its real model.
+
+- Each of the trait's nine calls is the model's own: `homes`, `home`,
+  `checkout`, `checkouts` (every checkout), `live_view`, `canonical`,
+  `anchor`, `translate` and the attribute `machine`.
+- The view holds the caller's whole `Resolution`. `Anchoring` hands
+  `anchor` and `translate` its own view of the caller (the checkout
+  alone), and the model reads the caller's project too, so the view
+  answers from the resolution it was built with.
+- The reference hands `live_view` the object `checkout` or `checkouts`
+  answered. The trait's checkout holds four fields, so the view keeps
+  the model's checkout last answered under each id and reads the live
+  view of that one. `Anchoring` asks `live_view` only of a checkout it
+  was just given, so the one kept is the one the reference passes.
+- The trait's calls answer plain values and the model raises. The first
+  raise is kept in a slot (`kept`), every later call answers empty
+  without reaching the model or the store, and `settle` takes the raise.
+  The KeyError of `checkout` is not kept: it is `UnknownCheckout`, which
+  `Anchoring` catches as the reference catches it. Whoever builds the
+  anchoring settles after each use, where the reference would have
+  raised.
+- The model's text is code points and the anchoring's is `String`.
+
+Stated differences: a lone surrogate in a home, a checkout, a view or a
+translated path is declined with `NotPorted` (kept as a raise), since
+the anchoring cannot hold it; so is a home whose project is not a str,
+or whose checkout is neither None nor a str. After a raise the
+anchoring's memos hold the empty answers given since, where the
+reference's hold nothing for the call that raised: the anchoring is not
+to be used again after `settle` answers a raise, as a request that
+raised is over. Between the raise and `settle` the anchoring's own
+step runs on over those empty answers, so it may ask the path rules or
+`holds_commit` where the reference had already raised; it asks nothing
+more of the model, the store or the liveness.
+
+Fixtures: `tests/contract/gen_membership_anchoring.py` builds the
+reference's `Anchoring` over a `Membership` on the recording store of
+`gen_membership_anchor` (remotes varied by checkout) and drives it with
+the ops of `gen_verify_anchoring_anchor` (`prime`, `home`,
+`caller_root`, `for_record`, `absolute`, `commit_root`, `translate`,
+`holds`) under seven callers, with every home live, with the home
+checkouts gone, with nothing live, with a home in an unknown checkout
+and an unknown caller's checkout (the model's KeyError out of
+`for_record`), over no rows, with a merged project's checkout and
+another machine's checkout as the stand-in, and with the store failing
+at each of its thirteen calls in turn. `membership_anchoring.jsonl` (30 cases,
+not gated, ASCII only) holds for each op the answer or the raise, the
+store's calls, the liveness reads and the calls of the stand-in path
+rules and of `holds_commit`, each in order. Test:
+`golden_membership_anchoring`. Checked by hand with 15 mutants of
+`anchoring.rs`: 14 fail the test; the one that passes lets a call other
+than `checkout` reach the model after a raise, which no single step of
+`Anchoring` does (it asks `checkout` next, or nothing).
+
 ### Unit membership-4a (mtoken)
 
 `src/membership/touch.rs`, one more `impl<S: MembershipStore>
@@ -25126,6 +25187,7 @@ that Unicode too.
 | `golden_membership_queries`: `membership_queries_every_sequence` | `membership_queries.jsonl` | i |
 | `membership_queries_kills` (5) | none | i |
 | `golden_membership_anchor`: `membership_anchor_every_case` | `membership_anchor.jsonl` | i |
+| `golden_membership_anchoring`: `membership_anchoring_every_case` | `membership_anchoring.jsonl` | i |
 | `golden_claims`: `claims_every_case` | `claims.jsonl` | i |
 | `golden_claims`: `claims_unicode_every_case` | `claims_unicode.jsonl` | ii (Unicode) |
 | `golden_claims`: `claims_python_every_case` | `claims_python.jsonl` | ii (Python) |
@@ -51058,10 +51120,10 @@ What the reference has and this build does not, by area:
 - `handlers/verify.py` past `memory_verify` whole over a store and a
   tree, called with the tool's arguments (`handlers::verify::steps`,
   `tool`): what `steps::Seams` leaves to its caller on a live
-  host: `caller_anchoring` (`location.resolve_caller` bound to a host
-  and a `MembershipModel` over the store, which `memory_show` and
-  `memory_search` need too; the model's own `anchor` and `translate`
-  are built, unit mqanchor), the session's turn, `origin.head_sha`, and
+  host: `caller_anchoring` (`location.resolve_caller` bound to a host,
+  which `memory_show` and `memory_search` need too; the
+  `MembershipModel` over the caller's model is built, units mqanchor
+  and mqmodel), the session's turn, `origin.head_sha`, and
   `ModuleBindings` and `ModuleNames` over the parser (h_verify-2).
 - `handlers/search.py` past its ranking front (`memory_search` 405-466
   except 427-428, `_prior_session_boundary`, `_candidate_pool`,

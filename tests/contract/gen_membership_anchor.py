@@ -71,8 +71,10 @@ def _h(rid: str, project: Any, checkout: Any = "K1") -> dict[str, Any]:
 
 
 class _Run:
-    def __init__(self, tables: dict[str, Any], live: dict[str, str]) -> None:
-        self.stub = _Scoped(tables, None, False)
+    def __init__(
+        self, tables: dict[str, Any], live: dict[str, str], fail: Any = None
+    ) -> None:
+        self.stub = _Scoped(tables, fail, False)
         self.lv: list[str] = []
 
         def liveness(k: Any, v: Any) -> str:

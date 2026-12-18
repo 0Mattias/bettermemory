@@ -13,6 +13,7 @@
 //! Membership<S>` blocks over the `pub(crate)` state and helpers here.
 
 pub mod anchor;
+pub mod anchoring;
 pub mod ask;
 pub mod history;
 pub mod ladder;
