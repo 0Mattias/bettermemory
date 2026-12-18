@@ -373,3 +373,65 @@ pub fn capture_token<F: PinFs, A: Answers + ?Sized, U>(
     };
     Ok(capture_live(live, caller, cwd, asked)?.to_token())
 }
+
+// ---------------------------------------------------------------------------
+// The capture cache as a caller's resolution asks it.
+
+/// One live capture, as its caller binds it: [`capture_in`] over the
+/// host's readers.
+pub type CaptureAt<'a, U> = dyn FnMut(&[u8], Asked) -> Result<Capture, CaptureError<U>> + 'a;
+
+/// Why a [`Captures`] stopped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stopped<U> {
+    /// A working directory `os.fsencode` refuses: not ported.
+    Unencodable,
+    /// What the capture raised.
+    Capture(CaptureError<U>),
+}
+
+/// `location_resolve::Capturer` over a live capture. The trait's
+/// `capture` cannot fail, where the reference's raises: the first raise
+/// is kept in `raised`, the answer is a placeholder (an indeterminate
+/// capture of the cwd as given) and no capture is made after it. The
+/// caller reads `raised` once the resolution returns and gives it in
+/// place of the answer.
+pub struct Captures<'a, U> {
+    pub cache: &'a Mutex<Cache>,
+    pub at: &'a mut CaptureAt<'a, U>,
+    pub raised: Option<Stopped<U>>,
+}
+
+impl<U> crate::location_resolve::Capturer for Captures<'_, U> {
+    /// `capture(cwd, write_token=..., budget=..., use_cache=...)`: the
+    /// manifest read and the tree recorded, as its defaults have them.
+    fn capture(&mut self, cwd: &[u32], write_token: bool, budget: f64, use_cache: bool) -> Capture {
+        let placeholder = || Capture::new(cwd.to_vec(), crate::capture::State::Indeterminate);
+        if self.raised.is_some() {
+            return placeholder();
+        }
+        let Some(at) = fsencode(cwd) else {
+            self.raised = Some(Stopped::Unencodable);
+            return placeholder();
+        };
+        let asked = Asked {
+            budget,
+            use_cache,
+            ..Asked::new(write_token)
+        };
+        match (self.at)(&at, asked) {
+            Ok(cap) => cap,
+            Err(raised) => {
+                self.raised = Some(Stopped::Capture(raised));
+                placeholder()
+            }
+        }
+    }
+
+    /// `forget(cwd)`: a cwd that does not encode keys nothing.
+    fn forget(&mut self, cwd: &[u32]) {
+        if let Some(at) = fsencode(cwd) {
+            forget_in(self.cache, Some(&at));
+        }
+    }
+}

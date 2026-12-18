@@ -16619,8 +16619,25 @@ mutants of `live.rs` (the `exists` test dropped, the eviction test
 inverted, the folder read answering the folder as given, a file's error
 answered as an id): each fails the test.
 
-Left for later (callermodel-4): the `Capturer` and `Hands` of
-`location_resolve` over the live model and pin store, with the token
+### The capture cache a resolution asks (`location_host::Captures`, unit callermodel-4)
+
+`Captures` is `location_resolve::Capturer` over a live capture
+(`capture_in` as its caller binds it) and its cache. `capture` passes
+`write_token`, `budget` and `use_cache`, with the manifest read and the
+tree recorded as the reference's defaults have them; `forget` drops the
+cwd's entries. The trait's `capture` cannot fail where the reference's
+raises, so the first raise is kept in `raised`, the answer is an
+indeterminate placeholder and no capture is made after it: the caller
+reads `raised` when the resolution returns and gives it in place of the
+answer. A working directory `os.fsencode` refuses stops the same way
+(`Stopped::Unencodable`, not ported).
+
+No fixture: the unit maps arguments and keeps a raise. Tests: three in
+`location_host_kills` (the arguments as asked, a raise kept with nothing
+captured after it, the unencodable cwd).
+
+Left for later (callermodel-5): `Hands` of `location_resolve` over
+`Captures`, `OnMachine` on `Live` and the pin store, with the token
 writer.
 
 ### Membership tally and witness strength
@@ -51095,8 +51112,8 @@ What the reference has and this build does not, by area:
   own in `membership_resolve::wired`, callermodel-1, the model as
   `CallerModel` is `membership::caller::OnMachine`, callermodel-2, and
   its `Machine` over a live host is `membership::live::Live`,
-  callermodel-3, and what is left is the `Capturer` and `Hands` over
-  them). Of `location_git.py`, the binding of
+  callermodel-3, the `Capturer` is `location_host::Captures`,
+  callermodel-4, and what is left is `Hands` over them). Of `location_git.py`, the binding of
   `probed`, `_sources_once`, `_SYMBOLIC_HEAD`, `_ABOVE` and
   `_clear_above` are built (unit locglue), and the live remotes read with
   the conversion of `gitsystem::record::Sources` into the remotes'

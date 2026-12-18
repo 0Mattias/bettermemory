@@ -976,3 +976,105 @@ mod live {
         assert!(script.spawns.is_empty(), "{:?}", script.spawns);
     }
 }
+
+/// `Captures`: the capture cache as `location_resolve::Capturer`.
+mod captures {
+    use std::sync::Mutex;
+
+    use bettermemory_core::capture::{Capture, State};
+    use bettermemory_core::location_cache::{Asked, Cache, FETCH_BUDGET};
+    use bettermemory_core::location_host::{CaptureError, Captures, Stopped};
+    use bettermemory_core::location_resolve::Capturer;
+
+    fn cps(s: &str) -> Vec<u32> {
+        s.chars().map(u32::from).collect()
+    }
+
+    /// The trait's arguments reach the capture, with the manifest read
+    /// and the tree recorded.
+    #[test]
+    fn a_capture_is_asked_as_the_reference_asks_it() {
+        let cache = Mutex::new(Cache::default());
+        let mut seen: Vec<(Vec<u8>, Asked)> = Vec::new();
+        let mut at = |cwd: &[u8], asked: Asked| -> Result<Capture, CaptureError<()>> {
+            seen.push((cwd.to_vec(), asked));
+            Ok(Capture::new(cps("/answered"), State::Repo))
+        };
+        let mut caps = Captures {
+            cache: &cache,
+            at: &mut at,
+            raised: None,
+        };
+        let got = caps.capture(&cps("/w/\u{e9}"), true, 2.5, false);
+        assert_eq!(got.cwd, cps("/answered"));
+        let got = caps.capture(&cps("/v"), false, FETCH_BUDGET, true);
+        assert_eq!(got.state, State::Repo);
+        assert!(caps.raised.is_none());
+        let asked = |write_token, budget, use_cache| Asked {
+            write_token,
+            budget,
+            manifest: true,
+            use_cache,
+            record_tree: true,
+        };
+        assert_eq!(
+            seen,
+            [
+                ("/w/\u{e9}".as_bytes().to_vec(), asked(true, 2.5, false)),
+                (b"/v".to_vec(), asked(false, FETCH_BUDGET, true)),
+            ]
+        );
+    }
+
+    /// The first raise is kept, the answer is an indeterminate
+    /// placeholder, and nothing is captured after it.
+    #[test]
+    fn a_raise_is_kept_and_stops_the_captures() {
+        let cache = Mutex::new(Cache::default());
+        let mut calls = 0;
+        let mut at = |_: &[u8], _: Asked| -> Result<Capture, CaptureError<u8>> {
+            calls += 1;
+            Err(CaptureError::Uncached(7 + calls))
+        };
+        let mut caps = Captures {
+            cache: &cache,
+            at: &mut at,
+            raised: None,
+        };
+        let got = caps.capture(&cps("/w"), true, 1.0, true);
+        assert_eq!(
+            (got.cwd.clone(), got.state),
+            (cps("/w"), State::Indeterminate)
+        );
+        let again = caps.capture(&cps("/x"), true, 1.0, true);
+        assert_eq!(
+            (again.cwd.clone(), again.state),
+            (cps("/x"), State::Indeterminate)
+        );
+        assert_eq!(
+            caps.raised,
+            Some(Stopped::Capture(CaptureError::Uncached(8)))
+        );
+        assert_eq!(calls, 1);
+    }
+
+    /// A working directory `os.fsencode` refuses stops without a capture.
+    #[test]
+    fn an_unencodable_cwd_declines() {
+        let cache = Mutex::new(Cache::default());
+        let mut at = |_: &[u8], _: Asked| -> Result<Capture, CaptureError<()>> {
+            panic!("nothing is captured")
+        };
+        let mut caps = Captures {
+            cache: &cache,
+            at: &mut at,
+            raised: None,
+        };
+        let cwd = [u32::from(b'/'), 0xD800];
+        let got = caps.capture(&cwd, false, 1.0, true);
+        assert_eq!(got.state, State::Indeterminate);
+        assert_eq!(caps.raised, Some(Stopped::Unencodable));
+        caps.forget(&cwd);
+        caps.forget(&cps("/w"));
+    }
+}
