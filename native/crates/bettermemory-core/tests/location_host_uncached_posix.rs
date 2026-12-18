@@ -79,41 +79,42 @@ fn a_cached_capture_is_the_uncached_one_over_the_live_steps() {
             let cache = Mutex::new(Cache::default());
             let above = AboveCache::new(CACHE_CAP);
             let ran = Cell::new(0);
-            let mut bound = uncached_live(live, files, &above, objects, MODE_T_BITS);
-            let mut uncached = |cwd: &[u8], wt: bool, budget: f64, mf: bool| {
-                ran.set(ran.get() + 1);
-                bound(cwd, wt, budget, mf)
+            let (first, second) = {
+                let mut bound = uncached_live(live, files, &above, objects, MODE_T_BITS);
+                let mut uncached = |cwd: &[u8], wt: bool, budget: f64, mf: bool| {
+                    ran.set(ran.get() + 1);
+                    bound(cwd, wt, budget, mf)
+                };
+                let mut clocks = || (10.0, 1000.0);
+                let mut unchanged = |_: &Capture| Ok(true);
+                let mut mint = token;
+                let mut once = |uncached: &mut dyn FnMut(&[u8], bool, f64, bool) -> _| {
+                    capture_in(
+                        &cache,
+                        Live {
+                            ctx: &ctx,
+                            answers: &fs,
+                            git: &FACTS,
+                            env: &env,
+                            state_dir: None,
+                            token: &mut mint,
+                        },
+                        Caller {
+                            clocks: &mut clocks,
+                            config_unchanged: &mut unchanged,
+                            uncached,
+                        },
+                        &at,
+                        Asked {
+                            budget: 0.25,
+                            ..Asked::new(false)
+                        },
+                    )
+                };
+                let first = once(&mut uncached);
+                let second = once(&mut uncached);
+                (first, second)
             };
-            let mut clocks = || (10.0, 1000.0);
-            let mut unchanged = |_: &Capture| Ok(true);
-            let mut mint = token;
-            let mut once = |uncached: &mut dyn FnMut(&[u8], bool, f64, bool) -> _| {
-                capture_in(
-                    &cache,
-                    Live {
-                        ctx: &ctx,
-                        answers: &fs,
-                        git: &FACTS,
-                        env: &env,
-                        state_dir: None,
-                        token: &mut mint,
-                    },
-                    Caller {
-                        clocks: &mut clocks,
-                        config_unchanged: &mut unchanged,
-                        uncached,
-                    },
-                    &at,
-                    Asked {
-                        budget: 0.25,
-                        ..Asked::new(false)
-                    },
-                )
-            };
-            let first = once(&mut uncached);
-            let second = once(&mut uncached);
-            drop(uncached);
-            drop(bound);
             (direct, first, second, ran.get(), live.budget)
         },
     );
