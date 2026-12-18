@@ -51,9 +51,11 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
+from contextlib import ExitStack
 from unittest.mock import patch
 
 from bettermemory import membership as mm
+from bettermemory import membership_alias as ma
 from bettermemory import membership_records as mrec
 from bettermemory import membership_resolve as mr
 from bettermemory.membership_records import NeedIndependent
@@ -66,6 +68,7 @@ from .gen_membership_observe import _Reader
 from .gen_membership_rows import _PROPOSAL, _Lcg, enc
 from .gen_membership_shared_heal import _JOIN, _KEPT, _LATER, _LOC, _THERE
 from .gen_membership_sight import _location, _observed
+from .gen_membership_alias_rules import _mint, _put
 from .gen_membership_views import _w
 
 _SEED = 20261213
@@ -96,8 +99,19 @@ def _sighting(case: dict[str, Any], reader: Any) -> Any:
     )
 
 
-def _run(case: dict[str, Any]) -> dict[str, Any]:  # noqa: PLR0915
-    stub = _Stub(case.get("tables", {}), case.get("log", []))
+class _WiredStub(_Stub):
+    """`_Stub` as the alias rule reads a store: with a store id, and a
+    committed sequence number that is None (every row read is committed)."""
+
+    store_id = "S1"
+
+    def committed_seq(self) -> int | None:
+        self._note("committed")
+        return None
+
+
+def _run(case: dict[str, Any], wired: bool = False) -> dict[str, Any]:  # noqa: PLR0915
+    stub = (_WiredStub if wired else _Stub)(case.get("tables", {}), case.get("log", []))
     stub.fail = case.get("fail")
     stub.outer = case.get("outer", False)
     log = stub.log
@@ -173,15 +187,32 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:  # noqa: PLR0915
             )
         return real(loc, strict)
 
-    m._shared_remint = shared  # type: ignore[method-assign]
-    m._subproject = subproject  # type: ignore[method-assign]
-    m.prefetch_declared = prefetch  # type: ignore[method-assign,assignment]
+    if not wired:
+        m._shared_remint = shared  # type: ignore[method-assign]
+        m._subproject = subproject  # type: ignore[method-assign]
+        m.prefetch_declared = prefetch  # type: ignore[method-assign,assignment]
     m._resolve = attempt  # type: ignore[method-assign]
+    views = case.get("spellings", {})
+    viewed: list[str] = []
+
+    def view(folder: str) -> str:
+        viewed.append(folder)
+        if folder not in views:
+            raise OSError(folder)
+        return str(views[folder])
+
     spec = case.get("history")
     reader = None
     if spec is not None:
         reader = (_Git if spec.get("git") else _Reader)(spec, log)
     loc = _sighting(case, reader)
+    if wired:
+        # The alias rule reads the keys as the sets they are.
+        loc = dataclasses.replace(
+            loc,
+            remote_keys=frozenset(loc.remote_keys),
+            alias_keys=frozenset(case.get("alias", [])),
+        )
     declared = case.get("declared")
     kept = None if declared is None else dict(declared)
     out = dict(case)
@@ -192,11 +223,14 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:  # noqa: PLR0915
     saved = mrec._DIR_PATHS
     mrec._DIR_PATHS = posixpath
     try:
-        with (
-            patch.object(mr, "_token_read", read),
-            patch.object(mr, "rejoin", rejoin),
-            patch.object(mr, "planned", planned),
-        ):
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(mr, "_token_read", read))
+            if wired:
+                ma._clear()
+                stack.enter_context(patch.object(mr, "view_path", view))
+            else:
+                stack.enter_context(patch.object(mr, "rejoin", rejoin))
+                stack.enter_context(patch.object(mr, "planned", planned))
             res = mr.resolve(m, loc, strict=case.get("strict", False), declared=kept)
         out["o"] = enc(_resolution(res))
     except NeedIndependent as e:
@@ -209,6 +243,9 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:  # noqa: PLR0915
     if kept is not None:
         out["kept"] = [[f, s] for f, s in kept.items()]
     out["calls"] = enc(log)
+    if wired:
+        out["viewed"] = sorted(viewed)
+        out["keys"] = list(loc.remote_keys)
     return out
 
 
@@ -678,11 +715,11 @@ def _drawn(rng: _Lcg) -> dict[str, Any]:
     }
 
 
-def _digest_row() -> dict[str, Any]:
+def _digest_row(wired: bool = False) -> dict[str, Any]:
     rng = _Lcg(_SEED)
     answers = []
     for _ in range(_DRAWS):
-        got = _run(_drawn(rng))
+        got = _run(_drawn(rng), wired)
         answers.append([got["o"], got["calls"]])
     text = json.dumps(answers, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return {
@@ -699,10 +736,120 @@ def _rows() -> list[Any]:
     return [*[_z(_run(c)) for c in cases], _digest_row()]
 
 
+_GH, _FULL = "gh:a/b", "https://h/a/b"
+
+
+def _wired_cases() -> list[dict[str, Any]]:
+    """Cases only the reference's own rungs answer: an alias clone's
+    project joined (`rejoin`, and `planned` before the transaction), and
+    a nested project file (`_subproject`)."""
+    alias: dict[str, Any] = {
+        "checkouts": [
+            dict(_KNOWN, remotes_json=[_GH]),
+            _k("K2", "P2", object_device="9", token="tok2", remotes_json=[_FULL]),
+        ],
+        "checkout_views": [*_SEEN, _v("K2", "/w/full", 1)],
+        "project_remotes": [
+            {"project": "P1", "remote_key": _GH},
+            {"project": "P1", "remote_key": _FULL},
+            {"project": "P2", "remote_key": _FULL},
+        ],
+        "project_witnesses": [_w("P2", _A, 1)],
+        "log": [_mint("P1"), _put("K1", "P1", (_GH,))],
+        "keys": [_GH, _FULL],
+        "alias": [_GH],
+        "states": {"/w/r": "live", "/w/full": "live"},
+    }
+    held = {"holds": [_A]}
+    nested = [
+        ["F2", "sub", "/w/r/sub", False, None],
+        ["F1", "root", "/w/r", False, None],
+    ]
+    below = dict(_HERE, cwd="/w/r/sub", files=nested)
+    through = next(
+        c for c in _ladder_cases() if c["n"] == "folder_declared_through_spelling"
+    )
+    return [
+        # an exchange's `declared` map takes the folder read, and a folder
+        # it holds is not read again
+        dict(through, n="declared_takes_the_read", declared={"/w/x": None}),
+        dict(through, n="declared_held", declared={"/w/real": "/w/link"}),
+        dict(through, n="declared_held_unread", declared={"/w/real": None}),
+        _case(
+            "alias_rejoined_in_tenant",
+            loc=dict(_HERE, files=[["F9", "ws", "/w", True, None]]),
+            history=held,
+            projects=_projects(
+                _p("P1", tenant="B1"),
+                _p("P2", tenant="B1"),
+                _p("B1", boundary=1, folder=1),
+            ),
+            project_files=[{"file_id": "F9", "project": "B1", "evidence": "e"}],
+            **alias,
+        ),
+        _case("alias_rejoined", loc=_HERE, history=held, **alias),
+        _case("alias_rejoined_strict", loc=_HERE, history=held, strict=True, **alias),
+        _case("alias_no_history", loc=_HERE, **alias),
+        _case("alias_commit_not_held", loc=_HERE, history={"holds": []}, **alias),
+        _case("alias_not_an_alias", loc=_HERE, history=held, **{**alias, "alias": []}),
+        _case(
+            "alias_question_open",
+            loc=_HERE,
+            history=held,
+            proposals=[_q("Q1", 'bettermemory: "/w/r" one line')],
+            **alias,
+        ),
+        _case(
+            "alias_first_sight",
+            loc={"h": _A},
+            history=held,
+            **{
+                **alias,
+                "checkouts": alias["checkouts"][1:],
+                "checkout_views": alias["checkout_views"][1:],
+            },
+        ),
+        _case("alias_in_batch", loc=_HERE, history=held, outer=True, **alias),
+        _case("alias_store_fails", loc=_HERE, history=held, fail=["put", 2], **alias),
+        _case("nested_file_new", loc=below, **_KNOWN_TABLES),
+        _case(
+            "nested_file_bound",
+            loc=below,
+            projects=_projects(_p("P2", parent="P1")),
+            project_files=[{"file_id": "F2", "project": "P2", "evidence": "e"}],
+            **_KNOWN_TABLES,
+        ),
+        _case(
+            "nested_file_bound_elsewhere",
+            loc=below,
+            project_files=[{"file_id": "F2", "project": "P3", "evidence": "e"}],
+            **_KNOWN_TABLES,
+        ),
+        _case(
+            "nested_file_and_alias",
+            loc=below,
+            history=held,
+            **alias,
+        ),
+    ]
+
+
+def _wired_rows() -> list[Any]:
+    """The same cases with every rung the reference's own."""
+    cases = [
+        *_ladder_cases(),
+        *_repository_cases(),
+        *_need_cases(),
+        *_caller_cases(),
+        *_wired_cases(),
+    ]
+    return [*[_z(_run(c, True)) for c in cases], _digest_row(True)]
+
+
 def generate() -> dict[str, bytes]:
     child = (
-        "from tests.contract.gen_membership_resolve import _rows; "
-        "import json; print(json.dumps(_rows()))"
+        "from tests.contract.gen_membership_resolve import _rows, _wired_rows; "
+        "import json; print(json.dumps([_rows(), _wired_rows()]))"
     )
     output = subprocess.check_output(
         [sys.executable, "-c", child],
@@ -711,4 +858,8 @@ def generate() -> dict[str, bytes]:
         text=True,
     )
     header = {"n": "header", "base": _bases(), "hash_seed": _HASH_SEED}
-    return {"membership_resolve.jsonl": jsonl([header, *json.loads(output)])}
+    rows, wired = json.loads(output)
+    return {
+        "membership_resolve.jsonl": jsonl([header, *rows]),
+        "membership_wired.jsonl": jsonl([header, *wired]),
+    }

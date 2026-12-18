@@ -3,6 +3,7 @@
 pub mod observe;
 pub mod resolve;
 pub mod tally;
+pub mod wired;
 
 use std::collections::BTreeSet;
 

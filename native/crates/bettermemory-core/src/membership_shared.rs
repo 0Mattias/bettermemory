@@ -325,6 +325,17 @@ pub fn shared_remint(
     found: Option<&PyStr>,
     carriers: impl FnOnce(&[PyStr]) -> Vec<Checkout>,
 ) -> Result<bool, Raised> {
+    try_shared_remint(k, loc, found, |tokens| Ok(carriers(tokens)), |e| e)
+}
+
+/// The same read with a fallible carrier lookup on a live membership store.
+pub fn try_shared_remint<E>(
+    k: &Checkout,
+    loc: &Location,
+    found: Option<&PyStr>,
+    carriers: impl FnOnce(&[PyStr]) -> Result<Vec<Checkout>, E>,
+    token_error: impl FnOnce(Raised) -> E,
+) -> Result<bool, E> {
     let Some(token) = truthy_token(k.token.as_ref()) else {
         return Ok(false);
     };
@@ -335,8 +346,8 @@ pub fn shared_remint(
     if found == token || !(read_here(k, loc) || moved_under(k, loc)) {
         return Ok(false);
     }
-    let got = carriers(&asked(token, found));
-    continues(k, loc, found, &got)
+    let got = carriers(&asked(token, found))?;
+    continues(k, loc, found, &got).map_err(token_error)
 }
 
 /// `_view_made(self, k, found)`, `carriers` standing for `_carriers`.

@@ -13,18 +13,20 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 use bettermemory_core::capture::location::Location;
 use bettermemory_core::fsdata::Flavour;
 use bettermemory_core::membership::ladder::Unread;
 use bettermemory_core::membership::sight::{Call, Sight, SightReads, Witnesses};
 use bettermemory_core::membership::{Error, Result2};
-use bettermemory_core::membership_folder::Declared;
+use bettermemory_core::membership_folder::{Declared, DeclaredBatch};
 use bettermemory_core::membership_lines::Raised;
 use bettermemory_core::membership_records::records::{
     Checkout, HistoryReader, IndependentReader, NeedIndependent, ReachRead,
 };
 use bettermemory_core::membership_resolve::resolve::{Attempt, ResolveError, Resolver, Rungs};
+use bettermemory_core::membership_resolve::wired::Host;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::session::OrderedMap;
 use bettermemory_core::store::caller::Resolution;
@@ -144,6 +146,8 @@ pub struct Ran {
     pub kept: Option<PyValue>,
     pub calls: PyValue,
     pub got: Result<Resolution, ResolveError<PyStr>>,
+    /// The declared folders read, sorted (the wired run's).
+    pub viewed: PyValue,
 }
 
 fn note(fake: &super::common::membership_core::Fake, entry: Vec<PyValue>) {
@@ -321,6 +325,132 @@ pub fn run_by(case: &PyValue, real: Attempt<'_, SightStore>) -> Ran {
         kept,
         calls,
         got,
+        viewed: PyValue::None,
+    }
+}
+
+/// The case's answer over `Membership::on_host`: `_subproject`,
+/// `prefetch_declared`, `_shared_remint`, `rejoin` and `planned` the
+/// native ones, `_token_read` the case's `disk`, `view_path` its
+/// `spellings` (OSError for a folder they do not name), each read noted.
+pub fn run_wired_by(case: &PyValue, real: Attempt<'_, SightStore>) -> Ran {
+    let _turn = super::sight::memo_turn();
+    bettermemory_core::membership_alias::clear();
+    let mut m = model(case);
+    let fake = Rc::clone(&m.store().inner);
+    fake.0.borrow_mut().outer = flag(case.get("outer"));
+    let (mut loc, keys) = sighting(case);
+    loc.alias_keys = texts(case.get("alias")).into_iter().collect();
+    let order = history_order(case);
+    let spec = case.get("history").filter(|h| **h != PyValue::None);
+    let reader = spec.map(|spec| GitReader {
+        inner: Reader {
+            spec: spec.clone(),
+            store: Rc::clone(&fake),
+        },
+    });
+    let git = spec.is_some_and(|h| flag(h.get("git")));
+    let reads = SightReads {
+        history: reader.as_ref().map(|r| r as &dyn HistoryReader<PyStr>),
+        git: reader
+            .as_ref()
+            .filter(|_| git)
+            .map(|r| r as &dyn IndependentReader<PyStr>),
+        remote_order: &keys,
+        order: &order,
+    };
+    let f = Rc::clone(&fake);
+    let disk = case
+        .get("disk")
+        .cloned()
+        .unwrap_or(PyValue::Dict(Vec::new()));
+    let mut token_read = move |git_dir: &PyStr| {
+        note(&f, vec![s("read"), st(git_dir)]);
+        Ok(match disk.get(&to_string(git_dir).expect("ASCII")) {
+            Some(PyValue::Str(t)) => Some(t.clone()),
+            _ => None,
+        })
+    };
+    let spellings: HashMap<PyStr, PyStr> = match case.get("spellings") {
+        Some(PyValue::Dict(items)) => items.iter().map(|(k, v)| (text(k), text(v))).collect(),
+        _ => HashMap::new(),
+    };
+    let viewed: Arc<Mutex<Vec<PyStr>>> = Arc::default();
+    let seen = Arc::clone(&viewed);
+    let mut batch = move || -> DeclaredBatch<'static> {
+        let (spellings, seen) = (spellings.clone(), Arc::clone(&seen));
+        Box::new(move |todo: &[PyStr]| {
+            seen.lock().unwrap().extend(todo.iter().cloned());
+            Some(todo.iter().map(|f| spellings.get(f).cloned()).collect())
+        })
+    };
+    let file = |_: &[u32]| Ok(None);
+    let mut needs: Vec<Vec<PyStr>> = case.get("needs").map_or_else(Vec::new, |n| {
+        list(n).iter().map(|c| texts(Some(c))).collect()
+    });
+    needs.reverse();
+    let mut attempt = |m: &mut Model,
+                       r: &mut Resolver<'_, SightStore>,
+                       at: &Location,
+                       strict: bool,
+                       kept: Declared<'_>| {
+        m.store()
+            .note(l(vec![s("attempt"), opt(at.token.as_deref())]));
+        if let Some(commits) = needs.pop() {
+            return Err(Sight::Need(NeedIndependent { commits }));
+        }
+        real(m, r, at, strict, kept)
+    };
+    let mut declared: Option<OrderedMap<PyStr, Option<PyStr>>> =
+        case.get("declared").map(|d| match d {
+            PyValue::Dict(items) => {
+                let mut map = OrderedMap::default();
+                for (k, v) in items {
+                    let v = match v {
+                        PyValue::Str(t) => Some(t.clone()),
+                        _ => None,
+                    };
+                    map.insert(text(k), v);
+                }
+                map
+            }
+            _ => panic!("a declared map"),
+        });
+    let strict = flag(case.get("strict"));
+    let host = Host {
+        reads,
+        file: &file,
+        token_read: &mut token_read,
+        declared: &mut batch,
+        dir_paths: Flavour::Posix,
+    };
+    let got = m.on_host(host, |m, r| {
+        m.resolve_by(r, &loc, strict, declared.as_mut(), &mut attempt)
+    });
+    assert!(m.ancestry.is_none(), "the ancestry outlived the resolution");
+    let o = match &got {
+        Ok(res) => resolution(res),
+        Err(ResolveError::Sight(Sight::Need(n))) => {
+            PyValue::Dict(vec![(s("need"), strs(&n.commits))])
+        }
+        Err(ResolveError::Sight(Sight::Model(e))) => raised(e),
+        Err(ResolveError::Unread(Unread::Raised(e))) => raised(&Error::Raised(e.clone())),
+        Err(ResolveError::Unread(u)) => panic!("no case's prefetch asks: {u:?}"),
+    };
+    let kept = declared.map(|d| {
+        l(d.iter()
+            .map(|(f, v)| l(vec![st(f), opt(v.as_deref())]))
+            .collect())
+    });
+    let calls = enc(&PyValue::List(fake.0.borrow().log.clone()));
+    let mut read = viewed.lock().unwrap().clone();
+    read.sort();
+    Ran {
+        o,
+        kept,
+        calls,
+        got,
+        viewed: strs(&read),
     }
 }
 
@@ -329,6 +459,15 @@ pub fn run_by(case: &PyValue, real: Attempt<'_, SightStore>) -> Ran {
 /// generator's attempt `_caller(k, loc, "direct", outcome, [], None,
 /// proposal=..., witnesses=...)` at checkout ``k``.
 pub fn run(case: &PyValue) -> Ran {
+    run_with(case, run_by)
+}
+
+/// [`run`] with every rung the ladder's own (`membership_wired.jsonl`).
+pub fn run_wired(case: &PyValue) -> Ran {
+    run_with(case, run_wired_by)
+}
+
+fn run_with(case: &PyValue, run_by: fn(&PyValue, Attempt<'_, SightStore>) -> Ran) -> Ran {
     let Some(direct) = case.get("caller") else {
         return run_by(case, &mut |m, r, at, strict, kept| {
             m.resolve_ladder(r, at, strict, kept)

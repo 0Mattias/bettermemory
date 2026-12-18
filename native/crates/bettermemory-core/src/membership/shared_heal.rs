@@ -25,7 +25,7 @@ use crate::json;
 use crate::log::LogRow;
 use crate::membership_lines::Raised;
 use crate::membership_records::records::{found_token, Checkout};
-use crate::membership_rows::{checkout_from, root_file};
+use crate::membership_rows::root_file;
 use crate::membership_shared::{self as ms, RowError, ASK_WHICH, HEAL, NAMING, RESTAMPED_BY};
 use crate::pyvalue::{py_str, repr_str, PyError, PyStr, PyValue};
 use crate::unicode::{cps, to_string};
@@ -167,21 +167,7 @@ impl<S: MembershipStore> Membership<S> {
     /// `_carriers(self, tokens)` (329-336): the checkouts recording any
     /// of `tokens`, their views not read.
     pub fn carriers(&self, tokens: &[PyStr]) -> Result2<Vec<Checkout>, S::Error> {
-        let wanted: BTreeSet<&PyStr> = tokens.iter().collect();
-        let values = wanted
-            .into_iter()
-            .map(|t| PyValue::Str(t.clone()))
-            .collect();
-        let rows = self.read(
-            "checkouts",
-            &Query {
-                column_in: Some((cps("token"), values)),
-                ..Query::default()
-            },
-        )?;
-        rows.iter()
-            .map(|r| checkout_from(r, &[]).map_err(Error::Raised))
-            .collect()
+        crate::membership_resolve::wired::carriers_in(&*self.store, tokens)
     }
 
     /// `_restamped(self, k, loc, how)` (372-393): `k` with the stamps

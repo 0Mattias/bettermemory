@@ -162,6 +162,49 @@ impl MembershipLog for SightStore {
     }
 }
 
+/// The alias rule's memos are the process's: the wired cases of one
+/// binary take turns.
+pub fn memo_turn() -> std::sync::MutexGuard<'static, ()> {
+    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    TURN.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// `_WiredStub`: the store as the alias rule reads it. The memo identity
+/// is the store object's address, as the reference keys by the object;
+/// the wired cases clear the memos before each store is made.
+impl bettermemory_core::membership_alias::AliasLog for SightStore {
+    fn store_id(&self) -> PyStr {
+        cps("S1")
+    }
+    fn memo_id(&self) -> u64 {
+        Rc::as_ptr(&self.inner) as usize as u64
+    }
+    fn committed_seq(&self) -> Option<i64> {
+        self.note(l(vec![s("committed")]));
+        let _ = self.count("committed");
+        None
+    }
+    fn membership_log_since(
+        &self,
+        kinds: &[&str],
+        since_seq: i64,
+        each: &mut dyn FnMut(LogRow) -> std::ops::ControlFlow<()>,
+    ) -> Result<(), PyStr> {
+        self.note(l(vec![
+            s("log"),
+            l(kinds.iter().map(|k| s(k)).collect()),
+            PyValue::None,
+        ]));
+        self.count("log")?;
+        for r in &self.log {
+            if r.seq > since_seq && kinds.contains(&r.kind.as_str()) && each(r.clone()).is_break() {
+                break;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// `_Objects` (and `_GitReader`): each read logged, answered from the
 /// case's spec.
 pub struct Reader {
