@@ -154,6 +154,14 @@ pub fn spawn_refusal(arg: &[u32], host: Spawn) -> Option<(&'static str, String)>
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReaderDeclined;
 
+/// A store whose error is a text (the fixtures' recording stores)
+/// spells the decline by its name.
+impl From<ReaderDeclined> for crate::pyvalue::PyStr {
+    fn from(_: ReaderDeclined) -> Self {
+        "ReaderDeclined".chars().map(u32::from).collect()
+    }
+}
+
 fn raised<E>(class: &'static str, message: impl Into<String>) -> Error<E> {
     Error::Raised(Raised {
         class,

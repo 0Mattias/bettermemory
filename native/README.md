@@ -16760,9 +16760,34 @@ tree, both over the same state directory.
 Test: in `location_host_uncached_posix`, over a scratch repository the
 capture is the steps' own, and a second capture reads no remotes.
 
-Left for later (callermodel-11): the model's half of one host (the
-store, `Live` with the runner, the liveness, `open_machine`) joined to
-this one, giving `resolve_caller` its hands for a request.
+### `resolve_caller` over one host (`membership::hands::resolve_caller_on`, unit callermodel-11)
+
+`resolve_caller_on` joins the two halves for one request: the capture
+through `capture_on` under `Captures`, the model over the `Parts` (its
+`halt` set to the capture's slot), the token written by `reminter` on
+the capture's file system, `_earlier_tree` over the pin store, and
+`resolve_caller` with those hands. What it stops with is `Stop`: the
+capture's raise, whatever the resolution gave after it; the
+resolution's own error; or `NotPorted` where a read of the machine that
+this build does not port was asked (`Live::declined`), which declines
+after the resolution.
+
+A store whose error is a text (the fixtures' recording stores) spells
+`ReaderDeclined` by its name, so those stores can stand under `Live`.
+
+Test: `membership_host_posix`, two. Over a scratch repository on the
+machine's file system, with the recording store of the membership
+fixtures under the model: the caller's location is the live steps'
+capture as a location, the store is asked, and the remotes are read
+once; and where the capture raises (its remotes read fails) that raise
+is the answer and the store sees no call. There is no fixture of the
+reference for the joint: each part is pinned by its own.
+
+Left for later (callermodel-12): the host's own values for these
+arguments in a process (the git runner over the process's budget, the
+liveness over the boards, `open_machine`, the real store), and a
+fixture of the reference's `resolve_caller` over a scratch repository
+to pin the joint.
 
 ### Membership tally and witness strength
 
@@ -51239,8 +51264,9 @@ What the reference has and this build does not, by area:
   callermodel-3, the `Capturer` is `location_host::Captures`,
   callermodel-4, the token writer is `membership::caller::writer_of`
   over `reminter`, callermodel-5, `Hands` over them is
-  `membership::hands::hands`, callermodel-6, and what is left is the
-  one host that owns their readers). Of `location_git.py`, the binding of
+  `membership::hands::hands`, callermodel-6, one request over one host
+  is `resolve_caller_on`, callermodel-11, and what is left is the
+  process's own values for its arguments and a fixture of the joint). Of `location_git.py`, the binding of
   `probed`, `_sources_once`, `_SYMBOLIC_HEAD`, `_ABOVE` and
   `_clear_above` are built (unit locglue), and the live remotes read with
   the conversion of `gitsystem::record::Sources` into the remotes'

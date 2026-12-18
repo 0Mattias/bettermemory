@@ -165,3 +165,94 @@ where
         _model: std::marker::PhantomData,
     }
 }
+
+// -- one request over one host ----------------------------------------------------------
+
+/// What `resolve_caller` over a host stops with.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Stop<E> {
+    /// The capture raised (the reference raises it before any model).
+    Capture(crate::location_host::Stopped<crate::location::capture::Declined>),
+    /// The resolution raised.
+    Resolve(ResolveError<E>),
+    /// A read of the machine this build does not port was asked
+    /// (`membership::live::Live::declined`): the answer is not given.
+    NotPorted,
+}
+
+/// The caller this crate resolves over a live host.
+pub type HostCaller<'m, S, F, G> = Caller<OnMachine<S, crate::membership::live::Live<'m, F, G>>>;
+
+/// `resolve_caller(store, config, cwd, session=..., identity=...,
+/// budget=...)` over one host: the capture through `capture`
+/// (`location_host::capture_on` under [`crate::location_host::Captures`]),
+/// the model over `parts` (its `halt` is set here, to the capture's
+/// slot), the token written through `token_machine` on the capture's
+/// file system, and `_earlier_tree` over `pins`.
+///
+/// A capture that raised is the answer whatever the resolution gave; a
+/// machine read that is not ported declines after it.
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_caller_on<'m, S, F, A, G, E, O>(
+    process: &Process,
+    req: &crate::location_resolve::Request,
+    capture: &mut crate::location_host::CaptureHost<'_, F, A>,
+    mut parts: Parts<S, crate::membership::live::Live<'m, F, G>>,
+    open_machine: O,
+    token_machine: Box<dyn crate::checkout_token::write::Machine>,
+    pins: &dyn PinStore,
+    error_text: &dyn Fn(&E) -> PyStr,
+) -> Result<HostCaller<'m, S, F, G>, Stop<S::Error>>
+where
+    S: AliasLog,
+    S::Error: From<crate::repository_history_readers::ReaderDeclined>,
+    F: crate::checkout_token::write::TokenFs
+        + crate::gitdir_pin::PinFs
+        + Clone
+        + Send
+        + Sync
+        + 'static,
+    A: Answers + ?Sized,
+    G: crate::repository_history::GitRun,
+    O: FnOnce() -> Result<MachineIdentity, E>,
+{
+    let (ctx, answers, cache) = (capture.ctx, capture.answers, capture.cache);
+    let slot = crate::location_host::StopSlot::default();
+    let seen = Rc::clone(&slot);
+    parts.halt = Rc::new(move || seen.borrow().is_some());
+    let raised = WriteRaised::default();
+    let remint = super::caller::reminter(
+        ctx.fs.clone(),
+        ctx.flavour,
+        ctx.cwd.to_vec(),
+        token_machine,
+        Rc::clone(&raised),
+    );
+    let mut at = |cwd: &[u8], asked| crate::location_host::capture_on(capture, cwd, asked);
+    let mut captures = crate::location_host::Captures {
+        cache,
+        at: &mut at,
+        raised: Rc::clone(&slot),
+    };
+    let early = Early {
+        ctx,
+        answers,
+        pins,
+        error_text,
+        process,
+        strict: req.policy.strict,
+    };
+    let got = crate::location_resolve::resolve_caller(
+        process,
+        req,
+        hands(parts, &mut captures, open_machine, remint, raised, early),
+    );
+    if let Some(stopped) = slot.borrow_mut().take() {
+        return Err(Stop::Capture(stopped));
+    }
+    let caller = got.map_err(Stop::Resolve)?;
+    if caller.model.machine.declined.get() {
+        return Err(Stop::NotPorted);
+    }
+    Ok(caller)
+}
