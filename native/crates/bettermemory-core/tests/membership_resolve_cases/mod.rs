@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex};
 
 use bettermemory_core::capture::location::Location;
 use bettermemory_core::fsdata::Flavour;
+use bettermemory_core::location_resolve::CallerModel;
+use bettermemory_core::membership::caller::{Machine, OnMachine};
 use bettermemory_core::membership::ladder::Unread;
 use bettermemory_core::membership::sight::{Call, Sight, SightReads, Witnesses};
 use bettermemory_core::membership::{Error, Result2};
@@ -30,7 +32,7 @@ use bettermemory_core::membership_resolve::wired::Host;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::session::OrderedMap;
 use bettermemory_core::store::caller::Resolution;
-use bettermemory_core::unicode::to_string;
+use bettermemory_core::unicode::{cps, to_string};
 
 use super::common::membership_core::raised;
 use super::common::membership_rows::{dec, enc, field, list, name, Lcg};
@@ -507,6 +509,135 @@ fn run_with(case: &PyValue, run_by: fn(&PyValue, Attempt<'_, SightStore>) -> Ran
         };
         Ok(r.rungs.caller_at(m, &k, at, call)?)
     })
+}
+
+// -- the caller's model -----------------------------------------------------------------
+
+/// The case's host as `membership::caller::Machine`: the reader the case
+/// gives (always one that can ask git, as `RepositoryHistory` is), no
+/// project file, `_token_read` its `disk` and `view_path` its
+/// `spellings`.
+pub struct CaseMachine {
+    spec: Option<PyValue>,
+    fake: Rc<super::common::membership_core::Fake>,
+    disk: PyValue,
+    spellings: HashMap<PyStr, PyStr>,
+    viewed: Arc<Mutex<Vec<PyStr>>>,
+}
+
+impl Machine<PyStr> for CaseMachine {
+    fn history<'a>(&'a self, _: &[u32]) -> Box<dyn IndependentReader<PyStr> + 'a> {
+        Box::new(GitReader {
+            inner: Reader {
+                spec: self.spec.clone().expect("a history"),
+                store: Rc::clone(&self.fake),
+            },
+        })
+    }
+    fn file(&self, _: &[u32]) -> Result<Option<PyStr>, std::io::Error> {
+        Ok(None)
+    }
+    fn token_read(&self, git_dir: &PyStr) -> Result2<Option<PyStr>, PyStr> {
+        note(&self.fake, vec![s("read"), st(git_dir)]);
+        Ok(match self.disk.get(&to_string(git_dir).expect("ASCII")) {
+            Some(PyValue::Str(t)) => Some(t.clone()),
+            _ => None,
+        })
+    }
+    fn declared(&self) -> DeclaredBatch<'static> {
+        let (spellings, seen) = (self.spellings.clone(), Arc::clone(&self.viewed));
+        Box::new(move |todo: &[PyStr]| {
+            seen.lock().unwrap().extend(todo.iter().cloned());
+            Some(todo.iter().map(|f| spellings.get(f).cloned()).collect())
+        })
+    }
+    fn dir_paths(&self) -> Flavour {
+        Flavour::Posix
+    }
+}
+
+/// Whether `CallerModel::resolve` can answer the case as the generator
+/// ran it: no stubbed attempt, no `declared` map, the sets in code-point
+/// order (the model is given no observed order), and a reader that asks
+/// git only where the case's does.
+pub fn on_machine_case(case: &PyValue) -> bool {
+    let sorted = |v: &[PyStr]| v.windows(2).all(|w| w[0] <= w[1]);
+    let ordered = match case.get("order") {
+        None | Some(PyValue::None) => true,
+        Some(o) => {
+            let lists = |name: &str| match o.get(name) {
+                Some(PyValue::Dict(items)) => items.iter().all(|(_, v)| sorted(&texts(Some(v)))),
+                _ => true,
+            };
+            sorted(&texts(o.get("commits")))
+                && lists("projects_by_commit")
+                && lists("projects_by_fingerprint")
+        }
+    };
+    let spec = case.get("history").filter(|h| **h != PyValue::None);
+    let asks_git = spec.is_none_or(|h| flag(h.get("git")));
+    case.get("needs").is_none()
+        && case.get("caller").is_none()
+        && case.get("declared").is_none()
+        && sorted(&texts(case.get("keys")))
+        && ordered
+        && asks_git
+}
+
+/// The case's answer through `location_resolve::CallerModel::resolve`
+/// of `membership::caller::OnMachine`.
+pub fn run_on_machine(case: &PyValue) -> Ran {
+    let _turn = super::sight::memo_turn();
+    bettermemory_core::membership_alias::clear();
+    let m = model(case);
+    let fake = Rc::clone(&m.store().inner);
+    fake.0.borrow_mut().outer = flag(case.get("outer"));
+    let (mut loc, _) = sighting(case);
+    loc.alias_keys = texts(case.get("alias")).into_iter().collect();
+    let spec = case
+        .get("history")
+        .filter(|h| **h != PyValue::None)
+        .cloned();
+    let viewed: Arc<Mutex<Vec<PyStr>>> = Arc::default();
+    let history = spec.as_ref().map(|_| cps("/w/r/.git"));
+    let mut on = OnMachine {
+        model: Rc::new(RefCell::new(m)),
+        machine: CaseMachine {
+            spec,
+            fake: Rc::clone(&fake),
+            disk: case
+                .get("disk")
+                .cloned()
+                .unwrap_or(PyValue::Dict(Vec::new())),
+            spellings: match case.get("spellings") {
+                Some(PyValue::Dict(items)) => {
+                    items.iter().map(|(k, v)| (text(k), text(v))).collect()
+                }
+                _ => HashMap::new(),
+            },
+            viewed: Arc::clone(&viewed),
+        },
+    };
+    let got = on.resolve(&loc, history.as_deref(), flag(case.get("strict")));
+    let o = match &got {
+        Ok(res) => resolution(res),
+        Err(ResolveError::Sight(Sight::Need(n))) => {
+            PyValue::Dict(vec![(s("need"), strs(&n.commits))])
+        }
+        Err(ResolveError::Sight(Sight::Model(e))) => raised(e),
+        Err(ResolveError::Unread(Unread::Raised(e))) => raised(&Error::Raised(e.clone())),
+        Err(ResolveError::Unread(u)) => panic!("no case's prefetch asks: {u:?}"),
+    };
+    let calls = enc(&PyValue::List(fake.0.borrow().log.clone()));
+    let mut read = viewed.lock().unwrap().clone();
+    read.sort();
+    Ran {
+        o,
+        kept: None,
+        calls,
+        got,
+        viewed: strs(&read),
+    }
 }
 
 // -- the drawn locations ----------------------------------------------------------------

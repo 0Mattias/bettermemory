@@ -23,7 +23,7 @@ mod sight;
 use bettermemory_core::pyvalue::PyValue;
 use common::membership_rows::{field, int, lines, name, same, Lcg};
 use common::parity::Ledger;
-use membership_resolve_cases::{drawn, run_wired};
+use membership_resolve_cases::{drawn, on_machine_case, run_on_machine, run_wired};
 
 const FILE: &str = "membership_wired.jsonl";
 
@@ -80,5 +80,50 @@ fn membership_wired_every_case() {
     assert!(cases > 0);
     assert_eq!(digests, 1);
     assert_eq!(cases + digests, all.len() - 1);
+    ledger.finish(checks);
+}
+
+/// The cases `CallerModel::resolve` can answer as the generator ran
+/// them, through `membership::caller::OnMachine`: the generator's
+/// `attempt` notes left out of the calls.
+#[test]
+fn membership_wired_through_the_caller_model() {
+    let all = lines(FILE);
+    let bases = field(&all[0], "base");
+    let mut ledger = Ledger::new("membership_wired_through_the_caller_model", FILE);
+    let (mut cases, mut checks) = (0, 0);
+    for (i, raw) in all.iter().enumerate().skip(1) {
+        let case = heal::expand(raw, bases);
+        let n = name(field(&case, "n"));
+        if case.get("sha256").is_some() || !on_machine_case(&case) {
+            continue;
+        }
+        let ran = run_on_machine(&case);
+        let PyValue::List(calls) = field(&case, "calls") else {
+            panic!("the calls")
+        };
+        let attempt = PyValue::str("attempt");
+        let want_calls = PyValue::List(
+            calls
+                .iter()
+                .filter(|c| !matches!(c, PyValue::List(e) if e.first() == Some(&attempt)))
+                .cloned()
+                .collect(),
+        );
+        let label = format!("row {i} {n}");
+        for (what, got, want) in [
+            ("o", &ran.o, field(&case, "o")),
+            ("calls", &ran.calls, &want_calls),
+            ("viewed", &ran.viewed, field(&case, "viewed")),
+        ] {
+            checks += 1;
+            assert!(
+                !ledger.differs_fatally(format!("{label} {what}"), same(got, want)),
+                "{label} {what}: got {got:?}, want {want:?}"
+            );
+        }
+        cases += 1;
+    }
+    assert!(cases >= 40, "{cases} cases reach the caller's model");
     ledger.finish(checks);
 }
