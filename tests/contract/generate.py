@@ -137,6 +137,7 @@ from . import (
     gen_location_host,
     gen_location_capture,
     gen_location_steps,
+    gen_caller_host,
     gen_gitsystem_answers,
     gen_gitsystem_ask,
     gen_gitsystem_sources,
@@ -1000,6 +1001,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "location_capture_platform": gen_location_capture.generate_platform,
     "location_steps": gen_location_steps.generate,
     "location_steps_posix": gen_location_steps.generate_posix,
+    "caller_host_posix": gen_caller_host.generate,
     "gitsystem_record": gen_gitsystem_record.generate,
     "gitsystem_record_python": gen_gitsystem_record.generate_python,
     "gitsystem_answers": gen_gitsystem_answers.generate,
@@ -1944,7 +1946,9 @@ PLATFORM_GATED = frozenset(
 #: ``location_leaves_posix`` resolves local remote keys and git paths
 #: through links on disk (`gen_location_leaves`);
 #: ``location_steps_posix`` captures trees on disk through `statx` and
-#: the C library's `strerror` (`gen_location_steps`);
+#: the C library's `strerror` (`gen_location_steps`), and
+#: ``caller_host_posix`` resolves a caller over the same trees
+#: (`gen_caller_host`);
 #: ``location_early_posix`` follows a git directory kept apart from views
 #: on disk, through links, with `posixpath` (`gen_location_early`);
 #: ``membership_migrate_leaves_posix`` resolves the migration's local
@@ -2296,6 +2300,7 @@ POSIX_ONLY = frozenset(
         "location_discovery",
         "location_leaves_posix",
         "location_steps_posix",
+        "caller_host_posix",
         "location_early_posix",
         "membership_migrate_leaves_posix",
         # Stores opened as `store_membership_model`'s are

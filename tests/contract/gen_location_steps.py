@@ -404,7 +404,10 @@ def _capture(c: Any, lab: _Labels) -> dict[str, Any]:
     }
 
 
-def _run(case: dict[str, Any], top: str) -> dict[str, Any]:
+def _run(case: dict[str, Any], top: str, act: Any = None) -> dict[str, Any]:
+    """The case's row. `act`, where given, is run in place of the uncached
+    capture, under the same host: `act(cwd, lab)` answers the row's ``a``
+    (`gen_caller_host`)."""
     base = os.path.join(top, "@")
     os.makedirs(base)
     pins = os.path.join(top, "pins")
@@ -470,13 +473,16 @@ def _run(case: dict[str, Any], top: str) -> dict[str, Any]:
             # which the patched `os.getcwd` breaks: the original is kept.
             uncached = getattr(uncached, "__wrapped__", uncached)
         try:
-            got = uncached(
-                cwd,
-                write_token=case.get("write_token", False),
-                budget=1.0,
-                manifest=case.get("manifest", False),
-            )
-            answer: Any = _capture(got, lab)
+            if act is not None:
+                answer: Any = act(cwd, lab)
+            else:
+                got = uncached(
+                    cwd,
+                    write_token=case.get("write_token", False),
+                    budget=1.0,
+                    manifest=case.get("manifest", False),
+                )
+                answer = _capture(got, lab)
         except ValueError as exc:
             answer = {"raise": f"{type(exc).__name__}: {exc}"}
     token = None
