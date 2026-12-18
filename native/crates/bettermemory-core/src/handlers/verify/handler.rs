@@ -12,7 +12,9 @@
 //! them, and the stale answer returned in place of the response. The
 //! first error ends the call.
 
+use super::Arg;
 use crate::attestation_paths::{Mode, Targets};
+use crate::handler_claims::CLAIMS_TYPE_REFUSAL;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::unicode::cps;
 
@@ -88,8 +90,14 @@ pub trait Steps {
     /// deps.recorder)`.
     fn advance_turn(&mut self) -> Result<(), Self::Error>;
     /// `_check_verify_args(note, verified_paths, verified_commits,
-    /// verified_versions, verified_absent_paths)`.
-    fn check_args(&mut self, args: &Args<'_>) -> Result<(), Self::Error>;
+    /// verified_versions, verified_absent_paths)`: the note and the four
+    /// lists in that order, each absent, of its type or of another
+    /// (which it refuses).
+    fn check_args(
+        &mut self,
+        note: Arg<&[u32]>,
+        lists: [Arg<&[PyStr]>; 4],
+    ) -> Result<(), Self::Error>;
     /// `_load_verify_snapshot(deps, id)`.
     fn load(&mut self, id: &[u32]) -> Result<Self::Snapshot, Self::Error>;
     /// `_verify_read_site(deps, id, snapshot)`.
@@ -199,8 +207,33 @@ pub fn memory_verify<T: Steps>(
     id: &[u32],
     args: Args<'_>,
 ) -> Result<PyValue, T::Error> {
+    fn arg<T>(value: Option<T>) -> Arg<T> {
+        value.map_or(Arg::Absent, Arg::Given)
+    }
     steps.advance_turn()?;
-    steps.check_args(&args)?;
+    steps.check_args(
+        arg(args.note),
+        [
+            arg(args.verified_paths),
+            arg(args.verified_commits),
+            arg(args.verified_versions),
+            arg(args.verified_absent_paths),
+        ],
+    )?;
+    checked(steps, id, args, false)
+}
+
+/// `memory_verify` from `_load_verify_snapshot` on, its arguments past
+/// `_check_verify_args`. `claims_mistyped`: `claims` was given as
+/// something `_validate_declared_claims` refuses for its type (a value
+/// that is true and no list of `str`), which it does where the claims
+/// step runs; `args.claims` is then not read.
+pub(super) fn checked<T: Steps>(
+    steps: &mut T,
+    id: &[u32],
+    args: Args<'_>,
+    claims_mistyped: bool,
+) -> Result<PyValue, T::Error> {
     let snapshot = steps.load(id)?;
     let site = steps.read_site(id, &snapshot)?;
     let Some(mode) = mode_of(args.path_mode) else {
@@ -239,6 +272,9 @@ pub fn memory_verify<T: Steps>(
         anchor,
         live_root,
     )?;
+    if claims_mistyped {
+        return Err(Refusal(cps(CLAIMS_TYPE_REFUSAL)).into());
+    }
     let claims = steps.verify_claims(args.claims, &snapshot, origin_root, anchor)?;
     let attests_paths = match args.verified_paths {
         Some(paths) => !paths.is_empty(),

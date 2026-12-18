@@ -20,7 +20,7 @@ use super::bound::{
     self, refuse_evidence_free, refuse_unseen, symbol_drift, ClaimsStopped, Given, HostStopped,
 };
 use super::checks::{self, OriginFacts, SiteEffects};
-use super::handler::{Args, Evidence, Outcome, Refusal, Site, Stamp, Steps};
+use super::handler::{Evidence, Outcome, Refusal, Site, Stamp, Steps};
 use super::stamp::{self, Catch};
 use super::{check_verify_args, AnchorFacts, Arg, Machine, Refused};
 use crate::anchor_host::HostDrift;
@@ -150,22 +150,8 @@ where
         self.seams.advance_turn()
     }
 
-    /// The JSON layer checks each argument's type; here every argument
-    /// passed is of its type.
-    fn check_args(&mut self, args: &Args<'_>) -> Result<(), S::Error> {
-        fn arg<T>(value: Option<T>) -> Arg<T> {
-            value.map_or(Arg::Absent, Arg::Given)
-        }
-        check_verify_args(
-            arg(args.note),
-            [
-                arg(args.verified_paths),
-                arg(args.verified_commits),
-                arg(args.verified_versions),
-                arg(args.verified_absent_paths),
-            ],
-        )
-        .map_err(|message| Refusal(message).into())
+    fn check_args(&mut self, note: Arg<&[u32]>, lists: [Arg<&[PyStr]>; 4]) -> Result<(), S::Error> {
+        check_verify_args(note, lists).map_err(|message| Refusal(message).into())
     }
 
     fn load(&mut self, id: &[u32]) -> Result<Memory, S::Error> {

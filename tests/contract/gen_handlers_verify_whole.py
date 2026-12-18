@@ -10,8 +10,9 @@ appended, the state's digest, the index), its steps the writers of
 ``gen_store_batch`` and ``memory_verify`` steps.
 
 A ``memory_verify`` step is the reference's own handler for ``id`` with
-``args`` (the tool's arguments given; the rest keep their defaults), over
-the case's store and a recorder that keeps what it is told. The disk is
+``args`` (the tool's arguments given, of any JSON type, as a call that
+skipped the tool's validation gives them; the rest keep their defaults),
+over the case's store and a recorder that keeps what it is told. The disk is
 the scratch tree of the header's ``tree`` (``[kind, path, text]`` rows as
 ``anchor_host_posix.jsonl`` spells them), the working directory its root
 and ``HOME`` its ``home``. Four names of the handler's module are
@@ -158,7 +159,7 @@ def mv(
     return {
         "call": "memory_verify",
         "session": None,
-        "id": ulid(n) if isinstance(n, int) else n,
+        "id": ulid(n) if type(n) is int and n < 100 else n,
         "args": args,
         "cwd": cwd,
         "caller": caller("P009", "k1") if who is None else who,
@@ -176,6 +177,8 @@ REPO = {"cwd": "/w", "repo": "r", "branch": "main"}
 LIVE = {**REPO, "worktree_root": "w"}
 #: A tree recorded with no repository.
 BARE = {"cwd": "/w", "worktree_root": "w"}
+#: What is no list of `str`.
+MISTYPED: tuple[Any, ...] = ("src/ok.py", ["src/ok.py", 1], {}, 0, [None])
 #: Spellings whose target follows the mode, the root and the list.
 SPELLED = ["src/ok.py:12", "docs/n:1", "docs/n:2"]
 GONE = {**REPO, "worktree_root": DEAD}
@@ -306,6 +309,66 @@ def cases() -> list[dict[str, Any]]:
                 mv(10, verified_paths=SPELLED),
                 mv(10, cwd="@/v"),
                 mv(9, w=at(9), verified_paths=["src/ok.py"]),
+            ],
+        },
+        {
+            # Arguments of another type than the signature's, as a call
+            # that skipped the tool's validation gives them.
+            "name": "whole_arguments",
+            "steps": [
+                put(1, body=PLAIN),
+                put(2, body=BODY, origin=REPO, claims=["src/ok.py::X = 1"]),
+                home_row(1),
+                home_row(2),
+                *(mv(1, w=at(1), note=v) for v in (5, ["n"], "", False)),
+                *(
+                    mv(1, w=at(1), **cast("dict[str, Any]", {name: v}))
+                    for name in (
+                        "verified_paths",
+                        "verified_commits",
+                        "verified_versions",
+                        "verified_absent_paths",
+                    )
+                    for v in MISTYPED
+                ),
+                mv(1, w=at(1), note=5, verified_paths="x", claims="x", path_mode=5),
+                mv(1, w=at(1), verified_paths="x", claims="x", path_mode=5),
+                mv(1, w=at(1), claims="x", path_mode=5),
+                *(
+                    mv(1, w=at(1), path_mode=v)
+                    for v in (None, 5, ["auto"], "Auto", "", True)
+                ),
+                *(
+                    mv(2, w=at(2), claims=v)
+                    for v in (
+                        "src/ok.py::X = 1",
+                        ["src/ok.py", 1],
+                        [None],
+                        1,
+                        True,
+                        0.5,
+                        {"a": 1},
+                    )
+                ),
+                # a falsy value of another type clears the claims
+                mv(2, w=at(2), claims=""),
+                mv(2, w=at(2), claims=["src/ok.py::X = 1"]),
+                mv(2, w=at(2), claims=0),
+                mv(2, w=at(2), claims=["src/ok.py::X = 1"]),
+                mv(2, w=at(2), claims={}),
+                mv(2, w=at(2), claims=["src/ok.py::X = 1"]),
+                mv(2, w=at(2), claims=False),
+                mv(2, w=at(2), claims=["src/ok.py::X = 1"]),
+                mv(2, w=at(2), claims=0.0),
+                # with nothing cited, the clear lands
+                put(3, body=PLAIN, origin=REPO, claims=["src/ok.py::X = 1"]),
+                home_row(3),
+                mv(3, w=at(3), claims=0),
+                mv(3, w=at(3), claims=["src/ok.py::X = 1"]),
+                mv(3, w=at(3), claims=""),
+                # an unseen path is refused before the claims' type
+                mv(2, w=at(2), verified_paths=["src/gone.py"], claims="x"),
+                *(mv(v, w=at(1)) for v in (None, 500, True, 1.5, ["a"], {"a": 1}, "")),
             ],
         },
         {

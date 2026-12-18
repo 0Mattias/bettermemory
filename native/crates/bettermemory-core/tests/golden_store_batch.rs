@@ -36,9 +36,10 @@ use bettermemory_core::gitfile_rule::follow::NoRecords;
 use bettermemory_core::gitfile_rule::gitdir::Ctx;
 use bettermemory_core::githead::discovery::Env;
 use bettermemory_core::handlers::verify::bound::{self, Given};
-use bettermemory_core::handlers::verify::handler::{memory_verify, Args, Refusal};
+use bettermemory_core::handlers::verify::handler::Refusal;
 use bettermemory_core::handlers::verify::stamp::{stamp, Attested, Catch, Outcome};
 use bettermemory_core::handlers::verify::steps::{Bound, Seams};
+use bettermemory_core::handlers::verify::tool::{memory_verify, IdType};
 use bettermemory_core::handlers::verify::{Machine, Refused};
 use bettermemory_core::location_resolve::{Caller, CallerModel, RecordHome};
 use bettermemory_core::machine::MachineIdentity;
@@ -60,6 +61,7 @@ use bettermemory_core::store::writers::{
 };
 use bettermemory_core::symbols::extract::ExtractError;
 use bettermemory_core::symbols::{Binding, SymbolCitation, SymbolDriftReport};
+use bettermemory_core::tool_handlers::forwarders::VerifyArgs;
 use bettermemory_core::use_tokens::Row;
 use bettermemory_core::verify_anchoring::anchor::{
     AnchorPaths, Anchoring, CallerView, Checkout, Home as AnchorHome, MembershipModel,
@@ -159,6 +161,14 @@ enum Stopped {
     Refused(Refusal),
     /// The snapshot's read raised.
     Read(ReadError),
+    /// An id that is no `str`.
+    Id(IdType),
+}
+
+impl From<IdType> for Stopped {
+    fn from(e: IdType) -> Self {
+        Stopped::Id(e)
+    }
 }
 
 impl From<ReadError> for Stopped {
@@ -534,7 +544,9 @@ fn ended(
                     class: "ValueError",
                     message: unicode::to_string(&said).expect("its words"),
                 }),
-                Stopped::Read(_) => unreachable!("the snapshot was read before"),
+                Stopped::Read(_) | Stopped::Id(_) => {
+                    unreachable!("the snapshot was read before")
+                }
             })
         }
     }
@@ -765,29 +777,11 @@ fn whole(b: &MembershipBinding, call: &Value) -> Result<Value, RecordWriteError>
     };
     let modules = common::claims_oracle::Replay::of(&json!({"n": tree.bindings}));
     let names = common::symbols::Replay::of(&json!({"n": tree.names}));
-    let given = &call["args"];
-    let lists = [
-        texts(given.get("verified_paths")),
-        texts(given.get("verified_commits")),
-        texts(given.get("verified_versions")),
-        texts(given.get("verified_absent_paths")),
-        texts(given.get("claims")),
-    ];
-    let note = given.get("note").and_then(Value::as_str).map(unicode::cps);
-    let mode = unicode::cps(
-        given
-            .get("path_mode")
-            .map_or("auto", |m| m.as_str().unwrap()),
-    );
-    let args = Args {
-        note: note.as_deref(),
-        verified_paths: lists[0].as_deref(),
-        verified_commits: lists[1].as_deref(),
-        verified_versions: lists[2].as_deref(),
-        verified_absent_paths: lists[3].as_deref(),
-        claims: lists[4].as_deref(),
-        path_mode: &mode,
-    };
+    // The arguments as JSON gave them; the rest keep their defaults.
+    let mut args = VerifyArgs::new(py(&call["id"]));
+    for (name, value) in call["args"].as_object().expect("args") {
+        assert!(args.set(name, py(value)), "no argument {name}");
+    }
     let mut bound = Bound {
         m: &m,
         store: b,
@@ -803,8 +797,7 @@ fn whole(b: &MembershipBinding, call: &Value) -> Result<Value, RecordWriteError>
             events: Vec::new(),
         },
     };
-    let id = unicode::cps(call["id"].as_str().expect("id"));
-    let out = memory_verify(&mut bound, &id, args);
+    let out = memory_verify(&mut bound, &args);
     assert_eq!(*modules.misses.borrow(), 0, "a module no file decodes to");
     assert_eq!(*names.misses.borrow(), 0, "a module no file decodes to");
     let said = |v: &PyValue| {
@@ -838,6 +831,7 @@ fn whole(b: &MembershipBinding, call: &Value) -> Result<Value, RecordWriteError>
                     raised(class.to_owned(), Some(message))
                 }
                 Stopped::Read(e) => panic!("the snapshot's read failed: {}", e.class()),
+                Stopped::Id(IdType(text)) => raised("TypeError".into(), Some(text)),
             })
         }
     }

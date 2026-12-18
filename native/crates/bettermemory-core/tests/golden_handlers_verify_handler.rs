@@ -9,6 +9,7 @@ use bettermemory_core::attestation_paths::{Mode, Targets};
 use bettermemory_core::handlers::verify::handler::{
     memory_verify, Args, Evidence, Outcome, Refusal, Site, Stamp, Steps,
 };
+use bettermemory_core::handlers::verify::Arg;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::unicode::{cps, to_string};
 use common::parity::Ledger;
@@ -97,15 +98,24 @@ impl Steps for Stubs<'_> {
         Ok(self.said("advance_turn", vec![])?)
     }
 
-    fn check_args(&mut self, a: &Args<'_>) -> Result<(), Failed> {
+    fn check_args(&mut self, note: Arg<&[u32]>, lists: [Arg<&[PyStr]>; 4]) -> Result<(), Failed> {
+        // The typed handler passes each argument as given or absent.
+        fn given<T>(arg: Arg<T>) -> Option<T> {
+            match arg {
+                Arg::Given(v) => Some(v),
+                Arg::Absent => None,
+                Arg::WrongType => panic!("a typed argument of another type"),
+            }
+        }
+        let [paths, commits, versions, absent] = lists;
         Ok(self.said(
             "check_args",
             vec![
-                opt(a.note),
-                opt_list(a.verified_paths),
-                opt_list(a.verified_commits),
-                opt_list(a.verified_versions),
-                opt_list(a.verified_absent_paths),
+                opt(given(note)),
+                opt_list(given(paths)),
+                opt_list(given(commits)),
+                opt_list(given(versions)),
+                opt_list(given(absent)),
             ],
         )?)
     }
