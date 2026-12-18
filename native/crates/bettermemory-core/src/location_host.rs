@@ -435,3 +435,33 @@ impl<U> crate::location_resolve::Capturer for Captures<'_, U> {
         }
     }
 }
+
+/// `_capture_uncached(cwd, write_token=..., budget=..., manifest=...)`
+/// over the live steps, as [`Caller::uncached`] takes it: the budget is
+/// the steps' fetch's for that capture, the cwd the text `os.fsdecode`
+/// gives of its bytes. `mode_bits` is the host's `MODE_T_BITS`.
+pub fn uncached_live<'s, 'l, F, A, R, P>(
+    steps: &'s mut crate::location::steps::Live<'l, F, A, R>,
+    files: &'s mut P,
+    above: &'s crate::location::capture::AboveCache<P::Above>,
+    reads: &'s mut dyn crate::location::capture::ObjectReads,
+    mode_bits: u32,
+) -> impl FnMut(&[u8], bool, f64, bool) -> Result<Capture, crate::location::capture::Declined>
+       + use<'s, 'l, F, A, R, P>
+where
+    F: crate::checkout_token::write::TokenFs + Clone + Send + 'static,
+    A: Answers + ?Sized,
+    R: crate::gitfile_rule::follow::Records + ?Sized,
+    P: crate::location::capture::ProjectFiles,
+{
+    move |cwd, write_token, budget, manifest| {
+        steps.budget = budget;
+        let opts = crate::location::capture::Options {
+            write_token,
+            manifest,
+            mode_bits,
+        };
+        let cwd = crate::gitsystem::record::surrogateescape(cwd);
+        crate::location::capture::capture_uncached(steps, files, above, reads, &opts, &cwd)
+    }
+}

@@ -16692,7 +16692,24 @@ mutant (the model made at another machine): it fails the test.
 `_earlier_tree` past its guard is not driven here: its own fixture is
 `location_early.jsonl`.
 
-Left for later (callermodel-7): one host that owns the file system, the
+### The uncached capture the cache asks (`location_host::uncached_live`, unit callermodel-7)
+
+`uncached_live` binds `_capture_uncached` over the live steps
+(`location::steps::Live`, its project files and object reads) as
+`location_host::Caller::uncached` takes it: the budget asked is the
+steps' fetch's for that capture, the cwd the text `os.fsdecode` gives
+of its bytes, and the options carry `write_token`, `manifest` and the
+host's `MODE_T_BITS`. With it `capture_in` is the reference's `capture`
+over a host end to end.
+
+No fixture of its own: the steps are pinned by
+`location_steps_posix.jsonl` and the cache by `location_host.jsonl`.
+Test: `location_host_uncached_posix`, their joint over a scratch
+repository (a capture through the cache is the one `capture_uncached`
+gives directly, the budget reaches the steps, and a second capture is
+the cache's without the steps).
+
+Left for later (callermodel-8): one host that owns the file system, the
 runner, the boards, the capture's readers and the store, and gives
 `resolve_caller` these hands for a request.
 
