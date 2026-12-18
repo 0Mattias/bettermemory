@@ -1003,13 +1003,13 @@ mod captures {
         let mut caps = Captures {
             cache: &cache,
             at: &mut at,
-            raised: None,
+            raised: Default::default(),
         };
         let got = caps.capture(&cps("/w/\u{e9}"), true, 2.5, false);
         assert_eq!(got.cwd, cps("/answered"));
         let got = caps.capture(&cps("/v"), false, FETCH_BUDGET, true);
         assert_eq!(got.state, State::Repo);
-        assert!(caps.raised.is_none());
+        assert!(caps.raised.borrow().is_none());
         let asked = |write_token, budget, use_cache| Asked {
             write_token,
             budget,
@@ -1039,7 +1039,7 @@ mod captures {
         let mut caps = Captures {
             cache: &cache,
             at: &mut at,
-            raised: None,
+            raised: Default::default(),
         };
         let got = caps.capture(&cps("/w"), true, 1.0, true);
         assert_eq!(
@@ -1052,7 +1052,7 @@ mod captures {
             (cps("/x"), State::Indeterminate)
         );
         assert_eq!(
-            caps.raised,
+            *caps.raised.borrow(),
             Some(Stopped::Capture(CaptureError::Uncached(8)))
         );
         assert_eq!(calls, 1);
@@ -1068,12 +1068,12 @@ mod captures {
         let mut caps = Captures {
             cache: &cache,
             at: &mut at,
-            raised: None,
+            raised: Default::default(),
         };
         let cwd = [u32::from(b'/'), 0xD800];
         let got = caps.capture(&cwd, false, 1.0, true);
         assert_eq!(got.state, State::Indeterminate);
-        assert_eq!(caps.raised, Some(Stopped::Unencodable));
+        assert_eq!(*caps.raised.borrow(), Some(Stopped::Unencodable));
         caps.forget(&cwd);
         caps.forget(&cps("/w"));
     }

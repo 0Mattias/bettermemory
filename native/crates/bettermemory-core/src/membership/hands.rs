@@ -11,7 +11,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use super::caller::{writer_of, Machine, OnMachine, WriteRaised};
+use super::caller::{writer_of, Halt, Machine, OnMachine, WriteRaised};
 use super::{LivenessSeam, Membership, Now, Options};
 use crate::capture::Capture;
 use crate::checkout_token::Lineage;
@@ -24,7 +24,7 @@ use crate::location_hook::NO_MACHINE;
 use crate::location_resolve::{Caller, Capturer, Hands, Machineless, Process, TokenWriter};
 use crate::machine::MachineIdentity;
 use crate::membership_alias::AliasLog;
-use crate::membership_resolve::resolve::ResolveError;
+use crate::membership_resolve::resolve::{HostStop, ResolveError};
 use crate::pyvalue::PyStr;
 use crate::unicode::cps;
 
@@ -35,6 +35,9 @@ pub struct Parts<S, H> {
     /// `liveness=None`: the location's own.
     pub liveness: LivenessSeam,
     pub now: Now,
+    /// Whether the capture raised (`OnMachine::halt`): asked before a
+    /// model is made and before each of its resolutions.
+    pub halt: Halt,
 }
 
 /// What `_earlier_tree` and `_machineless` read of the host.
@@ -71,6 +74,7 @@ fn made<S: AliasLog, H>(
     OnMachine {
         model: Rc::new(RefCell::new(Membership::new(parts.store, machine, options))),
         machine: parts.machine,
+        halt: parts.halt,
     }
 }
 
@@ -123,6 +127,10 @@ where
     let new_model = move |identity: &MachineIdentity,
                           session: Option<&[u32]>,
                           writer: Option<TokenWriter<'static>>| {
+        let stopped = for_model.borrow().as_ref().is_some_and(|p| (p.halt)());
+        if stopped {
+            return Err(ResolveError::Host(HostStop::Capture));
+        }
         let writer = writer.map(|w| writer_of(w, raised));
         Ok(made(&for_model, identity.id.clone(), session, writer))
     };

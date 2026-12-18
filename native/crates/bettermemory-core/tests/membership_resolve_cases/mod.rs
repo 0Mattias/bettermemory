@@ -629,6 +629,7 @@ pub fn run_on_machine(case: &PyValue) -> Ran {
             },
             viewed: Arc::clone(&viewed),
         },
+        halt: bettermemory_core::membership::caller::never(),
     };
     let got = on.resolve(&loc, history.as_deref(), flag(case.get("strict")));
     let o = match &got {
@@ -738,7 +739,7 @@ pub fn through_hands_case(case: &PyValue) -> bool {
 /// The case's answer through `location_resolve::caller` with the hands
 /// `membership::hands::hands` makes.
 pub fn run_through_hands(case: &PyValue) -> Ran {
-    let (got, loc, fake, read) = called(case, true);
+    let (got, loc, fake, read) = called(case, true, false);
     let o = match &got {
         Ok(c) => {
             assert_eq!(c.location, loc, "the capture reads back as the location");
@@ -765,14 +766,22 @@ pub fn run_through_hands(case: &PyValue) -> Ran {
 /// The case's caller where the machine's state directory does not open:
 /// `_machineless` through the same hands.
 pub fn machineless_caller(case: &PyValue) -> Called {
-    called(case, false)
+    called(case, false, false)
         .0
         .expect("the model resolves an unread location")
 }
 
 /// The case's caller with its machine open, where it resolves.
 pub fn opened_caller(case: &PyValue) -> Option<Called> {
-    called(case, true).0.ok()
+    called(case, true, false).0.ok()
+}
+
+/// The case's resolution where its capture raised: what it stops with,
+/// and how many calls the store saw.
+pub fn halted(case: &PyValue) -> (ResolveError<PyStr>, usize) {
+    let (got, _, fake, _) = called(case, true, true);
+    let seen = fake.0.borrow().log.len();
+    (got.err().expect("a stopped capture resolves nothing"), seen)
 }
 
 /// A caller over the case's store and machine.
@@ -785,7 +794,7 @@ type CalledWith = (
     Vec<PyStr>,
 );
 
-fn called(case: &PyValue, opened: bool) -> CalledWith {
+fn called(case: &PyValue, opened: bool, halt: bool) -> CalledWith {
     let _turn = super::sight::memo_turn();
     bettermemory_core::membership_alias::clear();
     let m = model(case);
@@ -832,6 +841,7 @@ fn called(case: &PyValue, opened: bool) -> CalledWith {
             }
         })),
         now: Box::new(move || dt),
+        halt: Rc::new(move || halt),
     };
     let identity = MachineIdentity {
         id: loc.machine.clone(),

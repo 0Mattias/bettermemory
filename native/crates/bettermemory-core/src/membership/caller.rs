@@ -56,6 +56,22 @@ pub trait Machine<E> {
 pub struct OnMachine<S: AliasLog, H> {
     pub model: Rc<RefCell<Membership<S>>>,
     pub machine: H,
+    /// Whether the location to resolve is a placeholder for a capture
+    /// that raised: then nothing is resolved and the store is not asked,
+    /// as the reference's exception leaves before the model.
+    pub halt: Halt,
+}
+
+/// See [`OnMachine::halt`].
+pub type Halt = Rc<dyn Fn() -> bool>;
+
+/// A capture that cannot raise.
+pub fn never() -> Halt {
+    Rc::new(|| false)
+}
+
+fn halted<E>() -> ResolveError<E> {
+    ResolveError::Host(crate::membership_resolve::resolve::HostStop::Capture)
 }
 
 impl<S: AliasLog, H: Machine<S::Error>> CallerModel for OnMachine<S, H> {
@@ -71,6 +87,9 @@ impl<S: AliasLog, H: Machine<S::Error>> CallerModel for OnMachine<S, H> {
         history: Option<&[u32]>,
         strict: bool,
     ) -> Result<Resolution, Self::Error> {
+        if (self.halt)() {
+            return Err(halted());
+        }
         let machine = &self.machine;
         let reader = history.map(|common| machine.history(common));
         let order = HistoryOrder::default();
@@ -98,6 +117,9 @@ impl<S: AliasLog, H: Machine<S::Error>> CallerModel for OnMachine<S, H> {
         stand: &Resolution,
         path: &[u32],
     ) -> Result<Option<Resolution>, Self::Error> {
+        if (self.halt)() {
+            return Err(halted());
+        }
         Ok(self
             .model
             .borrow_mut()
@@ -109,6 +131,9 @@ impl<S: AliasLog, H: Machine<S::Error>> CallerModel for OnMachine<S, H> {
         loc: &Location,
         session: Option<&[u32]>,
     ) -> Result<RecordHome, Self::Error> {
+        if (self.halt)() {
+            return Err(halted());
+        }
         Ok(self.model.borrow_mut().unresolved_home(loc, session)?)
     }
 
@@ -119,6 +144,9 @@ impl<S: AliasLog, H: Machine<S::Error>> CallerModel for OnMachine<S, H> {
         source: &[u32],
         history: Option<&[u32]>,
     ) -> Result<(), Self::Error> {
+        if (self.halt)() {
+            return Err(halted());
+        }
         let reader = history.map(|common| self.machine.history(common));
         let reader = reader.as_deref().map(|r| r as &dyn HistoryReader<S::Error>);
         Ok(self

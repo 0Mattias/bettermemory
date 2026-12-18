@@ -138,6 +138,28 @@ fn the_hands_resolve_a_caller_without_its_machine() {
     assert!(model.token_writer().is_none());
 }
 
+/// Where the capture raised, the resolution stops before a model is
+/// made and the store sees no call.
+#[test]
+fn a_stopped_capture_resolves_nothing() {
+    use bettermemory_core::membership_resolve::resolve::{HostStop, ResolveError};
+
+    let all = lines(FILE);
+    let bases = field(&all[0], "base");
+    let mut cases = 0;
+    for raw in &all[1..] {
+        let case = heal::expand(raw, bases);
+        if case.get("sha256").is_some() || !through_hands_case(&case) {
+            continue;
+        }
+        let (stop, seen) = membership_resolve_cases::halted(&case);
+        assert_eq!(stop, ResolveError::Host(HostStop::Capture));
+        assert_eq!(seen, 0, "the store is not asked");
+        cases += 1;
+    }
+    assert!(cases >= 30);
+}
+
 struct NoPaths;
 
 impl bettermemory_core::verify_anchoring::anchor::AnchorPaths for NoPaths {

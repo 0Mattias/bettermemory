@@ -16727,8 +16727,25 @@ view of that checkout on this machine, and nothing is kept.
 `Anchoring` over `ModelView` itself is pinned by
 `membership_anchoring.jsonl`.
 
-Left for later (callermodel-9): one host that owns the file system, the
-runner, the boards, the capture's readers and the store, and gives
+### A capture that raised resolves nothing (unit callermodel-9)
+
+The reference's `capture` raises before `_caller` makes a model. The
+port's `Capturer` cannot fail, so `location_host::Captures` answers a
+placeholder and keeps the raise, now in a shared slot (`StopSlot`). The
+model must not resolve that placeholder, which would write an
+unresolved sighting the reference never writes: `OnMachine` carries
+`halt`, asked before each of its questions, and the hands ask it before
+a model is made (`Parts::halt`). A halted resolution fails with
+`ResolveError::Host(HostStop::Capture)`; the raise itself is read from
+the cache's slot. This also covers the second capture `_caller` makes
+after `_earlier_tree`.
+
+Test: `a_stopped_capture_resolves_nothing` in `golden_membership_wired`
+(over each wired case run through the hands with the capture stopped,
+that error and no call to the store).
+
+Left for later (callermodel-10): one host that owns the file system,
+the runner, the boards, the capture's readers and the store, and gives
 `resolve_caller` these hands for a request.
 
 ### Membership tally and witness strength

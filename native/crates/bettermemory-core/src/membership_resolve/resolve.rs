@@ -102,6 +102,10 @@ impl<E> From<Sight<E>> for ResolveError<E> {
 pub enum HostStop {
     Failure(crate::gitfile_rule::gitdir::Failure),
     Declined(crate::location_probe::Declined),
+    /// The capture raised, and what the capture cache answered is a
+    /// placeholder (`location_host::Captures`): nothing is resolved and
+    /// the store is not asked. The raise is in the cache's slot.
+    Capture,
 }
 
 impl<E> From<crate::gitfile_rule::gitdir::Failure> for ResolveError<E> {

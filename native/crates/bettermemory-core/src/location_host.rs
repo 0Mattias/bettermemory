@@ -395,23 +395,28 @@ pub enum Stopped<U> {
 /// is kept in `raised`, the answer is a placeholder (an indeterminate
 /// capture of the cwd as given) and no capture is made after it. The
 /// caller reads `raised` once the resolution returns and gives it in
-/// place of the answer.
+/// place of the answer; the model reads the same slot and does not
+/// resolve the placeholder (`membership::caller::OnMachine::halt`).
 pub struct Captures<'a, U> {
     pub cache: &'a Mutex<Cache>,
     pub at: &'a mut CaptureAt<'a, U>,
-    pub raised: Option<Stopped<U>>,
+    pub raised: StopSlot<U>,
 }
+
+/// Where a [`Captures`] keeps its first raise, shared with whoever must
+/// not go on past it (`membership::hands::Parts::halt`).
+pub type StopSlot<U> = std::rc::Rc<RefCell<Option<Stopped<U>>>>;
 
 impl<U> crate::location_resolve::Capturer for Captures<'_, U> {
     /// `capture(cwd, write_token=..., budget=..., use_cache=...)`: the
     /// manifest read and the tree recorded, as its defaults have them.
     fn capture(&mut self, cwd: &[u32], write_token: bool, budget: f64, use_cache: bool) -> Capture {
         let placeholder = || Capture::new(cwd.to_vec(), crate::capture::State::Indeterminate);
-        if self.raised.is_some() {
+        if self.raised.borrow().is_some() {
             return placeholder();
         }
         let Some(at) = fsencode(cwd) else {
-            self.raised = Some(Stopped::Unencodable);
+            *self.raised.borrow_mut() = Some(Stopped::Unencodable);
             return placeholder();
         };
         let asked = Asked {
@@ -422,7 +427,7 @@ impl<U> crate::location_resolve::Capturer for Captures<'_, U> {
         match (self.at)(&at, asked) {
             Ok(cap) => cap,
             Err(raised) => {
-                self.raised = Some(Stopped::Capture(raised));
+                *self.raised.borrow_mut() = Some(Stopped::Capture(raised));
                 placeholder()
             }
         }
