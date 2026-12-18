@@ -19,6 +19,7 @@ pub mod caller;
 pub mod history;
 pub mod ladder;
 pub mod legacy;
+pub mod live;
 pub mod machines;
 pub mod projects;
 pub mod proposals;

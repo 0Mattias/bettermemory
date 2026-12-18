@@ -110,6 +110,16 @@ fn declared_reads<E: Clone + Send + 'static>(
     )
 }
 
+/// The batch `prefetch_declared` runs: [`ViewRead`] of each folder on
+/// `board`, each bounded by `PROBE_BUDGET`.
+pub fn declared_batch<E: Clone + Send + 'static>(
+    board: &Board<String, PyStr, E>,
+    read: ViewRead<E>,
+) -> DeclaredBatch<'static> {
+    let board = board.clone();
+    Box::new(move |todo| declared_reads(&board, &read, todo))
+}
+
 /// What `_resolve_folder` reads past the store.
 pub struct FolderReads<'a, S: MembershipLog> {
     pub by_object: ByObject<'a, S>,
@@ -552,8 +562,7 @@ impl<S: MembershipLog> Membership<S> {
     where
         E: Clone + Send + 'static,
     {
-        let board = board.clone();
-        let batch: DeclaredBatch<'_> = Box::new(move |todo| declared_reads(&board, &read, todo));
+        let batch = declared_batch(board, read);
         self.prefetch_declared_in(Flavour::host(), locs, beside, kept, batch)
     }
 

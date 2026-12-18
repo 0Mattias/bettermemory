@@ -219,6 +219,7 @@ from . import (
     gen_membership_migrate_run,
     gen_membership_anchor,
     gen_membership_anchoring,
+    gen_membership_live,
     gen_membership_queries,
     gen_membership_legacy,
     gen_membership_why,
@@ -1050,6 +1051,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "membership_queries": gen_membership_queries.generate,
     "membership_anchor": gen_membership_anchor.generate,
     "membership_anchoring": gen_membership_anchoring.generate,
+    "membership_live_posix": gen_membership_live.generate,
     "membership_legacy": gen_membership_legacy.generate,
     "membership_why": gen_membership_why.generate,
     "claims": gen_claims.generate,
@@ -2105,6 +2107,8 @@ POSIX_ONLY = frozenset(
         # `os.fsencode` encodes a surrogate with `surrogatepass` on Windows.
         "response_write_posix",
         "attestation_paths_posix",
+        # Real folders, links and project files, spelled as the host does.
+        "membership_live_posix",
         "project_walk",
         # The gates resolve paths through `posixpath`; `ntpath` asks Windows.
         "handlers_verify_gates",
