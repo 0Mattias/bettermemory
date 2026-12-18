@@ -199,7 +199,7 @@ where
         };
         let unread = to_location(&cap, &model.machine(), session);
         let res = model
-            .resolve(&unread, req.policy.strict)
+            .resolve(&unread, None, req.policy.strict)
             .map_err(HookError::Model)?;
         process
             .stands

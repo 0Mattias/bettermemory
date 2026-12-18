@@ -291,7 +291,7 @@ where
     let location = to_location(&cap, &cps(NO_MACHINE), given.session);
     let mut model = new(given.session)?;
     let resolution = process.locks.with_location_lock(&location, || {
-        resolved(&mut model, &location, strict, given.stand)
+        resolved(&mut model, &location, None, strict, given.stand)
     })?;
     Ok(Caller {
         location,

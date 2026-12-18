@@ -268,7 +268,13 @@ impl CallerModel for Model {
     fn record_machine(&mut self, _: &MachineIdentity) -> Result<(), Fail> {
         panic!("a machineless model records no machine")
     }
-    fn resolve(&mut self, loc: &Location, strict: bool) -> Result<Resolution, Fail> {
+    fn resolve(
+        &mut self,
+        loc: &Location,
+        history: Option<&[u32]>,
+        strict: bool,
+    ) -> Result<Resolution, Fail> {
+        assert!(history.is_none(), "a machineless location has no history");
         self.log
             .borrow_mut()
             .push(json!(["resolve", tj(&loc.cwd), tj(&loc.machine), strict]));

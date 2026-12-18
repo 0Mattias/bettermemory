@@ -64,8 +64,15 @@ pub trait CallerModel {
     type Error;
     /// `Membership.record_machine(identity)`.
     fn record_machine(&mut self, identity: &MachineIdentity) -> Result<(), Self::Error>;
-    /// `Membership.resolve(loc, strict=strict)`.
-    fn resolve(&mut self, loc: &Location, strict: bool) -> Result<Resolution, Self::Error>;
+    /// `Membership.resolve(loc, strict=strict)`. `history` is
+    /// `loc.history`: the repository's common directory, where the
+    /// location has a history reader (`_history_of`).
+    fn resolve(
+        &mut self,
+        loc: &Location,
+        history: Option<&[u32]>,
+        strict: bool,
+    ) -> Result<Resolution, Self::Error>;
     /// `Membership.session_resolution(loc, resolution, path)`.
     fn session_resolution(
         &mut self,
@@ -259,6 +266,7 @@ fn unreadable(machine: &[u32], session: Option<&[u32]>) -> Location {
 pub fn resolved<M: CallerModel>(
     model: &mut M,
     loc: &Location,
+    history: Option<&[u32]>,
     strict: bool,
     stand: Option<&Stand>,
 ) -> Result<Resolution, M::Error> {
@@ -267,7 +275,7 @@ pub fn resolved<M: CallerModel>(
             return Ok(res);
         }
     }
-    model.resolve(loc, strict)
+    model.resolve(loc, history, strict)
 }
 
 /// `_caller(store, config, cwd, session=..., identity=..., budget=...,
@@ -359,7 +367,13 @@ where
         }
     }
     let res = process.locks.with_location_lock(&loc, || {
-        resolved(&mut model, &loc, req.policy.strict, stand)
+        resolved(
+            &mut model,
+            &loc,
+            history.as_deref(),
+            req.policy.strict,
+            stand,
+        )
     })?;
     let wrote = !writing.borrow().wrote.is_empty();
     if let (true, Some(where_)) = (wrote, &req.cwd) {

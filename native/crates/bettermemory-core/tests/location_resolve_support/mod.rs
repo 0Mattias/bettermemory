@@ -90,7 +90,18 @@ pub fn loc_json(l: &Location) -> Value {
     })
 }
 
+thread_local! {
+    /// The history each `resolve` was given since the last caller was
+    /// spelled: the reference's is `loc.history`, which the caller holds.
+    pub static RESOLVED_WITH: std::cell::RefCell<Vec<Option<PyStr>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 pub fn caller_json<M>(c: &Caller<M>) -> Value {
+    let given = RESOLVED_WITH.with(|r| std::mem::take(&mut *r.borrow_mut()));
+    if let Some(last) = given.last() {
+        assert_eq!(last, &c.history, "the model resolved with another history");
+    }
     json!({"loc": loc_json(&c.location), "history": os(&c.history), "res": res_json(&c.resolution)})
 }
 
@@ -133,7 +144,13 @@ impl CallerModel for Fake<'_> {
         }
         Ok(())
     }
-    fn resolve(&mut self, loc: &Location, strict: bool) -> Result<Resolution, ()> {
+    fn resolve(
+        &mut self,
+        loc: &Location,
+        history: Option<&[u32]>,
+        strict: bool,
+    ) -> Result<Resolution, ()> {
+        RESOLVED_WITH.with(|r| r.borrow_mut().push(history.map(<[u32]>::to_vec)));
         self.log
             .borrow_mut()
             .push(json!(["resolve", s(&loc.cwd), strict]));

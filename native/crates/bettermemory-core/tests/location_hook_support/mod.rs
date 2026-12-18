@@ -156,7 +156,13 @@ impl CallerModel for Fake {
             .push(json!(["record", s(&identity.id)]));
         fault(&self.rnd["record"])
     }
-    fn resolve(&mut self, loc: &Location, strict: bool) -> Result<Resolution, Fault> {
+    fn resolve(
+        &mut self,
+        loc: &Location,
+        history: Option<&[u32]>,
+        strict: bool,
+    ) -> Result<Resolution, Fault> {
+        assert!(history.is_none(), "an unread location has no history");
         self.log
             .borrow_mut()
             .push(json!(["resolve", loc_json(loc), strict, null]));

@@ -40556,7 +40556,10 @@ constructor and `_earlier_tree` answer a `Result` with the model's
 may raise; such an error leaves `_caller` before the lock is taken.
 `config.membership` is the two values `Policy` holds. `FETCH_BUDGET`
 (0.3) and `NO_CWD` are constants here until the lanes that build
-`location_git`'s constants fold. No pattern of `re` is read.
+`location_git`'s constants fold. No pattern of `re` is read. `CallerModel::resolve` is given
+that directory too, as the reference's model reads `loc.history`: the
+capture's where `_caller` resolves, None for the unread location of a
+hook and for a machineless one.
 
 The fixtures (`gen_location_resolve.py`, `location_resolve.jsonl`,
 ungated, 21 KB) drive the reference's `_caller`, `_hooked`,

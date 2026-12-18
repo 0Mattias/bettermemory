@@ -248,7 +248,12 @@ impl CallerModel for StampModel {
         unreachable!("a stamp records no machine")
     }
 
-    fn resolve(&mut self, _: &Location, _: bool) -> Result<Resolution, RecordWriteError> {
+    fn resolve(
+        &mut self,
+        _: &Location,
+        _: Option<&[u32]>,
+        _: bool,
+    ) -> Result<Resolution, RecordWriteError> {
         unreachable!("a stamp resolves nothing")
     }
 

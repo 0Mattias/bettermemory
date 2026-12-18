@@ -58,7 +58,7 @@ impl CallerModel for Model {
     fn record_machine(&mut self, _: &MachineIdentity) -> Result<(), Fail> {
         Ok(())
     }
-    fn resolve(&mut self, loc: &Location, _: bool) -> Result<Resolution, Fail> {
+    fn resolve(&mut self, loc: &Location, _: Option<&[u32]>, _: bool) -> Result<Resolution, Fail> {
         self.log
             .borrow_mut()
             .push(json!(["resolve", loc.cwd.len()]));
