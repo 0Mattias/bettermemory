@@ -15,17 +15,29 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use bettermemory_core::capture::location::Location;
-use bettermemory_core::fsdata::Flavour;
-use bettermemory_core::location_resolve::CallerModel;
-use bettermemory_core::membership::caller::{Machine, OnMachine};
+use bettermemory_core::capture::location::{Location, ObjectKey};
+use bettermemory_core::capture::{Capture, FileSeen, State};
+use bettermemory_core::checkout_token::Lineage;
+use bettermemory_core::datetime::DateTime;
+use bettermemory_core::fsdata::{Flavour, StdFs};
+use bettermemory_core::gitfile_rule::bounded::Hung;
+use bettermemory_core::gitfile_rule::follow::PinPaths;
+use bettermemory_core::gitfile_rule::gitdir::{Ctx, Failure};
+use bettermemory_core::location::leaves::PinStore;
+use bettermemory_core::location_resolve::{
+    caller, Caller, CallerModel, Capturer, Policy, Process, Request,
+};
+use bettermemory_core::machine::{MachineFacts, MachineIdentity};
+use bettermemory_core::membership::caller::{Machine, OnMachine, WriteRaised};
+use bettermemory_core::membership::hands::{hands, Early, Parts};
 use bettermemory_core::membership::ladder::Unread;
 use bettermemory_core::membership::sight::{Call, Sight, SightReads, Witnesses};
+use bettermemory_core::membership::LivenessSeam;
 use bettermemory_core::membership::{Error, Result2};
 use bettermemory_core::membership_folder::{Declared, DeclaredBatch};
 use bettermemory_core::membership_lines::Raised;
 use bettermemory_core::membership_records::records::{
-    Checkout, HistoryReader, IndependentReader, NeedIndependent, ReachRead,
+    Checkout, HistoryReader, IndependentReader, NeedIndependent, ReachRead, View,
 };
 use bettermemory_core::membership_resolve::resolve::{Attempt, ResolveError, Resolver, Rungs};
 use bettermemory_core::membership_resolve::wired::Host;
@@ -314,7 +326,7 @@ pub fn run_by(case: &PyValue, real: Attempt<'_, SightStore>) -> Ran {
         }
         Err(ResolveError::Sight(Sight::Model(e))) => raised(e),
         Err(ResolveError::Unread(Unread::Raised(e))) => raised(&Error::Raised(e.clone())),
-        Err(ResolveError::Unread(u)) => panic!("no case's prefetch asks: {u:?}"),
+        Err(other) => panic!("no case stops so: {other:?}"),
     };
     let kept = declared.map(|d| {
         l(d.iter()
@@ -437,7 +449,7 @@ pub fn run_wired_by(case: &PyValue, real: Attempt<'_, SightStore>) -> Ran {
         }
         Err(ResolveError::Sight(Sight::Model(e))) => raised(e),
         Err(ResolveError::Unread(Unread::Raised(e))) => raised(&Error::Raised(e.clone())),
-        Err(ResolveError::Unread(u)) => panic!("no case's prefetch asks: {u:?}"),
+        Err(other) => panic!("no case stops so: {other:?}"),
     };
     let kept = declared.map(|d| {
         l(d.iter()
@@ -626,7 +638,7 @@ pub fn run_on_machine(case: &PyValue) -> Ran {
         }
         Err(ResolveError::Sight(Sight::Model(e))) => raised(e),
         Err(ResolveError::Unread(Unread::Raised(e))) => raised(&Error::Raised(e.clone())),
-        Err(ResolveError::Unread(u)) => panic!("no case's prefetch asks: {u:?}"),
+        Err(other) => panic!("no case stops so: {other:?}"),
     };
     let calls = enc(&PyValue::List(fake.0.borrow().log.clone()));
     let mut read = viewed.lock().unwrap().clone();
@@ -638,6 +650,251 @@ pub fn run_on_machine(case: &PyValue) -> Ran {
         got,
         viewed: strs(&read),
     }
+}
+
+/// The capture whose `to_location` is `loc`.
+fn capture_of(loc: &Location, common_dir: Option<PyStr>) -> Capture {
+    let key = |k: &Option<ObjectKey>| {
+        k.as_ref()
+            .map(|k| (k.device.clone(), k.inode.clone(), k.birth.clone()))
+    };
+    let mut cap = Capture::new(loc.cwd.clone(), loc.state);
+    cap.root = loc.root.clone();
+    cap.kind = loc.kind;
+    cap.git_dir = loc.git_dir.clone();
+    cap.common_dir = common_dir;
+    cap.object_key = key(&loc.object_key);
+    cap.common_object_key = key(&loc.common_object_key);
+    cap.root_object_key = key(&loc.root_object_key);
+    cap.head = loc.head.clone();
+    cap.branch = loc.branch.clone();
+    cap.ref_tips = loc.ref_tips.clone();
+    cap.remote_keys = loc.remote_keys.iter().cloned().collect();
+    cap.alias_keys = loc.alias_keys.iter().cloned().collect();
+    cap.shallow = loc.shallow;
+    cap.token = loc.token.clone();
+    cap.token_written = loc.token_written.clone();
+    cap.token_status = loc.token_status.clone();
+    cap.stamps = loc.stamps.clone();
+    cap.ticks = loc.ticks;
+    cap.files = loc
+        .files
+        .iter()
+        .map(|f| FileSeen {
+            id: f.id.clone(),
+            name: f.name.clone(),
+            dir: f.dir.clone(),
+            path: f.path.clone(),
+            boundary: f.boundary,
+            key: key(&f.object_key),
+        })
+        .collect();
+    cap.file_tracked = loc.file_tracked;
+    cap.evicted = loc.evicted;
+    cap.detail = loc.detail.clone();
+    cap.manifest = loc.manifest.clone();
+    cap
+}
+
+/// The capture cache of one case: its location's capture, wherever asked.
+struct OneCapture(Capture);
+
+impl Capturer for OneCapture {
+    fn capture(&mut self, _: &[u32], _: bool, _: f64, _: bool) -> Capture {
+        self.0.clone()
+    }
+    fn forget(&mut self, _: &[u32]) {
+        panic!("no case forgets its capture")
+    }
+}
+
+/// No case reads a pin record.
+struct NoPins;
+
+impl PinStore for NoPins {
+    fn recorded(&self, _: &[u8]) -> Result<Option<PinPaths>, Failure> {
+        panic!("no case reads a pin record")
+    }
+    fn put(&self, _: &[u8], _: &[u8], _: Option<&PinPaths>) -> bool {
+        panic!("no case writes a pin record")
+    }
+}
+
+/// Whether `_caller` over `membership::hands` can run the case as the
+/// generator ran it: one `CallerModel::resolve` can, the model is asked
+/// no stubbed ancestry, and the location has a history reader only
+/// where a capture of it would (`_history_of`): a repository's, not
+/// evicted. Where the case gives none the capture names no common
+/// directory.
+pub fn through_hands_case(case: &PyValue) -> bool {
+    if !on_machine_case(case) || case.get("ancestry").is_some() {
+        return false;
+    }
+    let (loc, _) = sighting(case);
+    let read = case.get("history").is_some_and(|h| *h != PyValue::None);
+    !read || (loc.state == State::Repo && !loc.evicted)
+}
+
+/// The case's answer through `location_resolve::caller` with the hands
+/// `membership::hands::hands` makes.
+pub fn run_through_hands(case: &PyValue) -> Ran {
+    let (got, loc, fake, read) = called(case, true);
+    let o = match &got {
+        Ok(c) => {
+            assert_eq!(c.location, loc, "the capture reads back as the location");
+            resolution(&c.resolution)
+        }
+        Err(ResolveError::Sight(Sight::Need(n))) => {
+            PyValue::Dict(vec![(s("need"), strs(&n.commits))])
+        }
+        Err(ResolveError::Sight(Sight::Model(e))) => raised(e),
+        Err(ResolveError::Unread(Unread::Raised(e))) => raised(&Error::Raised(e.clone())),
+        Err(other) => panic!("no case stops so: {other:?}"),
+    };
+    let got = got.map(|c| c.resolution);
+    let calls = enc(&PyValue::List(fake.0.borrow().log.clone()));
+    Ran {
+        o,
+        kept: None,
+        calls,
+        got,
+        viewed: strs(&read),
+    }
+}
+
+/// The case's caller where the machine's state directory does not open:
+/// `_machineless` through the same hands.
+pub fn machineless_caller(case: &PyValue) -> Called {
+    called(case, false)
+        .0
+        .expect("the model resolves an unread location")
+}
+
+/// A caller over the case's store and machine.
+pub type Called = Caller<OnMachine<SightStore, CaseMachine>>;
+
+type CalledWith = (
+    Result<Called, ResolveError<PyStr>>,
+    Location,
+    Rc<super::common::membership_core::Fake>,
+    Vec<PyStr>,
+);
+
+fn called(case: &PyValue, opened: bool) -> CalledWith {
+    let _turn = super::sight::memo_turn();
+    bettermemory_core::membership_alias::clear();
+    let m = model(case);
+    let fake = Rc::clone(&m.store().inner);
+    let store = SightStore {
+        inner: Rc::clone(&fake),
+        log: m.store().log.clone(),
+    };
+    drop(m);
+    fake.0.borrow_mut().outer = flag(case.get("outer"));
+    let (mut loc, _) = sighting(case);
+    loc.alias_keys = texts(case.get("alias")).into_iter().collect();
+    let spec = case
+        .get("history")
+        .filter(|h| **h != PyValue::None)
+        .cloned();
+    let viewed: Arc<Mutex<Vec<PyStr>>> = Arc::default();
+    let common = spec.as_ref().map(|_| cps("/w/r/.git"));
+    let machine = CaseMachine {
+        spec,
+        fake: Rc::clone(&fake),
+        disk: case
+            .get("disk")
+            .cloned()
+            .unwrap_or(PyValue::Dict(Vec::new())),
+        spellings: match case.get("spellings") {
+            Some(PyValue::Dict(items)) => items.iter().map(|(k, v)| (text(k), text(v))).collect(),
+            _ => HashMap::new(),
+        },
+        viewed: Arc::clone(&viewed),
+    };
+    let states = case
+        .get("states")
+        .cloned()
+        .unwrap_or(PyValue::Dict(Vec::new()));
+    let dt = DateTime::from_isoformat(&cps("2026-03-04T05:06:07+00:00")).expect("a datetime");
+    let parts = Parts {
+        store,
+        machine,
+        liveness: LivenessSeam::Given(Box::new(move |_: &Checkout, v: &View| {
+            match states.get(&to_string(&v.path).expect("an ASCII path")) {
+                Some(PyValue::Str(t)) => t.clone(),
+                _ => cps("gone"),
+            }
+        })),
+        now: Box::new(move || dt),
+    };
+    let identity = MachineIdentity {
+        id: loc.machine.clone(),
+        facts: MachineFacts {
+            hardware: None,
+            hostname: None,
+            id_file: None,
+        },
+        predecessor: None,
+        minted: false,
+        cloned: false,
+        facts_updated: false,
+        recorded: None,
+    };
+    let req = Request {
+        store_path: cps("/s/store.db"),
+        policy: Policy {
+            write_token: false,
+            strict: flag(case.get("strict")),
+        },
+        cwd: Some(loc.cwd.clone()),
+        session: loc.session.clone(),
+        identity: opened.then(|| identity.clone()),
+        budget: 1.0,
+    };
+    let process = Process::default();
+    // The machine is recorded already, as in a process past its first
+    // request: the generator's runs record none.
+    process
+        .machine
+        .recorded(&req.store_path, &identity, |_| Ok::<(), ()>(()))
+        .expect("recorded");
+    let mut capturer = OneCapture(capture_of(&loc, common));
+    let ctx = Ctx {
+        fs: &StdFs,
+        flavour: Flavour::Posix,
+        cwd: b"/",
+    };
+    let answers = Hung::default();
+    let error_text = |_: &()| cps("no state directory");
+    let early = Early {
+        ctx: &ctx,
+        answers: &answers,
+        pins: &NoPins,
+        error_text: &error_text,
+        process: &process,
+        strict: req.policy.strict,
+    };
+    // A token left unwritten, as the generator's model (no writer) leaves it.
+    let remint =
+        |_: &[u32], _: bool, _: bool, _: Option<Lineage>| (None, cps("skipped:other_machine"));
+    let open = || -> Result<MachineIdentity, ()> { Err(()) };
+    let got = caller(
+        &process,
+        &req,
+        None,
+        hands(
+            parts,
+            &mut capturer,
+            open,
+            remint,
+            WriteRaised::default(),
+            early,
+        ),
+    );
+    let mut read = viewed.lock().unwrap().clone();
+    read.sort();
+    (got, loc, fake, read)
 }
 
 // -- the drawn locations ----------------------------------------------------------------

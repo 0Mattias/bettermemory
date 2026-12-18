@@ -16660,9 +16660,41 @@ raise as the `Err`, a write over real files (policy off and a bare
 repository skipped, a token minted and written), and a write that
 cannot run kept under its class.
 
-Left for later (callermodel-6): `Hands` of `location_resolve` whole,
-over `Captures`, `OnMachine` on `Live` with this writer, the pin store's
-`_earlier_tree` and `_machineless`.
+### The hands of a caller's resolution (`membership::hands`, unit callermodel-6)
+
+`hands` fills `location_resolve::Hands` for a caller whose model is
+`OnMachine`:
+
+- the model's constructor is `_model(store, identity, session,
+  token_writer=write_token)`: `Membership::new` at the identity's id,
+  with the writer `_caller` made turned into the model's own
+  (`writer_of`);
+- `_earlier_tree` asks the model's `checkouts()` and machine, with
+  `earliest_naming_text` over the host's files and the pin store;
+- `_machineless` makes `Membership(store, NO_MACHINE, session=session)`
+  with no writer and reads the cwd through `view_path_live`.
+
+One model is made for a request, so the store, the machine, the
+liveness and the clock (`Parts`) are given once and taken by whichever
+constructor runs. What `_earlier_tree`'s pin reads raise and
+`view_path`'s decline leave as `ResolveError::Host`, a variant the
+ladder itself never gives.
+
+Test: in `golden_membership_wired`, `membership_wired_through_the_hands`
+runs `location_resolve::caller` with these hands over each wired case
+one resolution can express whose model is asked no stubbed ancestry (a
+capture is built that reads back as the case's location, the machine is
+recorded already, and the token is left unwritten as the generator's
+model leaves it) and compares the answer, the store's calls and the
+folders read; `the_hands_resolve_a_caller_without_its_machine` runs the
+same hands where the machine does not open. Checked by hand with one
+mutant (the model made at another machine): it fails the test.
+`_earlier_tree` past its guard is not driven here: its own fixture is
+`location_early.jsonl`.
+
+Left for later (callermodel-7): one host that owns the file system, the
+runner, the boards, the capture's readers and the store, and gives
+`resolve_caller` these hands for a request.
 
 ### Membership tally and witness strength
 
@@ -51138,8 +51170,9 @@ What the reference has and this build does not, by area:
   its `Machine` over a live host is `membership::live::Live`,
   callermodel-3, the `Capturer` is `location_host::Captures`,
   callermodel-4, the token writer is `membership::caller::writer_of`
-  over `reminter`, callermodel-5, and what is left is `Hands` over
-  them). Of `location_git.py`, the binding of
+  over `reminter`, callermodel-5, `Hands` over them is
+  `membership::hands::hands`, callermodel-6, and what is left is the
+  one host that owns their readers). Of `location_git.py`, the binding of
   `probed`, `_sources_once`, `_SYMBOLIC_HEAD`, `_ABOVE` and
   `_clear_above` are built (unit locglue), and the live remotes read with
   the conversion of `gitsystem::record::Sources` into the remotes'

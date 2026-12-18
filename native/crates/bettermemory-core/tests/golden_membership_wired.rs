@@ -23,7 +23,10 @@ mod sight;
 use bettermemory_core::pyvalue::PyValue;
 use common::membership_rows::{field, int, lines, name, same, Lcg};
 use common::parity::Ledger;
-use membership_resolve_cases::{drawn, on_machine_case, run_on_machine, run_wired};
+use membership_resolve_cases::{
+    drawn, machineless_caller, on_machine_case, run_on_machine, run_through_hands, run_wired,
+    through_hands_case,
+};
 
 const FILE: &str = "membership_wired.jsonl";
 
@@ -88,17 +91,70 @@ fn membership_wired_every_case() {
 /// `attempt` notes left out of the calls.
 #[test]
 fn membership_wired_through_the_caller_model() {
+    through(
+        "membership_wired_through_the_caller_model",
+        on_machine_case,
+        run_on_machine,
+        40,
+    );
+}
+
+/// The cases `_caller` can run as the generator ran them, through
+/// `location_resolve::caller` with the hands of `membership::hands`.
+#[test]
+fn membership_wired_through_the_hands() {
+    through(
+        "membership_wired_through_the_hands",
+        through_hands_case,
+        run_through_hands,
+        30,
+    );
+}
+
+/// Where the machine's state directory does not open the hands make
+/// the model at `NO_MACHINE`, with no token writer, and resolve the cwd
+/// as a view spells it.
+#[test]
+fn the_hands_resolve_a_caller_without_its_machine() {
     let all = lines(FILE);
     let bases = field(&all[0], "base");
-    let mut ledger = Ledger::new("membership_wired_through_the_caller_model", FILE);
+    let case = all[1..]
+        .iter()
+        .map(|raw| heal::expand(raw, bases))
+        .find(|case| case.get("sha256").is_none() && through_hands_case(case))
+        .expect("a case");
+    let called = machineless_caller(&case);
+    let no_machine = bettermemory_core::unicode::cps("<no machine>");
+    assert_eq!(called.location.machine, no_machine);
+    assert_eq!(
+        called.location.state,
+        bettermemory_core::capture::State::Indeterminate
+    );
+    let detail = bettermemory_core::unicode::to_string(&called.location.detail).expect("text");
+    assert!(detail.ends_with("no state directory"), "{detail}");
+    assert!(called.history.is_none());
+    let model = called.model.model.borrow();
+    assert_eq!(model.machine, no_machine);
+    assert!(model.token_writer().is_none());
+}
+
+fn through(
+    test: &str,
+    takes: fn(&PyValue) -> bool,
+    run: fn(&PyValue) -> membership_resolve_cases::Ran,
+    least: usize,
+) {
+    let all = lines(FILE);
+    let bases = field(&all[0], "base");
+    let mut ledger = Ledger::new(test, FILE);
     let (mut cases, mut checks) = (0, 0);
     for (i, raw) in all.iter().enumerate().skip(1) {
         let case = heal::expand(raw, bases);
         let n = name(field(&case, "n"));
-        if case.get("sha256").is_some() || !on_machine_case(&case) {
+        if case.get("sha256").is_some() || !takes(&case) {
             continue;
         }
-        let ran = run_on_machine(&case);
+        let ran = run(&case);
         let PyValue::List(calls) = field(&case, "calls") else {
             panic!("the calls")
         };
@@ -124,6 +180,6 @@ fn membership_wired_through_the_caller_model() {
         }
         cases += 1;
     }
-    assert!(cases >= 40, "{cases} cases reach the caller's model");
+    assert!(cases >= least, "{cases} cases run");
     ledger.finish(checks);
 }

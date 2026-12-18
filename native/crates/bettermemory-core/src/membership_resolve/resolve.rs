@@ -79,16 +79,40 @@ pub type Attempt<'a, S> =
     ) -> SightResult<Resolution, <S as MembershipStore>::Error>;
 
 /// What `resolve` fails with: what the ladder raised, or what
-/// `prefetch_declared` raised before the transaction.
+/// `prefetch_declared` raised before the transaction; and what a caller's
+/// resolution raised around it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ResolveError<E> {
     Sight(Sight<E>),
     Unread(Unread),
+    /// Raised around the ladder by a caller's resolution
+    /// (`membership::hands`); the ladder itself never gives it.
+    Host(HostStop),
 }
 
 impl<E> From<Sight<E>> for ResolveError<E> {
     fn from(e: Sight<E>) -> Self {
         ResolveError::Sight(e)
+    }
+}
+
+/// What a caller's resolution raises past the model: `_earlier_tree`'s
+/// reads of the pin record, and `view_path`'s decline in `_machineless`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostStop {
+    Failure(crate::gitfile_rule::gitdir::Failure),
+    Declined(crate::location_probe::Declined),
+}
+
+impl<E> From<crate::gitfile_rule::gitdir::Failure> for ResolveError<E> {
+    fn from(f: crate::gitfile_rule::gitdir::Failure) -> Self {
+        ResolveError::Host(HostStop::Failure(f))
+    }
+}
+
+impl<E> From<crate::location_probe::Declined> for ResolveError<E> {
+    fn from(d: crate::location_probe::Declined) -> Self {
+        ResolveError::Host(HostStop::Declined(d))
     }
 }
 
