@@ -27,7 +27,7 @@ use crate::pyvalue::{list_sort, repr_str, PyError, PyStr, PyValue};
 use crate::recall::choose::SUMMARY_CHARS;
 use crate::recall::render::summarize;
 use crate::recall::words::join_words;
-use crate::records::{is_valid_ulid, LinkType, Memory, MemoryLink};
+use crate::records::{is_valid_ulid, Category, LinkType, Memory, MemoryLink};
 use crate::session::{Effects, SessionState};
 use crate::store::reads::failure_of;
 use crate::store::record_reads::ReadError;
@@ -340,7 +340,12 @@ where
         let resolved = resolve_verdict(log, utcnow, store, id, args.verdict, args.note)?;
         out.push((s("resolved"), resolved));
     } else if args.scan {
-        let memories = store.load_all()?;
+        // A hunch is not a claim, so the scan pairs it with nothing.
+        let memories: Vec<Memory> = store
+            .load_all()?
+            .into_iter()
+            .filter(|m| m.fields.category != Some(Category::Hunch))
+            .collect();
         let now = utcnow();
         let counters: Upserted =
             scan_conflicts(store, &memories, None, None, &now, warn).map_err(queue_failure)?;

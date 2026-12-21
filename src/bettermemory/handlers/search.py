@@ -54,6 +54,7 @@ Description-edit history:
 
 from __future__ import annotations
 from .. import git_read_budget, identity
+from .. import models as _models
 
 import sqlite3
 from collections.abc import Sequence
@@ -194,6 +195,7 @@ def resolve_search_pool(
     client_filter: str | None = None,
     model_filter: str | None = None,
     size: int = POOL_SIZE,
+    hunches: bool = False,
 ) -> SearchPool:
     """Build the candidate pool for `query` exactly as production
     retrieval does.
@@ -241,6 +243,15 @@ def resolve_search_pool(
     measures what production retrieval would have surfaced, and
     production retrieval never carries one.
 
+    `hunches` is whether the pool keeps a record of category ``hunch``
+    (`models.Category`). Only `memory_search` passes True: a hunch is not
+    a claim, so it reaches the model through a search the model made,
+    which names its category on the hit, and through nothing that
+    delivers or compares stored statements unasked. Every other caller's
+    pool is read without them, once the first `size` admitted rows are
+    read, so such a pool is short by the hunches among those rows; the
+    statistics still count them.
+
     Returns a pool, not a census (`SearchPool`). Its `hydrate` is passed
     to `search.search` by a caller that returns hits.
     """
@@ -255,6 +266,8 @@ def resolve_search_pool(
         model_filter=model_filter,
         size=size,
     )
+    if not hunches:
+        memories = [m for m in memories if m.category != _models.Category.HUNCH]
     return SearchPool(
         memories=memories,
         corpus_stats_provider=_corpus_stats_provider(
@@ -630,6 +643,10 @@ def _candidate_pool(
             admission=admission,
             client_filter=client,
             model_filter=model,
+            # A search returns a hunch, named as one on its hit
+            # (`ResponseBuilder.render_hit`), until it fades
+            # (`search.search`).
+            hunches=True,
         )
     memories: list[Any] = []
     if prior_boundary is not None:

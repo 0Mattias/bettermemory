@@ -59,8 +59,12 @@ pub fn asking(tau_set: bool) -> bool {
 }
 
 /// `is_standing(category, probability)`: `category` compared to
-/// `"ambient"` as text.
+/// `"hunch"` and `"ambient"` as text. A hunch is not standing, whatever
+/// its answer.
 pub fn is_standing(category: Option<&[u32]>, probability: Option<f64>) -> bool {
+    if category == Some(&unicode::cps("hunch")[..]) {
+        return false;
+    }
     if category == Some(&unicode::cps("ambient")[..]) {
         return true;
     }

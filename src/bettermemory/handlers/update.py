@@ -57,7 +57,7 @@ from ._shared import (
 )
 from . import _guard
 from . import standing_review as _standing_review
-from .write import _find_user_claims
+from .write import HUNCH_REPLACES_NOTHING, _find_user_claims
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -225,6 +225,13 @@ async def memory_update(
         return _owed_reply(deps, id, [refusal], False, None)
     new_body = body_edit.body
     new_links = _new_links(id, existing, links)
+    if new_category == Category.HUNCH and any(
+        link.type in (LinkType.SUPERSEDES, LinkType.CONTRADICTS) for link in new_links
+    ):
+        # The record the call leaves is a hunch (`handlers.write._persist`
+        # has the reason). One that names `category="fact"` in the same
+        # call leaves a fact, and its link is set.
+        raise ValueError(HUNCH_REPLACES_NOTHING)
 
     refusals = [] if refusal is None else [refusal]
     guard_refusal, held = _guard_change(
