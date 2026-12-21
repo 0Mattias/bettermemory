@@ -311,6 +311,13 @@ full_tool_descriptions = false
 # tools, scope tools and memory_scope_overview are not served, so /loop
 # and the curate-loop skill need this off. Overrides full_tool_surface.
 core_tool_surface = false
+# Show the loop and scope tools on demand. When true, episode_write,
+# episode_handoff, episode_search, episode_promote, memory_scope_disable
+# and memory_scope_enable stay off the tool list until the model calls
+# memory_tools, which this setting adds. The client has to refetch the
+# list when told it changed (Claude Code does). No effect with
+# core_tool_surface, which does not serve these tools at all.
+progressive_tools = false
 
 [scopes]
 # If non-empty, writes with caller-supplied scopes outside this list fail.
@@ -656,6 +663,9 @@ class BehaviorConfig:
     full_tool_descriptions: bool = True
     # Opt-in five-tool surface; see DEFAULT_CONFIG and builder.CORE_TOOLS.
     core_tool_surface: bool = False
+    # Hide the loop and scope tools until asked; see DEFAULT_CONFIG and
+    # tool_groups.py.
+    progressive_tools: bool = False
 
 
 @dataclass
@@ -1397,6 +1407,9 @@ def load_config(path: Path | None = None) -> Config:
             ),
             core_tool_surface=_coerce_bool(
                 behavior_raw.get("core_tool_surface"), False
+            ),
+            progressive_tools=_coerce_bool(
+                behavior_raw.get("progressive_tools"), False
             ),
         ),
         scopes=ScopesConfig(

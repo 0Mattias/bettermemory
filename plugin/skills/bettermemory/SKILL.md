@@ -139,6 +139,8 @@ The mirror-image rule matters as much: content that is *still* run-state at clos
 
 ### Loop-iteration pattern
 
+If your tool list has `memory_tools` but no `episode_*` tools, the server is hiding them (`[behavior] progressive_tools`): call `memory_tools(groups=["loop"])` once, before step 1. They stay listed until the server restarts.
+
 A `/loop` iteration (or any agent resuming work in a worktree) should:
 
 1. **At entry**: call `episode_handoff()`. Returns the prior session's recent takeaways with `{prior_session_id, episodes: [{id, created, takeaway, scopes, provenance}, ...]}`; pass `include_bodies=True` when a takeaway needs its body (never delivered for an `unaccounted` episode; `episode_search(ids=[...])` is the explicit read). Distinguish `prior_session_id is None` (no baseline) from `episodes == []` (prior session left no journal).
@@ -177,6 +179,6 @@ Two full-surface tools drain what no single conversation can see:
 
 Common scopes: `tools`, `learning-style`, `projects:<name>`, `infrastructure`, `career`, `personal-context`. Avoid the catch-all `general`.
 
-If the user says *"this is unrelated to project X"*, call `memory_scope_disable("projects:X")` for the rest of the session.
+If the user says *"this is unrelated to project X"*, call `memory_scope_disable("projects:X")` for the rest of the session. If that tool is not listed but `memory_tools` is, call `memory_tools(groups=["scopes"])` first.
 
 `memory_health.rare_scopes` surfaces typo singletons; fix via `memory_rename_scope(old, new)` — both are full-surface tools, so a lean install reads the bucket from `bettermemory health` and renames with `bettermemory rename-scope`.

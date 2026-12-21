@@ -69,7 +69,7 @@ from ._handlers import (
     DESC_MEMORY_WRITE_CONFIRM,
     ToolHandlers,
 )
-from . import identity
+from . import identity, tool_groups
 from .handlers.short_descriptions import SHORT_DESCRIPTIONS
 from ._response import ResponseBuilder
 from ._search_wire import render_search_text
@@ -486,6 +486,11 @@ def _register_tools(
             name="episode_patterns",
             description=_desc("episode_patterns", DESC_EPISODE_PATTERNS),
         )(handlers.episode_patterns)
+
+    # `[behavior] progressive_tools`: every tool above stays registered; the
+    # loop and scope groups are left out of `tools/list` until asked for.
+    if config.behavior.progressive_tools and not core_only:
+        tool_groups.install(mcp, sessions=sessions, recorder=recorder)
 
     _strip_schema_titles(mcp)
 

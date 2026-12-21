@@ -362,6 +362,17 @@ The two excluded gates are `PendingGate` and `UserClaimGate`, and both exclusion
 
 Resets when the server process restarts. Disabled scopes are filtered from `memory_search`, `memory_list`, and `memory_scope_overview`.
 
+### `memory_tools(groups?)`
+
+Registered only when `progressive_tools = true` under `[behavior]` (default false), and not counted in the 27. That setting leaves two groups of tools out of `tools/list` until this tool shows them:
+
+- `loop`: `episode_write`, `episode_handoff`, `episode_search`, `episode_promote`
+- `scopes`: `memory_scope_disable`, `memory_scope_enable`
+
+`groups: list["loop" | "scopes"] | None`. None shows both. An unknown name is refused and changes nothing. Returns `{shown_groups, tools}`: every group shown so far and the tools in them.
+
+The server advertises `tools.listChanged` and sends `notifications/tools/list_changed` when a call shows something new; the client has to refetch the list for the model to see the tools. Hidden tools are unlisted, not unregistered, so a call by name still works. What is shown is per client session and resets when the server process restarts. `core_tool_surface = true` takes precedence: it does not serve either group, or this tool.
+
 ## Identity (who is calling, and from where)
 
 Since 7.10.0 every request resolves one caller — `bettermemory.identity.Caller` — before its handler runs, and three things read it: the write path stamps it on the record, the event recorder stamps it on every event, and the session registry keys per-client state on it. Two blocks, never merged:
