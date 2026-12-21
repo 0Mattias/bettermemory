@@ -380,6 +380,21 @@ CASES: tuple[tuple[str, str, dict[str, Any], dict[str, Any], dict[str, Any]], ..
         {},
         {},
     ),
+    # Each hit's source, named where it is not the user's own statement:
+    # the store's records made the model's inferences but one, a user's
+    # correction. Every other row's records are the user's statements.
+    (
+        "sources named",
+        "alpha/unscoped",
+        {"query": "docker compose", "expand_top": True},
+        {
+            "recipe": [
+                "UPDATE memories SET source = 'inferred'",
+                f"UPDATE memories SET source = 'user-correction' WHERE id = '{rid(1)}'",
+            ],
+        },
+        {},
+    ),
 )
 
 

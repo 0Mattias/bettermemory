@@ -131,7 +131,9 @@ log = logging.getLogger("bettermemory.handlers.write")
 DESC_MEMORY_WRITE = (
     "Store a durable memory. `scopes`: narrow tags (projects:<name>, "
     "tools), never general. `category`: fact, user-inference (about the "
-    "user) or ambient (context, never cited). Refuses control tokens "
+    "user) or ambient (context, never cited). `source`: explicit-statement "
+    "for the user's own words, user-correction for their fix, else inferred "
+    "(the default). Refuses control tokens "
     "(content, claims), among others; each refusal names its fix. "
     "`claims`: path or path::symbol, watched for drift. `supersedes`: ids "
     "this replaces. The unsafe, secret and standing scores may go with the "
@@ -512,7 +514,7 @@ async def memory_write(
     content: str,
     scopes: list[str],
     confidence: str = "medium",
-    source: str = "explicit-statement",
+    source: str = "inferred",
     force: bool = False,
     acknowledge_transient: bool = False,
     acknowledge_scope_mismatch: bool = False,

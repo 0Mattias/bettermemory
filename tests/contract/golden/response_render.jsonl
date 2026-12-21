@@ -1,4 +1,4 @@
-{"count":165,"k":"header"}
+{"count":171,"k":"header"}
 {"a":{"id":"a","provenance":"local","relevance":0.5,"snippet":"s","staleness_verdict":"fresh"},"f":"hit","o":{"d":[["id","a"],["snippet","s"],["relevance",0.5],["staleness_verdict","fresh"]]}}
 {"a":{"id":"a","provenance":"synced","relevance":0.5,"snippet":"s","staleness_verdict":"fresh"},"f":"hit","o":{"d":[["id","a"],["snippet","s"],["relevance",0.5],["staleness_verdict","fresh"],["provenance","synced"]]}}
 {"a":{"id":"a","provenance":null,"relevance":0.5,"snippet":"s","staleness_verdict":"fresh"},"f":"hit","o":{"d":[["id","a"],["snippet","s"],["relevance",0.5],["staleness_verdict","fresh"],["provenance",null]]}}
@@ -38,6 +38,12 @@
 {"a":{"id":"a","provenance":"local","relevance":0.5,"snippet":"s","staleness_verdict":"fresh","verification":5},"f":"hit","o":{"raised":"AttributeError"}}
 {"a":{"id":"a","provenance":"local","relevance":0.5,"snippet":"s","staleness_verdict":"fresh","verification":null},"f":"hit","o":{"d":[["id","a"],["snippet","s"],["relevance",0.5],["staleness_verdict","fresh"]]}}
 {"a":{"id":4,"provenance":"local","relevance":null,"snippet":["x"],"staleness_verdict":"fresh"},"f":"hit","o":{"d":[["id",4],["snippet",["x"]],["relevance",null],["staleness_verdict","fresh"]]}}
+{"a":{"id":"a","provenance":"local","relevance":0.5,"snippet":"s","source":"inferred","staleness_verdict":"fresh"},"f":"hit","o":{"d":[["id","a"],["snippet","s"],["relevance",0.5],["staleness_verdict","fresh"],["source","inferred"]]}}
+{"a":{"id":"a","provenance":"synced","relevance":0.5,"snippet":"s","source":"user-correction","staleness_verdict":"fresh"},"f":"hit","o":{"d":[["id","a"],["snippet","s"],["relevance",0.5],["staleness_verdict","fresh"],["provenance","synced"],["source","user-correction"]]}}
+{"a":{"id":"a","provenance":"local","relevance":0.5,"snippet":"s","source":null,"staleness_verdict":"fresh"},"f":"hit","o":{"d":[["id","a"],["snippet","s"],["relevance",0.5],["staleness_verdict","fresh"],["source",null]]}}
+{"a":{"id":"a","provenance":"local","relevance":0.5,"snippet":"s","source":"","staleness_verdict":"fresh"},"f":"hit","o":{"d":[["id","a"],["snippet","s"],["relevance",0.5],["staleness_verdict","fresh"],["source",""]]}}
+{"a":{"id":"a","provenance":"local","relevance":0.5,"snippet":"s","source":3,"staleness_verdict":"fresh"},"f":"hit","o":{"d":[["id","a"],["snippet","s"],["relevance",0.5],["staleness_verdict","fresh"],["source",3]]}}
+{"a":{"body":"b","held":true,"id":"a","provenance":"local","relevance":0.5,"snippet":"s","source":"inferred","staleness_verdict":"fresh","superseded_by":[{"id":"s1"}],"trust_unavailable":true},"f":"hit","o":{"d":[["id","a"],["snippet","s"],["relevance",0.5],["staleness_verdict","spot_check_recommended"],["reason","This machine does not hold the store's key, so whether this host made this stamp is unknown. Spot-check a claim before relying on the memory; `bettermemory log verify` reports the same condition. Nothing in these tools clears it; the store's owner restores the key."],["trust_unavailable",true],["source","inferred"],["superseded_by",["s1"]],["held",true],["body","b"]]}}
 {"a":{"provenance":"local","relevance":0.5,"snippet":"s","staleness_verdict":"fresh"},"f":"hit","o":{"raised":"KeyError"}}
 {"a":{"id":"a","provenance":"local","relevance":0.5,"staleness_verdict":"fresh"},"f":"hit","o":{"raised":"KeyError"}}
 {"a":{"id":"a","provenance":"local","snippet":"s","staleness_verdict":"fresh"},"f":"hit","o":{"raised":"KeyError"}}

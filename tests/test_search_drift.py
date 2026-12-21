@@ -65,6 +65,7 @@ _HIT_KEYS = {
     "relevance",
     "staleness_verdict",
     "reason",
+    "source",
     "superseded_by",
     "contradicts",
     "held",

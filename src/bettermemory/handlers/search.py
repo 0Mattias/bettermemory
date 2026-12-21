@@ -59,7 +59,7 @@ import sqlite3
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Callable, NamedTuple, cast
 
-from ..models import utcnow, validate_scope
+from ..models import Source, utcnow, validate_scope
 from ..search import (
     CorpusStats,
     SearchMode,
@@ -760,6 +760,26 @@ def _attach_hit_signals(
     # read from the index in one batched query. Omitted while the index
     # has not classified the row; never read from the file.
     deps.responses.attach_provenance(out, store=deps.store)
+    _attach_sources(out, memories)
+
+
+def _attach_sources(out: list[dict[str, Any]], memories: list[Any]) -> None:
+    """Take the response rows; name each hit's `source` when it is not the
+    user's own statement.
+
+    A hit is acted on as it stands, so a record that holds the model's own
+    inference says so where it is read, not only on memory_show. Left out
+    for `explicit-statement`, as memory_show leaves it out
+    (`_response._SHOW_DEFAULTS`): the label a hit carries is the one that
+    changes how far it can be relied on. A record written before
+    memory_write's `source` defaulted to `inferred` carries the label it
+    was stored with, which for a write that named no source was
+    `explicit-statement`."""
+    sources = {m.id: m.source.value for m in memories}
+    for row in out:
+        source = sources.get(row["id"])
+        if source is not None and source != Source.EXPLICIT.value:
+            row["source"] = source
 
 
 def _attach_hit_relations(

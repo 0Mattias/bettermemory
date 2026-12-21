@@ -19,7 +19,9 @@ pub const DESC_MEMORY_SEARCH: &str = concat!(
 pub const DESC_MEMORY_WRITE: &str = concat!(
     "Store a durable memory. `scopes`: narrow tags (projects:<name>, ",
     "tools), never general. `category`: fact, user-inference (about the ",
-    "user) or ambient (context, never cited). Refuses control tokens ",
+    "user) or ambient (context, never cited). `source`: explicit-statement ",
+    "for the user's own words, user-correction for their fix, else inferred ",
+    "(the default). Refuses control tokens ",
     "(content, claims), among others; each refusal names its fix. ",
     "`claims`: path or path::symbol, watched for drift. `supersedes`: ids ",
     "this replaces. The unsafe, secret and standing scores may go with the ",

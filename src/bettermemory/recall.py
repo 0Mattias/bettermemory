@@ -105,7 +105,7 @@ from .events import (
     hook_body,
     redact_query,
 )
-from .models import Memory, generate_ulid, utcnow
+from .models import Memory, Source, generate_ulid, utcnow
 from .origin import Origin
 from .owner_prompt import PROMPT_CUT_CHARS, owner_text, probe_text
 from .recall_admission import (
@@ -1274,7 +1274,12 @@ class RecallPointer:
     this host never made; a store opened without its key): the rule's
     provenance gate admits local and imported records only, so neither is
     reached by a delivery today, and the renderer keeps them so a widened
-    gate cannot deliver such a record unannounced."""
+    gate cannot deliver such a record unannounced.
+
+    `source` is the record's `source` when it is not the user's own
+    statement (None for `explicit-statement`): the line names it, so a
+    pointer to the model's own inference reads as one before it is
+    opened."""
 
     id: str
     summary: str
@@ -1283,6 +1288,7 @@ class RecallPointer:
     remote_stamp: bool = False
     trust_unavailable: bool = False
     disputed: str | None = None
+    source: str | None = None
 
 
 def _annotation(pointer: RecallPointer) -> str:
@@ -1324,6 +1330,8 @@ def _recall_line(pointer: RecallPointer, snippet: str | None) -> str:
         parts.append(annotation)
     if pointer.disputed:
         parts.append(pointer.disputed)
+    if pointer.source:
+        parts.append(f"[source: {pointer.source}]")
     line = " ".join(parts)
     return f"{line} | {snippet}" if snippet else line
 
@@ -1851,6 +1859,7 @@ def _deliver_recall(
             snippet=hit.snippet if memory.id == hit.id else "",
             provenance=row.provenance,
             disputed=marks.get(memory.id),
+            source=(None if memory.source is Source.EXPLICIT else memory.source.value),
         )
         for hit, memory, row, _forced in chosen
     ]

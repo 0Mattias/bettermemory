@@ -80,7 +80,10 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   `[disputed: cf-…]` mark. The mark comes from pending conflict pairs
   (`recall_admission.disputed_marks`), not from `contradicts` links or
   recorded rejections, so a record a search hit asks a check for can
-  reach a hook without a mark. A prompt
+  reach a hook without a mark. A recall pointer to a record that is not
+  the user's own statement ends its marks with `[source: inferred]` or
+  `[source: user-correction]` (`RecallPointer.source`); the brief's
+  lines carry no source. A prompt
 
   A brief, from synthetic records:
 

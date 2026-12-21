@@ -60,7 +60,9 @@ finished work and its reason (category fact). Scope narrowly
 (projects:<name>, tools), never general. A refusal names its fix:
 rephrase, or pass the flag it names. Refine a stored fact with
 memory_update, never remove plus write. Declare `claims` when the body
-cites code.
+cites code. Name `source`: explicit-statement for what the user said,
+user-correction for their fix to a stored claim. Left out, a write is
+stored as inferred, your own reading, and a hit on it says so.
 
 ## Membership questions
 

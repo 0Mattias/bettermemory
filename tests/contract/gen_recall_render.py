@@ -114,7 +114,7 @@ def _pointer(p: recall.RecallPointer, runs: bool = False) -> dict[str, Any]:
         "remote_stamp": p.remote_stamp,
         "trust_unavailable": p.trust_unavailable,
     }
-    for name in ("provenance", "disputed"):
+    for name in ("provenance", "disputed", "source"):
         value = getattr(p, name)
         out.update({name: None} if value is None else _t(name, value))
     return out
@@ -211,6 +211,24 @@ _LINES: list[tuple[recall.RecallPointer, str | None]] = [
     (P("m1", "s", "x", disputed=""), "q"),
     (P("m1", "s", "x", provenance=""), "q"),
     (P("m\ud800", "s\udfff", "x"), "q"),
+    # The record's source, named when it is not the user's own statement
+    # and after the other marks.
+    (P("m1", "s", "x", source="inferred"), "q"),
+    (P("m1", "s", "x", source="inferred"), None),
+    (P("m1", "s", "x", source="user-correction"), "q"),
+    (P("m1", "s", "x", source=""), "q"),
+    (
+        P(
+            "m1",
+            "s",
+            "x",
+            provenance="imported",
+            disputed="[disputed: cf-1]",
+            source="inferred",
+        ),
+        "q",
+    ),
+    (P("m1", "s", "x", trust_unavailable=True, source="inferred"), "q"),
 ]
 
 
@@ -252,6 +270,12 @@ def _renders() -> list[list[recall.RecallPointer]]:
             P("m2", "z", body, provenance="synced", remote_stamp=True),
         ],
         [P("m0", "x", "\ud800 " * 70)],
+        [P("m0", "one", "a short snippet", source="inferred")],
+        [P(f"m{i}", f"summary {i}", body, source="inferred") for i in range(5)],
+        [
+            P("m0", "s" * 780, body, source="inferred"),
+            P("m1", "t", "", source="user-correction"),
+        ],
     ]
     # Each length of a single summary around the cap, with a snippet the
     # cut shortens, keeps or drops.

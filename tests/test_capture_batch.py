@@ -162,7 +162,7 @@ async def test_a_subagent_shaped_write_is_never_in_the_batch(world: World) -> No
     batch = world.open()
     result = await world.write()
     assert result["status"] == "committed"
-    assert world.store.load_one(result["id"]).source.value == "explicit-statement"
+    assert world.store.load_one(result["id"]).source.value == "inferred"
     assert capture.members(world.store, batch.batch) == []
     assert CAPTURE_MEMBER not in world.kinds()
 

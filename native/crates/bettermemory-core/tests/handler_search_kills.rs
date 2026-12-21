@@ -17,11 +17,12 @@ use bettermemory_core::admission::DriftScope;
 use bettermemory_core::admission_handle::{AdmissionHandle, Sources};
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::handlers::search_request::hits::{
-    attach_hit_relations, attach_matched_legs, KeptError, Lent, Relations, SearchError,
+    attach_hit_relations, attach_matched_legs, attach_sources, KeptError, Lent, Relations,
+    SearchError,
 };
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::records::summaries::MemoryHit;
-use bettermemory_core::records::{Confidence, Origin};
+use bettermemory_core::records::{Confidence, Memory, Origin, Source};
 use bettermemory_core::response_objections::{AdmissionError, ObjectionAdmission};
 use bettermemory_core::response_reason::Raised;
 use bettermemory_core::response_trust::{get, Row};
@@ -39,6 +40,65 @@ fn row(id: &str) -> Row {
 
 fn now() -> DateTime {
     DateTime::from_isoformat(&cps("2026-06-01T12:00:00+00:00")).expect("now")
+}
+
+fn sourced(id: &str, source: Source) -> Memory {
+    let mut memory =
+        common::conflicts_queue::memory(cps(id), cps("b"), "2024-03-01T12:00:00+00:00");
+    memory.fields.source = source;
+    memory
+}
+
+#[test]
+fn a_source_is_named_only_when_it_is_not_the_users_statement() {
+    let mut out = vec![row("a"), row("b"), row("c"), row("d")];
+    let memories = [
+        sourced("a", Source::Inferred),
+        sourced("b", Source::Explicit),
+        sourced("c", Source::Correction),
+    ];
+    attach_sources(&mut out, &memories).expect("sources");
+    assert_eq!(get(&out[0], "source"), Some(&PyValue::str("inferred")));
+    assert_eq!(get(&out[1], "source"), None, "the user's own statement");
+    assert_eq!(
+        get(&out[2], "source"),
+        Some(&PyValue::str("user-correction"))
+    );
+    assert_eq!(get(&out[3], "source"), None, "no record in the side list");
+}
+
+#[test]
+fn the_last_record_given_for_an_id_names_the_source() {
+    // The dict keeps the last value given for an id.
+    let mut out = vec![row("a"), row("b")];
+    let memories = [
+        sourced("a", Source::Inferred),
+        sourced("a", Source::Explicit),
+        sourced("b", Source::Explicit),
+        sourced("b", Source::Inferred),
+    ];
+    attach_sources(&mut out, &memories).expect("sources");
+    assert_eq!(get(&out[0], "source"), None);
+    assert_eq!(get(&out[1], "source"), Some(&PyValue::str("inferred")));
+}
+
+#[test]
+fn a_source_pass_reads_ids_as_the_dict_does() {
+    let memories = [sourced("a", Source::Inferred)];
+    // `row["id"]` of a row with no id raises KeyError.
+    let mut none: Vec<Row> = vec![Vec::new()];
+    assert_eq!(attach_sources(&mut none, &memories), Err(Raised::KeyError));
+    // `dict.get` of an unhashable key raises TypeError.
+    let mut list = vec![vec![(PyValue::str("id"), PyValue::List(Vec::new()))]];
+    assert_eq!(attach_sources(&mut list, &memories), Err(Raised::TypeError));
+    // A hashable id that is no text names no record.
+    let mut int = vec![vec![(PyValue::str("id"), PyValue::int(7))]];
+    attach_sources(&mut int, &memories).expect("an int id");
+    assert_eq!(get(&int[0], "source"), None);
+    // A row before the raise keeps what it was given.
+    let mut mixed = vec![row("a"), Vec::new()];
+    assert_eq!(attach_sources(&mut mixed, &memories), Err(Raised::KeyError));
+    assert_eq!(get(&mixed[0], "source"), Some(&PyValue::str("inferred")));
 }
 
 #[test]

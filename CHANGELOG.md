@@ -50,6 +50,39 @@ default behaviour moves.
   `tests/test_rule_check.py` replays the ENG-430 session.
   (`rule_check.py`, `_rule_targets.py`, `_daemon_client.py`,
   `daemon.py`; the native route table and hook constants follow)
+- **A search hit and a recall pointer name the record's source.** A
+  `memory_search` hit carries `source` when its record is not the user's
+  own statement (`"inferred"` or `"user-correction"`), and a recall
+  pointer's line ends its marks with `[source: inferred]` or
+  `[source: user-correction]`. A record stored as
+  `"explicit-statement"` adds nothing to either, the rule `memory_show`
+  already followed, so the label that is printed is the one that changes
+  how far a record can be relied on. Until now the label was readable
+  only on `memory_show`, after the hit had been chosen. The session
+  brief's lines are unchanged. (`handlers/search.py`'s
+  `_attach_sources`, `_response.py`'s `render_hit`, `recall.py`'s
+  `RecallPointer`; the native build's `hits::attach_sources`,
+  `response_render::render_hit` and `recall::render` follow, on the
+  regenerated `handler_search.jsonl`, `response_render.jsonl`,
+  `recall_render.jsonl` and `recall_choose.jsonl`)
+
+#### Changed
+
+- **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted
+  to `"explicit-statement"`, so a write that named no source was stored
+  as the user's own words, a guess included, and nothing on the record
+  told the two apart afterwards. A write that names no source is now
+  stored as the model's own inference; `"explicit-statement"` and
+  `"user-correction"` are stored when the write names them, and the
+  tool's description says when each applies. `Store.write`'s own
+  default is unchanged: it is the import and migration path, where a
+  record with no source on file was stored under the old default.
+  (`handlers/write.py`, `_handlers.py`; the native build's
+  `WriteArgs::new`, the served schema in `builder/surface.rs` and
+  `DESC_MEMORY_WRITE` follow, on the regenerated `tool_surface.json`,
+  `mcp_surface_served.jsonl`, `tool_forwarders.jsonl`,
+  `tool_responses.jsonl`, `mcp_call.jsonl`, `mcp_http.jsonl` and
+  `daemon_http.jsonl`; `tests/test_source_label.py`)
 
 #### Removed
 
@@ -77,6 +110,13 @@ default behaviour moves.
 
 - Run `bettermemory config check` after upgrading: it names every line
   that is no longer read, and says when the file's value is not used.
+- A caller that relied on `memory_write` storing `"explicit-statement"`
+  without naming it now names it. Records already stored keep the label
+  they were stored with: one written by 8.x or an earlier candidate
+  with no source named reads `"explicit-statement"` whether or not the
+  user said it, and nothing in the store can tell which. Only records
+  written from this candidate on carry a label the writer chose or the
+  cautious default.
 - A file value that differed from the fixed value is no longer in force.
   The consequential ones: a raised or disabled (0) `max_content_bytes`,
   `max_takeaway_bytes` or `max_scopes_per_write`, which is now the fixed

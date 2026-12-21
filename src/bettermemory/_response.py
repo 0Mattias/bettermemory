@@ -893,7 +893,8 @@ class ResponseBuilder:
         snippet, the relevance, the verdict, a reason where the verdict
         asks for a check (`check_reason`), the ids of the records that
         supersede or contradict it, how it entered the store when not by a
-        write on this host (`provenance`), whether it is held out of force, the
+        write on this host (`provenance`), who its claim is from when not
+        the user's own statement (`source`), whether it is held out of force, the
         body when `expand_top` inlined it, and its use token. The path
         lists, the verification block, the stamps, the actor and the
         commit detail are `memory_show`'s.
@@ -918,6 +919,10 @@ class ResponseBuilder:
             if provenance != "local":
                 # None: the store holds no trust row for the record.
                 out["provenance"] = provenance
+        if "source" in row:
+            # Set by the search for a record that is not the user's own
+            # statement (`handlers.search._attach_sources`).
+            out["source"] = row["source"]
         superseded_by = [entry["id"] for entry in row.get("superseded_by") or ()]
         if superseded_by:
             out["superseded_by"] = superseded_by

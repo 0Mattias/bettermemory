@@ -15,6 +15,36 @@ fn p(id: &str, summary: &str, snippet: &str) -> RecallPointer {
 }
 
 #[test]
+fn a_line_names_the_source_after_the_other_marks() {
+    let mut pointer = p("m1", "s", "x");
+    pointer.source = Some(cps("inferred"));
+    assert_eq!(
+        render::recall_line(&pointer, None),
+        cps("m1 s [source: inferred]")
+    );
+    pointer.provenance = Some(cps("imported"));
+    pointer.disputed = Some(cps("[disputed: cf-1]"));
+    assert_eq!(
+        render::recall_line(&pointer, Some(&cps("q"))),
+        cps("m1 s [provenance: imported] [disputed: cf-1] [source: inferred] | q")
+    );
+    // An empty source is falsy, as an empty disputed mark is.
+    pointer.source = Some(Vec::new());
+    assert_eq!(
+        render::recall_line(&pointer, None),
+        cps("m1 s [provenance: imported] [disputed: cf-1]")
+    );
+    // A store without its key still names the source.
+    let mut keyless = p("m1", "s", "x");
+    keyless.trust_unavailable = true;
+    keyless.source = Some(cps("user-correction"));
+    assert_eq!(
+        render::recall_line(&keyless, None),
+        cps("m1 s [provenance: unknown, key absent] [source: user-correction]")
+    );
+}
+
+#[test]
 fn bounded_walks_overlapping_occurrences() {
     // A search resumed past the first match's end misses the one at 3.
     assert_eq!(words::bounded(&cps("a-a"), &cps("xa-a-a")), Some(true));

@@ -205,6 +205,21 @@ def _hits() -> list[Any]:
         {"verification": 5},
         {"verification": None},
         {"snippet": ["x"], "relevance": None, "id": 4},
+        # The record's source, set by the search where it is not the
+        # user's own statement: passed through as the row holds it, after
+        # the provenance and before the links.
+        {"source": "inferred"},
+        {"source": "user-correction", "provenance": "synced"},
+        {"source": None},
+        {"source": ""},
+        {"source": 3},
+        {
+            "source": "inferred",
+            "trust_unavailable": True,
+            "superseded_by": [{"id": "s1"}],
+            "held": True,
+            "body": "b",
+        },
     ]
     out = [{**base, **v} for v in var]
     for key in ("id", "snippet", "relevance", "staleness_verdict"):

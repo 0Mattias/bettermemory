@@ -1,4 +1,4 @@
-//! The recall block (recall.py 1268-1372) and, from
+//! The recall block (recall.py 1268-1380) and, from
 //! `recall_admission.py` (126-160), `summarize` and `disputed_marks`.
 
 use std::collections::{HashMap, HashSet};
@@ -20,6 +20,8 @@ pub struct RecallPointer {
     pub remote_stamp: bool,
     pub trust_unavailable: bool,
     pub disputed: Option<PyStr>,
+    /// The record's `source` when it is not `explicit-statement`.
+    pub source: Option<PyStr>,
 }
 
 /// `recall_admission.summarize(body, limit)`: whitespace collapsed, cut
@@ -144,6 +146,11 @@ pub fn recall_line(pointer: &RecallPointer, snippet: Option<&[u32]>) -> PyStr {
     if let Some(d) = pointer.disputed.as_ref().filter(|d| !d.is_empty()) {
         line.push(0x20);
         line.extend_from_slice(d);
+    }
+    if let Some(source) = pointer.source.as_ref().filter(|s| !s.is_empty()) {
+        line.extend(cps(" [source: "));
+        line.extend_from_slice(source);
+        line.push(u32::from(b']'));
     }
     if let Some(s) = snippet.filter(|s| !s.is_empty()) {
         line.extend(cps(" | "));

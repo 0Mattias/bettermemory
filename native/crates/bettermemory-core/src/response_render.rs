@@ -154,6 +154,9 @@ pub fn render_hit(row: &[(PyValue, PyValue)]) -> R<Row> {
             set(&mut out, "provenance", provenance);
         }
     }
+    if let Some(source) = get(row, "source") {
+        set(&mut out, "source", source.clone());
+    }
     let superseded_by = ids_of(get(row, "superseded_by"))?;
     if !superseded_by.is_empty() {
         set(&mut out, "superseded_by", PyValue::List(superseded_by));

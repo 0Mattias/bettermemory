@@ -47,6 +47,7 @@ fn pointer(p: &Value) -> RecallPointer {
         remote_stamp: p["remote_stamp"].as_bool().unwrap(),
         trust_unavailable: p["trust_unavailable"].as_bool().unwrap(),
         disputed: opt(p, "disputed"),
+        source: opt(p, "source"),
     }
 }
 
