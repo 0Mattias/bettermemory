@@ -184,7 +184,7 @@ def test_a_store_nothing_was_forgotten_in_reports_no_erased_rows(store: Store) -
 def test_what_stays_is_the_id_and_the_shape_of_shared_rows(store: Store) -> None:
     old, new = _told_everywhere(store)
     store.forget([old.id])
-    kinds = {}
+    kinds: dict[str, list[Any]] = {}
     for kind, payload in _payloads(store).values():
         kinds.setdefault(kind, []).append(json.loads(payload))
     assert kinds["prompt_recall"] == [
