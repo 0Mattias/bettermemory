@@ -293,9 +293,10 @@ pub const HUNCH_FADE_DAYS: i128 = 30;
 
 /// `models.hunch_faded(memory.category, memory.updated, now)`: whether
 /// the record is a hunch last changed more than [`HUNCH_FADE_DAYS`] before
-/// `now`. False for every other category, whose dates are not read. `now
-/// - updated` is the difference of two aware values' instants or of two
-/// naive values' wall clocks; one of each is the subtraction's TypeError.
+/// `now`. False for every other category, whose dates are not read. The
+/// reference's `now - updated` is the difference of two aware values'
+/// instants or of two naive values' wall clocks; one of each is the
+/// subtraction's TypeError.
 pub fn hunch_faded(memory: &Memory, now: &DateTime) -> Result<bool, SearchError> {
     let f = &memory.fields;
     if f.category != Some(Category::Hunch) {
