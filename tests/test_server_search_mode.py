@@ -175,5 +175,7 @@ async def test_mode_keyword_preserves_existing_hit_shape(
         "snippet",
         "relevance",
         "staleness_verdict",
+        # The seed names no source, so it is stored and shown as inferred.
+        "source",
         "use_token",
     }

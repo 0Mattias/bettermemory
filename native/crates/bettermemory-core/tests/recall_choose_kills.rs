@@ -8,6 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::recall::choose::{self as ch, ChoiceMemory, ChooseError};
+use bettermemory_core::records::Source;
 use common::choose::{cps, dt, plain, run, T};
 use serde_json::{json, Value};
 
@@ -63,6 +64,7 @@ fn a_contradiction_at_the_answer_s_instant_is_answered() {
         body: Vec::new(),
         updated: Some(dt("2026-01-01T11:00:00")),
         last_verified_at: None,
+        source: Source::Explicit,
     };
     let at = |s: &str| HashMap::from([(cps("a"), dt(s))]);
     assert!(!ch::contradiction_open(

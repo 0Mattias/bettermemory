@@ -135,7 +135,7 @@ tool_args! {
     WriteArgs ("memory_write") {
         content, scopes;
         confidence: PyValue = PyValue::str("medium"),
-        source: PyValue = PyValue::str("explicit-statement"),
+        source: PyValue = PyValue::str("inferred"),
         force: PyValue = no(),
         acknowledge_transient: PyValue = no(),
         acknowledge_scope_mismatch: PyValue = no(),

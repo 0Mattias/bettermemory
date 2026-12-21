@@ -73,7 +73,7 @@ fn defaults_that_change_every_call() {
     assert_eq!(a.max_results, PyValue::None);
     let w = WriteArgs::new(s("c"), PyValue::List(vec![]));
     assert_eq!(w.confidence, s("medium"));
-    assert_eq!(w.source, s("explicit-statement"));
+    assert_eq!(w.source, s("inferred"));
     assert_eq!(w.category, s("fact"));
     assert_eq!(w.force, PyValue::Bool(false));
     assert_eq!(w.review, None);

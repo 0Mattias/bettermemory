@@ -74,6 +74,57 @@ fn strs(v: &[&str]) -> Vec<PyStr> {
 }
 
 #[test]
+fn a_hit_passes_its_source_through_after_the_provenance() {
+    let base = [
+        ("id", s("a")),
+        ("snippet", s("x")),
+        ("relevance", s("high")),
+        ("staleness_verdict", s("fresh")),
+    ];
+    // No key on the row, no key on the hit.
+    let plain = render_hit(&dict(&[&base[..], &[("provenance", s("local"))]].concat())).unwrap();
+    assert!(!keys(&plain).contains(&"source".to_owned()));
+    // The row's value as it stands, between the provenance and the links.
+    let row = dict(
+        &[
+            &base[..],
+            &[
+                (
+                    "superseded_by",
+                    PyValue::List(vec![PyValue::Dict(dict(&[("id", s("z"))]))]),
+                ),
+                ("source", s("inferred")),
+                ("provenance", s("synced")),
+            ],
+        ]
+        .concat(),
+    );
+    assert_eq!(
+        keys(&render_hit(&row).unwrap()),
+        [
+            "id",
+            "snippet",
+            "relevance",
+            "staleness_verdict",
+            "provenance",
+            "source",
+            "superseded_by"
+        ]
+    );
+    // `"source" in row`: a None on the row is still passed through.
+    let none = dict(
+        &[
+            &base[..],
+            &[("provenance", s("local")), ("source", PyValue::None)],
+        ]
+        .concat(),
+    );
+    let out = render_hit(&none).unwrap();
+    assert_eq!(out.last().map(|(_, v)| v), Some(&PyValue::None));
+    assert_eq!(keys(&out).last().map(String::as_str), Some("source"));
+}
+
+#[test]
 fn a_hit_without_a_trust_row_says_provenance_null() {
     // `row.get("provenance")` is None: not "local", so it is shown.
     let out = render_hit(&hit(&[])).unwrap();

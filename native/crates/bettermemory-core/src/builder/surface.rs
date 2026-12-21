@@ -97,7 +97,7 @@ const WRITE_INPUT: &str = concat!(
     r#"{"properties":{"content":{"type":"string"},"#,
     r#""scopes":{"items":{"type":"string"},"type":"array"},"#,
     r#""confidence":{"default":"medium","type":"string"},"#,
-    r#""source":{"default":"explicit-statement","type":"string"},"#,
+    r#""source":{"default":"inferred","type":"string"},"#,
     r#""force":{"default":false,"type":"boolean"},"#,
     r#""acknowledge_transient":{"default":false,"type":"boolean"},"#,
     r#""acknowledge_scope_mismatch":{"default":false,"type":"boolean"},"#,

@@ -3726,7 +3726,7 @@ tool. Its map, by function:
 | `health_stats.find_prior_session_boundary` | `health_stats.py` 1703-1748 | nothing | built (searchfront: `prior`) |
 | `_candidate_pool` | 599-651 | the store | built (searchfront, inside `front`) |
 | `_rank_pool` | 654-704 | the anchoring, the drift read | built (searchfront, inside `front`) |
-| `_attach_hit_signals`, `_attach_hit_relations` | 707-838 | the store, git, the origin | built (searchhits: `hits`) |
+| `_attach_hit_signals`, `_attach_sources`, `_attach_hit_relations` | 707-858 | the store, git, the origin | built (searchhits: `hits`) |
 | `_expand_unread`, `_apply_expanded_drift`, `_expand_top_hit` | 841-1029 | the store, git | unit searchexpand |
 | `_record_search` | 1032-1111 | the recorder | built (searchfront: `event`) |
 
@@ -3914,8 +3914,9 @@ and the wire shape, and ports the two passes `_attach_hit_signals`
 | Function | Reference lines | Needs from the machine | Status |
 |---|---|---|---|
 | `memory_search` (`hits::memory_search`) | 383-404, 467-531 | everything below, as arguments | built |
-| `_attach_hit_signals` (`attach_matched_legs`, then `attach_commit_drift_counts` and `attach_provenance` in `memory_search`) | 707-762 | the commit legs' passes, the trust rows | built |
-| `_attach_hit_relations` (`attach_hit_relations`) | 765-838 | the store's link, use-event and standing reads | built |
+| `_attach_hit_signals` (`attach_matched_legs`, then `attach_commit_drift_counts`, `attach_provenance` and `attach_sources` in `memory_search`) | 707-763 | the commit legs' passes, the trust rows | built |
+| `_attach_sources` (`attach_sources`: each row's `source` where its record's is not `explicit-statement`) | 766-782 | nothing | built |
+| `_attach_hit_relations` (`attach_hit_relations`) | 785-858 | the store's link, use-event and standing reads | built |
 | `Admission.prime`, `Admission.admits_id` as a link read calls them (`ObjectionAdmission for AdmissionHandle`) | `admission.py` | the homes read | built |
 
 Outputs and their tiers:
@@ -6123,7 +6124,7 @@ assembled. 521 lines of source.
 
 | function | reference lines | needs from the machine | status |
 | --- | --- | --- | --- |
-| `ResponseBuilder.render_hit` | `_response` 888-932 | nothing | built |
+| `ResponseBuilder.render_hit` | `_response` 888-937 | nothing | built |
 | `ResponseBuilder.render_show` | `_response` 934-1023 | nothing (`parse_claim` an argument) | built |
 | `_SHOW_DEFAULTS` | `_response` 2053-2058 | nothing | built |
 | `_NATIVE_SEP`, `_slashed` | `_response` 2236-2240 | the platform's separator, as a cfg constant | built |
@@ -20285,7 +20286,7 @@ What it reproduces:
   `EpisodeArgs`, `AdminArgs`) carries the parameters in the signature's
   order. `new` takes the required ones and sets every other to the
   reference's default (`expand_top` False, `auto_scope` True,
-  `confidence` `medium`, `source` `explicit-statement`, `category`
+  `confidence` `medium`, `source` `inferred`, `category`
   `fact`, `path_mode` `auto`, the flags False, the rest None).
   `REQUIRED` names the required parameters, `fields` lists every
   parameter with its value in order, and `set` gives one by name (false
@@ -22393,7 +22394,7 @@ a character like any other.
 | `MIN_QUOTE_CHARS` | 350 | nothing | built |
 | `_fold`, `_bounded` | 353-368 | Unicode data (`isspace`, `casefold`, `isalnum`) | built (`words::fold`, `words::bounded`) |
 | `_SEEN_KINDS`, `_RECALL_HEADER` | 374-381 | nothing | built (`SEEN_KINDS`, `RECALL_HEADER`) |
-| `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block` | 1268-1372 | Unicode data (`isspace`) | built (`render`) |
+| `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block` | 1268-1380 | Unicode data (`isspace`) | built (`render`) |
 | `recall_admission.summarize`, `disputed_marks` | recall_admission.py 126-160 | Unicode data (`isspace`) | built (`render::summarize`, `render::disputed_marks`) |
 | `_select_brief` | 388-526 | the store, `recall_brief`'s selection pieces | not built (its pieces are built, recall_brief-1) |
 | `confirm_compaction`, `_attribute_compaction` | 529-710 | the recall state, the store's session read, the transcript (`recall_brief`'s three reads), the caller's capture, the recorder, the clock | built (`compact`) |

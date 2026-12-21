@@ -21,6 +21,7 @@ use crate::events::{str_ids, truthy, HARNESS_SESSION_FIELD};
 use crate::in_force::{in_force, InForce, LinkReader, RecordView};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::recall_settle::{Key, Sessions, RULE};
+use crate::records::Source;
 use crate::store::provenance::TrustRow;
 use crate::unicode::cps;
 
@@ -52,6 +53,7 @@ pub struct ChoiceMemory {
     pub body: PyStr,
     pub updated: Option<DateTime>,
     pub last_verified_at: Option<DateTime>,
+    pub source: Source,
 }
 
 /// The store's reads this unit makes, past `in_force`'s.
@@ -528,6 +530,7 @@ pub fn deliver_recall<T: PromptTurnView, C: ClaimState>(
             remote_stamp: false,
             trust_unavailable: false,
             disputed: marks.get(&memory.id).cloned(),
+            source: (memory.source != Source::Explicit).then(|| cps(memory.source.value())),
         })
         .collect();
     let (mut block, mut shown_ids) = render_recall_block(&pointers);

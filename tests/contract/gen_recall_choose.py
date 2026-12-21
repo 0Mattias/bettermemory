@@ -43,6 +43,7 @@ from typing import Any
 from unittest import mock
 
 from bettermemory import recall, recall_state, standing
+from bettermemory.models import Source
 from bettermemory.store import TrustRow
 
 from ._common import jsonl
@@ -92,13 +93,16 @@ class _Fakes:
         out = []
         for rid in ids:
             if rid in mem:
-                body, upd, ver = mem[rid]
+                # A fourth entry names the record's source; without one it
+                # is the store's default.
+                body, upd, ver, *named = mem[rid]
                 out.append(
                     SimpleNamespace(
                         id=rid,
                         body=body,
                         updated=None if upd is None else _dt(upd),
                         last_verified_at=None if ver is None else _dt(ver),
+                        source=Source(named[0]) if named else Source.EXPLICIT,
                     )
                 )
         return out
@@ -590,6 +594,16 @@ _CHOOSE_CASES: list[dict[str, Any]] = [
         "trust": _trust("a" * 400, "b" * 400, "c"),
         "claim": ["a" * 400, "b" * 400],
         "deliver": True,
+    },
+    # a record's source is named on its line when it is not the user's own
+    # statement
+    _base("a", "b", "c", deliver=True)
+    | {
+        "mem": {
+            "a": ["Body of record a.", T, None, "inferred"],
+            "b": ["Body of record b.", T, None, "user-correction"],
+            "c": ["Body of record c.", T, None, "explicit-statement"],
+        }
     },
 ]
 

@@ -16,6 +16,7 @@ use bettermemory_core::recall::choose::{
     HookResult, PromptTurnView, Window,
 };
 use bettermemory_core::recall_settle::{Key, Sessions};
+use bettermemory_core::records::Source;
 use bettermemory_core::store::provenance::TrustRow;
 use serde_json::{json, Value};
 
@@ -115,6 +116,16 @@ impl ChooseStore for Store {
                     body: cps(m[0].as_str().unwrap()),
                     updated: opt(&m[1]),
                     last_verified_at: opt(&m[2]),
+                    // A fourth entry names the record's source; the
+                    // generator's default is the store's.
+                    source: match m.get(3).and_then(Value::as_str) {
+                        None => Source::Explicit,
+                        Some(name) => Source::MEMBERS
+                            .iter()
+                            .find(|(value, _)| *value == name)
+                            .map(|(_, member)| *member)
+                            .unwrap(),
+                    },
                 })
             })
             .collect()

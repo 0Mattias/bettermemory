@@ -410,7 +410,7 @@ class ToolHandlers:
         content: str,
         scopes: list[str],
         confidence: str = "medium",
-        source: str = "explicit-statement",
+        source: str = "inferred",
         force: bool = False,
         acknowledge_transient: bool = False,
         acknowledge_scope_mismatch: bool = False,

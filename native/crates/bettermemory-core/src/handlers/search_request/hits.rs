@@ -1,9 +1,11 @@
 //! `memory_search`'s composition (`handlers/search.py` 383-404 and
-//! 467-531) and the two passes over its rows, `_attach_hit_signals`
-//! (707-762) and `_attach_hit_relations` (765-838).
+//! 467-531) and the passes over its rows, `_attach_hit_signals`
+//! (707-763) with `_attach_sources` (766-782), and
+//! `_attach_hit_relations` (785-858).
 //!
 //! The order is the reference's: the front ([`front::front`]), the
-//! signals (each hit's leg, its commit-drift count, its provenance), the
+//! signals (each hit's leg, its commit-drift count, its provenance, its
+//! source where that is not the user's own statement), the
 //! relations (recent negative outcomes, link annotations, the
 //! contradictions every row carries, the held flag), the top hit's
 //! expansion, the use tokens, the `search` event and each row's wire
@@ -31,7 +33,7 @@ use crate::fsdata::Flavour;
 use crate::git_read_budget::{self as budget, Progresses, Scope};
 use crate::pyvalue::{py_str, PyError, PyStr, PyValue};
 use crate::records::summaries::MemoryHit;
-use crate::records::{Memory, Origin};
+use crate::records::{Memory, Origin, Source};
 use crate::response_counts::{attach_commit_drift_counts, CountError, SearchLegs};
 use crate::response_objections::{
     attach_link_annotations, contradicting_ids, AdmissionError, Fault, LinkBounds,
@@ -195,6 +197,29 @@ pub fn attach_matched_legs(out: &mut [Row], matched_leg: &LegsOut) -> Result<(),
         };
         if let Some(leg) = leg.filter(|l| !l.is_empty()) {
             set(row, "matched_leg", PyValue::str(leg));
+        }
+    }
+    Ok(())
+}
+
+/// `_attach_sources(out, memories)`: each row's `source`, set only where
+/// its record's is not `explicit-statement`. A row whose id names none of
+/// `memories` is left as it is.
+pub fn attach_sources(out: &mut [Row], memories: &[Memory]) -> Result<(), Raised> {
+    // A dict: the last record given for an id.
+    let sources: HashMap<&PyStr, Source> = memories
+        .iter()
+        .map(|m| (&m.fields.id, m.fields.source))
+        .collect();
+    for row in out.iter_mut() {
+        let source = match row_id(row)? {
+            PyValue::Str(id) => sources.get(id).copied(),
+            // `dict.get` of an unhashable key raises TypeError.
+            other if !hashable(other) => return Err(Raised::TypeError),
+            _ => None,
+        };
+        if let Some(source) = source.filter(|s| *s != Source::Explicit) {
+            set(row, "source", PyValue::str(source.value()));
         }
     }
     Ok(())
@@ -407,6 +432,7 @@ where
         counted.map_err(SearchError::Counts)?;
         attach_provenance(&mut out, trust, deps.responses.stale_after_days)
             .map_err(SearchError::Provenance)?;
+        attach_sources(&mut out, &f.memories).map_err(SearchError::Row)?;
 
         // `_attach_hit_relations`.
         let disabled: Vec<PyStr> = f.state.lock().disabled_scopes.iter().cloned().collect();
