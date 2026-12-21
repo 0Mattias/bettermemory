@@ -88,7 +88,17 @@ def _cases() -> list[dict[str, Any]]:
     for tau in (None, (0.5, 0.5)):
         with mock.patch.object(standing, "current_tau", lambda tau=tau: tau):
             out.append({"k": "asking", "tau": tau is not None, "r": standing.asking()})
-    for cat in (None, "ambient", "fact", "user-inference", "Ambient", "ambient "):
+    for cat in (
+        None,
+        "ambient",
+        "fact",
+        "user-inference",
+        "Ambient",
+        "ambient ",
+        # A hunch is standing under no answer; another spelling is no hunch.
+        "hunch",
+        "Hunch",
+    ):
         for p in (None, 0.0, 0.29999999999999993, 0.3, 0.30000000000000004, 1.0, 2.0):
             out.append(
                 {

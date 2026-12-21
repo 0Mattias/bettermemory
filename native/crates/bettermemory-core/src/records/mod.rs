@@ -481,7 +481,7 @@ str_enum!(
 );
 str_enum!(
     /// `models.Category`.
-    Category { Fact = "fact", UserInference = "user-inference", Ambient = "ambient" }
+    Category { Fact = "fact", UserInference = "user-inference", Ambient = "ambient", Hunch = "hunch" }
 );
 str_enum!(
     /// `models.LinkType`.

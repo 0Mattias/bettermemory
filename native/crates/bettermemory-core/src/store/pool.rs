@@ -77,7 +77,8 @@ use super::{index_reads, record_reads, sql_value, SqlValue, StoreError, StoreFil
 use crate::datetime::DateTime;
 use crate::pyvalue::{PyError, PyValue};
 use crate::records::rows;
-use crate::records::{Memory, RecordError};
+use crate::records::{Category, Memory, RecordError};
+use crate::search::outer::hunch_faded;
 use crate::search::{Corpus, CorpusStats, Hit, Mode, Options, Record, SearchError};
 use crate::{json, unicode};
 
@@ -597,7 +598,26 @@ impl<'s> PoolReader<'s> {
     /// rows [`FIRST_READ`] at a time. `digest_fingerprint` is the digest
     /// fingerprint the reference's rules give
     /// (`store_digest.fingerprint()`); None never trusts the digest.
+    ///
+    /// As the reference's default (`hunches=False`), the pool is read
+    /// without its records of category `hunch`: every caller's pool but
+    /// `memory_search`'s ([`PoolReader::resolve_search_pool_with_hunches`]).
     pub fn resolve_search_pool<'r>(
+        &'r self,
+        query: &str,
+        filters: &Filters<'r>,
+        size: usize,
+        digest_fingerprint: Option<&'r str>,
+    ) -> Result<SearchPool<'r, 's>, PoolError> {
+        let mut pool =
+            self.resolve_search_pool_with_hunches(query, filters, size, digest_fingerprint)?;
+        pool.drop_hunches();
+        Ok(pool)
+    }
+
+    /// `resolve_search_pool(store, query, ..., hunches=True)`: the pool
+    /// with its hunches, which `memory_search` alone asks for.
+    pub fn resolve_search_pool_with_hunches<'r>(
         &'r self,
         query: &str,
         filters: &Filters<'r>,
@@ -753,6 +773,24 @@ pub struct SearchPool<'r, 's> {
 }
 
 impl SearchPool<'_, '_> {
+    /// `[m for m in memories if m.category != Category.HUNCH]`: the pool
+    /// without its hunches, once its rows are read. `rowids` keeps the
+    /// rows drawn, a hunch's among them, and the statistics still count
+    /// them, as the reference's do.
+    fn drop_hunches(&mut self) {
+        let keep: Vec<bool> = self
+            .memories
+            .iter()
+            .map(|m| m.fields.category != Some(Category::Hunch))
+            .collect();
+        let mut kept = keep.iter();
+        self.memories
+            .retain(|_| kept.next().copied().unwrap_or(true));
+        let mut kept = keep.iter();
+        self.records
+            .retain(|_| kept.next().copied().unwrap_or(true));
+    }
+
     /// `Store.ranking_statistics(terms, admit=...)`, read when called: the
     /// admitted collection's size, each term's document frequency in the
     /// body and in the body or scopes, and the admitted rows' average BM25
@@ -810,7 +848,8 @@ impl SearchPool<'_, '_> {
     /// browse. The request's filters are not applied again: the pool holds
     /// only rows they admit, and the reference's second pass runs the same
     /// predicate. `stats_seen` is given each statistics call's terms and
-    /// answer, in order.
+    /// answer, in order. A hunch past its horizon at `now` is not ranked
+    /// (`models.hunch_faded`), as `search.search` drops it.
     pub fn rank(
         &self,
         query: &str,
@@ -819,7 +858,13 @@ impl SearchPool<'_, '_> {
         max_results: i64,
         stats_seen: StatsSeen<'_>,
     ) -> Result<Vec<Hit>, PoolError> {
-        let corpus = Corpus::new(&self.records).map_err(PoolError::Search)?;
+        let mut unfaded = Vec::with_capacity(self.records.len());
+        for (memory, record) in self.memories.iter().zip(&self.records) {
+            if !hunch_faded(memory, now).map_err(PoolError::Search)? {
+                unfaded.push(record.clone());
+            }
+        }
+        let corpus = Corpus::new(&unfaded).map_err(PoolError::Search)?;
         let failed: RefCell<Option<PoolError>> = RefCell::new(None);
         let seen: RefCell<StatsSeen<'_>> = RefCell::new(stats_seen);
         let provider = |terms: &[String]| -> Option<CorpusStats> {

@@ -15,7 +15,7 @@ This skill is the long-form companion to the server's `instructions` block, whic
 |---|---|
 | Search? | the user references shared context you lack, or the request is ambiguous in a way stored preferences could resolve. Otherwise no. |
 | Write? | something durable just entered the conversation. Do not wait to be asked. State and timestamps are refused; write the durable form. |
-| Category? | a claim about the user: `user-inference`. Context that shapes replies without being cited: `ambient`. Else `fact`. |
+| Category? | a claim about the user: `user-inference`. Context that shapes replies without being cited: `ambient`. A guess or an open question you have not checked: `hunch`. Else `fact`. |
 | Outcome? | a retrieval shaped the reply: silence, it settles as `applied`. Off-topic or wrong: `ignored`, `contradicted` or `corrected`. |
 | Verify? | `staleness_verdict` not `fresh`: check one claim; `memory_verify` if it holds, `memory_update` if it drifted. |
 | Scope? | the project's name when obvious; never `general`. |
@@ -100,6 +100,16 @@ The gates do the policing, so writing freely is safe:
 Declare `claims` (`path`, `path::symbol`, `path::NAME=literal`, `!path` for absent) when the body cites code: they are checked at write time and watched for drift afterwards. `supersedes` links this write to the ids it replaces; the stale hit then carries `superseded_by`. A write that diverges from a stored claim without a change cue is filed as a conflict for `memory_admin(action="conflicts")`.
 
 Refining a stored fact is `memory_update(id, ...)`, never remove plus write; it keeps `created`. `links` replaces the typed edges (`supersedes`, `contradicts`, `extends`, `depends_on`) and shows both ways on `memory_show`.
+
+## Hunches and open questions
+
+A half-formed thought, or a question you have not answered, is `memory_write(..., category="hunch")`. A hunch is not a claim, and the store keeps it apart from what it holds as one:
+
+- only `memory_search` returns it, with `category: "hunch"` on the hit. The hooks never point to it, and the write review's related statements leave it out;
+- it is never standing, takes no `supersedes` or `contradicts` link, and is paired with nothing in `conflicts`;
+- it fades: 30 days after its last change a search stops returning it. `memory_show(id)` still reads it, and any `memory_update` brings it back.
+
+Read a hunch's hit as a lead to check, never as an answer. Once you have checked it, `memory_update(id, category="fact")` confirms it: rewrite the body in the same call when the answer is not the guess, and pass `links` when it replaces a stored fact. `memory_remove(id, reason)` drops one that proved wrong. One you never return to fades on its own. A hunch about the user still meets the user-claim gate; pass `acknowledge_user_claim=True` to keep it a hunch, and file it as `user-inference` once it holds.
 
 ## Episodes: the journal for run-state
 

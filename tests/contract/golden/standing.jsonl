@@ -1,4 +1,4 @@
-{"batch":11,"call":"memory_admin(action=\"answer_standing\")","cases":210,"format":"standing={<id>: <0 to 1>, ...}","k":"header","related_cap":11,"related_text_chars":600,"sources":["review","update","asked"],"statement":"The statement directs future work in its scope until it is replaced: a ruling, rule or standing preference the user gave.","tau":0.3}
+{"batch":11,"call":"memory_admin(action=\"answer_standing\")","cases":224,"format":"standing={<id>: <0 to 1>, ...}","k":"header","related_cap":11,"related_text_chars":600,"sources":["review","update","asked"],"statement":"The statement directs future work in its scope until it is replaced: a ruling, rule or standing preference the user gave.","tau":0.3}
 {"k":"asking","r":false,"tau":false}
 {"k":"asking","r":true,"tau":true}
 {"c":null,"k":"is","p":null,"r":false}
@@ -43,6 +43,20 @@
 {"c":"ambient ","k":"is","p":{"bits":"3fd3333333333334","repr":"0.30000000000000004","t":"float"},"r":true}
 {"c":"ambient ","k":"is","p":{"bits":"3ff0000000000000","repr":"1.0","t":"float"},"r":true}
 {"c":"ambient ","k":"is","p":{"bits":"4000000000000000","repr":"2.0","t":"float"},"r":true}
+{"c":"hunch","k":"is","p":null,"r":false}
+{"c":"hunch","k":"is","p":{"bits":"0000000000000000","repr":"0.0","t":"float"},"r":false}
+{"c":"hunch","k":"is","p":{"bits":"3fd3333333333332","repr":"0.29999999999999993","t":"float"},"r":false}
+{"c":"hunch","k":"is","p":{"bits":"3fd3333333333333","repr":"0.3","t":"float"},"r":false}
+{"c":"hunch","k":"is","p":{"bits":"3fd3333333333334","repr":"0.30000000000000004","t":"float"},"r":false}
+{"c":"hunch","k":"is","p":{"bits":"3ff0000000000000","repr":"1.0","t":"float"},"r":false}
+{"c":"hunch","k":"is","p":{"bits":"4000000000000000","repr":"2.0","t":"float"},"r":false}
+{"c":"Hunch","k":"is","p":null,"r":false}
+{"c":"Hunch","k":"is","p":{"bits":"0000000000000000","repr":"0.0","t":"float"},"r":false}
+{"c":"Hunch","k":"is","p":{"bits":"3fd3333333333332","repr":"0.29999999999999993","t":"float"},"r":false}
+{"c":"Hunch","k":"is","p":{"bits":"3fd3333333333333","repr":"0.3","t":"float"},"r":true}
+{"c":"Hunch","k":"is","p":{"bits":"3fd3333333333334","repr":"0.30000000000000004","t":"float"},"r":true}
+{"c":"Hunch","k":"is","p":{"bits":"3ff0000000000000","repr":"1.0","t":"float"},"r":true}
+{"c":"Hunch","k":"is","p":{"bits":"4000000000000000","repr":"2.0","t":"float"},"r":true}
 {"k":"cp","n":"standing","r":{"e":"ValueError","m":"standing must be a number from 0 to 1, got NoneType"},"v":{"t":"null"}}
 {"k":"cp","n":"standing","r":{"e":"ValueError","m":"standing must be a number from 0 to 1, got bool"},"v":{"t":"bool","v":true}}
 {"k":"cp","n":"standing","r":{"e":"ValueError","m":"standing must be a number from 0 to 1, got bool"},"v":{"t":"bool","v":false}}

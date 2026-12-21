@@ -246,7 +246,9 @@ pub fn front<A: outer::Admission>(
         model: req.model,
     };
     let pool = if !req.since_prior_session {
-        Some(deps.pools.resolve_search_pool(
+        // `hunches=True`: a search returns a hunch, named on its hit,
+        // until the ranker drops it as faded.
+        Some(deps.pools.resolve_search_pool_with_hunches(
             req.query,
             &filters,
             POOL_SIZE,
