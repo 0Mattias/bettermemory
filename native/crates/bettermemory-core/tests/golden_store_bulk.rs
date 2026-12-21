@@ -19,7 +19,7 @@ mod common;
 
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::store::open::{open_for_writing, WritableStore};
-use bettermemory_core::store::writers::RecordWriteError;
+use bettermemory_core::store::writers::{RecordWriteError, Relink};
 use bettermemory_core::unicode;
 use common::bulk::{self, batch_items, boundaries, renamed, same_refusal, Failed, Replay};
 use common::opened::{self, differing, state};
@@ -51,7 +51,14 @@ fn call(store: &mut WritableStore, step: &Value, p: &mut Replay) -> Result<Value
                 .as_str()
                 .map(|t| DateTime::from_isoformat(&unicode::cps(t)).expect("now"));
             let older = i128::from(c["older_s"].as_i64().expect("older")) * 1_000_000;
-            let got = store.prune_tombstones_hooked(p, older, now, session, Some(&mut hook))?;
+            let got = store.prune_tombstones_hooked(
+                p,
+                older,
+                now,
+                Relink::default(),
+                session,
+                Some(&mut hook),
+            )?;
             Ok(bulk::ids(&got.value))
         }
         "batch" => {

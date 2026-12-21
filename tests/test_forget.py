@@ -1,0 +1,448 @@
+"""Forgetting (`Store.forget`, `memory_remove`): what a forgotten memory said
+is gone from the store's files, the signed log still verifies, and nothing
+brings the memory back.
+
+The probe is a made-up word. It is put everywhere a memory's text can go,
+the store's files are searched for its bytes before and after, and the
+search before is what shows the search after can find anything.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
+from bettermemory import anchor, backup, store_schema
+from bettermemory.audit_export import export_lines
+from bettermemory.capture import body_hash
+from bettermemory.config import BehaviorConfig, Config, StorageConfig
+from bettermemory.erasure import erased_payload
+from bettermemory.history import record_history
+from bettermemory.log import ERASED, ERASED_PAYLOAD, append_row, forgotten_ids
+from bettermemory.models import LinkType, Memory, MemoryLink
+from bettermemory.server import build_server
+from bettermemory.store import NotFoundError, StandingAnswer, Store
+from bettermemory.store_versions import StoreVersionError
+
+from ._mcp import call_tool
+
+WORD = "zqxcanary"
+
+
+def _bytes_with(root: Path, word: str = WORD) -> dict[str, int]:
+    """Each file under `root` holding `word`, in either case, and how often."""
+    found = {}
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        count = path.read_bytes().lower().count(word.encode())
+        if count:
+            found[path.name] = count
+    return found
+
+
+def _settled(store: Store) -> None:
+    store.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
+def _meta(store: Store) -> tuple[str, str]:
+    meta = store.meta()
+    return meta["min_reader_revision"], meta["min_writer_revision"]
+
+
+def _payloads(store: Store) -> dict[int, tuple[str, str]]:
+    return {row.seq: (row.kind, row.payload) for row in store.log_rows()}
+
+
+def _told_everywhere(store: Store) -> tuple[Memory, Memory]:
+    """A memory whose text is in every place the store puts one, and the
+    memory that replaced it."""
+    old = store.write(
+        content=f"The {WORD} deploy key is under the mat.",
+        scopes=["ops"],
+        claims=[f"path:/srv/{WORD}"],
+        session="s1",
+    )
+    new = store.write(
+        content="Deploys go through the vault.",
+        scopes=["ops"],
+        links=[
+            MemoryLink(
+                type=LinkType.SUPERSEDES, target_id=old.id, note=f"was: {WORD} mat"
+            )
+        ],
+        session="s1",
+    )
+    old = store.update(
+        store.show(old.id).model_copy(update={"body": f"{WORD}two moved."})
+    )
+    store.put_standing(old.id, StandingAnswer(0.9, "asked", "test/test"))
+    store.put_verification(
+        old.id,
+        verified_at=old.updated,
+        verified_paths=[f"/srv/{WORD}"],
+    )
+    store.put_conflict(
+        {
+            "id": "cf-1",
+            "a_id": old.id,
+            "b_id": new.id,
+            "summary_a": f"{WORD} quoted",
+            "summary_b": "Deploys go through",
+            "similarity": 0.5,
+            "method": "jaccard",
+            "detector": "test",
+            "created": "2026-01-01T00:00:00+00:00",
+            "status": "pending",
+        }
+    )
+    store.put_import(
+        f"/notes/{WORD}.md",
+        content_hash="aa",
+        imported_at="2026-01-01",
+        memory_id=old.id,
+    )
+    store.record_event("verify", id=old.id, note=f"checked {WORD}")
+    store.record_event(
+        "prompt_recall",
+        top_hits=[
+            {"id": old.id, "score": 3.5, "snippet": f"the {WORD} key"},
+            {"id": new.id, "score": 1.5, "snippet": "the vault"},
+        ],
+    )
+    store.record_event(
+        "use", ids=[old.id, new.id], claim_excerpts=[f"{WORD} says", "vault"]
+    )
+    store.record_event("standing_guard", standing=[old.id], said=f"drop {WORD}")
+    store.digest_mark()
+    return old, new
+
+
+def test_nothing_the_memory_said_is_left_in_the_store(
+    store: Store, memory_dir: Path
+) -> None:
+    old, new = _told_everywhere(store)
+    _settled(store)
+    assert _bytes_with(memory_dir)["memory.sqlite"] > 10
+
+    done = store.forget([old.id])
+
+    assert done.ids == (old.id,)
+    assert done.unlinked == (new.id,)
+    assert done.cleared is True
+    assert _bytes_with(memory_dir) == {}
+    assert not store.has_memory(old.id)
+    assert store.list_conflicts() == []
+    assert store.list_imports() == []
+    assert store.verifications_for([old.id]) == {}
+    assert store.digest_mark() is not None
+    assert [m.id for m in store.load_all()] == [new.id]
+
+
+def test_a_removed_memory_is_forgotten_with_its_tombstone(
+    store: Store, memory_dir: Path
+) -> None:
+    old, _ = _told_everywhere(store)
+    store.tombstone(old.id, reason=f"{WORD} was wrong")
+    store.forget([old.id])
+    assert store.count_tombstones() == 0
+    assert _bytes_with(memory_dir) == {}
+    assert store.log_verify()["status"] == "ok"
+
+
+def test_the_log_still_verifies_and_says_how_many_rows_it_lost(store: Store) -> None:
+    old, new = _told_everywhere(store)
+    taken = anchor.take(store)
+    before = {row.seq: row.mac for row in store.log_rows()}
+
+    done = store.forget([old.id])
+
+    report = store.log_verify()
+    assert report["status"] == "ok"
+    assert report["problems"] == []
+    assert report["erased"] == done.rows > 0
+    assert report["fold"]["status"] == "ok"
+    # Every row is still there under the MAC it had, so an anchor taken
+    # before the forget holds after it.
+    after = {row.seq: row.mac for row in store.log_rows()}
+    assert {seq: after[seq] for seq in before} == before
+    checked = anchor.check_anchors(store.conn, store.store_id, [("a", taken)])
+    assert [entry["status"] for entry in checked] == ["ok"]
+    assert all(line["verified"] is True for line in export_lines(store))
+    assert store.provenance_for([new.id]) == {new.id: "local"}
+
+
+def test_a_store_nothing_was_forgotten_in_reports_no_erased_rows(store: Store) -> None:
+    store.write(content="plain", scopes=["x"])
+    assert "erased" not in store.log_verify()
+
+
+def test_what_stays_is_the_id_and_the_shape_of_shared_rows(store: Store) -> None:
+    old, new = _told_everywhere(store)
+    store.forget([old.id])
+    kinds = {}
+    for kind, payload in _payloads(store).values():
+        kinds.setdefault(kind, []).append(json.loads(payload))
+    assert kinds["prompt_recall"] == [
+        {"top_hits": [{"id": old.id, "score": 3.5}, {"id": new.id, "score": 1.5}]}
+    ]
+    assert kinds["use"] == [{"ids": [old.id, new.id]}]
+    assert kinds["verify"] == kinds["conflict_put"] == [{"erased": True}]
+    # The other memory keeps every version of itself, less the link.
+    puts = [p["memory"] for p in kinds["memory_put"] if "memory" in p]
+    assert [(p["id"], p["links"]) for p in puts] == [(new.id, []), (new.id, [])]
+    assert store.show(new.id).body.startswith("Deploys go through the vault.")
+
+
+def test_the_history_says_it_was_forgotten(store: Store) -> None:
+    old, new = _told_everywhere(store)
+    store.forget([old.id])
+    history = record_history(store, old.id)
+    assert history.state == "forgotten"
+    assert history.rows[-1].action == "forgotten"
+    assert history.exit_code == 0
+    assert all(row.verified for row in record_history(store, new.id).rows)
+
+
+# -- nobody without the key can pass an edit off as an erasure ---------------
+
+
+def _edit(store: Store, sql: str, *params: Any) -> None:
+    conn = sqlite3.connect(store.path)
+    try:
+        conn.execute(sql, params)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_an_old_payload_put_back_reads_as_tampering(store: Store) -> None:
+    old = store.write(content=f"{WORD} one", scopes=["x"])
+    put = next(r for r in store.log_rows() if r.kind == "memory_put")
+    store.forget([old.id])
+    _edit(store, "UPDATE log SET payload = ? WHERE seq = ?", put.payload, put.seq)
+    report = store.log_verify()
+    assert report["status"] == "tampered"
+    assert (put.seq, "mac_mismatch") in {
+        (p["seq"], p["problem"]) for p in report["problems"]
+    }
+
+
+def test_blanking_a_row_without_the_key_reads_as_tampering(store: Store) -> None:
+    store.write(content="kept", scopes=["x"])
+    put = next(r for r in store.log_rows() if r.kind == "memory_put")
+    _edit(store, "UPDATE log SET payload = ? WHERE seq = ?", ERASED_PAYLOAD, put.seq)
+    assert store.log_verify()["status"] == "tampered"
+
+    # An `erased` row signed with some other key vouches for nothing.
+    digest = "4a5c6c7a" * 8
+    conn = sqlite3.connect(store.path, isolation_level=None)
+    append_row(
+        conn,
+        key=b"k" * 32,
+        kind=ERASED,
+        payload={"ids": ["x"], "rows": [[put.seq, put.mac, digest]]},
+    )
+    conn.close()
+    problems = store.log_verify()["problems"]
+    assert put.seq in {p["seq"] for p in problems if p["problem"] == "mac_mismatch"}
+
+
+# -- all or nothing, and only what was asked ----------------------------------
+
+
+def test_an_unknown_id_forgets_nothing(store: Store) -> None:
+    kept = store.write(content="kept", scopes=["x"])
+    rows = _payloads(store)
+    with pytest.raises(NotFoundError):
+        store.forget([kept.id, "01ARZ3NDEKTSV4RRFFQ69G5FAV"])
+    assert _payloads(store) == rows
+    assert store.has_memory(kept.id)
+    assert _meta(store) == ("1", "5")
+
+
+def test_two_memories_forgotten_one_after_the_other(store: Store) -> None:
+    """A row that names both is replaced twice, and stands by the later."""
+    a = store.write(content="a", scopes=["x"])
+    b = store.write(content="b", scopes=["x"])
+    store.record_event("use", ids=[a.id, b.id], claim_excerpts=["a", "b"])
+    store.record_event("search", returned=[a.id, b.id], note="ab")
+    store.forget([a.id])
+    store.forget([b.id])
+    assert store.log_verify()["status"] == "ok"
+    assert forgotten_ids(store.conn) == {a.id, b.id}
+
+
+def test_a_capture_undo_loses_the_hash_of_the_forgotten_body() -> None:
+    """The refusal of a body undone before rests on its hash, which could
+    be used to test a guess at it."""
+    ids = ("01ARZ3NDEKTSV4RRFFQ69G5FAV", "01BX5ZZKBKACTAV9WEVGEMMVS0")
+    payload = json.dumps(
+        {"batch": "b1", "body_hashes": [body_hash("x"), body_hash("y")], "ids": ids}
+    )
+    left = erased_payload("capture_undo", payload, {ids[0]}, {body_hash("x")})
+    assert left is not None
+    assert json.loads(left)["body_hashes"] == [body_hash("y")]
+
+
+@pytest.mark.parametrize("kind", ["rekey", "store_created", "erased", "memory_delete"])
+def test_the_rows_the_chain_and_the_fold_need_stay(kind: str) -> None:
+    payload = '{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}'
+    assert erased_payload(kind, payload, {"01ARZ3NDEKTSV4RRFFQ69G5FAV"}) is None
+
+
+# -- the file itself ----------------------------------------------------------
+
+
+def test_pages_freed_before_the_first_forget_are_cleared(
+    store: Store, memory_dir: Path
+) -> None:
+    """A connection without ``secure_delete``, an earlier build's say,
+    leaves what it frees in the file; the first forget rewrites it."""
+    memory = store.write(content=f"{WORD} " + "filler " * 400, scopes=["x"])
+    store.conn.execute("PRAGMA secure_delete = OFF")
+    for n in range(20):
+        store.update(
+            store.show(memory.id).model_copy(update={"body": f"{WORD}{n} " * 900})
+        )
+    store.tombstone(memory.id, reason="x")
+    store.conn.execute("PRAGMA secure_delete = ON")
+    assert store.forget([memory.id]).cleared is True
+    assert _bytes_with(memory_dir) == {}
+    assert store.meta()["freed_pages_cleared"] == "1"
+
+
+def test_a_reader_holding_a_snapshot_delays_only_the_clearing(
+    store: Store, memory_dir: Path
+) -> None:
+    memory = store.write(content=f"{WORD} one", scopes=["x"])
+    other = store.write(content="another", scopes=["x"])
+    store.conn.execute("PRAGMA busy_timeout = 50")
+    reader = sqlite3.connect(store.path, isolation_level=None)
+    reader.execute("BEGIN")
+    reader.execute("SELECT count(*) FROM memories").fetchone()
+    try:
+        done = store.forget([memory.id])
+        assert done.cleared is False
+        assert not store.has_memory(memory.id)
+        assert store.log_verify()["status"] == "ok"
+    finally:
+        reader.execute("ROLLBACK")
+        reader.close()
+    assert store.forget([other.id]).cleared is True
+    assert _bytes_with(memory_dir) == {}
+
+
+def test_a_backup_taken_before_keeps_it_and_one_after_does_not(
+    store: Store, tmp_path: Path
+) -> None:
+    memory = store.write(content=f"{WORD} one", scopes=["x"])
+    before = Path(backup.create_backup(store.path, out_dir=tmp_path / "a")["bundle"])
+    store.forget([memory.id])
+    after = Path(backup.create_backup(store.path, out_dir=tmp_path / "b")["bundle"])
+    assert _bytes_with(before) != {}
+    assert _bytes_with(after) == {}
+    assert backup.verify_bundle(after)["status"] == backup.OK
+
+
+# -- which builds may open the store ------------------------------------------
+
+
+def test_only_a_store_that_forgot_something_keeps_earlier_builds_out(
+    store: Store,
+) -> None:
+    memory = store.write(content="one", scopes=["x"])
+    assert _meta(store) == ("1", "5")
+    store.forget([memory.id])
+    assert _meta(store) == ("7", "7")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(store_schema, "SCHEMA_REVISION", 6)
+        with pytest.raises(StoreVersionError, match="upgrade bettermemory"):
+            Store.open(store.path)
+    Store.open(store.path).close()
+
+
+# -- pruning ------------------------------------------------------------------
+
+
+def test_a_prune_forgets(store: Store, memory_dir: Path) -> None:
+    old, _ = _told_everywhere(store)
+    store.tombstone(old.id, reason=f"{WORD} wrong")
+    assert store.prune_tombstones(timedelta(0)) == [old.id]
+    assert _bytes_with(memory_dir) == {}
+    assert store.log_verify()["status"] == "ok"
+
+
+def test_what_an_earlier_prune_left_on_the_log_is_forgotten(
+    store: Store, memory_dir: Path
+) -> None:
+    gone = store.write(content=f"{WORD} one", scopes=["x"])
+    store.tombstone(gone.id, reason="x")
+    store.delete_tombstone(gone.id)
+    kept = store.write(content="kept", scopes=["x"])
+    store.tombstone(kept.id, reason="x")
+    store.restore(kept.id)
+    _settled(store)
+    assert _bytes_with(memory_dir) != {}
+    assert store.forget_pruned() == [gone.id]
+    assert _bytes_with(memory_dir) == {}
+    assert store.has_memory(kept.id)
+    assert store.forget_pruned() == []
+
+
+# -- memory_remove ------------------------------------------------------------
+
+
+@pytest.fixture
+def server(store: Store, memory_dir: Path) -> Any:
+    return build_server(
+        config=Config(
+            storage=StorageConfig(directory=str(memory_dir)),
+            behavior=BehaviorConfig(),
+        ),
+        store=store,
+    )
+
+
+async def test_memory_remove_forgets_and_needs_no_reason(
+    server: Any, store: Store, memory_dir: Path
+) -> None:
+    memory = store.write(content=f"{WORD} one", scopes=["x"])
+    said = await call_tool(server, "memory_remove", {"id": memory.id})
+    assert said == {"removed": memory.id, "forgotten": True}
+    assert store.count_tombstones() == 0
+    assert _bytes_with(memory_dir) == {}
+    with pytest.raises(ToolError):
+        await call_tool(server, "memory_remove", {"id": memory.id})
+
+
+async def test_a_reason_given_to_a_forget_is_not_kept(
+    server: Any, store: Store, memory_dir: Path
+) -> None:
+    memory = store.write(content="one", scopes=["x"])
+    await call_tool(
+        server, "memory_remove", {"id": memory.id, "reason": f"{WORD} was wrong"}
+    )
+    _settled(store)
+    assert _bytes_with(memory_dir) == {}
+
+
+async def test_a_restorable_removal_keeps_its_tombstone_until_it_is_forgotten(
+    server: Any, store: Store, memory_dir: Path
+) -> None:
+    memory = store.write(content=f"{WORD} one", scopes=["x"])
+    with pytest.raises(ToolError, match="needs a non-empty reason"):
+        await call_tool(server, "memory_remove", {"id": memory.id, "restorable": True})
+    await call_tool(
+        server,
+        "memory_remove",
+        {"id": memory.id, "reason": "wrong", "restorable": True},
+    )
+    assert store.get_tombstone(memory.id).removed_reason == "wrong"
+    said = await call_tool(server, "memory_remove", {"id": memory.id})
+    assert said["forgotten"] is True
+    assert _bytes_with(memory_dir) == {}

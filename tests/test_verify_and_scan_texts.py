@@ -65,18 +65,19 @@ def test_the_log_group_help_names_the_origin_check(
 
 
 @pytest.mark.parametrize("location", sorted(REMEDIATION))
-def test_every_remediation_says_to_rotate_first_and_deletes_nothing(
+def test_every_remediation_says_to_rotate_first_and_names_the_copies(
     location: str,
 ) -> None:
     text = REMEDIATION[location]
     assert text.startswith("Rotate the credential at its issuer: that is the fix")
-    assert "no command deletes the value" in text
-    assert "signed log keeps every earlier version" in text
-    assert "after an edit, a removal and a prune" in text
+    assert "every backup, export and copy of the store" in text
     assert "hard-delete" not in text
     assert "deletes whole sessions" not in text
 
 
-def test_the_prune_steps_say_the_log_keeps_its_copy() -> None:
-    assert "not the log's copy" in REMEDIATION["tombstones"]
+def test_the_steps_say_what_the_log_keeps() -> None:
+    """Forgetting a memory takes the log's copies too, and nothing does
+    that for an episode."""
+    assert "signed log" in REMEDIATION["memories"]
+    assert "log's copies included" in REMEDIATION["tombstones"]
     assert "not the log's copy" in REMEDIATION["episodes"]

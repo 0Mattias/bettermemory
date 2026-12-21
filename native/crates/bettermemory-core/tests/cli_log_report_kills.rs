@@ -13,6 +13,7 @@ fn sample(labels: Vec<Label>, missing: Vec<Label>) -> Report {
         chain: ChainReport {
             status: "ok",
             rows: 0,
+            erased: 0,
             segments: vec![],
             problems: vec![],
             head: status(),

@@ -108,7 +108,9 @@ async def _bring_back(h: Harness, door: str) -> tuple[str, str, dict[str, Any]]:
     _standing(h, ruling)
     assert not _in_force(h, plan)
     if door in ("remove", "answered_out_of_force"):
-        res = await _tool(h, "memory_remove", id=replacer, reason="it was wrong")
+        res = await _tool(
+            h, "memory_remove", id=replacer, reason="it was wrong", restorable=True
+        )
         assert res["removed"] == replacer, res
     elif door == "unlink":
         res = await _tool(h, "memory_update", id=replacer, links=[])
@@ -289,7 +291,7 @@ def test_a_restore_puts_back_no_row_the_log_does_not_account_for(
 
 async def test_a_held_memory_is_changed_only_on_the_users_words(h: Harness) -> None:
     _, plan, _ = await _bring_back(h, "remove")
-    res = await _tool(h, "memory_remove", id=plan, reason="tidying up")
+    res = await _tool(h, "memory_remove", id=plan, reason="tidying up", restorable=True)
     assert res["status"] == "refused_standing", res
     assert [row["id"] for row in res["standing"]] == [plan]
 

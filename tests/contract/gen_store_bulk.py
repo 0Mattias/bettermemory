@@ -52,20 +52,39 @@ lock failing the second chunk's BEGIN (the first committed, no ids
 returned), and stamps with UTC offsets compared as TEXT (Linear ENG-404:
 a session active an hour ago pruned, one idle past the TTL kept), against
 a cutoff in UTC and in +05:00. Same gates as ``store_bulk.jsonl``.
+
+``store_forget.jsonl`` (`generate_forget`) holds `Store.forget`,
+`Store.forget_pruned` and a prune of records others link to, run the same
+way. Two more setups: ``mutate`` logs and applies the mutations it lists in
+one transaction, and ``log`` appends rows to the log table as they are
+given (their MACs are not signed: a forget reads what a row holds and
+keeps its MAC, whatever it is). A forget's value is recorded as its ids,
+the count of rows it replaced, the records it put again without a link and
+whether the freed space was cleared. Same gates as ``store_bulk.jsonl``.
+
+The ``BEGIN IMMEDIATE`` and ``COMMIT`` statements `clear_residue` runs
+after a forget or a prune (the digest built again) are not in ``reads``:
+they are no chunk's boundary.
 """
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import sqlite3
 import tempfile
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from bettermemory import store_forget, store_records
+from bettermemory.capture import body_hash
+from bettermemory.log import canonical_payload
 from bettermemory.models import Episode, Memory
 from bettermemory.store import Store
+from bettermemory.store_forget import FORGET_BATCH
 
 from ._fixed import Ticker, fixed, ulid_mint
 from ._sandbox import world
@@ -112,6 +131,41 @@ def removed(*spec: tuple[int, list[str], str]) -> dict[str, Any]:
 
 def sql(statement: str) -> dict[str, Any]:
     return {"edit": "sql", "sql": statement}
+
+
+def linked(*spec: tuple[int, list[dict[str, Any]]]) -> dict[str, Any]:
+    """Records put with links."""
+    return {
+        "edit": "active",
+        "records": [{**record(n, ["global"]), "links": links} for n, links in spec],
+    }
+
+
+def link(target: int, kind: str = "extends", note: str | None = None) -> dict[str, Any]:
+    return {"type": kind, "target_id": ulid(target), "note": note}
+
+
+def mutate(*items: tuple[str, dict[str, Any]]) -> dict[str, Any]:
+    return {"edit": "mutate", "items": [list(item) for item in items]}
+
+
+def logged(*rows: tuple[str, Any]) -> dict[str, Any]:
+    """Log rows appended unsigned, each ``(kind, payload)``."""
+    return {
+        "edit": "log",
+        "rows": [
+            [kind, payload if isinstance(payload, str) else canonical_payload(payload)]
+            for kind, payload in rows
+        ],
+    }
+
+
+def forget(*ns: int, s: str | None = "s1") -> dict[str, Any]:
+    return {"call": "forget", "ids": [ulid(n) for n in ns], "session": s}
+
+
+def forget_pruned(s: str | None = "s1") -> dict[str, Any]:
+    return {"call": "forget_pruned", "session": s}
 
 
 def both_ways(n: int) -> dict[str, Any]:
@@ -308,7 +362,7 @@ def cases() -> list[dict[str, Any]]:
             ],
         },
         {
-            # Everything, over three chunks.
+            # Everything: one batch, so one chunk (`store_forget.FORGET_BATCH`).
             "name": "prune_all",
             "steps": [
                 removed(
@@ -487,6 +541,14 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+#: A log row appended as given, after the last one.
+LOG_ROW = (
+    "INSERT INTO log(seq, ts, session, kind, payload, prev_mac, mac) "
+    "SELECT seq + 1, '2001-02-03T04:05:06.000000Z', 'raw', ?, ?, mac, "
+    "printf('%064d', seq + 1) FROM log ORDER BY seq DESC LIMIT 1"
+)
+
+
 def _setup(step: dict[str, Any], store: Store) -> None:
     log = Ticker(SETUP, timedelta(0))
     wall = Ticker(SETUP, timedelta(0))
@@ -503,6 +565,14 @@ def _setup(step: dict[str, Any], store: Store) -> None:
         elif step["edit"] == "episodes":
             for e in step["records"]:
                 store.put_episode(Episode.model_validate(e), session="setup")
+        elif step["edit"] == "mutate":
+            with store._transaction() as tx:
+                for kind, payload in step["items"]:
+                    store._mutate(tx, kind, payload, session="setup")
+        elif step["edit"] == "log":
+            for kind, payload in step["rows"]:
+                store.conn.execute(LOG_ROW, (kind, payload))
+            store.conn.commit()
         elif step["edit"] == "sql":
             store.conn.execute(step["sql"])
             store.conn.commit()
@@ -539,6 +609,16 @@ def _call(store: Store, call: dict[str, Any]) -> Any:
             now=None if now is None else datetime.fromisoformat(now),
             session=session,
         )
+    if what == "forget":
+        done = store.forget(call["ids"], session=session)
+        return {
+            "ids": list(done.ids),
+            "rows": done.rows,
+            "unlinked": list(done.unlinked),
+            "cleared": done.cleared,
+        }
+    if what == "forget_pruned":
+        return store.forget_pruned(session=session)
     if what == "batch":
         with store.batch():
             _batch_items(store, call["items"], session)
@@ -584,6 +664,28 @@ def _bulk_refusal(exc: BaseException) -> dict[str, Any]:
     if isinstance(exc, UnicodeDecodeError):
         return {"class": type(exc).__name__, "text": None}
     return _refusal(exc)
+
+
+@contextlib.contextmanager
+def _residue_untraced(store: Store, trace: Callable[[str], None]) -> Iterator[None]:
+    """`clear_residue` without the statement trace (the module docstring)."""
+    real = store_forget.clear_residue
+
+    def untraced(self: Store) -> bool:
+        store.conn.set_trace_callback(None)
+        try:
+            return real(self)
+        finally:
+            store.conn.set_trace_callback(trace)
+
+    named: Any = (store_forget, store_records)
+    for module in named:
+        module.clear_residue = untraced
+    try:
+        yield
+    finally:
+        for module in named:
+            module.clear_residue = real
 
 
 def run_case(case_def: dict[str, Any]) -> dict[str, Any]:
@@ -655,8 +757,11 @@ def run_case(case_def: dict[str, Any]) -> dict[str, Any]:
 
                 before = _last_seq(file)
                 store.conn.set_trace_callback(trace)
-                with fixed(
-                    log=log, wall=wall, mint=mint, monotonic=monotonic, sleep=sleep
+                with (
+                    fixed(
+                        log=log, wall=wall, mint=mint, monotonic=monotonic, sleep=sleep
+                    ),
+                    _residue_untraced(store, trace),
                 ):
                     try:
                         outcome: dict[str, Any] = {
@@ -786,8 +891,258 @@ def prune_cases() -> list[dict[str, Any]]:
     ]
 
 
+def forget_cases() -> list[dict[str, Any]]:
+    """`Store.forget`'s cases (module docstring)."""
+    said = "record 1 about sqlite"
+    return [
+        {
+            # An active record; then nothing to forget; then none asked.
+            "name": "forget_active",
+            "steps": [many(3), forget(1), forget(1), forget()],
+        },
+        {
+            "name": "forget_removed",
+            "steps": [removed((1, ["global"], OLD), (2, [A], OLD)), forget(1, s=None)],
+        },
+        {
+            # An id asked twice is forgotten once.
+            "name": "forget_several",
+            "steps": [many(4), removed((9, ["global"], OLD)), forget(3, 9, 3, 1)],
+        },
+        {
+            # One the store holds nothing of: none is forgotten.
+            "name": "forget_all_or_none",
+            "steps": [many(2), forget(1, 77), forget(1)],
+        },
+        {
+            # Every other version keeps its body and loses its links to the
+            # record: one put twice, one removed, one that links twice.
+            "name": "forget_linked",
+            "steps": [
+                many(1),
+                linked(
+                    (2, [link(1, note="as record 1 says")]),
+                    (3, [link(1, "contradicts"), link(2, note="kept")]),
+                    (4, [link(1), link(1, "depends_on", "twice")]),
+                    (5, [link(2)]),
+                ),
+                linked((2, [link(1, note="as record 1 said")])),
+                removed_linked(6, [link(1, note="gone"), link(5)]),
+                forget(1),
+            ],
+        },
+        {
+            # The superseded record is back in force, and marked returned.
+            "name": "forget_superseding",
+            "steps": [many(1), linked((2, [link(1, "supersedes")])), forget(2)],
+        },
+        {
+            "name": "forget_both_ends",
+            "steps": [many(1), linked((2, [link(1)]), (3, [link(2)])), forget(1, 2)],
+        },
+        {
+            # A record the log does not account for is left as it stands.
+            "name": "forget_linked_outside_the_log",
+            "steps": [
+                many(1),
+                linked((2, [link(1, note="kept")])),
+                sql(f"UPDATE memories SET log_mac = '' WHERE id = '{ulid(2)}'"),
+                forget(1),
+            ],
+        },
+        {
+            # Every row about the record in the other tables. The second
+            # path first brought in another record, so its import is
+            # deleted on the log; the first path's is not named again.
+            "name": "forget_other_tables",
+            "steps": [
+                many(3),
+                mutate(*about_one()),
+                forget(1),
+            ],
+        },
+        {
+            "name": "forget_events",
+            "steps": [
+                many(2),
+                logged(
+                    ("show", {"id": ulid(1), "found": True}),
+                    ("show", {"id": ulid(2), "found": True}),
+                    (
+                        "prompt_recall",
+                        {
+                            "top_hits": [
+                                {"id": ulid(1), "score": 0.5, "snippet": said},
+                                {"id": ulid(2), "score": 0.25, "snippet": "x"},
+                            ],
+                            "query": {"sha256": "ab", "preview": "sq", "length": 6},
+                        },
+                    ),
+                    ("use", {"applied": [ulid(1)], "claim_excerpts": {ulid(1): said}}),
+                    ("search", {"returned": [ulid(1)], "count": 1}),
+                    ("search", {"returned": [ulid(2)], "count": 1}),
+                    ("search_miss", {"probe_query": f"what is {ulid(1)}", "count": 0}),
+                    (
+                        "capture_undo",
+                        {
+                            "batch": "b",
+                            "removed": [ulid(1), ulid(2)],
+                            "bodies": [body_hash(said), "kept"],
+                        },
+                    ),
+                    ("capture_member", {"batch": "b", "memory_id": ulid(1)}),
+                    ("import_homed", {"record": ulid(1), "project": "p"}),
+                    ("migrate_v8", {"source": f"/v8/{ulid(1)}.md"}),
+                    ("search", f"[{json.dumps(ulid(1))}]"),
+                    ("search", f"{ulid(1)} is no JSON"),
+                ),
+                forget(1),
+            ],
+        },
+        {
+            # What a prune left on the log before pruning erased anything.
+            "name": "forget_pruned",
+            "steps": [
+                removed((1, ["global"], OLD), (2, ["global"], OLD)),
+                many(2, start=5),
+                mutate(
+                    ("tombstone_delete", {"id": ulid(2)}),
+                    ("tombstone_delete", {"id": ulid(1)}),
+                ),
+                forget_pruned(),
+                forget_pruned(),
+            ],
+        },
+        {
+            "name": "forget_pruned_by_id",
+            "steps": [
+                removed((1, ["global"], OLD)),
+                mutate(("tombstone_delete", {"id": ulid(1)})),
+                forget(1),
+                forget_pruned(),
+            ],
+        },
+        {
+            # One past a batch: two `erased` rows in one transaction.
+            "name": "forget_batches",
+            "steps": [
+                many(FORGET_BATCH + 2),
+                forget(*range(1, FORGET_BATCH + 2)),
+            ],
+        },
+        {
+            "name": "prune_linked",
+            "steps": [
+                removed((1, ["global"], OLD)),
+                linked((2, [link(1, note="as record 1 says")])),
+                prune(0, now="2002-01-01T00:00:00+00:00"),
+            ],
+        },
+        {
+            "name": "forget_rollback_journal",
+            "steps": [many(2), sql("PRAGMA journal_mode = DELETE"), forget(1)],
+        },
+    ]
+
+
+def removed_linked(n: int, links: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "edit": "removed",
+        "records": [[{**record(n, ["global"]), "links": links}, OLD]],
+    }
+
+
+def about_one() -> list[tuple[str, dict[str, Any]]]:
+    """Mutations that put a row about record 1 in each other table that
+    keeps one, and rows about records 2 and 3 beside them."""
+    stamp = "2001-02-03T04:05:06.000000Z"
+    out: list[tuple[str, dict[str, Any]]] = []
+    for n in (1, 2):
+        for machine in (None, "01MACHINE"):
+            out.append(
+                (
+                    "verification_put",
+                    {
+                        "memory_id": ulid(n),
+                        "machine_id": machine,
+                        "verified_at": stamp,
+                        "verified_head": None,
+                        "note": f"checked record {n}",
+                    },
+                )
+            )
+        out.append(
+            (
+                "home_put",
+                {
+                    "home": {
+                        "record_id": ulid(n),
+                        "kind": "memory",
+                        "project": "user",
+                        "checkout": None,
+                        "rule": "asked",
+                        "decided": stamp,
+                    }
+                },
+            )
+        )
+        out.append(
+            (
+                "standing_put",
+                {
+                    "standing": {
+                        "record_id": ulid(n),
+                        "probability": 0.9,
+                        "body_sha256": "ab",
+                        "source": "asked",
+                        "answered_by": "user",
+                        "answered": stamp,
+                    }
+                },
+            )
+        )
+    for a, b in ((1, 2), (2, 3), (3, 1)):
+        out.append(
+            (
+                "conflict_put",
+                {
+                    "conflict": {
+                        "id": f"cf-{a}{b}",
+                        "a_id": ulid(a),
+                        "b_id": ulid(b),
+                        "summary_a": f"record {a}",
+                        "summary_b": f"record {b}",
+                        "similarity": 0.5,
+                        "method": "test",
+                        "detector": "test",
+                        "created": stamp,
+                        "status": "pending",
+                        "note": f"record {a} against {b}",
+                    }
+                },
+            )
+        )
+    for source, n in (("/v8/one.md", 1), ("/v8/two.md", 2), ("/v8/two.md", 1)):
+        out.append(
+            (
+                "import_put",
+                {
+                    "source": source,
+                    "content_hash": f"hash {n}",
+                    "imported_at": stamp,
+                    "memory_id": ulid(n),
+                },
+            )
+        )
+    return out
+
+
 def generate() -> dict[str, bytes]:
     return _generate("store_bulk", cases())
+
+
+def generate_forget() -> dict[str, bytes]:
+    return _generate("store_forget", forget_cases())
 
 
 def generate_prune() -> dict[str, bytes]:

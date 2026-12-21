@@ -575,7 +575,8 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         | "membership_migrate_probe.jsonl"
         | "store_rows_written.jsonl"
         | "store_bulk.jsonl"
-        | "store_bulk_prune.jsonl" => &[Unicode, Pydantic],
+        | "store_bulk_prune.jsonl"
+        | "store_forget.jsonl" => &[Unicode, Pydantic],
         // quick_check's and FTS5's own words (`gen_index_check`).
         "index_check_sqlite.jsonl" => &[Sqlite],
         // SQLite's words for a schema it cannot read (`gen_doctor_store`).

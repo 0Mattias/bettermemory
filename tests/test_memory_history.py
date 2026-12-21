@@ -194,8 +194,7 @@ def test_diff_shows_the_edited_line_and_the_first_body(store: Store) -> None:
 def test_a_pruned_record_keeps_its_history(store: Store) -> None:
     memory = store.write(content="A short-lived fact.", scopes=["tools"])
     store.tombstone(memory.id, "wrong")
-    pruned = store.prune_tombstones(timedelta(0), now=utcnow() + timedelta(days=1))
-    assert pruned == [memory.id]
+    store.delete_tombstone(memory.id)
     history = record_history(store, memory.id)
     assert history.state == "pruned"
     assert _actions(history) == [
@@ -275,7 +274,7 @@ def test_a_link_goes_when_the_record_carrying_it_is_pruned(store: Store) -> None
         "unmarked",
         "returned",
     ]
-    store.prune_tombstones(timedelta(0), now=utcnow() + timedelta(days=1))
+    store.delete_tombstone(new.id)
     references = [
         (row.kind, row.action, row.detail)
         for row in record_history(store, old.id).rows
@@ -802,7 +801,13 @@ async def test_the_tool_calls_rows_are_read_as_events(memory_dir: Path) -> None:
         server, "memory_update", id=record_id, content="The build uses uv lock files."
     )
     await _call(server, "memory_verify", id=record_id)
-    await _call(server, "memory_remove", id=record_id, reason="moved to the docs")
+    await _call(
+        server,
+        "memory_remove",
+        id=record_id,
+        reason="moved to the docs",
+        restorable=True,
+    )
     await _call(server, "memory_admin", action="restore", id=record_id)
     history = record_history(store, record_id)
     events = [row.action for row in history.rows if row.role == EVENT]

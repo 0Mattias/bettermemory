@@ -276,7 +276,7 @@
    }
   },
   {
-   "description": "Tombstone a memory with a reason; memory_admin restore undoes it. A credential-shaped reason returns credential_warning unless acknowledge_credential=True.",
+   "description": "Forget a memory for good: its text goes from the store and its log, and nothing restores it. restorable=True keeps a tombstone instead, with the reason it needs, for memory_admin restore.",
    "inputSchema": {
     "properties": {
      "acknowledge_credential": {
@@ -287,7 +287,12 @@
       "type": "string"
      },
      "reason": {
+      "default": "",
       "type": "string"
+     },
+     "restorable": {
+      "default": false,
+      "type": "boolean"
      },
      "said": {
       "type": [
@@ -297,8 +302,7 @@
      }
     },
     "required": [
-     "id",
-     "reason"
+     "id"
     ],
     "type": "object"
    },

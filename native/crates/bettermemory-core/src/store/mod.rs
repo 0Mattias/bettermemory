@@ -48,6 +48,7 @@ pub mod docfreq_store;
 pub mod event_reads;
 pub mod exception;
 pub mod fold;
+pub mod forget;
 pub mod home;
 pub mod index_reads;
 pub mod journal;
@@ -105,7 +106,7 @@ use versions::shown;
 
 /// `store_schema.SCHEMA_VERSION`, `SCHEMA_REVISION`.
 pub const SCHEMA_VERSION: i64 = 1;
-pub const SCHEMA_REVISION: i64 = 6;
+pub const SCHEMA_REVISION: i64 = 7;
 const SNAPSHOT_TRIES: usize = 3;
 
 /// Why a store could not be opened or read.
@@ -1426,6 +1427,29 @@ impl StoreFile {
             visit(&row).map(|()| true)
         })
     }
+
+    /// The `erased` rows through seq `cap`, in seq order (`log.erased_rows`).
+    pub(crate) fn erased_rows(&self, cap: i64) -> Result<Vec<LogRow>, StoreError> {
+        let mut out = Vec::new();
+        self.log_query(
+            "WHERE seq > ? AND seq <= ? AND kind = 'erased' ORDER BY seq",
+            &[&0i64, &cap],
+            &mut |row| {
+                out.push(row);
+                Ok(true)
+            },
+        )?
+        .map_err(StoreError::Py)?;
+        Ok(out)
+    }
+}
+
+/// Is `row` one a batched pass cannot read past: a control row after the
+/// seq its first read ended at (`cap`) that changes what the rows before
+/// it mean? A `rekey` row starts a segment the pass has no key for, and an
+/// `erased` row says the payloads of rows behind it were replaced.
+pub(crate) fn outdates_pass(row: &LogRow, cap: i64) -> bool {
+    row.seq > cap && (row.kind == crate::log::REKEY || row.kind == crate::log::erased::ERASED)
 }
 
 impl LogSource for StoreFile {
@@ -1455,6 +1479,10 @@ impl LogSource for StoreFile {
         )?
         .map_err(StoreError::Py)?;
         Ok(out)
+    }
+
+    fn erased(&self) -> Result<Vec<LogRow>, StoreError> {
+        self.erased_rows(i64::MAX)
     }
 
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, StoreError> {
@@ -1540,6 +1568,7 @@ impl StoreFile {
             batch: batch.max(1),
             cap: std::cell::Cell::new(0),
             rekeys: std::cell::RefCell::new(None),
+            erased: std::cell::RefCell::new(None),
             longest_hold: std::cell::Cell::new(std::time::Duration::ZERO),
         };
         let out = crate::log::verify_chain_from(&source, ring, current_fingerprint);
@@ -1554,7 +1583,8 @@ impl StoreFile {
     /// times, when the store moved on under a batched pass:
     ///
     /// - the pass met a rekey row past its rekey read (a key rotation
-    ///   committed meanwhile): `Changed`;
+    ///   committed meanwhile), or an `erased` row (a forget did):
+    ///   `Changed`;
     /// - after a `Changed`, the ring's current key is not yet the one
     ///   meta names (a rotation renames its pending key in after its
     ///   commit, `key_lifecycle._rotate` step 5): looked at again 50 ms on;
@@ -1732,18 +1762,21 @@ pub const EXTRA_BATCHES: usize = 8;
 /// The log as a batched verify reads it.
 ///
 /// Consistency. The log is append-only for every writer this package
-/// runs: rows are inserted at the end and never updated or deleted (only
-/// a restore replaces the file, and it is held off by the restore lock
-/// this read holds). `first`, the rekey rows and the highest seq then
-/// (`cap`) are read in one short read transaction (at `first`); the
+/// runs: rows are inserted at the end and never deleted (only a restore
+/// replaces the file, and it is held off by the restore lock this read
+/// holds), and the one update is a forget's, which replaces payloads and
+/// appends the `erased` row that names them in one transaction. `first`,
+/// the rekey and `erased` rows and the highest seq then (`cap`) are read
+/// in one short read transaction (at `first`); the
 /// segment map `verify_chain_from` builds from them is that snapshot's.
 /// `each` then reads every row by seq in batches, each its own statement,
 /// through `cap` and on past it to the log's end as it stands when a batch
 /// comes back short, at most [`EXTRA_BATCHES`] batches past `cap`. A row
-/// past `cap` whose kind is `rekey` is a segment the map does not hold:
-/// the pass stops with [`StoreError::Changed`].
+/// past `cap` whose kind is `rekey` is a segment the map does not hold,
+/// and one whose kind is `erased` changed rows behind it: the pass stops
+/// with [`StoreError::Changed`] ([`outdates_pass`]).
 ///
-/// What holds: under writers that only append, every row read is the row
+/// What holds: under those writers, every row read is the row
 /// the log holds at the end of the pass, so a report names a MAC, link or
 /// seq problem only where one snapshot taken at the end of the pass would;
 /// on a quiescent store every batch reads the one state there is, so the
@@ -1762,6 +1795,7 @@ struct Batched<'a> {
     batch: i64,
     cap: std::cell::Cell<i64>,
     rekeys: std::cell::RefCell<Option<Vec<LogRow>>>,
+    erased: std::cell::RefCell<Option<Vec<LogRow>>>,
     longest_hold: std::cell::Cell<std::time::Duration>,
 }
 
@@ -1800,6 +1834,7 @@ impl Batched<'_> {
                     )?
                     .map_err(StoreError::Py)?;
                 *self.rekeys.borrow_mut() = Some(out);
+                *self.erased.borrow_mut() = Some(store.erased_rows(self.cap.get())?);
                 Ok(first)
             })?
         })
@@ -1821,6 +1856,13 @@ impl LogSource for Batched<'_> {
         Ok(self.rekeys.borrow_mut().take().unwrap_or_default())
     }
 
+    fn erased(&self) -> Result<Vec<LogRow>, StoreError> {
+        if self.erased.borrow().is_none() {
+            self.snapshot()?;
+        }
+        Ok(self.erased.borrow_mut().take().unwrap_or_default())
+    }
+
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, StoreError> {
         self.timed(|| self.store.at_seq(seq))
     }
@@ -1834,6 +1876,12 @@ impl LogSource for Batched<'_> {
         loop {
             if after >= self.cap.get() {
                 if past_cap == EXTRA_BATCHES {
+                    // A forget past where the pass stops replaced payloads
+                    // it may have read: nothing found here is a finding.
+                    let last = self.timed(|| self.store.erased_rows(i64::MAX))?.pop();
+                    if last.is_some_and(|row| outdates_pass(&row, self.cap.get())) {
+                        return Err(StoreError::Changed);
+                    }
                     return Ok(Ok(()));
                 }
                 past_cap += 1;
@@ -1853,7 +1901,7 @@ impl LogSource for Batched<'_> {
             let short = (batch.len() as i64) < self.batch;
             (self.between.borrow_mut())();
             for row in &batch {
-                if row.seq > self.cap.get() && row.kind == crate::log::REKEY {
+                if outdates_pass(row, self.cap.get()) {
                     return Err(StoreError::Changed);
                 }
                 if let Err(e) = visit(row) {

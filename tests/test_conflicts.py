@@ -470,6 +470,7 @@ async def test_e2e_contradiction_verdict_refuses_when_target_is_dead(
         "memory_remove",
         id=row["b"]["id"],
         reason="the second port claim turned out to be a typo",
+        restorable=True,
     )
 
     with pytest.raises(Exception, match="no longer active") as refused:
@@ -515,7 +516,11 @@ async def test_e2e_dead_member_row_is_not_counted_as_pending(
     )
     b_id = scanned["pending"][0]["b"]["id"]
     await _call(
-        server, "memory_remove", id=b_id, reason="the 5433 claim was plain wrong"
+        server,
+        "memory_remove",
+        id=b_id,
+        reason="the 5433 claim was plain wrong",
+        restorable=True,
     )
 
     listed = _unwrap(await _call(server, "memory_admin", action="conflicts"))
@@ -724,7 +729,11 @@ async def test_e2e_deferred_gc_scan_payload_is_self_consistent(
 
     # One member dies, so its row is on disk and unjudgeable...
     await _call(
-        server, "memory_remove", id=b_id, reason="the 5433 claim was plain wrong"
+        server,
+        "memory_remove",
+        id=b_id,
+        reason="the 5433 claim was plain wrong",
+        restorable=True,
     )
     # ...and a snapshot that misses the third memory makes the next scan
     # defer collection, so the row survives the pass that normally

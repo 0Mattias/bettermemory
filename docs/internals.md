@@ -192,9 +192,13 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
 - Episodes: a journal beside memory for run-state that never pollutes
   durable search; a takeaway that hardens into a fact is written with
   `memory_write` by the model that read it back.
-- Tombstones instead of deletes: a removed memory can be restored
-  until `bettermemory tombstones prune` deletes its tombstone. A
-  restore re-checks the trust the tombstone carried (a claim the
+- Forgetting that forgets: `memory_remove` takes what a memory said out
+  of the store, the signed log's copies and the freed pages included,
+  and the log still verifies (`store_forget.py`;
+  [api.md](api.md#what-a-forget-erases) says what it cannot reach).
+  `restorable=True` keeps a tombstone instead, until
+  `bettermemory tombstones prune` forgets it, and a rollback or a
+  capture undo always does. A restore re-checks the trust the tombstone carried (a claim the
   origin tree now contradicts or an attested path that no longer
   exists is dropped, the stamp with it).
 - Provenance: every record points at the signed log row that produced
@@ -2752,7 +2756,7 @@ one of the rows the document frequency memo is keyed on
 A record a later build wrote may carry fields this build's models do not
 define; the models read past them (pydantic's `extra='ignore'`). Every
 mutation of a memory or a tombstone (`store_rows._apply_mutation`: a put,
-a removal, a restore, a purge or a prune) first reads the payload of the
+a removal, a restore, a forget or a prune) first reads the payload of the
 log row each of the record's rows points at (`log_mac`, through
 `log_by_mac`) and refuses with `UnknownFieldsError` when it names a field
 this build does not define, so an older build never writes such a record
@@ -3010,6 +3014,10 @@ records the pinned `section.key` names, which `config show` labels
 - The origin anchor is trust on first use for a store made before
   9.0.0rc12: an edit made before its first writing open under rc12 is
   not caught by the anchor.
+- Forgetting covers memories and this store file. An episode's text stays
+  on the signed log after its session is pruned, and backups, exports and
+  the client's transcripts keep whatever they were given
+  ([api.md](api.md#what-a-forget-erases) has the list).
 - A ring from before 9.0.0rc13 is bound to a file that carries its
   history, and a byte-for-byte copy taken since the store last wrote
   carries it as the store does: the first owner's open of either binds

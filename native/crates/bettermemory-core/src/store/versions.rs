@@ -121,6 +121,22 @@ impl VersionDiagnostic {
     }
 }
 
+/// `raise_minimums(conn, revision)`: raise the store's minimum reader and
+/// writer revisions to `revision` inside the caller's transaction, never
+/// lowering one: what a write does when it puts something in the store
+/// that an earlier build would misread.
+pub(super) fn raise_minimums(conn: &rusqlite::Connection, revision: i64) -> rusqlite::Result<()> {
+    for key in ["min_reader_revision", "min_writer_revision"] {
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) \
+             DO UPDATE SET value = excluded.value \
+             WHERE CAST(meta.value AS INTEGER) < CAST(excluded.value AS INTEGER)",
+            [key, revision.to_string().as_str()],
+        )?;
+    }
+    Ok(())
+}
+
 /// The original error category and the precise version exception, if one was raised.
 #[derive(Debug)]
 pub struct DiagnosticError<E> {

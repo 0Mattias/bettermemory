@@ -1758,6 +1758,9 @@ fn connect_pragmas(conn: &Connection, file: &Path) -> Result<(), OpenError> {
     // FULL: every COMMIT syncs the WAL before the head that names it is
     // written (ENG-328); NORMAL left the WAL to the next checkpoint.
     conn.execute_batch("PRAGMA synchronous = FULL")?;
+    // What a delete frees is overwritten, so a forgotten memory's words do
+    // not wait in a free page for the next write to need it.
+    conn.execute_batch("PRAGMA secure_delete = ON")?;
     owner_only_modes(file);
     Ok(())
 }

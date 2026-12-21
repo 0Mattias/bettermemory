@@ -2140,7 +2140,8 @@ _UNTRUSTED_PROVENANCE = {
     "unaccounted": (
         "It entered the store without a log record on this host, so nothing "
         "says who wrote it; memory_verify does not clear that. Remove it, or "
-        "restore it after a memory_remove if you recognise it."
+        "restore it after a memory_remove with restorable=True if you "
+        "recognise it."
     ),
     "synced": (
         "It arrived by sync and has not been verified on this host; "

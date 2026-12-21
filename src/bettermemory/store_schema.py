@@ -97,7 +97,13 @@ SCHEMA_VERSION = 1
 # the same terms: an index SQLite keeps up under every build's writes and
 # an earlier build admits as a plain index on columns, so the minimums
 # stay where revision 5 put them.
-SCHEMA_REVISION = 6
+#
+# Revision 7 reads and writes ``erased`` rows (`store_forget`, `log`). A
+# revision 6 build would report the payloads they replaced as tampering, so
+# the write that first forgets a memory raises that store's two minimums to
+# 7; the step itself changes nothing, and the minimums a store is created
+# with stay where revision 5 put them.
+SCHEMA_REVISION = 7
 MIN_READER_REVISION = 1
 MIN_WRITER_REVISION = 5
 

@@ -538,7 +538,7 @@ def test_the_prompt_recall_names_a_token_in_an_older_body(tmp_path: Path) -> Non
     ("tool", "args"),
     [
         ("memory_show", {"id": TOKEN}),
-        ("memory_remove", {"id": TOKEN, "reason": "stale"}),
+        ("memory_remove", {"id": TOKEN, "reason": "stale", "restorable": True}),
         ("memory_search", {"query": "x", "scopes": [TOKEN]}),
         ("memory_search", {"query": "x", "mode": "[INST]"}),
         (

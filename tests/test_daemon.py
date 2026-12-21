@@ -1068,7 +1068,12 @@ async def test_every_tool_runs_on_the_pool_without_error(
             await attempt("memory_admin", action="answer_standing", standing={})
             await call("episode", action="write", body="the pool served an episode")
             await call("episode", action="handoff")
-            await call("memory_remove", id=memory_id, reason="the test is done")
+            await call(
+                "memory_remove",
+                id=memory_id,
+                reason="the test is done",
+                restorable=True,
+            )
             await call("memory_admin", action="restore", id=memory_id)
 
 

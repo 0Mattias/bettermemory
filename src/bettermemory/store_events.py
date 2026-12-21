@@ -30,6 +30,7 @@ from .log import (
     MIGRATE_V8,
     LogRow,
     canonical_payload,
+    is_erased,
     iter_rows,
     verify_chain,
 )
@@ -323,6 +324,8 @@ def capture_rows(
         f"WHERE kind IN ({placeholders}) AND seq > ? ORDER BY seq",
         (*names, int(since_seq)),
     ):
+        if is_erased(str(raw[4])):
+            continue
         yield LogRow(
             int(raw[0]),
             str(raw[1]),
@@ -532,7 +535,9 @@ def refold(self: Store) -> dict[str, Any]:
         scratch.executescript(MEMBERSHIP_SCHEMA)
         scratch.execute("BEGIN")
         for row in iter_rows(self._conn):
-            if row.kind not in MUTATION_KINDS:
+            if row.kind not in MUTATION_KINDS or is_erased(row.payload):
+                # A forgotten memory's rows put nothing: whether they may
+                # be erased at all is the chain's to say (`log.row_stands`).
                 continue
             try:
                 payload = json.loads(row.payload)
@@ -619,6 +624,7 @@ def log_verify(self: Store) -> dict[str, Any]:
         "store_id": self._store_id,
         "key_fingerprint": self.key_fingerprint,
         "rows": chain["rows"],
+        **({"erased": chain["erased"]} if "erased" in chain else {}),
         "segments": chain["segments"],
         "head": chain["head"],
         "origin": chain["origin"],

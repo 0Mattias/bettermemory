@@ -68,6 +68,21 @@ default behaviour moves.
 
 #### Changed
 
+- **`memory_remove` forgets.** A removal kept a tombstone with the whole
+  record, the signed log kept every version of it whatever was pruned,
+  and SQLite kept the pages it freed, so nothing removed was ever gone.
+  Now the memory's rows, its index entries, the payload of every log row
+  that carried its text, the notes of links to it and the freed space in
+  the file all go, in one transaction and one clean-up after it. The log
+  still verifies: the rows keep their MACs, and a signed `erased` row
+  names each one with the payload that replaced the old. `reason` is
+  needed only with `restorable=True`, which keeps a tombstone as before;
+  `rollback` and `capture undo` still do. `tombstones prune` forgets
+  too, what earlier prunes left on the log included, and `migrate v8`
+  does not bring a forgotten memory back. Backups, exports, 8.x
+  directories, episodes and the client's transcripts are out of its
+  reach; docs/api.md lists what stays and what could be recovered.
+  (`store_forget.py`, `erasure.py`, `log.py`, `handlers/remove.py`)
 - **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted
   to `"explicit-statement"`, so a write that named no source was stored
   as the user's own words, a guess included, and nothing on the record
@@ -136,6 +151,14 @@ default behaviour moves.
   set a stricter write limit) and `bettermemory config path` counts them.
 - A daemon started before the upgrade keeps the old values until it
   restarts.
+- `memory_remove` can no longer be undone unless the call says
+  `restorable=True`. The first memory forgotten in a store raises that
+  store's minimum reader and writer revisions to 7, so 9.0.0rc19 and
+  earlier candidates refuse to open it and say to upgrade; a store
+  nothing was forgotten in still opens in them. Memories removed before
+  the upgrade keep their tombstones, and records pruned before it keep
+  their text on the log, until `bettermemory tombstones prune` or a
+  `memory_remove` on their id forgets them.
 
 #### Fixed
 

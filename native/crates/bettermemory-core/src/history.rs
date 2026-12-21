@@ -32,7 +32,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::Connection;
 
 use crate::json;
-use crate::log::{row_verifies, Key, KeyRing, LogRow};
+use crate::log::erased::{erasures_from, row_stands, Erasures};
+use crate::log::{Key, KeyRing, LogRow, LogSource};
 use crate::pyvalue::{py_str, repr, PyError, PyStr, PyValue};
 use crate::store::{log_row, sql_value, SqlValue, StoreError, LOG_SELECT};
 use crate::unicode;
@@ -439,6 +440,7 @@ pub struct RowVerifier<'a> {
     ring: &'a KeyRing,
     segments: Vec<(i64, PyStr)>,
     keys: BTreeMap<PyStr, Option<Key>>,
+    erasures: Erasures,
 }
 
 impl<'a> RowVerifier<'a> {
@@ -487,18 +489,29 @@ impl<'a> RowVerifier<'a> {
         // start gives the same verdict (an equivalent mutant).
         let mut segments = vec![(1, first)];
         segments.extend(starts);
-        Ok(RowVerifier {
+        let mut verifier = RowVerifier {
             ring,
             segments,
             keys: BTreeMap::new(),
-        })
+            erasures: Erasures::new(),
+        };
+        let erased = crate::store::provenance::ConnSource(conn).erased()?;
+        verifier.erasures = erasures_from(&erased, |row| verifier.key_of(row).cloned());
+        Ok(verifier)
     }
 
     /// `_RowVerifier.verified(row)`: None when the key of the row's
-    /// segment is not held, current or retired; else whether its MAC
-    /// verifies. The segment is the last in list order whose first seq is
-    /// at most the row's; a row before every segment is the first's.
+    /// segment is not held, current or retired; else whether it stands
+    /// (`log.row_stands`): its MAC verifies, or an `erased` row names it.
     pub fn verified(&mut self, row: &LogRow) -> Option<bool> {
+        let key = self.key_of(row)?.clone();
+        Some(row_stands(key.bytes(), row, &self.erasures))
+    }
+
+    /// `_RowVerifier._key_of(row)`: the key of the row's segment, when the
+    /// ring holds it. The segment is the last in list order whose first
+    /// seq is at most the row's; a row before every segment is the first's.
+    fn key_of(&mut self, row: &LogRow) -> Option<&Key> {
         let mut name = &self.segments[0].1;
         for (first_seq, fingerprint) in &self.segments {
             if row.seq >= *first_seq {
@@ -509,7 +522,7 @@ impl<'a> RowVerifier<'a> {
         let key = self.keys.entry(name.clone()).or_insert_with(|| {
             unicode::to_string(name).and_then(|name| ring.key_for_fingerprint(&name))
         });
-        key.as_ref().map(|key| row_verifies(key.bytes(), row))
+        key.as_ref()
     }
 }
 

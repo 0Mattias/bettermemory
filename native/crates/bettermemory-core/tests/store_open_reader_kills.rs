@@ -131,6 +131,10 @@ impl LogSource for Refusing {
         self.reads.set(self.reads.get() + 1);
         Err("rekeys")
     }
+    fn erased(&self) -> Result<Vec<LogRow>, Self::Error> {
+        self.reads.set(self.reads.get() + 1);
+        Err("erased")
+    }
     fn at_seq(&self, _: i64) -> Result<Option<LogRow>, Self::Error> {
         self.reads.set(self.reads.get() + 1);
         Err("at_seq")

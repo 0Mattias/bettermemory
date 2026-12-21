@@ -1,5 +1,6 @@
-//! What the chunked-run tests share: `store_bulk.jsonl`'s and
-//! `store_bulk_prune.jsonl`'s cases, their setup steps and calls run
+//! What the chunked-run tests share: `store_bulk.jsonl`'s,
+//! `store_bulk_prune.jsonl`'s and `store_forget.jsonl`'s cases, their
+//! setup steps and calls run
 //! natively as `gen_store_bulk` runs them, and a provider that replays
 //! every clock a call read and records the order of reads, pauses and
 //! chunk boundaries.
@@ -16,6 +17,7 @@ use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::records::Memory;
 use bettermemory_core::store::bulk::{put_plain, Renamed};
 use bettermemory_core::store::create::Provider;
+use bettermemory_core::store::home::{put_home, put_standing_row};
 use bettermemory_core::store::open::WritableStore;
 use bettermemory_core::store::tx::Transaction;
 use bettermemory_core::store::write::{WriteBoundary, WriteError};
@@ -188,6 +190,11 @@ pub fn memory(record: &Value) -> Memory {
     Memory::from_payload(&written::payload(&text)).expect("a valid record")
 }
 
+/// `gen_store_bulk.LOG_ROW`: a log row appended as given.
+const LOG_ROW: &str = "INSERT INTO log(seq, ts, session, kind, payload, prev_mac, mac) \
+     SELECT seq + 1, '2001-02-03T04:05:06.000000Z', 'raw', ?, ?, mac, \
+     printf('%064d', seq + 1) FROM log ORDER BY seq DESC LIMIT 1";
+
 /// A setup step (`gen_store_bulk._setup`).
 pub fn setup(step: &Value, store: &mut WritableStore, at: DateTime) {
     let mut p = Replay::setup(at);
@@ -234,6 +241,30 @@ pub fn setup(step: &Value, store: &mut WritableStore, at: DateTime) {
                 store
                     .put_episode(&episode, Some("setup"), None, &mut p)
                     .expect("setup episode");
+            }
+        }
+        "mutate" => {
+            let mut tx = store.begin(&mut p).expect("setup begin");
+            for item in step["items"].as_array().expect("items") {
+                let text = serde_json::to_string(&item[1]).expect("payload");
+                let payload = written::payload(&text);
+                let row = |name| payload.get(name).expect("a row");
+                let written = match item[0].as_str().expect("kind") {
+                    "home_put" => put_home(&mut tx, row("home"), Some("setup")),
+                    "standing_put" => put_standing_row(&mut tx, row("standing"), Some("setup")),
+                    kind => tx.mutate(kind, &payload, Some("setup")),
+                };
+                written.expect("setup mutation");
+            }
+            tx.commit().expect("setup commit");
+        }
+        "log" => {
+            for row in step["rows"].as_array().expect("rows") {
+                let texts = [
+                    row[0].as_str().expect("kind"),
+                    row[1].as_str().expect("payload"),
+                ];
+                store.connection().execute(LOG_ROW, texts).expect("log row");
             }
         }
         "sql" => {

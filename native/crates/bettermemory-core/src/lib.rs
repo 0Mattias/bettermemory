@@ -920,6 +920,7 @@ pub mod doctor_store;
 pub mod drift_host;
 pub mod durability;
 pub mod entry;
+pub mod erasure;
 pub mod eval;
 pub mod eval_model;
 pub mod eval_rates;

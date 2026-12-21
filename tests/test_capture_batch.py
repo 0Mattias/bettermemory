@@ -425,7 +425,9 @@ async def _refused(
         seeded = await world.write(BODY)
         if seed == "removed":
             await call_tool(
-                world.server, "memory_remove", {"id": seeded["id"], "reason": "wrong"}
+                world.server,
+                "memory_remove",
+                {"id": seeded["id"], "reason": "wrong", "restorable": True},
             )
     scopes = ["projects:kettle"] if seed == "project" else ["tools"]
     if not captured:

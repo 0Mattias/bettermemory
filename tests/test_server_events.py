@@ -187,7 +187,9 @@ async def test_remove_records_reason(
 ) -> None:
     server, store, _ = server_with_events
     written = await _call(server, "memory_write", content="x", scopes=["tools"])
-    await _call(server, "memory_remove", id=written["id"], reason="superseded")
+    await _call(
+        server, "memory_remove", id=written["id"], reason="superseded", restorable=True
+    )
 
     rm = [e for e in _events(store) if e["kind"] == "remove"]
     assert len(rm) == 1
