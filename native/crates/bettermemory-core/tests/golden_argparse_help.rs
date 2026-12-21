@@ -97,7 +97,7 @@ fn registered_help_pages() {
         .map(|e| e as &dyn Command)
         .collect::<Vec<_>>();
     ledger.case("ordered declarations", || {
-        assert_eq!(entries.len(), 31);
+        assert_eq!(entries.len(), 32);
         assert_eq!(header["log"].as_array().unwrap().len(), 4);
     });
     let p = build_parser("0", &commands, 78).unwrap();

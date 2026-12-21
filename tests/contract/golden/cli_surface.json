@@ -42,6 +42,7 @@
       "membership",
       "eval",
       "review",
+      "outside",
       "capture",
       "recall",
       "rename-scope",
@@ -2455,6 +2456,103 @@
    ],
    "description": "Record the grade of one sampled write as a review_grade event: whether the answers were right and whether the action was right.",
    "help": "Record the grade of one sampled write as a review_grade event: whether the answers were right and whether the action was right."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "subcommands",
+     "aliases": {},
+     "choices": [
+      "list",
+      "confirm"
+     ],
+     "dest": "outside_cmd",
+     "flags": [],
+     "help": null,
+     "required": false
+    }
+   ],
+   "command": [
+    "outside"
+   ],
+   "description": "Review the memories written in a session that read outside content (a web page, a search, another server's MCP tool). They stay stored and searchable, but the session brief and prompt recall leave them out and the rule check quotes only the rule lines you typed, until you confirm one here. Subcommands: list, confirm.",
+   "help": "Review the memories written in a session that read outside content (a web page, a search, another server's MCP tool). They stay stored and searchable, but the session brief and prompt recall leave them out and the rule check quotes only the rule lines you typed, until you confirm one here. Subcommands: list, confirm."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store_true",
+     "choices": null,
+     "default": false,
+     "dest": "json",
+     "flags": [
+      "--json"
+     ],
+     "help": "Emit JSON instead of text.",
+     "metavar": null,
+     "nargs": 0,
+     "required": false,
+     "type": null
+    }
+   ],
+   "command": [
+    "outside",
+    "list"
+   ],
+   "description": "Print the memories still waiting for your confirmation.",
+   "help": "Print the memories still waiting for your confirmation."
+  },
+  {
+   "arguments": [
+    {
+     "action": "help",
+     "dest": "help",
+     "flags": [
+      "-h",
+      "--help"
+     ],
+     "help": "show this help message and exit",
+     "required": false
+    },
+    {
+     "action": "store",
+     "choices": null,
+     "default": null,
+     "dest": "id",
+     "flags": [],
+     "help": "The memory's id.",
+     "metavar": "ID",
+     "nargs": null,
+     "required": true,
+     "type": null
+    }
+   ],
+   "command": [
+    "outside",
+    "confirm"
+   ],
+   "description": "Confirm one waiting memory, so it is delivered like any other. Needs a terminal on stdin and stdout and asks you to type the id back.",
+   "help": "Confirm one waiting memory, so it is delivered like any other. Needs a terminal on stdin and stdout and asks you to type the id back."
   },
   {
    "arguments": [

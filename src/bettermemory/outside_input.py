@@ -1,0 +1,318 @@
+"""The outside-input label: a memory written in a session that read
+outside content waits for the owner before it is delivered unasked.
+
+A session that called WebFetch, WebSearch, another server's MCP tool or
+an MCP resource has read text neither the user nor the local machine
+wrote. A memory that session then writes may carry that text, and three
+surfaces put memory text in front of the model without a tool call: the
+rule check at a tool call (`rule_check`), the session brief
+(`recall._select_brief`) and the prompt recall pointer
+(`recall._choose_hits`). Any of them would read a sentence a page
+planted as if the owner had said it.
+
+Where the label comes from. The plugin's PreToolUse hook is bound to
+the outside tools as well as to the writing ones. The client posts such
+a call (`_daemon_client._pre_tool_worth_posting`), and the daemon notes
+the tool under the harness session (`OUTSIDE.note`, in this process
+only, never written anywhere, as `recall.WORDS` holds the user's
+prompts). PreToolUse fires before the tool runs, so the note is in
+place before any write the result could lead to. A memory_write or
+memory_update that commits in a session with a note gets one
+``outside_input`` state row on the signed log naming the record and the
+tools (`label_committed`). The model sets nothing and clears nothing.
+
+What it changes. While a record's newest ``outside_input`` row has no
+``outside_confirmed`` row after it (`withheld`), the brief does not
+deliver it, prompt recall holds it back (reason ``outside_input``), and
+the rule check restates only the rule lines the user typed. The record
+stays stored, and search, memory_show and memory_list read it as before:
+holding outside evidence out of what the model can find was the cost a
+provenance ranking paid in the literature, and the label does not pay it.
+
+The user's own rules. A rule the user dictates in a session that had
+searched the web is still the user's. At the commit, each rule line of
+the body (`rule_check.rule_lines`) that the prompt hook saw the user
+type in the caller's checkout (`recall.WORDS.holds`, the check a
+standing change's ``said`` passes) is kept on the row as its sha256
+(`owner_lines`), and the rule check restates those lines. A line the
+user did not type, a sentence from a page among them, waits. A rule the
+model paraphrased also waits: only the user's words pass.
+
+Confirming. `bettermemory outside confirm ID` writes the
+``outside_confirmed`` row. It needs a terminal on both ends and the id
+typed back, which keeps the session that wrote the memory from
+confirming it in passing; an agent with a pseudo-terminal can still
+drive it, so it is defense in depth and not a boundary (SECURITY.md:
+an agent running as the user holds the store's key).
+
+What it misses. A daemon restart forgets the notes, so a write right
+after one is not labeled. A client that declares no harness session is
+never labeled. Outside content reached through Bash (curl and kin) is
+not seen. A labeled memory's content can still be repeated into an
+unlabeled one by a later, clean session.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import threading
+from collections import OrderedDict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .store import Store
+
+__all__ = [
+    "CONFIRMED_KIND",
+    "KINDS",
+    "LABEL_KIND",
+    "MAX_TOOLS",
+    "OUTSIDE",
+    "Label",
+    "OutsideSeen",
+    "confirm",
+    "fold",
+    "is_outside_tool",
+    "label_committed",
+    "line_sha",
+    "note_pre_tool",
+    "owner_lines",
+    "pending",
+    "withheld",
+]
+
+#: The state row a labeled commit writes, and the one confirming writes.
+LABEL_KIND = "outside_input"
+CONFIRMED_KIND = "outside_confirmed"
+KINDS: tuple[str, ...] = (LABEL_KIND, CONFIRMED_KIND)
+
+#: The distinct tools a row names, first seen first.
+MAX_TOOLS = 8
+#: Sessions the process keeps notes for, least recently noted dropped.
+MAX_SESSIONS = 500
+
+_OWN_PLUGIN_PREFIX = "plugin_bettermemory_"
+_NAME_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+)
+_WEB_TOOLS = frozenset({"WebFetch", "WebSearch"})
+_RESOURCE_TOOLS = frozenset({"ReadMcpResourceTool", "ListMcpResourcesTool"})
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+
+def _own_server(server: str) -> bool:
+    """Whether `server` is bettermemory's own MCP server: ``bettermemory``,
+    or the name the plugin gives it (``plugin_bettermemory_<name>``)."""
+    if server == "bettermemory":
+        return True
+    rest = server[len(_OWN_PLUGIN_PREFIX) :]
+    return (
+        server.startswith(_OWN_PLUGIN_PREFIX)
+        and bool(rest)
+        and all(c in _NAME_CHARS for c in rest)
+    )
+
+
+def _mcp_server(name: str) -> str | None:
+    if not name.startswith("mcp__"):
+        return None
+    server, sep, _tool = name[len("mcp__") :].partition("__")
+    return server if sep and server else None
+
+
+def is_outside_tool(name: object, tool_input: object = None) -> bool:
+    """Whether a call to `name` returns text from outside the user and the
+    machine: WebFetch, WebSearch, any MCP tool of a server other than
+    bettermemory's own, and the MCP resource tools unless they name
+    bettermemory's server (`tool_input`'s ``server``)."""
+    if not isinstance(name, str):
+        return False
+    if name in _WEB_TOOLS:
+        return True
+    if name in _RESOURCE_TOOLS:
+        server = tool_input.get("server") if isinstance(tool_input, Mapping) else None
+        return not (isinstance(server, str) and _own_server(server))
+    server = _mcp_server(name)
+    return server is not None and not _own_server(server)
+
+
+class OutsideSeen:
+    """The outside tools each harness session called, per store, in this
+    process only: what `label_committed` names on a row. Sticky for the
+    session's life in the process (a session that read a page once may
+    carry its text into any later write), capped at `MAX_TOOLS` per
+    session and `MAX_SESSIONS` sessions."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._tools: OrderedDict[tuple[str, str], list[str]] = OrderedDict()
+
+    def note(self, store_path: object, session: str, tool: str) -> None:
+        key = (str(store_path), session)
+        with self._lock:
+            held = self._tools.get(key)
+            if held is None:
+                held = []
+                self._tools[key] = held
+                while len(self._tools) > MAX_SESSIONS:
+                    self._tools.popitem(last=False)
+            else:
+                self._tools.move_to_end(key)
+            if tool not in held and len(held) < MAX_TOOLS:
+                held.append(tool)
+
+    def tools(self, store_path: object, session: str | None) -> list[str]:
+        if not session:
+            return []
+        with self._lock:
+            return list(self._tools.get((str(store_path), session), ()))
+
+    def clear(self) -> None:
+        with self._lock:
+            self._tools.clear()
+
+
+#: The process's one table of notes (the daemon's for its lifetime).
+OUTSIDE = OutsideSeen()
+
+
+def note_pre_tool(store_path: object, payload: Mapping[str, Any]) -> bool:
+    """Note a PreToolUse payload's outside call under its session; whether
+    it was one. The rule check returns no answer for such a call."""
+    name = payload.get("tool_name")
+    if not is_outside_tool(name, payload.get("tool_input")):
+        return False
+    session = payload.get("session_id")
+    if isinstance(session, str) and session and isinstance(name, str):
+        OUTSIDE.note(store_path, session, name)
+    return True
+
+
+def line_sha(line: str) -> str:
+    """The sha256 a row keeps for a rule line: of the line with whitespace
+    and case folded, as the user's words are compared."""
+    folded = " ".join(line.split()).casefold()
+    return hashlib.sha256(folded.encode("utf-8")).hexdigest()
+
+
+def _spellings(line: str) -> list[str]:
+    """The spans of a rule line that may be the user's words as typed: the
+    line without its closing mark, and what follows its last colon when
+    what comes before it says no rule of its own (a record often quotes
+    the user after "the owner's words:"). A head with a normative word
+    ("Docs must go to /tmp/x.md: <the user's words>") is not an
+    attribution, and the line it heads is restated whole, so the user's
+    words in its tail do not carry it."""
+    from .rule_check import _NORMATIVE
+
+    bare = line.rstrip().rstrip(".!?…").rstrip()
+    out = [bare]
+    head, sep, tail = bare.rpartition(": ")
+    if sep and head and tail.strip() and not _NORMATIVE.search(head):
+        out.append(tail.strip())
+    return out
+
+
+def owner_lines(store_path: object, checkout: str | None, body: str) -> list[str]:
+    """The sha256s (`line_sha`) of the rule lines of `body` the prompt hook
+    saw the user type in `checkout`, in body order. Nothing when no
+    checkout is known or the hook saw no prompt there: a line no hook saw
+    is not taken as the user's."""
+    from .recall import WORDS
+    from .rule_check import rule_lines
+
+    if checkout is None or not WORDS.seen(store_path, checkout):
+        return []
+    out: list[str] = []
+    for line in rule_lines(body):
+        if any(WORDS.holds(store_path, checkout, s) for s in _spellings(line)):
+            sha = line_sha(line)
+            if sha not in out:
+                out.append(sha)
+    return out
+
+
+def label_committed(
+    deps: Any,
+    memory_id: str,
+    body: str,
+    *,
+    door: str,
+    checkout: str | None,
+    session: str | None,
+) -> bool:
+    """Write the ``outside_input`` row for a commit when the session called
+    an outside tool; whether it did. `deps` holds the store and recorder."""
+    tools = OUTSIDE.tools(deps.store.path, session)
+    if not tools:
+        return False
+    # The kind spelled out, as every recording site spells it
+    # (`tests/test_row_classes.py` reads the call): `LABEL_KIND`.
+    deps.recorder.record(
+        "outside_input",
+        id=memory_id,
+        door=door,
+        tools=tools,
+        owner_lines=owner_lines(deps.store.path, checkout, body),
+    )
+    return True
+
+
+@dataclass(frozen=True)
+class Label:
+    """A record's standing label: the tools its newest row names and the
+    rule lines (by `line_sha`) the user typed."""
+
+    tools: tuple[str, ...]
+    owner_lines: frozenset[str]
+
+
+def _str_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(v) for v in value if isinstance(v, str)]
+
+
+def fold(
+    rows: Iterable[Mapping[str, Any]], ids: Iterable[str] | None = None
+) -> dict[str, Label]:
+    """The labels `rows` (``outside_input`` and ``outside_confirmed`` rows,
+    in log order) leave standing: a record whose newest label row has no
+    confirmation after it. `ids` keeps only those records."""
+    wanted = None if ids is None else set(ids)
+    out: dict[str, Label] = {}
+    for row in rows:
+        rid = row.get("id")
+        if not isinstance(rid, str) or (wanted is not None and rid not in wanted):
+            continue
+        kind = row.get("kind")
+        if kind == LABEL_KIND:
+            out[rid] = Label(
+                tools=tuple(_str_list(row.get("tools"))[:MAX_TOOLS]),
+                owner_lines=frozenset(_str_list(row.get("owner_lines"))),
+            )
+        elif kind == CONFIRMED_KIND:
+            out.pop(rid, None)
+    return out
+
+
+def withheld(store: Store, ids: Sequence[str]) -> dict[str, Label]:
+    """`Store.outside_withheld`: the records of `ids` whose label stands."""
+    wanted = list(dict.fromkeys(ids))
+    if not wanted:
+        return {}
+    rows = store.events_of_kinds(KINDS, since=_EPOCH, naming=wanted)
+    return fold(rows, wanted)
+
+
+def pending(store: Store) -> dict[str, Label]:
+    """Every record whose label stands, for `bettermemory outside list`."""
+    return fold(store.events_of_kinds(KINDS, since=_EPOCH))
+
+
+def confirm(recorder: Any, memory_id: str) -> None:
+    """Write the ``outside_confirmed`` row for `memory_id`."""
+    recorder.record("outside_confirmed", id=memory_id)  # `CONFIRMED_KIND`

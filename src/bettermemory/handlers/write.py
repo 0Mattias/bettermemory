@@ -59,6 +59,7 @@ from ..origin_model import Origin
 from ..search import _pairwise_content_jaccard, raw_content_tokens
 from .. import capture as _capture
 from .. import identity
+from .. import outside_input as _outside
 from .. import policy as _policy
 from .. import review as _review
 from .. import standing as _standing
@@ -2286,6 +2287,17 @@ def _commit_write(
         **({"capture_batch": captured.batch.batch} if captured is not None else {}),
         **supersession.event_fields(),
         **(review_fields or {}),
+    )
+    # The outside-input label (`outside_input`): this session called an
+    # outside tool, so the record waits for the owner before it is
+    # delivered unasked.
+    _outside.label_committed(
+        deps,
+        memory.id,
+        memory.body,
+        door="write",
+        checkout=_payload_caller(deps, payload).resolution.checkout,
+        session=identity.current_harness_session(),
     )
     response = deps.responses.committed(
         memory,

@@ -92,6 +92,33 @@ default behaviour moves.
   regenerated `handler_search.jsonl`, `response_render.jsonl`,
   `recall_render.jsonl` and `recall_choose.jsonl`)
 
+- **A memory written after outside input waits for the owner before it
+  is delivered unasked.** A session that called WebFetch, WebSearch, an
+  MCP resource tool or another server's MCP tool has read text neither
+  the user nor the machine wrote. The plugin binds `bettermemory hook
+  pre-tool` to those calls too; the daemon notes the tool under the
+  harness session, and a `memory_write` or `memory_update` that session
+  then commits gets an `outside_input` state row on the signed log. Until
+  `bettermemory outside confirm ID` writes an `outside_confirmed` row
+  (in a terminal, with the id typed back), the session brief leaves the
+  record out, prompt recall holds it back with the reason
+  `outside_input`, and the rule check restates only the rule lines the
+  prompt hook saw the user type. The record stays stored and searchable,
+  and `memory_show` and `memory_list` read it as before. A rule the user
+  dictated after a web search is still restated; one the model
+  paraphrased waits. `bettermemory outside list` names what waits.
+  Nothing changes on the record or in the schema, so older candidates
+  read the store as before and ignore the two row kinds. The prompt
+  hook's words and the notes are held in the daemon's memory only, so a
+  write just after a daemon restart, from a client that declares no
+  harness session, or after outside content fetched through Bash is not
+  labeled. (`outside_input.py`, `cli/outside_cmd.py`, `rule_check.py`,
+  `recall.py`'s `_select_brief` and `_choose_hits`, `handlers/write.py`,
+  `handlers/update.py`, `events.py`'s `STATE_FIELDS`, `_daemon_client.py`,
+  `plugin/hooks/hooks.json`; the native build's `recall::choose`,
+  `events::STATE_FIELDS` and the CLI root follow, on the regenerated
+  `recall_choose.jsonl` and the CLI and event goldens)
+
 #### Changed
 
 - **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted

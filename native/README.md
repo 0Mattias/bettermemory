@@ -22488,7 +22488,12 @@ it was the text's length).
   admission=)` as a closure answering `(delivered, suppressed)`. The
   store's reads are the trait `ChooseStore`, over `in_force`'s
   `LinkReader`; `standing.standing_ids` is a store method taking the
-  admission. `in_force` is the crate's; ids cross into it as Rust
+  admission. `outside_withheld` is `Store.outside_withheld`
+  (`outside_input.withheld`), read after the trust rows and before the
+  contradiction stamps as the reference reads them, as a set of ids: a
+  hit it names is held as ``outside_input``, after the provenance gate
+  and before the contradiction one. Its binding over the log is the
+  `RecallStore` binding's, left with the rest of it. `in_force` is the crate's; ids cross into it as Rust
   strings, so an admitted hit id holding a lone surrogate cannot reach it
   unchanged, and `choose_hits` declines (`ChooseError::NotUnicode`)
   where the reference reads that id's in-force entry (store ids are
@@ -22511,9 +22516,9 @@ already-chosen test runs only on a head that took a history hit's slot
 record does not load is dropped before the admission is consulted, so it
 leaves no held entry even when the admission withheld it.
 
-Tests: `recall_choose.jsonl` (not gated, 72 KB) holds 15 `_seen_in_log`
+Tests: `recall_choose.jsonl` (not gated, 80 KB) holds 15 `_seen_in_log`
 cases (kinds, stamps, the harness stamp, the two halves and each cut met
-exactly, statuses, the id lists) and 35 `_choose_hits` cases over scripted fakes, 21 of them
+exactly, statuses, the id lists) and 38 `_choose_hits` cases over scripted fakes (two of them an outside-input hold, of a hit and of a history head), 21 of them
 through `_deliver_recall` (admission, provenance, contradiction and its
 standing exemption in the store's order, seen in the view and the log, the cap, history heads
 and their own gates, held records, an extender, disputed marks, a control

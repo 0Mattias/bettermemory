@@ -313,11 +313,18 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #: - ``standing_guard``, the audit row of a standing change: ``door``,
 #:   ``standing`` (the record ids) and ``said_checked``; the user's quoted
 #:   words (``said``) only with telemetry on.
+#: - ``outside_input`` and ``outside_confirmed``, the outside-input label
+#:   (`outside_input`): the record's ``id``, the ``door`` that committed
+#:   it, the outside ``tools`` its session called and the sha256s of the
+#:   rule lines the user typed (``owner_lines``); the confirmation's
+#:   ``id``. The delivery surfaces read them back (`outside_input.withheld`).
 STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
     {
         "episode_handoff": _kept(),
         "episode_write": _kept(),
         "miss_ack": _kept("event_id"),
+        "outside_confirmed": _kept("id"),
+        "outside_input": _kept("door", "id", "owner_lines", "tools"),
         "prompt_recall": _kept(
             "agent_id", "checkout", "event_id", "harness", "segment", "shown_ids"
         ),
