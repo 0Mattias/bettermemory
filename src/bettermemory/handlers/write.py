@@ -114,6 +114,18 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("bettermemory.handlers.write")
 
+#: Why a hunch is written with no `supersedes`, and updated with neither
+#: that link nor `contradicts` (`handlers.update`): a record a hunch
+#: replaced would read as history and yield its place to the hunch
+#: wherever the record in force is delivered (`in_force`), and one it
+#: disputed would be withheld from the hooks (`recall._contradiction_open`).
+HUNCH_REPLACES_NOTHING = (
+    "a hunch replaces nothing and disputes nothing, so it carries no "
+    "`supersedes` or `contradicts` link: leave the link out, or say "
+    "`extends`; once the hunch is established, "
+    "memory_update(category='fact') confirms it and takes the link"
+)
+
 
 # ---------------------------------------------------------------------------
 # Description constants
@@ -550,6 +562,8 @@ async def memory_write(
         acknowledge_credential=acknowledge_credential,
         acknowledge_user_claim=acknowledge_user_claim,
     )
+    if category == Category.HUNCH.value and supersedes:
+        raise ValueError(HUNCH_REPLACES_NOTHING)
     payload = _write_payload(
         deps,
         content=content,
@@ -1911,10 +1925,28 @@ def _persist(
     standing_answer: StandingAnswer | None = payload.pop("standing", None)
     declared_links = list(payload.pop("links", None) or [])
     declared_ids = [str(link["target_id"]) for link in declared_links]
+    # A hunch replaces nothing and disputes nothing: the cue code is not
+    # run for it, and no pair is filed. A record it replaced would read as
+    # history and one it disputed would be withheld from the brief, on the
+    # word of a record that is not a claim. What the review would have
+    # linked (its `update` answers, and the cue targets of the report it
+    # ran that it did not dispute) is named in `update_suggested` in place
+    # of a link. An `extends` link leaves its target in force and is set.
+    hunch = payload.get("category") == Category.HUNCH
+    if hunch and any(link.get("type") == "supersedes" for link in declared_links):
+        raise ValueError(HUNCH_REPLACES_NOTHING)
+    unlinked: list[str] = []
     detected: list[SupersessionMatch] = []
     disagreements: list[SupersessionMatch] = []
     existing = active_snapshot
-    if report is None and deps.config.behavior.write_supersession:
+    if hunch:
+        if report is not None and decision is not None:
+            disputed = set(decision.cue_dropped)
+            unlinked = [
+                m.memory_id for m in report.supersedes if m.memory_id not in disputed
+            ]
+        report = None
+    elif report is None and deps.config.behavior.write_supersession:
         if existing is None:
             report = _supersession.detect_supersession_in(
                 deps.store, payload["content"], exclude_ids=declared_ids
@@ -1945,6 +1977,13 @@ def _persist(
         for target in (decision.extends if decision is not None else ())
         if target not in linked
     ]
+    suggested = list(decision.update_suggested) if decision is not None else []
+    filings = decision.filings if decision is not None else ()
+    if hunch:
+        for target in (*unlinked, *reviewed):
+            if target not in suggested:
+                suggested.append(target)
+        reviewed, filings = [], ()
     links = (
         declared_links
         + [
@@ -2006,11 +2045,11 @@ def _persist(
     # item 6), so the review then skips the pairs it queued.
     conflicts = _file_conflicts(deps, memory, disagreements)
     review_filed: list[tuple[str, str, str]] = []
-    if decision is not None and decision.filings:
+    if filings:
         review_filed = _file_review_pairs(
             deps,
             memory,
-            decision.filings,
+            filings,
             existing,
             cue_filed={pair_id for pair_id, _ in conflicts},
         )
@@ -2020,7 +2059,7 @@ def _persist(
         conflicts=conflicts,
         reviewed=reviewed,
         extended=extended,
-        update_suggested=list(decision.update_suggested) if decision else [],
+        update_suggested=suggested,
         review_filed=review_filed,
         cue_dropped=cue_dropped,
     )
@@ -2033,7 +2072,24 @@ def _file_conflicts(
     Best-effort by contract: the memory is already committed, and a filing
     that fails, on the disk or in the store (busy, locked, full), never
     turns a committed write into an error; it logs, and the response omits
-    the pair."""
+    the pair. A pair with a hunch on either side is not filed: a pending
+    pair withholds its records from the hooks, and a hunch disputes
+    nothing."""
+    if not matches or memory.category == Category.HUNCH:
+        return []
+    try:
+        others = deps.store.get_many([match.memory_id for match in matches])
+    except (OSError, sqlite3.Error) as exc:
+        # Unread, a target may be a hunch: nothing is filed.
+        log.warning(
+            "conflict filing for %s skipped, its targets unread (%s: %s)",
+            memory.id,
+            error_code_name(exc),
+            exc,
+        )
+        return []
+    hunches = {other.id for other in others if other.category == Category.HUNCH}
+    matches = [match for match in matches if match.memory_id not in hunches]
     if not matches:
         return []
     queue = ConflictQueue(deps.store)
@@ -2096,6 +2152,9 @@ def _file_review_pairs(
         other = by_id.get(target)
         pair_id = _pair_id(memory.id, target)
         if other is None or pair_id in seen:
+            continue
+        if Category.HUNCH in (memory.category, other.category):
+            # As `_file_conflicts`: no pair names a hunch.
             continue
         seen.add(pair_id)
         candidate = ConflictCandidate(

@@ -50,7 +50,7 @@ from ..conflicts import (
     split_judgeable,
 )
 from ..control_tokens import refuse_control_tokens
-from ..models import LinkType, Memory, MemoryLink
+from ..models import Category, LinkType, Memory, MemoryLink
 from ..recall_admission import summarize
 from ..store import ConcurrentUpdateError, MemoryNotFoundError, TombstonedError
 from ..store_schema import absent_text
@@ -88,7 +88,9 @@ async def memory_conflicts(
     elif scan:
         counters = scan_conflicts(
             deps.store,
-            deps.store.load_all(),
+            # A hunch is not a claim, so the scan pairs it with nothing: a
+            # pending pair withholds its records from the hooks.
+            [m for m in deps.store.load_all() if m.category != Category.HUNCH],
         )
         out["scan"] = counters
         deps.recorder.record("conflict_scan", **counters)

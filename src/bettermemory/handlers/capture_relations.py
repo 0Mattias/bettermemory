@@ -37,7 +37,7 @@ from .. import capture as _capture
 from .. import identity
 from .. import review as _review
 from .. import standing as _standing
-from ..models import LinkType, MemoryLink
+from ..models import Category, LinkType, MemoryLink
 from ..store import NotFoundError, TombstonedError
 from ..supersession import SupersessionMatch, SupersessionReport
 from . import standing_review as _standing_review
@@ -236,6 +236,11 @@ def _apply(
     cue_dropped = [t for t in decision.cue_dropped if t in answered]
     suggested = [t for t in decision.update_suggested if t in answered]
     filings = tuple((t, d) for t, d in decision.filings if t in answered)
+    if memory.category == Category.HUNCH:
+        # As a write leaves a hunch (`write._persist`): its `update`
+        # answers are named and not linked, and no pair is filed.
+        suggested += [t for t in links if t not in suggested]
+        links, filings = [], ()
     active = {m.id: m for m in store.load_all()}
     links = [t for t in links if t in active]
     extends = [t for t in extends if t in active]

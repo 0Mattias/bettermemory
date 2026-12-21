@@ -147,7 +147,11 @@ def asking() -> bool:
 
 def is_standing(category: str | None, probability: float | None) -> bool:
     """Whether a record of `category` with the answer `probability` (None
-    for none) is standing, before in-force is read."""
+    for none) is standing, before in-force is read. A hunch is not,
+    whatever its answer: a standing memory is a rule in force, and a
+    hunch is not a claim."""
+    if category == Category.HUNCH.value:
+        return False
     if category == Category.AMBIENT.value:
         return True
     if TAU_STANDING is None or probability is None:

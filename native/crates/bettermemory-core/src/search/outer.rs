@@ -23,7 +23,7 @@ use crate::datetime::DateTime;
 use crate::identity::{self, actor_matches};
 use crate::pyvalue::PyStr;
 use crate::records::summaries::MemoryHit;
-use crate::records::{Actor, Memory};
+use crate::records::{Actor, Category, Memory};
 use crate::unicode::{self, cps};
 use crate::verify_anchoring::anchor::{AnchorPaths, ClaimAnchor, UNANCHORED};
 use crate::verify_anchoring::detect::DriftError;
@@ -287,6 +287,28 @@ fn hits(
     Ok(out)
 }
 
+/// `models.HUNCH_FADE_DAYS`: the days a hunch is returned by a search
+/// after its last change.
+pub const HUNCH_FADE_DAYS: i128 = 30;
+
+/// `models.hunch_faded(memory.category, memory.updated, now)`: whether
+/// the record is a hunch last changed more than [`HUNCH_FADE_DAYS`] before
+/// `now`. False for every other category, whose dates are not read. `now
+/// - updated` is the difference of two aware values' instants or of two
+/// naive values' wall clocks; one of each is the subtraction's TypeError.
+pub fn hunch_faded(memory: &Memory, now: &DateTime) -> Result<bool, SearchError> {
+    let f = &memory.fields;
+    if f.category != Some(Category::Hunch) {
+        return Ok(false);
+    }
+    let age = match (now.instant_us(), f.updated.instant_us()) {
+        (Some(n), Some(u)) => n - u,
+        (None, None) => now.wall_micros() - f.updated.wall_micros(),
+        _ => return Err(SearchError::TypeError),
+    };
+    Ok(age > HUNCH_FADE_DAYS * 86_400_000_000)
+}
+
 /// `updated`'s order as Python's: the instant of an aware value, the wall
 /// clock of a naive one.
 fn updated_key(m: &Memory) -> i128 {
@@ -353,6 +375,14 @@ pub fn search(
         return Ok(Vec::new());
     }
     let candidates = filter_candidates(memories, opts.scopes, opts.excluded_scopes, sel)?;
+    // A hunch past its horizon is not ranked.
+    let mut unfaded = Vec::with_capacity(candidates.len());
+    for memory in candidates {
+        if !hunch_faded(memory, now)? {
+            unfaded.push(memory);
+        }
+    }
+    let candidates = unfaded;
     if tokens.is_empty() {
         return browse_hits(candidates, opts.max_results, fx);
     }

@@ -164,6 +164,11 @@ pub fn render_hit(row: &[(PyValue, PyValue)]) -> R<Row> {
     if get(row, "held").is_some_and(truthy) {
         set(&mut out, "held", PyValue::Bool(true));
     }
+    // `row.get("category") == Category.HUNCH.value`: the one category a
+    // hit names.
+    if let Some(category) = get(row, "category").filter(|v| is_str(v, "hunch")) {
+        set(&mut out, "category", category.clone());
+    }
     for key in ["body", "use_token"] {
         if let Some(v) = get(row, key) {
             set(&mut out, key, v.clone());

@@ -37,6 +37,7 @@ from .durability import TransientMatch
 from .control_tokens import named_tokens
 from .events import _event_id_items
 from .models import (
+    Category,
     Memory,
     MemoryHit,
     MemorySummary,
@@ -897,6 +898,10 @@ class ResponseBuilder:
         body when `expand_top` inlined it, and its use token. The path
         lists, the verification block, the stamps, the actor and the
         commit detail are `memory_show`'s.
+
+        A hunch's hit names its `category` too. Of the categories it is
+        the one that says the record is not a claim (`models.Category`),
+        so it is read with the snippet and not only on the show.
         """
         if "_contradicted_by" in row:
             contradicts = list(row["_contradicted_by"])
@@ -925,6 +930,10 @@ class ResponseBuilder:
             out["contradicts"] = contradicts
         if row.get("held"):
             out["held"] = True
+        if row.get("category") == Category.HUNCH.value:
+            # A hunch is not a claim, and a hit is acted on as it stands:
+            # the one category a hit names.
+            out["category"] = row["category"]
         if "body" in row:
             out["body"] = row["body"]
         if "use_token" in row:

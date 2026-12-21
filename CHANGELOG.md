@@ -33,6 +33,32 @@ default behaviour moves.
 
 #### Added
 
+- **A category for a hunch (`memory_write(category="hunch")`).** A
+  half-formed thought or an open question had nowhere to go: a memory
+  is a claim the store vouches for and an episode is a session's
+  run-state. `hunch` is a fourth `Category` whose record is kept apart
+  wherever a record is read as a claim. Only `memory_search` returns
+  it, and its hit carries `category: "hunch"`, the one category a hit
+  names; the pool the session brief, the recall pointers, the
+  silent-miss probe, the pre-tool rule check and the write review's
+  related statements draw from is read without hunches. A hunch is
+  returned for 30 days after its last change and is then dropped before
+  the ranking, so it takes no hit's place; `memory_show` still reads it
+  and any `memory_update` brings it back. It is standing under no
+  answer, a `supersedes` or `contradicts` link on it is refused,
+  write-time supersession is not run for it, and no conflict pair names
+  it, from a write or a scan. `memory_update(id, category="fact")`
+  confirms it, `memory_remove` drops it, and no update relabels a
+  stored record a hunch. The served tool description and the
+  `instructions` block do not name the category yet, and a 9.0
+  candidate from before this one does not read a record that carries
+  it. `tests/test_hunch.py` pins each rule beside a control.
+  (`models.py`, `standing.py`, `search.py`, `_response.py`,
+  `handlers/search.py`, `handlers/write.py`, `handlers/update.py`,
+  `handlers/capture_relations.py`, `handlers/conflicts.py`; natively
+  `records`, `standing`, `response_render`, `search::outer`,
+  `store::pool`, `handlers::search_request`, `handler_conflicts`)
+
 - **Stored owner rules restated at the tool call (`bettermemory hook
   pre-tool`, ENG-430).** The plugin binds a PreToolUse hook to Write,
   Edit, MultiEdit, NotebookEdit and Bash. The client reads the files the

@@ -160,6 +160,13 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   `user-inference` label, so a stored inference stays distinguishable
   and correctable; a body that reads as one while filed as `fact` is
   refused until it is relabelled.
+- A hunch (`category="hunch"`: a half-formed thought or an open
+  question) is a record the store does not vouch for. Only
+  `memory_search` returns it, with its category on the hit, and not once
+  it has gone 30 days without a change; the hooks, the rule check and
+  the write review's related statements read a pool without it. It is
+  never standing, takes no `supersedes` or `contradicts` link and is in
+  no conflict pair. `memory_update(category="fact")` confirms it.
 - Write gates instead of trust: durability check (rejects transient
   state), credential check (rejects secret-shaped tokens),
   control-token check (rejects chat-template control tokens), duplicate
