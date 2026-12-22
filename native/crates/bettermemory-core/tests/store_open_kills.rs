@@ -490,7 +490,6 @@ mod steps {
     use bettermemory_core::store::steps::{whole, STEPS};
     use bettermemory_core::store::StoreFile;
     use serde_json::{json, Value};
-    use std::time::Duration;
 
     use super::common::opened::{self, Draws};
     use super::common::record_calls::Minting;
@@ -718,6 +717,12 @@ mod steps {
     /// A restore lock another thread of this process holds (a restore
     /// running beside the open) is not borrowed and not waited for: the
     /// barrier refuses at once, with nothing written and the lock left.
+    ///
+    /// The holder waits for the lock as a restore does (`RESTORE_WAIT`): the
+    /// store's opens before it held the directory shared, and a child another
+    /// test starts meanwhile keeps a copy of that descriptor, and so the
+    /// lock, until its exec. The holder owns the only sender, so a holder that
+    /// panics fails the test instead of leaving it blocked on `recv`.
     #[test]
     fn a_restore_lock_held_elsewhere_refuses_the_barrier() {
         use std::sync::mpsc;
@@ -728,14 +733,15 @@ mod steps {
         let file = c.join("memory.sqlite");
         let (held_tx, held_rx) = mpsc::channel::<()>();
         let (done_tx, done_rx) = mpsc::channel::<()>();
-        let mut done_rx = Some(done_rx);
+        let (mut held_tx, mut done_rx) = (Some(held_tx), Some(done_rx));
         let mut holder = None;
         let mut hook = |b: Boundary| {
             if b == Boundary::Connected {
-                let (file, held_tx) = (file.clone(), held_tx.clone());
+                let file = file.clone();
+                let held_tx = held_tx.take().expect("once");
                 let done_rx = done_rx.take().expect("once");
                 holder = Some(std::thread::spawn(move || {
-                    let lock = restore_lock::acquire(&file, Duration::ZERO)
+                    let lock = restore_lock::acquire(&file, restore_lock::RESTORE_WAIT)
                         .expect("acquire")
                         .expect("the lock");
                     held_tx.send(()).expect("held");
@@ -871,7 +877,8 @@ mod steps {
             &[rev("4"), meta_sql("min_writer_revision", "2")],
         );
         let file = c.join("memory.sqlite");
-        let lock = restore_lock::acquire(&file, Duration::ZERO)
+        // Waited for, as a_restore_lock_held_elsewhere_refuses_the_barrier says.
+        let lock = restore_lock::acquire(&file, restore_lock::RESTORE_WAIT)
             .expect("acquire")
             .expect("the lock");
         let got = open(&c);

@@ -37,6 +37,16 @@ fn w(text: &[u32]) -> Value {
     }
 }
 
+/// The generator's `_said`: a message, as its code points where it holds
+/// two backslashes in a row.
+fn said(text: &[u32]) -> Value {
+    if text.windows(2).any(|pair| pair == [0x5C, 0x5C]) {
+        json!({ "$cps": text })
+    } else {
+        w(text)
+    }
+}
+
 /// The answer and the calls under `flavour`.
 fn answer(case: &Value, flavour: Flavour) -> (Result<Vec<PyStr>, ClaimsError>, Value) {
     let claims: Vec<PyStr> = case["claims"]
@@ -85,7 +95,7 @@ fn answer(case: &Value, flavour: Flavour) -> (Result<Vec<PyStr>, ClaimsError>, V
 fn spelled(got: &Result<Vec<PyStr>, ClaimsError>) -> Value {
     match got {
         Ok(claims) => json!({"ok": claims.iter().map(|c| w(c)).collect::<Vec<_>>()}),
-        Err(ClaimsError::Value(m)) => json!({"err": w(m)}),
+        Err(ClaimsError::Value(m)) => json!({"err": said(m)}),
         Err(ClaimsError::Gap(g)) => json!({"gap": format!("{g:?}")}),
         Err(ClaimsError::NotPorted) => json!("not ported"),
     }
