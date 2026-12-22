@@ -11,7 +11,7 @@ use bettermemory_core::daemon_state::LOCK_WAIT_SECONDS;
 use bettermemory_core::index_check::Logged;
 use bettermemory_core::unicode::cps;
 use common::daemon_serve_loop::{
-    held_row, loop_row, recorded, Fx, Impl, JumpClock, ScriptLock, REFERENCE,
+    held_row, loop_row, recorded, Fx, Impl, JumpClock, ScriptLock, Step, REFERENCE,
 };
 use serde_json::Value;
 
@@ -53,8 +53,6 @@ fn error(store: &[u32]) -> Logged {
 fn the_reference_passes() {
     assert!(!killed(&REFERENCE));
 }
-
-type Step = fn(&mut Holder, &mut Fx, &[u32], &mut Vec<Logged>) -> Result<(), Fault>;
 
 /// The lifespan's end with its settle replaced, the stop's settle too.
 fn with_settle(settle: Step, end: Step) -> Impl {

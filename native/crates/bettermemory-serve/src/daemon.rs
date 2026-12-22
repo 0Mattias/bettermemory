@@ -629,7 +629,7 @@ fn serve_locked(
             store_text: store_text.clone(),
             watch: StoreWatch::new(
                 Flavour::Posix,
-                &store_path.as_os_str().as_encoded_bytes().to_vec(),
+                store_path.as_os_str().as_encoded_bytes(),
                 &cwd,
                 STORE_WATCH_SECONDS,
             ),

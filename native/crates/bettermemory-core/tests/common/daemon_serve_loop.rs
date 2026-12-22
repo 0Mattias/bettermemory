@@ -173,11 +173,14 @@ impl Orphaning for Fx {
     }
 }
 
+/// One closure of the holder, over the scripted effects.
+pub type Step = fn(&mut Holder, &mut Fx, &[u32], &mut Vec<Logged>) -> Result<(), Fault>;
+
 /// The closures under test.
 pub struct Impl {
-    pub orphaned: fn(&mut Holder, &mut Fx, &[u32], &mut Vec<Logged>) -> Result<(), Fault>,
-    pub settle: fn(&mut Holder, &mut Fx, &[u32], &mut Vec<Logged>) -> Result<(), Fault>,
-    pub lifespan_end: fn(&mut Holder, &mut Fx, &[u32], &mut Vec<Logged>) -> Result<(), Fault>,
+    pub orphaned: Step,
+    pub settle: Step,
+    pub lifespan_end: Step,
 }
 
 pub const REFERENCE: Impl = Impl {
@@ -192,7 +195,7 @@ struct Down<'a> {
     fx: &'a mut Fx,
     store: &'a [u32],
     log: &'a mut Vec<Logged>,
-    settle: fn(&mut Holder, &mut Fx, &[u32], &mut Vec<Logged>) -> Result<(), Fault>,
+    settle: Step,
 }
 
 impl Stopping for Down<'_> {

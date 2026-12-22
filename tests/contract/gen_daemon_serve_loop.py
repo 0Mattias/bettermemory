@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import signal
 import threading
 import time
@@ -47,6 +48,7 @@ from typing import Any
 from unittest import mock
 
 from bettermemory import daemon, store_index
+from bettermemory._daemon_client import DAEMON_HELD_STATUS, LOCK_WAIT_SECONDS
 
 from ._common import jsonl
 
@@ -248,23 +250,25 @@ def _loop_row(
         getsockname=lambda: ("127.0.0.1", 7397),
         close=lambda: events.append(["sock_close"]),
     )
-    store = SimpleNamespace(path=Path(STORE), close=lambda: events.append(["close_store"]))
+    store = SimpleNamespace(
+        path=Path(STORE), close=lambda: events.append(["close_store"])
+    )
     config = SimpleNamespace(daemon=SimpleNamespace(port=7397))
     end: Any = 0
     with (
         _logs() as logs,
-        mock.patch.object(daemon, "_migrate_at_start", lambda s, c: events.append(["migrate"])),
-        mock.patch.object(daemon, "bind", lambda h, p: events.append(["bind", h, p]) or sock),
-        mock.patch.object(daemon.secrets, "token_hex", lambda n: "t" * (2 * n)),
+        mock.patch.object(
+            daemon, "_migrate_at_start", lambda s, c: events.append(["migrate"])
+        ),
+        mock.patch.object(daemon, "bind", lambda h, p: _bound(events, h, p, sock)),
+        mock.patch.object(secrets, "token_hex", lambda n: "t" * (2 * n)),
         mock.patch.object(daemon, "_StoreWatch", Watch),
         mock.patch.object(daemon, "save_orphan", save_orphan),
         mock.patch.object(daemon, "build_app", build_app),
         mock.patch.object(
             daemon, "_write_daemon_state", lambda *a: events.append(["write_state"])
         ),
-        mock.patch.object(
-            daemon.signal, "signal", lambda s, h: _sigterm(events, s)
-        ),
+        mock.patch.object(signal, "signal", lambda s, h: _sigterm(events, s)),
         mock.patch.object(store_index, "optimize_apart", optimize_apart),
         mock.patch.object(store_index, "optimize", optimize),
         mock.patch.object(
@@ -292,6 +296,11 @@ def _loop_row(
         "logs": [line.split("\nTraceback")[0] for line in logs],
         "end": end,
     }
+
+
+def _bound(events: list[Any], host: str, port: int, sock: Any) -> Any:
+    events.append(["bind", host, port])
+    return sock
 
 
 def _sigterm(events: list[Any], signum: int) -> None:
@@ -337,7 +346,7 @@ def generate() -> dict[str, bytes]:
         "count": len(rows),
         "store": STORE,
         "lock": LOCK,
-        "lock_wait_seconds": daemon.LOCK_WAIT_SECONDS,
-        "held_status": daemon.DAEMON_HELD_STATUS,
+        "lock_wait_seconds": LOCK_WAIT_SECONDS,
+        "held_status": DAEMON_HELD_STATUS,
     }
     return {"daemon_serve_loop.jsonl": jsonl([header, *rows])}

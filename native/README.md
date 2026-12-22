@@ -128,6 +128,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `daemon_orphan` | `daemon.py` 1201-1405 (unit d_orphan): `_utc_stamp`, `_orphan_path`, `save_orphan` (SQLite's online backup through the daemon's connection, into an owner-only folder, renamed into place) and `_tell_successor` (the successor's `created_after_orphans`); the writes through `OrphanFs` over `StateFs` (`StdStateFs`), the reads through `Fs` | `daemon_orphan.jsonl` |
 | `daemon_workers` | `daemon.py` 399-698 and 963-1016 (unit daemon_min): `HOOK_WORKERS`, `TOOL_WORKERS`, `GRACEFUL_SHUTDOWN_SECONDS`, `WORKERS_CLOSE_SECONDS`, `INTERRUPT_EVERY_SECONDS`, `_Workers` (`Workers` over an `Opener` of per-worker `Connection`s, answering through `Pending` or a callback), `_finish_pools`, `_close_pools`, `_wait_for_workers`, `_wire_app`'s lifespan with `close_workers` and `finish_workers` (`Lifespan`) | `daemon_workers.jsonl` |
 | `daemon_serve` | `daemon.py` 1408-1440 and 1596-1692 (unit d_serve-1): `bind` and `_listen_socket` (`bind`, `bind_over`, `listen_socket`, `address_of`) over a `Listen` trait, `StdListen` (a nonblocking `TcpListener`, `SO_EXCLUSIVEADDRUSE` on Windows through `bettermemory-sys`), `_write_daemon_state` (`write_daemon_state` over `daemon_state::write_state`), `_stop_serving`'s order over `Stopping`, `_uvicorn_config`'s values (`uvicorn_config`) | `daemon_serve.jsonl`, `daemon_serve_posix.jsonl` |
+| `daemon_loop` | `daemon.py` 1443-1504, 1563-1593 and 1695-1803 (unit d_serve-2): `serve`'s lock and its held status (`serve`, `Served`, `held_line`), the holder's closures over `Orphaning` (`Holder`: `orphaned`, `settle`, `lifespan_end`), the optimizer's run (`run_optimizer`, `optimize_failed`), the token (`token_hex`, `system_token`), `VERSION` | `daemon_serve_loop.jsonl` |
 | `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
@@ -20502,13 +20503,13 @@ no HTTP crate. The map, by reference line, and the cut:
 | `_StoreWatch` and its constants | 1066-1197 | the clock, the file system | built (d_watch): `daemon_watch`'s `StoreWatch` (`new`, `start`, `moved`, `run`), `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`, `THREAD_NAME`, `STOP_JOIN_SECONDS`, `StopFlag`; the thread daemon_min's |
 | `_utc_stamp` through `_tell_successor` | 1201-1405 | the file system, SQLite, the clock's reading | built (d_orphan): `utc_stamp`, `orphan_path`, `save_orphan`, `tell_successor` of `daemon_orphan` |
 | `bind`, `_listen_socket` | 1408-1440 | sockets | built (d_serve-1): `daemon_serve`'s `bind`, `bind_over`, `listen_socket`, `address_of`, the `Listen` trait and `StdListen`, `BindError`, `BACKLOG` |
-| `serve` | 1443-1504 | the store's lock | d_serve-2 |
-| `_migrate_at_start` | 1507-1560 | the store, the machine id | d_serve-2 |
-| `_watch_lifespan` | 1563-1593 | the event loop, the watch's thread | d_serve-2 |
+| `serve` | 1443-1504 | the store's lock | built (d_serve-2): `daemon_loop::serve` over `LockFs` and `Clock`, `Served`, `held_line`; the run in `bettermemory-serve`'s `daemon::run` |
+| `_migrate_at_start` | 1507-1560 | the store, the machine id | not built: `startup::open_for_serve`'s run at open stands in for it, before the lock (d_serve-2, D1) |
+| `_watch_lifespan` | 1563-1593 | the event loop, the watch's thread | built (d_serve-2): `daemon_loop::Holder::lifespan_end`; the thread under `THREAD_NAME` over a `StopFlag` in `daemon::run` |
 | `_write_daemon_state` | 1596-1621 | the state files, the clock, the pid | built (d_serve-1): `daemon_state`, `serving_line`, `write_daemon_state` over `Serving` |
-| `_stop_serving`, `_wait_for_workers` | 1624-1669, 684-698 | the pools, the watch, the store, the state files, the socket | the order built (d_serve-1): `stop_serving` and `wait_for_workers` over the `Stopping` trait, `Fault`; the effects' wiring d_serve-2 |
+| `_stop_serving`, `_wait_for_workers` | 1624-1669, 684-698 | the pools, the watch, the store, the state files, the socket | the order built (d_serve-1): `stop_serving` and `wait_for_workers` over the `Stopping` trait, `Fault`; the effects built (d_serve-2): `daemon`'s `Down` |
 | `_uvicorn_config`, `GRACEFUL_SHUTDOWN_SECONDS` | 1672-1692, 417 | the platform, `FORWARDED_ALLOW_IPS` | built (d_serve-1): `uvicorn_config`, `UvicornConfig`, `GRACEFUL_SHUTDOWN_SECONDS`, `FORWARDED_ALLOW_IPS`, `H11_MAX_INCOMPLETE_EVENT_SIZE` |
-| `_serve_locked` and its closures (`shutdown`, `save`, `orphaned`, `settle`, `store_gone`, `optimize`, `optimized`) | 1695-1803 | sockets, the loop, the pools, the store, the state files, SIGTERM | d_serve-2 |
+| `_serve_locked` and its closures (`shutdown`, `save`, `orphaned`, `settle`, `store_gone`, `optimize`, `optimized`) | 1695-1803 | sockets, the loop, the pools, the store, the state files, SIGTERM | built (d_serve-2): `daemon_loop`'s `Holder` (`orphaned`, `settle`), `Orphaning`, `run_optimizer`, `optimize_failed`, `token_hex`; the server, the connection reader (`conn`) and SIGTERM in `bettermemory-serve` |
 
 `daemon_proof` holds `_daemon_client.py`'s `HOST` (line 95),
 `HEALTH_PATH` (97), `HEALTH_NONCE_PARAM`, `_NONCE` and `_PROOF_CONTEXT`
@@ -21093,6 +21094,192 @@ in linear time).
 ### Stated differences
 
 None.
+
+### Unit d_serve-2: the serve loop and the daemon in this process (`daemon_loop`, `bettermemory-serve`'s `daemon` and `conn`)
+
+`daemon_loop` ports what `daemon.py`'s `serve` (1443-1504),
+`_watch_lifespan` (1563-1593) and `_serve_locked`'s closures (1695-1803)
+decide, with every effect an argument: `serve` takes the store's lock
+through `daemon_lock::acquire_lock` under `LOCK_WAIT_SECONDS` over a
+`LockFs` and a `Clock`, logs `held_line` and answers `Served::Held`
+(`DAEMON_HELD_STATUS`) where another daemon holds it, else runs its
+body and gives the lock back last, a panic included. `Holder` is the
+holder dict (`settled`, `fired`, `orphan`, `stopping`) and its
+closures over an `Orphaning` (the save, `watch.moved()`, the server's
+exit, the optimizer's stop, `watch.stop()`): `orphaned`, `settle` and
+`lifespan_end`, `_watch_lifespan`'s `finally`. `run_optimizer` is
+`optimize` and `optimized` over a `Ticker`. `token_hex` and
+`system_token` make `secrets.token_hex(32)`; `VERSION` is `_version()`.
+
+`bettermemory-serve` holds the effects. `daemon::run` is
+`_run_foreground` and `serve`: the store opened as the owner's process
+opens it (`startup::open_for_serve`), the state folder entered
+(`daemon_spawn::enter_state_dir`), the lock file named
+(`daemon_state::file_for`), then `daemon_loop::serve` over
+`StdLockFs`. Its body is `_serve_locked`: the port bound
+(`daemon_serve::bind`; `[daemon] port` where `--port` is not given),
+the token, the daemon's own store (the reference's event loop
+connection, for the save, `/health`'s orphans, the stop's optimize and
+its close), the hook and tool pools (`daemon_workers::Workers` over
+`StoreOpener`, a `WritableStore` per worker), the app (`http::app` over
+`Shell`, `/mcp` through `mcp::service_on`), the state file
+(`write_daemon_state`), the SIGTERM thread, the lifespan's start (the
+watch started and its thread spawned under `THREAD_NAME` where
+`StoreWatch::start` answers true, run over a `StopFlag`; the optimizer's
+thread), the server, then the lifespan's end (`Lifespan::close_workers`,
+then `Holder::lifespan_end`) and `stop_serving` over `Down`, whose
+steps are the pools' close and finish, the watch's stop (the flag set
+and the thread joined within `STOP_JOIN_SECONDS`), `settle`,
+`index_check::optimize` with `why="shutdown"`, the store's close and
+`daemon_state::remove_state` with this process's pid. The process entry
+is `bettermemory-daemon [--port N]`, which `up --foreground [--port N]`
+is (D2).
+
+`conn` is the connection reader on the listener, uvicorn's h11 cycle as
+far as the daemon's app needs it, over `h11::Reader` and `h11_write`:
+one task per connection on a current-thread tokio runtime, the head read
+as h11 reads it and handed to the app with its `RawHead`, h11's refusal
+answered with uvicorn's 400 and the close, `100 Continue` sent to a
+client waiting for it before its body is read, the reply's headers
+cleaned as `_clean_up_response_headers_for_sending` cleans them (a body
+without a length chunked for HTTP/1.1, read to the close for HTTP/1.0,
+`Connection: close` title-cased with the connection's other values but
+`keep-alive`), no body for HEAD, keep-alive while both sides keep it,
+`TIMEOUT_KEEP_ALIVE_SECONDS` (5) idle, and the stop: the listener closed,
+idle connections closed, those in flight given
+`GRACEFUL_SHUTDOWN_SECONDS` and then cut. `forwarded_scheme` is
+uvicorn's `ProxyHeadersMiddleware` for an HTTP scope (`proxy_headers`
+on, `forwarded_allow_ips` from `FORWARDED_ALLOW_IPS`, default
+`127.0.0.1,::1`): for a trusted client the last `x-forwarded-proto`
+value, latin-1 and `str.strip()`ped, sets the scope's scheme when it is
+`http`, `https`, `ws` or `wss`; the shell reads it (`http::Scheme`) for
+the 307's Location. `bettermemory-sys` gains `block_sigterm` and
+`wait_sigterm`: the signal blocked before any thread starts and taken by
+a thread of the daemon's own, which asks the server to exit as the
+reference's handler does.
+
+The outputs and their tiers:
+
+- The state file and the lock file (names, bytes, the removal at the
+  stop by pid): T1, through `daemon_serve::write_daemon_state`,
+  `daemon_state::remove_state` and `daemon_lock`.
+- `DAEMON_HELD_STATUS` (75) and the exit status 0 of a stop: T2, read by
+  `_daemon_client` and the supervisors.
+- The orphan's bytes and name: T1, `daemon_orphan::save_orphan`'s; when
+  it runs (once on the watch's removal, again over the same file at the
+  shutdown, or at the shutdown for a removal no tick saw): T3, pinned by
+  the fixture.
+- Every reply on the wire, the 400 to a refused head and the 307's
+  Location with the forwarded scheme: T2.
+- The log lines (`another bettermemory daemon already serves <store>
+  (it holds <lock>); this one exits`, `saving the removed store <store>
+  failed`, `the store <store> was removed or replaced; the daemon was
+  already stopping`, `PRAGMA optimize on <store> failed: <exc>`): T3,
+  their words kept.
+
+Decisions:
+
+- `orphaned` runs on the watch's thread under the daemon's lock (the
+  holder and the daemon's own store), where the reference hands it to
+  the event loop (`call_soon_threadsafe`). The backup reads through the
+  daemon's own connection either way, so what the tool and hook workers
+  committed is in it; `/health` waits on the lock while a backup runs,
+  as the reference's loop is busy for it.
+- A fault of the lifespan's end is logged as uvicorn logs it
+  (`Exception in 'lifespan' protocol`) and the stop goes on; the
+  fixture's scripted server raises it out of its run instead, which the
+  golden test reads as the row's end.
+- The body is read before the app runs, to its end or to one byte past
+  the 4 MiB cap every route that reads one holds; past it the app's 413
+  is sent and the connection closed, the rest unread, as uvicorn closes
+  a connection whose request body was not read to its end.
+- `/mcp`'s step runs on a tool worker (`daemon::offload_to`): the
+  middleware (`identity::wire::middleware` over the request's headers,
+  latin-1, and its JSON-RPC id; no client info and no roots, the
+  stateless session's) is made there and publishes the caller with
+  `live::publish` on that thread until the reply is built; one
+  `Arc<LiveTools>` serves every worker. A pool that refuses or a step
+  that panics answers Starlette's 500.
+- The hook routes are a seam: `daemon::run` takes a closure over the
+  hook pool that answers the four services (`http::Hooks`); with none
+  each answers 501 `Not ported: d_hookroutes`.
+
+Regular expressions: none.
+
+#### Stated differences
+
+- D1: `_migrate_at_start` runs under the store's lock, before the bind,
+  with its own words (`membership migration not run for <store>: no
+  machine id (<exc>); the next start tries again`) and the migration's
+  run. Here `startup::open_for_serve`'s run at open stands in for it,
+  before the lock is taken, with startup's words and its warning in
+  place of the migration, which this build does not have. Moving it
+  under the lock needs `open_for_serve` to hand the store back before
+  its run at open and the run to be callable apart (startup.rs is
+  another thread's).
+- D2: `bettermemory up --foreground` runs the daemon in the CLI's
+  process. The CLI binary is the core crate's, which the serve crate
+  depends on, so the daemon's entry is the serve crate's
+  `bettermemory-daemon` with the same `--port`; `up --foreground` reaches
+  it once the CLI binary moves to a crate that can depend on the serve
+  crate.
+- D3: a tool worker's connection is a store of its own, opened at
+  `TOOL_BUSY_TIMEOUT_SECONDS`, and the call runs on a store `LiveTools`
+  takes from its own pool, so `finish_pools`'s interrupt reaches the
+  worker's connection and not the call's. The pool's connection being
+  the call's needs `LiveTools` to call over a given store (the README's
+  "What the tools side needs").
+- D4: a network entry of `FORWARDED_ALLOW_IPS` (`10.0.0.0/8`) is not
+  read and trusts nobody; `*` and addresses are. The daemon's default
+  names two addresses.
+- D5: uvicorn's `date` and `server` headers are not sent (no part of
+  the contract), and the log lines on stderr carry no time.
+- D6: off POSIX the daemon is declined (exit 2), as the CLI's other
+  unported commands are.
+
+#### Fixtures and tests
+
+`tests/contract/gen_daemon_serve_loop.py` writes `daemon_serve_loop.jsonl`
+(ungated, about 11 KB): 8 runs of the real `serve` with `acquire_lock`
+answering a handle or None and `_serve_locked` returning or raising
+RuntimeError, KeyboardInterrupt or SystemExit (the calls in order, the
+line logged, the status or the class), and 14 runs of the real
+`_serve_locked` over a scripted server whose run enters the app's
+lifespan, waits for the optimizer's first run, plays its script (the
+watch's callback from another thread, the shutdown callback) and leaves
+the lifespan, with `save_orphan`, `watch.moved()` and `optimize_apart`
+scripted: every effect in order, the lines logged and the end. Tests:
+`golden_daemon_serve_loop` (every row: the lock over a scripted lock file
+and clock, each script over `Holder`, `run_optimizer` and
+`stop_serving`), `daemon_serve_loop_kills` (a settle that warns though
+the watch fired, one that saves anew over its orphan, one that leaves
+the holder unmarked, an orphaned that skips the exit on a failed save or
+raises its save, a lifespan that settles before the watch stops or
+leaves the settle to the stop, the lock given back before the body, only
+on a return, or a held lock served anyway), `daemon_serve_loop_robustness`
+(megabyte and foreign store paths, 100,000 removals after the settle, an
+optimizer failing every run in linear time, a held lock over paths of
+every length, a save that always fails). In the serve crate,
+`serve_daemon_loop` (POSIX) starts `bettermemory-daemon --port 0` over a
+scratch store, state folder and home: the state file, `/health` with and
+without a nonce, MCP initialize, `tools/list` and a `memory_search` call,
+the 401 without the token, the 307 with a forwarded `https`, a second
+daemon's exit 75 and its line, the shutdown route's stop (exit 0, the
+state file removed, the lock file kept, the port closed), a SIGTERM's
+stop, uvicorn's 400 bytes and the close, and the proxy's trust and
+reading; `serve_daemon_loop_not_posix` records the gap. Run beside the
+reference daemon (`python -m bettermemory up --foreground --port 0`)
+over the same requests, the replies are byte for byte the same but for
+the paths and the pid: `/health`, initialize, the initialized
+notification, `tools/list`, `memory_search`, `memory_write`, a body
+`from_json` refuses, both redirects, the 401, the 400; the hook routes
+answer 501 here (d_hookroutes).
+
+Left for later units: the hook routes' services (d_hookroutes, through
+the seam), `_migrate_at_start` under the lock (D1), the CLI's `up
+--foreground` (D2), the pool's connection as the call's (D3), a chunked
+request body (h11chunked: answered 501 `Not ported: h11chunked`), the
+Windows daemon.
 
 ### Unit httpserve: the app on the wire (`bettermemory-serve`)
 
