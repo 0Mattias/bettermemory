@@ -17,6 +17,7 @@ import pytest
 from bettermemory import log as log_module
 from bettermemory import store as store_module
 from bettermemory import store_keys, store_open
+from bettermemory._fsutil import atomic_write_bytes
 from bettermemory.cli._common import open_owner_store
 from bettermemory.log import REKEY, KeyRing, fingerprint
 from bettermemory.store import STORE_FILENAME, Store
@@ -95,12 +96,11 @@ def test_owners_that_rekey_at_once_write_one_key(
     is written slowly, so every owner has read the key missing by then."""
     path, ring = _store(tmp_path)
     ring.current_path().unlink()
-    write = log_module.atomic_write_bytes
 
     def slow(target: Path, data: bytes, **kwargs: Any) -> None:
         if target.name.startswith(ring.store_id) and ".key" in target.name:
             time.sleep(0.2)
-        write(target, data, **kwargs)
+        atomic_write_bytes(target, data, **kwargs)
 
     monkeypatch.setattr(log_module, "atomic_write_bytes", slow)
     gate = threading.Barrier(4)
