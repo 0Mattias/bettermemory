@@ -26,7 +26,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use crate::config::{Config, Setting};
+use crate::config::{fixed_of, Config, Fixed, Setting};
 use crate::handler_conflicts::use_token_failure;
 use crate::handlers;
 use crate::identity::{registry_key, Published};
@@ -102,8 +102,14 @@ pub struct LiveTools {
     idle: Mutex<Vec<WritableStore>>,
 }
 
-/// A whole-number setting.
+/// A whole-number setting: the release's own value for a fixed one,
+/// whatever a managed file says (`config.managed_fixed` only reports it).
 pub(crate) fn int_setting(config: &Config, section: &str, key: &str) -> i64 {
+    match fixed_of(section, key) {
+        Some(Fixed::Int(n)) => return n,
+        Some(other) => panic!("{section}.{key} is a whole number, not {other:?}"),
+        None => {}
+    }
     match config.get(section, key) {
         Setting::Int(n) => n
             .to_i128()
