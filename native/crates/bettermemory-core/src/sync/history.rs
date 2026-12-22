@@ -278,6 +278,13 @@ impl History {
         at
     }
 
+    /// The versions the head's text was made through, the head first: each
+    /// one's first parent, whose text it edited or carries.
+    pub fn texts(&self) -> impl Iterator<Item = &str> {
+        let first = |id: &str| self.versions.get(id)?.parents.first().map(String::as_str);
+        std::iter::successors(Some(self.head()), move |id| first(id))
+    }
+
     /// Is `version` in the history? With one head, the head was made
     /// knowing every version that is.
     pub fn holds(&self, version: &str) -> bool {

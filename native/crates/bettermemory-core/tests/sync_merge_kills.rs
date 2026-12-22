@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use bettermemory_core::sync::history::{edit_id, merge_id, split_id, Fault, History, Version};
-use bettermemory_core::sync::merge::{is_forgotten, merge, Merged, Side, Whose};
+use bettermemory_core::sync::merge::{merge, taken, Merged, Side, Taken, Whose};
 
 fn id(n: u128) -> String {
     edit_id(n.to_be_bytes())
@@ -186,12 +186,40 @@ fn a_forget_takes_what_was_split_off() {
 
     let forgot = |of: &str| BTreeSet::from([of.to_owned()]);
     for history in [&old, &first, &second] {
-        assert!(is_forgotten(history, &forgot(&id(MEMORY))));
+        assert_eq!(taken(history, &forgot(&id(MEMORY))), Taken::Memory);
     }
     let kept = forgot(first.memory_id());
-    assert!(!is_forgotten(&old, &kept));
-    assert!(is_forgotten(&first, &kept) && is_forgotten(&second, &kept));
-    assert!(!is_forgotten(&second, &forgot(&id(99))));
+    assert_eq!(taken(&old, &kept), Taken::Nothing);
+    for history in [&first, &second] {
+        assert_eq!(taken(history, &kept), Taken::Memory);
+    }
+    assert_eq!(taken(&second, &forgot(&id(99))), Taken::Nothing);
+}
+
+/// A copy kept beside a memory is forgotten while the device that wrote its
+/// text is away and still has the memory standing at it, edited since or
+/// not. The text goes there too, and the memory comes back with the text
+/// the others settled on, which is not taken.
+#[test]
+fn a_forgotten_copy_takes_its_text_where_the_memory_still_stands_at_it() {
+    let old = started(10);
+    let a = old.edited(&id(20)).expect("edited");
+    let b = old.edited(&id(21)).expect("edited");
+    let settled = both(&side(&a, 1), &side(&b, 2));
+    let copy = settled.split.expect("split").history;
+    let (won, lost) = if copy.memory_id() == id(20) {
+        (b, a)
+    } else {
+        (a, b)
+    };
+    let forgotten = BTreeSet::from([copy.memory_id().to_owned()]);
+    let since = lost.edited(&id(40)).expect("edited");
+    assert_eq!(taken(&lost, &forgotten), Taken::Text);
+    assert_eq!(taken(&since, &forgotten), Taken::Text);
+    let later = settled.history.edited(&id(41)).expect("edited");
+    for stands in [&old, &won, &settled.history, &later] {
+        assert_eq!(taken(stands, &forgotten), Taken::Nothing);
+    }
 }
 
 /// One version with two texts is a damaged store or a forged one.

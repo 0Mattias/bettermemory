@@ -14613,7 +14613,10 @@ store, no network and no clock. Nothing calls them yet.
   cannot happen; where any two may sync it did, in 2 of 3,000 simulated
   histories.
 - A split's first version names every memory its text came from, and
-  `is_forgotten` takes it when any of them is forgotten.
+  `taken` takes it when any of them is forgotten. Forgetting the split
+  alone leaves the memory. A device that was away, and still has the
+  memory standing at the split's text or an edit of it, lets the memory go
+  without recording a forget, and takes the text the others settled on.
 - `History::of` refuses what no device makes: an id that is no record's,
   one id for two versions, a missing parent, a circle, two heads, a merge
   or a split under an id not derived for it.

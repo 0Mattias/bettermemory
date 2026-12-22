@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bettermemory_core::sync::history::{edit_id, Fault, History};
-use bettermemory_core::sync::merge::{is_forgotten, merge, Merged, Side, Whose};
+use bettermemory_core::sync::merge::{merge, taken, Merged, Side, Taken, Whose};
 use sha2::{Digest, Sha256};
 
 /// SplitMix64: the same histories on every run and platform.
@@ -94,21 +94,27 @@ impl Device {
         }
     }
 
-    /// Erase what `forgotten` takes, and remember each id it took.
+    /// Erase what `forgotten` takes, and remember each memory it took.
     fn erase(&mut self) {
-        let taken: Vec<String> = self
+        let gone: Vec<(String, Taken)> = self
             .memories
             .iter()
-            .filter(|(id, held)| match &held.history {
-                Some(h) => is_forgotten(h, &self.forgotten),
-                None => self.forgotten.contains(*id),
+            .map(|(id, held)| {
+                let taken = match &held.history {
+                    Some(h) => taken(h, &self.forgotten),
+                    None if self.forgotten.contains(id) => Taken::Memory,
+                    None => Taken::Nothing,
+                };
+                (id.clone(), taken)
             })
-            .map(|(id, _)| id.clone())
+            .filter(|(_, taken)| *taken != Taken::Nothing)
             .collect();
-        for id in taken {
+        for (id, taken) in gone {
             self.erased
                 .extend(self.memories.remove(&id).map(|held| held.text));
-            self.forgotten.insert(id);
+            if taken == Taken::Memory {
+                self.forgotten.insert(id);
+            }
         }
     }
 
@@ -123,7 +129,7 @@ impl Device {
             Held::new(Some(merged.history.clone()), &stands.text, stands.removed),
         );
         let Some(split) = &merged.split else { return };
-        if is_forgotten(&split.history, &self.forgotten) {
+        if taken(&split.history, &self.forgotten) != Taken::Nothing {
             return;
         }
         let kept = from(split.text);
@@ -287,8 +293,9 @@ fn check_ends(told: &Told, seed: u64) {
     for device in &told.devices {
         assert_eq!(device, first, "seed {seed}: devices differ at the end");
         for (id, held) in &device.memories {
-            assert!(
-                !is_forgotten(held.side().history, &device.forgotten),
+            assert_eq!(
+                taken(held.side().history, &device.forgotten),
+                Taken::Nothing,
                 "seed {seed}: {id} is forgotten and held"
             );
         }

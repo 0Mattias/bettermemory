@@ -17,7 +17,8 @@
 //! way meets a version, and not two devices each sure the other is behind.
 //!
 //! A forget is no version. It wins over every one of them, for good, and
-//! takes what was split off the memory too ([`is_forgotten`]).
+//! takes what was split off the memory too, and the text of a copy that was
+//! split off wherever a device still stands at it ([`taken`]).
 
 use std::collections::BTreeSet;
 
@@ -136,9 +137,30 @@ fn rank(version: &str) -> [u8; 32] {
     Sha256::digest(version.as_bytes()).into()
 }
 
-/// Is the memory of `history` one `forgotten` takes: it, or a memory its
-/// text was split off?
-pub fn is_forgotten(history: &History, forgotten: &BTreeSet<String>) -> bool {
-    forgotten.contains(history.memory_id())
+/// What a set of forgotten memories takes of one a device holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Taken {
+    Nothing,
+    /// The memory, for good: it is forgotten, or a memory its text was
+    /// split off is. Its own id is forgotten with it.
+    Memory,
+    /// The text it stands at, and not the memory: another device settled a
+    /// conflict, kept this text beside the memory, and that copy was
+    /// forgotten. This device lets the memory go without a word of it, and
+    /// takes the text the others settled on.
+    Text,
+}
+
+/// What `forgotten` takes of the memory of `history`. An edit of a text
+/// goes with the text, as an edit of a memory goes with the memory.
+pub fn taken(history: &History, forgotten: &BTreeSet<String>) -> Taken {
+    if forgotten.contains(history.memory_id())
         || history.split_from().iter().any(|id| forgotten.contains(id))
+    {
+        Taken::Memory
+    } else if history.texts().any(|version| forgotten.contains(version)) {
+        Taken::Text
+    } else {
+        Taken::Nothing
+    }
 }
