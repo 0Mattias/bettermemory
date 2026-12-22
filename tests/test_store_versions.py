@@ -137,7 +137,9 @@ def test_a_new_store_carries_this_builds_revision_minimums_and_version(
     # step 3 (ENG-215), an index a revision 2 writer need not keep up,
     # leaves the minimums. Step 4 records optional signed targets only.
     # Step 6, the log's rows by session, is an index on the same terms.
-    assert (OURS, _READER, _WRITER) == (6, 1, 5)
+    # Step 7 numbers the ``erased`` rows, which raise the minimums of the
+    # store that holds one and of no other (tests/test_forget.py).
+    assert (OURS, _READER, _WRITER) == (7, 1, 5)
     assert meta[ENGINE_VERSION_KEY] == bettermemory.__version__
 
 

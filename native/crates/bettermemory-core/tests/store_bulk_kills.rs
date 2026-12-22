@@ -7,7 +7,8 @@
 //! (`bulk_kill_child`, ignored when run alone), which opens it in WAL or
 //! (switched on its connection) rollback-journal mode and runs
 //! `rename_scope("project:a", "project:b")` (three chunks of active
-//! records, two of removed ones) then `prune_tombstones(0)` (two chunks),
+//! records, two of removed ones) then `prune_tombstones(0)` (one: its six
+//! removed records are one batch of a forget),
 //! with a monotonic clock that closes a chunk after its fourth item and no
 //! pause, so the chunks fall where a dry run finds them. The child ends at
 //! each boundary it passes (each chunk's begin, each row appended and
@@ -41,6 +42,7 @@ use bettermemory_core::log::Key;
 use bettermemory_core::store::create::{self, Provider};
 use bettermemory_core::store::open::{open_for_writing, WritableStore};
 use bettermemory_core::store::write::WriteBoundary;
+use bettermemory_core::store::writers::Relink;
 use bettermemory_core::unicode;
 use common::bulk::put_records;
 use common::created::{self, reference_python, run_reference};
@@ -121,7 +123,7 @@ fn run(store: &mut WritableStore, hook: &mut dyn FnMut(WriteBoundary)) {
         )
         .expect("rename");
     store
-        .prune_tombstones_hooked(&mut p, 0, None, Some("kill"), Some(hook))
+        .prune_tombstones_hooked(&mut p, 0, None, Relink::default(), Some("kill"), Some(hook))
         .expect("prune");
 }
 
@@ -302,7 +304,7 @@ fn a_killed_chunked_run_keeps_its_committed_chunks() {
     let base = base(&dir.0);
     let (expect, snaps, commits) = dry(&base, &dir.0, &id);
     assert!(
-        snaps.len() >= 8,
+        snaps.len() >= 7,
         "chunks committed in the dry run: {}",
         snaps.len()
     );

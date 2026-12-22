@@ -140,7 +140,13 @@ async def test_superseded_by_skips_tombstoned_superseder(server: Any) -> None:
         id=b["id"],
         links=[{"type": "supersedes", "target_id": a["id"]}],
     )
-    await _call(server, "memory_remove", id=b["id"], reason="no longer relevant")
+    await _call(
+        server,
+        "memory_remove",
+        id=b["id"],
+        reason="no longer relevant",
+        restorable=True,
+    )
 
     hit_a = _hit(await _search(server, "config settings toml"), a["id"])
     assert "superseded_by" not in hit_a

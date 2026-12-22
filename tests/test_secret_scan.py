@@ -21,7 +21,6 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
-from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -321,10 +320,12 @@ def test_an_edit_that_removes_the_secret_leaves_the_log_copy(store: Store) -> No
     assert found.record_state == LIVE
 
 
-def test_remove_then_prune_leaves_only_the_log_copies(store: Store) -> None:
-    """A removal keeps the body in the tombstone; a prune deletes the
-    tombstone row, and only the log's `memory_put` and `tombstone_put`
-    payloads still hold it, for a record no table holds."""
+def test_a_bare_tombstone_delete_leaves_only_the_log_copies(store: Store) -> None:
+    """A restorable removal keeps the body in the tombstone; a tombstone
+    deleted without forgetting the record, as every prune through
+    9.0.0rc19 did it, leaves the log's `memory_put` and `tombstone_put`
+    payloads holding it, for a record no table holds. Forgetting it, which
+    a prune now does, leaves nothing to find."""
     memory = store.write(content=f"ci token {_GITHUB}", scopes=["projects:demo"])
     store.tombstone(memory.id, reason="leaked")
 
@@ -333,13 +334,16 @@ def test_remove_then_prune_leaves_only_the_log_copies(store: Store) -> None:
     assert found.record_state == TOMBSTONED
     assert found.field == "body"
 
-    assert store.prune_tombstones(timedelta(0)) == [memory.id]
+    store.delete_tombstone(memory.id)
     report = scan_store(store, include_log=True)
     assert [f.location for f in report.findings] == ["log", "log"]
     assert [f.log_kind for f in report.findings] == ["memory_put", "tombstone_put"]
     assert [f.field for f in report.findings] == ["memory.body", "tombstone.body"]
     assert {f.record_state for f in report.findings} == {PRUNED}
     assert {f.record_id for f in report.findings} == {memory.id}
+
+    assert store.forget_pruned() == [memory.id]
+    assert scan_store(store, include_log=True).findings == []
 
 
 def test_episode_body_and_takeaway_are_found(store: Store) -> None:
@@ -494,7 +498,7 @@ def test_an_event_about_a_pruned_record_and_a_conflict_put_name_their_record(
         claims=[f"uses {_GITHUB}"],
     )
     store.tombstone(memory.id, reason="leaked")
-    assert store.prune_tombstones(timedelta(0)) == [memory.id]
+    store.delete_tombstone(memory.id)
     a = store.write(content="clean a", scopes=["x"])
     b = store.write(content="clean b", scopes=["x"])
     store.put_conflict(
@@ -974,7 +978,7 @@ def test_text_report_groups_findings_with_their_remediation(store: Store) -> Non
 
     text = render_report(scan_store(store, include_log=True))
     assert REMEDIATION["log"] in text
-    assert "No command erases a log row today" in text
+    assert "No command erases a log row about anything else" in text
     assert f"memory_put {live.id} memory.body: aws-access-key-id" in text
     assert "; record tombstoned;" in text
 

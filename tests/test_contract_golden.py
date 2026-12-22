@@ -932,6 +932,7 @@ _FORWARDING = frozenset(
         "recall.py record(ids)",
         "store.py _append(kind)",
         "store_events.py _append(kind)",
+        "store_forget.py _mutate(kind)",
         "store_membership.py _mutate(f'{spec.kind}_put')",
         "store_membership.py _mutate(f'{spec.kind}_delete')",
         "store_membership.py _append(kind)",

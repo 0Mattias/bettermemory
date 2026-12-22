@@ -58,7 +58,13 @@ async def test_remove_writes_session_id_to_tombstone(
 ) -> None:
     server, state, store = server_with_state
     written = await _call(server, "memory_write", content="bad fact", scopes=["tools"])
-    await _call(server, "memory_remove", id=written["id"], reason="turned out wrong")
+    await _call(
+        server,
+        "memory_remove",
+        id=written["id"],
+        reason="turned out wrong",
+        restorable=True,
+    )
     tombstone = store.load_tombstone(written["id"])
     assert tombstone.removed_session == state.session_id
     assert tombstone.removed_reason == "turned out wrong"
@@ -75,8 +81,8 @@ async def test_list_tombstones_returns_removed_records(
     server, _, _ = server_with_state
     a = await _call(server, "memory_write", content="alpha", scopes=["tools"])
     b = await _call(server, "memory_write", content="beta", scopes=["infrastructure"])
-    await _call(server, "memory_remove", id=a["id"], reason="r")
-    await _call(server, "memory_remove", id=b["id"], reason="r")
+    await _call(server, "memory_remove", id=a["id"], reason="r", restorable=True)
+    await _call(server, "memory_remove", id=b["id"], reason="r", restorable=True)
 
     counts = await _call(server, "memory_admin", action="tombstones")
     assert counts == {
@@ -103,8 +109,8 @@ async def test_list_tombstones_filters_by_scope(
     server, _, _ = server_with_state
     a = await _call(server, "memory_write", content="alpha", scopes=["tools"])
     b = await _call(server, "memory_write", content="beta", scopes=["infrastructure"])
-    await _call(server, "memory_remove", id=a["id"], reason="r")
-    await _call(server, "memory_remove", id=b["id"], reason="r")
+    await _call(server, "memory_remove", id=a["id"], reason="r", restorable=True)
+    await _call(server, "memory_remove", id=b["id"], reason="r", restorable=True)
 
     raw = await _call(server, "memory_admin", action="tombstones", scopes=["tools"])
     rows = raw["tombstones"]
@@ -120,7 +126,7 @@ async def test_list_tombstones_respects_session_disabled_scope(
     applies broadly."""
     server, state, _ = server_with_state
     a = await _call(server, "memory_write", content="alpha", scopes=["tools"])
-    await _call(server, "memory_remove", id=a["id"], reason="r")
+    await _call(server, "memory_remove", id=a["id"], reason="r", restorable=True)
     state.disable("tools")
     raw = await _call(server, "memory_admin", action="tombstones")
     assert raw == {"tombstones_total": 0, "by_scope": {}}
@@ -136,7 +142,9 @@ async def test_restore_brings_removed_memory_back(
 ) -> None:
     server, _, _ = server_with_state
     written = await _call(server, "memory_write", content="x", scopes=["tools"])
-    await _call(server, "memory_remove", id=written["id"], reason="oops")
+    await _call(
+        server, "memory_remove", id=written["id"], reason="oops", restorable=True
+    )
     restored = await _call(server, "memory_admin", action="restore", id=written["id"])
     assert restored["status"] == "committed"
     assert restored["id"] == written["id"]
@@ -173,7 +181,7 @@ async def test_restore_unknown_id_raises_value_error(
 async def test_restore_emits_event(server_with_state: Any) -> None:
     server, _, store = server_with_state
     written = await _call(server, "memory_write", content="x", scopes=["tools"])
-    await _call(server, "memory_remove", id=written["id"], reason="r")
+    await _call(server, "memory_remove", id=written["id"], reason="r", restorable=True)
     await _call(server, "memory_admin", action="restore", id=written["id"])
 
     events = list(store.iter_events())
@@ -229,7 +237,9 @@ async def test_remove_handler_converts_oserror_to_value_error(
     monkeypatch.setattr(store, "tombstone", raising_tombstone)
 
     with pytest.raises(Exception) as excinfo:
-        await _call(server, "memory_remove", id=written["id"], reason="r")
+        await _call(
+            server, "memory_remove", id=written["id"], reason="r", restorable=True
+        )
     # Walk the cause chain: handler-emitted ValueError(failed to
     # tombstone ...) → cause = OSError(ENOSPC).
     chain: list[BaseException] = []
@@ -272,7 +282,7 @@ async def test_query_finds_a_tombstone_without_its_scope(
 ) -> None:
     server, _, _ = server_with_state
     a = await _call(server, "memory_write", content="alpha note", scopes=["tools"])
-    await _call(server, "memory_remove", id=a["id"], reason="r")
+    await _call(server, "memory_remove", id=a["id"], reason="r", restorable=True)
     raw = await _call(server, "memory_admin", action="tombstones", query="ALPHA")
     assert [row["id"] for row in raw["tombstones"]] == [a["id"]]
     with pytest.raises(Exception, match="`query` is tombstones'"):

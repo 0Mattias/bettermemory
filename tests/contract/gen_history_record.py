@@ -53,6 +53,7 @@ from pathlib import Path
 from typing import Any
 
 from bettermemory.history import record_history
+from bettermemory.log import ERASED_PAYLOAD, payload_sha256
 from bettermemory.store import Store
 
 from . import gen_store_create
@@ -383,6 +384,32 @@ def _carrier(b: Builder) -> None:
     put(b, 31, links=[link(m(30))])
 
 
+def _forgotten(b: Builder) -> None:
+    """Records a forget erased, as `Store.forget` leaves the log: one whose
+    rows stand, one a later write put the old payload back into, and one
+    written again since."""
+
+    def forget(rows: list[Any], n: int) -> None:
+        for row in rows:
+            b.sql("UPDATE log SET payload = ? WHERE seq = ?", ERASED_PAYLOAD, row.seq)
+        digest = payload_sha256(ERASED_PAYLOAD)
+        named = [[row.seq, row.mac, digest] for row in rows]
+        note(b, "erased", {"ids": [m(n)], "rows": named})
+
+    first = put(b, 50)
+    second = put(b, 50, body="changed")
+    b.put(KEY_A, "memory_delete", {"id": m(50)})
+    forget([first, second], 50)
+    back = put(b, 51)
+    b.put(KEY_A, "memory_delete", {"id": m(51)})
+    forget([back], 51)
+    b.sql("UPDATE log SET payload = ? WHERE seq = ?", back.payload, back.seq)
+    old = put(b, 52)
+    b.put(KEY_A, "memory_delete", {"id": m(52)})
+    forget([old], 52)
+    put(b, 52, body="written again")
+
+
 def cases() -> list[dict[str, Any]]:
     return [
         {
@@ -404,6 +431,14 @@ def cases() -> list[dict[str, Any]]:
             ],
         },
         {"name": "carrier", "build": _carrier, "openings": [{"ids": [m(30)]}]},
+        {
+            "name": "forgotten",
+            "build": _forgotten,
+            "openings": [
+                {"ids": [m(50), m(51), m(52)]},
+                {"ids": [m(50), m(51)], "ring": {"current": None}},
+            ],
+        },
         {
             "name": "foreign_key",
             "build": _foreign,

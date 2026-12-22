@@ -10,10 +10,10 @@ never checked by today's detectors. A body the caller waved through with
 `acknowledge_credential=True` was checked and kept on purpose. And the
 signed log keeps every version of every record: a `memory_put` row for
 each write, update, verify and corroboration, a `tombstone_put` for each
-removal, an `episode_put` for each journal entry. Editing a secret out,
-removing the record and pruning the tombstone each append a row; none of
-them takes the earlier payload out of the file, because no path re-signs
-history. Before this module, nothing could answer "where does this secret
+removal, an `episode_put` for each journal entry. Editing a secret out
+appends a row and leaves the earlier payload where it is; forgetting the
+memory (`Store.forget`) is what takes its payloads out of the log, and
+nothing does that for an episode. Before this module, nothing could answer "where does this secret
 live now", which is the first question of an incident and the last one
 before an export is shared.
 
@@ -210,27 +210,27 @@ _MASKED_KEY = "*"
 _PLAIN_TOKEN_RE = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 
 # Rotation is the remedy for every location, and each text says so first:
-# the signed log keeps every version of every record (the module
-# docstring), so editing the value out, removing the record and pruning
-# the tombstone or the episode each leave the earlier payload in the store
-# file and in every backup of it. The steps after rotation only stop the
-# value being read from a table; none of them is a delete of the value.
+# nothing here reaches a backup, an export or a copy of the store taken
+# while the value was in it. Forgetting the memory (`Store.forget`) is what
+# takes a value out of the store itself, every version of the record on the
+# signed log included; an edit leaves the earlier version there, and no
+# command forgets an episode's.
 _ROTATE = (
-    "Rotate the credential at its issuer: that is the fix, because no "
-    "command deletes the value. The signed log keeps every earlier version "
-    "of the record, after an edit, a removal and a prune, in the store file "
-    "and in every backup of it"
+    "Rotate the credential at its issuer: that is the fix, because every "
+    "backup, export and copy of the store made while it was there still "
+    "holds the value"
 )
 REMEDIATION = {
     "memories": (
-        f"{_ROTATE}. Then rewrite the record without it (memory_update) or "
-        "remove it (memory_remove, then `bettermemory tombstones prune`), so "
-        "it is no longer read or searched."
+        f"{_ROTATE}. Then forget the record (memory_remove), which takes "
+        "every version of it out of the store and its signed log, and write "
+        "it again without the value. An edit alone leaves the earlier "
+        "version on the log."
     ),
     "tombstones": (
-        f"{_ROTATE}. `bettermemory tombstones prune --older-than DAYS` (at "
-        "least one day after the removal) then drops the tombstone row, not "
-        "the log's copy of its payload."
+        f"{_ROTATE}. Then forget the removed record (memory_remove on its "
+        "id, or `bettermemory tombstones prune --older-than DAYS` for every "
+        "one that old), the signed log's copies included."
     ),
     "episodes": (
         f"{_ROTATE}. No command edits or removes a single episode: "
@@ -238,24 +238,24 @@ REMEDIATION = {
         "past the TTL from the episodes table, not the log's copy of them."
     ),
     "conflicts": (
-        f"{_ROTATE}. Then fix the quoted record (memory_update or "
-        "memory_remove): the conflict scan refreshes a pending row's quote "
-        "and drops a row whose record is gone."
+        f"{_ROTATE}. Then fix the quoted record (memory_update, or "
+        "memory_remove, which forgets this row with it): the conflict scan "
+        "refreshes a pending row's quote and drops a row whose record is gone."
     ),
     LOG: (
-        f"{_ROTATE}. No command erases a log row today: removing or pruning "
-        "the record leaves this copy where it is."
+        f"{_ROTATE}. A row about a memory goes when the memory is forgotten "
+        "(memory_remove on its id, which also finds one already pruned). No "
+        "command erases a log row about anything else."
     ),
 }
 
 # A control token is no credential: there is nothing to rotate, and the
 # remedy is to stop the reads that put it in front of a model, the
-# table's. The signed log keeps a record's earlier versions after an
-# edit, a removal and a prune, a token as much as a secret, and no command
-# erases a log row (ENG-189).
+# table's. The signed log keeps a record's earlier versions after an edit,
+# a token as much as a secret, until the record is forgotten (ENG-189).
 _TOKEN_LOGGED = (
-    "The signed log keeps the earlier version, in the store file and in "
-    "every backup of it, and no command erases a log row"
+    "The signed log keeps the earlier version until the record is forgotten "
+    "(memory_remove), and every backup taken meanwhile keeps it for good"
 )
 CONTROL_TOKEN_REMEDIATION = {
     "memories": (
@@ -268,14 +268,14 @@ CONTROL_TOKEN_REMEDIATION = {
     "tombstones": (
         'A removed record is still read: memory_admin(action="tombstones") '
         "lists it, and a write that overlaps it quotes its reason. "
-        "`bettermemory tombstones prune --older-than DAYS` (at least one day "
-        f"after the removal) drops the row. {_TOKEN_LOGGED}."
+        "Forgetting it (memory_remove on its id, or `bettermemory tombstones "
+        "prune --older-than DAYS`) drops the row and the log's copies."
     ),
     "episodes": (
         "The handoff reads an episode into the next session until the TTL "
         "prunes it, and no command edits or removes a single episode: "
         "`bettermemory episodes prune --ttl-days DAYS` drops whole sessions "
-        f"past the TTL. {_TOKEN_LOGGED}."
+        "past the TTL. No command erases the signed log's copy of an episode."
     ),
     "conflicts": (
         "Fix the quoted record (memory_update or memory_remove): the conflict "
@@ -283,9 +283,9 @@ CONTROL_TOKEN_REMEDIATION = {
         "gone."
     ),
     LOG: (
-        "No command erases a log row: rewriting or removing the record stops "
-        "the tables' copy being read, and this one stays in the store file "
-        "and in every backup of it."
+        "Nothing reads a log row into a session, and rewriting the record stops "
+        "the table's copy being read. Forgetting a memory (memory_remove) takes "
+        "its log rows' text away; no command erases a row about anything else."
     ),
 }
 

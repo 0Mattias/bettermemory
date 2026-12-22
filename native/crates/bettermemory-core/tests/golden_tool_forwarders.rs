@@ -195,7 +195,7 @@ fn call(
         "memory_show" => go!(ShowArgs, memory_show, a),
         "memory_write" => go!(WriteArgs, memory_write, a, b),
         "memory_update" => go!(UpdateArgs, memory_update, a),
-        "memory_remove" => go!(RemoveArgs, memory_remove, a, b),
+        "memory_remove" => go!(RemoveArgs, memory_remove, a),
         "memory_verify" => go!(VerifyArgs, memory_verify, a),
         "memory_record_use" => go!(RecordUseArgs, memory_record_use, a, b),
         "episode" => go!(EpisodeArgs, episode, a),
@@ -229,7 +229,7 @@ fn defaults(
         "memory_show" => of!(ShowArgs::new(n()), ShowArgs),
         "memory_write" => of!(WriteArgs::new(n(), n()), WriteArgs),
         "memory_update" => of!(UpdateArgs::new(n()), UpdateArgs),
-        "memory_remove" => of!(RemoveArgs::new(n(), n()), RemoveArgs),
+        "memory_remove" => of!(RemoveArgs::new(n()), RemoveArgs),
         "memory_verify" => of!(VerifyArgs::new(n()), VerifyArgs),
         "memory_record_use" => of!(RecordUseArgs::new(n(), n()), RecordUseArgs),
         "episode" => of!(EpisodeArgs::new(n()), EpisodeArgs),
@@ -289,7 +289,7 @@ fn descriptions_and_defaults_as_served() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 67);
+    assert_eq!(checked, 69);
 }
 
 #[test]

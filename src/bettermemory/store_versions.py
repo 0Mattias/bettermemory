@@ -247,6 +247,21 @@ def check_versions(
     return VersionVerdict(writing, False, None, revision, min_reader, min_writer)
 
 
+def raise_minimums(conn: sqlite3.Connection, revision: int) -> None:
+    """Raise the store's minimum reader and writer revisions to `revision`
+    inside the caller's transaction, never lowering one: what a write does
+    when it puts something in the store that an earlier build would misread,
+    rather than every store paying for it at its next open (`store_forget`,
+    the one caller)."""
+    for key in (MIN_READER_KEY, MIN_WRITER_KEY):
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) "
+            "DO UPDATE SET value = excluded.value "
+            "WHERE CAST(meta.value AS INTEGER) < CAST(excluded.value AS INTEGER)",
+            (key, str(revision)),
+        )
+
+
 def require_current_writer(
     conn: sqlite3.Connection, path: Path, *, refuse: bool = True
 ) -> bool:

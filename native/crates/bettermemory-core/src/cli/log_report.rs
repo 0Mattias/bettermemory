@@ -141,12 +141,17 @@ impl Report {
                 tables(&verified.fold.membership, &mut has_bytes_label),
             ),
         ]);
-        let document = dict([
+        let mut document = vec![
             ("status", PyValue::str(verified.status)),
             ("path", PyValue::Str(path.to_vec())),
             ("store_id", PyValue::str(&verified.store_id)),
             ("key_fingerprint", PyValue::str(&verified.key_fingerprint)),
             ("rows", PyValue::int(chain.rows as i128)),
+        ];
+        if chain.erased > 0 {
+            document.push(("erased", PyValue::int(chain.erased as i128)));
+        }
+        document.extend([
             (
                 "segments",
                 PyValue::List(chain.segments.iter().map(chain_dict).collect()),
@@ -161,7 +166,7 @@ impl Report {
             ),
         ]);
         Self {
-            document,
+            document: dict(document),
             has_bytes_label,
         }
     }

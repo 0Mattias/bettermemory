@@ -1091,6 +1091,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "fs_realpath_python": gen_fs_realpath.generate_python,
     "store_bulk": gen_store_bulk.generate,
     "store_bulk_prune": gen_store_bulk.generate_prune,
+    "store_forget": gen_store_bulk.generate_forget,
     "fs_stat": gen_fs_stat.generate,
     "errno_class": gen_fs_stat.generate_errno_class,
     "fs_access": gen_fs_access.generate,
@@ -1280,6 +1281,7 @@ UNICODE_GATED = frozenset(
         "history_render_unicode",
         "store_bulk",
         "store_bulk_prune",
+        "store_forget",
         "gitsystem_record",
         "gitsystem_answers_unicode",
         "gitsystem_probe_names_unicode",
@@ -1741,6 +1743,7 @@ PYDANTIC_GATED = frozenset(
         "history_record",
         "store_bulk",
         "store_bulk_prune",
+        "store_forget",
         # `from_json` as the MCP SDK reads a body with it (`gen_jiter`).
         "jiter",
         # The SDK's JSON-RPC envelope union and its error text
@@ -2341,6 +2344,7 @@ POSIX_ONLY = frozenset(
         "fs_realpath_python",
         "store_bulk",
         "store_bulk_prune",
+        "store_forget",
         "fs_stat",
         "errno_class",
         "fs_access",

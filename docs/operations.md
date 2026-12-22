@@ -1045,11 +1045,12 @@ and refuses a `--store` file with other names, since a hard link to a
 bundle's file has no manifest beside it).
 
 When something is found: rotate the credential at its issuer first,
-because the log keeps every version of every record and no command
-erases a log row, so the value stays in the store file and in every
-backup made since. Then fix the live record (`memory_update`, or
-`memory_remove` and `bettermemory tombstones prune`), and scan again with
-`--log` to see what remains. The scan does not read freed pages or older
+because every backup and export made since the value got in still holds
+it. Then forget the record (`memory_remove`), which takes every version
+of it out of the store and its log, write it again without the value, and
+scan with `--log` to see what remains. An edit alone leaves the earlier
+version on the log, and so does pruning an episode: only a memory can be
+forgotten. The scan does not read freed pages or older
 page images in the store file and its WAL, the full-text index's pages,
 saved orphans, backups or exports: a clean scan is not a clean file.
 

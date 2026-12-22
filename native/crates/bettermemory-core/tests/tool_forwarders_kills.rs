@@ -178,13 +178,8 @@ fn body_runs_on_the_requests_bundle() {
     assert_eq!(*keep.ran_on.borrow(), Some((3, 3)));
     // Another store for this request: inline, recorder not rebound.
     let ctx = 0u8;
-    deps.memory_remove(
-        &keep,
-        RemoveArgs::new(s("m"), s("r")),
-        Some(&ctx),
-        &retryable,
-    )
-    .unwrap();
+    deps.memory_remove(&keep, RemoveArgs::new(s("m")), Some(&ctx), &retryable)
+        .unwrap();
     assert_eq!(*keep.ran_on.borrow(), Some((2, 1)));
 }
 
@@ -217,7 +212,7 @@ fn every_forwarder_refuses_through_the_wrapper() {
         deps.memory_show(&Refuse, ShowArgs::new(n()), None, r),
         deps.memory_write(&Refuse, WriteArgs::new(n(), n()), None, r),
         deps.memory_update(&Refuse, UpdateArgs::new(n()), None, r),
-        deps.memory_remove(&Refuse, RemoveArgs::new(n(), n()), None, r),
+        deps.memory_remove(&Refuse, RemoveArgs::new(n()), None, r),
         deps.memory_verify(&Refuse, VerifyArgs::new(n()), None, r),
         deps.memory_record_use(&Refuse, RecordUseArgs::new(n(), n()), None, r),
         deps.episode(&Refuse, EpisodeArgs::new(n()), None, r),

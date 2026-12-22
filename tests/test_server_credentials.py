@@ -387,6 +387,7 @@ async def test_remove_reason_with_credential_warns_and_removes_nothing(
         "memory_remove",
         id=created["id"],
         reason=f"rotated; the old key was {_AWS}",
+        restorable=True,
     )
     assert res["status"] == "credential_warning"
     assert [m["kind"] for m in res["markers"]] == ["aws-access-key-id"]
@@ -415,6 +416,7 @@ async def test_remove_acknowledge_credential_tombstones_and_records_kinds(
         id=created["id"],
         reason=reason,
         acknowledge_credential=True,
+        restorable=True,
     )
     assert res["removed"] == created["id"]
     assert store.get_tombstone(created["id"]).removed_reason == reason
@@ -434,7 +436,9 @@ async def test_remove_clean_reason_is_unchanged(
     created = await _call(
         server, "memory_write", content="stale notes.", scopes=["reference"]
     )
-    res = await _call(server, "memory_remove", id=created["id"], reason="stale")
+    res = await _call(
+        server, "memory_remove", id=created["id"], reason="stale", restorable=True
+    )
     assert res["removed"] == created["id"]
     (event,) = [e for e in store.iter_events() if e["kind"] == "remove"]
     assert event["reason"] == "stale"

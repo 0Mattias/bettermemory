@@ -28,6 +28,7 @@ use bettermemory_core::datetime::DateTime;
 use bettermemory_core::log::Key;
 use bettermemory_core::store::create::{self, Fixed, Provider};
 use bettermemory_core::store::open::{open_for_writing, WritableStore};
+use bettermemory_core::store::writers::Relink;
 use bettermemory_core::unicode;
 use common::bulk::{boundaries, memory, put_records, Order};
 use common::created::{fixed, fixture, reference_python, run_reference};
@@ -55,6 +56,8 @@ def view(store):
     }
 
 import bettermemory.store as store_module
+import bettermemory.store_forget as store_forget
+import bettermemory.store_records as store_records
 
 class Paced:
     """`time` with a fixed monotonic clock (100, then 1/32 s a reading,
@@ -78,6 +81,15 @@ def traced(store, pace):
         elif statement == "COMMIT":
             pace.events.append("commit")
     store.conn.set_trace_callback(trace)
+    real = store_forget.clear_residue
+    def untraced(store):
+        # The clean-up after a prune's last chunk is no chunk of it.
+        store.conn.set_trace_callback(None)
+        try:
+            return real(store)
+        finally:
+            store.conn.set_trace_callback(trace)
+    store_records.clear_residue = untraced
 
 def calls(store, plan, events=None):
     out = []
@@ -89,6 +101,7 @@ def calls(store, plan, events=None):
             out.append(call(store, c))
         finally:
             store_module.time = store_module._real_time
+            store_records.clear_residue = store_forget.clear_residue
             store.conn.set_trace_callback(None)
         if events is not None:
             events.append(pace.events)
@@ -277,6 +290,7 @@ fn run_plan(store: &mut WritableStore, plan: &Value) -> Vec<Vec<String>> {
                         &mut p,
                         older,
                         Some(now),
+                        Relink::default(),
                         Some("cross"),
                         Some(&mut hook),
                     )
@@ -362,14 +376,15 @@ fn chunked_runs_continue_on_the_reference_and_the_reverse() {
     store.close().expect("close");
     // 30 active records in chunks of four (the fourth reading is 0.125
     // past the first), then 6 removed; the prune's 3 removed before the
-    // cutoff (after the rename, 6 remain); the batch's one transaction;
+    // cutoff (after the rename, 6 remain), one batch of them and so one
+    // chunk; the batch's one transaction;
     // the 10 records holding `global`.
     // Between the active and the removed runs no pause: each `_in_chunks`
     // pauses only while its own items remain.
     let mut rename = chunked(30, 4);
     rename.extend(chunked(6, 4));
     assert_eq!(events[0], rename, "the rename's chunks");
-    assert_eq!(events[1], chunked(3, 4), "the prune's chunks");
+    assert_eq!(events[1], chunked(1, 1), "the prune's chunk");
     assert_eq!(events[2], chunked(1, 1), "the batch's transaction");
     assert_eq!(events[3], chunked(10, 4), "the second rename's chunks");
     let twin = root.join("twin");
@@ -459,7 +474,7 @@ fn chunked_runs_continue_on_the_reference_and_the_reverse() {
     );
     // The reference's rename and native's after it cut the same chunks.
     assert_eq!(made["events"][0], json!(events[0]), "the renames' chunks");
-    assert_eq!(events[1], chunked(6, 4), "the prune's chunks");
+    assert_eq!(events[1], chunked(1, 1), "the prune's chunk");
     store.close().expect("close");
     let said = reference(
         &python,

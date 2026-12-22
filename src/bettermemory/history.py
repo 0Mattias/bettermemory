@@ -86,11 +86,13 @@ from ._printable import printable as printable
 from ._printable import quoted as quoted
 from .log import (
     CAPTURE_MEMBER,
+    ERASED,
     HISTORY_REPLACED,
     REKEY,
     LogRow,
-    compute_mac,
-    same_mac,
+    erased_rows,
+    erasures_from,
+    row_stands,
 )
 from .store import IMPORTED, LOCAL, UNACCOUNTED, Store
 from .store_returned import RELINK_MARK
@@ -205,7 +207,9 @@ class RecordHistory:
     ``state`` is where the record is now: ``active`` or ``tombstoned``
     from its table, ``pruned`` when the log's last word on it deletes its
     tombstone or episode, ``deleted`` when it deletes the memory without
-    tombstoning it, ``missing`` when the log's last word puts it but no table
+    tombstoning it, ``forgotten`` when an ``erased`` row names it
+    (`Store.forget`: when it was written and changed is still there, what it
+    said is not), ``missing`` when the log's last word puts it but no table
     holds it (deleted outside the store), ``unknown`` when neither the log
     nor any table names it. ``provenance`` is the verified provenance
     label of an active record; without a key to check it under it is the
@@ -295,27 +299,22 @@ class _RowVerifier:
             starts.append((int(raw[0]), new))
         self._segments = [(1, first), *starts]
         self._keys: dict[str, bytes | None] = {}
+        self._erasures = erasures_from(erased_rows(store.conn), self._key_of)
 
     def verified(self, row: LogRow) -> bool | None:
+        """Does `row` stand (`log.row_stands`)? A row a forget replaced the
+        payload of does, by the ``erased`` row that names it."""
+        key = self._key_of(row)
+        return None if key is None else row_stands(key, row, self._erasures)
+
+    def _key_of(self, row: LogRow) -> bytes | None:
         name = self._segments[0][1]
         for first_seq, key_fingerprint in self._segments:
             if row.seq >= first_seq:
                 name = key_fingerprint
         if name not in self._keys:
             self._keys[name] = self._keyring.key_for_fingerprint(name)
-        key = self._keys[name]
-        if key is None:
-            return None
-        expected = compute_mac(
-            key,
-            seq=row.seq,
-            ts=row.ts,
-            session=row.session,
-            kind=row.kind,
-            payload=row.payload,
-            prev_mac=row.prev_mac,
-        )
-        return same_mac(expected, row.mac)
+        return self._keys[name]
 
 
 def _rows_naming(
@@ -823,6 +822,19 @@ def _read_history(store: Store, record_id: str) -> RecordHistory:
                 )
             )
             continue
+        if row.kind == ERASED:
+            ids = payload.get("ids")
+            if isinstance(ids, list) and record_id in ids:
+                walk.last_record_kind = ERASED
+                rows.append(
+                    HistoryRow(
+                        **base,
+                        role=RECORD,
+                        action="forgotten",
+                        verified=verifier.verified(row),
+                    )
+                )
+            continue
         subject = _subject(row.kind, payload)
         if subject == record_id:
             rows.append(
@@ -953,6 +965,8 @@ def _state(
         return "tombstoned", None
     if last_record_kind is None:
         return "unknown", None
+    if last_record_kind == ERASED:
+        return "forgotten", None
     if last_record_kind == "memory_delete":
         return "deleted", None
     if last_record_kind in _RECORD_DELETES:
