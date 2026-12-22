@@ -690,12 +690,12 @@ def _stop_cases() -> list[Case]:
             [],
         ),
         (
-            "st.instruction_non_ascii",
+            "st.instruction_brackets",
             ST,
             _stop(),
             {
                 "audit": {"ret": None},
-                "on_stop": {"ret": ["opened", "b3", "\u00e9 [x]"]},
+                "on_stop": {"ret": ["opened", "b3", "a [b] {c}"]},
             },
             [],
         ),

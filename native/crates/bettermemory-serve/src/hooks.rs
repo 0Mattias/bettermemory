@@ -85,11 +85,14 @@ async fn answer<B: HookBodies, P: HookPool<B::Conn>>(
     }
 }
 
+/// The exception a worker's store open raised, from the opener's error.
+pub type OpenFailure<E> = Arc<dyn Fn(&E) -> PyException + Send + Sync>;
+
 /// The hook pool: `workers.run(body)` awaited. `open_failure` is the
 /// exception the worker's store open raised.
 pub struct WorkerPool<O: Opener> {
     pub workers: Arc<Workers<O>>,
-    pub open_failure: Arc<dyn Fn(&O::Error) -> PyException + Send + Sync>,
+    pub open_failure: OpenFailure<O::Error>,
 }
 
 type Slot<T> = Arc<Mutex<(Option<T>, Option<Waker>)>>;
