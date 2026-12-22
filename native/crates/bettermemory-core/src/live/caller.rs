@@ -13,7 +13,9 @@ use crate::git_read_budget::Scope;
 use crate::location_resolve::Policy;
 use crate::membership::anchoring::{anchoring_of, settle, Kept};
 use crate::membership::queries::HomeRow;
+use crate::membership::sight::Sight;
 use crate::membership::{Error as ModelRaised, Membership as Model};
+use crate::membership_resolve::resolve::ResolveError;
 use crate::origin_model::CapturedOrigin;
 use crate::pyvalue::PyStr;
 use crate::request_caller::{caller_anchoring, AnchoringError};
@@ -92,6 +94,14 @@ pub fn model_failure(e: ModelRaised<WriteError>) -> Failure {
     }
 }
 
+/// What a caller's resolution raised, as the call's failure.
+pub fn resolve_failure(e: ResolveError<WriteError>) -> Failure {
+    match e {
+        ResolveError::Sight(Sight::Model(e)) => model_failure(e),
+        e => Failure::Other(cps(&format!("{e:?}"))),
+    }
+}
+
 /// The raise `kept` holds, as the call's failure.
 pub fn settled(kept: &Kept<WriteError>) -> Result<(), Failure> {
     settle(kept).map_err(model_failure)
@@ -130,7 +140,11 @@ impl Call<'_> {
                 strict: flag("strict"),
             },
             || origin.clone(),
-            || self.published.current_harness_session().map(<[u32]>::to_vec),
+            || {
+                self.published
+                    .current_harness_session()
+                    .map(<[u32]>::to_vec)
+            },
             |req| host.resolve(&Scope::default(), store.binding.clone(), req),
             |caller| anchoring_of(caller, host.anchor_host()),
         )

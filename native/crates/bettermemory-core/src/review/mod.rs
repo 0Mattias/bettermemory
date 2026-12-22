@@ -275,6 +275,33 @@ fn canonical_sha(value: &PyValue) -> Result<String, PyError> {
     json::review_canonical_json(value).map(|b| sha256_hex(&b))
 }
 
+/// `subject_digest(door, content=, scopes=, category=, worktree=,
+/// targets=)`: the digest of what a review was computed for, which its
+/// review_issued row records.
+pub fn subject_digest(
+    door: &str,
+    content: &[u32],
+    scopes: &[PyStr],
+    category: Option<&[u32]>,
+    worktree: Option<&[u32]>,
+    targets: &[PyStr],
+) -> Result<String, PyError> {
+    let sorted = |items: &[PyStr]| {
+        let mut items = items.to_vec();
+        items.sort();
+        PyValue::List(items.into_iter().map(PyValue::Str).collect())
+    };
+    let given = |v: Option<&[u32]>| v.map_or(PyValue::None, |v| PyValue::Str(v.to_vec()));
+    canonical_sha(&PyValue::Dict(vec![
+        (PyValue::str("door"), PyValue::str(door)),
+        (PyValue::str("content"), PyValue::Str(content.to_vec())),
+        (PyValue::str("scopes"), sorted(scopes)),
+        (PyValue::str("category"), given(category)),
+        (PyValue::str("worktree"), given(worktree)),
+        (PyValue::str("targets"), sorted(targets)),
+    ]))
+}
+
 /// `questions_sha256()`.
 pub fn questions_sha256() -> String {
     canonical_sha(questions()).expect("QUESTIONS is plain text")

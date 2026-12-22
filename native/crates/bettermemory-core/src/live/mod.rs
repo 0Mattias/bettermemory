@@ -19,6 +19,8 @@
 #[cfg(unix)]
 pub mod drift;
 pub mod failure;
+pub mod fault;
+pub mod guard;
 pub mod host;
 pub mod caller;
 pub mod search;
@@ -34,6 +36,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::config::{fixed_of, Config, Fixed, Setting};
 use crate::handler_conflicts::use_token_failure;
+use crate::handler_write::WriteLimits;
 use crate::git_read_budget::Progresses;
 use crate::handlers;
 use crate::identity::{registry_key, Published};
@@ -346,6 +349,22 @@ impl Call<'_> {
     /// One line of the logger `name`.
     pub fn log_line(&self, name: &str, line: &[u32]) {
         (self.tools.lines)(name, line);
+    }
+
+    /// `config.scopes.allowed` and the `config.behavior` values a write and
+    /// an update are held to.
+    pub fn limits(&self) -> WriteLimits {
+        let config = &self.deps.config;
+        let count = |key| int_setting(config, "behavior", key);
+        WriteLimits {
+            allowed_scopes: match config.get("scopes", "allowed") {
+                Setting::List(items) => items.iter().map(|s| cps(s)).collect(),
+                _ => Vec::new(),
+            },
+            max_content_bytes: count("max_content_bytes"),
+            min_content_tokens: count("min_content_tokens"),
+            max_scopes_per_write: count("max_scopes_per_write"),
+        }
     }
 
     /// `deps.recorder.record(kind, **fields)`.

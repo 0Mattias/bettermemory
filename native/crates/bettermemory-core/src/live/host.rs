@@ -18,6 +18,7 @@ use super::store::LogLines;
 use crate::capture::{Capture, Kind};
 use crate::checkout_token::write::Machine as TokenMachine;
 use crate::config::report::SystemFs;
+use crate::event_recorder::PyException;
 use crate::fsdata::{Flavour, PyErr, StdFs};
 use crate::git_calls::{RunRaised, UNANSWERED};
 use crate::git_process::StdGitProcess;
@@ -38,7 +39,6 @@ use crate::gitsystem::ask::{Budget, Clock as GitClock, Command, Env, Git, Ran};
 use crate::gitsystem::record::{surrogateescape, Place, Sources};
 use crate::gitsystem::sources::{Caller as SourcesCaller, Fault, Held};
 use crate::handler_host::{self, CaptureParts};
-use crate::event_recorder::PyException;
 use crate::identity::{workspace_declaration, Published};
 use crate::location::capture::{AboveCache, Declined, Remotes, CACHE_CAP, MODE_T_BITS};
 use crate::location::leaves::{object_key, BirthError, HOST_PLATFORM};
@@ -71,6 +71,7 @@ use crate::repository_history::{Done, GitRun};
 use crate::store::create::Provider;
 use crate::store::membership_binding::MembershipBinding;
 use crate::store::write::WriteError;
+use crate::tool_handlers::Failure;
 use crate::unicode::{cps, to_string};
 use crate::witness_questions::AskedView;
 
@@ -142,8 +143,7 @@ impl Environment {
             git_config_system: self.raw("GIT_CONFIG_SYSTEM"),
             git_config_global: self.raw("GIT_CONFIG_GLOBAL"),
             xdg_config_home: self.raw("XDG_CONFIG_HOME"),
-            git_test_default_initial_branch_name: self
-                .raw("GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME"),
+            git_test_default_initial_branch_name: self.raw("GIT_TEST_DEFAULT_INITIAL_BRANCH_NAME"),
         }
     }
 }
@@ -264,15 +264,12 @@ impl GitClock for Clocks {
 }
 
 /// `body` over `_git.run_git` for one call, its warnings logged.
-fn with_run<T>(
-    host: &Host,
-    scope: &Scope,
-    body: impl FnOnce(&mut HostRun<'_>) -> T,
-) -> T {
+fn with_run<T>(host: &Host, scope: &Scope, body: impl FnOnce(&mut HostRun<'_>) -> T) -> T {
     let mut process = StdGitProcess;
     let mut tally = Default::default();
-    let isdir =
-        |path: &[u32]| fsencode(path).is_some_and(|p| std::fs::metadata(os(&p)).is_ok_and(|m| m.is_dir()));
+    let isdir = |path: &[u32]| {
+        fsencode(path).is_some_and(|p| std::fs::metadata(os(&p)).is_ok_and(|m| m.is_dir()))
+    };
     let mut run = HostRun {
         scope,
         clock: &std_monotonic,
@@ -596,6 +593,28 @@ impl Host {
         })
     }
 
+    /// `origin.follow_unsettled(found)`: whether the tree a `.git` file
+    /// led to is one no record names for its folder yet.
+    pub fn follow_unsettled(&self, scope: &Scope, found: &CapturedOrigin) -> Result<bool, Failure> {
+        let origin = &found.origin;
+        let Some(cwd) = origin
+            .cwd
+            .as_deref()
+            .filter(|c| !c.is_empty() && origin.worktree_root.is_some())
+            .and_then(fsencode)
+        else {
+            return Ok(false);
+        };
+        self.with_parts(scope, |parts| {
+            parts
+                .runner
+                .files
+                .reading(&cwd)
+                .map(|r| r.is_some_and(|r| r.why.is_some() || r.provisional))
+                .map_err(|e| Failure::Other(cps(&format!("{e:?}"))))
+        })
+    }
+
     /// `_handlers.capture_origin().worktree_root` for `published`.
     pub fn worktree_root(&self, published: &Published) -> Result<Option<PyStr>, PyException> {
         self.capture_origin(&Scope::default(), published)
@@ -764,8 +783,9 @@ impl Host {
     /// view with this machine's `view_state`.
     fn liveness(self: &Arc<Self>, git: GitFacts, cwd: Vec<u8>) -> LivenessSeam {
         let host = Arc::clone(self);
-        let read: ViewRead<view::Declined> =
-            Arc::new(move |path: &[u32], asked: &AskedView| host.view_state(git, &cwd, path, asked));
+        let read: ViewRead<view::Declined> = Arc::new(move |path: &[u32], asked: &AskedView| {
+            host.view_state(git, &cwd, path, asked)
+        });
         let (board, many_board) = (self.views.clone(), self.views.clone());
         let many_read = Arc::clone(&read);
         LivenessSeam::Default {
@@ -881,7 +901,8 @@ impl Host {
                     }
                 },
                 holds: &mut |common, commits| {
-                    let common = std::str::from_utf8(common).map_err(|_| view::Declined::NotText)?;
+                    let common =
+                        std::str::from_utf8(common).map_err(|_| view::Declined::NotText)?;
                     let commits: Vec<String> = commits.iter().map(|c| (*c).to_owned()).collect();
                     with_run(self, &scope, |run| {
                         let run = HostRun {

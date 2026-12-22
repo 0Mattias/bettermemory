@@ -2,7 +2,7 @@
 
 use super::record_use::refuse_tokens;
 use crate::credentials::spans::{find_credential_markers, secret_spans, CredentialMatch};
-use crate::live::{dict, failure, flag, not_ported, spelled, text, value_error, Call};
+use crate::live::{dict, failure, flag, spelled, text, value_error, Call};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::response_write::credential_to_dict;
 use crate::store::write::WriteBoundary;
@@ -82,7 +82,10 @@ pub fn memory_remove(call: Call<'_>, args: &RemoveArgs) -> Result<PyValue, Failu
     if hits.is_empty() {
         call.record(
             "remove",
-            vec![("id", PyValue::Str(id.clone())), ("reason", PyValue::Str(reason))],
+            vec![
+                ("id", PyValue::Str(id.clone())),
+                ("reason", PyValue::Str(reason)),
+            ],
         )?;
     } else {
         let mut logged = reason.clone();
@@ -137,15 +140,9 @@ fn not_removed(id: &[u32], failure: Failure) -> Failure {
 
 /// `_standing_review.with_held(reply, held_reply(deps, held))` over the
 /// standing memories the removal of `id` brought back.
-fn with_held(
-    call: Call<'_>,
-    id: &str,
-    reply: Vec<(&str, PyValue)>,
-) -> Result<PyValue, Failure> {
-    if !call.held_by_removal(id)?.is_empty() {
-        return Err(not_ported("the held standing memories of a removal"));
-    }
-    Ok(dict(reply))
+fn with_held(call: Call<'_>, id: &str, reply: Vec<(&str, PyValue)>) -> Result<PyValue, Failure> {
+    let held = call.held_by_removal(id)?;
+    call.with_held(dict(reply), &held)
 }
 
 /// `_forget(deps, id, said, session=)`.
@@ -160,7 +157,11 @@ fn forget(
     }
     let name = spelled(id);
     let reads = Relink {
-        strict: call.deps.config.get("security", "strict_provenance").as_bool(),
+        strict: call
+            .deps
+            .config
+            .get("security", "strict_provenance")
+            .as_bool(),
         unaccounted: &[],
     };
     let done = call
