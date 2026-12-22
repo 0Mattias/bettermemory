@@ -15,7 +15,8 @@ claim holds). ``calls`` is what the stubs were asked, in order:
 ``["isdir", str(root)]`` and ``["check", claim.render(), str(root)]``.
 ``o`` is ``{"ok": claims}`` or ``{"err": message}`` for a ValueError
 (a `ControlTokenError` is one). Every text is written by
-`gen_handler_checks.V`.
+`gen_handler_checks.V`, a message holding two backslashes in a row as its
+code points too (`_said`).
 
 The function spells its root with `pathlib.Path`, the host's flavour.
 The generator runs it with `pathlib.Path` replaced by `PurePosixPath`,
@@ -166,6 +167,16 @@ CASES: list[dict[str, Any]] = [
 ]
 
 
+def _said(message: str) -> Any:
+    """`V`, or ``{"$cps": [...]}`` for a message holding two backslashes in a
+    row (a claim's one backslash in `repr`), which
+    test_no_golden_file_carries_a_host_fact reads as the start of a UNC path
+    once JSON escapes them."""
+    if "\\\\" in message:
+        return {"$cps": [ord(c) for c in message]}
+    return V(message)
+
+
 def _run(case: dict[str, Any]) -> dict[str, Any]:
     calls: list[list[str]] = []
 
@@ -198,7 +209,7 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
                 )
             }
         except ValueError as exc:
-            o = {"err": V(str(exc))}
+            o = {"err": _said(str(exc))}
     row = {k: V(v) for k, v in case.items() if k != "reasons"}
     row["reasons"] = [[V(k), V(v)] for k, v in case["reasons"].items()]
     return {**row, "calls": V(calls), "o": o}

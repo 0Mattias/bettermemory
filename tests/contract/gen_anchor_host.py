@@ -61,8 +61,11 @@ INDEX = (
 #: The scratch tree, in order: ``d`` a folder, ``f`` a file and its text,
 #: ``x`` a file and its bytes in hex, ``l`` a link and its target.
 TREE: tuple[tuple[str, str, str], ...] = (
-    ("d", "home", ""),
-    ("f", "home/notes.md", "n\n"),
+    # HOME: `hd`, as `gen_commit_anchors` names its own. A path under a
+    # folder named `home` reads as a host's to
+    # test_no_golden_file_carries_a_host_fact.
+    ("d", "hd", ""),
+    ("f", "hd/notes.md", "n\n"),
     ("d", "w", ""),
     ("d", "w/src", ""),
     ("d", "w/docs", ""),
@@ -92,7 +95,7 @@ TREE: tuple[tuple[str, str, str], ...] = (
     ("x", "sp/.git/index", base64.b64decode(INDEX).hex()),
 )
 
-H = "@/home"
+H = "@/hd"
 #: (body, verified, absent, worktree root, anchor (root, rule), HOME).
 DRIFTS: tuple[
     tuple[

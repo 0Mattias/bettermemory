@@ -98,7 +98,7 @@ from bettermemory.eval_model import (
     ToolUsageRow,
 )
 
-from ._common import has_surrogate, jsonl, text_field
+from ._common import guarded_text_field, has_surrogate, jsonl, text_field
 
 _MASK = (1 << 64) - 1
 I64_MAX = (1 << 63) - 1
@@ -1304,7 +1304,11 @@ def _unicode_lines() -> list[dict[str, Any]]:
     ]
     # Unit eval_render-3a: `_md_escape_cell` of model names past ASCII.
     out += [
-        {"k": "md_escape", "v": _text(t), **_cell_field("r", er._md_escape_cell(t))}
+        {
+            "k": "md_escape",
+            "v": _text(t),
+            **guarded_text_field("r", er._md_escape_cell(t)),
+        }
         for t in [
             *_ODD,
             "\u00e9|\u200b*",
@@ -1407,15 +1411,6 @@ def _md_base(kind: str) -> list[str]:
     return _md_lines(window, alltime, MD_LABEL, kind == "single_lines")
 
 
-def _cell_field(name: str, text: str) -> dict[str, Any]:
-    """`text_field`, or the code points of a text holding two backslashes
-    in a row, which test_no_golden_file_carries_a_host_fact reads as the
-    start of a UNC path once JSON escapes them."""
-    if "\\\\" in text:
-        return {f"{name}_cps": [ord(ch) for ch in text]}
-    return text_field(name, text)
-
-
 def _escape_rows() -> list[dict[str, Any]]:
     texts = [
         "",
@@ -1435,7 +1430,11 @@ def _escape_rows() -> list[dict[str, Any]]:
         "**bold** _it_ ~~s~~ `c`",
     ]
     return [
-        {"k": "escape", "v": _text(t), **_cell_field("r", er._md_escape_cell(t))}
+        {
+            "k": "escape",
+            "v": _text(t),
+            **guarded_text_field("r", er._md_escape_cell(t)),
+        }
         for t in texts
     ]
 
@@ -1970,7 +1969,7 @@ SAME = "same"
 
 def _line(text: str) -> Any:
     """`_text`, or the code points of a line holding two backslashes in a
-    row (`_cell_field`'s reason)."""
+    row (`guarded_text_field`'s reason)."""
     if "\\\\" in text:
         return {"cps": [ord(ch) for ch in text]}
     return _text(text)
@@ -2091,7 +2090,7 @@ def _usage_row(spec: dict[str, Any], kind: str = "usage") -> dict[str, Any]:
     return {
         "k": kind,
         "in": written,
-        **_cell_field("r", er.render_tool_usage_text(report)),
+        **guarded_text_field("r", er.render_tool_usage_text(report)),
     }
 
 
