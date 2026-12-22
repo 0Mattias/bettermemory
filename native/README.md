@@ -124,6 +124,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards); `_daemon_client.py`'s `PROOF_REPLY_CAP`, `proves`, `Identified`, `identify` over a probe trait, `_warn_unreplaceable` and `_warn_foreign` (unit dc_proof) | `daemon_guards.jsonl`, `daemon_proof_client.jsonl` |
 | `daemon_watch` | `daemon.py` 1066-1197 (unit d_watch): `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `_SIBLINGS`, `_StoreWatch` (`StoreWatch`: the path made absolute, `start` up to the thread, `moved`, `_run` over a `Ticker`), the stat through `StoreStat` (`OnFs` over `fsdata::Fs`), the log through `WatchLog`, the stop event as `StopFlag` | `daemon_watch.jsonl`, `daemon_watch_posix.jsonl` |
 | `daemon_orphan` | `daemon.py` 1201-1405 (unit d_orphan): `_utc_stamp`, `_orphan_path`, `save_orphan` (SQLite's online backup through the daemon's connection, into an owner-only folder, renamed into place) and `_tell_successor` (the successor's `created_after_orphans`); the writes through `OrphanFs` over `StateFs` (`StdStateFs`), the reads through `Fs` | `daemon_orphan.jsonl` |
+| `daemon_workers` | `daemon.py` 399-698 and 963-1016 (unit daemon_min): `HOOK_WORKERS`, `TOOL_WORKERS`, `GRACEFUL_SHUTDOWN_SECONDS`, `WORKERS_CLOSE_SECONDS`, `INTERRUPT_EVERY_SECONDS`, `_Workers` (`Workers` over an `Opener` of per-worker `Connection`s, answering through `Pending` or a callback), `_finish_pools`, `_close_pools`, `_wait_for_workers`, `_wire_app`'s lifespan with `close_workers` and `finish_workers` (`Lifespan`) | `daemon_workers.jsonl` |
 | `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
@@ -20453,11 +20454,11 @@ no HTTP crate. The map, by reference line, and the cut:
 | `BearerAuthMiddleware` | 314-350 | the token | built: `bearer` |
 | `Handler`, `_route` | 353-359 | the MCP server's route table | built: `Route`, `route` (Starlette's answers) |
 | `_version`, `_json_body`, `_cwd_of`, `_posted`, `_text` | 362-398 | the request body | d_health's remainder |
-| `_Workers` and the pools' close | 400-700 | threads, the store | daemon_min |
+| `_Workers` and the pools' close | 399-698 | threads, the store | built (daemon_min): `daemon_workers`'s `Workers` (`new`, `run`, `run_then`, `run_coroutine`, `close`, `finish`, the `Pool` trait's `stop`, `join`, `living`, `interrupt`), `finish_pools`, `close_pools`, `close_pools_within`, `wait_for_workers`, `HOOK_WORKERS` through `INTERRUPT_EVERY_SECONDS` |
 | `_failed` | 701-713 | nothing | d_health's remainder |
 | `_add_health_route` | 716-744 | the store's path and orphans, the pid | built: `Health`, `health_reply`, `query_get` |
 | the hook routes | 747-936 | the hook bodies | d_hookroutes |
-| `_wire_app` | 938-991 | the SDK's app, the pools | the order of the checks built (`guard`); the lifespan daemon_min's |
+| `_wire_app` | 963-1016 | the SDK's app, the pools | the order of the checks built (`guard`); the lifespan, `close_workers` and `finish_workers` built (daemon_min): `daemon_workers::Lifespan` |
 | `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring built in `bettermemory-serve` (httpserve: `app`, `serve`) |
 | `_StoreWatch` and its constants | 1066-1197 | the clock, the file system | built (d_watch): `daemon_watch`'s `StoreWatch` (`new`, `start`, `moved`, `run`), `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`, `THREAD_NAME`, `STOP_JOIN_SECONDS`, `StopFlag`; the thread daemon_min's |
 | `_utc_stamp` through `_tell_successor` | 1201-1405 | the file system, SQLite, the clock's reading | built (d_orphan): `utc_stamp`, `orphan_path`, `save_orphan`, `tell_successor` of `daemon_orphan` |
@@ -20793,6 +20794,133 @@ compact JSON, an unknown store file warned of), `daemon_orphan_robustness`
 (paths no file system takes, a megabyte path, a value nested a million
 deep or ten megabytes long, a million-digit counter, a hundred thousand
 names in linear time) and `daemon_orphan_not_posix` (the gap).
+
+### Unit daemon_min, built (`daemon_workers`)
+
+`daemon_workers` ports `daemon.py`'s worker pools and their stop (lines
+399-698: the constants `HOOK_WORKERS` through `INTERRUPT_EVERY_SECONDS`,
+`_awaited`, `_Workers`, `_finish_pools`, `_close_pools`,
+`_wait_for_workers`) and `_wire_app`'s lifespan with `close_workers` and
+`finish_workers` (963-1016). The pool is generic over the store: an
+`Opener` is `Store.reopen(busy_timeout=...)` and answers one worker's
+`Connection`, which says whether it is inside a transaction
+(`in_batch or conn.in_transaction`), its path, its `Interrupter`
+(`sqlite3.Connection.interrupt`, callable from any thread) and closes.
+The log is `WorkersLog`, whose `residue` is `store.note_residue`, once
+per process (`store::reads::note_residue`). The threads are std threads
+named `bettermemory-<name>-<i>`; the queue, the pool's state and the
+interrupters of the running jobs are under one lock.
+
+The outputs and their tiers:
+
+- A job's answer (its value, `Failed::Open` for a connection that could
+  not be opened, `Failed::Raised` for a body that panicked,
+  `Failed::Cancelled`), the order a worker takes its jobs in, when a
+  connection is opened, replaced and closed: T3, read by the hook and
+  tool routes, never written.
+- `Refused::Stopped`'s text, `the daemon's <name> workers are stopped`:
+  T3, the reference's RuntimeError, which no model reads.
+- The warnings `<n> of the daemon's workers still run a job after the
+  stop's 10 s; interrupting them`, `interrupted while the daemon's
+  workers end; the store's lock is kept until they have` and the
+  residue's `a <name> worker's connection to <path> was left inside a
+  transaction; it was closed and a new one opened`: T3, the daemon's
+  log, word for word.
+- The constants and `HOOK_BUSY_TIMEOUT_SECONDS`,
+  `TOOL_BUSY_TIMEOUT_SECONDS` (`store.py` 284-287): T3.
+
+Decisions:
+
+- A job is a closure over `&mut` the worker's connection. `run` answers
+  a `Pending` (the `concurrent.futures.Future`: `wait`, `wait_timeout`,
+  `cancel`), `run_then` calls a callback on the worker, and
+  `run_coroutine` polls the future its closure makes to completion on
+  the worker, the worker's own loop of the reference. A job cancelled
+  before a worker takes it is skipped with no connection opened
+  (`set_running_or_notify_cancel`); dropping its `Pending` cancels it,
+  as a cancelled request's task cancels the future it waits on. A job a
+  worker has taken runs to its end.
+- The context copy (`contextvars.copy_context`) is what the closure
+  captures: a body that needs the request's caller publishes it on the
+  worker (`live::publish`), and what it publishes ends with the job.
+- A body that panics answers `Failed::Raised` and leaves its worker and
+  connection in place, as an exception does; the next job's check finds
+  a transaction the body left open. A panic of the opener is the same
+  answer; a callback that panics loses only its own answer.
+- The pool starts its threads at its first job and refuses once
+  stopped. `stop` puts one sentinel per worker after the jobs queued,
+  so every queued job runs before its worker ends; a second `stop` does
+  nothing. `join` waits for every worker until one deadline (an
+  `Instant`; a timeout that is not a number counts as none, one past
+  what a `Duration` holds as a year).
+- `finish_pools` interrupts every living worker of every pool in each
+  round from the calling thread, then waits `INTERRUPT_EVERY_SECONDS`
+  for the first of them, until none lives; the warning is said once.
+  An interrupt reaches a connection only while its job runs, under the
+  lock the job's end takes. `living` also joins the threads of the
+  workers that have ended, so no thread is left once a close returns.
+- `close_pools` stops every pool, joins them all under one deadline
+  `WORKERS_CLOSE_SECONDS` away and finishes them; `close_pools_within`
+  takes the bound, which the tests set short. `wait_for_workers` calls
+  its finish again while it answers `Interrupted`, the
+  KeyboardInterrupt of a repeated Ctrl-C, logging each.
+- `Lifespan` holds the two pools and the log: `run` runs the served
+  app's lifespan, then `close_workers` however it ends, a panic going on
+  after the close; `close_workers` and `finish_workers` are the app
+  state's two closures. Wiring it into the axum app and the serve loop
+  is d_serve's.
+- The store watch's thread is spawned in `_StoreWatch.start`
+  (`daemon.py` 1133-1161) and started from `_watch_lifespan` (1563), both
+  outside this unit's lines: it is left to d_serve with the lifespan's
+  wiring.
+
+#### Stated differences
+
+- D1: `_Workers.run` checks that the pool is not stopped (`_start`) and
+  then puts its job, two steps apart. A `stop` landing between them puts
+  the sentinels before the job; the worker ends first and the caller
+  waits for ever (the reference's `hung`). `Workers` checks and puts
+  under one lock, so the run is refused as stopped instead.
+
+#### Fixtures and tests
+
+`tests/contract/gen_daemon_workers.py` writes `daemon_workers.jsonl`
+(ungated, about 8 KB), driving the real `_Workers` over a stand-in store
+whose `reopen` answers a script: jobs one after another on one worker
+(a connection kept, a residue in a transaction or a batch replaced, an
+open that fails, a body that raises, a coroutine body, no jobs, the tool
+pool's busy timeout), 64 jobs at once on four workers, a queued job
+cancelled while another runs, runs refused after a stop, the D1 race,
+jobs that end only once interrupted one to three times under `close(0.0)`
+and under `_close_pools` with its deadline past (beside a pool whose
+worker has ended and one never started), an interrupt with no job
+running, `_wait_for_workers` through 0 to 3 KeyboardInterrupts, and
+`_wire_app`'s lifespan over two pools with the served lifespan returning
+or raising. No row holds a time; an interrupt is recorded once, since
+how many rounds one takes follows the machine. Tests:
+`golden_daemon_workers` (every row), `daemon_workers_kills` (a
+connection opened per job, a residue left, a worker lost to a failed
+open or a panic, a cancelled job run, an interrupt between jobs, a stop
+that returns with a connection open, a deadline per pool, one interrupt
+only, the warning said each round, a pool started early, a hook queued
+behind a tool, a lifespan that skips the close on a panic, the wait's
+interrupts, the order on one worker), and `daemon_workers_robustness`
+(8,000 jobs from eight threads, a panic in every job and every callback,
+an opener that always fails, 5,000 cancelled jobs, jobs stuck past the
+deadline in three pools, every close timeout, sixteen pools closed
+together, linear growth of a batch).
+
+#### What the tools side needs
+
+The tool pool's connection is one `live::LiveTools` call's store taken
+for a worker's life: an `Opener` over `LiveTools` that opens a store
+(the pool's `idle` entry, `Store.reopen` at `TOOL_BUSY_TIMEOUT_SECONDS`)
+and a `Connection` that is that store with `in_transaction`, its path,
+the rusqlite connection's `get_interrupt_handle` as the `Interrupter`,
+and `close`; then a `LiveTools` call over a given store
+(`ToolHandlers.with_store`) in place of one taken from `idle`. The hook
+pool needs the same over the hook bodies' store at
+`HOOK_BUSY_TIMEOUT_SECONDS`.
 
 ### Unit httpserve: the app on the wire (`bettermemory-serve`)
 
