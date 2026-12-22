@@ -31,7 +31,7 @@ use crate::location_witness::NeedWitnesses;
 use crate::membership_lines::{line_folder_project, Raised};
 use crate::membership_records::paths::{self, basename, same_path};
 use crate::membership_records::records::{
-    live_key, Checkout, HistoryReader, LiveKey, View, FOLDER, LINKED, PRIMARY, UNRESOLVED,
+    live_key, Checkout, HistoryReader, LiveKey, View, FOLDER, PRIMARY, UNRESOLVED,
 };
 use crate::membership_records::same_number;
 use crate::membership_rows::root_file;
@@ -578,8 +578,7 @@ impl<S: MembershipStore> Membership<S> {
     }
 
     /// `_main_checkout(loc)`: the main checkout of the linked worktree at
-    /// `loc`, where the store holds it. A project still in question names
-    /// none.
+    /// `loc`, where the store holds it.
     pub fn main_checkout(&mut self, loc: &Location) -> Result2<Option<Checkout>, S::Error> {
         let Some(key) = loc.common_object_key.as_ref() else {
             return Ok(None);
@@ -589,11 +588,7 @@ impl<S: MembershipStore> Membership<S> {
                 .object_key
                 .as_ref()
                 .is_some_and(|own| own.compare(Some(key)) != Sameness::Different);
-            if !is(&k.kind, PRIMARY) || !proven {
-                continue;
-            }
-            let pid = self.canon(&k.project)?;
-            if self.project(&pid)?.provisional.is_none_or(|q| q.is_empty()) {
+            if is(&k.kind, PRIMARY) && proven {
                 return Ok(Some(k));
             }
         }
@@ -720,13 +715,21 @@ impl<S: MembershipLog> Membership<S> {
         if self.file_binding_read(&mf.id)?.is_some() {
             return Ok(());
         }
-        let (to, evidence) = if let Some(main) = self.main_checkout(loc)? {
+        let mut settled = None;
+        if let Some(main) = self.main_checkout(loc)? {
+            let theirs = self.canon(&main.project)?;
+            let question = self.project(&theirs)?.provisional;
+            if question.is_none_or(|q| q.is_empty()) {
+                settled = Some((main, theirs));
+            }
+        }
+        let (to, evidence) = if let Some((main, theirs)) = settled {
             let mut evidence = cps("checkout ");
             evidence.extend_from_slice(&main.id);
             evidence.extend(cps(" at "));
             evidence.extend_from_slice(&mf.dir);
             evidence.extend(cps(", seen from a linked worktree"));
-            (self.canon(&main.project)?, evidence)
+            (theirs, evidence)
         } else {
             let question = self.project(pid)?.provisional;
             if question.is_some_and(|q| !q.is_empty()) && !first {
@@ -749,9 +752,18 @@ impl<S: MembershipLog> Membership<S> {
         self.bind_file(&mf.id, &to, &evidence, mf.boundary, None, Some(&mf.dir))
     }
 
-    /// `_began_here(project_id, store)`: whether the first checkout logged in
-    /// the project is one of `store`, the checkouts of an object store.
-    fn began_here(&mut self, project_id: &[u32], store: &[Checkout]) -> Result2<bool, S::Error> {
+    /// `_repositorys(project_id, store)`: whether the project is one
+    /// repository's alone: no checkout in it but those of its object store,
+    /// `store`, one of which is the first checkout logged in it.
+    fn repositorys(&mut self, project_id: &[u32], store: &[Checkout]) -> Result2<bool, S::Error> {
+        let of_store = |id: &PyStr| store.iter().any(|c| c.id == *id);
+        if !self
+            .checkouts_of(project_id)?
+            .iter()
+            .all(|k| of_store(&k.id))
+        {
+            return Ok(false);
+        }
         let mut found = false;
         let log = Rc::clone(&self.store);
         let quoted = to_string(project_id).map(|p| format!("\"{p}\""));
@@ -766,10 +778,7 @@ impl<S: MembershipLog> Membership<S> {
             if !matches!(put.get("project"), Some(PyValue::Str(p)) if p == project_id) {
                 return Ok(ControlFlow::Continue(()));
             }
-            let id = put.get("id");
-            found = store
-                .iter()
-                .any(|c| matches!(id, Some(PyValue::Str(id)) if *id == c.id));
+            found = matches!(put.get("id"), Some(PyValue::Str(id)) if of_store(id));
             Ok(ControlFlow::Break(()))
         })?;
         Ok(found)
@@ -817,29 +826,27 @@ impl<S: MembershipLog> Membership<S> {
 
     /// `_store_project(loc, pid)`: the project a new checkout of a known
     /// object store joins (S), where `pid` is the one `_by_common`'s
-    /// checkout is in: that one, unless `project new` split the store's
-    /// checkouts or the repository's file names another. None for a main
-    /// checkout whose repository is known only by linked worktrees split
-    /// off (ENG-441).
+    /// checkout is in: the main checkout's; with that one not known, `pid`,
+    /// unless `project new` made it for the checkout it was run in, then the
+    /// repository's own project. None for a main checkout with none: the
+    /// evidence decides (ENG-441).
     pub fn store_project(
         &mut self,
         loc: &Location,
         pid: &[u32],
     ) -> Result2<Option<PyStr>, S::Error> {
-        let store = self.of_store(loc)?;
-        let mut theirs: BTreeSet<PyStr> = BTreeSet::new();
-        for c in &store {
-            theirs.insert(self.canon(&c.project)?);
+        if let Some(main) = self.main_checkout(loc)? {
+            return Ok(Some(self.canon(&main.project)?));
         }
+        let store = self.of_store(loc)?;
         let mf = main_file(loc);
         let f = root_file(loc).or(mf);
         let bound = match f {
             Some(f) => self.file_binding_read(&f.id)?,
             None => None,
         };
-        let main = self.main_checkout(loc)?;
         if let (Some(f), Some(bound)) = (f, bound.filter(|b| b != pid)) {
-            if theirs.contains(&bound) {
+            if self.repositorys(&bound, &store)? {
                 return Ok(Some(bound));
             }
             // A folder project is the workspace a nested repository made of the
@@ -847,42 +854,32 @@ impl<S: MembershipLog> Membership<S> {
             // root into its project, so a worktree inside it goes there too.
             // Beside one that an older client put in a project of its own, it
             // stays with that one (`split_before`).
-            if self.project(&bound)?.folder {
-                let beside = || {
-                    let mut views = store.iter().flat_map(|c| &c.views);
-                    !views.any(|v| inside(&v.path, &f.dir))
-                };
-                if main.is_none() && Some(f) == mf && self.main_folder(loc)?.is_some() && beside() {
-                    return Ok(Some(bound));
-                }
-            } else if self.began_here(&bound, &store)? {
+            let known_inside = store
+                .iter()
+                .flat_map(|c| &c.views)
+                .any(|v| inside(&v.path, &f.dir));
+            if Some(f) == mf
+                && self.project(&bound)?.folder
+                && self.main_folder(loc)?.is_some()
+                && !known_inside
+            {
                 return Ok(Some(bound));
             }
         }
+        if !self.split_off(pid)? {
+            return Ok(Some(pid.to_vec()));
+        }
+        let mut theirs: BTreeSet<PyStr> = BTreeSet::new();
+        for c in &store {
+            theirs.insert(self.canon(&c.project)?);
+        }
+        for q in theirs {
+            if !self.split_off(&q)? && self.repositorys(&q, &store)? {
+                return Ok(Some(q));
+            }
+        }
         let primary = loc.kind == Some(Kind::Primary);
-        if theirs.len() < 2 && !primary {
-            return Ok(Some(pid.to_vec()));
-        }
-        let mut left: Vec<PyStr> = Vec::new();
-        for q in &theirs {
-            if !self.split_off(q)? {
-                left.push(q.clone());
-            }
-        }
-        let worktrees = !store.is_empty() && store.iter().all(|c| is(&c.kind, LINKED));
-        if left.is_empty() && primary && worktrees {
-            return Ok(None);
-        }
-        if let Some(main) = main {
-            let main = self.canon(&main.project)?;
-            if left.is_empty() || left.contains(&main) {
-                return Ok(Some(main));
-            }
-        }
-        if left.is_empty() || left.iter().any(|q| q == pid) {
-            return Ok(Some(pid.to_vec()));
-        }
-        Ok(Some(left.swap_remove(0)))
+        Ok((!primary).then(|| pid.to_vec()))
     }
 
     /// `_split_before(loc, pid)`: the main checkout's project, where a client

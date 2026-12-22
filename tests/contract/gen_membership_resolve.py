@@ -686,6 +686,7 @@ def _split_cases() -> list[dict[str, Any]]:
         "K2": _v("K2", "/w/b", 2),
         "K3": _v("K3", "/w/r", 3),
         "K4": _v("K4", "/w/r", 4),
+        "K6": _v("K6", "/w/o", 6),
     }
 
     def tables(*ks: dict[str, Any], **kw: Any) -> dict[str, Any]:
@@ -695,15 +696,32 @@ def _split_cases() -> list[dict[str, Any]]:
         row = {"file_id": file_id, "project": project, "evidence": "e"}
         return {"project_files": [row]}
 
+    other = _k("K6", "P2", object_inode="60", git_dir="/w/o/.git")
     split = _minted("P1", "declared_split")
     ws = {"projects": _projects(_p("P4", folder=1))}
     x = dict(new, files=main) | inside
     here = dict(x, o=["7", "8", None])
     old = tables(first, folder, **ws) | to("P4")
     return [
-        # Two projects, with no file bound: the one `project new` made is
-        # followed by none, and of the rest the main checkout's is taken.
-        _case("split_first", loc=dict(primary), log=[split], **tables(first, second)),
+        # Two projects, with no file bound: a worktree goes with its main
+        # checkout. With that one not known, the project `project new` made is
+        # followed by none where another is this repository's alone: one of
+        # its checkouts began it, and no other repository's is in it.
+        *(
+            _case(
+                f"split_first{note}",
+                loc=dict(loc),
+                log=[split, *rows],
+                **tables(first, second, *more),
+            )
+            for note, loc, rows, more in (
+                ("", primary, [_first("K2", "P2")], []),
+                ("_linked", x, [_first("K2", "P2")], []),
+                ("_begun_elsewhere", primary, [_first("K8", "P2")], []),
+                ("_linked_elsewhere", x, [_first("K8", "P2")], []),
+                ("_joined", primary, [_first("K2", "P2")], [other]),
+            )
+        ),
         _case("split_none", loc=dict(primary), **tables(first, second)),
         _case(
             "split_main_known",
@@ -760,6 +778,19 @@ def _split_cases() -> list[dict[str, Any]]:
                 ("other_project", [_first("K1", "P22"), _first("K1", "P3")]),
                 ("unsaid", [["checkout_put", '"P2"'], ["checkout_put", "{}"]]),
             )
+        ),
+        _case(
+            "store_file_begun_joined",
+            loc=dict(primary, files=main),
+            log=[split, _first("K1", "P2")],
+            **tables(first, other),
+            **to("P2"),
+        ),
+        _case(
+            "store_main_in_question",
+            loc=dict(x),
+            projects=_projects(_p("P3", provisional="Q9")),
+            **tables(first, known),
         ),
         _case(
             "store_file_begun_main_known",

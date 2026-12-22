@@ -72,7 +72,6 @@ from .membership_records import (
     LIVE,
     NEW,
     OUTSIDE,
-    LINKED,
     PRIMARY,
     REMOTE_DIVERGED,
     SAME,
@@ -869,8 +868,7 @@ def _of_key(k: Checkout, key: ObjectKey, verdict: str = SAME) -> bool:
 
 def _main_checkout(self: Membership, loc: Location) -> Checkout | None:
     """The main checkout of the linked worktree at `loc`, where the store
-    holds it: the primary checkout whose git directory is the common one. A
-    project still in question names none."""
+    holds it: the primary checkout whose git directory is the common one."""
     key = loc.common_object_key
     for c in self._of_store(loc):
         if (
@@ -878,7 +876,6 @@ def _main_checkout(self: Membership, loc: Location) -> Checkout | None:
             and c.object_key is not None
             and key is not None
             and c.object_key.compare(key) != DIFFERENT
-            and not self.project(self._canon(c.project)).provisional
         ):
             return c
     return None
@@ -900,7 +897,7 @@ def _bind_main_file(
     if mf is None or self._file_binding(mf.id) is not None:
         return
     main = self._main_checkout(loc)
-    if main is not None:
+    if main is not None and not self.project(self._canon(main.project)).provisional:
         to = self._canon(main.project)
         evidence = f"checkout {main.id} at {mf.dir}, seen from a linked worktree"
     else:
@@ -916,12 +913,15 @@ def _bind_main_file(
     )
 
 
-def _began_here(self: Membership, project_id: str, store: Sequence[Checkout]) -> bool:
-    """Whether the project began with a checkout of the object store: the
-    first checkout logged in it is one of `store`. One that another
-    repository's checkout began, or that was merged into such a one, is that
-    repository's, whatever file or path this one shares with it."""
+def _repositorys(self: Membership, project_id: str, store: Sequence[Checkout]) -> bool:
+    """Whether the project is one repository's alone: no checkout in it but
+    those of its object store, `store`, one of which began it (the first
+    checkout logged in it). One that another repository's checkout began, is
+    in, or was joined to, is not, whatever file or path this one shares with
+    it."""
     ids = {c.id for c in store}
+    if any(k.id not in ids for k in self._checkouts_of(project_id)):
+        return False
     quoted = json.dumps(project_id)
     for row in self._store.membership_log(["checkout_put"]):
         if quoted not in row.payload:
@@ -935,47 +935,40 @@ def _began_here(self: Membership, project_id: str, store: Sequence[Checkout]) ->
 
 def _store_project(self: Membership, loc: Location, pid: str) -> str | None:
     """The project a new checkout of a known object store joins (S), where
-    `pid` is the one `_by_common`'s checkout is in: that one, unless
-    `project new` split the store's checkouts or the repository's file
-    names another (ENG-441). The file decides where a checkout of the store
-    is in its project or began it (`_began_here`): split off since, it left
-    the other checkouts to that project. With no file to say, a checkout
-    split off is a project of its own that no other follows, and of what is
-    left the main checkout's project is the repository's. None for a main
-    checkout whose repository is known only by linked worktrees split off:
-    the evidence decides, as for a repository not known."""
+    `pid` is the one `_by_common`'s checkout is in. A worktree goes with its
+    main checkout, wherever `project new` or `project join` put that. With
+    the main checkout not known, `pid`, unless `project new` made it for the
+    checkout it was run in (ENG-441): then the repository's own project
+    (`_repositorys`), the one its file names or one another checkout stayed
+    in. With none, a worktree stays with those known, and a main checkout is
+    decided by the evidence (None), as one of a repository not known."""
+    main = self._main_checkout(loc)
+    if main is not None:
+        return self._canon(main.project)
     store = self._of_store(loc)
-    theirs = {self._canon(c.project) for c in store}
     f = loc.root_file or loc.main_file
     bound = self._file_binding(f.id) if f is not None else None
-    main = self._main_checkout(loc)
     if f is not None and bound is not None and bound != pid:
+        if self._repositorys(bound, store):
+            return bound
         # A folder project is the workspace a nested repository made of the
         # file: the main checkout's own first sight turns the one at its
         # root into its project, so a worktree inside it goes there too.
-        if bound in theirs:
-            return bound
         # Beside one that an older client put in a project of its own, it
         # stays with that one (`_split_before`).
-        if self.project(bound).folder:
-            if (
-                main is None
-                and f == loc.main_file
-                and self._main_folder(loc)[0] is not None
-                and not any(_inside(v.path, f.dir) for c in store for v in c.views)
-            ):
-                return bound
-        elif self._began_here(bound, store):
+        if (
+            f == loc.main_file
+            and self.project(bound).folder
+            and self._main_folder(loc)[0] is not None
+            and not any(_inside(v.path, f.dir) for c in store for v in c.views)
+        ):
             return bound
-    if len(theirs) < 2 and loc.kind != PRIMARY:
+    if not self._split_off(pid):
         return pid
-    left = [q for q in sorted(theirs) if not self._split_off(q)]
-    worktrees = bool(store) and all(c.kind == LINKED for c in store)
-    if not left and loc.kind == PRIMARY and worktrees:
-        return None
-    if main is not None and (not left or self._canon(main.project) in left):
-        return self._canon(main.project)
-    return pid if not left or pid in left else left[0]
+    for q in sorted({self._canon(c.project) for c in store}):
+        if not self._split_off(q) and self._repositorys(q, store):
+            return q
+    return None if loc.kind == PRIMARY else pid
 
 
 def _split_off(self: Membership, project_id: str) -> bool:

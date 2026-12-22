@@ -30,7 +30,7 @@ from bettermemory.config import Config, StorageConfig
 from bettermemory.location import capture, resolve_caller
 from bettermemory.location_git import Capture
 from bettermemory.membership import Membership, Resolution
-from bettermemory.membership_declare import _split
+from bettermemory.membership_declare import _join_checkout, _split
 from bettermemory.membership_records import SEARCH_AUTO_SCOPE, ObjectKey, admitted
 from bettermemory.store import Store
 
@@ -623,3 +623,70 @@ def test_a_new_worktree_joins_the_one_an_earlier_client_knew(
         world.stand("one")
     shown = world.shown(["two", "app"])
     assert shown["one"] == shown["two"] == {"app", "one", "two"}
+
+
+def _joined(world: _World, name: str, other: str) -> None:
+    """`project join` in the folder `name`, to the project of `other`."""
+    model, here, there = world.model, world.stand(name), world.stand(other)
+    assert here.checkout is not None and there.project is not None
+    with model._call():
+        _join_checkout(model, model.checkout(here.checkout), there.project, by="a test")
+
+
+@pytest.mark.parametrize("boundary", [False, True])
+@pytest.mark.parametrize("join", ["app", "one"])
+def test_a_join_taken_back_brings_no_new_worktree_along(
+    world: _World, join: str, boundary: bool
+) -> None:
+    """A repository joined to another, and its main checkout split off
+    again: a worktree added later goes with the main checkout, and not where
+    an older worktree of the repository stayed."""
+    lib = world.repository("lib", world.root / "lib")
+    project_file.write(lib, name="lib", boundary=boundary)
+    app = world.repository("app", world.root / "app")
+    if join == "app":
+        world.stand("app")
+    world.worktree("one", app, world.root / "one")
+    _joined(world, join, "lib")
+    world.stand("one")
+    world.split("app")
+    world.worktree("two", app, world.root / "two")
+    shown = world.shown(["two"])
+    assert shown["app"] == shown["two"] == {"app", "two"}
+    assert shown["lib"] == {"lib", "one"}
+
+
+def test_a_main_checkout_never_follows_a_worktree_into_another_repository(
+    world: _World,
+) -> None:
+    """The main checkout is first used after one worktree was split off and
+    another joined to an unrelated repository: it is with neither."""
+    world.repository("lib", world.root / "lib")
+    app = world.repository("app", world.root / "app")
+    for name in ("one", "two"):
+        world.worktree(name, app, world.root / name)
+        world.stand(name)
+    world.split("one")
+    _joined(world, "two", "lib")
+    shown = world.shown(["app"])
+    assert shown["app"] == {"app"}
+    assert shown["lib"] == {"lib", "two"}
+
+
+def test_a_worktree_goes_with_its_main_checkout_whatever_its_file_says(
+    world: _World,
+) -> None:
+    """The main checkout moved on to a project of its own: a worktree from a
+    commit that still carries the old file is with it, though another
+    repository is what the old project has left."""
+    app = world.repository("app", world.root / "app")
+    project_file.write(app, name="app")
+    _git(app, "add", "bettermemory.toml")
+    _git(app, "commit", "-q", "-m", "project file")
+    world.repository("lib", world.root / "lib")
+    world.stand("app")
+    _joined(world, "lib", "app")
+    world.split("app")
+    world.worktree("side", app, world.root / "side")
+    shown = world.shown(["side"])
+    assert shown == {"app": {"app", "side"}, "side": {"app", "side"}, "lib": {"lib"}}
