@@ -79,7 +79,7 @@ impl fmt::Debug for PublicKey {
 }
 
 /// `N` bytes from exactly that many lowercase hex pairs.
-fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
+pub(super) fn unhex<const N: usize>(text: &str) -> Option<[u8; N]> {
     let digit = |b: u8| match b {
         b'0'..=b'9' => Some(b - b'0'),
         b'a'..=b'f' => Some(b - b'a' + 10),

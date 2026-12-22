@@ -14663,6 +14663,38 @@ Assumed, for the audit:
 | --- | --- | --- |
 | `sync_devices` | a signature equal to openssl's for the same seed and text, one key from eight threads, the file's mode, a damaged key kept, lists signed by another or altered, a removal against an older list and from an old backup, two lists of one revision, someone in between two devices, the word list | i |
 
+## Sync: what a device signs about a memory (`src/sync/rows.rs`)
+
+`sync::rows`. A version's row and a forget's row, each signed by the
+device that made it, and the rows of one memory beside its history.
+
+- A version's row names the memory, the version, its parents, the memories
+  a split came from and the device. It holds none of the text. It says
+  which text it is by an HMAC-SHA256 under 32 random bytes of its own (the
+  salt), which travel with the text and are erased with it. So a device
+  that passes a version on cannot put another text under it, and a row
+  whose text is gone gives nobody a way to test a guess.
+- A merge has no text of its own and no commitment. A split keeps the
+  commitment and salt of the version whose text it keeps.
+- A forget's row holds an id, a UTC time and the device, each in the one
+  form this build writes, so nothing else can be kept in what is kept for
+  good.
+- A row signed with a format or a field this build does not know is refused
+  by that name, and the other memories still sync.
+
+Assumed, for the audit:
+
+- A row signed by a removed device is taken, because only a listed device
+  can have sent it. A listed device that has not heard of a removal yet can
+  so pass on what the removed one gave it in between.
+- A listed device is trusted to say what it holds. It can hold back a
+  version, and it can edit any memory it may see; it cannot do either in
+  another device's name.
+
+| test | what | class |
+| --- | --- | --- |
+| `sync_rows` | every field altered on the way, a stranger's and a removed device's rows, a later format, other text in a forget, another text under a version, a commitment equal to Python's `hmac`, two edits under one id, two devices that settle apart and a third that accepts both | i |
+
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 
 `store::journal` reproduces the read half of `store_journal.py` over a

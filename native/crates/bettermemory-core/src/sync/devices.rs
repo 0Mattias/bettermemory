@@ -93,7 +93,7 @@ pub struct Devices {
     removed: BTreeSet<PublicKey>,
 }
 
-fn field(name: &str, value: PyValue) -> (PyValue, PyValue) {
+pub(super) fn field(name: &str, value: PyValue) -> (PyValue, PyValue) {
     (PyValue::str(name), value)
 }
 
@@ -125,7 +125,7 @@ fn body(
     ])
 }
 
-fn text(value: Option<&PyValue>) -> Option<String> {
+pub(super) fn text(value: Option<&PyValue>) -> Option<String> {
     match value? {
         PyValue::Str(s) => unicode::to_string(s),
         _ => None,
@@ -318,6 +318,11 @@ impl Devices {
     /// The device `key` is, if it may be spoken to.
     pub fn named(&self, key: PublicKey) -> Option<&Device> {
         self.listed().find(|d| d.key == key)
+    }
+
+    /// Is `key` on the list, or was it removed from it?
+    pub fn knew(&self, key: PublicKey) -> bool {
+        self.removed.contains(&key) || self.named(key).is_some()
     }
 
     /// Every key a list of the admin's ever removed.

@@ -9,6 +9,7 @@
 //! - [`devices`]: the signed list of an owner's devices, and who changes it;
 //! - [`pairing`]: how two devices show each other their keys, and the words
 //!   a person compares.
+//! - [`rows`]: a memory's versions and its forget as a device signs them.
 //!
 //! Nothing here opens a connection or writes a store. The merge answers the
 //! same on both devices, whichever of them asks and in whatever order
@@ -19,3 +20,4 @@ pub mod devices;
 pub mod history;
 pub mod merge;
 pub mod pairing;
+pub mod rows;
