@@ -23,6 +23,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | module | reproduces | pinned by |
 | --- | --- | --- |
 | `json` | `json.dumps` as each call site spells values (`log.canonical_payload` and nine more forms, `review.canonical_json`), `json.loads` | `canonical_json.jsonl`, `json_edges.jsonl` |
+| `sync` | nothing: sync between one owner's devices is native only ("Sync: versions and merging" below) | `tests/sync_histories.rs`, `tests/sync_merge_kills.rs` |
 | `in_force` | `in_force.py` whole: `InForce` (with `history`), `in_force` and its inner `newest`, `newest_head`, `admitted_sources`, `head`; the store's reads and the admission are traits (`LinkReader`, `RecordView`) | `in_force.jsonl` |
 | `admission` | `admission.py` 59-163 beside `store::caller`'s `Admission` and `NO_RESOLUTION` (re-exported): `DriftScope`, `CountedRecords`, `EveryRecord` (with `admits_row`), `EVERY_RECORD`, `admitted_nothing`, and (unit admission-1) `recorded_caller` | unit tests, `admission_recorded.jsonl` |
 | `admission_handle` | `admission.py` 166-385, `Admission` as one stateful handle (unit admissionhandle): `of` (`new`), `on`, `nothing`, `in_project`, `project_home`, `prime` (`try_prime`), `home`, `admits`, `admits_project`, `admits_row`, `admits_id` (`try_admits_id`), `admitted_ids`, `relation`, `same_project`, `drift_counts` (`try_drift_counts`), `counted`, `admitted_projects`, `admits_global`; the homes rows read through `HomesSource`; `search::outer::Admission`, `in_force::RecordView`, `admission::DriftScope` and `standing::Admission` over it; `pool_admission`, the search pool's table | `admission_handle.jsonl` |
@@ -14587,6 +14588,43 @@ and one written again.
 | `golden_store_forget` | every case of `store_forget.jsonl`, its setup's mutations and raw log rows made natively too | ii (Unicode, pydantic-core), POSIX |
 | `store_forget_not_posix` | the fixture's gap elsewhere | os |
 | `store_forget_kills` | the forgotten words in no byte of the store's files, the log and the fold still `ok`, the count in the report, an old payload put back `tampered`, an unknown id among known ones writing nothing, the minimums raised by the first forget only, a connection reading the old pages, a forget between two batches of a verify, a copy of a forgotten memory refused by every writer, a memory never held forgotten before it arrives, a text that is no id | i |
+
+## Sync: versions and merging (`src/sync`)
+
+Sync has no Python reference: 9.0.0 ships it in the native build alone.
+`sync::history` and `sync::merge` are its rules as pure functions, with no
+store, no network and no clock. Nothing calls them yet.
+
+- A version of a memory is an id and its parents' ids, with none of the
+  text. An edit's id is random. A merge's and a split's are derived from
+  what they join (`merge_id`, `split_id`), so two devices that settle the
+  same two versions apart from each other make the same version. The
+  derived ids are part of the format.
+- `merge` gives both devices one history and one text. Where one side was
+  made knowing the other, it stands. Where neither was, an edit beats an
+  undoable removal, and otherwise a hash of the version ids decides. The
+  text that loses becomes a memory of its own under its version's id,
+  unless it is the same text or the winner was made knowing it.
+- The outcome is a version with both as parents. A device that only
+  remembered having settled a pair would, on meeting one that settled it
+  the other way, find each side sure the other is behind, and the two
+  would stay different. Where every device syncs through one hub that
+  cannot happen; where any two may sync it did, in 2 of 3,000 simulated
+  histories.
+- A split's first version names every memory its text came from, and
+  `is_forgotten` takes it when any of them is forgotten.
+- `History::of` refuses what no device makes: an id that is no record's,
+  one id for two versions, a missing parent, a circle, two heads, a merge
+  or a split under an id not derived for it.
+
+Assumed, for the audit: both devices are the owner's own. A version is
+checked for its shape here and for who made it by the caller, and a device
+on the owner's list can write any text it likes.
+
+| test | what | class |
+| --- | --- | --- |
+| `sync_histories` | random histories of four devices that write, edit, remove, restore and forget apart and sync two at a time, through one hub or any two: equal after every sync and at the end, no text lost that nobody replaced or forgot, nothing forgotten held, old backups put back included. `BM_SYNC_HISTORIES` sets how many (250) | i |
+| `sync_merge_kills` | each rule on its own, the same from both sides, and each refusal | i |
 
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 
