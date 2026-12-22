@@ -10,7 +10,7 @@ use bettermemory_core::daemon_serve::{
     listen_socket, uvicorn_config, StdListen, FORWARDED_ALLOW_IPS, GRACEFUL_SHUTDOWN_SECONDS,
     H11_MAX_INCOMPLETE_EVENT_SIZE,
 };
-use common::daemon_serve::bind_row;
+use common::daemon_serve::{bind_row, reference_binder};
 use common::parity::Ledger;
 use serde_json::{json, Value};
 
@@ -69,7 +69,9 @@ fn daemon_serve_every_case() {
     for (i, row) in rows.iter().enumerate() {
         ledger.case(format!("{FILE} case {i}"), || {
             let got = match row["k"].as_str().expect("k") {
-                "bind" => bind_row(row, |h, p| listen_socket(&mut StdListen, h, p)),
+                "bind" => bind_row(row, &reference_binder, &mut |h, p| {
+                    listen_socket(&mut StdListen, h, p)
+                }),
                 "uvicorn" => uvicorn_row(row),
                 other => panic!("no kind {other}"),
             };

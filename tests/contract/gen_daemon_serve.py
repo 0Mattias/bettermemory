@@ -62,7 +62,9 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from bettermemory import daemon
+from bettermemory import daemon, store_index
+from bettermemory._daemon_client import HOST as DAEMON_HOST
+from bettermemory._daemon_client import PROOF_STATE_KEY
 
 from ._common import jsonl
 
@@ -110,6 +112,12 @@ BINDS: list[tuple[str, Any]] = [
     (HOST, 65536),
     (HOST, -1),
     (HOST, 1 << 40),
+    # `socket.bind`'s checks in order: the host's NUL, the port as a C
+    # `int`, the address, then the port's range.
+    ("::1", 65536),
+    ("127.0.0.1\x00", 1 << 40),
+    ("::1", 1 << 40),
+    ("localhost", 65536),
 ]
 
 
@@ -258,7 +266,8 @@ def _state_row(
     started: tuple[int, ...],
     host: str,
 ) -> dict[str, Any]:
-    when = datetime(*started, tzinfo=timezone.utc)
+    year, month, day, hour, minute, second, micro = started
+    when = datetime(year, month, day, hour, minute, second, micro, tzinfo=timezone.utc)
 
     class _Clock:
         @staticmethod
@@ -361,7 +370,7 @@ def _stop_row(faults: dict[str, Any], settled: bool) -> dict[str, Any]:
     end = "returned"
     with (
         _logs() as logs,
-        mock.patch.object(daemon._store_index, "optimize", optimize),
+        mock.patch.object(store_index, "optimize", optimize),
         mock.patch.object(daemon, "remove_state", remove),
     ):
         try:
@@ -451,7 +460,7 @@ def _uvicorn_row(
     platform: str, host: str, port: int, forwarded: str | None
 ) -> dict[str, Any]:
     from starlette.applications import Starlette
-    from uvicorn.protocols.http import h11_impl
+    from h11._connection import DEFAULT_MAX_INCOMPLETE_EVENT_SIZE
 
     env = {k: v for k, v in os.environ.items() if k != "FORWARDED_ALLOW_IPS"}
     if forwarded is not None:
@@ -466,14 +475,14 @@ def _uvicorn_row(
         "platform": platform,
         "forwarded_env": forwarded,
         "r": {name: getattr(config, name) for name in SETTINGS},
-        "h11_default_max_incomplete_event_size": h11_impl.DEFAULT_MAX_INCOMPLETE_EVENT_SIZE,
+        "h11_default_max_incomplete_event_size": DEFAULT_MAX_INCOMPLETE_EVENT_SIZE,
     }
 
 
 def _header(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "count": len(rows),
-        "host": daemon.HOST,
+        "host": DAEMON_HOST,
         "graceful_shutdown_seconds": daemon.GRACEFUL_SHUTDOWN_SECONDS,
     }
 
@@ -529,5 +538,5 @@ def generate_posix() -> dict[str, bytes]:
     rows = [_reuse_row(), _time_wait_row()]
     rows.extend(_state_row(*s) for s in STATES)
     rows.extend(_stop_rows())
-    header = {"count": len(rows), "proof_state_key": daemon.PROOF_STATE_KEY}
+    header = {"count": len(rows), "proof_state_key": PROOF_STATE_KEY}
     return {"daemon_serve_posix.jsonl": jsonl([header, *rows])}

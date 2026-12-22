@@ -51,12 +51,24 @@ pub fn accepts(listener: &TcpListener) -> bool {
     false
 }
 
-/// `bind`'s row: the port the row names made real, `bind_over` run with
-/// the `_listen_socket` calls counted, the socket's answers.
-pub fn bind_row(
-    row: &Value,
-    mut listen: impl FnMut(&str, i64) -> Result<TcpListener, BindError>,
-) -> Value {
+/// A `_listen_socket` call.
+pub type ListenFn<'l> = dyn FnMut(&str, i64) -> Result<TcpListener, BindError> + 'l;
+
+/// `bind` over a `_listen_socket`: [`bind_over`], or a wrong one.
+pub type Binder = dyn Fn(&str, i64, &mut ListenFn<'_>) -> Result<TcpListener, BindError>;
+
+/// `bind`'s own [`Binder`].
+pub fn reference_binder(
+    host: &str,
+    port: i64,
+    listen: &mut ListenFn<'_>,
+) -> Result<TcpListener, BindError> {
+    bind_over(host, port, listen)
+}
+
+/// `bind`'s row: the port the row names made real, `binder` run with the
+/// `_listen_socket` calls counted, the socket's answers.
+pub fn bind_row(row: &Value, binder: &Binder, listen: &mut ListenFn<'_>) -> Value {
     let host = row["host"].as_str().expect("host");
     let spec = &row["port"];
     let mut holder = None;
@@ -78,7 +90,7 @@ pub fn bind_row(
         None => spec.as_i64().expect("a port"),
     };
     let mut calls = Vec::new();
-    let got = bind_over(host, port, |h, p| {
+    let got = binder(host, port, &mut |h, p| {
         let named = if p == port && p != 0 {
             spec.clone()
         } else {

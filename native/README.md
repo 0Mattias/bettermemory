@@ -124,6 +124,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards); `_daemon_client.py`'s `PROOF_REPLY_CAP`, `proves`, `Identified`, `identify` over a probe trait, `_warn_unreplaceable` and `_warn_foreign` (unit dc_proof) | `daemon_guards.jsonl`, `daemon_proof_client.jsonl` |
 | `daemon_watch` | `daemon.py` 1066-1197 (unit d_watch): `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `_SIBLINGS`, `_StoreWatch` (`StoreWatch`: the path made absolute, `start` up to the thread, `moved`, `_run` over a `Ticker`), the stat through `StoreStat` (`OnFs` over `fsdata::Fs`), the log through `WatchLog`, the stop event as `StopFlag` | `daemon_watch.jsonl`, `daemon_watch_posix.jsonl` |
 | `daemon_orphan` | `daemon.py` 1201-1405 (unit d_orphan): `_utc_stamp`, `_orphan_path`, `save_orphan` (SQLite's online backup through the daemon's connection, into an owner-only folder, renamed into place) and `_tell_successor` (the successor's `created_after_orphans`); the writes through `OrphanFs` over `StateFs` (`StdStateFs`), the reads through `Fs` | `daemon_orphan.jsonl` |
+| `daemon_serve` | `daemon.py` 1408-1440 and 1596-1692 (unit d_serve-1): `bind` and `_listen_socket` (`bind`, `bind_over`, `listen_socket`, `address_of`) over a `Listen` trait, `StdListen` (a nonblocking `TcpListener`, `SO_EXCLUSIVEADDRUSE` on Windows through `bettermemory-sys`), `_write_daemon_state` (`write_daemon_state` over `daemon_state::write_state`), `_stop_serving`'s order over `Stopping`, `_uvicorn_config`'s values (`uvicorn_config`) | `daemon_serve.jsonl`, `daemon_serve_posix.jsonl` |
 | `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
@@ -20461,13 +20462,13 @@ no HTTP crate. The map, by reference line, and the cut:
 | `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring built in `bettermemory-serve` (httpserve: `app`, `serve`) |
 | `_StoreWatch` and its constants | 1066-1197 | the clock, the file system | built (d_watch): `daemon_watch`'s `StoreWatch` (`new`, `start`, `moved`, `run`), `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`, `THREAD_NAME`, `STOP_JOIN_SECONDS`, `StopFlag`; the thread daemon_min's |
 | `_utc_stamp` through `_tell_successor` | 1201-1405 | the file system, SQLite, the clock's reading | built (d_orphan): `utc_stamp`, `orphan_path`, `save_orphan`, `tell_successor` of `daemon_orphan` |
-| `bind`, `_listen_socket` | 1408-1440 | sockets | d_serve-1 |
+| `bind`, `_listen_socket` | 1408-1440 | sockets | built (d_serve-1): `daemon_serve`'s `bind`, `bind_over`, `listen_socket`, `address_of`, the `Listen` trait and `StdListen`, `BindError`, `BACKLOG` |
 | `serve` | 1443-1504 | the store's lock | d_serve-2 |
 | `_migrate_at_start` | 1507-1560 | the store, the machine id | d_serve-2 |
 | `_watch_lifespan` | 1563-1593 | the event loop, the watch's thread | d_serve-2 |
-| `_write_daemon_state` | 1596-1621 | the state files, the clock, the pid | d_serve-1 |
-| `_stop_serving` | 1624-1669 | the pools, the watch, the store, the state files, the socket | d_serve-1 (the order over the effects); the effects' wiring d_serve-2 |
-| `_uvicorn_config` | 1672-1692 | nothing | d_serve-1 (the values the port reproduces) |
+| `_write_daemon_state` | 1596-1621 | the state files, the clock, the pid | built (d_serve-1): `daemon_state`, `serving_line`, `write_daemon_state` over `Serving` |
+| `_stop_serving`, `_wait_for_workers` | 1624-1669, 684-698 | the pools, the watch, the store, the state files, the socket | the order built (d_serve-1): `stop_serving` and `wait_for_workers` over the `Stopping` trait, `Fault`; the effects' wiring d_serve-2 |
+| `_uvicorn_config`, `GRACEFUL_SHUTDOWN_SECONDS` | 1672-1692, 417 | the platform, `FORWARDED_ALLOW_IPS` | built (d_serve-1): `uvicorn_config`, `UvicornConfig`, `GRACEFUL_SHUTDOWN_SECONDS`, `FORWARDED_ALLOW_IPS`, `H11_MAX_INCOMPLETE_EVENT_SIZE` |
 | `_serve_locked` and its closures (`shutdown`, `save`, `orphaned`, `settle`, `store_gone`, `optimize`, `optimized`) | 1695-1803 | sockets, the loop, the pools, the store, the state files, SIGTERM | d_serve-2 |
 
 `daemon_proof` holds `_daemon_client.py`'s `HOST` (line 95),
@@ -20800,6 +20801,133 @@ compact JSON, an unknown store file warned of), `daemon_orphan_robustness`
 (paths no file system takes, a megabyte path, a value nested a million
 deep or ten megabytes long, a million-digit counter, a hundred thousand
 names in linear time) and `daemon_orphan_not_posix` (the gap).
+
+### Unit d_serve-1: the listener, the state file and the stop's order (`daemon_serve`)
+
+`daemon_serve` ports `daemon.py`'s `bind` and `_listen_socket`
+(1408-1440), `_write_daemon_state` (1596-1621), the order of
+`_stop_serving` (1624-1669) with `_wait_for_workers` (684-698), and the
+values `_uvicorn_config` (1672-1692) gives uvicorn. The effects are
+arguments: the name lookup and the socket through `Listen`, the pid, the
+clock's reading and the version through `Serving`, the state folder
+through `daemon_state`'s `Host` and `StateFs`, and the stop's effects
+through `Stopping`. Log lines are returned as `Logged` values.
+
+The outputs and their tiers:
+
+- The state file: T1. `write_daemon_state` builds the reference's dict
+  (pid, port, token, version, `str(store.path)`, started and
+  `health_proof: 1`) and writes it through `daemon_state::write_state`,
+  whose name, mode, `sort_keys` JSON and atomic rename are that
+  module's. `started` is `isoformat()` of the UTC reading with `+00:00`
+  as `Z` (`DateTime::isoformat_utc`), so a reading on a whole second
+  has no fraction.
+- The listener: T3 behaviour. An `AF_INET` stream socket on the host,
+  listening with a backlog of 128 (Python's `listen()` with no argument,
+  `min(SOMAXCONN, 128)`; the standard library's backlog is 128 too) and
+  nonblocking. On POSIX `SO_REUSEADDR` is set before the bind, as the
+  standard library's `TcpListener::bind` sets it, so a port in
+  TIME_WAIT is bound again at once. On Windows
+  `bettermemory_sys::exclusive_listener` sets `SO_EXCLUSIVEADDRUSE`
+  before the bind (the socket made with `WSASocketW`, not inherited), so
+  no other socket shares a held port.
+- The port bound, which the state file records (T1) and the Host check
+  reads: T3 behaviour. A port that is free is the port asked for; an
+  `OSError` of a port other than 0 (the port held, or a `gaierror`) asks
+  once more for port 0; any other failure raises.
+- The line logged once the file is written
+  (`bettermemory daemon <version> on <host>:<port>, store <store>`) and
+  the stop's three error lines and its warning: T3, their words kept.
+- The uvicorn settings: T2 where they shape a reply, T3 else. `loop` is
+  `winloop:new_event_loop` on Windows and `auto` elsewhere; `lifespan`
+  `on`, `log_level` `warning`, `access_log` off,
+  `timeout_graceful_shutdown` 20 (`GRACEFUL_SHUTDOWN_SECONDS`); the
+  defaults the daemon leaves: `timeout_keep_alive` 5, h11's
+  `max_incomplete_event_size` 16 KiB (the serve crate's
+  `h11::MAX_INCOMPLETE_EVENT_SIZE` is the same value), no
+  `limit_concurrency` or `limit_max_requests`, the `server` and `date`
+  headers on, `root_path` empty, `proxy_headers` on with
+  `forwarded_allow_ips` read from `FORWARDED_ALLOW_IPS` (default
+  `127.0.0.1,::1`). `backlog` 2048 is unread, since the daemon hands
+  uvicorn a socket already listening.
+
+Decisions:
+
+- `socket.bind`'s checks run in CPython's order (`getsockaddrarg`,
+  `setipaddr`): a NUL in the host is TypeError; a port outside a C `int`
+  is OverflowError before any lookup; then the address (`""` any address,
+  `<broadcast>` and `255.255.255.255` the broadcast one, a dotted quad as
+  `inet_pton` reads it, else the first IPv4 answer of a lookup, none a
+  `gaierror`); then a port outside 0-65535 is OverflowError. `bind`
+  retries only on `OSError` and its subclass `gaierror`, so `::1` (no
+  IPv4 address) is looked up twice and a NUL or an overflowing port once.
+- `bind_over` is the retry over any `_listen_socket`, so the tests count
+  the calls the reference makes.
+- `stop_serving` follows Python's `try` and `finally`: the workers'
+  close logs any failure; the watch's stop and, where the holder is not
+  settled, `settle` (an `Exception` logged, a `BaseException` raised)
+  form one group; the wait for the workers (each `KeyboardInterrupt`
+  logged and waited through), the store's optimize and its close form a
+  second, which runs whatever the first raised, an `Exception` there
+  logged and the steps after it in the group skipped; `remove_state` and
+  the socket's close run last, a failed `remove_state` skipping the
+  close. What propagates is the last fault raised and not caught, as a
+  `finally` replaces one exception by the next. `Fault` tells an
+  `Exception` from a `BaseException` outside it by the class's name.
+
+Regular expressions: none.
+
+The cut. d_serve-2 holds the rest of the serving: `serve` (the store's
+lock taken under `LOCK_WAIT_SECONDS` through `daemon_lock`,
+`DAEMON_HELD_STATUS` without binding, the lock given back last),
+`_migrate_at_start` (the backfill, the machine id, `settle_at_open` and
+`ensure_migrated` with their log lines, which wait on the entry-point
+openers of the membership migration), `_watch_lifespan`, and
+`_serve_locked` with its closures (`shutdown`, `save`, `orphaned`,
+`settle`, `store_gone`, `optimize`, `optimized`): the token, `build_app`
+over `bettermemory-serve`'s `app`, the watch's thread, the optimizer's
+timer, the h11 connection reader serving the app on the listener, the
+SIGTERM handler, and the `Stopping` implementation over daemon_min's
+pools, the watch, the orphan's save, `index_check::optimize`, the store
+and `daemon_state::remove_state` with this process's pid. uvicorn's
+`ProxyHeadersMiddleware` (`proxy_headers` on) is d_serve-2's to place
+in front of the app.
+
+`daemon_serve.jsonl` (ungated, about 6 KB) is written by
+`tests/contract/gen_daemon_serve.py`: 17 calls of the real `bind` over
+loopback sockets with `_listen_socket` spied on (a port free, held by a
+listener of `bind` or by a plain one, `localhost`, `::1`, a NUL, ports
+past 65535 and past a C `int`, and the order of the checks), each with
+the calls and what the socket answers (address, the port asked for or
+an ephemeral one, nonblocking, accepting), and six `_uvicorn_config`
+settings rows over three platforms with `FORWARDED_ALLOW_IPS` unset and
+set. No port number is written. `daemon_serve_posix.jsonl` (POSIX only,
+about 36 KB) holds `SO_REUSEADDR` on the listener, a TIME_WAIT port
+bound again, five real `_write_daemon_state` calls into a scratch state
+folder with the pid, the clock and the version patched (the file's name
+and text, the line logged), and 123 calls of the real `_stop_serving`
+over scripted effects: every step failing with an `Exception`, a
+`KeyboardInterrupt` and a `SystemExit`, every pair of steps failing,
+interrupted waits, a settled holder. Tests: `golden_daemon_serve` (every
+row, over `StdListen`), `golden_daemon_serve_posix` (every row:
+`bettermemory_sys::reuse_address`, the state file into a folder in
+memory, the stop over the scripted effects), `daemon_serve_not_posix`
+(the gap on Windows), `daemon_serve_kills` (a retry on every failure,
+none, on port 0 or of the same port, a `gaierror` not retried, the
+range checked first, a NUL looked up; `started` without the `Z` or with
+six digits always, the port as text, the proof's key true or missing,
+the line's host or level; each part of the store's close apart, the
+socket closed whatever, the first fault raised, `settle`'s every fault
+caught, no wait through an interrupt, a failed close of the workers
+raised, a settled store settled, the close skipped after a failed
+watch) and `daemon_serve_robustness` (hosts of a megabyte, every integer
+bound of the port, 200 listeners at once, a state file of megabyte
+texts, a stop interrupted 100,000 times, the address check and the wait
+in linear time).
+
+### Stated differences
+
+None.
 
 ### Unit httpserve: the app on the wire (`bettermemory-serve`)
 

@@ -1,4 +1,4 @@
-{"count":19,"graceful_shutdown_seconds":20,"host":"127.0.0.1"}
+{"count":23,"graceful_shutdown_seconds":20,"host":"127.0.0.1"}
 {"calls":[[0,"ok"]],"host":"127.0.0.1","k":"bind","port":0,"r":{"accepts":true,"blocking":false,"family":"AF_INET","host":"127.0.0.1","idle":"BlockingIOError","port":"ephemeral","type":"SOCK_STREAM"}}
 {"calls":[["free","ok"]],"host":"127.0.0.1","k":"bind","port":"free","r":{"accepts":true,"blocking":false,"family":"AF_INET","host":"127.0.0.1","idle":"BlockingIOError","port":"requested","type":"SOCK_STREAM"}}
 {"calls":[["held","OSError"],[0,"ok"]],"host":"127.0.0.1","k":"bind","port":"held","r":{"accepts":true,"blocking":false,"family":"AF_INET","host":"127.0.0.1","idle":"BlockingIOError","port":"ephemeral","type":"SOCK_STREAM"}}
@@ -12,6 +12,10 @@
 {"calls":[[65536,"OverflowError"]],"host":"127.0.0.1","k":"bind","port":65536,"r":{"raised":"OverflowError"}}
 {"calls":[[-1,"OverflowError"]],"host":"127.0.0.1","k":"bind","port":-1,"r":{"raised":"OverflowError"}}
 {"calls":[[1099511627776,"OverflowError"]],"host":"127.0.0.1","k":"bind","port":1099511627776,"r":{"raised":"OverflowError"}}
+{"calls":[[65536,"gaierror"],[0,"gaierror"]],"host":"::1","k":"bind","port":65536,"r":{"raised":"gaierror"}}
+{"calls":[[1099511627776,"TypeError"]],"host":"127.0.0.1\u0000","k":"bind","port":1099511627776,"r":{"raised":"TypeError"}}
+{"calls":[[1099511627776,"OverflowError"]],"host":"::1","k":"bind","port":1099511627776,"r":{"raised":"OverflowError"}}
+{"calls":[[65536,"OverflowError"]],"host":"localhost","k":"bind","port":65536,"r":{"raised":"OverflowError"}}
 {"forwarded_env":null,"h11_default_max_incomplete_event_size":16384,"k":"uvicorn","platform":"linux","r":{"access_log":false,"backlog":2048,"date_header":true,"forwarded_allow_ips":"127.0.0.1,::1","h11_max_incomplete_event_size":null,"headers":[],"host":"127.0.0.1","http":"auto","interface":"auto","lifespan":"on","limit_concurrency":null,"limit_max_requests":null,"log_level":"warning","loop":"auto","port":7397,"proxy_headers":true,"root_path":"","server_header":true,"timeout_graceful_shutdown":20,"timeout_keep_alive":5,"timeout_notify":30,"workers":1,"ws":"auto"}}
 {"forwarded_env":"*","h11_default_max_incomplete_event_size":16384,"k":"uvicorn","platform":"linux","r":{"access_log":false,"backlog":2048,"date_header":true,"forwarded_allow_ips":"*","h11_max_incomplete_event_size":null,"headers":[],"host":"127.0.0.1","http":"auto","interface":"auto","lifespan":"on","limit_concurrency":null,"limit_max_requests":null,"log_level":"warning","loop":"auto","port":40001,"proxy_headers":true,"root_path":"","server_header":true,"timeout_graceful_shutdown":20,"timeout_keep_alive":5,"timeout_notify":30,"workers":1,"ws":"auto"}}
 {"forwarded_env":null,"h11_default_max_incomplete_event_size":16384,"k":"uvicorn","platform":"darwin","r":{"access_log":false,"backlog":2048,"date_header":true,"forwarded_allow_ips":"127.0.0.1,::1","h11_max_incomplete_event_size":null,"headers":[],"host":"127.0.0.1","http":"auto","interface":"auto","lifespan":"on","limit_concurrency":null,"limit_max_requests":null,"log_level":"warning","loop":"auto","port":7397,"proxy_headers":true,"root_path":"","server_header":true,"timeout_graceful_shutdown":20,"timeout_keep_alive":5,"timeout_notify":30,"workers":1,"ws":"auto"}}
