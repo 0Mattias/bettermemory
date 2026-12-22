@@ -14779,7 +14779,8 @@ Assumed, for the audit:
   itself. One that removed and restored it, or took a link out of it, before
   it heard of that brings the label back, and it has to be confirmed again.
 - The project a memory belongs to is not part of its content, since each
-  device knows a project by what it has seen of it.
+  device knows a project by what it has seen of it. It is said beside the
+  memory, unsigned (`src/store/projects.rs`).
 
 | test | what | class |
 | --- | --- | --- |
@@ -14988,6 +14989,48 @@ and no exchange with it goes on.
 | `store_exchange_kills` | what a review broke: a refused forget and an edit that cannot be sent are not the same, a word that a reader kept is cleared by an idle exchange, a device that asks never lacks its own text and neither does one that holds the copy of a copy, a device removed while it is connected, answers without an end, a long greeting, the longest history, what a broken exchange had done | i |
 | `store_exchange_memory` | the largest message of each shape, from a listed device to the one that answers and the one that calls: what this process holds at its peak, on Linux | i |
 | `store_relay_kills` | an edit whose text lost on another device, heard of through a third one that refused the copy, or got the memory and not the copy: kept, also where it was removed since, and as the same memory the others have; not kept where it was forgotten. Words that two devices typed, or held from before they were paired: one copy where they lost together and one each where they lost apart, none where somebody went on from them, forgotten for both, and no trace of them once they are replaced. Words that a copy says no more, or that were forgotten, and are then written again or were typed on another device: kept. The first text of a copy, made apart on two devices, that was replaced: not kept again | i |
+
+## Sync: which project a memory is in (`src/store/projects.rs`)
+
+A project has another id in every store. So a message of memories describes
+the projects they are in, parents first (`projects`), and says of each
+memory which of those is its own, or that it is for every project
+(`homes`). The store that takes them finds each project among its own or
+makes one, by the rules of an import (`membership::portable`).
+
+- The same file id, or the same commits with the same remote, make two
+  projects one, silently. One of these alone does not: the memory goes to a
+  project of its own, and its owner is asked in a checkout that is there on
+  this machine (`Lend::here`). What has nothing in common is a new project,
+  which a checkout made later joins by the same rules.
+- What a project shows changes with every commit, and a folder may show
+  nothing. So a project also carries the names other devices know it by:
+  `sync:`, a device's key, and the id it has there. They are kept as the id
+  in a project's file is (`project_files`), go on to the next device, and
+  come before every other rule. So a project is made once on each device,
+  whichever way it is heard of.
+- A project that others were merged into is known by their names too.
+- A home is written once. Where two devices put a memory in different
+  projects before they met, each keeps its own.
+- The copy that keeps a losing edit is where its memory is.
+- A new memory that comes with no project, or with one that cannot be read,
+  goes to a project named after the device it is from. With no home at all
+  the next migration would file it as one for every project.
+  `Report::no_project` has what could not be read.
+
+Assumed, for the audit: none of this is signed by the device that wrote the
+memory. A listed device can say of any memory it brings that it is in
+another project, or in all of them. It decides where a memory is shown, and
+not what it says.
+
+Not covered: a project that is renamed, merged or given a boundary later is
+not changed on the other devices, and neither is a home that is written
+later. A message describes 1,000 projects at most, each with 64 file ids,
+remotes and names.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_projects` | the same repository on two devices, whoever calls; a memory for every project, and one that comes with none; a project made once, with its parent and its boundary, and found again when it shows other commits; two of one name that show nothing; one project by way of three devices; merged ones; a home that stands; a copy; the question where only the commits say it, asked in the checkout that is there; and 19 descriptions that cannot be read | i |
 
 ## Sync: the limit on forgets (`src/store/brake.rs`)
 

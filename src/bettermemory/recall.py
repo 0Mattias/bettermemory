@@ -24,7 +24,7 @@ a tool call, on two hook moments.
   unscoped search's under ``"everywhere"``; without the audit's
   content-token floor from rs-v7),
   and up to three of those hits delivered as pointers when they are
-  relevant (medium or high), written or imported here, admitted for the
+  relevant (medium or high), of known provenance, admitted for the
   caller (under `prompt_recall = "project"` the PROMPT_RECALL surface of
   design 3.5, the caller's own project; under ``"everywhere"`` the
   unscoped search's admission, decision B21), not contradicted, and not
