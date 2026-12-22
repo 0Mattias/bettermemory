@@ -1264,20 +1264,28 @@ def shutdown_daemon(
     is held (`_holds_lock`): never on a state file alone. A daemon killed
     or crashed leaves its state file behind, and once the OS hands its pid
     to another process, a signal on the file's word alone would stop that
-    process instead. With `fall_back` false none is sent: a caller that
+    process instead. With `fall_back` false none is sent, and `timeout`
+    bounds the whole call, the proof and the post with it: a caller that
     waits less than the daemon may take to finish the requests in flight
     would cut them off."""
+    end = time.monotonic() + timeout
+
+    def within(bound: float) -> float:
+        if fall_back:
+            return bound
+        return max(min(bound, end - time.monotonic()), _POLL_SECONDS)
+
     pid = int(state["pid"])
     port = int(state["port"])
     lock_path = lock_file_for(state_dir, state["store"])
-    ours = identify(state, timeout=1.0).ours
+    ours = identify(state, timeout=within(1.0)).ours
     watched = port if ours else None
     if ours:
         try:
-            post(port, state["token"], SHUTDOWN_PATH, {}, timeout=2.0)
+            post(port, state["token"], SHUTDOWN_PATH, {}, timeout=within(2.0))
         except (OSError, ValueError, urllib.error.URLError):
             pass
-    if _wait_stopped(pid, watched, lock_path, timeout):
+    if _wait_stopped(pid, watched, lock_path, within(timeout)):
         return True
     if not fall_back or (not ours and not _holds_lock(pid, lock_path)):
         return _stopped(pid, watched, lock_path)

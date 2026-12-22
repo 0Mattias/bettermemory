@@ -178,6 +178,32 @@ def test_a_hook_spends_its_own_bound_on_an_older_daemon_still_stopping(
     assert slow_stop["signals"] == 0
 
 
+def test_a_slow_proof_and_post_are_inside_the_bound(
+    slow_start: list[float],
+    slow_stop: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The older daemon's proof and the shutdown post take all the time they
+    are given: the prompt hook still ends inside its 10 s."""
+
+    def identify(_state: object, *, timeout: float) -> _daemon_client.Identified:
+        slow_start[0] += timeout
+        return _daemon_client.Identified({"version": "8.0.0"}, True)
+
+    def post(*_args: object, timeout: float, **_kwargs: object) -> dict[str, Any]:
+        slow_start[0] += timeout
+        return {}
+
+    monkeypatch.setattr(_daemon_client, "identify", identify)
+    monkeypatch.setattr(_daemon_client, "post", post)
+    found = _daemon_client.ensure_daemon(
+        tmp_path / "state", slow_stop["store"], version="9.0.0"
+    )
+    assert found is None
+    assert slow_start[0] == pytest.approx(START_TIMEOUT_SECONDS, abs=0.1)
+
+
 def test_the_stop_and_the_start_share_one_bound(
     slow_start: list[float], slow_stop: dict[str, Any], tmp_path: Path
 ) -> None:
