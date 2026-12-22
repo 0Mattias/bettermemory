@@ -18,6 +18,7 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use bettermemory_core::git_process::StdGitProcess;
@@ -26,6 +27,17 @@ use bettermemory_core::gitsystem::ask::Env;
 use bettermemory_core::unicode::cps;
 
 const CHILD: &str = "BM_GIT_PROCESS_FDS_CHILD";
+
+/// One test at a time writes the programs it starts or starts any: a child
+/// forked while a program is still open for writing keeps a copy of that
+/// descriptor until its exec, and Linux refuses to run the program
+/// meanwhile (ETXTBSY, "Text file busy").
+static ONE: Mutex<()> = Mutex::new(());
+
+fn one() -> MutexGuard<'static, ()> {
+    ONE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 fn root(name: &str) -> PathBuf {
     let at = std::env::temp_dir().join(format!("bm-gpf-{name}-{}", std::process::id()));
@@ -99,6 +111,7 @@ const STDIN_BYTES: &[u8] = b"the parent's stdin\n";
 
 #[test]
 fn a_child_holds_none_of_this_process_descriptors() {
+    let _one = one();
     let exe = std::env::current_exe().unwrap();
     let r = root("parent");
     let input = r.join("stdin");
@@ -121,6 +134,7 @@ const OUT_OF: &str = "BM_GIT_PROCESS_FDS_OUT_OF";
 /// Starts this binary's case `case` under bash, after `setup`, with the
 /// variable `marker` set.
 fn rerun(case: &str, marker: &str, setup: &str) {
+    let _one = one();
     let exe = std::env::current_exe().unwrap();
     let status = Command::new("/bin/bash")
         .arg("-c")
@@ -213,6 +227,7 @@ fn a_pipe_this_process_cannot_make_names_no_file() {
 
 #[test]
 fn a_call_waits_on_no_grandchild_of_a_concurrent_call() {
+    let _one = one();
     let r = root("race");
     script(
         &r.join("a/git"),
