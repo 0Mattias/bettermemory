@@ -12,7 +12,7 @@
     {
       "name": "bettermemory",
       "source": "./plugin",
-      "description": "Memory for Claude Code, checked against your files and git history on every read, with a session brief and recall on each prompt. It adds nine MCP tools, a skill that carries the memory policy, and three hooks.",
+      "description": "Memory for Claude Code, checked against your files and git history on every read, with a session brief and recall on each prompt. It adds nine MCP tools, a skill that carries the memory policy, and hooks on four events.",
       "category": "memory",
       "tags": [
         "memory",

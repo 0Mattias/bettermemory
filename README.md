@@ -9,12 +9,7 @@
 
 <p align="center">Local, Lightweight, Free</p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/0Mattias/bettermemory/main/docs/assets/works-with-night.svg">
-    <img src="https://raw.githubusercontent.com/0Mattias/bettermemory/main/docs/assets/works-with.svg" alt="Works with Claude Code, Codex, Cursor, Gemini, Copilot and Cline" width="620">
-  </picture>
-</p>
+<p align="center">Sets up Claude Code, Claude Desktop, Cursor, Cline and Hermes. Any other MCP client takes the entry it prints.</p>
 
 <p align="center">
   <a href="https://pypi.org/project/bettermemory/"><img src="https://img.shields.io/pypi/v/bettermemory.svg" alt="PyPI"></a>
@@ -35,31 +30,49 @@ Claude Code, with [uv](https://docs.astral.sh/uv/) installed:
 /plugin install bettermemory@bettermemory
 ```
 
-The plugin adds the server, the memory policy as a skill, and three
-hooks.
+The plugin adds the server, the memory policy as a skill, and hooks on
+four events: session start, each prompt, turn end, and before a tool
+writes a file or reads outside content.
 
-Anything else that speaks MCP:
+The clients `init` can set up get the server alone, with no hooks:
 
 ```sh
 uv tool install bettermemory
 bettermemory init --client claude-desktop   # or cursor / cline / claude-code / hermes
 ```
 
+For any other client (Codex, Gemini CLI, Copilot), `bettermemory init`
+prints the entry to add to its configuration by hand.
+
 Restart the client and ask the model what memory tools it has; nine
 tools, `memory_search` among them, mean the server is wired.
 
-Coming from 8.x: run `bettermemory migrate v8` once (`uvx bettermemory
-migrate v8` if you use the plugin). Until then the server refuses to
-start beside the old files and says why.
+Coming from 8.x: update bettermemory first, then import the old store,
+once. 8.x itself has no `migrate v8`.
+
+```sh
+uv tool upgrade bettermemory        # or pipx upgrade / pip install -U
+bettermemory migrate v8
+```
+
+With the plugin, run these in a terminal and restart Claude Code:
+
+```sh
+claude plugin marketplace update bettermemory
+claude plugin update bettermemory@bettermemory
+uvx bettermemory@latest migrate v8
+```
+
+Until the import has run the server refuses to start beside the old
+files and says why. While 9.0.0 is a release candidate, name its version
+instead: [installation][installation-8x] has the commands.
 
 ## What it does
 
-- Every search hit carries a staleness verdict: its age, whether the
-  paths it cites still exist, and the commits since it was last
-  checked. Declared claims (`path`, `path::symbol`,
-  `path::NAME=literal`, `!path`) are re-checked against the working
-  tree, and `memory_verify` will not stamp a memory fresh while one of
-  its claims no longer holds.
+- When a file a memory names is gone from your checkout, the search hit
+  says so, a deleted or renamed folder included. A file that is still
+  there but has changed is not flagged by itself: a memory says what was
+  true when it was written, so read the file before you rely on it.
 - The store is one SQLite file built from a hash-chained log, each row
   signed with a key kept outside the store. A record planted or forged
   outside the tool reads `unaccounted` on the next search, short of the
@@ -73,8 +86,14 @@ start beside the old files and says why.
 - Writes pass gates for transient state, secret-shaped tokens, a
   model's chat-template control tokens and near-duplicates, then a
   review: the model sees the stored statements the write resembles and
-  answers four questions before anything is written. Claims about you
-  are stored labelled as inferences. No second model is involved.
+  answers a few questions before anything is written, so a save takes at
+  least two calls, and a standing rule one more. Claims about you are
+  stored labelled as inferences. No second model is involved.
+- Removing is final. `memory_remove` erases what the memory said from
+  the store and its log, and nothing brings it back. Ask for a removal
+  you can undo ("remove it, but keep it restorable") and the model
+  passes `restorable=True`, which keeps the text until you restore or
+  forget it.
 - Session capture is off by default. With
   `[capture] stop_checkpoint = true` in `config.toml`, the Stop hook
   asks the model in the session to save what each 12,000 tokens of
@@ -110,9 +129,9 @@ step 3. Everywhere else, every step is idempotent:
    `memory_search` among them (under the `mcp__bettermemory__` prefix
    on Claude Code).
 
-With an 8.x store, run `bettermemory migrate v8` (`uvx bettermemory
-migrate v8` with the plugin) before step 3; until then the server
-refuses to start.
+With an 8.x store, update the package and run `bettermemory migrate v8`
+(with the plugin, update it and run `uvx bettermemory@latest migrate
+v8`) before step 3; until then the server refuses to start.
 
 Your operating contract (tool signatures, retrieval discipline, write
 gates, the write review) is [docs/api.md][api]; the server's
@@ -143,6 +162,7 @@ MIT licensed. See [LICENSE][license].
 [eval]: https://github.com/0Mattias/bettermemory/blob/v9/docs/eval.md
 [incidents]: https://github.com/0Mattias/bettermemory/blob/v9/docs/incidents/
 [installation]: https://github.com/0Mattias/bettermemory/blob/v9/docs/installation.md
+[installation-8x]: https://github.com/0Mattias/bettermemory/blob/v9/docs/installation.md#6-coming-from-8x
 [internals]: https://github.com/0Mattias/bettermemory/blob/v9/docs/internals.md
 [license]: https://github.com/0Mattias/bettermemory/blob/v9/LICENSE
 [operations]: https://github.com/0Mattias/bettermemory/blob/v9/docs/operations.md

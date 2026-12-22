@@ -1185,8 +1185,9 @@ def refuse_unmigrated_v8(path: Path) -> None:
     raise UnmigratedV8DirectoryError(
         f"{path.parent} holds a bettermemory 8 store and no "
         f"{STORE_FILENAME}; run `bettermemory migrate v8` to import it "
-        "(`uvx bettermemory migrate v8` through the Claude Code plugin); "
-        "the 8.x files are left as they are"
+        "(with the Claude Code plugin, `uvx bettermemory@latest migrate v8`, or "
+        "`uvx bettermemory==X migrate v8` for a release candidate X); the 8.x "
+        "files are left as they are"
     )
 
 
