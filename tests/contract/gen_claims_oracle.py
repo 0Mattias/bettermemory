@@ -224,19 +224,19 @@ def _plain() -> Iterator[Case]:
 def _posix() -> Iterator[Case]:
     tree = {
         "f": {
-            "root/pkg/a.py": A_PY,
-            "root/pkg/sub/c.py": "X = 1\n",
+            "tree/pkg/a.py": A_PY,
+            "tree/pkg/sub/c.py": "X = 1\n",
             "out/o.py": "OUT = 1\n",
         },
         "l": {
-            "root/pkg/in.py": "a.py",
-            "root/pkg/out.py": "@/out/o.py",
-            "root/pkg/outdir": "@/out",
-            "root/pkg/indir": "sub",
-            "root/pkg/dangling.py": "nowhere.py",
-            "root/pkg/away.py": "@/out/nowhere.py",
-            "root/up": "..",
-            "rootlink": "@/root",
+            "tree/pkg/in.py": "a.py",
+            "tree/pkg/out.py": "@/out/o.py",
+            "tree/pkg/outdir": "@/out",
+            "tree/pkg/indir": "sub",
+            "tree/pkg/dangling.py": "nowhere.py",
+            "tree/pkg/away.py": "@/out/nowhere.py",
+            "tree/up": "..",
+            "treelink": "@/tree",
         },
     }
     asked = [
@@ -257,11 +257,11 @@ def _posix() -> Iterator[Case]:
         "pkg/dangling.py::f",
         "pkg/away.py",
         "!pkg/away.py",
-        "up/root/pkg/a.py",
+        "up/tree/pkg/a.py",
         "up/out/o.py",
         "!up/out/none.py",
     ]
-    for root in ("@/root", "@/rootlink", "@/root/pkg/indir/../.."):
+    for root in ("@/tree", "@/treelink", "@/tree/pkg/indir/../.."):
         yield {**tree, "w": root, "q": asked}
     # A FIFO is occupied and no regular file; a mode-000 file is one, and
     # cannot be read; under a mode-000 directory nothing can be told.

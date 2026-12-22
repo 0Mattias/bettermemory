@@ -72,7 +72,14 @@ fn spelled(got: &Result<Value, ClaimsStopped>) -> Value {
     match got {
         Ok(claims) => json!({ "ok": claims }),
         Err(ClaimsStopped::Refused(Refused::ValueError(m))) => {
-            json!({"err": to_string(m).expect("a message").replace(HERE, "@")})
+            // A message holding a backslash is its code points, as the
+            // generator writes it.
+            let said = to_string(m).expect("a message").replace(HERE, "@");
+            if said.contains('\\') {
+                json!({"err": { "$cps": cps(&said) }})
+            } else {
+                json!({ "err": said })
+            }
         }
         Err(other) => json!({"stopped": format!("{other:?}")}),
     }

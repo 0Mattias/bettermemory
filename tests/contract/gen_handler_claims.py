@@ -14,8 +14,12 @@ the reason ``reasons`` holds for the claim's rendered form (none: the
 claim holds). ``calls`` is what the stubs were asked, in order:
 ``["isdir", str(root)]`` and ``["check", claim.render(), str(root)]``.
 ``o`` is ``{"ok": claims}`` or ``{"err": message}`` for a ValueError
-(a `ControlTokenError` is one). Every text is written by
-`gen_handler_checks.V`.
+(a `ControlTokenError` is one). Every text is written by `V`:
+`gen_handler_checks.V`, and a text holding a backslash as
+``{"$cps": [...]}``, its code points, as `gen_claims` writes such a
+text: a refusal quotes the claim with `repr`, which doubles the
+backslash, and the JSON escape doubles it again into the run
+`host_fact` reads as a UNC prefix.
 
 The function spells its root with `pathlib.Path`, the host's flavour.
 The generator runs it with `pathlib.Path` replaced by `PurePosixPath`,
@@ -36,9 +40,21 @@ from unittest import mock
 from bettermemory.handlers import _shared
 
 from ._common import dumps_line
-from .gen_handler_checks import V
+from .gen_handler_checks import V as _checks_v
 
 READ = "src/a.py: the file could not be read"
+
+
+def V(value: Any) -> Any:
+    """`gen_handler_checks.V`, a text holding a backslash written as its
+    code points."""
+    if isinstance(value, str) and "\\" in value:
+        return {"$cps": [ord(c) for c in value]}
+    if isinstance(value, dict):
+        return {"$d": [[V(k), V(v)] for k, v in value.items()]}
+    if isinstance(value, (list, tuple)):
+        return [V(v) for v in value]
+    return _checks_v(value)
 
 
 def _case(

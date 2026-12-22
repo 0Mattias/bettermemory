@@ -44,19 +44,26 @@ from ._common import jsonl
 from .gen_anchor_host import TREE, _build, _host
 
 H = "@/home"
+#: The HOME of the rows whose body cites a file there by its absolute path:
+#: a folder of its own, as ``@/home/...`` reads as a host's /home/ to
+#: `gen_store_files.host_fact`.
+HM = "@/hm"
 NO = (False, False, False)
 ABS = "Edit @/w/src/ok.py and @/w/src/gone.py today."
 REL = "See src/ok.py, src/gone.py and docs/guide.md."
 MANY = (
     "Read @/w/src/ok.py, @/w/docs/guide.md, @/w/lnk.py, @/link/src/ok.py, "
-    "@/link/docs/guide.md, @/home/notes.md, ~/notes.md, @/sp/keep/a.py, "
+    "@/link/docs/guide.md, @/hm/notes.md, ~/notes.md, @/sp/keep/a.py, "
     "@/link/lnk.py, @/sp/.git/config and @/w/src/gone.py."
 )
 
-#: Nine more files, for a refusal that lists more than it shows.
+#: Nine more files, for a refusal that lists more than it shows, and the
+#: HOME `HM` with the file `MANY` cites in it.
 EXTRA: tuple[tuple[str, str, str], ...] = (
     ("d", "w/pkg", ""),
     *(("f", f"w/pkg/m{i}.py", "m\n") for i in range(9)),
+    ("d", "hm", ""),
+    ("f", "hm/notes.md", "n\n"),
 )
 EIGHT = "See " + ", ".join(f"pkg/m{i}.py" for i in range(8)) + "."
 NINE = "See " + ", ".join(f"pkg/m{i}.py" for i in range(9)) + "."
@@ -110,9 +117,9 @@ CASES: tuple[Case, ...] = (
         H,
     ),
     ("m-3", "See keep/a.py and gone/b.py.", "@/sp", NO, None, H),
-    ("a id", MANY, None, NO, None, H),
-    ("a id", MANY, "@/w", NO, None, H),
-    ("a id", MANY, "@", NO, None, H),
+    ("a id", MANY, None, NO, None, HM),
+    ("a id", MANY, "@/w", NO, None, HM),
+    ("a id", MANY, "@", NO, None, HM),
     ("m-8", EIGHT, "@/w", NO, None, H),
     ("m-9", NINE, "@/w", NO, None, H),
     ("m-10", TEN, "@/w", NO, None, H),
@@ -129,7 +136,7 @@ CASES: tuple[Case, ...] = (
     ("m-4", REL, None, NO, ("@/w", "caller_checkout_same_project"), H),
     ("m-4", REL, None, NO, ("@/link", "checkout"), H),
     ("m-4", "See keep/a.py and gone/b.py.", None, NO, ("@/sp", "home_checkout"), H),
-    ("m-4", MANY, None, NO, ("@/w", "home_checkout"), H),
+    ("m-4", MANY, None, NO, ("@/w", "home_checkout"), HM),
     ("m-4", REL, None, (False, True, False), ("@/w", "home_checkout"), H),
     # an anchor's root is read as given, where a worktree root must be live
     ("m-6", REL, None, NO, ("w", "home_checkout"), H),

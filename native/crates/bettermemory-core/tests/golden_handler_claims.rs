@@ -29,11 +29,12 @@ fn opt(v: &Value) -> Option<PyStr> {
     (!v.is_null()).then(|| t(v))
 }
 
-/// The generator's `V` of a text.
+/// The generator's `V` of a text: its code points where it holds a
+/// surrogate or a backslash.
 fn w(text: &[u32]) -> Value {
     match to_string(text) {
-        Some(s) => json!(s),
-        None => json!({ "$cps": text }),
+        Some(s) if !s.contains('\\') => json!(s),
+        _ => json!({ "$cps": text }),
     }
 }
 

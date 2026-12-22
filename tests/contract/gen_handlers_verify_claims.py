@@ -20,7 +20,11 @@ the case runs), with:
 - ``n``: each file's module read, as `gen_claims_oracle` records it;
 - ``o``: ``{"ok": claims}`` (null where `_verify_claims` answers None)
   or ``{"err": message}`` for a ValueError, the case's directory spelled
-  ``@`` in the message.
+  ``@`` in the message. A message holding a backslash is written as
+  ``{"$cps": [...]}``, its code points, as `gen_claims` writes such a
+  text: a claim it quotes with `repr` doubles the backslash, and the
+  JSON escape doubles it again into the run `host_fact` reads as a UNC
+  prefix.
 
 POSIX only: a refusal quotes a root with `repr`, and the roots resolve
 through `posixpath`. The trees hold no link, mode or FIFO, and the file
@@ -148,7 +152,8 @@ def _answer(case: dict[str, Any], here: Path) -> dict[str, Any]:
             )
             o: dict[str, Any] = {"ok": got}
         except ValueError as exc:
-            o = {"err": str(exc).replace(real, "@")}
+            said = str(exc).replace(real, "@")
+            o = {"err": {"$cps": [ord(c) for c in said]} if "\\" in said else said}
     finally:
         os.chdir(saved)
     return {**case, "n": {rel: _bindings(here / rel) for rel in TREE}, "o": o}
