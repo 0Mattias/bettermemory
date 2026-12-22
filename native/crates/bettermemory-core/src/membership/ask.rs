@@ -251,11 +251,12 @@ impl<S: MembershipLog> Membership<S> {
         )
     }
 
-    /// `_new(loc, enclosing, tenant, lines)` (1245-1294), rung 6: the
+    /// `_new(loc, enclosing, tenant, lines, apart)`, rung 6: the
     /// checkouts seen at this path on this machine before (the unresolved
     /// left out) read first, then a new project, the checkout registered
-    /// to it, `_observe`, the new-project line naming those checkouts, a
-    /// `resolution_new` row, and `_caller`.
+    /// to it, `_observe`, the new-project line naming those checkouts (but
+    /// for one in a project of `apart`, which `lines` names), a
+    /// `resolution_new` row that keeps `apart`, and `_caller`.
     pub fn new_project(
         &mut self,
         rungs: &mut dyn SightRungs<S>,
@@ -310,14 +311,16 @@ impl<S: MembershipLog> Membership<S> {
         }
         let status = unwritten(loc).map(|_| loc.token_status.clone());
         let line = line_new(path, &p.name, &p.id, &before, status.as_deref());
-        self.event(
-            "resolution_new",
-            vec![
-                ("checkout", PyValue::Str(k.id.clone())),
-                ("project", PyValue::Str(p.id.clone())),
-                ("reused_path", PyValue::Bool(!previous.is_empty())),
-            ],
-        )?;
+        let mut payload = vec![
+            ("checkout", PyValue::Str(k.id.clone())),
+            ("project", PyValue::Str(p.id.clone())),
+            ("reused_path", PyValue::Bool(!previous.is_empty())),
+        ];
+        if !apart.is_empty() {
+            let apart = apart.iter().cloned().map(PyValue::Str).collect();
+            payload.push(("apart", PyValue::List(apart)));
+        }
+        self.event("resolution_new", payload)?;
         let rule = cps(if previous.is_empty() {
             "new"
         } else {

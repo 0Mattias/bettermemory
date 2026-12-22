@@ -586,7 +586,7 @@ impl<S: MembershipLog> Membership<S> {
             Some(base) => {
                 let pid = self.canon(&base.project)?;
                 if codes.contains(&cps(SHARED)) {
-                    self.store_project(loc, &pid)?
+                    Some(self.store_project(loc, &pid)?)
                 } else {
                     Some(pid)
                 }

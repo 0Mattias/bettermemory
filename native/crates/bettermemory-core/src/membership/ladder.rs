@@ -143,7 +143,7 @@ pub fn boundary_files(loc: &Location) -> impl Iterator<Item = &ProjectFileRef> {
 }
 
 /// `json.loads(row.payload)` of a membership log row.
-fn payload_of<E>(payload: &str) -> Result2<PyValue, E> {
+pub(crate) fn payload_of<E>(payload: &str) -> Result2<PyValue, E> {
     json::loads_detailed(&cps(payload)).map_err(|e| {
         Error::Raised(Raised {
             class: e.name(),
@@ -827,16 +827,12 @@ impl<S: MembershipLog> Membership<S> {
     /// `_store_project(loc, pid)`: the project a new checkout of a known
     /// object store joins (S), where `pid` is the one `_by_common`'s
     /// checkout is in: the main checkout's; with that one not known, the
-    /// repository's own project, and `pid` where there is none. None for a
-    /// main checkout that would follow a worktree's split: the evidence
-    /// decides (ENG-441).
-    pub fn store_project(
-        &mut self,
-        loc: &Location,
-        pid: &[u32],
-    ) -> Result2<Option<PyStr>, S::Error> {
+    /// repository's own project (for the main checkout itself also one that
+    /// every checkout known has left, or else a split of theirs), and `pid`
+    /// where there is none (ENG-441).
+    pub fn store_project(&mut self, loc: &Location, pid: &[u32]) -> Result2<PyStr, S::Error> {
         if let Some(main) = self.main_checkout(loc)? {
-            return Ok(Some(self.canon(&main.project)?));
+            return self.canon(&main.project);
         }
         let store = self.of_store(loc)?;
         let mf = main_file(loc);
@@ -847,7 +843,7 @@ impl<S: MembershipLog> Membership<S> {
         };
         if let (Some(f), Some(bound)) = (f, bound.filter(|b| b != pid)) {
             if self.repositorys(&bound, &store)? {
-                return Ok(Some(bound));
+                return Ok(bound);
             }
             // A folder project is the workspace a nested repository made of the
             // file: the main checkout's own first sight turns the one at its
@@ -863,24 +859,58 @@ impl<S: MembershipLog> Membership<S> {
                 && self.main_folder(loc)?.is_some()
                 && (self.split_off(pid)? || !known_inside)
             {
-                return Ok(Some(bound));
+                return Ok(bound);
             }
         }
-        let split = self.split_off(pid)?;
-        if !split && self.repositorys(pid, &store)? {
-            return Ok(Some(pid.to_vec()));
+        if !self.split_off(pid)? && self.repositorys(pid, &store)? {
+            return Ok(pid.to_vec());
         }
         let mut theirs: BTreeSet<PyStr> = BTreeSet::new();
         for c in &store {
             theirs.insert(self.canon(&c.project)?);
         }
-        for q in theirs {
-            if !self.split_off(&q)? && self.repositorys(&q, &store)? {
-                return Ok(Some(q));
+        for q in &theirs {
+            if !self.split_off(q)? && self.repositorys(q, &store)? {
+                return Ok(q.clone());
             }
         }
-        let main = loc.kind == Some(Kind::Primary) && !store.is_empty();
-        Ok((!(split && main)).then(|| pid.to_vec()))
+        if loc.kind == Some(Kind::Primary) {
+            let began = self.began_in(&store)?;
+            for q in began.into_iter().chain([pid.to_vec()]).chain(theirs) {
+                if self.repositorys(&q, &store)? {
+                    return Ok(q);
+                }
+            }
+        }
+        Ok(pid.to_vec())
+    }
+
+    /// `_began_in(store)`: the projects the checkouts of `store` were first
+    /// in, merges followed, but for one the store holds no row of.
+    fn began_in(&mut self, store: &[Checkout]) -> Result2<BTreeSet<PyStr>, S::Error> {
+        let mut first: BTreeMap<PyStr, PyStr> = BTreeMap::new();
+        let log = Rc::clone(&self.store);
+        log_each(&*log, Some(&["checkout_put"]), None, |row| {
+            let payload = payload_of(&row.payload)?;
+            if let Some(put) = payload.get("checkout") {
+                if let (Some(PyValue::Str(id)), Some(PyValue::Str(project))) =
+                    (put.get("id"), put.get("project"))
+                {
+                    if store.iter().any(|c| c.id == *id) {
+                        first.entry(id.clone()).or_insert_with(|| project.clone());
+                    }
+                }
+            }
+            Ok(ControlFlow::Continue(()))
+        })?;
+        let mut found = BTreeSet::new();
+        for q in first.values() {
+            let q = self.canon(q)?;
+            if self.all_projects()?.get(&q).is_some() {
+                found.insert(q);
+            }
+        }
+        Ok(found)
     }
 
     /// `_split_before(loc, pid)`: the main checkout's project, where a client

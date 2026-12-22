@@ -20,6 +20,7 @@ use std::rc::Rc;
 use super::{joined, lit};
 use crate::events::truthy;
 use crate::json;
+use crate::membership::ladder::payload_of;
 use crate::membership::shared_heal::{log_each, MembershipLog};
 use crate::membership::vocab::GLOBAL;
 use crate::membership::{
@@ -241,7 +242,8 @@ impl<S: MembershipLog> Membership<S> {
 
     /// `_join_checkout(k, target, by)` (540-552): the checkout's project
     /// merged into the target when every checkout of it is this one (none
-    /// included), else the checkout moved there.
+    /// included), or when only the boundary its own file declares kept the
+    /// two apart at first sight; else the checkout moved there.
     pub fn join_checkout(
         &mut self,
         k: &Checkout,
@@ -253,12 +255,39 @@ impl<S: MembershipLog> Membership<S> {
         if mine == dst {
             return Ok(dst);
         }
-        if self.checkouts_of(&mine)?.iter().all(|x| x.id == k.id) {
+        let alone = self.checkouts_of(&mine)?.iter().all(|x| x.id == k.id);
+        if alone || self.kept_apart(&mine, &dst)? {
             self.merge_in(&mine, &dst, by)?;
         } else {
             self.move_checkout(k, &dst, by)?;
         }
         Ok(dst)
+    }
+
+    /// `_kept_apart(project_id, target)`: whether the project's first line
+    /// offered the join with `target`.
+    fn kept_apart(&mut self, project_id: &[u32], target: &[u32]) -> Result2<bool, S::Error> {
+        let mut apart: Vec<PyStr> = Vec::new();
+        let log = Rc::clone(&self.store);
+        log_each(&*log, Some(&["resolution_new"]), None, |row| {
+            let payload = payload_of(&row.payload)?;
+            if !matches!(payload.get("project"), Some(PyValue::Str(p)) if p == project_id) {
+                return Ok(ControlFlow::Continue(()));
+            }
+            if let Some(PyValue::List(pids)) = payload.get("apart") {
+                apart.extend(pids.iter().filter_map(|p| match p {
+                    PyValue::Str(p) => Some(p.clone()),
+                    _ => None,
+                }));
+            }
+            Ok(ControlFlow::Break(()))
+        })?;
+        for p in &apart {
+            if self.canon(p)? == target {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// `_split(k, name, by)` (592-606): a project of the checkout's own,

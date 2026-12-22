@@ -13,6 +13,7 @@ use crate::capture::location::{Location, ObjectKey, ProjectFileRef};
 use crate::capture::paths::{inside, norm};
 use crate::capture::Kind;
 use crate::membership_lines::{line_boundary_added, line_boundary_dropped};
+use crate::membership_records::paths::same_path;
 use crate::membership_records::records::{
     Checkout, HistoryReader, Project, View, PRIMARY, UNRESOLVED,
 };
@@ -326,7 +327,11 @@ impl<S: MembershipStore> Membership<S> {
                 let unresolved = checkout.kind == cps(UNRESOLVED);
                 let last = checkout.views_on(&machine).last().map(|v| v.path.clone());
                 if let Some(path) = last {
-                    if !unresolved && inside(&path, around) {
+                    // One deleted there, the folder now this project's, is
+                    // inside nothing.
+                    let mut gone =
+                        || same_path(&path, around) && self.live_view(&checkout).is_none();
+                    if !unresolved && inside(&path, around) && !gone() {
                         enclosed.insert(self.canon(&checkout.project)?);
                     }
                 }

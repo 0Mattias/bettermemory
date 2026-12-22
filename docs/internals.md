@@ -1811,9 +1811,17 @@ repository's, not a workspace (`Location.main_file`, ENG-441):
   one that another checkout is in and that `project new` did not make for
   that checkout alone. A project is the repository's own where a checkout
   of its object store began it and no other repository's checkout is in it
-  (`_repositorys`). Where there is none, a worktree stays with those known,
-  and a main checkout that would follow a worktree's split is matched by
-  its evidence, and asked about.
+  (`_repositorys`). For the main checkout itself that is also a project
+  which every checkout known has left, and after it one that `project new`
+  made. Where there is none, it stays with those known: after a join of the
+  only checkout known, the whole repository is in the other project.
+- A repository whose own file declares a boundary nobody has met yet joins
+  nothing, a deleted clone of itself included. Its first line names what
+  matched and, unless that has a wall of its own, the `project join` that
+  brings it here (`_first_sight`). That join takes the whole project, so no
+  worktree is left behind and no checkout ends up outside the wall its file
+  asks for (`_join_checkout`). A deleted checkout recorded at the new
+  repository's path is not inside the new boundary (`_make_boundary`).
 - What a checkout reads is decided by its project and the folders around
   it. After `project join` out of a boundary, the file at its root still
   names the boundary, and no longer decides (`_caller`).

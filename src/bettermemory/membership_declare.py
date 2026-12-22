@@ -539,16 +539,28 @@ def _move_checkout(self: Membership, k: Checkout, target: str, by: str) -> None:
 
 def _join_checkout(self: Membership, k: Checkout, target: str, by: str) -> str:
     """``project join`` with no question open: the checkout's project
-    merged into the target when the checkout is its only one, else the
-    checkout moved there."""
+    merged into the target when the checkout is its only one, or when only
+    the boundary its own file declares kept the two apart at first sight
+    (`membership_resolve._new`): one checkout moved out of it would leave
+    the wall behind. Else the checkout moved there."""
     mine, dst = self._canon(k.project), self._canon(target)
     if mine == dst:
         return dst
-    if all(x.id == k.id for x in self._checkouts_of(mine)):
+    alone = all(x.id == k.id for x in self._checkouts_of(mine))
+    if alone or _kept_apart(self, mine, dst):
         self._merge(mine, dst, evidence=by)
     else:
         self._move_checkout(k, dst, by)
     return dst
+
+
+def _kept_apart(self: Membership, project_id: str, target: str) -> bool:
+    """Whether the project's first line offered the join with `target`."""
+    for row in self._store.membership_log(["resolution_new"]):
+        payload = json.loads(row.payload)
+        if isinstance(payload, dict) and payload.get("project") == project_id:
+            return target in {self._canon(str(p)) for p in payload.get("apart") or ()}
+    return False
 
 
 def _absorb(

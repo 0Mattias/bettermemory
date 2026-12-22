@@ -933,15 +933,16 @@ def _repositorys(self: Membership, project_id: str, store: Sequence[Checkout]) -
     return False
 
 
-def _store_project(self: Membership, loc: Location, pid: str) -> str | None:
+def _store_project(self: Membership, loc: Location, pid: str) -> str:
     """The project a new checkout of a known object store joins (S), where
     `pid` is the one `_by_common`'s checkout is in. A worktree goes with its
     main checkout, wherever `project new` or `project join` put that. With
     the main checkout not known, the repository's own project
     (`_repositorys`): the one its file names, or one a checkout is in that
-    `project new` did not make for that checkout (ENG-441). With none, it
-    stays with those known, but a main checkout never follows a worktree's
-    split: the evidence decides (None), as for a repository not known."""
+    `project new` did not make for that checkout, and for the main checkout
+    itself also one that every checkout known has left, or else a split of
+    theirs before a project shared with another repository (ENG-441). With
+    none, it stays with those known."""
     main = self._main_checkout(loc)
     if main is not None:
         return self._canon(main.project)
@@ -966,13 +967,31 @@ def _store_project(self: Membership, loc: Location, pid: str) -> str | None:
             )
         ):
             return bound
-    split = self._split_off(pid)
-    if not split and self._repositorys(pid, store):
+    if not self._split_off(pid) and self._repositorys(pid, store):
         return pid
-    for q in sorted({self._canon(c.project) for c in store}):
+    known = sorted({self._canon(c.project) for c in store})
+    for q in known:
         if not self._split_off(q) and self._repositorys(q, store):
             return q
-    return None if split and store and loc.kind == PRIMARY else pid
+    if loc.kind == PRIMARY:
+        for q in [*self._began_in(store), pid, *known]:
+            if self._repositorys(q, store):
+                return q
+    return pid
+
+
+def _began_in(self: Membership, store: Sequence[Checkout]) -> list[str]:
+    """The projects the checkouts of `store` were first in, merges followed,
+    but for one the store holds no row of."""
+    ids = {c.id for c in store}
+    first: dict[str, str] = {}
+    for row in self._store.membership_log(["checkout_put"]):
+        payload = json.loads(row.payload)
+        put = payload.get("checkout") if isinstance(payload, dict) else None
+        if isinstance(put, dict) and put.get("id") in ids:
+            first.setdefault(str(put["id"]), str(put.get("project")))
+    found = {self._canon(q) for q in first.values()}
+    return sorted(found & self._all_projects().keys())
 
 
 def _split_off(self: Membership, project_id: str) -> bool:
@@ -1268,16 +1287,15 @@ def _first_sight(
             evidence="history disagrees",
         )
     superseded = bool(t.superseded) and loc.token is not None
-    # The boundary is the repository's own file's: `_tally` kept every match out.
-    apart = t.dropped if t.dropped and self._declares_boundary(loc) else []
-    if t.dropped:
-        lines.append(
-            line_across_boundary(
-                loc.root or loc.cwd,
-                [self._name(p) for p in t.dropped],
-                apart,
-            )
-        )
+    # Kept out by the boundary the repository's own file declares alone: a
+    # join opens no other wall.
+    apart: list[str] = []
+    if t.dropped and self._declares_boundary(loc):
+        apart = [p for p in t.dropped if self.project(p).tenant == tenant]
+    for pids, joins in ([p for p in t.dropped if p not in apart], []), (apart, apart):
+        if pids:
+            names = [self._name(p) for p in pids]
+            lines.append(line_across_boundary(loc.root or loc.cwd, names, joins))
     witnesses = {p: sorted(c) for p, c in cands.items()}
     if t.contradictions:
         reason = t.contradictions[0][0]
@@ -1553,7 +1571,9 @@ def _new(
 ) -> Resolution:
     """Rung 6: a new project, said so, naming any checkout seen at this
     path before and the command that joins it, but for one in a project of
-    `apart`, which matched and which a line of `lines` names already."""
+    `apart`, which matched and which a line of `lines` names already. The
+    log keeps `apart`: a join with one of them takes the whole project
+    (`membership_declare._join_checkout`)."""
     path = loc.root or loc.cwd
     previous = [
         x
@@ -1585,7 +1605,11 @@ def _new(
         unwritten=None if _unwritten(loc) is None else loc.token_status,
     )
     self._event(
-        "resolution_new", checkout=k.id, project=p.id, reused_path=bool(previous)
+        "resolution_new",
+        checkout=k.id,
+        project=p.id,
+        reused_path=bool(previous),
+        **({"apart": list(apart)} if apart else {}),
     )
     return self._caller(
         k,

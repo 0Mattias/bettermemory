@@ -802,7 +802,8 @@ class Membership:
         project row is logged. A workspace's repositories carry no parent
         link to its folder project: where `around` declares the boundary,
         their latest views here place them inside it too, along with
-        their sub-projects. Only projects in the previous tenant move;
+        their sub-projects; a deleted checkout whose path the project's
+        own now has does not. Only projects in the previous tenant move;
         inner boundaries keep their own tenants (ENG-252)."""
         pid = self._canon(project_id)
         p = self.project(pid)
@@ -818,6 +819,12 @@ class Membership:
                     checkout.kind != UNRESOLVED
                     and views
                     and _inside(views[-1].path, around)
+                    # One deleted there, the folder now this project's, is
+                    # inside nothing.
+                    and not (
+                        _same_path(views[-1].path, around)
+                        and self.live_view(checkout) is None
+                    )
                 ):
                     enclosed.add(self._canon(checkout.project))
         # A sub-project is inside its parents, never around them: a worktree
@@ -1335,6 +1342,7 @@ class Membership:
     _passed_wall = membership_resolve._passed_wall
     _store_project = membership_resolve._store_project
     _split_before = membership_resolve._split_before
+    _began_in = membership_resolve._began_in
     _split_off = membership_resolve._split_off
     _caller = membership_resolve._caller
     _resolve_repository = membership_resolve._resolve_repository

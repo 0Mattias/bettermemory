@@ -219,19 +219,26 @@ impl<S: MembershipLog> Membership<S> {
             )?;
         }
         let superseded = !t.superseded.is_empty() && loc.token.is_some();
-        // The boundary is the repository's own file's: the tally kept every
-        // match out.
-        let apart: &[PyStr] = if !t.dropped.is_empty() && self.declares_boundary(loc)? {
-            &t.dropped
-        } else {
-            &[]
-        };
-        if !t.dropped.is_empty() {
-            let mut named = Vec::with_capacity(t.dropped.len());
-            for p in &t.dropped {
-                named.push(self.name(p)?);
+        // Kept out by the boundary the repository's own file declares alone: a
+        // join opens no other wall.
+        let own = !t.dropped.is_empty() && self.declares_boundary(loc)?;
+        let mut apart: Vec<PyStr> = Vec::new();
+        let mut rest: Vec<PyStr> = Vec::new();
+        for p in &t.dropped {
+            if own && self.project(p)?.tenant.as_deref() == tenant {
+                apart.push(p.clone());
+            } else {
+                rest.push(p.clone());
             }
-            lines.push(line_across_boundary(root_or_cwd(loc), &named, apart));
+        }
+        for (pids, joins) in [(&rest, &[][..]), (&apart, &apart[..])] {
+            if !pids.is_empty() {
+                let mut named = Vec::with_capacity(pids.len());
+                for p in pids {
+                    named.push(self.name(p)?);
+                }
+                lines.push(line_across_boundary(root_or_cwd(loc), &named, joins));
+            }
         }
         let mut witnesses: Witnesses = t
             .cands
@@ -382,7 +389,7 @@ impl<S: MembershipLog> Membership<S> {
             content = Vec::new();
         }
         if weak.is_empty() && content.is_empty() {
-            let res = rungs.new_project(self, loc, enclosing, tenant, &lines, apart)?;
+            let res = rungs.new_project(self, loc, enclosing, tenant, &lines, &apart)?;
             return Ok((res, superseded));
         }
         let pids = if weak.is_empty() { &content } else { &weak };

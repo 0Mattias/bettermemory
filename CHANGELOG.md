@@ -347,6 +347,8 @@ default behaviour moves.
   the match. A checkout deleted and cloned again, whose new clone brings
   the first such file, therefore starts empty: its first line says so and
   names the `bettermemory project join` that brings its memories back.
+  That join takes the clone's worktrees along, so its wall stays whole,
+  and the old project's other clones keep their memories meanwhile.
   A boundary declared by a sub-project's file no longer takes
   in the repository around it where a worktree sits in that sub-project's
   folder. (ENG-441; `membership_resolve.py`, `membership.py`,
@@ -359,7 +361,8 @@ default behaviour moves.
 - **`project new` holds for the other checkouts too.** A project file at
   the main checkout's root put its memories back in front of a worktree
   split off from it, and a main checkout first used after the split joined
-  the worktree's new project. Neither reads the other now, and a new
+  the worktree's new project. Neither reads the other now: that main
+  checkout goes to the project its repository began in. And a new
   worktree goes with its main checkout. A repository started with a copy
   of another's project file no longer shows that other project's memories
   in its worktrees. A checkout joined out of a boundary that its own file

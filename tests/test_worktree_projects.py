@@ -659,21 +659,33 @@ def test_a_join_taken_back_brings_no_new_worktree_along(
     assert shown["lib"] == {"lib", "one"}
 
 
+@pytest.mark.parametrize("filed", [False, True])
+@pytest.mark.parametrize("split_first", [False, True])
+@pytest.mark.parametrize(("split", "joined"), [("one", "two"), ("two", "one")])
 def test_a_main_checkout_never_follows_a_worktree_into_another_repository(
-    world: _World,
+    world: _World, split: str, joined: str, split_first: bool, filed: bool
 ) -> None:
     """The main checkout is first used after one worktree was split off and
-    another joined to an unrelated repository: it is with neither."""
+    another joined to an unrelated repository: it is in the project its
+    repository began in, or with the one split off where that project went
+    into the other repository's (joined last)."""
     world.repository("lib", world.root / "lib")
     app = world.repository("app", world.root / "app")
+    if filed:
+        project_file.write(app, name="app")
+        _git(app, "add", "bettermemory.toml")
+        _git(app, "commit", "-q", "-m", "file")
     for name in ("one", "two"):
         world.worktree(name, app, world.root / name)
         world.stand(name)
-    world.split("one")
-    _joined(world, "two", "lib")
+    if split_first:
+        world.split(split)
+    _joined(world, joined, "lib")
+    if not split_first:
+        world.split(split)
     shown = world.shown(["app"])
-    assert shown["app"] == {"app"}
-    assert shown["lib"] == {"lib", "two"}
+    assert shown["app"] == ({"app", split} if split_first else {"app"})
+    assert shown["lib"] == {"lib", joined}
 
 
 def test_a_worktree_goes_with_its_main_checkout_whatever_its_file_says(
@@ -762,12 +774,7 @@ def test_a_clone_made_again_says_why_it_is_empty(world: _World) -> None:
     repository's first ``boundary = true``: it starts empty, one line says
     why and names the command, and the command brings the memories back."""
     app = world.repository("app", world.root / "app")
-    old = world.stand("app").project
-    location.forget()
-    caller = resolve_caller(world.store, world.config, str(app))
-    saved = world.store.write(
-        content="Written before.", scopes=["tools"], origin=None, home=caller.home()
-    ).id
+    old, saved = world.stand("app").project, _saved(world, "app")
     up = world.root / "up.git"
     _git(world.root, "clone", "-q", "--bare", str(app), str(up))
     project_file.write(app, name="app", boundary=True)
@@ -782,11 +789,129 @@ def test_a_clone_made_again_says_why_it_is_empty(world: _World) -> None:
     assert "its project file says boundary = true, so it starts empty" in said
     assert said.count(f"bettermemory project join {old}") == 1
     assert "no token, commit or file of it" not in said
+    assert not _sees(world, "app", saved)
     model = world.model
     assert here.checkout is not None and old is not None
     with model._call():
         _join_checkout(model, model.checkout(here.checkout), old, by="a test")
-    home = world.model.homes([saved])[saved]
-    assert not admitted(SEARCH_AUTO_SCOPE, home, here)
-    assert admitted(SEARCH_AUTO_SCOPE, home, world.stand("app"))
-    assert world.shown([]) == {"app": {"app"}}
+    assert _sees(world, "app", saved)
+
+
+def _saved(world: _World, name: str) -> str:
+    """A memory written in the folder `name`."""
+    location.forget()
+    caller = resolve_caller(world.store, world.config, str(world.at[name]))
+    return world.store.write(
+        content="Written before.", scopes=["tools"], origin=None, home=caller.home()
+    ).id
+
+
+def _sees(world: _World, name: str, record: str) -> bool:
+    home = world.model.homes([record])[record]
+    return admitted(SEARCH_AUTO_SCOPE, home, world.stand(name))
+
+
+def _cloned_again(world: _World, at: Path) -> tuple[str, Resolution]:
+    """The repository ``app`` cloned at `at` with a first ``boundary = true``
+    file, the old checkout deleted: its old project, and the clone's first
+    sight."""
+    app = world.root / "in" / "app"
+    old = world.stand("app").project
+    assert old is not None
+    fresh = world.root / "fresh"
+    _git(world.root, "clone", "-q", str(app), str(fresh))
+    shutil.rmtree(app)
+    fresh.rename(at)
+    project_file.write(at, name="app", boundary=True)
+    _git(at, "add", "bettermemory.toml")
+    _git(at, "commit", "-q", "-m", "boundary")
+    world.at["app"] = at
+    return old, world.stand("app")
+
+
+@pytest.mark.parametrize("walled", [False, True])
+def test_a_clone_made_again_leaves_the_others_their_memories(
+    world: _World, walled: bool
+) -> None:
+    """The deleted checkout's path is the new project's now, and its old
+    project, where another clone is, stays outside the new boundary."""
+    around = world.root / "in"
+    around.mkdir()
+    if walled:
+        project_file.write(around, name="around", boundary=True)
+    app = world.repository("app", around / "app")
+    world.shown(["app"])
+    _git(world.root, "clone", "-q", str(app), str(around / "other"))
+    world.at["other"] = around / "other"
+    before = world.shown(["other"])
+    assert before["other"] == {"app", "other"}
+    tenant = world.stand("other").tenant
+    record = _saved(world, "app")
+    old, here = _cloned_again(world, app)
+    assert here.project != old
+    assert world.model.project(old).tenant == tenant
+    assert _sees(world, "other", record) and not _sees(world, "app", record)
+    assert world.shown([]) == {"app": {"app"}, "other": {"other"}}
+
+
+def test_the_join_offered_takes_the_worktrees_along(world: _World) -> None:
+    """The offered `project join` takes the project as a whole: a checkout
+    moved out of it alone would leave the wall its file asks for."""
+    (world.root / "in").mkdir()
+    world.repository("app", world.root / "in" / "app")
+    world.repository("else", world.root / "else")
+    world.shown(["app", "else"])
+    record = _saved(world, "app")
+    old, here = _cloned_again(world, world.root / "app-again")
+    assert here.project != old
+    world.worktree("tree", world.root / "app-again", world.root / "tree")
+    world.shown(["tree"])
+    model = world.model
+    k = world.stand("tree").checkout
+    assert k is not None
+    with model._call():
+        _join_checkout(model, model.checkout(k), old, by="a test")
+    assert world.stand("app").project == world.stand("tree").project == old
+    assert world.model.project(old).boundary
+    assert _sees(world, "app", record) and _sees(world, "tree", record)
+    shown = world.shown([])
+    assert shown["app"] == shown["tree"] == {"app", "tree"}
+    assert shown["else"] == {"else"}
+
+
+def test_a_boundary_of_the_other_side_is_offered_no_join(world: _World) -> None:
+    """The project that matched has a wall of its own: the first line names
+    it and offers no command that would open it."""
+    app = world.repository("app", world.root / "app")
+    project_file.write(app, name="app", boundary=True)
+    first = world.stand("app")
+    fork = world.root / "fork"
+    _git(world.root, "clone", "-q", str(app), str(fork))
+    project_file.write(fork, name="fork", boundary=True)
+    world.at["fork"] = fork
+    here = world.stand("fork")
+    assert here.project != first.project
+    said = "\n".join(here.lines)
+    assert "across a boundary; kept apart" in said
+    assert "project join" not in said
+
+
+def test_a_join_undone_leaves_the_main_checkout_with_its_worktree(
+    world: _World,
+) -> None:
+    """The only checkout known, a worktree, joined to an unrelated project
+    and split off again: the repository's own project went into that one, so
+    the main checkout goes with its worktree."""
+    world.repository("else", world.root / "else")
+    app = world.repository("app", world.root / "app")
+    project_file.write(app, name="app")
+    _git(app, "add", "bettermemory.toml")
+    _git(app, "commit", "-q", "-m", "file")
+    world.worktree("tree", app, world.root / "tree")
+    other, k = world.stand("else").project, world.stand("tree").checkout
+    model = world.model
+    assert k is not None and other is not None
+    with model._call():
+        _join_checkout(model, model.checkout(k), other, by="a test")
+    world.split("tree")
+    assert world.stand("app").project == world.stand("tree").project != other
