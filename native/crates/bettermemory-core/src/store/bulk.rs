@@ -182,7 +182,8 @@ fn check_targets(fields: &RecordFields) -> Result<(), RecordWriteError> {
 
 /// `put_memory(memory, session=)` with no provenance, filename, home or
 /// standing, inside `tx` (`store_records.py` 139-199): the tombstone
-/// check, the row's label and name kept, then `memory_put`.
+/// check, the forgotten check for a new id, the row's label and name kept,
+/// then `memory_put`.
 pub fn put_plain(
     tx: &mut Transaction<'_>,
     memory: &Memory,
@@ -218,6 +219,8 @@ pub fn put_plain(
     if let Some(row) = &existing {
         label = str_of(column(row, "provenance")?, "provenance")?;
         name = py_value(column(row, "filename")?, "filename")?;
+    } else {
+        super::forget::refuse_forgotten(tx.connection(), &id)?;
     }
     if label.is_empty() {
         label = unicode::cps("local");

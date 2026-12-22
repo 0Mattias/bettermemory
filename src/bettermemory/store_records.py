@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, overload
 from pydantic import ValidationError
 
 from .identity import Actor
-from .log import canonical_payload
+from .log import canonical_payload, is_forgotten
 from .models import (
     Category,
     record_payload,
@@ -51,6 +51,7 @@ from .store_schema import (
     _PROVENANCE_BATCH,
     _WRITABLE_PROVENANCE,
     ConcurrentUpdateError,
+    ForgottenError,
     MemoryNotFoundError,
     MemoryRow,
     NotFoundError,
@@ -135,7 +136,9 @@ def put_memory(
     Refuses an id that holds a tombstone (TombstonedError): a removed
     record comes back only through `restore`, which takes the tombstone
     away in the same transaction, so no id is ever active and removed
-    at once. The tombstone, the row's label and name and the write are
+    at once. Refuses an id the store was told to forget
+    (ForgottenError): nothing brings that record back, whoever still
+    holds a copy of it. The tombstone, the row's label and name and the write are
     read and written under one write lock (`_transaction`)."""
     if provenance is not None and provenance not in _WRITABLE_PROVENANCE:
         raise ValueError(
@@ -184,6 +187,8 @@ def _put_memory(
     if existing is not None:
         provenance = provenance or str(existing["provenance"])
         filename = filename if filename is not None else existing["filename"]
+    else:
+        _refuse_forgotten(tx, memory.id)
     payload = {
         **(marks or {}),
         "memory": record_payload(memory),
@@ -197,6 +202,15 @@ def _put_memory(
     if standing_row is not None:
         self._mutate(
             tx, "standing_put", {"standing": dict(standing_row)}, session=session
+        )
+
+
+def _refuse_forgotten(tx: sqlite3.Connection, record_id: str) -> None:
+    """ForgottenError when the store was told to forget `record_id`. Asked
+    inside the write's own transaction, for an id no table holds."""
+    if is_forgotten(tx, record_id):
+        raise ForgottenError(
+            f"memory {record_id} was forgotten; a forgotten memory is not taken back"
         )
 
 
@@ -564,8 +578,8 @@ def put_tombstone(
     a later ``restore`` is as lossless as one after ``tombstone``.
     ``provenance`` None keeps the row's label (``local`` for a new
     row) and ``filename`` None the row's name, as ``put_memory`` does.
-    Refuses an id that is active: a record is in one table or the
-    other."""
+    Refuses an id that is active, since a record is in one table or the
+    other, and one the store was told to forget (ForgottenError)."""
     if provenance is not None and provenance not in _WRITABLE_PROVENANCE:
         raise ValueError(
             f"provenance must be one of {sorted(_WRITABLE_PROVENANCE)}, got {provenance!r}"
@@ -583,6 +597,8 @@ def put_tombstone(
         if existing is not None:
             provenance = provenance or str(existing["provenance"])
             filename = filename if filename is not None else existing["filename"]
+        else:
+            _refuse_forgotten(tx, dead.id)
         payload = {
             "tombstone": record_payload(dead),
             "provenance": provenance or LOCAL,

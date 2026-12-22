@@ -1,6 +1,7 @@
 //! The native forget (`WritableStore::forget`, `forget_pruned`, and the
 //! prune of records others link to) against `store_forget.jsonl`: every
-//! case replayed as `golden_store_bulk.rs` replays `store_bulk.jsonl`'s,
+//! case, the puts of a copy after its forget among them, replayed as
+//! `golden_store_bulk.rs` replays `store_bulk.jsonl`'s,
 //! its setup's mutations and raw log rows made natively too. The forgotten
 //! ids, the count of rows replaced, the records put again without a link
 //! and whether the freed space was cleared, or the refusal's class and
@@ -16,8 +17,9 @@
 mod common;
 
 use bettermemory_core::datetime::DateTime;
+use bettermemory_core::store::bulk::put_plain;
 use bettermemory_core::store::open::{open_for_writing, WritableStore};
-use bettermemory_core::store::writers::Relink;
+use bettermemory_core::store::writers::{Put, PutTombstone, Relink};
 use bettermemory_core::unicode;
 use common::bulk::{self, boundaries, same_refusal, Failed, Replay};
 use common::opened::{self, differing, state};
@@ -43,13 +45,38 @@ fn call(store: &mut WritableStore, step: &Value, p: &mut Replay) -> Result<Value
                 .iter()
                 .map(|id| id.as_str().expect("an id").to_owned())
                 .collect();
-            let (done, _) = store.forget_hooked(p, &ids, reads, session, Some(&mut hook))?;
+            let (done, _) = if c["missing_ok"] == true {
+                store.forget_missing_ok_hooked(p, &ids, reads, session, Some(&mut hook))?
+            } else {
+                store.forget_hooked(p, &ids, reads, session, Some(&mut hook))?
+            };
             Ok(json!({
                 "ids": done.ids,
                 "rows": done.rows,
                 "unlinked": done.unlinked,
                 "cleared": done.residue.cleared(),
             }))
+        }
+        "put" => {
+            let put = Put {
+                session,
+                ..Put::default()
+            };
+            store.put_memory_hooked(p, &bulk::memory(&c["record"]), put, Some(&mut hook))?;
+            Ok(Value::Null)
+        }
+        "batch_put" => {
+            let memory = bulk::memory(&c["record"]);
+            store.batch(p, Some(&mut hook), |tx| put_plain(tx, &memory, session))?;
+            Ok(Value::Null)
+        }
+        "put_tombstone" => {
+            let args = PutTombstone {
+                session,
+                ..PutTombstone::default()
+            };
+            store.put_tombstone_hooked(p, &bulk::dead(&c["record"]), args, Some(&mut hook))?;
+            Ok(Value::Null)
         }
         "forget_pruned" => Ok(json!(
             store

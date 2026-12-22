@@ -28,6 +28,13 @@ A build that does not know the ``erased`` row would read the replaced
 payloads as tampering and would free pages without clearing them, so the
 first erase raises the store's minimum reader and writer revisions to
 `ERASE_REVISION`. A store nothing was ever forgotten in keeps its own.
+
+A forget is for good. The ``erased`` row names the ids, and every write of
+a record the store does not hold asks for its own there
+(`log.is_forgotten`, `store_records._refuse_forgotten`), so a copy kept
+elsewhere is not taken back. A forget made elsewhere can reach this store
+before the memory it is about, or without it: with ``missing_ok`` the id is
+recorded all the same, and the memory is refused when it arrives.
 """
 
 from __future__ import annotations
@@ -40,7 +47,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .erasure import erased_payload, without_links
-from .log import ERASED, LogRow, forgotten_ids, payload_sha256
+from .log import ERASED, LogRow, forgotten_ids, is_forgotten, payload_sha256
+from .models import is_valid_ulid
 from .store_rows import _unknown_record_fields, body_sha256
 from .store_schema import NotFoundError
 from .store_versions import raise_minimums
@@ -76,26 +84,48 @@ class Forgotten:
 
 
 def forget(
-    self: Store, memory_ids: Sequence[str], *, session: str | None = None
+    self: Store,
+    memory_ids: Sequence[str],
+    *,
+    session: str | None = None,
+    missing_ok: bool = False,
 ) -> Forgotten:
     """Forget each of `memory_ids`, active or removed (the module
     docstring): all of them, or none when one cannot be. NotFoundError for
     an id the store holds nothing of; an id whose tombstone an earlier
-    build pruned is still on the log, and is forgotten there."""
+    build pruned is still on the log, and is forgotten there.
+
+    With `missing_ok` an id the store never held is recorded as forgotten
+    too, and one already forgotten is passed over, so the same forget made
+    twice writes once. The ids returned are those this call forgot. An id
+    that is no record's (`models.is_valid_ulid`) is a ValueError and
+    nothing is written: the log is searched for what is asked here, and a
+    shorter text would match rows that name no memory."""
     ids = tuple(dict.fromkeys(str(i) for i in memory_ids))
     if not ids:
         return Forgotten((), 0, (), True)
+    if missing_ok:
+        for memory_id in ids:
+            if not is_valid_ulid(memory_id):
+                raise ValueError(f"not a memory's id: {memory_id}")
     rows = 0
     unlinked: list[str] = []
     with self._transaction() as tx:
+        if missing_ok:
+            ids = tuple(i for i in ids if _is_held(tx, i) or not is_forgotten(tx, i))
         for start in range(0, len(ids), FORGET_BATCH):
             count, relinked = _forget(
-                self, tx, ids[start : start + FORGET_BATCH], session=session
+                self,
+                tx,
+                ids[start : start + FORGET_BATCH],
+                session=session,
+                missing_ok=missing_ok,
             )
             rows += count
             unlinked.extend(relinked)
-        raise_minimums(tx, ERASE_REVISION)
-        tx.execute("INSERT INTO memories_fts(memories_fts) VALUES ('optimize')")
+        if ids:
+            raise_minimums(tx, ERASE_REVISION)
+            tx.execute("INSERT INTO memories_fts(memories_fts) VALUES ('optimize')")
     cleared = False if self._tx_depth else clear_residue(self)
     return Forgotten(ids, rows, tuple(dict.fromkeys(unlinked)), cleared)
 
@@ -106,12 +136,16 @@ def _forget(
     ids: tuple[str, ...],
     *,
     session: str | None,
+    missing_ok: bool,
 ) -> tuple[int, list[str]]:
     """`forget`'s writes for one batch, inside its transaction: how many
     log rows were replaced, and the records put again without a link."""
     from .store_digest import drop_records
 
     for memory_id in ids:
+        if not (missing_ok or _is_held(tx, memory_id)):
+            if memory_id not in leftover_ids(tx):
+                raise NotFoundError(memory_id)
         _delete_rows(self, tx, memory_id, frozenset(ids), session=session)
     unlinked = _unlink(self, tx, frozenset(ids), session=session)
     named = _naming_rows(tx, ids)
@@ -162,8 +196,6 @@ def _delete_rows(
         self._mutate(tx, "memory_delete", {"id": memory_id}, session=session)
     elif _holds(tx, "tombstones", "id", memory_id):
         self._mutate(tx, "tombstone_delete", {"id": memory_id}, session=session)
-    elif memory_id not in leftover_ids(tx):
-        raise NotFoundError(memory_id)
     for row in tx.execute(
         "SELECT machine_id FROM verifications WHERE memory_id = ? "
         "ORDER BY COALESCE(machine_id, '')",
@@ -210,6 +242,13 @@ def _delete_import(
             self._mutate(tx, "import_delete", {"source": source}, session=session)
             return
     tx.execute("DELETE FROM imports WHERE source = ?", (source,))
+
+
+def _is_held(tx: sqlite3.Connection, memory_id: str) -> bool:
+    """Is `memory_id` an active or a removed record of this store?"""
+    return _holds(tx, "memories", "id", memory_id) or _holds(
+        tx, "tombstones", "id", memory_id
+    )
 
 
 def _holds(

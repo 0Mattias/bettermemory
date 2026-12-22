@@ -109,6 +109,19 @@ default behaviour moves.
   directories, episodes and the client's transcripts are out of its
   reach; docs/api.md lists what stays and what could be recovered.
   (`store_forget.py`, `erasure.py`, `log.py`, `handlers/remove.py`)
+- **A forgotten memory is not taken back.** The store kept the ids it was
+  told to forget and only `migrate v8` read them: `Store.put_memory` and
+  `Store.put_tombstone` took a copy of the record again from any other
+  caller. Both now raise `ForgottenError` for such an id, inside the
+  write's own transaction, and write nothing. `Store.forget` also takes
+  `missing_ok=True`, which records an id the store never held, so a forget
+  made elsewhere holds when it arrives before its memory; made twice it
+  writes once, and a text that is no record's id is a `ValueError`. Stores
+  that exchange memories need both. The check runs for a record the store
+  does not hold, and reads the `erased` rows: about 2 ms a write with 1,000
+  forgets on the log, 21 ms with 10,000. (`store_records.py`,
+  `store_forget.py`, `log.py`; natively `store::forget`,
+  `store::writers`, `store::bulk`)
 - **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted
   to `"explicit-statement"`, so a write that named no source was stored
   as the user's own words, a guess included, and nothing on the record

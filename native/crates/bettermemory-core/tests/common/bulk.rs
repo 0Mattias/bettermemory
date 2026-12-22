@@ -14,7 +14,7 @@ use std::rc::Rc;
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::log::Key;
 use bettermemory_core::pyvalue::PyStr;
-use bettermemory_core::records::Memory;
+use bettermemory_core::records::{Memory, Tombstone};
 use bettermemory_core::store::bulk::{put_plain, Renamed};
 use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::home::{put_home, put_standing_row};
@@ -188,6 +188,15 @@ pub fn boundaries(order: &Order) -> impl FnMut(WriteBoundary) + '_ {
 pub fn memory(record: &Value) -> Memory {
     let text = serde_json::to_string(record).expect("record");
     Memory::from_payload(&written::payload(&text)).expect("a valid record")
+}
+
+/// `gen_store_bulk`'s ``put_tombstone``: `record` as removed on `OLD`.
+pub fn dead(record: &Value) -> Tombstone {
+    let mut dead = record.clone();
+    dead["removed"] = json!("2001-01-10T00:00:00.000000Z");
+    dead["removed_reason"] = json!("old");
+    let text = serde_json::to_string(&dead).expect("record");
+    Tombstone::from_payload(&written::payload(&text)).expect("a valid tombstone")
 }
 
 /// `gen_store_bulk.LOG_ROW`: a log row appended as given.

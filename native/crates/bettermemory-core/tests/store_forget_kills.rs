@@ -3,18 +3,22 @@
 //! memory's words left in the file's bytes, a log that no longer verifies,
 //! an erased row accepted with its old payload back in it, a refused call
 //! that wrote, a connection still reading the old pages reported as
-//! cleared, a store an older build would open and call tampered, and a
-//! verify in batches reading a row erased between two of them as tampered.
+//! cleared, a store an older build would open and call tampered, a
+//! verify in batches reading a row erased between two of them as tampered, a
+//! copy of a forgotten memory taken back by one of the writers, and a forget
+//! of a memory never held that is lost, or that reads the log for a text
+//! that is no id.
 
 mod common;
 
 use std::path::{Path, PathBuf};
 
 use bettermemory_core::cli::log_report::Report;
+use bettermemory_core::store::bulk::put_plain;
 use bettermemory_core::store::create;
-use bettermemory_core::store::forget::{Residue, ERASE_REVISION};
+use bettermemory_core::store::forget::{is_forgotten, Residue, ERASE_REVISION};
 use bettermemory_core::store::open::{open_for_writing, WritableStore};
-use bettermemory_core::store::writers::Relink;
+use bettermemory_core::store::writers::{Put, PutTombstone, Relink};
 use bettermemory_core::store::StoreFile;
 use bettermemory_core::unicode::cps;
 use common::bulk::{self, Replay};
@@ -275,4 +279,90 @@ fn a_forget_between_two_batches_is_not_tampering() {
         .expect("verify");
     assert!(forgot, "one batch held the whole log");
     assert_eq!(report.status, "ok", "{:?}", report.problems);
+}
+
+/// Every writer of a record refuses a copy of a forgotten one, in a
+/// transaction of its own or a caller's, writes nothing, and still takes a
+/// record nobody forgot.
+#[test]
+fn no_writer_takes_a_forgotten_memory_back() {
+    let (f, mut store) = fresh("taken-back");
+    three(&mut store);
+    forget(&mut store, &both());
+    let before = last_seq(&f.file);
+    for n in [1, 3] {
+        let copy = record(n, &format!("the {WORD} again"));
+        let memory = bulk::memory(&copy);
+        let dead = bulk::dead(&copy);
+        let p = &mut provider();
+        let refused = [
+            store.put_memory(p, &memory, Put::default()).map(drop),
+            store
+                .put_tombstone(p, &dead, PutTombstone::default())
+                .map(drop),
+            store
+                .batch(p, None, |tx| put_plain(tx, &memory, None))
+                .map(drop),
+            store
+                .batch(p, None, |tx| tx.put_memory(&memory, Put::default()))
+                .map(drop),
+        ];
+        for got in refused {
+            assert_eq!(got.expect_err("refused").class(), "ForgottenError");
+        }
+    }
+    assert_eq!(last_seq(&f.file), before);
+    let new = bulk::memory(&record(4, "nobody forgot this one"));
+    store
+        .put_memory(&mut provider(), &new, Put::default())
+        .expect("a new record");
+    drop(store);
+    assert!(!holds_the_word(&f.c));
+    assert_eq!(native_verify(&f.c, &f.id), ("ok", 2));
+}
+
+/// A forget made elsewhere reaches this store before its memory does: it is
+/// recorded, made again it writes nothing, and the memory is refused.
+#[test]
+fn a_memory_never_held_is_forgotten_before_it_arrives() {
+    let (f, mut store) = fresh("never-held");
+    three(&mut store);
+    let ids = [ulid(9, "01M"), ulid(1, "01M")];
+    let again = |store: &mut WritableStore| {
+        store
+            .forget_missing_ok(&mut provider(), &ids, Relink::default(), None)
+            .expect("forget")
+            .0
+    };
+    assert_eq!(again(&mut store).ids, ids);
+    assert!(is_forgotten(store.connection(), &ids[0]).expect("read"));
+    let before = last_seq(&f.file);
+    assert!(again(&mut store).ids.is_empty());
+    assert_eq!(last_seq(&f.file), before);
+    let late = bulk::memory(&record(9, "late"));
+    let e = store
+        .put_memory(&mut provider(), &late, Put::default())
+        .expect_err("refused");
+    assert_eq!(e.class(), "ForgottenError");
+    drop(store);
+    assert_eq!(native_verify(&f.c, &f.id), ("ok", 1));
+}
+
+/// The log is searched for the ids as text, so one that is no id would
+/// blank rows that have nothing to do with it.
+#[test]
+fn a_text_that_is_no_id_forgets_nothing() {
+    let (f, mut store) = fresh("no-id");
+    three(&mut store);
+    let before = last_seq(&f.file);
+    for text in ["", "id", &ulid(1, "01m"), &format!("{}\n", ulid(1, "01M"))] {
+        let ids = [ulid(2, "01M"), text.to_owned()];
+        let e = store
+            .forget_missing_ok(&mut provider(), &ids, Relink::default(), None)
+            .expect_err("no id");
+        assert_eq!(e.class(), "ValueError", "{text:?}");
+    }
+    assert_eq!(last_seq(&f.file), before);
+    drop(store);
+    assert_eq!(native_verify(&f.c, &f.id), ("ok", 2));
 }
