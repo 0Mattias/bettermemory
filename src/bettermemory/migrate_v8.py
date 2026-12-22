@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from . import _frontmatter
+from .config_upgrade import ConfigUpgrade
 from .log import canonical_payload, forgotten_ids
 from .origin_model import Origin
 from .mirror_format import (
@@ -356,6 +357,9 @@ class MigrationReport:
     seconds: float = 0.0
     log_rows: int | None = None
     size_bytes: int | None = None
+    #: config.toml's lines the caller retired beside the import
+    #: (`config_upgrade`); None when it had none to retire.
+    config: ConfigUpgrade | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -375,6 +379,7 @@ class MigrationReport:
             "seconds": round(self.seconds, 3),
             "log_rows": self.log_rows,
             "size_bytes": self.size_bytes,
+            "config": None if self.config is None else self.config.to_dict(),
         }
 
     def render_text(self) -> str:
@@ -436,6 +441,8 @@ class MigrationReport:
         )
         if self.unknown:
             lines.append("  unknown     " + ", ".join(self.unknown))
+        if self.config is not None:
+            lines.append("  config      " + self.config.render_text())
         if self.dry_run:
             lines.append("Nothing was written (dry run).")
         else:
