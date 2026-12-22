@@ -274,6 +274,55 @@ default behaviour moves.
   digits now matches no key and is never made into a path. Found by the
   native build's port of the chain verifier. (`log.is_fingerprint`,
   `backup.py`, `tests/test_log.py`)
+- **Two openers of a fresh store end on one store and one key.** The
+  store is created in place, so a second owner that opened the file
+  before its first rows were committed refused it as carrying no store
+  id, and two that both found no file each made a key, which could leave
+  the store naming a key no file holds. A daemon still starting beside a
+  shim that gave up on it, or two hooks at once, are enough. The creator
+  now holds the store's restore lock from before the file is made until
+  its key and first row are written, and another owner's open waits for
+  it, up to ten seconds, and opens what it made. The lock leaves no file
+  behind, save on Windows, where an empty one can stay when another
+  owner was waiting on it and stops no later open. A store file an open
+  refuses is still left as it was.
+  (ENG-352; `store.py`, `tests/test_store_open_or_create.py`)
+- **A store opened without its key is rekeyed once, or left as it was.**
+  The owner's open decided to rekey, and retired and wrote key files,
+  before it took the write lock. Two owners at once could leave the
+  store naming a key no file held; an open that then found the database
+  locked had already replaced the key, and each further try retired one
+  more; a kill after the commit moved this machine's history back to the
+  start of the log; and a key whose retired name was taken was deleted.
+  The open now reads the store and its key again under the lock, writes
+  the new key as `<store_id>.key.pending`, and renames it over the
+  current key only after the commit, as `key rotate` does. A retired
+  name that holds another key refuses the open in one line that names
+  the file, with nothing written. The native build does the same, and
+  its owner's open now also finishes a committed rotation, which it
+  refused before. (ENG-416; `store_open.py`, `log.py`,
+  `tests/test_rekey_open.py`, `store_open_rekey.jsonl`,
+  `log_keyfiles_posix.jsonl`; natively `store::open`, `log::ring`)
+- **A version number keeps its negation.** The conflict scan split a
+  body into clauses at every dot, so "18.x is not supported; 20.x is
+  supported" lost which version the negation was about, and the pair
+  with its inverse was proposed as a duplicate, one of the two to be
+  removed. A dot between a digit and a word character is no longer a
+  clause boundary, so the pair is filed as a polarity conflict. The
+  native build already split this way as a stated difference, which is
+  gone. (ENG-427; `conflicts.py`, `tests/test_conflicts.py`,
+  `conflicts*.jsonl`, `pyre*.jsonl`; natively `conflicts`)
+- **The user's words are found from another worktree.** A change to a
+  standing memory rests on the user's words, checked against the prompts
+  the hook saw. The hook files a prompt under the checkout the session
+  stands in, and the tool call resolves at the server's, so after the
+  session moved into a linked worktree a true quote was refused as never
+  typed. The guard, and a join of two projects, now read the prompts of
+  every checkout of the same repository in the same project. (ENG-429;
+  `handlers/_guard.py`, `handlers/questions.py`,
+  `membership_queries.same_repository`, `recall.py`,
+  `tests/test_standing_guard.py`, `tests/test_membership_questions.py`,
+  `membership_views.jsonl`; natively `standing_guard`, `membership`)
 - **Two drift messages agree with a single commit.** "1 commit since
   the last verify touch the claims" reads "touched", as its sibling line
   does, and the claim-drift recommendation reads "1 commit ...

@@ -208,6 +208,18 @@ fn write_private(path: &Path, data: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// The FileExistsError `retire_current` raises (EEXIST).
+fn already_exists() -> io::Error {
+    #[cfg(unix)]
+    {
+        io::Error::from_raw_os_error(17)
+    }
+    #[cfg(not(unix))]
+    {
+        io::Error::from(io::ErrorKind::AlreadyExists)
+    }
+}
+
 /// Read the link target as Python code points, dropping the verbatim prefix
 /// used by Windows readlink. POSIX surrogateescaped bytes remain distinct.
 fn dangling_reason(path: &Path) -> Option<Vec<u32>> {
@@ -458,12 +470,21 @@ impl<L: RingLock> KeyFiles<L> {
     /// and atomically over the current key file. The bytes are never
     /// logged.
     pub fn create_key(&self, key: &Key) -> io::Result<()> {
-        write_private(&self.current_path(), key.bytes())
+        self.create_key_at(&self.current_path(), key)
+    }
+
+    /// `KeyRing.create_key_at`'s write: [`Self::create_key`] to `path` in
+    /// the keys directory (an owner's rekey writes the pending key there
+    /// before its commit).
+    pub fn create_key_at(&self, path: &Path, key: &Key) -> io::Result<()> {
+        write_private(path, key.bytes())
     }
 
     /// `KeyRing.retire_current`: the current key moved aside under its
-    /// fingerprint (removed when that name is taken), its fingerprint
-    /// returned; None when there is no current key.
+    /// fingerprint (removed when that name already holds it), its
+    /// fingerprint returned; None when there is no current key. A retired
+    /// name that holds another key raises FileExistsError, one that cannot
+    /// be read [`KeyUnreadable`]: the current key then stays.
     pub fn retire_current(&self) -> Result<Option<String>, RingError> {
         let Some(key) = self.load_current()? else {
             return Ok(None);
@@ -471,6 +492,13 @@ impl<L: RingLock> KeyFiles<L> {
         let key_fingerprint = fingerprint(key.bytes());
         let target = self.retired_path(&key_fingerprint);
         if path_exists(&target)? {
+            let held = match fs::read(&target) {
+                Ok(bytes) => Key::new(bytes),
+                Err(cause) => return Err(KeyUnreadable::new(target, &cause, None).into()),
+            };
+            if held.bytes() != key.bytes() {
+                return Err(RingError::Os(already_exists()));
+            }
             fs::remove_file(self.current_path())?;
         } else {
             rename_retrying(&self.current_path(), &target)?;

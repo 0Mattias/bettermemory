@@ -28,7 +28,7 @@ from bettermemory.store import StandingAnswer
 
 from ._mcp import call_tool
 from ._review_rows import FACTS, ORIGIN, Harness, fix_origin_and_identity, set_tau
-from .test_membership_security import checkout
+from .test_membership_security import _git, checkout
 from .test_write_standing import CONFLICTING, QUOTE, RULE, UPDATING, _decide
 
 DROP = "forget the ledger app deploy rule, it is gone"
@@ -427,6 +427,29 @@ async def test_a_standing_memory_in_another_project_is_guarded(
     assert [row["id"] for row in done["supersedes"]] == [old]
     (logged,) = _rows(h)
     assert (logged["door"], logged["standing"]) == ("memory_write", [old])
+
+
+async def test_the_words_typed_after_the_session_moved_into_a_worktree_hold(
+    h: Harness, tmp_path: Path
+) -> None:
+    """ENG-429: the prompt hook keeps the user's words under the checkout of
+    the session's live directory, and the tool call resolves where the
+    server stands. A linked worktree is a checkout of its own (rung S), so
+    the words typed after the session moved into one are read from the
+    primary's checkout too."""
+    old = _ruling(h)
+    _heard(h, "Something else entirely was asked in this checkout.")
+    here = resolve_caller(h.store, h.config, os.getcwd()).resolution
+    linked = tmp_path / "side"
+    _git(Path(os.getcwd()), "worktree", "add", "-q", "-b", "side", str(linked))
+    moved = resolve_caller(h.store, h.config, str(linked)).resolution
+    assert moved.project == here.project
+    assert moved.checkout not in (None, here.checkout)
+    WORDS.remember(h.store.path, str(moved.checkout), f"Please {QUOTE}.")
+    done = await _update(h, id=old, content=UPDATING, standing=0.9, said=QUOTE)
+    assert done["status"] == "committed", done
+    (row,) = _rows(h)
+    assert (row["said"], row["said_checked"]) == (QUOTE, True)
 
 
 # ---------------------------------------------------------------------------

@@ -280,7 +280,10 @@ def _guard_row(
     }
 
     def leaf(d: Any) -> Any:
-        caller: Any = SimpleNamespace(resolution=SimpleNamespace(checkout=checkout))
+        caller: Any = SimpleNamespace(
+            resolution=SimpleNamespace(checkout=checkout),
+            model=SimpleNamespace(same_repository=lambda k: [k]),
+        )
         ids, rests, words = w._standing_guard(
             d,
             caller,

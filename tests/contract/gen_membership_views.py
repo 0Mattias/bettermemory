@@ -2,7 +2,8 @@
 972-1028 and 1079-1315): the views and their liveness (`view_state`,
 `live_view`, `_live_state`, `liveness_held`), witness O (`_continuity`,
 `_confirms`), the checkout of an object store (`_by_common`,
-`_by_pointer`) and the history readings (`_holds`, `_held`,
+`_by_pointer`), the checkouts of one repository (`same_repository` of
+`membership_queries`) and the history readings (`_holds`, `_held`,
 `_rewritten`, `_most_specific`, `_specific`, `_independent`); and
 `location.continuity` (1040-1094).
 
@@ -205,6 +206,8 @@ class _Run:
             return m.view_state(k, view)
         if op == "live_view":
             return m.live_view(k)
+        if op == "same_repository":
+            return m.same_repository(a["id"])
         if op == "held_span":
             with m.liveness_held():
                 return [self.answer(s["op"], s["a"]) for s in a["ops"]]
@@ -723,8 +726,43 @@ def _history_cases() -> list[dict[str, Any]]:
     return [_case("history", tables, steps)]
 
 
+def _repository_cases() -> list[dict[str, Any]]:
+    """One object store (7, 70) held as a primary's own directory and as
+    three linked worktrees' common one, beside every checkout the read
+    leaves out: another project's, another machine's, a retired one, an
+    unresolved path, another store's, and a folder on the same object."""
+    shared = {"common_device": "7", "common_inode": "70"}
+    linked = {"kind": "linked", **shared}
+    own = {"object_device": "7", "object_inode": "70"}
+    tables = {
+        "projects": [_p("P1"), _p("P2", merged_into="P1"), _p("P3")],
+        "checkouts": [
+            _k("KW", "P1", object_inode="201", **linked),
+            _k("KP", "P1", object_birth="1.5", **own),
+            _k("KM", "P2", object_inode="202", common_birth="2.5", **linked),
+            _k("KA", "P1", object_inode="203", **linked),
+            _k("KO", "P3", object_inode="204", **linked),
+            _k("KF", "P1", object_inode="205", machine="M2", **linked),
+            _k("KR", "P1", object_inode="206", retired=1, **linked),
+            _k("KU", "P1", kind="unresolved", **own),
+            _k("KE", "P1", object_device="7", object_inode="71"),
+            _k("KD", "P1", kind="folder", **own),
+            _k("KN", "P1", object_device=None, object_inode=None, object_birth=None),
+        ],
+    }
+    ids = ["KP", "KW", "KM", "KO", "KF", "KR", "KU", "KE", "KD", "KN", "gone"]
+    steps = [("same_repository", {"id": kid}) for kid in ids]
+    return [_case("same_repository", tables, steps)]
+
+
 def generate() -> dict[str, bytes]:
-    rows = _views_cases() + _continuity_cases() + _common_cases() + _history_cases()
+    rows = (
+        _views_cases()
+        + _continuity_cases()
+        + _common_cases()
+        + _history_cases()
+        + _repository_cases()
+    )
     return {"membership_views.jsonl": jsonl(rows)}
 
 

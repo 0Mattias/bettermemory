@@ -54,6 +54,13 @@ _ADVERSARIAL_PAIRS = (
         "The staging DB listens on port 5433.",
         "numeric",
     ),
+    # ENG-427: a dot inside a version ("18.x") is no clause boundary, so each
+    # version keeps its clause's negation.
+    (
+        "18.x is not supported; 20.x is supported.",
+        "18.x is supported; 20.x is not supported.",
+        "polarity",
+    ),
 )
 
 _T = datetime(2026, 1, 1, tzinfo=timezone.utc)

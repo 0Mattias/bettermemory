@@ -479,7 +479,10 @@ def _guard_row(
         if "raise" in caller:
             raise _Raised(caller["raise"])
         res = types.SimpleNamespace(checkout=caller["co"])
-        return None, types.SimpleNamespace(resolution=res)
+        return None, types.SimpleNamespace(
+            resolution=res,
+            model=types.SimpleNamespace(same_repository=lambda checkout: [checkout]),
+        )
 
     def refusal_rows(_store: Any, ids: list[str], _adm: Any) -> Any:
         log.append(["rows", list(ids)])

@@ -22,8 +22,8 @@
 //! through the first open), `busy_reclaim` (until the reclaim is done),
 //! `race` (a second owner opens between the dispatch and the reclaim's
 //! lock), `race_sql` (the case's SQL run on another connection there),
-//! `two_owners` (a second owner opens right after the first wrote its new
-//! key), `readonly_keys` (the keys directory 0500; skipped as root).
+//! `two_owners` (the same, before the rekey's lock), `readonly_keys` (the
+//! keys directory 0500; skipped as root).
 //!
 //! POSIX only, as the fixtures are; `store_open_rekey_not_posix.rs` records
 //! the gap.
@@ -340,8 +340,14 @@ fn errno_name(error: &OpenError) -> Option<&'static str> {
 
 /// Whether the native error is the reference's refusal: its class and its
 /// text, or an OSError's errno.
-fn same_refusal(e: &OpenError, want: &Value, root: &Path) -> bool {
-    let text = unicode_points(&scrub(&e.to_string(), root));
+fn same_refusal(e: &OpenError, want: &Value, file: &Path, root: &Path) -> bool {
+    // The refusal names the store first (`StoreRefusedError`), which the
+    // caller that shows it adds.
+    let text = match e.inner() {
+        OpenError::Admission(_) => format!("{} {e}", file.display()),
+        _ => e.to_string(),
+    };
+    let text = unicode_points(&scrub(&text, root));
     e.class() == want["class"]
         && match want.get("errno") {
             Some(errno) => errno_name(e).is_some_and(|n| n == errno),
@@ -417,15 +423,10 @@ fn first_open(
             assert!(ran, "the open passed no binding");
             opened_or(got, root, Vec::new())
         }
-        Some(how @ ("race" | "two_owners")) => {
-            let at = if how == "race" {
-                Boundary::Bound
-            } else {
-                Boundary::KeyCreated
-            };
+        Some("race" | "two_owners") => {
             let mut inner_log: Option<Vec<Value>> = None;
             let got = open_for_writing_mut_with(file, keys, &mut provider, &mut |b| {
-                if b == at && inner_log.is_none() {
+                if b == Boundary::Bound && inner_log.is_none() {
                     let inner = open_for_writing_mut(file, keys, &mut draws.clone())
                         .expect("the second owner's open");
                     inner_log = Some(warnings(inner.upkeep(), inner.path(), root));
@@ -524,7 +525,7 @@ fn run(case: &Value, header: &Value) -> Result<(), String> {
         }
         (_, Ran::Raised(e)) if case["outcome"]["opened"] == json!(false) => {
             let want = &case["outcome"]["refusal"];
-            if !same_refusal(&e, want, &root) {
+            if !same_refusal(&e, want, &file, &root) {
                 return Err(format!(
                     "{name}: raised {} {}, the reference {want}",
                     e.class(),
@@ -585,7 +586,7 @@ fn run(case: &Value, header: &Value) -> Result<(), String> {
         }
         Ran::Raised(e) => {
             if second["outcome"]["opened"] != json!(false)
-                || !same_refusal(&e, &second["outcome"]["refusal"], &root)
+                || !same_refusal(&e, &second["outcome"]["refusal"], &file, &root)
             {
                 return Err(format!("{name}: the second open raised {} {e}", e.class()));
             }

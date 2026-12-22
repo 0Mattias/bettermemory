@@ -48,6 +48,10 @@ pub trait GuardDeps {
     fn caller(&mut self) -> Result<(Option<PyStr>, Self::Caller), Self::Error>;
     /// `standing.refusal_rows(store, ids, Admission.of(REVIEW_STRATA, caller))`.
     fn refusal_rows(&mut self, ids: &[PyStr], caller: &Self::Caller) -> PyValue;
+    /// `caller.model.same_repository(checkout)`
+    /// ([`crate::membership::Membership::same_repository`]): `checkout`
+    /// first, then every other checkout of its repository.
+    fn same_repository(&mut self, checkout: &[u32]) -> Vec<PyStr>;
     /// `recall.WORDS.seen(store.path, checkout)`.
     fn words_seen(&mut self, checkout: &[u32]) -> bool;
     /// `recall.WORDS.holds(store.path, checkout, quote)`.
@@ -94,13 +98,21 @@ pub fn read_words<D: GuardDeps + ?Sized>(
         ));
         return Err(m);
     }
-    let Some(checkout) = checkout.filter(|c| deps.words_seen(c)) else {
+    let Some(checkout) = checkout else {
         return Ok(Some(Words {
             quote,
             checked: false,
         }));
     };
-    if deps.words_hold(checkout, &quote) {
+    let mut seen = deps.same_repository(checkout);
+    seen.retain(|k| deps.words_seen(k));
+    if seen.is_empty() {
+        return Ok(Some(Words {
+            quote,
+            checked: false,
+        }));
+    }
+    if seen.iter().any(|k| deps.words_hold(k, &quote)) {
         return Ok(Some(Words {
             quote,
             checked: true,

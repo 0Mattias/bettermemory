@@ -31,6 +31,9 @@ impl GuardDeps for D {
     fn refusal_rows(&mut self, _ids: &[PyStr], _caller: &()) -> PyValue {
         PyValue::None
     }
+    fn same_repository(&mut self, checkout: &[u32]) -> Vec<PyStr> {
+        vec![checkout.to_vec()]
+    }
     fn words_seen(&mut self, _checkout: &[u32]) -> bool {
         true
     }

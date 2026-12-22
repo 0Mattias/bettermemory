@@ -6,10 +6,12 @@ the saved orphans a store was created after (``store_orphans.jsonl``).
 fingerprint and the key in hand. A key that signs a segment (its first row
 verifies under it) is kept: `Store._reclaim` sets meta back to it and, when
 the last segment is another key's, appends the ``rekey`` row that returns
-the chain to it. Otherwise `store_open._open_rekeyed` retires the key in
-hand, writes a new one, appends a ``rekey`` row from the last segment's key
-to it, and anchors this machine's history at that row when no anchor is
-there (`Store._take_over_origin`). The native build does both
+the chain to it. Otherwise `store_open._open_rekeyed` reads all of it again
+under the write lock, writes a new key to the pending key file, appends a
+``rekey`` row from the last segment's key to it, anchors this machine's
+history at that row when no anchor is there, and makes the new key current
+once the row is committed, the key it replaces kept under its fingerprint
+(`store_keys.finish_rotation`). The native build does both
 (`store::open`, `open/rekey.rs`) and is held to these files.
 
 Each case starts from a base of ``store_bases.json`` with a recipe of
@@ -21,8 +23,8 @@ draw fixed (`bettermemory.log.secrets` replaced: draw ``n`` of the case is
 open), ``busy_reclaim`` (held until `_reclaim` returns), ``race`` (a second
 owner's open runs between the dispatch and `_reclaim`'s lock),
 ``race_sql`` (the case's ``race_sql`` runs on another connection there),
-``two_owners`` (a second owner's open runs right after the first wrote its
-new key), ``readonly_keys`` (the keys directory 0500 for the first open;
+``two_owners`` (a second owner's open runs between the dispatch and
+`_open_rekeyed`'s lock), ``readonly_keys`` (the keys directory 0500 for the first open;
 skipped as root). Recorded for each: the outcome (an OSError as its class
 and errno: its text names a random temporary file), the whole after-state
 (`gen_store_open_upkeep.state`: each key file by name, mode and the
@@ -57,7 +59,7 @@ from typing import Any
 from unittest.mock import patch
 
 from bettermemory import log as blog
-from bettermemory.log import KeyRing
+from bettermemory import store_open
 from bettermemory.store import Store
 from bettermemory.store_schema import CREATED_AFTER_ORPHANS
 
@@ -575,15 +577,14 @@ def _hooked(hook: str | None, case: Path, sql: str | None = None) -> Iterator[No
             yield
     elif hook == "two_owners":
 
-        def raced_create(real: Any) -> Any:
-            def create_key(self: KeyRing) -> bytes:
-                key = real(self)
+        def raced_rekey(real: Any) -> Any:
+            def open_rekeyed(*a: Any, **k: Any) -> Any:
                 second_open()
-                return key
+                return real(*a, **k)
 
-            return create_key
+            return open_rekeyed
 
-        with _once(KeyRing, "create_key", raced_create):
+        with _once(store_open, "_open_rekeyed", raced_rekey):
             yield
     elif hook == "readonly_keys":
         os.chmod(case / "keys", 0o500)

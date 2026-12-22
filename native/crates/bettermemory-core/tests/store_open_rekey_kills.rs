@@ -19,13 +19,12 @@
 //! settled store's meta names its current key, and a third open changes
 //! nothing.
 //!
-//! What a kill leaves, read from the reference: after `KeyRetired` no
-//! current key (the next open is `key_missing` and rekeys again); after
-//! `KeyCreated` a current key meta does not name and that signs nothing
-//! (the next open retires it and rekeys again); after `Rekeyed` with no
-//! anchor, the next open's `_settle_origin` anchors the first held
-//! segment, which on the rekeyed store is seq 1 under the retired key, not
-//! the `rekey` row `_take_over_origin` would have anchored.
+//! What a kill leaves, read from the reference: after `KeyCreated` the
+//! store and its current key as they were, beside a pending key meta does
+//! not name (the next open rekeys again); after `RowAnchored` also an
+//! anchor on a row that was never committed (the next open drops it);
+//! after `Rekeyed` the key meta names still pending (the next open makes
+//! it current and keeps the anchor on the `rekey` row).
 
 #![cfg(unix)]
 
@@ -285,7 +284,6 @@ struct Killed {
     native: PathBuf,
     reference: PathBuf,
     state: usize,
-    at: usize,
 }
 
 #[test]
@@ -338,25 +336,26 @@ fn a_killed_rekey_is_settled_by_the_next_open_as_the_reference_settles_it() {
                     native,
                     reference,
                     state,
-                    at,
                 });
             }
         }
     }
     for b in [
-        Boundary::KeyRetired,
         Boundary::KeyCreated,
+        Boundary::RowAnchored,
         Boundary::Rekeyed,
+        Boundary::KeyCurrent,
         Boundary::OriginTaken,
         Boundary::OriginSettled,
     ] {
         assert!(every.contains(&index(b)), "no state passes {b:?}");
     }
     let natives: Vec<Value> = killed.iter().map(|k| settled_natively(&k.native)).collect();
-    // Read from the reference: a kill after the rekey row's commit on the
-    // rekeyed store leaves the anchor to `_settle_origin`, on seq 1.
+    // With no anchor before it, a rekey killed anywhere leaves the anchor
+    // on a `rekey` row that was committed (seq 11 on the rekeyed store),
+    // never on the segment the retired key signed (seq 1).
     for (k, got) in killed.iter().zip(&natives) {
-        if k.state == 1 && k.at == index(Boundary::Rekeyed) {
+        if k.state == 1 {
             let anchor = got["keys"]
                 .as_array()
                 .expect("keys")
@@ -367,7 +366,7 @@ fn a_killed_rekey_is_settled_by_the_next_open_as_the_reference_settles_it() {
                 anchor["text"]
                     .as_str()
                     .expect("text")
-                    .starts_with("{\"seq\": 1,"),
+                    .starts_with("{\"seq\": 11,"),
                 "{}: {anchor}",
                 k.label
             );

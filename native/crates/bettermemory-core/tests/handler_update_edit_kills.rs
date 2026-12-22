@@ -468,6 +468,9 @@ impl GuardDeps for Switch {
     fn refusal_rows(&mut self, _: &[PyStr], _: &()) -> PyValue {
         unreachable!()
     }
+    fn same_repository(&mut self, _: &[u32]) -> Vec<PyStr> {
+        unreachable!()
+    }
     fn words_seen(&mut self, _: &[u32]) -> bool {
         unreachable!()
     }

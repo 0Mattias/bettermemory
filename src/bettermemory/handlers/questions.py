@@ -102,13 +102,19 @@ def _question(model: Membership, qid: str | None, checkout: str | None) -> Propo
 
 
 def _tether(
-    deps: ToolHandlers, checkouts: list[str], said: str | None, what: str
+    deps: ToolHandlers,
+    model: Membership,
+    checkouts: list[str],
+    said: str | None,
+    what: str,
 ) -> tuple[str, bool]:
     """The user's words a join rests on, as the join's row keeps them and
     its reply returns them, and whether the hook saw them. The row keeps
     each chat-template control token in them by its bare name
     (`control_tokens.folded_quote`, ENG-189), and the hook's check reads
-    the words as typed or with each token named."""
+    the words as typed or with each token named, in the prompts the hook
+    saw in `checkouts` or another checkout of one repository with one of
+    them (`Membership.same_repository`, ENG-429)."""
     if said is None or not said.strip():
         raise ValueError(
             f"{what} merges two projects and rests on the user's words: pass "
@@ -117,7 +123,8 @@ def _tether(
         )
     quote = " ".join(said.split())
     kept = folded_quote(quote)
-    seen = [k for k in checkouts if WORDS.seen(deps.store.path, k)]
+    wide = dict.fromkeys(s for k in checkouts for s in model.same_repository(k))
+    seen = [k for k in wide if WORDS.seen(deps.store.path, k)]
     if not seen:
         return kept, False
     if any(WORDS.holds(deps.store.path, k, quote) for k in seen):
@@ -216,7 +223,11 @@ async def answer_question(
             + ", ".join(_named(model, c) for c in sorted(named))
         )
     quote, tethered = _tether(
-        deps, [k for k in (pr.checkout, mine) if k], said, f"question {pr.id}'s join"
+        deps,
+        model,
+        [k for k in (pr.checkout, mine) if k],
+        said,
+        f"question {pr.id}'s join",
     )
     done = model.declare(
         Declaration(
@@ -272,7 +283,7 @@ async def join_project(
     # Named before the merge: once it is merged, `src` resolves to `into`
     # and the line would name the same project twice.
     merged_name = _named(model, src)
-    quote, tethered = _tether(deps, [mine], said, f"joining {merged_name}")
+    quote, tethered = _tether(deps, model, [mine], said, f"joining {merged_name}")
     model.declare(
         Declaration("absorb", _principal(), checkout=mine, target=src, said=quote)
     )

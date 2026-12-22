@@ -94,8 +94,9 @@ def read_words(
 ) -> Words | None:
     """`said` read: None when no words were given; a teaching ValueError
     when the quote is empty, or when the hook saw prompts in the caller's
-    checkout and none holds it; else the words, checked or taken as
-    given."""
+    checkout or another checkout of its repository
+    (`Membership.same_repository`, ENG-429) and none holds it; else the
+    words, checked or taken as given."""
     from ..recall import WORDS
 
     if said is None:
@@ -106,9 +107,16 @@ def read_words(
             f"{name} quotes the user's words that make this change; it cannot be empty"
         )
     checkout = caller.resolution.checkout
-    if checkout is None or not WORDS.seen(deps.store.path, checkout):
+    if checkout is None:
         return Words(quote=quote, checked=False)
-    if WORDS.holds(deps.store.path, checkout, quote):
+    seen = [
+        k
+        for k in caller.model.same_repository(checkout)
+        if WORDS.seen(deps.store.path, k)
+    ]
+    if not seen:
+        return Words(quote=quote, checked=False)
+    if any(WORDS.holds(deps.store.path, k, quote) for k in seen):
         return Words(quote=quote, checked=True)
     raise ValueError(_UNSEEN.format(name=name))
 

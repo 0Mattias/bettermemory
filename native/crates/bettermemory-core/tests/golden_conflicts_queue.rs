@@ -4,11 +4,6 @@
 //! `conflicts_pending_count` and `_judged_content_changed`, each with the
 //! stub's calls in order, the table after it and the warnings; and the
 //! seeded sweep of scan sequences by count and SHA-256.
-//!
-//! Stated difference D1 (Linear ENG-427): a case that carries
-//! `difference` holds this build's answer, names an id the header states,
-//! and is answered otherwise here than its `reference` (each key the
-//! reference's record differs in; null where it lacks the key).
 
 mod common;
 
@@ -270,51 +265,4 @@ fn conflicts_queue_every_case() {
         });
     }
     ledger.finish(in_file);
-}
-
-/// The answer keys a case's row holds (`gen_conflicts.QUEUE_KEYS`).
-const QUEUE_KEYS: [&str; 5] = ["r", "calls", "table", "warn", "asked"];
-
-#[test]
-fn conflicts_queue_d1_cases_are_not_the_reference() {
-    let name = "conflicts_queue.jsonl";
-    let lines = jsonl(name);
-    let header = &lines[0];
-    let stated = header.get("stated_differences");
-    let mut checked = 0;
-    for (i, case) in lines[1..].iter().enumerate() {
-        let Some(id) = case.get("difference") else {
-            assert!(
-                case.get("reference").is_none(),
-                "case {i}: a reference without an id"
-            );
-            continue;
-        };
-        let id = id.as_str().expect("an id");
-        assert!(
-            stated.is_some_and(|s| s.get(id).is_some()),
-            "case {i}: {id} is not in the header"
-        );
-        // The case without its answer, so nothing of it is read back.
-        let mut bare = case.clone();
-        for key in QUEUE_KEYS.iter().chain(&["reference", "difference"]) {
-            if let Some(o) = bare.as_object_mut() {
-                o.remove(*key);
-            }
-        }
-        let got = answer(&bare, header);
-        let theirs = case["reference"].as_object().expect("the reference's keys");
-        assert!(!theirs.is_empty(), "case {i}: an empty reference");
-        for (key, value) in theirs {
-            let mine = got.get(key.as_str()).unwrap_or(&Value::Null);
-            assert_ne!(mine, value, "case {i}: {key} is the reference's");
-        }
-        checked += 1;
-    }
-    assert_eq!(
-        checked > 0,
-        stated.is_some(),
-        "{name}: {checked} D1 cases against the header"
-    );
-    assert!(checked > 0, "{name}: no case carries D1");
 }

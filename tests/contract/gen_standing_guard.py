@@ -58,6 +58,21 @@ class _Raised(RuntimeError):
     pass
 
 
+class _Model:
+    """The caller's membership model: a checkout is the only one of its
+    repository (`Membership.same_repository`, ENG-429), so the guard reads
+    the words of that checkout alone, as before."""
+
+    @staticmethod
+    def same_repository(checkout: str) -> list[str]:
+        return [checkout]
+
+
+def _caller(checkout: str | None) -> Any:
+    res = types.SimpleNamespace(checkout=checkout)
+    return types.SimpleNamespace(resolution=res, model=_Model())
+
+
 def _stubs(sc: dict[str, Any], log: list[Any]) -> tuple[Any, list[Any]]:
     def guarded_ids(_store: Any, ids: list[str]) -> list[str]:
         log.append(["ids", list(ids)])
@@ -72,8 +87,7 @@ def _stubs(sc: dict[str, Any], log: list[Any]) -> tuple[Any, list[Any]]:
         caller = sc.get("caller", {"co": "/c"})
         if "raise" in caller:
             raise _Raised(caller["raise"])
-        res = types.SimpleNamespace(checkout=caller["co"])
-        return None, types.SimpleNamespace(resolution=res)
+        return None, _caller(caller["co"])
 
     def refusal_rows(_store: Any, ids: list[str], _adm: Any) -> Any:
         log.append(["rows", list(ids)])
@@ -120,10 +134,9 @@ def _row(k: str, sc: dict[str, Any], **args: Any) -> dict[str, Any]:
         try:
             if k == "words":
                 co = sc.get("caller", {"co": "/c"})["co"]
-                caller: Any = types.SimpleNamespace(
-                    resolution=types.SimpleNamespace(checkout=co)
+                w = _guard.read_words(
+                    deps, _caller(co), args["said"], name=args["name"]
                 )
-                w = _guard.read_words(deps, caller, args["said"], name=args["name"])
                 o: dict[str, Any] = {
                     "ok": N(None if w is None else [w.quote, w.checked])
                 }

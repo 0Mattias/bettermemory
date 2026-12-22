@@ -1,8 +1,6 @@
 //! Inputs on which a plausible wrong conflict scan answers otherwise than
 //! the reference. Each expected value is the reference's (CPython
-//! 3.13.13), read from `conflicts.py` as `gen_conflicts` runs it, except
-//! in the tests of stated difference D1 (Linear ENG-427), which expect
-//! this build's corrected clause split and name the reference's answer.
+//! 3.13.13), read from `conflicts.py` as `gen_conflicts` runs it.
 
 use bettermemory_core::conflicts::{
     body_hash, body_signals, clause_polarity, conflict_signal, find_conflict_candidates,
@@ -348,12 +346,11 @@ fn strs(v: &[&str]) -> Vec<String> {
 const VER_A: &str = "18.x is not supported; 20.x is supported.";
 const VER_B: &str = "18.x is supported; 20.x is not supported.";
 
-/// D1. The reference cuts `18.x` at its dot, files the negated `x
+/// ENG-427. A split that cuts `18.x` at its dot files the negated `x
 /// supported` away from `18`, drops the terms both clauses hold, and so
 /// proposes the inverse pair as a duplicate (`[["18", "20"], []]` for
-/// either body, no signal, the attested side kept). Here the version
-/// keeps its clause: the pair is a polarity conflict and no keeper is
-/// picked. A split that never cuts at a dot also passes this; the next
+/// either body, no signal, the attested side kept). The version keeps its
+/// clause: the pair is a polarity conflict and no keeper is picked. A split that never cuts at a dot also passes this; the next
 /// test kills it.
 #[test]
 fn a_version_dot_keeps_its_clause() {
@@ -386,13 +383,12 @@ fn a_version_dot_keeps_its_clause() {
     );
 }
 
-/// D1 leaves every other cut of the reference: a dot after a letter, a dot
-/// before a space, a tab, a non-word character or the end, a run of dots,
-/// and a digit of another script before a space. Each answer here is the
-/// reference's too. A split that drops the dot (`[;!?\n]+`), keeps only
+/// Every other dot cuts: one after a letter, one before a space, a tab, a
+/// non-word character or the end, a run of dots, and one after a digit of
+/// another script before a space. A split that drops the dot (`[;!?\n]+`), keeps only
 /// `(?<!\d)\.` or only `\.(?!\w)` fails one of them.
 #[test]
-fn the_dots_the_reference_cuts_still_cut() {
+fn a_dot_outside_a_version_cuts() {
     for (body, asserted, negated) in [
         ("not 3. x", &["x"][..], &["3"][..]),
         ("not 3.\tx", &["x"], &["3"]),
@@ -409,8 +405,7 @@ fn the_dots_the_reference_cuts_still_cut() {
     ] {
         assert_eq!(polarity(body), (strs(asserted), strs(negated)), "{body:?}");
     }
-    // A dot before a hyphen cuts, so this pair reads as the reference reads
-    // it: no flip, a duplicate.
+    // A dot before a hyphen cuts, so this pair has no flip: a duplicate.
     assert_eq!(
         polarity("18.-x is not supported; 20.x is supported."),
         (strs(&["18", "20"]), strs(&[]))

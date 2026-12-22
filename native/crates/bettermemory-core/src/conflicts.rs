@@ -53,23 +53,20 @@ pub const NEGATION_MARKERS: [&str; 20] = [
 ];
 /// `_NEGATION_TOKEN_RE.pattern`.
 pub const NEGATION_TOKEN_PATTERN: &str = "[a-z0-9]+";
-/// `_CLAUSE_SPLIT_RE.pattern` (a raw string: `\n` is two characters), the
-/// reference's split, kept as the engine's inventory holds it.
-pub const CLAUSE_SPLIT_PATTERN: &str = r"[.;!?\n]+";
-/// The clause split this build uses (stated difference D1, Linear
-/// ENG-427): the reference's boundaries, except that a dot with a digit
-/// before it and a word character after it (`18.x`, `3.14`, `v1.2.3`) is
-/// no boundary, so a version clause keeps its polarity. A dot after a
-/// letter, a run of dots, a dot before a space or at the end still cuts;
-/// a comma still does not. `\d` and `\w` are Python 3's Unicode classes.
-pub const CLAUSE_SPLIT_CORRECTED: &str = r"(?:[;!?\n]|(?<!\d)\.|\.(?!\w))+";
+/// `_CLAUSE_SPLIT_RE.pattern` (a raw string: `\n` is two characters). A
+/// dot with a digit before it and a word character after it (`18.x`,
+/// `3.14`, `v1.2.3`) is no boundary, so a version clause keeps its
+/// polarity (ENG-427). A dot after a letter, a run of dots, a dot before a
+/// space or at the end cuts; a comma does not. `\d` and `\w` are Python
+/// 3's Unicode classes.
+pub const CLAUSE_SPLIT_PATTERN: &str = r"(?:[;!?\n]|(?<!\d)\.|\.(?!\w))+";
 /// The summaries' length (`snippet_for(body, max_chars=100)`).
 pub const SUMMARY_CHARS: i64 = 100;
 
 type Built = LazyLock<Result<Regex, RegexError>>;
 
 static NEGATION_TOKEN_RE: Built = LazyLock::new(|| Regex::new_str(NEGATION_TOKEN_PATTERN, 0));
-static CLAUSE_SPLIT_RE: Built = LazyLock::new(|| Regex::new_str(CLAUSE_SPLIT_CORRECTED, 0));
+static CLAUSE_SPLIT_RE: Built = LazyLock::new(|| Regex::new_str(CLAUSE_SPLIT_PATTERN, 0));
 
 /// What the reference raises, or what the engine could not answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -376,8 +373,7 @@ pub fn numeric_divergence(nums_a: &BTreeSet<String>, nums_b: &BTreeSet<String>) 
 
 /// `_clause_polarity(body)`: `(asserted, negated)` content tokens, each
 /// clause of the split wholly one or the other, the tokens on both sides
-/// dropped from both. The split is [`CLAUSE_SPLIT_CORRECTED`], not the
-/// reference's `_CLAUSE_SPLIT_RE` (stated difference D1).
+/// dropped from both.
 pub fn clause_polarity(body: &[u32]) -> Result<(TokenSet, TokenSet), ConflictError> {
     let pieces = built(&CLAUSE_SPLIT_RE, "_CLAUSE_SPLIT_RE")?
         .split(body, 0)

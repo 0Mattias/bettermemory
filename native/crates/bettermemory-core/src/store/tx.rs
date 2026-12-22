@@ -305,6 +305,24 @@ fn dict(items: &[(&str, PyValue)]) -> PyValue {
     )
 }
 
+/// meta's `key_fingerprint` as `str(row[0])` spells it: any stored type,
+/// NULL read as "None"; None when meta has no such row.
+pub(super) fn recorded_key(conn: &Connection) -> Result<Option<String>, WriteError> {
+    conn.query_row(
+        "SELECT value FROM meta WHERE key = 'key_fingerprint'",
+        [],
+        |r| Ok(super::sql_value(r.get_ref(0)?).map(|v| v.py_str())),
+    )
+    .optional()?
+    .map(|v| {
+        v.map_err(|_| WriteError::Refused {
+            class: "UnicodeDecodeError",
+            text: None,
+        })
+    })
+    .transpose()
+}
+
 fn rolled_back(store: &WritableStore) -> WriteError {
     WriteError::RolledBack(store.path().display().to_string())
 }
@@ -651,21 +669,7 @@ impl Transaction<'_> {
         actor_keys: Option<&crate::pyvalue::key_objects::KeyObjects>,
     ) -> Result<LogRow, WriteError> {
         let conn = &self.store.conn;
-        // `str(row[0])`: any stored type, NULL read as "None".
-        let recorded: Option<String> = conn
-            .query_row(
-                "SELECT value FROM meta WHERE key = 'key_fingerprint'",
-                [],
-                |r| Ok(super::sql_value(r.get_ref(0)?).map(|v| v.py_str())),
-            )
-            .optional()?
-            .map(|v| {
-                v.map_err(|_| WriteError::Refused {
-                    class: "UnicodeDecodeError",
-                    text: None,
-                })
-            })
-            .transpose()?;
+        let recorded = recorded_key(conn)?;
         if let Some(recorded) = recorded.filter(|r| *r != fingerprint(self.store.key.bytes())) {
             // The ring's current key when meta names it (a rekey in this
             // ring); a pending key that is meta's, which `finish_rotation`

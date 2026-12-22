@@ -76,13 +76,18 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 /// left in place, not checkpointed. A ring bound elsewhere found by the
 /// binding's locked re-read is the exception: it refuses after `_connect`'s
 /// writes and `engine_version`, as the reference's open turns into a
-/// reader's there (the README's "What a refusal can change").
+/// reader's there (the README's "What a refusal can change"). So is a
+/// state found when the open decides again, after it finished a rotation or
+/// after another owner changed the key: the first attempt has written what
+/// comes before the key by then.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotPorted {
     /// meta's `min_writer_revision` is above this build's: the reference
     /// opens for reading only (`PRAGMA query_only`, no key ring claim).
     LaterWriter(String),
-    /// A `key rotate` left `<id>.key.pending` (`finish_rotation`).
+    /// A `key rotate`, or an owner's rekey, committed and left its key at
+    /// `<id>.key.pending` (`finish_rotation`). Refused by the entries that
+    /// share the provider; finished by [`open_for_writing_mut`].
     RotationPending,
     /// The key ring is bound to no file, records a history, and this file
     /// does not carry it (`KEY_UNCLAIMED`): the reference opens a reader.
@@ -538,15 +543,21 @@ pub enum Boundary {
     /// `_close_foreign_tail` done: a `rekey` row committed and the head
     /// moved, when a foreign tail was closed.
     TailClosed,
-    /// A key that is not meta's and signs no segment retired
-    /// (`retire_current`): no current key from here until the next.
-    KeyRetired,
-    /// A new key written (`create_key`), which meta does not name yet.
+    /// Under the rekey's write lock, a new key written to the pending key
+    /// file (`create_key_at`), which meta does not name yet: the current
+    /// key is as it was.
     KeyCreated,
+    /// The `rekey` row appended and, when no anchor was there, one written
+    /// on it (`_open_rekeyed`); nothing is committed yet.
+    RowAnchored,
     /// The rekey's transaction committed (`_open_rekeyed`), or the
     /// reclaim's done (`_reclaim`: meta set back, a `rekey` row when one
-    /// was due, or the failure logged).
+    /// was due, or the failure logged). After a rekey the key meta names
+    /// is still the pending one.
     Rekeyed,
+    /// The rekey's pending key made current, the key it replaced kept
+    /// under its fingerprint first (`finish_rotation`).
+    KeyCurrent,
     /// `_take_over_origin` done after a rekey: an anchor on the `rekey`
     /// row, or the one there kept (its key named when it named none).
     OriginTaken,
@@ -574,7 +585,7 @@ impl Boundary {
     /// Every boundary, in the order an open passes them (a build's batch
     /// once per batch; a store whose digest is current passes none of the
     /// digest's).
-    pub const ALL: [Boundary; 18] = [
+    pub const ALL: [Boundary; 19] = [
         Boundary::Swept,
         Boundary::Checked,
         Boundary::Connected,
@@ -582,9 +593,10 @@ impl Boundary {
         Boundary::Bound,
         Boundary::TailNamed,
         Boundary::TailClosed,
-        Boundary::KeyRetired,
         Boundary::KeyCreated,
+        Boundary::RowAnchored,
         Boundary::Rekeyed,
+        Boundary::KeyCurrent,
         Boundary::OriginTaken,
         Boundary::OriginSettled,
         Boundary::RestoreSettled,
@@ -777,9 +789,12 @@ pub fn open_for_writing(
 /// clock stamps the `rekey` row that closes a foreign tail
 /// (`_close_foreign_tail`), reclaims the store for the key in hand
 /// (`_reclaim`) or rekeys it, and its key draw is the new key
-/// (`_open_rekeyed`); the entries that share the provider refuse those
-/// states ([`NotPorted::ForeignTail`], [`NotPorted::KeyMissing`],
-/// [`NotPorted::KeyForeign`]) with nothing written.
+/// (`_open_rekeyed`); it also finishes a rotation or a rekey that
+/// committed and did not rename its key (`finish_rotation`). The entries
+/// that share the provider refuse those states
+/// ([`NotPorted::ForeignTail`], [`NotPorted::KeyMissing`],
+/// [`NotPorted::KeyForeign`], [`NotPorted::RotationPending`]) with nothing
+/// written.
 pub fn open_for_writing_mut(
     path: &Path,
     keys_dir: &Path,
@@ -817,6 +832,13 @@ impl Given<'_> {
         match self {
             Given::Shared(p) => *p,
             Given::Owned(p) => &**p,
+        }
+    }
+    /// The same provider for one attempt of an open that may make several.
+    fn again(&mut self) -> Given<'_> {
+        match self {
+            Given::Shared(p) => Given::Shared(*p),
+            Given::Owned(p) => Given::Owned(&mut **p),
         }
     }
     fn clock(&mut self) -> Option<&mut dyn Provider> {
@@ -885,7 +907,7 @@ struct OpenDiagnostics {
 fn open_writer(
     path: &Path,
     keys_dir: &Path,
-    provider: Given<'_>,
+    mut provider: Given<'_>,
     hook: &mut dyn FnMut(Boundary),
     diagnostics: &mut OpenDiagnostics,
 ) -> Result<WritableStore, OpenError> {
@@ -913,11 +935,11 @@ fn open_writer(
     // checkpoints nothing and removes the `-wal` and `-shm` (an empty pair
     // a reader left, or the pair this connection made).
     let had_wal = fs::metadata(super::beside(&file, "-wal")).is_ok_and(|m| m.len() > 0);
-    let (conn, deadline) = admitted(&file, had_wal)?;
+    let (mut conn, deadline) = admitted(&file, had_wal)?;
     // `_connect`'s `held.confirm()`: the connection has read the store,
     // and nothing of its meta or keys is read yet. Either refusal comes
     // after `_connect`'s modes in the reference's order.
-    let plan = held
+    let mut plan = held
         .confirm()
         .map_err(OpenError::from)
         .and_then(|()| {
@@ -927,7 +949,10 @@ fn open_writer(
                 &file,
                 keys_dir,
                 provider.engine(),
-                matches!(provider, Given::Owned(_)),
+                Asked {
+                    may_draw: matches!(provider, Given::Owned(_)),
+                    finish: true,
+                },
                 diagnostics,
             )
         })
@@ -944,21 +969,93 @@ fn open_writer(
     // with the store, or with any error raised after them: the reference
     // logs each line as it happens, then raises.
     let mut schema_logged = Vec::new();
-    match written(
-        conn,
-        file,
-        keys_dir,
-        plan,
-        provider,
-        hook,
-        &mut schema_logged,
-    ) {
-        Ok(mut store) => {
-            store.schema_logged = schema_logged;
-            Ok(store)
+    let mut attempt = 1;
+    loop {
+        let again = match written(
+            conn,
+            file.clone(),
+            keys_dir,
+            plan,
+            provider.again(),
+            hook,
+            &mut schema_logged,
+        ) {
+            Ok(Opened::Store(mut store)) => {
+                store.schema_logged = schema_logged;
+                return Ok(*store);
+            }
+            Ok(Opened::Again(again)) => again,
+            Err(e) => return Err(e.stepped(schema_logged)),
+        };
+        // The key changed under this open: decide again on what is there
+        // now, as `_open_connected` opens again on its connection.
+        if again.moved {
+            if attempt == REKEY_ATTEMPTS {
+                return Err(keys_moved(&file).stepped(schema_logged));
+            }
+            attempt += 1;
         }
-        Err(e) => Err(e.stepped(schema_logged)),
+        let moved = again.moved;
+        conn = again.conn;
+        plan = match decide(
+            &conn,
+            &deadline,
+            &file,
+            keys_dir,
+            provider.engine(),
+            Asked {
+                may_draw: true,
+                finish: moved,
+            },
+            diagnostics,
+        ) {
+            Ok(plan) => plan,
+            Err(e) => return Err(e.stepped(schema_logged)),
+        };
     }
+}
+
+/// `_REKEY_ATTEMPTS` (`store_open.py`): how many times an owner's open
+/// reads the store and its key again when another owner changed them while
+/// it waited for the write lock to rekey.
+const REKEY_ATTEMPTS: u32 = 3;
+
+/// The RuntimeError of an open whose every attempt found the key changed.
+fn keys_moved(file: &Path) -> OpenError {
+    let mut message = unicode::cps("the key of store ");
+    message.extend(crate::fsutil::fsdecode(file.as_os_str()));
+    message.extend(unicode::cps(&format!(
+        " changed under every one of {REKEY_ATTEMPTS} opens; open it again"
+    )));
+    OpenError::Raised {
+        class: "RuntimeError",
+        message,
+    }
+}
+
+/// What one attempt at the open made.
+enum Opened {
+    Store(Box<WritableStore>),
+    /// Nothing opened: the keys are not what the attempt decided by.
+    Again(Box<Again>),
+}
+
+/// The connection of an attempt that ended with the keys changed: by
+/// another owner (`moved`: `_open_rekeyed` answered None), or by this
+/// open's own finish of a committed rotation.
+struct Again {
+    conn: Connection,
+    moved: bool,
+}
+
+/// What an open asks of [`decide`]: whether it may draw on the provider's
+/// clock and key, and whether a committed rotation is still to be finished
+/// (an open that has just tried reads the current key as it stands, as
+/// `key_state` does after `finish_rotation`).
+#[derive(Clone, Copy)]
+struct Asked {
+    may_draw: bool,
+    finish: bool,
 }
 
 /// The owner's open from the schema steps on (`check_versions`'
@@ -973,7 +1070,7 @@ fn written(
     mut provider: Given<'_>,
     hook: &mut dyn FnMut(Boundary),
     schema_logged: &mut Vec<String>,
-) -> Result<WritableStore, OpenError> {
+) -> Result<Opened, OpenError> {
     // `check_versions`' `run_steps` and `_record_engine`, then
     // `_add_membership_tables`. The entries that share the provider draw
     // the steps' stamps and a membership store id through its shared
@@ -1002,26 +1099,31 @@ fn written(
     if let Some(stop) = plan.stop {
         return Err(stop);
     }
+    // `key_state` finishes a committed rotation before it reads the key.
+    if matches!(plan.path, rekey::Dispatch::Finish) {
+        rekey::finish(
+            &file,
+            &rekey::files(keys_dir, &plan.store_id)?,
+            &plan.meta_fingerprint,
+        )?;
+        return Ok(Opened::Again(Box::new(Again { conn, moved: false })));
+    }
     let bound = match &plan.bind {
         Some(resolved) => bind(keys_dir, &plan.store_id, resolved)?,
         None => false,
     };
     hook(Boundary::Bound);
-    // A missing or foreign key: the key is retired and a new one written
-    // before the store is bound under it (`_open_rekeyed`).
     let path = match plan.path {
         rekey::Dispatch::Raise(error) => return Err(error),
         path => path,
     };
-    let key = match (&path, plan.key) {
-        (rekey::Dispatch::Rekey { .. }, key) => {
-            let drawing = provider
-                .clock()
-                .ok_or_else(|| not_ported(NotPorted::KeyMissing))?;
-            rekey::new_key(keys_dir, &plan.store_id, key.is_some(), drawing, hook)?
-        }
-        (_, Some(key)) => key,
-        (_, None) => return Err(not_ported(NotPorted::KeyMissing)),
+    let rekeys = matches!(path, rekey::Dispatch::Rekey);
+    let (key, in_hand) = match (rekeys, plan.key) {
+        // `_open_rekeyed` binds the store with no key: the new one is drawn
+        // under the write lock, before anything is signed.
+        (true, in_hand) => (Key::new(Vec::new()), in_hand),
+        (false, Some(key)) => (key, None),
+        (false, None) => return Err(not_ported(NotPorted::KeyMissing)),
     };
     let mut store = WritableStore {
         conn,
@@ -1074,11 +1176,35 @@ fn written(
                 upkeep::settle_origin(&store, &mut log)
             })
             .map(|()| hook(Boundary::OriginSettled)),
-        // The rekey's transaction, then `_take_over_origin`.
-        rekey::Dispatch::Rekey { previous } => provider
-            .clock()
-            .ok_or_else(|| not_ported(NotPorted::KeyMissing))
-            .and_then(|clock| rekey::rekeyed(&mut store, clock, previous, hook, &mut log)),
+        // The rekey's transaction, its key made current, then
+        // `_take_over_origin`.
+        rekey::Dispatch::Rekey => {
+            let outcome = provider
+                .clock()
+                .ok_or_else(|| not_ported(NotPorted::KeyMissing))
+                .and_then(|clock| {
+                    let expected = &plan.meta_fingerprint;
+                    rekey::rekeyed(
+                        &mut store,
+                        clock,
+                        in_hand.as_ref(),
+                        expected,
+                        hook,
+                        &mut log,
+                    )
+                });
+            match outcome {
+                Ok(rekey::Outcome::Rekeyed) => Ok(()),
+                Ok(rekey::Outcome::Moved) => {
+                    return Ok(Opened::Again(Box::new(Again {
+                        conn: store.conn,
+                        moved: true,
+                    })))
+                }
+                Err(e) => Err(e),
+            }
+        }
+        rekey::Dispatch::Finish => Ok(()),
         rekey::Dispatch::Raise(error) => Err(error),
     };
     // `restore_rows.settle` after the upkeep on each path
@@ -1128,7 +1254,7 @@ fn written(
         .unwrap_or(None);
     store.digest = outcome;
     store.digest_reason = digest_reason;
-    Ok(store)
+    Ok(Opened::Store(Box::new(store)))
 }
 
 /// `_connect`'s `sqlite3.connect` (the 5 s busy timeout) and
@@ -1266,9 +1392,10 @@ fn decide(
     file: &Path,
     keys_dir: &Path,
     provider: &dyn Provider,
-    may_draw: bool,
+    asked: Asked,
     diagnostics: &mut OpenDiagnostics,
 ) -> Result<Plan, OpenError> {
+    let may_draw = asked.may_draw;
     let version = provider.engine_version();
     let Checked {
         meta,
@@ -1280,8 +1407,21 @@ fn decide(
 
     // `key_state(claim=True)`: `finish_rotation`, `load_current`, the
     // unclaimed check, the claim, the key's state.
-    if rotation_to_finish(keys_dir, &store_id, &expected) {
-        return Err(not_ported(NotPorted::RotationPending));
+    if asked.finish && rotation_to_finish(keys_dir, &store_id, &expected) {
+        if !may_draw {
+            return Err(not_ported(NotPorted::RotationPending));
+        }
+        return Ok(Plan {
+            store_id,
+            meta_fingerprint: expected,
+            record_engine,
+            key: None,
+            path: rekey::Dispatch::Finish,
+            bind: None,
+            later: Ok(()),
+            meta,
+            stop: None,
+        });
     }
     // What `key_state` raises once `check_versions` and the membership
     // step have written: `KeyUnreadableError` out of `load_current`, then
@@ -1447,8 +1587,8 @@ fn raised_after_writes(error: &OpenError) -> bool {
 /// holds 32 bytes and is the key meta names: a pending key that does not
 /// read or that meta does not name is a rotation that did not commit, and
 /// the reference leaves it alone (writing nothing). Whether the ring is
-/// bound here is not asked: a pending key meta names is refused either
-/// way.
+/// bound here is not asked: [`rekey::finish`] asks it, and an open that
+/// cannot finish refuses a pending key meta names either way.
 fn rotation_to_finish(keys_dir: &Path, store_id: &str, recorded: &str) -> bool {
     match fs::read(keys_dir.join(format!("{store_id}.key.pending"))) {
         Ok(bytes) => {
