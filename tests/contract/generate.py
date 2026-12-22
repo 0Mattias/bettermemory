@@ -74,6 +74,7 @@ from . import (
     gen_credentials_spans,
     gen_builder_schema,
     gen_jiter,
+    gen_mcp_args,
     gen_mcp_call,
     gen_mcp_message,
     gen_mcp_params,
@@ -707,6 +708,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "builder_schema": gen_builder_schema.generate,
     "jiter": gen_jiter.generate,
     "mcp_call": gen_mcp_call.generate,
+    "mcp_args": gen_mcp_args.generate,
     "mcp_params": gen_mcp_params.generate,
     "mcp_call_platform": gen_mcp_call.generate_platform,
     "mcp_message": gen_mcp_message.generate,
@@ -1732,6 +1734,8 @@ PYDANTIC_GATED = frozenset(
         "store_returned_posix",
         # Lax validation of the MCP params models (`gen_mcp_params`).
         "mcp_params",
+        # The tools' argument models and their error texts (`gen_mcp_args`).
+        "mcp_args",
         "store_membership",
         "store_membership_model",
         "membership_migrate_run",

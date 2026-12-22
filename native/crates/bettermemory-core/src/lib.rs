@@ -824,6 +824,9 @@
 //!   cut into lines as `TextIOWrapper` reads them, UTF-8 replaced and
 //!   universal newlines; each line read as `validate_json` reads it, or
 //!   dropped; each outgoing dump framed with `os.linesep`);
+//! - [`mcp_args`]: the nine tools' argument models: the SDK's
+//!   `pre_parse_json` and pydantic's lax validation of a tool call's
+//!   arguments, with the `ValidationError` texts (unit mcp_args).
 //! - [`mcp_params`]: the params models of the handshake surface: whether
 //!   mcp 2.3.0 accepts a request's or a notification's params, the 2025
 //!   surface model and the handler's own model together, under pydantic's
@@ -994,6 +997,7 @@ pub mod location_view;
 pub mod location_witness;
 pub mod log;
 pub mod machine;
+pub mod mcp_args;
 pub mod mcp_call;
 pub mod mcp_http;
 pub mod mcp_message;
