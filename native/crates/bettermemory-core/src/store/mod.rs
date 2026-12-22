@@ -355,11 +355,6 @@ const UNLOCKED_PREFIX: &str = "bettermemory-native-new-";
 struct Scratch {
     dir: PathBuf,
     _lock: fs::File,
-    /// The copy when its name is already gone: SQLite reads it through
-    /// `/dev/fd/N`, which this descriptor keeps open (macOS and FreeBSD
-    /// only, [`copy_unnamed`]).
-    #[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
-    _held: Option<fs::File>,
 }
 
 /// An I/O error with the step that failed and what it touched named, never
@@ -582,12 +577,7 @@ fn private_dir() -> io::Result<Scratch> {
         let _ = fs::remove_dir_all(&made);
         return step("rename the locked private directory", Err(e));
     }
-    Ok(Scratch {
-        dir,
-        _lock: lock,
-        #[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
-        _held: None,
-    })
+    Ok(Scratch { dir, _lock: lock })
 }
 
 /// Remove the private directories under the temp dir that no live reader
@@ -684,61 +674,30 @@ fn copy_owner_only(what: &str, source: &Path, target: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The copy of a store with no `-wal` on POSIX: its file made, opened and
-/// its name removed before a byte of the store is written to it, so no
-/// signal can leave the store's bytes under a name; SQLite opens it as
-/// `/dev/fd/N` (immutable, so it takes no lock and wants no `-shm`).
+/// `_snapshot`: (dir, copy, whether a -wal came), or None when a file
+/// changed while it was copied or vanished.
 ///
-/// macOS and FreeBSD only, where `/dev/fd/N` is the descriptor itself. On
-/// Linux it is a symlink to `/proc/self/fd/N`, whose link text is the
-/// removed name with " (deleted)" after it; SQLite's unix VFS resolves the
-/// link before it opens and fails ("unable to open database file", the
-/// first CI run). Linux reads the named copy instead ([`snapshot`]).
-#[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
-fn copy_unnamed(source: &Path, dir: &Path) -> io::Result<(PathBuf, fs::File)> {
-    use std::os::fd::AsRawFd;
-    let named = dir.join("copy");
-    let mut out = step("create the unnamed copy", owner_only().open(&named))?;
-    step("remove the unnamed copy's name", fs::remove_file(&named))?;
-    let mut input = step_at(
-        "open the store to copy",
-        Some(source),
-        fs::File::open(source),
-    )?;
-    step_at(
-        "copy the store",
-        Some(source),
-        io::copy(&mut input, &mut out),
-    )?;
-    let path = PathBuf::from(format!("/dev/fd/{}", out.as_raw_fd()));
-    Ok((path, out))
-}
-
-/// `_snapshot`: (dir, copy, whether a -wal came, whether the copy has a
-/// name), or None when a file changed while it was copied or vanished.
+/// The copy always has a name, removed once SQLite holds it open
+/// ([`StoreFile::unlink_copy`]). SQLite is never given `/dev/fd/N`. On
+/// macOS every process shares one vnode per N, and a lookup of it by
+/// another process can reset its type inside SQLite's `lstat`, which then
+/// fails with EBADF and the open with CannotOpen. On Linux it is a symlink
+/// to a removed name, which SQLite resolves before it opens and fails.
 #[allow(clippy::type_complexity)]
-fn snapshot(
-    path: &Path,
-) -> Result<Option<(Scratch, PathBuf, bool, bool, (Stamp, Stamp))>, StoreError> {
+fn snapshot(path: &Path) -> Result<Option<(Scratch, PathBuf, bool, (Stamp, Stamp))>, StoreError> {
     let wal = beside(path, "-wal");
     let before = (stamp(path)?, stamp(&wal)?);
     let scratch = private_dir()?;
     let dir = scratch.dir.clone();
-    // (the copy, whether it has a name, the descriptor of an unnamed one)
-    let result = (|| -> io::Result<(PathBuf, bool, Option<fs::File>)> {
-        #[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
-        if before.1.is_none() {
-            let (copy, held) = copy_unnamed(path, &dir)?;
-            return Ok((copy, false, Some(held)));
-        }
+    let result = (|| -> io::Result<PathBuf> {
         let copy = dir.join(path.file_name().unwrap_or_default());
         copy_owner_only("store", path, &copy)?;
         if before.1.is_some() {
             copy_owner_only("store's -wal", &wal, &beside(&copy, "-wal"))?;
         }
-        Ok((copy, true, None))
+        Ok(copy)
     })();
-    let (copy, named, held) = match result {
+    let copy = match result {
         Ok(done) => done,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let _ = fs::remove_dir_all(&dir);
@@ -749,18 +708,11 @@ fn snapshot(
             return Err(e.into());
         }
     };
-    #[cfg(any(target_vendor = "apple", target_os = "freebsd"))]
-    let scratch = Scratch {
-        _held: held,
-        ..scratch
-    };
-    #[cfg(not(any(target_vendor = "apple", target_os = "freebsd")))]
-    debug_assert!(held.is_none());
     if (stamp(path)?, stamp(&wal)?) != before {
         let _ = fs::remove_dir_all(&dir);
         return Ok(None);
     }
-    Ok(Some((scratch, copy, before.1.is_some(), named, before)))
+    Ok(Some((scratch, copy, before.1.is_some(), before)))
 }
 
 /// `sqlite_file_uri`: `file:` and the absolute path, percent-encoded.
@@ -840,8 +792,7 @@ impl Drop for StoreFile {
         // The connection closes before its copy is removed.
         drop(self.conn.take());
         if let Some(scratch) = self.scratch.take() {
-            // The lock (and an unnamed copy) closes first: Windows removes
-            // no file that is open.
+            // The lock closes first: Windows removes no file that is open.
             let dir = scratch.dir.clone();
             drop(scratch);
             let _ = fs::remove_dir_all(&dir);
@@ -932,13 +883,11 @@ impl StoreFile {
             let mut target = resolved.clone();
             let mut query = "mode=ro";
             let mut has_wal = false;
-            let mut named = false;
             let mut copied = None;
             if !live && (wal.exists() || says_wal(&resolved)?) {
-                let Some((taken, copy, with_wal, with_name, stamps)) = snapshot(&resolved)? else {
+                let Some((taken, copy, with_wal, stamps)) = snapshot(&resolved)? else {
                     continue;
                 };
-                named = with_name;
                 copied = Some((resolved.clone(), stamps));
                 scratch = Some(taken);
                 target = copy;
@@ -974,7 +923,7 @@ impl StoreFile {
                 Err(admission::AdmitError::Sqlite(e)) => return Err(e.into()),
                 Err(admission::AdmitError::Store(e)) => return Err(*e),
             }
-            if store.scratch.is_some() && named {
+            if store.scratch.is_some() {
                 store.unlink_copy(&target, has_wal)?;
             }
             return Ok(store);
