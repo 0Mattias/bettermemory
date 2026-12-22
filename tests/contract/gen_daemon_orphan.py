@@ -72,12 +72,16 @@ SRC = [
     "INSERT INTO notes(body) VALUES ('a'), ('b')",
 ]
 WAL = [SRC[0], "PRAGMA journal_mode = WAL", *SRC[1:]]
-O = "memory.sqlite.orphaned-"
-SAVED = f"d/{O}20261012T053900Z.sqlite"
+ORPH = "memory.sqlite.orphaned-"
+SAVED = f"d/{ORPH}20261012T053900Z.sqlite"
 
 
 def _successor(*rows: str) -> list[str]:
-    return ["PRAGMA page_size = 512", META, *(f"INSERT INTO meta VALUES {r}" for r in rows)]
+    return [
+        "PRAGMA page_size = 512",
+        META,
+        *(f"INSERT INTO meta VALUES {r}" for r in rows),
+    ]
 
 
 def _replaced(*rows: str) -> list[list[Any]]:
@@ -103,7 +107,7 @@ def _cases() -> Iterator[dict[str, Any]]:
     yield {"now": "9999-12-31T23:59:59-01:00"}
     # The same second taken: by files, a folder, a dangling link.
     yield {"pre": [["w", SAVED, "x"]]}
-    yield {"pre": [["w", SAVED, "x"], ["w", f"d/{O}20261012T053900Z-2.sqlite", "y"]]}
+    yield {"pre": [["w", SAVED, "x"], ["w", f"d/{ORPH}20261012T053900Z-2.sqlite", "y"]]}
     yield {"pre": [["mkdir", SAVED]]}
     yield {"pre": [["ln", SAVED, "@/nowhere"]]}
     yield {"pre": [["ln", SAVED, SAVED]]}
@@ -115,7 +119,7 @@ def _cases() -> Iterator[dict[str, Any]]:
     yield {"pre": [["rmtree", "d"], ["w", "d", "x"]]}
     yield {"path": "f/d/memory.sqlite", "pre": [["rmtree", "f"], ["w", "f", "x"]]}
     # into: an earlier orphan written over; a folder; a missing folder.
-    old = f"d/{O}20261011T000000Z.sqlite"
+    old = f"d/{ORPH}20261011T000000Z.sqlite"
     yield {"pre": [["w", old, "old"]], "into": old}
     yield {"pre": [["mkdir", old], ["w", old + "/x", "x"]], "into": old}
     yield {"into": "gone/x.sqlite"}
@@ -140,20 +144,24 @@ def _cases() -> Iterator[dict[str, Any]]:
             "meta": True,
         }
     yield {"pre": _replaced(LATER), "after": AFTER, "meta": True}
-    yield {"pre": _replaced("('store_id', 'orphan-id')", LATER), "after": AFTER, "meta": True}
+    yield {
+        "pre": _replaced("('store_id', 'orphan-id')", LATER),
+        "after": AFTER,
+        "meta": True,
+    }
     yield {"pre": _replaced(SUCC), "after": AFTER, "meta": True}
     for value in (
-        f"'[\"{O}20261012T053900Z-10.sqlite\", 5, \"\", \"a/b\", \".\", "
-        f'"{O}20261012T053900Z-2.sqlite", "{O}20261011T000000Z.sqlite", '
-        "\"x\\u00e9\", null, \"z\"]'",
-        f"'[\"{O}20261012T053900Z.sqlite\"]'",
+        f'\'["{ORPH}20261012T053900Z-10.sqlite", 5, "", "a/b", ".", '
+        f'"{ORPH}20261012T053900Z-2.sqlite", "{ORPH}20261011T000000Z.sqlite", '
+        '"x\\u00e9", null, "z"]\'',
+        f"'[\"{ORPH}20261012T053900Z.sqlite\"]'",
         "'not json'",
         "'{\"a\": 1}'",
         "'[[[[1]]]]'",
         "'[\"memory.sqlite\"]'",
-        f"'[\"{O}20261012T053900Z-0010.sqlite\", \"{O}20261012T053900Z-9.sqlite\"]'",
-        f"'[\"{O}20261012T053900Z-\u0663.sqlite\", \"{O}20261012T053900Z-2.sqlite\"]'",
-        f"'[\"{O}2.x.sqlite\", \"{O}a-b-3.sqlite\", \"{O}20261012T053900Z-.sqlite\"]'",
+        f'\'["{ORPH}20261012T053900Z-0010.sqlite", "{ORPH}20261012T053900Z-9.sqlite"]\'',
+        f'\'["{ORPH}20261012T053900Z-\u0663.sqlite", "{ORPH}20261012T053900Z-2.sqlite"]\'',
+        f'\'["{ORPH}2.x.sqlite", "{ORPH}a-b-3.sqlite", "{ORPH}20261012T053900Z-.sqlite"]\'',
         "'" + "[" * 5000 + "'",
         # UTF-16 bytes of a JSON list, and a BLOB that is no UTF-8.
         "X'" + '["x"]'.encode("utf-16").hex() + "'",
@@ -161,14 +169,22 @@ def _cases() -> Iterator[dict[str, Any]]:
     ):
         yield {"pre": _named(value), "after": AFTER, "meta": True}
     # A counter past `int`'s 4300 digits: ValueError escapes.
-    yield {"pre": _named(f"'[\"{O}T-{'1' * 4301}.sqlite\"]'"), "after": AFTER, "meta": True}
+    yield {
+        "pre": _named(f"'[\"{ORPH}T-{'1' * 4301}.sqlite\"]'"),
+        "after": AFTER,
+        "meta": True,
+    }
     # A naive `created_after`: TypeError escapes.
     yield {"pre": _replaced(SUCC, LATER), "after": "2026-10-12T05:00:00", "meta": True}
     yield {"pre": _replaced(SUCC), "after": "2026-10-12T05:00:00", "meta": True}
     # Siblings: unknown, the daemon's own, another's.
     wal = PATH + "-wal"
     shm = PATH + "-shm"
-    yield {"pre": [*_replaced(SUCC, LATER), ["w", wal, ""]], "after": AFTER, "meta": True}
+    yield {
+        "pre": [*_replaced(SUCC, LATER), ["w", wal, ""]],
+        "after": AFTER,
+        "meta": True,
+    }
     yield {
         "pre": [*_replaced(SUCC, LATER), ["w", wal, ""]],
         "after": AFTER,
@@ -193,10 +209,17 @@ def _cases() -> Iterator[dict[str, Any]]:
     # No file at the path; a folder; no database; a view; a bad text.
     yield {"pre": [["rm", PATH]], "after": AFTER}
     yield {"pre": [["rm", PATH], ["mkdir", PATH]], "after": AFTER}
-    yield {"pre": [["rm", PATH], ["w", PATH, "not a database, but a text file " * 40]], "after": AFTER}
+    yield {
+        "pre": [["rm", PATH], ["w", PATH, "not a database, but a text file " * 40]],
+        "after": AFTER,
+    }
     yield {
         "pre": [
-            ["db", "new.sqlite", ["CREATE VIEW meta AS SELECT 'created' AS key, 'x' AS value"]],
+            [
+                "db",
+                "new.sqlite",
+                ["CREATE VIEW meta AS SELECT 'created' AS key, 'x' AS value"],
+            ],
             ["mv", "new.sqlite", PATH],
         ],
         "after": AFTER,
@@ -340,7 +363,9 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
                     if case.get("do", "save") == "save":
                         into = case.get("into")
                         held = SimpleNamespace(
-                            path=store_path, conn=conn, store_id=case.get("id", "orphan-id")
+                            path=store_path,
+                            conn=conn,
+                            store_id=case.get("id", "orphan-id"),
                         )
                         got = daemon.save_orphan(
                             held,  # type: ignore[arg-type]

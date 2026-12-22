@@ -116,11 +116,19 @@ pub enum Logged {
     /// ERROR: the open copy is saved at `orphan`.
     Saved { store: PyStr, orphan: PyStr },
     /// WARNING: `file` beside the store may still be the daemon's.
-    MayBeOwn { orphan: PyStr, store: PyStr, file: PyStr },
+    MayBeOwn {
+        orphan: PyStr,
+        store: PyStr,
+        file: PyStr,
+    },
     /// WARNING: the successor could not be opened.
     NotOpened { store: PyStr, cause: Cause },
     /// WARNING: the successor could not be told.
-    NotNamed { orphan: PyStr, store: PyStr, cause: Cause },
+    NotNamed {
+        orphan: PyStr,
+        store: PyStr,
+        cause: Cause,
+    },
     /// WARNING: the successor now names the orphan.
     Named { store: PyStr, orphan: PyStr },
 }
@@ -216,10 +224,17 @@ fn is_sep(flavour: Flavour, c: u32) -> bool {
     c == u32::from(b'/') || (flavour == Flavour::Windows && c == u32::from(b'\\'))
 }
 
-/// `(str(path.parent), path.name)` of a path [`pure_text`] spelled.
+/// `(str(path.parent), path.name)` of a path [`pure_text`] spelled. The
+/// parent of a bare `.` is `.` itself.
 fn split(flavour: Flavour, path: &[u32]) -> (PyStr, PyStr) {
     let Some(i) = path.iter().rposition(|&c| is_sep(flavour, c)) else {
-        return (cps("."), path.to_vec());
+        // `Path(".").name` is empty.
+        let name = if path == [u32::from(b'.')] {
+            Vec::new()
+        } else {
+            path.to_vec()
+        };
+        return (cps("."), name);
     };
     let name = path[i + 1..].to_vec();
     let head = &path[..i];
@@ -235,7 +250,10 @@ fn split(flavour: Flavour, path: &[u32]) -> (PyStr, PyStr) {
 
 /// `path.with_name(name)`.
 fn with_name(flavour: Flavour, path: &[u32], name: &[u32]) -> PyStr {
-    let cut = path.iter().rposition(|&c| is_sep(flavour, c)).map_or(0, |i| i + 1);
+    let cut = path
+        .iter()
+        .rposition(|&c| is_sep(flavour, c))
+        .map_or(0, |i| i + 1);
     [&path[..cut], name].concat()
 }
 
@@ -266,23 +284,37 @@ fn exists<F: Fs + ?Sized>(fs: &F, path: &[u32]) -> Result<bool, OsError> {
 }
 
 /// `_orphan_path(store_path, stamp)`: `<name>.orphaned-<stamp>.sqlite`
-/// beside the store, `-2`, `-3`, ... before `.sqlite` while one is there.
+/// beside the store, `-2`, `-3`, ... before `.sqlite` while one is there
+/// (`Path.exists`: a folder or a link to one counts, a dangling link does
+/// not). A path with no name (`/`, `.`) is `with_name`'s ValueError.
 pub fn orphan_path<F: Fs + ?Sized>(
     fs: &F,
     flavour: Flavour,
     store_path: &[u32],
     stamp: &str,
-) -> Result<PyStr, OsError> {
+) -> Result<PyStr, Failed> {
     let (_, name) = split(flavour, store_path);
+    if name.is_empty() {
+        return Err(Failed::Raised(Raised("ValueError")));
+    }
+    let taken = |p: &[u32]| exists(fs, p).map_err(|e| Failed::Logged(Cause::os(&e)));
     let base = [name, cps(&format!(".orphaned-{stamp}"))].concat();
     let mut candidate = with_name(flavour, store_path, &[&base[..], &cps(".sqlite")].concat());
     let mut counter = 2u64;
-    while exists(fs, &candidate)? {
+    while taken(&candidate)? {
         let tail = cps(&format!("-{counter}.sqlite"));
         candidate = with_name(flavour, store_path, &[&base[..], &tail].concat());
         counter += 1;
     }
     Ok(candidate)
+}
+
+/// Why a step inside the save's `try` failed: an OSError or a SQLite
+/// error it logs, or an exception that escapes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failed {
+    Logged(Cause),
+    Raised(Raised),
 }
 
 /// What `save_orphan` is asked.
@@ -294,12 +326,6 @@ pub struct SaveArgs<'a> {
     /// `successor_after`.
     pub successor_after: Option<&'a DateTime>,
     pub own_files: &'a OwnFiles,
-}
-
-/// Why a step inside the save's `try` failed.
-enum Failed {
-    Logged(Cause),
-    Raised(Raised),
 }
 
 impl From<Raised> for Failed {
@@ -350,7 +376,8 @@ pub fn save_orphan<F: Fs + ?Sized, S: OrphanFs>(
     let mut temp: Option<Vec<u8>> = None;
     let saved = (|| -> Result<PyStr, Failed> {
         let dir = bytes_of(&directory)?;
-        sfs.owner_only_dir(&dir).map_err(|e| Failed::Logged(Cause::os(&e)))?;
+        sfs.owner_only_dir(&dir)
+            .map_err(|e| Failed::Logged(Cause::os(&e)))?;
         let prefix = bytes_of(&[cps("."), name.clone(), cps(".orphaned-")].concat())?;
         let made = sfs
             .mkstemp(&dir, &prefix, b".tmp")
@@ -361,8 +388,7 @@ pub fn save_orphan<F: Fs + ?Sized, S: OrphanFs>(
             Some(into) => pure_text(flavour, into).map_err(|_| Raised("NotPorted"))?,
             None => {
                 let stamp = utc_stamp(args.now)?;
-                orphan_path(fs, flavour, &store_path, &stamp)
-                    .map_err(|e| Failed::Logged(Cause::os(&e)))?
+                orphan_path(fs, flavour, &store_path, &stamp)?
             }
         };
         replace_atomic(sfs, &made, &bytes_of(&orphan)?)
@@ -542,7 +568,11 @@ pub fn tell_successor<F: Fs + ?Sized, S: OrphanFs>(
             Err(e) if e.class == PyErr::Value => return Err(Raised("ValueError")),
             Err(_) => return Ok(()),
         };
-        let own = told.own_files.iter().find(|(s, _)| s == suffix).map(|(_, id)| *id);
+        let own = told
+            .own_files
+            .iter()
+            .find(|(s, _)| s == suffix)
+            .map(|(_, id)| *id);
         let id = (found.dev.unwrap_or(0), found.ino.unwrap_or(0));
         if (!suffix.is_empty() && own.is_none()) || own == Some(id) {
             log.push(Logged::MayBeOwn {
@@ -554,13 +584,26 @@ pub fn tell_successor<F: Fs + ?Sized, S: OrphanFs>(
         }
     }
     let raw = bytes_of(store_path)?;
-    let absolute = if raw.starts_with(b"/") || flavour == Flavour::Windows {
-        raw
-    } else {
-        let cwd = sfs
-            .cwd()
-            .map_err(|e| Raised(Numbered::from(e).error.class.name()))?;
-        crate::fsdata::realpath::abspath(flavour, &raw, &cwd).map_err(|_| Raised("NotPorted"))?
+    let absolute = match flavour {
+        // `ntpath.abspath` is not ported: a path with a drive and a root,
+        // or a UNC path, is taken as it is.
+        Flavour::Windows => {
+            let rooted = |b: u8| b == b'\\' || b == b'/';
+            let drive = raw.len() >= 3 && raw[1] == b':' && rooted(raw[2]);
+            if !(drive || raw.len() >= 2 && rooted(raw[0]) && rooted(raw[1])) {
+                return Err(Raised("NotPorted"));
+            }
+            raw
+        }
+        Flavour::Posix => {
+            let cwd = if raw.starts_with(b"/") {
+                Vec::new()
+            } else {
+                sfs.cwd().map_err(|e| Raised(e.class.name()))?
+            };
+            crate::fsdata::realpath::abspath(flavour, &raw, &cwd)
+                .map_err(|_| Raised("NotPorted"))?
+        }
     };
     let uri = format!("{}?mode=rw", crate::store::file_uri(&native_os(&absolute)?));
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
@@ -641,7 +684,11 @@ impl OrphanFs for StdStateFs {
                 path.push(if cfg!(windows) { b'\\' } else { b'/' });
             }
             path.extend_from_slice(prefix);
-            path.extend(random.iter().map(|b| NAME_CHARS[usize::from(*b) % NAME_CHARS.len()]));
+            path.extend(
+                random
+                    .iter()
+                    .map(|b| NAME_CHARS[usize::from(*b) % NAME_CHARS.len()]),
+            );
             path.extend_from_slice(suffix);
             let mut options = std::fs::OpenOptions::new();
             options.read(true).write(true).create_new(true);
@@ -666,7 +713,9 @@ impl OrphanFs for StdStateFs {
 
     fn fsync_dir(&mut self, dir: &[u8]) {
         #[cfg(unix)]
-        if let Ok(file) = native(dir).and_then(|d| std::fs::File::open(d).map_err(|e| Numbered::of_io(&e).error)) {
+        if let Ok(file) =
+            native(dir).and_then(|d| std::fs::File::open(d).map_err(|e| Numbered::of_io(&e).error))
+        {
             let _ = bettermemory_sys::fsync(&file);
         }
         #[cfg(not(unix))]

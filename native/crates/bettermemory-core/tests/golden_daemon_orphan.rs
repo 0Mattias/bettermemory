@@ -102,7 +102,12 @@ fn tree(root: &Path) -> Vec<Value> {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<Value>) {
         for entry in std::fs::read_dir(dir).expect("list").flatten() {
             let path = entry.path();
-            let rel = path.strip_prefix(root).expect("under").to_str().expect("ASCII").to_owned();
+            let rel = path
+                .strip_prefix(root)
+                .expect("under")
+                .to_str()
+                .expect("ASCII")
+                .to_owned();
             let meta = std::fs::symlink_metadata(&path).expect("lstat");
             let mode = format!("{:o}", meta.permissions().mode() & 0o777);
             if meta.file_type().is_symlink() {
@@ -178,7 +183,13 @@ fn run(row: &Value, header: &Value) -> Value {
     let root = Scratch::new();
     let rel = row.get("path").map_or(s(&header["path"]), s);
     let store_path = root.at(rel);
-    for parent in Path::new(rel).ancestors().skip(1).collect::<Vec<_>>().into_iter().rev() {
+    for parent in Path::new(rel)
+        .ancestors()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+    {
         if parent.as_os_str().is_empty() {
             continue;
         }
@@ -188,11 +199,21 @@ fn run(row: &Value, header: &Value) -> Value {
     }
     let conn = Connection::open(&store_path).expect("open the store");
     run_sql(&conn, row.get("src").unwrap_or(&header["src"]));
-    for each in row.get("pre").and_then(Value::as_array).into_iter().flatten() {
+    for each in row
+        .get("pre")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
         step(&root, each);
     }
     let mut own = Vec::new();
-    for (suffix, at) in row.get("own").and_then(Value::as_object).into_iter().flatten() {
+    for (suffix, at) in row
+        .get("own")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
         let id = match at.as_str() {
             Some(at) => {
                 let m = std::fs::metadata(root.at(at)).expect("stat");
@@ -208,7 +229,9 @@ fn run(row: &Value, header: &Value) -> Value {
     let saving = row.get("do").is_none_or(|d| d == "save");
     let result = if saving {
         let now = dt(row.get("now").map_or(s(&header["now"]), s));
-        let into = row.get("into").map(|i| cps(root.at(s(i)).to_str().expect("ASCII")));
+        let into = row
+            .get("into")
+            .map(|i| cps(root.at(s(i)).to_str().expect("ASCII")));
         let held = Held {
             conn: &conn,
             path: &path_text,
@@ -220,7 +243,14 @@ fn run(row: &Value, header: &Value) -> Value {
             successor_after: after.as_ref(),
             own_files: &own,
         };
-        save_orphan(&StdFs, &mut StdStateFs, Flavour::Posix, &held, &args, &mut log)
+        save_orphan(
+            &StdFs,
+            &mut StdStateFs,
+            Flavour::Posix,
+            &held,
+            &args,
+            &mut log,
+        )
     } else {
         let orphan = cps(root.at(s(&row["orphan"])).to_str().expect("ASCII"));
         let told = Told {
