@@ -1,28 +1,48 @@
-//! Random histories of one owner's devices, each a real store: they write,
-//! edit, remove, restore and forget apart, and exchange two at a time. After
-//! every exchange the two hold the same, and no byte of what is forgotten;
-//! at the end all do, and no text is gone that nobody replaced or forgot.
+//! Random histories of one owner's devices, each a real store. They write,
+//! edit, link, label, check, remove, restore, prune and forget apart, and
+//! exchange two at a time. An exchange can break off, bring only a part,
+//! arrive late, or have writes in the middle of it, a device can be put back
+//! to a backup, the devices can start a new list, and some held the same
+//! memories before they were paired.
 //!
-//! Each text has a word of its own, which the test looks for in every file
-//! of a store. `BM_STORE_HISTORIES` sets how many histories, and
-//! `BM_STORE_HISTORY` the one to run alone.
+//! A forget takes the memory it names and the copies of it, and a prune
+//! nothing. After every full exchange the two hold the same, and a word of
+//! what is forgotten only where a memory that was not still stands at it; at
+//! the end no device holds any, and another exchange writes nothing. No
+//! memory is gone that nobody forgot, and no text that nobody replaced or
+//! forgot, unless a backup from before it was put back everywhere.
+//!
+//! Each text, link's note and reason has a word of its own, which the test
+//! looks for in every file of a store, with the hash of its line.
+//! `BM_STORE_HISTORIES` sets how many histories, `BM_STORE_FROM` the first
+//! one, and `BM_STORE_HISTORY` the one to run alone, with its steps printed.
 
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 
-use bettermemory_core::store::writers::Relink;
-use common::owner::{exchange, owner};
-use common::paired::{m, provider, Paired};
+use bettermemory_core::pyvalue::PyValue;
+use bettermemory_core::store::open::open_for_writing;
+use bettermemory_core::store::writers::{Put, Relink, Verify};
+use bettermemory_core::sync::content::line_hashes;
+use bettermemory_core::unicode::cps;
+use common::owner::{owner, two, Sent};
+use common::paired::{m, provider, unpaired, Paired};
 use serde_json::{json, Value};
 
 const DEVICES: usize = 4;
-const STEPS: usize = 28;
+const STEPS: usize = 40;
+/// Everything removed is past its time.
+const AT_ONCE: i128 = -1_000_000_000_000_000;
 
+fn loud() -> bool {
+    std::env::var_os("BM_STORE_HISTORY").is_some()
+}
 /// What happens in a history that is run alone.
 macro_rules! say {
     ($($part:tt)*) => {
-        if std::env::var_os("BM_STORE_HISTORY").is_some() {
+        if loud() {
             println!($($part)*);
         }
     };
@@ -39,191 +59,723 @@ impl Dice {
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         ((z ^ (z >> 31)) % sides as u64) as usize
     }
+    fn one<'a, T>(&mut self, of: &'a [T]) -> &'a T {
+        &of[self.roll(of.len())]
+    }
 }
 
-/// What the owner did, beside what the stores say.
+/// The words of `text`, each `zqNNNNzq`.
+fn words(text: &str) -> BTreeSet<String> {
+    let b = text.as_bytes();
+    let mut out = BTreeSet::new();
+    let mut i = 0;
+    while i + 8 <= b.len() {
+        if &b[i..i + 2] == b"zq" && &b[i + 6..i + 8] == b"zq" {
+            out.insert(text[i..i + 8].to_owned());
+            i += 8;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+fn body_word(content: &str) -> String {
+    let v: Value = serde_json::from_str(content).expect("one");
+    words(v["body"].as_str().expect("one"))
+        .into_iter()
+        .next()
+        .expect("one")
+}
+
 #[derive(Default)]
 struct Owner {
-    words: usize,
-    /// Every word a memory was seen with, on any device.
+    n: usize,
+    /// The words each memory was written or seen with: of its body, its
+    /// links' notes and its reason.
     seen: BTreeMap<String, BTreeSet<String>>,
-    /// The word each edit replaced, on a device that showed it.
-    made_from: BTreeMap<String, String>,
-}
-
-fn word_of(content: &str) -> String {
-    let content: Value = serde_json::from_str(content).expect("json");
-    let body = content["body"].as_str().expect("a body");
-    body.split(' ').nth(1).expect("a word").to_owned()
+    /// The words of the notes on links to each.
+    notes: BTreeMap<String, BTreeSet<String>>,
+    /// The words of every body.
+    bodies: BTreeSet<String>,
+    /// Those of a body an edit replaced, on a device that showed it.
+    replaced: BTreeSet<String>,
+    /// The memories each copy was split from.
+    split_from: BTreeMap<String, BTreeSet<String>>,
+    /// What the owner named to be forgotten.
+    named: BTreeSet<String>,
+    /// The words and the memories no device had any more once one was put
+    /// back to a backup.
+    excused: BTreeSet<String>,
+    /// Words two devices had apart before the pairing: each keeps its own.
+    loose: BTreeSet<String>,
+    excused_ids: BTreeSet<String>,
 }
 
 impl Owner {
-    fn text(&mut self) -> String {
-        self.words += 1;
-        format!("the zq{:04}zq is in the hall", self.words)
+    fn word(&mut self) -> String {
+        self.n += 1;
+        format!("zq{:04}zq", self.n)
     }
-
     fn look(&mut self, device: &mut Paired) {
         for (id, content) in device.all() {
-            self.seen.entry(id).or_default().insert(word_of(&content));
+            let v: Value = serde_json::from_str(&content).expect("one");
+            for l in v["links"].as_array().expect("one") {
+                let to = l["target_id"].as_str().expect("one").to_owned();
+                let w = words(l["note"].as_str().unwrap_or(""));
+                self.notes.entry(to).or_default().extend(w);
+            }
+            // The words of its text, its reason; not its label's lines.
+            let mut v = v;
+            v["outside"] = Value::Null;
+            self.seen
+                .entry(id)
+                .or_default()
+                .extend(words(&v.to_string()));
+        }
+        for row in device.texts(
+            "SELECT memory_id || ' ' || split_from_json FROM versions WHERE split_from_json != '[]'",
+        ) {
+            let (id, from) = row.split_once(' ').expect("one");
+            let from: Vec<String> = serde_json::from_str(from).expect("one");
+            self.split_from.entry(id.to_owned()).or_default().extend(from);
         }
     }
-
-    /// The words no file of a device that forgot `ids` may hold.
-    fn gone(&self, ids: &BTreeSet<String>) -> BTreeSet<&String> {
+    /// The words that go with the forgotten `ids`.
+    fn words_of(&self, ids: &BTreeSet<String>) -> BTreeSet<String> {
         ids.iter()
-            .filter_map(|id| self.seen.get(id))
+            .flat_map(|id| self.seen.get(id).into_iter().chain(self.notes.get(id)))
             .flatten()
+            .filter(|w| !self.loose.contains(*w))
+            .cloned()
             .collect()
+    }
+    /// Did the owner forget `id`, or a memory it is a copy of?
+    fn meant(&self, id: &str) -> bool {
+        self.named.contains(id)
+            || self
+                .split_from
+                .get(id)
+                .is_some_and(|f| f.iter().any(|id| self.meant(id)))
+    }
+    /// No file of `device` has a word of what it forgot, but where a memory
+    /// it kept stands at it.
+    fn check_words(&self, device: &mut Paired, what: &str) {
+        let standing: BTreeSet<String> = device.all().values().flat_map(|c| words(c)).collect();
+        let gone = self.words_of(&device.forgotten());
+        let left = &left_in(&device.c, &gone) - &standing;
+        assert!(left.is_empty(), "{what}: {left:?} of what is forgotten");
     }
 }
 
-fn write(device: &mut Paired, id: &str, body: &str) {
+/// Those of `words` that stand in a file of `c`, or the hash of whose line
+/// does. Each file is read through once: this is most of the test's time.
+fn left_in(c: &Path, words: &BTreeSet<String>) -> BTreeSet<String> {
+    let hashes: BTreeMap<String, &String> =
+        words.iter().map(|w| (line_of(&text_of(w)), w)).collect();
+    let mut left = BTreeSet::new();
+    for entry in std::fs::read_dir(c).expect("the store's folder") {
+        let path = entry.expect("an entry").path();
+        if !path.is_file() {
+            continue;
+        }
+        let bytes = std::fs::read(&path).expect("read");
+        let text = |from: usize, len: usize| {
+            let of = bytes.get(from..from + len)?;
+            std::str::from_utf8(of).ok()
+        };
+        for (at, byte) in bytes.iter().enumerate() {
+            let found = match byte {
+                b'z' => text(at, 8).and_then(|word| words.get(word)),
+                b'"' => text(at + 1, 64).and_then(|hash| hashes.get(hash).copied()),
+                _ => None,
+            };
+            left.extend(found.cloned());
+        }
+    }
+    left
+}
+
+fn text_of(word: &str) -> String {
+    format!("the {word} is in the hall")
+}
+
+/// The hash a label has of the one line of `body`.
+fn line_of(body: &str) -> String {
+    let line = line_hashes(&cps(body)).pop_first().expect("a line");
+    line.iter().filter_map(|c| char::from_u32(*c)).collect()
+}
+
+fn write(device: &mut Paired, id: &str, body: &str, links: &Value) {
     let record = json!({"id": id, "body": body, "scopes": ["global"], "confidence": "high",
-        "source": "explicit-statement", "created": "2001-01-01T00:00:00+00:00",
-        "updated": "2001-01-01T00:00:00+00:00"});
+        "source": "explicit-statement", "links": links,
+        "created": "2001-01-01T00:00:00+00:00", "updated": "2001-01-01T00:00:00+00:00"});
     device
         .store
         .put_memory(
             &mut provider(),
             &common::bulk::memory(&record),
-            bettermemory_core::store::writers::Put::default(),
+            Put::default(),
         )
         .expect("put");
 }
 
-fn act(device: &mut Paired, owner: &mut Owner, dice: &mut Dice, next: &mut u64) {
+fn links(device: &Paired, owner: &mut Owner, dice: &mut Dice, id: &str) -> Value {
+    if dice.roll(2) == 0 {
+        return json!([]);
+    }
+    let any = device.texts(&format!(
+        "SELECT id FROM memories WHERE id != '{id}' UNION SELECT id FROM tombstones WHERE id != '{id}'"
+    ));
+    if any.is_empty() {
+        return json!([]);
+    }
+    let to = dice.one(&any).clone();
+    let w = owner.word();
+    owner.notes.entry(to.clone()).or_default().insert(w.clone());
+    json!([{"type": "extends", "target_id": to, "note": format!("see {w} there")}])
+}
+
+/// `content` as it is without its links to `gone`, and its label's lines.
+fn less(content: &str, gone: &BTreeSet<String>) -> Value {
+    let mut v: Value = serde_json::from_str(content).expect("one");
+    v["links"]
+        .as_array_mut()
+        .expect("one")
+        .retain(|l| !gone.contains(l["target_id"].as_str().expect("one")));
+    if v["outside"].is_object() {
+        v["outside"]["owner_lines"] = json!([]);
+    }
+    v
+}
+
+fn act(device: &mut Paired, owner: &mut Owner, dice: &mut Dice, next: &mut u64, at: usize) {
     let active = device.texts("SELECT id FROM memories ORDER BY id");
     let removed = device.texts("SELECT id FROM tombstones ORDER BY id");
-    let one = |of: &[String], dice: &mut Dice| of[dice.roll(of.len())].clone();
-    match dice.roll(12) {
-        0..=2 => {
+    let any: Vec<String> = active.iter().chain(&removed).cloned().collect();
+    match dice.roll(21) {
+        0..=1 => {
             *next += 1;
-            let text = owner.text();
-            say!("  writes {}: {text}", m(*next));
-            write(device, &m(*next), &text);
+            let id = m(*next);
+            let l = links(device, owner, dice, &id);
+            let w = owner.word();
+            owner.bodies.insert(w.clone());
+            owner.seen.entry(id.clone()).or_default().insert(w.clone());
+            say!("  {at} writes {id}: {w} {l}");
+            write(device, &id, &text_of(&w), &l);
         }
-        3..=7 if !active.is_empty() => {
-            let id = one(&active, dice);
-            let body = device.texts(&format!("SELECT body FROM memories WHERE id = '{id}'"));
-            let old = body[0].split(' ').nth(1).expect("a word").to_owned();
-            let text = owner.text();
-            let new = text.split(' ').nth(1).expect("a word").to_owned();
-            owner.made_from.insert(new, old);
-            say!("  edits {id}: {text}");
-            write(device, &id, &text);
+        2..=7 if !active.is_empty() => {
+            let id = dice.one(&active).clone();
+            let old = device.texts(&format!("SELECT body FROM memories WHERE id = '{id}'"));
+            owner.replaced.extend(words(&old[0]));
+            let l = links(device, owner, dice, &id);
+            let w = owner.word();
+            owner.bodies.insert(w.clone());
+            owner.seen.entry(id.clone()).or_default().insert(w.clone());
+            say!("  {at} edits {id}: {w} {l}");
+            write(device, &id, &text_of(&w), &l);
         }
-        8 if !active.is_empty() => {
-            let id = one(&active, dice);
-            say!("  removes {id}");
+        8..=9 if !active.is_empty() => {
+            let id = dice.one(&active).clone();
+            let w = owner.word();
+            say!("  {at} removes {id}: {w}");
             device
                 .store
-                .tombstone(&mut provider(), &id, "stale", None, None)
+                .tombstone(&mut provider(), &id, &format!("stale {w}"), None, None)
                 .expect("removed");
         }
-        9 if !removed.is_empty() => {
-            let id = one(&removed, dice);
-            say!("  restores {id}");
+        10..=11 if !removed.is_empty() => {
+            let id = dice.one(&removed).clone();
+            say!("  {at} restores {id}");
             device
                 .store
                 .restore(&mut provider(), &id, None, Relink::default())
                 .expect("restored");
         }
-        10..=11 => {
-            let any: Vec<String> = active.into_iter().chain(removed).collect();
-            if any.is_empty() {
-                return;
+        12..=14 if !any.is_empty() => {
+            let id = dice.one(&any).clone();
+            say!("  {at} forgets {id}");
+            let unsaid = dice.roll(2) == 0;
+            if !unsaid {
+                device.gives(&BTreeMap::new());
             }
-            // What it says now goes, whether or not another device saw it.
-            device.gives(&BTreeMap::new());
             owner.look(device);
-            let id = one(&any, dice);
-            say!("  forgets {id}");
+            // What stands unsaid is the id's too.
+            for row in device.texts(&format!(
+                "SELECT body FROM memories WHERE id = '{id}' UNION ALL SELECT body FROM tombstones WHERE id = '{id}'"
+            )) {
+                owner.seen.entry(id.clone()).or_default().extend(words(&row));
+            }
+            let (before, already) = (device.all(), device.forgotten());
+            let ids = |d: &Paired| -> BTreeSet<String> {
+                d.texts("SELECT id FROM memories UNION SELECT id FROM tombstones")
+                    .into_iter()
+                    .collect()
+            };
+            let had = ids(device);
+            let takes: BTreeSet<String> = device
+                .texts(&format!(
+                    "SELECT memory_id FROM versions WHERE split_from_json LIKE '%{id}%'"
+                ))
+                .into_iter()
+                .chain([id.clone()])
+                .collect();
+            let both = device.with_copies(std::slice::from_ref(&id));
             device
                 .store
-                .forget(&mut provider(), &[id], Relink::default(), None)
+                .forget(&mut provider(), &both, Relink::default(), None)
                 .expect("forgotten");
+            owner.named.insert(id.clone());
+            let new: BTreeSet<String> = &device.forgotten() - &already;
+            say!("    gone {new:?}{}", if unsaid { " (unsaid)" } else { "" });
+            assert_eq!(new, takes);
+            assert_eq!(ids(device), &had - &new);
+            if unsaid {
+                device.gives(&BTreeMap::new());
+                owner.look(device);
+            } else {
+                let less_all = |all: BTreeMap<String, String>| -> BTreeMap<String, Value> {
+                    all.iter()
+                        .filter(|(id, _)| !new.contains(*id))
+                        .map(|(id, c)| (id.clone(), less(c, &new)))
+                        .collect()
+                };
+                device.gives(&BTreeMap::new());
+                assert_eq!(
+                    less_all(device.all()),
+                    less_all(before),
+                    "went with {new:?}"
+                );
+            }
+            owner.check_words(device, "a forget");
+        }
+        15 if !any.is_empty() => {
+            let id = dice.one(&any).clone();
+            let t = dice.roll(3);
+            let body = device.texts(&format!(
+                "SELECT body FROM memories WHERE id = '{id}' \
+                 UNION ALL SELECT body FROM tombstones WHERE id = '{id}'"
+            ));
+            say!("  {at} labels {id}");
+            device.event(
+                "outside_input",
+                &json!({"id": id, "door": "memory_write", "tools": [format!("tool{t}")],
+                    "owner_lines": [line_of(&body[0])]}),
+            );
+        }
+        16 if !any.is_empty() => {
+            let id = dice.one(&any).clone();
+            say!("  {at} confirms {id}");
+            device.event("outside_confirmed", &json!({"id": id}));
+        }
+        17..=18 if !active.is_empty() => {
+            // An event that quotes the memory's text, alone or with another.
+            let id = dice.one(&active).clone();
+            let other = dice.one(&active).clone();
+            let body = device.texts(&format!("SELECT body FROM memories WHERE id = '{id}'"));
+            if dice.roll(2) == 0 {
+                device.event("show", &json!({"id": id, "snippet": body[0]}));
+            } else {
+                device.event(
+                    "recall_held",
+                    &json!({"ids": [id, other], "top": [{"id": id, "snippet": body[0]}]}),
+                );
+            }
+        }
+        19 if !active.is_empty() => {
+            let id = dice.one(&active).clone();
+            let body = device.texts(&format!("SELECT body FROM memories WHERE id = '{id}'"));
+            let w = words(&body[0]).into_iter().next().expect("one");
+            let paths = PyValue::List(vec![PyValue::str(&format!("src/{w}.rs"))]);
+            let check = Verify {
+                verified_paths: Some(&paths),
+                ..Verify::default()
+            };
+            device
+                .store
+                .mark_verified(&mut provider(), &id, check)
+                .expect("verified");
+        }
+        20 if !removed.is_empty() => {
+            say!("  {at} prunes");
+            let (before, already) = (device.all(), device.forgotten());
+            let mut clocks = provider();
+            clocks.mono = std::iter::repeat_n(0.0, 100).collect();
+            device
+                .store
+                .prune_tombstones(&mut clocks, AT_ONCE, None, Relink::default(), None)
+                .expect("pruned");
+            assert_eq!(device.all(), before);
+            assert_eq!(device.forgotten(), already);
         }
         _ => {}
     }
 }
 
-fn check_two(devices: &mut [Paired], a: usize, b: usize, owner: &Owner, what: &str) {
-    let forgotten = devices[a].forgotten();
-    assert_eq!(forgotten, devices[b].forgotten(), "{what}: forgets");
-    assert_eq!(devices[a].all(), devices[b].all(), "{what}: memories");
-    assert_eq!(devices[a].heads(), devices[b].heads(), "{what}: versions");
-    for word in owner.gone(&forgotten) {
-        for at in [a, b] {
-            assert_eq!(devices[at].holds(word), 0, "{what}: {word} on {at}");
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("one");
+    for e in std::fs::read_dir(from).expect("one") {
+        let p = e.expect("one").path();
+        let q = to.join(p.file_name().expect("one"));
+        if p.is_dir() {
+            copy_dir(&p, &q);
+        } else {
+            std::fs::copy(&p, &q).expect("one");
         }
+    }
+}
+
+/// Put `p` back to `backup`.
+fn back_to(p: &mut Paired, backup: &Path, name: &str) {
+    let mut dummy = unpaired(name);
+    std::mem::swap(&mut p.store, &mut dummy.store);
+    drop(dummy);
+    std::fs::remove_dir_all(&p.c).expect("one");
+    copy_dir(backup, &p.c);
+    p.store = open_for_writing(
+        &p.file,
+        &p.c.join("keys"),
+        &common::opened::engine_provider(),
+    )
+    .expect("open");
+}
+
+fn only_forgets(sent: &Sent) -> Sent {
+    Sent {
+        forgets: sent.forgets.clone(),
+        memories: Vec::new(),
+    }
+}
+
+fn show(d: &mut Paired) {
+    if loud() {
+        for (id, c) in d.all() {
+            let v: Value = serde_json::from_str(&c).expect("one");
+            println!(
+                "    {id} {}{}{}{}",
+                body_word(&c),
+                if v["removed"].is_null() {
+                    ""
+                } else {
+                    " (removed)"
+                },
+                if v["outside"].is_null() {
+                    ""
+                } else {
+                    " (outside)"
+                },
+                if v["links"] == json!([]) {
+                    "".to_owned()
+                } else {
+                    format!(" -> {}", v["links"][0]["target_id"])
+                }
+            );
+        }
+    }
+}
+
+fn log_len(d: &Paired) -> Vec<String> {
+    d.texts("SELECT CAST(COUNT(*) AS TEXT) FROM log")
+}
+
+fn meet(d: &mut [Paired], owner: &mut Owner, a: usize, b: usize, what: &str) {
+    for at in [a, b] {
+        d[at].gives(&BTreeMap::new());
+        owner.look(&mut d[at]);
+    }
+    say!("{what}: {a} and {b} meet");
+    {
+        let (x, y) = two(d, a, b);
+        let (from_x, from_y) = (x.gives(&y.heads()), y.gives(&x.heads()));
+        x.takes(&only_forgets(&from_y));
+        y.takes(&only_forgets(&from_x));
+        let (from_x, from_y) = (x.gives(&y.heads()), y.gives(&x.heads()));
+        let took = x.takes(&from_y);
+        say!("    {a}: {took:?}");
+        let took = y.takes(&from_x);
+        say!("    {b}: {took:?}");
+    }
+    for at in [a, b] {
+        owner.look(&mut d[at]);
+    }
+    show(&mut d[a]);
+    assert_eq!(d[a].forgotten(), d[b].forgotten(), "{what}: forgets");
+    let (x, y) = (d[a].all(), d[b].all());
+    assert_eq!(x, y, "{what}: memories");
+    assert_eq!(d[a].heads(), d[b].heads(), "{what}: versions");
+    for at in [a, b] {
+        owner.check_words(&mut d[at], what);
     }
 }
 
 fn history(seed: u64) {
     let mut dice = Dice(seed);
-    let mut devices = owner(&format!("history-{seed}"), DEVICES);
+    let mut d = owner(&format!("history-{seed}"), DEVICES);
     let mut owner = Owner::default();
     let mut next = 0;
-    let meet = |devices: &mut Vec<Paired>, owner: &mut Owner, a: usize, b: usize, what: &str| {
-        for at in [a, b] {
-            devices[at].gives(&BTreeMap::new());
-            owner.look(&mut devices[at]);
+    for _ in 0..2 {
+        next += 1;
+        let w = owner.word();
+        owner.bodies.insert(w.clone());
+        write(&mut d[0], &m(next), &text_of(&w), &json!([]));
+    }
+    if dice.roll(2) == 0 {
+        // The others had them before the pairing: as they are, edited,
+        // removed or forgotten there.
+        owner.loose = ["zq0001zq".to_owned(), "zq0002zq".to_owned()].into();
+        for at in 1..DEVICES {
+            for n in 1..=2 {
+                let id = m(n);
+                let body =
+                    d[0].texts(&format!("SELECT body FROM memories WHERE id = '{id}'"))[0].clone();
+                match dice.roll(6) {
+                    0 => {}
+                    1 => {
+                        let w = owner.word();
+                        owner.bodies.insert(w.clone());
+                        owner.seen.entry(id.clone()).or_default().insert(w.clone());
+                        write(&mut d[at], &id, &text_of(&w), &json!([]));
+                        say!("  {at} had {id} as {w}");
+                    }
+                    2 => {
+                        write(&mut d[at], &id, &body, &json!([]));
+                        let w = owner.word();
+                        d[at]
+                            .store
+                            .tombstone(&mut provider(), &id, &format!("stale {w}"), None, None)
+                            .expect("one");
+                        say!("  {at} had {id} removed");
+                    }
+                    3 if dice.roll(3) == 0 => {
+                        write(&mut d[at], &id, &body, &json!([]));
+                        d[at]
+                            .store
+                            .forget(
+                                &mut provider(),
+                                std::slice::from_ref(&id),
+                                Relink::default(),
+                                None,
+                            )
+                            .expect("one");
+                        owner.named.insert(id.clone());
+                        say!("  {at} had {id} forgotten");
+                    }
+                    _ => write(&mut d[at], &id, &body, &json!([])),
+                }
+            }
         }
-        exchange(devices, a, b);
-        say!("{what}: {a} and {b} meet");
-        for (id, content) in devices[a].all() {
-            let removed = if content.contains("\"removed\":null") {
-                ""
-            } else {
-                " (removed)"
-            };
-            say!("    {id} {}{removed}", word_of(&content));
-        }
-        owner.look(&mut devices[a]);
-        check_two(devices, a, b, owner, what);
-    };
+    }
+    for b in 1..DEVICES {
+        meet(&mut d, &mut owner, 0, b, &format!("{seed} start"));
+    }
+    let backs = unpaired(&format!("backups-{seed}"));
+    let mut backups: Vec<(usize, PathBuf)> = Vec::new();
+    // Packets on their way: to whom, and what.
+    let mut late: Vec<(usize, Sent)> = Vec::new();
     for step in 0..STEPS {
-        let what = format!("history {seed}, step {step}");
-        if dice.roll(3) == 0 {
-            let a = dice.roll(DEVICES - 1);
-            let b = a + 1 + dice.roll(DEVICES - 1 - a);
-            meet(&mut devices, &mut owner, a, b, &what);
-        } else {
-            let at = dice.roll(DEVICES);
-            say!("{what}: device {at}");
-            act(&mut devices[at], &mut owner, &mut dice, &mut next);
+        let what = format!("{seed} step {step}");
+        match dice.roll(24) {
+            0..=5 => {
+                let a = dice.roll(DEVICES - 1);
+                let b = a + 1 + dice.roll(DEVICES - 1 - a);
+                meet(&mut d, &mut owner, a, b, &what);
+            }
+            6..=7 => {
+                // An exchange with things happening in the middle of it.
+                let a = dice.roll(DEVICES - 1);
+                let b = a + 1 + dice.roll(DEVICES - 1 - a);
+                say!("{what}: {a} and {b} meet, busy");
+                macro_rules! busy {
+                    () => {
+                        for at in [a, b] {
+                            if dice.roll(2) == 0 {
+                                act(&mut d[at], &mut owner, &mut dice, &mut next, at);
+                            }
+                        }
+                    };
+                }
+                let (from_a, from_b) = {
+                    let (x, y) = two(&mut d, a, b);
+                    (x.gives(&y.heads()), y.gives(&x.heads()))
+                };
+                for at in [a, b] {
+                    owner.look(&mut d[at]);
+                }
+                busy!();
+                d[a].takes(&only_forgets(&from_b));
+                busy!();
+                d[b].takes(&only_forgets(&from_a));
+                let (from_a, from_b) = {
+                    let (x, y) = two(&mut d, a, b);
+                    (x.gives(&y.heads()), y.gives(&x.heads()))
+                };
+                for at in [a, b] {
+                    owner.look(&mut d[at]);
+                }
+                busy!();
+                d[a].takes(&from_b);
+                busy!();
+                d[b].takes(&from_a);
+                for at in [a, b] {
+                    d[at].gives(&BTreeMap::new());
+                    owner.look(&mut d[at]);
+                    owner.check_words(&mut d[at], &what);
+                }
+            }
+            8..=10 => {
+                let to = dice.roll(DEVICES);
+                let from = (to + 1 + dice.roll(DEVICES - 1)) % DEVICES;
+                let has = d[to].heads();
+                let mut sent = d[from].gives(&has);
+                owner.look(&mut d[from]);
+                match dice.roll(3) {
+                    0 => sent.memories.retain(|_| dice.roll(2) == 0),
+                    1 => sent.memories.clear(),
+                    _ => {}
+                }
+                if dice.roll(3) == 0 {
+                    say!("{what}: {from} sends to {to}, later");
+                    late.push((to, sent));
+                } else {
+                    say!("{what}: {from} sends to {to}: {}", sent.memories.len());
+                    d[to].takes(&sent);
+                    d[to].gives(&BTreeMap::new());
+                    owner.look(&mut d[to]);
+                    show(&mut d[to]);
+                    owner.check_words(&mut d[to], &what);
+                }
+            }
+            11 if !late.is_empty() => {
+                let (to, sent) = late.remove(0);
+                say!("{what}: a late one reaches {to}");
+                d[to].takes(&sent);
+                d[to].gives(&BTreeMap::new());
+                owner.look(&mut d[to]);
+                show(&mut d[to]);
+                owner.check_words(&mut d[to], &what);
+            }
+            12 => {
+                let at = dice.roll(DEVICES);
+                say!("{what}: {at} backs up");
+                d[at].gives(&BTreeMap::new());
+                owner.look(&mut d[at]);
+                d[at].store.clear_residue();
+                let to = backs.c.join(format!("b{step}"));
+                copy_dir(&d[at].c, &to);
+                backups.push((at, to));
+            }
+            13 if !backups.is_empty() => {
+                let (at, from) = backups[dice.roll(backups.len())].clone();
+                let others: BTreeSet<String> = (0..DEVICES)
+                    .filter(|i| *i != at)
+                    .flat_map(|i| d[i].forgotten())
+                    .collect();
+                if !d[at].forgotten().is_subset(&others) {
+                    continue;
+                }
+                say!("{what}: {at} is put back to a backup");
+                let had: BTreeSet<String> = d[at]
+                    .texts("SELECT body FROM memories UNION ALL SELECT body FROM tombstones")
+                    .iter()
+                    .flat_map(|t| words(t))
+                    .collect();
+                let had_ids: BTreeSet<String> = d[at]
+                    .texts("SELECT id FROM memories UNION ALL SELECT id FROM tombstones")
+                    .into_iter()
+                    .collect();
+                back_to(&mut d[at], &from, &format!("back-{seed}-{step}"));
+                late.retain(|(to, _)| *to != at);
+                let mut still = BTreeSet::new();
+                let mut still_ids = BTreeSet::new();
+                for one in &d {
+                    still.extend(
+                        one.texts(
+                            "SELECT body FROM memories UNION ALL SELECT body FROM tombstones",
+                        )
+                        .iter()
+                        .flat_map(|t| words(t)),
+                    );
+                    still_ids.extend(
+                        one.texts("SELECT id FROM memories UNION ALL SELECT id FROM tombstones"),
+                    );
+                }
+                owner.excused.extend(&had - &still);
+                owner.excused_ids.extend(&had_ids - &still_ids);
+                d[at].gives(&BTreeMap::new());
+            }
+            14 if dice.roll(3) == 0 => {
+                let admin = dice.roll(DEVICES);
+                say!("{what}: {admin} starts a new list");
+                let mut list =
+                    bettermemory_core::sync::devices::Devices::started(&d[admin].key, "x")
+                        .expect("one");
+                for i in 0..DEVICES {
+                    if i != admin {
+                        list = list
+                            .with(&d[admin].key, &format!("e{i}"), d[i].key.public())
+                            .expect("one");
+                    }
+                }
+                for one in &mut d {
+                    one.store
+                        .keep_devices(&mut provider(), &list, None)
+                        .expect("one");
+                }
+                late.clear();
+                backups.clear();
+            }
+            _ => {
+                let at = dice.roll(DEVICES);
+                say!("{what}");
+                act(&mut d[at], &mut owner, &mut dice, &mut next, at);
+            }
         }
+    }
+    for (to, sent) in late {
+        d[to].takes(&sent);
+        d[to].gives(&BTreeMap::new());
+        owner.look(&mut d[to]);
     }
     for round in 0..3 {
         for b in 1..DEVICES {
-            meet(
-                &mut devices,
-                &mut owner,
-                0,
-                b,
-                &format!("history {seed}, round {round}"),
-            );
+            meet(&mut d, &mut owner, 0, b, &format!("{seed} round {round}"));
         }
     }
-    let all = devices[0].all();
-    for device in &mut devices {
-        assert_eq!(device.all(), all, "history {seed}");
+    let before: Vec<_> = d.iter().map(log_len).collect();
+    for b in 1..DEVICES {
+        common::owner::exchange(&mut d, 0, b);
+    }
+    assert_eq!(
+        before,
+        d.iter().map(log_len).collect::<Vec<_>>(),
+        "{seed}: idle"
+    );
+    let all = d[0].all();
+    let forgotten = d[0].forgotten();
+    let gone = owner.words_of(&forgotten);
+    let held: BTreeSet<String> = all.values().flat_map(|c| words(c)).collect();
+    for (i, device) in d.iter_mut().enumerate() {
+        assert_eq!(device.all(), all, "{seed}");
+        let left = &left_in(&device.c, &gone) - &held;
+        assert!(left.is_empty(), "{seed}: {i} has {left:?}");
         device.sound();
     }
-    let held: BTreeSet<String> = all.values().map(|content| word_of(content)).collect();
-    let forgotten = devices[0].forgotten();
-    let gone = owner.gone(&forgotten);
-    let replaced: BTreeSet<&String> = owner.made_from.values().collect();
-    for n in 1..=owner.words {
-        let word = format!("zq{n:04}zq");
-        // An edit goes with a forgotten text it was made from.
-        let made_from = std::iter::successors(Some(&word), |w| owner.made_from.get(*w));
+    for id in owner.seen.keys() {
+        let is_gone = !all.contains_key(id);
+        if is_gone && !forgotten.contains(id) {
+            assert!(owner.excused_ids.contains(id), "{seed}: {id} is lost");
+        }
+    }
+    for id in &forgotten {
+        assert!(owner.meant(id), "{seed}: nobody forgot {id}");
+    }
+    for word in &owner.bodies {
         assert!(
-            held.contains(&word)
-                || replaced.contains(&word)
-                || made_from.into_iter().any(|w| gone.contains(w)),
-            "history {seed}: {word} is lost"
+            held.contains(word)
+                || owner.loose.contains(word)
+                || owner.replaced.contains(word)
+                || gone.contains(word)
+                || owner.excused.contains(word),
+            "{seed}: {word} is lost"
         );
     }
 }
@@ -234,7 +786,8 @@ fn devices_that_meet_hold_the_same_and_nothing_forgotten() {
     if let Some(seed) = number("BM_STORE_HISTORY") {
         return history(seed);
     }
-    for seed in 0..number("BM_STORE_HISTORIES").unwrap_or(3) {
+    let from = number("BM_STORE_FROM").unwrap_or(0);
+    for seed in from..from + number("BM_STORE_HISTORIES").unwrap_or(2) {
         history(seed);
     }
 }

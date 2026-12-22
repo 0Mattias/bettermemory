@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use bettermemory_core::sync::history::{edit_id, merge_id, split_id, Fault, History, Version};
-use bettermemory_core::sync::merge::{merge, taken, Merged, Side, Taken, Whose};
+use bettermemory_core::sync::merge::{is_taken, Merged, Side, Whose};
 
 fn id(n: u128) -> String {
     edit_id(n.to_be_bytes())
@@ -24,6 +24,7 @@ fn side(history: &History, text: u8) -> Side<'_> {
         history,
         text: [text; 32],
         removed: false,
+        outside: false,
     }
 }
 
@@ -34,10 +35,20 @@ fn gone(history: &History, text: u8) -> Side<'_> {
     }
 }
 
+fn merge(a: &Side<'_>, b: &Side<'_>) -> Result<Merged, Fault> {
+    bettermemory_core::sync::merge::merge(a, b, &BTreeSet::new())
+}
+
 /// Both devices' answers, which must be one history and one text.
 fn both(a: &Side<'_>, b: &Side<'_>) -> Merged {
-    let here = merge(a, b).expect("merged");
-    let there = merge(b, a).expect("merged");
+    both_after(a, b, &[])
+}
+
+/// The same once both have forgotten `ids`.
+fn both_after(a: &Side<'_>, b: &Side<'_>, ids: &[String]) -> Merged {
+    let forgotten = ids.iter().cloned().collect();
+    let merge = |a, b| bettermemory_core::sync::merge::merge(a, b, &forgotten).expect("merged");
+    let (here, there) = (merge(a, b), merge(b, a));
     assert_eq!(here.history, there.history);
     let texts = |m: &Merged, ours: &Side<'_>, theirs: &Side<'_>| {
         let of = |w| {
@@ -180,7 +191,8 @@ fn a_text_that_was_removed_unseen_is_kept_once() {
     let copy = merged.split.expect("kept").history;
     assert_eq!(copy.memory_id(), id(20));
     // Another device settles the same text before it was removed. The two
-    // copies are one memory with two first versions, and they merge.
+    // copies are one memory with two first versions, and they merge into a
+    // removed one.
     for n in 30..60 {
         let other = old.edited(&id(n)).expect("edited");
         let split = both(&side(&other, 3), &side(&ours, 2)).split.expect("kept");
@@ -189,7 +201,7 @@ fn a_text_that_was_removed_unseen_is_kept_once() {
             assert_eq!(there.memory_id(), copy.memory_id());
             assert_ne!(there.head(), copy.head());
             let one = both(&side(&there, 2), &gone(&copy, 2));
-            assert_eq!((one.text, one.split), (Whose::Ours, None));
+            assert_eq!((one.text, one.split), (Whose::Theirs, None));
             assert_eq!(one.history.split_from(), [id(MEMORY)]);
             return;
         }
@@ -232,39 +244,75 @@ fn a_forget_takes_what_was_split_off() {
 
     let forgot = |of: &str| BTreeSet::from([of.to_owned()]);
     for history in [&old, &first, &second] {
-        assert_eq!(taken(history, &forgot(&id(MEMORY))), Taken::Memory);
+        assert!(is_taken(history, &forgot(&id(MEMORY))));
     }
     let kept = forgot(first.memory_id());
-    assert_eq!(taken(&old, &kept), Taken::Nothing);
+    assert!(!is_taken(&old, &kept));
     for history in [&first, &second] {
-        assert_eq!(taken(history, &kept), Taken::Memory);
+        assert!(is_taken(history, &kept));
     }
-    assert_eq!(taken(&second, &forgot(&id(99))), Taken::Nothing);
+    assert!(!is_taken(&second, &forgot(&id(99))));
 }
 
 /// A copy kept beside a memory is forgotten while the device that wrote its
 /// text is away and still has the memory standing at it, edited since or
-/// not. The text goes there too, and the memory comes back with the text
-/// the others settled on, which is not taken.
+/// not. Nobody forgot the memory, so it stays.
 #[test]
-fn a_forgotten_copy_takes_its_text_where_the_memory_still_stands_at_it() {
+fn a_forgotten_copy_takes_no_memory() {
     let old = started(10);
     let a = old.edited(&id(20)).expect("edited");
     let b = old.edited(&id(21)).expect("edited");
     let settled = both(&side(&a, 1), &side(&b, 2));
     let copy = settled.split.expect("split").history;
-    let (won, lost) = if copy.memory_id() == id(20) {
-        (b, a)
-    } else {
-        (a, b)
-    };
     let forgotten = BTreeSet::from([copy.memory_id().to_owned()]);
-    let since = lost.edited(&id(40)).expect("edited");
-    assert_eq!(taken(&lost, &forgotten), Taken::Text);
-    assert_eq!(taken(&since, &forgotten), Taken::Text);
-    let later = settled.history.edited(&id(41)).expect("edited");
-    for stands in [&old, &won, &settled.history, &later] {
-        assert_eq!(taken(stands, &forgotten), Taken::Nothing);
+    assert!(is_taken(&copy, &forgotten));
+    let since = a.edited(&id(40)).expect("edited");
+    for stands in [&old, &a, &b, &since, &settled.history] {
+        assert!(!is_taken(stands, &forgotten));
+    }
+}
+
+/// A text whose copy was forgotten loses to another, whatever the ids are,
+/// and is not kept again. An edit made from it is another text.
+#[test]
+fn a_forgotten_text_is_not_kept_again() {
+    let old = started(10);
+    let forgotten = old.edited(&id(20)).expect("edited");
+    let since = forgotten.edited(&id(500)).expect("edited");
+    let ids = [id(20)];
+    for n in 21..41 {
+        let other = old.edited(&id(n)).expect("edited");
+        let merged = both_after(&side(&forgotten, 1), &side(&other, 2), &ids);
+        assert_eq!((merged.text, merged.split), (Whose::Theirs, None));
+        // Removed on the other side, too: a removal can be undone.
+        let removed = other.restated(&id(n + 100)).expect("removed");
+        let merged = both_after(&side(&forgotten, 1), &gone(&removed, 2), &ids);
+        assert_eq!((merged.text, merged.split), (Whose::Theirs, None));
+        let merged = both_after(&side(&since, 1), &side(&other, 2), &ids);
+        assert!(merged.split.is_some());
+        // Of one text typed twice, the version with the forgotten id stands.
+        let merged = both_after(&side(&forgotten, 2), &side(&other, 2), &ids);
+        assert_eq!((merged.text, merged.split), (Whose::Ours, None));
+        assert_eq!(merged.history.text_of(merged.history.head()), id(20));
+    }
+}
+
+/// A memory removed on one device, while another only labelled it, restored
+/// it or took a link out, stays removed: nothing else was done to its text.
+#[test]
+fn a_removal_beats_what_leaves_the_text_alone() {
+    let old = started(10);
+    for n in 20..40 {
+        let removed = old.restated(&id(n)).expect("removed");
+        let labelled = old.restated(&id(n + 100)).expect("labelled");
+        for text in [1, 2] {
+            let merged = both(&gone(&removed, 1), &side(&labelled, text));
+            assert_eq!((merged.text, merged.split), (Whose::Ours, None));
+        }
+        // Two stores that had it before they were paired.
+        let apart = started(n + 200);
+        let merged = both(&gone(&old, 1), &side(&apart, 1));
+        assert_eq!((merged.text, merged.split), (Whose::Ours, None));
     }
 }
 

@@ -34,8 +34,9 @@ impl Paired {
     }
 
     fn forgets(&mut self, id: &str) {
+        let ids = self.with_copies(&[id.to_owned()]);
         self.store
-            .forget(&mut provider(), &[id.to_owned()], Relink::default(), None)
+            .forget(&mut provider(), &ids, Relink::default(), None)
             .expect("forgotten");
     }
 
@@ -304,9 +305,10 @@ fn a_forget_takes_the_copy_wherever_it_is() {
 
 /// A forgotten copy, and two devices that were away: each has one of the two
 /// texts as the memory, and knows of no conflict. The one at the forgotten
-/// text drops it, and both take the one the others settled on.
+/// text keeps the memory, which nobody forgot, until it hears what the
+/// others settled on. Then no word of the forgotten one is left.
 #[test]
-fn a_device_away_drops_a_forgotten_copys_text_and_takes_the_memory() {
+fn a_device_away_stands_at_a_forgotten_copys_text_until_it_hears_more() {
     let mut d = owner("away", 5);
     d[0].write(1, "the kettle is in the hall");
     exchange(&mut d, 0, 1);
@@ -327,24 +329,33 @@ fn a_device_away_drops_a_forgotten_copys_text_and_takes_the_memory() {
         "cellar"
     };
     let stands = d[0].body(&m(1));
-    assert!(d[2].holds(word) + d[3].holds(word) > 0);
     let away: Vec<Sent> = [2, 3].map(|n: usize| d[n].gives(&BTreeMap::new())).into();
     d[0].forgets(&copy);
-    // One that only heard of the forget does not take the text either.
+    assert_eq!(d[0].holds(word), 0);
     let forgets = Sent {
         forgets: d[0].gives(&BTreeMap::new()).forgets,
         ..Sent::default()
     };
+    // Both that were away hear of the forget alone, and lose no memory.
+    for n in [2, 3] {
+        let before = d[n].body(&m(1));
+        d[n].takes(&forgets);
+        assert_eq!(d[n].body(&m(1)), before);
+    }
+    // One that never had either takes what they send, one after the other.
     d[4].takes(&forgets);
-    let took: Vec<Took> = away.iter().map(|sent| only(&d[4].takes(sent))).collect();
-    assert!(took.contains(&Took::Forgotten), "{took:?}");
+    for sent in &away {
+        d[4].takes(sent);
+        assert_eq!(d[4].bodies().len(), 1);
+    }
+    assert_eq!(d[4].body(&m(1)), stands);
     assert_eq!(d[4].holds(word), 0);
     for other in 1..5 {
         exchange(&mut d, 0, other);
     }
     for one in &mut d {
         assert_eq!(one.holds(word), 0);
-        assert_eq!(one.body(&m(1)), stands);
+        assert_eq!(one.bodies(), stands);
         assert_eq!(one.forgotten(), [copy.clone()].into());
         one.sound();
     }
@@ -395,14 +406,18 @@ fn a_forgotten_copys_text_goes_where_it_was_the_memory_before() {
     }
 }
 
-/// A copy, and an edit of its text that loses to another in its turn: two
-/// copies. Forgetting the first takes the second, here and on a device to
-/// which the memory with all its history came first and the copies one by
-/// one.
+/// A copy, and an edit of its text that was made elsewhere and lost to
+/// another in its turn: two copies of the memory. Forgetting the first takes
+/// the first, here and on a device to which the memory with all its history
+/// came first and the copies one by one.
 #[test]
-fn a_forgotten_copy_takes_a_copy_made_from_it() {
+fn a_forgotten_copy_takes_no_other_text() {
+    const AGAIN: &str = "the kettle is in the shed";
     let mut both = 0;
-    for n in 0..8 {
+    for n in 0..60 {
+        if both == 3 {
+            break;
+        }
         let mut d = owner(&format!("twice-{n}"), 4);
         d[0].write(1, "the kettle is in the hall");
         exchange(&mut d, 0, 1);
@@ -411,13 +426,13 @@ fn a_forgotten_copy_takes_a_copy_made_from_it() {
         d[1].write(1, "the kettle is in the attic");
         exchange(&mut d, 0, 1);
         // Not told of the attic yet.
-        d[2].write(1, &format!("the kettle, {WORD} again"));
+        d[2].write(1, AGAIN);
         exchange(&mut d, 0, 2);
         let find = |p: &Paired, end: &str| {
             p.texts(&format!("SELECT id FROM memories WHERE body LIKE '%{end}'"))
         };
         let first = find(&d[0], WORD);
-        let second = find(&d[0], "again");
+        let second = find(&d[0], AGAIN);
         if first.len() != 1 || second.is_empty() || second[0] == m(1) {
             continue;
         }
@@ -446,13 +461,15 @@ fn a_forgotten_copy_takes_a_copy_made_from_it() {
         for other in [1, 2, 3] {
             exchange(&mut d, 0, other);
         }
-        for one in &d {
+        for one in &mut d {
             assert_eq!(one.holds(WORD), 0);
-            assert_eq!(one.bodies(), ["the kettle is in the attic"]);
+            assert_eq!(one.bodies().len(), 2);
+            assert_eq!(find(one, AGAIN), second);
+            assert_eq!(one.forgotten(), [first[0].clone()].into());
             one.sound();
         }
     }
-    assert!(both > 0, "never two copies");
+    assert_eq!(both, 3);
 }
 
 /// Two devices made the same edit, and a third settled the two. The copy a
@@ -478,8 +495,8 @@ fn a_forgotten_copy_of_the_same_edit_made_twice_leaves_no_word() {
     each(&mut d[3], "attic");
     exchange(&mut d, 0, 3);
     let kept = format!(
-        "SELECT id FROM memories WHERE id > '{}' AND body LIKE '%{WORD}'",
-        m(16)
+        "SELECT memory_id FROM versions JOIN memories ON memories.id = memory_id \
+         WHERE split_from_json != '[]' AND body LIKE '%{WORD}'"
     );
     let copies: Vec<String> = d[0].texts(&kept);
     assert!(!copies.is_empty());
@@ -504,7 +521,8 @@ fn a_forgotten_copy_of_the_same_edit_made_twice_leaves_no_word() {
     }
 }
 
-/// The same edit made on both, and removed on one: one text, which stays.
+/// The same edit made on both, and removed on one: one text, which its owner
+/// removed, and nothing beside it.
 #[test]
 fn the_same_edit_removed_on_one_leaves_no_copy() {
     let mut d = owner("same-removed", 2);
@@ -515,14 +533,15 @@ fn the_same_edit_removed_on_one_leaves_no_copy() {
     d[1].removes(1);
     exchange(&mut d, 0, 1);
     for one in &mut d {
-        assert_eq!(one.bodies(), ["the kettle is in the attic"]);
+        assert!(one.bodies().is_empty());
+        assert_eq!(one.texts("SELECT id FROM tombstones"), [m(1)]);
         assert_eq!(one.all().len(), 1);
         one.sound();
     }
 }
 
 /// One device removed and restored a memory while another removed it: the
-/// same text, so nothing is kept beside it.
+/// same text, which stays removed, and nothing is kept beside it.
 #[test]
 fn a_removal_of_the_same_text_leaves_no_copy() {
     let mut d = owner("restored", 2);
@@ -536,8 +555,8 @@ fn a_removal_of_the_same_text_leaves_no_copy() {
     d[1].removes(1);
     exchange(&mut d, 0, 1);
     for one in &mut d {
-        assert_eq!(one.bodies(), ["the kettle is in the hall"]);
-        assert!(one.texts("SELECT id FROM tombstones").is_empty());
+        assert!(one.bodies().is_empty());
+        assert_eq!(one.texts("SELECT id FROM tombstones"), [m(1)]);
         one.sound();
     }
     assert_eq!(d[0].all(), d[1].all());
@@ -575,8 +594,8 @@ fn a_copy_of_a_restored_text_can_be_sent() {
         assert_eq!(one.bodies(), bodies);
         assert_eq!(one.all().len(), 32);
         // Each copy was sent under the version it was made with.
-        let copies = format!("SELECT id FROM versions WHERE memory_id > '{}'", m(16));
-        assert_eq!(one.texts(&copies).len(), 16);
+        let copies = "SELECT id FROM versions WHERE split_from_json != '[]'";
+        assert_eq!(one.texts(copies).len(), 16);
         one.sound();
     }
 }

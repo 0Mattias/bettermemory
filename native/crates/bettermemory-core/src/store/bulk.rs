@@ -14,6 +14,7 @@ use rusqlite::{params, Connection};
 use super::create::Provider;
 use super::forget::FORGET_BATCH;
 use super::open::WritableStore;
+use super::paired;
 use super::provenance::decode_json_bytes;
 use super::tx::{Committed, Transaction};
 use super::write::{WriteBoundary, WriteError};
@@ -359,6 +360,10 @@ impl WritableStore {
     /// the end. A tombstone a later build wrote with a field this build
     /// does not define is left for that build. Returns the ids pruned,
     /// oldest removal first.
+    ///
+    /// A paired store prunes nothing. A forget there is for every device,
+    /// and one that was away may have restored or edited the memory: that
+    /// its time is up here is nobody's word that it should go there.
     pub fn prune_tombstones(
         &mut self,
         provider: &mut dyn Provider,
@@ -409,6 +414,9 @@ impl WritableStore {
         let mut pruned: Vec<PyStr> = Vec::new();
         let chunks = self.in_chunks(provider, hook, &batches, |tx, batch: &&[String]| {
             let mut due = Vec::new();
+            if paired::devices(tx.connection())?.is_some() {
+                return Ok(());
+            }
             for id in *batch {
                 if still_due(tx.connection(), id, &cutoff)? {
                     due.push(id.clone());

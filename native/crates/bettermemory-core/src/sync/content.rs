@@ -12,10 +12,13 @@
 
 use std::collections::BTreeSet;
 
+use sha2::{Digest, Sha256};
+
 use super::devices::field;
 use super::rows::Unread;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{Memory, MemoryLink, RecordFields, Tombstone};
+use crate::unicode::{self, casefold, is_space};
 
 /// The label of a memory written in a session that had read outside
 /// content, which its owner has not confirmed yet: the tools the session
@@ -24,6 +27,72 @@ use crate::records::{Memory, MemoryLink, RecordFields, Tombstone};
 pub struct Outside {
     pub tools: Vec<PyStr>,
     pub owner_lines: BTreeSet<PyStr>,
+}
+
+impl Outside {
+    /// The label with the lines `body` has, and no hash of one that only an
+    /// earlier text had: a guess at it could be tested.
+    pub fn of_body(&self, body: &[u32]) -> Outside {
+        let mut label = self.clone();
+        if !label.owner_lines.is_empty() {
+            let has = line_hashes(body);
+            label.owner_lines.retain(|line| has.contains(line));
+        }
+        label
+    }
+}
+
+/// `rule_check._MAX_LINE_CHARS`.
+const MAX_LINE: usize = 400;
+
+/// `outside_input.line_sha` of each sentence of `body`, as
+/// `rule_check.rule_lines` cuts them, whether or not it is a rule.
+pub fn line_hashes(body: &[u32]) -> BTreeSet<PyStr> {
+    let is = |c: u32, of: &str| of.chars().any(|o| o as u32 == c);
+    let newline = u32::from('\n');
+    let mut sentences = Vec::new();
+    let (mut start, mut at) = (0, 0);
+    while at < body.len() {
+        let ended = at > 0 && is(body[at - 1], ".!?") && is_space(body[at]);
+        if !ended && body[at] != newline {
+            at += 1;
+            continue;
+        }
+        sentences.push(&body[start..at]);
+        while at < body.len() && (body[at] == newline || ended && is_space(body[at])) {
+            at += 1;
+        }
+        start = at;
+    }
+    sentences.push(&body[start..]);
+    let mut out = BTreeSet::new();
+    for sentence in sentences {
+        let first = |c: &u32| !is_space(*c) && !is(*c, "-*#> ");
+        let Some(from) = sentence.iter().position(first) else {
+            continue;
+        };
+        let mut line = trimmed(&sentence[from..]).to_vec();
+        if line.len() > MAX_LINE {
+            line = trimmed(&line[..MAX_LINE - 1]).to_vec();
+            line.push(u32::from('…'));
+        }
+        let words: Vec<&[u32]> = line
+            .split(|c| is_space(*c))
+            .filter(|word| !word.is_empty())
+            .collect();
+        let folded = casefold(&words.join(&u32::from(' ')));
+        if let Some(text) = unicode::to_string(&folded) {
+            let hash = Sha256::digest(text.as_bytes());
+            let hex: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+            out.insert(unicode::cps(&hex));
+        }
+    }
+    out
+}
+
+fn trimmed(line: &[u32]) -> &[u32] {
+    let end = line.iter().rposition(|c| !is_space(*c));
+    &line[..end.map_or(0, |at| at + 1)]
 }
 
 /// A memory as it stands in a store: active, or removed and restorable.
@@ -96,6 +165,7 @@ pub fn of(record: &Record, outside: Option<&Outside>) -> PyValue {
         ])
     });
     let outside = outside.map_or(PyValue::None, |label| {
+        let label = label.of_body(&record.fields().body);
         dict(vec![
             field("owner_lines", strings(&label.owner_lines)),
             field("tools", strings(&label.tools)),
@@ -167,7 +237,13 @@ fn parsed(memory_id: &str, content: &PyValue) -> Option<(Record, Option<Outside>
 /// of it would not be what was signed.
 pub fn read(memory_id: &str, content: &PyValue) -> Result<(Record, Option<Outside>), Unread> {
     let (record, outside) = parsed(memory_id, content).ok_or(Unread::Newer)?;
-    if same(&of(&record, outside.as_ref()), content) {
+    // This build writes no time without a zone.
+    let mut times = vec![&record.fields().created, &record.fields().updated];
+    if let Record::Removed(dead, _) = &record {
+        times.push(&dead.removed);
+    }
+    let zoned = times.iter().all(|time| time.instant_us().is_some());
+    if zoned && same(&of(&record, outside.as_ref()), content) {
         Ok((record, outside))
     } else {
         Err(Unread::Newer)

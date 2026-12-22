@@ -79,6 +79,7 @@ pub(super) fn held(
         return Ok(None);
     };
     let outside = outside_labels(conn, Some(id))?.remove(id);
+    let outside = outside.map(|label| label.of_body(&record.fields().body));
     let kept = match version_rows(conn, Some(id))?.get(id) {
         Some(rows) => match kept(id, rows) {
             Ok(kept) => Some(kept),

@@ -11,18 +11,21 @@
 //! this device alone: a check of a memory against this device's files is no
 //! edit.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::Connection;
 
 use super::create::Provider;
 use super::event_reads::events_of_kinds;
 use super::fold::unknown_record_fields;
+use super::forget::forget_again;
+use super::given::held;
 use super::open::WritableStore;
 use super::paired::{self, id_list, raised};
 use super::record_reads::load_all;
 use super::tombstone_reads::{iter_tombstones, tombstone_links};
 use super::tx::{Committed, Transaction};
+use super::write::WriteError;
 use super::writers::RecordWriteError;
 use crate::datetime::DateTime;
 use crate::pyvalue::{PyStr, PyValue};
@@ -42,6 +45,8 @@ pub struct Tracked {
     pub versioned: Vec<String>,
     /// Those that cannot be sent, and why. The others are not held up.
     pub kept_here: Vec<(String, String)>,
+    /// Was a forgotten text erased that one of them stood at until now?
+    pub erased: bool,
 }
 
 /// The signed versions of a memory, and the salts of the texts the store
@@ -164,6 +169,18 @@ pub(super) fn outside_labels(
     Ok(out)
 }
 
+/// Is `e` that a newer build wrote the record, with fields this one would
+/// drop?
+pub(super) fn is_newer(e: &RecordWriteError) -> bool {
+    matches!(
+        e,
+        RecordWriteError::Write(WriteError::Refused {
+            class: "UnknownFieldsError",
+            ..
+        })
+    )
+}
+
 pub(super) fn read_failed(e: &super::record_reads::ReadError) -> RecordWriteError {
     raised("ValueError", &format!("a memory to sync: {}", e.class()))
 }
@@ -221,6 +238,80 @@ pub(super) fn next(
     Ok(Some((row, salt)))
 }
 
+/// The content of the memory `id` as it stands, and its versions; None
+/// while it has none, or where they make no history.
+fn as_it_stands(
+    tx: &Transaction<'_>,
+    id: &str,
+) -> Result<Option<(PyValue, Kept)>, RecordWriteError> {
+    let Some(Ok(held)) = held(tx.connection(), id)? else {
+        return Ok(None);
+    };
+    let content = content::of(&held.record, held.outside.as_ref());
+    Ok(held.kept.map(|kept| (content, kept)))
+}
+
+/// Give the memory `id` a version if it changed since its last one.
+pub(super) fn version_now(
+    tx: &mut Transaction<'_>,
+    key: &DeviceKey,
+    id: &str,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    let Some((content, kept)) = as_it_stands(tx, id)? else {
+        return Ok(());
+    };
+    let made = next(key, id, Some(&kept), &content).map_err(|e| raised("ValueError", &e))?;
+    if let Some((row, salt)) = made {
+        paired::put(tx, "version", &row.row(Some(salt)), session)?;
+    }
+    Ok(())
+}
+
+/// Give the memory `id`, whose links to a forgotten memory were just taken
+/// out, the version that says so ([`Row::unlinked`]).
+pub(super) fn unlinked_version(
+    tx: &mut Transaction<'_>,
+    key: &DeviceKey,
+    id: &str,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    let Some((content, kept)) = as_it_stands(tx, id)? else {
+        return Ok(());
+    };
+    let failed = |e: String| raised("ValueError", &e);
+    let salt = Salt::draw().map_err(|e| failed(e.to_string()))?;
+    let row = kept
+        .rows
+        .unlinked(key, salt, &content)
+        .map_err(|e| failed(e.to_string()))?;
+    paired::put(tx, "version", &row.row(Some(salt)), session)
+}
+
+/// The forgotten texts to erase under the memory `id`, which it was at and
+/// has moved on from: those whose salt the store still keeps, and those
+/// among the versions that are `new` here. A device can have had such a
+/// text under a version of its own, which only the ones that came say.
+pub(super) fn moved_on(
+    conn: &Connection,
+    id: &str,
+    new: &BTreeSet<String>,
+) -> rusqlite::Result<Vec<String>> {
+    let Some(kept) = paired::versions_kept(conn, id)? else {
+        return Ok(Vec::new());
+    };
+    let history = kept.rows.history();
+    let texts: BTreeSet<&str> = kept
+        .salts
+        .keys()
+        .chain(new)
+        .map(|v| history.text_of(v))
+        .collect();
+    let gone = paired::forgotten_of(conn, texts)?;
+    let stands = history.text_of(history.head());
+    Ok(gone.into_iter().filter(|text| text != stands).collect())
+}
+
 /// Give each memory that changed since its last version a new one.
 pub(super) fn track(
     tx: &mut Transaction<'_>,
@@ -258,7 +349,38 @@ pub(super) fn track(
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
         done.versioned.push(id);
     }
+    let none = BTreeSet::new();
+    let mut gone = Vec::new();
+    for id in &done.versioned {
+        gone.extend(moved_on(tx.connection(), id, &none)?);
+    }
+    done.erased = !erase(tx, &gone, session)?.is_empty();
     Ok(done)
+}
+
+/// Erase what is left of the forgotten `ids` ([`moved_on`]), each on its
+/// own when one is a build's that this one may not change. Those done.
+pub(super) fn erase(
+    tx: &mut Transaction<'_>,
+    ids: &[String],
+    session: Option<&str>,
+) -> Result<Vec<String>, RecordWriteError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    match (forget_again(tx, ids, session), ids) {
+        (Ok(_), _) => Ok(ids.to_vec()),
+        (Err(e), _) if !is_newer(&e) => Err(e),
+        // It is still marked, and is asked for again.
+        (Err(_), [_]) => Ok(Vec::new()),
+        (Err(_), _) => {
+            let mut done = Vec::new();
+            for id in ids {
+                done.extend(erase(tx, std::slice::from_ref(id), session)?);
+            }
+            Ok(done)
+        }
+    }
 }
 
 impl WritableStore {
@@ -271,6 +393,10 @@ impl WritableStore {
     ) -> Result<(Tracked, Committed), RecordWriteError> {
         let mut tx = self.begin(provider)?;
         let tracked = track(&mut tx, session)?;
-        Ok((tracked, tx.commit()?))
+        let committed = tx.commit()?;
+        if tracked.erased {
+            self.clear_residue();
+        }
+        Ok((tracked, committed))
     }
 }

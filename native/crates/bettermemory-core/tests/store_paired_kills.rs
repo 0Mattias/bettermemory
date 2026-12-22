@@ -91,10 +91,12 @@ impl Paired {
         self.version(21, &split_id(&lost, &lost), &[], &[&m(1)], true);
     }
 
+    /// Forget `ids` and what a conflict split off them.
     fn forget(&mut self, ids: &[String]) -> Vec<String> {
+        let ids = self.with_copies(ids);
         let (done, _) = self
             .store
-            .forget(&mut provider(), ids, Relink::default(), Some("s1"))
+            .forget(&mut provider(), &ids, Relink::default(), Some("s1"))
             .expect("forget");
         assert!(done.residue.cleared());
         done.ids
@@ -304,7 +306,11 @@ fn a_forgotten_copy_leaves_no_word_under_its_memory() {
         Vec::<String>::new()
     );
     assert_eq!(p.texts("SELECT id FROM versions").len(), 4);
-    assert!(p.texts("SELECT id FROM conflicts").is_empty());
+    // The conflict is open still, with the texts that stand.
+    assert_eq!(
+        p.texts("SELECT id || ': ' || summary_a FROM conflicts"),
+        ["cf-12: the kettle is in the pantry"]
+    );
     assert_eq!(p.signed(), set(&[21]));
     assert!(!is_forgotten(p.store.connection(), &m(1)).expect("asked"));
     // It still waits for its owner, every line of it.
@@ -350,53 +356,32 @@ fn a_forgotten_copy_of_a_copy_leaves_no_word_under_either() {
     p.sound();
 }
 
-/// The text a memory stands at keeps its salt, which another device needs.
-#[test]
-fn the_text_that_stands_keeps_its_salt() {
-    let mut p = paired("standing-salt");
-    p.write(1, "the kettle is in the pantry");
-    p.write(21, &format!("the {WORD} is in the kitchen"));
-    let (kept, lost) = (m(20), m(21));
-    p.version(1, &m(10), &[], &[], true);
-    p.version(1, &kept, &[&m(10)], &[], true);
-    p.version(1, &lost, &[&m(10)], &[], true);
-    let merged = merge_id(&m(1), &kept, &lost);
-    p.version(1, &merged, &[&kept, &lost], &[], true);
-    p.version(21, &split_id(&lost, &lost), &[], &[&m(1)], true);
-    p.forget(&[m(21)]);
-    let salted: BTreeSet<String> = p
-        .texts("SELECT id FROM versions WHERE salt IS NOT NULL")
-        .into_iter()
-        .collect();
-    assert_eq!(salted, BTreeSet::from([kept, merged]));
-    p.sound();
-}
-
 /// The device that wrote the text was away when the conflict was settled:
-/// its memory still stands at it. The memory goes, unnamed, and is taken
-/// back with the text the others settled on.
+/// its memory stands at the copy's text, or at an edit of it. Nobody forgot
+/// the memory. It stays, and loses only what it says no more.
 #[test]
-fn a_memory_that_stands_at_a_forgotten_text_goes_and_can_come_back() {
+fn a_memory_that_stands_at_a_forgotten_text_stays() {
     for edited in [false, true] {
         let mut p = paired(if edited { "stands-edited" } else { "stands" });
+        let (first, second) = (
+            format!("the {WORD} is in the kitchen"),
+            "the kettle is in the hall",
+        );
         p.write(1, "the kettle is in the kitchen");
-        p.write(1, &format!("the {WORD} is in the kitchen"));
+        p.write(1, &first);
         p.version(1, &m(10), &[], &[], false);
         p.version(1, &m(21), &[&m(10)], &[], true);
         if edited {
-            p.write(1, &format!("the {WORD} is in the hall"));
-            p.version(1, &m(30), &[&m(21)], &[], true);
+            p.write(1, second);
         }
         assert_eq!(p.forget_known(&[m(21)]), [m(21)]);
-        assert!(p.texts("SELECT id FROM memories").is_empty());
-        assert_eq!(p.words(), 0);
+        let left = p.texts("SELECT body FROM memories");
+        assert_eq!(left, [if edited { second } else { &first }]);
+        assert_eq!(p.words() == 0, edited);
+        // The kitchen the memory left long ago is gone all the same.
+        let put = "SELECT payload FROM log WHERE kind = 'memory_put' AND payload LIKE '%kitchen%'";
+        assert_eq!(p.texts(put).len(), usize::from(!edited));
         assert_eq!(p.signed(), set(&[21]));
-        p.sound();
-        p.write(1, "the kettle is in the pantry");
-        assert_eq!(
-            p.texts("SELECT body FROM memories"),
-            ["the kettle is in the pantry"]
-        );
         p.sound();
     }
 }

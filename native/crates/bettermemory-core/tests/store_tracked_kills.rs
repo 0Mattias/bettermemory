@@ -244,8 +244,14 @@ fn pairing_again_signs_the_versions_again() {
     assert!(p.versioned().is_empty());
 }
 
+/// `outside_input.line_sha` of the two lines of [`kettle`], in order.
+const LINES: [&str; 2] = [
+    "3bfe237a7fa49f25601c90caac9895dd767272527d3646d27e7c2c5d668b393d",
+    "b3f98b5ef8b7d2385ba786fa23c5d5bda66ed03c75d25528294501dfaf090573",
+];
+
 fn kettle() -> Value {
-    json!({"id": m(1), "body": "the kettle", "scopes": ["global", "home"],
+    json!({"id": m(1), "body": "the kettle.\nit is in the hall", "scopes": ["global", "home"],
         "confidence": "high", "source": "explicit-statement", "category": "fact",
         "created": "2001-01-01T00:00:00+00:00", "updated": "2001-01-02T00:00:00+00:00",
         "claims": ["file:src/kettle.rs"], "links": [{"type": "supersedes", "target_id": m(2)}],
@@ -262,14 +268,14 @@ fn kettle() -> Value {
 fn what_travels_is_spelled_one_way() {
     let label = Outside {
         tools: vec![cps("WebFetch")],
-        owner_lines: [cps("b"), cps("a")].into(),
+        owner_lines: LINES.map(cps).into(),
     };
     let sent = content::of(&Record::Active(bulk::memory(&kettle())), Some(&label));
-    let want = json!({"actor": {"client": "c", "model": "o"}, "body": "the kettle",
+    let want = json!({"actor": {"client": "c", "model": "o"}, "body": "the kettle.\nit is in the hall",
         "category": "fact", "claims": ["file:src/kettle.rs"], "confidence": "high",
         "created": "2001-01-01T00:00:00Z",
         "links": [{"note": null, "target_id": m(2), "type": "supersedes"}],
-        "outside": {"owner_lines": ["a", "b"], "tools": ["WebFetch"]}, "removed": null,
+        "outside": {"owner_lines": LINES, "tools": ["WebFetch"]}, "removed": null,
         "scopes": ["global", "home"], "source": "explicit-statement",
         "updated": "2001-01-02T00:00:00Z"});
     assert_eq!(canonical_payload(&sent).expect("json"), want.to_string());
@@ -282,7 +288,7 @@ fn what_travels_comes_out_as_it_went_in() {
     let memory = bulk::memory(&kettle());
     let label = Outside {
         tools: vec![cps("WebFetch")],
-        owner_lines: [cps("b"), cps("a")].into(),
+        owner_lines: LINES.map(cps).into(),
     };
     for outside in [None, Some(label)] {
         let sent = content::of(&Record::Active(memory.clone()), outside.as_ref());
@@ -323,7 +329,14 @@ fn a_text_this_build_would_not_write_is_refused() {
         set("body", json!(null)),
         set("confidence", json!("certain")),
         set("outside", json!({"tools": ["WebFetch"]})),
-        set("outside", json!({"tools": [], "owner_lines": ["b", "a"]})),
+        set(
+            "outside",
+            json!({"tools": [], "owner_lines": [LINES[1], LINES[0]]}),
+        ),
+        // A time without a zone.
+        set("updated", json!("2001-01-02T00:00:00")),
+        // Of a line the body does not have.
+        set("outside", json!({"tools": [], "owner_lines": ["a"]})),
         set("removed", json!({"at": "2001-01-03T00:00:00Z"})),
         set(
             "actor",

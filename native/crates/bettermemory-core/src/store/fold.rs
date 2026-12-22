@@ -1033,6 +1033,14 @@ impl<'c> Applier<'c> {
                     // log (empty in the fold's scratch database).
                     self.refuse_unknown(&id, kind)?;
                 }
+                if kind == "memory_delete" {
+                    // The table's trigger does this too, but not where the
+                    // record's puts were erased and it is not in the fold.
+                    for end in ["source_id", "target_id"] {
+                        let links = format!("DELETE FROM memory_links WHERE {end} = ?");
+                        self.exec(&links, std::slice::from_ref(&id))?;
+                    }
+                }
                 self.exec(&format!("DELETE FROM {table} WHERE id = ?"), &[id])
             }
             "tombstone_put" => {

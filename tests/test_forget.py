@@ -374,6 +374,27 @@ def test_a_forgotten_memory_is_not_taken_back(
     assert store.has_memory(kept.id)
 
 
+def test_an_edit_made_before_the_forget_brings_no_link_back(
+    store: Store, memory_dir: Path
+) -> None:
+    """The caller read the record while it still linked to the forgotten one,
+    and a link's note can quote what it points to."""
+    gone, stays, other = (
+        store.write(content=body, scopes=["x"])
+        for body in ("the ladder", "the shed", "the kettle")
+    )
+    links = [
+        MemoryLink(type=LinkType.EXTENDS, target_id=gone.id, note=f"see {WORD}"),
+        MemoryLink(type=LinkType.EXTENDS, target_id=stays.id),
+    ]
+    read = store.update(other.model_copy(update={"links": links}))
+    store.forget([gone.id])
+    done = store.update(read.model_copy(update={"body": "the kettle, moved"}))
+    assert [link.target_id for link in done.links] == [stays.id]
+    _settled(store)
+    assert _bytes_with(memory_dir) == {}
+
+
 def test_a_batch_holding_a_forgotten_memory_writes_none_of_it(store: Store) -> None:
     gone = store.write(content="gone", scopes=["x"])
     store.forget([gone.id])

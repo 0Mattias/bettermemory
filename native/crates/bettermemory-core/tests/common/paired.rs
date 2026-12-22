@@ -100,6 +100,23 @@ impl Paired {
             .expect("put");
     }
 
+    /// `ids` and the copies of them the store holds, which a forget wants
+    /// named.
+    pub fn with_copies(&self, ids: &[String]) -> Vec<String> {
+        let mut all = ids.to_vec();
+        for id in ids {
+            let copies = format!(
+                "SELECT memory_id FROM versions WHERE split_from_json LIKE '%{id}%' \
+                 AND (memory_id IN (SELECT id FROM memories) \
+                 OR memory_id IN (SELECT id FROM tombstones))"
+            );
+            all.extend(self.texts(&copies));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        all.retain(|id| seen.insert(id.clone()));
+        all
+    }
+
     pub fn event(&mut self, kind: &str, fields: &Value) {
         let fields = payload(&fields.to_string());
         let PyValue::Dict(ref fields) = fields else {

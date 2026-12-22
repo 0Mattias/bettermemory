@@ -25,31 +25,38 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 use super::create::Provider;
-use super::forget::forget_again;
+use super::forget::{forget_again, is_forgotten};
 use super::given::{held, Held};
 use super::open::WritableStore;
-use super::paired;
-use super::tracked::{next, outside_labels, version_rows};
+use super::paired::{self, forgotten_of};
+use super::tracked::{erase, is_newer, moved_on, next, outside_labels, unlinked_version};
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
-use super::writers::{Put, PutTombstone, RecordWriteError, Relink};
+use super::writers::{relink, Put, PutTombstone, RecordWriteError, Relink};
 use crate::conflicts::{pair_id, ConflictCandidate};
 use crate::control_tokens::find_control_tokens;
 use crate::credentials::spans::find_credential_markers;
+use crate::datetime::DateTime;
+use crate::erasure::{with_field, without_links};
 use crate::handler_checks::{utf8_len, validate_content_size, validate_scope_count};
 use crate::json;
-use crate::models_text::snippet_for;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::Memory;
 use crate::sync::content::{self, Outside, Record};
 use crate::sync::device::DeviceKey;
 use crate::sync::devices::Devices;
-use crate::sync::merge::{merge, taken, Side, Split, Taken, Whose};
+use crate::sync::merge::{is_taken, merge, Side, Split, Whose};
 use crate::sync::rows::{apart, Forget, Row, Rows, Salt};
 use crate::unicode;
 
 /// `SYNCED`: a memory's label when its text came from another device.
 const SYNCED: &str = "synced";
+
+/// Why a memory a later build wrote here is not changed by this one.
+const NEWER: &str = "a newer bettermemory wrote it on this device; update this device";
+
+/// What one link, scope, claim or line costs beside its text.
+const ENTRY_BYTES: usize = 8;
 
 /// How a conflict that sync found is named in the queue.
 const METHOD: &str = "sync";
@@ -85,8 +92,10 @@ pub struct Forgotten {
     pub ids: Vec<String>,
     /// Why each of the rest was not taken.
     pub refused: Vec<String>,
-    /// Is nothing left of them in the store's files? False while another
-    /// connection keeps the freed pages; the next forget clears them.
+    /// Is nothing left in the store's files of what was erased? False while
+    /// another connection keeps the freed pages; the next forget clears
+    /// them. A memory nobody forgot can still stand at a forgotten text:
+    /// that is not erased yet, and not counted here.
     pub cleared: bool,
 }
 
@@ -122,6 +131,7 @@ impl From<RecordWriteError> for Stop {
     /// store failing are not about the record.
     fn from(e: RecordWriteError) -> Self {
         match e {
+            e if is_newer(&e) => refused(NEWER),
             RecordWriteError::Raised { class, message } if class != "RuntimeError" => {
                 Stop::Refused(unicode::to_string(&message).unwrap_or_else(|| class.to_owned()))
             }
@@ -139,22 +149,6 @@ fn text(value: Option<&PyValue>) -> Option<String> {
         Some(PyValue::Str(s)) => unicode::to_string(s),
         _ => None,
     }
-}
-
-/// Those of `ids` the store has a signed forget for. Pairing signed every
-/// forget made before it, so this is all of them.
-fn forgotten_of<'a>(
-    conn: &Connection,
-    ids: impl IntoIterator<Item = &'a str>,
-) -> rusqlite::Result<BTreeSet<String>> {
-    let mut statement = conn.prepare_cached("SELECT 1 FROM forgets WHERE memory_id = ?")?;
-    let mut out = BTreeSet::new();
-    for id in ids {
-        if statement.exists([id])? {
-            out.insert(id.to_owned());
-        }
-    }
-    Ok(out)
 }
 
 fn paired_with(tx: &Transaction<'_>) -> Result<Devices, RecordWriteError> {
@@ -177,12 +171,18 @@ struct Theirs {
 
 /// The checks a memory written here passes: its size, and no secret or
 /// control token in any text of it.
-fn check_arrival(record: &Record, limits: Limits) -> Result<(), Stop> {
+fn check_arrival(record: &Record, outside: Option<&Outside>, limits: Limits) -> Result<(), Stop> {
     let fields = record.fields();
     let body = &fields.body;
     let of = |e: crate::handler_checks::CheckError| {
         refused(unicode::to_string(e.message()).unwrap_or_else(|| "its text is not valid".into()))
     };
+    if body
+        .iter()
+        .all(|c| char::from_u32(*c).is_some_and(char::is_whitespace))
+    {
+        return Err(refused("it says nothing"));
+    }
     validate_scope_count(fields.scopes.len(), limits.max_scopes).map_err(of)?;
     validate_content_size(body, limits.max_content_bytes, &unicode::cps("content")).map_err(of)?;
     let links = match record {
@@ -191,15 +191,20 @@ fn check_arrival(record: &Record, limits: Limits) -> Result<(), Stop> {
     };
     let mut others: Vec<&PyStr> = links.iter().filter_map(|l| l.note.as_ref()).collect();
     others.extend(fields.scopes.iter().chain(&fields.claims));
+    if let Some(outside) = outside {
+        others.extend(outside.tools.iter().chain(&outside.owner_lines));
+    }
     if let Record::Removed(dead, _) = record {
         others.push(&dead.removed_reason);
     }
     if let Some(actor) = &fields.actor {
         others.extend(actor.client.iter().chain(&actor.model));
     }
+    // Each is counted as an entry too, or empty ones would be free.
     let mut size = 0;
+    utf8_len(body).map_err(of)?;
     for other in &others {
-        size += utf8_len(other).map_err(of)?;
+        size += utf8_len(other).map_err(of)? + ENTRY_BYTES;
     }
     if limits.max_content_bytes > 0 && size as u64 > limits.max_content_bytes as u64 {
         return Err(refused(format!(
@@ -240,22 +245,15 @@ fn read(
         .map_err(refused)?;
     let rows = Rows::of(id, rows).map_err(refused)?;
     let history = rows.history();
-    let asked = history
-        .texts()
-        .chain(history.split_from().iter().map(String::as_str))
-        .chain([id]);
-    let forgotten = forgotten_of(tx.connection(), asked)?;
-    match taken(history, &forgotten) {
-        Taken::Nothing => {}
-        Taken::Memory => {
-            // A copy this store had not heard of goes with its memory, and
-            // the other devices hear of it from here.
-            if !forgotten.contains(id) {
-                tx.forget_missing_ok(&[id.to_owned()], Relink::default(), session)?;
-            }
-            return Ok(None);
+    let from = history.split_from().iter().map(String::as_str);
+    let forgotten = forgotten_of(tx.connection(), from.chain([id]))?;
+    if is_taken(history, &forgotten) {
+        // A copy this store had not heard of goes with its memory, and the
+        // other devices hear of it from here.
+        if !forgotten.contains(id) {
+            forget_again(tx, &[id.to_owned()], session)?;
         }
-        Taken::Text => return Ok(None),
+        return Ok(None);
     }
     let (Some(salt), Some(content)) = (
         text(sent.get("salt")).and_then(|hex| Salt::from_hex(&hex)),
@@ -267,7 +265,7 @@ fn read(
         return Err(refused("its text is not the one that was signed"));
     }
     let (record, outside) = content::read(id, content).map_err(refused)?;
-    check_arrival(&record, limits)?;
+    check_arrival(&record, outside.as_ref(), limits)?;
     Ok(Some(Theirs {
         record,
         outside,
@@ -296,6 +294,10 @@ fn ours(
         return Ok(None);
     };
     let held = held.map_err(|why| refused(format!("this device's own versions of it: {why}")))?;
+    let unknown = super::fold::unknown_record_fields(tx.connection(), &PyValue::str(id))?;
+    if !unknown.is_empty() {
+        return Err(refused(NEWER));
+    }
     let content = content::of(&held.record, held.outside.as_ref());
     let (mut rows, mut salts) = match &held.kept {
         Some(kept) => (Some(kept.rows.clone()), kept.salts.clone()),
@@ -316,9 +318,25 @@ fn ours(
     }))
 }
 
-/// What two sides compare: the text apart from its state.
-fn digest(content: &PyValue) -> Result<[u8; 32], Stop> {
+/// What two sides compare: the text apart from its state, from the time it
+/// was written, which two devices give one edit apart, and from its links to
+/// forgotten memories, which one side may have taken out already.
+fn digest(conn: &Connection, content: &PyValue) -> Result<[u8; 32], Stop> {
     let (text, _) = apart(content);
+    let mut text = with_field(&text, "updated", PyValue::None);
+    let links = text.get("links");
+    let targets: Vec<String> = match links {
+        Some(PyValue::List(links)) => links
+            .iter()
+            .filter_map(|link| self::text(link.get("target_id")))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let gone = forgotten_of(conn, targets.iter().map(String::as_str))?;
+    let gone = gone.iter().map(|id| unicode::cps(id)).collect();
+    if let Some(left) = without_links(links, &gone) {
+        text = with_field(&text, "links", left);
+    }
     let text = json::canonical_payload(&text).map_err(|_| refused("its text is not JSON"))?;
     Ok(Sha256::digest(text.as_bytes()).into())
 }
@@ -329,13 +347,7 @@ fn digest(content: &PyValue) -> Result<[u8; 32], Stop> {
 fn with_local(mut new: Record, old: &Record) -> Record {
     let was = old.fields();
     let fields = match &mut new {
-        Record::Active(memory) => {
-            if let Record::Active(old) = old {
-                memory.corroborations.clone_from(&old.corroborations);
-                memory.last_corroborated = old.last_corroborated;
-            }
-            &mut memory.fields
-        }
+        Record::Active(memory) => &mut memory.fields,
         Record::Removed(dead, _) => &mut dead.fields,
     };
     fields.origin.clone_from(&was.origin);
@@ -368,7 +380,8 @@ fn with_local(mut new: Record, old: &Record) -> Record {
 
 /// Write `record` under its id in place of `old`, and its outside-input
 /// label with it. A link to a forgotten memory is left out: its note could
-/// quote it. That is an edit, which gets its version at the next exchange.
+/// quote it. Whether the text is written as it was signed: when it is not,
+/// the memory gets a version that says so ([`unlinked_version`]).
 fn write(
     tx: &mut Transaction<'_>,
     id: &str,
@@ -377,7 +390,7 @@ fn write(
     old: Option<&Record>,
     label: &str,
     session: Option<&str>,
-) -> Result<(), Stop> {
+) -> Result<bool, Stop> {
     let links = match &mut record {
         Record::Active(memory) => &mut memory.links,
         Record::Removed(_, links) => links,
@@ -387,9 +400,19 @@ fn write(
         .filter_map(|l| unicode::to_string(&l.target_id))
         .collect();
     let gone = forgotten_of(tx.connection(), targets.iter().map(String::as_str))?;
+    let sent = links.len();
     links.retain(|l| unicode::to_string(&l.target_id).is_some_and(|t| !gone.contains(&t)));
+    let as_signed = links.len() == sent;
 
     let label = PyValue::str(label);
+    let (corroborations, last_corroborated) = match old {
+        Some(old) => corroborated(tx.connection(), id, old.is_removed())?,
+        None => ("0".to_owned(), None),
+    };
+    if let (Record::Active(memory), Some(_)) = (&mut record, old) {
+        memory.corroborations.clone_from(&corroborations);
+        memory.last_corroborated = last_corroborated;
+    }
     match (&record, old.map(Record::is_removed)) {
         (Record::Active(_), Some(true)) => tx.delete_tombstone(id, session)?,
         (Record::Removed(..), Some(false)) => {
@@ -406,12 +429,20 @@ fn write(
                 ..Put::default()
             };
             tx.put_memory(memory, put)?;
+            // As a restore here does.
+            if old.is_some_and(Record::is_removed) {
+                let ring = tx.store_mut().ring();
+                relink(tx, &ring, Relink::default(), id, session)?;
+                tx.name_returned(id, id, session);
+            }
         }
         Record::Removed(dead, links) => {
             let links = PyValue::List(links.iter().map(|l| l.dump(false)).collect());
             let args = PutTombstone {
                 provenance: Some(&label),
                 links: Some(&links),
+                corroborations: Some(&PyValue::Int(corroborations)),
+                last_corroborated,
                 session,
                 ..PutTombstone::default()
             };
@@ -421,7 +452,7 @@ fn write(
 
     let stands = outside_labels(tx.connection(), Some(id))?.remove(id);
     if stands.as_ref() == outside {
-        return Ok(());
+        return Ok(as_signed);
     }
     let strings = |of: Vec<PyStr>| PyValue::List(of.into_iter().map(PyValue::Str).collect());
     let (kind, event) = match outside {
@@ -446,7 +477,22 @@ fn write(
         logged.as_deref(),
         None,
     )?;
-    Ok(())
+    Ok(as_signed)
+}
+
+/// How often `id` was corroborated on this device, and when last.
+fn corroborated(
+    conn: &Connection,
+    id: &str,
+    removed: bool,
+) -> Result<(String, Option<DateTime>), Stop> {
+    let table = if removed { "tombstones" } else { "memories" };
+    let sql =
+        format!("SELECT CAST(corroborations AS TEXT), last_corroborated FROM {table} WHERE id = ?");
+    let (count, last): (String, Option<String>) =
+        conn.query_row(&sql, [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let last = last.and_then(|at| DateTime::from_isoformat(&unicode::cps(&at)).ok());
+    Ok((count, last))
 }
 
 /// Keep `rows`, each with its salt where the store has one.
@@ -470,11 +516,6 @@ fn keep_rows(
     Ok(())
 }
 
-fn is_active(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
-    conn.prepare_cached("SELECT 1 FROM memories WHERE id = ?")?
-        .exists([id])
-}
-
 /// `copy` is in the project its memory is in.
 fn home_with(
     tx: &mut Transaction<'_>,
@@ -490,7 +531,7 @@ fn home_with(
         return Ok(());
     }
     for row in home(tx, memory)? {
-        let row = crate::erasure::with_field(&row, "record_id", PyValue::str(copy));
+        let row = with_field(&row, "record_id", PyValue::str(copy));
         paired::put(tx, "home", &row, session)?;
     }
     Ok(())
@@ -504,9 +545,6 @@ fn list_pair(
     copy: &str,
     session: Option<&str>,
 ) -> Result<(), Stop> {
-    if !is_active(tx.connection(), memory)? || !is_active(tx.connection(), copy)? {
-        return Ok(());
-    }
     let (a, b) = (unicode::cps(memory), unicode::cps(copy));
     let pair = pair_id(&a, &b).map_err(|e| refused(e.name()))?;
     let listed = tx
@@ -516,18 +554,14 @@ fn list_pair(
     if listed {
         return Ok(());
     }
-    let summary = |tx: &Transaction<'_>, id: &str| -> Result<PyStr, Stop> {
-        let memory = super::record_reads::get_memory(tx.connection(), id)
-            .map_err(|e| Stop::Failed(super::tracked::read_failed(&e)))?;
-        Ok(snippet_for(
-            &memory.fields.body,
-            crate::conflicts::SUMMARY_CHARS,
-        ))
+    let summary = |id: &str| paired::summary_of(tx.connection(), id);
+    let (Some(summary_a), Some(summary_b)) = (summary(memory)?, summary(copy)?) else {
+        return Ok(());
     };
     let conflict = ConflictCandidate {
         id: unicode::cps(&pair),
-        summary_a: summary(tx, memory)?,
-        summary_b: summary(tx, copy)?,
+        summary_a,
+        summary_b,
         a_id: a,
         b_id: b,
         similarity: 0.0,
@@ -603,13 +637,17 @@ fn split_off(
         SYNCED.to_owned()
     };
     let copy = renamed(record.clone(), id);
-    write(tx, id, copy, outside.as_ref(), None, &label, session)?;
+    let as_signed = write(tx, id, copy, outside.as_ref(), None, &label, session)?;
     let rows = rows.split_off(&split.history, key).map_err(refused)?;
     let salts = salt
+        .filter(|_| as_signed)
         .map(|salt| (split.history.head().to_owned(), salt))
         .into_iter()
         .collect();
     keep_rows(tx, &rows, &salts, None, session)?;
+    if !as_signed {
+        unlinked_version(tx, key, id, session)?;
+    }
     Ok(id.to_owned())
 }
 
@@ -625,6 +663,8 @@ fn label_of(tx: &Transaction<'_>, ours: &Ours) -> Result<String, Stop> {
     Ok(tx.connection().query_row(&sql, [id], |r| r.get(0))?)
 }
 
+/// What became of `sent`, and the versions that are new here with it. The
+/// salt of a text is kept only with the text as it was signed.
 fn take(
     tx: &mut Transaction<'_>,
     devices: &Devices,
@@ -632,35 +672,62 @@ fn take(
     sent: &PyValue,
     limits: Limits,
     session: Option<&str>,
-) -> Result<Took, Stop> {
+) -> Result<(Took, BTreeSet<String>), Stop> {
     let id = text(sent.get("memory_id")).ok_or_else(|| refused("it came without its id"))?;
     let Some(theirs) = read(tx, devices, &id, sent, limits, session)? else {
-        return Ok(Took::Forgotten);
+        return Ok((Took::Forgotten, BTreeSet::new()));
     };
     let history = theirs.rows.history();
+    let mut new: BTreeSet<String> = history.versions().map(|v| v.id.clone()).collect();
     let their_said = history.said_by(history.head()).to_owned();
     let Some(ours) = ours(tx, key, &id, session)? else {
         let (record, outside) = (theirs.record, theirs.outside);
-        write(tx, &id, record, outside.as_ref(), None, SYNCED, session)?;
-        let salts = [(their_said, theirs.salt)].into();
-        keep_rows(tx, &theirs.rows, &salts, None, session)?;
+        let as_signed = write(tx, &id, record, outside.as_ref(), None, SYNCED, session)?;
+        let salt = as_signed.then_some((their_said, theirs.salt));
+        keep_rows(tx, &theirs.rows, &salt.into_iter().collect(), None, session)?;
+        if !as_signed {
+            unlinked_version(tx, key, &id, session)?;
+        }
         list_pairs(tx, &theirs.rows, session)?;
-        return Ok(Took::Stored);
+        return Ok((Took::Stored, new));
     };
+    new.retain(|version| !ours.rows.history().holds(version));
+    // An edit made here got its version just now, so the memory moved on.
+    let was = ours.held.kept.as_ref().map(|kept| kept.rows.history());
+    let head = ours.rows.history().head();
+    if was.is_none_or(|was| was.head() != head) {
+        new.insert(head.to_owned());
+    }
 
     let sides = [
-        (&ours.rows, &ours.content, ours.held.record.is_removed()),
-        (&theirs.rows, &theirs.content, theirs.record.is_removed()),
+        (
+            &ours.rows,
+            &ours.content,
+            &ours.held.record,
+            &ours.held.outside,
+        ),
+        (
+            &theirs.rows,
+            &theirs.content,
+            &theirs.record,
+            &theirs.outside,
+        ),
     ];
     let mut read = Vec::with_capacity(2);
-    for (rows, content, removed) in sides {
+    for (rows, content, record, outside) in sides {
         read.push(Side {
             history: rows.history(),
-            text: digest(content)?,
-            removed,
+            text: digest(tx.connection(), content)?,
+            removed: record.is_removed(),
+            outside: outside.is_some(),
         });
     }
-    let merged = merge(&read[0], &read[1]).map_err(refused)?;
+    let texts = [&ours.rows, &theirs.rows].map(|rows| {
+        let history = rows.history();
+        history.text_id(history.head())
+    });
+    let forgotten = forgotten_of(tx.connection(), texts)?;
+    let merged = merge(&read[0], &read[1], &forgotten).map_err(refused)?;
     let same = json::canonical_payload(&ours.content).ok()
         == json::canonical_payload(&theirs.content).ok();
     let same_head = ours.rows.history() == &merged.history;
@@ -674,70 +741,103 @@ fn take(
         Some(split) => Some(split_off(tx, key, split, &ours, &theirs, session)?),
         None => None,
     };
+    let mut as_signed = true;
     if merged.text == Whose::Theirs && !same {
         let old = &ours.held.record;
-        let new = with_local(theirs.record.clone(), old);
-        write(
+        let taken = with_local(theirs.record.clone(), old);
+        as_signed = write(
             tx,
             &id,
-            new,
+            taken,
             theirs.outside.as_ref(),
             Some(old),
             SYNCED,
             session,
         )?;
     }
+    // Their salt is of no use where their text does not stand, and this
+    // store may have erased it with a text it was to forget.
     let mut salts = ours.salts.clone();
-    salts.entry(their_said).or_insert(theirs.salt);
+    if !as_signed {
+        salts.remove(&their_said);
+    } else if merged.text == Whose::Theirs {
+        salts.entry(their_said).or_insert(theirs.salt);
+    }
     keep_rows(tx, &rows, &salts, Some((&ours.rows, &ours.salts)), session)?;
+    if !as_signed {
+        unlinked_version(tx, key, &id, session)?;
+    }
     if let Some(copy) = &copy {
         home_with(tx, copy, &id, session)?;
         list_pair(tx, &id, copy, session)?;
     }
     let settled = merged.history.head() != ours.rows.history().head()
         && merged.history.head() != theirs.rows.history().head();
-    Ok(if settled {
+    let took = if settled {
         Took::Settled { copy }
     } else if same_head || merged.text == Whose::Ours {
         Took::Known
     } else {
         Took::Stored
-    })
+    };
+    Ok((took, new))
 }
 
-/// Erase what `touched` shows of texts that are forgotten. A text this
-/// device had as the memory, and that a new one has replaced, can be the
-/// text of a copy that was forgotten elsewhere: only the versions that came
-/// with the new one say so. So can a copy that came with them, which then
-/// is forgotten in its own name. True when there was any.
-fn scrub(
+/// Forget `new`, each with its row as it was signed: all in one pass over
+/// the log, or one by one when one of them cannot be. A memory with a field
+/// of a newer build is named in `refused` and left as it was, its forget
+/// not kept either, so it is asked for again. It holds up no other.
+fn forget_each(
     tx: &mut Transaction<'_>,
-    touched: &BTreeSet<String>,
+    new: &[Forget],
+    refused: &mut Vec<String>,
     session: Option<&str>,
-) -> Result<bool, RecordWriteError> {
-    let mut gone = BTreeSet::new();
-    for id in touched {
-        let mut related = paired::split_from(tx.connection(), id)?;
-        related.push(id.clone());
-        for one in paired::copies_of(tx.connection(), &related)? {
-            for row in version_rows(tx.connection(), Some(&one))?
-                .values()
-                .flatten()
-            {
-                let version = text(row.get("id")).unwrap_or_default();
-                gone.extend(forgotten_of(tx.connection(), [version.as_str()])?);
+) -> Result<Vec<String>, RecordWriteError> {
+    if new.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<String> = new.iter().map(|f| f.memory_id().to_owned()).collect();
+    let done = tx.scope(|tx| {
+        for forget in new {
+            paired::put(tx, "forget", &forget.row(), session)?;
+        }
+        forget_again(tx, &ids, session)
+    });
+    match done {
+        Ok(done) => Ok(done.ids),
+        Err(e) if !is_newer(&e) => Err(e),
+        Err(_) if new.len() == 1 => {
+            refused.push(format!("{}: {NEWER}", ids[0]));
+            Ok(Vec::new())
+        }
+        Err(_) => {
+            let mut done = Vec::new();
+            for one in new {
+                done.extend(forget_each(
+                    tx,
+                    std::slice::from_ref(one),
+                    refused,
+                    session,
+                )?);
             }
+            Ok(done)
         }
     }
-    let gone: Vec<String> = gone.into_iter().collect();
-    if gone.is_empty() {
-        return Ok(false);
-    }
-    forget_again(tx, &gone, session)?;
-    Ok(true)
 }
 
 impl WritableStore {
+    /// Is nothing left in the store's files of what it forgot? Asked after
+    /// every exchange, and not only after one that forgot something: the
+    /// last could have been stopped before it got here, or by a reader of
+    /// the old pages.
+    fn clear_forgotten(&mut self) -> Result<bool, RecordWriteError> {
+        let any = self
+            .connection()
+            .prepare_cached("SELECT 1 FROM forgets LIMIT 1")?
+            .exists([])?;
+        Ok(!any || self.clear_residue().cleared())
+    }
+
     /// Forget what another device forgot, each `sent` as
     /// [`super::given::forgets`] gives it. The store erases what it has of
     /// each, records one it never had, and keeps the row as it was signed.
@@ -750,22 +850,22 @@ impl WritableStore {
         let mut done = Forgotten::default();
         let mut tx = self.begin(provider)?;
         let devices = paired_with(&tx)?;
-        let mut read = BTreeMap::new();
+        let mut new: BTreeMap<String, Forget> = BTreeMap::new();
         for row in sent {
             match Forget::read(&devices, row) {
                 Ok(forget) => {
-                    read.entry(forget.memory_id().to_owned()).or_insert(forget);
+                    let id = forget.memory_id();
+                    if !is_forgotten(tx.connection(), id)? {
+                        new.entry(id.to_owned()).or_insert(forget);
+                    }
                 }
                 Err(why) => done.refused.push(why.to_string()),
             }
         }
-        let ids: Vec<String> = read.keys().cloned().collect();
-        done.ids = tx.forget_missing_ok(&ids, Relink::default(), session)?.ids;
-        for forget in done.ids.iter().filter_map(|id| read.get(id)) {
-            paired::put(&mut tx, "forget", &forget.row(), session)?;
-        }
+        let new: Vec<Forget> = new.into_values().collect();
+        done.ids = forget_each(&mut tx, &new, &mut done.refused, session)?;
         let committed = tx.commit()?;
-        done.cleared = done.ids.is_empty() || self.clear_residue().cleared();
+        done.cleared = self.clear_forgotten()?;
         Ok((done, committed))
     }
 
@@ -783,25 +883,25 @@ impl WritableStore {
         let devices = paired_with(&tx)?;
         let key = paired::device_key(&mut tx)?;
         let mut memories = Vec::with_capacity(sent.len());
-        let mut touched = BTreeSet::new();
-        let mut erased = false;
+        let mut gone = Vec::new();
         for one in sent {
             let done = tx.scope(|tx| take(tx, &devices, &key, one, limits, session));
-            let done = match done {
+            let (done, versions) = match done {
                 Ok(done) => done,
-                Err(Stop::Refused(why)) => Took::Refused(why),
+                Err(Stop::Refused(why)) => (Took::Refused(why), BTreeSet::new()),
                 Err(Stop::Failed(e)) => return Err(e),
             };
-            match &done {
-                Took::Stored | Took::Settled { .. } => touched.extend(text(one.get("memory_id"))),
-                Took::Forgotten => erased = true,
-                Took::Known | Took::Refused(_) => {}
+            if !versions.is_empty() || matches!(done, Took::Stored | Took::Settled { .. }) {
+                let id = text(one.get("memory_id")).unwrap_or_default();
+                gone.extend(moved_on(tx.connection(), &id, &versions)?);
             }
             memories.push(done);
         }
-        erased |= scrub(&mut tx, &touched, session)?;
+        gone.sort();
+        gone.dedup();
+        erase(&mut tx, &gone, session)?;
         let committed = tx.commit()?;
-        let cleared = !erased || self.clear_residue().cleared();
+        let cleared = self.clear_forgotten()?;
         Ok((Received { memories, cleared }, committed))
     }
 }

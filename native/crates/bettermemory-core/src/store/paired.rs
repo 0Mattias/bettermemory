@@ -10,44 +10,48 @@
 //!
 //! A conflict between two devices leaves a copy of the text that lost, as a
 //! memory of its own ([`crate::sync::merge`]). Forgetting the memory takes
-//! its copies. Forgetting a copy leaves the memory, but the copy's text was
-//! the memory's own on the device that wrote it, and is on that device's
-//! log under the memory's id. So a forget of a copy also takes, from each
-//! memory it was split off ([`Sources`]):
+//! its copies. Forgetting a copy takes that copy and no other memory. But
+//! the copy's text was the memory's own on the device that wrote it, and is
+//! on that device's log under the memory's id. So a forget of a copy also
+//! takes, from each memory it was split off ([`Sources`]):
 //!
 //! - every earlier text of it on the log. Which of them the copy grew out
 //!   of cannot be told apart from the rest, so the memory's history goes
 //!   and the memory as it stands stays;
 //! - the free text of the events that name it, the hashes of its lines the
-//!   outside-input label keeps, its conflicts and its standing answer,
-//!   which quote or hash those texts;
+//!   outside-input label keeps, its checks, its conflicts and its standing
+//!   answer, which quote or hash those texts;
 //! - the salt of every version whose text it no longer stands at, since a
-//!   salt is what a guess at an erased text could be tested with;
-//! - the memory itself where it still stands at that text
-//!   ([`Taken::Text`]). It is not named as forgotten, and comes back with
-//!   the text the other devices settled on.
+//!   salt is what a guess at an erased text could be tested with.
+//!
+//! A memory that stands at that very text keeps it, since nobody forgot the
+//! memory: one that has not heard yet what the other devices settled on, or
+//! one whose owner has the same words twice. The text is erased when the
+//! memory moves on from it ([`super::tracked::moved_on`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension};
 
 use super::create::Provider;
+use super::forget::{delete_checks, delete_imports, without_marks};
+use super::given::held;
 use super::open::WritableStore;
-use super::tracked::{kept, version_rows};
+use super::tracked::{kept, moved_on, read_failed, unlinked_version, version_rows, Kept};
 use super::tx::{Committed, Transaction};
 use super::versions::raise_minimums;
 use super::writers::RecordWriteError;
-use super::{log_row, LOG_SELECT};
+use super::{log_row, SqlValue, LOG_SELECT};
 use crate::datetime::DateTime;
-use crate::erasure::{erased_payload, is_kept, with_field, without_text};
+use crate::erasure::{is_kept, with_field, without_text};
 use crate::json;
-use crate::log::erased::{ERASED, ERASED_PAYLOAD};
+use crate::log::erased::{payload_sha256, ERASED, ERASED_PAYLOAD};
 use crate::log::LogRow;
+use crate::models_text::snippet_for;
 use crate::pyvalue::{PyStr, PyValue};
+use crate::sync::content;
 use crate::sync::device::{self, DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
-use crate::sync::history::History;
-use crate::sync::merge::{taken, taken_versions, Taken};
 use crate::sync::rows::{Forget, Row};
 use crate::unicode;
 
@@ -55,6 +59,13 @@ use crate::unicode;
 pub const SYNC_REVISION: i64 = 8;
 
 const OWNER_LINES: &str = "owner_lines";
+/// What an event of a check says it checked, each a list.
+const CHECKED: [&str; 4] = [
+    "verified_paths",
+    "verified_absent_paths",
+    "verified_commits",
+    "verified_versions",
+];
 const NO_LINES: PyValue = PyValue::List(Vec::new());
 
 pub(super) fn raised(class: &'static str, message: &str) -> RecordWriteError {
@@ -128,32 +139,71 @@ pub(super) fn device_key(tx: &mut Transaction<'_>) -> Result<DeviceKey, RecordWr
     }
 }
 
+/// Those of `ids` that another device or this one signed a forget for.
+/// Pairing signed every forget made before it, so this is all that are
+/// forgotten.
+pub(super) fn forgotten_of<'a>(
+    conn: &Connection,
+    ids: impl IntoIterator<Item = &'a str>,
+) -> rusqlite::Result<BTreeSet<String>> {
+    let mut statement = conn.prepare_cached("SELECT 1 FROM forgets WHERE memory_id = ?")?;
+    let mut out = BTreeSet::new();
+    for id in ids {
+        if statement.exists([id])? {
+            out.insert(id.to_owned());
+        }
+    }
+    Ok(out)
+}
+
+fn time(at: &str) -> Result<DateTime, RecordWriteError> {
+    DateTime::from_isoformat(&unicode::cps(at))
+        .map_err(|_| raised("ValueError", "a log row's stamp is no time"))
+}
+
 /// Sign the forget of each of `ids`, made at `at`, the stamp of the
 /// `erased` row that names it. Nothing in a store that is not paired, and
-/// nothing for an id signed for by this device, or by one the list knows.
+/// nothing for an id a forget is signed for already.
 pub(super) fn sign_forgets(
     tx: &mut Transaction<'_>,
     ids: &[String],
     at: &str,
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
-    let Some(devices) = devices(tx.connection())? else {
+    if devices(tx.connection())?.is_none() {
         return Ok(());
-    };
+    }
     let key = device_key(tx)?;
-    let at = DateTime::from_isoformat(&unicode::cps(at))
-        .map_err(|_| raised("ValueError", "a log row's stamp is no time"))?;
+    let at = time(at)?;
     for id in ids {
-        let signer = tx
-            .connection()
-            .prepare_cached("SELECT device FROM forgets WHERE memory_id = ?")?
-            .query_row([id], |r| r.get::<_, String>(0))
-            .optional()?
-            .and_then(|device| PublicKey::from_hex(&device));
-        if signer.is_some_and(|device| device == key.public() || devices.knew(device)) {
+        if !forgotten_of(tx.connection(), [id.as_str()])?.is_empty() {
             continue;
         }
         let forget = Forget::signed(&key, id, &at)
+            .map_err(|e| raised("ValueError", &format!("a forget to sign: {e}")))?;
+        put(tx, "forget", &forget.row(), session)?;
+    }
+    Ok(())
+}
+
+/// Sign again for each forget of a device `devices` does not know. The
+/// others would refuse it, and what was forgotten would come back.
+fn sign_forgets_again(
+    tx: &mut Transaction<'_>,
+    devices: &Devices,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    let key = device_key(tx)?;
+    let signed: Vec<(String, String, String)> = tx
+        .connection()
+        .prepare("SELECT memory_id, device, at FROM forgets ORDER BY memory_id")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, device, at) in signed {
+        if PublicKey::from_hex(&device).is_some_and(|d| d == key.public() || devices.knew(d)) {
+            continue;
+        }
+        let forget = Forget::signed(&key, &id, &time(&at)?)
             .map_err(|e| raised("ValueError", &format!("a forget to sign: {e}")))?;
         put(tx, "forget", &forget.row(), session)?;
     }
@@ -182,39 +232,6 @@ fn sign_versions(
         put(tx, "version", &again.row(salt), session)?;
     }
     Ok(())
-}
-
-/// `ids`, and after them every memory that goes with one of them: its
-/// copies, and the copies whose text was made from its own
-/// ([`taken_versions`]).
-pub(super) fn with_copies(
-    conn: &Connection,
-    ids: &[String],
-) -> Result<Vec<String>, RecordWriteError> {
-    let mut out = copies_of(conn, ids)?;
-    let mut at = 0;
-    while let Some(id) = out.get(at).cloned() {
-        at += 1;
-        for memory in sources_of(conn, &id)? {
-            let Some(history) = history(conn, &memory)? else {
-                continue;
-            };
-            let gone = out.iter().cloned().collect();
-            for version in taken_versions(&history, &gone) {
-                let kept = conn
-                    .prepare_cached("SELECT 1 FROM versions WHERE memory_id = ?")?
-                    .exists([version])?;
-                if kept {
-                    for id in copies_of(conn, &[version.to_owned()])? {
-                        if !out.contains(&id) {
-                            out.push(id);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    Ok(out)
 }
 
 /// The memories `id` was split off, by its own versions, and by theirs: a
@@ -266,15 +283,75 @@ pub(super) fn split_from(conn: &Connection, copy: &str) -> rusqlite::Result<Vec<
 }
 
 /// The memories the forgotten ones were split off, less those that are
-/// forgotten themselves.
+/// forgotten themselves. They stay, and so does the text each stands at.
 #[derive(Debug, Default)]
 pub(super) struct Sources {
-    /// They stay, and lose their earlier texts.
+    /// They lose their earlier texts.
     kept: BTreeSet<String>,
-    /// They stand at a forgotten text, and go.
-    dropped: BTreeSet<String>,
-    /// The versions of the kept ones that are not of the text they stand at.
+    /// Their links to a forgotten memory were taken out.
+    unlinked: BTreeSet<String>,
+    /// The forgotten texts these had moved on from and that were not erased
+    /// yet. The salts that mark them go now, so they are erased with this.
+    left: BTreeSet<String>,
+    /// The versions whose text the store has no more, or is to lose.
     earlier: BTreeSet<String>,
+    /// The open conflicts of the kept ones. Each quotes both sides, so it
+    /// is written again from the texts that stand.
+    conflicts: Vec<PyValue>,
+    /// The hash of the body each kept one stands at.
+    stands: BTreeMap<String, String>,
+    /// The hashes of the lines of those bodies ([`content::line_hashes`]).
+    lines: BTreeMap<String, BTreeSet<PyStr>>,
+}
+
+/// `event` less each field that is one of `digests`; None when none is.
+fn without_strings(event: &PyValue, digests: &BTreeSet<PyStr>) -> Option<PyValue> {
+    let PyValue::Dict(items) = event else {
+        return None;
+    };
+    let mut left = items.clone();
+    left.retain(|(_, value)| !matches!(value, PyValue::Str(s) if digests.contains(s)));
+    (left.len() != items.len()).then_some(PyValue::Dict(left))
+}
+
+fn text(value: Option<&PyValue>) -> Option<String> {
+    match value {
+        Some(PyValue::Str(s)) => unicode::to_string(s),
+        _ => None,
+    }
+}
+
+/// The body `id` stands at, active or removed.
+pub(super) fn body_of(conn: &Connection, id: &str) -> rusqlite::Result<Option<String>> {
+    conn.prepare_cached(
+        "SELECT body FROM memories WHERE id = ?1 UNION ALL \
+         SELECT body FROM tombstones WHERE id = ?1",
+    )?
+    .query_row([id], |r| r.get(0))
+    .optional()
+}
+
+/// The versions of `id` that say another text than the one it stands at. An
+/// edit no version says yet stands: then every text said is an earlier one.
+/// A removal, a restore or a label of which none says so yet is no edit.
+fn earlier_texts(conn: &Connection, id: &str) -> Result<BTreeSet<String>, RecordWriteError> {
+    let Some(kept) = versions_kept(conn, id)? else {
+        return Ok(BTreeSet::new());
+    };
+    let as_said = match held(conn, id)? {
+        Some(Ok(held)) => kept.salt().is_some_and(|salt| {
+            let content = content::of(&held.record, held.outside.as_ref());
+            kept.rows.is_restated(salt, &content)
+        }),
+        _ => false,
+    };
+    let history = kept.rows.history();
+    let stands = as_said.then(|| history.text_of(history.head()));
+    Ok(history
+        .versions()
+        .filter(|v| Some(history.text_of(&v.id)) != stands)
+        .map(|v| v.id.clone())
+        .collect())
 }
 
 fn points(ids: &BTreeSet<String>) -> BTreeSet<PyStr> {
@@ -294,14 +371,11 @@ pub(super) fn id_list(text: &str) -> Vec<String> {
     }
 }
 
-/// The history of a memory the store has versions of. None as well where
-/// they make none: a forget is not held up by it.
-fn history(conn: &Connection, memory_id: &str) -> rusqlite::Result<Option<History>> {
-    let rows = version_rows(conn, Some(memory_id))?;
-    let kept = rows.get(memory_id).map(|rows| kept(memory_id, rows));
-    Ok(kept
-        .and_then(Result::ok)
-        .map(|kept| kept.rows.history().clone()))
+/// The versions of a memory the store keeps. None as well where they make
+/// no history: a forget is not held up by it.
+pub(super) fn versions_kept(conn: &Connection, id: &str) -> rusqlite::Result<Option<Kept>> {
+    let rows = version_rows(conn, Some(id))?;
+    Ok(rows.get(id).and_then(|rows| kept(id, rows).ok()))
 }
 
 impl Sources {
@@ -312,86 +386,183 @@ impl Sources {
         batch: &[String],
         all: &[String],
     ) -> Result<Sources, RecordWriteError> {
-        let mut found = BTreeSet::new();
-        for id in batch {
-            found.extend(sources_of(conn, id)?);
-        }
-        found.retain(|id| !all.contains(id));
-        let forgotten: BTreeSet<String> = all.iter().cloned().collect();
         let mut out = Sources::default();
-        for id in found {
-            if let Some(history) = history(conn, &id)? {
-                if taken(&history, &forgotten) == Taken::Text {
-                    out.dropped.insert(id);
-                    continue;
-                }
-                let stands = history.text_of(history.head());
-                let earlier = history
-                    .versions()
-                    .filter(|v| history.text_of(&v.id) != stands)
-                    .map(|v| v.id.clone());
-                out.earlier.extend(earlier);
-            }
-            out.kept.insert(id);
+        for id in batch {
+            out.kept.extend(sources_of(conn, id)?);
+        }
+        out.kept.retain(|id| !all.contains(id));
+        for id in &out.kept {
+            out.earlier.extend(earlier_texts(conn, id)?);
         }
         Ok(out)
     }
 
+    /// `ids` had a link to a forgotten memory in an earlier text, and the
+    /// log loses it now. As in [`Sources::unlinked`], the salts of the
+    /// earlier texts go. Those of `ids` this was not known of.
+    pub(super) fn quoted(
+        &mut self,
+        tx: &mut Transaction<'_>,
+        ids: &BTreeSet<String>,
+        session: Option<&str>,
+    ) -> Result<Vec<String>, RecordWriteError> {
+        let mut new = Vec::new();
+        for id in ids {
+            if self.kept.contains(id) || self.unlinked.contains(id) {
+                continue;
+            }
+            let earlier = earlier_texts(tx.connection(), id)?;
+            if earlier.is_empty() {
+                continue;
+            }
+            if let Some(kept) = versions_kept(tx.connection(), id)? {
+                let marked = earlier.iter().filter(|v| kept.salts.contains_key(*v));
+                let texts = marked.map(|v| kept.rows.history().text_of(v));
+                self.left.extend(forgotten_of(tx.connection(), texts)?);
+            }
+            self.earlier.extend(earlier);
+            self.unlinked.insert(id.clone());
+            let of = versions_of(tx.connection(), id)?;
+            self.unsalt(tx, &of, session)?;
+            new.push(id.clone());
+        }
+        Ok(new)
+    }
+
+    /// `ids` were put again without a link: no salt of theirs may be left
+    /// to test a guess at its note with, and the text without it is a
+    /// version of its own.
+    pub(super) fn unlinked(
+        &mut self,
+        tx: &mut Transaction<'_>,
+        ids: &[String],
+        session: Option<&str>,
+    ) -> Result<(), RecordWriteError> {
+        for id in ids {
+            let of = versions_of(tx.connection(), id)?;
+            if of.is_empty() || devices(tx.connection())?.is_none() {
+                continue;
+            }
+            let named = of.iter().filter_map(|row| match row.get("id") {
+                Some(PyValue::Str(version)) => unicode::to_string(version),
+                _ => None,
+            });
+            self.earlier.extend(named);
+            self.left
+                .extend(moved_on(tx.connection(), id, &BTreeSet::new())?);
+            self.unlinked.insert(id.clone());
+            self.unsalt(tx, &of, session)?;
+            let key = device_key(tx)?;
+            unlinked_version(tx, &key, id, session)?;
+        }
+        Ok(())
+    }
+
+    fn unsalt(
+        &self,
+        tx: &mut Transaction<'_>,
+        versions: &[PyValue],
+        session: Option<&str>,
+    ) -> Result<(), RecordWriteError> {
+        for row in versions {
+            if self.is_earlier(row) {
+                let unsalted = with_field(row, "salt", PyValue::None);
+                put(tx, "version", &unsalted, session)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The forgotten texts still to erase, once these are.
+    pub(super) fn left(&mut self) -> BTreeSet<String> {
+        std::mem::take(&mut self.left)
+    }
+
     pub(super) fn is_empty(&self) -> bool {
-        self.kept.is_empty() && self.dropped.is_empty()
+        self.kept.is_empty()
     }
 
     pub(super) fn ids(&self) -> impl Iterator<Item = &String> {
-        self.kept.iter().chain(&self.dropped)
-    }
-
-    pub(super) fn dropped(&self) -> &BTreeSet<String> {
-        &self.dropped
+        self.kept.iter().chain(&self.unlinked)
     }
 
     /// Delete what each kept source has in the tables that quotes or hashes
     /// an earlier text, and the salts of those texts.
     pub(super) fn clear_tables(
-        &self,
+        &mut self,
         tx: &mut Transaction<'_>,
         session: Option<&str>,
     ) -> Result<(), RecordWriteError> {
         for id in &self.kept {
-            let conflicts: Vec<String> = tx
-                .connection()
-                .prepare_cached(
-                    "SELECT id FROM conflicts WHERE a_id = ?1 OR b_id = ?1 ORDER BY id",
-                )?
-                .query_map([id], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            for conflict in conflicts {
-                let payload = dict(vec![("id", PyValue::str(&conflict))]);
-                tx.mutate("conflict_delete", &payload, session)?;
+            for conflict in conflicts_of(tx.connection(), id)? {
+                let named = conflict.get("id").cloned().unwrap_or(PyValue::None);
+                tx.mutate("conflict_delete", &dict(vec![("id", named)]), session)?;
+                if conflict.get("status") == Some(&PyValue::str("pending")) {
+                    self.conflicts.push(conflict);
+                }
             }
-            let answered = tx
+            delete_checks(tx, id, session)?;
+            delete_imports(tx, id, &points(&self.kept), session)?;
+            forget_filename(tx, id, session)?;
+            // One about the text that stands is none about an earlier one.
+            if let Some(body) = body_of(tx.connection(), id)? {
+                self.stands.insert(id.clone(), payload_sha256(&body));
+                self.lines
+                    .insert(id.clone(), content::line_hashes(&unicode::cps(&body)));
+            }
+            let answered: Option<String> = tx
                 .connection()
-                .prepare_cached("SELECT 1 FROM standing WHERE record_id = ?")?
-                .exists([id])?;
-            if answered {
+                .prepare_cached("SELECT body_sha256 FROM standing WHERE record_id = ?")?
+                .query_row([id], |r| r.get(0))
+                .optional()?;
+            if answered.is_some_and(|about| self.stands.get(id) != Some(&about)) {
                 let payload = dict(vec![("record_id", PyValue::str(id))]);
                 tx.mutate_home_or_standing("standing_delete", &payload, session)?;
             }
-            let of = [(unicode::cps("memory_id"), PyValue::str(id))];
-            let versions = super::membership::membership_rows(
-                tx.connection(),
-                "versions",
-                Some(&of),
-                None,
-                &[],
-            )?;
-            for row in versions {
-                if self.is_earlier(&row) {
-                    let unsalted = with_field(&row, "salt", PyValue::None);
-                    put(tx, "version", &unsalted, session)?;
+            let versions = versions_of(tx.connection(), id)?;
+            self.unsalt(tx, &versions, session)?;
+        }
+        Ok(())
+    }
+
+    /// Once the log is cleared: list the conflicts that were open again,
+    /// each with the texts that stand.
+    pub(super) fn list_again(
+        &mut self,
+        tx: &mut Transaction<'_>,
+        session: Option<&str>,
+    ) -> Result<(), RecordWriteError> {
+        for conflict in std::mem::take(&mut self.conflicts) {
+            let mut again = conflict;
+            let mut both = true;
+            for (side, summary) in [("a_id", "summary_a"), ("b_id", "summary_b")] {
+                let id = match again.get(side) {
+                    Some(PyValue::Str(id)) => unicode::to_string(id).unwrap_or_default(),
+                    _ => String::new(),
+                };
+                match summary_of(tx.connection(), &id)? {
+                    Some(text) => again = with_field(&again, summary, PyValue::Str(text)),
+                    None => both = false,
                 }
+            }
+            if both {
+                tx.put_conflict(&again, session)?;
             }
         }
         Ok(())
+    }
+
+    /// The owner's lines a label row keeps: those of the body its memory
+    /// stands at.
+    fn lines_left(&self, label: &PyValue) -> PyValue {
+        let none = BTreeSet::new();
+        let has = text(label.get("id"));
+        let has = has.and_then(|id| self.lines.get(&id)).unwrap_or(&none);
+        let Some(PyValue::List(lines)) = label.get(OWNER_LINES) else {
+            return NO_LINES;
+        };
+        let stay = |line: &&PyValue| matches!(line, PyValue::Str(line) if has.contains(line));
+        PyValue::List(lines.iter().filter(stay).cloned().collect())
     }
 
     /// Is `version` a row with a salt it is to lose?
@@ -410,12 +581,7 @@ impl Sources {
         digests: &BTreeSet<PyStr>,
     ) -> Result<Option<String>, crate::pyvalue::PyError> {
         let names = |ids: &BTreeSet<String>| ids.iter().any(|id| payload.contains(id.as_str()));
-        if names(&self.dropped) {
-            if let Some(left) = erased_payload(kind, payload, &points(&self.dropped), digests)? {
-                return Ok(Some(left));
-            }
-        }
-        if !names(&self.kept) {
+        if !names(&self.kept) && !names(&self.unlinked) {
             return Ok(None);
         }
         let Ok(fields @ PyValue::Dict(_)) = json::loads(&unicode::cps(payload)) else {
@@ -429,7 +595,17 @@ impl Sources {
         match kind {
             "memory_put" if about("memory", "id") => Ok(Some(ERASED_PAYLOAD.to_owned())),
             "tombstone_put" if about("tombstone", "id") => Ok(Some(ERASED_PAYLOAD.to_owned())),
-            "standing_put" if about("standing", "record_id") => Ok(Some(ERASED_PAYLOAD.to_owned())),
+            "verification_put" | "import_put" if matches!(fields.get("memory_id"), Some(PyValue::Str(id)) if kept.contains(id)) => {
+                Ok(Some(ERASED_PAYLOAD.to_owned()))
+            }
+            "standing_put" if about("standing", "record_id") => {
+                let said = |name| fields.get("standing").and_then(|r| text(r.get(name)));
+                let stands = said("record_id").and_then(|id| self.stands.get(&id).cloned());
+                if stands.is_some() && stands == said("body_sha256") {
+                    return Ok(None);
+                }
+                Ok(Some(ERASED_PAYLOAD.to_owned()))
+            }
             "conflict_put" if about("conflict", "a_id") || about("conflict", "b_id") => {
                 Ok(Some(ERASED_PAYLOAD.to_owned()))
             }
@@ -444,13 +620,32 @@ impl Sources {
                 json::canonical_payload(&with_field(&fields, "version", unsalted)).map(Some)
             }
             kind if super::rows::is_mutation(kind) || is_kept(kind) => Ok(None),
+            _ if !names(&self.kept) => Ok(None),
             _ => {
                 let (mut left, mut went) = without_text(&fields, digests);
-                // Hashes of the rule lines a body had. Without them every
-                // line of the memory waits for its owner.
-                if kind == "outside_input" && fields.get(OWNER_LINES) != Some(&NO_LINES) {
-                    left = with_field(&left, OWNER_LINES, NO_LINES);
+                if let Some(less) = without_strings(&left, digests) {
+                    left = less;
                     went = true;
+                }
+                // What a check of an earlier text found.
+                let of_kept =
+                    matches!(fields.get("id"), Some(PyValue::Str(id)) if kept.contains(id));
+                if kind == "verify" && of_kept {
+                    for found in CHECKED {
+                        if left.get(found).is_some_and(|list| *list != NO_LINES) {
+                            left = with_field(&left, found, NO_LINES);
+                            went = true;
+                        }
+                    }
+                }
+                // Hashes of the rule lines a body had. Those of the text
+                // that stands stay, or its lines would wait for its owner.
+                if kind == "outside_input" {
+                    let lines = self.lines_left(&fields);
+                    if left.get(OWNER_LINES) != Some(&lines) {
+                        left = with_field(&left, OWNER_LINES, lines);
+                        went = true;
+                    }
                 }
                 if went {
                     json::canonical_payload(&left).map(Some)
@@ -462,12 +657,108 @@ impl Sources {
     }
 }
 
+/// The version rows the store keeps of the memory `id`.
+fn versions_of(conn: &Connection, id: &str) -> Result<Vec<PyValue>, RecordWriteError> {
+    let mut rows = version_rows(conn, Some(id))?;
+    Ok(rows.remove(id).unwrap_or_default())
+}
+
+const CONFLICT_COLUMNS: [&str; 14] = [
+    "id",
+    "a_id",
+    "b_id",
+    "summary_a",
+    "summary_b",
+    "similarity",
+    "method",
+    "detector",
+    "created",
+    "status",
+    "verdict_ts",
+    "note",
+    "verdict_hash_a",
+    "verdict_hash_b",
+];
+
+/// Every conflict `id` is a side of, as `put_conflict` takes one.
+fn conflicts_of(conn: &Connection, id: &str) -> Result<Vec<PyValue>, RecordWriteError> {
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT {} FROM conflicts WHERE a_id = ?1 OR b_id = ?1 ORDER BY id",
+        CONFLICT_COLUMNS.join(", ")
+    ))?;
+    let mut rows = statement.query([id])?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        let mut conflict = Vec::with_capacity(CONFLICT_COLUMNS.len());
+        for (i, name) in CONFLICT_COLUMNS.into_iter().enumerate() {
+            let value = match super::sql_value(row.get_ref(i)?)? {
+                SqlValue::Null => PyValue::None,
+                SqlValue::Real(number) => PyValue::Float(number),
+                other => PyValue::str(&other.py_str()),
+            };
+            conflict.push((name, value));
+        }
+        out.push(dict(conflict));
+    }
+    Ok(out)
+}
+
+/// What a conflict quotes of the memory `id`; None unless it is in force.
+pub(super) fn summary_of(conn: &Connection, id: &str) -> Result<Option<PyStr>, RecordWriteError> {
+    let active = conn
+        .prepare_cached("SELECT 1 FROM memories WHERE id = ?")?
+        .exists([id])?;
+    if !active {
+        return Ok(None);
+    }
+    let memory = super::record_reads::get_memory(conn, id).map_err(|e| read_failed(&e))?;
+    Ok(Some(snippet_for(
+        &memory.fields.body,
+        crate::conflicts::SUMMARY_CHARS,
+    )))
+}
+
+/// Put `id` again without the name of the 8.x file it was read from, which
+/// spells its first words. As it is where a later build wrote it.
+fn forget_filename(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    for (table, kind) in [("memories", "memory_put"), ("tombstones", "tombstone_put")] {
+        let mac: Option<String> = tx
+            .connection()
+            .prepare_cached(&format!(
+                "SELECT log_mac FROM {table} WHERE id = ? AND filename IS NOT NULL"
+            ))?
+            .query_row([id], |r| r.get(0))
+            .optional()?
+            .flatten();
+        let Some(mac) = mac else { continue };
+        let signed: Option<String> = tx
+            .connection()
+            .prepare_cached("SELECT payload FROM log WHERE mac = ? AND kind = ?")?
+            .query_row([mac.as_str(), kind], |r| r.get(0))
+            .optional()?;
+        let Some(Ok(payload)) = signed.map(|p| json::loads(&unicode::cps(&p))) else {
+            continue;
+        };
+        let unknown = super::fold::unknown_record_fields(tx.connection(), &PyValue::str(id))?;
+        if unknown.is_empty() {
+            let unnamed = with_field(&without_marks(payload), "filename", PyValue::None);
+            tx.mutate(kind, &unnamed, session)?;
+        }
+    }
+    Ok(())
+}
+
 impl WritableStore {
     /// Keep `devices` as the list this store syncs by. The first list pairs
     /// the store (the module docs). A list started by another device takes
-    /// the place of the one before, and this device signs again for each
-    /// forget and version of a device the new one does not know. The others
-    /// would refuse them, and a forgotten memory would come back.
+    /// the place of the one before; of one admin's lists, what
+    /// [`Devices::receive`] makes of the two stands. This device then signs
+    /// again for each forget and version of a device the list does not know.
+    /// The others would refuse them, and a forgotten memory would come back.
     pub fn keep_devices(
         &mut self,
         provider: &mut dyn Provider,
@@ -475,7 +766,19 @@ impl WritableStore {
         session: Option<&str>,
     ) -> Result<Committed, RecordWriteError> {
         let mut tx = self.begin(provider)?;
-        let row = devices.row();
+        // A list that was read before another process kept a later one does
+        // not take its place: what one of them removed stays removed. One
+        // that cannot be read does not stand.
+        let devices = match self::devices(tx.connection()) {
+            Ok(Some(mut kept)) if kept.admin() == devices.admin() => {
+                if let Some(sent) = devices.sent() {
+                    kept.receive(&sent)
+                        .map_err(|e| raised("ValueError", &format!("a device list: {e}")))?;
+                }
+                kept
+            }
+            _ => devices.clone(),
+        };
         let before: Vec<String> = tx
             .connection()
             .prepare("SELECT admin FROM device_list")?
@@ -486,14 +789,17 @@ impl WritableStore {
             let key = [(PyValue::str("admin"), PyValue::str(old))];
             tx.delete_membership(&unicode::cps("device_list"), &key, session)?;
         }
-        put(&mut tx, "device_list", &row, session)?;
-        if !before.contains(&admin) {
+        put(&mut tx, "device_list", &devices.row(), session)?;
+        if before.is_empty() {
             raise_minimums(tx.connection(), SYNC_REVISION)?;
             for (ids, at) in forgotten_before(tx.connection())? {
                 sign_forgets(&mut tx, &ids, &at, session)?;
             }
-            sign_versions(&mut tx, devices, session)?;
         }
+        // A device can also be off a list that never said it was removed:
+        // its admin was put back to a backup from before it was added.
+        sign_forgets_again(&mut tx, &devices, session)?;
+        sign_versions(&mut tx, &devices, session)?;
         Ok(tx.commit()?)
     }
 }
