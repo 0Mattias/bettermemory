@@ -23,6 +23,7 @@ from bettermemory.audit_export import export_lines
 from bettermemory.capture import body_hash
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.erasure import erased_payload
+from bettermemory.handlers.remove import FOR_GOOD
 from bettermemory.history import record_history
 from bettermemory.log import (
     ERASED,
@@ -534,7 +535,8 @@ async def test_memory_remove_forgets_and_needs_no_reason(
 ) -> None:
     memory = store.write(content=f"{WORD} one", scopes=["x"])
     said = await call_tool(server, "memory_remove", {"id": memory.id})
-    assert said == {"removed": memory.id, "forgotten": True}
+    assert said == {"removed": memory.id, "forgotten": True, "note": FOR_GOOD}
+    assert "restorable=True" in FOR_GOOD and "nothing restores it" in FOR_GOOD
     assert store.count_tombstones() == 0
     assert _bytes_with(memory_dir) == {}
     with pytest.raises(ToolError):
