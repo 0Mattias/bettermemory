@@ -194,7 +194,7 @@ fn moved(run: &mut Run, m: M) -> Result<bool, Declined> {
         for (suffix, id) in run.watch.files.clone().into_iter().skip(1) {
             let mut sibling = run.watch.path().to_vec();
             sibling.extend_from_slice(suffix.as_bytes());
-            changed |= stat.stat(&sibling).map_or(true, |now| now != id);
+            changed |= !stat.stat(&sibling).is_ok_and(|now| now == id);
         }
         return Ok(changed);
     }
