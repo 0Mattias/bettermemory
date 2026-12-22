@@ -634,6 +634,211 @@ def _caller_cases() -> list[dict[str, Any]]:
             **_KNOWN_TABLES,
         ),
         *_main_file_cases(),
+        *_split_cases(),
+    ]
+
+
+def _minted(project: str, reason: str) -> list[str]:
+    return ["project_minted", json.dumps({"project": project, "reason": reason})]
+
+
+def _bound(project: str, folder: Any, file_id: str = "F5") -> list[str]:
+    row = {"file_id": file_id, "project": project, "evidence": "e", "dir": folder}
+    return ["project_file_bound", json.dumps(row)]
+
+
+def _split_cases() -> list[dict[str, Any]]:
+    """ENG-441: the store of a new checkout (S) where `project new` split its
+    checkouts, or its file names another project than theirs; and what a
+    worktree already known reads of the main checkout's project."""
+    store = {"common_device": "5", "common_inode": "6", "common_birth": "b"}
+    new = {"c": ["5", "6", "b"], "o": ["7", "80", None]}
+    inside = {"kind": "linked", "mt": True, "r": "/w/r/wt/x", "cwd": "/w/r/wt/x"}
+    inside |= {"g": "/w/r/.git/worktrees/x"}
+    main = [["F5", "app", "/w/r", False, None]]
+    keyed = [["F5", "app", "/w/r", False, ["1", "50", None]]]
+    primary = dict(new, o=["5", "6", "b"], files=main)
+    first, second = (
+        _k(kid, pid, kind="linked", object_device="7", object_inode=inode, **store)
+        for kid, pid, inode in (("K1", "P1", "8"), ("K2", "P2", "9"))
+    )
+    known = _k(
+        "K3",
+        "P3",
+        object_device="5",
+        object_inode="6",
+        object_birth="b",
+        git_dir="/w/r/.git",
+        **store,
+    )
+    folder = _k(
+        "K4",
+        "P4",
+        kind="folder",
+        object_device="1",
+        object_inode="50",
+        git_dir=None,
+    )
+    views = {
+        "K1": _v("K1", "/w/r/wt/a", 1),
+        "K2": _v("K2", "/w/b", 2),
+        "K3": _v("K3", "/w/r", 3),
+        "K4": _v("K4", "/w/r", 4),
+    }
+
+    def tables(*ks: dict[str, Any], **kw: Any) -> dict[str, Any]:
+        return {"checkouts": [*ks], "checkout_views": [views[k["id"]] for k in ks]} | kw
+
+    def to(project: str, file_id: str = "F5") -> dict[str, Any]:
+        row = {"file_id": file_id, "project": project, "evidence": "e"}
+        return {"project_files": [row]}
+
+    split = _minted("P1", "declared_split")
+    ws = {"projects": _projects(_p("P4", folder=1))}
+    x = dict(new, files=main) | inside
+    here = dict(x, o=["7", "8", None])
+    old = tables(first, folder, **ws) | to("P4")
+    return [
+        # Two projects, with no file bound: the one `project new` made is
+        # followed by none, and of the rest the main checkout's is taken.
+        _case("split_first", loc=dict(primary), log=[split], **tables(first, second)),
+        _case("split_none", loc=dict(primary), **tables(first, second)),
+        _case(
+            "split_main_known",
+            loc=dict(x, files=[]),
+            log=[_minted("P1", "new"), ["project_minted", "[]"]],
+            **tables(first, second, known),
+        ),
+        _case(
+            "split_main_itself",
+            loc=dict(x, files=[]),
+            log=[_minted("P3", "declared_split")],
+            **tables(first, known),
+        ),
+        _case(
+            "split_all",
+            loc=dict(x, files=[]),
+            log=[split, _minted("P3", "declared_split")],
+            **tables(first, known),
+        ),
+        # A repository known only by a worktree split off: its main checkout
+        # is decided by the evidence, and another worktree is with it.
+        _case("split_only_primary", loc=dict(primary), log=[split], **tables(first)),
+        _case(
+            "split_only_primary_held",
+            loc=dict(primary, h=_A),
+            log=[split],
+            history={"holds": [_A]},
+            project_witnesses=[_w("P2", _A, 1)],
+            **tables(first),
+        ),
+        _case("split_only_linked", loc=dict(x), log=[split], **tables(first)),
+        # The file names the project of one of the store's checkouts.
+        _case(
+            "store_file_among_theirs",
+            loc=dict(primary, files=main),
+            **tables(first, second),
+            **to("P2"),
+        ),
+        # It names one no checkout of the store is in: bound at this folder,
+        # in a checkout of the store, in another clone, or by a log row that
+        # says nothing.
+        *(
+            _case(
+                f"store_file_bound_{note}",
+                loc=dict(primary, files=main),
+                log=[split, *rows],
+                **tables(first),
+                **to("P2"),
+            )
+            for note, rows in (
+                ("here", [_bound("P2", "/w/r")]),
+                ("in_store", [_bound("P2", "/w/r/wt/a/")]),
+                ("elsewhere", [_bound("P2", "/w/q")]),
+                ("other_project", [_bound("P3", "/w/r")]),
+                ("other_file", [_bound("P2", "/w/r", "F55")]),
+                ("no_folder", [_bound("P2", None), ["project_file_bound", '"F5"']]),
+            )
+        ),
+        _case(
+            "store_file_bound_main_known",
+            loc=dict(x),
+            log=[_bound("P2", "/w/r")],
+            **tables(first, known),
+            **to("P2"),
+        ),
+        # A folder project made of the file by a nested repository.
+        _case(
+            "store_file_folder",
+            loc=dict(x, files=keyed),
+            **tables(second, folder, **ws),
+            **to("P4"),
+        ),
+        _case(
+            "store_file_folder_other",
+            loc=dict(x, files=main),
+            log=[_bound("P4", "/w/r")],
+            **tables(second, folder, **ws),
+            **to("P4"),
+        ),
+        # The file bound to a tenant, at the first sight of a worktree.
+        _case(
+            "main_tenant_joins",
+            loc=dict(x, h=_A, c=None),
+            history={"holds": [_A]},
+            projects=_projects(_p("P2", boundary=1, tenant="P2")),
+            project_witnesses=[_w("P1", _A, 1), _w("P2", _A, 2)],
+            **to("P2"),
+        ),
+        _case(
+            "main_tenant_new",
+            loc=dict(x, c=None),
+            projects=_projects(_p("P2", boundary=1, tenant="P2")),
+            **to("P2"),
+        ),
+        _case(
+            "main_tenant_own_file",
+            loc=dict(x, c=None, files=[["F6", "x", "/w/r/wt/x", False, None], *main]),
+            projects=_projects(_p("P2", boundary=1, tenant="P2")),
+            project_files=[
+                {"file_id": "F5", "project": "P2", "evidence": "e"},
+                {"file_id": "F6", "project": "P3", "evidence": "e"},
+            ],
+        ),
+        # The main checkout's file bound to its project, from a worktree
+        # split off; and from one split off with the main checkout not known.
+        _case("main_file_to_main", loc=dict(here), **tables(first, known)),
+        _case("main_file_split_off", loc=dict(here), log=[split], **tables(first)),
+        # A store an earlier client split: the worktree reads the folder
+        # project the file made, unless `project new` or a tenant parts them.
+        _case("split_before", loc=dict(here, files=keyed), **old),
+        _case("split_before_other_folder", loc=dict(here, files=main), **old),
+        _case("split_before_declared", loc=dict(here, files=keyed), log=[split], **old),
+        _case(
+            "split_before_rekeyed",
+            loc=dict(here),
+            **tables(first, dict(known, project="P4"), **ws),
+            **to("P4"),
+        ),
+        _case(
+            "split_before_tenants",
+            loc=dict(here, files=keyed),
+            **old
+            | {"projects": _projects(_p("P4", folder=1, boundary=1, tenant="P4"))},
+        ),
+        _case(
+            "split_before_no_folder",
+            loc=dict(here),
+            **tables(first, known),
+            **to("P3"),
+        ),
+        # A flag added to the main checkout's file, seen from the worktree.
+        _case(
+            "main_file_flag_added",
+            loc=dict(here, files=[["F5", "app", "/w/r", True, None]]),
+            **tables(first),
+            **to("P1"),
+        ),
     ]
 
 

@@ -694,6 +694,7 @@ fn capture_of(loc: &Location, common_dir: Option<PyStr>) -> Capture {
     cap.evicted = loc.evicted;
     cap.detail = loc.detail.clone();
     cap.manifest = loc.manifest.clone();
+    cap.main_tree = loc.main_tree;
     cap
 }
 

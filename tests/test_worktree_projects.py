@@ -79,6 +79,13 @@ class _World:
         location.forget()
         return resolve_caller(self.store, self.config, str(self.at[name])).resolution
 
+    def split(self, name: str) -> str:
+        """`project new` in the folder `name`; the project it makes."""
+        model, here = self.model, self.stand(name)
+        assert here.checkout is not None
+        with model._call():
+            return _split(model, model.checkout(here.checkout), name, "a test")
+
     def shown(self, order: Iterable[str]) -> dict[str, set[str]]:
         """Each folder stood in once, in `order`; then a memory saved in
         each, and whose memories a search in each is shown."""
@@ -321,11 +328,7 @@ def test_a_split_off_worktree_does_not_take_the_main_checkouts_file(
     beside = world.worktree("beside", app, world.root / "beside")
     assert side != beside
     world.stand("app" if main_known else "beside")
-    model = world.model
-    here = world.stand("side")
-    assert here.checkout is not None
-    with model._call():
-        split = _split(model, model.checkout(here.checkout), "side", "a test")
+    split = world.split("side")
     world.repository("lib", app / "lib")
     project_file.write(app, name="app")
     if seen[0] == "lib":
@@ -338,7 +341,8 @@ def test_a_split_off_worktree_does_not_take_the_main_checkouts_file(
     shown = world.shown(seen)
     assert world.stand("side").project == split
     assert "side" not in shown["lib"] | shown["app"] | shown["beside"]
-    assert model.pending() == []
+    assert world.model.pending() == []
+    assert not shown["side"] & {"app", "beside"}
     if main_known:
         # Where only the two worktrees are known, in two projects, neither
         # is taken for the main checkout's and the file waits for it.
@@ -365,3 +369,145 @@ def test_a_sub_projects_folder_is_no_workspace_to_a_worktree_in_it(
     assert ("part" in shown["side"]) is (not boundary)
     assert shown["side"] == shown["app"]
     assert shown["part"] == ({"part"} if boundary else {"app", "part", "side"})
+
+
+@pytest.mark.parametrize("others", [(), ("s2",), ("beside",)])
+@pytest.mark.parametrize("boundary", [False, True])
+@pytest.mark.parametrize("filed", ["kept", "committed", "none"])
+def test_a_main_checkout_never_follows_a_worktree_split_off(
+    world: _World, filed: str, boundary: bool, others: tuple[str, ...]
+) -> None:
+    """The worktree is seen first and split off with `project new`; the
+    main checkout, seen after it, is not in the project it left for, and
+    neither reads the other. Their other worktrees stay with the main
+    checkout."""
+    app = world.repository("app", world.root / "app")
+    if filed != "none":
+        project_file.write(app, name="app", boundary=boundary)
+    if filed == "committed":
+        _git(app, "add", "bettermemory.toml")
+        _git(app, "commit", "-q", "-m", "project file")
+    world.worktree("side", app, app / ".claude" / "worktrees" / "side")
+    for name in others:
+        where = app if name == "s2" else world.root
+        world.worktree(name, app, where / name)
+    for name in ("side", *others):
+        world.stand(name)
+    split = world.split("side")
+    late = world.worktree("late", app, app / "late")
+    assert late.is_dir()
+    shown = world.shown(["app", "late"])
+    assert world.stand("side").project == split
+    assert "side" not in shown["app"]
+    assert shown["side"] == {"side"}
+    if others or filed != "none":
+        assert shown["app"] == {"app", "late", *others}
+
+
+@pytest.mark.parametrize("order", _orders("app", "side"))
+@pytest.mark.parametrize("which", ["app", "side"])
+@pytest.mark.parametrize("boundary", [False, True])
+@pytest.mark.parametrize("before", [False, True])
+def test_a_split_holds_both_ways_with_a_file_at_the_main_root(
+    world: _World,
+    order: tuple[str, ...],
+    which: str,
+    boundary: bool,
+    before: bool,
+) -> None:
+    """A file at the main root, there before `project new` or added after
+    it, is no workspace that puts the main checkout's memories back in
+    front of the worktree split from it, or from which it was split."""
+    app = world.repository("app", world.root / "app")
+    world.worktree("side", app, app / ".claude" / "worktrees" / "side")
+    if before:
+        project_file.write(app, name="app", boundary=boundary)
+    for name in order:
+        world.stand(name)
+    world.split(which)
+    if not before:
+        project_file.write(app, name="app", boundary=boundary)
+    assert world.shown(order) == {"app": {"app"}, "side": {"side"}}
+
+
+@pytest.mark.parametrize("order", _orders("app", "side"))
+@pytest.mark.parametrize("boundary", [False, True])
+def test_a_copied_project_file_shows_the_worktree_nothing(
+    world: _World, order: tuple[str, ...], boundary: bool
+) -> None:
+    """An unrelated repository started with a copy of another's file: the
+    main checkout is asked and shown nothing of the other's, and neither is
+    the worktree inside it."""
+    tmpl = world.repository("tmpl", world.root / "tmpl")
+    project_file.write(tmpl, name="tmpl", boundary=boundary)
+    world.stand("tmpl")
+    app = world.repository("app", world.root / "app")
+    world.worktree("side", app, app / ".claude" / "worktrees" / "side")
+    shutil.copy(tmpl / "bettermemory.toml", app)
+    assert world.shown(order) == {
+        "tmpl": {"tmpl"},
+        "app": {"app", "side"},
+        "side": {"app", "side"},
+    }
+
+
+@pytest.mark.parametrize("order", _orders("personal", "one", "two", "two-side"))
+def test_two_clones_of_a_boundary_file_and_a_worktree(
+    world: _World, order: tuple[str, ...]
+) -> None:
+    """Two clones carry one file with a boundary, which their worktrees do
+    not have: a worktree seen before its own main checkout is inside the
+    boundary the file already makes, and not in the clone outside it."""
+    source = world.repository("personal", world.root / "personal")
+    for name in ("one", "two"):
+        clone = world.clone(name, source)
+        world.worktree(f"{name}-side", clone, clone / "side")
+    project_file.write(world.at["one"], name="app", boundary=True)
+    shutil.copy(world.at["one"] / "bettermemory.toml", world.at["two"])
+    shown = world.shown(order)
+    assert shown.pop("personal") == {"personal"}
+    assert all("personal" not in held for held in shown.values())
+    assert shown["two"] == shown["two-side"]
+
+
+def _as_before(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """A client from before ENG-441 took no file for the main checkout's."""
+    monkeypatch.setattr(location, "has_main_tree", lambda _git: False)
+    return monkeypatch
+
+
+def test_a_store_split_before_keeps_what_the_worktree_was_shown(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The two projects an earlier client made of one repository stay two:
+    the worktree reads the main checkout's as it did, until `project new`
+    says they are apart."""
+    app = world.repository("app", world.root / "app")
+    world.worktree("side", app, app / ".claude" / "worktrees" / "side")
+    project_file.write(app, name="app")
+    with monkeypatch.context() as before:
+        _as_before(before)
+        world.stand("side")
+        world.stand("app")
+    assert world.stand("side").project != world.stand("app").project
+    assert world.shown([]) == {"app": {"app"}, "side": {"app", "side"}}
+    world.split("side")
+    assert world.shown([])["side"] == {"side"}
+
+
+@pytest.mark.parametrize("boundary", [False, True])
+def test_a_store_from_before_shows_a_worktree_its_own_memories(
+    world: _World, monkeypatch: pytest.MonkeyPatch, boundary: bool
+) -> None:
+    """A worktree an earlier client put inside a sub-project's boundary, as
+    in a workspace's, still reads what it saved."""
+    app = world.repository("app", world.root / "app")
+    project_file.write(app, name="app", boundary=boundary)
+    part = app / "part"
+    part.mkdir()
+    project_file.write(part, name="part", boundary=True)
+    world.worktree("side", app, part / "side")
+    with monkeypatch.context() as before:
+        _as_before(before)
+        world.stand("side")
+    assert "side" in world.shown(["side", "app"])["side"]

@@ -1325,11 +1325,16 @@ class Membership:
     _resolve = membership_resolve._resolve
     _enclosing = membership_resolve._enclosing
     _filed_tenant = membership_resolve._filed_tenant
+    _main_tenant = membership_resolve._main_tenant
     _declares_boundary = membership_resolve._declares_boundary
     _of_store = membership_resolve._of_store
     _main_checkout = membership_resolve._main_checkout
     _bind_main_file = membership_resolve._bind_main_file
     _main_folder = membership_resolve._main_folder
+    _bound_here = membership_resolve._bound_here
+    _store_project = membership_resolve._store_project
+    _split_before = membership_resolve._split_before
+    _split_off = membership_resolve._split_off
     _caller = membership_resolve._caller
     _resolve_repository = membership_resolve._resolve_repository
     _folder_became_repository = membership_resolve._folder_became_repository

@@ -339,7 +339,7 @@ default behaviour moves.
   same. (ENG-441; `location.py`, `membership_records.py`,
   `membership_resolve.py`, `tests/test_worktree_recall.py`,
   `tests/test_worktree_projects.py`)
-- **`boundary = true` holds from the first folder used.** The flag was
+- **`boundary = true` is read before the first match.** The flag was
   read only after a new checkout had been matched to a project, so a
   second clone of a repository that declares it joined the first clone's
   project by their shared commits, and both ended up inside the boundary
@@ -352,6 +352,14 @@ default behaviour moves.
   It took the outer checkout's file for a workspace, which it is to it,
   and a worktree of the outer repository used next became a project of its
   own. The worktree now joins the outer checkout's project. (ENG-441;
+  `membership_resolve.py`, `tests/test_worktree_projects.py`)
+- **`project new` holds for the other checkouts too.** A project file at
+  the main checkout's root put its memories back in front of a worktree
+  split off from it, and a main checkout first used after the split joined
+  the worktree's new project. Neither reads the other now, and a new
+  worktree goes with the checkouts that were not split off. A repository
+  started with a copy of another's project file no longer shows that
+  other project's memories in its worktrees. (ENG-441;
   `membership_resolve.py`, `tests/test_worktree_projects.py`)
 - **`up` and the shim wait 20 s for a daemon, not 8.** A healthy daemon
   on a starved machine was measured at 11 to 21 s from start to first

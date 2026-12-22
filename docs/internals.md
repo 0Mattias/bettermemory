@@ -1797,12 +1797,20 @@ A linked worktree inside its main checkout (`.claude/worktrees/<name>`)
 meets the main checkout's file above its own root. That file is the
 repository's, not a workspace (`Location.main_file`, ENG-441):
 
-- It binds the project the two checkouts share, whichever is seen first:
-  at once where the main checkout is known (`_main_checkout`), else after
-  the worktree's own project is decided (`_bind_main_file`). Where the
-  repository's checkouts are in two projects (`project new` split one
-  off), a worktree binds nothing, and the main checkout's own sighting
-  decides.
+- It binds the project the two checkouts share, whichever is seen first
+  (`_bind_main_file`): the main checkout's where that is known
+  (`_main_checkout`), else the worktree's. It never puts another project
+  in front of the worktree. A worktree in the file's project reads it as
+  its own. One split off with `project new`, or in a repository started
+  with a copy of another's file, reads nothing through it.
+- `project new` makes a checkout a project of its own that no other
+  follows. A checkout of the repository seen later goes to the project its
+  file names, else to the main checkout's, else to one that was not split
+  off (`_store_project`). A main checkout seen after its only known
+  worktree was split off is matched by its evidence, and asked about.
+- A store that an earlier client split in two over this file keeps its two
+  projects, and the worktree goes on reading the main checkout's
+  (`_split_before`).
 - The worktree must have a main working tree. A bare repository cloned as
   `.git` with its worktrees beside it has none, nor has a `.git` whose
   `core.worktree` names another folder (`location.has_main_tree`,
