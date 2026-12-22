@@ -311,6 +311,20 @@ fn commit_text(head: &[u32]) -> String {
         .collect()
 }
 
+/// `anchor.commit_root(verified_head)`'s root. It reads the head only as a
+/// commit a store is asked for; where it reads none, None answers as the
+/// head would.
+pub fn commit_root_of<A: LegAnchoring>(
+    anchoring: &mut A,
+    anchor: &ClaimAnchor,
+    verified_head: Option<&[u32]>,
+) -> Option<String> {
+    let head = verified_head
+        .filter(|_| reads_commit(anchor))
+        .map(commit_text);
+    anchoring.commit_root(anchor, head.as_deref()).0
+}
+
 /// One other root's pass: the root's own text (the budget's root while
 /// its history is read), the pass, and its `history_applies` once read.
 struct AtRoot<P> {
@@ -561,19 +575,15 @@ impl<X: Passes, A: LegAnchoring, D: DriftScope> CommitLegs<X, A, D> {
         if anchor.rule == GLOBAL_RECORD {
             return Ok(RootFor::Global);
         }
-        // `commit_root` reads the head only as a commit a store is asked
-        // for; where it reads none, None answers as the head would.
-        let head = match m.verified_head.as_deref() {
-            Some(h) if reads_commit(&anchor) => Some(commit_text(h)),
-            _ => None,
-        };
-        Ok(match anchoring.commit_root(&anchor, head.as_deref()).0 {
-            Some(root) => RootFor::Root(root),
-            None => RootFor::Unchecked(CommitLegUnchecked {
-                why: UNCONFIRMED.to_owned(),
-                rule: anchor.rule,
-            }),
-        })
+        Ok(
+            match commit_root_of(anchoring, &anchor, m.verified_head.as_deref()) {
+                Some(root) => RootFor::Root(root),
+                None => RootFor::Unchecked(CommitLegUnchecked {
+                    why: UNCONFIRMED.to_owned(),
+                    rule: anchor.rule,
+                }),
+            },
+        )
     }
 
     /// `_at_root`: the pass at `root`, opened once per call at

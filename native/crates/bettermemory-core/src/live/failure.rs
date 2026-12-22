@@ -3,6 +3,7 @@
 //! kind and argument, a `ValueError` with its text, an operational SQLite
 //! error with its code, anything else by its class.
 
+use crate::attestation_paths::Raised as PathRaised;
 use crate::handler_conflicts::sqlite_failure;
 use crate::handler_log::{recorder_failure, VALUE_ERRORS};
 use crate::pyvalue::{PyStr, PyValue};
@@ -13,6 +14,7 @@ use crate::store::write::WriteError;
 use crate::store::writers::RecordWriteError;
 use crate::tool_handlers::{Failure, SqliteFailure, STORE_FULL};
 use crate::unicode::cps;
+use crate::verify_anchoring::detect::DriftError;
 
 /// `store.retryable_code`: SQLITE_BUSY and SQLITE_LOCKED are
 /// `store_busy`, SQLITE_FULL is `store_full`, by the primary code.
@@ -86,5 +88,13 @@ pub fn read(e: ReadError) -> Failure {
         ReadError::Raised { class, message } => raised(class, &message),
         ReadError::Sqlite(e) | ReadError::Bind { error: e, .. } => sqlite(&e),
         other => raised(&other.class(), &PyStr::new()),
+    }
+}
+
+/// What a read of the paths a record names raised.
+pub fn drift(e: DriftError) -> Failure {
+    match e {
+        DriftError::Raised(PathRaised::Value(text)) => Failure::Value(text),
+        e => Failure::Other(cps(&format!("{e:?}"))),
     }
 }

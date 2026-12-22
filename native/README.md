@@ -31,6 +31,8 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `health_model` | units health_model-1 and health_model-2 of `health_model.py`: `_ENDORSEMENT_GRACE_DAYS`, `_freshest_touch_ts`, `_has_unresolved_contradiction`, `_is_dead_weight`, `is_hook_telemetry_event`, `applied_tier`, `endorsement_tier`, `TelemetryCoverage`, `_HOOKLESS_REASON`, `MemoryStats`, `MarkerStats`, `ScopeHealth`, `ActorSlice` (each `to_dict`), `explicit_ratio`, `_iso`; `round(x, 3)` through `search::num::round_digits`; unit 2 (`health_model::debt`): `ActorSlices`, `VerificationDebt`, `CommitDriftRow`, `CommitDriftDebt`, `CrossRepoDriftGroup`, `CrossRepoDrift`, `ColdEndorsementMemories`, `SilentMissStats`, `RecentSilentMiss` (each `to_dict`), `clamp_ratio_threshold`, `weakly_endorsed`, `_is_weakly_endorsed`, `unread_fields`, `_unread_dict` and the six caps; unit 3 (`health_model::report`): `Recommendation`, `ProvenanceRow`, `ProvenanceDebt`, `HealthReport` (each `to_dict`), `EpisodeVolume.to_dict` (`episode_volume_dict`), `RECOMMENDATION_KINDS` and the three caps | `health_model.jsonl`, `health_model_debt.jsonl`, `health_model_report.jsonl` |
 | `health_stats` | unit health_stats-1a of `health_stats.py`: `_AccumulatorRollups`, `_parse_silent_miss_event`, `_StatsAccumulator` (`handle_event`, every `_handle_*` handler, `_note_hook_telemetry`, `_note_actor`, `_append_resolution`, `rollups`, `_HANDLERS`) | `health_stats_acc.jsonl`, `health_stats_acc_python.jsonl` |
 | `health_stats::rollups` | units health_stats-1b and health_stats-3 of `health_stats.py`: `_build_actor_slices` (`build_actor_slices` over `ActorCensus`), `_count_post_cutoff`, `_silent_miss_stats`, `_build_recent_silent_misses` (`recent_silent_misses`), `provenance_debt` over the store's reads as a trait (`ProvenanceStore`) | `health_stats_rollups.jsonl` |
+| `health` (with `health::estate`) | `health.py`'s `compute_health` with `_health_census`, `_marker_stats`, `_dead_weight_bucket`, `_usage_buckets`, `_scope_buckets`, `_verification_debt`, `_cold_endorsement_bucket`, and the commit drift of the caller's repository and of the others over `EstateReads`; `live::health` is `handlers/health.py` | `health_report.jsonl`, `live_tools.jsonl` |
+| `health_stats::scopes` | `_edit_distance_within`, `_scope_typo_neighbor`, `_rare_scopes` of `health_stats.py` | `health_scopes.jsonl` |
 | `health_recommend` | `health_recommend.py` whole (unit health_recommend-1): `_recommend_from_buckets`, `_recommend_from_drift_and_scopes`, `_UNREAD_REMEDIES`, `_recommend_unread`, `_compute_recommendations` over `health_model`'s `HealthReport`; a total past `i64` declined (`NotPorted`) | `health_recommend.jsonl` |
 | `health_render` | `health_render.py` whole (unit health_render-1): `_scopes`, `_header_lines`, `_bucket_lines`, `_marker_and_scope_lines`, `_actor_lines`, `_verification_debt_lines`, `_silent_miss_lines`, `_drift_lines`, `render_text`, `render_json` over `health_model`'s `HealthReport` | `health_render.jsonl` |
 | `eval_model` | unit eval_model-1 of `eval_model.py`: `DEFAULT_SINCE_SPEC`, `DEFAULT_ENDORSEMENT_MIN_RETRIEVALS`, `DEFAULT_SILENT_MISS_LIMIT`, `_WILSON_Z`, `_SINCE_PATTERN` (on the engine), `_SINCE_UNIT_TO_SECONDS`, `_EARLIEST_START`, `EARLIER_RULES`, `RateCI` (`from_counts`, `to_dict`), `_wilson_interval`, `ColdEndorsementMemoriesRow` (`endorsement_ratio`, `to_dict`), `SilentMissCandidate`, `parse_since`, `parse_timestamp_utc`, `parse_window_bound` (`now` an argument), `resolve_window`, `_show_in_window`, `_canonical_top_hit_id`, `_silent_miss_from_event`; unit 2 (`eval_model::rules`): `ThresholdRule`, the rules v1 to v4 and w1, w2, `THRESHOLD_RULES`, `WIDENING_RULES`, `ThresholdSweepRow`, `_ReplayableAudits`, `_collect_replayable_audits`, `_probe_query_display`, `WideningFlaggedTurn`, `WideningMemoryRollup`, `WideningRuleDetail` (each `to_dict`); `_package_version` is the caller's argument; unit 1b (`eval_model::split`): `_with_rule_split` (`with_rule_split`), `surface_rule_split` with its `group_of` and `membership_delta` (`MembershipDelta`); unit 3 (`eval_model::tools`): `_TOOL_EVENT_KIND_TO_TOOL` (with `tool_of_kind`), `TOOLS_WITHOUT_TELEMETRY`, `_KNOWN_SIDE_EFFECT_KINDS`, `_IN_SESSION_SIDE_EFFECT_KINDS` (each with its membership test), `ToolUsageRow` (`to_dict`) | `eval_model.jsonl`, `eval_model_python.jsonl`, `eval_model_rules.jsonl`, `eval_model_split.jsonl`, `eval_model_tools.jsonl` |
@@ -9066,6 +9068,42 @@ distinct ids: 186 ms for 5,000 distinct ids in each of three buckets,
 a loaded machine), and 49 ms for 100,000 repeats of one id. The port
 compares each id with at most the ten it keeps, and its causes cost a
 `BTreeMap` insertion each.
+
+## The health report (`health.py`, `memory_admin(action="health")`)
+
+`src/health/mod.rs` is `compute_health`: one walk of the records, one of
+the event log (read a row at a time, none kept), and the buckets over the
+two. `src/health/estate.rs` is the commit drift: `commit_drift_debt` in
+the caller's checkout, `cross_repo_drift` in at most
+`CROSS_REPO_MAX_ROOTS` other repositories a call, the cursor kept in
+`LiveTools` for its store. Its git reads go through the trait
+`EstateReads`, which `live::health` binds to the drift host the other
+tools use. `membership::health` is `Membership.health`. The caller adds
+the provenance debt and the episodes' volume and takes the
+recommendations again, as `report_for_store` does.
+
+Details a reader would not guess:
+
+- A record with an unsettled contradiction carries its
+  `resolution_timeline` in every bucket that lists it. The reference sets
+  it on the one `MemoryStats` the buckets share.
+- `rare_scopes` compares pairs of scopes, with a length and a character
+  mask before the edit distance, where the reference looks candidates up
+  in an index of deletions. The predicate and the answer are the same.
+
+Differences and what is left:
+
+- `[scopes] typo_exceptions` is read from the config the server started
+  with; the reference reads the file again on each report.
+- A naive stored time is read as UTC; the reference raises TypeError.
+- The reading of a record's recorded worktree where no membership anchors
+  it (`_recorded_root_group`) serves `bettermemory health` alone and is
+  not ported.
+
+`gen_health_report.py` draws 48 reports over records with no origin and
+40 scope lists with the verdict on every pair of 290 scopes;
+`gen_live_tools.py`'s `health_plain` and `health_alpha` pin the tool's
+replies, with the drift in the caller's repository and another one.
 
 ## Health's renderers (`health_render.py`)
 

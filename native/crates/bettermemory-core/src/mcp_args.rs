@@ -189,9 +189,7 @@ fn message(kind: &'static str) -> &'static str {
         "int_type" => "Input should be a valid integer",
         "int_parsing" => "Input should be a valid integer, unable to parse string as an integer",
         "int_from_float" => "Input should be a valid integer, got a number with a fractional part",
-        "int_parsing_size" => {
-            "Unable to parse input string as an integer, exceeded maximum size"
-        }
+        "int_parsing_size" => "Unable to parse input string as an integer, exceeded maximum size",
         "finite_number" => "Input should be a finite number",
         "bool_type" => "Input should be a valid boolean",
         "bool_parsing" => "Input should be a valid boolean, unable to interpret input",
@@ -442,7 +440,13 @@ impl Arguments for ToolArguments {
             RemoveArgs::TOOL => call!(RemoveArgs, Remove, REMOVE, given, [id]),
             VerifyArgs::TOOL => call!(VerifyArgs, Verify, VERIFY, given, [id]),
             RecordUseArgs::TOOL => {
-                call!(RecordUseArgs, RecordUse, RECORD_USE, given, [memory_ids, outcome])
+                call!(
+                    RecordUseArgs,
+                    RecordUse,
+                    RECORD_USE,
+                    given,
+                    [memory_ids, outcome]
+                )
             }
             EpisodeArgs::TOOL => call!(EpisodeArgs, Episode, EPISODE, given, [action]),
             AdminArgs::TOOL => call!(AdminArgs, Admin, ADMIN, given, [action]),

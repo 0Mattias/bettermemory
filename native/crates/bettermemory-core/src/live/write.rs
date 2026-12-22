@@ -33,7 +33,7 @@ use super::caller::model_failure;
 use super::fault::Fault;
 use super::guard::{active, rule_line, sentence_with, settled_by_cues, Guard, SharedCaller};
 use super::{dict, failure, flag, not_ported, spelled, text, text_list, texts, Call};
-use crate::claims::oracle::{check_claim, Bindings, ModuleBindings};
+use crate::claims::oracle::check_claim;
 use crate::conflicts::queue::{Batched, QueueError};
 use crate::conflicts::{pair_id, ConflictCandidate, ConflictQueue};
 use crate::fsdata::StdFs;
@@ -53,6 +53,7 @@ use crate::identity::Actor;
 use crate::origin_capture::std_getcwd;
 use crate::origin_model::CapturedOrigin;
 use crate::policy::{check_overrides, PolicyRefusal};
+use crate::pysyntax::names::ParsedModules;
 use crate::pyvalue::{repr_str, PyStr, PyValue};
 use crate::records::{is_valid_ulid, Category, Memory, MemoryLink, Tombstone};
 use crate::response_write::{committed, CommittedExtras};
@@ -116,18 +117,6 @@ impl ScopeStore for Scopes {
     }
     fn load_all(&mut self) -> Vec<Memory> {
         self.0.to_vec()
-    }
-}
-
-/// `ast.parse`'s names are not ported: a claim that needs them is told
-/// apart from one that failed.
-#[derive(Default)]
-struct NoModules(Cell<bool>);
-
-impl ModuleBindings for NoModules {
-    fn bindings(&self, _: &[u32]) -> Option<Bindings> {
-        self.0.set(true);
-        None
     }
 }
 
@@ -239,7 +228,7 @@ impl WriteDeps for Writing<'_> {
             flavour: super::host::FLAVOUR,
             cwd: &cwd,
         };
-        let (modules, declined) = (NoModules::default(), Cell::new(false));
+        let (modules, declined) = (ParsedModules::default(), Cell::new(false));
         let isdir = |root: &[u32]| {
             crate::unicode::to_string(root).is_some_and(|r| std::path::Path::new(&r).is_dir())
         };
@@ -258,8 +247,8 @@ impl WriteDeps for Writing<'_> {
                 })
             },
         );
-        if modules.0.get() {
-            return Err(not_ported("a claim that names a symbol (path::symbol)"));
+        if modules.declined() {
+            return Err(not_ported("a claim on this source"));
         }
         if declined.get() {
             return Err(not_ported("checking a claim"));

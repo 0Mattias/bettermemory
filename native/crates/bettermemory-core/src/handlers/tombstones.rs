@@ -12,8 +12,7 @@ use crate::unicode::casefold;
 /// `TOMBSTONE_SCOPES_NAMED`.
 pub const SCOPES_NAMED: usize = 100;
 /// `TOMBSTONE_ROWS_HINT`.
-pub const ROWS_HINT: &str =
-    "Pass scopes=[...] or query=<text in the summary or id> for the rows.";
+pub const ROWS_HINT: &str = "Pass scopes=[...] or query=<text in the summary or id> for the rows.";
 
 /// `memory_list_tombstones(deps, scopes=)`.
 pub fn memory_list_tombstones(

@@ -22,12 +22,14 @@ pub mod drift;
 pub mod failure;
 pub mod fault;
 pub mod guard;
+pub mod health;
 pub mod host;
 pub mod search;
 pub mod show;
 pub mod standing;
 pub mod store;
 pub mod update;
+pub mod verify;
 pub mod write;
 
 use std::any::Any;
@@ -41,6 +43,7 @@ use crate::git_read_budget::Progresses;
 use crate::handler_conflicts::use_token_failure;
 use crate::handler_write::WriteLimits;
 use crate::handlers;
+use crate::health_roots::EstateProgress;
 use crate::identity::{registry_key, Published};
 use crate::mcp_call::{Call as ToolCall, Forwarders, Tools};
 use crate::pyvalue::{PyStr, PyValue};
@@ -122,6 +125,8 @@ pub struct LiveTools {
     pub host: Arc<Host>,
     /// `git_read_budget._PROGRESS` of this store.
     pub(crate) progresses: Progresses<u8>,
+    /// `health_roots.progress_for_store` of this store.
+    pub(crate) estate: Mutex<EstateProgress>,
 }
 
 /// One store of the pool: open for writing and for reading.
@@ -187,6 +192,7 @@ impl LiveTools {
             idle: Mutex::default(),
             host,
             progresses: Progresses::default(),
+            estate: Mutex::default(),
         };
         let first = match opened {
             Some(store) => tools.read_beside(store)?,
@@ -498,8 +504,8 @@ impl ToolBodies<LiveStore, LiveRecorder, ResponseBuilder> for Bodies<'_> {
     fn memory_remove(&self, deps: &Deps, args: &RemoveArgs, _: Ctx<'_>) -> Answer {
         handlers::remove::memory_remove(self.on(deps), args)
     }
-    fn memory_verify(&self, _: &Deps, _: &VerifyArgs, _: Ctx<'_>) -> Answer {
-        Err(not_ported("memory_verify"))
+    fn memory_verify(&self, deps: &Deps, args: &VerifyArgs, _: Ctx<'_>) -> Answer {
+        verify::memory_verify(self.on(deps), args)
     }
     fn memory_record_use(&self, deps: &Deps, args: &RecordUseArgs, _: Ctx<'_>) -> Answer {
         handlers::record_use::memory_record_use(self.on(deps), args)
@@ -511,3 +517,8 @@ impl ToolBodies<LiveStore, LiveRecorder, ResponseBuilder> for Bodies<'_> {
         handlers::admin::memory_admin(self.on(deps), args)
     }
 }
+
+const _: () = {
+    const fn shared<T: Send + Sync>() {}
+    shared::<LiveTools>();
+};

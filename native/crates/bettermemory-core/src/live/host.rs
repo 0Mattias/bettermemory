@@ -16,8 +16,12 @@ use std::time::Duration;
 use super::drift::Memos;
 use super::store::LogLines;
 use crate::capture::{Capture, Kind};
+use crate::checkout_token::read::Fault as TokenFault;
+use crate::checkout_token::remint::remint;
 use crate::checkout_token::write::Machine as TokenMachine;
+use crate::cli::membership_health::health_model;
 use crate::config::report::SystemFs;
+use crate::declare::{declaring_model, RemintCall};
 use crate::event_recorder::PyException;
 use crate::fsdata::{Flavour, PyErr, StdFs};
 use crate::git_calls::{RunRaised, UNANSWERED};
@@ -38,7 +42,7 @@ use crate::gitobjects::files::ObjectReader;
 use crate::gitsystem::ask::{Budget, Clock as GitClock, Command, Env, Git, Ran};
 use crate::gitsystem::record::{surrogateescape, Place, Sources};
 use crate::gitsystem::sources::{Caller as SourcesCaller, Fault, Held};
-use crate::handler_host::{self, CaptureParts};
+use crate::handler_host::{self, CaptureParts, NOT_PORTED};
 use crate::identity::{workspace_declaration, Published};
 use crate::location::capture::{AboveCache, Declined, Remotes, CACHE_CAP, MODE_T_BITS};
 use crate::location::leaves::{object_key, BirthError, HOST_PLATFORM};
@@ -57,15 +61,19 @@ use crate::location_stamps::{Platform as StampsPlatform, MOUNTINFO};
 use crate::location_view::{self as view, view_state, Effects as ViewEffects, Recorded};
 use crate::machine::open::{OpenError, StdMachine};
 use crate::machine::MachineIdentity;
-use crate::membership::caller::never;
+use crate::membership::caller::{never, OnMachine};
 use crate::membership::hands::{resolve_caller_on, HostCaller, Parts, Stop};
 use crate::membership::live::{FolderBoard, Live as LiveMachine};
 use crate::membership::rung::TokenBoard;
-use crate::membership::LivenessSeam;
+use crate::membership::{Error as ModelRaised, LivenessSeam, Options};
+use crate::membership_lines::Raised;
 use crate::origin_capture::{std_getcwd, std_monotonic, std_wall, Error as CaptureError};
-use crate::origin_git::{Counts, Level, Logger, RepositoryFiles, RunnerParts};
+use crate::origin_git::{
+    Context as RunnerContext, Counts, Level, Logger, OriginRunner, RepositoryFiles, RunnerParts,
+};
 use crate::origin_gitfiles::root::{ConfigMemo, NotADirectorySeen};
 use crate::origin_model::CapturedOrigin;
+use crate::origin_reach::{Reads as OriginReads, RepositoryReads};
 use crate::project_file::{self, Above, Found};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::repository_history::{Done, GitRun};
@@ -76,7 +84,7 @@ use crate::tool_handlers::Failure;
 use crate::unicode::{cps, to_string};
 use crate::witness_questions::AskedView;
 
-pub(super) const FLAVOUR: Flavour = if cfg!(windows) {
+pub(crate) const FLAVOUR: Flavour = if cfg!(windows) {
     Flavour::Windows
 } else {
     Flavour::Posix
@@ -338,6 +346,12 @@ struct Reads {
     seen: NotADirectorySeen,
 }
 
+/// The pinned gitdirs a call reads.
+pub type HostPins<'a> = Pins<'a, StdFs, fn() -> [u8; 6]>;
+
+/// The model a live request's caller holds.
+pub type LiveModel = OnMachine<MembershipBinding, LiveMachine<'static, StdFs, OwnedRun>>;
+
 /// The caller a live request resolves.
 pub type LiveCaller = HostCaller<'static, MembershipBinding, StdFs, OwnedRun>;
 
@@ -347,6 +361,16 @@ pub enum Unresolved {
     /// `os.getcwd()` failed, which the path rules here do not take.
     NoCwd,
     Stop(Stop<WriteError>),
+}
+
+/// Why a declaration has no model to run on.
+#[derive(Debug)]
+pub enum Undeclared {
+    /// `os.getcwd()` failed, which the path rules here do not take.
+    NoCwd,
+    /// What `open_machine` raised, as its text.
+    Machine(PyStr),
+    Model(ModelRaised<WriteError>),
 }
 
 /// The machine, and what the process keeps of it.
@@ -484,7 +508,7 @@ impl Host {
     pub(super) fn with_parts<T>(
         &self,
         scope: &Scope,
-        body: impl FnOnce(CaptureParts<'_, StdFs, StdFs, Pins<'_, StdFs, fn() -> [u8; 6]>, StdFs>) -> T,
+        body: impl FnOnce(CaptureParts<'_, StdFs, StdFs, HostPins<'_>, StdFs>) -> T,
     ) -> T {
         let here = std_getcwd();
         let cwd = here
@@ -725,29 +749,7 @@ impl Host {
             above: &self.above,
             cache: cache(),
         };
-        let machine = LiveMachine {
-            fs: StdFs,
-            flavour: FLAVOUR,
-            cwd: cwd.clone(),
-            git,
-            run: RefCell::new(OwnedRun {
-                host: Arc::clone(self),
-                scope: scope.clone(),
-            }),
-            process: &HostCwd,
-            darwin: MACOS,
-            tokens: self.tokens.clone(),
-            folders: self.folders.clone(),
-            pause: Arc::new(pause),
-            declined: Cell::new(false),
-        };
-        let parts = Parts {
-            store,
-            machine,
-            liveness: self.liveness(git, cwd.clone()),
-            now: Box::new(now),
-            halt: never(),
-        };
+        let parts = self.parts(scope, store, git, &cwd);
         let pins = Pins::new(
             Ctx {
                 fs: &StdFs,
@@ -771,6 +773,136 @@ impl Host {
         .map_err(Unresolved::Stop)
     }
 
+    /// What a model of this machine over `store` is made of: the machine
+    /// it reads, the liveness of its views, its clock.
+    fn parts(
+        self: &Arc<Self>,
+        scope: &Scope,
+        store: MembershipBinding,
+        git: GitFacts,
+        cwd: &[u8],
+    ) -> Parts<MembershipBinding, LiveMachine<'static, StdFs, OwnedRun>> {
+        let machine = LiveMachine {
+            fs: StdFs,
+            flavour: FLAVOUR,
+            cwd: cwd.to_vec(),
+            git,
+            run: RefCell::new(OwnedRun {
+                host: Arc::clone(self),
+                scope: scope.clone(),
+            }),
+            process: &HostCwd,
+            darwin: MACOS,
+            tokens: self.tokens.clone(),
+            folders: self.folders.clone(),
+            pause: Arc::new(pause),
+            declined: Cell::new(false),
+        };
+        Parts {
+            store,
+            machine,
+            liveness: self.liveness(git, cwd.to_vec()),
+            now: Box::new(now),
+            halt: never(),
+        }
+    }
+
+    /// `Membership(store, process_machine().id)`: a model that is only
+    /// read, its machine not recorded.
+    pub fn reading_model(
+        self: &Arc<Self>,
+        store: MembershipBinding,
+    ) -> Result<LiveModel, Undeclared> {
+        let cwd = std_getcwd()
+            .as_deref()
+            .and_then(fsencode)
+            .ok_or(Undeclared::NoCwd)?;
+        let scope = Scope::default();
+        let (git, _) = self.facts(&scope, &cwd);
+        let parts = self.parts(&scope, store, git, &cwd);
+        let options = Options {
+            liveness: parts.liveness,
+            token_writer: None,
+            now: parts.now,
+            session: None,
+        };
+        let process = &self.process.machine;
+        let model = health_model(parts.store, process, || self.identity(), options)
+            .map_err(|e| Undeclared::Machine(open_error_text(&e)))?;
+        Ok(LiveModel {
+            model: Rc::new(RefCell::new(model)),
+            machine: parts.machine,
+            halt: parts.halt,
+        })
+    }
+
+    /// `declaring_model(store, config, session=session)`: the model a
+    /// declaration runs on, and the machine its questions are read on.
+    pub fn declaring(
+        self: &Arc<Self>,
+        store: MembershipBinding,
+        write_token: bool,
+        session: Option<PyStr>,
+    ) -> Result<LiveModel, Undeclared> {
+        let cwd = std_getcwd()
+            .as_deref()
+            .and_then(fsencode)
+            .ok_or(Undeclared::NoCwd)?;
+        let identity = self
+            .process
+            .machine
+            .process_machine(|| self.identity())
+            .map_err(|e| Undeclared::Machine(open_error_text(&e)))?;
+        let scope = Scope::default();
+        let (git, _) = self.facts(&scope, &cwd);
+        let parts = self.parts(&scope, store, git, &cwd);
+        let rewrite = move |asked: &RemintCall| {
+            let ctx = Ctx {
+                fs: &StdFs,
+                flavour: FLAVOUR,
+                cwd: &cwd,
+            };
+            let not_ported = || Raised {
+                class: NOT_PORTED,
+                message: String::new(),
+            };
+            let git_dir = to_string(&asked.git_dir).ok_or_else(not_ported)?;
+            let wrote = remint(
+                &ctx,
+                &mut Tokens,
+                &git_dir,
+                asked.policy,
+                asked.bare,
+                asked.replacing.as_ref(),
+                asked.only_siblings,
+            );
+            match wrote {
+                Ok(wrote) => Ok((wrote.token.map(|t| cps(&t)), cps(wrote.status.name()))),
+                Err(TokenFault::Raised(e)) => Err(Raised {
+                    class: e.class.name(),
+                    message: String::new(),
+                }),
+                Err(TokenFault::NotPorted) => Err(not_ported()),
+            }
+        };
+        let model = declaring_model(
+            parts.store,
+            &identity,
+            write_token,
+            session,
+            parts.liveness,
+            parts.now,
+            rewrite,
+            |model, identity| model.record_machine(identity),
+        )
+        .map_err(Undeclared::Model)?;
+        Ok(LiveModel {
+            model: Rc::new(RefCell::new(model)),
+            machine: parts.machine,
+            halt: parts.halt,
+        })
+    }
+
     /// `location.process_machine()`: this machine's identity, from its
     /// record in the state directory (written when there is none).
     pub fn identity(&self) -> Result<MachineIdentity, OpenError> {
@@ -784,6 +916,73 @@ impl Host {
                 "Could not determine home directory.",
             ))),
         }
+    }
+
+    /// `origin.head_sha(Path(root))`; None too where the git could not be
+    /// run, as the reference's `_git` answers.
+    pub fn head_sha(&self, scope: &Scope, root: &[u32]) -> Option<PyStr> {
+        self.asked(scope, root, |runner, _, root| {
+            crate::origin_reach::head_sha(runner, Some(root))
+        })
+    }
+
+    /// `origin.commit_reachable(Path(root), sha)`; None too where the git
+    /// could not be run.
+    pub fn commit_reachable(&self, scope: &Scope, root: &[u32], sha: &[u32]) -> Option<bool> {
+        self.asked(scope, root, |runner, reads, root| {
+            crate::origin_reach::commit_reachable(runner, reads, Some(root), sha)
+        })
+    }
+
+    /// One question of `origin` at `root`, its lines logged.
+    fn asked<T, E>(
+        &self,
+        scope: &Scope,
+        root: &[u32],
+        ask: impl FnOnce(&mut OriginRunner<'_>, &mut dyn OriginReads, &[u8]) -> Result<Option<T>, E>,
+    ) -> Option<T> {
+        let root = fsencode(root)?;
+        self.with_parts(scope, |parts| {
+            let CaptureParts {
+                runner,
+                emit,
+                rule,
+                host,
+                head_env,
+                stamped,
+                inputs,
+                darwin,
+                monotonic,
+                ..
+            } = parts;
+            let mut clock = || monotonic();
+            let mut reads = RepositoryReads {
+                rule,
+                host,
+                env: head_env,
+                config_memo: &mut ConfigMemo::default(),
+                machine_reads: stamped,
+                inputs,
+                clock: &mut clock,
+                darwin,
+            };
+            let mut runner = OriginRunner::new(
+                RunnerContext {
+                    flavour: runner.flavour,
+                    scope,
+                    clock: runner.clock,
+                    env: runner.env,
+                    global_unanswered: runner.global_unanswered,
+                    first_not_a_directory: runner.first_not_a_directory,
+                },
+                runner.process,
+                runner.files,
+                runner.counts,
+            );
+            let answer = ask(&mut runner, &mut reads, &root);
+            runner.lines.drain(..).for_each(emit);
+            answer.ok().flatten()
+        })
     }
 
     /// `location.path_liveness` and `path_liveness_many`, reading each

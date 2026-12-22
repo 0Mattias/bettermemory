@@ -36,7 +36,7 @@ use bettermemory_core::origin_history::{author_dates, clear_timestamps_memo, Unw
 use bettermemory_core::origin_patch::clear_memo;
 use bettermemory_core::origin_reach::RepositoryReads;
 use bettermemory_core::pyvalue::PyStr;
-use bettermemory_core::response_drift::{HitArgs, Resolve};
+use bettermemory_core::response_drift::{Asked, HitArgs, Resolve};
 use bettermemory_core::unicode::{cps, to_string};
 use bettermemory_core::verify::literal_lines::LiteralReader;
 use bettermemory_core::verify::weak::Place;
@@ -450,6 +450,7 @@ fn hit(
         .collect();
     let scope = Scope::default();
     let args = HitArgs {
+        asked: Asked::Hit,
         cwd: at.cwd,
         located: located.as_ref(),
         anchors,
