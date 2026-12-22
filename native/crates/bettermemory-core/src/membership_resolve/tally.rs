@@ -10,6 +10,7 @@ use crate::capture::{
     Kind,
 };
 use crate::membership::history::ordered_members;
+use crate::membership::ladder::boundary_files;
 use crate::membership::{column, shared_heal::token_error, str_of, vocab::*, Query, Result2};
 use crate::membership_records::{
     identity::WALK_LIMIT,
@@ -220,9 +221,16 @@ pub fn tally_with_reads<M: TallyModel>(
     if let Some(reader) = history.filter(|_| loc.born()) {
         blob_witnesses(model, reader, &mut candidates)?;
     }
+    let mut apart = false;
+    for f in boundary_files(loc) {
+        if model.file_binding(&f.id)?.is_none() {
+            apart = true;
+            break;
+        }
+    }
     let projects: Vec<_> = candidates.keys().cloned().collect();
     for pid in projects {
-        if model.project_tenant(&pid)?.as_deref() != tenant {
+        if apart || model.project_tenant(&pid)?.as_deref() != tenant {
             candidates.remove(&pid);
             tally.dropped.push(Rc::unwrap_or_clone(pid));
         }

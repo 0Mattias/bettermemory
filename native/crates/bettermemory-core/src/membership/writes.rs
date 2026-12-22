@@ -332,6 +332,12 @@ impl<S: MembershipStore> Membership<S> {
                 }
             }
         }
+        // A sub-project is inside its parents, never around them: a worktree
+        // of the repository kept in its folder is no repository of its own
+        // there (ENG-441).
+        for x in self.chain_of(Some(&pid))? {
+            enclosed.remove(&x);
+        }
         for q in self.snapshot()? {
             if q.merged_into.is_some() || q.id == pid {
                 continue;

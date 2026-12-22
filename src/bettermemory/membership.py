@@ -820,6 +820,10 @@ class Membership:
                     and _inside(views[-1].path, around)
                 ):
                     enclosed.add(self._canon(checkout.project))
+        # A sub-project is inside its parents, never around them: a worktree
+        # of the repository kept in its folder is no repository of its own
+        # there (ENG-441).
+        enclosed.difference_update(self.chain_of(pid))
         for q in list(self._all_projects().values()):
             if q.merged_into is not None or q.id == pid:
                 continue
@@ -1321,6 +1325,11 @@ class Membership:
     _resolve = membership_resolve._resolve
     _enclosing = membership_resolve._enclosing
     _filed_tenant = membership_resolve._filed_tenant
+    _declares_boundary = membership_resolve._declares_boundary
+    _of_store = membership_resolve._of_store
+    _main_checkout = membership_resolve._main_checkout
+    _bind_main_file = membership_resolve._bind_main_file
+    _main_folder = membership_resolve._main_folder
     _caller = membership_resolve._caller
     _resolve_repository = membership_resolve._resolve_repository
     _folder_became_repository = membership_resolve._folder_became_repository

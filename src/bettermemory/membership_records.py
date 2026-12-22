@@ -466,7 +466,10 @@ class Location:
     ``ticks`` is whether the git directory's file system keeps its times
     in FILETIME's 100 ns ticks, as the capture decided it over all it
     read there (`location_stamps.kept_in_ticks`, ENG-235), or None where
-    its client did not say."""
+    its client did not say. ``main_tree`` is whether the common
+    directory of a linked worktree is the ``.git`` of a main working tree
+    that is the folder holding it (`location.has_main_tree`, ENG-441);
+    False where its client did not say."""
 
     machine: str
     cwd: str
@@ -494,6 +497,7 @@ class Location:
     detail: str = ""
     manifest: Manifest | None = None
     session: str | None = None
+    main_tree: bool = False
     history: HistoryReader | None = field(default=None, compare=False, repr=False)
 
     @property
@@ -540,8 +544,10 @@ class Location:
         """The main working tree of a linked worktree's repository, read
         off git's own pointers (`_common_by_pointer`): the folder holding
         the common directory where that is a ``.git``. None for any other
-        checkout, and where the git directory is kept apart."""
-        if self.kind != LINKED:
+        checkout, where the git directory is kept apart, and where the
+        capture found no working tree there (``main_tree``: a bare
+        repository cloned as ``.git``)."""
+        if self.kind != LINKED or not self.main_tree:
             return None
         common = _common_by_pointer(self.kind, self.git_dir)
         if common is None or os.path.basename(common) != ".git":

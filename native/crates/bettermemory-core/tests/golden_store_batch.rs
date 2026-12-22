@@ -348,6 +348,7 @@ fn stamp_caller(b: &MembershipBinding, who: &Value) -> Option<Caller<StampModel>
         detail: Vec::new(),
         manifest: None,
         session: opt("session"),
+        main_tree: false,
     };
     let resolution = Resolution {
         outcome: opt("outcome").expect("an outcome"),

@@ -92,6 +92,9 @@ impl<S: MembershipStore> Membership<S> {
             Some(m) if !loc.born() && !token => m,
             _ => return Ok(Vec::new()),
         };
+        if self.declares_boundary(loc)? {
+            return Ok(Vec::new());
+        }
         let witnessed = self.witnessed()?;
         let bare: Vec<PyStr> = self
             .projects()?

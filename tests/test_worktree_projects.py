@@ -1,0 +1,367 @@
+"""Which project a worktree inside its main checkout belongs to, and which
+it never does (ENG-441, the review of PR 45).
+
+A project file at the main checkout's root is the repository's own, whoever
+meets it first: the main checkout, a linked worktree inside it, or another
+repository nested in it. Reading it from the worktree must join the two
+checkouts and nothing else. Each layout here is walked in every order its
+folders can first be seen in, and what each folder's sessions are shown is
+the same at the end of all of them.
+
+The layouts are the ones that broke: a file with ``boundary = true`` read
+after the first match, a bare repository cloned as ``.git`` taken for a main
+checkout, a worktree split off with ``project new``, and a nested repository
+seen first.
+"""
+
+from __future__ import annotations
+
+import itertools
+import shutil
+import subprocess
+from collections.abc import Iterable, Mapping
+from pathlib import Path
+
+import pytest
+
+from bettermemory import location, project_file
+from bettermemory.config import Config, StorageConfig
+from bettermemory.location import capture, resolve_caller
+from bettermemory.location_git import Capture
+from bettermemory.membership import Membership, Resolution
+from bettermemory.membership_declare import _split
+from bettermemory.membership_records import SEARCH_AUTO_SCOPE, admitted
+from bettermemory.store import Store
+
+from .test_membership_security import _git
+
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not on PATH")
+
+_REMOTE = "https://example.com/x/app.git"
+
+
+class _World:
+    """One store and the folders of a layout, by name."""
+
+    def __init__(self, tmp_path: Path, store_dir: Path) -> None:
+        self.root = tmp_path / "w"
+        self.root.mkdir()
+        self.store = Store(store_dir)
+        self.config = Config(storage=StorageConfig(directory=str(store_dir)))
+        self.at: dict[str, Path] = {}
+
+    def repository(self, name: str, path: Path) -> Path:
+        path.mkdir(parents=True)
+        _git(path, "init", "-q", "-b", "main")
+        (path / "README").write_text(f"{name}\n", encoding="utf-8")
+        _git(path, "add", "README")
+        _git(path, "commit", "-q", "-m", name)
+        self.at[name] = path
+        return path
+
+    def clone(self, name: str, source: Path, *args: str) -> Path:
+        path = self.root / name
+        _git(self.root, "clone", "-q", *args, str(source), str(path))
+        self.at[name] = path
+        return path
+
+    def worktree(self, name: str, of: Path, path: Path) -> Path:
+        _git(of, "worktree", "add", "-q", "-b", name, str(path))
+        self.at[name] = path
+        return path
+
+    @property
+    def model(self) -> Membership:
+        return Membership(self.store, location.process_machine().id)
+
+    def stand(self, name: str) -> Resolution:
+        """A new session's resolution in the folder `name`."""
+        location.forget()
+        return resolve_caller(self.store, self.config, str(self.at[name])).resolution
+
+    def shown(self, order: Iterable[str]) -> dict[str, set[str]]:
+        """Each folder stood in once, in `order`; then a memory saved in
+        each, and whose memories a search in each is shown."""
+        for name in order:
+            self.stand(name)
+        saved: dict[str, str] = {}
+        for name, path in self.at.items():
+            location.forget()
+            caller = resolve_caller(self.store, self.config, str(path))
+            saved[name] = self.store.write(
+                content=f"Written in {name}.",
+                scopes=["tools"],
+                origin=None,
+                home=caller.home(),
+            ).id
+        homes = self.model.homes(list(saved.values()))
+        return {
+            name: {
+                other
+                for other, record in saved.items()
+                if admitted(SEARCH_AUTO_SCOPE, homes[record], here)
+            }
+            for name, here in ((n, self.stand(n)) for n in self.at)
+        }
+
+
+@pytest.fixture
+def world(tmp_path: Path, memory_dir: Path) -> _World:
+    return _World(tmp_path, memory_dir)
+
+
+def _orders(*names: str) -> list[tuple[str, ...]]:
+    return list(itertools.permutations(names))
+
+
+def _nested(world: _World, *, boundary: bool, committed: bool = False) -> None:
+    """A repository with a file at its root, a linked worktree and an
+    unrelated repository inside it."""
+    app = world.repository("app", world.root / "app")
+    if not committed:
+        world.worktree("side", app, app / ".claude" / "worktrees" / "side")
+    project_file.write(app, name="app", boundary=boundary)
+    if committed:
+        _git(app, "add", "bettermemory.toml")
+        _git(app, "commit", "-q", "-m", "project file")
+        world.worktree("side", app, app / ".claude" / "worktrees" / "side")
+    world.repository("lib", app / "lib")
+
+
+#: What each folder of `_nested` is shown: the two checkouts share one
+#: project, and the file is a workspace's to the repository nested there.
+_SHARED: Mapping[str, set[str]] = {
+    "app": {"app", "side"},
+    "side": {"app", "side"},
+    "lib": {"app", "side", "lib"},
+}
+
+
+@pytest.mark.parametrize("order", _orders("app", "side", "lib"))
+@pytest.mark.parametrize("boundary", [False, True])
+@pytest.mark.parametrize("committed", [False, True])
+def test_a_worktree_and_its_main_checkout_are_one_project_in_every_order(
+    world: _World, order: tuple[str, ...], boundary: bool, committed: bool
+) -> None:
+    """Problems 4 and 5 of the review: the nested repository seen first took
+    the file for a workspace's, which the main checkout then joined and the
+    worktree did not. What the nested one is shown is its workspace's, from
+    either checkout."""
+    _nested(world, boundary=boundary, committed=committed)
+    assert world.shown(order) == _SHARED
+    assert world.model.pending() == []
+
+
+@pytest.mark.parametrize("order", _orders("app", "side", "lib"))
+def test_a_nested_repositorys_own_boundary_keeps_it_out(
+    world: _World, order: tuple[str, ...]
+) -> None:
+    """``boundary = true`` in the nested repository's own file: nothing
+    crosses, whichever of the three is seen first."""
+    _nested(world, boundary=False)
+    project_file.write(world.at["lib"], name="lib", boundary=True)
+    assert world.shown(order) == {
+        "app": {"app", "side"},
+        "side": {"app", "side"},
+        "lib": {"lib"},
+    }
+
+
+def _two_clones(world: _World) -> None:
+    """Two clones of one repository, the second's file a boundary, with a
+    worktree and an unrelated repository inside that one."""
+    source = world.repository("source", world.root / "source")
+    del world.at["source"]
+    for name in ("personal", "client"):
+        _git(world.clone(name, source), "remote", "set-url", "origin", _REMOTE)
+    client = world.at["client"]
+    project_file.write(client, name="client", boundary=True)
+    world.worktree("side", client, client / "side")
+    world.repository("lib", client / "lib")
+
+
+@pytest.mark.parametrize("order", _orders("personal", "client", "side", "lib"))
+def test_a_boundary_holds_whichever_folder_is_seen_first(
+    world: _World, order: tuple[str, ...]
+) -> None:
+    """Problem 1: the client's clone holds the personal one's commits and
+    remote, and joined its project before the file was read. The main
+    checkout did the same on its own."""
+    _two_clones(world)
+    assert world.shown(order) == {
+        "personal": {"personal"},
+        "client": {"client", "side"},
+        "side": {"client", "side"},
+        "lib": {"client", "side", "lib"},
+    }
+
+
+@pytest.mark.parametrize("seen", ["client", "side"])
+def test_a_clone_kept_apart_by_its_own_boundary_is_said(
+    world: _World, seen: str
+) -> None:
+    """The first output names the project the evidence matched, and the file
+    makes a tenant of the new one alone."""
+    _two_clones(world)
+    personal = world.stand("personal")
+    here = world.stand(seen)
+    assert here.tenant == here.project != personal.project
+    assert any("across a boundary; kept apart" in line for line in here.lines)
+    assert world.stand("personal").tenant is None
+
+
+def test_another_clone_of_the_file_joins_its_boundary(world: _World) -> None:
+    """The file bound, a clone that carries it is inside the boundary."""
+    _two_clones(world)
+    client = world.at["client"]
+    here = world.stand("client")
+    other = world.clone("other", client)
+    _git(other, "remote", "set-url", "origin", _REMOTE)
+    shutil.copy(client / "bettermemory.toml", other / "bettermemory.toml")
+    assert world.stand("other").project == here.project
+
+
+@pytest.mark.parametrize("unborn", ["app", "side"])
+def test_a_boundary_is_no_content_match(world: _World, unborn: str) -> None:
+    """A folder with no commits and the same files as a known one gone is
+    asked about; not where its own file is a boundary."""
+    first = world.root / "one" / unborn
+    first.mkdir(parents=True)
+    _git(first, "init", "-q")
+    (first / "notes").write_text("n\n", encoding="utf-8")
+    world.at["first"] = first
+    known = world.stand("first").project
+    shutil.rmtree(first)
+    second = world.root / "two" / unborn
+    second.mkdir(parents=True)
+    _git(second, "init", "-q")
+    (second / "notes").write_text("n\n", encoding="utf-8")
+    project_file.write(second, name="two", boundary=True)
+    world.at["second"] = second
+    here = world.stand("second")
+    assert here.project != known
+    assert here.tenant == here.project
+    assert world.model.pending() == []
+
+
+def _bare_layout(world: _World) -> None:
+    """A bare repository cloned as ``proj/.git``, its worktree and an
+    unrelated repository beside it, and a file in ``proj``."""
+    source = world.repository("source", world.root / "source")
+    del world.at["source"]
+    proj = world.root / "proj"
+    _git(world.root, "clone", "-q", "--bare", str(source), str(proj / ".git"))
+    world.worktree("feat", proj, proj / "feat")
+    world.repository("tools", proj / "tools")
+    project_file.write(proj, name="proj")
+
+
+@pytest.mark.parametrize("order", _orders("feat", "tools"))
+def test_a_bare_repositorys_folder_is_no_main_checkout(
+    world: _World, order: tuple[str, ...]
+) -> None:
+    """Problem 2: the file beside a bare ``.git`` is a workspace's, so the
+    worktree's memories are not the unrelated repository's."""
+    _bare_layout(world)
+    assert world.shown(order) == {"feat": {"feat"}, "tools": {"tools"}}
+
+
+def _has_main_tree(where: Path) -> bool:
+    location.forget()
+    return capture(str(where), write_token=False).main_tree
+
+
+def test_the_capture_reads_whether_there_is_a_main_tree(world: _World) -> None:
+    """As git reads the common directory's config: a bare one has none, and
+    a ``core.worktree`` elsewhere moves it."""
+    app = world.repository("app", world.root / "app")
+    side = world.worktree("side", app, app / "side")
+    assert _has_main_tree(side)
+    assert not _has_main_tree(app)
+    _git(app, "config", "core.bare", "true")
+    assert not _has_main_tree(side)
+    _git(app, "config", "core.bare", "false")
+    assert _has_main_tree(side)
+    subprocess.run(
+        ["git", "config", "-f", str(app / ".git" / "config"), "core.worktree", "/w"],
+        check=True,
+    )
+    assert not _has_main_tree(side)
+
+
+def test_the_token_says_a_main_tree_only_where_there_is_one(world: _World) -> None:
+    """A client from before the field says nothing, which reads as none: the
+    file above its worktree is then a workspace's, as it was."""
+    app = world.repository("app", world.root / "app")
+    side = world.worktree("side", app, app / "side")
+    location.forget()
+    seen = capture(str(side), write_token=False)
+    token = seen.to_token()
+    assert token["main_tree"] is True
+    back = Capture.from_token(token)
+    assert back is not None and back.main_tree
+    del token["main_tree"]
+    older = Capture.from_token(token)
+    assert older is not None and not older.main_tree
+    location.forget()
+    assert "main_tree" not in capture(str(app), write_token=False).to_token()
+
+
+@pytest.mark.parametrize("seen", [("side", "lib"), ("lib", "side"), ("app", "side")])
+@pytest.mark.parametrize("main_known", [True, False])
+def test_a_split_off_worktree_does_not_take_the_main_checkouts_file(
+    world: _World, seen: tuple[str, ...], main_known: bool
+) -> None:
+    """Problem 3: `project new` in the worktree, then a file at the main
+    root met from it first. The file is the main checkout's: a repository
+    nested there is never shown what the split-off worktree saved, the main
+    checkout is asked nothing, and a new clone of the file joins it."""
+    app = world.repository("app", world.root / "app")
+    side = world.worktree("side", app, app / "side")
+    beside = world.worktree("beside", app, world.root / "beside")
+    assert side != beside
+    world.stand("app" if main_known else "beside")
+    model = world.model
+    here = world.stand("side")
+    assert here.checkout is not None
+    with model._call():
+        split = _split(model, model.checkout(here.checkout), "side", "a test")
+    world.repository("lib", app / "lib")
+    project_file.write(app, name="app")
+    if seen[0] == "lib":
+        # The nested repository first makes the file a workspace's, which
+        # the known main checkout asks about: nothing crosses meanwhile.
+        shown = world.shown(seen)
+        assert shown["lib"] & {"side", "beside"} == set()
+        assert "side" not in shown["app"]
+        return
+    shown = world.shown(seen)
+    assert world.stand("side").project == split
+    assert "side" not in shown["lib"] | shown["app"] | shown["beside"]
+    assert model.pending() == []
+    if main_known:
+        # Where only the two worktrees are known, in two projects, neither
+        # is taken for the main checkout's and the file waits for it.
+        assert shown["app"] == {"app", "beside"}
+
+
+@pytest.mark.parametrize("first", ["part", "side"])
+@pytest.mark.parametrize("boundary", [False, True])
+def test_a_sub_projects_folder_is_no_workspace_to_a_worktree_in_it(
+    world: _World, first: str, boundary: bool
+) -> None:
+    """A worktree kept inside a sub-project's folder is a checkout of the
+    whole repository, and a boundary there is not around it."""
+    app = world.repository("app", world.root / "app")
+    project_file.write(app, name="app")
+    part = app / "part"
+    part.mkdir()
+    project_file.write(part, name="part", boundary=boundary)
+    world.at["part"] = part
+    world.worktree("side", app, part / "side")
+    shown = world.shown([first])
+    assert world.stand("side").project == world.stand("app").project
+    assert world.stand("side").tenant is None
+    assert ("part" in shown["side"]) is (not boundary)
+    assert shown["side"] == shown["app"]
+    assert shown["part"] == ({"part"} if boundary else {"app", "part", "side"})

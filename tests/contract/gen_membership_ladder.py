@@ -100,6 +100,7 @@ def _loc(spec: dict[str, Any]) -> Any:
         ticks=spec.get("x"),
         files=files,
         manifest=None if mf is None else Manifest(mf),
+        main_tree=spec.get("mt", False),
     )
 
 
@@ -531,23 +532,75 @@ def _enclosing_cases() -> list[dict[str, Any]]:
 
 def _main_tree_cases() -> list[dict[str, Any]]:
     """ENG-441: a linked worktree inside its repository's main working
-    tree, /w/r. That tree's files bound to none are left unbound; a bound
-    one, and one above the main tree, are read as any other is."""
+    tree, /w/r. The file at that tree's root is bound to the main
+    checkout's project where it is known, and left unbound where not; one
+    below it is passed over, bound or not; one above it is read as any
+    other is."""
     own = ["F0", "n0", "/w/r/wt/x", False, None]
     main = ["F5", "app", "/w/r", True, ["1", "11", None]]
     part = ["F6", "part", "/w/r/wt", False, None]
+    walled = ["F6", "part", "/w/r/wt", True, None]
     ws = ["F1", "ws", "/w", False, ["1", "10", None]]
-    at = {"kind": "linked", "r": "/w/r/wt/x", "g": "/w/r/.git/worktrees/x"}
+    at = {
+        "kind": "linked",
+        "r": "/w/r/wt/x",
+        "g": "/w/r/.git/worktrees/x",
+        "c": ["5", "6", "b"],
+        "mt": True,
+    }
     bound = {"project_files": [{"file_id": "F5", "project": "P2", "evidence": "e"}]}
+    both = {
+        "project_files": [
+            {"file_id": "F5", "project": "P2", "evidence": "e"},
+            {"file_id": "F6", "project": "P3", "evidence": "e"},
+        ]
+    }
+
+    def known(project: str = "P2", **kw: Any) -> dict[str, Any]:
+        spec = {
+            "object_device": "5",
+            "object_inode": "6",
+            "object_birth": "b",
+            "common_device": "5",
+            "common_inode": "6",
+            "common_birth": "b",
+        }
+        return {
+            "checkouts": [_k("K1", project, **(spec | kw))],
+            "checkout_views": [_v("K1", "/w/r", 1)],
+        }
+
     return [
         _enc([main], loc=at),
         _enc([own, part, main, ws], loc=at),
         _enc([part, main], loc=at, tables=bound),
+        _enc([part, main], loc=at, tables=both),
+        _enc([walled, main], loc=at, tables=both),
+        # The main checkout known: proved by its birth time, and not.
+        _enc([own, part, main, ws], loc=at, tables=known()),
+        _enc([main], loc=at, tables=known(object_birth="z", common_birth="z")),
+        _enc([main], loc=at, tables=known(object_birth=None, common_birth=None)),
+        _enc([main], loc=at, tables=known(kind="linked")),
+        _enc([main], loc=at, tables=known(retired=1)),
+        _enc([main], loc=at, tables=known(machine="M2")),
+        _enc([main], loc=at | {"c": None}, tables=known()),
+        _enc(
+            [main],
+            loc=at,
+            tables=known() | {"projects": _projects(_p("P2", provisional="Q9"))},
+        ),
+        _enc(
+            [main],
+            loc=at,
+            tables=known("P2") | {"projects": _projects(_p("P2", merged_into="P3"))},
+        ),
         # No main working tree is named: a git directory kept apart, a bare
-        # repository's worktree, a git directory not under ``worktrees``.
+        # repository's worktree, a git directory not under ``worktrees``,
+        # and a `.git` that is itself a bare repository.
         _enc([main], loc=at | {"g": "/g/r.git/worktrees/x"}),
         _enc([main], loc=at | {"g": "/w/r/.git/modules/x"}),
         _enc([main], loc=at | {"g": None}),
+        _enc([main], loc=at | {"mt": False}),
         # Another repository's worktree, and a primary, inside /w/r.
         _enc([main], loc=at | {"g": "/w/q/.git/worktrees/x"}),
         _enc([main], loc=at | {"kind": "primary", "g": "/w/r/wt/x/.git"}),

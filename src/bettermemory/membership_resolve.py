@@ -92,6 +92,7 @@ from .membership_records import (
     IndependentReader,
     Location,
     NeedIndependent,
+    O,
     ProjectFileRef,
     R,
     Resolution,
@@ -209,8 +210,9 @@ def _tally(
                     cands[pid].add(HB)
                     break
     # The boundary: nothing joins across it.
+    apart = self._declares_boundary(loc)
     for pid in list(cands):
-        if self.project(pid).tenant != tenant:
+        if apart or self.project(pid).tenant != tenant:
             t.dropped.append(pid)
             del cands[pid]
     # The token's own rules.
@@ -728,13 +730,15 @@ def _enclosing(
     boundary among them is the tenant.
 
     A linked worktree inside its repository's main working tree has that
-    tree's own files above it. One bound to no project yet is no workspace
-    (ENG-441): minted as one, the main checkout then resolved to that
-    folder project and the worktree to another, and neither read what the
-    other wrote. The file at the main root is bound to the worktree's
-    project instead (`_caller`), as the main checkout's first sight binds
-    it; one below it names a sub-project, bound when a session stands
-    there (`_subproject`)."""
+    tree's own files above it (ENG-441), and they are no workspaces. The
+    one at the main root names the repository, and is bound to the main
+    checkout's project: here where that checkout is known
+    (`_main_checkout`), else once this one's is (`_bind_main_file`). A
+    workspace minted from it became the main checkout's project and never
+    the worktree's. Bound, it is on the chain, as it is for any repository
+    nested in that tree. One below the root names a sub-project of the main
+    checkout's (`_subproject`), which the worktree does not stand in: it is
+    passed over, bound or not, and a boundary it declares with it."""
     chain: list[str] = []
     tenant: str | None = None
     lines: list[str] = []
@@ -742,8 +746,22 @@ def _enclosing(
     outer = list(reversed(loc.enclosing_files))  # outermost first
     for depth, f in enumerate(outer):
         pid = self._file_binding(f.id)
-        if pid is None and main is not None and _inside(f.dir, main):
-            continue
+        if main is not None and _inside(f.dir, main):
+            if not _same_path(f.dir, main):
+                continue
+            if pid is None:
+                mk = self._main_checkout(loc)
+                if mk is None:
+                    continue
+                pid = self._canon(mk.project)
+                self._bind_file(
+                    f.id,
+                    pid,
+                    evidence=f"checkout {mk.id} at {f.dir}, seen from a linked "
+                    "worktree inside it",
+                    boundary=f.boundary,
+                    directory=f.dir,
+                )
         if pid is None:
             p = self._mint_project(
                 f.name or _basename(f.dir),
@@ -796,6 +814,94 @@ def _filed_tenant(self: Membership, loc: Location, tenant: str | None) -> str | 
     return bound
 
 
+def _declares_boundary(self: Membership, loc: Location) -> bool:
+    """Whether the repository's own project file, at its root or at the
+    main working tree's around a linked worktree, says ``boundary = true``
+    and is bound to no project yet. The project it will name is a tenant
+    that no known project sits in, so at first sight none is a candidate:
+    the file was read only after the match, and the tenant it then made
+    held whatever other clone the evidence had named (ENG-441)."""
+    if loc.kind == FOLDER:
+        return False
+    return any(
+        f is not None and f.boundary and self._file_binding(f.id) is None
+        for f in (loc.root_file, loc.main_file)
+    )
+
+
+def _of_store(self: Membership, loc: Location) -> list[Checkout]:
+    """The checkouts of this machine recorded in `loc`'s object store (its
+    common directory is theirs, or their git directory), none retired and
+    none told apart from it by birth time."""
+    key = loc.common_object_key
+    if key is None:
+        return []
+    found = {
+        c.id: c
+        for column in ("common", "object")
+        for c in self._checkouts(
+            where={
+                "machine": loc.machine,
+                f"{column}_device": key.device,
+                f"{column}_inode": key.inode,
+            }
+        )
+        if c.kind not in (FOLDER, UNRESOLVED) and not c.retired
+    }
+    return [
+        found[kid]
+        for kid in sorted(found)
+        if any(
+            o is not None and o.compare(key) != DIFFERENT
+            for o in (found[kid].common_object_key, found[kid].object_key)
+        )
+    ]
+
+
+def _main_checkout(self: Membership, loc: Location) -> Checkout | None:
+    """The main checkout of the linked worktree at `loc`, where the store
+    holds it and its birth time proves it: the primary checkout whose git
+    directory is the common one. A project still in question names none."""
+    key = loc.common_object_key
+    for c in self._of_store(loc):
+        if (
+            c.kind == PRIMARY
+            and c.object_key is not None
+            and key is not None
+            and c.object_key.compare(key) == SAME
+            and not self.project(self._canon(c.project)).provisional
+        ):
+            return c
+    return None
+
+
+def _bind_main_file(
+    self: Membership, k: Checkout, loc: Location, pid: str, first: bool
+) -> None:
+    """The project file at the main working tree's root, met from the
+    linked worktree `k` inside that tree (`Location.main_file`, ENG-441)
+    before the main checkout was ever seen, is bound to `k`'s project
+    `pid`: the main checkout joins that project by its object store (S),
+    so the file is bound as its own sighting would bind it, one still in
+    question at first sight only. Where the store's checkouts are in more
+    than one project (`project new` split one off) the main checkout's is
+    not settled, and the file is left to its first sight."""
+    mf = loc.main_file
+    if mf is None or self._file_binding(mf.id) is not None:
+        return
+    if self.project(pid).provisional and not first:
+        return
+    if any(self._canon(c.project) != pid for c in self._of_store(loc)):
+        return
+    self._bind_file(
+        mf.id,
+        pid,
+        evidence=f"linked worktree {k.id} inside {mf.dir}",
+        boundary=mf.boundary,
+        directory=mf.dir,
+    )
+
+
 def _caller(
     self: Membership,
     k: Checkout,
@@ -815,27 +921,10 @@ def _caller(
     proposal of the checkout named (which turns SILENT into ASK), the
     questions about another project that offer to join it to `k`'s and
     that no sighting showed where they were moved to `k` first
-    (`membership_shared._asked_here`, ENG-215). The project file of the
-    main working tree around a linked worktree, bound to none yet, is
-    bound to `k`'s project first (`Location.main_file`, ENG-441)."""
+    (`membership_shared._asked_here`, ENG-215)."""
     _asked_here(self, k)
     self._settle_part_questions(k)
     pid = self._canon(k.project)
-    mf = loc.main_file
-    if (
-        mf is not None
-        and self._file_binding(mf.id) is None
-        and (outcome != SILENT or not self.project(pid).provisional)
-    ):
-        # A project still in question takes a file at first sight only, as
-        # `_observe` binds a checkout's own.
-        self._bind_file(
-            mf.id,
-            pid,
-            evidence=f"linked worktree {k.id} inside {mf.dir}",
-            boundary=mf.boundary,
-            directory=mf.dir,
-        )
     own_file: list[str] = []
     rf = loc.root_file
     if rf is not None and self._file_binding(rf.id) == pid:
@@ -900,11 +989,20 @@ def _resolve_repository(
         k, lines = self._observe(k, loc, tenant, strict=strict)
         return self._caller(k, loc, "rekeyed:F+O", SILENT, enclosing, tenant, lines)
     base, rule = self._by_common(loc)
+    codes = {S}
+    if base is None:
+        base, rule = self._main_folder(loc)
+        codes = {F, O}
     if base is not None:
         pid = self._canon(base.project)
         k = self._register(loc, pid, rule)
         k, lines = self._observe(k, loc, tenant, strict=strict)
-        self._event("resolution_joined", checkout=k.id, project=pid, witnesses=[S])
+        self._event(
+            "resolution_joined",
+            checkout=k.id,
+            project=pid,
+            witnesses=sorted(codes),
+        )
         return self._caller(
             k,
             loc,
@@ -913,7 +1011,7 @@ def _resolve_repository(
             enclosing,
             tenant,
             lines,
-            witnesses={pid: {S}},
+            witnesses={pid: codes},
         )
     res, superseded = self._first_sight(loc, enclosing, tenant, strict)
     if superseded and res.checkout is not None:
@@ -921,6 +1019,37 @@ def _resolve_repository(
         # so its copies are not taken for that line's (E21 g).
         self._give_token(self.checkout(res.checkout))
     return res
+
+
+def _main_folder(self: Membership, loc: Location) -> tuple[Checkout | None, str]:
+    """The main working tree around a linked worktree, known as a folder
+    project only: a repository nested in it was seen first and took the
+    file at its root for a workspace's (`_enclosing`). The main checkout's
+    first sight re-keys that folder checkout to its git directory
+    (`_folder_became_repository`); the worktree's joins the same project,
+    on the same two facts, the folder's own object and its project file
+    (ENG-441)."""
+    mf = loc.main_file
+    if mf is None or mf.object_key is None:
+        return None, ""
+    bound = self._file_binding(mf.id)
+    if bound is None:
+        return None, ""
+    for k in self._checkouts(
+        where={
+            "machine": loc.machine,
+            "object_device": mf.object_key.device,
+            "object_inode": mf.object_key.inode,
+        }
+    ):
+        if (
+            k.kind == FOLDER
+            and k.object_key is not None
+            and k.object_key.compare(mf.object_key) != DIFFERENT
+            and self._canon(k.project) == bound
+        ):
+            return k, "main_folder:F+O"
+    return None, ""
 
 
 def _folder_became_repository(self: Membership, loc: Location) -> Checkout | None:
@@ -1183,7 +1312,7 @@ def _content_candidates(
     checkout at its own path with other init stamps is another
     repository (A2), never a candidate."""
     mine = loc.manifest
-    if loc.born or loc.token or mine is None:
+    if loc.born or loc.token or mine is None or self._declares_boundary(loc):
         return []
     out: list[str] = []
     # One read of the witnesses and one of the checkouts for every project
@@ -1436,6 +1565,7 @@ def _observe(
                     ),
                     signature=_signature(loc),
                 )
+    self._bind_main_file(k, loc, pid, first)
     if not first:
         for pr in self._open_proposals(k.id):
             if pr.kind == REMOTE_DIVERGED and rf is not None:

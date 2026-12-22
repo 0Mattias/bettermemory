@@ -640,15 +640,21 @@ def _caller_cases() -> list[dict[str, Any]]:
 def _main_file_cases() -> list[dict[str, Any]]:
     """ENG-441: the project file of the main working tree around a linked
     worktree, bound to none yet, is bound to the worktree's project; to a
-    project still in question at first sight only."""
+    project still in question at first sight only, and to none where the
+    repository's checkouts are in two projects. A file declaring a boundary
+    keeps every known project out at first sight. A main working tree known
+    as a folder only is joined by its object and file."""
     at = {
         "kind": "linked",
         "r": "/w/r/wt/x",
         "cwd": "/w/r/wt/x",
         "g": "/w/r/.git/worktrees/x",
+        "mt": True,
     }
     main = [["F5", "app", "/w/r", False, None]]
     tenant = [["F5", "app", "/w/r", True, None]]
+    keyed = [["F5", "app", "/w/r", False, ["1", "50", None]]]
+    stored = at | {"c": ["5", "6", "b"], "o": ["7", "8", None]}
     known = {
         "checkouts": [dict(_KNOWN, kind="linked", git_dir="/w/r/.git/worktrees/x")],
         "checkout_views": [_v("K1", "/w/r/wt/x", 1)],
@@ -657,7 +663,36 @@ def _main_file_cases() -> list[dict[str, Any]]:
         "keys": ["up"],
         "project_remotes": [{"project": "P2", "remote_key": "up"}],
     }
+    held: dict[str, Any] = asks | {
+        "history": {"holds": [_A]},
+        "project_witnesses": [_w("P2", _A, 1)],
+    }
     asked = _projects(_p("P1", provisional="Q9"))
+    store = {"common_device": "5", "common_inode": "6", "common_birth": "b"}
+    split = {
+        "checkouts": [
+            _k("K1", "P1", kind="linked", object_device="7", object_inode="8", **store),
+            _k("K2", "P2", kind="linked", object_device="7", object_inode="9", **store),
+        ],
+        "checkout_views": [_v("K1", "/w/r/wt/x", 1), _v("K2", "/w/r/wt/y", 2)],
+    }
+    folder = {
+        "projects": _projects(_p("P4", folder=1)),
+        "project_files": [{"file_id": "F5", "project": "P4", "evidence": "e"}],
+        "checkouts": [
+            _k(
+                "K4",
+                "P4",
+                kind="folder",
+                object_device="1",
+                object_inode="50",
+                git_dir=None,
+            )
+        ],
+        "checkout_views": [_v("K4", "/w/r", 1)],
+    }
+    own = [["F1", "app", "/w/r", True, None]]
+    to_p2 = [{"file_id": "F1", "project": "P2", "evidence": "e"}]
     return [
         _case("main_file_new", loc=dict(at, h=_A, files=main), history={"holds": []}),
         _case(
@@ -666,6 +701,7 @@ def _main_file_cases() -> list[dict[str, Any]]:
             history={"holds": []},
         ),
         _case("main_file_first_sight_asks", loc=dict(at, files=main), **asks),
+        _case("main_file_first_sight_joins", loc=dict(at, h=_A, files=main), **held),
         _case("main_file_known", loc=dict(at, files=main) | _HERE, **known),
         _case("main_file_known_boundary", loc=dict(at, files=tenant) | _HERE, **known),
         _case(
@@ -684,6 +720,45 @@ def _main_file_cases() -> list[dict[str, Any]]:
             "main_file_other_repository",
             loc=dict(at, files=main, g="/w/q/.git/worktrees/x") | _HERE,
             **known,
+        ),
+        _case(
+            "main_file_bare_dotgit",
+            loc=dict(at, files=main, mt=False) | _HERE,
+            **known,
+        ),
+        _case("main_file_store_split", loc=dict(stored, files=main), **split),
+        _case(
+            "main_file_store_whole",
+            loc=dict(stored, files=main),
+            projects=_projects(_p("P2", merged_into="P1")),
+            **split,
+        ),
+        # A boundary declared before the first match, in the main tree's
+        # file and in the repository's own; once bound it is a tenant's.
+        _case("declared_boundary_worktree", loc=dict(at, h=_A, files=tenant), **held),
+        _case("declared_boundary_primary", loc={"h": _A, "files": own}, **held),
+        _case("declared_boundary_asks_none", loc={"files": own}, **asks),
+        _case(
+            "declared_boundary_bound",
+            loc={"h": _A, "files": own},
+            project_files=to_p2,
+            **held,
+        ),
+        _case("main_folder", loc=dict(stored, files=keyed), **folder),
+        _case(
+            "main_folder_other_object",
+            loc=dict(stored, files=[["F5", "app", "/w/r", False, ["1", "51", None]]]),
+            **folder,
+        ),
+        _case("main_folder_no_object", loc=dict(stored, files=main), **folder),
+        _case(
+            "main_folder_bound_elsewhere",
+            loc=dict(stored, files=keyed),
+            **folder
+            | {"project_files": [{"file_id": "F5", "project": "P2", "evidence": "e"}]},
+        ),
+        _case(
+            "main_folder_bare_dotgit", loc=dict(stored, files=keyed, mt=False), **folder
         ),
     ]
 

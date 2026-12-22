@@ -104,9 +104,14 @@ pub fn common_by_pointer(
 /// `Location.main_root`: the main working tree of a linked worktree's
 /// repository, the folder holding the common directory its git directory
 /// names by where it sits, where that is a ``.git``. None for any other
-/// kind.
-pub fn main_root(os_path: Flavour, kind: Option<&[u32]>, git_dir: Option<&[u32]>) -> Option<PyStr> {
-    if !kind.is_some_and(|k| is(k, "linked")) {
+/// kind, and where the capture found no working tree there (`main_tree`).
+pub fn main_root(
+    os_path: Flavour,
+    kind: Option<&[u32]>,
+    git_dir: Option<&[u32]>,
+    main_tree: bool,
+) -> Option<PyStr> {
+    if !main_tree || !kind.is_some_and(|k| is(k, "linked")) {
         return None;
     }
     let common = common_by_pointer(os_path, kind, git_dir)?;

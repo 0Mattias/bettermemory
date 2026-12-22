@@ -129,6 +129,10 @@ class _World:
         self.note("kept_apart", git.git_dir)
         return bool(self.s["kept"])
 
+    def has_main_tree(self, git: Any) -> bool:
+        self.note("main_tree", git.common_dir)
+        return bool(self.s.get("main_tree"))
+
     def real_git(self, git: Any) -> Any:
         self.note("real_git", git.git_dir)
         r = self.s["real_git"]
@@ -300,6 +304,7 @@ def _world(w: _World, cap: int | None = None) -> Iterator[None]:
                 _hostname=w.hostname,
                 _discover=w.discover,
                 kept_apart=w.kept_apart,
+                has_main_tree=w.has_main_tree,
                 _real_git=w.real_git,
                 stat_each=w.stat_each,
                 _evicted=w.evicted,
@@ -370,6 +375,7 @@ def _capture(c: Any) -> dict[str, Any]:
         else [c.manifest[0], [list(e) for e in c.manifest[1]]],
         "hostname": c.hostname,
         "kept_apart": c.kept_apart,
+        "main_tree": c.main_tree,
     }
 
 
@@ -481,6 +487,7 @@ def _capture_rows() -> Iterator[dict[str, Any]]:
         yield _run({**_FULL, "write": [status, token]})
     yield _run({**_FULL, "real_git": {**_REAL, "kind": "bare", "root": None}})
     yield _run({**_FULL, "real_git": {**_REAL, "kind": "linked"}})
+    yield _run({**_FULL, "real_git": {**_REAL, "kind": "linked"}, "main_tree": True})
     yield _run({**_FULL, "real_git": {**_REAL, "root": ""}})
     yield _run({**_FULL, "kept": True})
     yield _run({**_FULL, "stat_each": [None, None, None]})

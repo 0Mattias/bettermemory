@@ -333,9 +333,26 @@ default behaviour moves.
   Where both checkouts were known already, the file opened a question
   instead. The file now names the project the two share. A repository
   with no project file, and a worktree beside its main checkout, always
-  shared. A store that was split before this keeps its two projects. The
-  native build does the same. (ENG-441; `membership_records.py`,
-  `membership_resolve.py`, `tests/test_worktree_recall.py`)
+  shared. A `.git` that is a bare repository has no main checkout around
+  its worktrees, so a file beside it stays a workspace's. A store that was
+  split before this keeps its two projects. The native build does the
+  same. (ENG-441; `location.py`, `membership_records.py`,
+  `membership_resolve.py`, `tests/test_worktree_recall.py`,
+  `tests/test_worktree_projects.py`)
+- **`boundary = true` holds from the first folder used.** The flag was
+  read only after a new checkout had been matched to a project, so a
+  second clone of a repository that declares it joined the first clone's
+  project by their shared commits, and both ended up inside the boundary
+  together. A file that declares it now keeps every known project out of
+  the match. A boundary declared by a sub-project's file no longer takes
+  in the repository around it where a worktree sits in that sub-project's
+  folder. (ENG-441; `membership_resolve.py`, `membership.py`,
+  `tests/test_worktree_projects.py`)
+- **A nested repository used first no longer splits the one around it.**
+  It took the outer checkout's file for a workspace, which it is to it,
+  and a worktree of the outer repository used next became a project of its
+  own. The worktree now joins the outer checkout's project. (ENG-441;
+  `membership_resolve.py`, `tests/test_worktree_projects.py`)
 - **`up` and the shim wait 20 s for a daemon, not 8.** A healthy daemon
   on a starved machine was measured at 11 to 21 s from start to first
   answer. `bettermemory up` then exited 1 beside a daemon that served a

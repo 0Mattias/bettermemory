@@ -260,20 +260,28 @@ def test_a_workspace_around_the_main_checkout_is_still_a_workspace(
 
 
 @pytest.mark.parametrize(
-    ("kind", "git_dir", "root"),
+    ("kind", "git_dir", "main_tree", "root"),
     [
-        (LINKED, "/w/app/.git/worktrees/side", "/w/app"),
-        (LINKED, "/w/app.git/worktrees/side", None),
-        (LINKED, "/w/app/.git/modules/side", None),
-        (LINKED, None, None),
-        (PRIMARY, "/w/app/.git", None),
-        (BARE, "/w/app/.git", None),
+        (LINKED, "/w/app/.git/worktrees/side", True, "/w/app"),
+        (LINKED, "/w/app/.git/worktrees/side", False, None),
+        (LINKED, "/w/app.git/worktrees/side", True, None),
+        (LINKED, "/w/app/.git/modules/side", True, None),
+        (LINKED, None, True, None),
+        (PRIMARY, "/w/app/.git", True, None),
+        (BARE, "/w/app/.git", True, None),
     ],
 )
 def test_the_main_working_tree_is_read_off_gits_pointers(
-    kind: str, git_dir: str | None, root: str | None
+    kind: str, git_dir: str | None, main_tree: bool, root: str | None
 ) -> None:
     """Only a linked worktree of a repository whose git directory is a
-    ``.git`` names a main working tree."""
-    seen = Location(machine="M", cwd="/w", state="repo", kind=kind, git_dir=git_dir)
+    ``.git`` with a working tree beside it names a main working tree."""
+    seen = Location(
+        machine="M",
+        cwd="/w",
+        state="repo",
+        kind=kind,
+        git_dir=git_dir,
+        main_tree=main_tree,
+    )
     assert seen.main_root == root

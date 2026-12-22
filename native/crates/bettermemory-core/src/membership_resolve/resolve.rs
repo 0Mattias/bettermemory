@@ -21,14 +21,15 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::capture::location::Location;
 use crate::capture::{Kind, State};
 use crate::fsdata::Flavour;
-use crate::membership::ladder::{main_file, Planned, Unread};
+use crate::membership::ladder::{Planned, Unread};
 use crate::membership::queries::ProjectFileId;
 use crate::membership::rung::TokenNow;
 use crate::membership::shared_heal::MembershipLog;
 use crate::membership::sight::{Ask, Call, Sight, SightReads, SightResult, SightRungs, Witnesses};
 use crate::membership::views::Remint;
 use crate::membership::vocab::{
-    ASK, DEFERRED, GLOBAL, GLOBAL_OUTCOME, INDETERMINATE, S as SHARED, SILENT,
+    ASK, DEFERRED, F as FILE, GLOBAL, GLOBAL_OUTCOME, INDETERMINATE, O as OBJECT, S as SHARED,
+    SILENT,
 };
 use crate::membership::{Error, Membership, MembershipStore, Result2};
 use crate::membership_folder::{Declared, FolderReads};
@@ -191,9 +192,7 @@ fn bare(outcome: &str, project: Option<&str>, rule: &str) -> Resolution {
 
 impl<'a, S: MembershipLog> Rungs<'a, S> {
     /// `_caller(k, loc, rule, outcome, enclosing, tenant, lines, ...)`
-    /// (786-847): the caller's resolution at checkout `k`. The project
-    /// file of the main working tree around a linked worktree, bound to
-    /// none yet, is bound to `k`'s project first (ENG-441).
+    /// (786-847): the caller's resolution at checkout `k`.
     pub fn caller_at(
         &mut self,
         m: &mut Membership<S>,
@@ -204,20 +203,6 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
         m.asked_here(k)?;
         m.settle_part_questions(k)?;
         let pid = m.canon(&k.project)?;
-        if let Some(mf) = main_file(loc) {
-            // A project still in question takes a file at first sight
-            // only, as `_observe` binds a checkout's own.
-            if m.file_binding_read(&mf.id)?.is_none()
-                && (c.outcome != SILENT
-                    || m.project(&pid)?.provisional.is_none_or(|q| q.is_empty()))
-            {
-                let mut evidence = cps("linked worktree ");
-                evidence.extend_from_slice(&k.id);
-                evidence.extend(cps(" inside "));
-                evidence.extend_from_slice(&mf.dir);
-                m.bind_file(&mf.id, &pid, &evidence, mf.boundary, None, Some(&mf.dir))?;
-            }
-        }
         let mut sub_lines: Vec<PyStr> = Vec::new();
         if let Some(rf) = root_file(loc) {
             if m.file_binding_read(&rf.id)?.as_ref() == Some(&pid) {
@@ -571,7 +556,12 @@ impl<S: MembershipLog> Membership<S> {
             let call = plain(&rule, enclosing, tenant, &lines);
             return r.rungs.caller(self, &k, loc, call);
         }
-        let (base, rule) = self.by_common(loc, history, &mut *r.remint)?;
+        let (mut base, mut rule) = self.by_common(loc, history, &mut *r.remint)?;
+        let mut codes = vec![cps(SHARED)];
+        if base.is_none() {
+            (base, rule) = (self.main_folder(loc)?, "main_folder:F+O");
+            codes = vec![cps(FILE), cps(OBJECT)];
+        }
         if let Some(base) = base {
             let pid = self.canon(&base.project)?;
             let rule = cps(rule);
@@ -582,10 +572,13 @@ impl<S: MembershipLog> Membership<S> {
                 vec![
                     ("checkout", s(&k.id)),
                     ("project", s(&pid)),
-                    ("witnesses", PyValue::List(vec![PyValue::str(SHARED)])),
+                    (
+                        "witnesses",
+                        PyValue::List(codes.iter().map(|c| s(c)).collect()),
+                    ),
                 ],
             )?;
-            let witnesses: Witnesses = vec![(pid, vec![cps(SHARED)])];
+            let witnesses: Witnesses = vec![(pid, codes)];
             let call = Call {
                 witnesses: Some(&witnesses),
                 ..plain(&rule, enclosing, tenant, &lines)

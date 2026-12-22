@@ -182,6 +182,9 @@ _E = [[f"f{i}", i] for i in range(10)]
 _LONE = ["\ud800", "\udfff", "/\udc80", "/w/\udc80"]
 _E2 = [["a", 1], ["b", 2]]
 _MINE = ["r", _E2]
+#: The repository's own project file, a boundary, and the row binding it.
+_WALL = [["F1", "wall", "/w/r", True, None]]
+_WALLED = {"project_files": [{"file_id": "F1", "project": "Q", "evidence": "e"}]}
 _ST = ["description", 1, 2, 3, 4]
 _ST2 = ["exclude", 5, 6, 7, 8]
 
@@ -241,6 +244,10 @@ def _content_cases() -> list[Any]:  # noqa: PLR0915
         _content({"me": _MINE, "t": ""}, tables=_one()),
         _content(tables=_one()),
         _content(tables=_tables()),
+        # ENG-441: the repository's own file declares a boundary, and is
+        # bound to a project yet or not.
+        _content({"me": _MINE, "files": _WALL}, tables=_one()),
+        _content({"me": _MINE, "files": _WALL}, tables=_one() | _WALLED),
         # Witnessed, directly and through a merged member.
         _content(tables=_one() | {"project_witnesses": [w]}),
         _content(
@@ -497,6 +504,7 @@ def _name(loc: dict[str, Any]) -> dict[str, Any]:
 
 #: The project file at /w, the root of a main working tree around /w/r.
 _MAIN = [["F3", "main", "/w", False, None]]
+_IN_MAIN = {"kind": "linked", "g": "/w/.git/worktrees/r", "mt": True}
 
 
 def _name_cases() -> list[Any]:
@@ -514,9 +522,11 @@ def _name_cases() -> list[Any]:
         _name({"kind": "folder", "files": [["F2", "", "/w/x", False, None]]}),
         _name({"kind": "folder", "r": "/w/r"}),
         # ENG-441: a linked worktree inside the main working tree, /w.
-        _name({"kind": "linked", "g": "/w/.git/worktrees/r", "files": _MAIN}),
-        _name({"kind": "linked", "g": "/w/.git/worktrees/r", "files": _FILE + _MAIN}),
-        _name({"kind": "linked", "g": "/q/.git/worktrees/r", "files": _MAIN}),
+        _name(_IN_MAIN | {"files": _MAIN}),
+        _name(_IN_MAIN | {"files": _FILE + _MAIN}),
+        _name(_IN_MAIN | {"g": "/q/.git/worktrees/r", "files": _MAIN}),
+        # Its `.git` is a bare repository: no main working tree.
+        _name(_IN_MAIN | {"mt": False, "files": _MAIN}),
     ]
 
 

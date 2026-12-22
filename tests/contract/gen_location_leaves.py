@@ -442,6 +442,28 @@ _KEPT: list[tuple[list[list[str]], list[Any]]] = [
         ],
         ["@/w/.git", "@/g/worktrees/w", "@/c/.git", "@/w", "linked"],
     ),
+    # `has_main_tree` (ENG-441): the common directory a bare repository
+    # cloned as `.git`, one whose config puts the working tree in the
+    # folder holding it or elsewhere, one that cannot be parsed, and one
+    # named otherwise.
+    *(
+        (
+            [["d", "c/.git"], ["f", "c/.git/config", config], ["d", "w"]],
+            ["@/w/.git", "@/c/.git/worktrees/w", "@/c/.git", "@/w", kind],
+        )
+        for config, kind in (
+            ("[core]\n\trepositoryformatversion = 0\n", "linked"),
+            ("[core]\n\trepositoryformatversion = 0\n", "primary"),
+            ("[core]\n\trepositoryformatversion = 0\n\tbare = true\n", "linked"),
+            ("[core]\n\trepositoryformatversion = 0\n\tworktree = ..\n", "linked"),
+            ("[core]\n\trepositoryformatversion = 0\n\tworktree = ../../w\n", "linked"),
+            ("[core\n", "linked"),
+        )
+    ),
+    (
+        [["d", "c.git"], ["d", "w"]],
+        ["@/w/.git", "@/c.git/worktrees/w", "@/c.git", "@/w", "linked"],
+    ),
 ]
 
 _PIN = "pin"
@@ -516,7 +538,15 @@ def _posix_rows() -> Iterator[dict[str, Any]]:
                     [real.dotgit, real.git_dir, real.common_dir, real.root, real.kind],
                     root,
                 )
-            yield {"k": "kept", "t": tree, "g": fields, "r": kept, "real": real}
+            main = _raised(functools.partial(location.has_main_tree, found))
+            yield {
+                "k": "kept",
+                "t": tree,
+                "g": fields,
+                "r": kept,
+                "main": main,
+                "real": real,
+            }
     for tree, first, put, second in _RECORD:
         with _scratch() as root:
             _build(root, tree)

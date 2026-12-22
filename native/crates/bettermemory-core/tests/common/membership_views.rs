@@ -245,6 +245,7 @@ pub fn location(change: &PyValue) -> Location {
         detail: Vec::new(),
         manifest: None,
         session: None,
+        main_tree: false,
     }
 }
 
