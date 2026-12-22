@@ -910,6 +910,7 @@ pub mod daemon_proof;
 pub mod daemon_spawn;
 pub mod daemon_state;
 pub mod daemon_wait;
+pub mod daemon_watch;
 pub mod datetime;
 pub mod declare;
 pub mod difflib;
