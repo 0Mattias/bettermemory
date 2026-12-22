@@ -745,6 +745,12 @@ def _split_cases() -> list[dict[str, Any]]:
         # is decided by the evidence, and another worktree is with it.
         _case("split_only_primary", loc=dict(primary), log=[split], **tables(first)),
         _case(
+            "split_only_primary_retired",
+            loc=dict(primary),
+            log=[split],
+            **tables(dict(first, kind="primary", retired=1)),
+        ),
+        _case(
             "split_only_primary_held",
             loc=dict(primary, h=_A),
             log=[split],
@@ -753,6 +759,29 @@ def _split_cases() -> list[dict[str, Any]]:
             **tables(first),
         ),
         _case("split_only_linked", loc=dict(x), log=[split], **tables(first)),
+        # One that stayed in a project another repository began, first in
+        # order, beside one in the repository's own.
+        _case(
+            "split_none_joined",
+            loc=dict(primary),
+            log=[_first("K8", "P1"), _first("K2", "P2")],
+            **tables(first, second),
+        ),
+        # A folder project of the file's, with a worktree inside it split off.
+        _case(
+            "split_inside_folder",
+            loc=dict(x, files=keyed),
+            log=[split],
+            **old,
+        ),
+        # A checkout moved out of the boundary its own file still names.
+        _case(
+            "moved_out_of_its_file",
+            loc=dict(here, files=[["F6", "x", "/w/r/wt/x", True, None]]),
+            projects=_projects(_p("P2", boundary=1, tenant="P2")),
+            project_files=[{"file_id": "F6", "project": "P2", "evidence": "e"}],
+            **tables(first),
+        ),
         # The file names the project of one of the store's checkouts.
         _case(
             "store_file_among_theirs",

@@ -937,11 +937,11 @@ def _store_project(self: Membership, loc: Location, pid: str) -> str | None:
     """The project a new checkout of a known object store joins (S), where
     `pid` is the one `_by_common`'s checkout is in. A worktree goes with its
     main checkout, wherever `project new` or `project join` put that. With
-    the main checkout not known, `pid`, unless `project new` made it for the
-    checkout it was run in (ENG-441): then the repository's own project
-    (`_repositorys`), the one its file names or one another checkout stayed
-    in. With none, a worktree stays with those known, and a main checkout is
-    decided by the evidence (None), as one of a repository not known."""
+    the main checkout not known, the repository's own project
+    (`_repositorys`): the one its file names, or one a checkout is in that
+    `project new` did not make for that checkout (ENG-441). With none, it
+    stays with those known, but a main checkout never follows a worktree's
+    split: the evidence decides (None), as for a repository not known."""
     main = self._main_checkout(loc)
     if main is not None:
         return self._canon(main.project)
@@ -960,15 +960,19 @@ def _store_project(self: Membership, loc: Location, pid: str) -> str | None:
             f == loc.main_file
             and self.project(bound).folder
             and self._main_folder(loc)[0] is not None
-            and not any(_inside(v.path, f.dir) for c in store for v in c.views)
+            and (
+                self._split_off(pid)
+                or not any(_inside(v.path, f.dir) for c in store for v in c.views)
+            )
         ):
             return bound
-    if not self._split_off(pid):
+    split = self._split_off(pid)
+    if not split and self._repositorys(pid, store):
         return pid
     for q in sorted({self._canon(c.project) for c in store}):
         if not self._split_off(q) and self._repositorys(q, store):
             return q
-    return None if loc.kind == PRIMARY else pid
+    return None if split and store and loc.kind == PRIMARY else pid
 
 
 def _split_off(self: Membership, project_id: str) -> bool:
@@ -1061,10 +1065,11 @@ def _caller(
     split = self._split_before(loc, pid)
     chain = [*own, split] if split is not None and split not in own else list(own)
     chain += [e for e in enclosing if e not in chain]
-    for c in chain:
-        if self.project(c).boundary:
-            tenant = c
-            break
+    # The tenant is where the caller's project is, or the nearest around the
+    # folder. The one the repository's own file names (`_filed_tenant`) is
+    # not that where the checkout was moved out of it (`project join`): it
+    # hid from the checkout all it had saved (ENG-441).
+    tenant = next((c for c in chain if self.project(c).boundary), None)
     if tenant is not None and tenant not in own:
         tenant = self._passed_wall(loc, caller) or tenant
     if tenant is None and caller != GLOBAL:

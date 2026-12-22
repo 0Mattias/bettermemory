@@ -227,7 +227,9 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
         }
         let own = chain.clone();
         chain.extend(c.enclosing.iter().filter(|e| !own.contains(e)).cloned());
-        let mut tenant = c.tenant.map(<[u32]>::to_vec);
+        // The one the repository's own file names (`filed_tenant`) is not the
+        // caller's where the checkout was moved out of it (ENG-441).
+        let mut tenant = None;
         for p in &chain {
             if m.project(p)?.boundary {
                 tenant = Some(p.clone());

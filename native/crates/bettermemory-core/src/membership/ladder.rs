@@ -826,10 +826,10 @@ impl<S: MembershipLog> Membership<S> {
 
     /// `_store_project(loc, pid)`: the project a new checkout of a known
     /// object store joins (S), where `pid` is the one `_by_common`'s
-    /// checkout is in: the main checkout's; with that one not known, `pid`,
-    /// unless `project new` made it for the checkout it was run in, then the
-    /// repository's own project. None for a main checkout with none: the
-    /// evidence decides (ENG-441).
+    /// checkout is in: the main checkout's; with that one not known, the
+    /// repository's own project, and `pid` where there is none. None for a
+    /// main checkout that would follow a worktree's split: the evidence
+    /// decides (ENG-441).
     pub fn store_project(
         &mut self,
         loc: &Location,
@@ -861,12 +861,13 @@ impl<S: MembershipLog> Membership<S> {
             if Some(f) == mf
                 && self.project(&bound)?.folder
                 && self.main_folder(loc)?.is_some()
-                && !known_inside
+                && (self.split_off(pid)? || !known_inside)
             {
                 return Ok(Some(bound));
             }
         }
-        if !self.split_off(pid)? {
+        let split = self.split_off(pid)?;
+        if !split && self.repositorys(pid, &store)? {
             return Ok(Some(pid.to_vec()));
         }
         let mut theirs: BTreeSet<PyStr> = BTreeSet::new();
@@ -878,8 +879,8 @@ impl<S: MembershipLog> Membership<S> {
                 return Ok(Some(q));
             }
         }
-        let primary = loc.kind == Some(Kind::Primary);
-        Ok((!primary).then(|| pid.to_vec()))
+        let main = loc.kind == Some(Kind::Primary) && !store.is_empty();
+        Ok((!(split && main)).then(|| pid.to_vec()))
     }
 
     /// `_split_before(loc, pid)`: the main checkout's project, where a client

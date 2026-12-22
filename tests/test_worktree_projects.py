@@ -690,3 +690,65 @@ def test_a_worktree_goes_with_its_main_checkout_whatever_its_file_says(
     world.worktree("side", app, world.root / "side")
     shown = world.shown(["side"])
     assert shown == {"app": {"app", "side"}, "side": {"app", "side"}, "lib": {"lib"}}
+
+
+@pytest.mark.parametrize("order", [("side", "lib"), ("lib", "side")])
+@pytest.mark.parametrize("beside", [False, True])
+def test_a_checkout_joined_out_of_its_boundary_still_reads_its_own(
+    world: _World, order: tuple[str, ...], beside: bool
+) -> None:
+    """The file at its root still names the boundary it was moved out of:
+    what it reads is decided by the project it was joined to."""
+    world.repository("app", world.root / "app")
+    lib = world.repository("lib", world.root / "lib")
+    project_file.write(lib, name="lib", boundary=True)
+    world.worktree("side", lib, world.root / "side" if beside else lib / "side")
+    for name in order:
+        world.stand(name)
+    _joined(world, "lib", "app")
+    assert world.shown([]) == {
+        "app": {"app", "lib"},
+        "lib": {"app", "lib"},
+        "side": {"side"},
+    }
+
+
+@pytest.mark.parametrize("order", _orders("one", "two"))
+def test_a_worktree_joined_elsewhere_takes_no_other_along(
+    world: _World, order: tuple[str, ...]
+) -> None:
+    """One of two known worktrees joined to another repository: the main
+    checkout and a new worktree go with the one that stayed, whichever of
+    the two was used first."""
+    world.repository("other", world.root / "other")
+    app = world.repository("app", world.root / "app")
+    for name in ("one", "two"):
+        world.worktree(name, app, world.root / name)
+    for name in order:
+        world.stand(name)
+    _joined(world, "one", "other")
+    world.worktree("new", app, world.root / "new")
+    shown = world.shown(["app", "new"])
+    assert shown["app"] == shown["new"] == shown["two"] == {"app", "two", "new"}
+    assert shown["other"] == shown["one"] == {"other", "one"}
+
+
+@pytest.mark.parametrize("split", ["one", "two"])
+def test_a_new_worktree_goes_with_the_file_and_not_a_split(
+    world: _World, split: str
+) -> None:
+    """A nested repository first, then two worktrees, one of them split off,
+    the main checkout not used yet: a new worktree is with the other."""
+    app = world.repository("app", world.root / "app")
+    project_file.write(app, name="app")
+    world.repository("lib", app / "lib")
+    for name in ("one", "two"):
+        world.worktree(name, app, app / name)
+    for name in ("lib", "one", "two"):
+        world.stand(name)
+    world.split(split)
+    world.worktree("new", app, app / "new")
+    shown = world.shown(["new", "app"])
+    kept = "two" if split == "one" else "one"
+    assert shown[split] == {split}
+    assert shown["app"] == shown["new"] == {"app", "new", kept}

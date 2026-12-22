@@ -357,9 +357,10 @@ default behaviour moves.
   the main checkout's root put its memories back in front of a worktree
   split off from it, and a main checkout first used after the split joined
   the worktree's new project. Neither reads the other now, and a new
-  worktree goes with its main checkout. A repository
-  started with a copy of another's project file no longer shows that
-  other project's memories in its worktrees. (ENG-441;
+  worktree goes with its main checkout. A repository started with a copy
+  of another's project file no longer shows that other project's memories
+  in its worktrees. A checkout joined out of a boundary that its own file
+  declares no longer loses sight of everything it saved. (ENG-441;
   `membership_resolve.py`, `tests/test_worktree_projects.py`)
 - **`up` and the shim wait 20 s for a daemon, not 8.** A healthy daemon
   on a starved machine was measured at 11 to 21 s from start to first
