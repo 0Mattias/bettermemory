@@ -33,8 +33,11 @@ use tokio::net::TcpStream;
 use tokio::sync::watch;
 use tower::ServiceExt;
 
-use crate::h11::{Event, Framing as ReadFraming, Head, Reader, ServerEvent, State};
-use crate::h11_write::{status_phrase, write_any_response, BodyWriter, Framing, Headers, Response};
+use crate::h11::{comma_header, Event, Framing as ReadFraming, Head, Reader, ServerEvent, State};
+use crate::h11_write::{
+    normalize_and_validate, set_comma_header, status_phrase, write_any_response, BodyWriter,
+    Framing, Headers, Response,
+};
 use crate::http::{h11_refusal, Scheme};
 
 /// uvicorn's `timeout_keep_alive` default.
@@ -185,7 +188,7 @@ pub async fn connection(stream: TcpStream, client: IpAddr, served: Served) {
                 }
             }
             Event::Refused(_) => {
-                let _ = write_all(&stream, &reply_bytes(&h11_refusal(), false)).await;
+                let _ = write_all(&stream, &reply_bytes(&h11_refusal())).await;
                 return;
             }
             Event::Declined(unit) => {
@@ -194,7 +197,7 @@ pub async fn connection(stream: TcpStream, client: IpAddr, served: Served) {
                     &format!("Not ported: {unit}"),
                     None,
                 );
-                let _ = write_all(&stream, &reply_bytes(&reply, false)).await;
+                let _ = write_all(&stream, &reply_bytes(&reply)).await;
                 return;
             }
             Event::Data(_) | Event::EndOfMessage | Event::Closed => return,
@@ -202,31 +205,90 @@ pub async fn connection(stream: TcpStream, client: IpAddr, served: Served) {
     }
 }
 
-/// A refusal sent before any app runs, the connection closing after it.
-fn reply_bytes(reply: &Reply, keep_alive: bool) -> Vec<u8> {
-    let mut headers: Vec<(Vec<u8>, Vec<u8>)> = reply
+/// `_clean_up_response_headers_for_sending` over the app's headers: a
+/// body without a Content-Length is chunked for a client from HTTP/1.1
+/// (`Transfer-Encoding: chunked`), else read to the close (the length and
+/// any Transfer-Encoding dropped, the connection closed); a connection
+/// that does not stay open says `Connection: close`, its other values
+/// kept but `keep-alive`, sorted.
+fn cleaned(
+    pairs: &[(Vec<u8>, Vec<u8>)],
+    http_11: bool,
+    keep_alive: bool,
+) -> Option<(Headers, Framing, bool)> {
+    let mut headers = normalize_and_validate(pairs).ok()?;
+    let length = comma_values(&headers, b"content-length");
+    let app_closes = comma_values(&headers, b"connection").contains(&b"close".to_vec());
+    let (mut framing, mut close) = (Framing::Http10, !keep_alive || app_closes);
+    if let [n] = length.as_slice() {
+        framing = Framing::ContentLength(std::str::from_utf8(n).ok()?.parse().ok()?);
+    } else if http_11 {
+        headers = set_comma_header(&headers, b"transfer-encoding", &[b"chunked"]).ok()?;
+        framing = Framing::Chunked;
+    } else {
+        headers = set_comma_header(&headers, b"transfer-encoding", &[] as &[&[u8]]).ok()?;
+        close = true;
+    }
+    if close {
+        let mut values = comma_values(&headers, b"connection");
+        values.retain(|v| v != b"keep-alive");
+        values.push(b"close".to_vec());
+        values.sort();
+        values.dedup();
+        headers = set_comma_header(&headers, b"connection", &values).ok()?;
+    }
+    Some((headers, framing, !close))
+}
+
+/// `get_comma_header`: each value of `name`, lowercased, split at commas
+/// and stripped, empty members dropped.
+fn comma_values(headers: &Headers, name: &[u8]) -> Vec<Vec<u8>> {
+    let pairs: Vec<Header> = headers
+        .items()
+        .iter()
+        .map(|h| (h.name().to_vec(), h.value().to_vec()))
+        .collect();
+    comma_header(&pairs, name)
+}
+
+/// A response written whole: the status line, the headers and the body
+/// through its framing's writer (none for HEAD).
+fn written(
+    status: u16,
+    headers: Headers,
+    framing: Framing,
+    body: &[u8],
+    head: bool,
+) -> Option<Vec<u8>> {
+    let phrase = status_phrase(i64::from(status)).unwrap_or_default();
+    let response =
+        Response::with_headers(i64::from(status), headers, phrase, b"1.1", false).ok()?;
+    let mut out = Vec::new();
+    write_any_response(&response, &mut |b| out.extend_from_slice(b)).ok()?;
+    if !head {
+        let mut writer = BodyWriter::of(framing);
+        let mut write = |b: &[u8]| out.extend_from_slice(b);
+        if !body.is_empty() {
+            writer.send_data(body, &mut write).ok()?;
+        }
+        writer.send_eom(&Headers::default(), &mut write).ok()?;
+    }
+    Some(out)
+}
+
+/// A reply sent before any app runs: uvicorn's 400 to a head h11 refuses
+/// (no request version is known, so the body is read to the close), or
+/// this build's 501.
+fn reply_bytes(reply: &Reply) -> Vec<u8> {
+    let pairs: Vec<(Vec<u8>, Vec<u8>)> = reply
         .headers
         .iter()
+        .filter(|(n, _)| *n != "content-length")
         .map(|(n, v)| (n.as_bytes().to_vec(), v.as_bytes().to_vec()))
         .collect();
-    let length = reply.body.len().to_string().into_bytes();
-    if !headers.iter().any(|(n, _)| n == b"content-length") {
-        headers.push((b"content-length".to_vec(), length));
-    }
-    if !keep_alive && !headers.iter().any(|(n, _)| n == b"connection") {
-        headers.push((b"connection".to_vec(), b"close".to_vec()));
-    }
-    let mut out = Vec::new();
-    if let Ok(response) = Response::new(
-        i64::from(reply.status),
-        &headers,
-        status_phrase(i64::from(reply.status)).unwrap_or_default(),
-        b"1.1",
-    ) {
-        let _ = write_any_response(&response, &mut |b| out.extend_from_slice(b));
-    }
-    out.extend_from_slice(&reply.body);
-    out
+    cleaned(&pairs, false, false)
+        .and_then(|(h, f, _)| written(reply.status, h, f, &reply.body, false))
+        .unwrap_or_default()
 }
 
 /// One request and its reply; whether the connection stays open.
@@ -297,54 +359,26 @@ async fn respond(
         return false;
     };
     let bytes = collected.to_bytes();
-    let mut headers: Vec<(Vec<u8>, Vec<u8>)> = parts
+    let pairs: Vec<(Vec<u8>, Vec<u8>)> = parts
         .headers
         .iter()
         .map(|(n, v)| (n.as_str().as_bytes().to_vec(), v.as_bytes().to_vec()))
         .collect();
-    let named = |headers: &[(Vec<u8>, Vec<u8>)], name: &[u8]| {
-        headers
-            .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, v)| v.clone())
+    // HEAD chooses its headers as GET does.
+    let Some((headers, framing, keep_alive)) = cleaned(&pairs, !http_10, keep_alive) else {
+        return false;
     };
-    let closes = named(&headers, b"connection").is_some_and(|v| v.eq_ignore_ascii_case(b"close"));
-    let keep_alive = keep_alive && !closes && !http_10;
-    let framing = match named(&headers, b"content-length") {
-        Some(n) => Framing::ContentLength(
-            std::str::from_utf8(&n)
-                .ok()
-                .and_then(|n| n.parse().ok())
-                .unwrap_or(0),
-        ),
-        None if is_head => Framing::ContentLength(0),
-        None => {
-            headers.push((b"transfer-encoding".to_vec(), b"chunked".to_vec()));
-            Framing::Chunked
-        }
-    };
-    if !keep_alive && !closes {
-        headers.push((b"connection".to_vec(), b"close".to_vec()));
-    }
     let status = parts.status.as_u16();
-    let phrase = status_phrase(i64::from(status)).unwrap_or_default();
-    let Ok(head) = Response::new(i64::from(status), &headers, phrase, b"1.1") else {
+    if reader
+        .process_server_event(ServerEvent::Response { status, keep_alive })
+        .is_err()
+    {
+        return false;
+    }
+    let Some(out) = written(status, headers, framing, &bytes, is_head) else {
         return false;
     };
-    let sent = reader.process_server_event(ServerEvent::Response { status, keep_alive });
-    let mut out = Vec::new();
-    if sent.is_err() || write_any_response(&head, &mut |b| out.extend_from_slice(b)).is_err() {
-        return false;
-    }
-    let mut writer = BodyWriter::of(framing);
-    let mut write = |b: &[u8]| out.extend_from_slice(b);
-    if !is_head && !bytes.is_empty() && writer.send_data(&bytes, &mut write).is_err() {
-        return false;
-    }
     let _ = reader.process_server_event(ServerEvent::Data);
-    if !is_head && writer.send_eom(&Headers::default(), &mut write).is_err() {
-        return false;
-    }
     let _ = reader.process_server_event(ServerEvent::EndOfMessage);
     write_all(stream, &out).await.is_ok()
 }
