@@ -62,8 +62,10 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import timezone
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -128,7 +130,7 @@ class _Clock:
         self.calls = 0
 
     def now(self, tz: Any = None) -> str:
-        assert tz is daemon.timezone.utc
+        assert tz is timezone.utc
         self.calls += 1
         return f"T{self.calls}"
 
@@ -197,10 +199,10 @@ def _scripted(
     watch = daemon._StoreWatch(Path(_WATCH), lambda: removed.append(1), interval=30.0)
     with (
         _logs() as logs,
-        mock.patch.object(daemon.os, "stat", fake_stat),
-        mock.patch.object(daemon.sys, "platform", platform),
+        mock.patch.object(os, "stat", fake_stat),
+        mock.patch.object(sys, "platform", platform),
         mock.patch.object(daemon, "datetime", clock),
-        mock.patch.object(daemon.threading, "Thread", _Thread),
+        mock.patch.object(threading, "Thread", _Thread),
     ):
         yield {
             "watch": watch,
@@ -421,8 +423,6 @@ EVENTS: list[tuple[float, bool]] = [
 
 
 def _event_row(timeout: float, preset: bool) -> dict[str, Any]:
-    import threading
-
     event = threading.Event()
     if preset:
         event.set()
@@ -640,7 +640,7 @@ def _scene_row(
             watch = daemon._StoreWatch(Path(where), lambda: None, interval=30.0)
         finally:
             os.chdir(here)
-        with _logs() as logs, mock.patch.object(daemon.threading, "Thread", _Thread):
+        with _logs() as logs, mock.patch.object(threading, "Thread", _Thread):
             r = watch.start()
             same = None
             if target:
