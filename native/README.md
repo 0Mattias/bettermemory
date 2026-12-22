@@ -122,6 +122,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `bettermemory-serve` (`h11`) | the request head as h11 0.16.0 reads it under uvicorn 0.54.0 (unit h11head): `ReceiveBuffer` (`maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`), `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client`, `Request`'s validation (through `http::h11_headers`), `get_comma_header`, `has_expect_100_continue`, `_keep_alive`, `_body_framing` for a request, `Connection.receive_data` and `next_event` from IDLE with the 16 KiB limit, uvicorn's `_get_upgrade`; `Reader`, `Head`, `Head::request`. Unit h11body: `ContentLengthReader` with `read_eof` (`Body`), `expect_nothing`, `ReceiveBuffer.maybe_extract_at_most`, `_state.py`'s `ConnectionState` of both roles (`process_error`, `process_keep_alive_disabled`, `process_client_switch_proposal`, `process_event`, the event and state triggered transitions, `start_next_cycle`), `Connection`'s `_extract_next_receive_event` past the head (`PAUSED`), `_process_event` and `_server_switch_event` for the server's events (`Reader::process_server_event`), `states`, `they_are_waiting_for_100_continue`, `their_http_version`, `start_next_cycle`; a chunked body declined; stated difference D1 (a request read while the server is not IDLE refused as `Unhandled` where h11 raises `AttributeError`, unreachable under uvicorn) | `h11_head.jsonl`, `h11_body.jsonl` |
 | `bettermemory-serve` (`h11_write`) | the send side of h11 0.16.0 under uvicorn 0.54.0 (unit h11write): `Response` and `InformationalResponse` (status ranges, then `write_any_response`), `Data`, `EndOfMessage`, `normalize_and_validate` with `_parsed=False` (`_field_name_re`, `_field_value_re`, `_content_length_re` through the engine; Content-Length merged, Transfer-Encoding held to `chunked`), `set_comma_header` with `bytes.title`, `write_headers`, `ContentLengthWriter`, `ChunkedWriter`, `Http10Writer` (`BodyWriter`, `WRITERS[SEND_BODY]`), `LocalProtocolError` texts with `bytes` repr, uvicorn's `STATUS_PHRASES` (`status_phrase`, CPython 3.13.13's table) | `h11_write.jsonl`, `h11_write_python.jsonl` |
 | `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards); `_daemon_client.py`'s `PROOF_REPLY_CAP`, `proves`, `Identified`, `identify` over a probe trait, `_warn_unreplaceable` and `_warn_foreign` (unit dc_proof) | `daemon_guards.jsonl`, `daemon_proof_client.jsonl` |
+| `daemon_watch` | `daemon.py` 1066-1197 (unit d_watch): `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `_SIBLINGS`, `_StoreWatch` (`StoreWatch`: the path made absolute, `start` up to the thread, `moved`, `_run` over a `Ticker`), the stat through `StoreStat` (`OnFs` over `fsdata::Fs`), the log through `WatchLog`, the stop event as `StopFlag` | `daemon_watch.jsonl`, `daemon_watch_posix.jsonl` |
 | `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
@@ -20457,7 +20458,7 @@ no HTTP crate. The map, by reference line, and the cut:
 | the hook routes | 747-936 | the hook bodies | d_hookroutes |
 | `_wire_app` | 938-991 | the SDK's app, the pools | the order of the checks built (`guard`); the lifespan daemon_min's |
 | `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring built in `bettermemory-serve` (httpserve: `app`, `serve`) |
-| `_StoreWatch` and its constants | 1043-1173 | the clock, the file system | d_watch |
+| `_StoreWatch` and its constants | 1066-1197 | the clock, the file system | built (d_watch): `daemon_watch`'s `StoreWatch` (`new`, `start`, `moved`, `run`), `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`, `THREAD_NAME`, `STOP_JOIN_SECONDS`, `StopFlag`; the thread daemon_min's |
 | `_utc_stamp` through `_tell_successor` | 1175-1380 | the file system, other daemons | d_orphan |
 | `bind` through `_serve_locked` | 1382-end | sockets, uvicorn, the state files | d_serve-1 and d_serve-2 |
 
@@ -20607,6 +20608,104 @@ final newline, the first nonce winning, a lossy token, a cap without
 the scope type test), and
 `daemon_guards_robustness` (hostile targets, headers and queries, the
 integer bounds, linear time).
+
+### Unit d_watch, built (`daemon_watch`)
+
+`daemon_watch` holds `_StoreWatch` and the constants beside it
+(`daemon.py` 1066-1197). The watch stops the daemon once its store path
+no longer names the file it opened: removed, or replaced by a rename
+over its path. `StoreWatch<T>` holds the path, the interval, the
+identity, the files recorded and the start time, `T` being what the
+clock answers; its methods take the effects as arguments: the stat
+(`StoreStat`, `(st_dev, st_ino)` of `os.stat` with links followed, over
+the crate's file system through `OnFs`), the log (`WatchLog`), the clock
+(a closure `start` calls once) and the stop event's timed wait
+(`Ticker`). The thread itself (its spawn under `THREAD_NAME` as a daemon
+thread, and `stop`'s join with `STOP_JOIN_SECONDS`) is left to
+daemon_min, which owns the serve loop's threads: it spawns the thread
+where `start` answers true, runs `StoreWatch::run` on it over a
+`StopFlag`, and sets the flag to stop it.
+
+The outputs and their tiers:
+
+- `start`'s answer, `identity`, `files` (the store's and its `-wal` and
+  `-shm` siblings' identities, in the order recorded) and `started_at`:
+  T3, read by the serve loop and the orphan save (d_orphan), never
+  written.
+- `moved`'s answer and the run's single call of the callback: T3.
+- The three warnings, `cannot watch the store <path>: <class>: <exc>`,
+  `could not stat the store <path>: <class>: <exc>` and `the store
+  <path> was removed or replaced; the daemon stops`: T3. They go to the
+  daemon's log, which no model reads and nothing signs. The prefix, the
+  path and the class are the reference's word for word; `str(exc)` is
+  `[Errno n] <strerror>: '<path>'` as CPython spells it where the file
+  system names the number (`StdFs`), with the C library's words.
+- `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`,
+  `THREAD_NAME`, `STOP_JOIN_SECONDS`: T3 constants.
+
+Decisions:
+
+- The path is `os.path.abspath` against the working directory handed in
+  (`fsdata::realpath::abspath`); links are left for the stat to follow.
+  Under the Windows flavour, where `start` answers false before any
+  stat, the path is kept as given.
+- `start` answers false at once on Windows. A failed stat of the path
+  is logged and answers false, keeping what an earlier start recorded.
+  Otherwise the identity is recorded, `files` starts again from the
+  path's, and each sibling's stat adds it or, failing with an OSError,
+  leaves it out. A ValueError (a NUL in the path) is raised through
+  (`Declined::Raised`) wherever it comes, after the path's identity is
+  recorded where a sibling raises it; the clock is read last, so such a
+  start records no time. A file system that gives no device or inode
+  declines (`Declined::NotPorted`).
+- `moved` answers false for a watch that never started, true for
+  FileNotFoundError or NotADirectoryError, false (logged) for another
+  OSError, and otherwise whether the device or the inode differs. Only
+  the path is stat'ed; the siblings are recorded for the orphan save and
+  never watched. A copy over the path (`shutil.copyfile`, SQLite's own
+  VACUUM, checkpoint and backup) writes into the same inode and does not
+  count; neither does a hard link renamed over the path.
+- `run` waits first, then checks; a move logs, calls the callback once
+  and returns. A raise ends the loop with it, as it ends the reference's
+  thread.
+- `StopFlag::wait_for` is `threading.Event.wait`: true at once where set,
+  the flag at once for a timeout that is not positive (NaN too), else the
+  flag once set or once the time is out.
+
+#### Stated differences
+
+- D1: `threading.Event.wait` raises OverflowError for a timeout past
+  `threading.TIMEOUT_MAX` (`1e300`, `inf`), which ends the reference's
+  watch thread at its first wait. `StopFlag::wait_for` waits until the
+  flag is set for any timeout a `Duration` cannot hold. The interval is
+  `STORE_WATCH_SECONDS` outside tests.
+
+#### Fixtures and tests
+
+`tests/contract/gen_daemon_watch.py` writes two files.
+`daemon_watch.jsonl` (ungated, about 18 KB) drives the real `_StoreWatch`
+over a scripted `os.stat` (answers by suffix of the path, the
+exceptions' texts recorded with their numbers written out), clock,
+thread and stop event: the path against a working directory, starts
+(Windows, failed stats of every class, siblings failing or raising, two
+starts in a row), ticks of `moved`, runs of `_run` over scripted waits,
+`stop`, and a real `threading.Event`'s waits (the D1 rows).
+`daemon_watch_posix.jsonl` (POSIX only, about 7 KB) runs the real
+`os.stat` over 25 scenes in a scratch folder: siblings present, relative
+paths, a write or a copy in place, a rename over, an unlink, a folder
+renamed over, the parent moved or replaced by a file, a hard link
+renamed over, links retargeted, dangling or through a linked folder, and
+the three failed starts whose texts quote `os.strerror` of ENOENT and
+ENOTDIR, alike on glibc and macOS. Tests: `golden_daemon_watch` (every
+row), `golden_daemon_watch_posix` (every scene, built again with
+`std::fs`; `daemon_watch_not_posix` records the gap on Windows),
+`daemon_watch_kills` (an identity of the inode or the device alone, a
+missing path logged, every failure read as missing, a ValueError logged,
+the siblings watched, the clock read first, a second start keeping the
+first's siblings, a check before the first wait, a run ending on a
+logged failure, a log without the class), and `daemon_watch_robustness`
+(paths of a megabyte or of many `..`, not UTF-8 or holding a NUL, file
+systems without numbers, every timeout, 200,000 ticks, linear growth).
 
 ### Unit httpserve: the app on the wire (`bettermemory-serve`)
 

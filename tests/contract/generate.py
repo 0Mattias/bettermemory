@@ -343,6 +343,7 @@ from . import (
     gen_tool_handlers,
     gen_daemon_framing,
     gen_daemon_guards,
+    gen_daemon_watch,
     gen_mcp_http,
     gen_h11_head,
     gen_h11_body,
@@ -738,6 +739,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "tool_handlers": gen_tool_handlers.generate,
     "daemon_framing": gen_daemon_framing.generate,
     "daemon_guards": gen_daemon_guards.generate,
+    "daemon_watch": gen_daemon_watch.generate,
+    "daemon_watch_posix": gen_daemon_watch.generate_posix,
     "mcp_http": gen_mcp_http.generate,
     "h11_head": gen_h11_head.generate,
     "h11_body": gen_h11_body.generate,
@@ -2224,6 +2227,9 @@ POSIX_ONLY = frozenset(
         "daemon_wait_posix",
         # `flock`, `os.kill` and POSIX folder modes (`gen_daemon_lock`).
         "daemon_lock",
+        # The real `os.stat` over links, hard links and renames
+        # (`gen_daemon_watch`).
+        "daemon_watch_posix",
         # Store, key and head paths in the host's spelling
         # (`gen_doctor_store`).
         "doctor_store",
