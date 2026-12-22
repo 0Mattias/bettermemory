@@ -22,6 +22,7 @@ pub mod commit_legs;
 pub mod conflicts_queue;
 pub mod created;
 pub mod daemon_watch;
+pub mod daemon_workers;
 pub mod dedup;
 pub mod docfreq_source;
 pub mod docfreq_store;

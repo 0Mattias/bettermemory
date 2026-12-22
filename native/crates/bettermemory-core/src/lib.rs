@@ -501,6 +501,10 @@
 //!   replaced store path (SQLite's backup through the daemon's
 //!   connection, the stamped name, the owner-only folder) and the
 //!   successor store's `created_after_orphans` hand-off (unit d_orphan);
+//! - [`daemon_workers`]: the daemon's two worker pools (`_Workers`), each
+//!   thread with its own store connection, their stop under one deadline
+//!   with the interrupts after it, and `_wire_app`'s lifespan (unit
+//!   daemon_min);
 //! - [`pyhttp`]: CPython 3.13.13's `http.client` as the daemon client
 //!   uses it: the request's bytes, the status line, the 100 Continue
 //!   skip, the header block through `email.feedparser`'s rules, the
@@ -921,6 +925,7 @@ pub mod daemon_spawn;
 pub mod daemon_state;
 pub mod daemon_wait;
 pub mod daemon_watch;
+pub mod daemon_workers;
 pub mod datetime;
 pub mod declare;
 pub mod difflib;
