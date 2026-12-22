@@ -88,6 +88,7 @@ impl Device {
             held.history = Some(match held.history.take() {
                 None => History::started(id, &rng.id()).expect("started"),
                 Some(h) if held.sent == now => h,
+                Some(h) if held.sent.0 == now.0 => h.restated(&rng.id()).expect("restated"),
                 Some(h) => h.edited(&rng.id()).expect("edited"),
             });
             held.sent = now;

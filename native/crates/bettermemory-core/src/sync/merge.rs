@@ -9,7 +9,8 @@
 //!   both go on from it. An edit beats an undoable removal; otherwise a
 //!   hash of the versions' ids decides, never a clock. The other side's
 //!   text is kept beside it as a memory of its own ([`Split`]), unless it is
-//!   the same text or the winner was made knowing it.
+//!   the same text or the winner was made knowing it. A removal is no text:
+//!   an edit made knowing what was removed leaves nothing to keep.
 //!
 //! The answer is the same whichever device asks, so the two hold the same
 //! history and text afterwards. Recording the outcome as a version is what
@@ -27,8 +28,8 @@ use sha2::{Digest, Sha256};
 use super::history::{merge_id, Fault, History, Version};
 
 /// One device's side: its history, and its head's text by a hash of all of
-/// the memory that travels. The hash stays on the two devices: whoever has
-/// one could test a guess at the text.
+/// the memory that travels but its state. The hash stays on the two
+/// devices: whoever has one could test a guess at the text.
 #[derive(Clone, Copy, Debug)]
 pub struct Side<'a> {
     pub history: &'a History,
@@ -107,21 +108,22 @@ pub fn merge(ours: &Side<'_>, theirs: &Side<'_>) -> Result<Merged, Fault> {
         id: merge_id(memory_id, kept, other),
         parents: vec![kept.to_owned(), other.to_owned()],
         split_from: Vec::new(),
+        restates: false,
     };
     let more = theirs.history.versions().cloned().chain([settled]);
     let history = ours.history.with(more)?;
     let split = if same || they_knew || we_knew {
         None
     } else {
-        let (lost, text) = if we_win {
-            (their_text, Whose::Theirs)
+        let (lost, said, text) = if we_win {
+            (their_text, theirs.history.said_by(them), Whose::Theirs)
         } else {
-            (our_text, Whose::Ours)
+            (our_text, ours.history.said_by(us), Whose::Ours)
         };
         let mut from = history.split_from().to_vec();
         from.push(memory_id.to_owned());
         Some(Split {
-            history: History::split(lost, from)?,
+            history: History::split(lost, said, from)?,
             text,
         })
     };
@@ -149,6 +151,20 @@ pub enum Taken {
     /// forgotten. This device lets the memory go without a word of it, and
     /// takes the text the others settled on.
     Text,
+}
+
+/// The versions of `history` whose text was made from a `forgotten` one,
+/// without those that are forgotten themselves. Where one of them is kept as
+/// a memory of its own, it goes too, as an edit goes with what it was made
+/// from.
+pub fn taken_versions<'a>(history: &'a History, forgotten: &BTreeSet<String>) -> BTreeSet<&'a str> {
+    history
+        .versions()
+        .map(|version| version.id.as_str())
+        .filter(|id| {
+            !forgotten.contains(*id) && history.texts_of(id).any(|v| forgotten.contains(v))
+        })
+        .collect()
 }
 
 /// What `forgotten` takes of the memory of `history`. An edit of a text

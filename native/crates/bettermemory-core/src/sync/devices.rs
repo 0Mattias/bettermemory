@@ -97,6 +97,10 @@ pub(super) fn field(name: &str, value: PyValue) -> (PyValue, PyValue) {
     (PyValue::str(name), value)
 }
 
+fn keys(of: &BTreeSet<PublicKey>) -> PyValue {
+    PyValue::List(of.iter().map(|k| PyValue::str(&k.to_hex())).collect())
+}
+
 fn body(
     admin: PublicKey,
     revision: u64,
@@ -120,7 +124,7 @@ fn body(
                     .collect(),
             ),
         ),
-        field("removed", PyValue::List(removed.iter().map(key).collect())),
+        field("removed", keys(removed)),
         field("revision", PyValue::int(i128::from(revision))),
     ])
 }
@@ -159,6 +163,33 @@ impl Devices {
             list: None,
             removed: BTreeSet::new(),
         }
+    }
+
+    /// The row a store keeps of them.
+    pub fn row(&self) -> PyValue {
+        PyValue::Dict(vec![
+            field("admin", PyValue::str(&self.admin.to_hex())),
+            field("list_json", self.sealed().unwrap_or(PyValue::None)),
+            field("removed_json", keys(&self.removed)),
+        ])
+    }
+
+    /// What a store kept as [`Devices::row`], the list's signature checked
+    /// again.
+    pub fn stored(admin: &str, list: Option<&str>, removed: &str) -> Result<Devices, Refused> {
+        let mut devices = Devices::paired(PublicKey::from_hex(admin).ok_or(Refused::Misshapen)?);
+        let removed = match json::loads(&unicode::cps(removed)) {
+            Ok(PyValue::List(ref items)) => items
+                .iter()
+                .map(|key| PublicKey::from_hex(&text(Some(key))?))
+                .collect::<Option<BTreeSet<_>>>(),
+            _ => None,
+        };
+        devices.removed = removed.ok_or(Refused::Misshapen)?;
+        if let Some(list) = list {
+            devices.receive(list)?;
+        }
+        Ok(devices)
     }
 
     fn signed(mut self, key: &DeviceKey, devices: Vec<Device>) -> Result<Devices, Refused> {
@@ -277,13 +308,16 @@ impl Devices {
 
     /// The list as it is sent, or None on a device that has none yet.
     pub fn sent(&self) -> Option<String> {
+        json::canonical_payload(&self.sealed()?).ok()
+    }
+
+    fn sealed(&self) -> Option<PyValue> {
         let list = self.list.as_ref()?;
         let body = body(self.admin, list.revision, &list.devices, &list.removed);
-        json::canonical_payload(&PyValue::Dict(vec![
+        Some(PyValue::Dict(vec![
             field("list", body),
             field("signature", PyValue::str(&list.signature)),
         ]))
-        .ok()
     }
 
     /// On the admin, once it has heard from the others: a list that names

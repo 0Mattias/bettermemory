@@ -14604,8 +14604,14 @@ store, no network and no clock. Nothing calls them yet.
 - `merge` gives both devices one history and one text. Where one side was
   made knowing the other, it stands. Where neither was, an edit beats an
   undoable removal, and otherwise a hash of the version ids decides. The
-  text that loses becomes a memory of its own under its version's id,
-  unless it is the same text or the winner was made knowing it.
+  text that loses becomes a memory of its own under the id of the edit
+  that made it, unless it is the same text or the winner was made knowing
+  it.
+- A removal, a restore and a change of the outside-input label *restate*
+  their parent: each is a version, and no text of its own. An edit made
+  knowing what was removed therefore leaves no copy of it. That a version
+  restates is read off the commitments (below), so no device is believed
+  for it.
 - The outcome is a version with both as parents. A device that only
   remembered having settled a pair would, on meeting one that settled it
   the other way, find each side sure the other is behind, and the two
@@ -14617,9 +14623,12 @@ store, no network and no clock. Nothing calls them yet.
   alone leaves the memory. A device that was away, and still has the
   memory standing at the split's text or an edit of it, lets the memory go
   without recording a forget, and takes the text the others settled on.
+- A split's first version is derived from the edit whose text it keeps and
+  the version it was split at. Two devices that split one text off where
+  one of them had it removed make two first versions, which merge.
 - `History::of` refuses what no device makes: an id that is no record's,
   one id for two versions, a missing parent, a circle, two heads, a merge
-  or a split under an id not derived for it.
+  under an id not derived for it.
 
 Assumed, for the audit: both devices are the owner's own. A version is
 checked for its shape here and for who made it by the caller, and a device
@@ -14673,10 +14682,15 @@ device that made it, and the rows of one memory beside its history.
 
 - A version's row names the memory, the version, its parents, the memories
   a split came from and the device. It holds none of the text. It says
-  which text it is by an HMAC-SHA256 under 32 random bytes of its own (the
-  salt), which travel with the text and are erased with it. So a device
-  that passes a version on cannot put another text under it, and a row
-  whose text is gone gives nobody a way to test a guess.
+  which text it is by an HMAC-SHA256 under 32 random bytes (the salt),
+  which travel with the text and are erased with it. So a device that
+  passes a version on cannot put another text under it, and a row whose
+  text is gone gives nobody a way to test a guess.
+- The commitment is two HMACs under the one salt, 128 hex digits: of the
+  text, and of its state (removed or not, labelled or not). A version that
+  changes only the state keeps the salt, so its text half equals its
+  parent's, which is how a removal is told from an edit. An edit draws a
+  new salt.
 - A merge has no text of its own and no commitment. A split keeps the
   commitment and salt of the version whose text it keeps.
 - A forget's row holds an id, a UTC time and the device, each in the one
@@ -14693,10 +14707,13 @@ Assumed, for the audit:
 - A listed device is trusted to say what it holds. It can hold back a
   version, and it can edit any memory it may see; it cannot do either in
   another device's name.
+- Two rows with one text half say that the text did not change between
+  them, for example that it was removed and restored. That is all a row
+  without its salt says of a text.
 
 | test | what | class |
 | --- | --- | --- |
-| `sync_rows` | every field altered on the way, a stranger's and a removed device's rows, a later format, other text in a forget, another text under a version, a commitment equal to Python's `hmac`, two edits under one id, two devices that settle apart and a third that accepts both | i |
+| `sync_rows` | every field altered on the way, a stranger's and a removed device's rows, a later format, other text in a forget, another text under a version, a commitment equal to Python's `hmac`, two texts under one id, two devices that settle apart and a third that accepts both | i |
 
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 

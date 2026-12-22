@@ -8,7 +8,7 @@
 //! - [`device`]: a device's own signing key, its file, and what it signs;
 //! - [`devices`]: the signed list of an owner's devices, and who changes it;
 //! - [`pairing`]: how two devices show each other their keys, and the words
-//!   a person compares.
+//!   a person compares;
 //! - [`rows`]: a memory's versions and its forget as a device signs them.
 //!
 //! Nothing here opens a connection or writes a store. The merge answers the

@@ -46,6 +46,7 @@ fn edit(by: u8, version: u8, parents: Vec<String>, body: &str) -> Row {
         id: id(version),
         parents,
         split_from: Vec::new(),
+        restates: false,
     };
     let commitment = salt(version).commit(&content(body));
     Row::signed(&key(by), &id(100), version_row, commitment).expect("signed")
@@ -191,18 +192,70 @@ fn a_version_is_of_one_text() {
     assert_ne!(again(1), again(2));
 }
 
-/// The commitment is HMAC-SHA256 of the canonical text under the salt, as
-/// Python's `hmac` and `openssl` compute it.
+/// The commitment is HMAC-SHA256 of the canonical text under the salt, and
+/// then of its state, as Python's `hmac` computes them.
 #[test]
 fn a_commitment_is_what_another_implementation_makes() {
     let row = edit(2, 1, vec![], "tea").sent();
     let said = row.get("body").and_then(|b| b.get("commitment")).cloned();
     assert_eq!(
         said,
-        Some(PyValue::str(
-            "ed77b0792e2f404c966cd6aa345ee914935e7f5d670955192e3680d60b80b3da"
-        ))
+        Some(PyValue::str(concat!(
+            "f2e183ceae809a4de1575e848f26fe63795ca9f9b90ad0ec3a3704c7d7a67979",
+            "a49025e4da13e14470e21b85de88f3ef82afe55716061423b6a339f7367d46fa"
+        )))
     );
+}
+
+/// A removal under the salt of its text restates it, a merge in between or
+/// not. One under another salt, or with another text, does not.
+#[test]
+fn a_removal_restates_its_text() {
+    let of = |n: u8, parents: Vec<String>, under: u8, body: &str, removed: bool| {
+        let version = Version {
+            id: id(n),
+            parents,
+            split_from: vec![],
+            restates: false,
+        };
+        let content = PyValue::Dict(vec![
+            (PyValue::str("body"), PyValue::str(body)),
+            (PyValue::str("removed"), PyValue::Bool(removed)),
+        ]);
+        let commitment = salt(under).commit(&content);
+        Row::signed(&key(2), &id(100), version, commitment).expect("signed")
+    };
+    let text_of = |rows: Vec<Row>| {
+        let rows = Rows::of(&id(100), rows).expect("rows");
+        let history = rows.history();
+        history.text_of(history.head()).to_owned()
+    };
+    let first = of(1, vec![], 1, "tea", false);
+    let removed = of(2, vec![id(1)], 1, "tea", true);
+    let restored = of(3, vec![id(2)], 1, "tea", false);
+    assert_eq!(text_of(vec![first.clone(), removed.clone()]), id(1));
+    assert_eq!(text_of(vec![first.clone(), removed, restored]), id(1));
+    for other in [
+        of(2, vec![id(1)], 2, "tea", true),
+        of(2, vec![id(1)], 1, "coffee", true),
+    ] {
+        assert_eq!(text_of(vec![first.clone(), other]), id(2));
+    }
+    let merged = merge_id(&id(100), &id(4), &id(5));
+    let merge = Version {
+        id: merged.clone(),
+        parents: vec![id(4), id(5)],
+        split_from: vec![],
+        restates: false,
+    };
+    let rows = vec![
+        first,
+        of(4, vec![id(1)], 4, "green tea", false),
+        of(5, vec![id(1)], 5, "coffee", false),
+        Row::signed(&key(2), &id(100), merge, None).expect("signed"),
+        of(6, vec![merged], 4, "green tea", true),
+    ];
+    assert_eq!(text_of(rows), id(4));
 }
 
 #[test]
@@ -211,6 +264,7 @@ fn a_merge_is_signed_without_a_text_and_an_edit_never() {
         id: merge_id(&id(100), &id(2), &id(3)),
         parents: vec![id(2), id(3)],
         split_from: vec![],
+        restates: false,
     };
     let text = salt(1).commit(&content("tea"));
     assert!(Row::signed(&key(1), &id(100), merged.clone(), None).is_ok());
@@ -219,23 +273,24 @@ fn a_merge_is_signed_without_a_text_and_an_edit_never() {
         id: id(1),
         parents: vec![],
         split_from: vec![],
+        restates: false,
     };
     assert!(Row::signed(&key(1), &id(100), first, None).is_err());
 }
 
-/// Two rows for one edit: another device's name or another text under the
-/// same id is refused, and so is a row of another memory.
+/// Two rows for one edit: another text under the same id is refused, and so
+/// is a row of another memory. The same text under another device's name is
+/// a version that device signed again.
 #[test]
 fn one_id_is_one_edit() {
     let of = |rows: Vec<Row>| Rows::of(&id(100), rows).map(|_| ());
     let row = edit(2, 1, vec![], "tea");
     assert_eq!(of(vec![row.clone(), row.clone()]), Ok(()));
-    for other in [edit(3, 1, vec![], "tea"), edit(2, 1, vec![], "coffee")] {
-        assert_eq!(
-            of(vec![row.clone(), other]),
-            Err(Fault::TwoUnderOneId(id(1)))
-        );
-    }
+    assert_eq!(of(vec![row.clone(), edit(3, 1, vec![], "tea")]), Ok(()));
+    assert_eq!(
+        of(vec![row.clone(), edit(2, 1, vec![], "coffee")]),
+        Err(Fault::TwoUnderOneId(id(1)))
+    );
     assert_eq!(
         Rows::of(&id(101), [row]).map(|_| ()),
         Err(Fault::Misshapen(id(1)))

@@ -5,16 +5,18 @@
 //!
 //! - **an edit** (the first version too) has at most one parent and an id
 //!   drawn at random. The id carries no clock, so a device whose clock is
-//!   wrong neither wins nor loses by it;
+//!   wrong neither wins nor loses by it. An edit that leaves the text as it
+//!   was, a removal or a restore, *restates* its parent: it is a version,
+//!   and no text of its own that could be lost;
 //! - **a merge** has two, the heads two devices held, and is the version
 //!   both go on from. Its first parent is the one whose text it carries.
 //!   Its id is derived from them ([`merge_id`]), so two devices that settle
 //!   the same pair apart from each other make the same version;
 //! - **a split** starts the history of a second version kept beside the
-//!   first as a memory of its own. That memory's id is the id of the
-//!   version it keeps, its first version's id is derived from it
-//!   ([`split_id`]), and that version names every memory the text came
-//!   from, so forgetting one of them takes it too.
+//!   first as a memory of its own. That memory's id is the id of the edit
+//!   that made the text, its first version's id is derived from that and
+//!   from the version it keeps ([`split_id`]), and that version names every
+//!   memory the text came from, so forgetting one of them takes it too.
 //!
 //! A history always has one head, the version the memory stands at:
 //! [`crate::sync::merge`] settles two before anything else is done. What
@@ -73,6 +75,9 @@ pub struct Version {
     /// A split's first version: the memories the text came from, the
     /// oldest first. Empty for every other version.
     pub split_from: Vec<String>,
+    /// Its text is its one parent's. Not said by the row itself, but by the
+    /// two rows' commitments ([`super::rows::Rows::of`]).
+    pub restates: bool,
 }
 
 /// An id as records have them, from 16 bytes.
@@ -108,9 +113,11 @@ pub fn merge_id(memory_id: &str, kept: &str, other: &str) -> String {
     derived("bettermemory sync merge 1", &[memory_id, kept, other])
 }
 
-/// The id of the first version of `memory_id`, a memory split off another.
-pub fn split_id(memory_id: &str) -> String {
-    derived("bettermemory sync split 1", &[memory_id])
+/// The id of the first version of `memory_id`, a memory split off another
+/// that stands at `version`. Two devices that split the text off where one
+/// had it removed and the other had not make two, which then merge.
+pub fn split_id(memory_id: &str, version: &str) -> String {
+    derived("bettermemory sync split 1", &[memory_id, version])
 }
 
 /// The versions of one memory: a set that only grows, closed under parents.
@@ -127,17 +134,24 @@ impl History {
             id: version_id.to_owned(),
             parents: Vec::new(),
             split_from: Vec::new(),
+            restates: false,
         };
         History::of(memory_id, [first])
     }
 
-    /// The history a split starts: `memory_id` is the version kept, and
-    /// `split_from` the memories it came from, the oldest first.
-    pub fn split(memory_id: &str, split_from: Vec<String>) -> Result<History, Fault> {
+    /// The history a split starts: `memory_id` is the edit whose text is
+    /// kept, `version` the one that says it, and `split_from` the memories
+    /// it came from, the oldest first.
+    pub fn split(
+        memory_id: &str,
+        version: &str,
+        split_from: Vec<String>,
+    ) -> Result<History, Fault> {
         let first = Version {
-            id: split_id(memory_id),
+            id: split_id(memory_id, version),
             parents: Vec::new(),
             split_from,
+            restates: false,
         };
         History::of(memory_id, [first])
     }
@@ -170,11 +184,7 @@ impl History {
             check_id(id)?;
         }
         let as_made = match version.parents.as_slice() {
-            [] if version.split_from.is_empty() => true,
-            [] => {
-                version.id == split_id(&self.memory_id)
-                    && !version.split_from.contains(&self.memory_id)
-            }
+            [] => !version.split_from.contains(&self.memory_id),
             [_] => version.split_from.is_empty(),
             [kept, other] => {
                 version.split_from.is_empty()
@@ -182,7 +192,7 @@ impl History {
             }
             _ => false,
         };
-        if !as_made {
+        if !as_made || (version.restates && version.parents.len() != 1) {
             return Err(Fault::Misshapen(version.id));
         }
         match self.versions.get(&version.id) {
@@ -245,8 +255,10 @@ impl History {
     /// for a split.
     pub fn split_from(&self) -> &[String] {
         self.versions
-            .get(&split_id(&self.memory_id))
-            .map_or(&[], |first| &first.split_from)
+            .values()
+            .map(|version| version.split_from.as_slice())
+            .find(|from| !from.is_empty())
+            .unwrap_or_default()
     }
 
     fn heads(&self) -> Vec<&str> {
@@ -268,9 +280,9 @@ impl History {
         self.heads().first().copied().unwrap_or_default()
     }
 
-    /// The edit whose text `version` carries: a merge's is its first
-    /// parent's.
-    pub fn text_of<'a>(&'a self, version: &'a str) -> &'a str {
+    /// The version that says what `version` stands at: a merge says what
+    /// its first parent does, and every other version is its own.
+    pub fn said_by<'a>(&'a self, version: &'a str) -> &'a str {
         let mut at = version;
         while let Some([kept, _]) = self.versions.get(at).map(|v| v.parents.as_slice()) {
             at = kept;
@@ -278,11 +290,28 @@ impl History {
         at
     }
 
+    /// The edit that made the text `version` stands at.
+    pub fn text_of<'a>(&'a self, version: &'a str) -> &'a str {
+        let mut at = self.said_by(version);
+        while let Some(restated) = self.versions.get(at).filter(|v| v.restates) {
+            let Some(parent) = restated.parents.first() else {
+                break;
+            };
+            at = self.said_by(parent);
+        }
+        at
+    }
+
     /// The versions the head's text was made through, the head first: each
     /// one's first parent, whose text it edited or carries.
     pub fn texts(&self) -> impl Iterator<Item = &str> {
+        self.texts_of(self.head())
+    }
+
+    /// The versions the text of `version` was made through, itself first.
+    pub fn texts_of<'a>(&'a self, version: &'a str) -> impl Iterator<Item = &'a str> {
         let first = |id: &str| self.versions.get(id)?.parents.first().map(String::as_str);
-        std::iter::successors(Some(self.head()), move |id| first(id))
+        std::iter::successors(Some(version), move |id| first(id))
     }
 
     /// Is `version` in the history? With one head, the head was made
@@ -293,6 +322,15 @@ impl History {
 
     /// The history with an edit made at its head, under the drawn `id`.
     pub fn edited(&self, id: &str) -> Result<History, Fault> {
+        self.next(id, false)
+    }
+
+    /// The history with a removal or a restore made at its head.
+    pub fn restated(&self, id: &str) -> Result<History, Fault> {
+        self.next(id, true)
+    }
+
+    fn next(&self, id: &str, restates: bool) -> Result<History, Fault> {
         if self.versions.contains_key(id) {
             return Err(Fault::TwoUnderOneId(id.to_owned()));
         }
@@ -300,6 +338,7 @@ impl History {
             id: id.to_owned(),
             parents: vec![self.head().to_owned()],
             split_from: Vec::new(),
+            restates,
         };
         self.with([edit])
     }

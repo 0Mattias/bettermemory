@@ -5,9 +5,15 @@
 //! say which text it is, or a device that passes a version on could put
 //! another text under it. A plain hash would say too much: whoever keeps
 //! the row could test a guess at a text long gone. So the row holds a
-//! [`Commitment`], an HMAC-SHA256 of the text under a [`Salt`] drawn for
-//! that version. The salt travels with the text and is kept and erased with
-//! it, and without it the commitment fits every text alike.
+//! [`Commitment`]: an HMAC-SHA256 of the text and one of its state, which
+//! is whether it is removed and labelled, both under a [`Salt`] drawn for
+//! the text. The salt travels with the text and is kept and erased with it,
+//! and without it the commitment fits every text alike.
+//!
+//! A version that changes only the state keeps the salt, so its commitment
+//! to the text is its parent's. That is how every device sees that a
+//! removal is no text of its own ([`Version::restates`]), without a word of
+//! the text and without having to believe the device that says so.
 //!
 //! A merge has no text of its own and so no commitment: it carries the one
 //! of its first parent. A split keeps a version's text and with it that
@@ -30,6 +36,7 @@ use super::device::{unhex, DeviceKey, PublicKey, FORMAT};
 use super::devices::{field, text, Devices};
 use super::history::{Fault, History, Version};
 use crate::datetime::DateTime;
+use crate::erasure::with_field;
 use crate::json;
 use crate::lexicon::hex;
 use crate::log::hmac_sha256;
@@ -91,16 +98,53 @@ impl Salt {
         hex(&self.0)
     }
 
-    /// What a row says of `content`, all of the memory that travels and
-    /// whether it is removed. None for a content JSON does not hold.
+    /// What a row says of `content`, all of the memory that travels. None
+    /// for a content JSON does not hold.
     pub fn commit(self, content: &PyValue) -> Option<Commitment> {
-        let text = json::canonical_payload(content).ok()?;
-        Some(Commitment(hmac_sha256(&self.0, &[text.as_bytes()])))
+        let mac = |value: &PyValue| {
+            let text = json::canonical_payload(value).ok()?;
+            Some(hmac_sha256(&self.0, &[text.as_bytes()]))
+        };
+        let (text, state) = apart(content);
+        Some(Commitment {
+            text: mac(&text)?,
+            state: mac(&state)?,
+        })
     }
 }
 
+/// `content` as its text, which only an edit changes, and its state.
+pub fn apart(content: &PyValue) -> (PyValue, PyValue) {
+    let mut text = content.clone();
+    let mut state = Vec::new();
+    for name in ["outside", "removed"] {
+        if let Some(value) = content.get(name) {
+            state.push(field(name, value.clone()));
+            text = with_field(&text, name, PyValue::None);
+        }
+    }
+    (text, PyValue::Dict(state))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Commitment([u8; 32]);
+pub struct Commitment {
+    text: [u8; 32],
+    state: [u8; 32],
+}
+
+impl Commitment {
+    fn to_hex(self) -> String {
+        hex(&self.text) + &hex(&self.state)
+    }
+
+    fn from_hex(text: &str) -> Option<Commitment> {
+        let (text, state) = text.split_at_checked(64)?;
+        Some(Commitment {
+            text: unhex(text)?,
+            state: unhex(state)?,
+        })
+    }
+}
 
 /// A version as a device signed it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -190,7 +234,7 @@ impl Row {
     fn body(&self) -> PyValue {
         let commitment = self
             .commitment
-            .map_or(PyValue::None, |c| PyValue::str(&hex(&c.0)));
+            .map_or(PyValue::None, |c| PyValue::str(&c.to_hex()));
         PyValue::Dict(vec![
             field("commitment", commitment),
             field("device", PyValue::str(&self.device.to_hex())),
@@ -212,7 +256,7 @@ impl Row {
         let parsed = || {
             let commitment = match body.get("commitment")? {
                 PyValue::None => None,
-                hash => Some(Commitment(unhex(&text(Some(hash))?)?)),
+                hash => Some(Commitment::from_hex(&text(Some(hash))?)?),
             };
             let row = Row {
                 memory_id: text(body.get("memory_id"))?,
@@ -220,6 +264,7 @@ impl Row {
                     id: text(body.get("id"))?,
                     parents: id_list(body.get("parents"))?,
                     split_from: id_list(body.get("split_from"))?,
+                    restates: false,
                 },
                 commitment,
                 device,
@@ -228,6 +273,60 @@ impl Row {
             (row.is_whole() && row.sent() == *sent).then_some(row)
         };
         parsed().ok_or(Unread::Newer)
+    }
+
+    /// The row a store keeps of it, with the salt of its text while the
+    /// store has the text.
+    pub fn row(&self, salt: Option<Salt>) -> PyValue {
+        let or_none = |hex: Option<String>| hex.map_or(PyValue::None, |h| PyValue::str(&h));
+        PyValue::Dict(vec![
+            field("memory_id", PyValue::str(&self.memory_id)),
+            field("id", PyValue::str(&self.version.id)),
+            field("parents_json", ids(&self.version.parents)),
+            field("split_from_json", ids(&self.version.split_from)),
+            field("device", PyValue::str(&self.device.to_hex())),
+            field(
+                "commitment",
+                or_none(self.commitment.map(Commitment::to_hex)),
+            ),
+            field("salt", or_none(salt.map(Salt::to_hex))),
+            field("signature", PyValue::str(&self.signature)),
+        ])
+    }
+
+    /// What a store kept as [`Row::row`]. The signature is not checked
+    /// again: whoever this device sends the row to checks it.
+    pub fn stored(row: &PyValue) -> Option<(Row, Option<Salt>)> {
+        let or_none = |name: &str| match row.get(name)? {
+            PyValue::None => Some(None),
+            hex => text(Some(hex)).map(Some),
+        };
+        let commitment = match or_none("commitment")? {
+            Some(hex) => Some(Commitment::from_hex(&hex)?),
+            None => None,
+        };
+        let salt = match or_none("salt")? {
+            Some(hex) => Some(Salt::from_hex(&hex)?),
+            None => None,
+        };
+        let kept = Row {
+            memory_id: text(row.get("memory_id"))?,
+            version: Version {
+                id: text(row.get("id"))?,
+                parents: id_list(row.get("parents_json"))?,
+                split_from: id_list(row.get("split_from_json"))?,
+                restates: false,
+            },
+            commitment,
+            device: PublicKey::from_hex(&text(row.get("device"))?)?,
+            signature: text(row.get("signature"))?,
+        };
+        kept.is_whole().then_some((kept, salt))
+    }
+
+    /// The same version under this device's name.
+    pub fn signed_again(&self, key: &DeviceKey) -> Result<Row, Fault> {
+        Row::signed(key, &self.memory_id, self.version.clone(), self.commitment)
     }
 
     pub fn memory_id(&self) -> &str {
@@ -242,13 +341,12 @@ impl Row {
         self.device
     }
 
-    /// The same version, whoever signed it: two devices may each have made
-    /// a merge or a split, but an edit is one device's.
+    /// The same version of the same text, whoever signed it: two devices
+    /// may each have made a merge or a split, and one that was paired again
+    /// signs for the edits of devices its new list does not know.
     fn agrees(&self, other: &Row) -> bool {
-        let one_maker = self.version.parents.len() < 2 && self.version.split_from.is_empty();
-        self.version == other.version
-            && self.commitment == other.commitment
-            && (!one_maker || self.device == other.device)
+        let of = |row: &Row| (row.version.parents.clone(), row.version.split_from.clone());
+        of(self) == of(other) && self.commitment == other.commitment
     }
 }
 
@@ -257,6 +355,23 @@ impl Row {
 pub struct Rows {
     history: History,
     rows: BTreeMap<String, Row>,
+}
+
+/// Is the text of `row` the one its parent stands at?
+fn restates(held: &BTreeMap<String, Row>, row: &Row) -> bool {
+    let [parent] = row.version.parents.as_slice() else {
+        return false;
+    };
+    // As many steps as there are rows: a circle is refused later.
+    let mut at = held.get(parent);
+    for _ in held {
+        match at.map(|r| r.version.parents.as_slice()) {
+            Some([kept, _]) => at = held.get(kept),
+            _ => break,
+        }
+    }
+    let said = |row: &Row| row.commitment.map(|c| c.text);
+    at.is_some_and(|parent| said(parent).is_some() && said(parent) == said(row))
 }
 
 impl Rows {
@@ -274,6 +389,14 @@ impl Rows {
                     held.insert(id, row);
                 }
             }
+        }
+        let restating: Vec<String> = held
+            .values()
+            .filter(|row| restates(&held, row))
+            .map(|row| row.version.id.clone())
+            .collect();
+        for row in held.values_mut() {
+            row.version.restates = restating.contains(&row.version.id);
         }
         let history = History::of(memory_id, held.values().map(|r| r.version.clone()))?;
         Ok(Rows {
@@ -319,17 +442,27 @@ impl Rows {
         self.rows.values()
     }
 
-    /// What the head's text was committed to.
+    /// What was said of where the memory stands.
     fn commitment(&self) -> Option<Commitment> {
-        let edit = self.history.text_of(self.history.head());
-        self.rows.get(edit)?.commitment
+        let said = self.history.said_by(self.history.head());
+        self.rows.get(said)?.commitment
+    }
+
+    /// Does `content` differ in its state alone from where the memory
+    /// stands, of which `salt` is the salt?
+    pub fn is_restated(&self, salt: Salt, content: &PyValue) -> bool {
+        self.commitment()
+            .zip(salt.commit(content))
+            .is_some_and(|(said, is)| bool::from(said.text.ct_eq(&is.text)))
     }
 
     /// Is `content`, sent with `salt`, the text the memory stands at?
     pub fn is_text(&self, salt: Salt, content: &PyValue) -> bool {
         self.commitment()
             .zip(salt.commit(content))
-            .is_some_and(|(said, is)| bool::from(said.0.ct_eq(&is.0)))
+            .is_some_and(|(said, is)| {
+                bool::from(said.text.ct_eq(&is.text) & said.state.ct_eq(&is.state))
+            })
     }
 }
 
@@ -368,6 +501,27 @@ impl Forget {
 
     pub fn sent(&self) -> PyValue {
         sealed(self.body(), &self.signature)
+    }
+
+    /// The row a store keeps of it.
+    pub fn row(&self) -> PyValue {
+        PyValue::Dict(vec![
+            field("memory_id", PyValue::str(&self.memory_id)),
+            field("at", PyValue::str(&self.at)),
+            field("device", PyValue::str(&self.device.to_hex())),
+            field("signature", PyValue::str(&self.signature)),
+        ])
+    }
+
+    /// What a store kept as [`Forget::row`], its signature not checked
+    /// again.
+    pub fn stored(row: &PyValue) -> Option<Forget> {
+        Some(Forget {
+            memory_id: text(row.get("memory_id"))?,
+            at: text(row.get("at"))?,
+            device: PublicKey::from_hex(&text(row.get("device"))?)?,
+            signature: text(row.get("signature"))?,
+        })
     }
 
     pub fn read(devices: &Devices, sent: &PyValue) -> Result<Forget, Unread> {

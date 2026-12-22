@@ -61,6 +61,7 @@ fn version(id: &str, parents: &[&str]) -> Version {
         id: id.to_owned(),
         parents: parents.iter().map(|p| (*p).to_owned()).collect(),
         split_from: Vec::new(),
+        restates: false,
     }
 }
 
@@ -149,17 +150,62 @@ fn the_same_edit_on_two_devices_is_one_version() {
 }
 
 /// An edit stands against a removal made without knowing of it, whatever
-/// the ids are, and the removed text stays beside it.
+/// the ids are. What was removed is the text it was made from, so nothing
+/// is kept beside it.
 #[test]
 fn an_edit_beats_an_undoable_removal() {
     let old = started(10);
     for n in 20..40 {
         let edit = old.edited(&id(n)).expect("edited");
-        let removal = old.edited(&id(n + 100)).expect("edited");
+        let removal = old.restated(&id(n + 100)).expect("removed");
         let merged = both(&side(&edit, 1), &gone(&removal, 2));
-        assert_eq!(merged.text, Whose::Ours);
-        assert_eq!(merged.split.expect("kept").text, Whose::Theirs);
+        assert_eq!((merged.text, merged.split), (Whose::Ours, None));
+        // Nor is it when it was restored since, or removed again.
+        let restored = removal.restated(&id(n + 200)).expect("restored");
+        let merged = both(&side(&edit, 1), &side(&restored, 2));
+        assert_eq!((merged.text, merged.split), (Whose::Ours, None));
     }
+}
+
+/// A text nobody else had, edited and then removed, is kept beside the edit
+/// that beats it, under the edit that made it and not under the removal.
+#[test]
+fn a_text_that_was_removed_unseen_is_kept_once() {
+    let old = started(10);
+    let ours = old.edited(&id(20)).expect("edited");
+    let removed = ours.restated(&id(21)).expect("removed");
+    let theirs = old.edited(&id(22)).expect("edited");
+    let merged = both(&side(&theirs, 1), &gone(&removed, 2));
+    assert_eq!(merged.text, Whose::Ours);
+    let copy = merged.split.expect("kept").history;
+    assert_eq!(copy.memory_id(), id(20));
+    // Another device settles the same text before it was removed. The two
+    // copies are one memory with two first versions, and they merge.
+    for n in 30..60 {
+        let other = old.edited(&id(n)).expect("edited");
+        let split = both(&side(&other, 3), &side(&ours, 2)).split.expect("kept");
+        if split.text == Whose::Theirs {
+            let there = split.history;
+            assert_eq!(there.memory_id(), copy.memory_id());
+            assert_ne!(there.head(), copy.head());
+            let one = both(&side(&there, 2), &gone(&copy, 2));
+            assert_eq!((one.text, one.split), (Whose::Ours, None));
+            assert_eq!(one.history.split_from(), [id(MEMORY)]);
+            return;
+        }
+    }
+    panic!("the text never lost");
+}
+
+/// Two removals of one text, made apart, are one.
+#[test]
+fn two_removals_leave_no_copy() {
+    let old = started(10);
+    let a = old.restated(&id(20)).expect("removed");
+    let b = old.restated(&id(21)).expect("removed");
+    let merged = both(&gone(&a, 1), &gone(&b, 1));
+    assert_eq!(merged.split, None);
+    assert_eq!(merged.history.text_of(merged.history.head()), id(10));
 }
 
 /// Forgetting a memory takes every version kept beside it, and one kept
@@ -264,12 +310,24 @@ fn versions_no_device_makes_are_refused() {
     let mut versions = roots();
     versions.push(version(&c, &[&a, &b, &a]));
     assert_eq!(of(versions), Fault::Misshapen(c.clone()));
-    // A split that does not say so under its own id.
+    // A copy of itself, a first version that restates another, and a merge
+    // that does.
     let mut claims = version(&a, &[]);
     claims.split_from = vec![c.clone()];
-    assert_eq!(of(vec![claims.clone()]), Fault::Misshapen(a.clone()));
-    claims.id = split_id(memory);
-    assert!(History::of(memory, [claims]).is_ok());
+    assert!(History::of(memory, [claims.clone()]).is_ok());
+    claims.split_from = vec![memory.clone()];
+    assert_eq!(of(vec![claims]), Fault::Misshapen(a.clone()));
+    let mut claims = version(&a, &[]);
+    claims.restates = true;
+    assert_eq!(of(vec![claims]), Fault::Misshapen(a.clone()));
+    let mut versions = roots();
+    versions.push(version(&merge_id(memory, &a, &b), &[&a, &b]));
+    assert!(History::of(memory, versions.clone()).is_ok());
+    versions[2].restates = true;
+    assert_eq!(
+        of(versions.clone()),
+        Fault::Misshapen(versions[2].id.clone())
+    );
     for text in ["", "x", &a.to_lowercase()] {
         assert_eq!(
             of(vec![version(text, &[])]),
@@ -288,5 +346,5 @@ fn the_derived_ids_are_these() {
         merge_id(&id(1), &id(2), &id(3)),
         "6AD0E3437HRTACTW8WE32G9HFK"
     );
-    assert_eq!(split_id(&id(1)), "3HAADVXJ1APRYJ3Q5R51SE488S");
+    assert_eq!(split_id(&id(1), &id(2)), "6KZA6W7V7BCFXVVFCX6AGVJWJZ");
 }
