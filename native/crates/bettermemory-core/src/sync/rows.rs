@@ -32,7 +32,7 @@
 //! device is not spoken to, so what it signed can only come from one that
 //! is listed, which vouches that it had it already.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io;
 
@@ -400,7 +400,7 @@ impl Rows {
                 }
             }
         }
-        let restating: Vec<String> = held
+        let restating: BTreeSet<String> = held
             .values()
             .filter(|row| restates(&held, row))
             .map(|row| row.version.id.clone())

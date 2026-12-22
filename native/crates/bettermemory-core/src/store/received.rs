@@ -58,6 +58,11 @@ const NEWER: &str = "a newer bettermemory wrote it on this device; update this d
 /// What one link, scope, claim or line costs beside its text.
 const ENTRY_BYTES: usize = 8;
 
+/// The most versions of one memory that are read. A device makes one for all
+/// the edits between two exchanges, so this is years of a memory that changes
+/// every time. Each is a signature to check, before anything else is.
+pub const MOST_VERSIONS: usize = 10_000;
+
 /// How a conflict that sync found is named in the queue.
 const METHOD: &str = "sync";
 
@@ -238,6 +243,9 @@ fn read(
     let Some(PyValue::List(versions)) = sent.get("versions") else {
         return Err(refused("it came without its versions"));
     };
+    if versions.len() > MOST_VERSIONS {
+        return Err(refused(format!("it has {} versions", versions.len())));
+    }
     let rows = versions
         .iter()
         .map(|row| Row::read(devices, row))

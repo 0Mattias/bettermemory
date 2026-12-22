@@ -14831,8 +14831,8 @@ Not covered:
 - A removal undone on one device, or an edit made there, does not outlive a
   forget of that memory on another device that had not heard of it: a
   forget wins over every edit.
-- A memory's versions are kept for good and read whole. The exchange limits
-  how many it takes.
+- A memory's versions are kept for good and read whole. One with more than
+  10,000 is refused, and one that takes more than 16 MiB is not sent.
 - Two devices that each wrote the same text, for example because both
   imported one folder, hold two memories with no history in common.
   Forgetting one leaves the other, as it does on one device. The same words
