@@ -1,0 +1,79 @@
+{
+  "dataset": "locomo",
+  "corpus_sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
+  "pinned": true,
+  "sample": false,
+  "limit": null,
+  "adversarial_included": false,
+  "unit": "session (LongMemEval attribution rule)",
+  "provenance": {
+    "bettermemory_version": "8.0.3",
+    "commit": "9e9087e0",
+    "tree_dirty": true,
+    "date": "2026-12-10",
+    "machine": {
+      "os": "Linux 6.18.44-fc-v1478",
+      "machine": "x86_64",
+      "python": "3.13.18"
+    }
+  },
+  "n_scored": 1536,
+  "n_skipped_no_evidence": 4,
+  "items_written": 3011,
+  "seconds": 150.2,
+  "recall_macro": {
+    "1": 0.5732,
+    "5": 0.8065,
+    "10": 0.8901
+  },
+  "recall_macro_ci95": {
+    "1": [
+      0.5496,
+      0.5967
+    ],
+    "5": [
+      0.7886,
+      0.8244
+    ],
+    "10": [
+      0.8766,
+      0.9037
+    ]
+  },
+  "recall_micro": {
+    "1": 0.4588,
+    "5": 0.7102,
+    "10": 0.8258
+  },
+  "ceiling": {
+    "1": 0.8734,
+    "5": 0.9974,
+    "10": 0.9998
+  },
+  "by_type": {
+    "multi-hop": {
+      "n": 282,
+      "1": 0.1883,
+      "5": 0.5057,
+      "10": 0.6858
+    },
+    "open-domain": {
+      "n": 92,
+      "1": 0.2674,
+      "5": 0.5373,
+      "10": 0.6901
+    },
+    "single-hop": {
+      "n": 841,
+      "1": 0.7545,
+      "5": 0.9382,
+      "10": 0.9762
+    },
+    "temporal": {
+      "n": 321,
+      "1": 0.5239,
+      "5": 0.8027,
+      "10": 0.9013
+    }
+  }
+}
