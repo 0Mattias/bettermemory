@@ -22,6 +22,10 @@ const NAME: &str = "bettermemory sync ";
 /// The most bytes of one message.
 pub const MOST_BYTES: usize = 32 * 1024 * 1024;
 
+/// The most bytes of a message from a device that has not yet shown who it
+/// is. A device list is the largest of them.
+pub const MOST_GREETING: usize = 256 * 1024;
+
 /// The most bytes read of a first line that is something else.
 const MOST_LINE: usize = 64;
 
@@ -110,11 +114,12 @@ pub fn send(to: &mut dyn Write, message: &PyValue) -> Result<(), WireError> {
     Ok(to.flush()?)
 }
 
-pub fn receive(from: &mut dyn Read) -> Result<PyValue, WireError> {
+/// Read a message of at most `most` bytes.
+pub fn receive(from: &mut dyn Read, most: usize) -> Result<PyValue, WireError> {
     let mut length = [0; 4];
     from.read_exact(&mut length)?;
     let length = u32::from_be_bytes(length) as usize;
-    if length > MOST_BYTES {
+    if length > most {
         return Err(WireError::TooLong(length));
     }
     // Grown as the bytes come, not to what the other side says will come.

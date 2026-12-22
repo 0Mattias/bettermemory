@@ -4,7 +4,7 @@
 //! Asked after [`super::tracked`] has given each change its version, on the
 //! same connection. Nothing here is written.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use rusqlite::{Connection, OptionalExtension};
 
@@ -55,13 +55,6 @@ pub fn knows(conn: &Connection, id: &str, version: &str) -> Result<bool, RecordW
     let rows = version_rows(conn, Some(id))?;
     let kept = rows.get(id).and_then(|rows| kept(id, rows).ok());
     Ok(kept.is_some_and(|kept| kept.rows.history().holds(version)))
-}
-
-/// The memories that a conflict split off another.
-pub fn copies(conn: &Connection) -> rusqlite::Result<BTreeSet<String>> {
-    conn.prepare("SELECT DISTINCT memory_id FROM versions WHERE split_from_json != '[]'")?
-        .query_map([], |row| row.get(0))?
-        .collect()
 }
 
 /// A memory of the store as it stands.

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use bettermemory_core::json::{canonical_payload, loads};
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::create::Provider;
-use bettermemory_core::store::exchange::{run, Part, Report, Stopped};
+use bettermemory_core::store::exchange::{run, Broken, Part, Report};
 use bettermemory_core::store::given;
 use bettermemory_core::store::received::{Limits, Took};
 use bettermemory_core::sync::devices::Devices;
@@ -231,7 +231,7 @@ impl Read for End {
     }
 }
 
-pub type Ended = Result<Report, Stopped>;
+pub type Ended = Result<Report, Box<Broken>>;
 
 /// `a` calls `b` over a line that breaks after `bytes`: how it ended on
 /// each, and what each wrote.

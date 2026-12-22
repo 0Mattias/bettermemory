@@ -304,11 +304,12 @@ pub(super) fn moved_on(
         return Ok(Vec::new());
     };
     let history = kept.rows.history();
+    let all = history.texts();
     let texts: BTreeSet<&str> = kept
         .salts
         .keys()
         .chain(new)
-        .map(|v| history.text_of(v))
+        .map(|v| all.get(v.as_str()).copied().unwrap_or(v))
         .collect();
     let gone = paired::forgotten_of(conn, texts)?;
     let stands = history.text_of(history.head());

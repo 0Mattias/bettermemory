@@ -28,7 +28,7 @@ use bettermemory_core::store::open::open_for_writing;
 use bettermemory_core::store::writers::{Put, Relink, Verify};
 use bettermemory_core::sync::content::line_hashes;
 use bettermemory_core::unicode::cps;
-use common::owner::{exchange, owner, sync, sync_over, two, Sent};
+use common::owner::{exchange, in_batches, owner, sync, two, Sent};
 use common::paired::{m, provider, unpaired, Paired};
 use serde_json::{json, Value};
 
@@ -481,18 +481,29 @@ fn log_len(d: &Paired) -> Vec<String> {
 /// `a` and `b` hold the same afterwards. `how` says by which way: with
 /// nothing between them, over a line that breaks first, or over a whole one.
 fn meet(d: &mut [Paired], owner: &mut Owner, (a, b): (usize, usize), how: usize, what: &str) {
-    for at in [a, b] {
-        d[at].gives(&BTreeMap::new());
-        owner.look(&mut d[at]);
+    // As the exchange itself does it, half the time: nothing tracked before.
+    if how % 4 < 2 || how < 10 {
+        for at in [a, b] {
+            d[at].gives(&BTreeMap::new());
+            owner.look(&mut d[at]);
+        }
     }
     say!("{what}: {a} and {b} meet, {how}");
     match how {
         0..=9 => exchange(d, a, b),
         10..=19 => {
-            let (left, right) = two(d, a, b);
-            let _ = sync_over(left, right, (how - 9) * 700);
-            for at in [a, b] {
-                owner.look(&mut d[at]);
+            // Broken several times, either calling, with small messages.
+            for i in 0..3 {
+                let (left, right) = two(d, a, b);
+                let (x, y) = if (how + i).is_multiple_of(2) {
+                    (left, right)
+                } else {
+                    (right, left)
+                };
+                let _ = in_batches(x, y, (how - 9) * 700 + i * 1900, 300 << (how % 4));
+                for at in [a, b] {
+                    owner.look(&mut d[at]);
+                }
             }
             sync(d, b, a);
         }
@@ -502,8 +513,17 @@ fn meet(d: &mut [Paired], owner: &mut Owner, (a, b): (usize, usize), how: usize,
             } else {
                 (b, a)
             };
-            let ends = sync(d, caller, other);
+            let (left, right) = two(d, a, b);
+            let (x, y) = if caller == a {
+                (left, right)
+            } else {
+                (right, left)
+            };
+            let _ = other;
+            let size = [1, 400, 3000, 1 << 20][how % 4];
+            let ends = in_batches(x, y, usize::MAX, size).map(|(e, _)| e.expect("well"));
             assert!(ends[0].same && ends[1].same, "{what}: {ends:?}");
+            assert!(ends[0].cleared && ends[1].cleared, "{what}: {ends:?}");
         }
     }
     for at in [a, b] {

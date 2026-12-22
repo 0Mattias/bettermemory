@@ -8,7 +8,10 @@
 //!    two of them just drew. SSH has checked the machines; this checks the
 //!    devices, so one that was removed cannot come back as another.
 //! 2. They compare device lists, and the later one stands on both. A device
-//!    that is not on it is told so and nothing else.
+//!    that is not on it is told so and nothing else, but for the list where
+//!    it was removed from it. The store's list is read again before each
+//!    message is sent and after each is heard: a device that is removed
+//!    while it is connected gets and gives nothing more.
 //! 3. Forgets go both ways, and each side has erased what they name before
 //!    a memory is sent.
 //! 4. Memories go both ways. The caller sends those the other is behind on
@@ -54,6 +57,10 @@ const BATCH: usize = 1024 * 1024;
 /// The most bytes of one memory with its versions: a message has to hold it.
 const MOST_MEMORY: usize = wire::MOST_BYTES / 2;
 
+/// The most a caller asks in one exchange, for a device whose answers have
+/// no end. What is left goes with the next one.
+const MOST_ASKED: usize = 2000;
+
 /// The most characters shown of a reason the other device gives.
 const MOST_REASON: usize = 300;
 
@@ -89,11 +96,30 @@ pub struct Report {
     pub kept_here: BTreeMap<String, String>,
     /// Why each forget that was not taken here was not.
     pub forgets_refused: Vec<String>,
-    /// Do both hold the same memories and the same forgets now?
+    /// Why each forget that the other device did not take was not.
+    pub forgets_refused_there: Vec<String>,
+    /// Did both hold the same memories and the same forgets when they
+    /// compared them? What is written while they talk is for the next time.
     pub same: bool,
-    /// Is there nothing left in the store's files of what was erased?
+    /// Is there nothing left in the store's files of what was erased, by
+    /// this exchange or before it?
     pub cleared: bool,
 }
+
+/// An exchange that ended before it was done, and what it had done here.
+#[derive(Debug)]
+pub struct Broken {
+    pub why: Stopped,
+    pub report: Report,
+}
+
+impl fmt::Display for Broken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.why.fmt(f)
+    }
+}
+
+impl std::error::Error for Broken {}
 
 /// Why an exchange ended before it was done.
 #[derive(Debug)]
@@ -150,10 +176,16 @@ fn astray() -> Stopped {
     refused("the other device sent something this version does not know")
 }
 
+/// Does `c` show nothing, or change how what is beside it is shown?
+fn unseen(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
 /// The other device's words, fit to be shown: one line, and not long.
 fn shown(text: &str) -> String {
     text.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
+        .map(|c| if unseen(c) { ' ' } else { c })
         .take(MOST_REASON)
         .collect()
 }
@@ -176,11 +208,36 @@ fn is_record_id(id: &str) -> bool {
     is_valid_ulid(&unicode::cps(id))
 }
 
-/// A list of memory ids.
+/// A list of memory ids, each once.
 fn ids(value: Option<&PyValue>) -> Answer<Vec<String>> {
     let id = |v| text(Some(v)).filter(|id| is_record_id(id));
-    let ids: Option<_> = list(value)?.iter().map(id).collect();
-    ids.ok_or_else(astray)
+    let ids: Option<Vec<String>> = list(value)?.iter().map(id).collect();
+    let ids = ids.ok_or_else(astray)?;
+    if ids.iter().collect::<BTreeSet<_>>().len() == ids.len() {
+        Ok(ids)
+    } else {
+        Err(astray())
+    }
+}
+
+/// How many of the `asked` ids the other device looked at: one at least, so
+/// that asking ends.
+fn looked(answer: &PyValue, asked: usize) -> Answer<usize> {
+    let Some(PyValue::Int(n)) = answer.get("looked") else {
+        return Err(astray());
+    };
+    let n: usize = n.parse().map_err(|_| astray())?;
+    if n <= asked && (n > 0 || asked == 0) {
+        Ok(n)
+    } else {
+        Err(astray())
+    }
+}
+
+/// Reasons, as the other device is told them and as it told them.
+fn reasons(value: Option<&PyValue>) -> Answer<Vec<String>> {
+    let all: Option<Vec<String>> = list(value)?.iter().map(|v| text(Some(v))).collect();
+    Ok(all.ok_or_else(astray)?.iter().map(|w| shown(w)).collect())
 }
 
 fn strings<'a>(of: impl IntoIterator<Item = &'a String>) -> PyValue {
@@ -210,6 +267,8 @@ fn digest_of_heads(heads: &BTreeMap<String, String>) -> PyValue {
 /// has written.
 struct Line<'a, S> {
     stream: &'a mut S,
+    /// The most bytes of a message it reads now.
+    most: usize,
 }
 
 impl<S: Read + Write> Line<'_, S> {
@@ -219,7 +278,7 @@ impl<S: Read + Write> Line<'_, S> {
     }
 
     fn hear(&mut self) -> Answer<(String, PyValue)> {
-        let message = wire::receive(self.stream)?;
+        let message = wire::receive(self.stream, self.most)?;
         let kind = text(message.get("kind")).ok_or_else(astray)?;
         if kind == "stop" {
             let why = text(message.get("why")).unwrap_or_default();
@@ -334,6 +393,9 @@ struct Side<'a, L, S> {
     devices: Devices,
     /// What this exchange is called on the store's log.
     session: String,
+    /// The other device's key, once it stands on the list.
+    other: Option<PublicKey>,
+    asked: usize,
     report: Report,
 }
 
@@ -348,16 +410,18 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         let (devices, key) = own?;
         Ok(Side {
             store,
-            line: Line { stream },
+            line: Line {
+                stream,
+                most: wire::MOST_GREETING,
+            },
             limits,
             batch,
             key,
             devices,
             session: String::new(),
-            report: Report {
-                cleared: true,
-                ..Report::default()
-            },
+            other: None,
+            asked: 0,
+            report: Report::default(),
         })
     }
 
@@ -369,8 +433,73 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
             .map_or(PyValue::None, |list| PyValue::str(&list))
     }
 
+    /// The store's list as it stands now: another process can have changed
+    /// it since it was read.
+    fn devices(&mut self) -> Answer<Devices> {
+        let devices = self
+            .store
+            .lend(|store, _| paired::devices(store.connection()))?;
+        devices.ok_or_else(|| refused("this device is not paired any more"))
+    }
+
+    /// Are both still on the list?
+    fn still(&mut self) -> Answer<()> {
+        let Some(other) = self.other else {
+            return Ok(());
+        };
+        let devices = self.devices()?;
+        if devices == self.devices {
+            return Ok(());
+        }
+        self.devices = devices;
+        self.on_the_list(other).map(|_| ())
+    }
+
+    fn say(&mut self, kind: &str, with: Vec<(&str, PyValue)>) -> Answer<()> {
+        self.still()?;
+        self.line.say(kind, with)
+    }
+
+    fn hear(&mut self) -> Answer<(String, PyValue)> {
+        let heard = self.line.hear()?;
+        self.still()?;
+        Ok(heard)
+    }
+
+    fn ask(&mut self, kind: &str, with: Vec<(&str, PyValue)>) -> Answer<PyValue> {
+        self.asked += 1;
+        if self.asked > MOST_ASKED {
+            return Err(refused(
+                "this exchange has gone on for too long; the next one goes on from here",
+            ));
+        }
+        self.say(kind, with)?;
+        let (heard, message) = self.hear()?;
+        if heard == kind {
+            Ok(message)
+        } else {
+            Err(astray())
+        }
+    }
+
+    /// The other device's name, where both are on the list.
+    fn on_the_list(&self, other: PublicKey) -> Answer<String> {
+        let named = |key| self.devices.named(key);
+        if named(self.key.public()).is_none() {
+            return Err(refused("this device is not on the device list any more"));
+        }
+        match named(other) {
+            Some(device) => Ok(device.name.clone()),
+            None if self.devices.knew(other) => {
+                Err(refused("that device was removed from the device list"))
+            }
+            None => Err(refused("that device is not on the device list")),
+        }
+    }
+
     /// Take the other's list, and see that both are on the one that stands.
     fn meet(&mut self, other: PublicKey, list: Option<&PyValue>) -> Answer<()> {
+        self.devices = self.devices()?;
         let before = self.devices.clone();
         match list {
             Some(PyValue::None) => {}
@@ -388,20 +517,13 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
             let devices = &self.devices;
             self.store
                 .lend(|store, provider| store.keep_devices(provider, devices, None))?;
+            self.devices = self.devices()?;
         }
-        let named = |key| self.devices.named(key);
-        if named(self.key.public()).is_none() {
-            return Err(refused("this device is not on the device list any more"));
-        }
-        let Some(device) = named(other) else {
-            return Err(refused(if self.devices.knew(other) {
-                "that device was removed from the device list"
-            } else {
-                "that device is not on the device list"
-            }));
-        };
-        self.report.with.clone_from(&device.name);
-        self.session = format!("sync:{}", device.name);
+        let name = self.on_the_list(other)?;
+        self.session = format!("sync:{name}");
+        self.report.with = name;
+        self.other = Some(other);
+        self.line.most = wire::MOST_BYTES;
         Ok(())
     }
 
@@ -457,9 +579,13 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         self.line.say("hello", hello)?;
         let answer = self.line.hear_a("devices")?;
         greeting.proven(Part::Caller, answer.get("proof"))?;
-        self.meet(caller, answer.get("list"))?;
-        let list = self.list_for(caller);
-        self.line.say("devices", vec![("list", list)])
+        let met = self.meet(caller, answer.get("list"));
+        // One that was removed is given the list that says so.
+        if met.is_ok() || self.devices.knew(caller) {
+            let list = self.list_for(caller);
+            self.line.say("devices", vec![("list", list)])?;
+        }
+        met
     }
 
     fn forgets(&mut self) -> Answer<BTreeMap<String, PyValue>> {
@@ -468,19 +594,21 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
             .lend(|store, _| given::forgets(store.connection()))?)
     }
 
-    fn take_forgets(&mut self, rows: &[PyValue]) -> Answer<()> {
+    /// Take the forgets in `rows`, and say why each that was not taken was
+    /// not.
+    fn take_forgets(&mut self, rows: &[PyValue]) -> Answer<PyValue> {
         if rows.is_empty() {
-            return Ok(());
+            return Ok(PyValue::List(Vec::new()));
         }
         let session = &self.session;
         let (done, _) = self
             .store
             .lend(|store, provider| store.take_forgets(provider, rows, Some(session)))?;
         self.report.forgotten.extend(done.ids);
-        let refused = done.refused.iter().map(|why| shown(why));
+        let refused: Vec<String> = done.refused.iter().map(|why| shown(why)).collect();
+        let said = strings(&refused);
         self.report.forgets_refused.extend(refused);
-        self.report.cleared &= done.cleared;
-        Ok(())
+        Ok(said)
     }
 
     /// Give each change made here since the last exchange its version, and
@@ -535,7 +663,6 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         let (done, _) = self.store.lend(|store, provider| {
             store.take_memories(provider, memories, limits, Some(session))
         })?;
-        self.report.cleared &= done.cleared;
         for (sent, took) in memories.iter().zip(done.memories) {
             // One that does not even name a memory is not worth a line.
             let Some(id) = text(sent.get("memory_id")).filter(|id| is_record_id(id)) else {
@@ -572,6 +699,8 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
 /// twice: what the other side refused would otherwise be sent forever.
 #[derive(Default)]
 struct Done {
+    /// Did both hold the same forgets when they last compared them?
+    forgets_same: bool,
     forgets_sent: BTreeSet<String>,
     forgets_asked: BTreeSet<String>,
     /// Each memory at the version it was sent or asked for.
@@ -591,15 +720,17 @@ fn batch(rows: impl Iterator<Item = PyValue>, most: usize) -> Vec<PyValue> {
 }
 
 impl<L: Lend, S: Read + Write> Side<'_, L, S> {
-    /// Bring the forgets of both together. Whether they were already.
+    /// Bring the forgets of both together. Whether any was sent or asked
+    /// for.
     fn call_forgets(&mut self, done: &mut Done) -> Answer<bool> {
-        let mut same = true;
+        let mut moved = false;
         loop {
             let mine = self.forgets()?;
             let digest = digest(mine.keys().map(String::as_str));
-            let answer = self.line.ask("forgets", vec![("digest", digest)])?;
-            if answer.get("ids") == Some(&PyValue::None) {
-                return Ok(same);
+            let answer = self.ask("forgets", vec![("digest", digest)])?;
+            done.forgets_same = answer.get("ids") == Some(&PyValue::None);
+            if done.forgets_same {
+                return Ok(moved);
             }
             let theirs: BTreeSet<String> = ids(answer.get("ids"))?.into_iter().collect();
             let lacking = mine
@@ -611,19 +742,20 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 .filter(|id| !mine.contains_key(id) && !done.forgets_asked.contains(id))
                 .collect();
             if rows.is_empty() && want.is_empty() {
-                return Ok(same);
+                return Ok(moved);
             }
-            same = false;
+            moved = true;
             done.forgets_sent.extend(rows.iter().filter_map(id_of));
             let ask = vec![("rows", PyValue::List(rows)), ("want", strings(&want))];
-            let answer = self.line.ask("forget", ask)?;
-            let rows = list(answer.get("rows"))?;
-            if rows.is_empty() {
-                // It will not say more of these.
-                done.forgets_asked.extend(want);
+            let answer = self.ask("forget", ask)?;
+            let refused = reasons(answer.get("refused"))?;
+            self.report.forgets_refused_there.extend(refused);
+            let looked = looked(&answer, want.len())?;
+            done.forgets_asked.extend(want.into_iter().take(looked));
+            let refused = self.take_forgets(list(answer.get("rows"))?)?;
+            if refused != PyValue::List(Vec::new()) {
+                self.ask("untaken", vec![("refused", refused)])?;
             }
-            done.forgets_asked.extend(rows.iter().filter_map(id_of));
-            self.take_forgets(rows)?;
         }
     }
 
@@ -635,7 +767,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         done: &mut Done,
     ) -> Answer<Option<bool>> {
         let ask = vec![("digest", digest_of_heads(mine))];
-        let answer = self.line.ask("heads", ask)?;
+        let answer = self.ask("heads", ask)?;
         let theirs = match answer.get("heads") {
             Some(PyValue::None) => return Ok(None),
             Some(PyValue::Dict(heads)) => heads
@@ -663,12 +795,11 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 behind.push(id.clone());
             }
         }
-        // A copy goes before the memory it was split off, whose text it is
-        // on the other device until that memory arrives.
-        let copies = self
-            .store
-            .lend(|store, _| given::copies(store.connection()))?;
-        behind.sort_by_key(|id| !copies.contains(id));
+        // What the other does not have goes before what it is behind on: a
+        // text that one of its memories moves on from can be in a copy that
+        // is new to it, and would be gone from it until that arrives. The
+        // same is so of what this side asks for.
+        behind.sort_by_key(|id| theirs.contains_key(id));
         let mut want = Vec::new();
         for (id, head) in &theirs {
             let ahead = match mine.get(id) {
@@ -682,31 +813,26 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 want.push(id.clone());
             }
         }
+        want.sort_by_key(|id| mine.contains_key(id));
         if behind.is_empty() && want.is_empty() {
             return Ok(Some(false));
         }
-        let (memories, looked) = self.memories(&behind)?;
-        for id in behind.iter().take(looked) {
+        let (memories, sent) = self.memories(&behind)?;
+        for id in behind.iter().take(sent) {
             done.sent.insert((id.clone(), mine[id].clone()));
         }
         let ask = vec![
             ("memories", PyValue::List(memories)),
             ("want", strings(&want)),
         ];
-        let answer = self.line.ask("memories", ask)?;
+        let answer = self.ask("memories", ask)?;
         self.refused_there(answer.get("refused"))?;
-        let Some(PyValue::Int(looked)) = answer.get("looked") else {
-            return Err(astray());
-        };
-        let looked: usize = looked.parse().map_err(|_| astray())?;
+        let looked = looked(&answer, want.len())?;
         for id in want.iter().take(looked) {
             done.asked.insert((id.clone(), theirs[id].clone()));
         }
-        if looked == 0 && !want.is_empty() {
-            return Err(astray());
-        }
         let refused = self.take_memories(list(answer.get("memories"))?)?;
-        self.line.ask("took", vec![("refused", refused)])?;
+        self.ask("took", vec![("refused", refused)])?;
         Ok(Some(true))
     }
 
@@ -721,16 +847,19 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
             // is new on either side has to reach the other.
             let forgets = self.call_forgets(&mut done)?;
             match (memories, forgets) {
-                (None, true) => {
-                    self.report.same = true;
+                (None, false) => {
+                    self.report.same = done.forgets_same;
                     break;
                 }
-                (Some(false), true) => break,
+                (Some(false), false) => break,
                 _ => mine = self.heads()?,
             }
         }
+        // An edit that has no version yet is one the other knows nothing of.
+        self.report.same &= self.report.kept_here.is_empty();
         let same = PyValue::Bool(self.report.same);
-        self.line.ask("done", vec![("same", same)])?;
+        let answer = self.ask("done", vec![("same", same)])?;
+        self.report.same &= answer.get("same") == Some(&PyValue::Bool(true));
         Ok(())
     }
 
@@ -738,7 +867,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         self.greet_as_answerer()?;
         let mut tracked = false;
         loop {
-            let (kind, asked) = self.line.hear()?;
+            let (kind, asked) = self.hear()?;
             let answer = match kind.as_str() {
                 "forgets" => {
                     let mine = self.forgets()?;
@@ -752,11 +881,25 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                     vec![("ids", ids)]
                 }
                 "forget" => {
-                    self.take_forgets(list(asked.get("rows"))?)?;
-                    let mine = self.forgets()?;
                     let want = ids(asked.get("want"))?;
+                    let refused = self.take_forgets(list(asked.get("rows"))?)?;
+                    let mine = self.forgets()?;
                     let rows = want.iter().filter_map(|id| mine.get(id).cloned());
-                    vec![("rows", PyValue::List(batch(rows, self.batch)))]
+                    let rows = batch(rows, self.batch);
+                    let last = rows.last().and_then(id_of);
+                    let after_last = want.iter().position(|id| Some(id) == last.as_ref());
+                    let more = want.iter().filter(|id| mine.contains_key(*id)).count() > rows.len();
+                    let looked = after_last.filter(|_| more).map_or(want.len(), |at| at + 1);
+                    vec![
+                        ("looked", PyValue::int(looked as i128)),
+                        ("refused", refused),
+                        ("rows", PyValue::List(rows)),
+                    ]
+                }
+                "untaken" => {
+                    let refused = reasons(asked.get("refused"))?;
+                    self.report.forgets_refused_there.extend(refused);
+                    Vec::new()
                 }
                 "heads" => {
                     let mine = if tracked {
@@ -789,12 +932,14 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                     Vec::new()
                 }
                 "done" => {
-                    self.report.same = asked.get("same") == Some(&PyValue::Bool(true));
-                    return self.line.say("done", Vec::new());
+                    self.report.same = asked.get("same") == Some(&PyValue::Bool(true))
+                        && self.report.kept_here.is_empty();
+                    let same = PyValue::Bool(self.report.same);
+                    return self.say("done", vec![("same", same)]);
                 }
                 _ => return Err(astray()),
             };
-            self.line.say(&kind, answer)?;
+            self.say(&kind, answer)?;
         }
     }
 }
@@ -808,7 +953,7 @@ pub fn call(
     store: &mut impl Lend,
     stream: &mut (impl Read + Write),
     limits: Limits,
-) -> Result<Report, Stopped> {
+) -> Result<Report, Box<Broken>> {
     run(store, stream, limits, Part::Caller, BATCH)
 }
 
@@ -817,7 +962,7 @@ pub fn answer(
     store: &mut impl Lend,
     stream: &mut (impl Read + Write),
     limits: Limits,
-) -> Result<Report, Stopped> {
+) -> Result<Report, Box<Broken>> {
     run(store, stream, limits, Part::Answerer, BATCH)
 }
 
@@ -836,17 +981,33 @@ pub fn run(
     limits: Limits,
     part: Part,
     batch: usize,
-) -> Result<Report, Stopped> {
-    let mut side = Side::new(store, stream, limits, batch)?;
+) -> Result<Report, Box<Broken>> {
+    let ended = |why, report| Err(Box::new(Broken { why, report }));
+    let mut side = match Side::new(store, stream, limits, batch) {
+        Ok(side) => side,
+        Err(why) => return ended(why, Report::default()),
+    };
     let done = match part {
         Part::Caller => side.call(),
         Part::Answerer => side.answer(),
     };
+    if let Err(why) = &done {
+        side.line.stop(why);
+    }
+    // After every exchange, also one that broke off or brought nothing: the
+    // last one could have been stopped before it got here, or by a reader
+    // of the old pages. A stranger has nothing done for it.
+    let cleared = match side.other {
+        Some(_) => side.store.lend(|store, _| store.clear_forgotten()),
+        None => Ok(false),
+    };
+    let done = done.and(
+        cleared
+            .map(|cleared| side.report.cleared = cleared)
+            .map_err(Stopped::from),
+    );
     match done {
         Ok(()) => Ok(side.report),
-        Err(why) => {
-            side.line.stop(&why);
-            Err(why)
-        }
+        Err(why) => ended(why, side.report),
     }
 }

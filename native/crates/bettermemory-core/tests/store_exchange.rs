@@ -200,7 +200,8 @@ fn a_line_that_breaks_leaves_both_sound() {
         "the kettle is in the attic",
         "the kettle is in the cellar",
     ];
-    for at in (0..whole).step_by(whole / 24) {
+    // What the two write differs by some bytes from one run to the next.
+    for at in (0..whole - 200).step_by(whole / 24) {
         let mut d = set("ex-broken");
         let (a, b) = two(&mut d, 0, 1);
         let [(one, _), (other, _)] = sync_over(a, b, at);
@@ -300,7 +301,8 @@ fn a_removed_device_gets_nothing() {
                 (there, here)
             };
             let [(one, _), (two, _)] = sync_over(one, two, usize::MAX);
-            // The first to see the later list stops, and tells the other.
+            // The first to see the later list stops, and tells the other. A
+            // removed one that calls is given the list, and both see it.
             let ends = [why(&one), why(&two)];
             let here = "that device was removed from the device list";
             let there = "this device is not on the device list any more";
@@ -308,10 +310,12 @@ fn a_removed_device_gets_nothing() {
             let expected = [
                 [there.to_owned(), told(there)],
                 [told(there), there.to_owned()],
-                [told(here), here.to_owned()],
+                [there.to_owned(), here.to_owned()],
+                [here.to_owned(), there.to_owned()],
             ];
             assert!(expected.contains(&ends), "{ends:?}");
         }
+        assert_eq!(d[2].devices(), list);
         assert_eq!(d[2].holds(WORD), 0);
         assert_eq!(d[2].bodies(), ["the anvil", "the kettle"]);
         assert_eq!(d[0].bodies(), ["the kettle", &format!("the {WORD}")[..]]);
@@ -344,7 +348,10 @@ fn a_stranger_learns_nothing() {
     let mut alone = unpaired("ex-alone");
     let [(one, _), (other, _)] = sync_over(&mut alone, &mut d[0], usize::MAX);
     assert_eq!(why(&one), "this device is not paired with another");
-    assert!(matches!(other, Err(Stopped::Wire(WireError::Lost(_)))));
+    assert!(matches!(
+        other.map_err(|e| e.why),
+        Err(Stopped::Wire(WireError::Lost(_)))
+    ));
 }
 
 /// Case 11, as far as one machine shows it: a copy of a device's store has
@@ -526,7 +533,7 @@ fn greet(end: &mut End, key: &DeviceKey, spoil: &str) -> PyValue {
     )
     .expect("sent");
     wire::opened(end).expect("opened");
-    let hello = wire::receive(end).expect("heard");
+    let hello = wire::receive(end, wire::MOST_BYTES).expect("heard");
     let hello: Value =
         serde_json::from_str(&canonical_payload(&hello).expect("json")).expect("json");
     let mut body = json!({"answerer": hello["device"], "answerer_nonce": hello["nonce"],
@@ -540,7 +547,7 @@ fn greet(end: &mut End, key: &DeviceKey, spoil: &str) -> PyValue {
         &message(&json!({"kind": "devices", "proof": proof, "list": null})),
     )
     .expect("sent");
-    wire::receive(end).expect("heard")
+    wire::receive(end, wire::MOST_BYTES).expect("heard")
 }
 
 /// `store` answers whatever `caller` does at the other end.
@@ -597,11 +604,11 @@ fn a_key_that_is_only_named_is_refused() {
         scope.spawn(move || {
             wire::open(&mut other).expect("open");
             wire::opened(&mut other).expect("opened");
-            wire::receive(&mut other).expect("heard");
+            wire::receive(&mut other, wire::MOST_BYTES).expect("heard");
             let hello = json!({"kind": "hello", "device": named, "nonce": "cd".repeat(32),
                 "proof": "ab".repeat(64)});
             wire::send(&mut other, &message(&hello)).expect("sent");
-            let heard = wire::receive(&mut other).expect("heard");
+            let heard = wire::receive(&mut other, wire::MOST_BYTES).expect("heard");
             assert_eq!(kind(&heard), json!("stop"));
         });
         let mut clock = provider();
@@ -643,7 +650,7 @@ fn what_is_no_message_stops_it() {
         let (heard, ended) = against(&mut d[0], |end| {
             greet(end, &key, "");
             wire::send(end, &message(sent)).expect("sent");
-            wire::receive(end).expect("heard")
+            wire::receive(end, wire::MOST_BYTES).expect("heard")
         });
         assert_eq!(kind(&heard), json!("stop"), "{sent}");
         assert!(why(&ended).contains("does not know"), "{sent}: {ended:?}");
@@ -653,19 +660,18 @@ fn what_is_no_message_stops_it() {
         greet(end, &key, "");
         let rows = json!({"kind": "forget", "rows": [7, {"a": "b"}], "want": [m(9)]});
         wire::send(end, &message(&rows)).expect("sent");
-        let first = wire::receive(end).expect("heard");
+        let first = wire::receive(end, wire::MOST_BYTES).expect("heard");
         let memories = json!({"kind": "memories", "want": [m(9)],
             "memories": [7, {"memory_id": "x"}, {"memory_id": m(5)}]});
         wire::send(end, &message(&memories)).expect("sent");
-        let second = wire::receive(end).expect("heard");
+        let second = wire::receive(end, wire::MOST_BYTES).expect("heard");
         wire::send(end, &message(&json!({"kind": "done", "same": false}))).expect("sent");
-        let last = wire::receive(end).expect("heard");
+        let last = wire::receive(end, wire::MOST_BYTES).expect("heard");
         [first, second, last].map(|m| canonical_payload(&m).expect("json"))
     });
-    assert_eq!(
-        heard[0],
-        r#"{"kind": "forget", "rows": []}"#.replace(": ", ":").replace(", ", ",")
-    );
+    let first: Value = serde_json::from_str(&heard[0]).expect("json");
+    let refused = first["refused"].as_array().expect("a list").len();
+    assert_eq!((&first["rows"], refused), (&json!([]), 2), "{first}");
     assert!(
         heard[1].contains(&m(5)) && heard[1].contains(r#""looked":1"#),
         "{}",
@@ -735,7 +741,10 @@ fn another_protocol_is_told_from_no_device() {
     let mut line = Vec::new();
     let long = PyValue::str(&"x".repeat(wire::MOST_BYTES - 2));
     wire::send(&mut line, &long).expect("sent");
-    assert_eq!(wire::receive(&mut &line[..]).expect("read"), long);
+    assert_eq!(
+        wire::receive(&mut &line[..], wire::MOST_BYTES).expect("read"),
+        long
+    );
     let over = PyValue::str(&"x".repeat(wire::MOST_BYTES - 1));
     assert!(matches!(
         wire::send(&mut line, &over),

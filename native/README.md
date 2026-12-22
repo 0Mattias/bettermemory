@@ -14871,7 +14871,7 @@ one yet: the commands, the timer and SSH need the daemon.
 - Each side first writes the line `bettermemory sync 1`. A device that
   speaks another number, and a shell that prints a greeting, are each told
   apart by it. Then come messages: four bytes of length and one JSON object
-  of at most 32 MiB.
+  of at most 32 MiB, or 256 KiB until the other side has shown its key.
 - The caller asks and the other answers, one message at a time.
 - Each side signs the two numbers just drawn, the two device keys and which
   side it is, so a signature from another exchange or from the other side is
@@ -14879,7 +14879,12 @@ one yet: the commands, the timer and SSH need the daemon.
   that has this one's own key.
 - The device lists are compared next, and the later one stands on both. A
   device that is on neither is told so and gets nothing, the list included.
-  One that was removed gets the list that says so.
+  One that was removed gets the list that says so. An admin put back to a
+  backup may sign a later list on hearing what it missed, which the others
+  get the next time.
+- The store's list is read again before each message is sent and after each
+  is heard. A device that is removed while it is connected gets nothing
+  more, and nothing it still sends is taken.
 - Forgets go first, both ways, and each side has erased what they name
   before a memory is sent.
 - For memories the two compare one hash of all versions, and with nothing
@@ -14887,14 +14892,23 @@ one yet: the commands, the timer and SSH need the daemon.
   one machine. The first exchange of 5,000 takes 14 s.
 - The caller sends what the other is behind on and asks for what it is
   behind on itself. Where both changed a memory, the caller settles it and
-  sends the outcome. The copy goes before the memory it was split off, so a
-  line that breaks between them never leaves a device without a text it had.
-- This repeats until neither side has anything new to say. What one side
-  refuses is sent once in an exchange and is named with its reason on both.
+  sends the outcome. What is new to a device goes before what it is behind
+  on, both ways. A text that its memory moves on from can be in a new copy,
+  so a line that breaks between them never leaves it without a text it had.
+- This repeats until neither side has anything new to say, for at most
+  2,000 questions. What one side refuses is sent once in an exchange and is
+  named with its reason on both.
+- `Report::same` is false where either has a memory or a forget that the
+  other lacks, or an edit it cannot send. It speaks of when the two compared
+  them: what another process writes meanwhile is for the next exchange.
+- `Report::cleared` is asked at the end of every exchange, also of one that
+  broke off or brought nothing. A forget whose pages a reader still held is
+  cleared then.
 - A message is taken in one transaction of about 1 MiB, and the store is not
   held while the other device is waited for.
 - An exchange that breaks off leaves nothing half done and nothing to clean
-  up. The next one goes on from there.
+  up. The next one goes on from there. `Broken` has what was done here by
+  then.
 
 Assumed, for the audit:
 
@@ -14904,10 +14918,12 @@ Assumed, for the audit:
 - There is no time limit here. Whoever opens the stream has to give it one,
   or a device that stops answering holds the exchange, though not the store.
 - A device can hold back what it has, and the other only sees that it was
-  not told. `Report::same` is the caller's own finding and the answerer
-  takes it from the caller.
-- A reason the other device gives is shown on one line, without control
-  characters, and cut at 300.
+  not told. `Report::same` is what the caller found, and the answerer can
+  only say that it is not so.
+- A reason the other device gives is shown on one line and cut at 300,
+  without characters that control, hide or turn text around.
+- A listed device can make this one work for as long as it answers: one
+  memory of 10,000 versions is 5 MB and takes 2 s to check.
 
 Not covered: one memory over 16 MiB with its versions is not sent, and is
 named in `Report::kept_here`. A device that holds more than some 500,000
@@ -14916,6 +14932,7 @@ memories cannot send their versions in one message.
 | test | what | class |
 | --- | --- | --- |
 | `store_exchange` | cases 1 to 4, 6, 8, 10 and 11 of the design's test plan as far as one machine shows them: a memory on all of four devices, edits made apart, a forget that reaches a device that was away, a line that breaks at each of 24 points, an old copy put back, a removed device, what is refused, another protocol; then a stranger, a replayed or borrowed signature, messages out of shape, messages of a few KB so that all of it goes in many. `how_long_an_exchange_takes` is case 13 | i |
+| `store_exchange_kills` | what a review broke: a refused forget and an edit that cannot be sent are not the same, a word that a reader kept is cleared by an idle exchange, a device that asks never lacks its own text and neither does one that holds the copy of a copy, a device removed while it is connected, answers without an end, a long greeting, the longest history, what a broken exchange had done | i |
 
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 

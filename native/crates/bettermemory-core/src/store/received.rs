@@ -838,7 +838,7 @@ impl WritableStore {
     /// every exchange, and not only after one that forgot something: the
     /// last could have been stopped before it got here, or by a reader of
     /// the old pages.
-    fn clear_forgotten(&mut self) -> Result<bool, RecordWriteError> {
+    pub(super) fn clear_forgotten(&mut self) -> Result<bool, RecordWriteError> {
         let any = self
             .connection()
             .prepare_cached("SELECT 1 FROM forgets LIMIT 1")?

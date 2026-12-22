@@ -348,9 +348,10 @@ fn earlier_texts(conn: &Connection, id: &str) -> Result<BTreeSet<String>, Record
     let history = kept.rows.history();
     let stands = as_said.then(|| history.text_of(history.head()));
     Ok(history
-        .versions()
-        .filter(|v| Some(history.text_of(&v.id)) != stands)
-        .map(|v| v.id.clone())
+        .texts()
+        .into_iter()
+        .filter(|(_, text)| Some(*text) != stands)
+        .map(|(version, _)| version.to_owned())
         .collect())
 }
 
