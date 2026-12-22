@@ -810,9 +810,11 @@ class Store:
         # created in place, so an opener that finds the file before its
         # meta rows commit would refuse it as carrying no store id
         # (ENG-352). Its creator holds the restore lock exclusively, which
-        # makes no lasting file beside the store and which every writing
-        # open takes shared (`restore_lock.admit`): an opener waits for a
-        # create under way and opens what it made.
+        # every writing open takes shared (`restore_lock.admit`): an opener
+        # waits for a create under way and opens what it made. The lock
+        # leaves no file beside the store, save on Windows, where an empty
+        # one may stay that an opener still waited on
+        # (`RestoreLock.release`).
         deadline = time.monotonic() + CREATE_WAIT_SECONDS
         while True:
             try:

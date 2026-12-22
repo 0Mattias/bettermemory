@@ -92,7 +92,9 @@ def test_owners_that_open_a_fresh_store_at_once_open_one_store(
     key is written, so an owner that found the file in between refused it as
     carrying no store id. The creator is held there past the wait of a
     writing open (`restore_lock.OPEN_WAIT_SECONDS`), and nothing of the lock
-    stays beside the store."""
+    stays beside the store. Windows locks the record file itself and removes
+    no open file, so one an owner still waited on may stay there, empty,
+    which no open reads as a restore (`RestoreLock.release`)."""
     monkeypatch.setattr(restore_lock, "OPEN_WAIT_SECONDS", 0.1)
     create_key = KeyRing.create_key
     drawn: list[KeyRing] = []
@@ -107,6 +109,10 @@ def test_owners_that_open_a_fresh_store_at_once_open_one_store(
     got = _open_at_once(path, 4)
     assert got == [drawn[0].store_id] * 4
     assert len(drawn) == 1
+    lock = restore_lock.lock_path(path)
+    if sys.platform == "win32" and lock.exists():
+        assert lock.read_bytes() == b""
+        lock.unlink()
     assert [p.name for p in path.parent.iterdir()] == [STORE_FILENAME]
 
 

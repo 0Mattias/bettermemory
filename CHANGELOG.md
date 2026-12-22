@@ -243,7 +243,9 @@ default behaviour moves.
   now holds the store's restore lock from before the file is made until
   its key and first row are written, and another owner's open waits for
   it, up to ten seconds, and opens what it made. The lock leaves no file
-  behind, and a store file an open refuses is still left as it was.
+  behind, save on Windows, where an empty one can stay when another
+  owner was waiting on it and stops no later open. A store file an open
+  refuses is still left as it was.
   (ENG-352; `store.py`, `tests/test_store_open_or_create.py`)
 - **A store opened without its key is rekeyed once, or left as it was.**
   The owner's open decided to rekey, and retired and wrote key files,
