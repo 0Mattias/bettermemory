@@ -14765,7 +14765,7 @@ Assumed, for the audit:
 memory stands at, and one memory with its versions, its text and the salt
 that shows the two belong together. `received` takes it, in two calls:
 `WritableStore::take_forgets`, then `WritableStore::take_memories`.
-Nothing calls them yet: the exchange does.
+The exchange (below) calls them.
 
 - What arrives is checked before anything is written. Every row's
   signature is checked against the device list, the history for its shape,
@@ -14861,6 +14861,61 @@ Not covered:
 | `store_received_kills` | each rule above on its own, from both sides; every refusal, with the memory beside it taken; no byte of a forgotten text in any file of the store | i |
 | `store_beside_kills` | what a review found around a forget and a restore: a forget that would take the other of two edits refused, a removal no version says yet, links, marks and counts after a restore, salts, line hashes and events of earlier texts, a text erased with the salt that marks it, a text split off twice, a label and a standing answer kept, a stale edit's link, half a surrogate without a limit, and the lines of a body as the reference cuts them | i |
 | `store_sync_histories` | random histories of four real stores that write, edit, link, label, check, remove, restore, prune and forget apart and exchange two at a time, with exchanges that break off, bring a part, arrive late or have writes in the middle, backups put back, new lists, and memories from before the pairing: each forget takes the memory and its copies and leaves every other as it was; equal after every full exchange; a word of what is forgotten, or the hash of its line, in no file, but where a kept memory still stands at it, and in none at the end; no memory gone that nobody forgot and no text that nobody replaced or forgot; an idle exchange writes nothing. `BM_STORE_HISTORIES` sets how many (2), `BM_STORE_FROM` the first, `BM_STORE_HISTORY` runs one with its steps printed | i |
+
+## Sync: the exchange (`src/store/exchange.rs`, `src/sync/wire.rs`)
+
+`exchange::call` and `exchange::answer` bring two paired stores to hold the
+same, over any stream between them. SSH will be that stream. Nothing starts
+one yet: the commands, the timer and SSH need the daemon.
+
+- Each side first writes the line `bettermemory sync 1`. A device that
+  speaks another number, and a shell that prints a greeting, are each told
+  apart by it. Then come messages: four bytes of length and one JSON object
+  of at most 32 MiB.
+- The caller asks and the other answers, one message at a time.
+- Each side signs the two numbers just drawn, the two device keys and which
+  side it is, so a signature from another exchange or from the other side is
+  none for this one. A key that is only named is refused, and so is a device
+  that has this one's own key.
+- The device lists are compared next, and the later one stands on both. A
+  device that is on neither is told so and gets nothing, the list included.
+  One that was removed gets the list that says so.
+- Forgets go first, both ways, and each side has erased what they name
+  before a memory is sent.
+- For memories the two compare one hash of all versions, and with nothing
+  new that is all: about 2 KB and 0.8 s for 5,000 memories, both devices on
+  one machine. The first exchange of 5,000 takes 14 s.
+- The caller sends what the other is behind on and asks for what it is
+  behind on itself. Where both changed a memory, the caller settles it and
+  sends the outcome. The copy goes before the memory it was split off, so a
+  line that breaks between them never leaves a device without a text it had.
+- This repeats until neither side has anything new to say. What one side
+  refuses is sent once in an exchange and is named with its reason on both.
+- A message is taken in one transaction of about 1 MiB, and the store is not
+  held while the other device is waited for.
+- An exchange that breaks off leaves nothing half done and nothing to clean
+  up. The next one goes on from there.
+
+Assumed, for the audit:
+
+- SSH encrypts the stream and has checked the machine at each end. The
+  signatures show which devices are talking. They do not protect what is
+  said after them from someone inside the SSH connection.
+- There is no time limit here. Whoever opens the stream has to give it one,
+  or a device that stops answering holds the exchange, though not the store.
+- A device can hold back what it has, and the other only sees that it was
+  not told. `Report::same` is the caller's own finding and the answerer
+  takes it from the caller.
+- A reason the other device gives is shown on one line, without control
+  characters, and cut at 300.
+
+Not covered: one memory over 16 MiB with its versions is not sent, and is
+named in `Report::kept_here`. A device that holds more than some 500,000
+memories cannot send their versions in one message.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_exchange` | cases 1 to 4, 6, 8, 10 and 11 of the design's test plan as far as one machine shows them: a memory on all of four devices, edits made apart, a forget that reaches a device that was away, a line that breaks at each of 24 points, an old copy put back, a removed device, what is refused, another protocol; then a stranger, a replayed or borrowed signature, messages out of shape, messages of a few KB so that all of it goes in many. `how_long_an_exchange_takes` is case 13 | i |
 
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 

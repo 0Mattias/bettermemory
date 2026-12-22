@@ -306,6 +306,30 @@ fn a_link_left_out_on_arrival_is_no_edit() {
     }
 }
 
+/// The same for a memory this device never had.
+#[test]
+fn a_new_memory_without_a_link_it_came_with_is_no_edit() {
+    let mut d = owner("new-left-out", 2);
+    d[1].write(2, "the ladder");
+    d[1].links(1, 2, "extends");
+    d[0].store
+        .forget_missing_ok(&mut provider(), &[m(2)], Relink::default(), None)
+        .expect("forgotten");
+    let (a, b) = two(&mut d, 0, 1);
+    send(b, a);
+    let (tracked, _) = d[0]
+        .store
+        .track_versions(&mut provider(), None)
+        .expect("tracked");
+    assert!(tracked.versioned.is_empty(), "{tracked:?}");
+    settle(&mut d);
+    for one in &mut d {
+        assert_eq!(one.all().into_keys().collect::<Vec<_>>(), [m(1)]);
+        assert_eq!(one.holds(WORD), 0);
+        one.sound();
+    }
+}
+
 /// The hash of a line only the forgotten text had goes with it, and is not
 /// carried on by an edit made before the forget was heard of.
 #[test]

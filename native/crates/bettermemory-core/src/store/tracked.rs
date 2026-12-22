@@ -47,6 +47,9 @@ pub struct Tracked {
     pub kept_here: Vec<(String, String)>,
     /// Was a forgotten text erased that one of them stood at until now?
     pub erased: bool,
+    /// The version each memory stands at now, as [`super::given::heads`]
+    /// reads it.
+    pub heads: BTreeMap<String, String>,
 }
 
 /// The signed versions of a memory, and the salts of the texts the store
@@ -327,11 +330,12 @@ pub(super) fn track(
     for record in records(tx.connection())? {
         let id = unicode::to_string(&record.fields().id).unwrap_or_default();
         let content = content::of(&record, labels.get(&id));
-        let made = held
-            .get(&id)
-            .map(|rows| kept(&id, rows))
-            .transpose()
-            .and_then(|held| next(&key, &id, held.as_ref(), &content));
+        let held = held.get(&id).map(|rows| kept(&id, rows)).transpose();
+        if let Ok(Some(held)) = &held {
+            let head = held.rows.history().head().to_owned();
+            done.heads.insert(id.clone(), head);
+        }
+        let made = held.and_then(|held| next(&key, &id, held.as_ref(), &content));
         let (row, salt) = match made {
             Ok(None) => continue,
             Ok(Some(made)) => made,
@@ -347,6 +351,7 @@ pub(super) fn track(
             continue;
         }
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
+        done.heads.insert(id.clone(), row.version().id.clone());
         done.versioned.push(id);
     }
     let none = BTreeSet::new();

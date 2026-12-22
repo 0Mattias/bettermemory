@@ -1,6 +1,7 @@
 //! Random histories of one owner's devices, each a real store. They write,
 //! edit, link, label, check, remove, restore, prune and forget apart, and
-//! exchange two at a time. An exchange can break off, bring only a part,
+//! exchange two at a time, most of them through `store::exchange`, some over
+//! a line that breaks first. An exchange can break off, bring only a part,
 //! arrive late, or have writes in the middle of it, a device can be put back
 //! to a backup, the devices can start a new list, and some held the same
 //! memories before they were paired.
@@ -27,7 +28,7 @@ use bettermemory_core::store::open::open_for_writing;
 use bettermemory_core::store::writers::{Put, Relink, Verify};
 use bettermemory_core::sync::content::line_hashes;
 use bettermemory_core::unicode::cps;
-use common::owner::{owner, two, Sent};
+use common::owner::{exchange, owner, sync, sync_over, two, Sent};
 use common::paired::{m, provider, unpaired, Paired};
 use serde_json::{json, Value};
 
@@ -477,22 +478,33 @@ fn log_len(d: &Paired) -> Vec<String> {
     d.texts("SELECT CAST(COUNT(*) AS TEXT) FROM log")
 }
 
-fn meet(d: &mut [Paired], owner: &mut Owner, a: usize, b: usize, what: &str) {
+/// `a` and `b` hold the same afterwards. `how` says by which way: with
+/// nothing between them, over a line that breaks first, or over a whole one.
+fn meet(d: &mut [Paired], owner: &mut Owner, (a, b): (usize, usize), how: usize, what: &str) {
     for at in [a, b] {
         d[at].gives(&BTreeMap::new());
         owner.look(&mut d[at]);
     }
-    say!("{what}: {a} and {b} meet");
-    {
-        let (x, y) = two(d, a, b);
-        let (from_x, from_y) = (x.gives(&y.heads()), y.gives(&x.heads()));
-        x.takes(&only_forgets(&from_y));
-        y.takes(&only_forgets(&from_x));
-        let (from_x, from_y) = (x.gives(&y.heads()), y.gives(&x.heads()));
-        let took = x.takes(&from_y);
-        say!("    {a}: {took:?}");
-        let took = y.takes(&from_x);
-        say!("    {b}: {took:?}");
+    say!("{what}: {a} and {b} meet, {how}");
+    match how {
+        0..=9 => exchange(d, a, b),
+        10..=19 => {
+            let (left, right) = two(d, a, b);
+            let _ = sync_over(left, right, (how - 9) * 700);
+            for at in [a, b] {
+                owner.look(&mut d[at]);
+            }
+            sync(d, b, a);
+        }
+        _ => {
+            let (caller, other) = if how.is_multiple_of(2) {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            let ends = sync(d, caller, other);
+            assert!(ends[0].same && ends[1].same, "{what}: {ends:?}");
+        }
     }
     for at in [a, b] {
         owner.look(&mut d[at]);
@@ -565,7 +577,7 @@ fn history(seed: u64) {
         }
     }
     for b in 1..DEVICES {
-        meet(&mut d, &mut owner, 0, b, &format!("{seed} start"));
+        meet(&mut d, &mut owner, (0, b), 20, &format!("{seed} start"));
     }
     let backs = unpaired(&format!("backups-{seed}"));
     let mut backups: Vec<(usize, PathBuf)> = Vec::new();
@@ -577,7 +589,8 @@ fn history(seed: u64) {
             0..=5 => {
                 let a = dice.roll(DEVICES - 1);
                 let b = a + 1 + dice.roll(DEVICES - 1 - a);
-                meet(&mut d, &mut owner, a, b, &what);
+                let how = dice.roll(40);
+                meet(&mut d, &mut owner, (a, b), how, &what);
             }
             6..=7 => {
                 // An exchange with things happening in the middle of it.
@@ -737,7 +750,14 @@ fn history(seed: u64) {
     }
     for round in 0..3 {
         for b in 1..DEVICES {
-            meet(&mut d, &mut owner, 0, b, &format!("{seed} round {round}"));
+            let how = dice.roll(40);
+            meet(
+                &mut d,
+                &mut owner,
+                (0, b),
+                how,
+                &format!("{seed} round {round}"),
+            );
         }
     }
     let before: Vec<_> = d.iter().map(log_len).collect();

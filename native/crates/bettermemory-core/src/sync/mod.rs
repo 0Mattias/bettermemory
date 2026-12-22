@@ -10,7 +10,8 @@
 //! - [`content`]: what travels of a memory;
 //! - [`pairing`]: how two devices show each other their keys, and the words
 //!   a person compares;
-//! - [`rows`]: a memory's versions and its forget as a device signs them.
+//! - [`rows`]: a memory's versions and its forget as a device signs them;
+//! - [`wire`]: how the messages of an exchange lie on a stream.
 //!
 //! Nothing here opens a connection or writes a store. The merge answers the
 //! same on both devices, whichever of them asks and in whatever order
@@ -23,3 +24,4 @@ pub mod history;
 pub mod merge;
 pub mod pairing;
 pub mod rows;
+pub mod wire;
