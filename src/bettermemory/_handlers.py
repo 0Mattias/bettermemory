@@ -52,6 +52,7 @@ from .session import SessionSource
 from .store import (
     STORE_FULL,
     DefaultStoreSource,
+    ForgottenError,
     MemoryNotFoundError,
     NotFoundError,
     NotTombstonedError,
@@ -83,8 +84,8 @@ class RefusedError(ToolError, ValueError):
     meant to read.
 
     The handlers refuse with ``ValueError`` (an invalid scope, a cap, a
-    missing parameter) and let the store's errors for an unknown, removed
-    or still-active id through (`_ABSENT`, refused here unquoted), and
+    missing parameter) and let the store's errors for an unknown, removed,
+    forgotten or still-active id through (`_ABSENT`, refused here unquoted), and
     docs/api.md names ``ValueError`` as a refusal's form at the MCP
     boundary. mcp 2.0.0 forwarded the text of every exception a tool
     raised; from 2.1 the SDK treats anything but its own ``ToolError`` as
@@ -165,11 +166,17 @@ def store_refusal(exc: BaseException) -> RetryableRefusal | None:
 
 
 #: The store's answers that the record a call names is not there as the
-#: call needs it: removed, never written, or active where a removed one was
-#: meant. A call that read the record and lost a race to another writer
+#: call needs it: removed, forgotten, never written, or active where a removed
+#: one was meant. A call that read the record and lost a race to another writer
 #: (an update or a verify racing a removal) gets one from the store's own
 #: transaction; each is a refusal with its words, not a crash.
-_ABSENT = (MemoryNotFoundError, TombstonedError, NotTombstonedError, NotFoundError)
+_ABSENT = (
+    MemoryNotFoundError,
+    TombstonedError,
+    ForgottenError,
+    NotTombstonedError,
+    NotFoundError,
+)
 
 
 _P = ParamSpec("_P")

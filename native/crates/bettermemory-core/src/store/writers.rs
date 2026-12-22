@@ -147,7 +147,11 @@ fn is_read_only(e: &rusqlite::Error) -> bool {
 fn is_key_error(class: &str) -> bool {
     matches!(
         class,
-        "TombstonedError" | "NotFoundError" | "MemoryNotFoundError" | "NotTombstonedError"
+        "TombstonedError"
+            | "ForgottenError"
+            | "NotFoundError"
+            | "MemoryNotFoundError"
+            | "NotTombstonedError"
     )
 }
 
@@ -384,8 +388,9 @@ fn check_targets(fields: &RecordFields) -> Result<(), RecordWriteError> {
     Ok(())
 }
 
-/// `_put_memory` (157-199) inside `tx`: the tombstone check, the row's
-/// label and name kept, the home decided, then `memory_put`, `home_put`
+/// `_put_memory` (157-199) inside `tx`: the tombstone check, the check that
+/// a new id is not a forgotten one ([`super::forget::refuse_forgotten`]), the
+/// row's label and name kept, the home decided, then `memory_put`, `home_put`
 /// and `standing_put` in the reference's order. `marks` are payload fields
 /// beside the record (`CORROBORATION_MARK`).
 #[allow(clippy::too_many_arguments)]
@@ -422,6 +427,8 @@ fn put_in(
         if filename.is_none() {
             name = py_value(column(row, "filename")?, "filename")?;
         }
+    } else {
+        super::forget::refuse_forgotten(tx.connection(), &id)?;
     }
     let label = match label {
         Some(l) if !l.is_empty() => l,
@@ -1855,7 +1862,8 @@ fn put_tombstone_before(
 }
 
 /// `put_tombstone` (570-594) inside `tx`: ValueError for an active id,
-/// the row's label and name kept, `tombstone_put`.
+/// ForgottenError for a new one the store was told to forget, the row's
+/// label and name kept, `tombstone_put`.
 fn put_tombstone_in(
     tx: &mut Transaction<'_>,
     dead: &Tombstone,
@@ -1885,6 +1893,8 @@ fn put_tombstone_in(
         if args.filename.is_none() {
             name = py_value(column(row, "filename")?, "filename")?;
         }
+    } else {
+        super::forget::refuse_forgotten(tx.connection(), id)?;
     }
     let label = match label {
         Some(l) if !l.is_empty() => l,

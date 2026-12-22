@@ -210,7 +210,9 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
 - Forgetting that forgets: `memory_remove` takes what a memory said out
   of the store, the signed log's copies and the freed pages included,
   and the log still verifies (`store_forget.py`;
-  [api.md](api.md#what-a-forget-erases) says what it cannot reach).
+  [api.md](api.md#what-a-forget-erases) says what it cannot reach). The
+  store keeps the ids and refuses a copy of such a record
+  (`log.is_forgotten`).
   `restorable=True` keeps a tombstone instead, until
   `bettermemory tombstones prune` forgets it, and a rollback or a
   capture undo always does. A restore re-checks the trust the tombstone carried (a claim the
