@@ -183,6 +183,7 @@ from . import (
     gen_daemon_spawn,
     gen_daemon_wait,
     gen_daemon_lock,
+    gen_daemon_orphan,
     gen_install_hints,
     gen_in_force,
     gen_health_roots,
@@ -479,6 +480,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "daemon_wait": gen_daemon_wait.generate,
     "daemon_wait_posix": gen_daemon_wait.generate_posix,
     "daemon_lock": gen_daemon_lock.generate,
+    "daemon_orphan": gen_daemon_orphan.generate,
     "install_hints": gen_install_hints.generate,
     "in_force": gen_in_force.generate,
     "health_roots": gen_health_roots.generate,
@@ -2230,6 +2232,9 @@ POSIX_ONLY = frozenset(
         # The real `os.stat` over links, hard links and renames
         # (`gen_daemon_watch`).
         "daemon_watch_posix",
+        # The orphan's and its folders' POSIX modes, links and inodes
+        # (`gen_daemon_orphan`).
+        "daemon_orphan",
         # Store, key and head paths in the host's spelling
         # (`gen_doctor_store`).
         "doctor_store",

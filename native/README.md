@@ -123,6 +123,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `bettermemory-serve` (`h11_write`) | the send side of h11 0.16.0 under uvicorn 0.54.0 (unit h11write): `Response` and `InformationalResponse` (status ranges, then `write_any_response`), `Data`, `EndOfMessage`, `normalize_and_validate` with `_parsed=False` (`_field_name_re`, `_field_value_re`, `_content_length_re` through the engine; Content-Length merged, Transfer-Encoding held to `chunked`), `set_comma_header` with `bytes.title`, `write_headers`, `ContentLengthWriter`, `ChunkedWriter`, `Http10Writer` (`BodyWriter`, `WRITERS[SEND_BODY]`), `LocalProtocolError` texts with `bytes` repr, uvicorn's `STATUS_PHRASES` (`status_phrase`, CPython 3.13.13's table) | `h11_write.jsonl`, `h11_write_python.jsonl` |
 | `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards); `_daemon_client.py`'s `PROOF_REPLY_CAP`, `proves`, `Identified`, `identify` over a probe trait, `_warn_unreplaceable` and `_warn_foreign` (unit dc_proof) | `daemon_guards.jsonl`, `daemon_proof_client.jsonl` |
 | `daemon_watch` | `daemon.py` 1066-1197 (unit d_watch): `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `_SIBLINGS`, `_StoreWatch` (`StoreWatch`: the path made absolute, `start` up to the thread, `moved`, `_run` over a `Ticker`), the stat through `StoreStat` (`OnFs` over `fsdata::Fs`), the log through `WatchLog`, the stop event as `StopFlag` | `daemon_watch.jsonl`, `daemon_watch_posix.jsonl` |
+| `daemon_orphan` | `daemon.py` 1201-1405 (unit d_orphan): `_utc_stamp`, `_orphan_path`, `save_orphan` (SQLite's online backup through the daemon's connection, into an owner-only folder, renamed into place) and `_tell_successor` (the successor's `created_after_orphans`); the writes through `OrphanFs` over `StateFs` (`StdStateFs`), the reads through `Fs` | `daemon_orphan.jsonl` |
 | `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
@@ -20459,7 +20460,7 @@ no HTTP crate. The map, by reference line, and the cut:
 | `_wire_app` | 938-991 | the SDK's app, the pools | the order of the checks built (`guard`); the lifespan daemon_min's |
 | `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring built in `bettermemory-serve` (httpserve: `app`, `serve`) |
 | `_StoreWatch` and its constants | 1066-1197 | the clock, the file system | built (d_watch): `daemon_watch`'s `StoreWatch` (`new`, `start`, `moved`, `run`), `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`, `THREAD_NAME`, `STOP_JOIN_SECONDS`, `StopFlag`; the thread daemon_min's |
-| `_utc_stamp` through `_tell_successor` | 1175-1380 | the file system, other daemons | d_orphan |
+| `_utc_stamp` through `_tell_successor` | 1201-1405 | the file system, SQLite, the clock's reading | built (d_orphan): `utc_stamp`, `orphan_path`, `save_orphan`, `tell_successor` of `daemon_orphan` |
 | `bind` through `_serve_locked` | 1382-end | sockets, uvicorn, the state files | d_serve-1 and d_serve-2 |
 
 `daemon_proof` holds `_daemon_client.py`'s `HOST` (line 95),
@@ -20706,6 +20707,92 @@ first's siblings, a check before the first wait, a run ending on a
 logged failure, a log without the class), and `daemon_watch_robustness`
 (paths of a megabyte or of many `..`, not UTF-8 or holding a NUL, file
 systems without numbers, every timeout, 200,000 ticks, linear growth).
+### Unit d_orphan: the orphan's save and the successor (`daemon_orphan`)
+
+`daemon_orphan` ports `daemon.py`'s `_utc_stamp`, `_orphan_path`,
+`save_orphan` and `_tell_successor` (lines 1201-1405). The daemon's
+store is a `Held`: its connection, `str(store.path)` and its
+`store_id`. The clock's reading is an argument, the file system's reads
+go through `Fs` (`os.stat`, `Path.exists`) and its writes through
+`OrphanFs`, a `StateFs` with `mkstemp`, `fsync_dir` and `getcwd`
+(`StdStateFs` is the machine's). SQLite runs on real files, as the
+reference's does. The log lines are returned as `Logged` values, with a
+level and the reference's words.
+
+The outputs and their tiers:
+
+- The orphan's name, `<store name>.orphaned-<stamp>.sqlite` with `-2`,
+  `-3` and so on before `.sqlite` while a name is taken, and the stamp
+  (`%Y%m%dT%H%M%SZ` of the reading in UTC, the microseconds dropped):
+  T1.
+- The orphan's bytes: T1. They are SQLite's online backup through the
+  daemon's own connection (rusqlite's `backup` feature, a step of every
+  page, a pause of 0.25 s on a busy or locked step, as
+  `Connection.backup` does), so rows still in the WAL are in the copy.
+  The header's bytes 96 to 99 hold the version number of the SQLite
+  library that wrote the file; the fixture's digest zeroes them, and the
+  test checks they hold the bundled library's number.
+- The orphan's mode 0600 (`mkstemp`'s) and the store's folder made again
+  with each folder it makes 0700 and the leaf healed
+  (`ensure_owner_only_dir`): T1.
+- The successor's `created_after_orphans`: T1. The names it held that
+  `orphan_names` keeps, with the orphan's, sorted by `orphan_order` (the
+  stamp, then the counter by value), as `json.dumps` writes a list
+  (`", "`, ASCII escapes). A BLOB value is read as `json.loads` reads
+  bytes (`json.detect_encoding`).
+- The log lines (the daemon's log file): T3, their words kept; the text
+  of an exception they quote is this build's.
+
+Decisions:
+
+- The save's `try` catches what the reference's does: an OSError or a
+  SQLite error is logged and the answer is None, the temporary file
+  removed. What the reference lets escape escapes as `Raised` with its
+  class: OverflowError from a reading whose UTC instant leaves years 1 to
+  9999, ValueError from a store path with no name (`with_name`) or a NUL,
+  UnicodeEncodeError from a lone surrogate no file system takes, and from
+  the hand-off a counter past 4,300 digits (`orphan_order`'s `int`) and
+  a naive `created_after` compared with an aware `created` (TypeError).
+  A naive reading of the clock is local time to the reference; it
+  declines (`NotPorted`).
+- The temporary name is the folder joined to `.<name>.orphaned-`, eight
+  of `tempfile`'s characters and `.tmp`, as given: `mkstemp` makes it
+  absolute first, which names the same file.
+- `Path.exists` counts a folder or a link to a file as taken and a
+  dangling or looping link as free (ENOENT, ENOTDIR, EBADF, ELOOP); any
+  other OSError of the stat is the save's logged failure.
+- The hand-off opens nothing while the path or its `-wal` or `-shm` is
+  one of `own_files` (by `(st_dev, st_ino)`), or a `-wal` or `-shm` of
+  no known owner is there; it warns once and stops. A stat error other
+  than FileNotFoundError ends it silently. The store is opened as
+  `file:` and the absolute path with `mode=rw`, a busy timeout of five
+  seconds, admitted (`admission::admit`, the refusal named
+  StoreRefusedError, LaterStoreError, or OperationalError where the
+  reference raises from SQLite), then `BEGIN IMMEDIATE`, the three meta
+  rows read (a text that is no UTF-8 fails the read, as `sqlite3`'s
+  decode raises OperationalError), and the decision in the reference's
+  order: a `store_id` missing or the orphan's, a `created` missing or not
+  after `created_after` (`<=`), or the name already there rolls back.
+  A relative store path is made absolute with `os.getcwd()`; on Windows
+  that is `ntpath.abspath`, which is not ported, and declines.
+
+`daemon_orphan.jsonl` (POSIX only, about 65 KB) is written by
+`tests/contract/gen_daemon_orphan.py`: 63 cases, each in a scratch
+folder over the real `save_orphan` and `_tell_successor` with a fixed
+clock reading. A case is the daemon's store (SQL statements on a plain
+connection, rollback or WAL), steps on the file system (removed and
+replaced folders, files, links, successor stores moved over the path)
+and the call; it answers the result, the log lines (each exception's
+text written `<exc>`), the tree with the modes of folders and orphans,
+the orphan's digest and the successor's meta rows. Tests:
+`golden_daemon_orphan` (every row), `daemon_orphan_kills` (a stamp in
+local time or rounded, the counter's start and a dangling link, a copy
+of the main file in place of the backup, the modes, a temporary file
+left, a saved-at line for `into`, `<` for `<=`, plain sorting and
+compact JSON, an unknown store file warned of), `daemon_orphan_robustness`
+(paths no file system takes, a megabyte path, a value nested a million
+deep or ten megabytes long, a million-digit counter, a hundred thousand
+names in linear time) and `daemon_orphan_not_posix` (the gap).
 
 ### Unit httpserve: the app on the wire (`bettermemory-serve`)
 
