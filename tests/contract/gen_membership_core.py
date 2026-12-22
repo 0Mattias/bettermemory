@@ -111,12 +111,6 @@ class _Stub:
         self.seq += 1
         return _W(self.seq)
 
-    def membership_log(
-        self, kinds: Any = None, *, since_seq: int = 0, checkout: Any = None
-    ) -> Any:
-        self._note("log", None if kinds is None else list(kinds), checkout)
-        return []
-
     def put_membership(self, kind: str, row: Any, *, session: Any = None) -> _W:
         self._note("put", kind, dict(row), session)
         table, key = _KINDS[kind]

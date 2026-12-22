@@ -379,6 +379,16 @@ def _first_cases() -> list[dict[str, Any]]:
             keys=["up"],
             loc={"files": [["F1", "app", "/w/r", True, None]]},
         ),
+        # One of its checkouts was last seen in that folder, and another
+        # elsewhere: the first project is a candidate as ever, X is not.
+        _first(
+            projects=_projects(_p("Q"), _p("X")),
+            project_remotes=[*_rem("Q"), *_rem("X")],
+            keys=["up"],
+            loc={"files": [["F1", "app", "/w/r", True, None]]},
+            checkouts=[_k("K5", "Q"), _k("K6", "X")],
+            checkout_views=[_v("K5", "/w/r/old", 1), _v("K6", "/w/x", 2)],
+        ),
         # Projects across a boundary that share one fingerprint: named in
         # the order of the fingerprint's set.
         _first(

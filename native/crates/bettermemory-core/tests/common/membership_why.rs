@@ -7,14 +7,18 @@
 use std::collections::BTreeMap;
 
 use bettermemory_core::json::{self, DumpOptions};
+use bettermemory_core::log::LogRow;
+use bettermemory_core::membership::shared_heal::MembershipLog;
 use bettermemory_core::membership::Error;
 use bettermemory_core::membership_records::outcomes::Why;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::unicode::{self, cps};
 
-pub use super::membership_core::LOG_ROWS;
-use super::membership_core::{model, raised, Model};
-use super::membership_rows::{dec, enc, field, list, name, Lcg};
+use super::membership_core::{model, raised, Fake, Model};
+use super::membership_rows::{dec, enc, field, int, list, name, Lcg};
+
+/// The table the fake keeps its log rows in.
+pub const LOG_ROWS: &str = "log_rows";
 
 fn s(text: &str) -> PyValue {
     PyValue::str(text)
@@ -29,6 +33,63 @@ fn text(v: &PyValue) -> String {
     match v {
         PyValue::Str(t) => unicode::to_string(t).expect("a text"),
         other => panic!("not a str: {other:?}"),
+    }
+}
+
+/// `_named_checkout(payload)`: the payload's `checkout` when it is JSON
+/// of a dict.
+fn names_checkout(payload: &str, checkout: &[u32]) -> bool {
+    match json::loads(&cps(payload)) {
+        Ok(v @ PyValue::Dict(_)) => {
+            matches!(v.get("checkout"), Some(PyValue::Str(c)) if c == checkout)
+        }
+        _ => false,
+    }
+}
+
+impl MembershipLog for Fake {
+    fn membership_log(
+        &self,
+        kinds: Option<&[&str]>,
+        checkout: Option<&[u32]>,
+    ) -> Result<Vec<LogRow>, PyStr> {
+        let mut st = self.0.borrow_mut();
+        let asked = kinds.map_or(PyValue::None, |ks| {
+            PyValue::List(ks.iter().map(|k| s(k)).collect())
+        });
+        let naming = checkout.map_or(PyValue::None, |c| PyValue::Str(c.to_vec()));
+        st.log.push(PyValue::List(vec![s("log"), asked, naming]));
+        let n = st.calls.entry("log".to_string()).or_insert(0);
+        *n += 1;
+        let n = *n;
+        if st
+            .fail
+            .as_ref()
+            .is_some_and(|(m, at)| m == "log" && *at == n)
+        {
+            return Err(cps("injected"));
+        }
+        let mut out = Vec::new();
+        for r in st.tables.get(LOG_ROWS).into_iter().flatten() {
+            let r = list(r);
+            let (kind, payload) = (text(&r[1]), text(&r[2]));
+            if kinds.is_some_and(|ks| !ks.contains(&kind.as_str())) {
+                continue;
+            }
+            if checkout.is_some_and(|c| !names_checkout(&payload, c)) {
+                continue;
+            }
+            out.push(LogRow {
+                seq: int(&r[0]) as i64,
+                ts: "t".into(),
+                session: None,
+                kind,
+                payload,
+                prev_mac: String::new(),
+                mac: String::new(),
+            });
+        }
+        Ok(out)
     }
 }
 

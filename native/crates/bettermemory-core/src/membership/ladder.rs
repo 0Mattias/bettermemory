@@ -421,9 +421,7 @@ impl<S: MembershipStore> Membership<S> {
             })),
         }
     }
-}
 
-impl<S: MembershipLog> Membership<S> {
     /// `_enclosing(loc)` (722-770): the folder projects above the
     /// repository, nearest first, each bound from its file at first
     /// sight; the nearest boundary among them; and the lines shown.
@@ -486,9 +484,7 @@ impl<S: MembershipLog> Membership<S> {
         chain.reverse();
         Ok((chain, tenant, lines))
     }
-}
 
-impl<S: MembershipStore> Membership<S> {
     /// `_filed_tenant(loc, tenant)` (773-783): the boundary project a
     /// repository's root file is bound to, else `tenant`.
     pub fn filed_tenant(
@@ -538,9 +534,22 @@ impl<S: MembershipStore> Membership<S> {
     /// yet. The project it will name is a tenant no known project sits in,
     /// so at first sight none is a candidate (ENG-441).
     pub fn declares_boundary(&mut self, loc: &Location) -> Result2<bool, S::Error> {
+        let mut found = false;
         for f in boundary_files(loc) {
-            if self.file_binding_read(&f.id)?.is_none() {
-                return Ok(true);
+            found |= self.file_binding_read(&f.id)?.is_none();
+        }
+        Ok(found)
+    }
+
+    /// `_seen_in(project_id, folders)`: whether a checkout of the project was
+    /// last seen here in one of `folders`, live or not.
+    pub fn seen_in(&mut self, project_id: &[u32], folders: &[PyStr]) -> Result2<bool, S::Error> {
+        let machine = self.machine.clone();
+        for k in self.checkouts_of(project_id)? {
+            if let Some(v) = k.views_on(&machine).last() {
+                if folders.iter().any(|d| inside(&v.path, d)) {
+                    return Ok(true);
+                }
             }
         }
         Ok(false)

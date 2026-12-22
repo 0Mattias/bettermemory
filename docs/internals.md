@@ -1815,15 +1815,14 @@ repository's, not a workspace (`Location.main_file`, ENG-441):
   which every checkout known has left, and after it one that `project new`
   made. Where there is none, it stays with those known: after a join of the
   only checkout known, the whole repository is in the other project.
-- A repository whose own file declares a boundary nobody has met yet joins
-  nothing, a deleted clone of itself included. Its first line names what
-  matched and, unless that has a wall of its own, the `project join` that
-  brings it here (`_first_sight`). That join takes the whole project, so no
-  worktree is left behind and no checkout ends up outside the wall its file
-  asks for (`_join_checkout`). A deleted checkout of what matched, recorded
-  in the new clone's folder, is not inside the new boundary
-  (`_make_boundary`). One of any other project may have moved with the
-  folder, and is.
+- A repository whose own file is the first to declare a boundary joins no
+  project outside its folder. Its first line names what matched and, unless
+  that has a wall of its own, the `project join` that brings it here
+  (`_first_sight`). That join takes the whole project, so no worktree is
+  left behind and no checkout ends up outside the wall its file asks for
+  (`_join_checkout`). A project last seen in that very folder is matched as
+  any other is (`_seen_in`): a repository deleted and cloned again at its
+  old path goes on with its memories.
 - What a checkout reads is decided by its project and the folders around
   it. After `project join` out of a boundary, the file at its root still
   names the boundary, and no longer decides (`_caller`).

@@ -344,11 +344,11 @@ default behaviour moves.
   second clone of a repository that declares it joined the first clone's
   project by their shared commits, and both ended up inside the boundary
   together. A file that declares it now keeps every known project out of
-  the match. A checkout deleted and cloned again, whose new clone brings
-  the first such file, therefore starts empty: its first line says so and
-  names the `bettermemory project join` that brings its memories back.
-  That join takes the clone's worktrees along, so its wall stays whole,
-  and the old project's other clones keep their memories meanwhile.
+  the match. A clone made in another folder, bringing the first such file,
+  therefore starts empty: its first line says so and names the
+  `bettermemory project join` that brings the memories over. That join takes
+  the clone's worktrees along, so its wall stays whole. A repository deleted
+  and cloned again at its old path keeps its memories.
   A boundary declared by a sub-project's file no longer takes
   in the repository around it where a worktree sits in that sub-project's
   folder. (ENG-441; `membership_resolve.py`, `membership.py`,

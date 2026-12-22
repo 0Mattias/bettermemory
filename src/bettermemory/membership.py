@@ -762,8 +762,7 @@ class Membership:
             **where,
         )
         if boundary:
-            apart = self._apart_from(pid) if directory is not None else ()
-            self._make_boundary(pid, around=directory, apart=apart)
+            self._make_boundary(pid, around=directory)
 
     def _file_flag(self, f: ProjectFileRef, project_id: str) -> list[str]:
         """B12: a sighting of a bound file whose ``boundary`` flag differs
@@ -798,22 +797,14 @@ class Membership:
             if q.merged_into is None and q.id != pid and q.tenant == pid:
                 self._put_project(dataclasses.replace(q, tenant=outer))
 
-    def _make_boundary(
-        self,
-        project_id: str,
-        *,
-        around: str | None = None,
-        apart: Collection[str] = (),
-    ) -> None:
+    def _make_boundary(self, project_id: str, *, around: str | None = None) -> None:
         """The project becomes a tenant (B9; design 2.1, a file with
         ``boundary = true``): its records and its sub-projects' sit inside
         it, and nothing crosses it, D13's sharing included. Each changed
         project row is logged. A workspace's repositories carry no parent
         link to its folder project: where `around` declares the boundary,
         their latest views here place them inside it too, along with
-        their sub-projects; one deleted, of a project in `apart`, which
-        this one matched and was kept apart from, does not: its folder is a new
-        clone's now. Only projects in the previous tenant move;
+        their sub-projects. Only projects in the previous tenant move;
         inner boundaries keep their own tenants (ENG-252)."""
         pid = self._canon(project_id)
         p = self.project(pid)
@@ -829,10 +820,6 @@ class Membership:
                     checkout.kind != UNRESOLVED
                     and views
                     and _inside(views[-1].path, around)
-                    and not (
-                        self._canon(checkout.project) in apart
-                        and self.live_view(checkout) is None
-                    )
                 ):
                     enclosed.add(self._canon(checkout.project))
         # A sub-project is inside its parents, never around them: a worktree
@@ -1342,6 +1329,8 @@ class Membership:
     _filed_tenant = membership_resolve._filed_tenant
     _main_tenant = membership_resolve._main_tenant
     _declares_boundary = membership_resolve._declares_boundary
+    _new_walls = membership_resolve._new_walls
+    _seen_in = membership_resolve._seen_in
     _of_store = membership_resolve._of_store
     _main_checkout = membership_resolve._main_checkout
     _bind_main_file = membership_resolve._bind_main_file

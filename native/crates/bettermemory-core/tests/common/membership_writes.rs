@@ -234,10 +234,7 @@ pub fn answer_writes(
             if op == "lift_boundary" {
                 m.lift_boundary(&p, o.as_deref())?;
             } else {
-                let apart = a
-                    .get(2)
-                    .map_or_else(Default::default, |v| list(v).iter().map(a_str).collect());
-                m.make_boundary(&p, o.as_deref(), &apart)?;
+                m.make_boundary(&p, o.as_deref())?;
             }
             PyValue::None
         }

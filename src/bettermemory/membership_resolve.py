@@ -210,9 +210,12 @@ def _tally(
                 if held_here >= 2 and 2 * held_here >= len(blobs):
                     cands[pid].add(HB)
                     break
-    # The boundary: nothing joins across it.
-    apart = self._declares_boundary(loc)
+    # The boundary: nothing joins across it. One the repository's own file
+    # is the first to declare has no known project inside but those with a
+    # checkout in its folder, a deleted clone of this one's say.
+    walls = self._new_walls(loc)
     for pid in list(cands):
+        apart = bool(walls) and not self._seen_in(pid, walls)
         if apart or self.project(pid).tenant != tenant:
             t.dropped.append(pid)
             del cands[pid]
@@ -816,18 +819,37 @@ def _main_tenant(self: Membership, loc: Location, tenant: str | None) -> str | N
 
 
 def _declares_boundary(self: Membership, loc: Location) -> bool:
-    """Whether the repository's own project file, at its root or at the
-    main working tree's around a linked worktree, says ``boundary = true``
-    and is bound to no project yet. The project it will name is a tenant
-    that no known project sits in, so at first sight none is a candidate:
-    the file was read only after the match, and the tenant it then made
-    held whatever other clone the evidence had named (ENG-441)."""
+    """Whether the repository's own project file is the first to declare a
+    boundary (`_new_walls`)."""
+    return bool(self._new_walls(loc))
+
+
+def _new_walls(self: Membership, loc: Location) -> list[str]:
+    """The folders of the repository's own project files, at its root and at
+    the main working tree's around a linked worktree, that say
+    ``boundary = true`` and are bound to no project yet. The project such a
+    file will name is a tenant, and at first sight only a project seen in
+    that folder (`_seen_in`) is a candidate for it: the file was read only
+    after the match, and the tenant it then made held whatever other clone
+    the evidence had named (ENG-441)."""
     if loc.kind == FOLDER:
-        return False
-    return any(
-        f is not None and f.boundary and self._file_binding(f.id) is None
+        return []
+    return [
+        f.dir
         for f in (loc.root_file, loc.main_file)
-    )
+        if f is not None and f.boundary and self._file_binding(f.id) is None
+    ]
+
+
+def _seen_in(self: Membership, project_id: str, folders: Sequence[str]) -> bool:
+    """Whether a checkout of the project was last seen here in one of
+    `folders`, live or not: what a boundary there takes inside
+    (`Membership._make_boundary`)."""
+    for k in self._checkouts_of(project_id):
+        views = k.views_on(self.machine)
+        if views and any(_inside(views[-1].path, d) for d in folders):
+            return True
+    return False
 
 
 def _of_store(self: Membership, loc: Location) -> list[Checkout]:

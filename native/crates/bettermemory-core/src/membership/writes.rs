@@ -7,7 +7,6 @@
 use std::collections::BTreeSet;
 
 use super::reads::full_sha;
-use super::shared_heal::MembershipLog;
 use super::vocab::WITNESS_BOUND;
 use super::{column, raise, str_of, Membership, MembershipStore, Query, Result2};
 use crate::capture::location::{Location, ObjectKey, ProjectFileRef};
@@ -59,50 +58,6 @@ fn where_(items: Vec<(&str, PyValue)>) -> Query {
     Query {
         where_: Some(items.into_iter().map(|(k, v)| (cps(k), v)).collect()),
         ..Query::default()
-    }
-}
-
-impl<S: MembershipLog> Membership<S> {
-    /// `_bind_file(file_id, project_id, evidence=, boundary=, checkout=,
-    /// directory=)` (731-764).
-    pub fn bind_file(
-        &mut self,
-        file_id: &[u32],
-        project_id: &[u32],
-        evidence: &[u32],
-        boundary: bool,
-        checkout: Option<&[u32]>,
-        directory: Option<&[u32]>,
-    ) -> Result2<(), S::Error> {
-        let pid = self.canon(project_id)?;
-        self.put(
-            "project_file",
-            &dict(vec![
-                ("file_id", s(file_id)),
-                ("project", s(&pid)),
-                ("evidence", s(evidence)),
-            ]),
-        )?;
-        let mut payload = vec![
-            ("file_id", s(file_id)),
-            ("project", s(&pid)),
-            ("evidence", s(evidence)),
-        ];
-        if let Some(c) = checkout {
-            payload.push(("checkout", s(c)));
-        }
-        if let Some(d) = directory {
-            payload.push(("dir", s(d)));
-        }
-        self.event("project_file_bound", payload)?;
-        if boundary {
-            let apart = match directory {
-                Some(_) => self.apart_from(&pid)?,
-                None => BTreeSet::new(),
-            };
-            self.make_boundary(&pid, directory, &apart)?;
-        }
-        Ok(())
     }
 }
 
@@ -251,6 +206,44 @@ impl<S: MembershipStore> Membership<S> {
         Ok(())
     }
 
+    /// `_bind_file(file_id, project_id, evidence=, boundary=, checkout=,
+    /// directory=)` (731-764).
+    pub fn bind_file(
+        &mut self,
+        file_id: &[u32],
+        project_id: &[u32],
+        evidence: &[u32],
+        boundary: bool,
+        checkout: Option<&[u32]>,
+        directory: Option<&[u32]>,
+    ) -> Result2<(), S::Error> {
+        let pid = self.canon(project_id)?;
+        self.put(
+            "project_file",
+            &dict(vec![
+                ("file_id", s(file_id)),
+                ("project", s(&pid)),
+                ("evidence", s(evidence)),
+            ]),
+        )?;
+        let mut payload = vec![
+            ("file_id", s(file_id)),
+            ("project", s(&pid)),
+            ("evidence", s(evidence)),
+        ];
+        if let Some(c) = checkout {
+            payload.push(("checkout", s(c)));
+        }
+        if let Some(d) = directory {
+            payload.push(("dir", s(d)));
+        }
+        self.event("project_file_bound", payload)?;
+        if boundary {
+            self.make_boundary(&pid, directory)?;
+        }
+        Ok(())
+    }
+
     /// `_file_flag(f, project_id)` (765-780): B12's lines.
     pub fn file_flag(
         &mut self,
@@ -260,7 +253,7 @@ impl<S: MembershipStore> Membership<S> {
         let pid = self.canon(project_id)?;
         let p = self.project(&pid)?;
         if f.boundary && !p.boundary {
-            self.make_boundary(&pid, Some(&f.dir), &BTreeSet::new())?;
+            self.make_boundary(&pid, Some(&f.dir))?;
             return Ok(vec![line_boundary_added(&f.path, &p.name, &pid)]);
         }
         if p.boundary && !f.boundary {
@@ -309,12 +302,11 @@ impl<S: MembershipStore> Membership<S> {
         Ok(())
     }
 
-    /// `_make_boundary(project_id, around=, apart=)`.
+    /// `_make_boundary(project_id, around=)` (798-842).
     pub fn make_boundary(
         &mut self,
         project_id: &[u32],
         around: Option<&[u32]>,
-        apart: &BTreeSet<PyStr>,
     ) -> Result2<(), S::Error> {
         let pid = self.canon(project_id)?;
         let p = self.project(&pid)?;
@@ -335,12 +327,7 @@ impl<S: MembershipStore> Membership<S> {
                 let last = checkout.views_on(&machine).last().map(|v| v.path.clone());
                 if let Some(path) = last {
                     if !unresolved && inside(&path, around) {
-                        // One deleted, of a project this one was kept apart
-                        // from: its folder is a new clone's now.
-                        let q = self.canon(&checkout.project)?;
-                        if !(apart.contains(&q) && self.live_view(&checkout).is_none()) {
-                            enclosed.insert(q);
-                        }
+                        enclosed.insert(self.canon(&checkout.project)?);
                     }
                 }
             }

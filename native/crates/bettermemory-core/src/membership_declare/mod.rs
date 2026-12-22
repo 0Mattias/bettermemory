@@ -91,7 +91,7 @@ impl<S: MembershipStore> Membership<S> {
             ],
         )?;
         if boundary {
-            self.make_boundary(&dst, None, &Default::default())?;
+            self.make_boundary(&dst, None)?;
         }
         let tenant = self.project(&dst)?.tenant;
         for pid in moving {

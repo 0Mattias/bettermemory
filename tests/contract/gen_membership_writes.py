@@ -124,7 +124,7 @@ def _answer(m: mm.Membership, op: str, a: Any) -> Any:  # noqa: PLR0911
         m._lift_boundary(a[0], a[1])
         return None
     if op == "make_boundary":
-        m._make_boundary(a[0], around=a[1], apart=set(a[2]) if a[2:] else ())
+        m._make_boundary(a[0], around=a[1])
         return None
     if op == "projects_all":
         return [[p.id, p.boundary, p.tenant] for p in m._all_projects().values()]
@@ -191,7 +191,7 @@ def _sequence(
     m = mm.Membership(
         stub,  # type: ignore[arg-type]
         "M1",
-        liveness=lambda k, v: "gone" if "/gone/" in v.path else "live",
+        liveness=lambda k, v: "live",
         now=lambda: _now(_INIT["now"]),
         session=_INIT["session"],
     )
@@ -446,21 +446,6 @@ _NESTED: dict[str, list[dict[str, Any]]] = {
 }
 
 
-# A clone made again at /ws/gone/app (P002), kept apart from what it matched,
-# P001 and P004: the deleted checkout there is not walled in. A live one is,
-# and so is one of an unrelated project whose path is gone (it may have moved
-# with the folder).
-_APART: dict[str, list[dict[str, Any]]] = {
-    "projects": [_p(p, p) for p in ("P001", "P002", "P003", "P004")],
-    "checkouts": [_k("K1", "P001"), _k("K3", "P003"), _k("K4", "P004")],
-    "checkout_views": [
-        _v("K1", "/ws/gone/app", 1),
-        _v("K3", "/ws/gone/x", 2),
-        _v("K4", "/ws/app", 3),
-    ],
-}
-
-
 # One short of the bound: the add that reaches it releases nothing.
 _EDGE: dict[str, list[dict[str, Any]]] = {
     "projects": [_p("P001", "edge")],
@@ -481,11 +466,6 @@ def _edge() -> list[dict[str, Any]]:
 
 def _nested() -> list[dict[str, Any]]:
     return [{"op": "make_boundary", "a": ["P002", "/ws/app/part"]}, _all()]
-
-
-def _apart() -> list[dict[str, Any]]:
-    a = ["P002", "/ws", ["P001", "P004"]]
-    return [{"op": "make_boundary", "a": a}, _all()]
 
 
 def _walls() -> list[dict[str, Any]]:
@@ -576,7 +556,6 @@ def _sequences() -> list[dict[str, Any]]:
         _sequence("boundaries2", _TABLES, _boundaries2()),
         _sequence("boundaries_walls", _WALLS, _walls()),
         _sequence("boundaries_nested", _NESTED, _nested()),
-        _sequence("boundaries_apart", _APART, _apart()),
         _sequence("witness_edge", _EDGE, _edge()),
         _sequence("refreshes", _TABLES, _refreshes()),
         _sequence("views", _TABLES, _views()),

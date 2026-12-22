@@ -770,7 +770,7 @@ def test_a_new_worktree_goes_with_the_file_and_not_a_split(
 
 
 def test_a_clone_made_again_says_why_it_is_empty(world: _World) -> None:
-    """A checkout deleted and cloned again, the clone bringing the
+    """A checkout deleted and cloned again elsewhere, the clone bringing the
     repository's first ``boundary = true``: it starts empty, one line says
     why and names the command, and the command brings the memories back."""
     app = world.repository("app", world.root / "app")
@@ -782,7 +782,8 @@ def test_a_clone_made_again_says_why_it_is_empty(world: _World) -> None:
     _git(app, "commit", "-q", "-m", "boundary")
     _git(app, "push", "-q", str(up), "main")
     shutil.rmtree(app)
-    _git(world.root, "clone", "-q", str(up), str(app))
+    world.at["app"] = world.root / "again"
+    _git(world.root, "clone", "-q", str(up), str(world.at["app"]))
     here = world.stand("app")
     assert here.project != old
     said = "\n".join(here.lines)
@@ -829,35 +830,77 @@ def _cloned_again(world: _World, at: Path) -> tuple[str, Resolution]:
     return old, world.stand("app")
 
 
-@pytest.mark.parametrize("inner", [False, True])
+@pytest.mark.parametrize("known", ["app", "tree", "both"])
 @pytest.mark.parametrize("walled", [False, True])
-def test_a_clone_made_again_leaves_the_others_their_memories(
-    world: _World, walled: bool, inner: bool
+def test_a_clone_made_again_in_its_place_keeps_the_memories(
+    world: _World, walled: bool, known: str
 ) -> None:
-    """The deleted checkout's path is the new project's now, and its old
-    project, where another clone is, stays outside the new boundary, as with
-    a worktree that was inside the deleted one."""
+    """Cloned again at the deleted checkout's path, or around the path of a
+    worktree that was in it: the new boundary would take the old project
+    inside, so the clone is matched to it as any other is. Another clone in
+    that project reads on too."""
     around = world.root / "in"
     around.mkdir()
     if walled:
         project_file.write(around, name="around", boundary=True)
     app = world.repository("app", around / "app")
-    world.shown(["app"])
-    _git(world.root, "clone", "-q", str(app), str(around / "other"))
-    world.at["other"] = around / "other"
-    before = world.shown(["other"])
-    assert before["other"] == {"app", "other"}
-    tenant = world.stand("other").tenant
-    if inner:
+    if known != "tree":
+        world.stand("app")
+    if known != "app":
         world.worktree("tree", app, app / ".wt" / "tree")
         world.stand("tree")
         del world.at["tree"]
-    record = _saved(world, "app")
-    old, here = _cloned_again(world, app)
-    assert here.project != old
-    assert world.model.project(old).tenant == tenant
-    assert _sees(world, "other", record) and not _sees(world, "app", record)
-    assert world.shown([]) == {"app": {"app"}, "other": {"other"}}
+    if known == "tree":
+        del world.at["app"]
+    else:
+        assert _saved(world, "app")
+    _git(world.root, "clone", "-q", str(app), str(around / "other"))
+    world.at["other"] = around / "other"
+    world.stand("other")
+    world.at["app"] = app
+    record = _saved(world, "other")
+    theirs = world.stand("other").project
+    fresh = world.root / "fresh"
+    _git(world.root, "clone", "-q", str(app), str(fresh))
+    shutil.rmtree(app)
+    fresh.rename(app)
+    project_file.write(app, name="app", boundary=True)
+    _git(app, "add", "bettermemory.toml")
+    _git(app, "commit", "-q", "-m", "boundary")
+    world.stand("app")
+    assert _sees(world, "other", record)
+    shown = world.shown([])
+    assert "other" in shown["other"] and "app" in shown["app"]
+    if known != "tree":
+        assert world.stand("app").project == theirs
+        assert _sees(world, "app", record)
+
+
+@pytest.mark.parametrize("moved", ["inside", "below"])
+def test_a_repository_whose_commits_the_new_wall_holds_keeps_its_memories(
+    world: _World, moved: str
+) -> None:
+    """A walled repository that holds the commits of one inside its folder,
+    which moved there since it was last used."""
+    lib = world.root / "outer" / ("lib" if moved == "inside" else "")
+    lib = world.repository("lib", lib)
+    world.stand("lib")
+    record = _saved(world, "lib")
+    aside = world.root / "aside"
+    lib.rename(aside)
+    outer = world.root / "outer"
+    if outer.exists():
+        outer.rmdir()
+    _git(world.root, "clone", "-q", str(aside), str(outer))
+    project_file.write(outer, name="outer", boundary=True)
+    _git(outer, "add", "bettermemory.toml")
+    _git(outer, "commit", "-q", "-m", "outer")
+    (outer / "packages").mkdir()
+    aside.rename(outer / "packages" / "lib")
+    world.at |= {"lib": outer / "packages" / "lib", "outer": outer}
+    world.stand("outer")
+    assert _sees(world, "lib", record)
+    assert "lib" in world.shown([])["lib"]
 
 
 @pytest.mark.parametrize("first", ["app", "outer"])

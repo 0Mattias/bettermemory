@@ -221,15 +221,17 @@ pub fn tally_with_reads<M: TallyModel>(
     if let Some(reader) = history.filter(|_| loc.born()) {
         blob_witnesses(model, reader, &mut candidates)?;
     }
-    let mut apart = false;
+    // One the repository's own file is the first to declare has no known
+    // project inside but those with a checkout in its folder.
+    let mut walls = Vec::new();
     for f in boundary_files(loc) {
         if model.file_binding(&f.id)?.is_none() {
-            apart = true;
-            break;
+            walls.push(f.dir.clone());
         }
     }
     let projects: Vec<_> = candidates.keys().cloned().collect();
     for pid in projects {
+        let apart = !walls.is_empty() && !model.seen_in(&pid, &walls)?;
         if apart || model.project_tenant(&pid)?.as_deref() != tenant {
             candidates.remove(&pid);
             tally.dropped.push(Rc::unwrap_or_clone(pid));
