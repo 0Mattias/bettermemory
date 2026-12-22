@@ -12,7 +12,9 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use bettermemory_core::daemon_hooks::{Heard, HookBodies, HookRoutes, PyException};
-use bettermemory_core::daemon_workers::{Connection, Interrupter, Opener, Pool, Workers, WorkersLog};
+use bettermemory_core::daemon_workers::{
+    Connection, Interrupter, Opener, Pool, Workers, WorkersLog,
+};
 use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::recall::choose::HookResult;
 use bettermemory_serve::hooks::{hooks, WorkerPool};
@@ -81,8 +83,13 @@ impl HookBodies for Bodies {
         _: &mut Conn,
         _: bettermemory_core::daemon_hooks::BriefArgs,
     ) -> Result<HookResult, PyException> {
-        assert!(!self.panics.load(std::sync::atomic::Ordering::SeqCst), "a body's bug");
-        Err(bettermemory_core::daemon_hooks::not_ported("recall.session_brief"))
+        assert!(
+            !self.panics.load(std::sync::atomic::Ordering::SeqCst),
+            "a body's bug"
+        );
+        Err(bettermemory_core::daemon_hooks::not_ported(
+            "recall.session_brief",
+        ))
     }
 }
 
@@ -114,8 +121,14 @@ fn app_over(opens: bool, panics: bool) -> (axum::Router, Arc<Workers<Open>>) {
 fn post(path: &str, body: &[u8]) -> http::Request<Body> {
     let headers = vec![
         (b"host".to_vec(), format!("127.0.0.1:{PORT}").into_bytes()),
-        (b"authorization".to_vec(), format!("Bearer {TOKEN}").into_bytes()),
-        (b"content-length".to_vec(), body.len().to_string().into_bytes()),
+        (
+            b"authorization".to_vec(),
+            format!("Bearer {TOKEN}").into_bytes(),
+        ),
+        (
+            b"content-length".to_vec(),
+            body.len().to_string().into_bytes(),
+        ),
     ];
     request("POST", path.as_bytes(), &headers, Body::from(body.to_vec()))
 }
@@ -141,9 +154,16 @@ async fn the_hook_rows_of_daemon_http() {
         };
         let got = send(&router, post(req["path"].as_str().unwrap(), &body)).await;
         let want = &r["reply"];
-        assert_eq!(u64::from(got.status), want["status"].as_u64().unwrap(), "{case}");
+        assert_eq!(
+            u64::from(got.status),
+            want["status"].as_u64().unwrap(),
+            "{case}"
+        );
         let kind = got.headers.iter().find(|(k, _)| k == "content-type");
-        assert_eq!(kind.map(|(_, v)| v.as_str()), want["headers"]["content-type"].as_str());
+        assert_eq!(
+            kind.map(|(_, v)| v.as_str()),
+            want["headers"]["content-type"].as_str()
+        );
         assert_eq!(json(&got), want["body"], "{case}");
         checked += 1;
     }
@@ -154,27 +174,54 @@ async fn the_hook_rows_of_daemon_http() {
 #[tokio::test(flavor = "current_thread")]
 async fn the_pools_failures_as_the_routes_answer_them() {
     let (router, workers) = app_over(true, false);
-    let got = send(&router, post("/api/v1/hook/session-start", br#"{"session_id": "s"}"#)).await;
+    let got = send(
+        &router,
+        post("/api/v1/hook/session-start", br#"{"session_id": "s"}"#),
+    )
+    .await;
     assert_eq!(got.status, 500);
-    assert!(json(&got)["error"].as_str().unwrap().starts_with("NotImplementedError: recall.session_brief"));
+    assert!(json(&got)["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("NotImplementedError: recall.session_brief"));
     workers.stop();
     let got = send(&router, post("/api/v1/hook/pre-tool", b"{}")).await;
     assert_eq!(got.status, 500);
-    assert_eq!(json(&got)["error"], "RuntimeError: the daemon's hook workers are stopped");
+    assert_eq!(
+        json(&got)["error"],
+        "RuntimeError: the daemon's hook workers are stopped"
+    );
     assert_eq!(json(&got)["surface"], "rule_check");
     workers.close(1.0);
 
     let (router, workers) = app_over(false, false);
-    let got = send(&router, post("/api/v1/hook/stop", br#"{"transcript_path": "t", "session_id": "s"}"#)).await;
+    let got = send(
+        &router,
+        post(
+            "/api/v1/hook/stop",
+            br#"{"transcript_path": "t", "session_id": "s"}"#,
+        ),
+    )
+    .await;
     assert_eq!(got.status, 500);
-    assert_eq!(json(&got)["error"], "OperationalError: unable to open database file");
+    assert_eq!(
+        json(&got)["error"],
+        "OperationalError: unable to open database file"
+    );
     assert_eq!(json(&got)["surface"], "turn_audit");
     workers.close(1.0);
 
     let (router, workers) = app_over(true, true);
-    let got = send(&router, post("/api/v1/hook/session-start", br#"{"session_id": "s"}"#)).await;
+    let got = send(
+        &router,
+        post("/api/v1/hook/session-start", br#"{"session_id": "s"}"#),
+    )
+    .await;
     assert_eq!(got.status, 500);
-    assert!(json(&got)["error"].as_str().unwrap().starts_with("RuntimeError: a body's bug"));
+    assert!(json(&got)["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("RuntimeError: a body's bug"));
     // The pool still answers after a body's panic.
     let got = send(&router, post("/api/v1/hook/session-start", b"{}")).await;
     assert_eq!(got.status, 200);

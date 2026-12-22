@@ -30,8 +30,18 @@ fn hostile() -> Vec<Vec<u8>> {
     let mut out = vec![
         b"[".repeat(1 << 20),
         b"{\"a\":".repeat(1 << 18),
-        [b"{".as_slice(), &b"\"k\": 1, ".repeat(1 << 17), b"\"session_id\": \"s\"}"].concat(),
-        [b"{\"prompt\": \"".as_slice(), &b"x".repeat(1 << 21), b"\", \"session_id\": \"s\"}"].concat(),
+        [
+            b"{".as_slice(),
+            &b"\"k\": 1, ".repeat(1 << 17),
+            b"\"session_id\": \"s\"}",
+        ]
+        .concat(),
+        [
+            b"{\"prompt\": \"".as_slice(),
+            &b"x".repeat(1 << 21),
+            b"\", \"session_id\": \"s\"}",
+        ]
+        .concat(),
         vec![0xff; 1 << 16],
         vec![0; 1 << 16],
         b"\xfe\xff\x00{".to_vec(),
@@ -63,7 +73,12 @@ fn hostile_bodies_answer_every_route() {
         ] {
             assert!(reply.status == 200 || reply.status == 500);
             assert_eq!(
-                reply.headers.iter().find(|(n, _)| *n == "content-length").unwrap().1,
+                reply
+                    .headers
+                    .iter()
+                    .find(|(n, _)| *n == "content-length")
+                    .unwrap()
+                    .1,
                 reply.body.len().to_string()
             );
         }
@@ -85,7 +100,11 @@ fn a_wide_result_is_answered() {
 fn notes_stay_bounded_under_many_sessions() {
     let seen = OutsideSeen::new();
     for i in 0..50_000 {
-        seen.note(&cps("p"), &cps(&format!("s{}", i % 700)), &cps(&format!("t{i}")));
+        seen.note(
+            &cps("p"),
+            &cps(&format!("s{}", i % 700)),
+            &cps(&format!("t{i}")),
+        );
     }
     let held: usize = (0..700)
         .map(|i| seen.tools(&cps("p"), Some(&cps(&format!("s{i}")))).len())
@@ -101,7 +120,12 @@ fn notes_stay_bounded_under_many_sessions() {
 }
 
 fn text_body(n: usize) -> Vec<u8> {
-    [b"{\"session_id\": \"s\", \"prompt\": \"".as_slice(), &b"ab ".repeat(n), b"\"}"].concat()
+    [
+        b"{\"session_id\": \"s\", \"prompt\": \"".as_slice(),
+        &b"ab ".repeat(n),
+        b"\"}",
+    ]
+    .concat()
 }
 
 #[test]

@@ -147,4 +147,3 @@ pub fn note_pre_tool(seen: &OutsideSeen, store_path: &[u32], payload: &PyValue) 
     }
     true
 }
-

@@ -14,7 +14,9 @@ use std::task::{Context, Poll, Waker};
 use ::http::{Method, Request, Response};
 use axum::body::Body;
 use bettermemory_core::daemon_guards::{internal_error, Reply};
-use bettermemory_core::daemon_hooks::{HookBodies, HookPool, HookRoutes, Job, PyException, Unanswered};
+use bettermemory_core::daemon_hooks::{
+    HookBodies, HookPool, HookRoutes, Job, PyException, Unanswered,
+};
 use bettermemory_core::daemon_workers::{Claim, Failed, Opener, Refused, Workers};
 use bettermemory_core::unicode::cps;
 use http_body_util::BodyExt;
@@ -135,7 +137,10 @@ fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
 }
 
 impl<O: Opener> HookPool<O::Conn> for WorkerPool<O> {
-    fn run<T: Send + 'static>(&self, job: Job<O::Conn, T>) -> impl Future<Output = Result<T, Unanswered>> + Send {
+    fn run<T: Send + 'static>(
+        &self,
+        job: Job<O::Conn, T>,
+    ) -> impl Future<Output = Result<T, Unanswered>> + Send {
         let slot: Slot<Result<T, Unanswered>> = Arc::new(Mutex::new((None, None)));
         let filled = Arc::clone(&slot);
         let open_failure = Arc::clone(&self.open_failure);

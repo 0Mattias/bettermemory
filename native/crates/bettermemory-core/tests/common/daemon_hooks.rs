@@ -56,7 +56,10 @@ impl Pool {
 }
 
 impl HookPool<Conn> for Pool {
-    fn run<T: Send + 'static>(&self, job: Job<Conn, T>) -> impl Future<Output = Result<T, Unanswered>> + Send {
+    fn run<T: Send + 'static>(
+        &self,
+        job: Job<Conn, T>,
+    ) -> impl Future<Output = Result<T, Unanswered>> + Send {
         *self.runs.lock().unwrap() += 1;
         let answer = if self.base {
             Err(Unanswered::Base)
@@ -88,8 +91,12 @@ fn text_of(v: &PyValue) -> PyStr {
 }
 
 fn raised(spec: &PyValue) -> PyException {
-    let PyValue::List(parts) = spec else { panic!("raise spec") };
-    let PyValue::Str(class) = &parts[0] else { panic!("class") };
+    let PyValue::List(parts) = spec else {
+        panic!("raise spec")
+    };
+    let PyValue::Str(class) = &parts[0] else {
+        panic!("class")
+    };
     let message = text_of(&parts[1]);
     let class: String = class.iter().map(|&c| char::from_u32(c).unwrap()).collect();
     // `str(KeyError(m))` is the repr of `m`.
@@ -106,7 +113,8 @@ fn opt(v: &Option<PyStr>) -> PyValue {
 }
 
 fn path(v: &Option<PyStr>) -> PyValue {
-    v.as_ref().map_or(PyValue::None, |p| PyValue::Str(posix_path_text(p)))
+    v.as_ref()
+        .map_or(PyValue::None, |p| PyValue::Str(posix_path_text(p)))
 }
 
 /// The scripted bodies.
@@ -131,7 +139,12 @@ impl Scripted {
     }
 
     fn record(&self, items: Vec<(&str, PyValue)>) {
-        let value = PyValue::Dict(items.into_iter().map(|(k, v)| (PyValue::str(k), v)).collect());
+        let value = PyValue::Dict(
+            items
+                .into_iter()
+                .map(|(k, v)| (PyValue::str(k), v))
+                .collect(),
+        );
         let text = dumps(&value, DumpOptions::DEFAULT).expect("a call");
         self.calls
             .lock()
@@ -162,7 +175,9 @@ impl Scripted {
             Some(m) => Some(m.clone()),
         };
         let stdout = f.get("stdout").map(text_of).unwrap_or_default();
-        Ok(HookResult::new(stdout, surface, ids, chars, event_id, membership))
+        Ok(HookResult::new(
+            stdout, surface, ids, chars, event_id, membership,
+        ))
     }
 }
 
@@ -215,14 +230,19 @@ impl HookBodies for Scripted {
         }
     }
     fn on_stop(&self, _: &mut Conn, payload: &PyValue) -> Result<Option<StopStep>, PyException> {
-        self.record(vec![("fn", PyValue::str("on_stop")), ("payload", payload.clone())]);
+        self.record(vec![
+            ("fn", PyValue::str("on_stop")),
+            ("payload", payload.clone()),
+        ]);
         let Some(spec) = self.spec("on_stop").filter(|s| !matches!(s, PyValue::None)) else {
             return Ok(None);
         };
         if let Some(r) = spec.get("raise") {
             return Err(raised(r));
         }
-        let PyValue::List(ret) = spec.get("ret").unwrap() else { panic!("a step") };
+        let PyValue::List(ret) = spec.get("ret").unwrap() else {
+            panic!("a step")
+        };
         Ok(Some(StopStep {
             action: text_of(&ret[0]),
             batch: text_of(&ret[1]),
@@ -235,7 +255,10 @@ impl HookBodies for Scripted {
     fn audit_transcript(&self, _: &mut Conn, a: AuditArgs) -> Result<Option<PyValue>, PyException> {
         self.record(vec![
             ("fn", PyValue::str("audit_transcript")),
-            ("transcript_path", PyValue::Str(posix_path_text(&a.transcript_path))),
+            (
+                "transcript_path",
+                PyValue::Str(posix_path_text(&a.transcript_path)),
+            ),
             ("session_id", PyValue::Str(a.session_id)),
             ("cwd", path(&a.cwd)),
             ("dry_run", PyValue::Bool(a.dry_run)),
@@ -264,7 +287,10 @@ impl HookBodies for Scripted {
         }
     }
     fn close_failed(&self, _: &mut Conn, batch: &[u32]) -> Result<(), PyException> {
-        self.record(vec![("fn", PyValue::str("close_failed")), ("batch", PyValue::Str(batch.to_vec()))]);
+        self.record(vec![
+            ("fn", PyValue::str("close_failed")),
+            ("batch", PyValue::Str(batch.to_vec())),
+        ]);
         match self.spec("close_failed") {
             Some(spec) => Err(raised(spec.get("raise").unwrap())),
             None => Ok(()),
@@ -288,6 +314,11 @@ pub fn body_of(row: &Value) -> Vec<u8> {
         .as_array()
         .unwrap()
         .iter()
-        .flat_map(|p| p[0].as_str().unwrap().repeat(p[1].as_u64().unwrap() as usize).into_bytes())
+        .flat_map(|p| {
+            p[0].as_str()
+                .unwrap()
+                .repeat(p[1].as_u64().unwrap() as usize)
+                .into_bytes()
+        })
         .collect()
 }

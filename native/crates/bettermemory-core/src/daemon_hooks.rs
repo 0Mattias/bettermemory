@@ -138,7 +138,12 @@ fn str_of(value: &PyValue) -> Result<PyStr, PyException> {
 }
 
 fn dict(items: Vec<(&str, PyValue)>) -> PyValue {
-    PyValue::Dict(items.into_iter().map(|(k, v)| (PyValue::str(k), v)).collect())
+    PyValue::Dict(
+        items
+            .into_iter()
+            .map(|(k, v)| (PyValue::str(k), v))
+            .collect(),
+    )
 }
 
 fn texts(items: &[PyStr]) -> PyValue {
@@ -338,7 +343,11 @@ pub trait HookBodies: Send + Sync + 'static {
         Err(not_ported("capture_hook.on_stop"))
     }
     /// `hook.audit_transcript`.
-    fn audit_transcript(&self, _: &mut Self::Conn, _: AuditArgs) -> Result<Option<PyValue>, PyException> {
+    fn audit_transcript(
+        &self,
+        _: &mut Self::Conn,
+        _: AuditArgs,
+    ) -> Result<Option<PyValue>, PyException> {
         Err(not_ported("hook.audit_transcript"))
     }
     /// `capture_hook.hook_output`, run off the pool.
@@ -367,7 +376,10 @@ pub type Job<C, T> = Box<dyn FnOnce(&mut C) -> T + Send>;
 
 /// `await workers.run(body)` over the hook pool.
 pub trait HookPool<C>: Send + Sync {
-    fn run<T: Send + 'static>(&self, job: Job<C, T>) -> impl Future<Output = Result<T, Unanswered>> + Send;
+    fn run<T: Send + 'static>(
+        &self,
+        job: Job<C, T>,
+    ) -> impl Future<Output = Result<T, Unanswered>> + Send;
 }
 
 /// The four routes over one set of bodies and the daemon's log.
@@ -396,7 +408,12 @@ impl<B: HookBodies> HookRoutes<B> {
     }
 
     /// The answer of a route whose body gives a `HookResult`.
-    fn recall_reply(&self, route: &str, surface: &str, outcome: Result<Result<HookResult, PyException>, Unanswered>) -> Reply {
+    fn recall_reply(
+        &self,
+        route: &str,
+        surface: &str,
+        outcome: Result<Result<HookResult, PyException>, Unanswered>,
+    ) -> Reply {
         match flatten(outcome) {
             Ok(result) => json_response(200, &hook_response(&result)),
             Err(Unanswered::Raised(exc)) => {
@@ -474,7 +491,15 @@ impl<B: HookBodies> HookRoutes<B> {
             }
             let cwd = cwd_of(&payload);
             let posted = posted(&payload);
-            bodies.rule_check(conn, RuleArgs { payload, session_id, cwd, posted })
+            bodies.rule_check(
+                conn,
+                RuleArgs {
+                    payload,
+                    session_id,
+                    cwd,
+                    posted,
+                },
+            )
         });
         match flatten(pool.run(job).await) {
             Ok(result) => json_response(200, &result),
@@ -531,7 +556,8 @@ impl<B: HookBodies> HookRoutes<B> {
                         ));
                         let bodies = Arc::clone(&self.bodies);
                         let batch = step.batch.clone();
-                        let job: Job<B::Conn, _> = Box::new(move |conn| bodies.close_failed(conn, &batch));
+                        let job: Job<B::Conn, _> =
+                            Box::new(move |conn| bodies.close_failed(conn, &batch));
                         // `contextlib.suppress(Exception)`: a BaseException
                         // still reaches Starlette.
                         if let Err(Unanswered::Base) = pool.run(job).await {
@@ -563,7 +589,12 @@ impl<B: HookBodies> HookRoutes<B> {
         };
         // `result.get(...)`: AttributeError on anything but a dict.
         let Some(rule) = (match &result {
-            PyValue::Dict(_) => Some(result.get("threshold_rule").cloned().unwrap_or(PyValue::None)),
+            PyValue::Dict(_) => Some(
+                result
+                    .get("threshold_rule")
+                    .cloned()
+                    .unwrap_or(PyValue::None),
+            ),
             _ => None,
         }) else {
             return internal_error();

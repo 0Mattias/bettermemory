@@ -7,7 +7,7 @@
 
 mod common;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use bettermemory_core::daemon_guards::Reply;
 use bettermemory_core::daemon_hooks::HookRoutes;
@@ -21,9 +21,13 @@ use serde_json::Value;
 
 const FILE: &str = "daemon_hooks.jsonl";
 
-struct Quiet;
-impl WorkersLog for Quiet {
-    fn warning(&self, _: &str) {}
+/// The warnings the routes log.
+#[derive(Default)]
+struct Lines(Mutex<Vec<String>>);
+impl WorkersLog for Lines {
+    fn warning(&self, text: &str) {
+        self.0.lock().unwrap().push(text.to_owned());
+    }
 }
 
 /// A JSON value of the file as the reference's value.
@@ -39,9 +43,10 @@ fn texts(v: &Value) -> Vec<PyStr> {
         .collect()
 }
 
-fn answer(row: &Value) -> (Reply, Arc<Scripted>) {
+fn answer(row: &Value) -> (Reply, Arc<Scripted>, Arc<Lines>) {
     let bodies = Arc::new(Scripted::new(row["s"].as_str().unwrap()));
-    let routes = HookRoutes::new(Arc::clone(&bodies), Arc::new(Quiet));
+    let lines = Arc::new(Lines::default());
+    let routes = HookRoutes::new(Arc::clone(&bodies), lines.clone());
     let pool = Pool::new(row["stopped"].as_bool().unwrap());
     let body = body_of(row);
     let reply = now(async {
@@ -53,14 +58,18 @@ fn answer(row: &Value) -> (Reply, Arc<Scripted>) {
             other => panic!("no route {other}"),
         }
     });
-    (reply, bodies)
+    (reply, bodies, lines)
 }
 
 fn check_request(row: &Value) {
     let case = row["case"].as_str().unwrap();
-    let (reply, bodies) = answer(row);
+    let (reply, bodies, lines) = answer(row);
     let want = &row["reply"];
-    assert_eq!(reply.status, want["status"].as_u64().unwrap() as u16, "{case}: status");
+    assert_eq!(
+        reply.status,
+        want["status"].as_u64().unwrap() as u16,
+        "{case}: status"
+    );
     let kind = reply
         .headers
         .iter()
@@ -72,7 +81,11 @@ fn check_request(row: &Value) {
         want["text"].as_str().unwrap(),
         "{case}: body"
     );
-    let length = reply.headers.iter().find(|(n, _)| *n == "content-length").unwrap();
+    let length = reply
+        .headers
+        .iter()
+        .find(|(n, _)| *n == "content-length")
+        .unwrap();
     assert_eq!(length.1, reply.body.len().to_string(), "{case}: length");
     let calls: Vec<&str> = row["calls"]
         .as_array()
@@ -81,6 +94,17 @@ fn check_request(row: &Value) {
         .map(|c| c.as_str().unwrap())
         .collect();
     assert_eq!(*bodies.calls.lock().unwrap(), calls, "{case}: calls");
+    // A line holding a surrogate is the reference's text; the log takes
+    // UTF-8, so only its count is compared.
+    let logs = row["logs"].as_array().unwrap();
+    let got = lines.0.lock().unwrap();
+    assert_eq!(got.len(), logs.len(), "{case}: logs {got:?}");
+    for (line, want) in got.iter().zip(logs) {
+        if let Some(want) = want.as_str() {
+            assert_eq!(line, want, "{case}: log");
+        }
+    }
+    drop(got);
     if let Some(outside) = row.get("outside").and_then(Value::as_object) {
         for (session, tools) in outside {
             let got = bodies.heard.outside.tools(&cps(STORE), Some(&cps(session)));
@@ -102,7 +126,12 @@ fn check_seen(row: &Value) {
         let t: Vec<PyStr> = texts(op);
         seen.note(&t[0], &t[1], &t[2]);
     }
-    for (ask, want) in row["ask"].as_array().unwrap().iter().zip(row["r"].as_array().unwrap()) {
+    for (ask, want) in row["ask"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(row["r"].as_array().unwrap())
+    {
         let session = ask[1].as_str().map(cps);
         let got = seen.tools(&cps(ask[0].as_str().unwrap()), session.as_deref());
         assert_eq!(got, texts(want), "{}: {ask}", row["case"]);
@@ -115,7 +144,11 @@ fn every_case() {
     let header = &rows[0];
     assert_eq!(header["fixture"], "daemon_hooks");
     let rows = &rows[1..];
-    assert_eq!(rows.len() as u64, header["count"].as_u64().unwrap(), "count");
+    assert_eq!(
+        rows.len() as u64,
+        header["count"].as_u64().unwrap(),
+        "count"
+    );
     let mut seen = [0usize; 3];
     for row in rows {
         match row["k"].as_str().unwrap() {

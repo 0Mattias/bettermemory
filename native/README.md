@@ -128,6 +128,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `daemon_orphan` | `daemon.py` 1201-1405 (unit d_orphan): `_utc_stamp`, `_orphan_path`, `save_orphan` (SQLite's online backup through the daemon's connection, into an owner-only folder, renamed into place) and `_tell_successor` (the successor's `created_after_orphans`); the writes through `OrphanFs` over `StateFs` (`StdStateFs`), the reads through `Fs` | `daemon_orphan.jsonl` |
 | `daemon_workers` | `daemon.py` 399-698 and 963-1016 (unit daemon_min): `HOOK_WORKERS`, `TOOL_WORKERS`, `GRACEFUL_SHUTDOWN_SECONDS`, `WORKERS_CLOSE_SECONDS`, `INTERRUPT_EVERY_SECONDS`, `_Workers` (`Workers` over an `Opener` of per-worker `Connection`s, answering through `Pending` or a callback), `_finish_pools`, `_close_pools`, `_wait_for_workers`, `_wire_app`'s lifespan with `close_workers` and `finish_workers` (`Lifespan`) | `daemon_workers.jsonl` |
 | `daemon_serve` | `daemon.py` 1408-1440 and 1596-1692 (unit d_serve-1): `bind` and `_listen_socket` (`bind`, `bind_over`, `listen_socket`, `address_of`) over a `Listen` trait, `StdListen` (a nonblocking `TcpListener`, `SO_EXCLUSIVEADDRUSE` on Windows through `bettermemory-sys`), `_write_daemon_state` (`write_daemon_state` over `daemon_state::write_state`), `_stop_serving`'s order over `Stopping`, `_uvicorn_config`'s values (`uvicorn_config`) | `daemon_serve.jsonl`, `daemon_serve_posix.jsonl` |
+| `daemon_hooks`, `outside_input` | `daemon.py` 368-398 and 701-936 (unit d_hookroutes): `_json_body`, `_cwd_of`, `_posted`, `_text`, `_failed`, the four hook routes (`HookRoutes`: `session_start`, `prompt`, `pre_tool`, `stop`) over a `HookPool` and a `HookBodies` trait, `HookResult.to_response`, `rule_check._answer` with nothing to say, `capture_hook.hook_output` and `StopStep`; `outside_input.py` 69-191: `is_outside_tool`, `OutsideSeen`, `note_pre_tool`; the process's notes as `Heard` read through `HeardReads`; in `bettermemory-serve`, the route set `hooks::hooks` over `hooks::WorkerPool` | `daemon_hooks.jsonl` |
 | `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
@@ -20492,11 +20493,11 @@ no HTTP crate. The map, by reference line, and the cut:
 | `BodyLimitMiddleware` | 240-311 | the body's chunks as they arrive | built: `capped`, `declared`, `BodyCount::take`, `too_large`, `int_of_bytes` |
 | `BearerAuthMiddleware` | 314-350 | the token | built: `bearer` |
 | `Handler`, `_route` | 353-359 | the MCP server's route table | built: `Route`, `route` (Starlette's answers) |
-| `_version`, `_json_body`, `_cwd_of`, `_posted`, `_text` | 362-398 | the request body | d_health's remainder |
+| `_version`, `_json_body`, `_cwd_of`, `_posted`, `_text` | 362-398 | the request body | built (d_hookroutes): `daemon_hooks`'s `json_body`, `cwd_of`, `posted`, `text`; `_version` is the served version every caller passes (`Health::served_version`, the kernel's `version`) |
 | `_Workers` and the pools' close | 399-698 | threads, the store | built (daemon_min): `daemon_workers`'s `Workers` (`new`, `run`, `run_then`, `run_coroutine`, `close`, `finish`, the `Pool` trait's `stop`, `join`, `living`, `interrupt`), `finish_pools`, `close_pools`, `close_pools_within`, `wait_for_workers`, `HOOK_WORKERS` through `INTERRUPT_EVERY_SECONDS` |
-| `_failed` | 701-713 | nothing | d_health's remainder |
+| `_failed` | 701-713 | nothing | built (d_hookroutes): `failed`, `error_text` |
 | `_add_health_route` | 716-744 | the store's path and orphans, the pid | built: `Health`, `health_reply`, `query_get` |
-| the hook routes | 747-936 | the hook bodies | d_hookroutes |
+| the hook routes | 747-936 | the hook bodies | built (d_hookroutes): `HookRoutes` (`session_start`, `prompt`, `pre_tool`, `stop`) over `HookPool` and `HookBodies`; the bodies are later units (below) |
 | `_wire_app` | 963-1016 | the SDK's app, the pools | the order of the checks built (`guard`); the lifespan, `close_workers` and `finish_workers` built (daemon_min): `daemon_workers::Lifespan` |
 | `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring built in `bettermemory-serve` (httpserve: `app`, `serve`) |
 | `_StoreWatch` and its constants | 1066-1197 | the clock, the file system | built (d_watch): `daemon_watch`'s `StoreWatch` (`new`, `start`, `moved`, `run`), `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`, `THREAD_NAME`, `STOP_JOIN_SECONDS`, `StopFlag`; the thread daemon_min's |
@@ -20656,6 +20657,153 @@ final newline, the first nonce winning, a lossy token, a cap without
 the scope type test), and
 `daemon_guards_robustness` (hostile targets, headers and queries, the
 integer bounds, linear time).
+
+### Unit d_hookroutes: the hook routes (`daemon_hooks`, `outside_input`)
+
+`daemon_hooks` holds the four hook routes of `daemon.py` (747-936) with
+their request helpers (362-398) and `_failed` (701-713), as async
+functions over the request's body bytes, a hook pool (`HookPool`, the
+reference's `await workers.run(body)`, a job being `FnOnce(&mut Conn) ->
+T`) and the bodies the routes call (`HookBodies`). `bettermemory-serve`'s
+`hooks` module is the optional route set the shell takes as its `Hooks`:
+`hooks::hooks(routes, pool)` reads each request's body and answers the
+route's reply, and `hooks::WorkerPool` is `daemon_workers::Workers`
+awaited through a callback, not blocked on, with a dropped request
+cancelling a job no worker took yet.
+
+What the routes hold:
+
+- The payload: `json_body` is `request.json()` over the body's bytes
+  (`json.detect_encoding`, a UTF-8 BOM, UTF-16 and UTF-32), any
+  ValueError (a decode failure, an integer past 4,300 digits) or
+  RecursionError, or a value that is not an object, answering an empty
+  dict; a repeated key keeps its last value. `text`, `cwd_of` and
+  `posted` read it as `_text`, `_cwd_of` and `_posted` do; `posted`
+  keeps `location`, `machine` and `answers` in that order. `cwd_of`
+  answers the text; the `Path` made of it (its spelling on the
+  platform's flavour) is the body's, as is the transcript's.
+- The gates. The prompt route's `prompt` and truthy `session_id` are
+  read before any job, so a stopped pool still answers the empty recall.
+  The session brief's first line (`if not session_id: return empty`) and
+  `pre_tool_check`'s first lines (no session id: the empty answer; an
+  outside call: noted under its session and answered empty) run in the
+  job, as the reference runs them on a worker, so a stopped pool answers
+  `_failed` there. The Stop's `transcript_path` and `session_id` are read
+  for truthiness of any type before any job.
+- The `str()` the routes take of a payload value (`session_id` of any
+  type, the Stop's `transcript_path`) is `pyvalue::py_str_limited`, its
+  raise the body's raise.
+- The Stop: the capture half first, its raise logged and costing the
+  audit nothing; a step whose action is `settled` skips the audit; an
+  audit raise with an opened capture's instruction is logged and the
+  reply carries the instruction and the error with status 200, without
+  one the raise is the route's 500 (`quiet_fields` and `error`); the
+  reply carries `capture` and `hook_output` only for a step; a
+  `hook_output` raise closes the batch on the pool (`close_failed`, its
+  own raise suppressed) and answers 500. The result's `stdout` is
+  `json.dumps(result, sort_keys=True)` unless `quiet` (default true) is
+  truthy, `chars` its length in code points, `rule` the result's
+  `threshold_rule`.
+- The replies, their keys in the reference's order: `HookResult`'s
+  `to_response` (`membership` only where truthy), `_failed`'s 500,
+  `rule_check._answer()`, the Stop's `quiet_fields` with the reference's
+  replacements. Every reply is `JSONResponse`: compact, non-ASCII kept,
+  `allow_nan=False`; a value it cannot encode (a lone surrogate, a float
+  that is not finite) or a result that is not a dict answers
+  `ServerErrorMiddleware`'s 500 "Internal Server Error", as does a job
+  cancelled or dropped (`Unanswered::Base`, a BaseException no route
+  catches) and a body the client broke off.
+- The pool's failures, as `WorkerPool` gives them: a stopped pool is the
+  reference's RuntimeError (`the daemon's hook workers are stopped`), a
+  worker's store that will not open is the exception its `open_failure`
+  names, and a body that panics is a RuntimeError with the panic's text;
+  each is answered as a body's raise.
+- The log lines (`hook <route> failed`, `capture at stop failed`, `hook
+  stop audit failed`, `hook stop failed`, `capture reply failed`) go to
+  the daemon's `WorkersLog` with the reference's wording.
+
+The bodies, each a `HookBodies` method with the configuration and the
+recall state the implementor's: `session_brief` (`recall.session_brief`
+past its first gate), `prompt_recall`, `rule_check`
+(`rule_check.pre_tool_check` from `checked_targets` on), `on_stop`
+(`capture_hook.on_stop`), `audit_transcript` (`hook.audit_transcript`),
+`hook_output` (built: `capture_hook_output`) and `close_failed`. A body
+not bound raises `NotImplementedError` naming it (`not_ported`), and the
+route answers as the reference answers that body's raise: `_failed`'s
+500 for the brief, the prompt recall and the rule check, and for the
+Stop the capture's raise logged and then the audit's as the route's 500.
+The cut, leaves first, each a later unit binding one method: the
+session brief (recall-2 with `_select_brief`, over `recall_brief`), the
+prompt recall's entry (`prompt_recall`, `_caller_resolution`,
+`_prompt_turn`, over `recall::choose` and `recall_prompt`), the rule
+check (`rule_check.py` and `_rule_targets.py`, not ported), the capture
+half (`capture_hook.py`, not ported), the Stop audit's entry
+(`audit_transcript` over `hook_stop::run_audit` and `hook_settle`, which
+needs a live `StopSide`), and recall's and the hooks' `capture_caller`
+binding, which each of those bodies takes over `handler_host`'s `Live`
+reads as the handlers do. The `within_hook_budget` each body runs under
+(`@hook_body`, `event_hook`) is the body's; the gates the route runs
+before calling a body read no store, so the budget has nothing of theirs
+to bound.
+
+The process's notes: `Heard` holds `recall.WORDS` (`words::WordsSeen`,
+which the prompt recall's body fills) and `outside_input.OUTSIDE`
+(`OutsideSeen`, which the pre-tool route fills), shared by the bodies
+(`HookBodies::heard`). The tool side reads them through `HeardReads`:
+`words_seen(store_path, checkout)`, `words_hold(store_path, checkout,
+quote)` and `outside_tools(store_path, session)`, `store_path` being
+`str(store.path)` throughout. `outside_input` holds `is_outside_tool`
+(WebFetch, WebSearch, an MCP tool of a server other than bettermemory's
+own, `bettermemory` or `plugin_bettermemory_` with one or more of
+`[A-Za-z0-9_-]`, and the resource tools unless their `server` names it),
+`OutsideSeen` (at most `MAX_TOOLS` tools per session, first seen first,
+and `MAX_SESSIONS` sessions, the least recently noted dropped) and
+`note_pre_tool` (noted only under a non-empty `str` session). The
+label's rows and owner lines (`label_committed`, `owner_lines`,
+`withheld`, `confirm`, `pending`) are later units.
+
+The outputs and their tiers:
+
+- Each route's reply body and status (200, `_failed`'s 500, the Stop's
+  500 with `quiet_fields`, `ServerErrorMiddleware`'s 500): T2, the hook
+  output contract the clients read.
+- The arguments each body receives: T2 where they reach a text a model
+  sees, checked whole against the reference's calls.
+- The outside notes: T3 in this unit (they reach a row through the
+  label, a later unit).
+- The log lines: T3.
+
+`daemon_hooks.jsonl` (ungated, about 70 KB) is written by
+`tests/contract/gen_daemon_hooks.py`: 94 requests through Starlette's
+TestClient over a real `build_app` with the bodies replaced by scripted
+stand-ins (the session brief's calling the real `recall.session_brief`
+for a falsy session id, the pre-tool route running the real
+`pre_tool_check` with `checked_targets` and `find_rules` scripted),
+each with its reply, the stand-ins' calls with their arguments and the
+outside notes it left; then `is_outside_tool` over names and inputs and
+`OutsideSeen` sequences (the cap, the eviction at 501 sessions, the
+refresh). The hook rows of `daemon_http.jsonl` (`malformed_body`,
+`body_not_object`, `session_start.no_session`, `prompt.missing_fields`,
+`stop.missing_fields`) are answered by the gates this unit holds, with
+no body bound. Tests: `golden_daemon_hooks` (every row, through
+`common::daemon_hooks`'s scripted bodies and a pool that runs each job
+at once), `daemon_hooks_kills` (each gate's side of the pool, the
+outside note's order and session rule, every Stop branch, the reply's
+order, `allow_nan`, `quiet`'s default, the log lines, unbound bodies,
+the notes' bounds), `daemon_hooks_robustness` (megabyte bodies of
+nesting, keys and text, bytes of no encoding, a session nested past
+`str`'s limit, a 100,000-key result, 50,000 notes, linear time), and in
+`bettermemory-serve` `serve_hook_routes` (the five `daemon_http.jsonl`
+hook rows whole through the app over real hook workers, and a stopped
+pool, a store that will not open and a body that panics).
+
+Regular expressions: none.
+
+### Stated differences
+
+None. A body not bound answers `NotImplementedError` where the reference
+runs the body; that is the port's cut, not a difference of a built
+function.
 
 ### Unit d_watch, built (`daemon_watch`)
 

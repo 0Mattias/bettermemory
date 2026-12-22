@@ -33,7 +33,9 @@ A message is text, or its code points where it holds a surrogate.
 each stand-in's call in order, as ``json.dumps`` of a dict (the call's
 name in ``fn`` and its arguments; a `Path` as its `str`, the payload and
 ``posted`` as they arrived). ``reply``: the status, the content-type and
-the body's text. ``outside``: `OUTSIDE.tools(store.path, session)` after
+the body's text. ``logs``: the warnings `bettermemory.daemon` logged (a message holding
+a surrogate as its code points). ``outside``:
+`OUTSIDE.tools(store.path, session)` after
 the request for each session the row names (the table is cleared before
 each row).
 
@@ -47,6 +49,7 @@ from __future__ import annotations
 
 import builtins
 import json
+import logging
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
@@ -60,7 +63,7 @@ from bettermemory.daemon import build_app
 from bettermemory.recall_result import HookResult
 from bettermemory.store import Store
 
-from ._common import has_surrogate, jsonl
+from ._common import captured_by, has_surrogate, jsonl
 from ._sandbox import world
 from .gen_daemon import _config
 
@@ -122,7 +125,7 @@ def _app() -> Iterator[tuple[TestClient, _Script, list[Any], Store]]:
     real_output = capture_hook.hook_output
     pools: list[Any] = []
 
-    class _Captured(daemon._Workers):  # type: ignore[misc]
+    class _Captured(daemon._Workers):
         def __init__(self, *a: Any, **k: Any) -> None:
             super().__init__(*a, **k)
             pools.append(self)
@@ -245,7 +248,7 @@ def _app() -> Iterator[tuple[TestClient, _Script, list[Any], Store]]:
         if spec is not None:
             _raise(spec["raise"])
 
-    patches = [
+    patches: list[Any] = [
         mock.patch.object(daemon, "_Workers", _Captured),
         mock.patch.object(recall, "session_brief", brief),
         mock.patch.object(recall, "prompt_recall", prompt),
@@ -288,7 +291,7 @@ def _j(value: Any) -> bytes:
 
 
 _RET = {"ret": {"stdout": "a brief", "ids": ["m1", "m2"], "chars": 7, "event_id": "e1"}}
-_FULL = {
+_FULL: dict[str, Any] = {
     "session_id": "s1",
     "source": "startup",
     "harness": "claude-code",
@@ -318,7 +321,13 @@ def _brief_cases() -> list[Case]:
         ("ss.int_session", SS, _j({"session_id": 5}), {}, []),
         ("ss.dup_last_blank", SS, b'{"session_id": "a", "session_id": ""}', {}, []),
         ("ss.deep", SS, [("[", 100000)], {}, []),
-        ("ss.huge_int", SS, [('{"session_id": "s", "x": ', 1), ("9", 5000), ("}", 1)], {}, []),
+        (
+            "ss.huge_int",
+            SS,
+            [('{"session_id": "s", "x": ', 1), ("9", 5000), ("}", 1)],
+            {},
+            [],
+        ),
         ("ss.bad_utf8", SS, b'{"session_id": "\xff"}', {}, []),
         ("ss.full", SS, _j(_FULL), {"session_brief": _RET}, []),
         (
@@ -338,7 +347,16 @@ def _brief_cases() -> list[Case]:
         (
             "ss.non_str_fields",
             SS,
-            _j({"session_id": "s", "source": 1, "harness": "", "cwd": ["/x"], "location": "l", "answers": {}}),
+            _j(
+                {
+                    "session_id": "s",
+                    "source": 1,
+                    "harness": "",
+                    "cwd": ["/x"],
+                    "location": "l",
+                    "answers": {},
+                }
+            ),
             {"session_brief": _RET},
             [],
         ),
@@ -418,10 +436,22 @@ def _prompt_cases() -> list[Case]:
         ("pr.full", PR, _j(_FULL), ret, []),
         ("pr.int_session", PR, _j({"prompt": "p", "session_id": 42}), ret, []),
         ("pr.list_session", PR, _j({"prompt": "p", "session_id": [1, "a"]}), ret, []),
-        ("pr.dict_session", PR, _j({"prompt": "p", "session_id": {"k": None}}), ret, []),
+        (
+            "pr.dict_session",
+            PR,
+            _j({"prompt": "p", "session_id": {"k": None}}),
+            ret,
+            [],
+        ),
         ("pr.float_session", PR, _j({"prompt": "p", "session_id": 1.5}), ret, []),
         ("pr.true_session", PR, _j({"prompt": "p", "session_id": True}), ret, []),
-        ("pr.surrogate_prompt", PR, b'{"prompt": "a\\ud800", "session_id": "s"}', ret, []),
+        (
+            "pr.surrogate_prompt",
+            PR,
+            b'{"prompt": "a\\ud800", "session_id": "s"}',
+            ret,
+            [],
+        ),
         (
             "pr.raises",
             PR,
@@ -458,26 +488,78 @@ def _pre_tool_cases() -> list[Case]:
         ("pt.own_mcp", PT, _tool("mcp__bettermemory__memory_write"), none, ["s"]),
         ("pt.plugin_mcp", PT, _tool("mcp__plugin_bettermemory_bm-1__x"), none, ["s"]),
         ("pt.plugin_mcp_bare", PT, _tool("mcp__plugin_bettermemory___x"), none, ["s"]),
-        ("pt.plugin_mcp_bad_char", PT, _tool("mcp__plugin_bettermemory_a.b__x"), none, ["s"]),
+        (
+            "pt.plugin_mcp_bad_char",
+            PT,
+            _tool("mcp__plugin_bettermemory_a.b__x"),
+            none,
+            ["s"],
+        ),
         ("pt.mcp_no_sep", PT, _tool("mcp__other"), none, ["s"]),
         ("pt.mcp_empty_server", PT, _tool("mcp____x"), none, ["s"]),
-        ("pt.resource_own", PT, _tool("ReadMcpResourceTool", tool_input={"server": "bettermemory"}), none, ["s"]),
-        ("pt.resource_plugin", PT, _tool("ListMcpResourcesTool", tool_input={"server": "plugin_bettermemory_x"}), none, ["s"]),
-        ("pt.resource_other", PT, _tool("ReadMcpResourceTool", tool_input={"server": "web"}), none, ["s"]),
+        (
+            "pt.resource_own",
+            PT,
+            _tool("ReadMcpResourceTool", tool_input={"server": "bettermemory"}),
+            none,
+            ["s"],
+        ),
+        (
+            "pt.resource_plugin",
+            PT,
+            _tool(
+                "ListMcpResourcesTool", tool_input={"server": "plugin_bettermemory_x"}
+            ),
+            none,
+            ["s"],
+        ),
+        (
+            "pt.resource_other",
+            PT,
+            _tool("ReadMcpResourceTool", tool_input={"server": "web"}),
+            none,
+            ["s"],
+        ),
         ("pt.resource_no_input", PT, _tool("ReadMcpResourceTool"), none, ["s"]),
-        ("pt.resource_list_input", PT, _tool("ReadMcpResourceTool", tool_input=["bettermemory"]), none, ["s"]),
-        ("pt.resource_int_server", PT, _tool("ReadMcpResourceTool", tool_input={"server": 1}), none, ["s"]),
+        (
+            "pt.resource_list_input",
+            PT,
+            _tool("ReadMcpResourceTool", tool_input=["bettermemory"]),
+            none,
+            ["s"],
+        ),
+        (
+            "pt.resource_int_server",
+            PT,
+            _tool("ReadMcpResourceTool", tool_input={"server": 1}),
+            none,
+            ["s"],
+        ),
         ("pt.name_not_str", PT, _tool(["WebFetch"]), none, ["s"]),
         ("pt.no_name", PT, _j({"session_id": "s"}), none, ["s"]),
         (
             "pt.write",
             PT,
-            _j({"session_id": "s", "tool_name": "Write", "tool_input": {"file_path": "/x"}, "cwd": "/w/", "machine": {"id": 1}}),
+            _j(
+                {
+                    "session_id": "s",
+                    "tool_name": "Write",
+                    "tool_input": {"file_path": "/x"},
+                    "cwd": "/w/",
+                    "machine": {"id": 1},
+                }
+            ),
             none,
             ["s"],
         ),
         ("pt.dict_session", PT, _tool("Edit", {"a": 1}), none, []),
-        ("pt.raises", PT, _tool("Write"), {"rule_check": {"raise": ["ValueError", "no rules"]}}, []),
+        (
+            "pt.raises",
+            PT,
+            _tool("Write"),
+            {"rule_check": {"raise": ["ValueError", "no rules"]}},
+            [],
+        ),
         ("pt.stopped", PT, _tool("WebFetch"), {**none, "stopped": True}, ["s"]),
         ("pt.empty_body", PT, b"", none, []),
     ]
@@ -488,23 +570,41 @@ def _stop(**fields: Any) -> bytes:
 
 
 def _stop_cases() -> list[Case]:
-    res = {"threshold_rule": "r1", "z": 1, "a": "\u00e9"}
+    res = {"threshold_rule": "r1", "z": 1, "a": [True, None]}
     audit = {"audit": {"ret": res}}
     raise_ = {"raise": ["RuntimeError", "audit broke"]}
     opened = ["opened", "b1", "save the turn"]
     return [
         ("st.empty", ST, b"{}", {}, []),
-        ("st.blank_transcript", ST, _j({"transcript_path": "", "session_id": "s"}), {}, []),
+        (
+            "st.blank_transcript",
+            ST,
+            _j({"transcript_path": "", "session_id": "s"}),
+            {},
+            [],
+        ),
         ("st.zero_session", ST, _j({"transcript_path": "/t", "session_id": 0}), {}, []),
         ("st.no_session", ST, _j({"transcript_path": "/t"}), {}, []),
         ("st.empty_stopped", ST, b"{}", {"stopped": True}, []),
-        ("st.audit", ST, _stop(), audit, []),
+        (
+            "st.audit",
+            ST,
+            _stop(),
+            {"audit": {"ret": {"a": "\u00e9", "threshold_rule": 3}}},
+            [],
+        ),
         ("st.audit_loud", ST, _stop(quiet=False), audit, []),
         ("st.audit_quiet_zero", ST, _stop(quiet=0), audit, []),
         ("st.audit_quiet_text", ST, _stop(quiet="no"), audit, []),
         ("st.audit_quiet_null", ST, _stop(quiet=None), audit, []),
         ("st.audit_none", ST, _stop(quiet=False), {"audit": {"ret": None}}, []),
-        ("st.audit_no_rule", ST, _stop(quiet=False), {"audit": {"ret": {"k": [1, 2.5]}}}, []),
+        (
+            "st.audit_no_rule",
+            ST,
+            _stop(quiet=False),
+            {"audit": {"ret": {"k": [1, 2.5]}}},
+            [],
+        ),
         (
             "st.fields",
             ST,
@@ -521,13 +621,43 @@ def _stop_cases() -> list[Case]:
             [],
         ),
         ("st.dry_run_zero", ST, _stop(dry_run=0, last_assistant_message=""), audit, []),
-        ("st.list_transcript", ST, _j({"transcript_path": ["a", 1], "session_id": 7}), audit, []),
-        ("st.int_transcript", ST, _j({"transcript_path": 12, "session_id": 1.0}), audit, []),
-        ("st.capture_raises", ST, _stop(), {**audit, "on_stop": {"raise": ["ValueError", "cap"]}}, []),
+        (
+            "st.list_transcript",
+            ST,
+            _j({"transcript_path": ["a", 1], "session_id": 7}),
+            audit,
+            [],
+        ),
+        (
+            "st.int_transcript",
+            ST,
+            _j({"transcript_path": 12, "session_id": 1.0}),
+            audit,
+            [],
+        ),
+        (
+            "st.capture_raises",
+            ST,
+            _stop(),
+            {**audit, "on_stop": {"raise": ["ValueError", "cap"]}},
+            [],
+        ),
         ("st.settled", ST, _stop(), {"on_stop": {"ret": ["settled", "b0", None]}}, []),
-        ("st.settled_instruction", ST, _stop(), {"on_stop": {"ret": ["settled", "b0", "go on"]}}, []),
+        (
+            "st.settled_instruction",
+            ST,
+            _stop(),
+            {"on_stop": {"ret": ["settled", "b0", "go on"]}},
+            [],
+        ),
         ("st.opened", ST, _stop(), {**audit, "on_stop": {"ret": opened}}, []),
-        ("st.opened_audit_raises", ST, _stop(), {"audit": raise_, "on_stop": {"ret": opened}}, []),
+        (
+            "st.opened_audit_raises",
+            ST,
+            _stop(),
+            {"audit": raise_, "on_stop": {"ret": opened}},
+            [],
+        ),
         (
             "st.no_instruction_audit_raises",
             ST,
@@ -540,7 +670,11 @@ def _stop_cases() -> list[Case]:
             "st.output_raises",
             ST,
             _stop(),
-            {**audit, "on_stop": {"ret": opened}, "hook_output": {"raise": ["TypeError", "t"]}},
+            {
+                **audit,
+                "on_stop": {"ret": opened},
+                "hook_output": {"raise": ["TypeError", "t"]},
+            },
             [],
         ),
         (
@@ -559,7 +693,10 @@ def _stop_cases() -> list[Case]:
             "st.instruction_non_ascii",
             ST,
             _stop(),
-            {"audit": {"ret": None}, "on_stop": {"ret": ["opened", "b3", "\u00e9 [x]"]}},
+            {
+                "audit": {"ret": None},
+                "on_stop": {"ret": ["opened", "b3", "\u00e9 [x]"]},
+            },
             [],
         ),
         ("st.stopped", ST, _stop(), {**audit, "stopped": True}, []),
@@ -584,6 +721,15 @@ def _body_field(body: bytes | list[tuple[str, int]]) -> tuple[bytes, dict[str, A
         return body, {"bx": body.hex()}
 
 
+class _Lines(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(record.getMessage())
+
+
 def _request_rows() -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     cases = [*_brief_cases(), *_prompt_cases(), *_pre_tool_cases(), *_stop_cases()]
@@ -595,7 +741,9 @@ def _request_rows() -> list[dict[str, Any]]:
             if script.get("stopped"):
                 (hook_pool,) = [p for p in pools if p._name == "hook"]
                 hook_pool.stop()
-            response = client.post(route, content=body, headers=AUTH)
+            handler = _Lines()
+            with captured_by(logging.getLogger("bettermemory.daemon"), handler):
+                response = client.post(route, content=body, headers=AUTH)
             reply = {
                 "status": response.status_code,
                 "type": response.headers.get("content-type"),
@@ -610,6 +758,7 @@ def _request_rows() -> list[dict[str, Any]]:
                 "stopped": bool(script.get("stopped")),
                 "calls": list(recorder.calls),
                 "reply": reply,
+                "logs": [_msg(line) for line in handler.lines],
             }
             if sessions:
                 row["outside"] = {
@@ -665,8 +814,16 @@ def _iot_rows() -> list[dict[str, Any]]:
 
 def _seen_rows() -> list[dict[str, Any]]:
     scripts: list[tuple[str, list[list[str]], list[list[Any]]]] = [
-        ("one", [["p", "s", "WebFetch"]], [["p", "s"], ["p", "t"], ["q", "s"], ["p", None], ["p", ""]]),
-        ("dedupe_order", [["p", "s", "b"], ["p", "s", "a"], ["p", "s", "b"]], [["p", "s"]]),
+        (
+            "one",
+            [["p", "s", "WebFetch"]],
+            [["p", "s"], ["p", "t"], ["q", "s"], ["p", None], ["p", ""]],
+        ),
+        (
+            "dedupe_order",
+            [["p", "s", "b"], ["p", "s", "a"], ["p", "s", "b"]],
+            [["p", "s"]],
+        ),
         ("cap", [["p", "s", f"t{i}"] for i in range(12)], [["p", "s"]]),
         (
             "evict",
@@ -675,7 +832,8 @@ def _seen_rows() -> list[dict[str, Any]]:
         ),
         (
             "refresh",
-            [["p", f"s{i}", "x"] for i in range(500)] + [["p", "s0", "y"], ["p", "s500", "x"]],
+            [["p", f"s{i}", "x"] for i in range(500)]
+            + [["p", "s0", "y"], ["p", "s500", "x"]],
             [["p", "s0"], ["p", "s1"], ["p", "s2"]],
         ),
     ]
@@ -706,4 +864,3 @@ def generate() -> dict[str, bytes]:
         "stated_differences": [],
     }
     return {"daemon_hooks.jsonl": jsonl([header, *rows])}
-
