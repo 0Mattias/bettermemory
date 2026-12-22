@@ -216,7 +216,9 @@ What it does not reach, and what somebody could still recover:
 - the kept MACs are keyed hashes of the old rows. Somebody with the store file and the key could test an exact guess at an old row against one; the file alone gives nothing;
 - blocks an SSD or a copy-on-write or snapshotting filesystem kept of the file as it was.
 
-A write that repeats a forgotten memory is not refused or warned about, as one that repeats a tombstone is: the store no longer knows what the memory said.
+Nothing puts the record back under its id. `Store.put_memory` and `Store.put_tombstone` refuse an id the store has forgotten (`ForgottenError`), whoever holds a copy. `Store.forget(ids, missing_ok=True)` records an id the store never held, so a forget that arrives before its memory holds too. A tool call never meets either: `memory_write` mints a new id, and `memory_remove` on an id the store holds nothing of is still not found.
+
+A write that repeats a forgotten memory's words under a new id is not refused or warned about, as one that repeats a tombstone is: the store no longer knows what the memory said.
 
 A store something was forgotten in needs schema revision 7 to be opened, so 9.0.0rc19 and earlier candidates refuse it and say to upgrade. No other store changes.
 

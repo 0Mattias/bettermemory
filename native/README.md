@@ -14564,15 +14564,20 @@ its MAC is the right one for it.
   itself changes nothing in the file.
 - A verify in batches that meets an `erased` row appended after its first
   batch reads the log again, as it does for a rekey.
+- `refuse_forgotten` is `store_records._refuse_forgotten`: `put_memory`,
+  `put_tombstone` and `bulk::put_plain` ask it for a record the store does
+  not hold, and answer ForgottenError. `forget_missing_ok` is
+  `forget(..., missing_ok=True)`, on the store and on a transaction.
 - `prune_tombstones` forgets what it prunes, in one transaction a batch,
   and `forget_pruned` sweeps what an earlier build's prune left on the
   log.
 - Not here: `memory_remove`'s body, the audit export, the migration's
   skip of forgotten ids and the CLI's prune. They stay the reference's.
 
-`store_forget.jsonl` (`gen_store_bulk`, 15 cases, Unicode and
+`store_forget.jsonl` (`gen_store_bulk`, 19 cases, Unicode and
 pydantic-core gated, POSIX only) records each forget's answer, clocks,
-rows and whole state, every log row's payload in it. `log_chain.jsonl`
+rows and whole state, every log row's payload in it, and each put of a
+copy after its forget. `log_chain.jsonl`
 has ten variants of an erased row that stands or does not, and
 `history_record.jsonl` a forgotten record, one with its old payload back
 and one written again.
@@ -14581,7 +14586,7 @@ and one written again.
 | --- | --- | --- |
 | `golden_store_forget` | every case of `store_forget.jsonl`, its setup's mutations and raw log rows made natively too | ii (Unicode, pydantic-core), POSIX |
 | `store_forget_not_posix` | the fixture's gap elsewhere | os |
-| `store_forget_kills` | the forgotten words in no byte of the store's files, the log and the fold still `ok`, the count in the report, an old payload put back `tampered`, an unknown id among known ones writing nothing, the minimums raised by the first forget only, a connection reading the old pages, a forget between two batches of a verify | i |
+| `store_forget_kills` | the forgotten words in no byte of the store's files, the log and the fold still `ok`, the count in the report, an old payload put back `tampered`, an unknown id among known ones writing nothing, the minimums raised by the first forget only, a connection reading the old pages, a forget between two batches of a verify, a copy of a forgotten memory refused by every writer, a memory never held forgotten before it arrives, a text that is no id | i |
 
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 

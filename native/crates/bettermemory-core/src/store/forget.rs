@@ -14,6 +14,11 @@
 //! memories too. The first forget raises the store's minimum reader and
 //! writer revisions to [`ERASE_REVISION`], since a build that does not know
 //! the `erased` row reads the replaced payloads as tampering.
+//!
+//! A forget is for good: every write of a record the store does not hold
+//! asks the `erased` rows for its id ([`refuse_forgotten`]). A forget made
+//! elsewhere can reach this store before its memory, or without it, so
+//! [`WritableStore::forget_missing_ok`] records an id never held too.
 
 use std::collections::BTreeSet;
 
@@ -36,6 +41,7 @@ use crate::json;
 use crate::log::erased::{forgotten_ids, payload_sha256, ERASED};
 use crate::log::LogRow;
 use crate::pyvalue::{PyStr, PyValue};
+use crate::records::is_valid_ulid;
 use crate::unicode;
 
 /// `ERASE_REVISION`: the revision that reads and writes a store holding
@@ -110,19 +116,45 @@ fn digest_failed(e: DigestError) -> RecordWriteError {
     }
 }
 
+/// Whether an id the store holds nothing of is refused, or recorded as
+/// forgotten all the same (`forget`'s `missing_ok`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Missing {
+    Refused,
+    Recorded,
+}
+
 /// `forget`'s writes, inside `tx`'s own nested entry: all of `ids`, or
-/// none when one cannot be.
+/// none when one cannot be. With [`Missing::Recorded`] an id already
+/// forgotten, and not held again, is passed over.
 fn forget_in(
     tx: &mut Transaction<'_>,
     ids: &[String],
+    missing: Missing,
     reads: Relink<'_>,
     session: Option<&str>,
 ) -> Result<Forgotten, RecordWriteError> {
+    let mut asked = Vec::new();
+    for id in ids {
+        if missing == Missing::Refused
+            || is_held(tx.connection(), id)?
+            || !is_forgotten(tx.connection(), id)?
+        {
+            asked.push(id.clone());
+        }
+    }
+    let ids = asked.as_slice();
+    if ids.is_empty() {
+        return Ok(Forgotten {
+            residue: Residue::Pending,
+            ..nothing_forgotten()
+        });
+    }
     let mut rows = 0;
     let mut unlinked: Vec<String> = Vec::new();
     let mut replaced: Vec<(i64, String)> = Vec::new();
     for batch in ids.chunks(FORGET_BATCH) {
-        let (count, relinked) = forget_batch(tx, batch, reads, session, &mut replaced)?;
+        let (count, relinked) = forget_batch(tx, batch, missing, reads, session, &mut replaced)?;
         rows += count;
         unlinked.extend(relinked);
     }
@@ -146,12 +178,22 @@ fn forget_in(
 fn forget_batch(
     tx: &mut Transaction<'_>,
     batch: &[String],
+    missing: Missing,
     reads: Relink<'_>,
     session: Option<&str>,
     replaced: &mut Vec<(i64, String)>,
 ) -> Result<(usize, Vec<String>), RecordWriteError> {
     let ids: BTreeSet<PyStr> = batch.iter().map(|id| unicode::cps(id)).collect();
     for id in batch {
+        if missing == Missing::Refused
+            && !is_held(tx.connection(), id)?
+            && !leftover_ids(tx.connection())?.iter().any(|left| left == id)
+        {
+            return Err(RecordWriteError::Raised {
+                class: "NotFoundError",
+                message: unicode::cps(id),
+            });
+        }
         delete_rows(tx, id, &ids, session)?;
     }
     let unlinked = unlink(tx, &ids, reads, session)?;
@@ -224,6 +266,50 @@ fn holds(conn: &Connection, table: &str, column: &str, value: &str) -> rusqlite:
         .exists([value])
 }
 
+/// `_is_held`: is `id` an active or a removed record of this store?
+fn is_held(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    Ok(holds(conn, "memories", "id", id)? || holds(conn, "tombstones", "id", id)?)
+}
+
+/// `log.is_forgotten`: is `id` one the `erased` rows name as forgotten?
+/// Asked for one id by every write of a record the store does not hold:
+/// SQLite looks through the `erased` rows for the id as a whole JSON
+/// string, which among what such a row holds only its `ids` can be.
+pub fn is_forgotten(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    conn.prepare_cached(
+        "SELECT 1 FROM log WHERE kind = ? AND seq > 0 AND instr(payload, ?) > 0 LIMIT 1",
+    )?
+    .exists([ERASED, &format!("\"{id}\"")])
+}
+
+/// `_refuse_forgotten`: ForgottenError when the store was told to forget
+/// `id`. Asked inside the write's own transaction, for an id no table
+/// holds.
+pub(super) fn refuse_forgotten(conn: &Connection, id: &str) -> Result<(), RecordWriteError> {
+    if !is_forgotten(conn, id)? {
+        return Ok(());
+    }
+    Err(RecordWriteError::Raised {
+        class: "ForgottenError",
+        message: unicode::cps(&format!(
+            "memory {id} was forgotten; a forgotten memory is not taken back"
+        )),
+    })
+}
+
+/// `missing_ok`'s check, before any transaction: ValueError for a text that
+/// is no record's id. The log is searched for what is asked, and a shorter
+/// text would match rows that name no memory.
+fn check_ids(ids: &[String]) -> Result<(), RecordWriteError> {
+    match ids.iter().find(|id| !is_valid_ulid(&unicode::cps(id))) {
+        Some(id) => Err(RecordWriteError::Raised {
+            class: "ValueError",
+            message: unicode::cps(&format!("not a memory's id: {id}")),
+        }),
+        None => Ok(()),
+    }
+}
+
 /// The first column of each row of `sql`, as sqlite3 gives it.
 fn column_of(
     conn: &Connection,
@@ -252,11 +338,6 @@ fn delete_rows(
         tx.mutate("memory_delete", &named("id"), session)?;
     } else if holds(tx.connection(), "tombstones", "id", id)? {
         tx.mutate("tombstone_delete", &named("id"), session)?;
-    } else if !leftover_ids(tx.connection())?.iter().any(|left| left == id) {
-        return Err(RecordWriteError::Raised {
-            class: "NotFoundError",
-            message: unicode::cps(id),
-        });
     }
     for machine in column_of(
         tx.connection(),
@@ -523,7 +604,23 @@ impl Transaction<'_> {
         if ids.is_empty() {
             return Ok(nothing_forgotten());
         }
-        self.scope(|tx| forget_in(tx, &ids, reads, session))
+        self.scope(|tx| forget_in(tx, &ids, Missing::Refused, reads, session))
+    }
+
+    /// [`WritableStore::forget_missing_ok`] joining this transaction, as
+    /// [`Transaction::forget`] joins it.
+    pub fn forget_missing_ok(
+        &mut self,
+        ids: &[String],
+        reads: Relink<'_>,
+        session: Option<&str>,
+    ) -> Result<Forgotten, RecordWriteError> {
+        let ids = unique(ids);
+        if ids.is_empty() {
+            return Ok(nothing_forgotten());
+        }
+        check_ids(&ids)?;
+        self.scope(|tx| forget_in(tx, &ids, Missing::Recorded, reads, session))
     }
 }
 
@@ -562,13 +659,55 @@ impl WritableStore {
         session: Option<&str>,
         hook: Hook<'_>,
     ) -> Result<(Forgotten, Option<super::tx::Committed>), RecordWriteError> {
+        self.forget_as(provider, ids, Missing::Refused, reads, session, hook)
+    }
+
+    /// `Store.forget(memory_ids, session=, missing_ok=True)`: as
+    /// [`WritableStore::forget`], and an id the store never held is recorded
+    /// as forgotten too, so the memory is refused when it arrives. One
+    /// already forgotten is passed over: the ids returned are those this
+    /// call forgot. ValueError for a text that is no record's id, with
+    /// nothing written.
+    pub fn forget_missing_ok(
+        &mut self,
+        provider: &mut dyn Provider,
+        ids: &[String],
+        reads: Relink<'_>,
+        session: Option<&str>,
+    ) -> Result<(Forgotten, Option<super::tx::Committed>), RecordWriteError> {
+        self.forget_missing_ok_hooked(provider, ids, reads, session, None)
+    }
+
+    /// [`WritableStore::forget_missing_ok`] with `hook` shown each boundary.
+    #[doc(hidden)]
+    pub fn forget_missing_ok_hooked(
+        &mut self,
+        provider: &mut dyn Provider,
+        ids: &[String],
+        reads: Relink<'_>,
+        session: Option<&str>,
+        hook: Hook<'_>,
+    ) -> Result<(Forgotten, Option<super::tx::Committed>), RecordWriteError> {
+        check_ids(ids)?;
+        self.forget_as(provider, ids, Missing::Recorded, reads, session, hook)
+    }
+
+    fn forget_as(
+        &mut self,
+        provider: &mut dyn Provider,
+        ids: &[String],
+        missing: Missing,
+        reads: Relink<'_>,
+        session: Option<&str>,
+        hook: Hook<'_>,
+    ) -> Result<(Forgotten, Option<super::tx::Committed>), RecordWriteError> {
         let ids = unique(ids);
         if ids.is_empty() {
             return Ok((nothing_forgotten(), None));
         }
         let done = {
             let mut tx = super::writers::start(self, provider, hook)?;
-            let value = forget_in(&mut tx, &ids, reads, session)?;
+            let value = forget_in(&mut tx, &ids, missing, reads, session)?;
             Done {
                 value,
                 committed: tx.commit()?,
