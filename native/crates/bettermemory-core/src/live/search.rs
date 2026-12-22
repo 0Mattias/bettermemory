@@ -18,12 +18,10 @@ use crate::drift_host::drift_passes;
 use crate::git_read_budget::{Scope, Store as Keyed};
 use crate::handler_checks::CheckError;
 use crate::handler_conflicts::use_token_failure;
-use crate::handlers::search_request::front::{Behavior, Deps, FrontError, Request};
-use crate::handlers::search_request::hits::{
-    self, Admissions, Machine, Relations, SearchError,
-};
-use crate::handlers::search_request::width::Width;
 use crate::handlers::search_request::event::EventError;
+use crate::handlers::search_request::front::{Behavior, Deps, FrontError, Request};
+use crate::handlers::search_request::hits::{self, Admissions, Machine, Relations, SearchError};
+use crate::handlers::search_request::width::Width;
 use crate::identity::registry_key;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::session::System as SystemEffects;
@@ -103,7 +101,10 @@ pub fn memory_search(call: Call<'_>, args: &SearchArgs) -> Result<PyValue, Failu
         Some(Fixed::Int(n)) => n as f64,
         other => panic!("behavior.recency_boost_half_life_days is a number, not {other:?}"),
     };
-    let harness: Option<PyStr> = call.published.current_harness_session().map(<[u32]>::to_vec);
+    let harness: Option<PyStr> = call
+        .published
+        .current_harness_session()
+        .map(<[u32]>::to_vec);
     let ring = call.key_ring()?;
     let trust = call.provenance(&ring)?;
     let pools = PoolReader::new(&store.reader);

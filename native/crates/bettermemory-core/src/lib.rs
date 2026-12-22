@@ -1003,6 +1003,7 @@ pub mod mcp_call;
 pub mod mcp_http;
 pub mod mcp_message;
 pub mod mcp_params;
+pub mod mcp_serve;
 pub mod mcp_stdio;
 pub mod membership;
 pub mod membership_alias;

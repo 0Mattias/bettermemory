@@ -16,6 +16,7 @@ use crate::handlers::show::{
     self, Budget, Show, ShowCaller, ShowError, ShowLinks, ShowObjections, ShowStore,
 };
 use crate::in_force::{Inbound, LinkReader};
+use crate::log::KeyRing;
 use crate::membership::anchoring::Kept as ModelKept;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{Memory, MemoryLink, Origin};
@@ -24,7 +25,6 @@ use crate::response_rejections::{self, RejectionFault};
 use crate::session::System as SystemEffects;
 use crate::standing::{ReadError, StandingRow, StandingStore};
 use crate::store::caller::Surface;
-use crate::log::KeyRing;
 use crate::store::keys::load_key_ring;
 use crate::store::provenance::Provenance;
 use crate::store::record_reads;
@@ -51,7 +51,9 @@ impl ShowStore for Reads<'_, '_> {
     type Error = BindError;
     fn load_one(&mut self, id: &[u32]) -> Result<Memory, BindError> {
         ShowStore::load_one(&mut self.own, id).inspect_err(|_| {
-            if let Err(e @ record_reads::ReadError::Raised { .. }) = record_reads::load_one(self.conn, id) {
+            if let Err(e @ record_reads::ReadError::Raised { .. }) =
+                record_reads::load_one(self.conn, id)
+            {
                 self.refused = Some(failure::read(e));
             }
         })
@@ -135,7 +137,10 @@ impl ShowObjections<AdmissionHandle> for Objections<'_, '_, '_> {
     ) -> Result<Option<PyValue>, ObjectionFault> {
         let found = response_rejections::recent_rejections(self.0, &[cps(id)], now)
             .map_err(ObjectionFault::Rejections)?;
-        Ok(found.into_iter().next().map(|(_, rows)| PyValue::List(rows)))
+        Ok(found
+            .into_iter()
+            .next()
+            .map(|(_, rows)| PyValue::List(rows)))
     }
 }
 

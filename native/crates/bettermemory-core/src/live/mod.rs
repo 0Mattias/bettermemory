@@ -16,13 +16,13 @@
 //! middleware's request runs ([`Publishing`]). The kernel is polled in one
 //! synchronous step, so the call runs on the thread that published it.
 
+pub mod caller;
 #[cfg(unix)]
 pub mod drift;
 pub mod failure;
 pub mod fault;
 pub mod guard;
 pub mod host;
-pub mod caller;
 pub mod search;
 pub mod show;
 pub mod standing;
@@ -37,9 +37,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use crate::config::{fixed_of, Config, Fixed, Setting};
+use crate::git_read_budget::Progresses;
 use crate::handler_conflicts::use_token_failure;
 use crate::handler_write::WriteLimits;
-use crate::git_read_budget::Progresses;
 use crate::handlers;
 use crate::identity::{registry_key, Published};
 use crate::mcp_call::{Call as ToolCall, Forwarders, Tools};
@@ -305,7 +305,7 @@ impl SessionSource for Shared {
 
 impl Tools for LiveTools {
     fn call(&self, call: ToolCall) -> Result<PyValue, Failure> {
-        self.with_deps(|deps, published| {
+        let out = self.with_deps(|deps, published| {
             Forwarders {
                 handlers: deps,
                 bodies: &Bodies {
@@ -316,7 +316,17 @@ impl Tools for LiveTools {
                 retryable: &failure::retryable_code,
             }
             .call(call)
-        })
+        });
+        // The reply names no reason; the server's log does, as the
+        // SDK's traceback does.
+        if let Err(failure @ (Failure::Other(_) | Failure::Py(_))) = &out {
+            let why = match failure {
+                Failure::Other(why) => why.clone(),
+                other => cps(&format!("{other:?}")),
+            };
+            (self.lines)("mcp.server", &why);
+        }
+        out
     }
 }
 

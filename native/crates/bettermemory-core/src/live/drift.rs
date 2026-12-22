@@ -25,8 +25,8 @@ use crate::git_read_budget::{Raise, ReadDeadline, Scope};
 use crate::gitfile_rule::bounded::Answers;
 use crate::gitfile_rule::discovery::{discovery_refusal, Rule};
 use crate::gitfile_rule::follow::{fsencode, Records};
-use crate::githead::discovery::{any_entry_above, gitdir_at, locate, Env as HeadEnv, Owners};
 use crate::githead::discovery::Host as Owner;
+use crate::githead::discovery::{any_entry_above, gitdir_at, locate, Env as HeadEnv, Owners};
 use crate::githead::signature::{CtxRefs, Signature};
 use crate::githead::RefFs;
 use crate::gitsystem::record::surrogateescape;
@@ -39,11 +39,11 @@ use crate::origin_gitfiles::attrs::{AttributeFiles, IndexMemo};
 use crate::origin_gitfiles::facts::{Held, NotPorted};
 use crate::origin_gitfiles::root::ConfigMemo;
 use crate::origin_gitfiles::walk::WalkFiles;
-use crate::origin_history::{
-    self, timestamps_memo, Cut, HistoryEnv, HistoryUnread, Key, TimestampsMemo, Unwalked, Walked,
-    ValueError,
-};
 use crate::origin_history::Guard;
+use crate::origin_history::{
+    self, timestamps_memo, Cut, HistoryEnv, HistoryUnread, Key, TimestampsMemo, Unwalked,
+    ValueError, Walked,
+};
 use crate::origin_reach::{self, RepositoryReads};
 use crate::pyvalue::PyStr;
 use crate::response_drift::posix::{Beside, DriftOrigin, Uncaught};
@@ -417,7 +417,14 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized> VerdictDrift for HostDrift
         worktree_root: Option<&[u32]>,
         anchor: Option<&ClaimAnchor>,
     ) -> PathDriftReport {
-        HostDrift::verdict_drift(self, body, verified_paths, absent_paths, worktree_root, anchor)
+        HostDrift::verdict_drift(
+            self,
+            body,
+            verified_paths,
+            absent_paths,
+            worktree_root,
+            anchor,
+        )
     }
     fn take_error(&mut self) -> Option<DriftError> {
         HostDrift::take_error(self)
