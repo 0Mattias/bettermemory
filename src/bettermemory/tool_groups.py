@@ -20,6 +20,7 @@ import logging
 from types import SimpleNamespace
 from typing import Any, Literal, TypeAlias
 
+import anyio
 from mcp.server.mcpserver import MCPServer
 
 from .events import Recorder
@@ -42,6 +43,15 @@ TOOL_GROUPS: dict[ToolGroup, tuple[str, ...]] = {
     "scopes": ("memory_scope_disable", "memory_scope_enable"),
 }
 
+# How long `memory_tools` holds its answer for the client to refetch.
+REFETCH_TIMEOUT_SECONDS = 2.0
+
+HINT_NOT_REFETCHED = (
+    "This client has not refetched its tool list. If the tools are still "
+    "missing on your next step, it does not follow list changes: set "
+    "`[behavior] progressive_tools = false` to list them always."
+)
+
 DESC_MEMORY_TOOLS = (
     "Show memory tools that are hidden to keep this list short. Groups: "
     "`loop` (episode_write, episode_handoff, episode_search, "
@@ -63,6 +73,8 @@ def _hidden_tools(state: SessionState) -> set[str]:
 
 def install(mcp: MCPServer, *, sessions: SessionSource, recorder: Recorder) -> None:
     """Register `memory_tools` and hide the grouped tools from `tools/list`."""
+    # Set when a client whose `memory_tools` call is in flight refetches.
+    refetched: dict[str, anyio.Event] = {}
 
     async def memory_tools(
         groups: list[ToolGroup] | None = None, ctx: Context | None = None
@@ -72,9 +84,7 @@ def install(mcp: MCPServer, *, sessions: SessionSource, recorder: Recorder) -> N
         wanted = list(TOOL_GROUPS) if groups is None else groups
         newly_shown = set(wanted) - state.shown_tool_groups
         state.shown_tool_groups |= newly_shown
-        if newly_shown and ctx is not None:
-            await _notify_list_changed(ctx)
-        return {
+        answer: dict[str, Any] = {
             "shown_groups": sorted(state.shown_tool_groups),
             "tools": [
                 name
@@ -83,6 +93,19 @@ def install(mcp: MCPServer, *, sessions: SessionSource, recorder: Recorder) -> N
                 for name in names
             ],
         }
+        if newly_shown and ctx is not None:
+            # Claude Code builds the model's next request the moment this
+            # call returns. Answering before it has refetched leaves the
+            # shown tools out of that request, so the answer waits.
+            event = refetched[state.session_id] = anyio.Event()
+            await _notify_list_changed(ctx)
+            with anyio.move_on_after(REFETCH_TIMEOUT_SECONDS):
+                await event.wait()
+            if not event.is_set():
+                answer["hint"] = HINT_NOT_REFETCHED
+            if refetched.get(state.session_id) is event:
+                del refetched[state.session_id]
+        return answer
 
     mcp.tool(name="memory_tools", description=DESC_MEMORY_TOOLS)(memory_tools)
 
@@ -107,6 +130,9 @@ def install(mcp: MCPServer, *, sessions: SessionSource, recorder: Recorder) -> N
             result["tools"] = [
                 tool for tool in result.get("tools", []) if tool["name"] not in hidden
             ]
+            event = refetched.get(state.session_id)
+            if event is not None:
+                event.set()
         return result
 
     mcp.middleware.append(middleware)

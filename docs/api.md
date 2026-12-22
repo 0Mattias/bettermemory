@@ -371,7 +371,7 @@ Registered only when `progressive_tools = true` under `[behavior]` (default fals
 
 `groups: list["loop" | "scopes"] | None`. None shows both. An unknown name is refused and changes nothing. Returns `{shown_groups, tools}`: every group shown so far and the tools in them.
 
-The server advertises `tools.listChanged` and sends `notifications/tools/list_changed` when a call shows something new; the client has to refetch the list for the model to see the tools. Hidden tools are unlisted, not unregistered, so a call by name still works. What is shown is per client session and resets when the server process restarts. `core_tool_surface = true` takes precedence: it does not serve either group, or this tool.
+The server advertises `tools.listChanged` and sends `notifications/tools/list_changed` when a call shows something new; the client has to refetch the list for the model to see the tools. The call waits up to 2 seconds for that refetch before it answers, so the tools are there on the model's next step; if none came, the answer carries a `hint` saying so. Hidden tools are unlisted, not unregistered, so a call by name still works. What is shown is per client session and resets when the server process restarts. `core_tool_surface = true` takes precedence: it does not serve either group, or this tool.
 
 ## Identity (who is calling, and from where)
 

@@ -14,6 +14,7 @@ from mcp import types
 from mcp.client.client import Client
 from mcp.server.mcpserver import MCPServer
 
+from bettermemory import tool_groups
 from bettermemory.builder import build_server
 from bettermemory.config import BehaviorConfig, Config, ProposalsConfig, StorageConfig
 from bettermemory.session import SessionState
@@ -38,6 +39,12 @@ def _server(tmp_path: Path, **behavior: Any) -> MCPServer:
         proposals=ProposalsConfig(),
     )
     return build_server(config=cfg, store=Store(tmp_path), state=SessionState())
+
+
+@pytest.fixture(autouse=True)
+def _short_refetch_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Most clients here never refetch mid-call; don't sit out the wait."""
+    monkeypatch.setattr(tool_groups, "REFETCH_TIMEOUT_SECONDS", 0.05)
 
 
 async def _names(client: Client) -> set[str]:
@@ -68,10 +75,9 @@ async def test_groups_are_hidden_until_memory_tools_shows_them(
 
         shown = await client.call_tool("memory_tools", {"groups": ["loop"]})
         assert not shown.is_error
-        assert shown.structured_content == {
-            "shown_groups": ["loop"],
-            "tools": list(TOOL_GROUPS["loop"]),
-        }
+        assert shown.structured_content is not None
+        assert shown.structured_content["shown_groups"] == ["loop"]
+        assert shown.structured_content["tools"] == list(TOOL_GROUPS["loop"])
         assert await _names(client) == before | _LOOP
 
         # No argument shows everything, and a repeat is harmless.
@@ -96,6 +102,50 @@ async def test_the_client_is_told_the_list_changed(tmp_path: Path) -> None:
         await client.call_tool("memory_tools", {"groups": ["loop"]})
         with anyio.fail_after(5):
             await changed.wait()
+
+
+async def test_the_answer_waits_for_the_refetch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Claude Code 2.1.354 sends the model's next request as soon as the call
+    returns. Answered before the refetch, that request lacked the tools."""
+    monkeypatch.setattr(tool_groups, "REFETCH_TIMEOUT_SECONDS", 5)
+    order: list[str] = []
+    changed = anyio.Event()
+
+    async def on_message(message: Any) -> None:
+        if isinstance(message, types.ToolListChangedNotification):
+            changed.set()
+
+    async def refetch(client: Client) -> None:
+        await changed.wait()
+        assert _LOOP <= await _names(client)
+        order.append("refetched")
+
+    server = _server(tmp_path, progressive_tools=True)
+    async with Client(server, mode="legacy", message_handler=on_message) as client:
+        with anyio.fail_after(4):
+            async with anyio.create_task_group() as tg:
+                tg.start_soon(refetch, client)
+                result = await client.call_tool("memory_tools", {"groups": ["loop"]})
+                order.append("answered")
+    assert order == ["refetched", "answered"]
+    assert result.structured_content is not None
+    assert "hint" not in result.structured_content
+
+
+async def test_a_client_that_does_not_refetch_is_told_what_to_do(
+    tmp_path: Path,
+) -> None:
+    server = _server(tmp_path, progressive_tools=True)
+    async with Client(server, mode="legacy") as client:
+        first = await client.call_tool("memory_tools", {"groups": ["loop"]})
+        again = await client.call_tool("memory_tools", {"groups": ["loop"]})
+    assert first.structured_content is not None
+    assert first.structured_content["hint"] == tool_groups.HINT_NOT_REFETCHED
+    # Nothing new to show, so nothing to wait for or hint about.
+    assert again.structured_content is not None
+    assert "hint" not in again.structured_content
 
 
 async def test_a_hidden_tool_still_answers_by_name(tmp_path: Path) -> None:
