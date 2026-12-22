@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from .events import _redact_event_fields
+from .log import is_erased
 from .identity import Actor
 from .models import Episode, Memory, MemoryLink, TombstonedMemory, validate_path_targets
 from .origin import Origin, is_full_commit_sha
@@ -533,7 +534,7 @@ def _refuse_unknown_fields(conn: sqlite3.Connection, record_id: str, kind: str) 
     carry the record into a tombstone or back without them on a removal or
     a restore, and keep none of the rules that tie them to the fields it
     edits, so an older writer refuses rather than rewrite a later build's
-    record. A prune and a purge are refused too: an older build leaves a
+    record. A prune and a forget are refused too: an older build leaves a
     later build's record to that build. The check runs on the live write
     path and in the fold alike, and finds nothing in the fold, whose
     scratch log is empty: a row the live path wrote replays as it was."""
@@ -820,7 +821,7 @@ def _event_from_columns(
     ``session`` (when the row has one), ``kind``, then the payload's
     fields. None for a mutation or control row, and for a payload that is
     not a JSON object."""
-    if kind in _NOT_TELEMETRY:
+    if kind in _NOT_TELEMETRY or is_erased(payload):
         return None
     try:
         fields = json.loads(payload)

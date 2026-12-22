@@ -33,7 +33,7 @@ def _recommend_from_buckets(report: HealthReport) -> list[Recommendation]:
                     "they don't shape replies."
                 ),
                 action=(
-                    "memory_remove(id, reason=...) the unhelpful ones; "
+                    "memory_remove(id) the unhelpful ones; "
                     "memory_record_use(applied) clears the rest."
                 ),
                 count=len(report.dead_weight),
@@ -134,8 +134,8 @@ def _recommend_from_drift_and_scopes(report: HealthReport) -> list[Recommendatio
                 ),
                 action=(
                     "memory_show(id) each. Keep one you recognise with "
-                    'memory_remove then memory_admin(action="restore", '
-                    "id=...); remove the rest."
+                    "memory_remove(id, restorable=True, reason=...) then "
+                    'memory_admin(action="restore", id=...); remove the rest.'
                 ),
                 count=report.provenance.unaccounted_total,
                 memory_ids=[

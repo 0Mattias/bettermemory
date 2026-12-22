@@ -237,7 +237,7 @@ fn writer_rechecks_meta_before_signing_and_propagates_the_reference_error() {
         let quoted = serde_json::to_string(file.to_str().unwrap()).unwrap();
         let expected = format!(
             "attempt to write a readonly database: {quoted} now needs a writer at \
-            schema revision 999; this build writes 6. Upgrade bettermemory and reopen the store."
+            schema revision 999; this build writes 7. Upgrade bettermemory and reopen the store."
         );
         if best_effort {
             assert!(result.unwrap().is_none());

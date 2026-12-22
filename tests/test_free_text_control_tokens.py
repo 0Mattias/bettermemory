@@ -163,12 +163,18 @@ async def test_memory_remove_refuses_a_reason_carrying_a_control_token(
     mcp, store = server
     memory_id = _seed(store)
     with pytest.raises(ToolError) as exc:
-        await call_tool(mcp, "memory_remove", {"id": memory_id, "reason": TOKENED})
+        await call_tool(
+            mcp,
+            "memory_remove",
+            {"id": memory_id, "reason": TOKENED, "restorable": True},
+        )
     _refused(exc, "reason")
     assert store.has_memory(memory_id)
     assert TOKEN not in _log_text(store)
     done = await call_tool(
-        mcp, "memory_remove", {"id": memory_id, "reason": "an im_start probe"}
+        mcp,
+        "memory_remove",
+        {"id": memory_id, "reason": "an im_start probe", "restorable": True},
     )
     assert done == {"removed": memory_id}
 

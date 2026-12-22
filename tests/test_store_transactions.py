@@ -750,15 +750,22 @@ def _tombstoned(store: Store, count: int) -> list[str]:
 
 
 def test_a_prune_commits_in_chunks_with_the_lock_free_between_them(
-    store: Store, counted: _Connection, yields: list[float]
+    store: Store,
+    counted: _Connection,
+    yields: list[float],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(store_records, "FORGET_BATCH", 1)
+    # The one rewrite of a store's file (`clear_residue`) is behind it.
+    store.forget([store.write(content="forgotten first", scopes=["global"]).id])
+    yields.clear()
     ids = _tombstoned(store, 5)
     before = counted.commits
     pruned = store.prune_tombstones(
         older_than=timedelta(0), now=utcnow() + timedelta(1)
     )
     assert sorted(pruned) == sorted(ids)
-    # One chunk a tombstone, a pause between two, none after the last.
+    # One chunk a batch, a pause between two, none after the last.
     assert counted.commits - before == len(ids)
     assert len(yields) == len(ids) - 1
     assert store.count_tombstones() == 0
@@ -1092,11 +1099,19 @@ async def test_an_update_that_loses_to_a_removal_is_a_refusal(
 async def test_removing_a_removed_or_unknown_id_is_a_refusal(store: Store) -> None:
     server = _server(store)
     memory = store.write(content="the release runs from the tag", scopes=["global"])
-    await call_tool(server, "memory_remove", {"id": memory.id, "reason": "gone"})
+    await call_tool(
+        server, "memory_remove", {"id": memory.id, "reason": "gone", "restorable": True}
+    )
     with pytest.raises(ToolError, match="was removed: gone") as again:
-        await call_tool(server, "memory_remove", {"id": memory.id, "reason": "x"})
+        await call_tool(
+            server,
+            "memory_remove",
+            {"id": memory.id, "reason": "x", "restorable": True},
+        )
     assert isinstance(again.value.__cause__, RefusedError)
     unknown = generate_ulid()
     with pytest.raises(ToolError, match=f"no record {unknown}") as missing:
-        await call_tool(server, "memory_remove", {"id": unknown, "reason": "x"})
+        await call_tool(
+            server, "memory_remove", {"id": unknown, "reason": "x", "restorable": True}
+        )
     assert isinstance(missing.value.__cause__, RefusedError)

@@ -38,7 +38,10 @@ The line schema (``bettermemory.audit/1``), one JSON object per row:
   signed with, read off the rekey rows the way `log.verify_chain` reads
   them; null in a segment whose rekey row names no key;
 * ``verified``: the row's MAC recomputed under that key and compared,
-  true or false; null when this host does not hold the key.
+  true or false; null when this host does not hold the key. A row whose
+  payload `Store.forget` replaced (``{"erased": true}``, or an event less
+  its free text) is true while it carries the MAC and the payload the
+  signed ``erased`` row names for it (`log.row_stands`).
 
 ``verified`` is a per-row check and nothing more: it does not see a
 deleted tail, a row missing from the middle (the ``prev_mac`` link
@@ -91,14 +94,17 @@ from datetime import timezone
 from pathlib import Path
 from typing import Any
 
+from .erasure import REDACTED_FIELDS, record_ids
 from .log import (
     CONTROL_KINDS,
     REKEY,
     KeyRing,
-    compute_mac,
+    LogRow,
+    erased_rows,
+    erasures_from,
     history_replaced_kind,
     history_replaced_row,
-    same_mac,
+    row_stands,
 )
 from .store import MEMBERSHIP_EVENT_KINDS, MUTATION_KINDS, Store
 from .time_utils import isoformat_utc, parse_event_ts
@@ -121,68 +127,12 @@ MAX_SEQ = 2**63 - 1
 # same line for the same row.
 MAX_PAYLOAD_DEPTH = 128
 
-# The payload fields that hold free text: what a memory, a tombstone or
-# an episode says (`body`, `takeaway`, `claims`, the links' `note`), why
-# a record was removed (`removed_reason`, the `remove` and `miss_ack`
-# rows' `reason`), what a verifier or a conflict verdict noted (`note`),
-# the first lines of two conflicting bodies (`summary_a`, `summary_b`)
-# and the user's words a change rests on (`said`; a boolean `said`, as
-# the capture rows carry it, is not text and passes through). The
-# telemetry rows carry pieces of the same text: the body window each
-# hit of a `prompt_recall`, `recall_held` or `search_miss` row shows
-# (`top_hits[].snippet`), the reply sentence a `use` row says a memory
-# shaped (`claim_excerpts`) and the body phrases a refused `write` or
-# `update` quotes (`claim_phrases`). `query` and `probe_query` are
-# listed for a query that is still text: the store redacts both before
-# a row is signed, and that stand-in (a dict of hash, preview and
-# length) holds no listed name, so it passes through as stored. Matched
-# by name at any depth, so a field nested in a review's answers is
-# caught where it sits. A `reason` that is a code (`cap`) is hashed
-# too: a name-based rule cannot tell a code from a sentence, and a
-# hash of a code still groups. A free-text field a later row kind
-# adds must be named here, or it is exported as it stands.
-REDACTED_FIELDS = frozenset(
-    {
-        "body",
-        "claim_excerpts",
-        "claim_phrases",
-        "claims",
-        "note",
-        "probe_query",
-        "query",
-        "reason",
-        "removed_reason",
-        "said",
-        "snippet",
-        "summary_a",
-        "summary_b",
-        "takeaway",
-    }
-)
-
 CLASS_MUTATION = "mutation"
 CLASS_CONTROL = "control"
 CLASS_MEMBERSHIP = "membership"
 CLASS_TELEMETRY = "telemetry"
 
-# Where a put row keeps the record it puts, by kind: the record's ids
-# and its actor are read from there.
-_PUT_RECORDS = {
-    "memory_put": "memory",
-    "tombstone_put": "tombstone",
-    "episode_put": "episode",
-}
-_RECORD_DELETES = frozenset({"memory_delete", "tombstone_delete", "episode_delete"})
 _ACTOR_RECORDS = {"memory_put": "memory", "tombstone_put": "tombstone"}
-# The membership rows keyed by the record they describe.
-_RECORD_KEYED = {
-    "home_put": "home",
-    "standing_put": "standing",
-    "returned_put": "returned",
-}
-_RECORD_KEYED_DELETES = frozenset({"home_delete", "standing_delete", "returned_delete"})
-# The fields a telemetry or control row names a record under.
-_ID_FIELDS = ("id", "memory_id", "record_id")
 
 
 def row_class(kind: str) -> str:
@@ -244,58 +194,6 @@ def nests_deeper_than(value: Any, limit: int) -> bool:
             return True
         stack.extend((child, depth + 1) for child in children)
     return False
-
-
-def _text(value: Any) -> str | None:
-    return value if isinstance(value, str) and value else None
-
-
-def record_ids(kind: str, payload: Any) -> list[str]:
-    """The memory, tombstone and episode ids a row names, in order and
-    without repeats.
-
-    A put row names the record it puts (``memory.id``, ``tombstone.id``,
-    ``episode.id``) and a delete row the ``id`` it deletes; a
-    verification row its ``memory_id``; a conflict row the two records
-    it pairs (``a_id``, ``b_id``; the conflict's own id is not a record);
-    an import row the ``memory_id`` it brought in; a ``homes`` or
-    ``standing`` row the ``record_id`` it describes; an ``import_homed``
-    row the ``record`` it homed (as `membership` reads it). Any other row
-    names what its top-level ``id``, ``memory_id`` and ``record_id``
-    hold, when they are text: a `show`, an `update` or a `capture_member`
-    row, for example. A list of results (a search's ``returned``) is not
-    read: it is in the payload for a consumer that wants it.
-    """
-    if not isinstance(payload, dict):
-        return []
-    found: list[str | None] = []
-    if kind in _PUT_RECORDS:
-        record = payload.get(_PUT_RECORDS[kind])
-        if isinstance(record, dict):
-            found.append(_text(record.get("id")))
-    elif kind in _RECORD_DELETES:
-        found.append(_text(payload.get("id")))
-    elif kind in ("verification_put", "verification_delete", "import_put"):
-        found.append(_text(payload.get("memory_id")))
-    elif kind == "conflict_put":
-        record = payload.get("conflict")
-        if isinstance(record, dict):
-            found.extend((_text(record.get("a_id")), _text(record.get("b_id"))))
-    elif kind in _RECORD_KEYED:
-        record = payload.get(_RECORD_KEYED[kind])
-        if isinstance(record, dict):
-            found.append(_text(record.get("record_id")))
-    elif kind in _RECORD_KEYED_DELETES:
-        found.append(_text(payload.get("record_id")))
-    elif kind == "import_homed":
-        found.append(_text(payload.get("record")))
-    elif kind not in MUTATION_KINDS:
-        found.extend(_text(payload.get(name)) for name in _ID_FIELDS)
-    out: list[str] = []
-    for item in found:
-        if item is not None and item not in out:
-            out.append(item)
-    return out
 
 
 def row_actor(payload: Any) -> dict[str, Any] | None:
@@ -386,10 +284,25 @@ def segment_map(conn: sqlite3.Connection, *, current_fingerprint: str) -> Segmen
 class _RowVerifier:
     """One HMAC per row under its segment's key, each key looked up once."""
 
-    def __init__(self, keyring: KeyRing, segments: Segments) -> None:
+    def __init__(
+        self, keyring: KeyRing, segments: Segments, conn: sqlite3.Connection
+    ) -> None:
         self._keyring = keyring
         self._segments = segments
         self._keys: dict[str, bytes | None] = {}
+        self._erasures = erasures_from(
+            erased_rows(conn), lambda row: self._key_for(row.seq)[1]
+        )
+
+    def _key_for(self, seq: int) -> tuple[str | None, bytes | None]:
+        """The fingerprint of the key the row at `seq` is signed with and
+        the key itself, None where the log names none or none is held."""
+        name = self._segments.fingerprint_for(seq)
+        if name is None:
+            return None, None
+        if name not in self._keys:
+            self._keys[name] = self._keyring.key_for_fingerprint(name)
+        return name, self._keys[name]
 
     def check(
         self,
@@ -402,26 +315,14 @@ class _RowVerifier:
         prev_mac: str,
         mac: str,
     ) -> tuple[str | None, bool | None]:
-        """The segment's key fingerprint and the verdict on the row's
-        MAC: True or False, None when the key is not held here."""
-        name = self._segments.fingerprint_for(seq)
-        if name is None:
-            return None, None
-        if name not in self._keys:
-            self._keys[name] = self._keyring.key_for_fingerprint(name)
-        key = self._keys[name]
+        """The segment's key fingerprint and whether the row stands
+        (`log.row_stands`): True or False, None when the key is not held
+        here."""
+        name, key = self._key_for(seq)
         if key is None:
             return name, None
-        expected = compute_mac(
-            key,
-            seq=seq,
-            ts=ts,
-            session=session,
-            kind=kind,
-            payload=payload,
-            prev_mac=prev_mac,
-        )
-        return name, same_mac(expected, mac)
+        row = LogRow(seq, ts, session, kind, payload, prev_mac, mac)
+        return name, row_stands(key, row, self._erasures)
 
 
 def dumps_line(line: Mapping[str, Any]) -> str:
@@ -504,6 +405,7 @@ def _audit_lines(
     verifier = _RowVerifier(
         store.keyring,
         segment_map(conn, current_fingerprint=store.key_fingerprint),
+        conn,
     )
     store_id = store.store_id
     sql, params = _select(since_seq, until_seq, kinds)

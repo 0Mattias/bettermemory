@@ -46,14 +46,19 @@ fn dict(d: &ReportDict) -> Value {
 }
 
 fn report_json(r: &ChainReport) -> Value {
-    json!({
+    let mut out = json!({
         "status": r.status,
         "rows": r.rows,
         "segments": r.segments.iter().map(dict).collect::<Vec<_>>(),
         "problems": r.problems.iter().map(dict).collect::<Vec<_>>(),
         "head": dict(&r.head),
         "origin": dict(&r.origin),
-    })
+    });
+    // `ChainReport.to_dict` names it only when there are any.
+    if r.erased > 0 {
+        out["erased"] = json!(r.erased);
+    }
+    out
 }
 
 #[test]
@@ -137,7 +142,8 @@ fn log_chain_every_row_and_variant() {
     for record in &variant_records {
         let name = record["variant"].as_str().unwrap();
         let mut variant = rows.clone();
-        if let Some(edit) = record.get("edit") {
+        let edits = record["edits"].as_array().cloned().unwrap_or_default();
+        for edit in record.get("edit").into_iter().chain(&edits) {
             let index = edit[0].as_u64().unwrap() as usize;
             let value = &edit[2];
             let text = || value.as_str().unwrap().to_owned();
@@ -165,6 +171,9 @@ fn log_chain_every_row_and_variant() {
                 .filter(|(i, _)| !drop.contains(i))
                 .map(|(_, r)| r)
                 .collect();
+        }
+        for row in record["append"].as_array().into_iter().flatten() {
+            variant.push(row_of(row));
         }
         let mut ring = KeyRing {
             current: Some(key_b.clone().into()),
@@ -199,7 +208,7 @@ fn log_chain_every_row_and_variant() {
     );
     eprintln!("log_chain: {rows_checked} rows, {variants_checked} variants");
     assert_eq!(rows_checked, row_records.len());
-    assert_eq!(variants_checked, 17);
+    assert_eq!(variants_checked, 27);
     assert_count(
         "log_chain.jsonl",
         rows_checked + variants_checked,

@@ -1043,6 +1043,7 @@ fn build(
     // FULL, not NORMAL: in WAL mode NORMAL does not sync the WAL at a
     // COMMIT, and the head written after it is synced (ENG-328).
     conn.execute_batch("PRAGMA synchronous = FULL")?;
+    conn.execute_batch("PRAGMA secure_delete = ON")?;
     hook(Boundary::Connected);
     for text in super::admission::schema_texts() {
         conn.execute_batch(text)?;

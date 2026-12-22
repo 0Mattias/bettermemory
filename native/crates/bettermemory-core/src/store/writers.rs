@@ -213,7 +213,7 @@ impl From<StoreError> for RecordWriteError {
     }
 }
 
-fn py_failed(e: PyError) -> RecordWriteError {
+pub(super) fn py_failed(e: PyError) -> RecordWriteError {
     // The reference's wording of these is the interpreter's; the class
     // is what is compared.
     RecordWriteError::Write(WriteError::Refused {
@@ -587,7 +587,7 @@ fn delete_tombstone_in(
 #[doc(hidden)]
 pub type Hook<'h> = Option<&'h mut dyn FnMut(WriteBoundary)>;
 
-fn start<'s, 'h: 's>(
+pub(super) fn start<'s, 'h: 's>(
     store: &'s mut WritableStore,
     provider: &'s mut dyn Provider,
     hook: Hook<'h>,
@@ -1611,7 +1611,7 @@ fn holds(gone: &[PyValue], text: &[u32]) -> bool {
         .any(|g| matches!(g, PyValue::Str(s) if s.as_slice() == text))
 }
 
-fn provenance_failed(e: super::provenance::ProvenanceError) -> RecordWriteError {
+pub(super) fn provenance_failed(e: super::provenance::ProvenanceError) -> RecordWriteError {
     match e {
         super::provenance::ProvenanceError::Raised { class, .. } => {
             RecordWriteError::Write(WriteError::Refused { class, text: None })

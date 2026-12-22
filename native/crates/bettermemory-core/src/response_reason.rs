@@ -26,7 +26,7 @@ pub const NEGATIVE_OUTCOME_WINDOW_DAYS: i64 = 30;
 /// `_UNTRUSTED_PROVENANCE["unaccounted"]`.
 pub const UNTRUSTED_UNACCOUNTED: &str = "It entered the store without a log record on this host, \
 so nothing says who wrote it; memory_verify does not clear that. Remove it, or restore it after \
-a memory_remove if you recognise it.";
+a memory_remove with restorable=True if you recognise it.";
 /// `_UNTRUSTED_PROVENANCE["synced"]`.
 pub const UNTRUSTED_SYNCED: &str =
     "It arrived by sync and has not been verified on this host; memory_verify here clears that.";

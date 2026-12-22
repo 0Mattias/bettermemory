@@ -236,6 +236,7 @@ from . import store_provenance as _provenance
 from . import store_index as _index
 from . import store_returned as _returned
 from . import store_digest as _digest
+from . import store_forget as _forget
 from .store_index import (
     _ADMISSION_INPUTS,
     _DOC_FREQS as _DOC_FREQS,
@@ -411,6 +412,10 @@ def _connect(path: Path) -> sqlite3.Connection:
             # is synced; a power loss could then leave the head naming a
             # row the log lost, read as a deleted tail (ENG-328).
             conn.execute("PRAGMA synchronous = FULL")
+            # What a delete or a shorter update frees is overwritten, so a
+            # forgotten memory's words do not wait in a free page for the
+            # next write to need it (`store_forget`).
+            conn.execute("PRAGMA secure_delete = ON")
             conn.row_factory = sqlite3.Row
             for sibling in (
                 path,
@@ -1622,6 +1627,10 @@ class Store:
     restore_trimmed = _records.restore_trimmed
     rename_scope = _records.rename_scope
     prune_tombstones = _records.prune_tombstones
+
+    # Forgetting: a removal nothing keeps (store_forget.py).
+    forget = _forget.forget
+    forget_pruned = _forget.forget_pruned
 
     # The digest of the records, which a write reads in their place
     # (store_digest.py).

@@ -63,11 +63,11 @@ def add_subparser(
     )
 
     tprune_help = (
-        "Delete the tombstones removed more than --older-than days ago "
-        "from the tombstones table, so they can no longer be restored. "
-        "Each prune is a signed tombstone_delete row; the log keeps every "
-        "earlier version of the record, body included, and no command "
-        "erases a log row. Active memories are unaffected. Default value "
+        "Forget the memories removed more than --older-than days ago: the "
+        "tombstone goes, and so does every version of the record on the "
+        "signed log, so nothing in the store can restore it. What earlier "
+        "prunes left of a record on the log goes too. Backups and exports "
+        "made before keep it. Active memories are unaffected. Default value "
         "comes from config.toml `behavior.tombstone_retention_days`; if "
         "that's 0 (the default), --older-than is required."
     )
@@ -278,9 +278,11 @@ def _cli_tombstones_prune(
     json_out: bool,
     parser: Any,
 ) -> None:
-    """`bettermemory tombstones prune` — hard-delete old tombstones."""
+    """`bettermemory tombstones prune`: forget old removals."""
     import json as _json
     from datetime import timedelta
+
+    from ..store_forget import leftover_ids
 
     ctx = cli_context()
     days = (
@@ -304,11 +306,25 @@ def _cli_tombstones_prune(
         now = utcnow()
         candidates = [t for t in store.load_tombstones() if t.removed < (now - cutoff)]
         ids = [t.id for t in candidates]
+        leftover = leftover_ids(store.conn)
         if json_out:
             sys.stdout.write(
-                _json.dumps({"would_delete": ids, "cutoff_days": days}, indent=2) + "\n"
+                _json.dumps(
+                    {
+                        "would_delete": ids,
+                        "would_erase_from_log": leftover,
+                        "cutoff_days": days,
+                    },
+                    indent=2,
+                )
+                + "\n"
             )
             return
+        if leftover:
+            sys.stdout.write(
+                f"Would erase what the log still holds of {len(leftover)} "
+                f"record(s) pruned earlier.\n"
+            )
         if not ids:
             sys.stdout.write(f"No tombstones older than {days} days.\n")
             return
@@ -328,6 +344,7 @@ def _cli_tombstones_prune(
     # left are still past the cutoff, and running it again prunes them.
     try:
         pruned_ids = store.prune_tombstones(cutoff)
+        swept = store.forget_pruned()
     except sqlite3.Error as exc:
         sys.stderr.write(
             f"bettermemory tombstones prune: stopped part way ({exc}). The "
@@ -337,9 +354,22 @@ def _cli_tombstones_prune(
         raise SystemExit(1) from exc
     if json_out:
         sys.stdout.write(
-            _json.dumps({"deleted": pruned_ids, "cutoff_days": days}, indent=2) + "\n"
+            _json.dumps(
+                {
+                    "deleted": pruned_ids,
+                    "erased_from_log": swept,
+                    "cutoff_days": days,
+                },
+                indent=2,
+            )
+            + "\n"
         )
         return
+    if swept:
+        sys.stdout.write(
+            f"Erased what the log still held of {len(swept)} record(s) pruned "
+            f"earlier.\n"
+        )
     if not pruned_ids:
         sys.stdout.write(f"No tombstones older than {days} days.\n")
         return

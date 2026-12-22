@@ -649,8 +649,8 @@
     "tombstones",
     "prune"
    ],
-   "description": "Delete the tombstones removed more than --older-than days ago from the tombstones table, so they can no longer be restored. Each prune is a signed tombstone_delete row; the log keeps every earlier version of the record, body included, and no command erases a log row. Active memories are unaffected. Default value comes from config.toml `behavior.tombstone_retention_days`; if that's 0 (the default), --older-than is required.",
-   "help": "Delete the tombstones removed more than --older-than days ago from the tombstones table, so they can no longer be restored. Each prune is a signed tombstone_delete row; the log keeps every earlier version of the record, body included, and no command erases a log row. Active memories are unaffected. Default value comes from config.toml `behavior.tombstone_retention_days`; if that's 0 (the default), --older-than is required."
+   "description": "Forget the memories removed more than --older-than days ago: the tombstone goes, and so does every version of the record on the signed log, so nothing in the store can restore it. What earlier prunes left of a record on the log goes too. Backups and exports made before keep it. Active memories are unaffected. Default value comes from config.toml `behavior.tombstone_retention_days`; if that's 0 (the default), --older-than is required.",
+   "help": "Forget the memories removed more than --older-than days ago: the tombstone goes, and so does every version of the record on the signed log, so nothing in the store can restore it. What earlier prunes left of a record on the log goes too. Backups and exports made before keep it. Active memories are unaffected. Default value comes from config.toml `behavior.tombstone_retention_days`; if that's 0 (the default), --older-than is required."
   },
   {
    "arguments": [

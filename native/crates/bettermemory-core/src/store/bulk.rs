@@ -12,11 +12,12 @@
 use rusqlite::{params, Connection};
 
 use super::create::Provider;
+use super::forget::FORGET_BATCH;
 use super::open::WritableStore;
 use super::provenance::decode_json_bytes;
 use super::tx::{Committed, Transaction};
 use super::write::{WriteBoundary, WriteError};
-use super::writers::{RecordWriteError, WriterNotPorted};
+use super::writers::{RecordWriteError, Relink, WriterNotPorted};
 use super::{sql_value, SqlValue};
 use crate::datetime::DateTime;
 use crate::json;
@@ -348,17 +349,22 @@ impl WritableStore {
         Ok(Bulk { value: out, chunks })
     }
 
-    /// `Store.prune_tombstones(older_than, now=, session=)` (1278-1311):
-    /// `older_than` in microseconds (a `timedelta`). Returns the ids
-    /// pruned, oldest removal first.
+    /// `Store.prune_tombstones(older_than, now=, session=)`: the memories
+    /// removed longer than `older_than` microseconds ago (a `timedelta`)
+    /// forgotten, [`FORGET_BATCH`] at a time, each tombstone's age read
+    /// again under its chunk's lock, and the freed space cleared once at
+    /// the end. A tombstone a later build wrote with a field this build
+    /// does not define is left for that build. Returns the ids pruned,
+    /// oldest removal first.
     pub fn prune_tombstones(
         &mut self,
         provider: &mut dyn Provider,
         older_than_us: i128,
         now: Option<DateTime>,
+        reads: Relink<'_>,
         session: Option<&str>,
     ) -> Result<Bulk<Vec<PyStr>>, RecordWriteError> {
-        self.prune_tombstones_hooked(provider, older_than_us, now, session, None)
+        self.prune_tombstones_hooked(provider, older_than_us, now, reads, session, None)
     }
 
     /// [`WritableStore::prune_tombstones`] with `hook` shown each boundary.
@@ -368,6 +374,7 @@ impl WritableStore {
         provider: &mut dyn Provider,
         older_than_us: i128,
         now: Option<DateTime>,
+        reads: Relink<'_>,
         session: Option<&str>,
         hook: Hook<'_>,
     ) -> Result<Bulk<Vec<PyStr>>, RecordWriteError> {
@@ -395,38 +402,44 @@ impl WritableStore {
         }
         doomed.sort();
         let ids: Vec<String> = doomed.into_iter().map(|(_, id)| id).collect();
+        let batches: Vec<&[String]> = ids.chunks(FORGET_BATCH).collect();
         let mut pruned: Vec<PyStr> = Vec::new();
-        let chunks = self.in_chunks(provider, hook, &ids, |tx, id: &String| {
-            let Some(raw) = one(
-                tx.connection(),
-                &format!("{TOMBSTONE_SELECT} WHERE id = ?"),
-                id,
-            )?
-            else {
-                return Ok(());
-            };
-            let dead = rows::tombstone(&raw).map_err(RecordWriteError::Record)?;
-            if !earlier(&dead.removed, &cutoff)?.1 {
-                return Ok(());
-            }
-            let payload = dict(vec![("id", PyValue::str(id))]);
-            match tx.scope(|tx| tx.mutate("tombstone_delete", &payload, session).map(drop)) {
-                Ok(()) => {
-                    pruned.push(unicode::cps(id));
-                    Ok(())
+        let chunks = self.in_chunks(provider, hook, &batches, |tx, batch: &&[String]| {
+            let mut due = Vec::new();
+            for id in *batch {
+                if still_due(tx.connection(), id, &cutoff)? {
+                    due.push(id.clone());
                 }
-                Err(WriteError::Refused {
-                    class: "UnknownFieldsError",
-                    ..
-                }) => Ok(()),
-                Err(e) => Err(RecordWriteError::Write(e)),
             }
+            if !due.is_empty() {
+                let forgotten = tx.forget(&due, reads, session)?;
+                pruned.extend(forgotten.ids.iter().map(|id| unicode::cps(id)));
+            }
+            Ok::<(), RecordWriteError>(())
         })?;
+        if !pruned.is_empty() {
+            self.clear_residue();
+        }
         Ok(Bulk {
             value: pruned,
             chunks,
         })
     }
+}
+
+/// Is the tombstone `id` still there, removed before `cutoff`, and one
+/// this build knows every field of?
+fn still_due(conn: &Connection, id: &str, cutoff: &DateTime) -> Result<bool, RecordWriteError> {
+    let Some(raw) = one(conn, &format!("{TOMBSTONE_SELECT} WHERE id = ?"), id)? else {
+        return Ok(false);
+    };
+    let dead = rows::tombstone(&raw).map_err(RecordWriteError::Record)?;
+    if !earlier(&dead.removed, cutoff)?.1 {
+        return Ok(false);
+    }
+    let unknown =
+        super::fold::unknown_record_fields_raising(conn, &PyValue::str(id))?.map_err(py_failed)?;
+    Ok(unknown.is_empty())
 }
 
 fn text(id: &[u32]) -> Result<String, RecordWriteError> {

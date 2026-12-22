@@ -114,9 +114,11 @@ async def test_admin_tombstones_and_restore(served: Any) -> None:
     b = await _call(
         server, "memory_write", content="beta fact", scopes=["infrastructure"]
     )
-    removed = await _call(server, "memory_remove", id=a["id"], reason="wrong")
+    removed = await _call(
+        server, "memory_remove", id=a["id"], reason="wrong", restorable=True
+    )
     assert removed == {"removed": a["id"]}
-    await _call(server, "memory_remove", id=b["id"], reason="wrong")
+    await _call(server, "memory_remove", id=b["id"], reason="wrong", restorable=True)
 
     listed = await _call(server, "memory_admin", action="tombstones")
     assert listed["tombstones_total"] == 2

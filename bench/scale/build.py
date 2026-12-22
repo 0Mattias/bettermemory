@@ -505,7 +505,7 @@ async def _tools(
         result = await _call(
             server,
             "memory_remove",
-            {"id": target, "reason": "superseded by a later fact"},
+            {"id": target, "reason": "superseded by a later fact", "restorable": True},
         )
         statuses[f"remove:{_status(result)}"] += 1
 

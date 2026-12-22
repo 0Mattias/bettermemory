@@ -101,6 +101,10 @@ class Step:
     apply: Apply
 
 
+def _nothing_to_add(conn: sqlite3.Connection, path: Path, meta: dict[str, str]) -> None:
+    """Step 7's: the revision is all it records."""
+
+
 #: Every step this build knows, in order, numbered from 1 without a gap.
 #: Step 1 is the additive step of decision D9 (`_add_membership_tables`):
 #: the membership tables, the store id of design 8.7, the optional
@@ -126,6 +130,10 @@ class Step:
 #: Step 6 adds the index of the log's rows by session
 #: (`_add_session_index`), which an earlier build neither reads nor has to
 #: keep up, so the minimums stay at 1 and 5.
+#: Step 7 changes nothing in the file. It numbers the ``erased`` rows a
+#: forget writes (`store_forget`), which an earlier build misreads: the
+#: minimums stay at 1 and 5 until a store holds one, and the write that
+#: puts the first one there raises both to 7 (`store_versions.raise_minimums`).
 
 STEPS: tuple[Step, ...] = (
     Step(
@@ -175,6 +183,14 @@ STEPS: tuple[Step, ...] = (
         reader=1,
         writer=5,
         apply=_add_session_index,
+    ),
+    Step(
+        number=7,
+        name="the erased rows of forgotten memories",
+        additive=True,
+        reader=1,
+        writer=5,
+        apply=_nothing_to_add,
     ),
 )
 

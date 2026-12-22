@@ -87,6 +87,23 @@ came from, changes the history at the anchor and reads as
 (`key_lifecycle.accept_history`) accepts the replaced history on the
 record, and trusts the file again on purpose.
 
+Erased rows. `Store.forget` replaces the payload of the rows that carried
+what a forgotten memory said, and leaves every other field, the MAC
+included, as it was. The chain still links, because a row is chained to
+the MAC before it and not to the payload, and an anchor taken earlier
+(`bettermemory log anchor`) still holds, because it is taken over MACs. The
+row's own MAC no longer verifies, since the payload it covered is gone, so
+an ``erased`` control row, signed like every row and appended in the same
+transaction, names each such row's seq, its MAC and the SHA-256 of the
+payload that replaced the old one. A verifier takes a row an ``erased`` row
+names on those terms and no others (`row_stands`): the row must carry that
+MAC and that payload, and the ``erased`` row must itself verify under a key
+this machine holds and come later in the log. So nobody without the key can
+pass an edit off as an erasure, and a row whose old payload is put back
+reads as ``mac_mismatch`` too. The MAC that stays is a keyed hash of the old
+row: it says nothing to a reader of the file, and somebody who also holds
+the key can use it to test a guess at the exact old text.
+
 The store binding. The key ring is found by the store id, a value the
 store file carries, so two store files with one id (a copy of the store
 in another directory, or a file made to borrow a known id) share one key
@@ -106,6 +123,7 @@ from __future__ import annotations
 
 from .native_text import utf8_text
 
+import bisect
 import contextlib
 import dataclasses
 import errno
@@ -217,6 +235,18 @@ CONTROL_KINDS = CONTROL_KINDS | frozenset(HISTORY_REPLACED)
 KEY_IMPORTED = "key_imported"
 KEY_ADOPTED = "key_adopted"
 CONTROL_KINDS = CONTROL_KINDS | frozenset({KEY_IMPORTED, KEY_ADOPTED})
+
+# `erased`: `Store.forget` took what named memories said out of the log.
+# Its payload is ``{"ids": [...], "rows": [[seq, mac, sha256], ...]}``: the
+# records forgotten, and each row whose payload was replaced, by its seq,
+# the MAC it keeps and the SHA-256 of the payload that stands there now
+# (the module docstring, "Erased rows").
+ERASED = "erased"
+CONTROL_KINDS = CONTROL_KINDS | {ERASED}
+
+# What an erased row's payload becomes when nothing in it outlives the
+# record it was about.
+ERASED_PAYLOAD = '{"erased":true}'
 
 # A retired key is filed under the first characters of its fingerprint.
 _RETIRED_PREFIX_CHARS = 16
@@ -945,11 +975,16 @@ class ChainReport:
     head: dict[str, Any] = field(default_factory=dict)
     origin: dict[str, Any] = field(default_factory=lambda: {"status": ORIGIN_ABSENT})
     status: str = "ok"
+    erased: int = 0
 
     def to_dict(self) -> dict[str, Any]:
+        """The report as JSON. ``erased``, how many rows stand by an
+        ``erased`` row rather than by their own MAC, is there only when
+        there are any."""
         return {
             "status": self.status,
             "rows": self.rows,
+            **({"erased": self.erased} if self.erased else {}),
             "segments": list(self.segments),
             "problems": list(self.problems),
             "head": dict(self.head),
@@ -981,6 +1016,96 @@ def row_verifies(key: bytes, row: LogRow) -> bool:
         prev_mac=row.prev_mac,
     )
     return same_mac(expected, row.mac)
+
+
+class Erasure(NamedTuple):
+    """What an ``erased`` row says of one row it names: the MAC the row
+    keeps and the SHA-256 of the payload that stands there now."""
+
+    mac: str
+    payload_sha256: str
+
+
+def payload_sha256(payload: str) -> str:
+    """The SHA-256 of a payload's text, as an ``erased`` row names it."""
+    return hashlib.sha256(payload.encode("utf-8", errors="surrogatepass")).hexdigest()
+
+
+def erasures_from(
+    rows: Iterable[LogRow], key_of: Callable[[LogRow], bytes | None]
+) -> dict[int, Erasure]:
+    """What the ``erased`` rows among ``rows`` (in seq order) say, by the
+    seq of each row they name. ``key_of`` gives the key of the segment a
+    row sits in, None when this machine holds none: an ``erased`` row that
+    does not verify under a held key says nothing, and neither does an
+    entry of another shape or one naming a row that does not come before
+    it. A row erased twice (two memories forgotten one after the other,
+    both named in it) is held to the later one."""
+    found: dict[int, Erasure] = {}
+    for row in rows:
+        if row.kind != ERASED:
+            continue
+        key = key_of(row)
+        if key is None or not row_verifies(key, row):
+            continue
+        try:
+            entries = json.loads(row.payload)["rows"]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            continue
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if not isinstance(entry, list) or len(entry) != 3:
+                continue
+            seq, mac, digest = entry
+            if type(seq) is not int or not 0 < seq < row.seq:
+                continue
+            if isinstance(mac, str) and isinstance(digest, str):
+                found[seq] = Erasure(mac, digest)
+    return found
+
+
+def erased_rows(conn: sqlite3.Connection) -> Iterator[LogRow]:
+    """The log's ``erased`` rows in seq order, through the kind index."""
+    for raw in conn.execute(
+        f"{_SELECT} WHERE kind = ? AND seq > 0 ORDER BY seq", (ERASED,)
+    ):
+        yield _row(raw)
+
+
+def forgotten_ids(conn: sqlite3.Connection) -> set[str]:
+    """Every id an ``erased`` row names as forgotten. Read without
+    checking the rows: it only keeps an import from bringing a record
+    back, and a forged row could do no more than keep one out."""
+    out: set[str] = set()
+    for row in erased_rows(conn):
+        try:
+            ids = json.loads(row.payload)["ids"]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            continue
+        if isinstance(ids, list):
+            out.update(i for i in ids if isinstance(i, str))
+    return out
+
+
+def is_erased(payload: str) -> bool:
+    """Is ``payload`` what an erased row holds in place of its own? Such
+    a row is read as no mutation, no event and no version of a record."""
+    return payload == ERASED_PAYLOAD
+
+
+def row_stands(key: bytes, row: LogRow, erasures: Mapping[int, Erasure]) -> bool:
+    """Is ``row`` as the store left it: its MAC verifies under ``key``, or
+    an ``erased`` row names it and it carries the MAC and the payload named
+    there (the module docstring, "Erased rows")? A row that is named is
+    held to its erasure alone, so one whose old payload was put back does
+    not stand."""
+    named = erasures.get(row.seq)
+    if named is None:
+        return row_verifies(key, row)
+    return same_mac(named.mac, row.mac) and same_mac(
+        named.payload_sha256, payload_sha256(row.payload)
+    )
 
 
 def same_mac(a: str, b: str) -> bool:
@@ -1362,6 +1487,13 @@ def verify_chain(
         origin_seq=origin.seq if origin.holds else None,
     )
     starts = {s.first_seq: s for s in segments}
+    first_seqs = [s.first_seq for s in segments]
+
+    def key_of(row: LogRow) -> bytes | None:
+        index = bisect.bisect_right(first_seqs, row.seq) - 1
+        return None if index < 0 else segments[index].key
+
+    erasures = erasures_from(rows, key_of)
 
     segment: dict[str, Any] | None = None
     key: bytes | None = None
@@ -1400,9 +1532,12 @@ def verify_chain(
         linked_to = GENESIS_MAC if previous is None else previous.mac
         if row.prev_mac != linked_to:
             problem(row, "chain_break")
-        if key is not None and not row_verifies(key, row):
-            problem(row, "mac_mismatch")
-            segment["status"] = "tampered"
+        if key is not None:
+            if not row_stands(key, row, erasures):
+                problem(row, "mac_mismatch")
+                segment["status"] = "tampered"
+            elif row.seq in erasures:
+                report.erased += 1
         previous = row
 
     for stray in foreign:
@@ -1543,6 +1678,9 @@ __all__ = [
     "CAPTURE_RELATIONS",
     "CAPTURE_UNDO",
     "CONTROL_KINDS",
+    "ERASED",
+    "ERASED_PAYLOAD",
+    "Erasure",
     "FOREIGN_SEGMENT",
     "GENESIS_MAC",
     "INDEX_REBUILT",
@@ -1581,13 +1719,19 @@ __all__ = [
     "check_origin",
     "compute_mac",
     "default_keys_dir",
+    "erased_rows",
+    "erasures_from",
     "fingerprint",
+    "forgotten_ids",
     "history_replaced_kind",
     "history_replaced_row",
+    "is_erased",
     "iter_rows",
     "last_rekey_name",
     "last_row",
     "parse_origin",
+    "payload_sha256",
+    "row_stands",
     "row_verifies",
     "same_mac",
     "verify_chain",
