@@ -502,11 +502,10 @@ fn a_store_without_wal_is_read_through_a_copy() {
 }
 
 /// A store copied with no `-wal` (WAL mode, closed): once open, the private
-/// directory holds no named copy, only the reader's `.lock`, 0600. On macOS
-/// and FreeBSD the copy's name is removed before a byte is written to it;
-/// on Linux the named copy is unlinked after SQLite opens it (README, "The
-/// store, read only"). POSIX only: Windows keeps the named copy until the
-/// reader drops, and has no mode bits (the test below).
+/// directory holds no named copy, only the reader's `.lock`, 0600: the
+/// copy is unlinked after SQLite opens it (README, "The store, read
+/// only"). POSIX only: Windows keeps the named copy until the reader
+/// drops, and has no mode bits (the test below).
 #[cfg(unix)]
 #[test]
 fn a_copy_without_wal_never_has_a_name() {
@@ -529,6 +528,24 @@ fn a_copy_without_wal_never_has_a_name() {
         .expect("rows");
     drop(store);
     assert!(!private.exists());
+}
+
+/// SQLite opens the private copy by a path inside the private directory,
+/// never as `/dev/fd/N`: on macOS a lookup of the same N by any other
+/// process can fail SQLite's `lstat` with EBADF, and the open with
+/// CannotOpen (3 of 24,229 opens beside three such processes).
+#[test]
+fn the_copy_is_opened_inside_the_private_directory() {
+    let (dir, _) = case_store("intact");
+    let store = StoreFile::open(&dir.0.join("memory.sqlite")).expect("open");
+    let private = store.private_dir().expect("private");
+    let opened = PathBuf::from(store.connection().path().expect("a file"));
+    assert_eq!(opened.file_name(), Some("memory.sqlite".as_ref()));
+    assert_eq!(
+        opened.parent().and_then(Path::file_name),
+        private.file_name(),
+        "{opened:?}"
+    );
 }
 
 /// Windows: the copy keeps its name while the reader lives (no open file
