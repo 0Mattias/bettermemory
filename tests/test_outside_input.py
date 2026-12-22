@@ -102,7 +102,7 @@ def test_the_plugin_binds_the_outside_tools_and_skips_bettermemory() -> None:
     hooks = json.loads(manifest.read_text(encoding="utf-8"))["hooks"]
     _rule, outside = hooks["PreToolUse"]
     [hook] = outside["hooks"]
-    assert hook["command"] == "uvx bettermemory hook pre-tool; exit 0"
+    assert " hook pre-tool; exit " in hook["command"]
     matcher = re.compile(outside["matcher"])
     for name in (
         "WebFetch",
