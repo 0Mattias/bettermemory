@@ -82,9 +82,7 @@ impl Names {
                 ("digest", shape("(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")),
                 (
                     "stamp",
-                    shape(
-                        r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})",
-                    ),
+                    shape(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})"),
                 ),
             ],
             seen: HashMap::new(),
@@ -343,7 +341,8 @@ fn log_rows(tools: &LiveTools) -> Vec<(i64, String, String)> {
 fn apart(got: &str, want: &str) -> String {
     let (got, want): (Vec<char>, Vec<char>) = (got.chars().collect(), want.chars().collect());
     let at = got.iter().zip(&want).take_while(|(g, w)| g == w).count();
-    let part = |of: &[char]| -> String { of.iter().skip(at.saturating_sub(120)).take(420).collect() };
+    let part =
+        |of: &[char]| -> String { of.iter().skip(at.saturating_sub(120)).take(420).collect() };
     format!("  got  {}\n  want {}", part(&got), part(&want))
 }
 

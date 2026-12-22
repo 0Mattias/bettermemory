@@ -27,6 +27,8 @@ pub mod search;
 pub mod show;
 pub mod standing;
 pub mod store;
+pub mod update;
+pub mod write;
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -463,11 +465,11 @@ impl ToolBodies<LiveStore, LiveRecorder, ResponseBuilder> for Bodies<'_> {
     fn memory_show(&self, deps: &Deps, args: &ShowArgs, _: Ctx<'_>) -> Answer {
         show::memory_show(self.on(deps), args)
     }
-    fn memory_write(&self, _: &Deps, _: &WriteArgs, _: Ctx<'_>) -> Answer {
-        Err(not_ported("memory_write"))
+    fn memory_write(&self, deps: &Deps, args: &WriteArgs, _: Ctx<'_>) -> Answer {
+        write::memory_write(self.on(deps), args)
     }
-    fn memory_update(&self, _: &Deps, _: &UpdateArgs, _: Ctx<'_>) -> Answer {
-        Err(not_ported("memory_update"))
+    fn memory_update(&self, deps: &Deps, args: &UpdateArgs, _: Ctx<'_>) -> Answer {
+        update::memory_update(self.on(deps), args)
     }
     fn memory_remove(&self, deps: &Deps, args: &RemoveArgs, _: Ctx<'_>) -> Answer {
         handlers::remove::memory_remove(self.on(deps), args)
