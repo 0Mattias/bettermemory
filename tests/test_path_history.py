@@ -276,13 +276,14 @@ def test_a_submodule_not_checked_out_is_not_reported(checkout: Path) -> None:
     assert _missing(checkout, "The steps are in src/worker/deep/a.py.") == []
 
 
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFO here")
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs here")
 @pytest.mark.parametrize("name", ["index", "config"])
 def test_a_fifo_for_the_index_does_not_hold_the_read(checkout: Path, name: str) -> None:
     _delete_and_commit(checkout)
     path = checkout / ".git" / name
     path.unlink()
-    os.mkfifo(path)
+    make_fifo = getattr(os, "mkfifo")
+    make_fifo(path)
     assert _missing(checkout) == []
 
 
