@@ -148,7 +148,17 @@ _ALIASES = {
 #: tests/test_hook_client.py pins the two equal.
 STORE_FILENAME = "memory.sqlite"
 
+#: How long a hook waits for a daemon to answer after starting one: inside
+#: the shortest harness timeout a hook has (`HOOK_HARNESS_TIMEOUT_SECONDS`).
 START_TIMEOUT_SECONDS = 8.0
+#: The same wait for `bettermemory up` and the shim, which no hook timeout
+#: bounds (ENG-352). On a starved machine a healthy daemon answered 11 to
+#: 21 s after its start, past the hooks' bound: `up` then exited 1 beside a
+#: daemon that served a moment later, and the shim served the session in
+#: process. The wait ends when the daemon answers or exits, so only a slow
+#: or a hung one spends it. It stays under the 30 s Claude Code gives a
+#: server to connect, with the time the in-process fallback needs.
+SERVER_START_TIMEOUT_SECONDS = 20.0
 HOOK_TIMEOUT_SECONDS = 15.0
 #: The timeout the plugin's hooks.json gives each hook (`HOOK_EVENTS`), in
 #: seconds: Claude Code kills the hook's process at it. The one place the
@@ -1433,7 +1443,8 @@ def ensure_daemon(
     exits: nothing is started or waited for, one warning names the remedy
     (`_warn_unreplaceable`), and the answer is None at once, so a hook
     spends the proof's half second there, not the start's
-    `START_TIMEOUT_SECONDS`."""
+    `START_TIMEOUT_SECONDS`. That default is the hooks' wait; `up` and the
+    shim pass `SERVER_START_TIMEOUT_SECONDS`."""
     state = read_state(state_dir, store_path)
     if state is not None:
         found = identify(state, timeout=0.5)

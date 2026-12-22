@@ -473,7 +473,7 @@ def run_up(args: argparse.Namespace) -> None:
     process is started only to refuse it."""
     from ..backup import bundle_refusal
     from .._daemon_client import (
-        START_TIMEOUT_SECONDS,
+        SERVER_START_TIMEOUT_SECONDS,
         DaemonExited,
         daemon_env_for,
         ensure_daemon,
@@ -517,7 +517,7 @@ def run_up(args: argparse.Namespace) -> None:
             store_path,
             version=package_version(),
             port=args.port,
-            timeout=START_TIMEOUT_SECONDS,
+            timeout=SERVER_START_TIMEOUT_SECONDS,
             env=daemon_env_for(store_path),
         )
     except DaemonExited as exc:
@@ -526,7 +526,9 @@ def run_up(args: argparse.Namespace) -> None:
         raise SystemExit(1) from None
     if state is None:
         message = f"bettermemory: no daemon could be started for {store_path}"
-        held = held_lock_reason(state_dir, store_path, timeout=START_TIMEOUT_SECONDS)
+        held = held_lock_reason(
+            state_dir, store_path, timeout=SERVER_START_TIMEOUT_SECONDS
+        )
         if held is not None:
             message = f"{message}: {held}"
         failure["error"] = message

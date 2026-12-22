@@ -323,6 +323,26 @@ default behaviour moves.
   `membership_queries.same_repository`, `recall.py`,
   `tests/test_standing_guard.py`, `tests/test_membership_questions.py`,
   `membership_views.jsonl`; natively `standing_guard`, `membership`)
+- **A memory saved in a worktree is recalled in the main checkout.**
+  With a `bettermemory.toml` at the main checkout's root and a linked
+  worktree inside it (`.claude/worktrees/<name>`), a session that stood
+  in the worktree first took the main checkout's file for a workspace
+  around the repository and made it a project of its own. The main
+  checkout then resolved to that project, and the brief, the prompt
+  recall and `memory_search` there left out what the worktree had saved.
+  Where both checkouts were known already, the file opened a question
+  instead. The file now names the project the two share. A repository
+  with no project file, and a worktree beside its main checkout, always
+  shared. A store that was split before this keeps its two projects. The
+  native build does the same. (ENG-441; `membership_records.py`,
+  `membership_resolve.py`, `tests/test_worktree_recall.py`)
+- **`up` and the shim wait 20 s for a daemon, not 8.** A healthy daemon
+  on a starved machine was measured at 11 to 21 s from start to first
+  answer. `bettermemory up` then exited 1 beside a daemon that served a
+  moment later, and the shim served its session in process. A hook still
+  waits 8 s, inside its own timeout. The wait ends when the daemon
+  answers or exits. It has no setting. (ENG-352; `_daemon_client.py`,
+  `shim.py`, `cli/daemon_cmd.py`, `tests/test_start_timeout.py`)
 - **Two drift messages agree with a single commit.** "1 commit since
   the last verify touch the claims" reads "touched", as its sibling line
   does, and the claim-drift recommendation reads "1 commit ...

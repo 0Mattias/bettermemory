@@ -93,14 +93,16 @@ replaces an older daemon that proves itself, and an older client leaves
 a newer one alone. A daemon from before 9.0.0rc12 offers no proof and is
 never replaced by a client (see "the store S is held by pid N" below).
 While another process holds the store's lock (a daemon still starting,
-or one busy or hung), a client starts none: it waits up to 8 s for that
-daemon to answer and prove itself, and starts one only if the lock comes
-free first. When the state file's pid holds the lock and what answers at
+or one busy or hung), a client starts none: it waits for that daemon to
+answer and prove itself, up to 20 s in `up` and the shim and up to 8 s in
+a hook, and starts one only if the lock comes free first. A daemon a
+client started has the same time to answer, and one that exits ends the
+wait at once. When the state file's pid holds the lock and what answers at
 its port does not prove itself, the client waits for nothing and starts
 nothing. When the wait ends with the lock still held, `up` exits 1
 and its line (and its `--json` `error`) ends `: a process holds the
 store's lock (a daemon starting, busy or hung) and none answered within
-8 s`. A daemon reads the config and the managed config at its
+20 s`. A daemon reads the config and the managed config at its
 start, so a config change takes effect after `bettermemory down` and the
 next start.
 
@@ -459,14 +461,14 @@ What the daemon's log and the clients say when something is wrong:
   example `uv tool install bettermemory --with 'httpx2==2.16.*'`, or a
   bettermemory release that supports the installed httpx2.
 - **"a process holds the store's lock (a daemon starting, busy or hung)
-  and none answered within 8 s".** A shim found no daemon answering, and
+  and none answered within 20 s".** A shim found no daemon answering, and
   started none, since another process holds the store's lock: no second
   daemon is started beside one that holds it. A daemon still starting
   answers within moments. `bettermemory status` reports a state file
   whose daemon holds the lock but does not answer, and `bettermemory
   down` stops it; `lsof` on `daemon-<hash>.lock` in the state directory
   finds a holder with no state file. A hook in the same case starts
-  none either and gives up after the same wait. `up` says the same
+  none either and gives up after 8 s. `up` says the same
   after `bettermemory: no daemon could be started for <store>:`.
 - **"store ... was opened without its key; a new key ... was written and
   the log rekeyed".** This host did not hold the store's key: a store
