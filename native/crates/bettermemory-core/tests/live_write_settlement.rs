@@ -20,6 +20,7 @@ use bettermemory_core::mcp_params::SdkParams;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::session::SessionRegistry;
 use bettermemory_core::store::create::{create, System};
+use bettermemory_core::store::record_event::record_capture;
 use bettermemory_core::toml;
 use bettermemory_core::unicode::{cps, to_string};
 use serde_json::{json, Value};
@@ -328,13 +329,93 @@ fn an_edit_that_states_no_rule_is_not_held_to_one() {
     assert_eq!(id(&reply), note);
 }
 
-#[test]
-fn what_is_not_built_says_so() {
-    let served = Served::new();
-    let (text, error) = served.text(
+/// A capture batch open for a conversation the server's own rows join.
+fn capturing(served: &Served) {
+    let row = py(&json!({
+        "batch": "B1", "token": "0123456789abcdef", "session_id": "stop",
+        "mode": "checkpoint", "offset": 0, "transcript_bytes": 1,
+        "transcript_path": null, "worktree_root": null,
+    }));
+    let PyValue::Dict(ref row) = row else {
+        panic!("a row's fields");
+    };
+    served
+        .tools()
+        .with_deps(|deps, _| {
+            let opened = deps.store.binding.with_events(|tx| {
+                record_capture(tx, &cps("capture_open"), row, None, None, None)
+                    .map_err(|e| format!("{e:?}"))
+            });
+            opened.expect("a batch opens");
+            Ok(())
+        })
+        .unwrap();
+}
+
+fn captured(served: &Served, content: &str, scopes: &[&str], review: Value) -> Value {
+    served.call(
         "memory_write",
-        &json!({"content": RULE, "scopes": ["infra"], "source": "capture:abc", "review": plain()}),
+        json!({
+            "content": content, "scopes": scopes, "review": review,
+            "source": "capture:0123456789abcdef",
+        }),
+    )
+}
+
+#[test]
+fn a_capture_write_is_settled_and_leaves_no_relation_pending() {
+    let served = Served::new();
+    let old = id(&served.write(RULE, &["infra"], plain()));
+    capturing(&served);
+    let reply = captured(&served, OTHER, &["infra"], plain());
+    let new = id(&reply);
+    assert_eq!(reply["conflicts_filed"][0]["id"], json!(old), "{reply}");
+    assert!(reply.get("relations_pending").is_none(), "{reply}");
+    let member = served.rows("capture_member").pop().unwrap();
+    assert_eq!(member["memory_id"], json!(new));
+    assert_eq!(member["batch"], "B1");
+    assert!(member.get("review").is_none(), "{member}");
+    let row = served.rows("write").pop().unwrap();
+    assert_eq!(row["capture_batch"], "B1");
+    let (text, error) = served.text(
+        "memory_admin",
+        &json!({"action": "relations", "relations": {&new: {&old: "update"}}}),
     );
-    assert!(error, "{text}");
-    assert!(served.rows("memory_put").is_empty());
+    assert!(error && text.contains("is not a capture write"), "{text}");
+}
+
+#[test]
+fn a_capture_replaces_the_holder_of_a_key_by_a_new_record() {
+    let served = Served::new();
+    let scopes = ["key:build", "projects:demo"];
+    let first = id(&served.write("The build stands at wave 14.", &scopes, plain()));
+    capturing(&served);
+    let reply = captured(
+        &served,
+        "The build stands at wave 15 now.",
+        &scopes,
+        plain(),
+    );
+    let next = id(&reply);
+    assert_ne!(next, first);
+    let supersedes = reply["supersedes"].as_array().unwrap();
+    assert_eq!(supersedes.len(), 1, "{reply}");
+    assert_eq!(supersedes[0]["id"], json!(first));
+    // What an undo of the batch takes away is the capture's own record.
+    let shown = served.call("memory_show", json!({"id": first}));
+    assert_eq!(shown["body"], "The build stands at wave 14.\n");
+    // The next write of the slot goes to the record that holds it now.
+    let reply = served.write("The build stands at wave 16 now.", &scopes, plain());
+    assert_eq!(id(&reply), next, "{reply}");
+}
+
+#[test]
+fn a_capture_refused_by_a_rule_writes_nothing() {
+    let served = Served::new();
+    id(&served.write(RULE, &["infra"], standing()));
+    capturing(&served);
+    let reply = captured(&served, OTHER, &["infra"], plain());
+    assert_eq!(reply["status"], "refused_standing", "{reply}");
+    assert_eq!(served.rows("memory_put").len(), 1);
+    assert!(served.rows("capture_member").is_empty());
 }

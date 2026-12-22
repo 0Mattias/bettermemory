@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
 use bettermemory_core::config::{config_from_data, Ctx, Guards, Source};
+use bettermemory_core::datetime::DateTime;
 use bettermemory_core::identity::{Published, Request};
 use bettermemory_core::json::{dumps, loads, DumpOptions};
 use bettermemory_core::live::host::{Environment, Host};
@@ -28,6 +29,9 @@ use bettermemory_core::response_write::origin_to_dict;
 use bettermemory_core::session::{SessionState, System as SystemEffects};
 use bettermemory_core::store::create::{create, System};
 use bettermemory_core::store::home::Home;
+use bettermemory_core::store::record_event::record_capture;
+use bettermemory_core::store::tables::EpisodeArgs;
+use bettermemory_core::store::write::WriteError;
 use bettermemory_core::store::writers::{RecordWriteError, WriteArgs};
 use bettermemory_core::toml;
 use bettermemory_core::tool_handlers::Failure;
@@ -319,6 +323,36 @@ fn here(deps: &Deps, tools: &LiveTools, published: &Published) -> Result<(PyValu
     ))
 }
 
+/// The generator's `_journaled`: an episode of another session.
+fn journal(tools: &LiveTools, given: &Value) {
+    let of = |name: &str| given.get(name).map_or(PyValue::None, py);
+    let now = given.get("now").map(|text| {
+        let text = cps(text.as_str().unwrap());
+        DateTime::from_isoformat(&text).unwrap()
+    });
+    let session = of("session");
+    let done = tools.with_deps(|deps, published| {
+        let (origin, home) = here(deps, tools, published)?;
+        let args = EpisodeArgs {
+            session_id: session.clone(),
+            body: of("body"),
+            scopes: of("scopes"),
+            takeaway: of("takeaway"),
+            swarm_id: of("swarm_id"),
+            origin: origin.clone(),
+        };
+        let written = deps.store.binding.with_owner(|store, clock, _| {
+            if args.body == PyValue::None {
+                store.write_floor(&session, &origin, now, Some(&home), clock)
+            } else {
+                store.write_episode(&args, now, Some(&home), clock)
+            }
+        });
+        written.map_err(|e: WriteError| Failure::Other(cps(&format!("{e:?}"))))
+    });
+    done.expect("an episode is written");
+}
+
 fn seed(tools: &LiveTools, given: &Value, ids: &[String]) -> String {
     let given = filled(given, ids, &Last::new());
     let of = |name: &str| given.get(name).map(py);
@@ -472,6 +506,33 @@ fn run(case: &Value) -> Vec<String> {
                         .map_err(|e| Failure::Other(cps(&format!("{e:?}"))))
                 })
                 .expect("a membership row is recorded");
+            continue;
+        }
+        if let Some(given) = step.get("capture") {
+            let PyValue::Dict(ref row) = py(&filled(&given["fields"], &ids, &Last::new())) else {
+                panic!("a row's fields");
+            };
+            let kind = cps(given["kind"].as_str().unwrap());
+            let ts = given["ts"].as_str().map(cps);
+            tools
+                .with_deps(|deps, _| {
+                    deps.store
+                        .binding
+                        .with_events(|tx| {
+                            record_capture(tx, &kind, row, None, ts.as_deref(), None)
+                                .map_err(|e| format!("{e:?}"))
+                        })
+                        .map_err(|e| Failure::Other(cps(&e)))
+                })
+                .expect("a capture row is recorded");
+            continue;
+        }
+        if let Some(given) = step.get("journal") {
+            journal(&tools, given);
+            continue;
+        }
+        if let Some(gone) = step.get("gone") {
+            std::fs::remove_dir_all(root.join(gone.as_str().unwrap())).unwrap();
             continue;
         }
         if let Some(path) = step.get("delete") {

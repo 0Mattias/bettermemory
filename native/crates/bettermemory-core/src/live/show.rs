@@ -214,7 +214,7 @@ pub(super) fn leg_failure(e: &dyn std::fmt::Debug, kept: Option<Kept>) -> Failur
 
 impl Call<'_> {
     /// The ring the store's signatures are checked with.
-    pub(super) fn key_ring(&self) -> Result<KeyRing, Failure> {
+    pub(crate) fn key_ring(&self) -> Result<KeyRing, Failure> {
         let (dir, id) = self
             .deps
             .store
@@ -224,7 +224,7 @@ impl Call<'_> {
     }
 
     /// `Store.trust_rows`' reader: a store open for writing holds its key.
-    pub(super) fn provenance<'r>(&'r self, ring: &'r KeyRing) -> Result<Provenance<'r>, Failure> {
+    pub(crate) fn provenance<'r>(&'r self, ring: &'r KeyRing) -> Result<Provenance<'r>, Failure> {
         let strict = self
             .deps
             .config

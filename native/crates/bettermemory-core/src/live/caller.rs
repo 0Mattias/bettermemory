@@ -17,10 +17,11 @@ use crate::membership::sight::Sight;
 use crate::membership::{Error as ModelRaised, Membership as Model};
 use crate::membership_resolve::resolve::ResolveError;
 use crate::origin_model::CapturedOrigin;
-use crate::pyvalue::PyStr;
+use crate::pyvalue::{PyStr, PyValue};
 use crate::request_caller::{caller_anchoring, AnchoringError};
 use crate::search::outer::EffectError;
 use crate::store::caller::{Membership, Resolution, Surface};
+use crate::store::home::Home;
 use crate::store::membership_binding::MembershipBinding;
 use crate::store::write::WriteError;
 use crate::tool_handlers::Failure;
@@ -72,6 +73,16 @@ pub struct Resolved {
 }
 
 impl Resolved {
+    /// `caller.home()`, as a record writer takes it.
+    pub fn stored_home(&mut self) -> Result<Home, ResolveError<WriteError>> {
+        let home = self.caller.home()?;
+        Ok(Home {
+            project: PyValue::Str(home.project),
+            checkout: home.checkout.map_or(PyValue::None, PyValue::Str),
+            rule: PyValue::Str(home.rule),
+        })
+    }
+
     pub fn resolution(&self) -> &Resolution {
         &self.caller.resolution
     }

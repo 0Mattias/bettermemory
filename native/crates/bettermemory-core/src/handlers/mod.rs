@@ -4,7 +4,10 @@
 
 pub mod acknowledge_miss;
 pub mod admin;
+pub mod capture_relations;
 pub mod conflicts;
+pub mod episode;
+pub mod episode_handoff;
 pub mod questions;
 pub mod record_use;
 pub mod remove;

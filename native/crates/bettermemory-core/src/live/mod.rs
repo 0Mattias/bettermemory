@@ -17,6 +17,7 @@
 //! synchronous step, so the call runs on the thread that published it.
 
 pub mod caller;
+pub mod capture;
 #[cfg(unix)]
 pub mod drift;
 pub mod failure;
@@ -510,8 +511,8 @@ impl ToolBodies<LiveStore, LiveRecorder, ResponseBuilder> for Bodies<'_> {
     fn memory_record_use(&self, deps: &Deps, args: &RecordUseArgs, _: Ctx<'_>) -> Answer {
         handlers::record_use::memory_record_use(self.on(deps), args)
     }
-    fn episode(&self, _: &Deps, _: &EpisodeArgs, _: Ctx<'_>) -> Answer {
-        Err(not_ported("episode"))
+    fn episode(&self, deps: &Deps, args: &EpisodeArgs, _: Ctx<'_>) -> Answer {
+        handlers::episode::episode(self.on(deps), args)
     }
     fn memory_admin(&self, deps: &Deps, args: &AdminArgs, _: Ctx<'_>) -> Answer {
         handlers::admin::memory_admin(self.on(deps), args)

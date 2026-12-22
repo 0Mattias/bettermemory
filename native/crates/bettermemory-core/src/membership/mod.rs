@@ -16,6 +16,7 @@ pub mod anchor;
 pub mod anchoring;
 pub mod ask;
 pub mod caller;
+pub mod handoff;
 pub mod hands;
 pub mod health;
 pub mod history;

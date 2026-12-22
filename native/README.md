@@ -223,6 +223,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `mcp_params` | the params models of the handshake surface (`methods.validate_client_request`, `validate_client_notification`, the `_v2025_11_25` wire models; the handlers' `mcp_types._types` params models and `_negotiate_initialize`) under pydantic-core's lax validation, `FileUrl` over the `url` crate's host rules; `SdkParams` is the kernel's `Params` | `mcp_params.jsonl` (gated on pydantic-core) |
 | `mcp_message` | how the SDK reads one incoming JSON-RPC message: `jsonrpc_message_adapter.validate_python(raw, by_name=False)` (`streamable_http._handle_post_request`) over the four envelope models of `mcp_types.jsonrpc` with pydantic-core 2.50.1's smart union (the most fields set, nested `ErrorData` counted, the first on a tie), `ErrorData.code`'s lax int (`str_as_int`, `clean_int_str`, jiter's `NumberInt`, `float_as_int`) and the `ValidationError` text (`safe_repr`, the 50-byte cut, the URL) | `mcp_message.jsonl` |
 | `mcp_stdio` | the SDK's stdio transport on the wire (`stdio_server`'s reader and writer): stdin's bytes cut into lines as `TextIOWrapper(encoding="utf-8", errors="replace")` reads them (incremental UTF-8 replacement, CPython's held surrogate half, universal newlines, the read that hands each line on), each line through `validate_json` (found to answer as `validate_python(from_json(line))` on every input compared) or dropped without a reply, each outgoing dump framed with `os.linesep` (`frame`, `LINESEP`) | `mcp_stdio.jsonl` |
+| `live`, `startup`, `mcp_serve` | the nine tools bound over a live store (`builder.build_server`, `handlers/`), `cli/serve.py`'s `open_for_serve` and the run at open, and `mcp.run("stdio")`; `memory_write` and `memory_update` to the ENG-408 design | `live_tools.jsonl`, `mcp_args.jsonl` |
 | `claims`, `claim_drift` | units 1 to 3 of `claims.py`: `Claim.render`, `control_character`, `lone_surrogate`, `_IDENT_RE`, `claim_reason_is_indeterminate`, `path_key`, `_component_forms`, `spellings_capped`, `stored_spellings`, `claim_paths`, `_binding_token` (`_DEF_RE`, `_ASSIGN_RE`), `hunk_lines` (`_HUNK_RE`), `_MARK_HASH_RE`, `_header_path`, `_patch_header_path`; `parse_claim`, `parse_claims`, `load_claims`, `claim_is_addressable`, `governed_claim_paths`, `_rhs_repr`, `string_fragment`, `anchors_from_value` (`claims::literal`); `claim_drift`: `_Headers`, `build_binding_index`, `claim_level_drift`, the trait `LiteralLines` for the literal helpers | `claims.jsonl`, `claims_unicode.jsonl`, `claims_python.jsonl`, `claims_literal.jsonl`, `claim_drift.jsonl`, `claim_drift_unicode.jsonl`, `claim_drift_python.jsonl` |
 | `claims::oracle` | unit 4 of `claims.py`, the declare-time oracle: `_resolve_claim_path`, `_occupancy`, `_is_regular_file` and `check_claim`, over `Fs` and `symbols`' path helpers, the parsed module read through the trait `ModuleBindings` | `claims_oracle.jsonl`, `claims_oracle_posix.jsonl` (POSIX only) |
 | `symbols` | unit symcheck of `symbols.py`: the bounds (`_MAX_*`, `_FILE_SUFFIXES`), `SymbolCitation`, `SymbolDriftReport` (`missing`, `__bool__`, `to_dict`), `check_symbol_citations` over citations already parsed, `_tier`, `_live_root`, `_resolve_module`, `_module_bindings`; `ast.parse` and the name walks are a trait (`ModuleNames`); unit symbols-1b (`symbols::extract`): `_SYMBOL_IN_MODULE`, `_SUPPRESSING_PROSE`, `_SUPPRESSION_LOOKBACK`, `extract_symbol_citations`, and `check_symbol_citations` taking a body (`check_body`) | `symbols.jsonl`, `symbols_platform.jsonl`, `symbols_extract.jsonl`, `symbols_extract_unicode.jsonl` |
@@ -25202,8 +25203,8 @@ through `parse_event_ts` the window test `_show_in_window`),
 `cli/_common.parse_iso_cutoff` (376-477: `rollback --since`),
 `cli/daemon_cmd.uptime_seconds` (284-296: the daemon state file's
 `started`, every `Z` replaced; not ported) and
-`handlers/acknowledge_miss.canonical_cutoff` (185-225: `before`; not
-ported). No caller has a reader of its own, so the difference reaches
+`handlers/acknowledge_miss.canonical_cutoff` (185-225:
+`before`). No caller has a reader of its own, so the difference reaches
 each through `from_isoformat` alone. The formatters (`isoformat`, `str`,
 `isoformat_utc`, the `strftime` patterns, pydantic's JSON spelling) and
 `origin_history.seconds` and `review.ulid_time` read no ISO text and are
@@ -51078,7 +51079,7 @@ so it is cut into units, leaves first.
 | `_new_scopes` | 571-619 | the config | h_update-1 | built |
 | `_new_confidence` | 622-632 | nothing | h_update-1 | built |
 | `_new_category`, `_gate_body_edit` and the body gates, `_truncation_gate`, `_LINK_FORMAT`, `_parse_link`, `_new_links`, `_guard_change`, `_asks_standing` | 635-1132 | the gates, the store, the guard | h_update-2 (ledger h_update-2a and h_update-2b) | built |
-| `_update_fields`, `_commit_update`, `_record_update` | 1135-1295 | the store, the recorder | h_update-3 | not built |
+| `_update_fields`, `_commit_update`, `_record_update` | 1135-1295 | the store, the recorder | h_update-3 | built in `live::update` |
 
 h_update-4 is the composition: `memory_update` and `_answer_standing_only`,
 which call `standing_review` (h_standing_review-1), h_update-2 and
@@ -51314,6 +51315,68 @@ Tests: `golden_handler_update_edit`, `handler_update_edit_kills`,
 
 None.
 
+## The nine tools over a live store (`live`, `startup`, `mcp_serve`)
+
+`live::LiveTools` is the kernel's `Tools` as `builder.build_server`
+composes it: it answers the nine tools over a store, a config and a git
+checkout, and may be called from several threads. `live::Call` is one
+request's state, and the bodies in `handlers` and `live` run over it.
+`startup::open_for_serve` opens the store a user's own settings name, and
+`mcp_serve` serves a pair of byte streams as `mcp.run("stdio")` does.
+
+| tool | reference | where |
+| --- | --- | --- |
+| `memory_search` | `handlers/search.py` | `live::search` over `handlers::search_request` |
+| `memory_show` | `handlers/show.py` | `live::show` over `handlers::show` |
+| `memory_verify` | `handlers/verify.py` | `live::verify` over `handlers::verify::steps` |
+| `memory_write` | `handlers/write.py`, `capture.py` | `live::write`, `live::guard`, `live::capture` (ENG-408) |
+| `memory_update` | `handlers/update.py` | `live::update`, `live::guard` (ENG-408) |
+| `memory_remove` | `handlers/remove.py` | `handlers::remove` |
+| `memory_record_use` | `handlers/record_use.py` | `handlers::record_use` |
+| `memory_admin` | `handlers/admin.py` and the module of each action | `handlers::admin`; `health` in `live::health`, `relations` in `handlers::capture_relations` |
+| `episode` | `episode.py`, `episode_write.py`, `episode_handoff.py`, `Membership.handoff` | `handlers::episode`, `handlers::episode_handoff`, `membership::handoff` |
+
+Fixture `live_tools.jsonl` holds whole sessions: the calls, the replies
+the reference gives and the rows it leaves, over stores and checkouts the
+test builds again. Ids and times the reference draws are named by the
+order they first appear in. `live_write_settlement.rs` pins what the
+ENG-408 design answers and the reference does not.
+
+Differences by design (ENG-408, one call per write):
+
+- A write or an edit gets no page of related records. The store settles
+  them as it commits; a disagreement with a standing rule refuses the
+  call and quotes the rule.
+- A write whose `key:<name>` scope an active record of the project holds
+  replaces that record in place, its id kept. A capture's write supersedes
+  it by a new record, so that undoing the batch leaves the old value.
+- A capture's write leaves no relation pending. The `relations` action
+  answers those of an open batch the reference wrote.
+
+Details a reader would not guess:
+
+- The rows of one call's conflicts and review pairs carry one `created`,
+  read once a call.
+- A capture's member row is written in the batch that commits the memory,
+  so neither stands without the other.
+- The binding's borrow is never held across a call into the binding.
+- The caller of a request is set for the thread by `live::publish`, where
+  the reference sets a context variable.
+
+What is left:
+
+- `said_checked` and `tethered` answer false, and the label for text from
+  an outside tool is not given, until the hooks' process feeds them.
+- `prompts/get` and `resources/read` are not served.
+- The capture of an origin leaves `asked_branch` unset.
+- A checkout's view that cannot be read is reported `unreachable`.
+- A claim on a source whose parse `pysyntax` declines is refused, with
+  nothing written.
+- `membership_migrate`'s run is not ported: a store with records an
+  earlier build left without a home is served as it is, with a warning.
+- Duplicate checks and the cue code read every record of the store.
+- Windows.
+
 ## Signed-log verification output
 
 `cli::log_report::Report::from_verify` takes the store's typed verification
@@ -51485,11 +51548,8 @@ What the reference has and this build does not, by area:
   (`_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`) is built
   in `handlers::search_request::expand`, and the `memory_search`
   composition that binds the passes, scope, admission and anchoring and
-  calls it is built in `handlers::search_request::hits`; binding
-  `DriftPasses` and the real store reads into its forwarder's body
-  (handlers-2c) and health (health-1) are not; `memory_show` is
-  built over them in `handlers::show`, all but its binding to the host's
-  `caller_anchoring`, `capture_origin` and count reads.
+  calls it is built in `handlers::search_request::hits`; `live` binds
+  them, `memory_show` (`handlers::show`) and health to the host.
   Of the response layer, `_response_links.py`, the drift memo,
   `check_reason`, `verdict_and_reason`, the trust appliers,
   the per-memory reads in `verdict.py`, `verdict.with_objection`, `render_hit`,
@@ -51506,16 +51566,7 @@ What the reference has and this build does not, by area:
   `response_objections`) and the recent rejections
   (`ResponseBuilder.attach_recent_negative_outcomes`, `recent_rejections`:
   `response_rejections`), and the `ObjectionStore` implementation is
-  (`store_bind`, unit storebindread1). The search and show bindings that
-  call them are not.
-- The write gates' store side (`credentials.py` and `durability.py` are
-  built whole, and `write_gates.py`'s nine gates, `_WRITE_GATES` and
-  `apply_write_gates` are built over `GateDeps`, unit h_write_gates-2):
-  `GateBundle`, the store-backed `GateDeps` implementation, and the
-  store-backed review chain and related-set construction. The review
-  tables, answer validation and decision policy are built. The dedup's
-  store side reads through a trait not yet wired to `store::digest`; the
-  reads it needs are built in `digest_reads`.
+  (`store_bind`, unit storebindread1).
 - The regular expression engine (`pyre`) past its case folding and the
   parser (its tree, state, tokenizer, atoms, repeats, widths, groups,
   lookarounds, inline flags, alternatives and `parse`, and the refusal
@@ -51528,8 +51579,8 @@ What the reference has and this build does not, by area:
   cross-check of the hand-written matchers (pyre-8), the first-character
   scan filter (pyre-9b) and replacement templates (pyre-10).
 - Wiring the telemetry recorder and its signed store adapter into
-  `StopSide` and the per-tool bindings (`handler_host` builds the
-  recorder's declaration and capture closures).
+  `StopSide` (`handler_host` builds the recorder's declaration and
+  capture closures).
 - The daemon past its HTTP app's pure decisions (the three middlewares, their
   order, the `/health` endpoint and `admin_shutdown`'s body are built in
   `daemon_guards` and `daemon_proof`, unit httpguards; the HTTP shell
@@ -51543,13 +51594,7 @@ What the reference has and this build does not, by area:
   `identify` and the two warnings in `daemon_proof`, unit dc_proof, its
   spawn in `daemon_spawn`, unit dc_spawn, its wait for a daemon to answer
   and the child's launch in `daemon_wait`, unit dc_wait, and the
-  `http.client` it posts through in `pyhttp`, unit pyhttp), the MCP tools (of `_handlers.py` the
-  refusal classes, the bundle, the nine forwarders and the `DESC_*` texts
-  are built, `tool_handlers`; binding the nine bodies is handlers-2c's;
-  the MCP request kernel and `tools/call` are built in `mcp_call`, unit
-  mcpcall, and the incoming message's envelope in `mcp_message`, unit
-  mcpmessage; the params, arguments, the other methods, the modern
-  revision and the transports are left), the hooks past the pure leaves of `hook.py`
+  `http.client` it posts through in `pyhttp`, unit pyhttp), the hooks past the pure leaves of `hook.py`
   (hook-1a, in `hook.rs`) and the Stop audit's front half (hook-2a, a
   sequence over `StopSide` in `hook_stop.rs`) and its settlement half
   (hook-2b, in `hook_settle.rs`), and the command line. Of
@@ -51576,25 +51621,6 @@ What the reference has and this build does not, by area:
   moving the existing callers onto it, and strict `ntpath.realpath`.
 - `datetime.astimezone` of a naive value (the reference reads it as the
   machine's local time).
-- `handlers/verify.py` past `memory_verify` whole over a store and a
-  tree, called with the tool's arguments (`handlers::verify::steps`,
-  `tool`): what `steps::Seams` leaves to its caller on a live
-  host: `caller_anchoring` (`location.resolve_caller` bound to a host,
-  which `memory_show` and `memory_search` need too; the
-  `MembershipModel` over the caller's model is built, units mqanchor
-  and mqmodel), the session's turn, `origin.head_sha`, and
-  `ModuleBindings` and `ModuleNames` over the parser (h_verify-2).
-- `handlers/search.py` past its ranking front (`memory_search` 405-466
-  except 427-428, `_prior_session_boundary`, `_candidate_pool`,
-  `_rank_pool`, `_record_search` and
-  `health_stats.find_prior_session_boundary` are built in
-  `handlers::search_request`, and its composition after the hits'
-  dicts, lines 467-531, and the top hit's expansion in
-  `handlers::search_request::hits` and `::expand`): `memory_search`
-  427-428 (`capture_origin` and `caller_anchoring`, the caller's) and
-  the forwarder.
-- `symbols.py` past its parser and checker: `_top_level_names` and
-  `_all_names` with the Python parser.
 
 ## Records and their errors
 

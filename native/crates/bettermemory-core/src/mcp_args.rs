@@ -161,11 +161,11 @@ const ADMIN: Fields = &[
 ];
 
 /// One line of the `ValidationError`.
-struct Line<'a> {
-    loc: String,
-    kind: &'static str,
-    message: String,
-    input: &'a PyValue,
+pub(crate) struct Line<'a> {
+    pub(crate) loc: String,
+    pub(crate) kind: &'static str,
+    pub(crate) message: String,
+    pub(crate) input: &'a PyValue,
 }
 
 /// `Input should be 'a', 'b' or 'c'`.
@@ -334,10 +334,11 @@ fn field<'a>(
     }
 }
 
-fn render(tool: &str, lines: &[Line<'_>]) -> PyStr {
+/// `str()` of the model `title`'s ValidationError.
+pub(crate) fn render(title: &str, lines: &[Line<'_>]) -> PyStr {
     let n = lines.len();
     let plural = if n == 1 { "" } else { "s" };
-    let mut out = format!("{n} validation error{plural} for {tool}Arguments");
+    let mut out = format!("{n} validation error{plural} for {title}");
     for e in lines {
         out.push_str(&format!(
             "\n{}\n  {} [type={}, input_value={}, input_type={}]\n    For further information visit {URL_PREFIX}{}",
@@ -403,7 +404,7 @@ fn validated(
     if lines.is_empty() {
         Ok(out)
     } else {
-        Err(render(tool, &lines))
+        Err(render(&format!("{tool}Arguments"), &lines))
     }
 }
 
