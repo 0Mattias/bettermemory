@@ -147,7 +147,7 @@ def _full_surface_marked_names(text: str) -> set[str]:
 
 
 async def _registered_tool_names(
-    tmp_path: Path, *, full_tool_surface: bool
+    tmp_path: Path, *, full_tool_surface: bool, progressive_tools: bool = False
 ) -> set[str]:
     """Tool names a server registers under the given surface setting.
 
@@ -157,7 +157,9 @@ async def _registered_tool_names(
     """
     cfg = Config(
         storage=StorageConfig(directory=str(tmp_path)),
-        behavior=BehaviorConfig(full_tool_surface=full_tool_surface),
+        behavior=BehaviorConfig(
+            full_tool_surface=full_tool_surface, progressive_tools=progressive_tools
+        ),
     )
     mcp = build_server(config=cfg, store=Store(tmp_path), state=SessionState())
     return {tool.name for tool in await mcp.list_tools()}
@@ -928,6 +930,10 @@ async def test_skill_tool_names_exist_on_server(
     The lean leg is the one that matters most here: `plugin/.mcp.json`
     launches `uvx bettermemory` with an empty env, so a plugin install IS
     the lean surface, and this file is the prose that install ships.
+
+    `memory_tools` exists only under `[behavior] progressive_tools`, so
+    neither leg registers it. It is admitted by building that server, and
+    only while every line naming it is conditional on the tool being listed.
     """
     skill_path = (
         Path(__file__).resolve().parents[1]
@@ -936,11 +942,26 @@ async def test_skill_tool_names_exist_on_server(
         / "bettermemory"
         / "SKILL.md"
     )
+    text = skill_path.read_text(encoding="utf-8")
+    registered = await _registered_tool_names(
+        tmp_path, full_tool_surface=full_tool_surface
+    )
+    on_demand = (
+        await _registered_tool_names(
+            tmp_path, full_tool_surface=full_tool_surface, progressive_tools=True
+        )
+        - registered
+    )
+    assert on_demand == {"memory_tools"}
+    naming = [line for line in text.splitlines() if "memory_tools" in line]
+    assert naming
+    for line in naming:
+        assert re.search(r"[Ii]f (your tool list has|that tool is not listed)", line), (
+            f"SKILL.md names memory_tools unconditionally: {line!r}"
+        )
     _assert_surface_parity(
         surface_name="SKILL.md",
-        text=skill_path.read_text(encoding="utf-8"),
-        registered=await _registered_tool_names(
-            tmp_path, full_tool_surface=full_tool_surface
-        ),
+        text=text,
+        registered=registered | on_demand,
         full_tool_surface=full_tool_surface,
     )

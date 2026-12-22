@@ -108,6 +108,20 @@ spells out exactly what's stable.
 
 ### Changed
 
+- **`[behavior] progressive_tools = true` hides the loop and scope tools
+  until they are needed.** The four `/loop` journal tools
+  (`episode_write`, `episode_handoff`, `episode_search`,
+  `episode_promote`) and `memory_scope_disable` / `memory_scope_enable`
+  stay off `tools/list`, and a new `memory_tools` tool shows them for the
+  rest of the server's life; the plugin skill tells a loop run to call it
+  first. Most sessions use neither group, and a client that loads schemas
+  upfront pays for them on every turn. The list goes from 18 tools and
+  12,212 bytes to 13 tools and 9,556 (names, descriptions and input
+  schemas, compact JSON), and to 12,301 once the loop tools are shown.
+  Off by default: the client has to refetch its tool list on
+  `notifications/tools/list_changed`, and one that does not would never
+  see the hidden tools.
+
 - **`[behavior] core_tool_surface = true` serves only five tools.**
   `memory_search`, `memory_show`, `memory_write`, `memory_verify` and
   `memory_record_use` (plus `memory_write_confirm` and

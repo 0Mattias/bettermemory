@@ -706,6 +706,9 @@ class SessionState:
     # transport and the tests both collapse to anyway.
     client_key: str = _DEFAULT_CLIENT_KEY
     disabled_scopes: set[str] = field(default_factory=set)
+    # `tool_groups.TOOL_GROUPS` this client asked `memory_tools` to show.
+    # Read only under `[behavior] progressive_tools`.
+    shown_tool_groups: set[str] = field(default_factory=set)
     pending_writes: dict[str, PendingWrite] = field(default_factory=dict)
     # `pending_use_tokens` is keyed by `memory_id` rather than token
     # value because the override path takes ids (the model rarely sees
