@@ -11,6 +11,8 @@
 //! declined).
 
 use std::convert::Infallible;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use ::http::{Method, Request, Response, Version};
@@ -45,7 +47,53 @@ where
     let shared = Arc::new((parts, chain));
     BoxCloneSyncService::new(tower::service_fn(move |request: Request<Body>| {
         let shared = Arc::clone(&shared);
-        async move { Ok::<_, Infallible>(serve(&shared.0, &shared.1, request).await) }
+        async move {
+            let read = match read(request).await {
+                Ok(read) => read,
+                Err(refused) => return Ok::<_, Infallible>(refused),
+            };
+            let answered = answer(&shared.0, &mut (shared.1)(), &read);
+            Ok(read.respond(answered))
+        }
+    }))
+}
+
+/// A request's synchronous step, sent off its task.
+pub type Step = Box<dyn FnOnce() -> Answer + Send>;
+
+/// Runs a step where the reply is built (the daemon's tool workers) and
+/// answers its answer.
+pub type Offload = Arc<dyn Fn(Step) -> Pin<Box<dyn Future<Output = Answer> + Send>> + Send + Sync>;
+
+/// [`service`] with each request's step run through `offload`, its
+/// middleware made there from the request's headers and body (`chain`), so the
+/// middleware's publication and the tool call share the thread the step
+/// runs on.
+pub fn service_on<C, F>(parts: Parts, chain: F, offload: Offload) -> Inner
+where
+    C: Chain,
+    F: Fn(&[Header], Option<&[u8]>) -> C + Send + Sync + 'static,
+{
+    let shared = Arc::new((parts, chain));
+    BoxCloneSyncService::new(tower::service_fn(move |request: Request<Body>| {
+        let (shared, offload) = (Arc::clone(&shared), Arc::clone(&offload));
+        async move {
+            let read = match read(request).await {
+                Ok(read) => read,
+                Err(refused) => return Ok::<_, Infallible>(refused),
+            };
+            let read = Arc::new(read);
+            let given = Arc::clone(&read);
+            let answered = offload(Box::new(move || {
+                answer(
+                    &shared.0,
+                    &mut (shared.1)(&given.headers, given.body.as_deref()),
+                    &given,
+                )
+            }))
+            .await;
+            Ok(read.respond(answered))
+        }
     }))
 }
 
@@ -67,16 +115,34 @@ fn headers_of(request: &Request<Body>) -> Vec<Header> {
     }
 }
 
-async fn serve<C: Chain, F: Fn() -> C>(
-    parts: &Parts,
-    chain: &F,
-    request: Request<Body>,
-) -> Response<Body> {
+/// A request as the route has read it.
+struct Read {
+    method: Method,
+    headers: Vec<Header>,
+    /// None where the client went away before the body's end.
+    body: Option<Vec<u8>>,
+    head: bool,
+}
+
+impl Read {
+    fn respond(&self, answered: Answer) -> Response<Body> {
+        match answered {
+            Answer::Reply(reply) => respond(reply, self.head),
+            Answer::NotPorted(reason) => respond(
+                plain(501, &format!("Not ported: {reason}"), None),
+                self.head,
+            ),
+        }
+    }
+}
+
+/// The SDK's body cap and the body read, or the 413.
+async fn read(request: Request<Body>) -> Result<Read, Response<Body>> {
     let headers = headers_of(&request);
     // No body for HEAD, as uvicorn sends none (`http::respond`).
     let head = request.method() == Method::HEAD;
     if declared_too_large(&headers) {
-        return respond(too_large(), head);
+        return Err(respond(too_large(), head));
     }
     let method = request.method().clone();
     let (mut count, mut read) = (BodyCount::default(), Vec::new());
@@ -88,30 +154,23 @@ async fn serve<C: Chain, F: Fn() -> C>(
             Some(Ok(frame)) => {
                 if let Ok(data) = frame.into_data() {
                     if !count.take(data.len() as u64, MAX_REQUEST_BODY_SIZE) {
-                        return respond(too_large(), head);
+                        return Err(respond(too_large(), head));
                     }
                     read.extend_from_slice(&data);
                 }
             }
         }
     };
-    let body = complete.then_some(read.as_slice());
-    match answer(parts, &mut chain(), &method, &headers, body) {
-        Answer::Reply(reply) => respond(reply, head),
-        Answer::NotPorted(reason) => {
-            respond(plain(501, &format!("Not ported: {reason}"), None), head)
-        }
-    }
+    Ok(Read {
+        method,
+        headers,
+        body: complete.then_some(read),
+        head,
+    })
 }
 
 /// The synchronous step: the kernel built, the reply polled once.
-fn answer<C: Chain>(
-    parts: &Parts,
-    chain: &mut C,
-    method: &Method,
-    headers: &[Header],
-    body: Option<&[u8]>,
-) -> Answer {
+fn answer<C: Chain>(parts: &Parts, chain: &mut C, read: &Read) -> Answer {
     let kernel = Kernel {
         params: &*parts.params,
         arguments: &*parts.arguments,
@@ -123,9 +182,9 @@ fn answer<C: Chain>(
         chain,
         &*parts.parser,
         &*parts.messages,
-        method.as_str().as_bytes(),
-        headers,
-        body,
+        read.method.as_str().as_bytes(),
+        &read.headers,
+        read.body.as_deref(),
     );
     now(future).unwrap_or(Answer::NotPorted("mcp_http: a middleware that waits"))
 }

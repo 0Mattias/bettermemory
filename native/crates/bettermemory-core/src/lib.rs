@@ -39,6 +39,8 @@
 //!   child launcher;
 //! - [`daemon_lock`]: the store's advisory locks (`try_lock`,
 //!   `acquire_lock`, `release_lock`, `daemon_locks`) and `pid_alive`;
+//! - [`daemon_loop`]: the daemon's serve loop around its store: the lock
+//!   held while it serves, the orphan's save and settle, the optimizer;
 //! - [`sync`]: sync between one owner's devices, native only: a memory's
 //!   versions, and what two devices holding different ones end up with;
 //! - [`in_force`]: what is in force at delivery (`in_force.py` whole):
@@ -927,6 +929,7 @@ pub mod credentials;
 pub mod daemon_client;
 pub mod daemon_guards;
 pub mod daemon_lock;
+pub mod daemon_loop;
 pub mod daemon_orphan;
 pub mod daemon_proof;
 pub mod daemon_serve;

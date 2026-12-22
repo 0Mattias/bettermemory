@@ -242,6 +242,12 @@ pub struct RawHead {
     pub version: Vec<u8>,
 }
 
+/// The scope's scheme where it is not `http`: uvicorn's
+/// `ProxyHeadersMiddleware` sets it from a trusted client's
+/// `X-Forwarded-Proto`; the connection reader carries it on the request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scheme(pub String);
+
 /// The request target as it came on the request line: the absolute form
 /// whole, else the path and query.
 pub fn target_of(uri: &Uri) -> String {
@@ -353,6 +359,10 @@ fn health(shell: &Shell, query: &[u8]) -> Reply {
 pub async fn serve(shell: &Shell, request: Request<Body>) -> Response<Body> {
     let head = request.method() == Method::HEAD;
     let http_11 = request.version() == Version::HTTP_11;
+    let scheme = request
+        .extensions()
+        .get::<Scheme>()
+        .map_or_else(|| "http".to_owned(), |s| s.0.clone());
     let (target, pairs, http_11) = match request.extensions().get::<RawHead>() {
         Some(raw) if !raw.version.is_empty() => (
             raw.target.clone(),
@@ -394,7 +404,7 @@ pub async fn serve(shell: &Shell, request: Request<Body>) -> Response<Body> {
         .find(|(n, _)| n == b"host")
         .map(|(_, v)| v.as_slice());
     let origin = Origin {
-        scheme: "http",
+        scheme: &scheme,
         host,
         server: shell
             .server
