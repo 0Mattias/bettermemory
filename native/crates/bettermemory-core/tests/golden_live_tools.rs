@@ -51,10 +51,13 @@ const HOST_KEYS: [&str; 9] = [
     "token",
 ];
 
+/// The generator's `_KEY`.
+const KEY: &str = concat!("AKIA", "IOSFODNN7EXAMPLQ");
+
 /// The generator's `Names`.
 struct Names {
     root: String,
-    shapes: [(&'static str, Regex); 8],
+    shapes: [(&'static str, Regex); 9],
     seen: HashMap<&'static str, Vec<PyStr>>,
 }
 
@@ -69,6 +72,11 @@ impl Names {
             r#"(?:{})(?:"[^"]*"|null)|(?<="id_file":)\[[^\]]*\]|(?<="stamps_json":)\[\[.*?\{{"ticks":(?:true|false)\}}\]"#,
             after.join("|")
         );
+        let chars: Vec<String> = ["commit_drift_debt", "cross_repo_drift", "membership"]
+            .iter()
+            .flat_map(|name| [r#"""#, r#"\\""#].map(|quote| format!("(?<={name}{quote}: )")))
+            .collect();
+        let chars = format!(r"(?:{})\d+", chars.join("|"));
         Names {
             root: root.to_str().unwrap().to_owned(),
             shapes: [
@@ -85,6 +93,7 @@ impl Names {
                     "stamp",
                     shape(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})"),
                 ),
+                ("chars", shape(&chars)),
                 ("day", shape(r"(?<![\d-])\d{4}-\d{2}-\d{2}(?![\d-])")),
             ],
             seen: HashMap::new(),
@@ -92,7 +101,7 @@ impl Names {
     }
 
     fn write(&mut self, text: &str) -> String {
-        let mut text = cps(&text.replace(&self.root, "<root>"));
+        let mut text = cps(&text.replace(&self.root, "<root>").replace(KEY, "<key>"));
         for (name, shape) in &self.shapes {
             let mut out = PyStr::new();
             let mut at = 0;
@@ -116,7 +125,9 @@ impl Names {
             out.extend_from_slice(&text[at..]);
             text = out;
         }
-        to_string(&text).unwrap()
+        let text = to_string(&text).unwrap();
+        assert!(!text.contains('^'), "{text}");
+        text.replace('\\', "^")
     }
 }
 
@@ -134,7 +145,7 @@ fn filled(value: &Value, ids: &[String], last: &Last) -> Value {
         Value::String(s) if last.contains_key(s.as_str()) => json!(last[s.as_str()]),
         Value::String(s) => match s.strip_prefix('$').and_then(|n| n.parse::<usize>().ok()) {
             Some(n) => json!(ids[n - 1]),
-            None => value.clone(),
+            None => json!(s.replace("<key>", KEY)),
         },
         Value::Array(items) => items.iter().map(|v| filled(v, ids, last)).collect(),
         Value::Object(items) => items
@@ -444,6 +455,23 @@ fn run(case: &Value) -> Vec<String> {
                         .map_err(|e| Failure::Other(cps(&format!("{e:?}"))))
                 })
                 .expect("an event is recorded");
+            continue;
+        }
+        if let Some(given) = step.get("control") {
+            let PyValue::Dict(ref row) = py(&given["fields"]) else {
+                panic!("a row's fields");
+            };
+            let kind = cps(given["kind"].as_str().unwrap());
+            tools
+                .with_deps(|deps, _| {
+                    deps.store
+                        .binding
+                        .with_owner(|store, clock, _| {
+                            store.record_membership(clock, &kind, row, None)
+                        })
+                        .map_err(|e| Failure::Other(cps(&format!("{e:?}"))))
+                })
+                .expect("a membership row is recorded");
             continue;
         }
         if let Some(path) = step.get("delete") {

@@ -35,7 +35,7 @@ use crate::response_history::{HistoryPass, HistoryReads, Read};
 use crate::response_memo::DriftMemo;
 use crate::verify::anchors::{commit_drift_anchor_paths, AnchorError};
 use crate::verify::count::CountReads;
-use crate::verify::hit::{resolve_hit_drift, Hit, HitDrift};
+use crate::verify::hit::{resolve_candidate_drift, resolve_hit_drift, Hit, HitDrift};
 use crate::verify::weak::{Place, WeakError};
 use crate::verify_candidates::scan::UserHome;
 
@@ -220,6 +220,16 @@ pub struct HitArgs<'a> {
     /// The budget scope `git_read_budget.hit` bound around the lookup:
     /// the git a resolution runs reads its deadline and root.
     pub scope: &'a Scope,
+    pub asked: Asked,
+}
+
+/// Which of the two rules over one count a resolution answers by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asked {
+    /// `verify.resolve_hit_drift`, a surface's.
+    Hit,
+    /// `health_stats._candidate_drift`, health's.
+    Candidate,
 }
 
 /// One row's resolution, given the pass's walked map and its lazy
@@ -263,21 +273,22 @@ impl<E> Resolve<E> for HitResolver<'_, '_> {
             toplevel: hit.located.map(|k| k.0.as_slice()),
         };
         let walk = &mut *self.walk;
-        resolve_hit_drift(
-            CountReads { at, ..self.count },
-            Hit {
-                since: hit.since,
-                head: hit.located.map(|k| k.1.as_slice()),
-                verified_head: hit.verified_head,
-                anchors: hit.anchors,
-                claims: hit.claims,
-            },
-            self.unwalked,
-            |at, anchor, head, unwalked| {
-                walk(walked, at, anchor, head, unwalked).map_err(LookupError::Drift)
-            },
-            || timestamps().map_err(LookupError::Read),
-        )
+        let reads = CountReads { at, ..self.count };
+        let row = Hit {
+            since: hit.since,
+            head: hit.located.map(|k| k.1.as_slice()),
+            verified_head: hit.verified_head,
+            anchors: hit.anchors,
+            claims: hit.claims,
+        };
+        let walk = |at: Place<'_>, anchor: &[u32], head: &[u32], unwalked: &mut Unwalked| {
+            walk(walked, at, anchor, head, unwalked).map_err(LookupError::Drift)
+        };
+        let dates = || timestamps().map_err(LookupError::Read);
+        match hit.asked {
+            Asked::Hit => resolve_hit_drift(reads, row, self.unwalked, walk, dates),
+            Asked::Candidate => resolve_candidate_drift(reads, row, self.unwalked, walk, dates),
+        }
     }
 }
 
@@ -488,6 +499,7 @@ impl<'m, S: DriftScope> DriftPass<'m, S> {
             since: &since,
             verified_head: row.verified_head,
             scope: &bound,
+            asked: Asked::Hit,
         };
         let history = &mut self.history;
         let mut timestamps = || history.timestamps(reads, scope);

@@ -19,6 +19,7 @@ use crate::capture::{Capture, Kind};
 use crate::checkout_token::read::Fault as TokenFault;
 use crate::checkout_token::remint::remint;
 use crate::checkout_token::write::Machine as TokenMachine;
+use crate::cli::membership_health::health_model;
 use crate::config::report::SystemFs;
 use crate::declare::{declaring_model, RemintCall};
 use crate::event_recorder::PyException;
@@ -64,7 +65,7 @@ use crate::membership::caller::{never, OnMachine};
 use crate::membership::hands::{resolve_caller_on, HostCaller, Parts, Stop};
 use crate::membership::live::{FolderBoard, Live as LiveMachine};
 use crate::membership::rung::TokenBoard;
-use crate::membership::{Error as ModelRaised, LivenessSeam};
+use crate::membership::{Error as ModelRaised, LivenessSeam, Options};
 use crate::membership_lines::Raised;
 use crate::origin_capture::{std_getcwd, std_monotonic, std_wall, Error as CaptureError};
 use crate::origin_git::{
@@ -804,6 +805,35 @@ impl Host {
             now: Box::new(now),
             halt: never(),
         }
+    }
+
+    /// `Membership(store, process_machine().id)`: a model that is only
+    /// read, its machine not recorded.
+    pub fn reading_model(
+        self: &Arc<Self>,
+        store: MembershipBinding,
+    ) -> Result<LiveModel, Undeclared> {
+        let cwd = std_getcwd()
+            .as_deref()
+            .and_then(fsencode)
+            .ok_or(Undeclared::NoCwd)?;
+        let scope = Scope::default();
+        let (git, _) = self.facts(&scope, &cwd);
+        let parts = self.parts(&scope, store, git, &cwd);
+        let options = Options {
+            liveness: parts.liveness,
+            token_writer: None,
+            now: parts.now,
+            session: None,
+        };
+        let process = &self.process.machine;
+        let model = health_model(parts.store, process, || self.identity(), options)
+            .map_err(|e| Undeclared::Machine(open_error_text(&e)))?;
+        Ok(LiveModel {
+            model: Rc::new(RefCell::new(model)),
+            machine: parts.machine,
+            halt: parts.halt,
+        })
     }
 
     /// `declaring_model(store, config, session=session)`: the model a

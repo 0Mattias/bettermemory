@@ -52,6 +52,9 @@
 //!   surface's memoized answers, and the crate's admission traits over it;
 //! - [`health_summary`]: `health_summary.py` whole: the default health
 //!   answer and the answer naming sections;
+//! - [`health`]: `health.py`'s `compute_health`: the report's buckets and
+//!   recommendations, with the commit drift of the caller's repository and
+//!   of the others read through `EstateReads` ([`live::health`] serves it);
 //! - [`health_model`]: the report model of `health.py`, whole in three
 //!   units: the dead-weight, contradiction and hook-telemetry predicates,
 //!   the applied tiers, and the per-memory, per-marker, per-scope and
@@ -63,7 +66,8 @@
 //! - [`health_stats`]: the rollup arithmetic of `health.py`
 //!   (`health_stats.py`), its first unit: `_StatsAccumulator`, the one walk
 //!   over the event log, with `_parse_silent_miss_event` and the
-//!   `_AccumulatorRollups` record it freezes;
+//!   `_AccumulatorRollups` record it freezes, and the typo check behind
+//!   `rare_scopes`;
 //! - [`health_recommend`]: `health_recommend.py` whole: the
 //!   recommendations distilled from a finished `HealthReport`, each kind
 //!   at its floor with the reference's texts, counts and capped ids;
@@ -957,6 +961,7 @@ pub mod handler_update_edit;
 pub mod handler_write;
 pub mod handler_write_review;
 pub mod handlers;
+pub mod health;
 pub mod health_model;
 pub mod health_recommend;
 pub mod health_render;

@@ -22,6 +22,7 @@ pub mod drift;
 pub mod failure;
 pub mod fault;
 pub mod guard;
+pub mod health;
 pub mod host;
 pub mod search;
 pub mod show;
@@ -42,6 +43,7 @@ use crate::git_read_budget::Progresses;
 use crate::handler_conflicts::use_token_failure;
 use crate::handler_write::WriteLimits;
 use crate::handlers;
+use crate::health_roots::EstateProgress;
 use crate::identity::{registry_key, Published};
 use crate::mcp_call::{Call as ToolCall, Forwarders, Tools};
 use crate::pyvalue::{PyStr, PyValue};
@@ -123,6 +125,8 @@ pub struct LiveTools {
     pub host: Arc<Host>,
     /// `git_read_budget._PROGRESS` of this store.
     pub(crate) progresses: Progresses<u8>,
+    /// `health_roots.progress_for_store` of this store.
+    pub(crate) estate: Mutex<EstateProgress>,
 }
 
 /// One store of the pool: open for writing and for reading.
@@ -188,6 +192,7 @@ impl LiveTools {
             idle: Mutex::default(),
             host,
             progresses: Progresses::default(),
+            estate: Mutex::default(),
         };
         let first = match opened {
             Some(store) => tools.read_beside(store)?,

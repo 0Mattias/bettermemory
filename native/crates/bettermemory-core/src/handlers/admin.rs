@@ -4,7 +4,7 @@ use super::{
     acknowledge_miss, conflicts, questions, rename_scope, restore, scope_toggle, standing,
     tombstones,
 };
-use crate::live::{dict, not_ported, text, text_list, value_error, Call};
+use crate::live::{dict, health, not_ported, text, text_list, value_error, Call};
 use crate::pyvalue::{repr_str, PyStr, PyValue};
 use crate::tool_handlers::forwarders::AdminArgs;
 use crate::tool_handlers::Failure;
@@ -74,7 +74,7 @@ pub fn memory_admin(call: Call<'_>, args: &AdminArgs) -> Result<PyValue, Failure
         "restore" => {
             restore::memory_restore(call, need(&args.id, "id", &action)?, text(&args.said))
         }
-        "health" => Err(not_ported("memory_admin health")),
+        "health" => health::memory_health(call, text(&args.section)),
         "conflicts" => conflicts::memory_conflicts(call, args),
         "acknowledge_miss" => match text(&args.before) {
             Some(before) => {
