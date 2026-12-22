@@ -56,7 +56,7 @@ impl Kept {
     /// The salt of the text the memory stands at.
     pub fn salt(&self) -> Option<Salt> {
         let history = self.rows.history();
-        self.salts.get(history.text_of(history.head())).copied()
+        self.salts.get(history.said_by(history.head())).copied()
     }
 }
 
@@ -164,7 +164,7 @@ pub(super) fn outside_labels(
     Ok(out)
 }
 
-fn read_failed(e: &super::record_reads::ReadError) -> RecordWriteError {
+pub(super) fn read_failed(e: &super::record_reads::ReadError) -> RecordWriteError {
     raised("ValueError", &format!("a memory to sync: {}", e.class()))
 }
 
@@ -185,7 +185,7 @@ fn records(conn: &Connection) -> Result<Vec<Record>, RecordWriteError> {
 
 /// The version `content` is to have after `held`, with its salt, signed
 /// here; None when `held` already stands at it.
-fn next(
+pub(super) fn next(
     key: &DeviceKey,
     memory_id: &str,
     held: Option<&Kept>,
@@ -207,7 +207,13 @@ fn next(
         .find(|v| v.id == id)
         .cloned()
         .ok_or("no version was made")?;
-    let salt = Salt::draw().map_err(|e| e.to_string())?;
+    // A removal or a restore keeps the salt, which shows that the text is
+    // the same.
+    let restated = held.and_then(|h| h.salt().filter(|salt| h.rows.is_restated(*salt, content)));
+    let salt = match restated {
+        Some(salt) => salt,
+        None => Salt::draw().map_err(|e| e.to_string())?,
+    };
     let commitment = salt
         .commit(content)
         .ok_or("its text is not valid Unicode")?;

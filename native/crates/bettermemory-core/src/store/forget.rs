@@ -126,6 +126,9 @@ fn digest_failed(e: DigestError) -> RecordWriteError {
 enum Missing {
     Refused,
     Recorded,
+    /// Recorded, and one already forgotten is forgotten once more
+    /// ([`forget_again`]).
+    Again,
 }
 
 /// `forget`'s writes, inside `tx`'s own nested entry: all of `ids`, or
@@ -140,7 +143,7 @@ fn forget_in(
 ) -> Result<Forgotten, RecordWriteError> {
     let mut asked = Vec::new();
     for id in ids {
-        if missing == Missing::Refused
+        if missing != Missing::Recorded
             || is_held(tx.connection(), id)?
             || !is_forgotten(tx.connection(), id)?
         {
@@ -178,6 +181,17 @@ fn forget_in(
         unlinked: unique(&unlinked),
         residue: Residue::Pending,
     })
+}
+
+/// Erase what the store has got since of `ids`, forgotten already: another
+/// device's versions can show that a text here was one of theirs.
+pub(super) fn forget_again(
+    tx: &mut Transaction<'_>,
+    ids: &[String],
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    tx.scope(|tx| forget_in(tx, ids, Missing::Again, Relink::default(), session))?;
+    Ok(())
 }
 
 /// `_forget`: one batch. How many log rows were replaced, and the records
@@ -262,7 +276,8 @@ fn forget_batch(
     let logged = session.map(unicode::cps);
     let erased = tx.append_at(&unicode::cps(ERASED), &payload, logged.as_deref(), None)?;
     paired::sign_forgets(tx, batch, &erased.ts, session)?;
-    let gone: Vec<String> = batch.iter().chain(sources.dropped()).cloned().collect();
+    // Read again, so the search digest has no word of an earlier text.
+    let gone: Vec<String> = batch.iter().chain(sources.ids()).cloned().collect();
     digest::drop_records(tx.connection(), &gone).map_err(digest_failed)?;
     Ok((count, unlinked))
 }

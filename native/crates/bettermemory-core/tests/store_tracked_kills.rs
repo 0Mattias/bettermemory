@@ -147,6 +147,14 @@ fn each_change_is_one_version_on_the_last() {
             .expect("restored");
     });
     assert_eq!(p.versions(1).len(), 7);
+    // Three texts, and four versions that only say what became of one.
+    assert_eq!(
+        p.texts(
+            "SELECT DISTINCT salt FROM versions WHERE memory_id = '01M00000000000000000000001'"
+        )
+        .len(),
+        3
+    );
 }
 
 /// What this device alone says of a memory is no edit.
@@ -192,7 +200,7 @@ fn one_that_cannot_be_sent_holds_up_no_other() {
     p.put(
         "version",
         &json!({"memory_id": m(1), "id": m(20), "parents_json": [m(19)],
-            "split_from_json": [], "device": "1".repeat(64), "commitment": "c".repeat(64),
+            "split_from_json": [], "device": "1".repeat(64), "commitment": "c".repeat(128),
             "salt": "a".repeat(64), "signature": "5".repeat(128)}),
     );
     let mut row: Value = serde_json::from_str(

@@ -168,6 +168,13 @@ default behaviour moves.
   forget or prune in a paired store, since it cannot tell the other
   devices. (`store_forget.py`, `cli/tombstones.py`; natively
   `store::paired`, `store::forget`)
+- **A paired store can take what another of its owner's devices sends.**
+  Each change is checked against the signature of the device that made it
+  before anything is written. Of two edits made apart one stands, the
+  other is kept beside it as a memory of its own, and `memory_conflicts`
+  lists the pair. A forgotten memory is refused in every form it can
+  arrive in. Nothing calls this yet: the exchange between devices comes
+  next, in the native build alone. (`store::given`, `store::received`)
 - **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted
   to `"explicit-statement"`, so a write that named no source was stored
   as the user's own words, a guess included, and nothing on the record

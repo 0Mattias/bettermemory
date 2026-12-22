@@ -29,16 +29,20 @@ use serde_json::{json, Value};
 
 /// In the text that lost the conflict, and in no other.
 const WORD: &str = "quaggazephyr";
+/// The salt of each text with [`WORD`].
+const SALT: &str = "5a17000000000000000000000000000000000000000000000000000000005a17";
 
 impl Paired {
-    /// The row of `version` of memory `n`, with a salt that holds [`WORD`]
-    /// where `salted`.
+    /// The row of `version` of memory `n`, with [`SALT`] where `salted`.
     fn version(&mut self, n: u64, version: &str, parents: &[&str], from: &[&str], salted: bool) {
+        // No two alike, so none restates another. A merge has none.
+        let hex: String = version.bytes().map(|b| format!("{b:02x}")).collect();
+        let commitment = (parents.len() < 2).then(|| format!("{hex:0<128}"));
         self.put(
             "version",
             &json!({"memory_id": m(n), "id": version, "parents_json": parents,
-                "split_from_json": from, "device": "1".repeat(64), "commitment": "c".repeat(64),
-                "salt": salted.then(|| format!("salt of {WORD}")), "signature": "5".repeat(128)}),
+                "split_from_json": from, "device": "1".repeat(64), "commitment": commitment,
+                "salt": salted.then_some(SALT), "signature": "5".repeat(128)}),
         );
     }
 
@@ -84,7 +88,7 @@ impl Paired {
         self.version(1, &kept, &[&first], &[], false);
         self.version(1, &lost, &[&first], &[], true);
         self.version(1, &merged, &[&kept, &lost], &[], false);
-        self.version(21, &split_id(&lost), &[], &[&m(1)], true);
+        self.version(21, &split_id(&lost, &lost), &[], &[&m(1)], true);
     }
 
     fn forget(&mut self, ids: &[String]) -> Vec<String> {
@@ -110,7 +114,7 @@ impl Paired {
         body_sha256(&cps(&format!("the {WORD} is in the kitchen"))).expect("a hash")
     }
 
-    /// How often [`WORD`], or the hash of its text, stands in the bytes of
+    /// How often [`WORD`], its salt or the hash of its text stands in the bytes of
     /// the store's files.
     fn words(&self) -> usize {
         let hash = self.hash();
@@ -120,7 +124,7 @@ impl Paired {
             .filter(|p| p.is_file())
             .map(|p| {
                 let bytes = std::fs::read(&p).expect("read");
-                [WORD, hash.as_str()]
+                [WORD, SALT, hash.as_str()]
                     .map(|of| {
                         bytes
                             .windows(of.len())
@@ -322,7 +326,7 @@ fn a_forgotten_copy_of_a_copy_leaves_no_word_under_either() {
     let mut p = paired("nested");
     p.settled();
     p.write(21, "the kettle is in the cellar");
-    let first = split_id(&m(21));
+    let first = split_id(&m(21), &m(21));
     let (kept, lost) = (m(22), m(23));
     p.version(21, &kept, &[&first], &[], false);
     p.version(21, &lost, &[&first], &[], true);
@@ -334,7 +338,7 @@ fn a_forgotten_copy_of_a_copy_leaves_no_word_under_either() {
         false,
     );
     p.write(23, &format!("the {WORD} is in the kitchen, I think"));
-    p.version(23, &split_id(&lost), &[], &[&m(1), &m(21)], true);
+    p.version(23, &split_id(&lost, &lost), &[], &[&m(1), &m(21)], true);
     assert_eq!(p.forget(&[m(23)]), [m(23)]);
     assert_eq!(p.words(), 0);
     let left = [
@@ -358,7 +362,7 @@ fn the_text_that_stands_keeps_its_salt() {
     p.version(1, &lost, &[&m(10)], &[], true);
     let merged = merge_id(&m(1), &kept, &lost);
     p.version(1, &merged, &[&kept, &lost], &[], true);
-    p.version(21, &split_id(&lost), &[], &[&m(1)], true);
+    p.version(21, &split_id(&lost, &lost), &[], &[&m(1)], true);
     p.forget(&[m(21)]);
     let salted: BTreeSet<String> = p
         .texts("SELECT id FROM versions WHERE salt IS NOT NULL")
@@ -406,6 +410,7 @@ fn a_signed_version_fits_the_table() {
         id: m(10),
         parents: vec![],
         split_from: vec![],
+        restates: false,
     };
     let commitment = salt.commit(&PyValue::str("text"));
     let row = Row::signed(&p.key, &m(1), first, commitment).expect("signed");

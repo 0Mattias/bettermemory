@@ -33,7 +33,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use super::create::Provider;
 use super::open::WritableStore;
-use super::tracked::version_rows;
+use super::tracked::{kept, version_rows};
 use super::tx::{Committed, Transaction};
 use super::versions::raise_minimums;
 use super::writers::RecordWriteError;
@@ -46,8 +46,8 @@ use crate::log::LogRow;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::sync::device::{self, DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
-use crate::sync::history::{History, Version};
-use crate::sync::merge::{taken, Taken};
+use crate::sync::history::History;
+use crate::sync::merge::{taken, taken_versions, Taken};
 use crate::sync::rows::{Forget, Row};
 use crate::unicode;
 
@@ -184,9 +184,55 @@ fn sign_versions(
     Ok(())
 }
 
+/// `ids`, and after them every memory that goes with one of them: its
+/// copies, and the copies whose text was made from its own
+/// ([`taken_versions`]).
+pub(super) fn with_copies(
+    conn: &Connection,
+    ids: &[String],
+) -> Result<Vec<String>, RecordWriteError> {
+    let mut out = copies_of(conn, ids)?;
+    let mut at = 0;
+    while let Some(id) = out.get(at).cloned() {
+        at += 1;
+        for memory in sources_of(conn, &id)? {
+            let Some(history) = history(conn, &memory)? else {
+                continue;
+            };
+            let gone = out.iter().cloned().collect();
+            for version in taken_versions(&history, &gone) {
+                let kept = conn
+                    .prepare_cached("SELECT 1 FROM versions WHERE memory_id = ?")?
+                    .exists([version])?;
+                if kept {
+                    for id in copies_of(conn, &[version.to_owned()])? {
+                        if !out.contains(&id) {
+                            out.push(id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The memories `id` was split off, by its own versions, and by theirs: a
+/// device the split has not reached knows it as a version of the memory.
+fn sources_of(conn: &Connection, id: &str) -> rusqlite::Result<BTreeSet<String>> {
+    let mut found: BTreeSet<String> = split_from(conn, id)?.into_iter().collect();
+    let mut version = conn.prepare_cached("SELECT memory_id FROM versions WHERE id = ?")?;
+    for memory in version.query_map([id], |r| r.get::<_, String>(0))? {
+        let memory = memory?;
+        found.extend(split_from(conn, &memory)?);
+        found.insert(memory);
+    }
+    Ok(found)
+}
+
 /// `ids`, and after them every copy of theirs: a memory whose text was
 /// split off one of them.
-pub(super) fn with_copies(
+pub(super) fn copies_of(
     conn: &Connection,
     ids: &[String],
 ) -> Result<Vec<String>, RecordWriteError> {
@@ -204,6 +250,19 @@ pub(super) fn with_copies(
         }
     }
     Ok(out)
+}
+
+/// The memories `copy` was split off, the last one last; none for a memory
+/// that is no copy.
+pub(super) fn split_from(conn: &Connection, copy: &str) -> rusqlite::Result<Vec<String>> {
+    let from = conn
+        .prepare_cached(
+            "SELECT split_from_json FROM versions \
+             WHERE memory_id = ? AND split_from_json != '[]'",
+        )?
+        .query_row([copy], |r| r.get::<_, String>(0))
+        .optional()?;
+    Ok(from.map(|from| id_list(&from)).unwrap_or_default())
 }
 
 /// The memories the forgotten ones were split off, less those that are
@@ -235,26 +294,14 @@ pub(super) fn id_list(text: &str) -> Vec<String> {
     }
 }
 
-/// The history of a memory the store has versions of.
-fn history(conn: &Connection, memory_id: &str) -> Result<Option<History>, RecordWriteError> {
-    let mut statement = conn.prepare_cached(
-        "SELECT id, parents_json, split_from_json FROM versions WHERE memory_id = ?",
-    )?;
-    let versions = statement
-        .query_map([memory_id], |r| {
-            Ok(Version {
-                id: r.get(0)?,
-                parents: id_list(&r.get::<_, String>(1)?),
-                split_from: id_list(&r.get::<_, String>(2)?),
-            })
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    if versions.is_empty() {
-        return Ok(None);
-    }
-    History::of(memory_id, versions)
-        .map(Some)
-        .map_err(|e| raised("ValueError", &format!("the versions of {memory_id}: {e}")))
+/// The history of a memory the store has versions of. None as well where
+/// they make none: a forget is not held up by it.
+fn history(conn: &Connection, memory_id: &str) -> rusqlite::Result<Option<History>> {
+    let rows = version_rows(conn, Some(memory_id))?;
+    let kept = rows.get(memory_id).map(|rows| kept(memory_id, rows));
+    Ok(kept
+        .and_then(Result::ok)
+        .map(|kept| kept.rows.history().clone()))
 }
 
 impl Sources {
@@ -267,19 +314,7 @@ impl Sources {
     ) -> Result<Sources, RecordWriteError> {
         let mut found = BTreeSet::new();
         for id in batch {
-            let mut split = conn.prepare_cached(
-                "SELECT split_from_json FROM versions \
-                 WHERE memory_id = ? AND split_from_json != '[]'",
-            )?;
-            for from in split.query_map([id], |r| r.get::<_, String>(0))? {
-                found.extend(id_list(&from?));
-            }
-            // A device the split has not reached knows it as a version of
-            // the memory.
-            let mut version = conn.prepare_cached("SELECT memory_id FROM versions WHERE id = ?")?;
-            for memory in version.query_map([id], |r| r.get::<_, String>(0))? {
-                found.insert(memory?);
-            }
+            found.extend(sources_of(conn, id)?);
         }
         found.retain(|id| !all.contains(id));
         let forgotten: BTreeSet<String> = all.iter().cloned().collect();

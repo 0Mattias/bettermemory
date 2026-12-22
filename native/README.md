@@ -14512,7 +14512,7 @@ and one written again.
 
 Sync has no Python reference: 9.0.0 ships it in the native build alone.
 `sync::history` and `sync::merge` are its rules as pure functions, with no
-store, no network and no clock. Nothing calls them yet.
+store, no network and no clock.
 
 - A version of a memory is an id and its parents' ids, with none of the
   text. An edit's id is random. A merge's and a split's are derived from
@@ -14711,6 +14711,69 @@ Assumed, for the audit:
 | test | what | class |
 | --- | --- | --- |
 | `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused | i |
+
+## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
+
+`given` spells what a store sends: its signed forgets, the version each
+memory stands at, and one memory with its versions, its text and the salt
+that shows the two belong together. `received` takes it, in two calls:
+`WritableStore::take_forgets`, then `WritableStore::take_memories`.
+Nothing calls them yet: the exchange does.
+
+- What arrives is checked before anything is written. Every row's
+  signature is checked against the device list, the history for its shape,
+  and the text against the commitment of the version it is sent for. Then
+  come the checks a memory written here passes: its size, and no secret or
+  control token in its text, links, scopes, claims or reason.
+- Each memory is taken whole or refused with a reason. A refusal undoes
+  that memory alone. A disk or store failure undoes the whole call.
+- An edit made here that no version says yet gets its version first, so
+  what arrives never replaces it unseen.
+- Of two edits made apart, one stands and the other becomes a memory of
+  its own in the same project. The pair is listed in `memory_conflicts`
+  with the method `sync` while both are in force.
+- What a device alone knows stays: `origin`, the project, corroborations,
+  and the `verified_*` fields while the body and the claims they were made
+  for are the same.
+- A forgotten memory is refused by its id, by the edit whose text it
+  carries, and by any memory it was split from. The rows that arrive can
+  show that a text this device had as the memory is a copy forgotten
+  elsewhere. That text then leaves the log and the files too, with the
+  copies made from it.
+- A link to a forgotten memory is left out, because its note could quote
+  it.
+- `Took::Refused` is an answer to show the owner, not one to drop: the
+  memory stays different on the two devices until its cause is gone.
+
+Assumed, for the audit:
+
+- The bytes reach these functions as parsed JSON. The limit on the size
+  and number of what is read is the exchange's, not theirs.
+- A listed device can edit or forget every memory it holds, and the edit
+  or forget is applied. The brake on many forgets at once is not built.
+- Where two devices wrote the same text apart and one of them labelled it
+  as written after outside input, the label of the side that stands is the
+  one that holds.
+- An old backup put back brings its versions back. What was forgotten
+  since is refused by every device that knows of the forget, and leaves
+  the restored one at its next exchange.
+
+Not covered:
+
+- Two devices that each wrote the same text, for example because both
+  imported one folder, hold two memories with no history in common.
+  Forgetting one leaves the other, as it does on one device.
+- A memory pruned by a build from before schema step 8 left no record that
+  it was forgotten. Another device that has it brings it back.
+- A secret that was acknowledged on the device that wrote it is refused on
+  the others.
+- Where two devices know a memory by different projects, each keeps its
+  own.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_received_kills` | each rule above on its own, from both sides; every refusal, with the memory beside it taken; no byte of a forgotten text in any file of the store | i |
+| `store_sync_histories` | random histories of four real stores that write, edit, remove, restore and forget apart and exchange two at a time: equal after every exchange, no byte of what is forgotten in any file, no text gone that nobody replaced or forgot. `BM_STORE_HISTORIES` sets how many (3), `BM_STORE_HISTORY` runs one with its steps printed | i |
 
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 
