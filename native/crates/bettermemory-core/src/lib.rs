@@ -1072,6 +1072,8 @@ pub mod session;
 pub mod sessions;
 pub mod standing;
 pub mod standing_guard;
+#[cfg(unix)]
+pub mod startup;
 pub mod store;
 pub mod store_bind;
 pub mod store_refusal;

@@ -1,10 +1,12 @@
-//! `bettermemory-stdio`: the MCP server over stdio in this process, on a
-//! store the caller names. A trial entry for the native tools: it reads no
-//! config file and no default location, so that it opens no store it was
-//! not given. `bettermemory serve` is the product's entry.
+//! `bettermemory-stdio`: the MCP server over stdio in this process. A trial
+//! entry for the native tools; `bettermemory serve` is the product's.
 //!
-//! Usage: `bettermemory-stdio --store DIR --keys DIR --state DIR`. The
-//! store is made when `DIR` holds none.
+//! `bettermemory-stdio --store DIR --keys DIR --state DIR` reads no config
+//! file and no default location, so that it opens no store it was not
+//! given; the store is made when `DIR` holds none.
+//!
+//! `bettermemory-stdio --user` starts as `bettermemory serve` does: the
+//! user's own config file, and the store it names (`startup`).
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -21,11 +23,14 @@ use bettermemory_core::mcp_params::SdkParams;
 use bettermemory_core::mcp_serve::{serve, Process};
 use bettermemory_core::origin_capture::std_getcwd;
 use bettermemory_core::session::SessionRegistry;
+#[cfg(unix)]
+use bettermemory_core::startup::open_for_serve;
 use bettermemory_core::store::create::{create, store_path, System};
 use bettermemory_core::toml;
 use bettermemory_core::unicode::cps;
 
-const USAGE: &str = "usage: bettermemory-stdio --store DIR --keys DIR --state DIR";
+const USAGE: &str =
+    "usage: bettermemory-stdio --store DIR --keys DIR --state DIR\n       bettermemory-stdio --user";
 const VERSION: &str = env!("BETTERMEMORY_VERSION");
 
 struct Places {
@@ -87,17 +92,53 @@ fn open(places: Places) -> Result<LiveTools, String> {
     .map_err(|e| e.to_string())
 }
 
-fn main() -> ExitCode {
+/// The user's own store, opened as `serve` opens it.
+#[cfg(unix)]
+fn users() -> Result<LiveTools, ExitCode> {
+    let log: bettermemory_core::startup::Log = Arc::new(|level, logger, line| {
+        let _ = writeln!(io::stderr(), "[{level}] {logger}: {}", utf8_text(line));
+    });
+    let started = open_for_serve(
+        VERSION,
+        Arc::new(SessionRegistry::default()),
+        &log,
+        &mut |notice| {
+            let _ = write!(io::stderr(), "{notice}");
+        },
+    )
+    .map_err(|exit| {
+        let _ = write!(io::stderr(), "{}", utf8_text(&exit.stderr));
+        ExitCode::from(u8::try_from(exit.code).unwrap_or(1))
+    })?;
+    let at = format!("memory directory: {}", started.directory.display());
+    log("INFO", "bettermemory", &cps(&at));
+    Ok(started.tools)
+}
+
+#[cfg(not(unix))]
+fn users() -> Result<LiveTools, ExitCode> {
+    eprintln!("bettermemory-stdio: --user is unavailable in this native build on Windows");
+    Err(ExitCode::FAILURE)
+}
+
+fn tools() -> Result<LiveTools, ExitCode> {
+    if std::env::args_os().skip(1).eq(["--user"]) {
+        return users();
+    }
     let Some(places) = places() else {
         eprintln!("{USAGE}");
-        return ExitCode::from(2);
+        return Err(ExitCode::from(2));
     };
-    let tools = match open(places) {
+    open(places).map_err(|why| {
+        eprintln!("bettermemory-stdio: {why}");
+        ExitCode::FAILURE
+    })
+}
+
+fn main() -> ExitCode {
+    let tools = match tools() {
         Ok(tools) => tools,
-        Err(why) => {
-            eprintln!("bettermemory-stdio: {why}");
-            return ExitCode::FAILURE;
-        }
+        Err(code) => return code,
     };
     let kernel = Kernel {
         params: &SdkParams,

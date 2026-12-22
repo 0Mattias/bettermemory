@@ -125,9 +125,11 @@ pub struct LiveTools {
 }
 
 /// One store of the pool: open for writing and for reading.
+/// The reader closes first: the last connection of a store folds its
+/// `-wal` into the file and removes it, which a reader's cannot.
 struct Opened {
-    store: WritableStore,
     reader: StoreFile,
+    store: WritableStore,
     uses: UseReads,
 }
 
@@ -153,6 +155,11 @@ impl LiveTools {
     /// errors are the caller's to print), the recorder's session drawn
     /// from the state of a request with no key.
     pub fn open(setup: Setup) -> Result<LiveTools, OpenError> {
+        LiveTools::over(setup, None)
+    }
+
+    /// [`LiveTools::open`] with the store the caller opened already.
+    pub fn over(setup: Setup, opened: Option<WritableStore>) -> Result<LiveTools, OpenError> {
         let Setup {
             config,
             store_path,
@@ -181,7 +188,10 @@ impl LiveTools {
             host,
             progresses: Progresses::default(),
         };
-        let first = tools.open_store()?;
+        let first = match opened {
+            Some(store) => tools.read_beside(store)?,
+            None => tools.open_store()?,
+        };
         tools.keep(first);
         tools.worktree_root = tools
             .host
@@ -198,6 +208,10 @@ impl LiveTools {
 
     fn open_store(&self) -> Result<Opened, OpenError> {
         let store = open_for_writing_mut(&self.store_path, &self.keys_dir, &mut self.provider())?;
+        self.read_beside(store)
+    }
+
+    fn read_beside(&self, store: WritableStore) -> Result<Opened, OpenError> {
         // With the writer open, its `-wal` and `-shm` stand and the reader
         // reads the file itself.
         let reader = StoreFile::open(&self.store_path)?;

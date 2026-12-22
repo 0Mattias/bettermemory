@@ -56,6 +56,7 @@ use crate::location_resolve::{Process, Request};
 use crate::location_stamps::{Platform as StampsPlatform, MOUNTINFO};
 use crate::location_view::{self as view, view_state, Effects as ViewEffects, Recorded};
 use crate::machine::open::{OpenError, StdMachine};
+use crate::machine::MachineIdentity;
 use crate::membership::caller::never;
 use crate::membership::hands::{resolve_caller_on, HostCaller, Parts, Stop};
 use crate::membership::live::{FolderBoard, Live as LiveMachine};
@@ -756,16 +757,7 @@ impl Host {
             state.clone(),
             pin_token as fn() -> [u8; 6],
         );
-        let open = || match &state {
-            Some(dir) => self.machine.open(&os(dir), &now(), || {
-                let mut raw = [0; crate::machine::ID_RANDOM_BYTES];
-                getrandom::fill(&mut raw).expect("the system's random source");
-                raw
-            }),
-            None => Err(OpenError::from(std::io::Error::other(
-                "Could not determine home directory.",
-            ))),
-        };
+        let open = || self.identity();
         resolve_caller_on(
             &self.process,
             req,
@@ -777,6 +769,21 @@ impl Host {
             &open_error_text,
         )
         .map_err(Unresolved::Stop)
+    }
+
+    /// `location.process_machine()`: this machine's identity, from its
+    /// record in the state directory (written when there is none).
+    pub fn identity(&self) -> Result<MachineIdentity, OpenError> {
+        match self.state_bytes() {
+            Some(dir) => self.machine.open(&os(&dir), &now(), || {
+                let mut raw = [0; crate::machine::ID_RANDOM_BYTES];
+                getrandom::fill(&mut raw).expect("the system's random source");
+                raw
+            }),
+            None => Err(OpenError::from(std::io::Error::other(
+                "Could not determine home directory.",
+            ))),
+        }
     }
 
     /// `location.path_liveness` and `path_liveness_many`, reading each
@@ -964,7 +971,7 @@ pub fn now() -> crate::datetime::DateTime {
 }
 
 /// `error.strerror or str(error)` of what `open_machine` raised.
-fn open_error_text(error: &OpenError) -> PyStr {
+pub(crate) fn open_error_text(error: &OpenError) -> PyStr {
     let text = match error {
         OpenError::Raised(e) => e.name().to_owned(),
         other => format!("{other:?}"),

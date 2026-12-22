@@ -86,7 +86,14 @@ pub(crate) fn expanded(p: &Path) -> Result<PathBuf, ConfigError> {
     })
 }
 pub(crate) fn user_config_dir() -> Result<PathBuf, ConfigError> {
-    let xdg = env::var_os("XDG_CONFIG_HOME").map(|v| {
+    user_dir("XDG_CONFIG_HOME", ".config")
+}
+/// `platformdirs.user_state_dir("bettermemory")`.
+pub(crate) fn user_state_dir() -> Result<PathBuf, ConfigError> {
+    user_dir("XDG_STATE_HOME", ".local/state")
+}
+fn user_dir(xdg: &str, elsewhere: &str) -> Result<PathBuf, ConfigError> {
+    let xdg = env::var_os(xdg).map(|v| {
         let points = surrogateescape(v.as_bytes());
         path(fsencode(crate::claims::strip(&points)).expect("os.fsdecode round trip"))
     });
@@ -96,7 +103,7 @@ pub(crate) fn user_config_dir() -> Result<PathBuf, ConfigError> {
             let suffix = if cfg!(target_os = "macos") {
                 "Library/Application Support"
             } else {
-                ".config"
+                elsewhere
             };
             let home = home(None, true)?.ok_or_else(|| {
                 let reason=format!("could not determine the home directory for '~/{suffix}', set HOME or an absolute XDG variable");

@@ -72,7 +72,7 @@ impl<E, F: FnMut(PathWarning<'_>) -> Result<(), WarningError<E>>> Notices
     fn note(&mut self, _: String) {}
 }
 
-fn resolved(p: &Path) -> Result<PathBuf, ConfigError> {
+pub(crate) fn resolved(p: &Path) -> Result<PathBuf, ConfigError> {
     let cwd = if p.is_absolute() {
         PathBuf::new()
     } else {
