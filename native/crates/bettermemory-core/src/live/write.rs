@@ -298,9 +298,10 @@ impl WriteDeps for Writing<'_> {
             let binding = &self.guard.call.deps.store.binding;
             match binding.with_connection(|c| record_reads::load_one(c, id)) {
                 Ok(_) => {}
-                Err(record_reads::ReadError::Raised { class, message })
-                    if matches!(class, "MemoryNotFoundError" | "TombstonedError") =>
-                {
+                Err(record_reads::ReadError::Raised {
+                    class: "MemoryNotFoundError" | "TombstonedError",
+                    message,
+                }) => {
                     let mut rest = cps(" is not an active memory: ");
                     rest.extend(message);
                     return Err(entry(id, &rest));

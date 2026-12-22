@@ -16,7 +16,6 @@
 //! thread ends with the input.
 
 use std::collections::VecDeque;
-use std::future::Future;
 use std::io::{self, Read, Write};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::Mutex;
@@ -184,20 +183,15 @@ impl<W: Write + Send> RootsChannel for Context<'_, W> {
         !matches!(declared, None | Some(PyValue::None))
     }
 
-    fn list_roots(
-        &self,
-        timeout: Duration,
-    ) -> impl Future<Output = Option<Vec<Option<PyStr>>>> + Send {
-        async move {
-            let said = std::cell::RefCell::new(Vec::new());
-            let mut wire = self.wire.lock().unwrap_or_else(|e| e.into_inner());
-            let found = wire.list_roots(timeout, &|line| said.borrow_mut().push(line.to_owned()));
-            self.log
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .extend(said.into_inner());
-            found
-        }
+    async fn list_roots(&self, timeout: Duration) -> Option<Vec<Option<PyStr>>> {
+        let said = std::cell::RefCell::new(Vec::new());
+        let mut wire = self.wire.lock().unwrap_or_else(|e| e.into_inner());
+        let found = wire.list_roots(timeout, &|line| said.borrow_mut().push(line.to_owned()));
+        self.log
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(said.into_inner());
+        found
     }
 }
 
