@@ -1,6 +1,6 @@
 """A cited file whose whole folder is gone is named missing when the
-checkout is known to have held it: by its index, or by a commit HEAD has
-been on (`path_history`)."""
+checkout is known to have held it: by its index, or by a commit HEAD
+descends from (`path_history`)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import pytest
 
 from bettermemory import _caches, path_history
 from bettermemory.gitobjects import ObjectReader
-from bettermemory.path_history import in_past_head, probe_positions
+from bettermemory.path_history import in_past_head
 from bettermemory.verify_anchoring import ClaimAnchor, detect_path_drift
 
 BODY = "Retries live in src/worker/retry.py, and config in src/settings.toml."
@@ -149,16 +149,140 @@ def test_a_folder_the_sparse_patterns_leave_out_is_not_reported(
     assert _missing(checkout) == []
 
 
-def test_a_checkout_with_no_reflog_keeps_the_older_reading(checkout: Path) -> None:
+def _on_another_branch(root: Path) -> None:
+    """`extra/` is on `side` alone; `main` is checked out again."""
+    _git(root, "switch", "-q", "-c", "side")
+    (root / "extra").mkdir()
+    (root / "extra" / "tool.py").write_text("x\n")
+    _commit(root)
+    _git(root, "switch", "-q", "main")
+
+
+def _on_a_deleted_branch(root: Path) -> None:
+    _on_another_branch(root)
+    _git(root, "branch", "-q", "-D", "side")
+
+
+def _on_an_orphan_branch(root: Path) -> None:
+    _git(root, "switch", "-q", "--orphan", "pages")
+    (root / "extra").mkdir()
+    (root / "extra" / "tool.py").write_text("x\n")
+    _commit(root)
+    _git(root, "switch", "-q", "main")
+
+
+def _in_another_worktree(root: Path) -> None:
+    _on_another_branch(root)
+    _git(root, "worktree", "add", "-q", str(root.parent / "side"), "side")
+
+
+@pytest.mark.parametrize(
+    "elsewhere",
+    [
+        _on_another_branch,
+        _on_a_deleted_branch,
+        _on_an_orphan_branch,
+        _in_another_worktree,
+    ],
+)
+def test_a_folder_only_another_branch_held_is_not_reported(
+    checkout: Path, elsewhere: Callable[[Path], None]
+) -> None:
+    """The checkout stood on the commit once, and nothing was deleted."""
+    elsewhere(checkout)
+    assert not (checkout / "extra").exists()
+    assert _missing(checkout, "The tool is extra/tool.py, run by hand.") == []
+
+
+def test_a_clone_made_after_the_deletion_reads_the_same(checkout: Path) -> None:
     _delete_and_commit(checkout)
-    (checkout / ".git" / "logs" / "HEAD").unlink()
+    clone = checkout.parent / "clone"
+    _git(checkout, "clone", "-q", str(checkout), str(clone))
+    assert _missing(clone) == ["src/worker/retry.py"]
+
+
+def test_a_worktree_made_after_the_deletion_reads_the_same(checkout: Path) -> None:
+    _delete_and_commit(checkout)
+    tree = checkout.parent / "tree"
+    _git(checkout, "worktree", "add", "-q", "-b", "later", str(tree))
+    assert _missing(tree) == ["src/worker/retry.py"]
+
+
+def test_a_shallow_clone_keeps_the_older_reading(checkout: Path) -> None:
+    _delete_and_commit(checkout)
+    clone = checkout.parent / "shallow"
+    _git(checkout, "clone", "-q", "--depth=1", checkout.as_uri(), str(clone))
+    assert _missing(clone) == []
+
+
+def test_the_answer_holds_as_commits_land_until_the_limit(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(path_history, "WALK_LIMIT", 6)
+    _delete_and_commit(checkout)
+    got = []
+    for n in range(7):
+        got.append(bool(_missing(checkout)))
+        _commit(checkout, f"later {n}")
+    assert got == [True] * 5 + [False] * 2
+
+
+def test_a_folder_of_many_entries_is_read_to_its_bound(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The root holds one entry in each commit; the newest trees are read."""
+    _delete_and_commit(checkout)
+    monkeypatch.setattr(path_history, "_ENTRY_LIMIT", 1)
+    assert _missing(checkout) == []
+    _caches.clear_all()
+    monkeypatch.setattr(path_history, "_ENTRY_LIMIT", 3)
+    assert _missing(checkout) == ["src/worker/retry.py"]
+
+
+def test_an_unborn_head_reports_nothing(checkout: Path) -> None:
+    _git(checkout, "switch", "-q", "--orphan", "empty")
     assert _missing(checkout) == []
 
 
-@pytest.mark.parametrize("log", [b"", b"\xff\x00 junk\n", b"a" * 40 + b" " + b"b" * 40])
-def test_a_damaged_reflog_keeps_the_older_reading(checkout: Path, log: bytes) -> None:
+@pytest.mark.skipif(os.name == "nt", reason="links need a privilege on Windows")
+def test_a_link_whose_target_is_away_is_not_reported(
+    checkout: Path, tmp_path: Path
+) -> None:
+    """The folder moved to another disk, which is not mounted now."""
+    _delete(checkout)
+    (checkout / "src" / "worker").symlink_to(tmp_path / "disk" / "worker")
+    assert _missing(checkout) == []
+    _commit(checkout)
+    assert _missing(checkout) == []
+
+
+def test_a_submodule_not_checked_out_is_not_reported(checkout: Path) -> None:
+    """The folder became a submodule, whose own files say what it holds."""
+    deep = checkout / "src" / "worker" / "deep"
+    deep.mkdir()
+    (deep / "a.py").write_text("x\n")
+    _commit(checkout)
+    _delete(checkout)
+    _git(checkout, "add", "-A")
+    _git(
+        checkout,
+        "update-index",
+        "--add",
+        "--cacheinfo",
+        f"160000,{'1' * 40},src/worker",
+    )
+    _git(checkout, "commit", "-q", "--no-gpg-sign", "-m", "submodule")
+    (checkout / "src" / "worker").mkdir()
+    assert _missing(checkout, "The steps are in src/worker/deep/a.py.") == []
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFO here")
+@pytest.mark.parametrize("name", ["index", "config"])
+def test_a_fifo_for_the_index_does_not_hold_the_read(checkout: Path, name: str) -> None:
     _delete_and_commit(checkout)
-    (checkout / ".git" / "logs" / "HEAD").write_bytes(log)
+    path = checkout / ".git" / name
+    path.unlink()
+    os.mkfifo(path)
     assert _missing(checkout) == []
 
 
@@ -180,7 +304,7 @@ def test_no_git_process_runs(checkout: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert _missing(checkout) == ["src/worker/retry.py"]
 
 
-def test_the_commits_are_read_once_for_a_log(
+def test_the_history_is_read_once_for_a_head(
     checkout: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from bettermemory.githead import locate
@@ -189,44 +313,24 @@ def test_the_commits_are_read_once_for_a_log(
     found = locate(checkout)
     assert found is not None
     read: list[str] = []
-    real = ObjectReader.commit
+    real = ObjectReader.read
 
-    def counted(self: ObjectReader, sha: str) -> object:
+    def counted(self: ObjectReader, sha: str, **kwargs: int) -> object:
         read.append(sha)
-        return real(self, sha)
+        return real(self, sha, **kwargs)
 
-    monkeypatch.setattr(ObjectReader, "commit", counted)
-    parts = [b"src", b"worker", b"retry.py"]
-    assert in_past_head(found, parts)
-    assert len(read) == 2
+    monkeypatch.setattr(ObjectReader, "read", counted)
+    # Two commits, their roots, their `src`, and the one `src/worker`.
+    assert in_past_head(found, [b"src", b"worker", b"retry.py"])
+    assert len(read) == 7
+    assert not in_past_head(found, [b"src", b"worker", b"none.py"])
+    assert not in_past_head(found, [b"src", b"none", b"x.py"])
     assert not in_past_head(found, [b"none", b"x.py"])
-    assert in_past_head(found, parts)
-    assert len(read) == 2
-    _commit(checkout, "the log moves")
-    assert in_past_head(found, parts)
-    assert len(read) == 5
-
-
-def test_only_the_end_of_a_long_log_is_read(
-    checkout: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _delete_and_commit(checkout)
-    log = checkout / ".git" / "logs" / "HEAD"
-    newest = log.read_bytes().splitlines(keepends=True)[-1]
-    line = newest[41:81] + newest[40:]
-    log.write_bytes(log.read_bytes() + line * 20)
-    monkeypatch.setattr(path_history, "_LOG_TAIL_BYTES", len(line) * 10)
-    assert _missing(checkout) == []
-
-
-@pytest.mark.parametrize("count", [0, 1, 7, 8, 9, 100, 5000])
-def test_the_positions_read_grow_with_the_logarithm(count: int) -> None:
-    got = probe_positions(count)
-    assert got == sorted(set(got))
-    assert all(0 <= at < count for at in got)
-    assert len(got) <= 8 + count.bit_length()
-    if count:
-        assert (got[0], got[-1]) == (0, count - 1)
+    assert not in_past_head(found, [b"src", b"settings.toml", b"x.py"])
+    assert len(read) == 7
+    _commit(checkout, "head moves")
+    assert in_past_head(found, [b"src", b"worker", b"retry.py"])
+    assert len(read) == 15
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows allows no such name")

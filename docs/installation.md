@@ -275,6 +275,10 @@ bettermemory migrate v8 --dry-run   # the report, nothing written
 bettermemory migrate v8             # the store beside the 8.x files
 ```
 
+An 8.x that was installed by its exact version (`bettermemory==8.0.3`)
+stays there on `uv tool upgrade`: run `uv tool install
+bettermemory@latest` instead.
+
 With the Claude Code plugin, update the plugin and let `uvx` run the
 new package (a plain `uvx bettermemory` can run the 8.x it kept):
 

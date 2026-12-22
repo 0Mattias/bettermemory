@@ -1,113 +1,74 @@
-//! `path_history.py`: whether a path was in a checkout's tree at a commit
-//! HEAD has been on, read from HEAD's reflog and the object files. The
-//! drift read asks it of a body citation whose file and folder are both
-//! absent (`skip::once_tracked`).
+//! `path_history.py`: whether a path was in a checkout's tree at HEAD or a
+//! commit it descends from, read from the object files. The drift read asks
+//! it of a body citation whose file and folder are both absent
+//! (`skip::once_tracked`).
 //!
-//! The root trees read are kept in a [`RootsMemo`] the caller owns, on the
-//! reflog's stamp, as the reference keeps them registered with `_caches`.
+//! The folders read are kept in a [`FolderMemo`] the caller owns, by the
+//! commit HEAD names, as the reference keeps them registered with
+//! `_caches`.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use crate::fsdata::Fs;
-use crate::gitconfig::legacy::Stamp;
 use crate::gitfile_rule::bounded::Answers;
 use crate::gitfile_rule::discovery::Rule;
 use crate::gitfile_rule::follow::Records;
 use crate::gitfile_rule::gitdir::Failure;
-use crate::githead::discovery::stamp;
-use crate::githead::GitDir;
+use crate::githead::signature::CtxRefs;
+use crate::githead::{head_sha, GitDir};
 use crate::gitobjects::files::reader::{Fault, MAX_OBJECT_BYTES};
 use crate::gitobjects::files::{ObjectReader, Stop};
 
-use super::skip::{joined, read_bytes};
+/// `WALK_LIMIT`: at most this many commits are read back from HEAD.
+pub const WALK_LIMIT: usize = 512;
+/// `_ENTRY_LIMIT`: the trees of one folder are read until they gave this
+/// many entries.
+pub const ENTRY_LIMIT: usize = 1 << 16;
+/// `_FOLDERS_CAP`: the memo holds the folders of this many heads.
+pub const FOLDERS_CAP: usize = 4;
 
-/// `_DENSE`: the newest entries of the reflog that are all read.
-pub const DENSE: usize = 8;
-/// `_LOG_TAIL_BYTES`: the bytes of a reflog read, from its end.
-pub const LOG_TAIL_BYTES: usize = 1 << 20;
-/// `_ROOTS_CAP`: the memo holds the root trees of this many reflogs.
-pub const ROOTS_CAP: usize = 4;
+/// `_Folder`: each name a folder held, with the distinct trees it had
+/// there, newest first.
+pub type Folder = HashMap<Vec<u8>, Vec<String>>;
 
-/// A root tree by entry name: the entry's object name.
-type Root = HashMap<Vec<u8>, String>;
+/// One head's folders, by the names down to each.
+type Folders = HashMap<Vec<Vec<u8>>, Arc<Folder>>;
 
-/// `_ROOTS`: reflog path to (stamp, root trees), least recently used first.
+/// `_FOLDERS`: (common directory, HEAD's commit) to the folders read, least
+/// recently used first.
 #[derive(Clone, Debug, Default)]
-pub struct RootsMemo {
-    held: Vec<(Vec<u8>, Stamp, Arc<Vec<Root>>)>,
+pub struct FolderMemo {
+    held: Vec<((Vec<u8>, String), Folders)>,
 }
 
-impl RootsMemo {
-    /// `_clear_roots()`.
+impl FolderMemo {
+    /// `_clear_folders()`.
     pub fn clear(&mut self) {
         self.held.clear();
     }
 
-    /// The keys, least recently used first.
-    pub fn keys(&self) -> Vec<&[u8]> {
-        self.held.iter().map(|(k, _, _)| k.as_slice()).collect()
+    /// The heads held, least recently used first.
+    pub fn heads(&self) -> Vec<&str> {
+        self.held.iter().map(|((_, h), _)| h.as_str()).collect()
     }
-}
 
-/// `probe_positions(count)`: the first [`DENSE`] entries, each power of
-/// two after them, and the last.
-pub fn probe_positions(count: usize) -> Vec<usize> {
-    let mut positions: Vec<usize> = (0..count.min(DENSE)).collect();
-    let mut step = DENSE;
-    while step < count {
-        positions.push(step);
-        step *= 2;
-    }
-    if count > 0 && positions.last() != Some(&(count - 1)) {
-        positions.push(count - 1);
-    }
-    positions
-}
-
-/// The object name `line` starts with, 40 to 64 lowercase hex digits and
-/// the space after them, and what follows it.
-fn name_at(line: &[u8]) -> Option<(&[u8], &[u8])> {
-    let end = line
-        .iter()
-        .position(|b| !matches!(b, b'0'..=b'9' | b'a'..=b'f'))?;
-    ((40..=64).contains(&end) && line[end] == b' ').then(|| (&line[..end], &line[end + 1..]))
-}
-
-/// `_heads(log)`: the commits a reflog names, newest first.
-pub fn heads(log: &[u8]) -> Vec<String> {
-    let mut names: Vec<&[u8]> = Vec::new();
-    for line in log.split(|&b| b == b'\n') {
-        let Some((old, rest)) = name_at(line) else {
-            continue;
+    /// The folders of `head`, moved to the end.
+    fn folders(&mut self, commondir: &[u8], head: &str) -> &mut Folders {
+        let at = self
+            .held
+            .iter()
+            .position(|((c, h), _)| c == commondir && h == head);
+        let entry = match at {
+            Some(at) => self.held.remove(at),
+            None => ((commondir.to_vec(), head.to_owned()), Folders::new()),
         };
-        let Some((new, _)) = name_at(rest) else {
-            continue;
-        };
-        if names.is_empty() {
-            names.push(old);
+        if self.held.len() >= FOLDERS_CAP {
+            self.held.remove(0);
         }
-        if names.last() != Some(&new) {
-            names.push(new);
-        }
-    }
-    names
-        .iter()
-        .rev()
-        .filter(|n| n.iter().any(|&b| b != b'0'))
-        .map(|n| String::from_utf8_lossy(n).into_owned())
-        .collect()
-}
-
-/// The last [`LOG_TAIL_BYTES`] of the log, from a line's start.
-fn tail(log: &[u8]) -> &[u8] {
-    if log.len() <= LOG_TAIL_BYTES {
-        return log;
-    }
-    let cut = &log[log.len() - LOG_TAIL_BYTES..];
-    match cut.iter().position(|&b| b == b'\n') {
-        Some(i) => &cut[i + 1..],
-        None => &[],
+        let last = self.held.len();
+        self.held.push(entry);
+        &mut self.held[last].1
     }
 }
 
@@ -136,95 +97,124 @@ impl From<Fault> for Ended {
     }
 }
 
-/// `_roots(found, reader)`: the root trees of the commits
-/// [`probe_positions`] picks, each distinct tree once, newest first.
-fn roots<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
-    rule: &Rule<'_, F, A, R>,
-    found: &GitDir,
+/// `_root_trees(reader, head, limit)`: the distinct root trees of `head`
+/// and the commits it descends from, breadth first through every parent,
+/// over at most `limit` commits.
+fn root_trees<F: Fs + ?Sized>(
     reader: &mut ObjectReader<'_, F>,
-    memo: &mut RootsMemo,
-) -> Result<Arc<Vec<Root>>, Ended> {
-    let ctx = rule.ctx;
-    let path = joined(&joined(&found.gitdir, b"logs"), b"HEAD");
-    let Some(current) = stamp(ctx, &path, true)? else {
-        return Ok(Arc::default());
-    };
-    if let Some(at) = memo
-        .held
-        .iter()
-        .position(|(k, s, _)| *k == path && *s == current)
-    {
-        let entry = memo.held.remove(at);
-        let answer = Arc::clone(&entry.2);
-        memo.held.push(entry);
-        return Ok(answer);
-    }
-    let log = read_bytes(ctx, &path)?;
-    let names = heads(tail(&log));
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut trees: Vec<Root> = Vec::new();
-    for at in probe_positions(names.len()) {
-        let Some(commit) = reader.commit(&names[at], MAX_OBJECT_BYTES)? else {
+    head: &str,
+    limit: usize,
+) -> Result<Vec<String>, Fault> {
+    let mut trees = Vec::new();
+    let mut listed: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<String> = HashSet::from([head.to_owned()]);
+    let mut todo = VecDeque::from([head.to_owned()]);
+    for _ in 0..limit {
+        let Some(sha) = todo.pop_front() else {
+            break;
+        };
+        let Some(commit) = reader.commit(&sha, MAX_OBJECT_BYTES)? else {
             continue;
         };
-        if seen.contains(&commit.tree) {
-            continue;
+        if listed.insert(commit.tree.clone()) {
+            trees.push(commit.tree);
         }
-        if let Some(entries) = reader.tree(&commit.tree, MAX_OBJECT_BYTES)? {
-            trees.push(entries.into_iter().map(|e| (e.name, e.sha)).collect());
-            seen.insert(commit.tree);
-        }
-    }
-    let answer = Arc::new(trees);
-    if stamp(ctx, &path, true)? == Some(current) {
-        memo.held.retain(|(k, _, _)| *k != path);
-        memo.held.push((path, current, Arc::clone(&answer)));
-        while memo.held.len() > ROOTS_CAP {
-            memo.held.remove(0);
+        for parent in commit.parents {
+            if seen.insert(parent.clone()) {
+                todo.push_back(parent);
+            }
         }
     }
-    Ok(answer)
+    Ok(trees)
+}
+
+/// `_folder(reader, trees, entries)`: what the folder whose trees are
+/// `trees` held, read in their order until `entries` entries were met.
+fn folder<F: Fs + ?Sized>(
+    reader: &mut ObjectReader<'_, F>,
+    trees: &[String],
+    entries: usize,
+) -> Result<Folder, Fault> {
+    let mut held: HashMap<Vec<u8>, (HashSet<String>, Vec<String>)> = HashMap::new();
+    let mut left = entries;
+    for sha in trees {
+        if left == 0 {
+            break;
+        }
+        let listed = reader.tree(sha, MAX_OBJECT_BYTES)?.unwrap_or_default();
+        left = left.saturating_sub(listed.len());
+        for entry in listed {
+            let (seen, below) = held.entry(entry.name).or_default();
+            if entry.mode & 0o170_000 == 0o040_000 && seen.insert(entry.sha.clone()) {
+                below.push(entry.sha);
+            }
+        }
+    }
+    Ok(held
+        .into_iter()
+        .map(|(name, (_, below))| (name, below))
+        .collect())
+}
+
+/// `_root_trees` of the repository `found` names, over at most `limit`
+/// commits, for the fixture; none where HEAD names no commit.
+pub fn walked<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
+    rule: &Rule<'_, F, A, R>,
+    found: &GitDir,
+    limit: usize,
+) -> Option<Vec<String>> {
+    let ctx = rule.ctx;
+    let head = head_sha(&CtxRefs(ctx), found)?;
+    let mut reader = ObjectReader::new(ctx.fs, ctx.flavour, ctx.cwd, *rule.git, &found.commondir);
+    root_trees(&mut reader, &head, limit).ok()
 }
 
 fn read<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     rule: &Rule<'_, F, A, R>,
     found: &GitDir,
     parts: &[Vec<u8>],
-    memo: &mut RootsMemo,
+    memo: &mut FolderMemo,
 ) -> Result<bool, Ended> {
-    let Some((first, rest)) = parts.split_first() else {
+    if parts.is_empty() {
+        return Ok(false);
+    }
+    let ctx = rule.ctx;
+    let Some(head) = head_sha(&CtxRefs(ctx), found) else {
         return Ok(false);
     };
-    let ctx = rule.ctx;
+    let folders = memo.folders(&found.commondir, &head);
     let mut reader = ObjectReader::new(ctx.fs, ctx.flavour, ctx.cwd, *rule.git, &found.commondir);
-    let mut below: BTreeSet<String> = roots(rule, found, &mut reader, memo)?
-        .iter()
-        .filter_map(|root| root.get(first).cloned())
-        .collect();
-    for part in rest {
-        let mut held = BTreeSet::new();
-        for sha in &below {
-            let entries = reader.tree(sha, MAX_OBJECT_BYTES)?.unwrap_or_default();
-            held.extend(
-                entries
-                    .into_iter()
-                    .filter(|e| e.name == *part)
-                    .map(|e| e.sha),
-            );
-        }
-        below = held;
+    let mut trees: Option<Vec<String>> = None;
+    for (depth, part) in parts.iter().enumerate() {
+        let above = &parts[..depth];
+        let held = match folders.get(above) {
+            Some(held) => Arc::clone(held),
+            None => {
+                let from = match trees.take() {
+                    Some(from) => from,
+                    None => root_trees(&mut reader, &head, WALK_LIMIT)?,
+                };
+                let held = Arc::new(folder(&mut reader, &from, ENTRY_LIMIT)?);
+                folders.insert(above.to_vec(), Arc::clone(&held));
+                held
+            }
+        };
+        let Some(below) = held.get(part) else {
+            return Ok(false);
+        };
+        trees = Some(below.clone());
     }
-    Ok(!below.is_empty())
+    Ok(true)
 }
 
 /// `in_past_head(found, parts)`: whether the path of `parts`, below the
-/// working tree's root, was in the tree of one of the commits read of
-/// HEAD's reflog. Err only for the Windows flavour.
+/// working tree's root, was in the tree of HEAD or of one of the commits
+/// read behind it. Err only for the Windows flavour.
 pub fn in_past_head<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     rule: &Rule<'_, F, A, R>,
     found: &GitDir,
     parts: &[Vec<u8>],
-    memo: &mut RootsMemo,
+    memo: &mut FolderMemo,
 ) -> Result<bool, Failure> {
     match read(rule, found, parts, memo) {
         Ok(held) => Ok(held),

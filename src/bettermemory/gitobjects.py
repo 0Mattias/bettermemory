@@ -57,6 +57,7 @@ __all__ = [
     "ObjectReader",
     "TreeEntry",
     "commit_fingerprint",
+    "read_regular",
 ]
 
 # Object type codes of a pack entry header (git's ``enum object_type``).
@@ -577,31 +578,11 @@ class ObjectReader:
     # -- files ----------------------------------------------------------------
 
     def _open(self, path: bytes) -> FileIO | None:
-        """The regular file at `path`, opened for unbuffered reading, or None.
-        The open does not wait on a FIFO. An evicted file is not opened:
-        opening it would start a fetch (design 3.1); it is recorded in
-        `evicted` instead."""
-        try:
-            before = os.stat(path)
-        except OSError:
-            return None
-        if not stat.S_ISREG(before.st_mode):
-            return None
-        if _is_evicted(before):
+        """`_open_regular`, with an evicted file recorded in `evicted`."""
+        fh, evicted = _open_regular(path)
+        if evicted:
             self._evicted[path] = None
-            return None
-        try:
-            fd = os.open(path, _OPEN_FLAGS)
-        except OSError:
-            return None
-        try:
-            regular = stat.S_ISREG(os.fstat(fd).st_mode)
-        except OSError:
-            regular = False
-        if not regular:
-            os.close(fd)
-            return None
-        return os.fdopen(fd, "rb", buffering=0)
+        return fh
 
     def _read_whole(self, path: bytes) -> bytes | None:
         fh = self._open(path)
@@ -990,6 +971,47 @@ def _is_evicted(st: os.stat_result) -> bool:
     flags = getattr(st, "st_flags", 0) or 0
     attributes = getattr(st, "st_file_attributes", 0) or 0
     return bool(flags & _SF_DATALESS or attributes & _RECALL_ON_DATA_ACCESS)
+
+
+def _open_regular(path: bytes) -> tuple[FileIO | None, bool]:
+    """The regular file at `path`, opened for unbuffered reading, or None,
+    and whether it is None because the file is evicted. The open does not
+    wait on a FIFO. An evicted file is not opened: opening it would start a
+    fetch (design 3.1)."""
+    try:
+        before = os.stat(path)
+    except OSError:
+        return None, False
+    if not stat.S_ISREG(before.st_mode):
+        return None, False
+    if _is_evicted(before):
+        return None, True
+    try:
+        fd = os.open(path, _OPEN_FLAGS)
+    except OSError:
+        return None, False
+    try:
+        regular = stat.S_ISREG(os.fstat(fd).st_mode)
+    except OSError:
+        regular = False
+    if not regular:
+        os.close(fd)
+        return None, False
+    return os.fdopen(fd, "rb", buffering=0), False
+
+
+def read_regular(path: str | os.PathLike[str]) -> bytes | None:
+    """The content of the regular file at `path`, read as the object files
+    are (`_open_regular`); None where it is not one, is evicted or cannot be
+    read."""
+    fh, _ = _open_regular(os.fsencode(path))
+    if fh is None:
+        return None
+    with fh:
+        try:
+            return fh.readall()
+        except OSError:
+            return None
 
 
 def _dir_key(path: bytes) -> bytes:

@@ -169,6 +169,12 @@ impl SkipIndex {
         tail.extend(parts.join(&b'/'));
         self.kept.iter().any(|name| name.ends_with(&tail))
     }
+
+    /// `_SkipIndex.keeps_above(parts)`: an entry kept for the working tree
+    /// is itself one above the path, as a submodule's folder is.
+    pub fn keeps_above(&self, parts: &[Vec<u8>]) -> bool {
+        (1..parts.len()).any(|cut| self.keeps(&parts[..cut]))
+    }
 }
 
 fn word(data: &[u8], at: usize, width: usize) -> u64 {

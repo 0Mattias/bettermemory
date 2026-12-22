@@ -27,7 +27,7 @@ use crate::githead::discovery::{locate, parts, pure, stamp, Env, Found};
 use crate::githead::GitDir;
 use crate::gitsystem::answers::text;
 
-use super::history::{in_past_head, RootsMemo};
+use super::history::{in_past_head, FolderMemo};
 use super::sparse::{config_switch, index_hash_len, parse_skip_index, SkipIndex};
 
 /// `_SKIP_MEMO_CAP`: the memo holds the indexes of this many paths.
@@ -42,9 +42,9 @@ pub type Stamps = [Option<Stamp>; 2];
 #[derive(Clone, Debug, Default)]
 pub struct SkipMemo {
     held: Vec<(Vec<u8>, Stamps, Option<Arc<SkipIndex>>)>,
-    /// `path_history`'s memo, which lives as long: the root trees
+    /// `path_history`'s memo, which lives as long: the folders
     /// [`once_tracked`] read.
-    pub roots: RootsMemo,
+    pub folders: FolderMemo,
 }
 
 impl SkipMemo {
@@ -52,10 +52,10 @@ impl SkipMemo {
         SkipMemo::default()
     }
 
-    /// `_clear_skip_memo()` and `_clear_roots()`.
+    /// `_clear_skip_memo()` and `_clear_folders()`.
     pub fn clear(&mut self) {
         self.held.clear();
-        self.roots.clear();
+        self.folders.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -353,13 +353,23 @@ pub fn absent_by_sparsity<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     Ok(index.is_none_or(|i| i.skips(&all)))
 }
 
+/// `os.path.islink(path)`: an `lstat` that answers a link; any failure is
+/// False.
+fn islink<F: Fs + ?Sized>(ctx: &Ctx<'_, F>, path: &[u8]) -> bool {
+    match ctx.at(path) {
+        Ok(at) if !path.contains(&0) => ctx.fs.lstat(&at) == Ok(Kind::Link),
+        _ => false,
+    }
+}
+
 /// `_once_tracked(path)`: whether `path`, absent from the disk with its
 /// folder, is known to have been a file of its checkout: the index still
-/// holds it, or a commit HEAD has been on did
-/// ([`in_past_head`](super::history::in_past_head)). A path the sparse
-/// patterns leave out is not one, nor one that a tracked file still ends
-/// in below some folder; an index not read exactly answers False. The
-/// Windows flavour declines.
+/// holds it, or a commit HEAD descends from did
+/// ([`in_past_head`](super::history::in_past_head)). Not one: a path the
+/// sparse patterns leave out, one that a tracked file still ends in below
+/// some folder, and one below a link that does not answer or a submodule
+/// not checked out; an index not read exactly answers False. The Windows
+/// flavour declines.
 pub fn once_tracked<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     rule: &Rule<'_, F, A, R>,
     env: &Env,
@@ -374,6 +384,10 @@ pub fn once_tracked<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     let Some(place) = nearest_checkout(rule, env, expanduser, path) else {
         return Ok(false);
     };
+    let gone = place.tail.len();
+    if gone == 0 || islink(ctx, &joined(&place.start, &place.tail[0])) {
+        return Ok(false);
+    }
     let gd = place.found.gd.clone();
     let Some(parts) = place_below(ctx, place)?.filter(|p| !p.is_empty()) else {
         return Ok(false);
@@ -384,7 +398,10 @@ pub fn once_tracked<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     if index.keeps(&parts) {
         return Ok(true);
     }
-    Ok(in_past_head(rule, &gd, &parts, &mut memo.roots)? && !index.keeps_below_a_folder(&parts))
+    if index.keeps_below_a_folder(&parts) || index.keeps_above(&parts[..=parts.len() - gone]) {
+        return Ok(false);
+    }
+    in_past_head(rule, &gd, &parts, &mut memo.folders)
 }
 
 #[cfg(test)]

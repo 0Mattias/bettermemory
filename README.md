@@ -70,9 +70,10 @@ instead: [installation][installation-8x] has the commands.
 ## What it does
 
 - When a file a memory names is gone from your checkout, the search hit
-  says so, a deleted or renamed folder included. A file that is still
-  there but has changed is not flagged by itself: a memory says what was
-  true when it was written, so read the file before you rely on it.
+  says so. In a git checkout that covers a deleted or renamed folder too,
+  as far back as the last 512 commits. A file that is still there but has
+  changed is not flagged by itself: a memory says what was true when it
+  was written, so read the file before you rely on it.
 - The store is one SQLite file built from a hash-chained log, each row
   signed with a key kept outside the store. A record planted or forged
   outside the tool reads `unaccounted` on the next search, short of the

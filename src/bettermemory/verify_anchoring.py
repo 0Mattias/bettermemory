@@ -37,7 +37,7 @@ from . import _caches, gitconfig, gitfile_rule
 from .commit_anchors import expected_home, relative_under
 from ._paths import inside
 from .githead import GitDir, Stamp, locate, stamp
-from .gitobjects import ObjectReader
+from .gitobjects import ObjectReader, read_regular
 from .path_history import in_past_head
 from .path_drift_steps import _check_body_candidates
 from .verify_candidates import (
@@ -697,6 +697,11 @@ class _SkipIndex:
         tail = b"/" + b"/".join(parts)
         return any(name.endswith(tail) for name in self.kept)
 
+    def keeps_above(self, parts: Sequence[bytes]) -> bool:
+        """Whether an entry kept for the working tree is itself one above
+        the path of `parts`, as a submodule's folder is."""
+        return any(self.keeps(parts[:cut]) for cut in range(1, len(parts)))
+
 
 def _holds(names: tuple[bytes, ...], name: bytes) -> bool:
     at = bisect.bisect_left(names, name)
@@ -834,10 +839,12 @@ def _skip_index(found: GitDir) -> _SkipIndex | None:
             if held is not None and held[0] == current:
                 _SKIP_MEMO.move_to_end(key)
                 return held[1]
-        text = config.read_bytes() if current[1] is not None else b""
-        data = path.read_bytes()
+        text = read_regular(config) if current[1] is not None else b""
+        data = read_regular(path)
         settled = (stamp(path), stamp(config)) == current
     except (OSError, ValueError):
+        return None
+    if text is None or data is None:
         return None
     name = gitfile_rule.object_format(text)
     hash_len = None if name is None else _INDEX_HASH_LEN.get(name)
@@ -917,26 +924,36 @@ def _place_below(place: tuple[GitDir, str, list[str]]) -> list[bytes] | None:
 def _once_tracked(path: str) -> bool:
     """Whether `path`, absent from the disk with its folder, is known to have
     been a file of its checkout: the index still holds it (the folder was
-    deleted and nothing staged), or a commit HEAD has been on held it
+    deleted and nothing staged), or a commit HEAD descends from held it
     (`path_history.in_past_head`: the deletion was committed, pulled or
     merged).
 
     A path the sparse patterns leave out is not one: its absence is the
     checkout's shape. Nor is one that a tracked file still ends in below some
     folder (``pkg/src/run.py`` for ``src/run.py``): the citation may name
-    that file from its folder, whatever the root held once. Where the index
-    cannot be read exactly (`_skip_index`) nothing is known, and outside a
-    repository nothing is recorded; both answer False."""
+    that file from its folder, whatever the root held once. Nor is one below
+    a folder that is still there under its name with its content elsewhere:
+    a link whose target does not answer (a disk not mounted), or a submodule
+    not checked out. Where the index cannot be read exactly (`_skip_index`)
+    nothing is known, and outside a repository nothing is recorded; both
+    answer False."""
     place = _nearest_checkout(path)
     if place is None:
         return False
+    found, start, tail = place
+    if not tail or os.path.islink(os.path.join(start, tail[0])):
+        return False
     parts = _place_below(place)
-    index = _skip_index(place[0]) if parts else None
+    index = _skip_index(found) if parts else None
     if not parts or index is None or index.skips(parts):
         return False
     if index.keeps(parts):
         return True
-    return in_past_head(place[0], parts) and not index.keeps_below_a_folder(parts)
+    if index.keeps_below_a_folder(parts):
+        return False
+    if index.keeps_above(parts[: len(parts) - len(tail) + 1]):
+        return False
+    return in_past_head(found, parts)
 
 
 def detect_path_drift(
@@ -1717,7 +1734,7 @@ def _check_anchored_citations(
       never root-relative in the first place (prose noise, or a path
       written relative to a subdirectory the author was standing in), so it
       is dropped unless the repository answers for it: the index still
-      holds the path, or a commit HEAD has been on did (`_once_tracked`).
+      holds the path, or a commit HEAD descends from did (`_once_tracked`).
       A whole-directory delete or rename therefore reads missing, as
       deleting the files alone does. Outside a git repository there is no
       such record and the citation is dropped: false negative over
