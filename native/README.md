@@ -14476,6 +14476,12 @@ its MAC is the right one for it.
   `min_writer_revision` to `ERASE_REVISION` (7): an older build has no
   word for an erased row and would call the store tampered. Schema step 7
   itself changes nothing in the file.
+- Schema step 8 adds `device_list`, `versions` and `forgets`, the tables of
+  sync (`src/sync`), among the membership tables, by `_add_membership_tables`.
+  `is_forgotten` asks `forgets` before the log, so a forget signed on
+  another device keeps its memory out by itself, and a forget deletes the
+  `versions` of its memory and erases their rows on the log, commitment and
+  salt with them. The signed forget stays.
 - A verify in batches that meets an `erased` row appended after its first
   batch reads the log again, as it does for a rekey.
 - `refuse_forgotten` is `store_records._refuse_forgotten`: `put_memory`,

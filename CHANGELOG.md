@@ -149,6 +149,16 @@ default behaviour moves.
   forgets on the log, 21 ms with 10,000. (`store_records.py`,
   `store_forget.py`, `log.py`; natively `store::forget`,
   `store::writers`, `store::bulk`)
+- **The store has a place for what sync signs (schema step 8).** Three
+  tables join the ones the log folds: `device_list`, `versions` and
+  `forgets`. They hold the owner's devices, the versions of a memory and
+  the memories forgotten, each as the device that made it signed it, and
+  none of a memory's text. They stay empty until a device is paired,
+  which nothing does yet, so an earlier candidate still opens the store.
+  A memory `forgets` names is refused like any forgotten one, and
+  forgetting a memory takes its versions too. (`store_schema.py`,
+  `store_steps.py`, `erasure.py`, `log.py`, `store_forget.py`; natively
+  `store::rows`, `store::fold`, `store::steps`, `store::forget`)
 - **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted
   to `"explicit-statement"`, so a write that named no source was stored
   as the user's own words, a guess included, and nothing on the record

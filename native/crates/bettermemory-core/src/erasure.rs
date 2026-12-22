@@ -53,7 +53,7 @@ const KEPT_KINDS: [&str; 7] = [
 
 /// `_OWN_PUTS`: the mutation rows that go whole when the record they are
 /// about does.
-const OWN_PUTS: [&str; 7] = [
+const OWN_PUTS: [&str; 8] = [
     "memory_put",
     "tombstone_put",
     "verification_put",
@@ -61,6 +61,7 @@ const OWN_PUTS: [&str; 7] = [
     "import_put",
     "home_put",
     "standing_put",
+    "version_put",
 ];
 
 fn text(value: Option<&PyValue>) -> Option<PyStr> {
@@ -95,6 +96,9 @@ pub fn record_ids(kind: &str, payload: &PyValue) -> Vec<PyStr> {
         "home_delete" | "standing_delete" | "returned_delete" => {
             vec![text(payload.get("record_id"))]
         }
+        "version_put" => vec![of("version", "memory_id")],
+        "forget_put" => vec![of("forget", "memory_id")],
+        "version_delete" | "forget_delete" => vec![text(payload.get("memory_id"))],
         "import_homed" => vec![text(payload.get("record"))],
         other if is_mutation(other) => Vec::new(),
         _ => ["id", "memory_id", "record_id"]

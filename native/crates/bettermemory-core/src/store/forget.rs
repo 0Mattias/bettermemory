@@ -271,11 +271,29 @@ fn is_held(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     Ok(holds(conn, "memories", "id", id)? || holds(conn, "tombstones", "id", id)?)
 }
 
-/// `log.is_forgotten`: is `id` one the `erased` rows name as forgotten?
-/// Asked for one id by every write of a record the store does not hold:
-/// SQLite looks through the `erased` rows for the id as a whole JSON
+/// `log._forgets`: the ids a query of the `forgets` table answers; none in
+/// a store an earlier build made and no writing open has added it to.
+fn forgets(conn: &Connection, sql: &str, params: &[&str]) -> rusqlite::Result<Vec<String>> {
+    let ids = conn.prepare(sql).and_then(|mut statement| {
+        let rows = statement.query_map(rusqlite::params_from_iter(params), |row| row.get(0))?;
+        rows.collect()
+    });
+    match ids {
+        Err(e) if e.to_string().contains("no such table") => Ok(Vec::new()),
+        other => other,
+    }
+}
+
+/// `log.is_forgotten`: is `id` one the `erased` rows name as forgotten, or
+/// one another of the owner's devices forgot? Asked for one id by every
+/// write of a record the store does not hold: SQLite looks it up in
+/// `forgets`, then through the `erased` rows for the id as a whole JSON
 /// string, which among what such a row holds only its `ids` can be.
 pub fn is_forgotten(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    let sql = "SELECT memory_id FROM forgets WHERE memory_id = ?";
+    if !forgets(conn, sql, &[id])?.is_empty() {
+        return Ok(true);
+    }
     conn.prepare_cached(
         "SELECT 1 FROM log WHERE kind = ? AND seq > 0 AND instr(payload, ?) > 0 LIMIT 1",
     )?
@@ -367,6 +385,17 @@ fn delete_rows(
     )? {
         let payload = dict(vec![("id", PyValue::str(&conflict.py_str()))]);
         tx.mutate("conflict_delete", &payload, session)?;
+    }
+    for version in column_of(
+        tx.connection(),
+        "SELECT id FROM versions WHERE memory_id = ? ORDER BY id",
+        &[id],
+    )? {
+        let payload = dict(vec![
+            ("memory_id", PyValue::str(id)),
+            ("id", PyValue::str(&version.py_str())),
+        ]);
+        tx.mutate_membership("version_delete", &payload, session)?;
     }
     for source in column_of(
         tx.connection(),
@@ -584,6 +613,7 @@ pub fn leftover_ids(conn: &Connection) -> Result<Vec<String>, RecordWriteError> 
         erased.push(log_row(row)?);
     }
     held.extend(forgotten_ids(&erased).iter().map(|id| json::utf8_text(id)));
+    held.extend(forgets(conn, "SELECT memory_id FROM forgets", &[])?);
     Ok(unique(&named)
         .into_iter()
         .filter(|id| !held.contains(id))

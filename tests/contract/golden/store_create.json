@@ -45,7 +45,7 @@
    "freelist_count": 0,
    "journal_mode": "wal",
    "page_size": 8192,
-   "schema_version": 63,
+   "schema_version": 66,
    "user_version": 0
   },
   "sqlite_master": [
@@ -225,8 +225,20 @@
    ],
    [
     "index",
+    "sqlite_autoindex_device_list_1",
+    "device_list",
+    null
+   ],
+   [
+    "index",
     "sqlite_autoindex_episodes_1",
     "episodes",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_forgets_1",
+    "forgets",
     null
    ],
    [
@@ -333,6 +345,12 @@
    ],
    [
     "index",
+    "sqlite_autoindex_versions_1",
+    "versions",
+    null
+   ],
+   [
+    "index",
     "tombstones_by_removed",
     "tombstones",
     "CREATE INDEX tombstones_by_removed ON tombstones(removed)"
@@ -369,6 +387,12 @@
    ],
    [
     "table",
+    "device_list",
+    "device_list",
+    "CREATE TABLE device_list (\n    admin TEXT PRIMARY KEY,\n    list_json TEXT,\n    removed_json TEXT NOT NULL DEFAULT '[]'\n)"
+   ],
+   [
+    "table",
     "digest_records",
     "digest_records",
     "CREATE TABLE digest_records (\n    doc INTEGER PRIMARY KEY,\n    removed INTEGER NOT NULL DEFAULT 0,\n    id TEXT NOT NULL DEFAULT '',\n    rid INTEGER NOT NULL DEFAULT 0,\n    n INTEGER NOT NULL DEFAULT 0,\n    claim INTEGER NOT NULL DEFAULT 0,\n    stamped INTEGER NOT NULL DEFAULT 0,\n    dl INTEGER NOT NULL DEFAULT 0,\n    client TEXT,\n    model TEXT,\n    category TEXT,\n    sha TEXT NOT NULL DEFAULT '',\n    scopes TEXT NOT NULL DEFAULT '[]',\n    cwd TEXT NOT NULL DEFAULT '',\n    tokens TEXT NOT NULL DEFAULT ''\n)"
@@ -390,6 +414,12 @@
     "episodes",
     "episodes",
     "CREATE TABLE episodes (\n    id TEXT PRIMARY KEY,\n    session_id TEXT NOT NULL,\n    created TEXT NOT NULL,\n    body TEXT NOT NULL,\n    scopes_json TEXT NOT NULL DEFAULT '[]',\n    takeaway TEXT,\n    origin_json TEXT,\n    is_floor INTEGER NOT NULL DEFAULT 0,\n    swarm_id TEXT,\n    log_mac TEXT\n)"
+   ],
+   [
+    "table",
+    "forgets",
+    "forgets",
+    "CREATE TABLE forgets (\n    memory_id TEXT PRIMARY KEY,\n    at TEXT NOT NULL,\n    device TEXT NOT NULL,\n    signature TEXT NOT NULL\n)"
    ],
    [
     "table",
@@ -536,6 +566,12 @@
     "CREATE TABLE verifications (\n    memory_id TEXT NOT NULL,\n    machine_id TEXT,\n    verified_at TEXT NOT NULL,\n    verified_head TEXT,\n    verified_paths_json TEXT NOT NULL DEFAULT '[]',\n    verified_commits_json TEXT NOT NULL DEFAULT '[]',\n    verified_versions_json TEXT NOT NULL DEFAULT '[]',\n    verified_absent_paths_json TEXT NOT NULL DEFAULT '[]'\n)"
    ],
    [
+    "table",
+    "versions",
+    "versions",
+    "CREATE TABLE versions (\n    memory_id TEXT NOT NULL,\n    id TEXT NOT NULL,\n    parents_json TEXT NOT NULL DEFAULT '[]',\n    split_from_json TEXT NOT NULL DEFAULT '[]',\n    device TEXT NOT NULL,\n    commitment TEXT,\n    salt TEXT,\n    signature TEXT NOT NULL,\n    PRIMARY KEY (memory_id, id)\n)"
+   ],
+   [
     "trigger",
     "memories_ad",
     "memories",
@@ -641,6 +677,16 @@
     "rowid": true,
     "rows": []
    },
+   "device_list": {
+    "columns": [
+     "rowid",
+     "admin",
+     "list_json",
+     "removed_json"
+    ],
+    "rowid": true,
+    "rows": []
+   },
    "digest_records": {
     "columns": [
      "doc",
@@ -705,6 +751,17 @@
      "is_floor",
      "swarm_id",
      "log_mac"
+    ],
+    "rowid": true,
+    "rows": []
+   },
+   "forgets": {
+    "columns": [
+     "rowid",
+     "memory_id",
+     "at",
+     "device",
+     "signature"
     ],
     "rowid": true,
     "rows": []
@@ -903,7 +960,7 @@
      [
       3,
       "schema_revision",
-      "7"
+      "8"
      ],
      [
       4,
@@ -1116,6 +1173,21 @@
     ],
     "rowid": true,
     "rows": []
+   },
+   "versions": {
+    "columns": [
+     "rowid",
+     "memory_id",
+     "id",
+     "parents_json",
+     "split_from_json",
+     "device",
+     "commitment",
+     "salt",
+     "signature"
+    ],
+    "rowid": true,
+    "rows": []
    }
   },
   "writer_synchronous": 2
@@ -1166,7 +1238,7 @@
    "freelist_count": 0,
    "journal_mode": "wal",
    "page_size": 8192,
-   "schema_version": 63,
+   "schema_version": 66,
    "user_version": 0
   },
   "sqlite_master": [
@@ -1346,8 +1418,20 @@
    ],
    [
     "index",
+    "sqlite_autoindex_device_list_1",
+    "device_list",
+    null
+   ],
+   [
+    "index",
     "sqlite_autoindex_episodes_1",
     "episodes",
+    null
+   ],
+   [
+    "index",
+    "sqlite_autoindex_forgets_1",
+    "forgets",
     null
    ],
    [
@@ -1454,6 +1538,12 @@
    ],
    [
     "index",
+    "sqlite_autoindex_versions_1",
+    "versions",
+    null
+   ],
+   [
+    "index",
     "tombstones_by_removed",
     "tombstones",
     "CREATE INDEX tombstones_by_removed ON tombstones(removed)"
@@ -1490,6 +1580,12 @@
    ],
    [
     "table",
+    "device_list",
+    "device_list",
+    "CREATE TABLE device_list (\n    admin TEXT PRIMARY KEY,\n    list_json TEXT,\n    removed_json TEXT NOT NULL DEFAULT '[]'\n)"
+   ],
+   [
+    "table",
     "digest_records",
     "digest_records",
     "CREATE TABLE digest_records (\n    doc INTEGER PRIMARY KEY,\n    removed INTEGER NOT NULL DEFAULT 0,\n    id TEXT NOT NULL DEFAULT '',\n    rid INTEGER NOT NULL DEFAULT 0,\n    n INTEGER NOT NULL DEFAULT 0,\n    claim INTEGER NOT NULL DEFAULT 0,\n    stamped INTEGER NOT NULL DEFAULT 0,\n    dl INTEGER NOT NULL DEFAULT 0,\n    client TEXT,\n    model TEXT,\n    category TEXT,\n    sha TEXT NOT NULL DEFAULT '',\n    scopes TEXT NOT NULL DEFAULT '[]',\n    cwd TEXT NOT NULL DEFAULT '',\n    tokens TEXT NOT NULL DEFAULT ''\n)"
@@ -1511,6 +1607,12 @@
     "episodes",
     "episodes",
     "CREATE TABLE episodes (\n    id TEXT PRIMARY KEY,\n    session_id TEXT NOT NULL,\n    created TEXT NOT NULL,\n    body TEXT NOT NULL,\n    scopes_json TEXT NOT NULL DEFAULT '[]',\n    takeaway TEXT,\n    origin_json TEXT,\n    is_floor INTEGER NOT NULL DEFAULT 0,\n    swarm_id TEXT,\n    log_mac TEXT\n)"
+   ],
+   [
+    "table",
+    "forgets",
+    "forgets",
+    "CREATE TABLE forgets (\n    memory_id TEXT PRIMARY KEY,\n    at TEXT NOT NULL,\n    device TEXT NOT NULL,\n    signature TEXT NOT NULL\n)"
    ],
    [
     "table",
@@ -1657,6 +1759,12 @@
     "CREATE TABLE verifications (\n    memory_id TEXT NOT NULL,\n    machine_id TEXT,\n    verified_at TEXT NOT NULL,\n    verified_head TEXT,\n    verified_paths_json TEXT NOT NULL DEFAULT '[]',\n    verified_commits_json TEXT NOT NULL DEFAULT '[]',\n    verified_versions_json TEXT NOT NULL DEFAULT '[]',\n    verified_absent_paths_json TEXT NOT NULL DEFAULT '[]'\n)"
    ],
    [
+    "table",
+    "versions",
+    "versions",
+    "CREATE TABLE versions (\n    memory_id TEXT NOT NULL,\n    id TEXT NOT NULL,\n    parents_json TEXT NOT NULL DEFAULT '[]',\n    split_from_json TEXT NOT NULL DEFAULT '[]',\n    device TEXT NOT NULL,\n    commitment TEXT,\n    salt TEXT,\n    signature TEXT NOT NULL,\n    PRIMARY KEY (memory_id, id)\n)"
+   ],
+   [
     "trigger",
     "memories_ad",
     "memories",
@@ -1766,6 +1874,16 @@
     "rowid": true,
     "rows": []
    },
+   "device_list": {
+    "columns": [
+     "rowid",
+     "admin",
+     "list_json",
+     "removed_json"
+    ],
+    "rowid": true,
+    "rows": []
+   },
    "digest_records": {
     "columns": [
      "doc",
@@ -1830,6 +1948,17 @@
      "is_floor",
      "swarm_id",
      "log_mac"
+    ],
+    "rowid": true,
+    "rows": []
+   },
+   "forgets": {
+    "columns": [
+     "rowid",
+     "memory_id",
+     "at",
+     "device",
+     "signature"
     ],
     "rowid": true,
     "rows": []
@@ -2028,7 +2157,7 @@
      [
       3,
       "schema_revision",
-      "7"
+      "8"
      ],
      [
       4,
@@ -2243,6 +2372,21 @@
      "verified_commits_json",
      "verified_versions_json",
      "verified_absent_paths_json"
+    ],
+    "rowid": true,
+    "rows": []
+   },
+   "versions": {
+    "columns": [
+     "rowid",
+     "memory_id",
+     "id",
+     "parents_json",
+     "split_from_json",
+     "device",
+     "commitment",
+     "salt",
+     "signature"
     ],
     "rowid": true,
     "rows": []

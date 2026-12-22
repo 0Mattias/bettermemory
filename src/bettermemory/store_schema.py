@@ -103,7 +103,13 @@ SCHEMA_VERSION = 1
 # the write that first forgets a memory raises that store's two minimums to
 # 7; the step itself changes nothing, and the minimums a store is created
 # with stay where revision 5 put them.
-SCHEMA_REVISION = 7
+#
+# Revision 8 adds the tables of sync between one owner's devices
+# (``device_list``, ``versions``, ``forgets``), folded from kinds of their
+# own like the rest. They are empty until a device is paired, so the
+# minimums stay where they are here too, and pairing raises them to 8: a
+# revision 7 build would bring back a memory another device forgot.
+SCHEMA_REVISION = 8
 MIN_READER_REVISION = 1
 MIN_WRITER_REVISION = 5
 
@@ -181,6 +187,9 @@ MEMBERSHIP_TABLES = (
     "standing",
     "returned",
     "native_membership_rows",
+    "device_list",
+    "versions",
+    "forgets",
 )
 _MEMBERSHIP_MUTATION_TABLES = (
     "machine",
@@ -197,6 +206,9 @@ _MEMBERSHIP_MUTATION_TABLES = (
     "standing",
     "returned",
     "native_member",
+    "device_list",
+    "version",
+    "forget",
 )
 
 _MUTATION_TABLES = (
@@ -284,6 +296,9 @@ _TABLE_KEYS: dict[str, tuple[str, ...]] = {
     "standing": ("record_id",),
     "returned": ("record_id",),
     "native_membership_rows": ("member_kind", "key_text"),
+    "device_list": ("admin",),
+    "versions": ("memory_id", "id"),
+    "forgets": ("memory_id",),
 }
 
 
@@ -452,6 +467,43 @@ _MEMBERSHIP_SPECS: dict[str, _MembershipTable] = {
             "returned",
             ("record_id",),
             ("record_id", "via", "returned"),
+        ),
+        # What sync between one owner's devices keeps (revision 8). Only
+        # the native build writes these; both fold and read them.
+        #
+        # The signed list of the owner's devices, as the device whose key
+        # is ``admin`` signed it, and every key a list of its ever removed.
+        _MembershipTable(
+            "device_list",
+            "device_list",
+            ("admin",),
+            ("admin", "list_json", "removed_json"),
+        ),
+        # A version of a memory as a device signed it: none of the text,
+        # which the ``commitment`` stands for and only the ``salt`` ties
+        # it to. Both go when the memory is forgotten.
+        _MembershipTable(
+            "versions",
+            "version",
+            ("memory_id", "id"),
+            (
+                "memory_id",
+                "id",
+                "parents_json",
+                "split_from_json",
+                "device",
+                "commitment",
+                "salt",
+                "signature",
+            ),
+        ),
+        # A forgotten memory as a device signed it, kept for good: it can
+        # name a memory this store never held (`log.is_forgotten`).
+        _MembershipTable(
+            "forgets",
+            "forget",
+            ("memory_id",),
+            ("memory_id", "at", "device", "signature"),
         ),
     )
 }
@@ -979,6 +1031,31 @@ CREATE TABLE IF NOT EXISTS returned (
     record_id TEXT PRIMARY KEY,
     via TEXT NOT NULL,
     returned TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS device_list (
+    admin TEXT PRIMARY KEY,
+    list_json TEXT,
+    removed_json TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS versions (
+    memory_id TEXT NOT NULL,
+    id TEXT NOT NULL,
+    parents_json TEXT NOT NULL DEFAULT '[]',
+    split_from_json TEXT NOT NULL DEFAULT '[]',
+    device TEXT NOT NULL,
+    commitment TEXT,
+    salt TEXT,
+    signature TEXT NOT NULL,
+    PRIMARY KEY (memory_id, id)
+);
+
+CREATE TABLE IF NOT EXISTS forgets (
+    memory_id TEXT PRIMARY KEY,
+    at TEXT NOT NULL,
+    device TEXT NOT NULL,
+    signature TEXT NOT NULL
 );
 """
 

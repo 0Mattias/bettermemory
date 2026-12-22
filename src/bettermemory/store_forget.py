@@ -217,6 +217,15 @@ def _delete_rows(
     ).fetchall():
         self._mutate(tx, "conflict_delete", {"id": str(row[0])}, session=session)
     for row in tx.execute(
+        "SELECT id FROM versions WHERE memory_id = ? ORDER BY id", (memory_id,)
+    ).fetchall():
+        self._mutate(
+            tx,
+            "version_delete",
+            {"memory_id": memory_id, "id": str(row[0])},
+            session=session,
+        )
+    for row in tx.execute(
         "SELECT source FROM imports WHERE memory_id = ? ORDER BY source",
         (memory_id,),
     ).fetchall():

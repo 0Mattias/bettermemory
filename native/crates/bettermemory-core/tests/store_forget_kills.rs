@@ -7,13 +7,15 @@
 //! verify in batches reading a row erased between two of them as tampered, a
 //! copy of a forgotten memory taken back by one of the writers, and a forget
 //! of a memory never held that is lost, or that reads the log for a text
-//! that is no id.
+//! that is no id; what another device signed as forgotten taken back, and a
+//! version sync signed that outlives its memory.
 
 mod common;
 
 use std::path::{Path, PathBuf};
 
 use bettermemory_core::cli::log_report::Report;
+use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::bulk::put_plain;
 use bettermemory_core::store::create;
 use bettermemory_core::store::forget::{is_forgotten, Residue, ERASE_REVISION};
@@ -25,7 +27,7 @@ use common::bulk::{self, Replay};
 use common::created::{fixed, fixture};
 use common::opened;
 use common::stores::{scratch, Scratch};
-use common::written::{fts_intact, instant, last_seq, loader, native_verify, ulid};
+use common::written::{fts_intact, instant, last_seq, loader, native_verify, payload, ulid};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 
@@ -365,4 +367,71 @@ fn a_text_that_is_no_id_forgets_nothing() {
     assert_eq!(last_seq(&f.file), before);
     drop(store);
     assert_eq!(native_verify(&f.c, &f.id), ("ok", 2));
+}
+
+/// The rows of sync, put as the store's own membership writer puts them.
+fn put_signed(store: &mut WritableStore, kind: &str, row: Value) {
+    let text = serde_json::to_string(&row).expect("json");
+    let PyValue::Dict(ref row) = payload(&text) else {
+        panic!("a row is a dict")
+    };
+    store
+        .put_membership(&mut provider(), &cps(kind), row, Some("sync"))
+        .expect("put");
+}
+
+/// A signed forget alone keeps its memory out, in the lookup and in the
+/// writers, and a store that lacks the table still answers from its log.
+#[test]
+fn what_another_device_forgot_is_refused() {
+    let (f, mut store) = fresh("elsewhere");
+    three(&mut store);
+    let gone = ulid(7, "01M");
+    let signed = json!({"memory_id": gone, "at": "2026-12-22T01:02:03Z",
+                        "device": "1".repeat(64), "signature": "5".repeat(128)});
+    put_signed(&mut store, "forget", signed);
+    assert!(is_forgotten(store.connection(), &gone).expect("asked"));
+    assert!(!is_forgotten(store.connection(), &ulid(2, "01M")).expect("asked"));
+    let late = bulk::memory(&record(7, "late"));
+    let refused = store
+        .put_memory(&mut provider(), &late, Put::default())
+        .expect_err("taken back");
+    assert!(format!("{refused:?}").contains("ForgottenError"));
+
+    forget(&mut store, &both());
+    let conn = Connection::open(&f.file).expect("open");
+    conn.execute_batch("DROP TABLE forgets").expect("drop");
+    assert!(is_forgotten(&conn, &both()[0]).expect("asked"));
+    assert!(!is_forgotten(&conn, &gone).expect("asked"));
+}
+
+/// The versions of a forgotten memory leave the table and the log, salt and
+/// commitment with them; another memory's stay.
+#[test]
+fn the_versions_of_a_forgotten_memory_go_with_it() {
+    let (f, mut store) = fresh("versions");
+    three(&mut store);
+    for n in [1, 2] {
+        let row = json!({"memory_id": ulid(n, "01M"), "id": ulid(9, "01M"), "parents_json": [],
+                         "split_from_json": [], "device": "1".repeat(64),
+                         "commitment": format!("{n}").repeat(64), "salt": format!("salt{n}"),
+                         "signature": "5".repeat(128)});
+        put_signed(&mut store, "version", row);
+    }
+    forget(&mut store, &[ulid(1, "01M")]);
+    let conn = Connection::open(&f.file).expect("open");
+    let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).expect("count") };
+    assert_eq!(count("SELECT count(*) FROM versions"), 1);
+    assert_eq!(
+        count("SELECT count(*) FROM versions WHERE salt = 'salt2'"),
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM log WHERE instr(payload, 'salt1')"),
+        0
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM log WHERE instr(payload, 'salt2')"),
+        1
+    );
 }
