@@ -507,8 +507,11 @@ def _numeric_divergence(nums_a: frozenset[str], nums_b: frozenset[str]) -> bool:
 # Sentence/clause terminators only. Commas are deliberately NOT
 # boundaries: a negator scopes across a comma list ("do not use A, B, or
 # C"), and splitting there would file B and C as ASSERTED and invent a
-# flip against a body that agrees.
-_CLAUSE_SPLIT_RE = re.compile(r"[.;!?\n]+")
+# flip against a body that agrees. Nor is a dot between a digit and a word
+# character ("18.x", "3.14", "v1.2.3"): cutting there files a version's
+# negation in a clause apart from the version, and an inverse pair of
+# version claims then reads as a duplicate (ENG-427).
+_CLAUSE_SPLIT_RE = re.compile(r"(?:[;!?\n]|(?<!\d)\.|\.(?!\w))+")
 
 
 def _clause_polarity(body: str) -> tuple[frozenset[str], frozenset[str]]:

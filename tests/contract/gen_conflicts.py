@@ -57,21 +57,6 @@ an id and lone surrogates, which no Unicode release reads differently,
 and the decimal digits of the Arabic-Indic and Devanagari scripts and the
 fullwidth forms (assigned since Unicode 1.1, their category, case and
 digit value the same in every release the gates name).
-
-**Stated difference D1** (Linear ENG-427). The native build splits a body
-into clauses with `D1_CLAUSE_SPLIT`: a dot with a digit before it and a
-word character after it (``18.x``, ``3.14``) is no boundary, where the
-reference's ``[.;!?\n]+`` cuts there and so files a version clause's
-negation away from the version. A row whose answer moves carries this
-build's answer under its own keys, ``reference`` (the reference's answer:
-the value of ``r`` where ``r`` is the row's one answer key, else an object
-of each answer key that differs, null where the reference's answer lacks
-the key) and ``difference`` ``"D1"``; the header's
-``stated_differences`` names it. This build's answer is the reference's
-code run with `d1_clause_split` in force, which puts the corrected split
-in place of ``_CLAUSE_SPLIT_RE`` for that call alone; the reference's
-source is not changed. ``conflicts_unicode.jsonl`` holds no such row (the
-generation fails if one would move there).
 """
 
 from __future__ import annotations
@@ -79,13 +64,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 import struct
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
-from functools import partial
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -120,43 +103,6 @@ SWEEP_UPDATED = [
     "2024-02-01T00:00:00+00:00",
 ]
 SWEEP_IDS = ["m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9"]
-
-#: This build's clause split (stated difference D1, Linear ENG-427).
-D1_CLAUSE_SPLIT = r"(?:[;!?\n]|(?<!\d)\.|\.(?!\w))+"
-STATED_DIFFERENCES = {
-    "D1": "ENG-427: a dot between a digit and a word character (18.x, 3.14) "
-    "is no clause boundary, so a version clause keeps its polarity and a "
-    "version-inverse pair is a polarity conflict, not a duplicate",
-}
-
-
-@contextmanager
-def d1_clause_split() -> Iterator[None]:
-    """This build's split (`D1_CLAUSE_SPLIT`) in place of the reference's
-    ``_CLAUSE_SPLIT_RE`` while the block runs: `_clause_polarity` reads the
-    module's pattern at each call, so every caller (the signals, the
-    keeper, the scan, the queue) answers as the native build does."""
-    with mock.patch.object(cf, "_CLAUSE_SPLIT_RE", re.compile(D1_CLAUSE_SPLIT)):
-        yield
-
-
-def d1_row(
-    compute: Callable[[], dict[str, Any]], keys: tuple[str, ...]
-) -> dict[str, Any]:
-    """A row as the native build answers it (`d1_clause_split`), with the
-    reference's answer beside it where they differ: ``reference`` is the
-    value of the one answer key, or an object of each answer key that
-    differs (null where the reference's row lacks it)."""
-    ref = compute()
-    with d1_clause_split():
-        out = compute()
-    moved = [k for k in keys if ref.get(k) != out.get(k)]
-    if moved:
-        out["reference"] = (
-            ref[keys[0]] if keys == ("r",) else {k: ref.get(k) for k in moved}
-        )
-        out["difference"] = "D1"
-    return out
 
 
 def _bits(x: float) -> str:
@@ -779,8 +725,8 @@ VER_B = "18.x is supported; 20.x is not supported."
 
 
 def _version_cases() -> list[dict[str, Any]]:
-    """Stated difference D1 (Linear ENG-427): version clauses in both
-    orders, each side alone, beside ordinary sentences, with the decimal
+    """The clause split's version rule (ENG-427: a dot between a digit and
+    a word character is no boundary): version clauses in both orders, each side alone, beside ordinary sentences, with the decimal
     digits of other scripts, and the dots that still cut (after a letter,
     before a space, a non-word character or the end, a run of dots)."""
     cases: list[dict[str, Any]] = []
@@ -817,7 +763,6 @@ def _version_cases() -> list[dict[str, Any]]:
         cases.append(X("clause", x))
     for x in (VER_A, VER_B, "Run 3.14 here. Never 3.13 there.", arabic):
         cases.append(X("sig", x))
-    cases += [X("sig", x) for x in D1_FROM_GATED]
     for x, y in (
         (VER_A, VER_B),
         (VER_B, VER_A),
@@ -877,6 +822,7 @@ def _unicode_cases() -> list[dict[str, Any]]:
         "port ٥٤٣٢ and 5432",
         "port ５４３２; not 5433",
         "Café NOT 5432",
+        "version \u216b and 3.27.0",
     ):
         cases.append(X("sig", x))
     for x, y in (
@@ -984,35 +930,12 @@ def _sweep() -> dict[str, Any]:
     }
 
 
-def _keys(c: dict[str, Any]) -> tuple[str, ...]:
-    if c["k"] == "scan":
-        return ("d", "f")
-    if c["k"] == "sweep":
-        return ("lines", "sha256")
-    return ("r",)
-
-
-#: Rows that left ``conflicts_unicode.jsonl`` because D1 moves them: the
-#: reference reads their text through the Unicode data, so its answer is
-#: not pinned beside this build's. Each carries ``difference`` and no
-#: ``reference`` (native/README.md gives the reference's answer as read).
-D1_FROM_GATED = ("version \u216b and 3.27.0",)
-
-
 def _line(c: dict[str, Any]) -> dict[str, Any]:
-    if c["k"] == "sweep":
-        return d1_row(_sweep, _keys(c))
-    if c.get("x") in D1_FROM_GATED:
-        with d1_clause_split():
-            return {**_case(c), "difference": "D1"}
-    return d1_row(lambda: _case(c), _keys(c))
+    return _sweep() if c["k"] == "sweep" else _case(c)
 
 
-def _file(name: str, cases: list[dict[str, Any]], gated: bool = False) -> bytes:
+def _file(name: str, cases: list[dict[str, Any]]) -> bytes:
     lines = [_line(c) for c in cases]
-    moved = [line for line in lines if "difference" in line]
-    if gated:
-        assert not moved, f"a stated difference in the gated {name}: {moved[0]}"
     header: dict[str, Any] = {
         "fixture": name,
         "cases": len(lines),
@@ -1023,9 +946,6 @@ def _file(name: str, cases: list[dict[str, Any]], gated: bool = False) -> bytes:
         "now": NOW.isoformat(),
         "u": U,
     }
-    if moved:
-        header["d1_split"] = D1_CLAUSE_SPLIT
-        header["stated_differences"] = STATED_DIFFERENCES
     return jsonl([header, *lines])
 
 
@@ -1035,9 +955,7 @@ def generate() -> dict[str, bytes]:
 
 def generate_unicode() -> dict[str, bytes]:
     return {
-        "conflicts_unicode.jsonl": _file(
-            "conflicts_unicode", _unicode_cases(), gated=True
-        )
+        "conflicts_unicode.jsonl": _file("conflicts_unicode", _unicode_cases()),
     }
 
 
@@ -1072,13 +990,6 @@ def generate_unicode() -> dict[str, bytes]:
 # per column up to the last present, ``{}`` for a column it lacks. A queue
 # row (`_row`) is its fourteen fields in declaration order, the similarity
 # as its bits and an unset optional field as null.
-#
-# Both files are run as the reference runs and as the native build does
-# (`d1_clause_split`). A case of ``conflicts_queue.jsonl`` whose answer
-# keys (`QUEUE_KEYS`) differ, and a step of ``conflicts_queue_store.jsonl``
-# whose recorded keys (`STEP_KEYS`) differ, hold the native answer with
-# ``reference``, an object of each differing key's reference value (null
-# where the reference's record lacks the key), and ``difference`` ``"D1"``.
 
 COLUMNS = list(_CONFLICT_COLUMNS)
 STUB_PATH = "stub/memory.sqlite"
@@ -2043,12 +1954,9 @@ def _queue_sweep() -> dict[str, Any]:
     }
 
 
-QUEUE_KEYS = ("r", "calls", "table", "warn", "asked")
-
-
 def generate_queue() -> dict[str, bytes]:
-    lines = [d1_row(partial(_queue_case, c), QUEUE_KEYS) for c in _queue_cases()]
-    lines.append(d1_row(_queue_sweep, ("lines", "sha256")))
+    lines = [_queue_case(c) for c in _queue_cases()]
+    lines.append(_queue_sweep())
     header: dict[str, Any] = {
         "fixture": "conflicts_queue",
         "cases": len(lines),
@@ -2058,8 +1966,6 @@ def generate_queue() -> dict[str, bytes]:
         "path": STUB_PATH,
         "stamp_record": _v(STAMP_RECORD),
     }
-    if any("difference" in line for line in lines):
-        header["stated_differences"] = STATED_DIFFERENCES
     return {"conflicts_queue.jsonl": jsonl([header, *lines])}
 
 
@@ -2446,30 +2352,12 @@ def _run_store_case(case_def: dict[str, Any]) -> dict[str, Any]:
     return {"case": case_def["name"], "steps": steps_out}
 
 
-STEP_KEYS = ("log_clock", "wall_clock", "minted", "reads", "outcome", "rows", "table")
-
-
-def _d1_store_case(case_def: dict[str, Any]) -> dict[str, Any]:
-    """A case run as the reference runs it and as the native build does
-    (`d1_clause_split`): each step the native run's, a step that differs
-    carrying the reference's values of the keys that differ."""
-    ref = _run_store_case(case_def)
-    with d1_clause_split():
-        out = _run_store_case(case_def)
-    for mine, theirs in zip(out["steps"], ref["steps"], strict=True):
-        moved = [k for k in STEP_KEYS if mine.get(k) != theirs.get(k)]
-        if moved:
-            mine["reference"] = {k: theirs.get(k) for k in moved}
-            mine["difference"] = "D1"
-    return out
-
-
 def generate_queue_store() -> dict[str, bytes]:
     from ._sandbox import world
     from .gen_store_open import ENGINE
 
     with world():
-        runs = [_d1_store_case(c) for c in _store_cases()]
+        runs = [_run_store_case(c) for c in _store_cases()]
     header: dict[str, Any] = {
         "fixture": "conflicts_queue_store",
         "cases": len(runs),
@@ -2480,6 +2368,4 @@ def generate_queue_store() -> dict[str, bytes]:
         "stamp_record": _v(STAMP_RECORD),
         "stamp_memory": _store_memory(9),
     }
-    if any("difference" in s for r in runs for s in r["steps"]):
-        header["stated_differences"] = STATED_DIFFERENCES
     return {"conflicts_queue_store.jsonl": jsonl([header, *runs])}

@@ -9,7 +9,7 @@
 //! `_body_signals` of a million code points 0.02 to 0.42 s by shape; the
 //! scan of two such bodies 0.78 s.
 //!
-//! This build's clause split (stated difference D1) takes steps within
+//! The clause split takes steps within
 //! `SPLIT_STEPS_PER_CHAR` of the text's length over texts dense in what
 //! its lookbehind and lookahead read, and twice the text within 2.2 times
 //! the steps (decision rule 6): one lookbehind of width one and one
@@ -18,7 +18,7 @@
 mod common;
 mod timing;
 
-use bettermemory_core::conflicts::{clause_polarity, CLAUSE_SPLIT_CORRECTED};
+use bettermemory_core::conflicts::{clause_polarity, CLAUSE_SPLIT_PATTERN};
 use bettermemory_core::pyre::memo;
 use bettermemory_core::pyre::regex::Regex;
 
@@ -236,14 +236,14 @@ fn from_dict_at_every_bound() {
     assert!(pair_id(&long, &long).expect("an id").starts_with("cf-"));
 }
 
-/// `CLAUSE_SPLIT_CORRECTED.split` steps per code point, at most (15.00
+/// `CLAUSE_SPLIT_PATTERN.split` steps per code point, at most (15.00
 /// measured on `1.-` repeated, 14.67 on `1..`, 13.67 on `a. `, 5.00 on
-/// `;.!`). `pyre_inventory.jsonl`'s row for the pattern holds it.
+/// `;.!`).
 const SPLIT_STEPS_PER_CHAR: u64 = 16;
 
 #[test]
-fn the_corrected_split_takes_linear_steps() {
-    let re = Regex::new_str(CLAUSE_SPLIT_CORRECTED, 0).expect("the engine builds it");
+fn the_clause_split_takes_linear_steps() {
+    let re = Regex::new_str(CLAUSE_SPLIT_PATTERN, 0).expect("the engine builds it");
     for unit in [
         "1.",
         "1.1",
@@ -280,23 +280,21 @@ fn the_corrected_split_takes_linear_steps() {
     let body = repeat("not 1.x ", 1_000_000);
     let (asserted, negated) = clause_polarity(&body).expect("polarity");
     assert!(asserted.is_empty());
-    // The reference cuts at each dot and answers `([], ["1"])`.
     assert_eq!(negated.into_iter().collect::<Vec<_>>(), ["1", "x"]);
 }
 
-/// The inventory's row for the port's pattern holds its text and this
-/// test's bound.
+/// The inventory's row for the pattern (`conflicts.py:_CLAUSE_SPLIT_RE`)
+/// holds the text this build runs.
 #[test]
-fn the_inventory_row_holds_the_pattern_and_its_bound() {
-    let site = "port:conflicts.rs:CLAUSE_SPLIT_CORRECTED";
+fn the_inventory_row_holds_the_pattern() {
+    let site = serde_json::json!("conflicts.py:_CLAUSE_SPLIT_RE");
     let rows: Vec<serde_json::Value> = common::jsonl("pyre_inventory.jsonl")
         .into_iter()
-        .filter(|r| r["sites"] == serde_json::json!([site]))
+        .filter(|r| r["part"] == "inventory.pattern")
+        .filter(|r| r["sites"].as_array().is_some_and(|s| s.contains(&site)))
         .collect();
-    assert_eq!(rows.len(), 1, "the port pattern's row");
-    assert_eq!(rows[0]["own"], serde_json::json!(true));
-    assert_eq!(rows[0]["steps"], serde_json::json!(SPLIT_STEPS_PER_CHAR));
-    let spelled: String = CLAUSE_SPLIT_CORRECTED
+    assert_eq!(rows.len(), 1, "the pattern's row");
+    let spelled: String = CLAUSE_SPLIT_PATTERN
         .chars()
         .map(|c| if c == '\\' { '~' } else { c })
         .collect();
