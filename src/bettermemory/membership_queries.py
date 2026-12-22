@@ -6,7 +6,9 @@ session's first output (design 3.5), `restated` shows an open
 question where it is shown again and `filed_elsewhere` reads the answer
 its separate takes (ENG-193), `handoff`,
 `anchor` and `translate` are the run-state and anchoring rules of design
-3.6, and `retire_quiet` and `health` the health data of design 8.10.
+3.6, `same_repository` the checkouts the prompt hook's words are read
+across (ENG-429), and `retire_quiet` and `health` the health data of
+design 8.10.
 
 Each function takes the model as `self: Membership` and reaches its state
 (`_store`, `_projects`, `machine`, `_now`) and core methods through it;
@@ -31,6 +33,7 @@ from .membership_lines import line_import, line_legacy, line_restated, line_unre
 from .membership_records import (
     FILE_CONTRADICTION,
     FIRST_SIGHT,
+    FOLDER,
     GLOBAL,
     IMPORT,
     LEGACY,
@@ -59,6 +62,7 @@ from .membership_records import (
     _basename,
     _inside,
     _rebase,
+    _same_number,
 )
 from .time_utils import parse_event_ts
 
@@ -449,6 +453,48 @@ def translate(
     if target is None:
         return path, "unanchored"
     return _rebase(path, v.path, target), how
+
+
+def same_repository(self: Membership, checkout_id: str) -> list[str]:
+    """`checkout_id`, then every other checkout of one repository with it,
+    by id: on its machine, in its project (merges followed), not retired,
+    its object store (a linked worktree's common directory, a primary's git
+    directory) the same object by device and inode number, as rung S reads
+    it (`_by_common`), which registers a linked worktree as a checkout of
+    its own. The prompt hook keeps the user's words under the checkout of
+    the session's live directory, and a tool call resolves at the server's
+    (`origin.capture`): words typed after the session moved into a linked
+    worktree are read from the checkout the server stands in, and the other
+    way round (ENG-429). Just `checkout_id` where it has no object store (a
+    folder, a path written at while nothing could be read) or is unknown."""
+    try:
+        k = self.checkout(checkout_id)
+    except KeyError:
+        return [checkout_id]
+    key = k.common_object_key or k.object_key
+    if key is None or k.kind in (FOLDER, UNRESOLVED):
+        return [checkout_id]
+    pid = self._canon(k.project)
+    found = {
+        s.id: s
+        for column in ("common", "object")
+        for s in self._checkouts(
+            where={
+                "machine": k.machine,
+                f"{column}_device": key.device,
+                f"{column}_inode": key.inode,
+            }
+        )
+    }
+    return [checkout_id] + sorted(
+        s.id
+        for s in found.values()
+        if s.id != checkout_id
+        and not s.retired
+        and s.kind not in (FOLDER, UNRESOLVED)
+        and self._canon(s.project) == pid
+        and _same_number(s.common_object_key or s.object_key, key)
+    )
 
 
 # -- health -------------------------------------------------------------------------------------

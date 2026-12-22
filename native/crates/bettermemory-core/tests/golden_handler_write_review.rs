@@ -115,6 +115,9 @@ impl GuardDeps for D {
     fn refusal_rows(&mut self, _ids: &[PyStr], _caller: &()) -> PyValue {
         panic!("refusal_rows is not the review's")
     }
+    fn same_repository(&mut self, checkout: &[u32]) -> Vec<PyStr> {
+        vec![checkout.to_vec()]
+    }
     fn words_seen(&mut self, checkout: &[u32]) -> bool {
         self.calls.push(json!(["seen", s(checkout)]));
         self.script["seen"].as_bool().unwrap_or(false)

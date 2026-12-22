@@ -216,6 +216,9 @@ impl GuardDeps for Stub {
         let row = |i: &PyStr| PyValue::Dict(vec![(PyValue::str("id"), PyValue::Str(i.clone()))]);
         PyValue::List(ids.iter().map(row).collect())
     }
+    fn same_repository(&mut self, checkout: &[u32]) -> Vec<PyStr> {
+        vec![checkout.to_vec()]
+    }
     fn words_seen(&mut self, checkout: &[u32]) -> bool {
         self.log.push(json!(["seen", ws(checkout)]));
         self.seen

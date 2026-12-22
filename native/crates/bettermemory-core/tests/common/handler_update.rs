@@ -181,6 +181,9 @@ impl GuardDeps for Stub {
     fn refusal_rows(&mut self, _: &[PyStr], _: &()) -> PyValue {
         unreachable!("not read by the leaves")
     }
+    fn same_repository(&mut self, _: &[u32]) -> Vec<PyStr> {
+        unreachable!("not read by the leaves")
+    }
     fn words_seen(&mut self, _: &[u32]) -> bool {
         unreachable!("not read by the leaves")
     }

@@ -14,6 +14,10 @@ struct D {
     holds: bool,
     calls: Vec<String>,
     rows: Vec<Vec<PyStr>>,
+    /// The caller's other checkouts of one repository, and the one whose
+    /// prompts the hook saw (every checkout when None).
+    others: Vec<PyStr>,
+    hooked: Option<PyStr>,
 }
 
 impl GuardDeps for D {
@@ -40,9 +44,14 @@ impl GuardDeps for D {
         self.rows.push(ids.to_vec());
         PyValue::List(vec![])
     }
-    fn words_seen(&mut self, _: &[u32]) -> bool {
+    fn same_repository(&mut self, checkout: &[u32]) -> Vec<PyStr> {
+        let mut out = vec![checkout.to_vec()];
+        out.extend(self.others.iter().cloned());
+        out
+    }
+    fn words_seen(&mut self, checkout: &[u32]) -> bool {
         self.calls.push("seen".into());
-        true
+        self.hooked.as_ref().is_none_or(|k| k == checkout)
     }
     fn words_hold(&mut self, _: &[u32], _: &[u32]) -> bool {
         self.calls.push("holds".into());
@@ -109,6 +118,33 @@ fn rule_s_is_deduplicated_in_first_order_and_follows_the_own() {
         ["status", "standing", "hint", "standing_write"].map(PyValue::str)
     );
     assert_eq!(items[2].1, PyValue::str(&format!("{HINT} {RULE_S_HINT}")));
+}
+
+/// The hook saw the user's words in another checkout of the caller's
+/// repository (a linked worktree): they are read there. With none of its
+/// checkouts seen, the words are taken as given.
+#[test]
+fn the_words_are_read_from_any_checkout_of_the_repository() {
+    let mut d = D {
+        own: ids(&["r"]),
+        asking: true,
+        holds: true,
+        others: ids(&["/linked", "/other"]),
+        hooked: Some(cps("/linked")),
+        ..D::default()
+    };
+    let said = cps("the user said so");
+    let checked = |d: &mut D| {
+        let (_, held) = check(d, &cps("x"), &ids(&["r"]), Some(&said), None).unwrap();
+        held.expect("held").words.checked
+    };
+    assert!(checked(&mut d));
+    assert_eq!(
+        d.calls,
+        ["ids", "asking", "caller", "seen", "seen", "seen", "holds"]
+    );
+    d.hooked = Some(cps("/elsewhere"));
+    assert!(!checked(&mut d));
 }
 
 #[test]

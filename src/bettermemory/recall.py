@@ -293,7 +293,10 @@ class WordsSeen:
     checkout: the last `WORDS_PER_CHECKOUT` prompts of each, in this
     process only, never written anywhere. A join of two projects rests on
     them (design 8.8, `handlers.questions`): the agent quotes the user,
-    and the quote must be in a prompt the hook saw in that checkout. A
+    and the quote must be in a prompt the hook saw in that checkout or
+    another checkout of its repository (`Membership.same_repository`,
+    ENG-429: the hook keeps words under the session's live directory,
+    a tool call resolves at the server's). A
     process that saw no prompt for a checkout (no hook installed) holds
     nothing for it, which `seen` tells apart from a quote not found."""
 

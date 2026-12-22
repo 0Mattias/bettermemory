@@ -1737,6 +1737,7 @@ class Membership:
     handoff = membership_queries.handoff
     anchor = membership_queries.anchor
     translate = membership_queries.translate
+    same_repository = membership_queries.same_repository
     retire_quiet = membership_queries.retire_quiet
     health = membership_queries.health
 

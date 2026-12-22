@@ -128,6 +128,9 @@ impl GuardDeps for Stub {
             ),
         }
     }
+    fn same_repository(&mut self, checkout: &[u32]) -> Vec<PyStr> {
+        vec![checkout.to_vec()]
+    }
     fn words_seen(&mut self, checkout: &[u32]) -> bool {
         self.log.push(json!(["seen", ws(checkout)]));
         self.flag("seen", false)

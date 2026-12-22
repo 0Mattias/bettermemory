@@ -318,6 +318,41 @@ async def test_join_project_merges_a_separate_project_on_the_users_words_and_unj
         await bench.admin(action="unjoin_project", id="P999")
 
 
+async def test_a_join_holds_the_words_typed_after_the_session_moved_into_a_worktree(
+    bench: Bench,
+) -> None:
+    """ENG-429: the prompt hook keeps the user's words under the checkout of
+    the session's live directory, and the tool call resolves where the
+    server stands. A linked worktree is a checkout of its own (rung S), so
+    the words typed after the session moved into one are read from the
+    primary's checkout too; words typed in another repository are not."""
+    _fork, qid, kid = bench.fork()
+    theirs = (await bench.admin(action="answer_question", id=qid, answer="separate"))[
+        "project"
+    ]
+    linked = bench.tmp / "app-side"
+    git(bench.app, "worktree", "add", "-q", "-b", "side", str(linked))
+    moved = resolve_caller(bench.store, bench.config, str(linked)).resolution
+    assert moved.project == bench.project
+    assert moved.rule.startswith("common_object")
+    assert moved.checkout not in (None, bench.checkout)
+    location.forget()
+    bench.monkeypatch.chdir(bench.app)
+    recall.WORDS.remember(bench.store.path, bench.checkout, "look at app first")
+    recall.WORDS.remember(bench.store.path, kid, "the fork is app, merge it now")
+    with pytest.raises(Exception, match="not in any prompt the hook saw"):
+        await bench.admin(action="join_project", id=theirs, said="merge it now")
+    recall.WORDS.remember(
+        bench.store.path, str(moved.checkout), "the fork belongs to app, merge it"
+    )
+    out = await bench.admin(action="join_project", id=theirs, said="merge it")
+    assert (out["project"], out["merged"], out["tethered"]) == (
+        bench.project,
+        theirs,
+        True,
+    )
+
+
 async def test_join_project_needs_an_id_and_a_checkout(
     bench: Bench, tmp_path: Path
 ) -> None:

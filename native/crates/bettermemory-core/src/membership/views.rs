@@ -260,6 +260,60 @@ impl<S: MembershipStore> Membership<S> {
         Ok((None, ""))
     }
 
+    /// `same_repository(checkout_id)` (`membership_queries`): the checkout,
+    /// then every other checkout of one repository with it, by id: on its
+    /// machine, in its project (merges followed), not retired, its object
+    /// store the same object by device and inode number. Just the checkout
+    /// where it has no object store or is unknown.
+    pub fn same_repository(&mut self, checkout_id: &[u32]) -> Result2<Vec<PyStr>, S::Error> {
+        let mut out = vec![checkout_id.to_vec()];
+        let k = match self.checkout(checkout_id) {
+            Ok(k) => k,
+            Err(Error::Raised(Raised {
+                class: "KeyError", ..
+            })) => return Ok(out),
+            Err(e) => return Err(e),
+        };
+        let Some(key) = k.common_object_key.or(k.object_key) else {
+            return Ok(out);
+        };
+        if is(&k.kind, FOLDER) || is(&k.kind, UNRESOLVED) {
+            return Ok(out);
+        }
+        let pid = self.canon(&k.project)?;
+        let mut found: BTreeMap<PyStr, Checkout> = BTreeMap::new();
+        for column in ["common", "object"] {
+            let where_ = vec![
+                (cps("machine"), PyValue::Str(k.machine.clone())),
+                (
+                    cps(&format!("{column}_device")),
+                    PyValue::Str(key.device.clone()),
+                ),
+                (
+                    cps(&format!("{column}_inode")),
+                    PyValue::Str(key.inode.clone()),
+                ),
+            ];
+            for other in self.checkouts_where(Some(where_), None)? {
+                found.insert(other.id.clone(), other);
+            }
+        }
+        for other in found.into_values() {
+            let apart = is(&other.kind, FOLDER) || is(&other.kind, UNRESOLVED);
+            if other.id == checkout_id || other.retired || apart {
+                continue;
+            }
+            let theirs = other
+                .common_object_key
+                .as_ref()
+                .or(other.object_key.as_ref());
+            if self.canon(&other.project)? == pid && same_number(theirs, Some(&key)) {
+                out.push(other.id);
+            }
+        }
+        Ok(out)
+    }
+
     /// `_by_pointer(k, loc)` (1174-1207) with the host's `os.path`.
     pub fn by_pointer(&mut self, k: &Checkout, loc: &Location) -> bool {
         self.by_pointer_in(Flavour::host(), k, loc)

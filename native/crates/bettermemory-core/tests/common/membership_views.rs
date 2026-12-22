@@ -318,6 +318,7 @@ pub fn answer(m: &mut Model, hc: &Log, op: &str, a: &PyValue) -> Result<PyValue,
         "live_view" => m
             .live_view(&k.expect("a checkout"))
             .map_or(PyValue::None, PyValue::Str),
+        "same_repository" => strs(&m.same_repository(&text(field(a, "id")).expect("an id"))?),
         "held_span" => {
             let ops = list(field(a, "ops")).to_vec();
             let got: Result<Vec<PyValue>, Error<PyStr>> = m.liveness_held(|m| {
