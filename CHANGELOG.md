@@ -165,6 +165,18 @@ default behaviour moves.
 
 #### Fixed
 
+- **The native build opens a store on macOS while other processes use the
+  same descriptor numbers (ENG-419).** A closed store is read through a
+  private copy, which macOS and FreeBSD opened as `/dev/fd/N` with its name
+  already removed. macOS keeps one vnode per N for every process, so a
+  lookup of the same N by another process could fail SQLite's `lstat` and
+  the open with "unable to open database file", about 2 times in 60,000
+  under load. The copy is now opened by its name in the owner-only private
+  directory and the name removed after the first read, as on Linux. A
+  reader killed between the two leaves that copy until the next open sweeps
+  it. The Python build never used `/dev/fd/N`.
+  (`native/crates/bettermemory-core/src/store/mod.rs`)
+
 - **A power loss no longer reads as a deleted tail.** The writing
   connection ran WAL with `PRAGMA synchronous = NORMAL`, which does not
   sync the WAL at a COMMIT, while the head checkpoint written after each
