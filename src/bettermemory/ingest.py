@@ -75,6 +75,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from . import _frontmatter as fm
+from . import claude_paths
 from ._decorators import best_effort
 from ._fsutil import atomic_write_bytes
 from .config import BehaviorConfig, Config
@@ -1407,10 +1408,13 @@ def discover_default_source_root(cwd: Path | None = None) -> Path | None:
     a valid filename component instead of the unbuildable
     ``-C:\\Users\\x`` (the legacy candidate, which stripped the colon
     instead, is still probed as a fallback).
+
+    The projects directory sits under Claude Code's configuration
+    directory, which ``CLAUDE_CONFIG_DIR`` moves (`claude_paths.config_dir`).
     """
     cwd = cwd or Path.cwd()
     resolved = cwd.resolve().as_posix().lstrip("/")
-    projects_dir = Path.home() / ".claude" / "projects"
+    projects_dir = claude_paths.config_dir() / "projects"
     # Claude Code's real sanitizer folds every non-alphanumeric char to
     # `-`; probe that first, then the legacy 3-char form (`/`, `.`, `:`
     # only) so any pre-fix layout keeps resolving. The two coincide for

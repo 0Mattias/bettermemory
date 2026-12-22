@@ -39,6 +39,7 @@ import logging
 import os
 import re
 import subprocess
+import threading
 from collections import OrderedDict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -241,8 +242,14 @@ def capture(cwd: Path | None = None, *, source: str | None = None) -> Origin:
 # `current_repo` (`caller_origin.repo`); process-local and never
 # persisted, so the on-disk format is untouched. Bounded FIFO so a
 # long-lived server hopping across many repos can't grow it unboundedly.
+# The daemon's workers capture on their own threads, so the lock makes the
+# check, the eviction and the store one step: two registrations past the
+# cap otherwise read the same oldest key, and the second pop raised
+# KeyError out of `capture` (or, had it tolerated the miss, the registry
+# grew past its cap). A lookup is one dict read and takes no lock.
 _CALLER_REPO_ALTERNATES: dict[str, tuple[str, ...]] = {}
 _CALLER_REPO_ALTERNATES_CAP = 32
+_CALLER_REPO_ALTERNATES_LOCK = threading.Lock()
 
 
 def _register_caller_alternates(repo_url: str, alternates: tuple[str, ...]) -> None:
@@ -251,13 +258,14 @@ def _register_caller_alternates(repo_url: str, alternates: tuple[str, ...]) -> N
     Registering an empty tuple is meaningful — it clears a stale entry
     after the remote's extra URLs were removed from git config.
     """
-    if (
-        repo_url not in _CALLER_REPO_ALTERNATES
-        and len(_CALLER_REPO_ALTERNATES) >= _CALLER_REPO_ALTERNATES_CAP
-    ):
-        # FIFO eviction — dicts preserve insertion order.
-        _CALLER_REPO_ALTERNATES.pop(next(iter(_CALLER_REPO_ALTERNATES)))
-    _CALLER_REPO_ALTERNATES[repo_url] = alternates
+    with _CALLER_REPO_ALTERNATES_LOCK:
+        if (
+            repo_url not in _CALLER_REPO_ALTERNATES
+            and len(_CALLER_REPO_ALTERNATES) >= _CALLER_REPO_ALTERNATES_CAP
+        ):
+            # FIFO eviction — dicts preserve insertion order.
+            _CALLER_REPO_ALTERNATES.pop(next(iter(_CALLER_REPO_ALTERNATES)), None)
+        _CALLER_REPO_ALTERNATES[repo_url] = alternates
 
 
 def repos_match(
@@ -584,6 +592,39 @@ def _log_subcommand(args: tuple[str, ...]) -> str:
     return args[i] if i < len(args) else ""
 
 
+#: Set on every git call so that none fetches. A repository's own config
+#: can make it a partial clone whose promisor remote is an ``ext::``
+#: transport (``protocol.ext.allow=always`` runs the remote as a command),
+#: and git then runs that command to fetch an object a read needs and the
+#: clone lacks; a ``-c`` pin does not outrank the repository's setting.
+#: ``GIT_NO_LAZY_FETCH`` (git 2.44 and later) stops the fetch, and an empty
+#: ``GIT_ALLOW_PROTOCOL`` allows no transport on every git since 2.6.1.
+_NO_FETCH_ENV = {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
+#: A repository's replace refs and grafts file are its own and untrusted:
+#: they rewrite which commits a window holds and what each changed, so a
+#: changed claim could read fresh. Claim drift reads the history as its
+#: objects hold it.
+_AS_STORED_ENV = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull}
+#: Configuration pinned before every call's arguments (a command-line
+#: setting is read after the repository's config):
+#: ``log.showSignature`` off, so no ``gpg.program`` runs on a read;
+#: ``core.useReplaceRefs`` off, which a git before 2.42 lets the
+#: repository's config turn back on over ``GIT_NO_REPLACE_OBJECTS``;
+#: ``diff.submodule=short`` (git's default), so ``git log -p`` never starts
+#: a git in a submodule, which would run that submodule's own
+#: ``diff.external``; ``core.fsmonitor`` off, so no daemon starts.
+_PINNED_CONFIG = (
+    "-c",
+    "log.showSignature=false",
+    "-c",
+    "core.useReplaceRefs=false",
+    "-c",
+    "diff.submodule=short",
+    "-c",
+    "core.fsmonitor=false",
+)
+
+
 def _git_result(
     cwd: Path, *args: str, timeout: float = 1.0
 ) -> subprocess.CompletedProcess[str] | None:
@@ -602,18 +643,24 @@ def _git_result(
     per-call non-zero exits, which `_git` logs at DEBUG, stay out of it.
     """
     env = os.environ.copy()
-    # These would conflict with literal claim paths or change the patch shape.
+    # These would conflict with literal claim paths or change the patch
+    # shape, or point git at objects or a history cut the repository the
+    # call names does not hold.
     for key in (
         "GIT_GLOB_PATHSPECS",
         "GIT_NOGLOB_PATHSPECS",
         "GIT_ICASE_PATHSPECS",
         "GIT_DIFF_OPTS",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_SHALLOW_FILE",
     ):
         env.pop(key, None)
-    env.update(GIT_LITERAL_PATHSPECS="1", GIT_NO_LAZY_FETCH="1")
+    env["GIT_LITERAL_PATHSPECS"] = "1"
+    env.update(_NO_FETCH_ENV)
+    env.update(_AS_STORED_ENV)
     try:
         return subprocess.run(
-            ["git", "-c", "log.showSignature=false", *args],
+            ["git", *_PINNED_CONFIG, *args],
             cwd=str(cwd),
             env=env,
             capture_output=True,

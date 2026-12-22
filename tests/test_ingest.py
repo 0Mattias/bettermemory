@@ -2599,6 +2599,24 @@ def test_discover_default_source_root_is_none_when_the_dir_cannot_be_stat(
         target.parent.chmod(0o755)
 
 
+def test_discover_default_source_root_follows_claude_config_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CLAUDE_CONFIG_DIR moves Claude Code's projects directory with the
+    rest of its configuration; the probe follows it, not ``~/.claude``."""
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    config = tmp_path / "elsewhere"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config))
+    cwd = tmp_path / "proj"
+    cwd.mkdir()
+    under_home = _auto_memory_dir_for(cwd, tmp_path / "home")
+    under_home.mkdir(parents=True)
+    assert discover_default_source_root(cwd) is None
+    moved = config / under_home.relative_to(tmp_path / "home" / ".claude")
+    moved.mkdir(parents=True)
+    assert discover_default_source_root(cwd) == moved
+
+
 def _session_layout(tmp_path: Path) -> tuple[Path, Path, Path]:
     """``(project_dir, source_root, cwd)`` — an auto-memory dir whose
     parent holds the session transcripts, and the cwd being ingested."""
