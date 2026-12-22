@@ -284,7 +284,6 @@ struct Killed {
     native: PathBuf,
     reference: PathBuf,
     state: usize,
-    at: usize,
 }
 
 #[test]
@@ -337,7 +336,6 @@ fn a_killed_rekey_is_settled_by_the_next_open_as_the_reference_settles_it() {
                     native,
                     reference,
                     state,
-                    at,
                 });
             }
         }
