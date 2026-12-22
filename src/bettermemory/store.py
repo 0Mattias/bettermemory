@@ -330,7 +330,18 @@ _RETRYABLE_CODES: dict[int, str] = {
     sqlite3.SQLITE_FULL: STORE_FULL,
 }
 
+#: How long an owner's open waits for another owner that is creating the
+#: store (`Store.open_or_create`), and how often it looks again.
+CREATE_WAIT_SECONDS = 10.0
+_CREATE_POLL_SECONDS = 0.05
+
 _T = TypeVar("_T")
+
+
+class _CreatedElsewhere(Exception):
+    """Another owner created the store while this one waited to
+    (`Store._create_alone`)."""
+
 
 # Whether a connection found inside a transaction nothing owned has been
 # logged in this process (`note_residue`): the first is, later ones are
@@ -789,17 +800,81 @@ class Store:
         answer. `create` itself is unchanged. ``strict_provenance`` is
         `open`'s."""
         path = store_path(path)
-        if path.is_file():
-            # The owner-process opener: a store this machine writes to
-            # whose key moved is its owner's to rekey.
-            return cls.open(
-                path,
-                keys_dir=keys_dir,
-                allow_rekey=True,
-                strict_provenance=strict_provenance,
+        # Two owners of a fresh directory (a daemon still starting and the
+        # shim's in-process fallback, two hooks) race here. The store is
+        # created in place, so an opener that finds the file before its
+        # meta rows commit would refuse it as carrying no store id
+        # (ENG-352). Its creator holds the restore lock exclusively, which
+        # makes no lasting file beside the store and which every writing
+        # open takes shared (`restore_lock.admit`): an opener waits for a
+        # create under way and opens what it made.
+        deadline = time.monotonic() + CREATE_WAIT_SECONDS
+        while True:
+            try:
+                if path.is_file():
+                    # The owner-process opener: a store this machine writes
+                    # to whose key moved is its owner's to rekey.
+                    return cls.open(
+                        path,
+                        keys_dir=keys_dir,
+                        allow_rekey=True,
+                        strict_provenance=strict_provenance,
+                    )
+                refuse_unmigrated_v8(path)
+                return cls._create_alone(
+                    path, keys_dir=keys_dir, strict_provenance=strict_provenance
+                )
+            except _CreatedElsewhere:
+                pass
+            except _restore_lock.RestoreLockedError as exc:
+                # A creator writes no marker; a restore does.
+                if (
+                    not exc.running
+                    or exc.marker is not None
+                    or time.monotonic() >= deadline
+                ):
+                    raise
+            time.sleep(_CREATE_POLL_SECONDS)
+
+    @classmethod
+    def _create_alone(
+        cls,
+        path: Path,
+        *,
+        keys_dir: Path | str | None,
+        strict_provenance: bool | None,
+    ) -> Store:
+        """`create` for `open_or_create`, holding the restore lock of the new
+        store's directory exclusively from before the file is made until its
+        meta, key and first row are written. Raises `_CreatedElsewhere` when
+        the file is there once the lock is held (another owner made it), and
+        `restore_lock.RestoreLockedError` when the lock is held elsewhere or
+        a restore that did not finish left its marker. A directory where the
+        lock cannot be opened gets no lock, and `create` meets the reason
+        itself."""
+        if not path.exists():
+            prepare_store_dir(path, keys_dir)
+        held = None
+        with contextlib.suppress(OSError):
+            held = _restore_lock.acquire(path, wait=_restore_lock.OPEN_WAIT_SECONDS)
+            if held is None or held.previous is not None:
+                if held is not None:
+                    held.release(clear=False)
+                raise _restore_lock.RestoreLockedError(
+                    path,
+                    _restore_lock.lock_path(path),
+                    _restore_lock.read_marker(path),
+                    running=held is None,
+                )
+        try:
+            if path.is_file():
+                raise _CreatedElsewhere
+            return cls.create(
+                path, keys_dir=keys_dir, strict_provenance=strict_provenance
             )
-        refuse_unmigrated_v8(path)
-        return cls.create(path, keys_dir=keys_dir, strict_provenance=strict_provenance)
+        finally:
+            if held is not None:
+                held.release(clear=True)
 
     def _close_foreign_tail(self) -> None:
         """Close the chain's last segment when a ``rekey`` row this key did
