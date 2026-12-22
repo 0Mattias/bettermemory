@@ -2881,9 +2881,12 @@ def test_a_new_checkout_reads_the_views_it_places_a_question_by_before_its_trans
     there = make_repo(tmp_path / "host" / "there", commits=1)
     on = _joined_to(lab, there, "there", wrote.project)
     qid = _asked_about_else(lab, there, on, IMPORT)
-    remove(there)
     wt = tmp_path / "host" / "here-wt"
     git(here, "worktree", "add", "-q", "-b", "feat", str(wt))
+    # Removed after the worktree is made, whose git directory could take the
+    # freed inode: a checkout recorded at that object has its token read again
+    # in the transaction (`_token_now`), by a stat this test is not about.
+    remove(there)
     location.forget()
     stats = _stats_in_the_transaction(lab, monkeypatch)
 
