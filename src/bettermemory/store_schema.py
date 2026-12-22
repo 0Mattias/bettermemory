@@ -1144,6 +1144,12 @@ class NotFoundError(KeyError):
     """No record with that key in the table asked."""
 
 
+class PairedStoreError(ValueError):
+    """This build was asked to forget in a store that syncs with the owner's
+    other devices. A forget there is signed for them, and only the native
+    build holds the key it is signed with."""
+
+
 def absent_text(exc: KeyError) -> str:
     """The words of a missing, removed, forgotten or still-active record's
     error (`MemoryNotFoundError`, `TombstonedError`, `ForgottenError`,

@@ -159,6 +159,15 @@ default behaviour moves.
   forgetting a memory takes its versions too. (`store_schema.py`,
   `store_steps.py`, `erasure.py`, `log.py`, `store_forget.py`; natively
   `store::rows`, `store::fold`, `store::steps`, `store::forget`)
+- **A store that syncs signs what it forgets.** Each forget in a paired
+  store is signed for the owner's other devices as it is made, and pairing
+  signs the ones made before it. It also reaches the copies a conflict
+  between two devices left: forgetting a memory takes them, and
+  forgetting a copy takes its text from the history of the memory it was
+  split from. This is the native build's; the Python build refuses to
+  forget or prune in a paired store, since it cannot tell the other
+  devices. (`store_forget.py`, `cli/tombstones.py`; natively
+  `store::paired`, `store::forget`)
 - **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted
   to `"explicit-statement"`, so a write that named no source was stored
   as the user's own words, a guess included, and nothing on the record

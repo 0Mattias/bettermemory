@@ -14637,6 +14637,42 @@ Assumed, for the audit:
 | --- | --- | --- |
 | `sync_rows` | every field altered on the way, a stranger's and a removed device's rows, a later format, other text in a forget, another text under a version, a commitment equal to Python's `hmac`, two texts under one id, two devices that settle apart and a third that accepts both | i |
 
+## Sync: what a paired store does with a forget (`src/store/paired.rs`)
+
+`WritableStore::keep_devices` keeps the device list, and from the first one
+on the store is paired. The rest is `WritableStore::forget`, which behaves
+as it did in every store that is not.
+
+- Pairing raises both minimums to 8, so an earlier build cannot write back
+  what another device forgot, and signs each forget the store had made.
+- A forget is signed in its own transaction. With the device key gone it is
+  refused and nothing is written, since the other devices would send the
+  memory back.
+- A device that is reset and paired under another list signs again for each
+  forget the new list knows no signer of. The others would refuse the old
+  signature, and the memory would come back.
+- Forgetting a memory takes the copies conflicts left of it. Forgetting a
+  copy leaves the memory as it stands and takes the rest of what the store
+  has of its text: the memory's earlier versions on the log and their
+  salts, the free text of the events that name it, the line hashes of its
+  outside-input label, its conflicts and its
+  standing answer. All of its earlier texts go, because which of them the
+  copy grew out of cannot be told.
+- A memory that still stands at the copy's text goes too, unsigned and not
+  named as forgotten, and can be written again.
+- The reference has no device key, so `Store.forget` raises
+  PairedStoreError in a paired store. Its other writes are taken: they
+  become versions at the next exchange.
+
+Assumed, for the audit: a store is paired when its `device_list` holds a
+row. A program that can write the file but not sign for it could delete the
+row, and forgets would go unsigned until a refold puts it back. The refold
+says the table and the log differ.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_paired_kills` | no byte of a forgotten copy's text, or of its hash, in the store's files, for a copy, a copy of a copy, a memory standing at the text and an edit of it; the salt of the standing text kept; each forget signed once, those before a pairing and after a second one too; a missing key and an altered list refused; the log and the fold `ok` after each | i |
+
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 
 `store::journal` reproduces the read half of `store_journal.py` over a

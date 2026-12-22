@@ -60,6 +60,7 @@ pub mod membership;
 pub mod membership_binding;
 pub mod mint;
 pub mod open;
+pub mod paired;
 pub mod pool;
 pub mod provenance;
 pub mod reads;

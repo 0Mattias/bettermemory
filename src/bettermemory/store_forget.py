@@ -50,7 +50,7 @@ from .erasure import erased_payload, without_links
 from .log import ERASED, LogRow, forgotten_ids, is_forgotten, payload_sha256
 from .models import is_valid_ulid
 from .store_rows import _unknown_record_fields, body_sha256
-from .store_schema import NotFoundError
+from .store_schema import NotFoundError, PairedStoreError
 from .store_versions import raise_minimums
 
 if TYPE_CHECKING:
@@ -100,7 +100,10 @@ def forget(
     twice writes once. The ids returned are those this call forgot. An id
     that is no record's (`models.is_valid_ulid`) is a ValueError and
     nothing is written: the log is searched for what is asked here, and a
-    shorter text would match rows that name no memory."""
+    shorter text would match rows that name no memory.
+
+    PairedStoreError in a store paired with the owner's other devices
+    (`_refuse_paired`), and nothing is written."""
     ids = tuple(dict.fromkeys(str(i) for i in memory_ids))
     if not ids:
         return Forgotten((), 0, (), True)
@@ -111,6 +114,7 @@ def forget(
     rows = 0
     unlinked: list[str] = []
     with self._transaction() as tx:
+        _refuse_paired(tx)
         if missing_ok:
             ids = tuple(i for i in ids if _is_held(tx, i) or not is_forgotten(tx, i))
         for start in range(0, len(ids), FORGET_BATCH):
@@ -128,6 +132,21 @@ def forget(
             tx.execute("INSERT INTO memories_fts(memories_fts) VALUES ('optimize')")
     cleared = False if self._tx_depth else clear_residue(self)
     return Forgotten(ids, rows, tuple(dict.fromkeys(unlinked)), cleared)
+
+
+def _refuse_paired(tx: sqlite3.Connection) -> None:
+    """Raise when the store holds a device list. The other devices take a
+    forget only when this device has signed it, and hold copies of the text
+    that this build would not look for (native `store::paired`), so one made
+    here would be undone by the next sync."""
+    if (
+        _holds(tx, "sqlite_master", "name", "device_list")
+        and tx.execute("SELECT 1 FROM device_list").fetchone()
+    ):
+        raise PairedStoreError(
+            "this store syncs with your other devices, and this build cannot tell "
+            "them to forget. Use the native build of bettermemory to forget or prune."
+        )
 
 
 def _forget(

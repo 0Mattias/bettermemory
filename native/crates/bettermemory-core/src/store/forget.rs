@@ -15,6 +15,9 @@
 //! writer revisions to [`ERASE_REVISION`], since a build that does not know
 //! the `erased` row reads the replaced payloads as tampering.
 //!
+//! In a paired store a forget is signed for the other devices, and reaches
+//! what a conflict left of the memory's text ([`super::paired`]).
+//!
 //! A forget is for good: every write of a record the store does not hold
 //! asks the `erased` rows for its id ([`refuse_forgotten`]). A forget made
 //! elsewhere can reach this store before its memory, or without it, so
@@ -28,6 +31,7 @@ use super::bulk::{Bulk, Hook};
 use super::create::Provider;
 use super::digest::{self, DigestError};
 use super::open::WritableStore;
+use super::paired::{self, Sources};
 use super::provenance::{ConnSource, Provenance};
 use super::tx::Transaction;
 use super::versions::raise_minimums;
@@ -143,6 +147,8 @@ fn forget_in(
             asked.push(id.clone());
         }
     }
+    // In a paired store a memory goes with the copies split off it.
+    let asked = paired::with_copies(tx.connection(), &asked)?;
     let ids = asked.as_slice();
     if ids.is_empty() {
         return Ok(Forgotten {
@@ -154,7 +160,9 @@ fn forget_in(
     let mut unlinked: Vec<String> = Vec::new();
     let mut replaced: Vec<(i64, String)> = Vec::new();
     for batch in ids.chunks(FORGET_BATCH) {
-        let (count, relinked) = forget_batch(tx, batch, missing, reads, session, &mut replaced)?;
+        let sources = Sources::of(tx.connection(), batch, ids)?;
+        let (count, relinked) =
+            forget_batch(tx, batch, &sources, missing, reads, session, &mut replaced)?;
         rows += count;
         unlinked.extend(relinked);
     }
@@ -178,6 +186,7 @@ fn forget_in(
 fn forget_batch(
     tx: &mut Transaction<'_>,
     batch: &[String],
+    sources: &Sources,
     missing: Missing,
     reads: Relink<'_>,
     session: Option<&str>,
@@ -196,19 +205,41 @@ fn forget_batch(
         }
         delete_rows(tx, id, &ids, session)?;
     }
+    for id in sources.dropped() {
+        delete_rows(tx, id, &ids, session)?;
+    }
+    sources.clear_tables(tx, session)?;
     let unlinked = unlink(tx, &ids, reads, session)?;
-    let named = naming_rows(tx.connection(), batch)?;
-    let digests = body_digests(&named, &ids);
+    let searched: Vec<String> = batch.iter().chain(sources.ids()).cloned().collect();
+    let named = naming_rows(tx.connection(), &searched)?;
+    let mut digests = body_digests(&named, &ids);
+    if !sources.is_empty() {
+        let of = sources.ids().map(|id| unicode::cps(id)).collect();
+        let mut earlier = Vec::new();
+        for row in &named {
+            if !is_live(tx.connection(), row)? {
+                earlier.push(row.clone());
+            }
+        }
+        digests.extend(body_digests(&earlier, &of));
+    }
     let mut entries = Vec::new();
     for row in &named {
         if is_live(tx.connection(), row)? {
             continue;
         }
-        let Some(left) =
-            erased_payload(&row.kind, &row.payload, &ids, &digests).map_err(py_failed)?
-        else {
-            continue;
-        };
+        let mut left = None;
+        if batch.iter().any(|id| row.payload.contains(id.as_str())) {
+            left = erased_payload(&row.kind, &row.payload, &ids, &digests).map_err(py_failed)?;
+        }
+        let so_far = left.as_deref().unwrap_or(&row.payload);
+        if let Some(less) = sources
+            .cleared(&row.kind, so_far, &digests)
+            .map_err(py_failed)?
+        {
+            left = Some(less);
+        }
+        let Some(left) = left else { continue };
         tx.connection().execute(
             "UPDATE log SET payload = ? WHERE seq = ?",
             rusqlite::params![left, row.seq],
@@ -228,9 +259,11 @@ fn forget_batch(
         ),
         ("rows", PyValue::List(entries)),
     ]);
-    let session = session.map(unicode::cps);
-    tx.append_at(&unicode::cps(ERASED), &payload, session.as_deref(), None)?;
-    digest::drop_records(tx.connection(), batch).map_err(digest_failed)?;
+    let logged = session.map(unicode::cps);
+    let erased = tx.append_at(&unicode::cps(ERASED), &payload, logged.as_deref(), None)?;
+    paired::sign_forgets(tx, batch, &erased.ts, session)?;
+    let gone: Vec<String> = batch.iter().chain(sources.dropped()).cloned().collect();
+    digest::drop_records(tx.connection(), &gone).map_err(digest_failed)?;
     Ok((count, unlinked))
 }
 

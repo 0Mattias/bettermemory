@@ -13,6 +13,7 @@ import json
 import sqlite3
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from bettermemory import anchor, backup, store_schema
 from bettermemory.audit_export import export_lines
 from bettermemory.capture import body_hash
+from bettermemory.cli import tombstones
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.erasure import erased_payload
 from bettermemory.history import record_history
@@ -31,7 +33,7 @@ from bettermemory.log import (
     forgotten_ids,
     is_forgotten,
 )
-from bettermemory.models import LinkType, Memory, MemoryLink
+from bettermemory.models import LinkType, Memory, MemoryLink, utcnow
 from bettermemory.server import build_server
 from bettermemory.store import (
     SYNCED,
@@ -40,6 +42,7 @@ from bettermemory.store import (
     StandingAnswer,
     Store,
 )
+from bettermemory.store_schema import PairedStoreError
 from bettermemory.store_versions import StoreVersionError
 
 from ._mcp import call_tool
@@ -72,6 +75,16 @@ def _payloads(store: Store) -> dict[int, tuple[str, str]]:
 
 #: A version's id, as sync draws one.
 SIGNED = "01M5K000000000000000000009"
+
+
+LISTED = {
+    "admin": "1" * 64,
+    "list_json": {
+        "list": {"admin": "1" * 64, "revision": 1},
+        "signature": "5" * 128,
+    },
+    "removed_json": [],
+}
 
 
 def _version(memory_id: str, version: str, **fields: Any) -> dict[str, Any]:
@@ -446,6 +459,35 @@ def test_the_versions_of_a_forgotten_memory_go_and_no_others(store: Store) -> No
     assert puts.count(ERASED_PAYLOAD) == 2
     assert sum(gone.id in payload for payload in puts) == 0
     assert store.log_verify()["status"] == "ok"
+
+
+def test_this_build_does_not_forget_in_a_store_that_syncs(
+    store: Store, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other devices would not hear of it, and would send it back."""
+    old = store.write(content="old", scopes=["x"])
+    kept = store.write(content="kept", scopes=["x"])
+    store.tombstone(old.id, "stale")
+    store.put_membership("device_list", LISTED)
+    rows = _payloads(store)
+    for ids, missing_ok in (([kept.id], False), ([NEVER_HELD], True)):
+        with pytest.raises(PairedStoreError, match="other devices"):
+            store.forget(ids, missing_ok=missing_ok)
+    monkeypatch.setattr(
+        "bettermemory.store_records.utcnow", lambda: utcnow() + timedelta(days=9)
+    )
+    monkeypatch.setattr(
+        tombstones, "cli_context", lambda: SimpleNamespace(store=store, config=Config())
+    )
+    with pytest.raises(SystemExit) as stopped:
+        tombstones._cli_tombstones_prune(
+            older_than_days=1, dry_run=False, json_out=False, parser=None
+        )
+    assert stopped.value.code == 1
+    assert "Use the native build" in capsys.readouterr().err
+    assert _payloads(store) == rows
+    assert [m.id for m in store.load_all()] == [kept.id]
+    assert [t.id for t in store.load_tombstones()] == [old.id]
 
 
 def test_a_store_without_the_tables_of_sync_still_says_what_it_forgot(

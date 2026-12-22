@@ -148,7 +148,7 @@ pub(crate) fn with_field(value: &PyValue, name: &str, item: PyValue) -> PyValue 
 /// `_without_text(value, digests)`: `value` less every field
 /// [`REDACTED_FIELDS`] names, at any depth, and less every string in
 /// `digests` a list holds; and whether anything went.
-fn without_text(value: &PyValue, digests: &BTreeSet<PyStr>) -> (PyValue, bool) {
+pub(crate) fn without_text(value: &PyValue, digests: &BTreeSet<PyStr>) -> (PyValue, bool) {
     let mut changed = false;
     let mut part = |item: &PyValue| {
         let (kept, went) = without_text(item, digests);
@@ -195,6 +195,12 @@ fn names(value: &PyValue, ids: &BTreeSet<PyStr>) -> bool {
     }
 }
 
+/// Is a row of `kind` one the chain itself is read from, which no forget
+/// touches (`_KEPT_KINDS`)?
+pub(crate) fn is_kept(kind: &str) -> bool {
+    KEPT_KINDS.contains(&kind) || HISTORY_REPLACED.iter().any(|(k, _)| *k == kind)
+}
+
 /// `erased_payload(kind, payload, ids, digests)`: what the row of `kind`
 /// holding `payload` holds once the memories `ids` are forgotten, or None
 /// when it stays as it is. `digests` are hashes of the forgotten bodies.
@@ -206,10 +212,7 @@ pub fn erased_payload(
     digests: &BTreeSet<PyStr>,
 ) -> Result<Option<String>, PyError> {
     let erased = || Ok(Some(ERASED_PAYLOAD.to_owned()));
-    if KEPT_KINDS.contains(&kind)
-        || HISTORY_REPLACED.iter().any(|(k, _)| *k == kind)
-        || payload == ERASED_PAYLOAD
-    {
+    if is_kept(kind) || payload == ERASED_PAYLOAD {
         return Ok(None);
     }
     let fields = match json::loads(&unicode::cps(payload)) {
