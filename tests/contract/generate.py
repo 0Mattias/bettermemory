@@ -347,6 +347,7 @@ from . import (
     gen_daemon_framing,
     gen_daemon_guards,
     gen_daemon_watch,
+    gen_daemon_serve,
     gen_mcp_http,
     gen_h11_head,
     gen_h11_body,
@@ -747,6 +748,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "daemon_guards": gen_daemon_guards.generate,
     "daemon_watch": gen_daemon_watch.generate,
     "daemon_watch_posix": gen_daemon_watch.generate_posix,
+    "daemon_serve": gen_daemon_serve.generate,
+    "daemon_serve_posix": gen_daemon_serve.generate_posix,
     "mcp_http": gen_mcp_http.generate,
     "h11_head": gen_h11_head.generate,
     "h11_body": gen_h11_body.generate,
@@ -2238,6 +2241,9 @@ POSIX_ONLY = frozenset(
         # The real `os.stat` over links, hard links and renames
         # (`gen_daemon_watch`).
         "daemon_watch_posix",
+        # SO_REUSEADDR and TIME_WAIT reuse of POSIX sockets
+        # (`gen_daemon_serve`).
+        "daemon_serve_posix",
         # The orphan's and its folders' POSIX modes, links and inodes
         # (`gen_daemon_orphan`).
         "daemon_orphan",
