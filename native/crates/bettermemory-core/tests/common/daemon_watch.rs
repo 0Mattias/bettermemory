@@ -51,7 +51,10 @@ impl Scripted {
 impl StoreStat for Scripted {
     fn stat(&mut self, path: &[u8]) -> Result<Identity, Unstated> {
         let text = std::str::from_utf8(path).expect("utf-8");
-        let suffix = text.strip_prefix(WATCH).expect("the watch's path").to_owned();
+        let suffix = text
+            .strip_prefix(WATCH)
+            .expect("the watch's path")
+            .to_owned();
         self.stats.push(suffix.clone());
         let queue = self.queues.entry(suffix).or_default();
         if queue.is_empty() {
@@ -148,4 +151,3 @@ pub fn raised(e: Declined) -> Value {
         other => panic!("declined: {other:?}"),
     }
 }
-

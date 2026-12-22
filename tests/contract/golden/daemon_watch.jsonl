@@ -1,4 +1,4 @@
-{"count":62,"optimize_every_seconds":"3600.0","siblings":["-wal","-shm"],"stop_timeout":"1.0","store_watch_seconds":"30.0"}
+{"count":71,"optimize_every_seconds":"3600.0","siblings":["-wal","-shm"],"stated_differences":["D1"],"stop_timeout":"1.0","store_watch_seconds":"30.0"}
 {"cwd":"/w","k":"path","path":"/srv/bm/store.db","r":"/srv/bm/store.db"}
 {"cwd":"/w","k":"path","path":"store.db","r":"/w/store.db"}
 {"cwd":"/","k":"path","path":"store.db","r":"/store.db"}
@@ -61,3 +61,12 @@
 {"end":"returned","files":[["",[1,10]]],"identity":[1,10],"interval":"2.5","intervals":["2.5"],"k":"run","logs":["WARNING the store /srv/bm/store.db was removed or replaced; the daemon stops"],"removed":1,"started":true,"started_at":"T1","stat":{"":[[1,10],{"class":"NotADirectoryError","text":"[Errno 20] Not a directory: '/srv/bm/store.db'"}]},"stats":["","-wal","-shm",""],"thread":[["bettermemory-store-watch",true,true]],"waits":[false]}
 {"joined":[],"k":"stop","set":true,"start":false}
 {"joined":[["1.0","2.5"]],"k":"stop","set":true,"start":true}
+{"k":"event","preset":false,"r":false,"timeout":"0.0"}
+{"k":"event","preset":false,"r":false,"timeout":"-1.0"}
+{"k":"event","preset":false,"r":false,"timeout":"nan"}
+{"k":"event","preset":false,"r":false,"timeout":"0.01"}
+{"k":"event","preset":true,"r":true,"timeout":"0.0"}
+{"k":"event","preset":true,"r":true,"timeout":"-1.0"}
+{"k":"event","preset":true,"r":true,"timeout":"1e+300"}
+{"difference":"D1","k":"event","preset":false,"r":{"raised":"OverflowError"},"reference":"OverflowError past threading.TIMEOUT_MAX","timeout":"1e+300"}
+{"difference":"D1","k":"event","preset":false,"r":{"raised":"OverflowError"},"reference":"OverflowError past threading.TIMEOUT_MAX","timeout":"inf"}

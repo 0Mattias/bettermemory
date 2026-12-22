@@ -4,9 +4,11 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use bettermemory_core::daemon_watch::{
-    StopFlag, StoreWatch, OPTIMIZE_EVERY_SECONDS, SIBLINGS, STOP_JOIN_SECONDS,
-    STORE_WATCH_SECONDS,
+    StopFlag, StoreWatch, OPTIMIZE_EVERY_SECONDS, SIBLINGS, STOP_JOIN_SECONDS, STORE_WATCH_SECONDS,
 };
 use bettermemory_core::float_repr::repr;
 use bettermemory_core::fsdata::Flavour;
@@ -77,9 +79,11 @@ fn run_row(row: &Value) -> Value {
         intervals: Vec::new(),
     };
     let mut removed = 0;
-    let end = run.watch.run(&mut run.stat, &mut ticker, &mut run.logs, || {
-        removed += 1;
-    });
+    let end = run
+        .watch
+        .run(&mut run.stat, &mut ticker, &mut run.logs, || {
+            removed += 1;
+        });
     let end = match end {
         Ok(()) => json!("returned"),
         Err(e) => raised(e)["raised"].clone(),
@@ -102,12 +106,46 @@ fn stop_row(row: &Value) -> Value {
     json!({"k": "stop", "start": start, "set": flag.is_set(), "joined": joined})
 }
 
+/// A real stop event's wait. Past `threading.TIMEOUT_MAX` the reference
+/// raises OverflowError; the port waits until the flag is set (D1), set
+/// here by another thread.
+fn event_row(row: &Value, stated: &Value) -> Value {
+    let timeout: f64 = row["timeout"]
+        .as_str()
+        .expect("timeout")
+        .parse()
+        .expect("float");
+    let flag = Arc::new(StopFlag::new());
+    if row["preset"] == true {
+        flag.set();
+    }
+    if let Some(id) = row.get("difference") {
+        assert!(stated.as_array().expect("ids").contains(id), "{id}");
+        let other = Arc::clone(&flag);
+        let setter = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(10));
+            other.set();
+        });
+        assert!(flag.wait_for(timeout), "D1: waits until set");
+        setter.join().expect("joined");
+        return row.clone();
+    }
+    json!({"k": "event", "timeout": repr(timeout), "preset": row["preset"],
+           "r": flag.wait_for(timeout)})
+}
+
 #[test]
 fn daemon_watch_every_case() {
     let lines = common::jsonl(FILE);
     let header = &lines[0];
-    assert_eq!(header["store_watch_seconds"], json!(repr(STORE_WATCH_SECONDS)));
-    assert_eq!(header["optimize_every_seconds"], json!(repr(OPTIMIZE_EVERY_SECONDS)));
+    assert_eq!(
+        header["store_watch_seconds"],
+        json!(repr(STORE_WATCH_SECONDS))
+    );
+    assert_eq!(
+        header["optimize_every_seconds"],
+        json!(repr(OPTIMIZE_EVERY_SECONDS))
+    );
     assert_eq!(header["siblings"], json!(SIBLINGS));
     assert_eq!(header["stop_timeout"], json!(repr(STOP_JOIN_SECONDS)));
     let rows = &lines[1..];
@@ -121,6 +159,7 @@ fn daemon_watch_every_case() {
                 "moved" => moved_row(row),
                 "run" => run_row(row),
                 "stop" => stop_row(row),
+                "event" => event_row(row, &header["stated_differences"]),
                 other => panic!("no kind {other}"),
             };
             assert_eq!(&got, row, "case {i}");

@@ -144,7 +144,10 @@ fn daemon_watch_posix_every_case() {
     let lines = common::jsonl(FILE);
     let header = &lines[0];
     assert_eq!(header["siblings"], json!(SIBLINGS));
-    assert_eq!(header["optimize_every_seconds"], json!(repr(OPTIMIZE_EVERY_SECONDS)));
+    assert_eq!(
+        header["optimize_every_seconds"],
+        json!(repr(OPTIMIZE_EVERY_SECONDS))
+    );
     let rows = &lines[1..];
     assert!(!rows.is_empty());
     let mut ledger = Ledger::new("daemon_watch_posix_every_case", FILE);

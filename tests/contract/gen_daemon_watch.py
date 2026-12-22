@@ -31,7 +31,12 @@ in order; ``logs`` the warnings logged, formatted. Rows by ``k``:
   waits were given, ``removed`` how many times the callback ran, ``end``
   ``"returned"`` or the class raised;
 - ``stop``: `stop()` with and without a start: ``set`` whether the event
-  was set, ``joined`` the join timeouts.
+  was set, ``joined`` the join timeouts;
+- ``event``: a real `threading.Event`'s `wait(timeout)` (``timeout`` its
+  repr), set first where ``preset``: ``r`` the answer or the class
+  raised. A timeout past `threading.TIMEOUT_MAX` raises OverflowError;
+  the port waits until the event is set (``reference``, ``difference``:
+  stated difference D1, listed in the header's ``stated_differences``).
 
 ``daemon_watch_posix.jsonl`` runs the real `os.stat` over a scratch
 folder (``<scratch>``), with the thread scripted: ``before`` the steps
@@ -189,9 +194,7 @@ def _scripted(
     fake_stat, shown = _script(_WATCH, script, stats)
     clock = _Clock()
     removed: list[int] = []
-    watch = daemon._StoreWatch(
-        Path(_WATCH), lambda: removed.append(1), interval=30.0
-    )
+    watch = daemon._StoreWatch(Path(_WATCH), lambda: removed.append(1), interval=30.0)
     with (
         _logs() as logs,
         mock.patch.object(daemon.os, "stat", fake_stat),
@@ -273,7 +276,9 @@ STARTS: list[tuple[dict[str, list[Any]], str, int]] = [
 ]
 
 
-def _start_row(script: dict[str, list[Any]], platform: str, times: int) -> dict[str, Any]:
+def _start_row(
+    script: dict[str, list[Any]], platform: str, times: int
+) -> dict[str, Any]:
     with _scripted(script, platform) as ctx:
         r = [_call(ctx["watch"].start) for _ in range(times)]
         return {
@@ -333,7 +338,9 @@ RUNS: list[tuple[dict[str, list[Any]], list[bool], float]] = [
 ]
 
 
-def _run_row(script: dict[str, list[Any]], waits: list[bool], interval: float) -> dict[str, Any]:
+def _run_row(
+    script: dict[str, list[Any]], waits: list[bool], interval: float
+) -> dict[str, Any]:
     with _scripted(script) as ctx:
         watch = ctx["watch"]
         watch._interval = interval
@@ -399,6 +406,36 @@ def _path_row(path: str, cwd: str) -> dict[str, Any]:
     return {"k": "path", "path": path, "cwd": cwd, "r": str(watch._path)}
 
 
+#: (timeout, preset)
+EVENTS: list[tuple[float, bool]] = [
+    (0.0, False),
+    (-1.0, False),
+    (float("nan"), False),
+    (0.01, False),
+    (0.0, True),
+    (-1.0, True),
+    (1e300, True),
+    (1e300, False),
+    (float("inf"), False),
+]
+
+
+def _event_row(timeout: float, preset: bool) -> dict[str, Any]:
+    import threading
+
+    event = threading.Event()
+    if preset:
+        event.set()
+    row: dict[str, Any] = {"k": "event", "timeout": repr(timeout), "preset": preset}
+    try:
+        row["r"] = event.wait(timeout)
+    except OverflowError as exc:
+        row["r"] = {"raised": type(exc).__name__}
+        row["reference"] = "OverflowError past threading.TIMEOUT_MAX"
+        row["difference"] = "D1"
+    return row
+
+
 def generate_scripted() -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     rows.extend(_path_row(p, c) for p, c in PATHS)
@@ -407,6 +444,7 @@ def generate_scripted() -> list[dict[str, Any]]:
     rows.append(_moved_row({"": [[1, 10]]}, 2, False))
     rows.extend(_run_row(s, w, i) for s, w, i in RUNS)
     rows.extend(_stop_rows())
+    rows.extend(_event_row(t, p) for t, p in EVENTS)
     return rows
 
 
@@ -428,7 +466,14 @@ SCENES: list[tuple[str, list[list[str]], str, bool, str, list[list[str]]]] = [
     ),
     ("shm_dir", [["write", "s.db"], ["mkdir", "s.db-shm"]], "s.db", False, "s.db", []),
     ("relative", [["write", "s.db"]], "s.db", True, "s.db", []),
-    ("relative_dots", [["mkdir", "d"], ["write", "s.db"]], "d/../s.db", True, "s.db", []),
+    (
+        "relative_dots",
+        [["mkdir", "d"], ["write", "s.db"]],
+        "d/../s.db",
+        True,
+        "s.db",
+        [],
+    ),
     ("overwrite", [["write", "s.db"]], "s.db", False, "s.db", [["overwrite", "s.db"]]),
     (
         "copy_over",
@@ -635,7 +680,8 @@ def _header(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def generate() -> dict[str, bytes]:
     rows = generate_scripted()
-    return {"daemon_watch.jsonl": jsonl([_header(rows), *rows])}
+    header = {**_header(rows), "stated_differences": ["D1"]}
+    return {"daemon_watch.jsonl": jsonl([header, *rows])}
 
 
 def generate_posix() -> dict[str, bytes]:
