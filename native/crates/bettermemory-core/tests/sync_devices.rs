@@ -4,6 +4,7 @@
 
 mod common;
 
+use bettermemory_core::json::canonical_payload;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::keys::load_key_ring;
 use bettermemory_core::sync::device::{key_path, load, load_or_create, DeviceKey, PublicKey};
@@ -213,6 +214,49 @@ fn a_removal_from_an_old_backup_holds_and_loses_no_later_device() {
     let mut new = Devices::paired(key(1).public());
     assert_eq!(new.receive(&sent(&settled)), Ok(true));
     assert_eq!(names(&new), ["mac", "hub", "builder", "spare"]);
+    assert_eq!(settled.settled(&key(1)), Ok(None));
+}
+
+/// The admin removed a device, went back to a backup from before that, and
+/// added others since. Its list is the later one, and does not know of the
+/// removal. The Hub does, and has the list that shows it.
+#[test]
+fn an_admin_put_back_hears_what_it_removed() {
+    let (backup, mut hub) = lab();
+    let removed = backup.without(&key(1), "flight").expect("removed");
+    assert_eq!(hub.receive(&sent(&removed)), Ok(true));
+    let mut mac = backup;
+    for (name, seed) in [("builder", 5), ("spare", 6)] {
+        mac = mac.with(&key(1), name, key(seed).public()).expect("added");
+    }
+    assert!(mac.revision() > hub.revision());
+    assert_eq!(hub.receive(&sent(&mac)), Ok(true));
+    assert_eq!(hub.receive(&sent(&mac)), Ok(false));
+    let left = ["mac", "hub", "builder", "spare"];
+    assert_eq!(names(&hub), left);
+    // It is kept as the store keeps it, and passed on by who has it.
+    let row = hub.row();
+    let text = |name: &str| canonical_payload(row.get(name).expect("a column")).expect("json");
+    let admin = key(1).public().to_hex();
+    let list = text("list_json");
+    let kept = Devices::stored(&admin, Some(&list), &text("removed_json"));
+    assert_eq!(kept.as_ref(), Ok(&hub));
+    let mut other = Devices::paired(key(1).public());
+    assert_eq!(other.receive(&sent(&hub)), Ok(true));
+    assert_eq!(names(&other), left);
+    // A key alone, with no list of the admin's that removed it, is nothing.
+    let alone = format!("[\"{}\"]", key(5).public().to_hex());
+    assert!(Devices::stored(&admin, Some(&list), &alone).is_err());
+
+    assert_eq!(mac.receive(&sent(&other)), Ok(true));
+    assert_eq!(names(&mac), left);
+    let settled = mac.settled(&key(1)).expect("signed").expect("a list");
+    assert!(settled.removed().contains(&key(3).public()));
+    // One list says it all now, and takes the place of both.
+    for device in [&mut hub, &mut other] {
+        assert_eq!(device.receive(&sent(&settled)), Ok(true));
+        assert_eq!(device, &settled);
+    }
     assert_eq!(settled.settled(&key(1)), Ok(None));
 }
 

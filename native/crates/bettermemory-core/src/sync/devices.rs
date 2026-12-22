@@ -26,6 +26,9 @@ const WHAT: &str = "device list";
 /// The most devices a list holds, and the most keys it says are removed.
 pub const MOST_DEVICES: usize = 64;
 pub const MOST_REMOVED: usize = 1024;
+/// The most lists one device sends another: the one that stands, and those
+/// that removed what it does not say is removed.
+const MOST_LISTS: usize = 64;
 /// The most characters of a device's name.
 pub const MOST_NAME: usize = 32;
 
@@ -90,6 +93,11 @@ pub struct Devices {
     admin: PublicKey,
     /// None on a device just paired, until the first list reaches it.
     list: Option<List>,
+    /// Other lists of the admin's, each of which removed a key that `list`
+    /// does not say is removed. An admin put back to an old backup makes
+    /// such a pair, and only the signed list tells it what it had removed.
+    others: Vec<List>,
+    /// Every key `list` or one of `others` says is removed.
     removed: BTreeSet<PublicKey>,
 }
 
@@ -161,6 +169,7 @@ impl Devices {
         Devices {
             admin,
             list: None,
+            others: Vec::new(),
             removed: BTreeSet::new(),
         }
     }
@@ -169,26 +178,31 @@ impl Devices {
     pub fn row(&self) -> PyValue {
         PyValue::Dict(vec![
             field("admin", PyValue::str(&self.admin.to_hex())),
-            field("list_json", self.sealed().unwrap_or(PyValue::None)),
-            field("removed_json", keys(&self.removed)),
+            field(
+                "list_json",
+                self.list.as_ref().map_or(PyValue::None, |l| self.sealed(l)),
+            ),
+            field(
+                "removed_json",
+                PyValue::List(self.others.iter().map(|l| self.sealed(l)).collect()),
+            ),
         ])
     }
 
-    /// What a store kept as [`Devices::row`], the list's signature checked
+    /// What a store kept as [`Devices::row`], each list's signature checked
     /// again.
-    pub fn stored(admin: &str, list: Option<&str>, removed: &str) -> Result<Devices, Refused> {
-        let mut devices = Devices::paired(PublicKey::from_hex(admin).ok_or(Refused::Misshapen)?);
-        let removed = match json::loads(&unicode::cps(removed)) {
-            Ok(PyValue::List(ref items)) => items
-                .iter()
-                .map(|key| PublicKey::from_hex(&text(Some(key))?))
-                .collect::<Option<BTreeSet<_>>>(),
-            _ => None,
+    pub fn stored(admin: &str, list: Option<&str>, others: &str) -> Result<Devices, Refused> {
+        let admin = PublicKey::from_hex(admin).ok_or(Refused::Misshapen)?;
+        let load = |text: &str| json::loads(&unicode::cps(text)).map_err(|_| Refused::Misshapen);
+        let mut lists = match load(others)? {
+            PyValue::List(ref lists) => lists.clone(),
+            _ => return Err(Refused::Misshapen),
         };
-        devices.removed = removed.ok_or(Refused::Misshapen)?;
         if let Some(list) = list {
-            devices.receive(list)?;
+            lists.push(load(list)?);
         }
+        let mut devices = Devices::paired(admin);
+        devices.take(&lists)?;
         Ok(devices)
     }
 
@@ -207,6 +221,8 @@ impl Devices {
             removed: self.removed.clone(),
             signature: key.sign(WHAT, &body).ok_or(Refused::Misshapen)?,
         });
+        // The new list names every removal, so it needs no other beside it.
+        self.others.clear();
         Ok(self)
     }
 
@@ -253,18 +269,38 @@ impl Devices {
     /// anything changed. Of two lists of one revision every device takes
     /// the same.
     pub fn receive(&mut self, sent: &str) -> Result<bool, Refused> {
-        let list = self.read(sent)?;
+        match json::loads(&unicode::cps(sent)) {
+            Ok(PyValue::List(ref lists)) if (1..=MOST_LISTS).contains(&lists.len()) => {
+                self.take(lists)
+            }
+            _ => Err(Refused::Misshapen),
+        }
+    }
+
+    fn take(&mut self, lists: &[PyValue]) -> Result<bool, Refused> {
+        let mut all: Vec<List> = lists
+            .iter()
+            .map(|list| self.read(list))
+            .collect::<Result<_, _>>()?;
         let before = self.clone();
-        self.removed.extend(&list.removed);
-        let rank = |l: &List| (l.revision, l.signature.clone());
-        if self.list.as_ref().is_none_or(|own| rank(own) < rank(&list)) {
-            self.list = Some(list);
+        all.extend(self.list.take());
+        all.append(&mut self.others);
+        all.sort_by(|a, b| (b.revision, &b.signature).cmp(&(a.revision, &a.signature)));
+        let mut all = all.into_iter();
+        self.list = all.next();
+        if let Some(list) = &self.list {
+            self.removed.clone_from(&list.removed);
+        }
+        for other in all {
+            if !other.removed.is_subset(&self.removed) {
+                self.removed.extend(&other.removed);
+                self.others.push(other);
+            }
         }
         Ok(*self != before)
     }
 
-    fn read(&self, sent: &str) -> Result<List, Refused> {
-        let sent = json::loads(&unicode::cps(sent)).map_err(|_| Refused::Misshapen)?;
+    fn read(&self, sent: &PyValue) -> Result<List, Refused> {
         let signature = text(sent.get("signature")).ok_or(Refused::Misshapen)?;
         let claimed = sent.get("list").ok_or(Refused::Misshapen)?;
         // Nothing of the list is looked at before who signed it is known.
@@ -306,18 +342,20 @@ impl Devices {
         (same == *claimed).then_some(list)
     }
 
-    /// The list as it is sent, or None on a device that has none yet.
+    /// The lists as they are sent, the one that stands first. None on a
+    /// device that has none yet.
     pub fn sent(&self) -> Option<String> {
-        json::canonical_payload(&self.sealed()?).ok()
+        let list = self.list.as_ref()?;
+        let lists = std::iter::once(list).chain(&self.others);
+        json::canonical_payload(&PyValue::List(lists.map(|l| self.sealed(l)).collect())).ok()
     }
 
-    fn sealed(&self) -> Option<PyValue> {
-        let list = self.list.as_ref()?;
+    fn sealed(&self, list: &List) -> PyValue {
         let body = body(self.admin, list.revision, &list.devices, &list.removed);
-        Some(PyValue::Dict(vec![
+        PyValue::Dict(vec![
             field("list", body),
             field("signature", PyValue::str(&list.signature)),
-        ]))
+        ])
     }
 
     /// On the admin, once it has heard from the others: a list that names
@@ -325,7 +363,7 @@ impl Devices {
     /// where nothing is to be done.
     pub fn settled(&self, admin: &DeviceKey) -> Result<Option<Devices>, Refused> {
         match &self.list {
-            Some(list) if list.removed != self.removed => {
+            Some(_) if !self.others.is_empty() => {
                 let devices = self.listed().cloned().collect();
                 self.clone().signed(admin, devices).map(Some)
             }

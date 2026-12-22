@@ -14655,6 +14655,10 @@ yet: the commands need the exchange over SSH.
   key any list of the admin's removed stays removed, so neither an older
   list a removed device sends nor an admin gone back to a backup lists it
   again. A removed device is paired again under a new key.
+- Where the list that stands does not name a removal, the signed list that
+  made it is kept beside it and passed on with it. An admin put back to
+  before it removed a device hears of it that way, and signs a list that
+  names it. No removal is believed without such a list.
 - Pairing shows both screens six words over both keys. A hash of the keys
   alone would let someone in between try keys until the words matched,
   which for 48 bits takes some 2^24 tries. The first device commits to its
@@ -14673,7 +14677,7 @@ Assumed, for the audit:
 
 | test | what | class |
 | --- | --- | --- |
-| `sync_devices` | a signature equal to openssl's for the same seed and text, one key from eight threads, the file's mode, a damaged key kept, lists signed by another or altered, a removal against an older list and from an old backup, two lists of one revision, someone in between two devices, the word list | i |
+| `sync_devices` | a signature equal to openssl's for the same seed and text, one key from eight threads, the file's mode, a damaged key kept, lists signed by another or altered, a removal against an older list, from an old backup and forgotten by one, two lists of one revision, someone in between two devices, the word list | i |
 
 ## Sync: what a device signs about a memory (`src/sync/rows.rs`)
 
