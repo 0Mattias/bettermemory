@@ -143,7 +143,7 @@ pub fn boundary_files(loc: &Location) -> impl Iterator<Item = &ProjectFileRef> {
 }
 
 /// `json.loads(row.payload)` of a membership log row.
-pub(crate) fn payload_of<E>(payload: &str) -> Result2<PyValue, E> {
+fn payload_of<E>(payload: &str) -> Result2<PyValue, E> {
     json::loads_detailed(&cps(payload)).map_err(|e| {
         Error::Raised(Raised {
             class: e.name(),
@@ -421,7 +421,9 @@ impl<S: MembershipStore> Membership<S> {
             })),
         }
     }
+}
 
+impl<S: MembershipLog> Membership<S> {
     /// `_enclosing(loc)` (722-770): the folder projects above the
     /// repository, nearest first, each bound from its file at first
     /// sight; the nearest boundary among them; and the lines shown.
@@ -484,7 +486,9 @@ impl<S: MembershipStore> Membership<S> {
         chain.reverse();
         Ok((chain, tenant, lines))
     }
+}
 
+impl<S: MembershipStore> Membership<S> {
     /// `_filed_tenant(loc, tenant)` (773-783): the boundary project a
     /// repository's root file is bound to, else `tenant`.
     pub fn filed_tenant(
@@ -911,6 +915,28 @@ impl<S: MembershipLog> Membership<S> {
             }
         }
         Ok(found)
+    }
+
+    /// `_apart_from(project_id)`: the projects this one matched at its first
+    /// sight, and only the boundary its own file declares kept it apart
+    /// from, merges followed.
+    pub fn apart_from(&mut self, project_id: &[u32]) -> Result2<BTreeSet<PyStr>, S::Error> {
+        let mut apart: Vec<PyStr> = Vec::new();
+        let log = Rc::clone(&self.store);
+        log_each(&*log, Some(&["project_minted"]), None, |row| {
+            let payload = payload_of(&row.payload)?;
+            if !matches!(payload.get("project"), Some(PyValue::Str(p)) if p == project_id) {
+                return Ok(ControlFlow::Continue(()));
+            }
+            if let Some(PyValue::List(pids)) = payload.get("apart") {
+                apart.extend(pids.iter().filter_map(|p| match p {
+                    PyValue::Str(p) => Some(p.clone()),
+                    _ => None,
+                }));
+            }
+            Ok(ControlFlow::Break(()))
+        })?;
+        apart.iter().map(|p| self.canon(p)).collect()
     }
 
     /// `_split_before(loc, pid)`: the main checkout's project, where a client

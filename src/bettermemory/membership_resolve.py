@@ -1008,6 +1008,17 @@ def _split_off(self: Membership, project_id: str) -> bool:
     return False
 
 
+def _apart_from(self: Membership, project_id: str) -> set[str]:
+    """The projects this one matched at its first sight, and only the
+    boundary its own file declares kept it apart from (`_new`), merges
+    followed. Its first line offers the join with each."""
+    for row in self._store.membership_log(["project_minted"]):
+        payload = json.loads(row.payload)
+        if isinstance(payload, dict) and payload.get("project") == project_id:
+            return {self._canon(str(p)) for p in payload.get("apart") or ()}
+    return set()
+
+
 def _split_before(self: Membership, loc: Location, pid: str) -> str | None:
     """The main checkout's project, where a client from before ENG-441 took
     the file at the main root for a workspace's and so split it from the
@@ -1572,8 +1583,7 @@ def _new(
     """Rung 6: a new project, said so, naming any checkout seen at this
     path before and the command that joins it, but for one in a project of
     `apart`, which matched and which a line of `lines` names already. The
-    log keeps `apart`: a join with one of them takes the whole project
-    (`membership_declare._join_checkout`)."""
+    log keeps `apart` (`_apart_from`)."""
     path = loc.root or loc.cwd
     previous = [
         x
@@ -1586,7 +1596,9 @@ def _new(
         )
         if x.kind != UNRESOLVED
     ]
-    p = self._mint_project(self._display_name(loc), reason="new", tenant=tenant)
+    p = self._mint_project(
+        self._display_name(loc), reason="new", tenant=tenant, apart=apart
+    )
     k = self._register(loc, p.id, "new")
     k, more = self._observe(k, loc, tenant, first=True)
     line = line_new(
@@ -1605,11 +1617,7 @@ def _new(
         unwritten=None if _unwritten(loc) is None else loc.token_status,
     )
     self._event(
-        "resolution_new",
-        checkout=k.id,
-        project=p.id,
-        reused_path=bool(previous),
-        **({"apart": list(apart)} if apart else {}),
+        "resolution_new", checkout=k.id, project=p.id, reused_path=bool(previous)
     )
     return self._caller(
         k,

@@ -1820,8 +1820,10 @@ repository's, not a workspace (`Location.main_file`, ENG-441):
   matched and, unless that has a wall of its own, the `project join` that
   brings it here (`_first_sight`). That join takes the whole project, so no
   worktree is left behind and no checkout ends up outside the wall its file
-  asks for (`_join_checkout`). A deleted checkout recorded at the new
-  repository's path is not inside the new boundary (`_make_boundary`).
+  asks for (`_join_checkout`). A deleted checkout of what matched, recorded
+  in the new clone's folder, is not inside the new boundary
+  (`_make_boundary`). One of any other project may have moved with the
+  folder, and is.
 - What a checkout reads is decided by its project and the folders around
   it. After `project join` out of a boundary, the file at its root still
   names the boundary, and no longer decides (`_caller`).

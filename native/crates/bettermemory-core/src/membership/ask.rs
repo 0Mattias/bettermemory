@@ -255,8 +255,8 @@ impl<S: MembershipLog> Membership<S> {
     /// checkouts seen at this path on this machine before (the unresolved
     /// left out) read first, then a new project, the checkout registered
     /// to it, `_observe`, the new-project line naming those checkouts (but
-    /// for one in a project of `apart`, which `lines` names), a
-    /// `resolution_new` row that keeps `apart`, and `_caller`.
+    /// for one in a project of `apart`, which `lines` names and the project's
+    /// ``project_minted`` row keeps), a `resolution_new` row, and `_caller`.
     pub fn new_project(
         &mut self,
         rungs: &mut dyn SightRungs<S>,
@@ -286,7 +286,7 @@ impl<S: MembershipLog> Membership<S> {
             }
         }
         let name = self.display_name(loc);
-        let p = self.mint_project(
+        let p = self.mint_apart(
             &name,
             &cps("new"),
             None,
@@ -294,6 +294,7 @@ impl<S: MembershipLog> Membership<S> {
             tenant.map(<[u32]>::to_vec),
             false,
             false,
+            apart,
         )?;
         let k = self.register(loc, &p.id, &cps("new"))?;
         let (k, more) = rungs.observe(self, k, loc, tenant, true, false)?;
@@ -311,16 +312,14 @@ impl<S: MembershipLog> Membership<S> {
         }
         let status = unwritten(loc).map(|_| loc.token_status.clone());
         let line = line_new(path, &p.name, &p.id, &before, status.as_deref());
-        let mut payload = vec![
-            ("checkout", PyValue::Str(k.id.clone())),
-            ("project", PyValue::Str(p.id.clone())),
-            ("reused_path", PyValue::Bool(!previous.is_empty())),
-        ];
-        if !apart.is_empty() {
-            let apart = apart.iter().cloned().map(PyValue::Str).collect();
-            payload.push(("apart", PyValue::List(apart)));
-        }
-        self.event("resolution_new", payload)?;
+        self.event(
+            "resolution_new",
+            vec![
+                ("checkout", PyValue::Str(k.id.clone())),
+                ("project", PyValue::Str(p.id.clone())),
+                ("reused_path", PyValue::Bool(!previous.is_empty())),
+            ],
+        )?;
         let rule = cps(if previous.is_empty() {
             "new"
         } else {

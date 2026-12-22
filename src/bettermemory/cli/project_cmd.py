@@ -790,10 +790,8 @@ def _question_for(
 def _along(model: Membership, k: Checkout, mine: str, target: str) -> str:
     """The checkouts a join takes along with `k`: its whole project's, where
     only its own boundary kept the two apart (`_join_checkout`)."""
-    from ..membership_declare import _kept_apart
-
     others = [x for x in model._checkouts_of(mine) if x.id != k.id]
-    if not others or not _kept_apart(model, mine, target):
+    if not others or target not in model._apart_from(mine):
         return ""
     return ", ".join(f"{x.id} at {_where(x)}" for x in others)
 

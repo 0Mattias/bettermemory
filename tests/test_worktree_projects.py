@@ -829,12 +829,14 @@ def _cloned_again(world: _World, at: Path) -> tuple[str, Resolution]:
     return old, world.stand("app")
 
 
+@pytest.mark.parametrize("inner", [False, True])
 @pytest.mark.parametrize("walled", [False, True])
 def test_a_clone_made_again_leaves_the_others_their_memories(
-    world: _World, walled: bool
+    world: _World, walled: bool, inner: bool
 ) -> None:
     """The deleted checkout's path is the new project's now, and its old
-    project, where another clone is, stays outside the new boundary."""
+    project, where another clone is, stays outside the new boundary, as with
+    a worktree that was inside the deleted one."""
     around = world.root / "in"
     around.mkdir()
     if walled:
@@ -846,12 +848,36 @@ def test_a_clone_made_again_leaves_the_others_their_memories(
     before = world.shown(["other"])
     assert before["other"] == {"app", "other"}
     tenant = world.stand("other").tenant
+    if inner:
+        world.worktree("tree", app, app / ".wt" / "tree")
+        world.stand("tree")
+        del world.at["tree"]
     record = _saved(world, "app")
     old, here = _cloned_again(world, app)
     assert here.project != old
     assert world.model.project(old).tenant == tenant
     assert _sees(world, "other", record) and not _sees(world, "app", record)
     assert world.shown([]) == {"app": {"app"}, "other": {"other"}}
+
+
+@pytest.mark.parametrize("first", ["app", "outer"])
+def test_a_repository_moved_below_a_new_wall_keeps_its_memories(
+    world: _World, first: str
+) -> None:
+    """A repository moved one folder down, a new one with a boundary around
+    it at its old path: that path is gone, and the repository is inside, where
+    it reads its workspace's memories beside its own."""
+    app = world.repository("app", world.root / "app")
+    world.shown(["app"])
+    record = _saved(world, "app")
+    app.rename(world.root / "moved")
+    outer = world.repository("outer", world.root / "app")
+    project_file.write(outer, name="outer", boundary=True)
+    (world.root / "moved").rename(outer / "app")
+    world.at["app"] = outer / "app"
+    world.stand(first)
+    assert _sees(world, "app", record)
+    assert world.shown([]) == {"app": {"app", "outer"}, "outer": {"outer"}}
 
 
 def test_the_join_offered_takes_the_worktrees_along(world: _World) -> None:

@@ -249,7 +249,8 @@ fn a_boundary_moves_only_the_previous_tenants_projects() {
             project("P4", Some("P3"), Some("P3"), false),
         ],
     )]);
-    m.make_boundary(&cps("P1"), None).unwrap();
+    m.make_boundary(&cps("P1"), None, &Default::default())
+        .unwrap();
     let tenant = |m: &mut Model, id: &str| m.project(&cps(id)).unwrap().tenant;
     assert_eq!(tenant(&mut m, "P1"), Some(cps("P1")));
     assert_eq!(tenant(&mut m, "P2"), Some(cps("P1")));

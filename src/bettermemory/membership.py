@@ -551,6 +551,7 @@ class Membership:
         tenant: str | None = None,
         folder: bool = False,
         boundary: bool = False,
+        apart: Collection[str] = (),
     ) -> Project:
         pid = self._store.next_membership_id("projects", "P")
         p = Project(
@@ -573,6 +574,7 @@ class Membership:
             provisional=provisional,
             parent=parent,
             tenant=p.tenant,
+            **({"apart": list(apart)} if apart else {}),
         )
         return p
 
@@ -760,7 +762,8 @@ class Membership:
             **where,
         )
         if boundary:
-            self._make_boundary(pid, around=directory)
+            apart = self._apart_from(pid) if directory is not None else ()
+            self._make_boundary(pid, around=directory, apart=apart)
 
     def _file_flag(self, f: ProjectFileRef, project_id: str) -> list[str]:
         """B12: a sighting of a bound file whose ``boundary`` flag differs
@@ -795,15 +798,22 @@ class Membership:
             if q.merged_into is None and q.id != pid and q.tenant == pid:
                 self._put_project(dataclasses.replace(q, tenant=outer))
 
-    def _make_boundary(self, project_id: str, *, around: str | None = None) -> None:
+    def _make_boundary(
+        self,
+        project_id: str,
+        *,
+        around: str | None = None,
+        apart: Collection[str] = (),
+    ) -> None:
         """The project becomes a tenant (B9; design 2.1, a file with
         ``boundary = true``): its records and its sub-projects' sit inside
         it, and nothing crosses it, D13's sharing included. Each changed
         project row is logged. A workspace's repositories carry no parent
         link to its folder project: where `around` declares the boundary,
         their latest views here place them inside it too, along with
-        their sub-projects; a deleted checkout whose path the project's
-        own now has does not. Only projects in the previous tenant move;
+        their sub-projects; one deleted, of a project in `apart`, which
+        this one matched and was kept apart from, does not: its folder is a new
+        clone's now. Only projects in the previous tenant move;
         inner boundaries keep their own tenants (ENG-252)."""
         pid = self._canon(project_id)
         p = self.project(pid)
@@ -819,10 +829,8 @@ class Membership:
                     checkout.kind != UNRESOLVED
                     and views
                     and _inside(views[-1].path, around)
-                    # One deleted there, the folder now this project's, is
-                    # inside nothing.
                     and not (
-                        _same_path(views[-1].path, around)
+                        self._canon(checkout.project) in apart
                         and self.live_view(checkout) is None
                     )
                 ):
@@ -1343,6 +1351,7 @@ class Membership:
     _store_project = membership_resolve._store_project
     _split_before = membership_resolve._split_before
     _began_in = membership_resolve._began_in
+    _apart_from = membership_resolve._apart_from
     _split_off = membership_resolve._split_off
     _caller = membership_resolve._caller
     _resolve_repository = membership_resolve._resolve_repository

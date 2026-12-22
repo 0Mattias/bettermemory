@@ -547,20 +547,11 @@ def _join_checkout(self: Membership, k: Checkout, target: str, by: str) -> str:
     if mine == dst:
         return dst
     alone = all(x.id == k.id for x in self._checkouts_of(mine))
-    if alone or _kept_apart(self, mine, dst):
+    if alone or dst in self._apart_from(mine):
         self._merge(mine, dst, evidence=by)
     else:
         self._move_checkout(k, dst, by)
     return dst
-
-
-def _kept_apart(self: Membership, project_id: str, target: str) -> bool:
-    """Whether the project's first line offered the join with `target`."""
-    for row in self._store.membership_log(["resolution_new"]):
-        payload = json.loads(row.payload)
-        if isinstance(payload, dict) and payload.get("project") == project_id:
-            return target in {self._canon(str(p)) for p in payload.get("apart") or ()}
-    return False
 
 
 def _absorb(

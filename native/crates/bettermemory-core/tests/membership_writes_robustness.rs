@@ -139,7 +139,8 @@ fn a_long_chain_made_a_boundary() {
         ps.push(project(&format!("P{i}"), Some(&format!("P{}", i - 1))));
     }
     let mut m = over(vec![("projects", ps)]);
-    m.make_boundary(&cps("P0"), Some(&cps("/"))).unwrap();
+    m.make_boundary(&cps("P0"), Some(&cps("/")), &Default::default())
+        .unwrap();
     let last = m.project(&cps(&format!("P{}", n - 1))).unwrap();
     assert_eq!(last.tenant, Some(cps("P0")));
     m.lift_boundary(&cps("P0"), None).unwrap();
