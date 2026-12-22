@@ -495,6 +495,10 @@
 //!   shutdown bodies; and the client's side of the proof: `proves`,
 //!   `identify` over a probe trait and the two warning lines (unit
 //!   dc_proof);
+//! - [`daemon_orphan`]: the orphan store's save beside a removed or
+//!   replaced store path (SQLite's backup through the daemon's
+//!   connection, the stamped name, the owner-only folder) and the
+//!   successor store's `created_after_orphans` hand-off (unit d_orphan);
 //! - [`pyhttp`]: CPython 3.13.13's `http.client` as the daemon client
 //!   uses it: the request's bytes, the status line, the 100 Continue
 //!   skip, the header block through `email.feedparser`'s rules, the
@@ -906,6 +910,7 @@ pub mod credentials;
 pub mod daemon_client;
 pub mod daemon_guards;
 pub mod daemon_lock;
+pub mod daemon_orphan;
 pub mod daemon_proof;
 pub mod daemon_spawn;
 pub mod daemon_state;
