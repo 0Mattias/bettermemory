@@ -1331,7 +1331,8 @@ class Membership:
     _main_checkout = membership_resolve._main_checkout
     _bind_main_file = membership_resolve._bind_main_file
     _main_folder = membership_resolve._main_folder
-    _bound_here = membership_resolve._bound_here
+    _began_here = membership_resolve._began_here
+    _passed_wall = membership_resolve._passed_wall
     _store_project = membership_resolve._store_project
     _split_before = membership_resolve._split_before
     _split_off = membership_resolve._split_off

@@ -642,9 +642,11 @@ def _minted(project: str, reason: str) -> list[str]:
     return ["project_minted", json.dumps({"project": project, "reason": reason})]
 
 
-def _bound(project: str, folder: Any, file_id: str = "F5") -> list[str]:
-    row = {"file_id": file_id, "project": project, "evidence": "e", "dir": folder}
-    return ["project_file_bound", json.dumps(row)]
+def _first(kid: str, project: str) -> list[str]:
+    return [
+        "checkout_put",
+        json.dumps({"checkout": {"id": kid, "project": project}}),
+    ]
 
 
 def _split_cases() -> list[dict[str, Any]]:
@@ -740,32 +742,60 @@ def _split_cases() -> list[dict[str, Any]]:
             **tables(first, second),
             **to("P2"),
         ),
-        # It names one no checkout of the store is in: bound at this folder,
-        # in a checkout of the store, in another clone, or by a log row that
-        # says nothing.
+        # It names one no checkout of the store is in: begun by one of them,
+        # by another repository's, by one of a project merged into it, or by
+        # none a log row names.
         *(
             _case(
-                f"store_file_bound_{note}",
+                f"store_file_begun_{note}",
                 loc=dict(primary, files=main),
                 log=[split, *rows],
                 **tables(first),
                 **to("P2"),
             )
             for note, rows in (
-                ("here", [_bound("P2", "/w/r")]),
-                ("in_store", [_bound("P2", "/w/r/wt/a/")]),
-                ("elsewhere", [_bound("P2", "/w/q")]),
-                ("other_project", [_bound("P3", "/w/r")]),
-                ("other_file", [_bound("P2", "/w/r", "F55")]),
-                ("no_folder", [_bound("P2", None), ["project_file_bound", '"F5"']]),
+                ("here", [_first("K1", "P2"), _first("K8", "P2")]),
+                ("elsewhere", [_first("K8", "P2"), _first("K1", "P2")]),
+                ("merged", [_first("K1", "P6"), _first("K8", "P2")]),
+                ("other_project", [_first("K1", "P22"), _first("K1", "P3")]),
+                ("unsaid", [["checkout_put", '"P2"'], ["checkout_put", "{}"]]),
             )
         ),
         _case(
-            "store_file_bound_main_known",
+            "store_file_begun_main_known",
             loc=dict(x),
-            log=[_bound("P2", "/w/r")],
+            log=[_first("K1", "P2")],
             **tables(first, known),
             **to("P2"),
+        ),
+        # No birth time on one side: git's pointers tell the store's own
+        # checkouts from those of a deleted one that had its inode number.
+        *(
+            _case(
+                f"store_unproven_{note}",
+                loc=dict(x, files=main, c=["5", "6", None], t="t9"),
+                log=[_minted("P2", "declared_split")],
+                states=states,
+                **tables(
+                    dict(
+                        first,
+                        common_birth=None,
+                        token="t1",
+                        git_dir="/w/r/.git/worktrees/a",
+                    ),
+                    dict(
+                        second,
+                        common_birth=None,
+                        git_dir="/w/r/.git/worktrees/b",
+                    ),
+                ),
+                **to(bound),
+            )
+            for note, bound, states in (
+                ("dead", "P1", {"/w/b": "live"}),
+                ("live", "P2", {"/w/b": "live", "/w/r/wt/a": "live"}),
+                ("none", "P2", {}),
+            )
         ),
         # A folder project made of the file by a nested repository.
         _case(
@@ -777,8 +807,15 @@ def _split_cases() -> list[dict[str, Any]]:
         _case(
             "store_file_folder_other",
             loc=dict(x, files=main),
-            log=[_bound("P4", "/w/r")],
+            log=[_first("K2", "P4")],
             **tables(second, folder, **ws),
+            **to("P4"),
+        ),
+        # Beside a worktree inside the tree, put in a project of its own.
+        _case(
+            "store_file_folder_beside",
+            loc=dict(x, files=keyed),
+            **tables(first, folder, **ws),
             **to("P4"),
         ),
         # The file bound to a tenant, at the first sight of a worktree.
@@ -831,6 +868,36 @@ def _split_cases() -> list[dict[str, Any]]:
             loc=dict(here),
             **tables(first, known),
             **to("P3"),
+        ),
+        # A project in the tenant that a file passed over inside the main
+        # tree makes keeps it, whatever boundary lies further out.
+        *(
+            _case(
+                f"passed_wall_{note}",
+                loc=dict(
+                    here,
+                    files=[
+                        ["F5", "app", folder, True, None],
+                        ["F7", "ws", "/w", True, None],
+                    ],
+                ),
+                projects=_projects(
+                    _p("P1", tenant=tenant),
+                    _p("P2", boundary=1, tenant="P2"),
+                    _p("P3", boundary=1, tenant="P3", folder=1),
+                ),
+                project_files=[
+                    {"file_id": "F5", "project": "P2", "evidence": "e"},
+                    {"file_id": "F7", "project": "P3", "evidence": "e"},
+                ],
+                **tables(first),
+            )
+            for note, folder, tenant in (
+                ("main", "/w/r", "P2"),
+                ("part", "/w/r/wt", "P2"),
+                ("other", "/w/r", "P4"),
+                ("none", "/w/r", None),
+            )
         ),
         # A flag added to the main checkout's file, seen from the worktree.
         _case(

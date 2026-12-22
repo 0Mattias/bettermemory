@@ -94,6 +94,7 @@ from .membership_records import (
     Location,
     NeedIndependent,
     O,
+    ObjectKey,
     ProjectFileRef,
     R,
     Resolution,
@@ -833,7 +834,9 @@ def _declares_boundary(self: Membership, loc: Location) -> bool:
 def _of_store(self: Membership, loc: Location) -> list[Checkout]:
     """The checkouts of this machine recorded in `loc`'s object store (its
     common directory is theirs, or their git directory), none retired and
-    none told apart from it by birth time."""
+    each proven to be of this store, by birth time or, with none on one
+    side, by git's own pointers (`_by_pointer`): a store given a deleted
+    one's inode number is another repository's."""
     key = loc.common_object_key
     if key is None:
         return []
@@ -850,26 +853,31 @@ def _of_store(self: Membership, loc: Location) -> list[Checkout]:
         if c.kind not in (FOLDER, UNRESOLVED) and not c.retired
     }
     return [
-        found[kid]
-        for kid in sorted(found)
-        if any(
-            o is not None and o.compare(key) != DIFFERENT
-            for o in (found[kid].common_object_key, found[kid].object_key)
-        )
+        k
+        for _, k in sorted(found.items())
+        if _of_key(k, key) or (_of_key(k, key, UNPROVEN) and self._by_pointer(k, loc))
     ]
+
+
+def _of_key(k: Checkout, key: ObjectKey, verdict: str = SAME) -> bool:
+    """Whether an object store recorded for `k` compares so to `key`."""
+    return any(
+        o is not None and o.compare(key) == verdict
+        for o in (k.common_object_key, k.object_key)
+    )
 
 
 def _main_checkout(self: Membership, loc: Location) -> Checkout | None:
     """The main checkout of the linked worktree at `loc`, where the store
-    holds it and its birth time proves it: the primary checkout whose git
-    directory is the common one. A project still in question names none."""
+    holds it: the primary checkout whose git directory is the common one. A
+    project still in question names none."""
     key = loc.common_object_key
     for c in self._of_store(loc):
         if (
             c.kind == PRIMARY
             and c.object_key is not None
             and key is not None
-            and c.object_key.compare(key) == SAME
+            and c.object_key.compare(key) != DIFFERENT
             and not self.project(self._canon(c.project)).provisional
         ):
             return c
@@ -908,26 +916,20 @@ def _bind_main_file(
     )
 
 
-def _bound_here(
-    self: Membership, f: ProjectFileRef, project_id: str, store: Sequence[Checkout]
-) -> bool:
-    """Whether the file `f` was bound to `project_id` in this repository: a
-    ``project_file_bound`` row names the folder `f` lies in now, or one of
-    the folders of the checkouts of its object store. A file another clone
-    carries was bound in that clone's folder."""
-    folders = [f.dir, *(v.path for c in store for v in c.views)]
-    for row in self._store.membership_log(["project_file_bound"]):
-        if f.id not in row.payload:
+def _began_here(self: Membership, project_id: str, store: Sequence[Checkout]) -> bool:
+    """Whether the project began with a checkout of the object store: the
+    first checkout logged in it is one of `store`. One that another
+    repository's checkout began, or that was merged into such a one, is that
+    repository's, whatever file or path this one shares with it."""
+    ids = {c.id for c in store}
+    quoted = json.dumps(project_id)
+    for row in self._store.membership_log(["checkout_put"]):
+        if quoted not in row.payload:
             continue
         payload = json.loads(row.payload)
-        if (
-            isinstance(payload, dict)
-            and payload.get("file_id") == f.id
-            and isinstance(payload.get("dir"), str)
-            and any(_same_path(payload["dir"], folder) for folder in folders)
-            and self.canonical(payload.get("project")) == project_id
-        ):
-            return True
+        put = payload.get("checkout") if isinstance(payload, dict) else None
+        if isinstance(put, dict) and put.get("project") == project_id:
+            return put.get("id") in ids
     return False
 
 
@@ -936,13 +938,12 @@ def _store_project(self: Membership, loc: Location, pid: str) -> str | None:
     `pid` is the one `_by_common`'s checkout is in: that one, unless
     `project new` split the store's checkouts or the repository's file
     names another (ENG-441). The file decides where a checkout of the store
-    is in its project or, with the main checkout not known, where it was
-    bound in this repository (`_bound_here`): a linked worktree seen first
-    bound it, and split off after it left the other checkouts to that
-    project. With no file to say, a checkout split off is a project of its own that no other follows, and
-    of what is left the main checkout's project is the repository's. None
-    for a main checkout whose repository is known only by linked worktrees
-    split off: the evidence decides, as for a repository not known."""
+    is in its project or began it (`_began_here`): split off since, it left
+    the other checkouts to that project. With no file to say, a checkout
+    split off is a project of its own that no other follows, and of what is
+    left the main checkout's project is the repository's. None for a main
+    checkout whose repository is known only by linked worktrees split off:
+    the evidence decides, as for a repository not known."""
     store = self._of_store(loc)
     theirs = {self._canon(c.project) for c in store}
     f = loc.root_file or loc.main_file
@@ -954,11 +955,17 @@ def _store_project(self: Membership, loc: Location, pid: str) -> str | None:
         # root into its project, so a worktree inside it goes there too.
         if bound in theirs:
             return bound
-        if main is None and self.project(bound).folder:
-            folder = self._main_folder(loc)[0] if f == loc.main_file else None
-            if folder is not None:
+        # Beside one that an older client put in a project of its own, it
+        # stays with that one (`_split_before`).
+        if self.project(bound).folder:
+            if (
+                main is None
+                and f == loc.main_file
+                and self._main_folder(loc)[0] is not None
+                and not any(_inside(v.path, f.dir) for c in store for v in c.views)
+            ):
                 return bound
-        elif main is None and self._bound_here(f, bound, store):
+        elif self._began_here(bound, store):
             return bound
     if len(theirs) < 2 and loc.kind != PRIMARY:
         return pid
@@ -1007,6 +1014,19 @@ def _split_before(self: Membership, loc: Location, pid: str) -> str | None:
     return None if self._split_off(pid) else bound
 
 
+def _passed_wall(self: Membership, loc: Location, project_id: str) -> str | None:
+    """The tenant the project sits in, where a file inside the main working
+    tree around a linked worktree declares it. `_enclosing` passes that file
+    over, and the next boundary out is not the one the project's memories
+    are filed in: a worktree split off in a repository behind a boundary, or
+    known to an older client below a sub-project's, keeps its own (ENG-441)."""
+    main, tenant = loc.main_root, self.project(project_id).tenant
+    if main is None or tenant is None:
+        return None
+    passed = (f for f in loc.enclosing_files if _inside(f.dir, main))
+    return tenant if any(self._file_binding(f.id) == tenant for f in passed) else None
+
+
 def _caller(
     self: Membership,
     k: Checkout,
@@ -1052,6 +1072,8 @@ def _caller(
         if self.project(c).boundary:
             tenant = c
             break
+    if tenant is not None and tenant not in own:
+        tenant = self._passed_wall(loc, caller) or tenant
     if tenant is None and caller != GLOBAL:
         # A known checkout may lie outside the workspace that assigned
         # its project a tenant. Keep that affiliation unless a boundary

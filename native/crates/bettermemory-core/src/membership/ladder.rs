@@ -562,20 +562,24 @@ impl<S: MembershipStore> Membership<S> {
                 }
             }
         }
+        let of_key = |k: &Checkout, verdict: Sameness| {
+            [&k.common_object_key, &k.object_key]
+                .into_iter()
+                .flatten()
+                .any(|o| o.compare(Some(key)) == verdict)
+        };
         Ok(found
             .into_values()
             .filter(|k| {
-                [&k.common_object_key, &k.object_key]
-                    .into_iter()
-                    .flatten()
-                    .any(|o| o.compare(Some(key)) != Sameness::Different)
+                of_key(k, Sameness::Same)
+                    || (of_key(k, Sameness::Unproven) && self.by_pointer(k, loc))
             })
             .collect())
     }
 
     /// `_main_checkout(loc)`: the main checkout of the linked worktree at
-    /// `loc`, where the store holds it and its birth time proves it. A
-    /// project still in question names none.
+    /// `loc`, where the store holds it. A project still in question names
+    /// none.
     pub fn main_checkout(&mut self, loc: &Location) -> Result2<Option<Checkout>, S::Error> {
         let Some(key) = loc.common_object_key.as_ref() else {
             return Ok(None);
@@ -584,7 +588,7 @@ impl<S: MembershipStore> Membership<S> {
             let proven = k
                 .object_key
                 .as_ref()
-                .is_some_and(|own| own.compare(Some(key)) == Sameness::Same);
+                .is_some_and(|own| own.compare(Some(key)) != Sameness::Different);
             if !is(&k.kind, PRIMARY) || !proven {
                 continue;
             }
@@ -745,47 +749,52 @@ impl<S: MembershipLog> Membership<S> {
         self.bind_file(&mf.id, &to, &evidence, mf.boundary, None, Some(&mf.dir))
     }
 
-    /// `_bound_here(f, project_id, store)`: whether the file `f` was bound to
-    /// the project in the folder it lies in now, or in one of the folders of
-    /// the checkouts of its object store (a ``project_file_bound`` row).
-    fn bound_here(
-        &mut self,
-        f: &ProjectFileRef,
-        project_id: &[u32],
-        store: &[Checkout],
-    ) -> Result2<bool, S::Error> {
+    /// `_began_here(project_id, store)`: whether the first checkout logged in
+    /// the project is one of `store`, the checkouts of an object store.
+    fn began_here(&mut self, project_id: &[u32], store: &[Checkout]) -> Result2<bool, S::Error> {
         let mut found = false;
-        let needle = to_string(&f.id);
         let log = Rc::clone(&self.store);
-        log_each(&*log, Some(&["project_file_bound"]), None, |row| {
-            if !needle
-                .as_ref()
-                .is_some_and(|n| row.payload.contains(n.as_str()))
-            {
+        let quoted = to_string(project_id).map(|p| format!("\"{p}\""));
+        log_each(&*log, Some(&["checkout_put"]), None, |row| {
+            if !quoted.as_ref().is_some_and(|q| row.payload.contains(q)) {
                 return Ok(ControlFlow::Continue(()));
             }
             let payload = payload_of(&row.payload)?;
-            let named = matches!(payload.get("file_id"), Some(PyValue::Str(id)) if *id == f.id);
-            let (true, Some(PyValue::Str(dir))) = (named, payload.get("dir")) else {
+            let Some(put) = payload.get("checkout") else {
                 return Ok(ControlFlow::Continue(()));
             };
-            let views = store.iter().flat_map(|c| &c.views).map(|v| &v.path);
-            if !std::iter::once(&f.dir)
-                .chain(views)
-                .any(|at| same_path(dir, at))
-            {
+            if !matches!(put.get("project"), Some(PyValue::Str(p)) if p == project_id) {
                 return Ok(ControlFlow::Continue(()));
             }
-            let Some(PyValue::Str(project)) = payload.get("project") else {
-                return Ok(ControlFlow::Continue(()));
-            };
-            if self.canonical(Some(project))?.as_deref() == Some(project_id) {
-                found = true;
-                return Ok(ControlFlow::Break(()));
-            }
-            Ok(ControlFlow::Continue(()))
+            let id = put.get("id");
+            found = store
+                .iter()
+                .any(|c| matches!(id, Some(PyValue::Str(id)) if *id == c.id));
+            Ok(ControlFlow::Break(()))
         })?;
         Ok(found)
+    }
+
+    /// `_passed_wall(loc, project_id)`: the tenant the project sits in, where
+    /// a file inside the main working tree around a linked worktree, which
+    /// `_enclosing` passes over, declares it.
+    pub fn passed_wall(
+        &mut self,
+        loc: &Location,
+        project_id: &[u32],
+    ) -> Result2<Option<PyStr>, S::Error> {
+        let Some(main) = main_root(loc) else {
+            return Ok(None);
+        };
+        let Some(tenant) = self.project(project_id)?.tenant else {
+            return Ok(None);
+        };
+        for f in enclosing_files(loc) {
+            if inside(&f.dir, &main) && self.file_binding_read(&f.id)?.as_ref() == Some(&tenant) {
+                return Ok(Some(tenant));
+            }
+        }
+        Ok(None)
     }
 
     /// `_split_off(project_id)`: whether `project new` made the project (its
@@ -833,18 +842,21 @@ impl<S: MembershipLog> Membership<S> {
             if theirs.contains(&bound) {
                 return Ok(Some(bound));
             }
-            if main.is_none() {
-                // A folder project is the workspace a nested repository made
-                // of the file: the main checkout's own first sight turns the
-                // one at its root into its project, so a worktree inside it
-                // goes there too.
-                if self.project(&bound)?.folder {
-                    if Some(f) == mf && self.main_folder(loc)?.is_some() {
-                        return Ok(Some(bound));
-                    }
-                } else if self.bound_here(f, &bound, &store)? {
+            // A folder project is the workspace a nested repository made of the
+            // file: the main checkout's own first sight turns the one at its
+            // root into its project, so a worktree inside it goes there too.
+            // Beside one that an older client put in a project of its own, it
+            // stays with that one (`split_before`).
+            if self.project(&bound)?.folder {
+                let beside = || {
+                    let mut views = store.iter().flat_map(|c| &c.views);
+                    !views.any(|v| inside(&v.path, &f.dir))
+                };
+                if main.is_none() && Some(f) == mf && self.main_folder(loc)?.is_some() && beside() {
                     return Ok(Some(bound));
                 }
+            } else if self.began_here(&bound, &store)? {
+                return Ok(Some(bound));
             }
         }
         let primary = loc.kind == Some(Kind::Primary);

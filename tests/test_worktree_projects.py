@@ -16,6 +16,7 @@ seen first.
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import shutil
 import subprocess
@@ -30,7 +31,7 @@ from bettermemory.location import capture, resolve_caller
 from bettermemory.location_git import Capture
 from bettermemory.membership import Membership, Resolution
 from bettermemory.membership_declare import _split
-from bettermemory.membership_records import SEARCH_AUTO_SCOPE, admitted
+from bettermemory.membership_records import SEARCH_AUTO_SCOPE, ObjectKey, admitted
 from bettermemory.store import Store
 
 from .test_membership_security import _git
@@ -511,3 +512,114 @@ def test_a_store_from_before_shows_a_worktree_its_own_memories(
         _as_before(before)
         world.stand("side")
     assert "side" in world.shown(["side", "app"])["side"]
+
+
+@pytest.mark.parametrize("order", _orders("app", "side", "beside"))
+@pytest.mark.parametrize("boundary", [False, True])
+def test_a_repository_at_anothers_old_path_is_not_that_one(
+    world: _World, order: tuple[str, ...], boundary: bool
+) -> None:
+    """An unrelated repository started where another stood, with a copy of
+    its file: the path and the file are the other's, and the project it began
+    is not this one's, whichever checkout is seen first."""
+    old = world.repository("old", world.root / "app")
+    project_file.write(old, name="old", boundary=boundary)
+    world.stand("old")
+    world.at["old"] = old.rename(world.root / "moved")
+    world.stand("old")
+    app = world.repository("app", world.root / "app")
+    shutil.copy(world.at["old"] / "bettermemory.toml", app)
+    world.worktree("side", app, app / ".claude" / "worktrees" / "side")
+    world.worktree("beside", app, world.root / "beside")
+    shown = world.shown(order)
+    assert shown.pop("old") == {"old"}
+    assert all("old" not in held for held in shown.values())
+    assert shown["side"] == {"app", "side", "beside"}
+
+
+@pytest.mark.parametrize("split", ["app", "one"])
+@pytest.mark.parametrize("order", _orders("app", "two"))
+def test_a_deleted_repositorys_inode_number_joins_nothing(
+    world: _World,
+    monkeypatch: pytest.MonkeyPatch,
+    split: str,
+    order: tuple[str, ...],
+) -> None:
+    """Where the file system says no birth time, a new repository can be
+    given a deleted one's inode number: `project new` in one of its
+    checkouts leaves the others nowhere near the deleted one's project."""
+    monkeypatch.setattr(location, "REPORT_BIRTH", False)
+    gone = world.repository("gone", world.root / "gone")
+    home = world.stand("gone")
+    assert home.checkout is not None
+    app = world.repository("app", world.root / "app")
+    world.worktree("one", app, world.root / "one")
+    world.worktree("two", app, world.root / "two")
+    at = capture(str(app), write_token=False).object_key
+    assert at is not None
+    model = world.model
+    with model._call():
+        key = ObjectKey(at[0], at[1], None)
+        was = dataclasses.replace(
+            model.checkout(home.checkout), object_key=key, common_object_key=key
+        )
+        model._put_checkout(was)
+    shutil.rmtree(gone)
+    del world.at["gone"]
+    world.stand(split)
+    world.split(split)
+    for name in (*order, "one"):
+        assert world.stand(name).project != home.project
+
+
+@pytest.mark.parametrize("order", _orders("app", "lib", "side"))
+@pytest.mark.parametrize("outer", [False, True])
+def test_a_worktree_split_off_inside_two_boundaries_keeps_its_own(
+    world: _World, order: tuple[str, ...], outer: bool
+) -> None:
+    """A worktree of a repository behind a boundary, itself nested behind
+    another, stays behind the nearer one when it is split off: it reads what
+    it saved, and nothing of the outer project's."""
+    app = world.repository("app", world.root / "app")
+    project_file.write(app, name="app", boundary=outer)
+    lib = world.repository("lib", app / "lib")
+    project_file.write(lib, name="lib", boundary=True)
+    world.worktree("side", lib, lib / "side")
+    for name in order:
+        world.stand(name)
+    world.split("side")
+    assert world.shown([]) == {"app": {"app"}, "lib": {"lib"}, "side": {"side"}}
+
+
+def test_a_store_from_before_keeps_a_worktree_inside_two_boundaries(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As above for a worktree an earlier client put behind a sub-project's
+    boundary, in a workspace behind another."""
+    project_file.write(world.root, name="ws", boundary=True)
+    app = world.repository("app", world.root / "app")
+    part = app / "part"
+    part.mkdir()
+    project_file.write(part, name="part", boundary=True)
+    world.worktree("side", app, part / "side")
+    with monkeypatch.context() as before:
+        _as_before(before)
+        world.stand("side")
+    assert "side" in world.shown(["side", "app"])["side"]
+
+
+def test_a_new_worktree_joins_the_one_an_earlier_client_knew(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An earlier client knew the repository by one worktree inside it only:
+    the next worktree inside it is with that one, as it was, and reads the
+    main checkout's."""
+    app = world.repository("app", world.root / "app")
+    project_file.write(app, name="app")
+    for name in ("one", "two"):
+        world.worktree(name, app, app / name)
+    with monkeypatch.context() as before:
+        _as_before(before)
+        world.stand("one")
+    shown = world.shown(["two", "app"])
+    assert shown["one"] == shown["two"] == {"app", "one", "two"}

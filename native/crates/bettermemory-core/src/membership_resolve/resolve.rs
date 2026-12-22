@@ -218,7 +218,8 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
         let (sub, more) = (self.subproject)(m, loc, k, &pid)?;
         sub_lines.extend(more);
         let caller = sub.filter(|p| !p.is_empty()).unwrap_or_else(|| pid.clone());
-        let mut chain = m.chain_of(Some(&caller))?;
+        let own_line = m.chain_of(Some(&caller))?;
+        let mut chain = own_line.clone();
         if let Some(split) = m.split_before(loc, &pid)? {
             if !chain.contains(&split) {
                 chain.push(split);
@@ -231,6 +232,11 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
             if m.project(p)?.boundary {
                 tenant = Some(p.clone());
                 break;
+            }
+        }
+        if tenant.as_ref().is_some_and(|t| !own_line.contains(t)) {
+            if let Some(wall) = m.passed_wall(loc, &caller)? {
+                tenant = Some(wall);
             }
         }
         if tenant.is_none() && caller != cps(GLOBAL) {
