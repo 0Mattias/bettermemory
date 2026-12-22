@@ -2758,7 +2758,7 @@
   ]
  },
  "file_bytes": 100352,
- "file_sha256": "2b3ff7103a1d483f04f67ac38bb2ed60586ea2324b4f447a85636eea7b9581e4",
+ "file_sha256": "25c4c049ad12e7751ad3a2f1b528e0deda3c08ccc32a6f9253820b9ed3ec5cb2",
  "fixture": "store_real",
  "keys": {
   ".head": "7b22736571223a2032362c20226d6163223a202235396366326235623133623531653536336136646531633138366231343830623838623266366161613466616536633663393031333836633663353162616566222c20227473223a2022323032362d31322d32325430363a35353a32332e3432333439365a227d",
@@ -2767,6 +2767,6 @@
  },
  "note": "store_real.sqlite as the reference's SQLite wrote it (not rebuilt): _intact's records and the FTS corpus, VACUUMed at page size 512, in WAL mode; its bytes are not reproducible, so generate compares a logical dump of it, clock-minted values masked, with a fresh build, and records the reference's answers about it as it is; written by `python -m tests.contract.gen_store_files --real`",
  "reference_version": "9.0.0rc19",
- "sqlite_version": "3.45.1",
+ "sqlite_version": "3.50.4",
  "store_id": "0123456789abcdef0123456789abcdef"
 }
