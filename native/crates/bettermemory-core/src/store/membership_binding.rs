@@ -49,6 +49,8 @@ use rusqlite::Connection;
 use super::create::Provider;
 use super::membership::{self as m, Items};
 use super::open::{current_writer, WritableStore};
+use super::record_event::EventTransaction;
+use super::rows::{is_membership_mutation, is_mutation};
 use super::tx::{Committed, Held, Parts, Transaction};
 use super::write::{WriteError, WriteNotPorted};
 use crate::log::LogRow;
@@ -75,6 +77,9 @@ pub struct MembershipBinding {
     state: Rc<RefCell<State>>,
     /// The joined batches open inside the held transaction.
     joined: Rc<Cell<usize>>,
+    /// `Store.commits`: the commits through this binding that changed a
+    /// record.
+    commits: Rc<Cell<u64>>,
 }
 
 /// The most batches a held transaction joins one inside another. Each
@@ -127,22 +132,89 @@ impl MembershipBinding {
         MembershipBinding {
             state: Rc::new(RefCell::new(State::Idle(Parts { store, provider }))),
             joined: Rc::new(Cell::new(0)),
+            commits: Rc::new(Cell::new(0)),
         }
+    }
+
+    /// `Store.commits`: how many commits through this binding held a row
+    /// of `RECORD_MUTATION_KINDS`.
+    pub fn commits(&self) -> u64 {
+        self.commits.get()
+    }
+
+    /// Whether `other` is a handle on the same binding.
+    pub fn same(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.state, &other.state)
+    }
+
+    /// Counts a commit that changed a record (`_transaction`'s
+    /// `_tx_records`); one of telemetry or membership rows is not counted.
+    fn count(&self, committed: &Committed) {
+        let changed = committed
+            .rows
+            .iter()
+            .any(|r| is_mutation(&r.kind) && !is_membership_mutation(&r.kind));
+        if changed {
+            self.commits.set(self.commits.get() + 1);
+        }
+    }
+
+    /// `f` over what an event is recorded through where the binding
+    /// stands: the held transaction, or the store and its provider. The
+    /// binding's state is borrowed while it runs: it may not call the
+    /// binding.
+    pub fn with_events<T>(&self, f: impl FnOnce(EventTransaction<'_, '_>) -> T) -> T {
+        match &mut *self.state.borrow_mut() {
+            State::Open(tx) => f(EventTransaction::Joined(tx)),
+            State::Idle(parts) => f(EventTransaction::Store(
+                &mut parts.store,
+                &mut *parts.provider,
+            )),
+            State::Gone => lost(),
+        }
+    }
+
+    /// `f` over the store and its provider outside any transaction, for a
+    /// writer that begins its own (a run in chunks, a forget). `f` adds to
+    /// its third argument each commit that changed a record, whether the
+    /// run then finishes or raises. RuntimeError inside a held batch.
+    pub fn with_owner<T, E: From<WriteError>>(
+        &self,
+        f: impl FnOnce(&mut WritableStore, &mut dyn Provider, &mut u64) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let mut commits = 0;
+        let out = match &mut *self.state.borrow_mut() {
+            State::Idle(parts) => f(&mut parts.store, &mut *parts.provider, &mut commits),
+            State::Open(_) => {
+                return Err(E::from(WriteError::Refused {
+                    class: "RuntimeError",
+                    text: Some("a write of its own inside a held batch".into()),
+                }))
+            }
+            State::Gone => lost(),
+        };
+        self.commits.set(self.commits.get() + commits);
+        out
     }
 
     /// The store and the provider back, where this is the last handle
     /// and no transaction is held; else the binding.
     pub fn into_parts(self) -> Result<Parts, Self> {
-        let joined = self.joined;
+        let (joined, commits) = (self.joined, self.commits);
         match Rc::try_unwrap(self.state) {
             Ok(cell) => match cell.into_inner() {
                 State::Idle(parts) => Ok(parts),
                 other => Err(MembershipBinding {
                     state: Rc::new(RefCell::new(other)),
                     joined,
+                    commits,
                 }),
             },
-            Err(state) => Err(MembershipBinding { state, joined }),
+            Err(state) => Err(MembershipBinding {
+                state,
+                joined,
+                commits,
+            }),
         }
     }
 
@@ -152,6 +224,16 @@ impl MembershipBinding {
         match &*self.state.borrow() {
             State::Idle(parts) => f(parts.store.connection()),
             State::Open(tx) => f(tx.connection()),
+            State::Gone => lost(),
+        }
+    }
+
+    /// `f` over the store itself for a read (its digest mark, its key),
+    /// the held transaction's where one is open.
+    pub fn with_reader<R>(&self, f: impl FnOnce(&WritableStore) -> R) -> R {
+        match &*self.state.borrow() {
+            State::Idle(parts) => f(&parts.store),
+            State::Open(tx) => f(tx.store()),
             State::Gone => lost(),
         }
     }
@@ -242,7 +324,9 @@ impl MembershipBinding {
             Ok(Ok(v)) => {
                 let (committed, parts) = tx.commit();
                 self.put_back(State::Idle(parts));
-                committed.map(|_| v).map_err(E::from)
+                let committed = committed.map_err(E::from)?;
+                self.count(&committed);
+                Ok(v)
             }
             Ok(Err(e)) => {
                 self.put_back(State::Idle(tx.roll_back()));
@@ -271,7 +355,10 @@ impl MembershipBinding {
         match &mut *self.state.borrow_mut() {
             State::Open(tx) => held(tx).map(|v| (v, None)),
             State::Idle(parts) => {
-                own(&mut parts.store, &mut *parts.provider).map(|(v, c)| (v, Some(c)))
+                own(&mut parts.store, &mut *parts.provider).map(|(v, c)| {
+                    self.count(&c);
+                    (v, Some(c))
+                })
             }
             State::Gone => lost(),
         }

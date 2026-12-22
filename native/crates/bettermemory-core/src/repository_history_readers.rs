@@ -156,6 +156,14 @@ pub struct ReaderDeclined;
 
 /// A store whose error is a text (the fixtures' recording stores)
 /// spells the decline by its name.
+impl From<ReaderDeclined> for crate::store::write::WriteError {
+    fn from(_: ReaderDeclined) -> Self {
+        Self::NotPorted(crate::store::write::WriteNotPorted::Value(
+            "a repository's history this build does not read",
+        ))
+    }
+}
+
 impl From<ReaderDeclined> for crate::pyvalue::PyStr {
     fn from(_: ReaderDeclined) -> Self {
         "ReaderDeclined".chars().map(u32::from).collect()

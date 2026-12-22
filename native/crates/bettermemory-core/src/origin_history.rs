@@ -25,7 +25,6 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
 use crate::caches;
 use crate::datetime::{DateTime, LAST_SECOND};
-use crate::origin_gitfiles::facts::Held;
 use crate::pyvalue::PyStr;
 
 mod located;
@@ -472,17 +471,17 @@ impl<G: PartialEq + Clone> TimestampsMemo<G> {
 pub const CLEAR_TIMESTAMPS_KEY: &str = "origin_history._clear_timestamps_memo";
 
 /// `_TIMESTAMPS_MEMO` and `_TIMESTAMPS_FAILED` of the process, under the
-/// guard `origin_dates::paths::HostFiles` holds (its `ShallowHold::Held`):
+/// guard [`history_guard`] answers:
 /// the pathspec readers' cut check reads it, and the whole-history dates
 /// read writes it.
-static TIMESTAMPS_MEMO: LazyLock<Mutex<TimestampsMemo<Held>>> = LazyLock::new(|| {
+static TIMESTAMPS_MEMO: LazyLock<Mutex<TimestampsMemo<Guard>>> = LazyLock::new(|| {
     caches::register(CLEAR_TIMESTAMPS_KEY, clear_timestamps_memo);
     Mutex::new(TimestampsMemo::new())
 });
 
 /// The process's one timestamps memo, locked (`_TIMESTAMPS_LOCK`),
 /// registered with [`caches`] on first use.
-pub fn timestamps_memo() -> MutexGuard<'static, TimestampsMemo<Held>> {
+pub fn timestamps_memo() -> MutexGuard<'static, TimestampsMemo<Guard>> {
     TIMESTAMPS_MEMO
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

@@ -216,7 +216,7 @@ fn json_content(headers: &[Header]) -> bool {
 /// exclude_unset=True)` writes it, `jsonrpc`, `id` (None: `null`) and the
 /// one field; None where pydantic-core refuses (a lone surrogate, the
 /// depth bound).
-fn envelope(id: Option<&RequestId>, key: &str, value: &PyValue) -> Option<Vec<u8>> {
+pub(crate) fn envelope(id: Option<&RequestId>, key: &str, value: &PyValue) -> Option<Vec<u8>> {
     let mut out = cps("{\"jsonrpc\":\"2.0\",\"id\":");
     match id {
         None => out.extend(cps("null")),

@@ -51,8 +51,8 @@ use crate::githead::discovery::{Env as HeadEnv, Host, Owners};
 use crate::githead::RefFs;
 use crate::origin_dates::paths::{self, Asks, HostFiles};
 use crate::origin_git::{self, OriginRunner};
-use crate::origin_gitfiles::facts::Held;
-use crate::origin_history::{timestamps_memo, HistoryEnv};
+
+use crate::origin_history::{timestamps_memo, Guard, HistoryEnv};
 use crate::origin_patch::{self, patch_memo, Effects, HostKeys};
 use crate::origin_pathspecs::{self, PathReads};
 use crate::origin_reach::{self, repo_toplevel, Reads};
@@ -280,7 +280,7 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Owners + ?Sized>
         at: Place<'_>,
         fallback: T,
         body: impl FnOnce(
-            &mut Asks<'_, '_, Held, HostFiles<'_, F, A, R, O>>,
+            &mut Asks<'_, '_, Guard, HostFiles<'_, F, A, R, O>>,
             &[u8],
         ) -> Result<T, origin_reach::Error>,
     ) -> T {

@@ -345,6 +345,7 @@ pub fn gates_of(file: &str) -> &'static [Gate] {
         // on Windows (`gen_mcp_call`).
         "mcp_call_platform.jsonl" => &[Platform],
         // Lax validation of the MCP params models (`gen_mcp_params`).
+        "mcp_args.jsonl" => &[Pydantic],
         "mcp_params.jsonl" => &[Pydantic],
         // A real id file's birth time through `open_machine` (`gen_machine`).
         "machine_open_platform.jsonl" => &[Python, Platform],
