@@ -154,6 +154,22 @@ impl ChooseStore for Store {
         )
     }
 
+    fn outside_withheld(&mut self, wanted: &[PyStr]) -> HashSet<PyStr> {
+        push(&self.log, vec![PyValue::str("outside"), ids(wanted)]);
+        // `outside` names the records an outside-input label holds back.
+        let outside: Vec<&str> = self
+            .case
+            .get("outside")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        wanted
+            .iter()
+            .filter(|id| outside.contains(&text(id).as_str()))
+            .cloned()
+            .collect()
+    }
+
     fn contradicted_at(&mut self, wanted: &[PyStr]) -> Vec<(PyStr, DateTime)> {
         push(&self.log, vec![PyValue::str("contra"), ids(wanted)]);
         // `contra` is a list of `[id, stamp]` pairs, so its order is the

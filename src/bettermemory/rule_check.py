@@ -146,6 +146,7 @@ def find_rules(
     from . import standing as _standing
     from .handlers.search import resolve_search_pool
     from .in_force import in_force
+    from .outside_input import line_sha
     from .recall_admission import caller_admission
     from .recall_brief import _delivered
 
@@ -179,12 +180,18 @@ def find_rules(
     if not memories:
         return []
     trust = store.trust_rows([memory.id for memory in memories]) or {}
+    # A record written after an outside call (`outside_input`) speaks here
+    # only in the rule lines the user typed, until the owner confirms it.
+    outside = store.outside_withheld([memory.id for memory in memories])
     found: list[RuleLine] = []
     seen: set[str] = set()
     for memory in memories:
         row = trust.get(memory.id)
         label = row.provenance if row is not None else "unclassified"
+        waiting = outside.get(memory.id)
         for line in rule_lines(memory.body):
+            if waiting is not None and line_sha(line) not in waiting.owner_lines:
+                continue
             if line not in seen:
                 seen.add(line)
                 found.append(RuleLine(memory_id=memory.id, text=line, provenance=label))
@@ -311,8 +318,14 @@ def pre_tool_check(
 ) -> dict[str, Any]:
     """The PreToolUse body: pause a write that a stored rule speaks to,
     once per target per session, with the rule lines restated whole."""
+    from .outside_input import note_pre_tool
+
     session_id = payload.get("session_id")
     if not session_id:
+        return _answer()
+    # An outside call is noted for the outside-input label and answered
+    # with nothing: it writes no file the rules speak to.
+    if note_pre_tool(store.path, payload):
         return _answer()
     targets = checked_targets(dict(payload))
     if not targets:

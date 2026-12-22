@@ -85,6 +85,16 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
     ("episode_handoff", &[]),
     ("episode_write", &[]),
     ("miss_ack", &[whole("event_id")]),
+    ("outside_confirmed", &[whole("id")]),
+    (
+        "outside_input",
+        &[
+            whole("door"),
+            whole("id"),
+            whole("owner_lines"),
+            whole("tools"),
+        ],
+    ),
     (
         "prompt_recall",
         &[

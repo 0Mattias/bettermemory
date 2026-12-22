@@ -233,6 +233,7 @@ from . import store_journal as _journal
 from . import store_tables as _tables
 from . import store_membership as _membership
 from . import store_events as _events
+from . import outside_input as _outside
 from . import store_provenance as _provenance
 from . import store_index as _index
 from . import store_returned as _returned
@@ -1725,6 +1726,9 @@ class Store:
     record_capture = _events.record_capture
     capture_rows = _events.capture_rows
     events_of_kinds = _events.events_of_kinds
+    # The outside-input label's read (outside_input.py): the records of
+    # `ids` whose ``outside_input`` row has no confirmation after it.
+    outside_withheld = _outside.withheld
     session_events_of_kinds = _events.session_events_of_kinds
     events_since = _events.events_since
     _window_floor = _events._window_floor

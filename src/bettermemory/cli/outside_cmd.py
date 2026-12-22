@@ -1,0 +1,139 @@
+"""`bettermemory outside`: the memories that wait under the outside-input
+label (`outside_input`), and the owner's confirmation of one.
+
+`list` prints each record whose ``outside_input`` row has no
+confirmation after it, with the outside tools its session called.
+`confirm ID` writes the ``outside_confirmed`` row, after which the
+session brief, prompt recall and the rule check read the record as any
+other. Confirming is a terminal act: it refuses unless stdin and stdout
+are both a terminal, prints the body, and confirms only when the id is
+typed back, so the session that wrote the memory cannot confirm it in
+passing. An agent with a pseudo-terminal can still drive it; that is
+defense in depth, not a boundary (SECURITY.md).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from typing import Any, TextIO
+
+from ._common import cli_context, cli_recorder
+
+HELP = (
+    "Review the memories written in a session that read outside content "
+    "(a web page, a search, another server's MCP tool). They stay stored and "
+    "searchable, but the session brief and prompt recall leave them out and "
+    "the rule check quotes only the rule lines you typed, until you confirm "
+    "one here. Subcommands: list, confirm."
+)
+
+
+def add_subparser(
+    sub: argparse._SubParsersAction[argparse.ArgumentParser],
+) -> argparse.ArgumentParser:
+    """Register the ``outside`` group and its two subcommands."""
+    parser = sub.add_parser("outside", help=HELP, description=HELP)
+    outside_sub = parser.add_subparsers(dest="outside_cmd")
+    list_help = "Print the memories still waiting for your confirmation."
+    listing = outside_sub.add_parser("list", help=list_help, description=list_help)
+    listing.add_argument(
+        "--json", action="store_true", help="Emit JSON instead of text."
+    )
+    confirm_help = (
+        "Confirm one waiting memory, so it is delivered like any other. "
+        "Needs a terminal on stdin and stdout and asks you to type the id "
+        "back."
+    )
+    confirming = outside_sub.add_parser(
+        "confirm", help=confirm_help, description=confirm_help
+    )
+    confirming.add_argument("id", metavar="ID", help="The memory's id.")
+    return parser
+
+
+def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> None:
+    """Dispatch ``bettermemory outside``."""
+    if args.outside_cmd == "list":
+        _list(json_out=args.json)
+        return
+    if args.outside_cmd == "confirm":
+        code = confirm(args.id, stdin=sys.stdin, stdout=sys.stdout)
+        if code:
+            raise SystemExit(code)
+        return
+    sub_parser.print_help()
+
+
+def _first_line(body: str, limit: int = 100) -> str:
+    line = body.strip().splitlines()[0] if body.strip() else ""
+    return line if len(line) <= limit else line[: limit - 1] + "…"
+
+
+def _list(*, json_out: bool) -> None:
+    from ..outside_input import pending
+
+    store = cli_context().store
+    labels = pending(store)
+    rows: list[dict[str, Any]] = []
+    for memory in store.load_many(sorted(labels)):
+        label = labels[memory.id]
+        rows.append(
+            {
+                "id": memory.id,
+                "summary": _first_line(memory.body),
+                "tools": list(label.tools),
+                "owner_lines": len(label.owner_lines),
+            }
+        )
+    if json_out:
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
+        return
+    if not rows:
+        print("No memories are waiting for your confirmation.")
+        return
+    for row in rows:
+        print(f"{row['id']}  after {', '.join(row['tools'])}")
+        print(f"    {row['summary']}")
+
+
+def confirm(memory_id: str, *, stdin: TextIO, stdout: TextIO) -> int:
+    """Confirm one waiting memory; the exit code. 2 without a terminal on
+    both ends, for an id that is not active, or when the typed id does not
+    match; 0 when confirmed or when nothing waits on the id."""
+    from ..outside_input import confirm as _confirm
+    from ..outside_input import withheld
+
+    if not (stdin.isatty() and stdout.isatty()):
+        print(
+            "bettermemory outside confirm needs a terminal: run it yourself, "
+            "not through an agent.",
+            file=sys.stderr,
+        )
+        return 2
+    ctx = cli_context()
+    try:
+        memory = ctx.store.load_one(memory_id)
+    except (KeyError, ValueError):
+        print(f"No active memory with id {memory_id}.", file=sys.stderr)
+        return 2
+    label = withheld(ctx.store, [memory_id]).get(memory_id)
+    if label is None:
+        print(f"{memory_id} is not waiting for confirmation.", file=stdout)
+        return 0
+    print(f"Written after: {', '.join(label.tools) or 'an outside tool'}", file=stdout)
+    print("", file=stdout)
+    print(memory.body, file=stdout)
+    print("", file=stdout)
+    print("Type the id to confirm, anything else to cancel: ", end="", file=stdout)
+    stdout.flush()
+    if stdin.readline().strip() != memory_id:
+        print("Not confirmed.", file=stdout)
+        return 2
+    _confirm(cli_recorder(ctx, attribution="cli_outside_confirm"), memory_id)
+    print(f"Confirmed {memory_id}.", file=stdout)
+    return 0
+
+
+__all__ = ["HELP", "add_subparser", "confirm", "run"]
