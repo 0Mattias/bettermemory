@@ -232,14 +232,24 @@ fn live_row() -> Value {
     let s = Scratch::new();
     let pgid = own_pgid();
     // A name of this process's environment the child is not given, and
-    // that no shell sets for itself.
-    let shell_names = [
-        "PATH", "PWD", "OLDPWD", "SHLVL", "_", "IFS", "PPID", "OPTIND",
+    // that no shell sets for itself. `daemon_process_env` gives every child
+    // the last two, whatever this process holds.
+    let child_has = [
+        "PATH",
+        "PWD",
+        "OLDPWD",
+        "SHLVL",
+        "_",
+        "IFS",
+        "PPID",
+        "OPTIND",
+        "BETTERMEMORY_DIR",
+        "BETTERMEMORY_STATE_DIR",
     ];
     let absent = std::env::vars_os()
         .filter_map(|(name, _)| name.into_string().ok())
         .find(|name| {
-            !shell_names.contains(&name.as_str())
+            !child_has.contains(&name.as_str())
                 && !name.starts_with("BM_")
                 && name.chars().all(|c| c == '_' || c.is_ascii_alphanumeric())
                 && !name.starts_with(|c: char| c.is_ascii_digit())
