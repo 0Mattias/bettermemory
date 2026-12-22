@@ -39,6 +39,8 @@
 //!   child launcher;
 //! - [`daemon_lock`]: the store's advisory locks (`try_lock`,
 //!   `acquire_lock`, `release_lock`, `daemon_locks`) and `pid_alive`;
+//! - [`sync`]: sync between one owner's devices, native only: a memory's
+//!   versions, and what two devices holding different ones end up with;
 //! - [`in_force`]: what is in force at delivery (`in_force.py` whole):
 //!   the supersession head, the newest extender, the held slot;
 //! - [`admission`]: `admission.py`'s vocabulary beside `store::caller`'s
@@ -1069,6 +1071,7 @@ pub mod store_bind;
 pub mod store_refusal;
 pub mod supersession;
 pub mod symbols;
+pub mod sync;
 pub mod time_utils;
 pub mod toml;
 pub mod tool_handlers;

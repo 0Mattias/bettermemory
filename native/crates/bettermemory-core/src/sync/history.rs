@@ -1,0 +1,358 @@
+//! The versions of one memory.
+//!
+//! A version is an id and the ids of the versions it was made from; it
+//! holds none of the memory's text. Three things make one:
+//!
+//! - **an edit** (the first version too) has at most one parent and an id
+//!   drawn at random. The id carries no clock, so a device whose clock is
+//!   wrong neither wins nor loses by it. An edit that leaves the text as it
+//!   was, a removal or a restore, *restates* its parent: it is a version,
+//!   and no text of its own that could be lost;
+//! - **a merge** has two, the heads two devices held, and is the version
+//!   both go on from. Its first parent is the one whose text it carries.
+//!   Its id is derived from them ([`merge_id`]), so two devices that settle
+//!   the same pair apart from each other make the same version;
+//! - **a split** starts the history of a second version kept beside the
+//!   first as a memory of its own. That memory's id is the id of the edit
+//!   that made the text, its first version's id is derived from that and
+//!   from the version it keeps ([`split_id`]), and that version names every
+//!   memory the text came from, so forgetting one of them takes it too.
+//!
+//! A history always has one head, the version the memory stands at:
+//! [`crate::sync::merge`] settles two before anything else is done. What
+//! another device sends is checked as it is added ([`Fault`]).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+use sha2::{Digest, Sha256};
+
+use crate::machine::CROCKFORD;
+use crate::records::is_valid_ulid;
+use crate::unicode;
+
+/// Why a version or a history is refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// An id that is no record's.
+    NotAnId(String),
+    /// Two versions under one id with different parents.
+    TwoUnderOneId(String),
+    /// A version names a parent the history does not hold.
+    UnknownParent(String),
+    /// More than two parents, or a merge or a split whose id is not the one
+    /// derived for it.
+    Misshapen(String),
+    /// The versions descend from each other in a circle.
+    Circular,
+    /// No head, or more than one.
+    Heads(usize),
+    /// Two devices hold one version with different texts.
+    TwoTexts(String),
+}
+
+impl fmt::Display for Fault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Fault::NotAnId(id) => write!(f, "not an id: {id:?}"),
+            Fault::TwoUnderOneId(id) => write!(f, "two versions under the id {id}"),
+            Fault::UnknownParent(id) => write!(f, "a version names a parent not sent: {id}"),
+            Fault::Misshapen(id) => write!(f, "version {id} is not one a device makes"),
+            Fault::Circular => write!(f, "the versions descend from each other"),
+            Fault::Heads(n) => write!(f, "a history has one head, not {n}"),
+            Fault::TwoTexts(id) => write!(f, "version {id} has two texts"),
+        }
+    }
+}
+
+impl std::error::Error for Fault {}
+
+/// One version (the module docs).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Version {
+    pub id: String,
+    pub parents: Vec<String>,
+    /// A split's first version: the memories the text came from, the
+    /// oldest first. Empty for every other version.
+    pub split_from: Vec<String>,
+    /// Its text is its one parent's. Not said by the row itself, but by the
+    /// two rows' commitments ([`super::rows::Rows::of`]).
+    pub restates: bool,
+}
+
+/// An id as records have them, from 16 bytes.
+fn id_of(bytes: [u8; 16]) -> String {
+    let n = u128::from_be_bytes(bytes);
+    (0..26)
+        .rev()
+        .map(|i| char::from(CROCKFORD[(n >> (5 * i)) as usize & 31]))
+        .collect()
+}
+
+/// The id of an edit, from 16 bytes of the system's randomness.
+pub fn edit_id(random: [u8; 16]) -> String {
+    id_of(random)
+}
+
+/// The first 16 bytes of a SHA-256 over `parts`, each under its length.
+fn derived(what: &str, parts: &[&str]) -> String {
+    let mut hash = Sha256::new();
+    for part in std::iter::once(&what).chain(parts) {
+        hash.update((part.len() as u64).to_be_bytes());
+        hash.update(part.as_bytes());
+    }
+    let digest = hash.finalize();
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    id_of(bytes)
+}
+
+/// The id of the merge of `kept` and `other`, two versions of `memory_id`,
+/// that carries the text of `kept`.
+pub fn merge_id(memory_id: &str, kept: &str, other: &str) -> String {
+    derived("bettermemory sync merge 1", &[memory_id, kept, other])
+}
+
+/// The id of the first version of `memory_id`, a memory split off another
+/// that stands at `version`. Two devices that split the text off where one
+/// had it removed and the other had not make two, which then merge.
+pub fn split_id(memory_id: &str, version: &str) -> String {
+    derived("bettermemory sync split 1", &[memory_id, version])
+}
+
+/// The versions of one memory: a set that only grows, closed under parents.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct History {
+    memory_id: String,
+    versions: BTreeMap<String, Version>,
+}
+
+impl History {
+    /// The history of a memory whose first version is `version_id`.
+    pub fn started(memory_id: &str, version_id: &str) -> Result<History, Fault> {
+        let first = Version {
+            id: version_id.to_owned(),
+            parents: Vec::new(),
+            split_from: Vec::new(),
+            restates: false,
+        };
+        History::of(memory_id, [first])
+    }
+
+    /// The history a split starts: `memory_id` is the edit whose text is
+    /// kept, `version` the one that says it, and `split_from` the memories
+    /// it came from, the oldest first.
+    pub fn split(
+        memory_id: &str,
+        version: &str,
+        split_from: Vec<String>,
+    ) -> Result<History, Fault> {
+        let first = Version {
+            id: split_id(memory_id, version),
+            parents: Vec::new(),
+            split_from,
+            restates: false,
+        };
+        History::of(memory_id, [first])
+    }
+
+    /// A history as a store or another device has it, checked: every
+    /// version is one a device makes, every parent is there, none descends
+    /// from itself, and there is one head.
+    pub fn of(
+        memory_id: &str,
+        versions: impl IntoIterator<Item = Version>,
+    ) -> Result<History, Fault> {
+        check_id(memory_id)?;
+        let mut history = History {
+            memory_id: memory_id.to_owned(),
+            versions: BTreeMap::new(),
+        };
+        for version in versions {
+            history.insert(version)?;
+        }
+        history.check_whole()?;
+        match history.heads().len() {
+            1 => Ok(history),
+            n => Err(Fault::Heads(n)),
+        }
+    }
+
+    fn insert(&mut self, version: Version) -> Result<(), Fault> {
+        check_id(&version.id)?;
+        for id in version.parents.iter().chain(&version.split_from) {
+            check_id(id)?;
+        }
+        let as_made = match version.parents.as_slice() {
+            [] => !version.split_from.contains(&self.memory_id),
+            [_] => version.split_from.is_empty(),
+            [kept, other] => {
+                version.split_from.is_empty()
+                    && version.id == merge_id(&self.memory_id, kept, other)
+            }
+            _ => false,
+        };
+        if !as_made || (version.restates && version.parents.len() != 1) {
+            return Err(Fault::Misshapen(version.id));
+        }
+        match self.versions.get(&version.id) {
+            Some(held) if *held != version => Err(Fault::TwoUnderOneId(version.id)),
+            Some(_) => Ok(()),
+            None => {
+                self.versions.insert(version.id.clone(), version);
+                Ok(())
+            }
+        }
+    }
+
+    /// Every parent is there, and an order exists in which each version
+    /// follows its parents.
+    fn check_whole(&self) -> Result<(), Fault> {
+        let mut waiting: BTreeMap<&str, usize> = BTreeMap::new();
+        let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for version in self.versions.values() {
+            waiting.insert(&version.id, version.parents.len());
+            for parent in &version.parents {
+                if !self.versions.contains_key(parent) {
+                    return Err(Fault::UnknownParent(parent.clone()));
+                }
+                children.entry(parent).or_default().push(&version.id);
+            }
+        }
+        let mut ready: Vec<&str> = waiting
+            .iter()
+            .filter(|(_, n)| **n == 0)
+            .map(|(id, _)| *id)
+            .collect();
+        let mut placed = 0;
+        while let Some(id) = ready.pop() {
+            placed += 1;
+            for child in children.get(id).into_iter().flatten() {
+                if let Some(n) = waiting.get_mut(child) {
+                    *n -= 1;
+                    if *n == 0 {
+                        ready.push(child);
+                    }
+                }
+            }
+        }
+        if placed == self.versions.len() {
+            Ok(())
+        } else {
+            Err(Fault::Circular)
+        }
+    }
+
+    pub fn memory_id(&self) -> &str {
+        &self.memory_id
+    }
+
+    pub fn versions(&self) -> impl Iterator<Item = &Version> {
+        self.versions.values()
+    }
+
+    /// The memories this one's text came from, the oldest first: empty but
+    /// for a split.
+    pub fn split_from(&self) -> &[String] {
+        self.versions
+            .values()
+            .map(|version| version.split_from.as_slice())
+            .find(|from| !from.is_empty())
+            .unwrap_or_default()
+    }
+
+    fn heads(&self) -> Vec<&str> {
+        let parents: BTreeSet<&str> = self
+            .versions
+            .values()
+            .flat_map(|v| v.parents.iter().map(String::as_str))
+            .collect();
+        self.versions
+            .keys()
+            .map(String::as_str)
+            .filter(|id| !parents.contains(id))
+            .collect()
+    }
+
+    /// The version the memory stands at.
+    pub fn head(&self) -> &str {
+        // One, by every constructor.
+        self.heads().first().copied().unwrap_or_default()
+    }
+
+    /// The version that says what `version` stands at: a merge says what
+    /// its first parent does, and every other version is its own.
+    pub fn said_by<'a>(&'a self, version: &'a str) -> &'a str {
+        let mut at = version;
+        while let Some([kept, _]) = self.versions.get(at).map(|v| v.parents.as_slice()) {
+            at = kept;
+        }
+        at
+    }
+
+    /// The edit that made the text `version` stands at.
+    pub fn text_of<'a>(&'a self, version: &'a str) -> &'a str {
+        let mut at = self.said_by(version);
+        while let Some(restated) = self.versions.get(at).filter(|v| v.restates) {
+            let Some(parent) = restated.parents.first() else {
+                break;
+            };
+            at = self.said_by(parent);
+        }
+        at
+    }
+
+    /// The versions the head's text was made through, the head first: each
+    /// one's first parent, whose text it edited or carries.
+    pub fn texts(&self) -> impl Iterator<Item = &str> {
+        self.texts_of(self.head())
+    }
+
+    /// The versions the text of `version` was made through, itself first.
+    pub fn texts_of<'a>(&'a self, version: &'a str) -> impl Iterator<Item = &'a str> {
+        let first = |id: &str| self.versions.get(id)?.parents.first().map(String::as_str);
+        std::iter::successors(Some(version), move |id| first(id))
+    }
+
+    /// Is `version` in the history? With one head, the head was made
+    /// knowing every version that is.
+    pub fn holds(&self, version: &str) -> bool {
+        self.versions.contains_key(version)
+    }
+
+    /// The history with an edit made at its head, under the drawn `id`.
+    pub fn edited(&self, id: &str) -> Result<History, Fault> {
+        self.next(id, false)
+    }
+
+    /// The history with a removal or a restore made at its head.
+    pub fn restated(&self, id: &str) -> Result<History, Fault> {
+        self.next(id, true)
+    }
+
+    fn next(&self, id: &str, restates: bool) -> Result<History, Fault> {
+        if self.versions.contains_key(id) {
+            return Err(Fault::TwoUnderOneId(id.to_owned()));
+        }
+        let edit = Version {
+            id: id.to_owned(),
+            parents: vec![self.head().to_owned()],
+            split_from: Vec::new(),
+            restates,
+        };
+        self.with([edit])
+    }
+
+    /// The history with `more` in it, checked as [`History::of`] checks.
+    pub(super) fn with(&self, more: impl IntoIterator<Item = Version>) -> Result<History, Fault> {
+        History::of(&self.memory_id, self.versions.values().cloned().chain(more))
+    }
+}
+
+fn check_id(id: &str) -> Result<(), Fault> {
+    if is_valid_ulid(&unicode::cps(id)) {
+        Ok(())
+    } else {
+        Err(Fault::NotAnId(id.to_owned()))
+    }
+}
