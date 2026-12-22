@@ -249,8 +249,9 @@ Dependencies: `sha2`, `subtle` (constant-time MAC comparison), `zeroize`
 async) and `zlib-rs` 0.6.8 with `rust-allocator` alone (the inflate of
 `gitobjects::stream`: pure Rust, no C allocator, no CPU detection at run
 time, optimized in debug builds too; see "Git objects read from a
-repository's files" for why this crate); the tests also use `serde_json`
-to read the golden files.
+repository's files" for why this crate) and `ed25519-dalek` 3.0.0 with
+`fast` and `zeroize` alone (device signatures for sync; BSD-3-Clause,
+pure Rust); the tests also use `serde_json` to read the golden files.
 
 ## Path candidates (`verify_candidates.py`)
 
@@ -14625,6 +14626,42 @@ on the owner's list can write any text it likes.
 | --- | --- | --- |
 | `sync_histories` | random histories of four devices that write, edit, remove, restore and forget apart and sync two at a time, through one hub or any two: equal after every sync and at the end, no text lost that nobody replaced or forgot, nothing forgotten held, old backups put back included. `BM_SYNC_HISTORIES` sets how many (250) | i |
 | `sync_merge_kills` | each rule on its own, the same from both sides, and each refusal | i |
+
+## Sync: device keys, the device list and pairing (`src/sync`)
+
+`sync::device`, `sync::devices` and `sync::pairing`. Nothing calls them
+yet: the commands need the exchange over SSH.
+
+- A device's key is one Ed25519 pair to a store on a machine
+  (`ed25519-dalek`, checked with `verify_strict`), in
+  `<store_id>.device`, 0600 in the owner-only keys directory. The private
+  half has no accessor. The name is none the key ring lists, so no backup
+  carries it. A signature is over one canonical JSON text with a format
+  number, the algorithm's name and what is signed.
+- The device list is signed by the device that started it, the admin, and
+  the others take it from no other key. The highest revision stands. Every
+  key any list of the admin's removed stays removed, so neither an older
+  list a removed device sends nor an admin gone back to a backup lists it
+  again. A removed device is paired again under a new key.
+- Pairing shows both screens six words over both keys. A hash of the keys
+  alone would let someone in between try keys until the words matched,
+  which for 48 bits takes some 2^24 tries. The first device commits to its
+  key and a random number before it sees the other's, as Bluetooth's
+  numeric comparison has it, which leaves one guess in 2^48 a pairing.
+
+Assumed, for the audit:
+
+- SSH has checked both ends before pairing starts, and encrypts every
+  exchange. The words are a second check, for a host key accepted unseen.
+- Whoever can read the keys directory has the device's key. It is as safe
+  as the log's key beside it, and no safer.
+- The admin's key decides who is on the list. Someone who has it can add a
+  device; the way out is a new list started on another device.
+- A removed device keeps what it held. Removing it stops what comes next.
+
+| test | what | class |
+| --- | --- | --- |
+| `sync_devices` | a signature equal to openssl's for the same seed and text, one key from eight threads, the file's mode, a damaged key kept, lists signed by another or altered, a removal against an older list and from an old backup, two lists of one revision, someone in between two devices, the word list | i |
 
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 

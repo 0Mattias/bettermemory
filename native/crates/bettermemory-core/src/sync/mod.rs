@@ -4,10 +4,18 @@
 //! - [`history`]: the versions of one memory, by id and parents, and the
 //!   ids that are derived and not drawn;
 //! - [`merge`]: what two devices that hold different versions of a memory
-//!   both end up with, and which memories a forget takes.
+//!   both end up with, and which memories a forget takes;
+//! - [`device`]: a device's own signing key, its file, and what it signs;
+//! - [`devices`]: the signed list of an owner's devices, and who changes it;
+//! - [`pairing`]: how two devices show each other their keys, and the words
+//!   a person compares.
 //!
-//! Every function here is pure and answers the same on both devices,
-//! whichever of them asks and in whatever order devices meet.
+//! Nothing here opens a connection or writes a store. The merge answers the
+//! same on both devices, whichever of them asks and in whatever order
+//! devices meet.
 
+pub mod device;
+pub mod devices;
 pub mod history;
 pub mod merge;
+pub mod pairing;
