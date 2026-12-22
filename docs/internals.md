@@ -1805,9 +1805,13 @@ repository's, not a workspace (`Location.main_file`, ENG-441):
   with a copy of another's file, reads nothing through it.
 - `project new` makes a checkout a project of its own that no other
   follows. A checkout of the repository seen later goes to the project its
-  file names, else to the main checkout's, else to one that was not split
-  off (`_store_project`). A main checkout seen after its only known
-  worktree was split off is matched by its evidence, and asked about.
+  file names, where one of the repository's checkouts is in it or began it
+  (`_began_here`), else to the main checkout's, else to one that was not
+  split off (`_store_project`). A main checkout seen after its only known
+  worktree was split off is matched by its evidence, and asked about. A
+  path, or an inode number, that a deleted repository left behind makes
+  none of its projects this one's (`_of_store`). A worktree split off
+  behind a boundary stays behind that one (`_passed_wall`).
 - A store that an earlier client split in two over this file keeps its two
   projects, and the worktree goes on reading the main checkout's
   (`_split_before`).
