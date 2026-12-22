@@ -43,13 +43,13 @@ from bettermemory.handlers import verify as hv
 from ._common import jsonl
 from .gen_anchor_host import TREE, _build, _host
 
-H = "@/home"
+H = "@/hd"
 NO = (False, False, False)
 ABS = "Edit @/w/src/ok.py and @/w/src/gone.py today."
 REL = "See src/ok.py, src/gone.py and docs/guide.md."
 MANY = (
     "Read @/w/src/ok.py, @/w/docs/guide.md, @/w/lnk.py, @/link/src/ok.py, "
-    "@/link/docs/guide.md, @/home/notes.md, ~/notes.md, @/sp/keep/a.py, "
+    "@/link/docs/guide.md, @/hd/notes.md, ~/notes.md, @/sp/keep/a.py, "
     "@/link/lnk.py, @/sp/.git/config and @/w/src/gone.py."
 )
 
@@ -99,7 +99,7 @@ CASES: tuple[Case, ...] = (
         H,
     ),
     ("m-3", "Notes in ~/notes.md and ~/absent.md.", None, NO, None, H),
-    ("m-3", "Notes in ~/notes.md and ~/absent.md.", "@/home", NO, None, H),
+    ("m-3", "Notes in ~/notes.md and ~/absent.md.", "@/hd", NO, None, H),
     ("m-3", "Notes in ~/src/ok.py and ~/src/gone.py.", "@/w", NO, None, "@/w"),
     (
         "m-3",
