@@ -14673,6 +14673,45 @@ says the table and the log differ.
 | --- | --- | --- |
 | `store_paired_kills` | no byte of a forgotten copy's text, or of its hash, in the store's files, for a copy, a copy of a copy, a memory standing at the text and an edit of it; the salt of the standing text kept; each forget signed once, those before a pairing and after a second one too; a missing key and an altered list refused; the log and the fold `ok` after each | i |
 
+## Sync: what travels and when it is a new version (`src/sync/content.rs`, `src/store/tracked.rs`)
+
+`content::of` is what travels of a memory, as one JSON object: body,
+category, claims, confidence, dates, links, scopes, source, the client and
+model that wrote it, the outside-input label while it stands, and the time
+and reason of a removal that can be undone. `content::read` takes it apart
+on the other side.
+
+- What stays: `origin` (folders and repository), every `verified_*` field,
+  corroborations, and the session and principal of the writer.
+- `read` refuses a content that this build would not write byte for byte,
+  so a field it does not know is never dropped in silence.
+- A write makes no version. `WritableStore::track_versions` runs before an
+  exchange and gives a new one to each memory whose content is not what its
+  last version was signed for. Edits between two exchanges are one version,
+  and a check against this device's files is none.
+- A first version's id is random. Two devices that hold one memory from
+  before they were paired each start a history, and the merge joins them.
+- A memory whose versions make no history, or that a later build wrote, is
+  named in `Tracked::kept_here` with the reason. The others go on.
+- Pairing under another admin signs again for each version of a device the
+  new list does not know (`Row::signed_again`), under this device's name
+  and with the salt and commitment it had. `Rows::of` takes one version
+  under two names where the text is the same.
+
+An exchange with nothing new reads every memory: 0.3 s for 5,000 of them,
+0.9 s the first time (`how_long_tracking_takes`, Linux x86-64, optimised).
+
+Assumed, for the audit:
+
+- A listed device may confirm a memory written after outside input, and the
+  confirmation holds on every device, like any edit of it.
+- The project a memory belongs to is not part of its content, since each
+  device knows a project by what it has seen of it.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused | i |
+
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 
 `store::journal` reproduces the read half of `store_journal.py` over a

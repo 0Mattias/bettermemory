@@ -8,114 +8,29 @@
 mod common;
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::json::loads;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::standing::body_sha256;
-use bettermemory_core::store::create;
 use bettermemory_core::store::forget::is_forgotten;
-use bettermemory_core::store::open::{open_for_writing, WritableStore};
 use bettermemory_core::store::paired::{devices, SYNC_REVISION};
-use bettermemory_core::store::record_event::{record_event, EventCall, EventTransaction};
-use bettermemory_core::store::writers::{Put, Relink};
+use bettermemory_core::store::writers::Relink;
 use bettermemory_core::sync::device::{key_path, load_or_create, DeviceKey};
 use bettermemory_core::sync::devices::Devices;
 use bettermemory_core::sync::history::{merge_id, split_id, Version};
 use bettermemory_core::sync::rows::{Forget, Row, Salt};
 use bettermemory_core::unicode::cps;
-use common::bulk::{self, Replay};
-use common::created::{fixed, fixture};
-use common::opened;
-use common::stores::{scratch, Scratch};
-use common::written::{instant, native_verify, payload, refold, ulid};
+use common::bulk;
+use common::paired::{m, paired, provider, unpaired, Paired, AT};
+use common::written::instant;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-const AT: &str = "2001-02-03T04:00:00.500000+00:00";
 /// In the text that lost the conflict, and in no other.
 const WORD: &str = "quaggazephyr";
 
-struct Paired {
-    _dir: Scratch,
-    c: PathBuf,
-    file: PathBuf,
-    id: String,
-    store: WritableStore,
-    key: DeviceKey,
-}
-
-fn provider() -> Replay {
-    Replay::setup(instant(AT))
-}
-
-fn m(n: u64) -> String {
-    ulid(n, "01M")
-}
-
-fn unpaired(name: &str) -> Paired {
-    let dir = scratch(&format!("paired-kills-{name}"));
-    let c = dir.0.join("c");
-    create::create(&c, &c.join("keys"), &mut fixed(&fixture())).expect("create");
-    let file = c.join("memory.sqlite");
-    let store = open_for_writing(&file, &c.join("keys"), &opened::engine_provider()).expect("open");
-    let id = store.store_id().to_owned();
-    let key = load_or_create(&c.join("keys"), &id).expect("a key");
-    Paired {
-        _dir: dir,
-        c,
-        file,
-        id,
-        store,
-        key,
-    }
-}
-
-fn paired(name: &str) -> Paired {
-    let mut p = unpaired(name);
-    p.pair();
-    p
-}
-
 impl Paired {
-    fn list(&self) -> Devices {
-        Devices::started(&self.key, "mac").expect("a list")
-    }
-
-    fn pair(&mut self) {
-        let list = self.list();
-        self.store
-            .keep_devices(&mut provider(), &list, Some("s1"))
-            .expect("paired");
-    }
-
-    fn write(&mut self, n: u64, body: &str) {
-        let record = json!({"id": m(n), "body": body, "scopes": ["global"],
-            "confidence": "high", "source": "explicit-statement",
-            "created": "2001-01-01T00:00:00+00:00", "updated": "2001-01-01T00:00:00+00:00"});
-        let put = Put {
-            session: Some("s1"),
-            ..Put::default()
-        };
-        self.store
-            .put_memory(&mut provider(), &bulk::memory(&record), put)
-            .expect("put");
-    }
-
-    fn put(&mut self, kind: &str, row: &Value) {
-        self.put_row(kind, &payload(&row.to_string()));
-    }
-
-    fn put_row(&mut self, kind: &str, row: &PyValue) {
-        let PyValue::Dict(row) = row else {
-            panic!("a row is a dict")
-        };
-        self.store
-            .put_membership(&mut provider(), &cps(kind), row, Some("s1"))
-            .expect("put");
-    }
-
     /// The row of `version` of memory `n`, with a salt that holds [`WORD`]
     /// where `salted`.
     fn version(&mut self, n: u64, version: &str, parents: &[&str], from: &[&str], salted: bool) {
@@ -172,30 +87,6 @@ impl Paired {
         self.version(21, &split_id(&lost), &[], &[&m(1)], true);
     }
 
-    fn event(&mut self, kind: &str, fields: &Value) {
-        let fields = payload(&fields.to_string());
-        let PyValue::Dict(ref fields) = fields else {
-            panic!("fields are a dict")
-        };
-        let call = EventCall {
-            kind: &cps(kind),
-            session: None,
-            best_effort: false,
-            attempts: 1,
-            deadline: None,
-        };
-        let mut clocks = provider();
-        record_event(
-            Ok(EventTransaction::Store(&mut self.store, &mut clocks)),
-            &call,
-            fields,
-            None,
-            &mut |_: &[u32]| Vec::new(),
-            &mut Vec::new(),
-        )
-        .expect("recorded");
-    }
-
     fn forget(&mut self, ids: &[String]) -> Vec<String> {
         let (done, _) = self
             .store
@@ -212,13 +103,6 @@ impl Paired {
             .forget_missing_ok(&mut provider(), ids, Relink::default(), None)
             .expect("forget");
         done.ids
-    }
-
-    fn texts(&self, sql: &str) -> Vec<String> {
-        let conn = Connection::open(&self.file).expect("open");
-        let mut statement = conn.prepare(sql).expect("prepare");
-        let rows = statement.query_map([], |r| r.get(0)).expect("query");
-        rows.map(|r| r.expect("a text")).collect()
     }
 
     /// The hash of the text with [`WORD`], as an event can hold it.
@@ -247,12 +131,6 @@ impl Paired {
                     .sum::<usize>()
             })
             .sum()
-    }
-
-    /// The log verifies, and the tables are what it folds to.
-    fn sound(&self) {
-        assert_eq!(native_verify(&self.c, &self.id).0, "ok");
-        assert_eq!(refold(&self.file)["status"], json!("ok"));
     }
 
     /// The signed forgets, each read as another device reads it.

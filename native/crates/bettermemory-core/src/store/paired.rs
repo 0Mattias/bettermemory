@@ -33,6 +33,7 @@ use rusqlite::{Connection, OptionalExtension};
 
 use super::create::Provider;
 use super::open::WritableStore;
+use super::tracked::version_rows;
 use super::tx::{Committed, Transaction};
 use super::versions::raise_minimums;
 use super::writers::RecordWriteError;
@@ -47,7 +48,7 @@ use crate::sync::device::{self, DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
 use crate::sync::history::{History, Version};
 use crate::sync::merge::{taken, Taken};
-use crate::sync::rows::Forget;
+use crate::sync::rows::{Forget, Row};
 use crate::unicode;
 
 /// The revision that reads and writes a paired store (schema step 8).
@@ -56,14 +57,14 @@ pub const SYNC_REVISION: i64 = 8;
 const OWNER_LINES: &str = "owner_lines";
 const NO_LINES: PyValue = PyValue::List(Vec::new());
 
-fn raised(class: &'static str, message: &str) -> RecordWriteError {
+pub(super) fn raised(class: &'static str, message: &str) -> RecordWriteError {
     RecordWriteError::Raised {
         class,
         message: unicode::cps(message),
     }
 }
 
-fn dict(items: Vec<(&str, PyValue)>) -> PyValue {
+pub(super) fn dict(items: Vec<(&str, PyValue)>) -> PyValue {
     PyValue::Dict(
         items
             .into_iter()
@@ -72,7 +73,7 @@ fn dict(items: Vec<(&str, PyValue)>) -> PyValue {
     )
 }
 
-fn put(
+pub(super) fn put(
     tx: &mut Transaction<'_>,
     kind: &str,
     row: &PyValue,
@@ -110,7 +111,7 @@ pub fn devices(conn: &Connection) -> Result<Option<Devices>, RecordWriteError> {
 }
 
 /// This store's device key, which a paired store cannot do without.
-fn device_key(tx: &mut Transaction<'_>) -> Result<DeviceKey, RecordWriteError> {
+pub(super) fn device_key(tx: &mut Transaction<'_>) -> Result<DeviceKey, RecordWriteError> {
     let store = tx.store_mut();
     let found = device::load(store.keys_dir(), store.store_id());
     match found {
@@ -159,6 +160,30 @@ pub(super) fn sign_forgets(
     Ok(())
 }
 
+/// Sign again for each version of a device `devices` does not know, which
+/// the others would refuse with all the memory's history.
+fn sign_versions(
+    tx: &mut Transaction<'_>,
+    devices: &Devices,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    let key = device_key(tx)?;
+    let rows = version_rows(tx.connection(), None)?;
+    for row in rows.values().flatten() {
+        let Some((version, salt)) = Row::stored(row) else {
+            continue;
+        };
+        if version.device() == key.public() || devices.knew(version.device()) {
+            continue;
+        }
+        let again = version
+            .signed_again(&key)
+            .map_err(|e| raised("ValueError", &format!("a version to sign: {e}")))?;
+        put(tx, "version", &again.row(salt), session)?;
+    }
+    Ok(())
+}
+
 /// `ids`, and after them every copy of theirs: a memory whose text was
 /// split off one of them.
 pub(super) fn with_copies(
@@ -197,7 +222,7 @@ fn points(ids: &BTreeSet<String>) -> BTreeSet<PyStr> {
     ids.iter().map(|id| unicode::cps(id)).collect()
 }
 
-fn id_list(text: &str) -> Vec<String> {
+pub(super) fn id_list(text: &str) -> Vec<String> {
     match json::loads(&unicode::cps(text)) {
         Ok(PyValue::List(ref items)) => items
             .iter()
@@ -406,8 +431,8 @@ impl WritableStore {
     /// Keep `devices` as the list this store syncs by. The first list pairs
     /// the store (the module docs). A list started by another device takes
     /// the place of the one before, and this device signs again for each
-    /// forget of a device the new one does not know: the others would
-    /// refuse it, and the memory would come back.
+    /// forget and version of a device the new one does not know. The others
+    /// would refuse them, and a forgotten memory would come back.
     pub fn keep_devices(
         &mut self,
         provider: &mut dyn Provider,
@@ -432,6 +457,7 @@ impl WritableStore {
             for (ids, at) in forgotten_before(tx.connection())? {
                 sign_forgets(&mut tx, &ids, &at, session)?;
             }
+            sign_versions(&mut tx, devices, session)?;
         }
         Ok(tx.commit()?)
     }

@@ -1,0 +1,351 @@
+//! What version tracking gets wrong, each held by a test of its own: an
+//! edit no version says, a version for what is no edit, a history the edit
+//! is not made on, two versions where one is enough, something of this
+//! device alone in what travels, and one memory that cannot be sent holding
+//! up the rest.
+
+mod common;
+
+use std::collections::BTreeMap;
+
+use bettermemory_core::json::{canonical_payload, loads};
+use bettermemory_core::store::paired::devices;
+use bettermemory_core::store::tracked::Tracked;
+use bettermemory_core::store::writers::Relink;
+use bettermemory_core::sync::content::{self, Outside, Record};
+use bettermemory_core::sync::device::{key_path, load_or_create, DeviceKey};
+use bettermemory_core::sync::devices::Devices;
+use bettermemory_core::sync::history::Version;
+use bettermemory_core::sync::rows::{Row, Unread};
+use bettermemory_core::unicode::cps;
+use common::bulk;
+use common::paired::{m, paired, provider, unpaired, Paired};
+use common::written::instant;
+use serde_json::{json, Value};
+
+const LATER: &str = "2001-02-03T05:00:00+00:00";
+
+impl Paired {
+    fn track(&mut self) -> Tracked {
+        let (done, _) = self
+            .store
+            .track_versions(&mut provider(), Some("s1"))
+            .expect("tracked");
+        self.sound();
+        done
+    }
+
+    /// The memories that got a version, and nothing kept here.
+    fn versioned(&mut self) -> Vec<String> {
+        let done = self.track();
+        assert_eq!(done.kept_here, []);
+        done.versioned
+    }
+
+    /// The versions of memory `n`, by id, each signed by a listed device.
+    fn versions(&self, n: u64) -> BTreeMap<String, Version> {
+        let list = devices(self.store.connection())
+            .expect("read")
+            .expect("paired");
+        let rows = self.texts(&format!(
+            "SELECT json_object('memory_id', memory_id, 'id', id, \
+             'parents_json', json(parents_json), 'split_from_json', json(split_from_json), \
+             'device', device, 'commitment', commitment, 'salt', salt, 'signature', signature) \
+             FROM versions WHERE memory_id = '{}'",
+            m(n)
+        ));
+        rows.iter()
+            .map(|row| {
+                let row = loads(&cps(row)).expect("json");
+                let (kept, salt) = Row::stored(&row).expect("a version");
+                assert!(salt.is_some());
+                let read = Row::read(&list, &kept.sent()).expect("signed");
+                (read.version().id.clone(), read.version().clone())
+            })
+            .collect()
+    }
+
+    /// The version nothing was made from.
+    fn head(&self, n: u64) -> Version {
+        let versions = self.versions(n);
+        let made_from: Vec<&String> = versions.values().flat_map(|v| &v.parents).collect();
+        let heads: Vec<&Version> = versions
+            .values()
+            .filter(|v| !made_from.contains(&&v.id))
+            .collect();
+        assert_eq!(heads.len(), 1);
+        heads[0].clone()
+    }
+
+    fn mutate(&mut self, kind: &str, payload: Value) {
+        let items = json!({"edit": "mutate", "items": [[kind, payload]]});
+        bulk::setup(&items, &mut self.store, instant(LATER));
+    }
+}
+
+/// Every memory gets a first version, removed ones too, and no second one
+/// while nothing changes.
+#[test]
+fn each_memory_gets_one_version() {
+    let mut p = paired("first");
+    p.write(1, "the kettle");
+    p.write(2, "the ladder");
+    p.store
+        .tombstone(&mut provider(), &m(2), "stale", None, None)
+        .expect("removed");
+    assert_eq!(p.versioned(), [m(1), m(2)]);
+    for n in [1, 2] {
+        assert_eq!(p.versions(n).len(), 1);
+        assert!(p.head(n).parents.is_empty());
+    }
+    assert_ne!(p.head(1).id, p.head(2).id);
+    let rows = p.texts("SELECT mac FROM log");
+    assert_eq!(p.versioned(), Vec::<String>::new());
+    assert_eq!(p.texts("SELECT mac FROM log"), rows);
+}
+
+/// Each kind of change is one version on top of the last, however many
+/// writes there were in between, and it is the text the memory stands at.
+#[test]
+fn each_change_is_one_version_on_the_last() {
+    let mut p = paired("changes");
+    p.write(1, "the kettle is in the kitchen");
+    p.write(2, "the ladder");
+    p.versioned();
+    let mut last = p.head(1).id;
+    let mut step = |p: &mut Paired, what: &str, change: &mut dyn FnMut(&mut Paired)| {
+        change(p);
+        assert_eq!(p.versioned(), [m(1)], "{what}");
+        let head = p.head(1);
+        assert_eq!(head.parents, [last.clone()], "{what}");
+        last = head.id;
+        assert!(p.versioned().is_empty(), "{what}");
+    };
+    step(&mut p, "two edits", &mut |p| {
+        p.write(1, "the kettle is in the hall");
+        p.write(1, "the kettle is in the pantry");
+    });
+    step(&mut p, "back to an old text", &mut |p| {
+        p.write(1, "the kettle is in the kitchen");
+    });
+    step(&mut p, "labelled", &mut |p| {
+        let label = json!({"id": m(1), "door": "memory_write", "tools": ["WebFetch"],
+            "owner_lines": []});
+        p.event("outside_input", &label);
+    });
+    step(&mut p, "confirmed", &mut |p| {
+        p.event("outside_confirmed", &json!({"id": m(1)}));
+    });
+    step(&mut p, "removed", &mut |p| {
+        p.store
+            .tombstone(&mut provider(), &m(1), "stale", None, None)
+            .expect("removed");
+    });
+    step(&mut p, "restored", &mut |p| {
+        p.store
+            .restore(&mut provider(), &m(1), None, Relink::default())
+            .expect("restored");
+    });
+    assert_eq!(p.versions(1).len(), 7);
+}
+
+/// What this device alone says of a memory is no edit.
+#[test]
+fn a_check_against_this_devices_files_is_no_edit() {
+    let mut p = paired("no-edit");
+    p.write(1, "the kettle");
+    p.write(2, "the ladder");
+    p.versioned();
+    let standing = json!({"record_id": m(1), "probability": 0.9, "body_sha256": "x",
+        "source": "asked", "answered_by": "user", "answered": LATER});
+    p.put("standing", &standing);
+    let mut row: Value = serde_json::from_str(
+        &p.texts("SELECT payload FROM log WHERE kind = 'memory_put' ORDER BY seq")[0],
+    )
+    .expect("json");
+    row["memory"]["last_verified_at"] = json!(LATER);
+    row["memory"]["verified_paths"] = json!(["src/kettle.rs"]);
+    row["memory"]["origin"] = json!({"repo": "/home/me/kettle"});
+    row["memory"]["corroborations"] = json!(3);
+    p.mutate("memory_put", row);
+    p.event("use", &json!({"id": m(1), "note": "handy"}));
+    assert_eq!(p.versioned(), Vec::<String>::new());
+}
+
+/// A store with no device to sync with makes no version.
+#[test]
+fn an_unpaired_store_tracks_nothing() {
+    let mut p = unpaired("unpaired");
+    p.write(1, "the kettle");
+    assert_eq!(p.versioned(), Vec::<String>::new());
+    assert_eq!(p.texts("SELECT id FROM versions"), Vec::<String>::new());
+}
+
+/// A memory whose versions make no history, and one a later build wrote,
+/// are named with the reason. The rest get theirs.
+#[test]
+fn one_that_cannot_be_sent_holds_up_no_other() {
+    let mut p = paired("held-up");
+    for n in 1..4 {
+        p.write(n, "a note");
+    }
+    p.put(
+        "version",
+        &json!({"memory_id": m(1), "id": m(20), "parents_json": [m(19)],
+            "split_from_json": [], "device": "1".repeat(64), "commitment": "c".repeat(64),
+            "salt": "a".repeat(64), "signature": "5".repeat(128)}),
+    );
+    let mut row: Value = serde_json::from_str(
+        &p.texts("SELECT payload FROM log WHERE kind = 'memory_put' ORDER BY seq")[1],
+    )
+    .expect("json");
+    row["memory"]["mood"] = json!("blue");
+    p.mutate("memory_put", row);
+    let done = p.track();
+    assert_eq!(done.versioned, [m(3)]);
+    let ids: Vec<&String> = done.kept_here.iter().map(|(id, _)| id).collect();
+    assert_eq!(ids, [&m(1), &m(2)]);
+    assert!(done.kept_here[0].1.contains("parent"), "{done:?}");
+    assert!(done.kept_here[1].1.contains("newer"), "{done:?}");
+}
+
+/// After a reset and another pairing, a version an old key signed is
+/// signed again as it was, so the others take the history.
+#[test]
+fn pairing_again_signs_the_versions_again() {
+    let mut p = paired("again");
+    p.write(1, "the kettle");
+    p.versioned();
+    p.write(1, "the kettle, moved");
+    p.versioned();
+    let before = p.versions(1);
+    let salts = p.texts("SELECT salt FROM versions ORDER BY id");
+
+    let hub = DeviceKey::from_seed(&[2; 32]);
+    let keys = p.c.join("keys");
+    std::fs::remove_file(key_path(&keys, &p.id)).expect("removed");
+    p.key = load_or_create(&keys, &p.id).expect("a new key");
+    let list = Devices::started(&hub, "hub").expect("a list");
+    let list = list.with(&hub, "mac", p.key.public()).expect("added");
+    p.store
+        .keep_devices(&mut provider(), &list, None)
+        .expect("paired again");
+
+    assert_eq!(p.versions(1), before);
+    assert_eq!(p.texts("SELECT salt FROM versions ORDER BY id"), salts);
+    assert!(p.versioned().is_empty());
+}
+
+fn kettle() -> Value {
+    json!({"id": m(1), "body": "the kettle", "scopes": ["global", "home"],
+        "confidence": "high", "source": "explicit-statement", "category": "fact",
+        "created": "2001-01-01T00:00:00+00:00", "updated": "2001-01-02T00:00:00+00:00",
+        "claims": ["file:src/kettle.rs"], "links": [{"type": "supersedes", "target_id": m(2)}],
+        "origin": {"repo": "/home/me/secret-folder", "worktree": "/home/me/secret-folder"},
+        "actor": {"client": "c", "model": "o", "session": "secret-session",
+            "principal": "secret-person"},
+        "last_verified_at": "2001-01-03T00:00:00+00:00", "verified_paths": ["secret-path"],
+        "verified_commits": [], "verified_head": null, "corroborations": 5})
+}
+
+/// The one form of what travels. It is signed for, so a change to it is a
+/// new format.
+#[test]
+fn what_travels_is_spelled_one_way() {
+    let label = Outside {
+        tools: vec![cps("WebFetch")],
+        owner_lines: [cps("b"), cps("a")].into(),
+    };
+    let sent = content::of(&Record::Active(bulk::memory(&kettle())), Some(&label));
+    let want = json!({"actor": {"client": "c", "model": "o"}, "body": "the kettle",
+        "category": "fact", "claims": ["file:src/kettle.rs"], "confidence": "high",
+        "created": "2001-01-01T00:00:00Z",
+        "links": [{"note": null, "target_id": m(2), "type": "supersedes"}],
+        "outside": {"owner_lines": ["a", "b"], "tools": ["WebFetch"]}, "removed": null,
+        "scopes": ["global", "home"], "source": "explicit-statement",
+        "updated": "2001-01-02T00:00:00Z"});
+    assert_eq!(canonical_payload(&sent).expect("json"), want.to_string());
+}
+
+/// Nothing of this device alone is in what travels, and what does comes
+/// out on the other side as it went in.
+#[test]
+fn what_travels_comes_out_as_it_went_in() {
+    let memory = bulk::memory(&kettle());
+    let label = Outside {
+        tools: vec![cps("WebFetch")],
+        owner_lines: [cps("b"), cps("a")].into(),
+    };
+    for outside in [None, Some(label)] {
+        let sent = content::of(&Record::Active(memory.clone()), outside.as_ref());
+        let text = canonical_payload(&sent).expect("json");
+        assert!(!text.contains("secret"), "{text}");
+        let sent = loads(&cps(&text)).expect("json");
+        let (record, label) = content::read(&m(1), &sent).expect("read");
+        assert_eq!(label, outside);
+        assert_eq!(record.fields().body, memory.fields.body);
+        assert_eq!(record.fields().origin, None);
+        let again = content::of(&record, label.as_ref());
+        assert_eq!(canonical_payload(&again).expect("json"), text);
+    }
+}
+
+/// A field this build does not know, one left out, or a value written
+/// another way is refused, and so is one no memory can have.
+#[test]
+fn a_text_this_build_would_not_write_is_refused() {
+    let sent = content::of(&Record::Active(bulk::memory(&kettle())), None);
+    let sent: Value = serde_json::from_str(&canonical_payload(&sent).expect("json")).expect("json");
+    let read = |sent: &Value| {
+        let sent = loads(&cps(&sent.to_string())).expect("json");
+        content::read(&m(1), &sent).map(|_| ())
+    };
+    assert_eq!(read(&sent), Ok(()));
+    let set = |name: &str, value: Value| {
+        let mut other = sent.clone();
+        other[name] = value;
+        other
+    };
+    let mut less = sent.clone();
+    less.as_object_mut().expect("a dict").remove("outside");
+    for other in [
+        less,
+        set("mood", json!("blue")),
+        set("created", json!("2001-01-01 00:00:00+00:00")),
+        set("body", json!(null)),
+        set("confidence", json!("certain")),
+        set("outside", json!({"tools": ["WebFetch"]})),
+        set("outside", json!({"tools": [], "owner_lines": ["b", "a"]})),
+        set("removed", json!({"at": "2001-01-03T00:00:00Z"})),
+        set(
+            "actor",
+            json!({"client": "c", "model": null, "session": "s"}),
+        ),
+        json!([]),
+    ] {
+        assert_eq!(read(&other), Err(Unread::Newer), "{other}");
+    }
+    let removed = json!({"at": "2001-01-03T00:00:00Z", "reason": "stale"});
+    assert_eq!(read(&set("removed", removed)), Ok(()));
+}
+
+/// How long an exchange with nothing new spends here. Run by hand:
+/// `cargo test --release -- --ignored how_long`.
+#[test]
+#[ignore = "a measurement"]
+fn how_long_tracking_takes() {
+    let mut p = paired("timing");
+    for n in 0..5000 {
+        p.write(
+            n,
+            &format!("the kettle of house {n} is in the kitchen, by the window"),
+        );
+    }
+    for what in ["first", "idle"] {
+        let from = std::time::Instant::now();
+        p.store
+            .track_versions(&mut provider(), None)
+            .expect("tracked");
+        println!("{what}: {:?}", from.elapsed());
+    }
+}

@@ -78,6 +78,7 @@ pub mod status;
 pub mod steps;
 pub mod tables;
 pub mod tombstone_reads;
+pub mod tracked;
 pub mod tx;
 pub mod upgrade;
 pub mod versions;
