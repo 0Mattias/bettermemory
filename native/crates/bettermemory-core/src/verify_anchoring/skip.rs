@@ -27,6 +27,7 @@ use crate::githead::discovery::{locate, parts, pure, stamp, Env, Found};
 use crate::githead::GitDir;
 use crate::gitsystem::answers::text;
 
+use super::history::{in_past_head, RootsMemo};
 use super::sparse::{config_switch, index_hash_len, parse_skip_index, SkipIndex};
 
 /// `_SKIP_MEMO_CAP`: the memo holds the indexes of this many paths.
@@ -41,6 +42,9 @@ pub type Stamps = [Option<Stamp>; 2];
 #[derive(Clone, Debug, Default)]
 pub struct SkipMemo {
     held: Vec<(Vec<u8>, Stamps, Option<Arc<SkipIndex>>)>,
+    /// `path_history`'s memo, which lives as long: the root trees
+    /// [`once_tracked`] read.
+    pub roots: RootsMemo,
 }
 
 impl SkipMemo {
@@ -48,9 +52,10 @@ impl SkipMemo {
         SkipMemo::default()
     }
 
-    /// `_clear_skip_memo()`.
+    /// `_clear_skip_memo()` and `_clear_roots()`.
     pub fn clear(&mut self) {
         self.held.clear();
+        self.roots.clear();
     }
 
     pub fn len(&self) -> usize {
@@ -68,7 +73,7 @@ impl SkipMemo {
 }
 
 /// `Path(a) / b` of two bytes paths, as `pathlib` spells the join.
-fn joined(dir: &[u8], name: &[u8]) -> Vec<u8> {
+pub(super) fn joined(dir: &[u8], name: &[u8]) -> Vec<u8> {
     let mut out = dir.to_vec();
     out.push(b'/');
     out.extend_from_slice(name);
@@ -76,7 +81,10 @@ fn joined(dir: &[u8], name: &[u8]) -> Vec<u8> {
 }
 
 /// `Path.read_bytes()`: the whole file.
-fn read_bytes<F: Fs + ?Sized>(ctx: &Ctx<'_, F>, path: &[u8]) -> Result<Vec<u8>, Failure> {
+pub(super) fn read_bytes<F: Fs + ?Sized>(
+    ctx: &Ctx<'_, F>,
+    path: &[u8],
+) -> Result<Vec<u8>, Failure> {
     let at = ctx.at(path)?;
     let mut file = ctx.fs.open_result(&at)?;
     let mut out = Vec::new();
@@ -270,6 +278,50 @@ fn split(path: &[u8]) -> (Vec<u8>, Vec<u8>) {
     (head.to_vec(), tail.to_vec())
 }
 
+/// A path's place in the working tree it lies in (`_nearest_checkout`):
+/// the working tree, the nearest folder at or above the path that is
+/// there, and the names from that folder down to the path.
+struct Place {
+    found: Found,
+    start: Vec<u8>,
+    tail: Vec<Vec<u8>>,
+}
+
+/// `_nearest_checkout(path)`; None outside any repository.
+fn nearest_checkout<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
+    rule: &Rule<'_, F, A, R>,
+    env: &Env,
+    expanduser: &dyn Fn(&[u8]) -> Vec<u8>,
+    path: &[u8],
+) -> Option<Place> {
+    let mut tail: Vec<Vec<u8>> = Vec::new();
+    let mut start = expanduser(path);
+    while !isdir(rule.ctx, &start) {
+        let (parent, name) = split(&start);
+        if name.is_empty() || parent == start {
+            return None;
+        }
+        tail.push(name);
+        start = parent;
+    }
+    tail.reverse();
+    let found = locate(rule, env, &start, true, false)?;
+    Some(Place { found, start, tail })
+}
+
+/// `_place_below(place)`: the path's components below the working tree's
+/// root; None when it is not below it.
+fn place_below<F: Fs + ?Sized>(
+    ctx: &Ctx<'_, F>,
+    place: Place,
+) -> Result<Option<Vec<Vec<u8>>>, Failure> {
+    let base = parts_below(ctx, &place.start, &place.found.worktree_root)?;
+    Ok(base.map(|mut parts| {
+        parts.extend(place.tail);
+        parts
+    }))
+}
+
 /// `_absent_by_sparsity(path)`: whether `path`, absent from the disk, is
 /// one the sparse checkout of its working tree leaves out: the nearest
 /// existing folder at or above it is found, its repository located
@@ -287,33 +339,52 @@ pub fn absent_by_sparsity<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     if ctx.flavour == Flavour::Windows {
         return Err(Failure::NotPorted);
     }
-    let expanded = expanduser(path);
-    let mut tail: Vec<Vec<u8>> = Vec::new();
-    let mut start = expanded;
-    while !isdir(ctx, &start) {
-        let (parent, name) = split(&start);
-        if name.is_empty() || parent == start {
-            return Ok(false);
-        }
-        tail.push(name);
-        start = parent;
-    }
-    let Some(Found { gd, worktree_root }) = locate(rule, env, &start, true, false) else {
+    let Some(place) = nearest_checkout(rule, env, expanduser, path) else {
         return Ok(false);
     };
-    if !sparse_enabled(ctx, &gd) {
+    if !sparse_enabled(ctx, &place.found.gd) {
         return Ok(false);
     }
-    let Some(base) = parts_below(ctx, &start, &worktree_root)? else {
+    let gd = place.found.gd.clone();
+    let Some(all) = place_below(ctx, place)?.filter(|p| !p.is_empty()) else {
         return Ok(false);
     };
-    let mut all = base;
-    all.extend(tail.into_iter().rev());
-    if all.is_empty() {
-        return Ok(false);
-    }
     let index = skip_index(rule, &gd, memo)?;
     Ok(index.is_none_or(|i| i.skips(&all)))
+}
+
+/// `_once_tracked(path)`: whether `path`, absent from the disk with its
+/// folder, is known to have been a file of its checkout: the index still
+/// holds it, or a commit HEAD has been on did
+/// ([`in_past_head`](super::history::in_past_head)). A path the sparse
+/// patterns leave out is not one, nor one that a tracked file still ends
+/// in below some folder; an index not read exactly answers False. The
+/// Windows flavour declines.
+pub fn once_tracked<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
+    rule: &Rule<'_, F, A, R>,
+    env: &Env,
+    expanduser: &dyn Fn(&[u8]) -> Vec<u8>,
+    memo: &mut SkipMemo,
+    path: &[u8],
+) -> Result<bool, Failure> {
+    let ctx = rule.ctx;
+    if ctx.flavour == Flavour::Windows {
+        return Err(Failure::NotPorted);
+    }
+    let Some(place) = nearest_checkout(rule, env, expanduser, path) else {
+        return Ok(false);
+    };
+    let gd = place.found.gd.clone();
+    let Some(parts) = place_below(ctx, place)?.filter(|p| !p.is_empty()) else {
+        return Ok(false);
+    };
+    let Some(index) = skip_index(rule, &gd, memo)?.filter(|i| !i.skips(&parts)) else {
+        return Ok(false);
+    };
+    if index.keeps(&parts) {
+        return Ok(true);
+    }
+    Ok(in_past_head(rule, &gd, &parts, &mut memo.roots)? && !index.keeps_below_a_folder(&parts))
 }
 
 #[cfg(test)]

@@ -43,7 +43,9 @@ use crate::verify_anchoring::attest::{
 use crate::verify_anchoring::detect::{detect_path_drift, DriftError, DriftReads, Effects};
 use crate::verify_anchoring::passes::{CitationMatches, ClaimReads, ReadAnchor};
 use crate::verify_anchoring::report::PathDriftReport;
-use crate::verify_anchoring::skip::{absent_by_sparsity, parts_below, sparse_enabled, SkipMemo};
+use crate::verify_anchoring::skip::{
+    absent_by_sparsity, once_tracked, parts_below, sparse_enabled, SkipMemo,
+};
 use crate::verify_candidates::keys::{self, claim_key, is_multi_segment_routelike, path_exists};
 use crate::verify_candidates::scan::{normalize_for_compare, ScanError, UserHome, UserLookup};
 
@@ -293,6 +295,26 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized> ClaimReads for HostReads<'
         let (home, lookup) = (self.home, self.lookup);
         let expand = |p: &[u8]| expanduser_bytes(p, home, lookup);
         match absent_by_sparsity(self.rule, self.env, &expand, self.memo, &bytes) {
+            Ok(b) => b,
+            Err(e) => {
+                self.kept.keep(sparsity_error(e));
+                false
+            }
+        }
+    }
+
+    /// `_once_tracked(path)`. Only a citation joined to a root reaches it,
+    /// once `path_exists` has expanded and read the same path.
+    fn once_tracked(&mut self, path: &[u32]) -> bool {
+        if self.stopped() {
+            return false;
+        }
+        let Some(bytes) = fsencode(path) else {
+            return false;
+        };
+        let (home, lookup) = (self.home, self.lookup);
+        let expand = |p: &[u8]| expanduser_bytes(p, home, lookup);
+        match once_tracked(self.rule, self.env, &expand, self.memo, &bytes) {
             Ok(b) => b,
             Err(e) => {
                 self.kept.keep(sparsity_error(e));
