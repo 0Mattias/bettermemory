@@ -516,7 +516,7 @@ async def test_declared_supersedes_refuses_what_is_not_an_active_memory(
             scopes=["tools"],
             supersedes=[generate_ulid()],
         )
-    await _call(server, "memory_remove", id=old["id"], reason="test")
+    await _call(server, "memory_remove", id=old["id"], reason="test", restorable=True)
     with pytest.raises(Exception, match="not an active memory"):
         await _call(
             server,

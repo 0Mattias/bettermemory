@@ -16,6 +16,7 @@ use bettermemory_core::log::Key;
 use bettermemory_core::store::create::{self, Provider};
 use bettermemory_core::store::open::{open_for_writing, WritableStore};
 use bettermemory_core::store::write::WriteError;
+use bettermemory_core::store::writers::Relink;
 use bettermemory_core::unicode;
 use common::bulk::put_records;
 use common::created::{fixed, fixture};
@@ -160,7 +161,7 @@ fn deep_stored_values_are_typed_errors_on_a_small_stack() {
             // The prune reads every tombstone (the deep links among them
             // are not parsed): it prunes the two.
             let pruned = store
-                .prune_tombstones(&mut steady(), 0, None, None)
+                .prune_tombstones(&mut steady(), 0, None, Relink::default(), None)
                 .expect("the prune")
                 .value;
             assert_eq!(pruned.len(), 2);
@@ -252,7 +253,7 @@ fn hostile_scopes_and_ages() {
             Some(DateTime::from_isoformat(&unicode::cps("2001-01-01T00:00:00")).expect("naive")),
         ),
     ] {
-        match store.prune_tombstones(&mut steady(), older, now, None) {
+        match store.prune_tombstones(&mut steady(), older, now, Relink::default(), None) {
             Ok(_) => {}
             Err(e) => assert!(
                 ["OverflowError", "TypeError"].contains(&e.class().as_str()),

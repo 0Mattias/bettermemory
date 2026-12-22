@@ -87,7 +87,11 @@ async def test_a_removed_contradicting_record_objects_nowhere(
     other = await _write(server, "a different note on queue depth")
     source, target = (rid, other) if direction == "from" else (other, rid)
     await _link(server, source, [{"type": "contradicts", "target_id": target}])
-    await call_tool(server, "memory_remove", {"id": other, "reason": "wrong all along"})
+    await call_tool(
+        server,
+        "memory_remove",
+        {"id": other, "reason": "wrong all along", "restorable": True},
+    )
     hit, shown = await _read(server, rid, "heron gateway retries")
     _agree(hit, shown)
     assert hit["staleness_verdict"] == "fresh"

@@ -115,7 +115,7 @@ pub fn recommend_from_buckets(report: &HealthReport) -> Vec<Recommendation> {
                 "{dead} memories are retrieved but never applied \u{2014} the ranker \
 keeps surfacing them but they don't shape replies."
             )),
-            "memory_remove(id, reason=...) the unhelpful ones; \
+            "memory_remove(id) the unhelpful ones; \
 memory_record_use(applied) clears the rest.",
             dead,
             capped(&report.dead_weight, |s| &s.id),
@@ -192,7 +192,8 @@ memory_update where the body must track the code.",
 event log covers their creation, nothing wrote them, nothing pulled them.",
                 p.unaccounted_total
             )),
-            "memory_show(id) each. Keep one you recognise with memory_remove then \
+            "memory_show(id) each. Keep one you recognise with \
+memory_remove(id, restorable=True, reason=...) then \
 memory_admin(action=\"restore\", id=...); remove the rest.",
             p.unaccounted_total,
             capped(&p.unaccounted, |r| &r.id),

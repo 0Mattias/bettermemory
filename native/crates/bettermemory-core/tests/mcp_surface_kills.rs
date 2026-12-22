@@ -105,7 +105,7 @@ fn a_tool_out_of_order_fails() {
 fn a_changed_description_fails() {
     let t = mutated(|tools| {
         let d = entry(&mut tools[4], "description");
-        *d = PyValue::str("Tombstone a memory with a reason; memory_admin restore undoes it");
+        *d = PyValue::str("Forget a memory for good: its text goes from the store and its log");
     });
     assert!(!passes(&t, &port_init));
 }

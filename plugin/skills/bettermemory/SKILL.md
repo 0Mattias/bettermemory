@@ -72,7 +72,7 @@ When the verdict is not `fresh`, `reason` names each failed check or objection a
 - A failed check: `memory_verify(id, verified_paths=[...])` if the claim holds, `memory_update` if it drifted, then verify again (`memory_update` resets `last_verified_at`). Attesting is what anchors a path; a path absent on purpose (another host, another platform) goes in `verified_absent_paths`.
 - A contradiction: read the other record, then fix whichever is wrong or remove the link.
 - A rejection: it clears once a later use applies the record.
-- Provenance: a hit shows `provenance` only when the record was not written on this host. `unaccounted` is cleared by removing the record, or restoring it after `memory_remove` if you recognise it; `synced` by verifying it here. `trust_unavailable: true` means the store's key is missing here; nothing in these tools clears it.
+- Provenance: a hit shows `provenance` only when the record was not written on this host. `unaccounted` is cleared by removing the record, or restoring it after `memory_remove(id, restorable=True, reason=...)` if you recognise it; `synced` by verifying it here. `trust_unavailable: true` means the store's key is missing here; nothing in these tools clears it.
 
 `memory_verify` clears only failed checks, not objections.
 
@@ -99,7 +99,7 @@ The gates do the policing, so writing freely is safe:
 
 Declare `claims` (`path`, `path::symbol`, `path::NAME=literal`, `!path` for absent) when the body cites code: they are checked at write time and watched for drift afterwards. `supersedes` links this write to the ids it replaces; the stale hit then carries `superseded_by`. A write that diverges from a stored claim without a change cue is filed as a conflict for `memory_admin(action="conflicts")`.
 
-Refining a stored fact is `memory_update(id, ...)`, never remove plus write; it keeps `created`. `links` replaces the typed edges (`supersedes`, `contradicts`, `extends`, `depends_on`) and shows both ways on `memory_show`.
+Refining a stored fact is `memory_update(id, ...)`, never remove plus write; it keeps `created`. `memory_remove(id)` forgets for good, the log's copies included; pass `restorable=True` and a reason when you are not sure. `links` replaces the typed edges (`supersedes`, `contradicts`, `extends`, `depends_on`) and shows both ways on `memory_show`.
 
 ## Hunches and open questions
 

@@ -1,0 +1,663 @@
+//! `Store.forget` (`store_forget.py`): a removed memory gone, and not kept
+//! as a tombstone.
+//!
+//! In one transaction the memory's rows are deleted the way any delete is
+//! logged, each other record that links to it is put again without that
+//! link, every log row that names it gets the payload
+//! [`crate::erasure::erased_payload`] leaves it with its MAC untouched, and
+//! one signed `erased` row names each of those rows ([`crate::log::erased`]).
+//! After the commit the file's freed pages and its write-ahead log are
+//! cleared ([`WritableStore::clear_residue`]).
+//!
+//! What stays in the store: the id, the seq, stamp, session, kind and MAC
+//! of each row, and the ids, scores and codes of events that named other
+//! memories too. The first forget raises the store's minimum reader and
+//! writer revisions to [`ERASE_REVISION`], since a build that does not know
+//! the `erased` row reads the replaced payloads as tampering.
+
+use std::collections::BTreeSet;
+
+use rusqlite::{params_from_iter, Connection, OptionalExtension};
+
+use super::bulk::{Bulk, Hook};
+use super::create::Provider;
+use super::digest::{self, DigestError};
+use super::open::WritableStore;
+use super::provenance::{ConnSource, Provenance};
+use super::tx::Transaction;
+use super::versions::raise_minimums;
+use super::write::WriteError;
+use super::writers::{
+    provenance_failed, py_failed, Done, RecordWriteError, Relink, WriterNotPorted,
+};
+use super::{log_row, sql_value, SqlValue, LOG_SELECT};
+use crate::erasure::{erased_payload, with_field, without_links};
+use crate::json;
+use crate::log::erased::{forgotten_ids, payload_sha256, ERASED};
+use crate::log::LogRow;
+use crate::pyvalue::{PyStr, PyValue};
+use crate::unicode;
+
+/// `ERASE_REVISION`: the revision that reads and writes a store holding
+/// `erased` rows (schema step 7).
+pub const ERASE_REVISION: i64 = 7;
+
+/// `RESIDUE_CLEARED_KEY`: meta's word that the pages freed before this
+/// store first forgot a memory have been cleared.
+pub const RESIDUE_CLEARED_KEY: &str = "freed_pages_cleared";
+
+/// `FORGET_BATCH`: how many memories one pass over the log looks for.
+pub const FORGET_BATCH: usize = 100;
+
+/// The fields a put carries beside its record that say why that put was
+/// made (`_PUT_MARKS`).
+const PUT_MARKS: [&str; 2] = ["corroboration", "relink"];
+
+/// Whether the file holds nothing of the forgotten memories any more
+/// (`Forgotten.cleared`), and what the reference logs where it does not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Residue {
+    Cleared,
+    /// Inside a transaction, whose commit is still to come.
+    Pending,
+    /// Another connection kept the write-ahead log from being cut; it goes
+    /// when the last connection closes.
+    Held,
+    /// SQLite refused, with its text: the next forget tries again.
+    Failed(String),
+}
+
+impl Residue {
+    /// `Forgotten.cleared`.
+    pub fn cleared(&self) -> bool {
+        *self == Residue::Cleared
+    }
+}
+
+/// `Forgotten`: what a forget did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Forgotten {
+    pub ids: Vec<String>,
+    /// How many log rows had their payload replaced.
+    pub rows: usize,
+    /// The records put again without their links to the forgotten ones.
+    pub unlinked: Vec<String>,
+    pub residue: Residue,
+}
+
+fn dict(items: Vec<(&str, PyValue)>) -> PyValue {
+    PyValue::Dict(
+        items
+            .into_iter()
+            .map(|(k, v)| (PyValue::str(k), v))
+            .collect(),
+    )
+}
+
+fn unique(ids: &[String]) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    ids.iter().filter(|id| seen.insert(*id)).cloned().collect()
+}
+
+fn digest_failed(e: DigestError) -> RecordWriteError {
+    match e {
+        DigestError::Sqlite(e) => e.into(),
+        DigestError::Writer(e) => e.into(),
+        _ => RecordWriteError::Write(WriteError::Refused {
+            class: "ValueError",
+            text: None,
+        }),
+    }
+}
+
+/// `forget`'s writes, inside `tx`'s own nested entry: all of `ids`, or
+/// none when one cannot be.
+fn forget_in(
+    tx: &mut Transaction<'_>,
+    ids: &[String],
+    reads: Relink<'_>,
+    session: Option<&str>,
+) -> Result<Forgotten, RecordWriteError> {
+    let mut rows = 0;
+    let mut unlinked: Vec<String> = Vec::new();
+    let mut replaced: Vec<(i64, String)> = Vec::new();
+    for batch in ids.chunks(FORGET_BATCH) {
+        let (count, relinked) = forget_batch(tx, batch, reads, session, &mut replaced)?;
+        rows += count;
+        unlinked.extend(relinked);
+    }
+    raise_minimums(tx.connection(), ERASE_REVISION)?;
+    tx.connection().execute(
+        "INSERT INTO memories_fts(memories_fts) VALUES ('optimize')",
+        [],
+    )?;
+    tx.payloads_replaced(&replaced);
+    Ok(Forgotten {
+        ids: ids.to_vec(),
+        rows,
+        unlinked: unique(&unlinked),
+        residue: Residue::Pending,
+    })
+}
+
+/// `_forget`: one batch. How many log rows were replaced, and the records
+/// put again without a link; each replaced row's seq and payload is added
+/// to `replaced`.
+fn forget_batch(
+    tx: &mut Transaction<'_>,
+    batch: &[String],
+    reads: Relink<'_>,
+    session: Option<&str>,
+    replaced: &mut Vec<(i64, String)>,
+) -> Result<(usize, Vec<String>), RecordWriteError> {
+    let ids: BTreeSet<PyStr> = batch.iter().map(|id| unicode::cps(id)).collect();
+    for id in batch {
+        delete_rows(tx, id, &ids, session)?;
+    }
+    let unlinked = unlink(tx, &ids, reads, session)?;
+    let named = naming_rows(tx.connection(), batch)?;
+    let digests = body_digests(&named, &ids);
+    let mut entries = Vec::new();
+    for row in &named {
+        if is_live(tx.connection(), row)? {
+            continue;
+        }
+        let Some(left) =
+            erased_payload(&row.kind, &row.payload, &ids, &digests).map_err(py_failed)?
+        else {
+            continue;
+        };
+        tx.connection().execute(
+            "UPDATE log SET payload = ? WHERE seq = ?",
+            rusqlite::params![left, row.seq],
+        )?;
+        entries.push(PyValue::List(vec![
+            PyValue::int(i128::from(row.seq)),
+            PyValue::str(&row.mac),
+            PyValue::str(&payload_sha256(&left)),
+        ]));
+        replaced.push((row.seq, left));
+    }
+    let count = entries.len();
+    let payload = dict(vec![
+        (
+            "ids",
+            PyValue::List(batch.iter().map(|id| PyValue::str(id)).collect()),
+        ),
+        ("rows", PyValue::List(entries)),
+    ]);
+    let session = session.map(unicode::cps);
+    tx.append_at(&unicode::cps(ERASED), &payload, session.as_deref(), None)?;
+    digest::drop_records(tx.connection(), batch).map_err(digest_failed)?;
+    Ok((count, unlinked))
+}
+
+/// A put row's record (`json.loads(row.payload)["memory"]`), or None where
+/// the reference's read of it raises what it catches.
+fn put_record(row: &LogRow) -> Option<PyValue> {
+    let payload = json::loads(&unicode::cps(&row.payload)).ok()?;
+    let holder = row.kind.split('_').next().unwrap_or_default();
+    payload.get(holder).cloned()
+}
+
+/// `_is_live`: is `row` the put an active or removed record stands on now?
+/// Its MAC is what says the record came from this store, so it is never
+/// replaced.
+fn is_live(conn: &Connection, row: &LogRow) -> rusqlite::Result<bool> {
+    let table = match row.kind.as_str() {
+        "memory_put" => "memories",
+        "tombstone_put" => "tombstones",
+        _ => return Ok(false),
+    };
+    let id = match put_record(row).and_then(|r| r.get("id").cloned()) {
+        Some(PyValue::Str(ref id)) => unicode::to_string(id).unwrap_or_default(),
+        _ => String::new(),
+    };
+    conn.prepare_cached(&format!(
+        "SELECT 1 FROM {table} WHERE log_mac = ? AND id = ?"
+    ))?
+    .exists([row.mac.as_str(), id.as_str()])
+}
+
+fn holds(conn: &Connection, table: &str, column: &str, value: &str) -> rusqlite::Result<bool> {
+    conn.prepare_cached(&format!("SELECT 1 FROM {table} WHERE {column} = ?"))?
+        .exists([value])
+}
+
+/// The first column of each row of `sql`, as sqlite3 gives it.
+fn column_of(
+    conn: &Connection,
+    sql: &str,
+    params: &[&str],
+) -> Result<Vec<SqlValue>, RecordWriteError> {
+    let mut statement = conn.prepare(sql)?;
+    let mut rows = statement.query(params_from_iter(params))?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        out.push(sql_value(row.get_ref(0)?)?);
+    }
+    Ok(out)
+}
+
+/// `_delete_rows`: every table row that is about `id`, one of the `ids`
+/// being forgotten, deleted through the log row that deletes it.
+fn delete_rows(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    ids: &BTreeSet<PyStr>,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    let named = |field| dict(vec![(field, PyValue::str(id))]);
+    if holds(tx.connection(), "memories", "id", id)? {
+        tx.mutate("memory_delete", &named("id"), session)?;
+    } else if holds(tx.connection(), "tombstones", "id", id)? {
+        tx.mutate("tombstone_delete", &named("id"), session)?;
+    } else if !leftover_ids(tx.connection())?.iter().any(|left| left == id) {
+        return Err(RecordWriteError::Raised {
+            class: "NotFoundError",
+            message: unicode::cps(id),
+        });
+    }
+    for machine in column_of(
+        tx.connection(),
+        "SELECT machine_id FROM verifications WHERE memory_id = ? \
+         ORDER BY COALESCE(machine_id, '')",
+        &[id],
+    )? {
+        let machine = match machine {
+            SqlValue::Null => PyValue::None,
+            other => PyValue::str(&other.py_str()),
+        };
+        let payload = dict(vec![
+            ("memory_id", PyValue::str(id)),
+            ("machine_id", machine),
+        ]);
+        tx.mutate("verification_delete", &payload, session)?;
+    }
+    for (table, kind) in [("homes", "home_delete"), ("standing", "standing_delete")] {
+        if holds(tx.connection(), table, "record_id", id)? {
+            tx.mutate_home_or_standing(kind, &named("record_id"), session)?;
+        }
+    }
+    for conflict in column_of(
+        tx.connection(),
+        "SELECT id FROM conflicts WHERE a_id = ? OR b_id = ? ORDER BY id",
+        &[id, id],
+    )? {
+        let payload = dict(vec![("id", PyValue::str(&conflict.py_str()))]);
+        tx.mutate("conflict_delete", &payload, session)?;
+    }
+    for source in column_of(
+        tx.connection(),
+        "SELECT source FROM imports WHERE memory_id = ? ORDER BY source",
+        &[id],
+    )? {
+        delete_import(tx, &source.py_str(), ids, session)?;
+    }
+    Ok(())
+}
+
+/// `_delete_import`: the import row of `source`, the path the memory was
+/// read from. The delete's own log row would name that path again, so it
+/// is written only where the log needs one: when an earlier import of the
+/// same path brought in another record, whose row stays and would
+/// otherwise be folded back.
+fn delete_import(
+    tx: &mut Transaction<'_>,
+    source: &str,
+    ids: &BTreeSet<PyStr>,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    let mut needed = false;
+    for raw in column_of(
+        tx.connection(),
+        "SELECT payload FROM log WHERE kind = 'import_put'",
+        &[],
+    )? {
+        let fields = json::loads(&unicode::cps(&raw.py_str())).map_err(py_failed)?;
+        if fields.get("source") == Some(&PyValue::str(source))
+            && !matches!(fields.get("memory_id"), Some(PyValue::Str(id)) if ids.contains(id))
+        {
+            needed = true;
+            break;
+        }
+    }
+    if needed {
+        let payload = dict(vec![("source", PyValue::str(source))]);
+        tx.mutate("import_delete", &payload, session)?;
+    } else {
+        tx.connection()
+            .execute("DELETE FROM imports WHERE source = ?", [source])?;
+    }
+    Ok(())
+}
+
+/// `_unlink`: each other record whose stored links name one of `ids` put
+/// again without those links, everything else in it unchanged; the ids
+/// put, active records first. A record the log does not account for is
+/// left as it is, and so is one a later build wrote with fields this one
+/// does not know.
+fn unlink(
+    tx: &mut Transaction<'_>,
+    ids: &BTreeSet<PyStr>,
+    reads: Relink<'_>,
+    session: Option<&str>,
+) -> Result<Vec<String>, RecordWriteError> {
+    let mut put = Vec::new();
+    for (table, kind) in [("memories", "memory_put"), ("tombstones", "tombstone_put")] {
+        for (id, payload) in linking(tx, table, kind, ids, reads)? {
+            tx.mutate(kind, &payload, session)?;
+            put.push(id);
+        }
+    }
+    Ok(put)
+}
+
+/// The records of `table` [`unlink`] puts again, each with the payload it
+/// is put with.
+fn linking(
+    tx: &mut Transaction<'_>,
+    table: &str,
+    kind: &str,
+    ids: &BTreeSet<PyStr>,
+    reads: Relink<'_>,
+) -> Result<Vec<(String, PyValue)>, RecordWriteError> {
+    let keys_dir = tx.store_mut().keys_dir().to_owned();
+    let store_id = tx.store_mut().store_id().to_owned();
+    let conn = tx.connection();
+    let mut statement = conn.prepare(&format!(
+        "SELECT id, log_mac FROM {table} WHERE links_json != '[]' AND ({}) ORDER BY id",
+        vec!["instr(links_json, ?) > 0"; ids.len()].join(" OR ")
+    ))?;
+    let mut rows = statement.query(params_from_iter(ids.iter().map(|id| json::utf8_text(id))))?;
+    let mut sources = Vec::new();
+    while let Some(row) = rows.next()? {
+        sources.push((
+            sql_value(row.get_ref(0)?)?.py_str(),
+            sql_value(row.get_ref(1)?)?.py_str(),
+        ));
+    }
+    if sources.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ring = super::keys::load_key_ring(&keys_dir, &store_id).map_err(|e| {
+        RecordWriteError::NotPorted(WriterNotPorted::Provenance(format!("the key ring: {e:?}")))
+    })?;
+    let source = ConnSource(conn);
+    let reader = Provenance::new(&source, &ring, true, reads.strict).map_err(provenance_failed)?;
+    let mut out = Vec::new();
+    for (id, log_mac) in sources {
+        let unknown = super::fold::unknown_record_fields_raising(conn, &PyValue::str(&id))?
+            .map_err(py_failed)?;
+        if !unknown.is_empty() {
+            continue;
+        }
+        let pointer = SqlValue::Text(log_mac);
+        if reader
+            .pointer_verified(&id, kind, &pointer)
+            .map_err(provenance_failed)?
+            == Some(false)
+        {
+            continue;
+        }
+        let signed = conn
+            .query_row(
+                "SELECT payload FROM log WHERE mac = ? AND kind = ?",
+                [pointer.py_str().as_str(), kind],
+                |r| Ok(sql_value(r.get_ref(0)?)),
+            )
+            .optional()?;
+        let Some(signed) = signed else { continue };
+        let payload = json::loads(&unicode::cps(&signed?.py_str())).map_err(py_failed)?;
+        let memory = (kind == "memory_put")
+            .then(|| payload.get("memory"))
+            .flatten();
+        let Some(kept) = without_links(memory.unwrap_or(&payload).get("links"), ids) else {
+            continue;
+        };
+        let mut payload = match memory {
+            Some(record) => with_field(&payload, "memory", with_field(record, "links", kept)),
+            None => with_field(&payload, "links", kept),
+        };
+        if let PyValue::Dict(items) = &mut payload {
+            items.retain(|(k, _)| !PUT_MARKS.iter().any(|mark| *k == PyValue::str(mark)));
+        }
+        out.push((id, payload));
+    }
+    Ok(out)
+}
+
+/// `_naming_rows`: every log row whose payload contains one of `ids`, in
+/// order: one walk over the log, however many ids are asked.
+fn naming_rows(conn: &Connection, ids: &[String]) -> Result<Vec<LogRow>, RecordWriteError> {
+    let mut statement = conn.prepare(&format!(
+        "{LOG_SELECT} WHERE seq > 0 AND ({}) ORDER BY seq",
+        vec!["instr(payload, ?) > 0"; ids.len()].join(" OR ")
+    ))?;
+    let mut rows = statement.query(params_from_iter(ids))?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        out.push(log_row(row)?);
+    }
+    Ok(out)
+}
+
+/// `_body_digests`: the hashes of every body the forgotten records had on
+/// the log, as other rows spell them: the body's own SHA-256 and the
+/// normalized one a capture undo keeps.
+fn body_digests(rows: &[LogRow], ids: &BTreeSet<PyStr>) -> BTreeSet<PyStr> {
+    let mut out = BTreeSet::new();
+    for row in rows {
+        if row.kind != "memory_put" && row.kind != "tombstone_put" {
+            continue;
+        }
+        let Some(record) = put_record(row) else {
+            continue;
+        };
+        let (Some(PyValue::Str(id)), Some(PyValue::Str(body))) =
+            (record.get("id"), record.get("body"))
+        else {
+            continue;
+        };
+        if ids.contains(id) {
+            out.extend(unicode::to_string(body).map(|b| unicode::cps(&payload_sha256(&b))));
+            out.extend(
+                crate::capture_batch::body_hash(body)
+                    .ok()
+                    .map(|h| unicode::cps(&h)),
+            );
+        }
+    }
+    out
+}
+
+/// `leftover_ids`: the records whose tombstone was pruned before pruning
+/// erased anything: gone from the tables, never forgotten, and still on
+/// the log in full. In the order they were pruned.
+pub fn leftover_ids(conn: &Connection) -> Result<Vec<String>, RecordWriteError> {
+    let mut named = Vec::new();
+    for id in column_of(
+        conn,
+        "SELECT json_extract(payload, '$.id') FROM log \
+         WHERE kind = 'tombstone_delete' AND json_valid(payload) ORDER BY seq",
+        &[],
+    )? {
+        if let SqlValue::Text(id) = id {
+            named.push(id);
+        }
+    }
+    if named.is_empty() {
+        return Ok(named);
+    }
+    let mut held: BTreeSet<String> = BTreeSet::new();
+    for table in ["memories", "tombstones"] {
+        let ids = column_of(conn, &format!("SELECT id FROM {table}"), &[])?;
+        held.extend(ids.iter().map(SqlValue::py_str));
+    }
+    let mut statement = conn.prepare(&format!(
+        "{LOG_SELECT} WHERE kind = ? AND seq > 0 ORDER BY seq"
+    ))?;
+    let mut rows = statement.query([ERASED])?;
+    let mut erased = Vec::new();
+    while let Some(row) = rows.next()? {
+        erased.push(log_row(row)?);
+    }
+    held.extend(forgotten_ids(&erased).iter().map(|id| json::utf8_text(id)));
+    Ok(unique(&named)
+        .into_iter()
+        .filter(|id| !held.contains(id))
+        .collect())
+}
+
+impl Transaction<'_> {
+    /// `Store.forget` joining this transaction: [`Residue::Pending`], and
+    /// the caller clears the store's freed space once it has committed
+    /// ([`WritableStore::clear_residue`]).
+    pub fn forget(
+        &mut self,
+        ids: &[String],
+        reads: Relink<'_>,
+        session: Option<&str>,
+    ) -> Result<Forgotten, RecordWriteError> {
+        let ids = unique(ids);
+        if ids.is_empty() {
+            return Ok(nothing_forgotten());
+        }
+        self.scope(|tx| forget_in(tx, &ids, reads, session))
+    }
+}
+
+fn nothing_forgotten() -> Forgotten {
+    Forgotten {
+        ids: Vec::new(),
+        rows: 0,
+        unlinked: Vec::new(),
+        residue: Residue::Cleared,
+    }
+}
+
+impl WritableStore {
+    /// `Store.forget(memory_ids, session=)`: each of `ids`, active or
+    /// removed, all of them or none when one cannot be. NotFoundError for
+    /// an id the store holds nothing of; an id whose tombstone an earlier
+    /// build pruned is still on the log, and is forgotten there. None for
+    /// the commit when `ids` is empty: no transaction is begun.
+    pub fn forget(
+        &mut self,
+        provider: &mut dyn Provider,
+        ids: &[String],
+        reads: Relink<'_>,
+        session: Option<&str>,
+    ) -> Result<(Forgotten, Option<super::tx::Committed>), RecordWriteError> {
+        self.forget_hooked(provider, ids, reads, session, None)
+    }
+
+    /// [`WritableStore::forget`] with `hook` shown each boundary.
+    #[doc(hidden)]
+    pub fn forget_hooked(
+        &mut self,
+        provider: &mut dyn Provider,
+        ids: &[String],
+        reads: Relink<'_>,
+        session: Option<&str>,
+        hook: Hook<'_>,
+    ) -> Result<(Forgotten, Option<super::tx::Committed>), RecordWriteError> {
+        let ids = unique(ids);
+        if ids.is_empty() {
+            return Ok((nothing_forgotten(), None));
+        }
+        let done = {
+            let mut tx = super::writers::start(self, provider, hook)?;
+            let value = forget_in(&mut tx, &ids, reads, session)?;
+            Done {
+                value,
+                committed: tx.commit()?,
+            }
+        };
+        let mut forgotten = done.value;
+        forgotten.residue = self.clear_residue();
+        Ok((forgotten, Some(done.committed)))
+    }
+
+    /// `Store.forget_pruned(session=)`: what [`leftover_ids`] finds
+    /// forgotten, a batch to a transaction, and the ids.
+    pub fn forget_pruned(
+        &mut self,
+        provider: &mut dyn Provider,
+        reads: Relink<'_>,
+        session: Option<&str>,
+    ) -> Result<Bulk<Vec<String>>, RecordWriteError> {
+        self.forget_pruned_hooked(provider, reads, session, None)
+    }
+
+    /// [`WritableStore::forget_pruned`] with `hook` shown each boundary.
+    #[doc(hidden)]
+    pub fn forget_pruned_hooked(
+        &mut self,
+        provider: &mut dyn Provider,
+        reads: Relink<'_>,
+        session: Option<&str>,
+        mut hook: Hook<'_>,
+    ) -> Result<Bulk<Vec<String>>, RecordWriteError> {
+        let mut relay = |b| {
+            if let Some(h) = hook.as_mut() {
+                h(b);
+            }
+        };
+        let mut value = Vec::new();
+        let mut chunks = Vec::new();
+        for batch in leftover_ids(self.connection())?.chunks(FORGET_BATCH) {
+            let (forgotten, committed) =
+                self.forget_hooked(&mut *provider, batch, reads, session, Some(&mut relay))?;
+            value.extend(forgotten.ids);
+            chunks.extend(committed);
+        }
+        Ok(Bulk { value, chunks })
+    }
+
+    /// `clear_residue`: clear what SQLite still holds of deleted rows in
+    /// the store's files. Every connection of this build overwrites what it
+    /// frees (`PRAGMA secure_delete`), but pages freed before that keep
+    /// their bytes, so the first time a store forgets anything the file is
+    /// rewritten without them (`VACUUM`), once ([`RESIDUE_CLEARED_KEY`]).
+    /// Then the write-ahead log is copied into the file and cut to nothing.
+    /// Another connection can keep either from finishing: the memory is
+    /// already forgotten, and the next forget tries again.
+    pub fn clear_residue(&mut self) -> Residue {
+        match self.try_clear_residue() {
+            Ok(true) => Residue::Cleared,
+            Ok(false) => Residue::Held,
+            Err(e) => Residue::Failed(match &e {
+                rusqlite::Error::SqlInputError { msg, .. } => msg.clone(),
+                other => other.to_string(),
+            }),
+        }
+    }
+
+    fn try_clear_residue(&mut self) -> rusqlite::Result<bool> {
+        let conn = self.connection();
+        let cleared = conn
+            .prepare("SELECT 1 FROM meta WHERE key = ?")?
+            .exists([RESIDUE_CLEARED_KEY])?;
+        if !cleared {
+            // The digest names tombstones by a row number VACUUM may
+            // change, so it is built again after one.
+            conn.execute_batch("DROP TABLE IF EXISTS digest_state")?;
+            conn.execute_batch("PRAGMA temp_store = MEMORY")?;
+            let vacuumed = conn.execute_batch("VACUUM");
+            conn.execute_batch("PRAGMA temp_store = DEFAULT")?;
+            vacuumed?;
+            conn.execute(
+                "INSERT OR REPLACE INTO meta(key, value) VALUES (?, '1')",
+                [RESIDUE_CLEARED_KEY],
+            )?;
+            // What it raises past what it catches needs a `digest_state`
+            // the drop above took away.
+            let _ = self.digest_mark(true);
+        }
+        let busy: i64 =
+            self.connection()
+                .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+        Ok(busy == 0)
+    }
+}

@@ -142,9 +142,13 @@ async def test_removing_an_id_twice_is_refused_unquoted(
     """The second memory_remove of one id names the first removal's reason,
     unquoted."""
     memory = store.write(content="the release runs from the tag", scopes=["global"])
-    await call_tool(server, "memory_remove", {"id": memory.id, "reason": "gone"})
+    await call_tool(
+        server, "memory_remove", {"id": memory.id, "reason": "gone", "restorable": True}
+    )
     said = await _refused(
-        server, "memory_remove", {"id": memory.id, "reason": "gone again"}
+        server,
+        "memory_remove",
+        {"id": memory.id, "reason": "gone again", "restorable": True},
     )
     assert said == f"memory {memory.id} was removed: gone"
 

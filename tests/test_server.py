@@ -259,6 +259,7 @@ async def test_remove_excludes_from_search(server: Any) -> None:
         "memory_remove",
         id=written["id"],
         reason="not durable",
+        restorable=True,
     )
 
     hits = _unwrap(await _call(server, "memory_search", query="temporary fact"))
@@ -1010,7 +1011,9 @@ async def test_search_depends_on_resolved_skips_tombstoned_target(
         id=dependent["id"],
         links=[{"type": "depends_on", "target_id": target["id"]}],
     )
-    await _call(server, "memory_remove", id=target["id"], reason="superseded")
+    await _call(
+        server, "memory_remove", id=target["id"], reason="superseded", restorable=True
+    )
 
     hits = _unwrap(await _call(server, "memory_search", query="depends remove"))
     hit = next(h for h in hits if h["id"] == dependent["id"])
@@ -1299,7 +1302,9 @@ async def test_search_depends_on_resolved_targeted_load_skips_deleted_target(
         id=dependent["id"],
         links=[{"type": "depends_on", "target_id": target["id"]}],
     )
-    await _call(server, "memory_remove", id=target["id"], reason="superseded")
+    await _call(
+        server, "memory_remove", id=target["id"], reason="superseded", restorable=True
+    )
 
     # Query for B's phrase only — A is tombstoned, the targeted-load
     # path `load_one`s it and must absorb the TombstonedError.
@@ -2827,7 +2832,9 @@ async def test_update_unknown_id_errors(server: Any) -> None:
 
 async def test_update_tombstoned_id_errors(server: Any) -> None:
     written = await _call(server, "memory_write", content="x", scopes=["tools"])
-    await _call(server, "memory_remove", id=written["id"], reason="superseded")
+    await _call(
+        server, "memory_remove", id=written["id"], reason="superseded", restorable=True
+    )
     with pytest.raises(Exception, match="was removed"):
         await _call(
             server,
@@ -3292,7 +3299,13 @@ async def test_dedup_warns_on_previously_removed_memory(server: Any) -> None:
     force=True to override."""
     body = "vendored python-frontmatter to drop the deprecated codecs.open call"
     first = await _call(server, "memory_write", content=body, scopes=["tools"])
-    await _call(server, "memory_remove", id=first["id"], reason="turned out wrong")
+    await _call(
+        server,
+        "memory_remove",
+        id=first["id"],
+        reason="turned out wrong",
+        restorable=True,
+    )
 
     second = await _call(server, "memory_write", content=body, scopes=["tools"])
     assert second["status"] == "previously_removed"
@@ -3311,7 +3324,9 @@ async def test_dedup_force_overrides_previously_removed(server: Any) -> None:
     just like for the active-side dedup."""
     body = "vendored python-frontmatter to drop the deprecated codecs.open call"
     first = await _call(server, "memory_write", content=body, scopes=["tools"])
-    await _call(server, "memory_remove", id=first["id"], reason="testing")
+    await _call(
+        server, "memory_remove", id=first["id"], reason="testing", restorable=True
+    )
 
     second = await _call(
         server, "memory_write", content=body, scopes=["tools"], force=True
@@ -3326,7 +3341,9 @@ async def test_dedup_active_high_match_wins_over_tombstone(server: Any) -> None:
     discussing the removed one."""
     body = "vendored python-frontmatter to drop the deprecated codecs.open call"
     removed = await _call(server, "memory_write", content=body, scopes=["tools"])
-    await _call(server, "memory_remove", id=removed["id"], reason="testing")
+    await _call(
+        server, "memory_remove", id=removed["id"], reason="testing", restorable=True
+    )
 
     # Re-create the active form via force=True.
     active = await _call(
@@ -3664,7 +3681,9 @@ async def test_memory_verify_tombstoned_errors(server: Any) -> None:
     written = await _call(
         server, "memory_write", content="durable claim", scopes=["tools"]
     )
-    await _call(server, "memory_remove", id=written["id"], reason="superseded")
+    await _call(
+        server, "memory_remove", id=written["id"], reason="superseded", restorable=True
+    )
     with pytest.raises(Exception, match="was removed"):
         await _call(server, "memory_verify", id=written["id"])
 

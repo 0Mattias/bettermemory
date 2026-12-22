@@ -252,7 +252,9 @@ async def test_broken_link_to_tombstoned_memory_still_surfaces(server: Any) -> N
         id=b_id,
         links=[{"type": "supersedes", "target_id": a_id}],
     )
-    await _call(server, "memory_remove", id=a_id, reason="testing broken link")
+    await _call(
+        server, "memory_remove", id=a_id, reason="testing broken link", restorable=True
+    )
 
     shown = await _call(server, "memory_show", id=b_id)
     # The link is still on disk — the source memory's frontmatter

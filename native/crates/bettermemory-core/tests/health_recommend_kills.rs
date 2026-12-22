@@ -415,15 +415,15 @@ creation, nothing wrote them, nothing pulled them.",
         "1 singleton scopes look like typos of more common scopes.",
     ];
     let actions = [
-        "memory_remove(id, reason=...) the unhelpful ones; memory_record_use(applied) clears the \
-rest.",
+        "memory_remove(id) the unhelpful ones; memory_record_use(applied) clears the rest.",
         "memory_update(id, content=...) the fact, then memory_verify(id) clears the flag.",
         "memory_record_use(applied) the useful ones; memory_remove the rest.",
         "memory_verify(id, verified_paths=[...]) where the claims hold; memory_update where the \
 body must track the code.",
         "Spot-check a claim of each, then memory_verify(id, verified_paths=[...]) stamps HEAD; \
 timeout: run health again later.",
-        "memory_show(id) each. Keep one you recognise with memory_remove then \
+        "memory_show(id) each. Keep one you recognise with \
+memory_remove(id, restorable=True, reason=...) then \
 memory_admin(action=\"restore\", id=...); remove the rest.",
         "memory_admin(action=\"rename_scope\", old_scope=..., new_scope=...) folds each into the \
 intended scope.",

@@ -565,6 +565,18 @@ impl Transaction<'_> {
         &self.rows
     }
 
+    /// A forget replaced the payloads of these log rows (seq, payload): the
+    /// ones this transaction wrote itself are kept as the log holds them.
+    pub(super) fn payloads_replaced(&mut self, replaced: &[(i64, String)]) {
+        for (seq, payload) in replaced {
+            for row in self.rows.iter_mut().chain(&mut self.last) {
+                if row.seq == *seq {
+                    payload.clone_into(&mut row.payload);
+                }
+            }
+        }
+    }
+
     /// `_require_open`: SQLite may have ended the transaction (a full disk,
     /// an I/O error).
     fn require_open(&self) -> Result<(), WriteError> {
@@ -794,17 +806,21 @@ impl Transaction<'_> {
         })
     }
 
-    /// `_mutate` for `home_put` and `standing_put`, the rows only
-    /// [`super::home`]'s functions append (a direct [`Transaction::mutate`]
-    /// refuses them as not ported): the row appended and applied under a
-    /// savepoint of its own. Neither kind names a record for `settle`.
+    /// `_mutate` for the `home` and `standing` rows, whose puts only
+    /// [`super::home`]'s functions append and whose deletes only a forget
+    /// does ([`super::forget`]; a direct [`Transaction::mutate`] refuses
+    /// them as not ported): the row appended and applied under a savepoint
+    /// of its own. No kind of these names a record for `settle`.
     pub(crate) fn mutate_home_or_standing(
         &mut self,
         kind: &'static str,
         payload: &PyValue,
         session: Option<&str>,
     ) -> Result<LogRow, WriteError> {
-        debug_assert!(matches!(kind, "home_put" | "standing_put"));
+        debug_assert!(matches!(
+            kind,
+            "home_put" | "home_delete" | "standing_put" | "standing_delete"
+        ));
         self.step(|tx| tx.write_row(kind, payload, session))
     }
 

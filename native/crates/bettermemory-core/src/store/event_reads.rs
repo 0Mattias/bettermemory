@@ -17,6 +17,7 @@ use super::upgrade;
 use super::{sql_value, value_of, SqlValue, StoreError, LOG_SELECT};
 use crate::datetime::DateTime;
 use crate::json::{dumps, DumpOptions};
+use crate::log::erased::is_erased;
 use crate::log::LogRow;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::rows::Row;
@@ -327,7 +328,7 @@ pub fn visit_events_backward(
 }
 
 /// `capture_rows`: the rows of `kinds` that are capture kinds, after
-/// `since_seq`, in log order.
+/// `since_seq`, in log order, less those a forget erased.
 pub fn capture_rows(conn: &Connection, kinds: &[PyStr], since_seq: i64) -> Read<LogRow> {
     let names: Vec<&str> = CAPTURE_KINDS
         .iter()
@@ -346,7 +347,9 @@ pub fn capture_rows(conn: &Connection, kinds: &[PyStr], since_seq: i64) -> Read<
     );
     let mut params: Vec<&dyn ToSql> = names.iter().map(|n| n as &dyn ToSql).collect();
     params.push(&since_seq);
-    walk(conn, &sql, &params, |columns| log_row_of(columns).map(Some))
+    walk(conn, &sql, &params, |columns| {
+        log_row_of(columns).map(|row| (!is_erased(&row.payload)).then_some(row))
+    })
 }
 
 /// `_iso(since.astimezone(timezone.utc)).replace("+00:00", "Z")`. A naive

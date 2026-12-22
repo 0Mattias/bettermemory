@@ -42,6 +42,8 @@ pub enum Apply {
     ProposalsIndex,
     PathTargets,
     SessionIndex,
+    /// The revision is all the step records (`_nothing_to_add`).
+    Nothing,
 }
 
 /// `Step`: one numbered change; `reader` and `writer` are the minimums a
@@ -67,8 +69,8 @@ const fn step(number: i64, name: &'static str, writer: i64, apply: Apply) -> Ste
     }
 }
 
-/// `STEPS` (`store_steps.py` 130-179), in order, numbered from 1.
-pub const STEPS: [Step; 6] = [
+/// `STEPS` (`store_steps.py`), in order, numbered from 1.
+pub const STEPS: [Step; 7] = [
     step(
         1,
         "the membership tables and the additive indexes",
@@ -104,6 +106,14 @@ pub const STEPS: [Step; 6] = [
         "the index of the log's rows by session",
         5,
         Apply::SessionIndex,
+    ),
+    // It numbers the `erased` rows a forget writes (`store::forget`): the
+    // minimums stay at 1 and 5 until a store holds one.
+    step(
+        7,
+        "the erased rows of forgotten memories",
+        5,
+        Apply::Nothing,
     ),
 ];
 
@@ -289,6 +299,7 @@ fn apply(
             Ok(w) => (w.into_iter().collect(), Ok(())),
             Err(e) => (Vec::new(), Err(e)),
         },
+        Apply::Nothing => (Vec::new(), Ok(())),
     };
     logged.extend(warnings);
     out.map_err(step_failure)

@@ -19,6 +19,7 @@ use sha2::{Digest, Sha256};
 use super::{sql_value, SqlValue};
 use crate::json;
 use crate::lexicon;
+use crate::log::erased::is_erased;
 use crate::pyvalue::{self, PyStr, PyValue};
 use crate::records::rows::{self, Row};
 use crate::unicode;
@@ -523,10 +524,14 @@ pub fn mutated_ids(conn: &Connection, after: i64) -> Res<(Vec<String>, i64)> {
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut last = after;
     while let Some(row) = rows.next()? {
-        let seq = match value(row.get_ref(0)?)? {
+        last = match value(row.get_ref(0)?)? {
             SqlValue::Integer(s) => s,
             _ => return Err(bad("a log seq")),
         };
+        if matches!(value(row.get_ref(2)?)?, SqlValue::Text(ref t) if is_erased(t)) {
+            // A forgotten memory's: `drop_records` took it out already.
+            continue;
+        }
         let kind = value(row.get_ref(1)?)?.py_str();
         let text = match value(row.get_ref(2)?)? {
             // `json.loads` of a str refuses a leading BOM.
@@ -547,7 +552,6 @@ pub fn mutated_ids(conn: &Connection, after: i64) -> Res<(Vec<String>, i64)> {
         if seen.insert(id.clone()) {
             ids.push(id);
         }
-        last = seq;
     }
     Ok((ids, last))
 }
@@ -724,6 +728,20 @@ fn index_record(conn: &Connection, removed: bool, id: &str) -> Res<()> {
         None => drop_old(conn, removed, id),
         Some(entry) => put_entry(conn, removed, &entry),
     }
+}
+
+/// `drop_records(conn, ids)`, inside the caller's transaction: take `ids`,
+/// which a forget has deleted, out of the digest whether or not it has read
+/// that far in the log. A store with no digest has nothing to drop.
+pub fn drop_records(conn: &Connection, ids: &[String]) -> Res<()> {
+    if state(conn)?.is_none() {
+        return Ok(());
+    }
+    for id in ids {
+        index_record(conn, false, id)?;
+        index_record(conn, true, id)?;
+    }
+    Ok(())
 }
 
 /// `_ingest(conn, after)`, inside the caller's transaction: apply the

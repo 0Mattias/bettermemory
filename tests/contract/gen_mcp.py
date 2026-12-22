@@ -221,7 +221,11 @@ async def _plain_script(run: _Run, other: Any, w: World, store: Store) -> None:
     await call(
         "update.unknown_id", "memory_update", {"id": _UNKNOWN, "confidence": "high"}
     )
-    await call("remove.unknown_id", "memory_remove", {"id": _UNKNOWN, "reason": "gone"})
+    await call(
+        "remove.unknown_id",
+        "memory_remove",
+        {"id": _UNKNOWN, "reason": "gone", "restorable": True},
+    )
     await call(
         "record_use.unknown_id",
         "memory_record_use",
@@ -481,12 +485,14 @@ async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
         {"query": "uv lockfile builds", "auto_scope": False},
     )
     await call(
-        "remove.committed", "memory_remove", {"id": build["id"], "reason": "obsolete"}
+        "remove.committed",
+        "memory_remove",
+        {"id": build["id"], "reason": "obsolete", "restorable": True},
     )
     await call(
         "remove.already_removed",
         "memory_remove",
-        {"id": build["id"], "reason": "again"},
+        {"id": build["id"], "reason": "again", "restorable": True},
     )
     await call(
         "update.removed", "memory_update", {"id": build["id"], "confidence": "low"}
@@ -497,12 +503,19 @@ async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
         {"memory_ids": [build["id"]], "outcome": "ignored"},
     )
     await call(
-        "remove.standing", "memory_remove", {"id": standing["id"], "reason": "paused"}
+        "remove.standing",
+        "memory_remove",
+        {"id": standing["id"], "reason": "paused", "restorable": True},
     )
     await call(
         "remove.standing_said",
         "memory_remove",
-        {"id": standing["id"], "reason": "paused", "said": "Drop the signing rule."},
+        {
+            "id": standing["id"],
+            "reason": "paused",
+            "said": "Drop the signing rule.",
+            "restorable": True,
+        },
     )
     await call(
         "admin.restore", "memory_admin", {"action": "restore", "id": standing["id"]}

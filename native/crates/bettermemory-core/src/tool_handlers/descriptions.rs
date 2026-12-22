@@ -37,9 +37,9 @@ pub const DESC_MEMORY_UPDATE: &str = concat!(
 
 /// `DESC_MEMORY_REMOVE` (`handlers/remove.py`).
 pub const DESC_MEMORY_REMOVE: &str = concat!(
-    "Tombstone a memory with a reason; memory_admin restore undoes it. ",
-    "A credential-shaped reason returns credential_warning unless ",
-    "acknowledge_credential=True."
+    "Forget a memory for good: its text goes from the store and its log, and ",
+    "nothing restores it. restorable=True keeps a tombstone instead, with the ",
+    "reason it needs, for memory_admin restore."
 );
 
 /// `DESC_MEMORY_VERIFY` (`handlers/verify.py`).

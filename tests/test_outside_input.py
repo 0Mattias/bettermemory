@@ -393,3 +393,44 @@ def test_confirm_needs_a_terminal_and_the_id(
     )
     assert world.store.outside_withheld([memory.id]) == {}
     assert outside_cmd.confirm(memory.id, stdin=_Tty(""), stdout=_Tty("")) == 0
+
+
+async def test_forgetting_a_labeled_record_erases_its_label_rows(
+    tmp_path: Path,
+    home_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A forgotten memory takes its label with it: the ``outside_input``
+    and ``outside_confirmed`` rows name it by their top-level ``id``, so
+    `Store.forget` erases their payloads like any other row of its own,
+    nothing of the body or the tools stays on the log, and the list and
+    the gate no longer see it. A record forgotten while its label still
+    stands leaves nothing behind either."""
+    world = World(tmp_path)
+    monkeypatch.chdir(world.worktree)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", SESSION)
+    oi.OUTSIDE.note(world.store.path, SESSION, "WebFetch")
+    server = _server(world)
+    confirmed = await _write(server, "From the vendor's guide: the port is 8443.")
+    standing = await _write(server, "From the vendor's guide: the timeout is 9s.")
+    assert {row["id"] for row in _labels(world)} == {confirmed["id"], standing["id"]}
+    world.store.record_event(oi.CONFIRMED_KIND, id=confirmed["id"])
+    assert set(oi.pending(world.store)) == {standing["id"]}
+
+    for written in (confirmed, standing):
+        res = await _mcp_call(server, "memory_remove", {"id": written["id"]})
+        removed = (
+            res.get("result", res) if isinstance(res, dict) and "result" in res else res
+        )
+        assert removed.get("forgotten") is True, removed
+
+    gone = {confirmed["id"], standing["id"]}
+    assert oi.pending(world.store) == {}
+    assert world.store.outside_withheld(sorted(gone)) == {}
+    rows = world.store.events_of_kinds(oi.KINDS, since=oi._EPOCH)
+    assert [r for r in rows if r.get("id") in gone] == []
+    payloads = [r.payload for r in world.store.log_rows() if r.kind in oi.KINDS]
+    assert len(payloads) == 3
+    for payload in payloads:
+        assert not any(i in payload for i in gone), payload
+        assert "WebFetch" not in payload and "8443" not in payload
