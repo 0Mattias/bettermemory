@@ -306,8 +306,9 @@ impl<'a, S: MembershipLog> SightRungs<S> for Rungs<'a, S> {
         enclosing: &[PyStr],
         tenant: Option<&[u32]>,
         lines: &[PyStr],
+        apart: &[PyStr],
     ) -> SightResult<Resolution, S::Error> {
-        m.new_project(self, loc, enclosing, tenant, lines)
+        m.new_project(self, loc, enclosing, tenant, lines, apart)
     }
 
     fn content_candidates(

@@ -86,7 +86,7 @@ pub trait SightRungs<S: MembershipLog> {
         loc: &Location,
         ask: Ask<'_>,
     ) -> SightResult<Resolution, S::Error>;
-    /// `_new(loc, enclosing, tenant, lines)` (rung 6).
+    /// `_new(loc, enclosing, tenant, lines, apart)` (rung 6).
     fn new_project(
         &mut self,
         m: &mut Membership<S>,
@@ -94,6 +94,7 @@ pub trait SightRungs<S: MembershipLog> {
         enclosing: &[PyStr],
         tenant: Option<&[u32]>,
         lines: &[PyStr],
+        apart: &[PyStr],
     ) -> SightResult<Resolution, S::Error>;
     /// `_content_candidates(loc, tenant)`: project ids.
     fn content_candidates(
@@ -218,12 +219,19 @@ impl<S: MembershipLog> Membership<S> {
             )?;
         }
         let superseded = !t.superseded.is_empty() && loc.token.is_some();
+        // The boundary is the repository's own file's: the tally kept every
+        // match out.
+        let apart: &[PyStr] = if !t.dropped.is_empty() && self.declares_boundary(loc)? {
+            &t.dropped
+        } else {
+            &[]
+        };
         if !t.dropped.is_empty() {
             let mut named = Vec::with_capacity(t.dropped.len());
             for p in &t.dropped {
                 named.push(self.name(p)?);
             }
-            lines.push(line_across_boundary(root_or_cwd(loc), &named));
+            lines.push(line_across_boundary(root_or_cwd(loc), &named, apart));
         }
         let mut witnesses: Witnesses = t
             .cands
@@ -374,7 +382,7 @@ impl<S: MembershipLog> Membership<S> {
             content = Vec::new();
         }
         if weak.is_empty() && content.is_empty() {
-            let res = rungs.new_project(self, loc, enclosing, tenant, &lines)?;
+            let res = rungs.new_project(self, loc, enclosing, tenant, &lines, apart)?;
             return Ok((res, superseded));
         }
         let pids = if weak.is_empty() { &content } else { &weak };

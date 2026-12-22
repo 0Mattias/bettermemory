@@ -601,10 +601,11 @@ def _lines() -> Iterator[dict[str, Any]]:
     spelled = [ml._named(n, p) for n, p in (_cands(i) for i in range(3))]
     yield from _varied(
         "line_across_boundary",
-        ["/work/alpha", [spelled[0]]],
+        ["/work/alpha", [spelled[0]], []],
         {
             0: px(),
             1: [[], spelled[:2], spelled, [*_ROTATION, "\x1b"]],
+            2: [["P001"], ["P001", "P002"], [*_ROTATION, "\x1b"]],
         },
     )
     yield from _varied(
@@ -612,7 +613,9 @@ def _lines() -> Iterator[dict[str, Any]]:
         ["/work/alpha", 9, 8],
         {0: px(), 1: _INTS_SHORT, 2: _INTS_SHORT},
     )
-    yield _case("line_across_boundary", ["/work/alpha", [f"n{i}" for i in range(200)]])
+    yield _case(
+        "line_across_boundary", ["/work/alpha", [f"n{i}" for i in range(200)], []]
+    )
     yield _case(
         "line_first_sight",
         ["/work/alpha", [[f"n{i}", f"P{i}"] for i in range(60)], "e", None, False, "Q"],

@@ -1268,10 +1268,14 @@ def _first_sight(
             evidence="history disagrees",
         )
     superseded = bool(t.superseded) and loc.token is not None
+    # The boundary is the repository's own file's: `_tally` kept every match out.
+    apart = t.dropped if t.dropped and self._declares_boundary(loc) else []
     if t.dropped:
         lines.append(
             line_across_boundary(
-                loc.root or loc.cwd, [self._name(p) for p in t.dropped]
+                loc.root or loc.cwd,
+                [self._name(p) for p in t.dropped],
+                apart,
             )
         )
     witnesses = {p: sorted(c) for p, c in cands.items()}
@@ -1358,7 +1362,7 @@ def _first_sight(
             loc, pids, witnesses, reason, evidence, enclosing, tenant, lines
         )
         return res, superseded
-    return self._new(loc, enclosing, tenant, lines), superseded
+    return self._new(loc, enclosing, tenant, lines, apart), superseded
 
 
 def _join(
@@ -1545,9 +1549,11 @@ def _new(
     enclosing: list[str],
     tenant: str | None,
     lines: list[str],
+    apart: Collection[str] = (),
 ) -> Resolution:
     """Rung 6: a new project, said so, naming any checkout seen at this
-    path before and the command that joins it."""
+    path before and the command that joins it, but for one in a project of
+    `apart`, which matched and which a line of `lines` names already."""
     path = loc.root or loc.cwd
     previous = [
         x
@@ -1574,6 +1580,7 @@ def _new(
                 self._canon(x.project),
             )
             for x in previous
+            if self._canon(x.project) not in apart
         ],
         unwritten=None if _unwritten(loc) is None else loc.token_status,
     )

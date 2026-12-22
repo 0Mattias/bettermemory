@@ -167,6 +167,7 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
                     list(case.get("enclosing", [])),
                     tenant,
                     list(case.get("lines", [])),
+                    list(case.get("apart", [])),
                 )
             out["o"] = enc([res.outcome, res.project, res.checkout, res.rule])
     except Exception as e:  # noqa: BLE001
@@ -473,6 +474,8 @@ def _new_cases() -> list[Any]:
         _new(tenant="away"),
         _new(tables=seen(_k("K7", "Q"))),
         _new(tables=seen(_k("K7", "Q"), _k("K8", "S"))),
+        _new(tables=seen(_k("K7", "Q"), _k("K8", "S")), apart=["Q"]),
+        _new(tables=seen(_k("K7", "M"), projects=merged), apart=["Q", "M"]),
         _new(tables=seen(_k("K7", "Q"), _k("K8", "S", kind="unresolved"))),
         _new(tables=seen(_k("K8", "S", kind="unresolved"))),
         _new(tables=seen(_k("K7", "M"), projects=merged)),

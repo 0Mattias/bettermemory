@@ -263,6 +263,7 @@ impl<S: MembershipLog> Membership<S> {
         enclosing: &[PyStr],
         tenant: Option<&[u32]>,
         lines: &[PyStr],
+        apart: &[PyStr],
     ) -> SightResult<Resolution, S::Error> {
         let path = root_or_cwd(loc);
         let views = self.read(
@@ -298,6 +299,9 @@ impl<S: MembershipLog> Membership<S> {
         let mut before = Vec::with_capacity(previous.len());
         for x in &previous {
             let id = self.canon(&x.project)?;
+            if apart.contains(&id) {
+                continue;
+            }
             before.push(Previous {
                 checkout: x.id.clone(),
                 name: self.project(&id)?.name,

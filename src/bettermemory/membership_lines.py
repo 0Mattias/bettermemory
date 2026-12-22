@@ -639,14 +639,27 @@ def line_boundary_dropped(
     )
 
 
-def line_across_boundary(root: str, named: Sequence[str]) -> str:
+def line_across_boundary(
+    root: str, named: Sequence[str], joins: Sequence[str] = ()
+) -> str:
     """Projects the evidence names on the other side of a boundary;
-    `named` are their spellings (`_named`)."""
-    return (
+    `named` are their spellings (`_named`). `joins` are their ids where the
+    boundary is the one the repository's own file declares, read before any
+    match: a clone made again is then a project of its own, and the line
+    says why it shows nothing yet and what brings the memories back."""
+    line = (
         f"bettermemory: {quoted(root)} matches "
         + ", ".join(printable(n) for n in named)
         + " across a boundary; kept apart"
     )
+    if joins:
+        line += (
+            ": its project file says boundary = true, so it starts empty, with no "
+            "memory from there; if it is the same project, this brings them here, "
+            "when the user says so: "
+            + " | ".join(f"bettermemory project join {printable(p)}" for p in joins)
+        )
+    return line
 
 
 def line_content_crowded(root: str, count: int, limit: int) -> str:

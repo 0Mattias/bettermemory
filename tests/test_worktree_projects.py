@@ -214,7 +214,10 @@ def test_a_clone_kept_apart_by_its_own_boundary_is_said(
     personal = world.stand("personal")
     here = world.stand(seen)
     assert here.tenant == here.project != personal.project
-    assert any("across a boundary; kept apart" in line for line in here.lines)
+    said = [line for line in here.lines if "across a boundary; kept apart" in line]
+    assert len(said) == 1
+    assert "starts empty" in said[0]
+    assert f"bettermemory project join {personal.project}" in said[0]
     assert world.stand("personal").tenant is None
 
 
@@ -752,3 +755,38 @@ def test_a_new_worktree_goes_with_the_file_and_not_a_split(
     kept = "two" if split == "one" else "one"
     assert shown[split] == {split}
     assert shown["app"] == shown["new"] == {"app", "new", kept}
+
+
+def test_a_clone_made_again_says_why_it_is_empty(world: _World) -> None:
+    """A checkout deleted and cloned again, the clone bringing the
+    repository's first ``boundary = true``: it starts empty, one line says
+    why and names the command, and the command brings the memories back."""
+    app = world.repository("app", world.root / "app")
+    old = world.stand("app").project
+    location.forget()
+    caller = resolve_caller(world.store, world.config, str(app))
+    saved = world.store.write(
+        content="Written before.", scopes=["tools"], origin=None, home=caller.home()
+    ).id
+    up = world.root / "up.git"
+    _git(world.root, "clone", "-q", "--bare", str(app), str(up))
+    project_file.write(app, name="app", boundary=True)
+    _git(app, "add", "bettermemory.toml")
+    _git(app, "commit", "-q", "-m", "boundary")
+    _git(app, "push", "-q", str(up), "main")
+    shutil.rmtree(app)
+    _git(world.root, "clone", "-q", str(up), str(app))
+    here = world.stand("app")
+    assert here.project != old
+    said = "\n".join(here.lines)
+    assert "its project file says boundary = true, so it starts empty" in said
+    assert said.count(f"bettermemory project join {old}") == 1
+    assert "no token, commit or file of it" not in said
+    model = world.model
+    assert here.checkout is not None and old is not None
+    with model._call():
+        _join_checkout(model, model.checkout(here.checkout), old, by="a test")
+    home = world.model.homes([saved])[saved]
+    assert not admitted(SEARCH_AUTO_SCOPE, home, here)
+    assert admitted(SEARCH_AUTO_SCOPE, home, world.stand("app"))
+    assert world.shown([]) == {"app": {"app"}}

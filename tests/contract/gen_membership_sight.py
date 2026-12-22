@@ -144,8 +144,8 @@ def _rungs(m: Any, log: list[Any], case: dict[str, Any]) -> None:
         )
         return Resolution("ask", None, None, "ask:" + reason)
 
-    def new(loc: Any, enclosing: Any, tenant: Any, lines: Any) -> Any:
-        log.append(["new", list(enclosing), tenant, list(lines)])
+    def new(loc: Any, enclosing: Any, tenant: Any, lines: Any, apart: Any) -> Any:
+        log.append(["new", list(enclosing), tenant, list(lines), list(apart)])
         return Resolution("new", None, None, "new")
 
     def content(loc: Any, tenant: Any) -> Any:
@@ -370,6 +370,14 @@ def _first_cases() -> list[dict[str, Any]]:
             project_remotes=_rem("X"),
             keys=["up"],
             loc={"r": "", "cwd": "/w/c"},
+        ),
+        # Across the boundary the repository's own file declares: the line
+        # says it starts empty and names the command, and rung 6 is told.
+        _first(
+            projects=_projects(_p("X")),
+            project_remotes=_rem("X"),
+            keys=["up"],
+            loc={"files": [["F1", "app", "/w/r", True, None]]},
         ),
         # Projects across a boundary that share one fingerprint: named in
         # the order of the fingerprint's set.
