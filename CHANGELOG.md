@@ -279,7 +279,7 @@ default behaviour moves.
   continue` ended on "restart your client" after writing an entry current
   Continue ignores, and `init --client claude-code` did not say that it
   adds no hooks; both now end on what is left to do (`note` in `--json`).
-  (ENG-10; `init.py`)
+  (ENG-145; `init.py`)
 - **The native build opens a store on macOS while other processes use the
   same descriptor numbers (ENG-419).** A closed store is read through a
   private copy, which macOS and FreeBSD opened as `/dev/fd/N` with its name
