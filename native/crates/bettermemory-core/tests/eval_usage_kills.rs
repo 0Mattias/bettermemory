@@ -244,12 +244,13 @@ fn the_admin_kinds_are_the_difference_of_the_rosters() {
         kinds,
         [
             "capture_grade",
+            "outside_confirmed",
             "recall_grade",
             "review_grade",
             "silent_miss_cutoff"
         ]
     );
-    for k in ["search_miss", "turn_audited", "restore", "use"] {
+    for k in ["search_miss", "turn_audited", "outside_input", "restore", "use"] {
         assert_eq!(is_admin_recorded_event(&kind(k)), Ok(false), "{k}");
     }
 }

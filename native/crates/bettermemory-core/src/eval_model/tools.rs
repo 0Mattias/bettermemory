@@ -51,8 +51,10 @@ pub const TOOLS_WITHOUT_TELEMETRY: [&str; 0] = [];
 
 /// `_KNOWN_SIDE_EFFECT_KINDS`, sorted by code point: the kinds recorded
 /// as side effects of other tools or by the hooks, not as tool calls.
-pub const KNOWN_SIDE_EFFECT_KINDS: [&str; 13] = [
+pub const KNOWN_SIDE_EFFECT_KINDS: [&str; 15] = [
     "capture_grade",
+    "outside_confirmed",
+    "outside_input",
     "prompt_recall",
     "recall_grade",
     "recall_held",
@@ -69,7 +71,8 @@ pub const KNOWN_SIDE_EFFECT_KINDS: [&str; 13] = [
 
 /// `_IN_SESSION_SIDE_EFFECT_KINDS`, sorted by code point: the subset of
 /// [`KNOWN_SIDE_EFFECT_KINDS`] recorded inside a live client session.
-pub const IN_SESSION_SIDE_EFFECT_KINDS: [&str; 9] = [
+pub const IN_SESSION_SIDE_EFFECT_KINDS: [&str; 10] = [
+    "outside_input",
     "prompt_recall",
     "recall_held",
     "review_unanswered",
