@@ -17,14 +17,17 @@ use std::task::{Context, Poll, Waker};
 use bettermemory_core::config::{config_from_data, Ctx, Guards, Source};
 use bettermemory_core::identity::{Published, Request};
 use bettermemory_core::json::{dumps, loads, DumpOptions};
-use bettermemory_core::live::{publish, LiveTools, Setup};
+use bettermemory_core::live::host::{Environment, Host};
+use bettermemory_core::live::{publish, Call, Deps, LiveTools, LogLines, Setup};
 use bettermemory_core::mcp_args::ToolArguments;
 use bettermemory_core::mcp_call::{Connection, Kernel, NoMiddleware, Reply};
 use bettermemory_core::mcp_params::SdkParams;
 use bettermemory_core::pyre::regex::Regex;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
+use bettermemory_core::response_write::origin_to_dict;
 use bettermemory_core::session::{SessionState, System as SystemEffects};
 use bettermemory_core::store::create::{create, System};
+use bettermemory_core::store::home::Home;
 use bettermemory_core::store::writers::{RecordWriteError, WriteArgs};
 use bettermemory_core::toml;
 use bettermemory_core::tool_handlers::Failure;
@@ -35,23 +38,44 @@ use serde_json::{json, Value};
 
 const FILE: &str = "live_tools.jsonl";
 const VERSION: &str = "0.0.0+fixture";
+/// The generator's `_HOST_KEYS`.
+const HOST_KEYS: [&str; 9] = [
+    "common_birth",
+    "common_device",
+    "common_inode",
+    "object_birth",
+    "object_device",
+    "object_inode",
+    "hardware",
+    "hostname",
+    "token",
+];
 
 /// The generator's `Names`.
 struct Names {
     root: String,
-    shapes: [(&'static str, Regex); 5],
+    shapes: [(&'static str, Regex); 6],
     seen: HashMap<&'static str, Vec<PyStr>>,
 }
 
 impl Names {
     fn new(root: &Path) -> Names {
         let shape = |p: &str| Regex::new_str(p, 0).expect("a shape");
+        let after: Vec<String> = HOST_KEYS
+            .iter()
+            .map(|key| format!("(?<=\"{key}\":)"))
+            .collect();
+        let host = format!(
+            r#"(?:{})(?:"[^"]*"|null)|(?<="id_file":)\[[^\]]*\]|(?<="stamps_json":)\[\[.*?\{{"ticks":(?:true|false)\}}\]"#,
+            after.join("|")
+        );
         Names {
             root: root.to_str().unwrap().to_owned(),
             shapes: [
+                ("host", shape(&host)),
                 (
                     "ulid",
-                    shape("(?<![0-9A-Za-z])0[0-9A-HJKMNP-TV-Z]{25}(?![0-9A-Za-z])"),
+                    shape("(?<![0-9A-Za-z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Za-z])"),
                 ),
                 ("session", shape("sess_[0-9a-f]{16}")),
                 ("use", shape("use_[0-9a-f]{16}")),
@@ -191,6 +215,34 @@ impl Drop for World {
     }
 }
 
+/// The process's environment as the generator's `_sandbox.world` and
+/// `gen_store_path._neutral_git` leave it.
+fn environment(root: &Path) -> Environment {
+    let mut env = Environment::of_process();
+    env.vars.retain(|(k, _)| {
+        let name = to_string(k).unwrap_or_default();
+        !["CLAUDE", "BETTERMEMORY_", "GIT_", "XDG_"]
+            .iter()
+            .any(|p| name.starts_with(p))
+            && name != "HOME"
+    });
+    let at = |rel: &str| root.join(rel).to_str().unwrap().to_owned();
+    for (name, value) in [
+        ("HOME", at("home")),
+        ("XDG_CONFIG_HOME", at("home/.config")),
+        ("XDG_STATE_HOME", at("home/.local/state")),
+        ("BETTERMEMORY_DIR", at("mem")),
+        ("BETTERMEMORY_KEYS_DIR", at("keys")),
+        ("BETTERMEMORY_STATE_DIR", at("state")),
+        ("GIT_CONFIG_GLOBAL", at("gitconfig-empty")),
+        ("GIT_CONFIG_NOSYSTEM", "1".to_owned()),
+        ("GIT_TERMINAL_PROMPT", "0".to_owned()),
+    ] {
+        env.vars.push((cps(name), cps(&value)));
+    }
+    env
+}
+
 fn config_text(case: &Value) -> String {
     let mut text = String::new();
     for (section, keys) in case["config"].as_object().unwrap() {
@@ -200,6 +252,33 @@ fn config_text(case: &Value) -> String {
         }
     }
     text
+}
+
+fn text_value(value: Option<&PyStr>) -> PyValue {
+    value.map_or(PyValue::None, |s| PyValue::Str(s.clone()))
+}
+
+/// The origin and the home a seed marked `here` is written with.
+fn here(deps: &Deps, tools: &LiveTools, published: &Published) -> Result<(PyValue, Home), Failure> {
+    let call = Call {
+        deps,
+        tools,
+        published,
+    };
+    let origin = call.capture_origin()?;
+    let mut resolved = call.resolve_caller(&origin)?;
+    let home = resolved
+        .caller
+        .home()
+        .map_err(|e| Failure::Other(cps(&format!("{e:?}"))))?;
+    Ok((
+        origin_to_dict(Some(&origin.origin)).unwrap().unwrap(),
+        Home {
+            project: PyValue::Str(home.project),
+            checkout: text_value(home.checkout.as_ref()),
+            rule: PyValue::Str(home.rule),
+        },
+    ))
 }
 
 fn seed(tools: &LiveTools, given: &Value, ids: &[String]) -> String {
@@ -214,21 +293,25 @@ fn seed(tools: &LiveTools, given: &Value, ids: &[String]) -> String {
     let links = (!links.is_empty()).then(|| py(&json!(links)));
     let (content, scopes) = (of("content").unwrap(), of("scopes").unwrap());
     let (category, claims) = (of("category"), of("claims"));
-    let args = WriteArgs {
-        content: &content,
-        scopes: &scopes,
-        confidence: None,
-        source: None,
-        origin: None,
-        category: category.as_ref(),
-        claims: claims.as_ref(),
-        links: links.as_ref(),
-        actor: None,
-        session: None,
-        home: None,
-        standing: None,
-    };
-    let written = tools.with_deps(|deps, _| {
+    let written = tools.with_deps(|deps, published| {
+        let placed = match given.get("here") {
+            Some(_) => Some(here(deps, tools, published)?),
+            None => None,
+        };
+        let args = WriteArgs {
+            content: &content,
+            scopes: &scopes,
+            confidence: None,
+            source: None,
+            origin: placed.as_ref().map(|p| &p.0),
+            category: category.as_ref(),
+            claims: claims.as_ref(),
+            links: links.as_ref(),
+            actor: None,
+            session: None,
+            home: placed.as_ref().map(|p| &p.1),
+            standing: None,
+        };
         deps.store
             .binding
             .in_transaction::<_, RecordWriteError>(
@@ -282,16 +365,23 @@ fn run(case: &Value) -> Vec<String> {
         .expect("a config");
     let lines: Arc<Mutex<Vec<String>>> = Arc::default();
     let kept = Arc::clone(&lines);
+    let log: LogLines = Arc::new(move |logger, line| {
+        let line = format!("{logger}: {}", bettermemory_core::json::utf8_text(line));
+        kept.lock().unwrap().push(line);
+    });
+    let state = root.join("state");
     let tools = LiveTools::open(Setup {
         config,
         store_path,
         keys_dir,
         version: VERSION.to_owned(),
         sessions: Arc::new(Arc::new(SessionState::new(&mut SystemEffects))),
-        lines: Arc::new(move |logger, line| {
-            let line = format!("{logger}: {}", bettermemory_core::json::utf8_text(line));
-            kept.lock().unwrap().push(line);
-        }),
+        host: Host::new(
+            environment(root),
+            Some(cps(state.to_str().unwrap())),
+            Arc::clone(&log),
+        ),
+        lines: log,
     })
     .expect("the tools open");
     let first = log_rows(&tools).last().map_or(0, |r| r.0);

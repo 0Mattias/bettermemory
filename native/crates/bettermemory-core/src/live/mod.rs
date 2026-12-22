@@ -16,8 +16,13 @@
 //! middleware's request runs ([`Publishing`]). The kernel is polled in one
 //! synchronous step, so the call runs on the thread that published it.
 
+#[cfg(unix)]
+pub mod drift;
 pub mod failure;
 pub mod host;
+pub mod caller;
+pub mod search;
+pub mod show;
 pub mod standing;
 pub mod store;
 
@@ -29,6 +34,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::config::{fixed_of, Config, Fixed, Setting};
 use crate::handler_conflicts::use_token_failure;
+use crate::git_read_budget::Progresses;
 use crate::handlers;
 use crate::identity::{registry_key, Published};
 use crate::mcp_call::{Call as ToolCall, Forwarders, Tools};
@@ -38,14 +44,18 @@ use crate::session::{SessionSource, SessionState, System as SystemEffects};
 use crate::store::create::System;
 use crate::store::membership_binding::MembershipBinding;
 use crate::store::open::{open_for_writing_mut, OpenError, WritableStore};
+use crate::store::StoreFile;
 use crate::tool_handlers::forwarders::{
     AdminArgs, EpisodeArgs, RecordUseArgs, RemoveArgs, SearchArgs, ShowArgs, ToolBodies,
     UpdateArgs, VerifyArgs, WriteArgs,
 };
 use crate::tool_handlers::{Failure, ToolHandlers};
 use crate::unicode::cps;
+use crate::use_reads::UseReads;
 use crate::use_tokens::{advance_turn, Row};
-use store::{LiveRecorder, LiveStore, LogLines};
+use host::Host;
+pub use store::LogLines;
+use store::{LiveRecorder, LiveStore};
 
 /// The bundle every live body runs on.
 pub type Deps = ToolHandlers<LiveStore, LiveRecorder, ResponseBuilder>;
@@ -88,6 +98,8 @@ pub struct Setup {
     pub sessions: Arc<dyn SessionSource + Send + Sync>,
     /// Where the process's loggers write.
     pub lines: LogLines,
+    /// The machine the calls read.
+    pub host: Arc<Host>,
 }
 
 /// The nine tools over one store file.
@@ -100,7 +112,18 @@ pub struct LiveTools {
     recorder_session: PyStr,
     worktree_root: Option<PyStr>,
     lines: LogLines,
-    idle: Mutex<Vec<WritableStore>>,
+    idle: Mutex<Vec<Opened>>,
+    /// The machine the calls read.
+    pub host: Arc<Host>,
+    /// `git_read_budget._PROGRESS` of this store.
+    pub(crate) progresses: Progresses<u8>,
+}
+
+/// One store of the pool: open for writing and for reading.
+struct Opened {
+    store: WritableStore,
+    reader: StoreFile,
+    uses: UseReads,
 }
 
 /// A whole-number setting: the release's own value for a fixed one,
@@ -132,7 +155,9 @@ impl LiveTools {
             version,
             sessions,
             lines,
+            host,
         } = setup;
+        let store_path = crate::store::create::store_path(&store_path);
         let recorder_session = {
             let state = sessions.for_request(None, &mut SystemEffects);
             let id = cps(&state.lock().session_id);
@@ -148,10 +173,15 @@ impl LiveTools {
             worktree_root: None,
             lines,
             idle: Mutex::default(),
+            host,
+            progresses: Progresses::default(),
         };
         let first = tools.open_store()?;
         tools.keep(first);
-        tools.worktree_root = tools.capture_worktree(&Published::default());
+        tools.worktree_root = tools
+            .host
+            .worktree_root(&Published::default())
+            .unwrap_or_default();
         Ok(tools)
     }
 
@@ -161,24 +191,27 @@ impl LiveTools {
         }
     }
 
-    fn open_store(&self) -> Result<WritableStore, OpenError> {
-        open_for_writing_mut(&self.store_path, &self.keys_dir, &mut self.provider())
+    fn open_store(&self) -> Result<Opened, OpenError> {
+        let store = open_for_writing_mut(&self.store_path, &self.keys_dir, &mut self.provider())?;
+        // With the writer open, its `-wal` and `-shm` stand and the reader
+        // reads the file itself.
+        let reader = StoreFile::open(&self.store_path)?;
+        Ok(Opened {
+            store,
+            reader,
+            uses: UseReads::new(),
+        })
     }
 
-    fn keep(&self, store: WritableStore) {
+    fn keep(&self, store: Opened) {
         self.idle
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .push(store);
     }
 
-    fn take_idle(&self) -> Option<WritableStore> {
+    fn take_idle(&self) -> Option<Opened> {
         self.idle.lock().unwrap_or_else(|e| e.into_inner()).pop()
-    }
-
-    /// `_handlers.capture_origin().worktree_root` for `published`.
-    fn capture_worktree(&self, _published: &Published) -> Option<PyStr> {
-        None
     }
 
     /// `body` over a bundle on a store of the pool, for the caller
@@ -193,21 +226,30 @@ impl LiveTools {
                 .open_store()
                 .map_err(|e| failure::raised(e.class(), &cps(&e.to_string())))?,
         };
-        let binding = MembershipBinding::new(open, Box::new(self.provider()));
+        let Opened {
+            store,
+            reader,
+            uses,
+        } = open;
+        let binding = MembershipBinding::new(store, Box::new(self.provider()));
+        let (reader, uses) = (Rc::new(reader), Rc::new(RefCell::new(uses)));
         let out = {
             let store = LiveStore {
                 binding: binding.clone(),
                 path: Rc::new(cps(&self.store_path.to_string_lossy())),
+                reader: Rc::clone(&reader),
+                uses: Rc::clone(&uses),
             };
             let published = Rc::new(published());
+            let (declared, captured) = (Arc::clone(&self.host), Arc::clone(&self.host));
             let recorder = LiveRecorder {
                 store: store.clone(),
                 published: Rc::clone(&published),
                 session_id: self.recorder_session.clone(),
                 enabled: self.config.get("telemetry", "enabled").as_bool(),
                 worktree_root: self.worktree_root.clone(),
-                declaration: Rc::new(|_| Ok(None)),
-                capture_worktree: Rc::new(|_| Ok(None)),
+                declaration: Rc::new(move |p| declared.workspace_declaration(p)),
+                capture_worktree: Rc::new(move |p| captured.worktree_root(p)),
                 lines: Arc::clone(&self.lines),
             };
             let sessions: Arc<dyn SessionSource> = Arc::new(Shared(Arc::clone(&self.sessions)));
@@ -228,8 +270,16 @@ impl LiveTools {
             );
             body(&deps, &published)
         };
-        if let Ok(parts) = binding.into_parts() {
-            self.keep(parts.store);
+        if let (Ok(parts), Ok(reader), Ok(uses)) = (
+            binding.into_parts(),
+            Rc::try_unwrap(reader),
+            Rc::try_unwrap(uses),
+        ) {
+            self.keep(Opened {
+                store: parts.store,
+                reader,
+                uses: uses.into_inner(),
+            });
         }
         out
     }
@@ -388,11 +438,11 @@ type Ctx<'a> = Option<&'a dyn Any>;
 type Answer = Result<PyValue, Failure>;
 
 impl ToolBodies<LiveStore, LiveRecorder, ResponseBuilder> for Bodies<'_> {
-    fn memory_search(&self, _: &Deps, _: &SearchArgs, _: Ctx<'_>) -> Answer {
-        Err(not_ported("memory_search"))
+    fn memory_search(&self, deps: &Deps, args: &SearchArgs, _: Ctx<'_>) -> Answer {
+        search::memory_search(self.on(deps), args)
     }
-    fn memory_show(&self, _: &Deps, _: &ShowArgs, _: Ctx<'_>) -> Answer {
-        Err(not_ported("memory_show"))
+    fn memory_show(&self, deps: &Deps, args: &ShowArgs, _: Ctx<'_>) -> Answer {
+        show::memory_show(self.on(deps), args)
     }
     fn memory_write(&self, _: &Deps, _: &WriteArgs, _: Ctx<'_>) -> Answer {
         Err(not_ported("memory_write"))

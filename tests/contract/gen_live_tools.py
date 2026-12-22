@@ -12,7 +12,8 @@ by section and key.
 
 ``steps`` run in order. ``seed`` writes a memory with ``Store.write``
 (content, scopes and the keywords given) and names it: the N-th seed is
-``$N`` in every later argument, the N-th seed's id. ``call`` sends
+``$N`` in every later argument, the N-th seed's id. ``here`` gives it the
+origin and the home of the caller in the working directory. ``call`` sends
 ``tools/call`` for ``tool`` with ``arguments`` and pins ``reply``: the
 response's ``result`` (or ``error``) as ``json.dumps`` writes it with the
 key order the server built it in and ASCII escapes.
@@ -37,9 +38,10 @@ import re
 from dataclasses import replace
 from typing import Any
 
-from bettermemory import identity
+from bettermemory import _handlers, identity
 from bettermemory.builder import build_server
 from bettermemory.config import Config, StorageConfig
+from bettermemory.handlers._shared import caller_anchoring
 from bettermemory.models import Category
 from bettermemory.session import SessionState
 from bettermemory.store import Store
@@ -49,8 +51,31 @@ from ._common import captured_by, jsonl
 from ._sandbox import World, world
 from .gen_mcp_call import _Conn, _init, _note, _req
 
+#: What the machine and the file system give a checkout's rows: each value
+#: is `<host>`, the key before it kept.
+_HOST_KEYS = (
+    "common_birth",
+    "common_device",
+    "common_inode",
+    "object_birth",
+    "object_device",
+    "object_inode",
+    "hardware",
+    "hostname",
+    "token",
+)
 _SHAPES = [
-    ("ulid", re.compile(r"(?<![0-9A-Za-z])0[0-9A-HJKMNP-TV-Z]{25}(?![0-9A-Za-z])")),
+    (
+        "host",
+        re.compile(
+            "(?:"
+            + "|".join(f'(?<="{key}":)' for key in _HOST_KEYS)
+            + r""")(?:"[^"]*"|null)"""
+            + r"""|(?<="id_file":)\[[^\]]*\]"""
+            + r"""|(?<="stamps_json":)\[\[.*?\{"ticks":(?:true|false)\}\]"""
+        ),
+    ),
+    ("ulid", re.compile(r"(?<![0-9A-Za-z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Za-z])")),
     ("session", re.compile(r"sess_[0-9a-f]{16}")),
     ("use", re.compile(r"use_[0-9a-f]{16}")),
     ("digest", re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")),
@@ -102,6 +127,35 @@ def admin(action: str, **arguments: Any) -> dict[str, Any]:
 
 _NOBODY = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 _SECRET = "the key was AKIAIOSFODNN7EXAMPLQ until June"
+
+_SEARCHES = [
+    call("memory_search", query="deploy script"),
+    call("memory_search", query="deploy", auto_scope=False, max_results=2),
+    call("memory_search", query="deploy", scopes=["infra"], expand_top=True),
+    call("memory_search", query="deploy script", expand_top=True, mode="bm25"),
+    call("memory_search", query="deploy", exclude_scopes=["infra"]),
+    call("memory_search", query="deploy", scopes=["Not A Scope"]),
+    call("memory_search", query="deploy", mode="semantic"),
+    call("memory_search", query="nothing matches this"),
+    call("memory_search", query=""),
+    call("memory_search", query="deploy", since_prior_session=True),
+    call("memory_search", query="deploy", client="fixture"),
+    admin("disable_scope", scope="tools"),
+    call("memory_search", query="deploy"),
+    call("memory_record_use", memory_ids=["$2"], outcome="contradicted", note="no"),
+    call("memory_search", query="retries deploy"),
+]
+_SHOWS = [
+    call("memory_show", id="$1"),
+    call("memory_show", id="$2"),
+    call("memory_show", id=_NOBODY),
+    call("memory_show", id="nope"),
+    call("memory_record_use", memory_ids=["$1"], outcome="contradicted", note="no"),
+    call("memory_show", id="$1"),
+    call("memory_remove", id="$2", restorable=True, reason="moved"),
+    call("memory_show", id="$2"),
+    call("memory_show", id="$1"),
+]
 
 _CASES: list[dict[str, Any]] = [
     {
@@ -253,6 +307,48 @@ _CASES: list[dict[str, Any]] = [
             admin("disable_scope", scope="tools"),
         ],
     },
+    {
+        "case": "search_plain",
+        "steps": [
+            seed("The deploy script lives in ops/deploy.sh.", ["tools"], here=True),
+            seed("Retries of the deploy are capped at five.", ["infra"], here=True),
+            seed("Nobody's record of the deploy.", ["tools"]),
+            *_SEARCHES,
+        ],
+    },
+    {
+        "case": "search_alpha",
+        "where": "alpha",
+        "steps": [
+            seed("The deploy script lives in ops/deploy.sh.", ["tools"], here=True),
+            seed("Retries of the deploy are capped at five.", ["infra"], here=True),
+            seed("The deploy reads README.md first.", ["tools"], here=True),
+            seed("Nobody's record of the deploy.", ["tools"]),
+            *_SEARCHES,
+        ],
+    },
+    {
+        "case": "show_plain",
+        "steps": [
+            seed("The deploy script lives in ops/deploy.sh.", ["tools"], here=True),
+            seed("Retries are capped.", ["tools"], links=[["contradicts", "$1"]]),
+            *_SHOWS,
+        ],
+    },
+    {
+        "case": "show_alpha",
+        "where": "alpha",
+        "steps": [
+            seed("The deploy script lives in ops/deploy.sh.", ["tools"], here=True),
+            seed(
+                "README.md names the deploy.",
+                ["tools"],
+                here=True,
+                links=[["contradicts", "$1"], ["extends", "$1"]],
+            ),
+            *_SHOWS,
+        ],
+    },
 ]
 
 
@@ -267,8 +363,14 @@ def _filled(value: Any, ids: list[str]) -> Any:
     return value
 
 
-def _seeded(store: Store, given: dict[str, Any], ids: list[str]) -> str:
+def _seeded(
+    store: Store, cfg: Config, given: dict[str, Any], ids: list[str]
+) -> str:
     more = _filled({k: v for k, v in given.items() if k != "links"}, ids)
+    if more.pop("here", False):
+        more["origin"] = _handlers.capture_origin()
+        _, caller = caller_anchoring(store, cfg)
+        more["home"] = caller.home()
     if "category" in more:
         more["category"] = Category(more["category"])
     links = [
@@ -290,7 +392,9 @@ def _config(w: World, changes: dict[str, dict[str, Any]]) -> Config:
     return cfg
 
 
-async def _drive(server: Any, store: Store, case: dict[str, Any], names: Names) -> Any:
+async def _drive(
+    server: Any, store: Store, cfg: Config, case: dict[str, Any], names: Names
+) -> Any:
     ids: list[str] = []
     steps = []
     async with InMemoryTransport(server) as (read, write):
@@ -299,7 +403,7 @@ async def _drive(server: Any, store: Store, case: dict[str, Any], names: Names) 
         await conn.send(_note("notifications/initialized"))
         for step in case["steps"]:
             if "seed" in step:
-                ids.append(_seeded(store, step["seed"], ids))
+                ids.append(_seeded(store, cfg, step["seed"], ids))
                 steps.append(step)
                 continue
             params = {
@@ -323,13 +427,14 @@ def _case(case: dict[str, Any]) -> dict[str, Any]:
         store = Store.create(w.memory_dir / "store", keys_dir=w.keys_dir)
         kept = identity._CURRENT.set(None)
         try:
+            cfg = _config(w, case.get("config", {}))
             server = build_server(
-                config=_config(w, case.get("config", {})),
+                config=cfg,
                 store=store,
                 state=SessionState(),
             )
             first = max((seq for seq, _, _ in _log_rows(store)), default=0)
-            steps = asyncio.run(_drive(server, store, case, names))
+            steps = asyncio.run(_drive(server, store, cfg, case, names))
             log = [
                 [kind, names(payload)]
                 for seq, kind, payload in _log_rows(store)

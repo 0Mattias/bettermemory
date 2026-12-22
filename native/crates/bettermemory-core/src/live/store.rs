@@ -3,6 +3,7 @@
 //! path and the policies it was opened under, and [`LiveRecorder`], which
 //! builds `events.Recorder` over that handle when a body records.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -13,13 +14,17 @@ use crate::event_recorder::{
 use crate::handler_log::{EventsBackward, HostLog, Visit};
 use crate::identity::Published;
 use crate::pyvalue::{PyStr, PyValue};
+use crate::store::digest_mark::DigestMarkError;
 use crate::store::event_reads::EventReadError;
 use crate::store::exception::StoreException;
 use crate::store::membership_binding::MembershipBinding;
 use crate::store::record_event::{EventLogger, Logged};
 use crate::store::recorder::{secret_spans, StoreEventSink};
+use crate::store::StoreFile;
+use crate::store_bind::NativeMark;
 use crate::tool_handlers::{BundleStore, RebindStore};
 use crate::unicode::cps;
+use crate::use_reads::UseReads;
 use crate::use_tokens::UseLog;
 
 /// Where the process's loggers write: a logger's name and the line.
@@ -31,6 +36,17 @@ pub struct LiveStore {
     pub binding: MembershipBinding,
     /// `str(store.path)`.
     pub path: Rc<PyStr>,
+    /// The same file open for reading, for a read that lasts while the
+    /// call writes through `binding`: it sees each committed write.
+    pub reader: Rc<StoreFile>,
+    /// The store's memo of its `use` rows.
+    pub uses: Rc<RefCell<UseReads>>,
+}
+
+impl NativeMark for LiveStore {
+    fn digest_mark(&self, build: bool) -> Result<Option<String>, DigestMarkError> {
+        self.binding.with_reader(|open| open.digest_mark(build))
+    }
 }
 
 impl BundleStore for LiveStore {

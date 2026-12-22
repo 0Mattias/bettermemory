@@ -9,9 +9,11 @@
 //! The working directory is read for each request.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use super::drift::Memos;
 use super::store::LogLines;
 use crate::capture::{Capture, Kind};
 use crate::checkout_token::write::Machine as TokenMachine;
@@ -36,7 +38,8 @@ use crate::gitsystem::ask::{Budget, Clock as GitClock, Command, Env, Git, Ran};
 use crate::gitsystem::record::{surrogateescape, Place, Sources};
 use crate::gitsystem::sources::{Caller as SourcesCaller, Fault, Held};
 use crate::handler_host::{self, CaptureParts};
-use crate::identity::Published;
+use crate::event_recorder::PyException;
+use crate::identity::{workspace_declaration, Published};
 use crate::location::capture::{AboveCache, Declined, Remotes, CACHE_CAP, MODE_T_BITS};
 use crate::location::leaves::{object_key, BirthError, HOST_PLATFORM};
 use crate::location::remotes_live::{
@@ -71,7 +74,7 @@ use crate::store::write::WriteError;
 use crate::unicode::{cps, to_string};
 use crate::witness_questions::AskedView;
 
-const FLAVOUR: Flavour = if cfg!(windows) {
+pub(super) const FLAVOUR: Flavour = if cfg!(windows) {
     Flavour::Windows
 } else {
     Flavour::Posix
@@ -146,7 +149,7 @@ impl Environment {
 }
 
 /// `pwd.getpwnam(user).pw_dir`.
-fn user_home(user: &[u8]) -> Option<Vec<u8>> {
+pub(super) fn user_home(user: &[u8]) -> Option<Vec<u8>> {
     #[cfg(unix)]
     return bettermemory_sys::account_home(Some(user))
         .ok()
@@ -365,6 +368,17 @@ pub struct Host {
     views: ViewBoard<view::Declined>,
     above: AboveCache<Above>,
     reads: Mutex<Vec<Reads>>,
+    drifts: Mutex<Vec<Memos>>,
+}
+
+/// `time.monotonic()`.
+pub(super) fn now_monotonic() -> f64 {
+    std_monotonic()
+}
+
+/// `os.getcwd` for the model's path rules.
+pub(super) fn path_process() -> Rc<dyn PathProcess> {
+    Rc::new(HostCwd)
 }
 
 impl Host {
@@ -394,7 +408,17 @@ impl Host {
             views: Board::new(clock),
             above: AboveCache::new(CACHE_CAP),
             reads: Mutex::default(),
+            drifts: Mutex::default(),
         })
+    }
+
+    /// The drift reads' memos, taken for one call.
+    pub(super) fn take_memos(&self) -> Memos {
+        locked(&self.drifts).pop().unwrap_or_default()
+    }
+
+    pub(super) fn put_memos(&self, memos: Memos) {
+        locked(&self.drifts).push(memos);
     }
 
     fn state_bytes(&self) -> Option<Vec<u8>> {
@@ -459,10 +483,10 @@ impl Host {
     }
 
     /// What `body` reads through [`CaptureParts`], under `scope`.
-    fn with_capture<T>(
+    pub(super) fn with_parts<T>(
         &self,
         scope: &Scope,
-        body: impl FnOnce(&mut CaptureParts<'_, StdFs, StdFs, Pins<'_, StdFs, fn() -> [u8; 6]>, StdFs>) -> T,
+        body: impl FnOnce(CaptureParts<'_, StdFs, StdFs, Pins<'_, StdFs, fn() -> [u8; 6]>, StdFs>) -> T,
     ) -> T {
         let here = std_getcwd();
         let cwd = here
@@ -532,7 +556,7 @@ impl Host {
                 (self.lines)(name, &line);
             }
         };
-        let out = body(&mut CaptureParts {
+        let out = body(CaptureParts {
             environ: &mut environ,
             config_fs: &config_fs,
             getcwd: &mut getcwd,
@@ -567,9 +591,39 @@ impl Host {
         scope: &Scope,
         published: &Published,
     ) -> Result<CapturedOrigin, CaptureError> {
-        self.with_capture(scope, |parts| {
-            handler_host::capture_origin(published, parts)
+        self.with_parts(scope, |mut parts| {
+            handler_host::capture_origin(published, &mut parts)
         })
+    }
+
+    /// `_handlers.capture_origin().worktree_root` for `published`.
+    pub fn worktree_root(&self, published: &Published) -> Result<Option<PyStr>, PyException> {
+        self.capture_origin(&Scope::default(), published)
+            .map(|c| c.origin.worktree_root)
+            .map_err(|e| handler_host::raised(&e))
+    }
+
+    /// `identity.workspace_declaration()` over `published`.
+    pub fn workspace_declaration(
+        &self,
+        published: &Published,
+    ) -> Result<Option<(PyStr, PyStr)>, PyException> {
+        let fs = SystemFs {
+            home: self.home.as_deref().and_then(to_string),
+            cwd: std_getcwd().as_deref().and_then(to_string),
+        };
+        workspace_declaration(
+            published,
+            &mut |name| self.env.get(name),
+            &mut std_getcwd,
+            &fs,
+            if cfg!(windows) {
+                crate::config::Flavour::Windows
+            } else {
+                crate::config::Flavour::Posix
+            },
+        )
+        .map_err(|r| handler_host::raised(&CaptureError::Declaration(r)))
     }
 
     /// `body` over what the remotes' reads are given.
