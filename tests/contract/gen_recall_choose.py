@@ -114,6 +114,12 @@ class _Fakes:
             return None
         return {rid: TrustRow(trust[rid], None) for rid in ids if rid in trust}
 
+    def outside_withheld(self, ids: Any) -> dict[str, Any]:
+        self.log.append(["outside", list(ids)])
+        # ``outside`` names the records an outside-input label holds back.
+        outside = self.case.get("outside", [])
+        return {rid: True for rid in ids if rid in outside}
+
     def contradicted_at(self, ids: Any) -> dict[str, datetime]:
         self.log.append(["contra", list(ids)])
         # ``contra`` is a list of ``[id, stamp]`` pairs so that the Rust
@@ -595,6 +601,19 @@ _CHOOSE_CASES: list[dict[str, Any]] = [
         "claim": ["a" * 400, "b" * 400],
         "deliver": True,
     },
+    # a record written after an outside call and not confirmed is held back,
+    # and the next one takes its slot
+    _base("a", "b", "c", deliver=True) | {"outside": ["a"]},
+    # a superseded hit's head that an outside-input label holds back holds
+    # the slot under its own gate
+    _base(
+        "old",
+        "new",
+        hits=_hits("old"),
+        links={"old": [[SUP, "new", _iso(10)]]},
+        outside=["new"],
+        deliver=True,
+    ),
     # a record's source is named on its line when it is not the user's own
     # statement
     _base("a", "b", "c", deliver=True)

@@ -255,7 +255,8 @@ def test_rc19_bound_nothing_at_the_tool_call() -> None:
     never read at the write. The binding is the rule check's, alone."""
     manifest = Path(__file__).resolve().parents[1] / "plugin" / "hooks" / "hooks.json"
     hooks = json.loads(manifest.read_text(encoding="utf-8"))["hooks"]
-    [entry] = hooks["PreToolUse"]
+    # The second entry is the outside-input label's (`test_outside_input`).
+    entry, _outside = hooks["PreToolUse"]
     [hook] = entry["hooks"]
     assert hook["command"] == "uvx bettermemory hook pre-tool; exit 0"
     assert set(entry["matcher"].split("|")) == {

@@ -385,6 +385,15 @@ _RECALL_HEADER = (
 # ---------------------------------------------------------------------------
 
 
+def _not_outside(store: Store, memories: list[Memory]) -> list[Memory]:
+    """`memories` less the ones written after an outside call and not yet
+    confirmed (`outside_input`): the brief delivers a body unasked."""
+    if not memories:
+        return memories
+    outside = store.outside_withheld([memory.id for memory in memories])
+    return [memory for memory in memories if memory.id not in outside]
+
+
 def _select_brief(
     store: Store,
     *,
@@ -430,6 +439,7 @@ def _select_brief(
     )
     if standing is None:
         return _BriefSelection([], [], _ranked_by(probe))
+    standing = _not_outside(store, standing)
     excluded = set(standing_ids)
     prefilter = admission.on(POOL_PREFILTER)
     pool = resolve_search_pool(store, probe, excluded_scopes=set(), admission=prefilter)
@@ -464,7 +474,7 @@ def _select_brief(
         )
         if found is None:
             return _BriefSelection([], [], _ranked_by(probe))
-        work = found
+        work = _not_outside(store, found)
         forced = {}
         if standing or work:
             forced = in_force(
@@ -1773,6 +1783,9 @@ def _choose_hits(
     wanted = list(dict.fromkeys([*hit_ids, *(entry.id for entry in forced.values())]))
     memories = {memory.id: memory for memory in store.load_many(wanted)}
     trust = store.trust_rows(wanted)
+    # Written after an outside call and not yet confirmed (`outside_input`):
+    # held back, as a record of another label is.
+    outside = store.outside_withheld(wanted)
     contradicted = _unless_standing(store, admission, store.contradicted_at(wanted))
     chosen: list[_Chosen] = []
     suppressed: list[dict[str, str]] = []
@@ -1785,6 +1798,8 @@ def _choose_hits(
     def gate(memory: Memory, row: TrustRow | None) -> str | None:
         if row is None or row.provenance not in _DELIVERED_PROVENANCE:
             return "provenance"
+        if memory.id in outside:
+            return "outside_input"
         if _contradiction_open(memory, contradicted):
             return "contradicted"
         if memory.id in seen:

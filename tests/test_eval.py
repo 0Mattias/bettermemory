@@ -2508,6 +2508,34 @@ class TestComputeReport:
         assert usage.total_tool_calls == 1
         assert usage.unmapped_event_kinds == {}
 
+    def test_an_outside_input_label_counts_its_session_and_no_tool(self) -> None:
+        """`outside_input` is recorded handler-side INSIDE the write or
+        update it labels, under that call's session: an in-session kind,
+        never a tool call of its own or an unmapped kind."""
+        assert "outside_input" in _IN_SESSION_SIDE_EFFECT_KINDS
+        assert "outside_input" in _KNOWN_SIDE_EFFECT_KINDS
+        assert "outside_input" not in ADMIN_RECORDED_EVENT_KINDS
+        events = [
+            _ev("write", session="s-real", id="m1"),
+            _ev("outside_input", session="s-real", id="m1", door="memory_write"),
+        ]
+        doc = compute_report([], events, version="0-test")
+        assert doc.distinct_session_count == 1
+        usage = compute_tool_usage(events)
+        assert usage.total_tool_calls == 1
+        assert usage.unmapped_event_kinds == {}
+
+    def test_an_outside_confirmation_is_admin_recorded(self) -> None:
+        """`outside_confirmed` is written only by the `bettermemory outside
+        confirm` CLI at a terminal: admin by kind, so a confirmation alone
+        never publishes a session."""
+        assert "outside_confirmed" in _KNOWN_SIDE_EFFECT_KINDS
+        assert "outside_confirmed" not in _IN_SESSION_SIDE_EFFECT_KINDS
+        assert "outside_confirmed" in ADMIN_RECORDED_EVENT_KINDS
+        events = [_ev("outside_confirmed", session="s-cli", id="m1")]
+        doc = compute_report([], events, version="0-test")
+        assert doc.distinct_session_count == 0
+
     def test_in_session_side_effects_still_count_as_sessions(self) -> None:
         """The complement of the exclusion above: side-effect kinds the
         recorder writes INSIDE a live client session carry that client's

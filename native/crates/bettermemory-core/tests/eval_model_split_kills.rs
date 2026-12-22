@@ -405,7 +405,8 @@ fn the_tool_map_keeps_its_order() {
     assert_eq!(em::tool_of_kind(&cps("turn_audited")), None);
     assert_eq!(em::tool_of_kind(&cps("Search")), None);
     // The rosters: the in-session one inside the known one, the admin
-    // kinds (known less in-session) the four eval-3 derives.
+    // kinds (known less in-session) eval-3 derives: the four it began
+    // with and the CLI's `outside_confirmed`.
     let admin: Vec<&str> = em::KNOWN_SIDE_EFFECT_KINDS
         .iter()
         .copied()
@@ -415,6 +416,7 @@ fn the_tool_map_keeps_its_order() {
         admin,
         [
             "capture_grade",
+            "outside_confirmed",
             "recall_grade",
             "review_grade",
             "silent_miss_cutoff"

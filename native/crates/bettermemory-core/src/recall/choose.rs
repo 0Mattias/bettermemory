@@ -63,6 +63,9 @@ pub trait ChooseStore: LinkReader {
     fn load_many(&mut self, ids: &[PyStr]) -> Vec<ChoiceMemory>;
     /// `store.trust_rows(ids)`; None where the reference's is None.
     fn trust_rows(&mut self, ids: &[PyStr]) -> Option<HashMap<PyStr, TrustRow>>;
+    /// `store.outside_withheld(ids)`: the records of `ids` an outside-input
+    /// label holds back (`outside_input.withheld`), as a set of ids.
+    fn outside_withheld(&mut self, ids: &[PyStr]) -> HashSet<PyStr>;
     /// `store.contradicted_at(ids)`, in the dict's order.
     fn contradicted_at(&mut self, ids: &[PyStr]) -> Vec<(PyStr, DateTime)>;
     /// `standing.standing_ids(store, admission, ids)`.
@@ -346,12 +349,16 @@ fn text(id: &[u32]) -> Option<String> {
 fn gate(
     memory: &ChoiceMemory,
     row: Option<&TrustRow>,
+    outside: &HashSet<PyStr>,
     contradicted: &HashMap<PyStr, DateTime>,
     seen: &BTreeSet<PyStr>,
 ) -> Option<&'static str> {
     match row {
         Some(r) if DELIVERED_PROVENANCE.contains(&r.label.as_str()) => {}
         _ => return Some("provenance"),
+    }
+    if outside.contains(&memory.id) {
+        return Some("outside_input");
     }
     if contradiction_open(memory, contradicted) {
         return Some("contradicted");
@@ -426,6 +433,7 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
         .map(|m| (m.id.clone(), m))
         .collect();
     let trust = store.trust_rows(&wanted);
+    let outside = store.outside_withheld(&wanted);
     let marked = store.contradicted_at(&wanted);
     let contradicted: HashMap<PyStr, DateTime> = unless_standing(store, admission, marked)
         .into_iter()
@@ -442,7 +450,7 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
             continue;
         };
         let mut row = trust_of(&hit.id);
-        let mut held = gate(memory, row, &contradicted, &seen);
+        let mut held = gate(memory, row, &outside, &contradicted, &seen);
         if held.is_none() && choice.rc3_candidates.len() < RECALL_MAX_POINTERS {
             choice.rc3_candidates.push(memory.clone());
         }
@@ -459,7 +467,7 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
                             && !choice.chosen.iter().any(|c| c.1.id == head_id) =>
                     {
                         memory = head;
-                        held = gate(memory, row, &contradicted, &seen);
+                        held = gate(memory, row, &outside, &contradicted, &seen);
                     }
                     _ => held = Some("superseded"),
                 }

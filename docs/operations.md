@@ -1115,6 +1115,8 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 | `scope_disable`, `scope_enable` | `scope` | the scopes a session turned off |
 | `episode_handoff`, `episode_write` | the stamps alone | the episode handoff's quiet-session check |
 | `standing_guard` | `door`, `standing`, `said_checked` | the audit trail |
+| `outside_input` | `id`, `door`, `tools`, `owner_lines` | the outside-input label's hold on the brief, prompt recall and the rule check (`outside_input.withheld`) |
+| `outside_confirmed` | `id` | the same |
 
 The audit rows among them are `standing_guard`; a `write` or `update`
 that used an escape hatch (`force`, or an `acknowledge_*` flag that

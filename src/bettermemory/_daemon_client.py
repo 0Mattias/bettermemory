@@ -1722,11 +1722,21 @@ _PRE_TOOL_INPUT_KEYS = ("file_path", "notebook_path", "command")
 def _pre_tool_worth_posting(payload: dict[str, Any]) -> bool:
     """Whether a PreToolUse call would write a file the rule check reads
     the store for (`_rule_targets.checked_targets`, standard library
-    only). Almost every Write, Edit and Bash call does not, and ends
-    here without a daemon; one that does has its `tool_input` cut to the
-    fields the check reads before it is posted."""
+    only), or is an outside call the daemon notes for the outside-input
+    label (`outside_input.is_outside_tool`). Almost every Write, Edit and
+    Bash call is neither, and ends here without a daemon; one that is has
+    its `tool_input` cut to the fields the daemon reads before it is
+    posted."""
     from ._rule_targets import checked_targets
+    from .outside_input import is_outside_tool
 
+    if is_outside_tool(payload.get("tool_name"), payload.get("tool_input")):
+        # An outside call (`outside_input`): the daemon notes its session,
+        # and the only input it reads is a resource tool's server.
+        tool_input = payload.get("tool_input")
+        server = tool_input.get("server") if isinstance(tool_input, dict) else None
+        payload["tool_input"] = {"server": server} if isinstance(server, str) else {}
+        return True
     if not checked_targets(payload):
         return False
     tool_input = payload.get("tool_input")

@@ -31,6 +31,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from .. import identity
+from .. import outside_input as _outside
 from .. import policy as _policy
 from .. import review as _review
 from .. import standing as _standing
@@ -54,6 +56,7 @@ from ._shared import (
     _advance_turn,
     _validate_content_size,
     _validate_scope_count,
+    caller_anchoring,
 )
 from . import _guard
 from . import standing_review as _standing_review
@@ -304,6 +307,7 @@ async def memory_update(
         review_fields=roster.fields() if roster is not None else {},
         review_linked=reviewed_links != list(new_links),
     )
+    _label_outside(deps, updated)
     response = deps.responses.committed(updated, **extras)
     response.update(_words_written(deps, held, roster))
     # A supersedes link this edit dropped may bring a standing memory back
@@ -311,6 +315,25 @@ async def memory_update(
     return _standing_review.with_held(
         response,
         _standing_review.held_reply(deps, _dropped_supersedes(existing, updated)),
+    )
+
+
+def _label_outside(deps: ToolHandlers, updated: Memory) -> None:
+    """The outside-input label (`outside_input`) for a committed update in a
+    session that called an outside tool: any change counts, a body edit, a
+    category that makes the record ambient or a re-scope alike. The caller
+    is resolved only for such a session."""
+    session = identity.current_harness_session()
+    if not _outside.OUTSIDE.tools(deps.store.path, session):
+        return
+    _, caller = caller_anchoring(deps.store, deps.config)
+    _outside.label_committed(
+        deps,
+        updated.id,
+        updated.body,
+        door="update",
+        checkout=caller.resolution.checkout,
+        session=session,
     )
 
 

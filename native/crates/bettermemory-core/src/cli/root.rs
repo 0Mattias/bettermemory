@@ -55,8 +55,8 @@ pub fn arm_parsers(cmd: &str) -> Option<(bool, bool)> {
         "migrate" | "tombstones" => (true, true),
         "rename-scope" | "completion" => (true, false),
         "export" | "episodes" | "log" | "index" | "project" | "memory" | "membership" | "eval"
-        | "review" | "capture" | "recall" | "backup" | "service" | "security" | "stats"
-        | "config" | "key" => (false, true),
+        | "review" | "outside" | "capture" | "recall" | "backup" | "service" | "security"
+        | "stats" | "config" | "key" => (false, true),
         "health" | "init" | "rollback" | "try" | "doctor" | "up" | "down" | "status" | "serve" => {
             (false, false)
         }

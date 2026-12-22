@@ -46,6 +46,7 @@ from . import (
     key_cmd,
     log_cmd,
     membership_cmd,
+    outside_cmd,
     memory_move_cmd,
     migrate,
     project_cmd,
@@ -129,6 +130,7 @@ def _build_parser() -> tuple[
         "membership": membership_cmd.add_subparser(sub),
         "eval": eval_cmd.add_subparser(sub),
         "review": review_cmd.add_subparser(sub),
+        "outside": outside_cmd.add_subparser(sub),
         "capture": capture_cmd.add_subparser(sub),
         "recall": recall_cmd.add_subparser(sub),
         "rename-scope": rename_scope.add_subparser(sub),
@@ -254,6 +256,9 @@ def main() -> None:
         return
     if cmd == "review":
         review_cmd.run(args, sub_parser=subparsers["review"])
+        return
+    if cmd == "outside":
+        outside_cmd.run(args, sub_parser=subparsers["outside"])
         return
     if cmd == "capture":
         capture_cmd.run(args, sub_parser=subparsers["capture"])

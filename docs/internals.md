@@ -170,6 +170,14 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   the write review's related statements read a pool without it. It is
   never standing, takes no `supersedes` or `contradicts` link and is in
   no conflict pair. `memory_update(category="fact")` confirms it.
+- A record written or updated in a session that called an outside tool
+  (WebFetch, WebSearch, an MCP resource or another server's MCP tool)
+  carries the outside-input label: an `outside_input` state row on the
+  log, written by the runtime from the PreToolUse notes, never by the
+  model (`outside_input.py`). Until `bettermemory outside confirm ID`,
+  the session brief leaves it out, prompt recall holds it back
+  (`outside_input`) and the rule check restates only the rule lines the
+  user typed. Search, show and list read it as any record.
 - Write gates instead of trust: durability check (rejects transient
   state), credential check (rejects secret-shaped tokens),
   control-token check (rejects chat-template control tokens), duplicate
