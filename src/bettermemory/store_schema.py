@@ -1037,6 +1037,11 @@ class TombstonedError(KeyError):
     """The id exists but the memory is tombstoned."""
 
 
+class ForgottenError(KeyError):
+    """The id is one the store was told to forget (`Store.forget`), so no
+    write puts a record under it again."""
+
+
 class NotTombstonedError(KeyError):
     """`restore` was called on an active memory, not a tombstone."""
 
@@ -1063,9 +1068,9 @@ class NotFoundError(KeyError):
 
 
 def absent_text(exc: KeyError) -> str:
-    """The words of a missing, removed or still-active record's error
-    (`MemoryNotFoundError`, `TombstonedError`, `NotTombstonedError`,
-    `NotFoundError`): its message, not the quoted repr a KeyError's str()
+    """The words of a missing, removed, forgotten or still-active record's
+    error (`MemoryNotFoundError`, `TombstonedError`, `ForgottenError`,
+    `NotTombstonedError`, `NotFoundError`): its message, not the quoted repr a KeyError's str()
     prints; a bare key (NotFoundError) is named as one."""
     said = exc.args[0] if len(exc.args) == 1 else exc.args
     if isinstance(exc, NotFoundError):

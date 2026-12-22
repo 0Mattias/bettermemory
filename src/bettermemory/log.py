@@ -1067,6 +1067,21 @@ def forgotten_ids(conn: sqlite3.Connection) -> set[str]:
     return out
 
 
+def is_forgotten(conn: sqlite3.Connection, record_id: str) -> bool:
+    """Is ``record_id`` one of `forgotten_ids`? Asked for one id, by every
+    write of a record the store does not hold: SQLite looks through the
+    ``erased`` rows for the id as a whole JSON string, which among what
+    such a row holds only its ``ids`` can be."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM log WHERE kind = ? AND seq > 0 AND instr(payload, ?) > 0 "
+            "LIMIT 1",
+            (ERASED, json.dumps(record_id)),
+        ).fetchone()
+        is not None
+    )
+
+
 def is_erased(payload: str) -> bool:
     """Is ``payload`` what an erased row holds in place of its own? Such
     a row is read as no mutation, no event and no version of a record."""
@@ -1702,6 +1717,7 @@ __all__ = [
     "erasures_from",
     "fingerprint",
     "forgotten_ids",
+    "is_forgotten",
     "history_replaced_kind",
     "history_replaced_row",
     "is_erased",

@@ -24,10 +24,22 @@ from bettermemory.capture import body_hash
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.erasure import erased_payload
 from bettermemory.history import record_history
-from bettermemory.log import ERASED, ERASED_PAYLOAD, append_row, forgotten_ids
+from bettermemory.log import (
+    ERASED,
+    ERASED_PAYLOAD,
+    append_row,
+    forgotten_ids,
+    is_forgotten,
+)
 from bettermemory.models import LinkType, Memory, MemoryLink
 from bettermemory.server import build_server
-from bettermemory.store import NotFoundError, StandingAnswer, Store
+from bettermemory.store import (
+    SYNCED,
+    ForgottenError,
+    NotFoundError,
+    StandingAnswer,
+    Store,
+)
 from bettermemory.store_versions import StoreVersionError
 
 from ._mcp import call_tool
@@ -293,6 +305,115 @@ def test_a_capture_undo_loses_the_hash_of_the_forgotten_body() -> None:
 def test_the_rows_the_chain_and_the_fold_need_stay(kind: str) -> None:
     payload = '{"id":"01ARZ3NDEKTSV4RRFFQ69G5FAV"}'
     assert erased_payload(kind, payload, {"01ARZ3NDEKTSV4RRFFQ69G5FAV"}) is None
+
+
+# -- a forget is for good -----------------------------------------------------
+
+NEVER_HELD = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+
+
+@pytest.mark.parametrize("removed_first", [False, True])
+def test_a_forgotten_memory_is_not_taken_back(
+    store: Store, memory_dir: Path, removed_first: bool
+) -> None:
+    """A copy kept elsewhere (another device's, a backup's) is refused
+    active and removed, and the refusal writes nothing."""
+    copy = store.write(content=f"{WORD} one", scopes=["x"])
+    dead = store.tombstone(copy.id, reason="x")
+    if not removed_first:
+        store.restore(copy.id)
+    store.forget([copy.id])
+    rows = _payloads(store)
+
+    for label in (None, SYNCED):
+        with pytest.raises(ForgottenError, match="is not taken back"):
+            store.put_memory(copy, provenance=label)
+        with pytest.raises(ForgottenError, match="is not taken back"):
+            store.put_tombstone(dead, provenance=label)
+
+    assert _payloads(store) == rows
+    assert not store.has_memory(copy.id)
+    assert store.count_tombstones() == 0
+    _settled(store)
+    assert _bytes_with(memory_dir) == {}
+    # The refusal is for that id alone.
+    kept = store.write(content="kept", scopes=["x"])
+    assert store.has_memory(kept.id)
+
+
+def test_a_batch_holding_a_forgotten_memory_writes_none_of_it(store: Store) -> None:
+    gone = store.write(content="gone", scopes=["x"])
+    store.forget([gone.id])
+    other = gone.model_copy(update={"id": NEVER_HELD})
+    with pytest.raises(ForgottenError), store.batch():
+        store.put_memory(other)
+        store.put_memory(gone)
+    assert store.load_all() == []
+
+
+def test_a_forgotten_memory_is_refused_after_the_store_is_opened_again(
+    store: Store,
+) -> None:
+    gone = store.write(content="gone", scopes=["x"])
+    store.forget([gone.id])
+    with Store.open(store.path) as again, pytest.raises(ForgottenError):
+        again.put_memory(gone)
+
+
+def test_a_forget_is_recorded_before_the_memory_ever_arrives(
+    store: Store, memory_dir: Path
+) -> None:
+    kept = store.write(
+        content="kept",
+        scopes=["x"],
+        links=[
+            MemoryLink(type=LinkType.EXTENDS, target_id=NEVER_HELD, note=f"{WORD} said")
+        ],
+    )
+    late = kept.model_copy(update={"id": NEVER_HELD, "body": f"{WORD} late"})
+    store.record_event("search", returned=[NEVER_HELD], note=f"{WORD} found")
+
+    done = store.forget([NEVER_HELD], missing_ok=True)
+
+    assert (done.ids, done.unlinked, done.cleared) == ((NEVER_HELD,), (kept.id,), True)
+    assert is_forgotten(store.conn, NEVER_HELD)
+    assert record_history(store, NEVER_HELD).state == "forgotten"
+    assert store.log_verify()["status"] == "ok"
+    assert _meta(store) == ("7", "7")
+    assert _bytes_with(memory_dir) == {}
+    with pytest.raises(ForgottenError):
+        store.put_memory(late, provenance=SYNCED)
+    assert [m.id for m in store.load_all()] == [kept.id]
+
+
+def test_the_same_forget_made_twice_writes_once(store: Store) -> None:
+    held = store.write(content="held", scopes=["x"])
+    asked = [NEVER_HELD, held.id]
+    assert store.forget(asked, missing_ok=True).ids == tuple(asked)
+    rows = _payloads(store)
+    assert store.forget(asked, missing_ok=True).ids == ()
+    assert _payloads(store) == rows
+    # Without `missing_ok` an id the store holds nothing of is still an error.
+    with pytest.raises(NotFoundError):
+        store.forget([NEVER_HELD])
+
+
+def test_nothing_forgotten_leaves_a_store_open_to_earlier_builds(store: Store) -> None:
+    assert store.forget([], missing_ok=True).ids == ()
+    assert _meta(store) == ("1", "5")
+
+
+@pytest.mark.parametrize("text", ["", "id", "x", NEVER_HELD.lower(), NEVER_HELD + "\n"])
+def test_a_text_that_is_no_memorys_id_forgets_nothing(store: Store, text: str) -> None:
+    """The log is searched for the id as text, so a short one would blank
+    rows that have nothing to do with it."""
+    kept = store.write(content="x id", scopes=["x"])
+    store.record_event("use", ids=[kept.id], claim_excerpts=["x"])
+    rows = _payloads(store)
+    with pytest.raises(ValueError, match="not a memory's id"):
+        store.forget([kept.id, text], missing_ok=True)
+    assert _payloads(store) == rows
+    assert store.has_memory(kept.id)
 
 
 # -- the file itself ----------------------------------------------------------

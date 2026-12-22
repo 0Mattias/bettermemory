@@ -60,7 +60,9 @@ one transaction, and ``log`` appends rows to the log table as they are
 given (their MACs are not signed: a forget reads what a row holds and
 keeps its MAC, whatever it is). A forget's value is recorded as its ids,
 the count of rows it replaced, the records it put again without a link and
-whether the freed space was cleared. Same gates as ``store_bulk.jsonl``.
+whether the freed space was cleared. ``missing_ok`` is in the call where it
+is asked, and a ``put``, ``batch_put`` or ``put_tombstone`` puts a copy of a
+record back after its forget. Same gates as ``store_bulk.jsonl``.
 
 The ``BEGIN IMMEDIATE`` and ``COMMIT`` statements `clear_residue` runs
 after a forget or a prune (the digest built again) are not in ``reads``:
@@ -82,7 +84,7 @@ from typing import Any
 from bettermemory import store_forget, store_records
 from bettermemory.capture import body_hash
 from bettermemory.log import canonical_payload
-from bettermemory.models import Episode, Memory
+from bettermemory.models import Episode, Memory, TombstonedMemory
 from bettermemory.store import Store
 from bettermemory.store_forget import FORGET_BATCH
 
@@ -162,6 +164,18 @@ def logged(*rows: tuple[str, Any]) -> dict[str, Any]:
 
 def forget(*ns: int, s: str | None = "s1") -> dict[str, Any]:
     return {"call": "forget", "ids": [ulid(n) for n in ns], "session": s}
+
+
+def forget_missing_ok(*ids: int | str, s: str | None = "s1") -> dict[str, Any]:
+    """`Store.forget(..., missing_ok=True)`, a text asked as it stands."""
+    asked = [i if isinstance(i, str) else ulid(i) for i in ids]
+    return {"call": "forget", "ids": asked, "session": s, "missing_ok": True}
+
+
+def put_back(n: int, how: str = "put", s: str | None = "s1") -> dict[str, Any]:
+    """Record n put again from a copy: ``put``, ``put_tombstone``, or
+    ``batch_put``, the put a chunked writer makes."""
+    return {"call": how, "record": record(n, ["global"]), "session": s}
 
 
 def forget_pruned(s: str | None = "s1") -> dict[str, Any]:
@@ -610,13 +624,22 @@ def _call(store: Store, call: dict[str, Any]) -> Any:
             session=session,
         )
     if what == "forget":
-        done = store.forget(call["ids"], session=session)
+        done = store.forget(
+            call["ids"], session=session, missing_ok=call.get("missing_ok", False)
+        )
         return {
             "ids": list(done.ids),
             "rows": done.rows,
             "unlinked": list(done.unlinked),
             "cleared": done.cleared,
         }
+    if what in ("put", "batch_put"):
+        store.put_memory(Memory.model_validate(call["record"]), session=session)
+        return None
+    if what == "put_tombstone":
+        dead = {**call["record"], "removed": OLD, "removed_reason": "old"}
+        store.put_tombstone(TombstonedMemory.model_validate(dead), session=session)
+        return None
     if what == "forget_pruned":
         return store.forget_pruned(session=session)
     if what == "batch":
@@ -1041,6 +1064,54 @@ def forget_cases() -> list[dict[str, Any]]:
         {
             "name": "forget_rollback_journal",
             "steps": [many(2), sql("PRAGMA journal_mode = DELETE"), forget(1)],
+        },
+        {
+            # A copy of a forgotten record is refused however it is put, and
+            # one of a record nobody forgot is taken.
+            "name": "forget_then_put_back",
+            "steps": [
+                many(2),
+                forget(1),
+                put_back(1),
+                put_back(1, "batch_put"),
+                put_back(1, "put_tombstone"),
+                put_back(3),
+                put_back(4, "put_tombstone"),
+            ],
+        },
+        {
+            # An id never held, which another record links to and an event
+            # names; the record is refused when it arrives. The same forget
+            # again writes nothing.
+            "name": "forget_never_held",
+            "steps": [
+                linked((2, [link(1, note="as record 1 says")])),
+                logged(("search_miss", {"ids": [ulid(1)], "probe_query": said})),
+                forget_missing_ok(1),
+                put_back(1),
+                forget_missing_ok(1),
+            ],
+        },
+        {
+            # Never held, held, removed, pruned and forgotten before.
+            "name": "forget_missing_ok_mixed",
+            "steps": [
+                many(3),
+                removed((4, ["global"], OLD), (5, ["global"], OLD)),
+                mutate(("tombstone_delete", {"id": ulid(5)})),
+                forget(3),
+                forget_missing_ok(77, 1, 4, 5, 3, 1),
+            ],
+        },
+        {
+            # A text that is no id: nothing is written, and none asked.
+            "name": "forget_missing_ok_no_id",
+            "steps": [
+                many(1),
+                forget_missing_ok(1, "x"),
+                forget_missing_ok(ulid(1).lower()),
+                forget_missing_ok(),
+            ],
         },
     ]
 
