@@ -21,6 +21,7 @@ pub mod commit_anchors;
 pub mod commit_legs;
 pub mod conflicts_queue;
 pub mod created;
+pub mod daemon_hooks;
 pub mod daemon_serve;
 pub mod daemon_serve_loop;
 pub mod daemon_watch;
