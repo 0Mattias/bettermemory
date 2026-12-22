@@ -125,7 +125,9 @@ def test_find_similar_tombstones_sort_order(store: Store) -> None:
 async def test_write_blocks_when_high_tombstone_match(server: Any) -> None:
     body = "vendored python-frontmatter to drop the deprecated codecs.open call"
     written = await _call(server, "memory_write", content=body, scopes=["tools"])
-    await _call(server, "memory_remove", id=written["id"], reason="bad fact")
+    await _call(
+        server, "memory_remove", id=written["id"], reason="bad fact", restorable=True
+    )
 
     duplicate = await _call(server, "memory_write", content=body, scopes=["tools"])
     assert duplicate["status"] == "previously_removed"
@@ -146,7 +148,9 @@ async def test_write_succeeds_when_only_medium_tombstone_match(
         content=("vendored python-frontmatter to drop the deprecated codecs.open call"),
         scopes=["tools"],
     )
-    await _call(server, "memory_remove", id=written["id"], reason="bad fact")
+    await _call(
+        server, "memory_remove", id=written["id"], reason="bad fact", restorable=True
+    )
 
     new_body = (
         "vendored python-frontmatter to drop the deprecated codecs module warning"
@@ -168,7 +172,7 @@ async def test_committed_response_surfaces_removed_related(server: Any) -> None:
     should land under `removed_related` so the writer can consult them."""
     a_body = "alpha beta gamma delta epsilon zeta eta theta iota"
     a = await _call(server, "memory_write", content=a_body, scopes=["tools"])
-    await _call(server, "memory_remove", id=a["id"], reason="archived")
+    await _call(server, "memory_remove", id=a["id"], reason="archived", restorable=True)
 
     # Overlaps on five of nine tokens — measured Jaccard 0.575, inside
     # the medium band. The previous fixture scored 0.214, so
@@ -188,7 +192,7 @@ async def test_committed_response_surfaces_removed_related(server: Any) -> None:
 async def test_force_bypasses_tombstone_dedup(server: Any) -> None:
     body = "vendored python-frontmatter to drop the deprecated codecs.open call"
     first = await _call(server, "memory_write", content=body, scopes=["tools"])
-    await _call(server, "memory_remove", id=first["id"], reason="r")
+    await _call(server, "memory_remove", id=first["id"], reason="r", restorable=True)
 
     forced = await _call(
         server, "memory_write", content=body, scopes=["tools"], force=True
@@ -201,7 +205,7 @@ async def test_write_after_restore_uses_active_dedup(server: Any) -> None:
     active again (status=duplicate), not as a tombstone match."""
     body = "vendored python-frontmatter to drop the deprecated codecs.open call"
     written = await _call(server, "memory_write", content=body, scopes=["tools"])
-    await _call(server, "memory_remove", id=written["id"], reason="r")
+    await _call(server, "memory_remove", id=written["id"], reason="r", restorable=True)
     await _call(server, "memory_admin", action="restore", id=written["id"])
 
     duplicate = await _call(server, "memory_write", content=body, scopes=["tools"])

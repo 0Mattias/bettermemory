@@ -222,16 +222,90 @@ def _variants(rows: list[blog.LogRow]) -> list[dict[str, Any]]:
             "edit": [rekeys[0], "payload", "{}"],
             "head": head,
         },
+        *_erased_variants(rows),
+    ]
+
+
+def _erased_variants(rows: list[blog.LogRow]) -> list[dict[str, Any]]:
+    """Rows whose payload a forget replaced, and the ``erased`` rows that
+    name them (`log`, "Erased rows"): ``edits`` is a list of ``edit``, made
+    in turn, and ``append`` rows added at the end, each with the key that
+    signed it. Two rows are erased, one signed under each key."""
+    a, b = 3, len(rows) - 4
+    whole = blog.ERASED_PAYLOAD
+    part = '{"kept":["b"]}'
+    named = [
+        [rows[a].seq, rows[a].mac, blog.payload_sha256(whole)],
+        [rows[b].seq, rows[b].mac, blog.payload_sha256(part)],
+    ]
+    edits = [[a, "payload", whole], [b, "payload", part]]
+
+    def appended(*payloads: Any, key: bytes = KEY_B) -> list[blog.LogRow]:
+        out: list[blog.LogRow] = []
+        last = rows[-1]
+        for payload in payloads:
+            text = blog.canonical_payload(payload)
+            seq = last.seq + 1
+            mac = blog.compute_mac(
+                key,
+                seq=seq,
+                ts=_ts(seq),
+                session=None,
+                kind=blog.ERASED,
+                payload=text,
+                prev_mac=last.mac,
+            )
+            last = blog.LogRow(seq, _ts(seq), None, blog.ERASED, text, last.mac, mac)
+            out.append(last)
+        return out
+
+    def variant(name: str, edits: list[Any], added: list[blog.LogRow]) -> dict:
+        return {
+            "variant": name,
+            "edits": edits,
+            "append": [_row_record(row) for row in added],
+            "head": {"seq": added[-1].seq, "mac": added[-1].mac},
+        }
+
+    says = {"ids": ["x"], "rows": named}
+    later = {
+        "ids": ["y"],
+        "rows": [[named[0][0], named[0][1], blog.payload_sha256(part)]],
+    }
+    ahead = [rows[-1].seq + 1, "0" * 64, blog.payload_sha256(whole)]
+    odd = {"ids": ["x"], "rows": [7, [1], [True, "m", "d"], ["1", "m", "d"], ahead]}
+    return [
+        variant("erased", edits, appended(says)),
+        # Named, and the old payload put back: the row's own MAC verifies
+        # again, and it is not what the forget left.
+        variant("erased_put_back", edits[1:], appended(says)),
+        variant("erased_edited", [[a, "payload", part], edits[1]], appended(says)),
+        variant("erased_mac_edited", [*edits, [a, "mac", "1" * 64]], appended(says)),
+        # Not named: replaced by hand.
+        variant("erased_unnamed", edits, appended({**says, "rows": named[:1]})),
+        # Erased twice: held to the later row.
+        variant(
+            "erased_twice", [[a, "payload", part], edits[1]], appended(says, later)
+        ),
+        variant("erased_twice_first", edits, appended(says, later)),
+        # An `erased` row signed under a key that is not its segment's.
+        variant("erased_forged", edits, appended(says, key=KEY_A)),
+        variant("erased_shapes", [], appended(odd)),
+        variant("erased_no_rows", edits[:1], appended({"ids": ["x"]})),
     ]
 
 
 def _apply(rows: list[blog.LogRow], variant: dict[str, Any]) -> list[blog.LogRow]:
     out = list(rows)
+    edits = list(variant.get("edits", ()))
     if "edit" in variant:
-        index, name, value = variant["edit"]
+        edits.append(variant["edit"])
+    for index, name, value in edits:
         out[index] = out[index]._replace(**{name: value})
     if "drop" in variant:
         out = [r for i, r in enumerate(out) if i not in variant["drop"]]
+    for row in variant.get("append", ()):
+        out.append(blog.LogRow(*(row[name] for name in blog.LogRow._fields)))
     return out
 
 

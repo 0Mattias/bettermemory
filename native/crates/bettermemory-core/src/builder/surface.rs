@@ -126,10 +126,11 @@ const UPDATE_INPUT: &str = concat!(
 );
 
 const REMOVE_INPUT: &str = concat!(
-    r#"{"properties":{"id":{"type":"string"},"reason":{"type":"string"},"#,
-    r#""said":{"type":["string","null"]},"#,
-    r#""acknowledge_credential":{"default":false,"type":"boolean"}},"#,
-    r#""required":["id","reason"],"type":"object"}"#
+    r#"{"properties":{"id":{"type":"string"},"#,
+    r#""reason":{"default":"","type":"string"},"said":{"type":["string","null"]},"#,
+    r#""acknowledge_credential":{"default":false,"type":"boolean"},"#,
+    r#""restorable":{"default":false,"type":"boolean"}},"#,
+    r#""required":["id"],"type":"object"}"#
 );
 
 const VERIFY_INPUT: &str = concat!(

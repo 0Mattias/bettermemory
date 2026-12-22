@@ -45,6 +45,7 @@ use super::{
 };
 use crate::json::{self, LoadError};
 use crate::lexicon;
+use crate::log::erased::is_erased;
 use crate::log::{ChainReport, KeyRing, LogRow, LogSource, ReportDict, ReportValue, VerifyError};
 use crate::pyvalue::{self, repr_str, PyError, PyStr, PyValue};
 use crate::records::{self, Episode, Memory, RecordError, RecordFields, Tombstone};
@@ -1592,6 +1593,11 @@ impl StoreFile {
             // its `str()`, which `json.loads` then refuses or reads as
             // something that is no object; either is the row's problem.
             let payload = cell(get(4)?)?.py_str();
+            if is_erased(&payload) {
+                // A forgotten memory's row puts nothing: whether it may be
+                // erased at all is the chain's to say (`log.row_stands`).
+                continue;
+            }
             let mac = cell(get(6)?)?.py_str();
             batch.rows.push((seq, kind, payload, mac));
         }
@@ -1729,6 +1735,7 @@ impl StoreFile {
             batch: VERIFY_BATCH,
             cap: std::cell::Cell::new(0),
             rekeys: std::cell::RefCell::new(None),
+            erased: std::cell::RefCell::new(None),
             feed: std::cell::RefCell::new(Feed::default()),
             opened: std::cell::Cell::new(false),
             shape: std::cell::RefCell::new(None),
@@ -1979,7 +1986,7 @@ struct Feed {
 /// (`cap`) in one short read; then the rows by seq in batches of `batch`,
 /// each its own statement, to `cap`, then on to the log's end as it
 /// stands while more than a batch was appended (at most [`FOLLOW_ROUNDS`]
-/// times); a rekey row past `cap` stops the pass with
+/// times); a rekey or `erased` row past `cap` stops the pass with
 /// [`StoreError::Changed`]. Then (when no transaction was open) one read
 /// transaction is begun and the rest of the log read in it; it stays open
 /// for the head file, the row count and the live tables, and
@@ -1997,6 +2004,7 @@ struct OneRead<'a, 'c> {
     batch: i64,
     cap: std::cell::Cell<i64>,
     rekeys: std::cell::RefCell<Option<Vec<LogRow>>>,
+    erased: std::cell::RefCell<Option<Vec<LogRow>>>,
     feed: std::cell::RefCell<Feed>,
     opened: std::cell::Cell<bool>,
     /// The live store's shape, read just before the final snapshot.
@@ -2038,6 +2046,7 @@ impl OneRead<'_, '_> {
                     )?
                     .map_err(StoreError::Py)?;
                 *self.rekeys.borrow_mut() = Some(out);
+                *self.erased.borrow_mut() = Some(store.erased_rows(self.cap.get())?);
                 Ok(first)
             })?
         })
@@ -2065,7 +2074,7 @@ impl OneRead<'_, '_> {
     /// snapshot (`defer`: applied after the snapshot ends).
     fn take(&self, row: &LogRow, defer: bool) {
         let mut feed = self.feed.borrow_mut();
-        if feed.raised.is_some() || !is_mutation(&row.kind) {
+        if feed.raised.is_some() || !is_mutation(&row.kind) || is_erased(&row.payload) {
             return;
         }
         feed.pending.push((
@@ -2107,6 +2116,13 @@ impl LogSource for OneRead<'_, '_> {
             self.snapshot()?;
         }
         Ok(self.rekeys.borrow_mut().take().unwrap_or_default())
+    }
+
+    fn erased(&self) -> Result<Vec<LogRow>, StoreError> {
+        if self.erased.borrow().is_none() {
+            self.snapshot()?;
+        }
+        Ok(self.erased.borrow_mut().take().unwrap_or_default())
     }
 
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, StoreError> {
@@ -2154,7 +2170,7 @@ impl LogSource for OneRead<'_, '_> {
                 (self.between.borrow_mut())();
             }
             for row in &rows {
-                if row.seq > self.cap.get() && row.kind == crate::log::REKEY {
+                if super::outdates_pass(row, self.cap.get()) {
                     return Err(StoreError::Changed);
                 }
                 if self.first_seq.get().is_none() {

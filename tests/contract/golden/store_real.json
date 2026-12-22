@@ -2,7 +2,7 @@
  "answers": {
   "chain": {
    "head": {
-    "mac": "293446dc401d5887a4f5696346c3d958ed1c1b0e1255a4b4f784d51c529ea7e8",
+    "mac": "0ddfbf5605c6ba0b918670e9bf376326c927f2792592029c142e3118e43cbb54",
     "seq": 26,
     "status": "ok"
    },
@@ -26,8 +26,8 @@
   "episodes": [
    {
     "body": "Set up staging.\n",
-    "created": "2026-11-15T21:39:04.338106+00:00",
-    "id": "01M7GJCHGJ99W9DE2MZP6GZ800",
+    "created": "2026-12-21T21:15:04.958607+00:00",
+    "id": "01MAD7AFVYTQ74GC1JY5HFVMJC",
     "is_floor": false,
     "scopes": [],
     "session_id": "sess_0000000000000001",
@@ -36,8 +36,8 @@
    },
    {
     "body": "Upgraded postgres.\n",
-    "created": "2026-11-15T21:39:04.338553+00:00",
-    "id": "01M7GJCHGJYM8PMVJRAZ2Y22TC",
+    "created": "2026-12-21T21:15:04.962626+00:00",
+    "id": "01MAD7AFW2XPB32PNJV9CK40V8",
     "is_floor": false,
     "scopes": [
      "db"
@@ -51,11 +51,11 @@
    {
     "candidates": [
      [
-      "01M7GJCHGSZY9JAZBBR4TBT7MP",
+      "01MAD7AFWXF63Z38P3MXMCX4K2",
       "c015f4a94f874a9c"
      ],
      [
-      "01M7GJCHGT7MA8DRM8PXW5PYCP",
+      "01MAD7AFX6P83CF4N3MGKGEQ7V",
       "c000de3cfc2ddf05"
      ]
     ],
@@ -70,7 +70,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHGSZY9JAZBBR4TBT7MP",
+      "01MAD7AFWXF63Z38P3MXMCX4K2",
       "c0252584da770316"
      ]
     ],
@@ -84,15 +84,15 @@
    {
     "candidates": [
      [
-      "01M7GJCHGG0D9DCA9S8XSQKVCC",
+      "01MAD7AFVJEN28G84WNB9ANR5X",
       "c012303092373470"
      ],
      [
-      "01M7GJCHGVZE3NXSNETS5JSNHV",
+      "01MAD7AFX8S2M2R9STXBPC6PJF",
       "c00db7d180474b6f"
      ],
      [
-      "01M7GJCHGVQKMNK1WD3YRGGW2W",
+      "01MAD7AFXEYMSX7YBD6S3A6SGR",
       "bffc025be4be33f7"
      ]
     ],
@@ -108,15 +108,15 @@
    {
     "candidates": [
      [
-      "01M7GJCHGVZE3NXSNETS5JSNHV",
+      "01MAD7AFX8S2M2R9STXBPC6PJF",
       "c02536f97aff54b1"
      ],
      [
-      "01M7GJCHGG0D9DCA9S8XSQKVCC",
+      "01MAD7AFVJEN28G84WNB9ANR5X",
       "c0248015d6a623a7"
      ],
      [
-      "01M7GJCHGVQKMNK1WD3YRGGW2W",
+      "01MAD7AFXEYMSX7YBD6S3A6SGR",
       "bffc025be4be33f7"
      ]
     ],
@@ -132,7 +132,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHGVQKMNK1WD3YRGGW2W",
+      "01MAD7AFXEYMSX7YBD6S3A6SGR",
       "c01a1835feca16c4"
      ]
     ],
@@ -146,11 +146,11 @@
    {
     "candidates": [
      [
-      "01M7GJCHGWC3XTD0504BFNG48Z",
+      "01MAD7AFXJABNY94HRKG56VH7C",
       "c0257b892b1c9744"
      ],
      [
-      "01M7GJCHGG3EBY459AX14J7CYJ",
+      "01MAD7AFVPYDA9D9C69Z6H17VY",
       "c022b35228b38c69"
      ]
     ],
@@ -165,7 +165,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHGWC3XTD0504BFNG48Z",
+      "01MAD7AFXJABNY94HRKG56VH7C",
       "c023b71c018e14cf"
      ]
     ],
@@ -179,15 +179,15 @@
    {
     "candidates": [
      [
-      "01M7GJCHGW127PYSCXWX9F9R6N",
+      "01MAD7AFXPAR8B19TARAQE3CAT",
       "c0203e4ee1621d20"
      ],
      [
-      "01M7GJCHGG3EBY459AX14J7CYJ",
+      "01MAD7AFVPYDA9D9C69Z6H17VY",
       "bfff0872b617d43b"
      ],
      [
-      "01M7GJCHGWC3XTD0504BFNG48Z",
+      "01MAD7AFXJABNY94HRKG56VH7C",
       "bff770ecf46646b4"
      ]
     ],
@@ -203,7 +203,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHGXF246JK7HS44CPPN6",
+      "01MAD7AFXTAV5KKHQ5RHSRXP8C",
       "c01e8190981a1958"
      ]
     ],
@@ -217,7 +217,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHGX29RE7S760D5XXBB3",
+      "01MAD7AFXYM7NZ73DNKW1M9B55",
       "c0022f4675ea92ef"
      ]
     ],
@@ -231,7 +231,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHGYQR3300WCXQ0V13QX",
+      "01MAD7AFY2DE1B6NAEJE5GVG02",
       "c007de9c37620c42"
      ]
     ],
@@ -245,7 +245,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHGYQR3300WCXQ0V13QX",
+      "01MAD7AFY2DE1B6NAEJE5GVG02",
       "c017de9c37620c42"
      ]
     ],
@@ -259,7 +259,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHGY18XFZPBNPJJ47C7D",
+      "01MAD7AFYAHFWZGXWGKQJFZ38J",
       "bff5e3771b00cd4f"
      ]
     ],
@@ -273,7 +273,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHGY18XFZPBNPJJ47C7D",
+      "01MAD7AFYAHFWZGXWGKQJFZ38J",
       "bff5e3771b00cd4f"
      ]
     ],
@@ -287,7 +287,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHGZ2CY69RHN7ZMJ0GB2",
+      "01MAD7AFYEZ49NQC2EJYZTRJPS",
       "c018ba81153e4532"
      ]
     ],
@@ -301,11 +301,11 @@
    {
     "candidates": [
      [
-      "01M7GJCHH0V5J94963XFC70X2Y",
+      "01MAD7AFYPYEB2MSC83YBK9GYK",
       "c0085e0f95450b3e"
      ],
      [
-      "01M7GJCHGZ58ZDQH9FWHR237AW",
+      "01MAD7AFYFK5G3CVAAQ6TMYSXK",
       "c0074ee8053adf1b"
      ]
     ],
@@ -320,11 +320,11 @@
    {
     "candidates": [
      [
-      "01M7GJCHGZ58ZDQH9FWHR237AW",
+      "01MAD7AFYFK5G3CVAAQ6TMYSXK",
       "c016d04a4d498515"
      ],
      [
-      "01M7GJCHH0V5J94963XFC70X2Y",
+      "01MAD7AFYPYEB2MSC83YBK9GYK",
       "c0085e0f95450b3e"
      ]
     ],
@@ -339,7 +339,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHH04HRDW81WTACNGJJK",
+      "01MAD7AFYTYAV0WC6NG4MH31C9",
       "c004f5294cd20d89"
      ]
     ],
@@ -353,7 +353,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHH04HRDW81WTACNGJJK",
+      "01MAD7AFYTYAV0WC6NG4MH31C9",
       "c004f5294cd20d89"
      ]
     ],
@@ -367,11 +367,11 @@
    {
     "candidates": [
      [
-      "01M7GJCHH1B4J3JSWNSRETBWMZ",
+      "01MAD7AFYY4JQCZVH1Y5XS73KA",
       "c0197b465cb5a590"
      ],
      [
-      "01M7GJCHGT7MA8DRM8PXW5PYCP",
+      "01MAD7AFX6P83CF4N3MGKGEQ7V",
       "c000de3cfc2ddf05"
      ]
     ],
@@ -386,7 +386,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHH1RZ9N1NNRYKQVX339",
+      "01MAD7AFZ216944EMSNGQ4G61M",
       "c00ddebf683c027a"
      ]
     ],
@@ -400,7 +400,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHH1RZ9N1NNRYKQVX339",
+      "01MAD7AFZ216944EMSNGQ4G61M",
       "c0239ee8270e97c8"
      ]
     ],
@@ -414,7 +414,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHH20XEGQ91G88TMWW47",
+      "01MAD7AFZ65MDHTR1YRYRJJNNS",
       "c008ba81153e4532"
      ]
     ],
@@ -428,7 +428,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHH2EJ8AV2D3HXM4YBQA",
+      "01MAD7AFZAT0FJHW7B2TVGS1TZ",
       "c00c0aaf832ad05b"
      ]
     ],
@@ -442,51 +442,51 @@
    {
     "candidates": [
      [
-      "01M7GJCHH1B4J3JSWNSRETBWMZ",
+      "01MAD7AFYY4JQCZVH1Y5XS73KA",
       "c015a5c0e3efdcb3"
      ],
      [
-      "01M7GJCHGZ58ZDQH9FWHR237AW",
+      "01MAD7AFYFK5G3CVAAQ6TMYSXK",
       "c00651ad27550c6d"
      ],
      [
-      "01M7GJCHGT7MA8DRM8PXW5PYCP",
+      "01MAD7AFX6P83CF4N3MGKGEQ7V",
       "c000de3dbb66f4cc"
      ],
      [
-      "01M7GJCHGSZY9JAZBBR4TBT7MP",
+      "01MAD7AFWXF63Z38P3MXMCX4K2",
       "beb6ed6e7e6ae4e0"
      ],
      [
-      "01M7GJCHGXF246JK7HS44CPPN6",
+      "01MAD7AFXTAV5KKHQ5RHSRXP8C",
       "beb6ed6e7e6ae4e0"
      ],
      [
-      "01M7GJCHH2EJ8AV2D3HXM4YBQA",
+      "01MAD7AFZAT0FJHW7B2TVGS1TZ",
       "beb6ed6e7e6ae4e0"
      ],
      [
-      "01M7GJCHGW127PYSCXWX9F9R6N",
+      "01MAD7AFXPAR8B19TARAQE3CAT",
       "beb437f133b40a86"
      ],
      [
-      "01M7GJCHH0V5J94963XFC70X2Y",
+      "01MAD7AFYPYEB2MSC83YBK9GYK",
       "beb3842711e51e05"
      ],
      [
-      "01M7GJCHGVQKMNK1WD3YRGGW2W",
+      "01MAD7AFXEYMSX7YBD6S3A6SGR",
       "beb23f9c2bcd2e2d"
      ],
      [
-      "01M7GJCHH1RZ9N1NNRYKQVX339",
+      "01MAD7AFZ216944EMSNGQ4G61M",
       "beb23f9c2bcd2e2d"
      ],
      [
-      "01M7GJCHGX29RE7S760D5XXBB3",
+      "01MAD7AFXYM7NZ73DNKW1M9B55",
       "beadbc7c437616db"
      ],
      [
-      "01M7GJCHGVZE3NXSNETS5JSNHV",
+      "01MAD7AFX8S2M2R9STXBPC6PJF",
       "beab8c9762f8aa8c"
      ]
     ],
@@ -511,51 +511,51 @@
    {
     "candidates": [
      [
-      "01M7GJCHGT7MA8DRM8PXW5PYCP",
+      "01MAD7AFX6P83CF4N3MGKGEQ7V",
       "beb7e722b8cc7fe2"
      ],
      [
-      "01M7GJCHH1B4J3JSWNSRETBWMZ",
+      "01MAD7AFYY4JQCZVH1Y5XS73KA",
       "beb767aee2734833"
      ],
      [
-      "01M7GJCHGSZY9JAZBBR4TBT7MP",
+      "01MAD7AFWXF63Z38P3MXMCX4K2",
       "beb6ed6e7e6ae4e0"
      ],
      [
-      "01M7GJCHGXF246JK7HS44CPPN6",
+      "01MAD7AFXTAV5KKHQ5RHSRXP8C",
       "beb6ed6e7e6ae4e0"
      ],
      [
-      "01M7GJCHH2EJ8AV2D3HXM4YBQA",
+      "01MAD7AFZAT0FJHW7B2TVGS1TZ",
       "beb6ed6e7e6ae4e0"
      ],
      [
-      "01M7GJCHGW127PYSCXWX9F9R6N",
+      "01MAD7AFXPAR8B19TARAQE3CAT",
       "beb437f133b40a86"
      ],
      [
-      "01M7GJCHH0V5J94963XFC70X2Y",
+      "01MAD7AFYPYEB2MSC83YBK9GYK",
       "beb3842711e51e05"
      ],
      [
-      "01M7GJCHGVQKMNK1WD3YRGGW2W",
+      "01MAD7AFXEYMSX7YBD6S3A6SGR",
       "beb23f9c2bcd2e2d"
      ],
      [
-      "01M7GJCHGZ58ZDQH9FWHR237AW",
+      "01MAD7AFYFK5G3CVAAQ6TMYSXK",
       "beb23f9c2bcd2e2d"
      ],
      [
-      "01M7GJCHH1RZ9N1NNRYKQVX339",
+      "01MAD7AFZ216944EMSNGQ4G61M",
       "beb23f9c2bcd2e2d"
      ],
      [
-      "01M7GJCHGX29RE7S760D5XXBB3",
+      "01MAD7AFXYM7NZ73DNKW1M9B55",
       "beadbc7c437616db"
      ],
      [
-      "01M7GJCHGVZE3NXSNETS5JSNHV",
+      "01MAD7AFX8S2M2R9STXBPC6PJF",
       "beab8c9762f8aa8c"
      ]
     ],
@@ -580,7 +580,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHGXF246JK7HS44CPPN6",
+      "01MAD7AFXTAV5KKHQ5RHSRXP8C",
       "c00456606566bb90"
      ]
     ],
@@ -594,11 +594,11 @@
    {
     "candidates": [
      [
-      "01M7GJCHGT7MA8DRM8PXW5PYCP",
+      "01MAD7AFX6P83CF4N3MGKGEQ7V",
       "c000de3cfc2ddf05"
      ],
      [
-      "01M7GJCHGSZY9JAZBBR4TBT7MP",
+      "01MAD7AFWXF63Z38P3MXMCX4K2",
       "bfffbd4637c789b8"
      ]
     ],
@@ -617,15 +617,15 @@
    {
     "candidates": [
      [
-      "01M7GJCHH1B4J3JSWNSRETBWMZ",
+      "01MAD7AFYY4JQCZVH1Y5XS73KA",
       "beb767aee2734833"
      ],
      [
-      "01M7GJCHH2EJ8AV2D3HXM4YBQA",
+      "01MAD7AFZAT0FJHW7B2TVGS1TZ",
       "beb6ed6e7e6ae4e0"
      ],
      [
-      "01M7GJCHGVQKMNK1WD3YRGGW2W",
+      "01MAD7AFXEYMSX7YBD6S3A6SGR",
       "beb23f9c2bcd2e2d"
      ]
     ],
@@ -681,7 +681,7 @@
    {
     "candidates": [
      [
-      "01M7GJCHH1B4J3JSWNSRETBWMZ",
+      "01MAD7AFYY4JQCZVH1Y5XS73KA",
       "c0197b465cb5a590"
      ]
     ],
@@ -708,15 +708,15 @@
      "postgres 16.3"
     ],
     "confidence": "high",
-    "created": "2026-11-15T21:39:04.336304+00:00",
-    "id": "01M7GJCHGG0D9DCA9S8XSQKVCC",
+    "created": "2026-12-21T21:15:04.946597+00:00",
+    "id": "01MAD7AFVJEN28G84WNB9ANR5X",
     "last_verified_at": null,
     "scopes": [
      "db",
      "infra"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.336304+00:00",
+    "updated": "2026-12-21T21:15:04.946597+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -728,14 +728,14 @@
     "category": null,
     "claims": [],
     "confidence": "low",
-    "created": "2026-11-15T21:39:04.336890+00:00",
-    "id": "01M7GJCHGG3EBY459AX14J7CYJ",
+    "created": "2026-12-21T21:15:04.950584+00:00",
+    "id": "01MAD7AFVPYDA9D9C69Z6H17VY",
     "last_verified_at": null,
     "scopes": [
      "style"
     ],
     "source": "inferred",
-    "updated": "2026-11-15T21:39:04.336890+00:00",
+    "updated": "2026-12-21T21:15:04.950584+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -747,14 +747,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.345907+00:00",
-    "id": "01M7GJCHGSZY9JAZBBR4TBT7MP",
+    "created": "2026-12-21T21:15:04.989353+00:00",
+    "id": "01MAD7AFWXF63Z38P3MXMCX4K2",
     "last_verified_at": null,
     "scopes": [
      "tools"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.345907+00:00",
+    "updated": "2026-12-21T21:15:04.989353+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -766,14 +766,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.346724+00:00",
-    "id": "01M7GJCHGT7MA8DRM8PXW5PYCP",
+    "created": "2026-12-21T21:15:04.998561+00:00",
+    "id": "01MAD7AFX6P83CF4N3MGKGEQ7V",
     "last_verified_at": null,
     "scopes": [
      "tools"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.346724+00:00",
+    "updated": "2026-12-21T21:15:04.998561+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -785,14 +785,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.347329+00:00",
-    "id": "01M7GJCHGVZE3NXSNETS5JSNHV",
+    "created": "2026-12-21T21:15:05.000812+00:00",
+    "id": "01MAD7AFX8S2M2R9STXBPC6PJF",
     "last_verified_at": null,
     "scopes": [
      "db"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.347329+00:00",
+    "updated": "2026-12-21T21:15:05.000812+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -804,14 +804,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.347845+00:00",
-    "id": "01M7GJCHGVQKMNK1WD3YRGGW2W",
+    "created": "2026-12-21T21:15:05.006595+00:00",
+    "id": "01MAD7AFXEYMSX7YBD6S3A6SGR",
     "last_verified_at": null,
     "scopes": [
      "db"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.347845+00:00",
+    "updated": "2026-12-21T21:15:05.006595+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -823,14 +823,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.348344+00:00",
-    "id": "01M7GJCHGWC3XTD0504BFNG48Z",
+    "created": "2026-12-21T21:15:05.010577+00:00",
+    "id": "01MAD7AFXJABNY94HRKG56VH7C",
     "last_verified_at": null,
     "scopes": [
      "style"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.348344+00:00",
+    "updated": "2026-12-21T21:15:05.010577+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -842,14 +842,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.348872+00:00",
-    "id": "01M7GJCHGW127PYSCXWX9F9R6N",
+    "created": "2026-12-21T21:15:05.014600+00:00",
+    "id": "01MAD7AFXPAR8B19TARAQE3CAT",
     "last_verified_at": null,
     "scopes": [
      "style"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.348872+00:00",
+    "updated": "2026-12-21T21:15:05.014600+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -861,14 +861,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.349352+00:00",
-    "id": "01M7GJCHGXF246JK7HS44CPPN6",
+    "created": "2026-12-21T21:15:05.018589+00:00",
+    "id": "01MAD7AFXTAV5KKHQ5RHSRXP8C",
     "last_verified_at": null,
     "scopes": [
      "search"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.349352+00:00",
+    "updated": "2026-12-21T21:15:05.018589+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -880,14 +880,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.349849+00:00",
-    "id": "01M7GJCHGX29RE7S760D5XXBB3",
+    "created": "2026-12-21T21:15:05.022607+00:00",
+    "id": "01MAD7AFXYM7NZ73DNKW1M9B55",
     "last_verified_at": null,
     "scopes": [
      "search"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.349849+00:00",
+    "updated": "2026-12-21T21:15:05.022607+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -899,14 +899,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.350339+00:00",
-    "id": "01M7GJCHGYQR3300WCXQ0V13QX",
+    "created": "2026-12-21T21:15:05.026574+00:00",
+    "id": "01MAD7AFY2DE1B6NAEJE5GVG02",
     "last_verified_at": null,
     "scopes": [
      "i18n"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.350339+00:00",
+    "updated": "2026-12-21T21:15:05.026574+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -918,14 +918,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.350821+00:00",
-    "id": "01M7GJCHGY18XFZPBNPJJ47C7D",
+    "created": "2026-12-21T21:15:05.034619+00:00",
+    "id": "01MAD7AFYAHFWZGXWGKQJFZ38J",
     "last_verified_at": null,
     "scopes": [
      "i18n"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.350821+00:00",
+    "updated": "2026-12-21T21:15:05.034619+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -937,14 +937,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.351301+00:00",
-    "id": "01M7GJCHGZ2CY69RHN7ZMJ0GB2",
+    "created": "2026-12-21T21:15:05.038623+00:00",
+    "id": "01MAD7AFYEZ49NQC2EJYZTRJPS",
     "last_verified_at": null,
     "scopes": [
      "i18n"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.351301+00:00",
+    "updated": "2026-12-21T21:15:05.038623+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -956,14 +956,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.351784+00:00",
-    "id": "01M7GJCHGZ58ZDQH9FWHR237AW",
+    "created": "2026-12-21T21:15:05.039966+00:00",
+    "id": "01MAD7AFYFK5G3CVAAQ6TMYSXK",
     "last_verified_at": null,
     "scopes": [
      "api"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.351784+00:00",
+    "updated": "2026-12-21T21:15:05.039966+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -975,14 +975,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.352301+00:00",
-    "id": "01M7GJCHH0V5J94963XFC70X2Y",
+    "created": "2026-12-21T21:15:05.046495+00:00",
+    "id": "01MAD7AFYPYEB2MSC83YBK9GYK",
     "last_verified_at": null,
     "scopes": [
      "api"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.352301+00:00",
+    "updated": "2026-12-21T21:15:05.046495+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -994,14 +994,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.352769+00:00",
-    "id": "01M7GJCHH04HRDW81WTACNGJJK",
+    "created": "2026-12-21T21:15:05.050607+00:00",
+    "id": "01MAD7AFYTYAV0WC6NG4MH31C9",
     "last_verified_at": null,
     "scopes": [
      "misc"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.352769+00:00",
+    "updated": "2026-12-21T21:15:05.050607+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -1013,14 +1013,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.353251+00:00",
-    "id": "01M7GJCHH1B4J3JSWNSRETBWMZ",
+    "created": "2026-12-21T21:15:05.054610+00:00",
+    "id": "01MAD7AFYY4JQCZVH1Y5XS73KA",
     "last_verified_at": null,
     "scopes": [
      "misc"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.353251+00:00",
+    "updated": "2026-12-21T21:15:05.054610+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -1032,14 +1032,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.353720+00:00",
-    "id": "01M7GJCHH1RZ9N1NNRYKQVX339",
+    "created": "2026-12-21T21:15:05.058606+00:00",
+    "id": "01MAD7AFZ216944EMSNGQ4G61M",
     "last_verified_at": null,
     "scopes": [
      "misc"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.353720+00:00",
+    "updated": "2026-12-21T21:15:05.058606+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -1051,14 +1051,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.354199+00:00",
-    "id": "01M7GJCHH20XEGQ91G88TMWW47",
+    "created": "2026-12-21T21:15:05.062594+00:00",
+    "id": "01MAD7AFZ65MDHTR1YRYRJJNNS",
     "last_verified_at": null,
     "scopes": [
      "misc"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.354199+00:00",
+    "updated": "2026-12-21T21:15:05.062594+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -1070,14 +1070,14 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.354767+00:00",
-    "id": "01M7GJCHH2EJ8AV2D3HXM4YBQA",
+    "created": "2026-12-21T21:15:05.066597+00:00",
+    "id": "01MAD7AFZAT0FJHW7B2TVGS1TZ",
     "last_verified_at": null,
     "scopes": [
      "misc"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.354767+00:00",
+    "updated": "2026-12-21T21:15:05.066597+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -1086,13 +1086,13 @@
    }
   ],
   "meta": {
-   "created": "2026-11-15T21:39:04.332831Z",
+   "created": "2026-12-21T21:15:04.937054Z",
    "engine_version": "9.0.0rc19",
    "key_fingerprint": "630dcd2966c4336691125448bbb25b4ff412a49c732db2c8abc1b8581bd710dd",
    "membership_store_id": "fedcba9876543210fedcba9876543210",
    "min_reader_revision": "1",
    "min_writer_revision": "5",
-   "schema_revision": "6",
+   "schema_revision": "7",
    "schema_version": "1",
    "store_id": "0123456789abcdef0123456789abcdef",
    "tokenizer_fingerprint": "972f56c55c69b89c13d93b370b8cb6801865981e2be1b9233c863e008deb66bd"
@@ -1102,7 +1102,7 @@
    "min_writer": 5,
    "outcome": "readable",
    "reason": null,
-   "revision": 6
+   "revision": 7
   },
   "pragmas": {
    "application_id": 0,
@@ -1676,28 +1676,28 @@
    "digest_tokens": [],
    "episodes": [
     [
-     "01M7GJCHGJ99W9DE2MZP6GZ800",
+     "01MAD7AFVYTQ74GC1JY5HFVMJC",
      "sess_0000000000000001",
-     "2026-11-15T21:39:04.338106+00:00",
+     "2026-12-21T21:15:04.958607+00:00",
      "Set up staging.\n",
      "[]",
      null,
      null,
      0,
      null,
-     "9230a0b1d35b80de480d70eaf4e7bedf23c8f4c65e8d75b657f5066f350e31e9"
+     "d38a168e86a6b7fb26756612460752f3defefc2caf805c09a290698b661844a6"
     ],
     [
-     "01M7GJCHGJYM8PMVJRAZ2Y22TC",
+     "01MAD7AFW2XPB32PNJV9CK40V8",
      "sess_0000000000000002",
-     "2026-11-15T21:39:04.338553+00:00",
+     "2026-12-21T21:15:04.962626+00:00",
      "Upgraded postgres.\n",
      "[\"db\"]",
      "pin versions",
      null,
      0,
      null,
-     "6da7d545b1023dba4fb8bec2f7e4b6024b0b05de872ac2b45b181001f836bd29"
+     "8066ddc144e056285ad6e5f22e8e653d2ff655627788c30a257605cb476f8ff9"
     ]
    ],
    "homes": [],
@@ -1705,246 +1705,246 @@
    "log": [
     [
      1,
-     "2026-11-15T21:39:04.333461Z",
+     "2026-12-21T21:15:04.937978Z",
      null,
      "store_created",
-     "{\"created\":\"2026-11-15T21:39:04.332831Z\",\"engine_version\":\"9.0.0rc19\",\"schema_version\":1,\"store_id\":\"0123456789abcdef0123456789abcdef\",\"tokenizer_fingerprint\":\"972f56c55c69b89c13d93b370b8cb6801865981e2be1b9233c863e008deb66bd\"}",
+     "{\"created\":\"2026-12-21T21:15:04.937054Z\",\"engine_version\":\"9.0.0rc19\",\"schema_version\":1,\"store_id\":\"0123456789abcdef0123456789abcdef\",\"tokenizer_fingerprint\":\"972f56c55c69b89c13d93b370b8cb6801865981e2be1b9233c863e008deb66bd\"}",
      "0000000000000000000000000000000000000000000000000000000000000000",
-     "a3fd7f6ededb1cb03adb898c7246d96c72908469571e144102dcbb1467fb25f6"
+     "2754fcbe36c91a428d1f87e08c9cd9342d81c19ade8b3f4b61b8fdad47cf9c5f"
     ],
     [
      2,
-     "2026-11-15T21:39:04.335639Z",
+     "2026-12-21T21:15:04.942589Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Use docker compose for staging.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.335431Z\",\"id\":\"01M7GJCHGFZ9B033NYDXR81RBK\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.335431Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "a3fd7f6ededb1cb03adb898c7246d96c72908469571e144102dcbb1467fb25f6",
-     "483e4b0b5f8b5ba660fca0fb969981d74c5083dfd8b5b373c2f7911c0d0da857"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Use docker compose for staging.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:04.942157Z\",\"id\":\"01MAD7AFVE69JCRXZD6PY9HBA8\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:04.942157Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "2754fcbe36c91a428d1f87e08c9cd9342d81c19ade8b3f4b61b8fdad47cf9c5f",
+     "c635b49af3a7a2bcf8309e787b899145c00643bb31dbf5c2dcb3aaf1b2338bda"
     ],
     [
      3,
-     "2026-11-15T21:39:04.336360Z",
+     "2026-12-21T21:15:04.946822Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Postgres 16.3 replaced 15.4.\\n\",\"category\":\"fact\",\"claims\":[\"postgres 16.3\"],\"confidence\":\"high\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.336304Z\",\"id\":\"01M7GJCHGG0D9DCA9S8XSQKVCC\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"db\",\"infra\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.336304Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "483e4b0b5f8b5ba660fca0fb969981d74c5083dfd8b5b373c2f7911c0d0da857",
-     "118cf618353be082fa48cd839ecfc0433d74ac5afb6f28ff0ca22aa582c394e8"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Postgres 16.3 replaced 15.4.\\n\",\"category\":\"fact\",\"claims\":[\"postgres 16.3\"],\"confidence\":\"high\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:04.946597Z\",\"id\":\"01MAD7AFVJEN28G84WNB9ANR5X\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"db\",\"infra\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:04.946597Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "c635b49af3a7a2bcf8309e787b899145c00643bb31dbf5c2dcb3aaf1b2338bda",
+     "d62df35b0b5de2dad55d02bb0dc59202275638cba56a6256b259f2ef690b9c66"
     ],
     [
      4,
-     "2026-11-15T21:39:04.336930Z",
+     "2026-12-21T21:15:04.950771Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Prefer snake_case in Python.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"low\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.336890Z\",\"id\":\"01M7GJCHGG3EBY459AX14J7CYJ\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"style\"],\"source\":\"inferred\",\"updated\":\"2026-11-15T21:39:04.336890Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "118cf618353be082fa48cd839ecfc0433d74ac5afb6f28ff0ca22aa582c394e8",
-     "a417d88a38e1ca120ac92d791d1b0c231c65bd93eb698551a3235c28110bbf89"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Prefer snake_case in Python.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"low\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:04.950584Z\",\"id\":\"01MAD7AFVPYDA9D9C69Z6H17VY\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"style\"],\"source\":\"inferred\",\"updated\":\"2026-12-21T21:15:04.950584Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "d62df35b0b5de2dad55d02bb0dc59202275638cba56a6256b259f2ef690b9c66",
+     "805fed697379dc00017671f85ec1a1109b330b0c1bf47f916f9c0676e7ca8785"
     ],
     [
      5,
-     "2026-11-15T21:39:04.337517Z",
+     "2026-12-21T21:15:04.955005Z",
      "sess_0000000000000001",
      "memory_delete",
-     "{\"id\":\"01M7GJCHGFZ9B033NYDXR81RBK\"}",
-     "a417d88a38e1ca120ac92d791d1b0c231c65bd93eb698551a3235c28110bbf89",
-     "659d5487d7f7950cc72cb937bb1a88d592e860f6285d75b6329f8200ec5a9a15"
+     "{\"id\":\"01MAD7AFVE69JCRXZD6PY9HBA8\"}",
+     "805fed697379dc00017671f85ec1a1109b330b0c1bf47f916f9c0676e7ca8785",
+     "bede1fad460abb34ea5b250f3a2b330df6f2ea864a872e38a3b27df1a296c1f1"
     ],
     [
      6,
-     "2026-11-15T21:39:04.337583Z",
+     "2026-12-21T21:15:04.955196Z",
      "sess_0000000000000001",
      "tombstone_put",
-     "{\"corroborations\":0,\"filename\":null,\"last_corroborated\":null,\"links\":[],\"provenance\":\"local\",\"tombstone\":{\"actor\":null,\"body\":\"Use docker compose for staging.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"created\":\"2026-11-15T21:39:04.335431Z\",\"id\":\"01M7GJCHGFZ9B033NYDXR81RBK\",\"last_verified_at\":null,\"origin\":null,\"removed\":\"2026-11-15T21:39:04.337474Z\",\"removed_reason\":\"superseded\",\"removed_session\":\"sess_0000000000000001\",\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.335431Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]}}",
-     "659d5487d7f7950cc72cb937bb1a88d592e860f6285d75b6329f8200ec5a9a15",
-     "bba931d97ade17c65572afe3070a860c181c083554b56118aa2c132c7d84e01d"
+     "{\"corroborations\":0,\"filename\":null,\"last_corroborated\":null,\"links\":[],\"provenance\":\"local\",\"tombstone\":{\"actor\":null,\"body\":\"Use docker compose for staging.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"created\":\"2026-12-21T21:15:04.942157Z\",\"id\":\"01MAD7AFVE69JCRXZD6PY9HBA8\",\"last_verified_at\":null,\"origin\":null,\"removed\":\"2026-12-21T21:15:04.954839Z\",\"removed_reason\":\"superseded\",\"removed_session\":\"sess_0000000000000001\",\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:04.942157Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]}}",
+     "bede1fad460abb34ea5b250f3a2b330df6f2ea864a872e38a3b27df1a296c1f1",
+     "c2562a47df2c484c9c821831caeccc8927a4aa0b44abb3e68409ae4a0f73fca3"
     ],
     [
      7,
-     "2026-11-15T21:39:04.338135Z",
+     "2026-12-21T21:15:04.958746Z",
      "sess_0000000000000001",
      "episode_put",
-     "{\"episode\":{\"body\":\"Set up staging.\\n\",\"created\":\"2026-11-15T21:39:04.338106Z\",\"id\":\"01M7GJCHGJ99W9DE2MZP6GZ800\",\"is_floor\":false,\"origin\":null,\"scopes\":[],\"session_id\":\"sess_0000000000000001\",\"swarm_id\":null,\"takeaway\":null}}",
-     "bba931d97ade17c65572afe3070a860c181c083554b56118aa2c132c7d84e01d",
-     "9230a0b1d35b80de480d70eaf4e7bedf23c8f4c65e8d75b657f5066f350e31e9"
+     "{\"episode\":{\"body\":\"Set up staging.\\n\",\"created\":\"2026-12-21T21:15:04.958607Z\",\"id\":\"01MAD7AFVYTQ74GC1JY5HFVMJC\",\"is_floor\":false,\"origin\":null,\"scopes\":[],\"session_id\":\"sess_0000000000000001\",\"swarm_id\":null,\"takeaway\":null}}",
+     "c2562a47df2c484c9c821831caeccc8927a4aa0b44abb3e68409ae4a0f73fca3",
+     "d38a168e86a6b7fb26756612460752f3defefc2caf805c09a290698b661844a6"
     ],
     [
      8,
-     "2026-11-15T21:39:04.338576Z",
+     "2026-12-21T21:15:04.962760Z",
      "sess_0000000000000002",
      "episode_put",
-     "{\"episode\":{\"body\":\"Upgraded postgres.\\n\",\"created\":\"2026-11-15T21:39:04.338553Z\",\"id\":\"01M7GJCHGJYM8PMVJRAZ2Y22TC\",\"is_floor\":false,\"origin\":null,\"scopes\":[\"db\"],\"session_id\":\"sess_0000000000000002\",\"swarm_id\":null,\"takeaway\":\"pin versions\"}}",
-     "9230a0b1d35b80de480d70eaf4e7bedf23c8f4c65e8d75b657f5066f350e31e9",
-     "6da7d545b1023dba4fb8bec2f7e4b6024b0b05de872ac2b45b181001f836bd29"
+     "{\"episode\":{\"body\":\"Upgraded postgres.\\n\",\"created\":\"2026-12-21T21:15:04.962626Z\",\"id\":\"01MAD7AFW2XPB32PNJV9CK40V8\",\"is_floor\":false,\"origin\":null,\"scopes\":[\"db\"],\"session_id\":\"sess_0000000000000002\",\"swarm_id\":null,\"takeaway\":\"pin versions\"}}",
+     "d38a168e86a6b7fb26756612460752f3defefc2caf805c09a290698b661844a6",
+     "8066ddc144e056285ad6e5f22e8e653d2ff655627788c30a257605cb476f8ff9"
     ],
     [
      9,
-     "2026-11-15T21:39:04.345986Z",
+     "2026-12-21T21:15:04.989530Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Use docker compose for the staging cluster; the compose file lives in deploy/.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.345907Z\",\"id\":\"01M7GJCHGSZY9JAZBBR4TBT7MP\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.345907Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "6da7d545b1023dba4fb8bec2f7e4b6024b0b05de872ac2b45b181001f836bd29",
-     "68af8a95aae0dfa2f7a5e134cc932128ee38f2d64053ec537f26c2d843fc9750"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Use docker compose for the staging cluster; the compose file lives in deploy/.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:04.989353Z\",\"id\":\"01MAD7AFWXF63Z38P3MXMCX4K2\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:04.989353Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "8066ddc144e056285ad6e5f22e8e653d2ff655627788c30a257605cb476f8ff9",
+     "76ce162c3eb5c1f97e37b1a8979152fb491d8c58019736aaa3635d7187edebbe"
     ],
     [
      10,
-     "2026-11-15T21:39:04.346782Z",
+     "2026-12-21T21:15:04.998759Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Docker containers restart with the always policy on the build hosts.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.346724Z\",\"id\":\"01M7GJCHGT7MA8DRM8PXW5PYCP\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.346724Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "68af8a95aae0dfa2f7a5e134cc932128ee38f2d64053ec537f26c2d843fc9750",
-     "77f4241ea221ca620b92489e7114e033c3544c48fbe6df29397319d7c1b66b6b"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Docker containers restart with the always policy on the build hosts.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:04.998561Z\",\"id\":\"01MAD7AFX6P83CF4N3MGKGEQ7V\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"tools\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:04.998561Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "76ce162c3eb5c1f97e37b1a8979152fb491d8c58019736aaa3635d7187edebbe",
+     "3a1034a7b34700846dd155e57f1409ec82fd9e768eb7da44e96fc98232562bc7"
     ],
     [
      11,
-     "2026-11-15T21:39:04.347372Z",
+     "2026-12-21T21:15:05.000988Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Postgres 16.3 replaced 15.4; the upgrade ran on 2026-03-02.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.347329Z\",\"id\":\"01M7GJCHGVZE3NXSNETS5JSNHV\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"db\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.347329Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "77f4241ea221ca620b92489e7114e033c3544c48fbe6df29397319d7c1b66b6b",
-     "a96f14e31540a1400b26a82ba0c86d9b1a5122bba2579f8e98e4943aaf25ffa8"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Postgres 16.3 replaced 15.4; the upgrade ran on 2026-03-02.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.000812Z\",\"id\":\"01MAD7AFX8S2M2R9STXBPC6PJF\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"db\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.000812Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "3a1034a7b34700846dd155e57f1409ec82fd9e768eb7da44e96fc98232562bc7",
+     "c520f2d9903129a040c2cf8a805e0e5940e15d4717528821e47ac12f13492a19"
     ],
     [
      12,
-     "2026-11-15T21:39:04.347880Z",
+     "2026-12-21T21:15:05.006772Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The postgres connection pool caps at 40 connections per service.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.347845Z\",\"id\":\"01M7GJCHGVQKMNK1WD3YRGGW2W\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"db\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.347845Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "a96f14e31540a1400b26a82ba0c86d9b1a5122bba2579f8e98e4943aaf25ffa8",
-     "f41019464777b02679e81993241757c7fe4965dbe70034800e39edf38779e77c"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The postgres connection pool caps at 40 connections per service.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.006595Z\",\"id\":\"01MAD7AFXEYMSX7YBD6S3A6SGR\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"db\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.006595Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "c520f2d9903129a040c2cf8a805e0e5940e15d4717528821e47ac12f13492a19",
+     "59a2319cc7313847135aac175ed84ddf82da17aabd1edd6b1de325cd9644d786"
     ],
     [
      13,
-     "2026-11-15T21:39:04.348382Z",
+     "2026-12-21T21:15:05.010763Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Prefer snake_case for Python identifiers and kebab-case for CLI flags.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.348344Z\",\"id\":\"01M7GJCHGWC3XTD0504BFNG48Z\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"style\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.348344Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "f41019464777b02679e81993241757c7fe4965dbe70034800e39edf38779e77c",
-     "5a51b23503e6082feb7ccf934769be0a586b74773e43dfa019eafbc8ea98f444"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Prefer snake_case for Python identifiers and kebab-case for CLI flags.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.010577Z\",\"id\":\"01MAD7AFXJABNY94HRKG56VH7C\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"style\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.010577Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "59a2319cc7313847135aac175ed84ddf82da17aabd1edd6b1de325cd9644d786",
+     "50c9e0531aab641433105665131e030e08ebbd5a082fe2f4335e1851419c2d24"
     ],
     [
      14,
-     "2026-11-15T21:39:04.348908Z",
+     "2026-12-21T21:15:05.014774Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Write commit messages in the imperative mood.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.348872Z\",\"id\":\"01M7GJCHGW127PYSCXWX9F9R6N\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"style\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.348872Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "5a51b23503e6082feb7ccf934769be0a586b74773e43dfa019eafbc8ea98f444",
-     "91070b0abe728abec14bdb6e7f89316c418f4fcf7d8de97851b730db60aaabeb"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Write commit messages in the imperative mood.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.014600Z\",\"id\":\"01MAD7AFXPAR8B19TARAQE3CAT\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"style\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.014600Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "50c9e0531aab641433105665131e030e08ebbd5a082fe2f4335e1851419c2d24",
+     "e48a6bc16d8782acf7c5683c4e701e6e00c15039fcc6eef90fcc3b8763dad000"
     ],
     [
      15,
-     "2026-11-15T21:39:04.349384Z",
+     "2026-12-21T21:15:05.018762Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The FTS5 index stores the tokenizer's own output, so ranking and MATCH agree.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.349352Z\",\"id\":\"01M7GJCHGXF246JK7HS44CPPN6\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"search\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.349352Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "91070b0abe728abec14bdb6e7f89316c418f4fcf7d8de97851b730db60aaabeb",
-     "b7f184f0a6680c0392ddbc87151967f0d84ede306103436bf8f56307e8561a5b"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The FTS5 index stores the tokenizer's own output, so ranking and MATCH agree.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.018589Z\",\"id\":\"01MAD7AFXTAV5KKHQ5RHSRXP8C\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"search\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.018589Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "e48a6bc16d8782acf7c5683c4e701e6e00c15039fcc6eef90fcc3b8763dad000",
+     "a516080c2820672a3d342e4e7d424116e4ee0485152d9fdb083a9d6ee113b2db"
     ],
     [
      16,
-     "2026-11-15T21:39:04.349882Z",
+     "2026-12-21T21:15:05.022782Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"BM25 scoring with k1 1.2 and b 0.75 ranks the candidates.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.349849Z\",\"id\":\"01M7GJCHGX29RE7S760D5XXBB3\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"search\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.349849Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "b7f184f0a6680c0392ddbc87151967f0d84ede306103436bf8f56307e8561a5b",
-     "e54053a396023300e71ff71d94e9a60ef05ed2db74c69e038c00e3b5467ca53c"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"BM25 scoring with k1 1.2 and b 0.75 ranks the candidates.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.022607Z\",\"id\":\"01MAD7AFXYM7NZ73DNKW1M9B55\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"search\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.022607Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "a516080c2820672a3d342e4e7d424116e4ee0485152d9fdb083a9d6ee113b2db",
+     "e315eb0c5ad45578fab4ae8229c3b726a4a56ca3c4371d1041cee34aefb61417"
     ],
     [
      17,
-     "2026-11-15T21:39:04.350371Z",
+     "2026-12-21T21:15:05.026743Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Kontoret i Z\u00fcrich flyttar till Tj\u00f6rn n\u00e4sta \u00e5r.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.350339Z\",\"id\":\"01M7GJCHGYQR3300WCXQ0V13QX\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"i18n\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.350339Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "e54053a396023300e71ff71d94e9a60ef05ed2db74c69e038c00e3b5467ca53c",
-     "aa947911a601645be49caac82b08f914e34d5d2dd9486ef609f046509d240ded"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Kontoret i Z\u00fcrich flyttar till Tj\u00f6rn n\u00e4sta \u00e5r.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.026574Z\",\"id\":\"01MAD7AFY2DE1B6NAEJE5GVG02\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"i18n\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.026574Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "e315eb0c5ad45578fab4ae8229c3b726a4a56ca3c4371d1041cee34aefb61417",
+     "fb198ec822c9fa4e0a5048343600f1297439ef3492f4666a3424e7375ae86523"
     ],
     [
      18,
-     "2026-11-15T21:39:04.350854Z",
+     "2026-12-21T21:15:05.034802Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"\u6771\u4eac\u30aa\u30d5\u30a3\u30b9\u306f\u79fb\u8ee2\u3059\u308b\u4e88\u5b9a\u3067\u3059\u3002\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.350821Z\",\"id\":\"01M7GJCHGY18XFZPBNPJJ47C7D\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"i18n\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.350821Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "aa947911a601645be49caac82b08f914e34d5d2dd9486ef609f046509d240ded",
-     "9a6d6f9393a28ec93f624e3423c296895cbc6dc1372d588e04bb5ad4e46c62d5"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"\u6771\u4eac\u30aa\u30d5\u30a3\u30b9\u306f\u79fb\u8ee2\u3059\u308b\u4e88\u5b9a\u3067\u3059\u3002\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.034619Z\",\"id\":\"01MAD7AFYAHFWZGXWGKQJFZ38J\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"i18n\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.034619Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "fb198ec822c9fa4e0a5048343600f1297439ef3492f4666a3424e7375ae86523",
+     "2d1d8b59b31bf4cb3134cdb883554e170fdb38b9d24f469dd5bc577692a98d05"
     ],
     [
      19,
-     "2026-11-15T21:39:04.351333Z",
+     "2026-12-21T21:15:05.038799Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Das B\u00fcro in M\u00fcnchen schlie\u00dft im Dezember.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.351301Z\",\"id\":\"01M7GJCHGZ2CY69RHN7ZMJ0GB2\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"i18n\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.351301Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "9a6d6f9393a28ec93f624e3423c296895cbc6dc1372d588e04bb5ad4e46c62d5",
-     "c692f86d93356e57833ad06e92959ac9b9647c19621fee56cf347513e233b576"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Das B\u00fcro in M\u00fcnchen schlie\u00dft im Dezember.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.038623Z\",\"id\":\"01MAD7AFYEZ49NQC2EJYZTRJPS\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"i18n\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.038623Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "2d1d8b59b31bf4cb3134cdb883554e170fdb38b9d24f469dd5bc577692a98d05",
+     "b7d9891e27838cc460dfd7ba91977b87e06a160910d4826dbe23e9817ac93688"
     ],
     [
      20,
-     "2026-11-15T21:39:04.351816Z",
+     "2026-12-21T21:15:05.040114Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The APIs return JSON; every endpoint is versioned under /v2/.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.351784Z\",\"id\":\"01M7GJCHGZ58ZDQH9FWHR237AW\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"api\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.351784Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "c692f86d93356e57833ad06e92959ac9b9647c19621fee56cf347513e233b576",
-     "7adb4fd8a2c072c5b5de491cdc51bd39e70ff6f04c23ae3ff5f895c0914028e6"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The APIs return JSON; every endpoint is versioned under /v2/.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.039966Z\",\"id\":\"01MAD7AFYFK5G3CVAAQ6TMYSXK\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"api\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.039966Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "b7d9891e27838cc460dfd7ba91977b87e06a160910d4826dbe23e9817ac93688",
+     "c6e328ee0083dd5092d5d64bac45d127672384e9db6db76dd706407aeba2fad8"
     ],
     [
      21,
-     "2026-11-15T21:39:04.352333Z",
+     "2026-12-21T21:15:05.046658Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The api gateway rejects requests over 1 MB.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.352301Z\",\"id\":\"01M7GJCHH0V5J94963XFC70X2Y\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"api\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.352301Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "7adb4fd8a2c072c5b5de491cdc51bd39e70ff6f04c23ae3ff5f895c0914028e6",
-     "6609c4d2d793064846826b00e9f00f775e7e07213f2258eace29dc60aebc9e0a"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"The api gateway rejects requests over 1 MB.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.046495Z\",\"id\":\"01MAD7AFYPYEB2MSC83YBK9GYK\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"api\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.046495Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "c6e328ee0083dd5092d5d64bac45d127672384e9db6db76dd706407aeba2fad8",
+     "7b7e02ec86d9d8cd24efb4cc11d1709e5c3197a48587725bb32d31fed44c3e9f"
     ],
     [
      22,
-     "2026-11-15T21:39:04.352802Z",
+     "2026-12-21T21:15:05.050765Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"C++20 modules and C# records were evaluated, .NET 8 was chosen.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.352769Z\",\"id\":\"01M7GJCHH04HRDW81WTACNGJJK\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.352769Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "6609c4d2d793064846826b00e9f00f775e7e07213f2258eace29dc60aebc9e0a",
-     "1f0dea72f4cd92c32972f341edb19ddc3f5e28909f3f6ac405b533beabf6aed4"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"C++20 modules and C# records were evaluated, .NET 8 was chosen.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.050607Z\",\"id\":\"01MAD7AFYTYAV0WC6NG4MH31C9\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.050607Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "7b7e02ec86d9d8cd24efb4cc11d1709e5c3197a48587725bb32d31fed44c3e9f",
+     "263e58b0cfec67ad165b33f3d0d613ea31781eabbf8648c2b3d66dc0706948a2"
     ],
     [
      23,
-     "2026-11-15T21:39:04.353283Z",
+     "2026-12-21T21:15:05.054765Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"What's the policy on caches? The cache policies expire after one hour.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.353251Z\",\"id\":\"01M7GJCHH1B4J3JSWNSRETBWMZ\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.353251Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "1f0dea72f4cd92c32972f341edb19ddc3f5e28909f3f6ac405b533beabf6aed4",
-     "26a3960e318c09ab15e7b2eb07f342d12d99620ceca38ea34e67f5484e9d7bcb"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"What's the policy on caches? The cache policies expire after one hour.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.054610Z\",\"id\":\"01MAD7AFYY4JQCZVH1Y5XS73KA\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.054610Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "263e58b0cfec67ad165b33f3d0d613ea31781eabbf8648c2b3d66dc0706948a2",
+     "d6f55b7573797ce49652f99d3aa7201c17c0c939709f4677fef98f175635e5f5"
     ],
     [
      24,
-     "2026-11-15T21:39:04.353751Z",
+     "2026-12-21T21:15:05.058761Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"python-frontmatter parses the header of every note.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.353720Z\",\"id\":\"01M7GJCHH1RZ9N1NNRYKQVX339\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.353720Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "26a3960e318c09ab15e7b2eb07f342d12d99620ceca38ea34e67f5484e9d7bcb",
-     "b9ba132f92dbb27d7d09670880e43faaa21efb7818ea46778ad74af075d5f8cd"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"python-frontmatter parses the header of every note.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.058606Z\",\"id\":\"01MAD7AFZ216944EMSNGQ4G61M\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.058606Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "d6f55b7573797ce49652f99d3aa7201c17c0c939709f4677fef98f175635e5f5",
+     "ce067169dedad7070b91c976bb40116b495131701bcfb24b21ce522c0f260613"
     ],
     [
      25,
-     "2026-11-15T21:39:04.354231Z",
+     "2026-12-21T21:15:05.062752Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Emoji in titles \ud83d\ude00 are allowed but discouraged.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.354199Z\",\"id\":\"01M7GJCHH20XEGQ91G88TMWW47\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.354199Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "b9ba132f92dbb27d7d09670880e43faaa21efb7818ea46778ad74af075d5f8cd",
-     "5bb6eace64a2405524240e9a6660d5a5376c772e8122880b25e6e20cdd48afc2"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Emoji in titles \ud83d\ude00 are allowed but discouraged.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.062594Z\",\"id\":\"01MAD7AFZ65MDHTR1YRYRJJNNS\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.062594Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "ce067169dedad7070b91c976bb40116b495131701bcfb24b21ce522c0f260613",
+     "3e5a3c32ba07d12d59850ef0ef8ab84cf5c9010a51a65b6e6b469881ea75adcb"
     ],
     [
      26,
-     "2026-11-15T21:39:04.354835Z",
+     "2026-12-21T21:15:05.066755Z",
      null,
      "memory_put",
-     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Standups happen daily at 09:30; the standup notes go in the wiki.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-11-15T21:39:04.354767Z\",\"id\":\"01M7GJCHH2EJ8AV2D3HXM4YBQA\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-11-15T21:39:04.354767Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
-     "5bb6eace64a2405524240e9a6660d5a5376c772e8122880b25e6e20cdd48afc2",
-     "293446dc401d5887a4f5696346c3d958ed1c1b0e1255a4b4f784d51c529ea7e8"
+     "{\"filename\":null,\"memory\":{\"actor\":null,\"body\":\"Standups happen daily at 09:30; the standup notes go in the wiki.\\n\",\"category\":null,\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-21T21:15:05.066597Z\",\"id\":\"01MAD7AFZAT0FJHW7B2TVGS1TZ\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":null,\"scopes\":[\"misc\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-21T21:15:05.066597Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}",
+     "3e5a3c32ba07d12d59850ef0ef8ab84cf5c9010a51a65b6e6b469881ea75adcb",
+     "0ddfbf5605c6ba0b918670e9bf376326c927f2792592029c142e3118e43cbb54"
     ]
    ],
    "machines": [],
    "memories": [
     [
      2,
-     "01M7GJCHGG0D9DCA9S8XSQKVCC",
-     "2026-11-15T21:39:04.336304+00:00",
-     "2026-11-15T21:39:04.336304+00:00",
+     "01MAD7AFVJEN28G84WNB9ANR5X",
+     "2026-12-21T21:15:04.946597+00:00",
+     "2026-12-21T21:15:04.946597+00:00",
      null,
      "high",
      "fact",
@@ -1971,13 +1971,13 @@
      "[]",
      0,
      null,
-     "118cf618353be082fa48cd839ecfc0433d74ac5afb6f28ff0ca22aa582c394e8"
+     "d62df35b0b5de2dad55d02bb0dc59202275638cba56a6256b259f2ef690b9c66"
     ],
     [
      3,
-     "01M7GJCHGG3EBY459AX14J7CYJ",
-     "2026-11-15T21:39:04.336890+00:00",
-     "2026-11-15T21:39:04.336890+00:00",
+     "01MAD7AFVPYDA9D9C69Z6H17VY",
+     "2026-12-21T21:15:04.950584+00:00",
+     "2026-12-21T21:15:04.950584+00:00",
      null,
      "low",
      null,
@@ -2004,13 +2004,13 @@
      "[]",
      0,
      null,
-     "a417d88a38e1ca120ac92d791d1b0c231c65bd93eb698551a3235c28110bbf89"
+     "805fed697379dc00017671f85ec1a1109b330b0c1bf47f916f9c0676e7ca8785"
     ],
     [
      4,
-     "01M7GJCHGSZY9JAZBBR4TBT7MP",
-     "2026-11-15T21:39:04.345907+00:00",
-     "2026-11-15T21:39:04.345907+00:00",
+     "01MAD7AFWXF63Z38P3MXMCX4K2",
+     "2026-12-21T21:15:04.989353+00:00",
+     "2026-12-21T21:15:04.989353+00:00",
      null,
      "medium",
      null,
@@ -2037,13 +2037,13 @@
      "[]",
      0,
      null,
-     "68af8a95aae0dfa2f7a5e134cc932128ee38f2d64053ec537f26c2d843fc9750"
+     "76ce162c3eb5c1f97e37b1a8979152fb491d8c58019736aaa3635d7187edebbe"
     ],
     [
      5,
-     "01M7GJCHGT7MA8DRM8PXW5PYCP",
-     "2026-11-15T21:39:04.346724+00:00",
-     "2026-11-15T21:39:04.346724+00:00",
+     "01MAD7AFX6P83CF4N3MGKGEQ7V",
+     "2026-12-21T21:15:04.998561+00:00",
+     "2026-12-21T21:15:04.998561+00:00",
      null,
      "medium",
      null,
@@ -2070,13 +2070,13 @@
      "[]",
      0,
      null,
-     "77f4241ea221ca620b92489e7114e033c3544c48fbe6df29397319d7c1b66b6b"
+     "3a1034a7b34700846dd155e57f1409ec82fd9e768eb7da44e96fc98232562bc7"
     ],
     [
      6,
-     "01M7GJCHGVZE3NXSNETS5JSNHV",
-     "2026-11-15T21:39:04.347329+00:00",
-     "2026-11-15T21:39:04.347329+00:00",
+     "01MAD7AFX8S2M2R9STXBPC6PJF",
+     "2026-12-21T21:15:05.000812+00:00",
+     "2026-12-21T21:15:05.000812+00:00",
      null,
      "medium",
      null,
@@ -2103,13 +2103,13 @@
      "[]",
      0,
      null,
-     "a96f14e31540a1400b26a82ba0c86d9b1a5122bba2579f8e98e4943aaf25ffa8"
+     "c520f2d9903129a040c2cf8a805e0e5940e15d4717528821e47ac12f13492a19"
     ],
     [
      7,
-     "01M7GJCHGVQKMNK1WD3YRGGW2W",
-     "2026-11-15T21:39:04.347845+00:00",
-     "2026-11-15T21:39:04.347845+00:00",
+     "01MAD7AFXEYMSX7YBD6S3A6SGR",
+     "2026-12-21T21:15:05.006595+00:00",
+     "2026-12-21T21:15:05.006595+00:00",
      null,
      "medium",
      null,
@@ -2136,13 +2136,13 @@
      "[]",
      0,
      null,
-     "f41019464777b02679e81993241757c7fe4965dbe70034800e39edf38779e77c"
+     "59a2319cc7313847135aac175ed84ddf82da17aabd1edd6b1de325cd9644d786"
     ],
     [
      8,
-     "01M7GJCHGWC3XTD0504BFNG48Z",
-     "2026-11-15T21:39:04.348344+00:00",
-     "2026-11-15T21:39:04.348344+00:00",
+     "01MAD7AFXJABNY94HRKG56VH7C",
+     "2026-12-21T21:15:05.010577+00:00",
+     "2026-12-21T21:15:05.010577+00:00",
      null,
      "medium",
      null,
@@ -2169,13 +2169,13 @@
      "[]",
      0,
      null,
-     "5a51b23503e6082feb7ccf934769be0a586b74773e43dfa019eafbc8ea98f444"
+     "50c9e0531aab641433105665131e030e08ebbd5a082fe2f4335e1851419c2d24"
     ],
     [
      9,
-     "01M7GJCHGW127PYSCXWX9F9R6N",
-     "2026-11-15T21:39:04.348872+00:00",
-     "2026-11-15T21:39:04.348872+00:00",
+     "01MAD7AFXPAR8B19TARAQE3CAT",
+     "2026-12-21T21:15:05.014600+00:00",
+     "2026-12-21T21:15:05.014600+00:00",
      null,
      "medium",
      null,
@@ -2202,13 +2202,13 @@
      "[]",
      0,
      null,
-     "91070b0abe728abec14bdb6e7f89316c418f4fcf7d8de97851b730db60aaabeb"
+     "e48a6bc16d8782acf7c5683c4e701e6e00c15039fcc6eef90fcc3b8763dad000"
     ],
     [
      10,
-     "01M7GJCHGXF246JK7HS44CPPN6",
-     "2026-11-15T21:39:04.349352+00:00",
-     "2026-11-15T21:39:04.349352+00:00",
+     "01MAD7AFXTAV5KKHQ5RHSRXP8C",
+     "2026-12-21T21:15:05.018589+00:00",
+     "2026-12-21T21:15:05.018589+00:00",
      null,
      "medium",
      null,
@@ -2235,13 +2235,13 @@
      "[]",
      0,
      null,
-     "b7f184f0a6680c0392ddbc87151967f0d84ede306103436bf8f56307e8561a5b"
+     "a516080c2820672a3d342e4e7d424116e4ee0485152d9fdb083a9d6ee113b2db"
     ],
     [
      11,
-     "01M7GJCHGX29RE7S760D5XXBB3",
-     "2026-11-15T21:39:04.349849+00:00",
-     "2026-11-15T21:39:04.349849+00:00",
+     "01MAD7AFXYM7NZ73DNKW1M9B55",
+     "2026-12-21T21:15:05.022607+00:00",
+     "2026-12-21T21:15:05.022607+00:00",
      null,
      "medium",
      null,
@@ -2268,13 +2268,13 @@
      "[]",
      0,
      null,
-     "e54053a396023300e71ff71d94e9a60ef05ed2db74c69e038c00e3b5467ca53c"
+     "e315eb0c5ad45578fab4ae8229c3b726a4a56ca3c4371d1041cee34aefb61417"
     ],
     [
      12,
-     "01M7GJCHGYQR3300WCXQ0V13QX",
-     "2026-11-15T21:39:04.350339+00:00",
-     "2026-11-15T21:39:04.350339+00:00",
+     "01MAD7AFY2DE1B6NAEJE5GVG02",
+     "2026-12-21T21:15:05.026574+00:00",
+     "2026-12-21T21:15:05.026574+00:00",
      null,
      "medium",
      null,
@@ -2301,13 +2301,13 @@
      "[]",
      0,
      null,
-     "aa947911a601645be49caac82b08f914e34d5d2dd9486ef609f046509d240ded"
+     "fb198ec822c9fa4e0a5048343600f1297439ef3492f4666a3424e7375ae86523"
     ],
     [
      13,
-     "01M7GJCHGY18XFZPBNPJJ47C7D",
-     "2026-11-15T21:39:04.350821+00:00",
-     "2026-11-15T21:39:04.350821+00:00",
+     "01MAD7AFYAHFWZGXWGKQJFZ38J",
+     "2026-12-21T21:15:05.034619+00:00",
+     "2026-12-21T21:15:05.034619+00:00",
      null,
      "medium",
      null,
@@ -2334,13 +2334,13 @@
      "[]",
      0,
      null,
-     "9a6d6f9393a28ec93f624e3423c296895cbc6dc1372d588e04bb5ad4e46c62d5"
+     "2d1d8b59b31bf4cb3134cdb883554e170fdb38b9d24f469dd5bc577692a98d05"
     ],
     [
      14,
-     "01M7GJCHGZ2CY69RHN7ZMJ0GB2",
-     "2026-11-15T21:39:04.351301+00:00",
-     "2026-11-15T21:39:04.351301+00:00",
+     "01MAD7AFYEZ49NQC2EJYZTRJPS",
+     "2026-12-21T21:15:05.038623+00:00",
+     "2026-12-21T21:15:05.038623+00:00",
      null,
      "medium",
      null,
@@ -2367,13 +2367,13 @@
      "[]",
      0,
      null,
-     "c692f86d93356e57833ad06e92959ac9b9647c19621fee56cf347513e233b576"
+     "b7d9891e27838cc460dfd7ba91977b87e06a160910d4826dbe23e9817ac93688"
     ],
     [
      15,
-     "01M7GJCHGZ58ZDQH9FWHR237AW",
-     "2026-11-15T21:39:04.351784+00:00",
-     "2026-11-15T21:39:04.351784+00:00",
+     "01MAD7AFYFK5G3CVAAQ6TMYSXK",
+     "2026-12-21T21:15:05.039966+00:00",
+     "2026-12-21T21:15:05.039966+00:00",
      null,
      "medium",
      null,
@@ -2400,13 +2400,13 @@
      "[]",
      0,
      null,
-     "7adb4fd8a2c072c5b5de491cdc51bd39e70ff6f04c23ae3ff5f895c0914028e6"
+     "c6e328ee0083dd5092d5d64bac45d127672384e9db6db76dd706407aeba2fad8"
     ],
     [
      16,
-     "01M7GJCHH0V5J94963XFC70X2Y",
-     "2026-11-15T21:39:04.352301+00:00",
-     "2026-11-15T21:39:04.352301+00:00",
+     "01MAD7AFYPYEB2MSC83YBK9GYK",
+     "2026-12-21T21:15:05.046495+00:00",
+     "2026-12-21T21:15:05.046495+00:00",
      null,
      "medium",
      null,
@@ -2433,13 +2433,13 @@
      "[]",
      0,
      null,
-     "6609c4d2d793064846826b00e9f00f775e7e07213f2258eace29dc60aebc9e0a"
+     "7b7e02ec86d9d8cd24efb4cc11d1709e5c3197a48587725bb32d31fed44c3e9f"
     ],
     [
      17,
-     "01M7GJCHH04HRDW81WTACNGJJK",
-     "2026-11-15T21:39:04.352769+00:00",
-     "2026-11-15T21:39:04.352769+00:00",
+     "01MAD7AFYTYAV0WC6NG4MH31C9",
+     "2026-12-21T21:15:05.050607+00:00",
+     "2026-12-21T21:15:05.050607+00:00",
      null,
      "medium",
      null,
@@ -2466,13 +2466,13 @@
      "[]",
      0,
      null,
-     "1f0dea72f4cd92c32972f341edb19ddc3f5e28909f3f6ac405b533beabf6aed4"
+     "263e58b0cfec67ad165b33f3d0d613ea31781eabbf8648c2b3d66dc0706948a2"
     ],
     [
      18,
-     "01M7GJCHH1B4J3JSWNSRETBWMZ",
-     "2026-11-15T21:39:04.353251+00:00",
-     "2026-11-15T21:39:04.353251+00:00",
+     "01MAD7AFYY4JQCZVH1Y5XS73KA",
+     "2026-12-21T21:15:05.054610+00:00",
+     "2026-12-21T21:15:05.054610+00:00",
      null,
      "medium",
      null,
@@ -2499,13 +2499,13 @@
      "[]",
      0,
      null,
-     "26a3960e318c09ab15e7b2eb07f342d12d99620ceca38ea34e67f5484e9d7bcb"
+     "d6f55b7573797ce49652f99d3aa7201c17c0c939709f4677fef98f175635e5f5"
     ],
     [
      19,
-     "01M7GJCHH1RZ9N1NNRYKQVX339",
-     "2026-11-15T21:39:04.353720+00:00",
-     "2026-11-15T21:39:04.353720+00:00",
+     "01MAD7AFZ216944EMSNGQ4G61M",
+     "2026-12-21T21:15:05.058606+00:00",
+     "2026-12-21T21:15:05.058606+00:00",
      null,
      "medium",
      null,
@@ -2532,13 +2532,13 @@
      "[]",
      0,
      null,
-     "b9ba132f92dbb27d7d09670880e43faaa21efb7818ea46778ad74af075d5f8cd"
+     "ce067169dedad7070b91c976bb40116b495131701bcfb24b21ce522c0f260613"
     ],
     [
      20,
-     "01M7GJCHH20XEGQ91G88TMWW47",
-     "2026-11-15T21:39:04.354199+00:00",
-     "2026-11-15T21:39:04.354199+00:00",
+     "01MAD7AFZ65MDHTR1YRYRJJNNS",
+     "2026-12-21T21:15:05.062594+00:00",
+     "2026-12-21T21:15:05.062594+00:00",
      null,
      "medium",
      null,
@@ -2565,13 +2565,13 @@
      "[]",
      0,
      null,
-     "5bb6eace64a2405524240e9a6660d5a5376c772e8122880b25e6e20cdd48afc2"
+     "3e5a3c32ba07d12d59850ef0ef8ab84cf5c9010a51a65b6e6b469881ea75adcb"
     ],
     [
      21,
-     "01M7GJCHH2EJ8AV2D3HXM4YBQA",
-     "2026-11-15T21:39:04.354767+00:00",
-     "2026-11-15T21:39:04.354767+00:00",
+     "01MAD7AFZAT0FJHW7B2TVGS1TZ",
+     "2026-12-21T21:15:05.066597+00:00",
+     "2026-12-21T21:15:05.066597+00:00",
      null,
      "medium",
      null,
@@ -2598,14 +2598,14 @@
      "[]",
      0,
      null,
-     "293446dc401d5887a4f5696346c3d958ed1c1b0e1255a4b4f784d51c529ea7e8"
+     "0ddfbf5605c6ba0b918670e9bf376326c927f2792592029c142e3118e43cbb54"
     ]
    ],
    "memory_links": [],
    "meta": [
     [
      "created",
-     "2026-11-15T21:39:04.332831Z"
+     "2026-12-21T21:15:04.937054Z"
     ],
     [
      "engine_version",
@@ -2629,7 +2629,7 @@
     ],
     [
      "schema_revision",
-     "6"
+     "7"
     ],
     [
      "schema_version",
@@ -2656,9 +2656,9 @@
    "standing": [],
    "tombstones": [
     [
-     "01M7GJCHGFZ9B033NYDXR81RBK",
-     "2026-11-15T21:39:04.335431+00:00",
-     "2026-11-15T21:39:04.335431+00:00",
+     "01MAD7AFVE69JCRXZD6PY9HBA8",
+     "2026-12-21T21:15:04.942157+00:00",
+     "2026-12-21T21:15:04.942157+00:00",
      null,
      "medium",
      null,
@@ -2682,10 +2682,10 @@
      "[]",
      0,
      null,
-     "2026-11-15T21:39:04.337474+00:00",
+     "2026-12-21T21:15:04.954839+00:00",
      "superseded",
      "sess_0000000000000001",
-     "bba931d97ade17c65572afe3070a860c181c083554b56118aa2c132c7d84e01d"
+     "c2562a47df2c484c9c821831caeccc8927a4aa0b44abb3e68409ae4a0f73fca3"
     ]
    ],
    "verifications": []
@@ -2696,17 +2696,17 @@
     "category": null,
     "claims": [],
     "confidence": "medium",
-    "created": "2026-11-15T21:39:04.335431+00:00",
-    "id": "01M7GJCHGFZ9B033NYDXR81RBK",
+    "created": "2026-12-21T21:15:04.942157+00:00",
+    "id": "01MAD7AFVE69JCRXZD6PY9HBA8",
     "last_verified_at": null,
-    "removed": "2026-11-15T21:39:04.337474+00:00",
+    "removed": "2026-12-21T21:15:04.954839+00:00",
     "removed_reason": "superseded",
     "removed_session": "sess_0000000000000001",
     "scopes": [
      "tools"
     ],
     "source": "explicit-statement",
-    "updated": "2026-11-15T21:39:04.335431+00:00",
+    "updated": "2026-12-21T21:15:04.942157+00:00",
     "verified_absent_paths": [],
     "verified_commits": [],
     "verified_head": null,
@@ -2716,12 +2716,12 @@
   ]
  },
  "file_bytes": 95744,
- "file_sha256": "d3c62a5b585918df2373690a27957083511f3f4b9c4d6fe751f8893f4a1f78ae",
+ "file_sha256": "1061001f46c9b77c66edbaf391ab71b49c6e2ebe5076d6a17d7e4b1c091c7196",
  "fixture": "store_real",
  "keys": {
-  ".head": "7b22736571223a2032362c20226d6163223a202232393334343664633430316435383837613466353639363334366333643935386564316331623065313235356134623466373834643531633532396561376538222c20227473223a2022323032362d31312d31355432313a33393a30342e3335353135305a227d",
+  ".head": "7b22736571223a2032362c20226d6163223a202230646466626635363035633662613062393138363730653962663337363332366339323766323739323539323032396331343265333131386534336362623534222c20227473223a2022323032362d31322d32315432313a31353a30352e3036373439325a227d",
   ".key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-  ".origin": "7b22736571223a20312c20226d6163223a202261336664376636656465646231636230336164623839386337323436643936633732393038343639353731653134343130326463626231343637666232356636222c20226b65795f66696e6765727072696e74223a202236333064636432393636633433333636393131323534343862626232356234666634313261343963373332646232633861626331623835383162643731306464227d"
+  ".origin": "7b22736571223a20312c20226d6163223a202232373534666362653336633931613432386431663837653038633963643933343264383163313961646538623366346236316238666461643437636639633566222c20226b65795f66696e6765727072696e74223a202236333064636432393636633433333636393131323534343862626232356234666634313261343963373332646232633861626331623835383162643731306464227d"
  },
  "note": "store_real.sqlite as the reference's SQLite wrote it (not rebuilt): _intact's records and the FTS corpus, VACUUMed at page size 512, in WAL mode; its bytes are not reproducible, so generate compares a logical dump of it, clock-minted values masked, with a fresh build, and records the reference's answers about it as it is; written by `python -m tests.contract.gen_store_files --real`",
  "reference_version": "9.0.0rc19",

@@ -160,6 +160,9 @@ impl LogSource for ConnSource<'_> {
             .filter(|r| r.kind == log::REKEY)
             .collect())
     }
+    fn erased(&self) -> Result<Vec<LogRow>, StoreError> {
+        self.log_rows("WHERE seq > ? AND kind = 'erased' ORDER BY seq", 0, false)
+    }
     fn at_seq(&self, seq: i64) -> Result<Option<LogRow>, StoreError> {
         if seq <= 0 {
             return Ok(None);

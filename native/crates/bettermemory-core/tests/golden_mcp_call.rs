@@ -113,7 +113,7 @@ impl Arguments for ArgsDouble {
             "memory_show" => build!(p, Show, ShowArgs, "id"),
             "memory_write" => build!(p, Write, WriteArgs, "content", "scopes"),
             "memory_update" => build!(p, Update, UpdateArgs, "id"),
-            "memory_remove" => build!(p, Remove, RemoveArgs, "id", "reason"),
+            "memory_remove" => build!(p, Remove, RemoveArgs, "id"),
             "memory_verify" => build!(p, Verify, VerifyArgs, "id"),
             "memory_record_use" => build!(p, RecordUse, RecordUseArgs, "memory_ids", "outcome"),
             "episode" => build!(p, Episode, EpisodeArgs, "action"),

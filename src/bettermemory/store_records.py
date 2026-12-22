@@ -73,6 +73,7 @@ from .store_rows import (
     body_sha256,
 )
 from . import store_returned as _returned
+from .store_forget import FORGET_BATCH, clear_residue
 
 if TYPE_CHECKING:
     from .store import Store
@@ -1282,10 +1283,13 @@ def prune_tombstones(
     now: datetime | None = None,
     session: str | None = None,
 ) -> list[str]:
-    """Delete tombstones removed longer than `older_than` ago. Returns
-    the ids pruned, oldest removal first. The deletes run in chunks
-    (`_in_chunks`), each tombstone's age read again under its chunk's
-    write lock, so one restored or replaced meanwhile is left alone.
+    """Forget the memories removed longer than `older_than` ago
+    (`Store.forget`: the tombstone and what the log kept of the record).
+    Returns the ids pruned, oldest removal first. They go in batches of
+    `store_forget.FORGET_BATCH`, since each batch walks the log once, and
+    the batches in chunks (`_in_chunks`), each tombstone's age read again
+    under its chunk's write lock, so one restored or replaced meanwhile is
+    left alone. The freed space is cleared once, at the end.
 
     A tombstone a later build wrote with a field this build does not
     define (`UnknownFieldsError`) is left for that build, and the prune
@@ -1303,18 +1307,25 @@ def prune_tombstones(
     )
     pruned: list[str] = []
 
-    def prune(memory_id: str) -> None:
+    def still_due(memory_id: str) -> bool:
         raw = self._conn.execute(
             _TOMBSTONE_SELECT + " WHERE id = ?", (memory_id,)
         ).fetchone()
-        if raw is None or _row_to_tombstone(raw).removed >= cutoff:
-            return
-        try:
-            with self._transaction() as tx:
-                self._mutate(tx, "tombstone_delete", {"id": memory_id}, session=session)
-        except UnknownFieldsError:
-            return
-        pruned.append(memory_id)
+        return (
+            raw is not None
+            and _row_to_tombstone(raw).removed < cutoff
+            and not _unknown_record_fields(self._conn, memory_id)
+        )
 
-    self._in_chunks([memory_id for _, memory_id in doomed], prune)
+    def prune(batch: list[str]) -> None:
+        due = [memory_id for memory_id in batch if still_due(memory_id)]
+        if due:
+            pruned.extend(self.forget(due, session=session).ids)
+
+    ids = [memory_id for _, memory_id in doomed]
+    self._in_chunks(
+        [ids[i : i + FORGET_BATCH] for i in range(0, len(ids), FORGET_BATCH)], prune
+    )
+    if pruned and not self._tx_depth:
+        clear_residue(self)
     return pruned

@@ -274,7 +274,7 @@ fn forwarder(tool: &str) -> Vec<(String, bool, Option<PyValue>)> {
         "memory_show" => parameters(ShowArgs::new(v()).fields(), ShowArgs::REQUIRED),
         "memory_write" => parameters(WriteArgs::new(v(), v()).fields(), WriteArgs::REQUIRED),
         "memory_update" => parameters(UpdateArgs::new(v()).fields(), UpdateArgs::REQUIRED),
-        "memory_remove" => parameters(RemoveArgs::new(v(), v()).fields(), RemoveArgs::REQUIRED),
+        "memory_remove" => parameters(RemoveArgs::new(v()).fields(), RemoveArgs::REQUIRED),
         "memory_verify" => parameters(VerifyArgs::new(v()).fields(), VerifyArgs::REQUIRED),
         "memory_record_use" => parameters(
             RecordUseArgs::new(v(), v()).fields(),

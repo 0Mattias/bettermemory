@@ -15,6 +15,7 @@ use rusqlite::Connection;
 
 use super::fold::{json_text, FoldError};
 use super::{SqlValue, StoreError};
+use crate::log::erased::is_erased;
 use crate::pyvalue::{repr_str, PyStr, PyValue};
 use crate::records::rows::{load_json, Row};
 use crate::records::RecordError;
@@ -706,8 +707,8 @@ pub fn is_membership_mutation(kind: &str) -> bool {
         .is_some_and(|table| MUTATION_TABLES[7..].contains(&table))
 }
 
-/// `log.CONTROL_KINDS`, all four of its assignments together.
-pub const CONTROL_KINDS: [&str; 13] = [
+/// `log.CONTROL_KINDS`, all five of its assignments together.
+pub const CONTROL_KINDS: [&str; 14] = [
     "store_created",
     "rekey",
     "migrate_v8",
@@ -721,6 +722,7 @@ pub const CONTROL_KINDS: [&str; 13] = [
     "history_accepted",
     "key_imported",
     "key_adopted",
+    "erased",
 ];
 
 /// `store_schema.MEMBERSHIP_EVENT_KINDS`.
@@ -765,8 +767,8 @@ pub fn not_telemetry(kind: &str) -> bool {
 
 /// `_event_from_columns`: a log row's columns as the v8 event (`ts`,
 /// `session` when not None, `kind`, then the payload's other keys in its
-/// order), or None for a kind that is not telemetry and for a payload
-/// that is not a JSON object. `json.loads` refusing the payload with a
+/// order), or None for a kind that is not telemetry, for a row a forget
+/// erased and for a payload that is not a JSON object. `json.loads` refusing the payload with a
 /// ValueError (a JSONDecodeError, a UnicodeDecodeError of bytes, too
 /// many digits) is None; TypeError (null, a number) and RecursionError
 /// propagate.
@@ -777,6 +779,9 @@ pub fn event_from_columns(
     payload: &SqlValue,
 ) -> Result<Option<PyValue>, RecordError> {
     if unicode::to_string(kind).is_some_and(|k| not_telemetry(&k)) {
+        return Ok(None);
+    }
+    if matches!(payload, SqlValue::Text(t) if is_erased(t)) {
         return Ok(None);
     }
     if matches!(payload, SqlValue::Null) {

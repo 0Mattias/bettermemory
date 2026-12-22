@@ -275,6 +275,7 @@ fn the_steps_are_the_references() {
         Apply::ProposalsIndex => "_add_proposals_index",
         Apply::PathTargets => "_add_path_targets",
         Apply::SessionIndex => "_add_session_index",
+        Apply::Nothing => "_nothing_to_add",
     };
     let got: Vec<Value> = STEPS
         .iter()

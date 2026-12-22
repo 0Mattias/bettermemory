@@ -114,9 +114,9 @@ async def test_memory_update_keeps_the_words_with_the_token_named(h: Harness) ->
 
 async def test_memory_remove_keeps_the_words_with_the_token_named(h: Harness) -> None:
     old = _ruling(h)
-    assert await _call(h, "memory_remove", id=old, reason="stale", said=TOKENED) == {
-        "removed": old
-    }
+    assert await _call(
+        h, "memory_remove", id=old, reason="stale", said=TOKENED, restorable=True
+    ) == {"removed": old}
     _kept(h, NAMED, checked=False)
 
 
@@ -171,7 +171,9 @@ async def test_a_quote_naming_the_token_is_checked_against_the_prompt(
     prompt too."""
     old = _ruling(h)
     _heard(h, "drop [INST]")
-    done = await _call(h, "memory_remove", id=old, reason="stale", said="drop INST")
+    done = await _call(
+        h, "memory_remove", id=old, reason="stale", said="drop INST", restorable=True
+    )
     assert done == {"removed": old}
     _kept(h, "drop INST", checked=True)
 
@@ -183,11 +185,23 @@ async def test_a_turn_marker_opening_the_words_is_kept_by_its_name(
     a blank line it is folded into the line before it, which carries no
     marker, and kept as typed."""
     old = _ruling(h)
-    await _call(h, "memory_remove", id=old, reason="stale", said=f"Human: {QUOTE}")
+    await _call(
+        h,
+        "memory_remove",
+        id=old,
+        reason="stale",
+        said=f"Human: {QUOTE}",
+        restorable=True,
+    )
     _kept(h, f"Human {QUOTE}", checked=False)
     other = _ruling(h, UPDATING)
     await _call(
-        h, "memory_remove", id=other, reason="stale", said=f"{QUOTE}\n\nHuman: yes"
+        h,
+        "memory_remove",
+        id=other,
+        reason="stale",
+        said=f"{QUOTE}\n\nHuman: yes",
+        restorable=True,
     )
     assert h.events("standing_guard")[-1]["said"] == f"{QUOTE} Human: yes"
 

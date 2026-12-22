@@ -336,6 +336,9 @@ impl LogSource for Unread {
     fn rekeys(&self) -> Result<Vec<LogRow>, ()> {
         Err(())
     }
+    fn erased(&self) -> Result<Vec<LogRow>, ()> {
+        Err(())
+    }
     fn at_seq(&self, _: i64) -> Result<Option<LogRow>, ()> {
         Err(())
     }

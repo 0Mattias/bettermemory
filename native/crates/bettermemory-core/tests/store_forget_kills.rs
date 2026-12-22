@@ -1,0 +1,278 @@
+//! What a plausible wrong forget gets wrong, each held by a test of its
+//! own, on every platform (`golden_store_forget.rs` is POSIX only): the
+//! memory's words left in the file's bytes, a log that no longer verifies,
+//! an erased row accepted with its old payload back in it, a refused call
+//! that wrote, a connection still reading the old pages reported as
+//! cleared, a store an older build would open and call tampered, and a
+//! verify in batches reading a row erased between two of them as tampered.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use bettermemory_core::cli::log_report::Report;
+use bettermemory_core::store::create;
+use bettermemory_core::store::forget::{Residue, ERASE_REVISION};
+use bettermemory_core::store::open::{open_for_writing, WritableStore};
+use bettermemory_core::store::writers::Relink;
+use bettermemory_core::store::StoreFile;
+use bettermemory_core::unicode::cps;
+use common::bulk::{self, Replay};
+use common::created::{fixed, fixture};
+use common::opened;
+use common::stores::{scratch, Scratch};
+use common::written::{fts_intact, instant, last_seq, loader, native_verify, ulid};
+use rusqlite::{params, Connection};
+use serde_json::{json, Value};
+
+const SETUP: &str = "2001-02-03T04:00:00.500000+00:00";
+const WORD: &str = "quaggazephyr";
+
+struct Fresh {
+    _dir: Scratch,
+    c: PathBuf,
+    file: PathBuf,
+    id: String,
+}
+
+fn fresh(name: &str) -> (Fresh, WritableStore) {
+    let dir = scratch(&format!("forget-kills-{name}"));
+    let c = dir.0.join("c");
+    create::create(&c, &c.join("keys"), &mut fixed(&fixture())).expect("create");
+    let file = c.join("memory.sqlite");
+    let store = open_for_writing(&file, &c.join("keys"), &opened::engine_provider()).expect("open");
+    let id = meta(&file, "store_id").expect("a store id");
+    (
+        Fresh {
+            _dir: dir,
+            c,
+            file,
+            id,
+        },
+        store,
+    )
+}
+
+fn meta(file: &Path, key: &str) -> Option<String> {
+    let conn = Connection::open(file).expect("open");
+    conn.query_row("SELECT value FROM meta WHERE key = ?", [key], |r| r.get(0))
+        .ok()
+}
+
+fn record(n: u64, body: &str) -> Value {
+    json!({"id": ulid(n, "01M"), "body": body, "scopes": ["global"], "confidence": "high",
+           "source": "explicit-statement", "created": "2001-01-01T00:00:00+00:00",
+           "updated": "2001-01-01T00:00:00+00:00"})
+}
+
+/// Two active records and a removed one, the first and the last holding
+/// [`WORD`].
+fn three(store: &mut WritableStore) {
+    let at = instant(SETUP);
+    let active = [
+        record(1, &format!("the {WORD} is kept in the shed")),
+        record(2, "the ladder is kept in the shed"),
+    ];
+    bulk::setup(&json!({"edit": "active", "records": active}), store, at);
+    let removed = json!([[
+        record(3, &format!("an older note on the {WORD}")),
+        "2001-01-05T00:00:00+00:00"
+    ]]);
+    bulk::setup(&json!({"edit": "removed", "records": removed}), store, at);
+}
+
+fn provider() -> Replay {
+    Replay::setup(instant(SETUP))
+}
+
+fn both() -> Vec<String> {
+    vec![ulid(1, "01M"), ulid(3, "01M")]
+}
+
+fn forget(store: &mut WritableStore, ids: &[String]) -> Residue {
+    let (done, _) = store
+        .forget(&mut provider(), ids, Relink::default(), Some("s1"))
+        .expect("forget");
+    assert_eq!(done.ids, ids);
+    done.residue
+}
+
+/// Whether [`WORD`] is in the bytes of any file of the store.
+fn holds_the_word(c: &Path) -> bool {
+    std::fs::read_dir(c)
+        .expect("the store's folder")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.is_file())
+        .any(|p| {
+            let bytes = std::fs::read(&p).expect("read");
+            bytes
+                .windows(WORD.len())
+                .any(|w| w.eq_ignore_ascii_case(WORD.as_bytes()))
+        })
+}
+
+fn erased_rows(f: &Fresh) -> (usize, &'static str) {
+    let file = StoreFile::open(&f.file).expect("open");
+    let report = file
+        .log_verify_loading(&mut loader(f.c.join("keys"), f.id.clone()))
+        .expect("verify");
+    (report.chain.erased, report.status)
+}
+
+/// The words are in the file before and in none of its bytes after, and
+/// the log, its anchors and the fold still verify.
+#[test]
+fn no_file_of_the_store_holds_a_forgotten_memorys_words() {
+    let (f, mut store) = fresh("bytes");
+    three(&mut store);
+    drop(store);
+    assert!(holds_the_word(&f.c), "the setup never wrote the word");
+    let mut store =
+        open_for_writing(&f.file, &f.c.join("keys"), &opened::engine_provider()).expect("open");
+    assert_eq!(forget(&mut store, &both()), Residue::Cleared);
+    drop(store);
+    assert!(!holds_the_word(&f.c), "a forgotten memory's word is left");
+    assert_eq!(native_verify(&f.c, &f.id), ("ok", 1));
+    fts_intact(&f.file).expect("the index");
+}
+
+/// The report counts the rows, in the text and in the JSON, and a store
+/// that never forgot anything names none.
+#[test]
+fn the_report_counts_the_erased_rows() {
+    let (f, mut store) = fresh("report");
+    three(&mut store);
+    let shown = |f: &Fresh| {
+        let file = StoreFile::open(&f.file).expect("open");
+        let verified = file
+            .log_verify_loading(&mut loader(f.c.join("keys"), f.id.clone()))
+            .expect("verify");
+        let report = Report::from_verify(&verified, &cps("memory.sqlite"));
+        report.output(true).expect("json").1
+    };
+    assert!(!shown(&f).contains("\"erased\""));
+    forget(&mut store, &both());
+    drop(store);
+    let text = shown(&f);
+    let (count, status) = erased_rows(&f);
+    assert_eq!(status, "ok");
+    assert!(
+        count >= 3,
+        "two puts and a removal were erased, not {count}"
+    );
+    assert!(text.contains(&format!("\"erased\": {count}")), "{text}");
+}
+
+/// The erased row keeps its MAC, so its old payload would verify against
+/// it: the `erased` row is what says it may not stand.
+#[test]
+fn an_erased_row_with_its_old_payload_back_is_tampered() {
+    let (f, mut store) = fresh("put-back");
+    three(&mut store);
+    let conn = Connection::open(&f.file).expect("open");
+    let (seq, payload): (i64, String) = conn
+        .query_row(
+            "SELECT seq, payload FROM log WHERE payload LIKE ? ORDER BY seq LIMIT 1",
+            [format!("%{WORD}%")],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .expect("the put's row");
+    drop(conn);
+    forget(&mut store, &both());
+    drop(store);
+    assert_eq!(erased_rows(&f).1, "ok");
+    let conn = Connection::open(&f.file).expect("open");
+    conn.execute(
+        "UPDATE log SET payload = ? WHERE seq = ?",
+        params![payload, seq],
+    )
+    .expect("put it back");
+    drop(conn);
+    assert_eq!(erased_rows(&f).1, "tampered");
+}
+
+/// One id of three the store holds nothing of: nothing is forgotten.
+#[test]
+fn an_unknown_id_among_known_ones_writes_nothing() {
+    let (f, mut store) = fresh("unknown");
+    three(&mut store);
+    let before = last_seq(&f.file);
+    let mut ids = both();
+    ids.push(ulid(9, "01M"));
+    store
+        .forget(&mut provider(), &ids, Relink::default(), None)
+        .expect_err("an unknown id");
+    assert_eq!(last_seq(&f.file), before);
+    assert_eq!(meta(&f.file, "min_reader_revision").as_deref(), Some("1"));
+    drop(store);
+    assert_eq!(native_verify(&f.c, &f.id), ("ok", 2));
+}
+
+/// Only a store something was forgotten in turns an older build away: that
+/// build has no word for an erased row and would call it tampered.
+#[test]
+fn the_first_forget_raises_the_revisions_the_store_asks_for() {
+    let (f, mut store) = fresh("minimums");
+    three(&mut store);
+    let asked = |f: &Fresh| {
+        ["min_reader_revision", "min_writer_revision"].map(|k| {
+            meta(&f.file, k)
+                .expect("a minimum")
+                .parse::<i64>()
+                .expect("n")
+        })
+    };
+    let [reader, writer] = asked(&f);
+    assert!(reader < ERASE_REVISION && writer < ERASE_REVISION);
+    forget(&mut store, &both());
+    assert_eq!(asked(&f), [ERASE_REVISION, ERASE_REVISION]);
+    drop(store);
+    open_for_writing(&f.file, &f.c.join("keys"), &opened::engine_provider())
+        .expect("this build still opens it");
+}
+
+/// A connection reading the store as it was keeps the write-ahead log from
+/// being cut. The memory is forgotten all the same, the answer says the
+/// space is not cleared, and the next forget clears it.
+#[test]
+fn a_reader_of_the_old_pages_holds_the_clearing_and_not_the_forget() {
+    let (f, mut store) = fresh("held");
+    three(&mut store);
+    let reader = Connection::open(&f.file).expect("open");
+    reader.execute_batch("BEGIN").expect("begin");
+    let n: i64 = reader
+        .query_row("SELECT count(*) FROM memories", [], |r| r.get(0))
+        .expect("read");
+    assert_eq!(n, 2);
+    let residue = forget(&mut store, &[ulid(1, "01M")]);
+    assert!(!residue.cleared(), "{residue:?}");
+    reader.execute_batch("COMMIT").expect("commit");
+    drop(reader);
+    assert_eq!(forget(&mut store, &[ulid(3, "01M")]), Residue::Cleared);
+    drop(store);
+    assert!(!holds_the_word(&f.c));
+    assert_eq!(native_verify(&f.c, &f.id), ("ok", 1));
+}
+
+/// A verify in batches read the rows before the forget and meets the ones
+/// after: it reads the log again rather than calling the store tampered.
+#[test]
+fn a_forget_between_two_batches_is_not_tampering() {
+    let (f, mut store) = fresh("batches");
+    three(&mut store);
+    let file = StoreFile::open(&f.file).expect("open");
+    let mut forgot = false;
+    let report = file
+        .verify_loading_with(
+            Some(1),
+            &mut loader(f.c.join("keys"), f.id.clone()),
+            &mut || {
+                if !std::mem::replace(&mut forgot, true) {
+                    forget(&mut store, &both());
+                }
+            },
+        )
+        .expect("verify");
+    assert!(forgot, "one batch held the whole log");
+    assert_eq!(report.status, "ok", "{:?}", report.problems);
+}

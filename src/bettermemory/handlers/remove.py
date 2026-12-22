@@ -1,4 +1,4 @@
-"""memory_remove MCP tool — tombstone a memory."""
+"""memory_remove MCP tool: forget a memory, or set it aside as a tombstone."""
 
 from __future__ import annotations
 
@@ -16,24 +16,29 @@ if TYPE_CHECKING:
 
 
 DESC_MEMORY_REMOVE = (
-    "Tombstone a memory with a reason; memory_admin restore undoes it. "
-    "A credential-shaped reason returns credential_warning unless "
-    "acknowledge_credential=True."
+    "Forget a memory for good: its text goes from the store and its log, and "
+    "nothing restores it. restorable=True keeps a tombstone instead, with the "
+    "reason it needs, for memory_admin restore."
 )
 
 
 async def memory_remove(
     deps: ToolHandlers,
     id: str,
-    reason: str,
+    reason: str = "",
     said: str | None = None,
     acknowledge_credential: bool = False,
+    restorable: bool = False,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
+    if not restorable:
+        # A forgotten memory keeps no reason: one that says why a fact is
+        # wrong usually says the fact.
+        return _forget(deps, id, said, session=state.session_id)
     if not reason or not reason.strip():
-        raise ValueError("reason must be a non-empty string")
+        raise ValueError("restorable=True needs a non-empty reason")
     # The tombstone keeps the reason, and a later write that overlaps the
     # body reads it back in `removed_matches` (ENG-189).
     refuse_control_tokens("reason", reason)
@@ -135,4 +140,34 @@ async def memory_remove(
     )
 
 
-__all__ = ["DESC_MEMORY_REMOVE", "memory_remove"]
+def _forget(
+    deps: ToolHandlers, id: str, said: str | None, *, session: str | None
+) -> dict[str, Any]:
+    """Forget the memory `id`, active or already removed (`Store.forget`).
+    One the store holds nothing of goes to the tool boundary as the store
+    raised it."""
+    refusal = _guard.guard(deps, "memory_remove", [id], said)
+    if refusal is not None:
+        deps.recorder.record("remove", id=id, status="refused_standing")
+        return refusal
+    try:
+        done = deps.store.forget([id], session=session)
+    except OSError as exc:
+        raise ValueError(f"failed to forget memory {id}: {exc}") from exc
+    deps.recorder.record("remove", id=id, forgotten=True)
+    reply: dict[str, Any] = {"removed": id, "forgotten": True}
+    if not done.cleared:
+        reply["pending"] = PENDING_CLEAR
+    held = _standing.held_by_removal(deps.store, [id])
+    return _standing_review.with_held(reply, _standing_review.held_reply(deps, held))
+
+
+#: What a reply says when the memory is gone and the store's freed space
+#: could not be cleared yet (`store_forget.clear_residue`).
+PENDING_CLEAR = (
+    "Forgotten: nothing reads it any more. Another connection kept the store "
+    "from clearing the freed space on disk; the next memory_remove does it."
+)
+
+
+__all__ = ["DESC_MEMORY_REMOVE", "PENDING_CLEAR", "memory_remove"]

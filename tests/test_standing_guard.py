@@ -318,16 +318,23 @@ async def test_removing_a_standing_memory_rests_on_the_users_words(
         await _remove(h, id=old, reason="stale", said=DROP)
     assert h.store.has_memory(old)
     _heard(h, DROP)
-    assert await _remove(h, id=old, reason="stale", said=DROP) == {"removed": old}
+    kept = await _remove(h, id=old, reason="stale", said=DROP, restorable=True)
+    assert kept == {"removed": old}
     (row,) = _rows(h)
     assert (row["door"], row["standing"], row["said"]) == ("memory_remove", [old], DROP)
+    # Forgetting it takes the quote too, which can repeat the rule; the row
+    # still says which door was used on which memory.
+    assert (await _remove(h, id=old))["forgotten"] is True
+    (row,) = _rows(h)
+    assert (row["door"], row["standing"]) == ("memory_remove", [old])
+    assert "said" not in row
 
 
 async def test_removing_a_memory_that_is_not_standing_needs_no_words(
     h: Harness,
 ) -> None:
     old = h.seed(RULE)
-    assert await _remove(h, id=old, reason="stale") == {"removed": old}
+    assert await _remove(h, id=old) == {"removed": old, "forgotten": True}
 
 
 async def test_an_empty_said_is_a_teaching_error(h: Harness) -> None:

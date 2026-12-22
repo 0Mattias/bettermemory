@@ -49,7 +49,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from . import _frontmatter
-from .log import canonical_payload
+from .log import canonical_payload, forgotten_ids
 from .origin_model import Origin
 from .mirror_format import (
     EPISODES_DIR,
@@ -460,6 +460,10 @@ class _Present:
     conflicts: set[str] = field(default_factory=set)
     imports: set[str] = field(default_factory=set)
     events: set[tuple[str, str | None, str, str]] = field(default_factory=set)
+    # The records the store was told to forget (`Store.forget`). The 8.x
+    # directory still holds them, so they count as present: running the
+    # migration again must not bring one back.
+    forgotten: frozenset[str] = frozenset()
 
     @classmethod
     def read(cls, store: Store | None) -> _Present:
@@ -468,13 +472,20 @@ class _Present:
         conn = store.conn
         records = {str(r["id"]) for r in conn.execute("SELECT id FROM memories")}
         records |= {str(r["id"]) for r in conn.execute("SELECT id FROM tombstones")}
+        forgotten = frozenset(forgotten_ids(conn))
         return cls(
-            records=records,
+            records=records | forgotten,
             episodes={str(r["id"]) for r in conn.execute("SELECT id FROM episodes")},
             conflicts={c["id"] for c in store.list_conflicts()},
             imports={i["source"] for i in store.list_imports()},
             events=store.imported_event_keys(IMPORTED_FROM_V8),
+            forgotten=forgotten,
         )
+
+    def names_forgotten(self, payload: str) -> bool:
+        """Does an event's payload name a forgotten record? Its row here
+        no longer holds what the 8.x log does, so its key does not match."""
+        return any(memory_id in payload for memory_id in self.forgotten)
 
 
 def _has_query_text(event: dict[str, Any]) -> bool:
@@ -527,7 +538,7 @@ def _scan_new_events(
             ts = stamp
             event = {**event, "ts": ts}
         key = (ts, session_id, kind, canonical_payload(payload))
-        if key in present.events:
+        if key in present.events or present.names_forgotten(key[3]):
             present_events += 1
             continue
         if _has_query_text(event):
@@ -614,8 +625,18 @@ def migrate(
             source for source in inv.tombstones if source.dead.id not in present.records
         ]
         new_episodes = [e for e in inv.episodes if e.id not in present.episodes]
-        new_conflicts = [c for c in inv.conflicts if c["id"] not in present.conflicts]
-        new_imports = [i for i in inv.imports if i["source"] not in present.imports]
+        new_conflicts = [
+            c
+            for c in inv.conflicts
+            if c["id"] not in present.conflicts
+            and not {c["a_id"], c["b_id"]} & present.forgotten
+        ]
+        new_imports = [
+            i
+            for i in inv.imports
+            if i["source"] not in present.imports
+            and i["memory_id"] not in present.forgotten
+        ]
 
         new_events, kinds, events = _scan_new_events(inv, stamp, present)
 

@@ -170,9 +170,11 @@ tool_args! {
 tool_args! {
     /// `memory_remove`'s arguments.
     RemoveArgs ("memory_remove") {
-        id, reason;
+        id;
+        reason: PyValue = PyValue::str(""),
         said: PyValue = none(),
         acknowledge_credential: PyValue = no(),
+        restorable: PyValue = no(),
     }
 }
 

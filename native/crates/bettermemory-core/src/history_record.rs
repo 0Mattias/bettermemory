@@ -30,8 +30,9 @@ use crate::history::{
     self, mapping, names_as_event, rows_naming, subject, with_linking_versions, with_restores,
     Found, RowVerifier, HISTORY_REPLACED, LINKING_KINDS, LINK_CARRIED_BY, RECORD_DELETES,
 };
-use crate::history_rows::REFERENCE;
 use crate::history_rows::{event_detail, link_change_rows, record_row, HistoryRow, RecordWalk};
+use crate::history_rows::{RECORD, REFERENCE};
+use crate::log::erased::ERASED;
 use crate::log::KeyRing;
 use crate::pyvalue::{cmp_int_text, PyError, PyStr, PyValue};
 use crate::store::provenance::{Provenance, ProvenanceError, Source, UNACCOUNTED};
@@ -272,6 +273,7 @@ pub fn state(
     Ok((
         match last_record_kind {
             None => "unknown",
+            Some(ERASED) => "forgotten",
             Some("memory_delete") => "deleted",
             Some(kind) if RECORD_DELETES.contains(&kind) => "pruned",
             Some(_) => "missing",
@@ -358,6 +360,21 @@ pub fn read_history(
             let mut out = HistoryRow::new(row, STORE, action.to_owned(), verifier.verified(row));
             out.detail = replaced_detail(kind, payload);
             rows.push(out);
+            continue;
+        }
+        if kind == ERASED {
+            let forgot = matches!(payload.get("ids"), Some(PyValue::List(ids))
+                if ids.iter().any(|id| matches!(id, PyValue::Str(id) if id == record_id)));
+            if forgot {
+                walk.last_record_kind = Some(ERASED.to_owned());
+                let verified = verifier.verified(row);
+                rows.push(HistoryRow::new(
+                    row,
+                    RECORD,
+                    "forgotten".to_owned(),
+                    verified,
+                ));
+            }
             continue;
         }
         let named = subject(kind, payload);

@@ -500,9 +500,10 @@ class ToolHandlers:
     async def memory_remove(
         self,
         id: str,
-        reason: str,
+        reason: str = "",
         said: str | None = None,
         acknowledge_credential: bool = False,
+        restorable: bool = False,
         ctx: Context | None = None,
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
@@ -510,9 +511,10 @@ class ToolHandlers:
             lambda d: _handlers_pkg.memory_remove(
                 d,
                 id,
-                reason,
+                reason=reason,
                 said=said,
                 acknowledge_credential=acknowledge_credential,
+                restorable=restorable,
                 ctx=ctx,
             )
         )

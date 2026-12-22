@@ -65,6 +65,7 @@ from .search_lexicon import (
     tokenize,
     tokenizer_fingerprint,
 )
+from .log import is_erased
 from .store_rows import _dt, _load_json, body_sha256
 
 if TYPE_CHECKING:
@@ -393,6 +394,10 @@ def _mutated_ids(conn: sqlite3.Connection, after: int) -> tuple[list[str], int]:
         f"SELECT seq, kind, payload FROM log WHERE kind IN ({marks}) AND seq > ? ORDER BY seq",
         (*_KINDS, after),
     ):
+        last = int(row[0])
+        if is_erased(str(row[2])):
+            # A forgotten memory's: `drop_records` took it out already.
+            continue
         payload = json.loads(row[2])
         kind = str(row[1])
         if kind == "memory_put":
@@ -402,8 +407,19 @@ def _mutated_ids(conn: sqlite3.Connection, after: int) -> tuple[list[str], int]:
         else:
             record_id = payload["id"]
         ids[str(record_id)] = None
-        last = int(row[0])
     return list(ids), last
+
+
+def drop_records(conn: sqlite3.Connection, ids: Iterable[str]) -> None:
+    """Take `ids`, which a forget has deleted, out of the digest whether or
+    not it has read that far in the log (`store_forget`): the puts it would
+    learn of them from are no longer there to read. A store with no digest
+    has nothing to drop."""
+    if _state(conn) is None:
+        return
+    for record_id in ids:
+        for removed in (False, True):
+            _index_record(conn, removed, record_id)
 
 
 def _ingest(conn: sqlite3.Connection, after: int) -> None:
