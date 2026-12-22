@@ -501,6 +501,12 @@
 //!   shutdown bodies; and the client's side of the proof: `proves`,
 //!   `identify` over a probe trait and the two warning lines (unit
 //!   dc_proof);
+//! - [`daemon_hooks`] and [`outside_input`]: the daemon's four hook
+//!   routes over the request's body, a hook pool trait and a trait of the
+//!   bodies they call (the payload helpers, `_failed`, each route's gates,
+//!   the Stop's capture half and audit with their `except` branches), and
+//!   the process's notes the tool side reads: the prompts the hooks saw
+//!   and the outside tools each session called (unit d_hookroutes);
 //! - [`daemon_orphan`]: the orphan store's save beside a removed or
 //!   replaced store path (SQLite's backup through the daemon's
 //!   connection, the stamped name, the owner-only folder) and the
@@ -926,6 +932,7 @@ pub mod control_tokens;
 pub mod credentials;
 pub mod daemon_client;
 pub mod daemon_guards;
+pub mod daemon_hooks;
 pub mod daemon_lock;
 pub mod daemon_orphan;
 pub mod daemon_proof;
@@ -1052,6 +1059,7 @@ pub mod origin_patch;
 pub mod origin_pathspecs;
 pub mod origin_reach;
 pub mod origin_remote;
+pub mod outside_input;
 pub mod owner_prompt;
 pub mod path_drift_steps;
 pub mod policy;

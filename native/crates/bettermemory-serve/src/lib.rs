@@ -6,6 +6,8 @@
 //!   Origin check, the bearer check and the body cap in that order over
 //!   `daemon_guards`, the router, `/health` and the shutdown route, with
 //!   the hook routes and `/mcp` as services the caller supplies.
+//! - [`hooks`]: the four hook routes' services (unit d_hookroutes): the
+//!   body read, `daemon_hooks`'s reply, and the hook pool awaited.
 //! - [`mcp`]: the `/mcp` service (unit mcp_http): the SDK's body cap, then
 //!   `mcp_http`'s reply over the kernel, run in a synchronous step.
 //! - [`h11`]: a server connection as h11 under uvicorn reads it (units
@@ -24,5 +26,6 @@
 
 pub mod h11;
 pub mod h11_write;
+pub mod hooks;
 pub mod http;
 pub mod mcp;
