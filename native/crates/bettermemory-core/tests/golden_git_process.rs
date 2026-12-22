@@ -15,6 +15,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use bettermemory_core::git_calls::{RunRaised, Tally};
 use bettermemory_core::git_process::StdGitProcess;
@@ -28,6 +29,17 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 static ROOTS: AtomicUsize = AtomicUsize::new(0);
+
+/// One test at a time writes the programs it starts or starts any: a child
+/// forked while a program is still open for writing keeps a copy of that
+/// descriptor until its exec, and Linux refuses to run the program
+/// meanwhile (ETXTBSY, "Text file busy").
+static ONE: Mutex<()> = Mutex::new(());
+
+fn one() -> MutexGuard<'static, ()> {
+    ONE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// A fresh scratch root, its path resolved.
 fn scratch() -> PathBuf {
@@ -218,6 +230,7 @@ pub fn run(r: &Value, environ: &Value) -> Value {
 }
 
 fn check(test: &str, file: &str) {
+    let _one = one();
     let lines = common::jsonl(file);
     let header = &lines[0];
     let rows = &lines[1..];
