@@ -505,6 +505,10 @@
 //!   thread with its own store connection, their stop under one deadline
 //!   with the interrupts after it, and `_wire_app`'s lifespan (unit
 //!   daemon_min);
+//! - [`daemon_serve`]: the daemon's listener (`bind` over a socket trait
+//!   with a `TcpListener` implementation), its state file and the line it
+//!   logs, the order of its stop's effects and the uvicorn settings it
+//!   serves under (unit d_serve-1);
 //! - [`pyhttp`]: CPython 3.13.13's `http.client` as the daemon client
 //!   uses it: the request's bytes, the status line, the 100 Continue
 //!   skip, the header block through `email.feedparser`'s rules, the
@@ -921,6 +925,7 @@ pub mod daemon_guards;
 pub mod daemon_lock;
 pub mod daemon_orphan;
 pub mod daemon_proof;
+pub mod daemon_serve;
 pub mod daemon_spawn;
 pub mod daemon_state;
 pub mod daemon_wait;
@@ -990,6 +995,7 @@ pub mod install_hints;
 pub mod jiter;
 pub mod json;
 pub mod lexicon;
+pub mod live;
 pub mod location;
 pub mod location_answer;
 pub mod location_cache;
@@ -1008,7 +1014,6 @@ pub mod location_view;
 pub mod location_witness;
 pub mod log;
 pub mod machine;
-pub mod live;
 pub mod mcp_args;
 pub mod mcp_call;
 pub mod mcp_http;
