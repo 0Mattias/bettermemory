@@ -12228,17 +12228,21 @@ The private copy. Its directory is made 0700 under another prefix
 so a sweeper never sees a live reader's directory unlocked
 (`sweepers_never_remove_a_live_readers_directory`: 400 opens against
 concurrent sweeps). A store with no `-wal` (the usual closed WAL store) is
-read through a copy SQLite opens immutable (no lock, no `-shm`). On macOS
-and FreeBSD the copy's name is removed before a byte of the store is
-written to it and SQLite reads it as `/dev/fd/N`, so no signal at any
-moment leaves the store's bytes under a name
-(`a_copy_without_wal_never_has_a_name`). Not on Linux: `/dev/fd/N` there is
-a symlink to `/proc/self/fd/N`, whose link text is the removed name plus
-" (deleted)", and SQLite's unix VFS resolves the link before opening and
-fails ("unable to open database file"; the first CI run). Linux copies the
-store under a name, as the `-wal` case below and the reference do, and
-removes the name after the admitted connection's first read
-(`a_store_without_wal_is_read_through_a_copy`). With a `-wal` (a writer died
+read through a copy SQLite opens immutable (no lock, no `-shm`). The copy
+is made under a name, as the `-wal` case below and the reference do, and on
+POSIX the name is removed after the admitted connection's first read
+(`a_store_without_wal_is_read_through_a_copy`,
+`a_copy_without_wal_never_has_a_name`). SQLite is never given the copy as
+`/dev/fd/N`, which would need no name
+(`the_copy_is_opened_inside_the_private_directory`). On macOS every process
+shares one vnode per N; a lookup of it by another process can reset the
+vnode's type inside SQLite's `lstat`, which then fails with EBADF, and the
+open with CannotOpen (ENG-419; on macOS 26.7.3 in Actions run 50926025983,
+3 of 24,229 opens beside three processes that looked up the same
+descriptors, none of 25,488 with the named copy). On Linux it is a symlink to `/proc/self/fd/N`, whose link
+text is the removed name plus " (deleted)", and SQLite's unix VFS resolves
+the link before opening and fails ("unable to open database file"; the
+first CI run). With a `-wal` (a writer died
 before checkpointing), SQLite needs both files by name (it finds the
 `-wal` beside the path it opens and builds a `-shm` there), so the copy
 and its `-wal` carry names from the start of the copy until the admitted
@@ -12250,8 +12254,7 @@ from the page cache, so a 200 MB store with its `-wal` is named for about
 SIGTERM, SIGINT or SIGKILL (the reader installs no handler; the drop does
 not run on any of them): the directory and its empty 0600 `.lock`, and, if
 the signal lands in that window, the named 0600 copy (and its `-wal` in the
-`-wal` case). On macOS and FreeBSD that window exists only with a `-wal`;
-on Linux it exists for every copy. Only a later native open sweeps them: it removes this user's
+`-wal` case). Only a later native open sweeps them: it removes this user's
 `bettermemory-native-read-*` directories whose lock can be taken (the
 kernel releases a dead reader's lock) or that have no lock and are over an
 hour old, and `bettermemory-native-new-*` directories over an hour old. The
