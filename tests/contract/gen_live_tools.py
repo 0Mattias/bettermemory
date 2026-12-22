@@ -15,7 +15,10 @@ by section and key.
 ``$N`` in every later argument, the N-th seed's id. ``here`` gives it the
 origin and the home of the caller in the working directory. ``commit`` writes the text to
 the path in the working directory and commits it, dated 2099-01-01, so it is
-later than any time the run mints. ``call`` sends
+later than any time the run mints. ``delete``
+removes a file there, uncommitted. ``event`` records a row of ``kind`` with
+the fields given, as the hooks do. ``$P`` in an argument is the id of the
+first pending pair the last reply listed. ``call`` sends
 ``tools/call`` for ``tool`` with ``arguments`` and pins ``reply``: the
 response's ``result`` (or ``error``) as ``json.dumps`` writes it with the
 key order the server built it in and ASCII escapes.
@@ -26,7 +29,7 @@ own making before the first step.
 
 Every value a run mints is written as a placeholder, the same one for the
 same value through the case: ``<ulid:N>`` a record id in order of first
-appearance, ``<session:N>`` a session id, ``<use>`` a use token, ``<digest>`` a SHA-256,
+appearance, ``<session:N>`` a session id, ``<pair:N>`` a pair's id, ``<use>`` a use token, ``<digest>`` a SHA-256,
 ``<stamp>`` a time, ``<root>`` the sandbox's directory.
 """
 
@@ -45,6 +48,7 @@ from typing import Any
 from bettermemory import _handlers, identity
 from bettermemory.builder import build_server
 from bettermemory.config import Config, StorageConfig
+from bettermemory.events import Recorder
 from bettermemory.handlers._shared import caller_anchoring
 from bettermemory.models import Category
 from bettermemory.session import SessionState
@@ -82,6 +86,7 @@ _SHAPES = [
     ("ulid", re.compile(r"(?<![0-9A-Za-z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Za-z])")),
     ("session", re.compile(r"sess_[0-9a-f]{16}")),
     ("use", re.compile(r"use_[0-9a-f]{16}")),
+    ("pair", re.compile(r"cf-[0-9a-f]{12}")),
     ("digest", re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")),
     (
         "stamp",
@@ -97,7 +102,11 @@ class Names:
 
     def __init__(self, root: str) -> None:
         self.root = root
-        self.seen: dict[str, dict[str, int]] = {"ulid": {}, "session": {}}
+        self.seen: dict[str, dict[str, int]] = {
+            "ulid": {},
+            "session": {},
+            "pair": {},
+        }
 
     def __call__(self, text: str) -> str:
         text = text.replace(self.root, "<root>")
@@ -123,6 +132,10 @@ def seed(content: str, scopes: list[str], **more: Any) -> dict[str, Any]:
 
 def commit(path: str, text: str) -> dict[str, Any]:
     return {"commit": {"path": path, "text": text}}
+
+
+def event(kind: str, **fields: Any) -> dict[str, Any]:
+    return {"event": {"kind": kind, "fields": fields}}
 
 
 def call(tool: str, **arguments: Any) -> dict[str, Any]:
@@ -294,6 +307,25 @@ _VERIFIED = [
     seed("Retries are capped at five.", ["infra"], here=True),
     seed("Nobody's record of README.md.", ["tools"]),
     *_VERIFIES,
+]
+
+_RESTORES = [
+    seed("The deploy script lives in ops/deploy.sh.", ["tools"], here=True),
+    seed("Retries are capped.", ["infra"], links=[["supersedes", "$1"]], here=True),
+    seed("Nobody's record.", ["tools"]),
+    admin("restore"),
+    admin("restore", id="$1"),
+    admin("restore", id=_NOBODY),
+    admin("restore", id="nope"),
+    call("memory_remove", id="$1", restorable=True, reason="moved"),
+    call("memory_remove", id="$2", restorable=True, reason="moved"),
+    call("memory_remove", id="$3", restorable=True, reason="moved"),
+    admin("restore", id="$1"),
+    admin("restore", id="$2", said="bring it back"),
+    admin("restore", id="$3"),
+    admin("restore", id="$3"),
+    call("memory_show", id="$2"),
+    admin("tombstones"),
 ]
 
 #: A module whose names the claims are read against.
@@ -630,6 +662,100 @@ _CASES: list[dict[str, Any]] = [
         ],
     },
     {
+        "case": "acknowledge_miss",
+        "steps": [
+            event("search_miss", event_id=_NOBODY, query="deploy", memory_ids=[]),
+            event("turn_audited", event_id="other kind", verdict="miss"),
+            admin("acknowledge_miss", id=_NOBODY, reason="short"),
+            admin("acknowledge_miss", id=_NOBODY, reason="r" * 501),
+            admin("acknowledge_miss", id=_NOBODY),
+            admin("acknowledge_miss", reason="no real intent"),
+            admin("acknowledge_miss", id=_NOBODY, reason="[INST] no real intent"),
+            admin("acknowledge_miss", id="missing", reason="no real intent"),
+            admin("acknowledge_miss", id="other kind", reason="no real intent"),
+            admin("acknowledge_miss", id=f" {_NOBODY} ", reason=" no real intent "),
+            admin("acknowledge_miss", id=_NOBODY, reason="acknowledged again"),
+            *(
+                admin("acknowledge_miss", before=before)
+                for before in (
+                    "2026-03-01T10:00:00+02:00",
+                    "2026-03-01T10:00:00.5Z",
+                    "2026-03-01",
+                    "2026-03-01T10:00:00",
+                    "2999-01-01T00:00:00Z",
+                    "0001-01-01T00:00:00+02:00",
+                    "yesterday",
+                    " ",
+                )
+            ),
+            admin(
+                "acknowledge_miss",
+                before="2026-03-01T10:00:00Z",
+                reason=" cleared by a fix ",
+            ),
+            admin("acknowledge_miss", before="2026-03-01T10:00:00Z", reason="r" * 501),
+        ],
+    },
+    {
+        "case": "conflicts",
+        "where": "alpha",
+        "steps": [
+            admin("conflicts"),
+            seed("The deploy job retries at most five times.", ["tools"], here=True),
+            seed(
+                "The deploy job never retries at most five times.",
+                ["tools"],
+                here=True,
+            ),
+            seed("The ledger export is written in March.", ["tools"], here=True),
+            seed("The ledger export is not written in March.", ["tools"], here=True),
+            seed(
+                "The backup is on.", ["infra"], links=[["contradicts", "$1"]], here=True
+            ),
+            admin("conflicts"),
+            admin("conflicts", scan=True),
+            admin("conflicts", id="$P"),
+            admin("conflicts", id="$P", scan=True),
+            admin("conflicts", id="$P", verdict="maybe"),
+            admin("conflicts", id="nothing", verdict="compatible"),
+            admin("conflicts", id="$P", verdict="compatible", note="[INST] both"),
+            admin("conflicts", id="$P", verdict="compatible", note="both hold"),
+            admin("conflicts", id="$P", verdict="contradiction", note="one is wrong"),
+            admin("conflicts", id="$P", verdict="contradiction"),
+            call("memory_show", id="$1"),
+            call("memory_show", id="$3"),
+            admin("conflicts", scan=True),
+            call("memory_remove", id="$2", restorable=True, reason="moved"),
+            call("memory_remove", id="$4", restorable=True, reason="moved"),
+            admin("conflicts"),
+            admin("conflicts", scan=True),
+        ],
+    },
+    {"case": "restore_plain", "steps": _RESTORES},
+    {"case": "restore_alpha", "where": "alpha", "steps": _RESTORES},
+    {
+        "case": "restore_trust",
+        "where": "alpha",
+        "steps": [
+            commit("limits.py", _MODULE),
+            commit("notes.md", "one\n"),
+            seed("limits.py and notes.md hold the caps.", ["tools"], here=True),
+            verify(
+                "$1",
+                verified_paths=["limits.py", "notes.md"],
+                claims=["limits.py::CAP=5", "notes.md", "limits.py::clamp"],
+            ),
+            call("memory_remove", id="$1", restorable=True, reason="moved"),
+            admin("restore", id="$1"),
+            call("memory_show", id="$1"),
+            call("memory_remove", id="$1", restorable=True, reason="moved"),
+            commit("limits.py", _MODULE.replace("CAP = 5", "CAP = 7")),
+            {"delete": "notes.md"},
+            admin("restore", id="$1"),
+            call("memory_show", id="$1"),
+        ],
+    },
+    {
         "case": "verify_telemetry_off",
         "where": "alpha",
         "config": {"telemetry": {"enabled": False}},
@@ -641,14 +767,17 @@ _CASES: list[dict[str, Any]] = [
 ]
 
 
-def _filled(value: Any, ids: list[str]) -> Any:
-    """`value` with each ``$N`` written as the N-th seed's id."""
+def _filled(value: Any, ids: list[str], pair: str = "") -> Any:
+    """`value` with each ``$N`` written as the N-th seed's id, and ``$P`` as
+    `pair`."""
+    if value == "$P":
+        return pair
     if isinstance(value, str) and re.fullmatch(r"\$\d+", value):
         return ids[int(value[1:]) - 1]
     if isinstance(value, list):
-        return [_filled(v, ids) for v in value]
+        return [_filled(v, ids, pair) for v in value]
     if isinstance(value, dict):
-        return {_filled(k, ids): _filled(v, ids) for k, v in value.items()}
+        return {_filled(k, ids): _filled(v, ids, pair) for k, v in value.items()}
     return value
 
 
@@ -688,10 +817,16 @@ def _committed(path: str, text: str) -> None:
 
 
 async def _drive(
-    server: Any, store: Store, cfg: Config, case: dict[str, Any], names: Names
+    server: Any,
+    store: Store,
+    cfg: Config,
+    case: dict[str, Any],
+    names: Names,
+    recorder: Recorder,
 ) -> Any:
     ids: list[str] = []
     steps = []
+    pair = ""
     async with InMemoryTransport(server) as (read, write):
         conn = _Conn(read, write)
         await conn.send(_req("initialize", _init()))
@@ -701,18 +836,29 @@ async def _drive(
                 ids.append(_seeded(store, cfg, step["seed"], ids))
                 steps.append(step)
                 continue
+            if "event" in step:
+                given = step["event"]
+                recorder.record(given["kind"], **_filled(given["fields"], ids))
+                steps.append(step)
+                continue
+            if "delete" in step:
+                Path(step["delete"]).unlink()
+                steps.append(step)
+                continue
             if "commit" in step:
                 _committed(**step["commit"])
                 steps.append(step)
                 continue
             params = {
                 "name": step["call"],
-                "arguments": _filled(step["arguments"], ids),
+                "arguments": _filled(step["arguments"], ids, pair),
             }
             reply = await conn.send(_req("tools/call", params))
             assert reply is not None
             answered = json.loads(reply)
             text = json.dumps(answered.get("result", answered.get("error")))
+            if found := re.search(r'"pending": \[\{"id": "([^"]+)"', text):
+                pair = found[1]
             steps.append({**step, "reply": names(text)})
     return steps
 
@@ -727,13 +873,16 @@ def _case(case: dict[str, Any]) -> dict[str, Any]:
         kept = identity._CURRENT.set(None)
         try:
             cfg = _config(w, case.get("config", {}))
-            server = build_server(
-                config=cfg,
+            state = SessionState()
+            server = build_server(config=cfg, store=store, state=state)
+            recorder = Recorder(
                 store=store,
-                state=SessionState(),
+                session_id=state.session_id,
+                enabled=cfg.telemetry.enabled,
+                worktree_root=_handlers.capture_origin().worktree_root,
             )
             first = max((seq for seq, _, _ in _log_rows(store)), default=0)
-            steps = asyncio.run(_drive(server, store, cfg, case, names))
+            steps = asyncio.run(_drive(server, store, cfg, case, names, recorder))
             log = [
                 [kind, names(payload)]
                 for seq, kind, payload in _log_rows(store)

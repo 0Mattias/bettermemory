@@ -1,6 +1,6 @@
 //! `handlers/admin.py`: `memory_admin`'s dispatch over a live call.
 
-use super::{rename_scope, scope_toggle, tombstones};
+use super::{acknowledge_miss, conflicts, rename_scope, restore, scope_toggle, tombstones};
 use crate::live::{dict, not_ported, text, text_list, value_error, Call};
 use crate::pyvalue::{repr_str, PyStr, PyValue};
 use crate::tool_handlers::forwarders::AdminArgs;
@@ -60,10 +60,21 @@ pub fn memory_admin(call: Call<'_>, args: &AdminArgs) -> Result<PyValue, Failure
         "answer_question" => Err(not_ported("memory_admin answer_question")),
         "join_project" => Err(not_ported("memory_admin join_project")),
         "unjoin_project" => Err(not_ported("memory_admin unjoin_project")),
-        "restore" => Err(not_ported("memory_admin restore")),
+        "restore" => {
+            restore::memory_restore(call, need(&args.id, "id", &action)?, text(&args.said))
+        }
         "health" => Err(not_ported("memory_admin health")),
-        "conflicts" => Err(not_ported("memory_admin conflicts")),
-        "acknowledge_miss" => Err(not_ported("memory_admin acknowledge_miss")),
+        "conflicts" => conflicts::memory_conflicts(call, args),
+        "acknowledge_miss" => match text(&args.before) {
+            Some(before) => {
+                acknowledge_miss::acknowledge_misses_before(call, before, text(&args.reason))
+            }
+            None => acknowledge_miss::memory_acknowledge_miss(
+                call,
+                need(&args.id, "id", &action)?,
+                need(&args.reason, "reason", &action)?,
+            ),
+        },
         "relations" => Err(not_ported("memory_admin relations")),
         _ => {
             let mut message = cps("unknown memory_admin action ");

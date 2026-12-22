@@ -12,7 +12,6 @@ use std::cell::RefCell;
 use super::caller::{resolve_failure, settled, Resolved};
 use super::host::{LiveModel, FLAVOUR};
 use super::{failure, not_ported, Call};
-use crate::attestation_paths::Raised as PathRaised;
 use crate::datetime::DateTime;
 use crate::fsdata::StdFs;
 use crate::git_read_budget::Scope;
@@ -124,11 +123,7 @@ impl From<Raised> for Raise {
 
 impl From<DriftError> for Raise {
     fn from(e: DriftError) -> Self {
-        match e {
-            DriftError::Raised(PathRaised::Value(text)) => Failure::Value(text),
-            e => Failure::Other(cps(&format!("{e:?}"))),
-        }
-        .into()
+        failure::drift(e).into()
     }
 }
 

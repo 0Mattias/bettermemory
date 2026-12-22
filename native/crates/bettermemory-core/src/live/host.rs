@@ -68,6 +68,7 @@ use crate::origin_git::{
 };
 use crate::origin_gitfiles::root::{ConfigMemo, NotADirectorySeen};
 use crate::origin_model::CapturedOrigin;
+use crate::origin_reach::{Reads as OriginReads, RepositoryReads};
 use crate::project_file::{self, Above, Found};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::repository_history::{Done, GitRun};
@@ -78,7 +79,7 @@ use crate::tool_handlers::Failure;
 use crate::unicode::{cps, to_string};
 use crate::witness_questions::AskedView;
 
-pub(super) const FLAVOUR: Flavour = if cfg!(windows) {
+pub(crate) const FLAVOUR: Flavour = if cfg!(windows) {
     Flavour::Windows
 } else {
     Flavour::Posix
@@ -797,9 +798,51 @@ impl Host {
     /// `origin.head_sha(Path(root))`; None too where the git could not be
     /// run, as the reference's `_git` answers.
     pub fn head_sha(&self, scope: &Scope, root: &[u32]) -> Option<PyStr> {
+        self.asked(scope, root, |runner, _, root| {
+            crate::origin_reach::head_sha(runner, Some(root))
+        })
+    }
+
+    /// `origin.commit_reachable(Path(root), sha)`; None too where the git
+    /// could not be run.
+    pub fn commit_reachable(&self, scope: &Scope, root: &[u32], sha: &[u32]) -> Option<bool> {
+        self.asked(scope, root, |runner, reads, root| {
+            crate::origin_reach::commit_reachable(runner, reads, Some(root), sha)
+        })
+    }
+
+    /// One question of `origin` at `root`, its lines logged.
+    fn asked<T, E>(
+        &self,
+        scope: &Scope,
+        root: &[u32],
+        ask: impl FnOnce(&mut OriginRunner<'_>, &mut dyn OriginReads, &[u8]) -> Result<Option<T>, E>,
+    ) -> Option<T> {
         let root = fsencode(root)?;
         self.with_parts(scope, |parts| {
-            let CaptureParts { runner, emit, .. } = parts;
+            let CaptureParts {
+                runner,
+                emit,
+                rule,
+                host,
+                head_env,
+                stamped,
+                inputs,
+                darwin,
+                monotonic,
+                ..
+            } = parts;
+            let mut clock = || monotonic();
+            let mut reads = RepositoryReads {
+                rule,
+                host,
+                env: head_env,
+                config_memo: &mut ConfigMemo::default(),
+                machine_reads: stamped,
+                inputs,
+                clock: &mut clock,
+                darwin,
+            };
             let mut runner = OriginRunner::new(
                 RunnerContext {
                     flavour: runner.flavour,
@@ -813,9 +856,9 @@ impl Host {
                 runner.files,
                 runner.counts,
             );
-            let head = crate::origin_reach::head_sha(&mut runner, Some(&root));
+            let answer = ask(&mut runner, &mut reads, &root);
             runner.lines.drain(..).for_each(emit);
-            head.ok().flatten()
+            answer.ok().flatten()
         })
     }
 

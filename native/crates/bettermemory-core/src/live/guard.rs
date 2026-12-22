@@ -163,14 +163,18 @@ impl Call<'_> {
         id: &[u32],
         said: Option<&PyStr>,
     ) -> Result<Option<PyValue>, Failure> {
+        self.guard_all(door, &[id.to_vec()], said)
+    }
+
+    /// `_guard.guard(deps, door, ids, said)`.
+    pub fn guard_all(
+        &self,
+        door: &str,
+        ids: &[PyStr],
+        said: Option<&PyStr>,
+    ) -> Result<Option<PyValue>, Failure> {
         let mut deps = Guard::new(*self);
-        let checked = check(
-            &mut deps,
-            &cps(door),
-            &[id.to_vec()],
-            said.map(Vec::as_slice),
-            None,
-        );
+        let checked = check(&mut deps, &cps(door), ids, said.map(Vec::as_slice), None);
         deps.settle()?;
         let (refusal, held) = checked.map_err(guard_failure)?;
         if let Some(held) = held {

@@ -54,7 +54,7 @@ const HOST_KEYS: [&str; 9] = [
 /// The generator's `Names`.
 struct Names {
     root: String,
-    shapes: [(&'static str, Regex); 6],
+    shapes: [(&'static str, Regex); 7],
     seen: HashMap<&'static str, Vec<PyStr>>,
 }
 
@@ -79,6 +79,7 @@ impl Names {
                 ),
                 ("session", shape("sess_[0-9a-f]{16}")),
                 ("use", shape("use_[0-9a-f]{16}")),
+                ("pair", shape("cf-[0-9a-f]{12}")),
                 ("digest", shape("(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")),
                 (
                     "stamp",
@@ -99,7 +100,7 @@ impl Names {
                 let (a, b) = (a as usize, b as usize);
                 out.extend_from_slice(&text[at..a]);
                 at = b;
-                if !matches!(*name, "ulid" | "session") {
+                if !matches!(*name, "ulid" | "session" | "pair") {
                     out.extend(cps(&format!("<{name}>")));
                     continue;
                 }
@@ -118,19 +119,21 @@ impl Names {
     }
 }
 
-/// `value` with each `$N` written as the N-th seed's id.
-fn filled(value: &Value, ids: &[String]) -> Value {
+/// `value` with each `$N` written as the N-th seed's id, and `$P` as
+/// `pair`.
+fn filled(value: &Value, ids: &[String], pair: &str) -> Value {
     match value {
+        Value::String(s) if s == "$P" => json!(pair),
         Value::String(s) => match s.strip_prefix('$').and_then(|n| n.parse::<usize>().ok()) {
             Some(n) => json!(ids[n - 1]),
             None => value.clone(),
         },
-        Value::Array(items) => items.iter().map(|v| filled(v, ids)).collect(),
+        Value::Array(items) => items.iter().map(|v| filled(v, ids, pair)).collect(),
         Value::Object(items) => items
             .iter()
             .map(|(k, v)| {
-                let key = filled(&json!(k), ids).as_str().unwrap().to_owned();
-                (key, filled(v, ids))
+                let key = filled(&json!(k), ids, pair).as_str().unwrap().to_owned();
+                (key, filled(v, ids, pair))
             })
             .collect(),
         other => other.clone(),
@@ -281,7 +284,7 @@ fn here(deps: &Deps, tools: &LiveTools, published: &Published) -> Result<(PyValu
 }
 
 fn seed(tools: &LiveTools, given: &Value, ids: &[String]) -> String {
-    let given = filled(given, ids);
+    let given = filled(given, ids, "");
     let of = |name: &str| given.get(name).map(py);
     let links: Vec<Value> = given["links"]
         .as_array()
@@ -398,9 +401,29 @@ fn run(case: &Value) -> Vec<String> {
     };
     let mut wrong = Vec::new();
     let mut ids = Vec::new();
+    let mut pair = String::new();
     for (n, step) in case["steps"].as_array().unwrap().iter().enumerate() {
         if let Some(given) = step.get("seed") {
             ids.push(seed(&tools, given, &ids));
+            continue;
+        }
+        if let Some(given) = step.get("event") {
+            let PyValue::Dict(ref row) = py(&filled(&given["fields"], &ids, "")) else {
+                panic!("an event's fields");
+            };
+            let kind = given["kind"].as_str().unwrap();
+            tools
+                .with_deps(|deps, _| {
+                    deps.recorder
+                        .with_log(|log| log.record(kind, row.clone()))
+                        .map_err(|e| Failure::Other(cps(&format!("{e:?}"))))
+                })
+                .expect("an event is recorded");
+            continue;
+        }
+        if let Some(path) = step.get("delete") {
+            let here = std::env::current_dir().unwrap();
+            std::fs::remove_file(here.join(path.as_str().unwrap())).unwrap();
             continue;
         }
         if let Some(change) = step.get("commit") {
@@ -416,7 +439,7 @@ fn run(case: &Value) -> Vec<String> {
         }
         let params = py(&json!({
             "name": step["call"],
-            "arguments": filled(&step["arguments"], &ids),
+            "arguments": filled(&step["arguments"], &ids, &pair),
         }));
         let mut caller = Published::default();
         caller.bind(
@@ -440,6 +463,9 @@ fn run(case: &Value) -> Vec<String> {
             other => panic!("{name} {n}: {other:?}"),
         };
         let text = to_string(&dumps(&value, DumpOptions::DEFAULT).unwrap()).unwrap();
+        if let Some((_, rest)) = text.split_once("\"pending\": [{\"id\": \"") {
+            pair = rest.split('"').next().unwrap().to_owned();
+        }
         let (got, want) = (names.write(&text), step["reply"].as_str().unwrap());
         if got != want {
             wrong.push(format!(
