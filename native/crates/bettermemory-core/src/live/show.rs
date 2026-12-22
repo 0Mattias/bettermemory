@@ -27,7 +27,7 @@ use crate::store::caller::Surface;
 use crate::log::KeyRing;
 use crate::store::keys::load_key_ring;
 use crate::store::provenance::Provenance;
-use crate::store::record_reads::{self, ReadError};
+use crate::store::record_reads;
 use crate::store::write::WriteError;
 use crate::store_bind::errors;
 use crate::store_bind::{BindError, Marks, StandingReads, StoreMarks, StoreReads};
@@ -51,7 +51,7 @@ impl ShowStore for Reads<'_, '_> {
     type Error = BindError;
     fn load_one(&mut self, id: &[u32]) -> Result<Memory, BindError> {
         ShowStore::load_one(&mut self.own, id).inspect_err(|_| {
-            if let Err(e @ ReadError::Raised { .. }) = record_reads::load_one(self.conn, id) {
+            if let Err(e @ record_reads::ReadError::Raised { .. }) = record_reads::load_one(self.conn, id) {
                 self.refused = Some(failure::read(e));
             }
         })
