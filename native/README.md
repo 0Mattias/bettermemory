@@ -20461,7 +20461,14 @@ no HTTP crate. The map, by reference line, and the cut:
 | `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring built in `bettermemory-serve` (httpserve: `app`, `serve`) |
 | `_StoreWatch` and its constants | 1066-1197 | the clock, the file system | built (d_watch): `daemon_watch`'s `StoreWatch` (`new`, `start`, `moved`, `run`), `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`, `THREAD_NAME`, `STOP_JOIN_SECONDS`, `StopFlag`; the thread daemon_min's |
 | `_utc_stamp` through `_tell_successor` | 1201-1405 | the file system, SQLite, the clock's reading | built (d_orphan): `utc_stamp`, `orphan_path`, `save_orphan`, `tell_successor` of `daemon_orphan` |
-| `bind` through `_serve_locked` | 1382-end | sockets, uvicorn, the state files | d_serve-1 and d_serve-2 |
+| `bind`, `_listen_socket` | 1408-1440 | sockets | d_serve-1 |
+| `serve` | 1443-1504 | the store's lock | d_serve-2 |
+| `_migrate_at_start` | 1507-1560 | the store, the machine id | d_serve-2 |
+| `_watch_lifespan` | 1563-1593 | the event loop, the watch's thread | d_serve-2 |
+| `_write_daemon_state` | 1596-1621 | the state files, the clock, the pid | d_serve-1 |
+| `_stop_serving` | 1624-1669 | the pools, the watch, the store, the state files, the socket | d_serve-1 (the order over the effects); the effects' wiring d_serve-2 |
+| `_uvicorn_config` | 1672-1692 | nothing | d_serve-1 (the values the port reproduces) |
+| `_serve_locked` and its closures (`shutdown`, `save`, `orphaned`, `settle`, `store_gone`, `optimize`, `optimized`) | 1695-1803 | sockets, the loop, the pools, the store, the state files, SIGTERM | d_serve-2 |
 
 `daemon_proof` holds `_daemon_client.py`'s `HOST` (line 95),
 `HEALTH_PATH` (97), `HEALTH_NONCE_PARAM`, `_NONCE` and `_PROOF_CONTEXT`
