@@ -81,15 +81,12 @@ fn missing() -> Value {
     json!({"unlink": ".key"})
 }
 
-/// The reference takes no lock around a missing key's rekey: each owner
-/// draws and writes a key file outside any lock, and the order of the
-/// transactions decides meta and the rows. Both opens succeed; meta can
-/// be left naming a key whose file the other owner's write replaced (the
-/// reference's finding), and the next open then reclaims the store for
-/// the key on disk, which signs its own segment. After it meta names the
-/// current key, and an open after that writes nothing.
+/// Each owner reads meta, the key and the segments again under the write
+/// lock, so the one that comes second sees the first's rekey and opens on
+/// it: both opens succeed, one `rekey` row is written, meta names the key
+/// on disk, and an open after that writes nothing (ENG-416).
 #[test]
-fn two_owners_rekeying_at_once_settle_by_the_next_open() {
+fn two_owners_rekeying_at_once_write_one_key() {
     for round in 0..8u8 {
         let dir = scratch("rekey-two");
         let c = store(&dir.0, "intact", &[missing()]);
@@ -109,9 +106,7 @@ fn two_owners_rekeying_at_once_settle_by_the_next_open() {
                 w.join().expect("owner");
             }
         });
-        let rows = rekey_rows(&c);
-        assert!((1..=2).contains(&rows), "{rows} rekey rows");
-        open(&c, 0xee).expect("settled").close().expect("close");
+        assert_eq!(rekey_rows(&c), 1, "round {round}");
         let current = key_file(&c).expect("a current key");
         assert_eq!(meta_key(&c), fingerprint(&current), "round {round}");
         let before = (rekey_rows(&c), meta_key(&c));
@@ -122,9 +117,8 @@ fn two_owners_rekeying_at_once_settle_by_the_next_open() {
 
 /// A writer that holds the lock past the busy timeout: the reclaim logs
 /// that meta could not be set back and the open goes on with the key; the
-/// rekey fails the open after the old key was retired and the new one
-/// written (a reference finding, reproduced), and the next open retires the
-/// unused key and rekeys again.
+/// rekey fails the open with meta and the key files as they were, and the
+/// next open rekeys.
 #[test]
 fn a_writer_past_the_busy_timeout() {
     // The reclaim.
@@ -180,17 +174,18 @@ fn a_writer_past_the_busy_timeout() {
     drop(holder);
     assert_eq!(e.class(), "OperationalError");
     assert_eq!(e.to_string(), "database is locked");
-    assert_eq!(key_file(&c), Some(vec![DRAWN; 32]));
+    assert_eq!(key_file(&c), None);
     assert_eq!(meta_key(&c), old);
     assert_eq!(rekey_rows(&c), 0);
-    // The next open: the unused key retired, another written.
+    // The next open rekeys; the key never written is nowhere.
     open(&c, 0xd0).expect("rekeyed").close().expect("close");
-    let retired = c.join("keys").join(format!(
+    assert_eq!(key_file(&c), Some(vec![0xd0; 32]));
+    let drawn = c.join("keys").join(format!(
         "{}.{}.key",
         store_id(),
         &fingerprint(&[DRAWN; 32])[..16]
     ));
-    assert_eq!(fs::read(retired).expect("retired"), vec![DRAWN; 32]);
+    assert!(!drawn.exists());
     assert_eq!(meta_key(&c), fingerprint(&[0xd0; 32]));
 }
 

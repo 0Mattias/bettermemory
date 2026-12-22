@@ -472,6 +472,12 @@ What the daemon's log and the clients say when something is wrong:
   the log rekeyed".** This host did not hold the store's key: a store
   copied in, or a keys directory that moved. See
   [installation.md](installation.md#troubleshooting).
+- **"... is not opened: its key cannot be replaced: ..., where the key in
+  hand would be kept, holds another key".** The store's key was not on
+  this host, so the open was about to write a new one, and the file it
+  would keep the present key in already holds a different key. Nothing
+  was written. Move the named file aside and open the store again;
+  neither key is deleted.
 - **"the key file ... is there and cannot be read ...; the store is not
   rekeyed over it".** The key file, or a link to it, cannot be read: a
   permission, an I/O error, a volume not mounted. The daemon and every

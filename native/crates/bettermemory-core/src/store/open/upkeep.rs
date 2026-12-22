@@ -115,6 +115,11 @@ pub enum Warning {
     },
     /// `_open_rekeyed` wrote the key `new` over `previous`'s segment.
     Rekeyed { previous: PyStr, new: String },
+    /// `_open_rekeyed` committed the key `new`, and the file that holds it
+    /// is still the pending one.
+    KeyNotCurrent { new: String, pending: PyStr },
+    /// `_drop_unborn_origin` removed the anchor at `seq`.
+    OriginUnborn { seq: i64 },
     /// What `restore_rows.settle` logged; its own arguments are
     /// `restore_rows::Warning::args`.
     Restore(crate::store::restore_rows::Warning),
@@ -175,6 +180,14 @@ impl Warning {
                 "store %s was opened without its key (fingerprint %s); a new key %s was written \
                  and the log rekeyed"
             }
+            Warning::KeyNotCurrent { .. } => {
+                "store %s: the new key %s is committed but kept at %s; the next open makes it \
+                 the current key"
+            }
+            Warning::OriginUnborn { .. } => {
+                "store %s: the origin anchor at seq %d named a row a rekey never committed; it \
+                 is removed"
+            }
             Warning::Restore(w) => w.format(),
         }
     }
@@ -195,7 +208,9 @@ impl Warning {
                 Arg::Int(*seq),
                 Arg::Text(head16(&unicode::cps(own))),
             ],
-            Warning::OriginUnverified { seq } => vec![Arg::Path, Arg::Int(*seq)],
+            Warning::OriginUnverified { seq } | Warning::OriginUnborn { seq } => {
+                vec![Arg::Path, Arg::Int(*seq)]
+            }
             Warning::OriginUnread(cause)
             | Warning::OriginNotWritten(cause)
             | Warning::KeyUnread(cause)
@@ -229,6 +244,11 @@ impl Warning {
                 Arg::Path,
                 Arg::Text(head16(previous)),
                 Arg::Text(head16(&unicode::cps(new))),
+            ],
+            Warning::KeyNotCurrent { new, pending } => vec![
+                Arg::Path,
+                Arg::Text(head16(&unicode::cps(new))),
+                Arg::Text(pending.clone()),
             ],
             // The record's path and a value as the text `%s` makes of them.
             Warning::Restore(w) => w
@@ -352,7 +372,7 @@ fn ring(store: &WritableStore) -> Result<KeyRing, OpenError> {
 /// An anchor write's exception: an OSError is logged; RecursionError
 /// from the anchor read again under its lock raises out of the open (the
 /// anchor's writes read no key).
-fn ring_cause(store: &WritableStore, error: RingError) -> Result<Cause, OpenError> {
+pub(super) fn ring_cause(store: &WritableStore, error: RingError) -> Result<Cause, OpenError> {
     match error {
         RingError::Os(e) => Ok(Cause::os(&e)),
         RingError::Py(_) | RingError::KeyUnreadable(_) => {

@@ -24,13 +24,23 @@ from typing import TYPE_CHECKING
 
 from . import restore_rows
 from . import store as _store
-from .log import REKEY, KeyRing, Segment, fingerprint
-from .store_keys import KeyState, _signs_a_segment
+from .log import REKEY, KeyRing, KeyUnreadableError, fingerprint
+from .store_admission import StoreRefusedError
+from .store_keys import (
+    KeyState,
+    _signs_a_segment,
+    finish_rotation,
+    pending_key_path,
+)
 from .store_schema import (
     SCHEMA_VERSION,
     _STORE_ID_PATTERN,
     check_versions,
 )
+
+#: How many times an owner's open reads the store and its key again when
+#: another owner changed them while it waited for the write lock to rekey.
+_REKEY_ATTEMPTS = 3
 
 if TYPE_CHECKING:
     from .restore_lock import Closeable
@@ -48,6 +58,7 @@ def _open_connected(
     strict_provenance: bool | None,
     read_only: bool,
     hold: Closeable | None = None,
+    attempt: int = 1,
 ) -> Store:
     """Read the connected store's meta and key and bind it as its owner, a reader or under a new key; takes the open's arguments and returns the store. `hold` is a read-only open's hold on the restore lock (`restore_lock.reading`), which the store keeps until it closes. The owner's open appends the ``store_restored`` row of any restore that could not (`restore_rows.settle`), after the origin anchor's upkeep."""
     meta = _store.read_store_meta(conn, path)
@@ -130,7 +141,7 @@ def _open_connected(
         store._settle_origin()
         restore_rows.settle(store)
         return store
-    return _open_rekeyed(
+    rekeyed = _open_rekeyed(
         cls,
         path,
         conn,
@@ -138,8 +149,28 @@ def _open_connected(
         key=key,
         store_id=store_id,
         expected=expected,
-        segments=segments,
         strict_provenance=strict_provenance,
+    )
+    if rekeyed is not None:
+        return rekeyed
+    # Another owner rekeyed or reclaimed the store while this one waited
+    # for the write lock: open again on what it committed.
+    if attempt >= _REKEY_ATTEMPTS:
+        raise RuntimeError(
+            f"the key of store {path} changed under every one of "
+            f"{_REKEY_ATTEMPTS} opens; open it again"
+        )
+    return _open_connected(
+        cls,
+        path,
+        conn,
+        scratch,
+        keys_dir=keys_dir,
+        allow_rekey=allow_rekey,
+        strict_provenance=strict_provenance,
+        read_only=read_only,
+        hold=hold,
+        attempt=attempt + 1,
     )
 
 
@@ -203,6 +234,12 @@ def _open_reader(
     return reader
 
 
+class _KeyMoved(Exception):
+    """Under the write lock, meta's key or the key file is not what the
+    open read before taking it: another owner rekeyed or reclaimed the
+    store first (`_open_rekeyed`)."""
+
+
 def _open_rekeyed(
     cls: type[Store],
     path: Path,
@@ -212,38 +249,154 @@ def _open_rekeyed(
     key: bytes | None,
     store_id: str,
     expected: str,
-    segments: list[Segment],
     strict_provenance: bool | None,
-) -> Store:
-    """Retire the store's key for a new one and append the rekey row naming both; returns the store bound under the new key."""
-    # The key that signed the chain's last segment, as the log
-    # names it: the rekey row records what it replaced, and meta
-    # is only what the file says.
-    previous = segments[-1].key_fingerprint if segments else expected
-    if key is not None:
-        keyring.retire_current()
-    key = keyring.create_key()
+) -> Store | None:
+    """Replace the store's key with a new one and append the rekey row naming both; returns the store bound under the new key, or None when another owner changed the key while this one waited for the write lock (the caller opens again on what it wrote).
+
+    The decision to rekey was made on reads taken before the write lock.
+    Under it meta and the key file are read again, and the segment map
+    with them: an owner that rekeyed first is seen here, and this open
+    writes nothing (ENG-416). The new key is written to the pending key
+    file (`store_keys.pending_key_path`) and made current only after the
+    commit, by `store_keys.finish_rotation`, which keeps the old key under
+    its fingerprint first. So a failed commit leaves the key ring as it
+    was (a pending key meta does not name signs nothing), and a kill after
+    the commit is finished by the next open's `key_state`, as a rotation
+    is. The origin anchor, where this machine's history of the store
+    begins when no anchor names an earlier row, is written before the
+    commit, so a kill after it cannot leave the next open to anchor an
+    earlier segment (`Store._settle_origin`); an anchor this open wrote is
+    taken back if the commit fails, and one a killed rekey left on a row
+    that was never committed is dropped (`_drop_unborn_origin`)."""
     store = cls._bind(
-        path, conn, keyring, key, store_id, strict_provenance=strict_provenance
+        path, conn, keyring, None, store_id, strict_provenance=strict_provenance
     )
-    with store._transaction() as tx:
-        tx.execute(
-            "UPDATE meta SET value = ? WHERE key = 'key_fingerprint'",
-            (fingerprint(key),),
-        )
-        rekeyed = store._append(
-            tx,
-            REKEY,
-            {"old_fingerprint": previous, "new_fingerprint": fingerprint(key)},
-            session=None,
+    pending = pending_key_path(keyring)
+    anchored = False
+    try:
+        with store._transaction() as tx:
+            row = tx.execute(
+                "SELECT value FROM meta WHERE key = 'key_fingerprint'"
+            ).fetchone()
+            if row is None or str(row[0]) != expected or keyring.load_current() != key:
+                raise _KeyMoved
+            segments = _store.chain_segments(
+                tx, keyring=keyring, current_fingerprint=expected, current_key=key
+            )
+            if key is not None and _signs_a_segment(segments, key):
+                raise _KeyMoved
+            # The key that signed the chain's last segment, as the log
+            # names it: the rekey row records what it replaced, and meta
+            # is only what the file says.
+            previous = segments[-1].key_fingerprint if segments else expected
+            if key is not None:
+                _require_retirable(keyring, key, path)
+            _drop_unborn_origin(keyring, tx, pending, expected, path)
+            new_key = keyring.create_key_at(pending)
+            store._key = new_key
+            store._key_state = KeyState(
+                _store.KEY_PRESENT, keyring, path, fingerprint(new_key), key=new_key
+            )
+            tx.execute(
+                "UPDATE meta SET value = ? WHERE key = 'key_fingerprint'",
+                (fingerprint(new_key),),
+            )
+            rekeyed = store._append(
+                tx,
+                REKEY,
+                {"old_fingerprint": previous, "new_fingerprint": fingerprint(new_key)},
+                session=None,
+            )
+            if keyring.read_origin() is None:
+                try:
+                    anchored = keyring.write_origin(
+                        seq=rekeyed.seq,
+                        mac=rekeyed.mac,
+                        key_fingerprint=fingerprint(new_key),
+                    )
+                except OSError as exc:
+                    # `_take_over_origin` tries again after the commit.
+                    _store.log.warning(
+                        "origin anchor for %s not written: %s", path, exc
+                    )
+    except _KeyMoved:
+        return None
+    except BaseException:
+        if anchored:
+            keyring.replace_origin(None)
+        raise
+    store._forget_segments()
+    if finish_rotation(keyring, path, fingerprint(new_key)) is None:
+        _store.log.warning(
+            "store %s: the new key %s is committed but kept at %s; the next "
+            "open makes it the current key",
+            path,
+            fingerprint(new_key)[:16],
+            pending,
         )
     _store.log.warning(
         "store %s was opened without its key (fingerprint %s); a new key "
         "%s was written and the log rekeyed",
         path,
         previous[:16],
-        fingerprint(key)[:16],
+        fingerprint(new_key)[:16],
     )
     store._take_over_origin(rekeyed)
     restore_rows.settle(store)
     return store
+
+
+def _require_retirable(keyring: KeyRing, key: bytes, path: Path) -> None:
+    """Refuse, before anything is written, a rekey whose old key cannot be
+    kept under its fingerprint because the retired name holds another key
+    (`KeyRing.retire_current`): `StoreRefusedError`, which every opener
+    reports in its one line."""
+    target = keyring.retired_path(fingerprint(key))
+    try:
+        held = target.read_bytes()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        raise KeyUnreadableError(target, exc) from exc
+    if held != key:
+        raise StoreRefusedError(
+            path,
+            f"its key cannot be replaced: {target}, where the key in hand would "
+            "be kept, holds another key; move that file aside and open the store "
+            "again",
+        )
+
+
+def _drop_unborn_origin(
+    keyring: KeyRing,
+    conn: sqlite3.Connection,
+    pending: Path,
+    expected: str,
+    path: Path,
+) -> None:
+    """Remove an origin anchor a rekey wrote before a commit that never
+    happened (a kill between the two): it names a row past the log's end,
+    under the pending key the same rekey wrote, which meta does not name.
+    Only such an anchor is removed; every other one stays where it is."""
+    origin = keyring.read_origin()
+    if origin is None or origin.key_fingerprint is None:
+        return
+    try:
+        held = pending.read_bytes()
+    except OSError:
+        return
+    if (
+        fingerprint(held) != origin.key_fingerprint
+        or origin.key_fingerprint == expected
+    ):
+        return
+    last = conn.execute("SELECT MAX(seq) FROM log").fetchone()[0]
+    if last is not None and origin.seq <= int(last):
+        return
+    keyring.replace_origin(None)
+    _store.log.warning(
+        "store %s: the origin anchor at seq %d named a row a rekey never "
+        "committed; it is removed",
+        path,
+        origin.seq,
+    )

@@ -277,13 +277,14 @@ fn a_killed_upkeep_is_settled_by_the_next_open_as_if_never_killed() {
         eprintln!("{label} x{count}");
     }
     eprintln!("{kills} kills");
-    // The four after the tail are a missing or foreign key's
+    // The five after the tail are a missing or foreign key's
     // (`store_open_rekey_kills`).
-    assert_eq!(Boundary::ALL.len(), 18);
+    assert_eq!(Boundary::ALL.len(), 19);
     let rekey = [
-        Boundary::KeyRetired,
         Boundary::KeyCreated,
+        Boundary::RowAnchored,
         Boundary::Rekeyed,
+        Boundary::KeyCurrent,
         Boundary::OriginTaken,
     ];
     for b in Boundary::ALL {

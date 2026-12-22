@@ -108,6 +108,7 @@ from .native_text import utf8_text
 
 import contextlib
 import dataclasses
+import errno
 import glob
 import hashlib
 import hmac
@@ -529,9 +530,16 @@ class KeyRing:
 
     def create_key(self) -> bytes:
         """Write a fresh current key, owner-only, and return it."""
+        return self.create_key_at(self.current_path())
+
+    def create_key_at(self, path: Path) -> bytes:
+        """Write a fresh key to ``path`` in the keys directory, owner-only,
+        and return it: the current key (`create_key`), or the pending key
+        an owner's rekey writes before its commit and renames after it
+        (`store_open._open_rekeyed`)."""
         self.ensure_dir()
         key = secrets.token_bytes(KEY_BYTES)
-        atomic_write_bytes(self.current_path(), key, mode_before_rename=0o600)
+        atomic_write_bytes(path, key, mode_before_rename=0o600)
         return key
 
     def binding_path(self) -> Path:
@@ -565,13 +573,26 @@ class KeyRing:
         """Move the current key file aside under its fingerprint, so the
         segment it signed stays verifiable. Returns the fingerprint, or
         None when there was no current key; raises `KeyUnreadableError`
-        when the key file cannot be read (`load_current`)."""
+        when the key file cannot be read (`load_current`), or a file at the
+        retired name cannot, and FileExistsError when that name holds
+        another key: the current key is then left where it is."""
         key = self.load_current()
         if key is None:
             return None
         key_fingerprint = fingerprint(key)
         target = self.retired_path(key_fingerprint)
         if target.exists():
+            try:
+                held = target.read_bytes()
+            except OSError as exc:
+                raise KeyUnreadableError(target, exc) from exc
+            if held != key:
+                raise FileExistsError(
+                    errno.EEXIST,
+                    f"cannot retire key {key_fingerprint[:16]}: its retired name "
+                    "holds another key",
+                    str(target),
+                )
             self.current_path().unlink()
         else:
             replace_atomic(self.current_path(), target)
