@@ -73,6 +73,13 @@ pub trait Seams {
     fn caller_anchoring(&mut self) -> Result<(Anchoring, Caller<Self::Model>), Self::Error>;
     /// `origin.head_sha(Path(root))`.
     fn head_sha(&mut self, root: &[u32]) -> Option<PyStr>;
+    /// What the reads so far raised where they answer plain values (the
+    /// anchoring's model, the request's directory): asked once the read
+    /// site is known and once the HEAD is read, so nothing is stamped
+    /// over a read that raised.
+    fn read(&mut self) -> Result<(), Self::Error> {
+        Ok(())
+    }
     /// `deps.recorder.record("verify", **event)`.
     fn record(&mut self, event: Row) -> Result<(), Self::Error>;
     /// `caller.model.home(record_id) is None`.
@@ -233,6 +240,7 @@ where
         if let Some(e) = raised.into_inner() {
             return Err(e);
         }
+        self.seams.read()?;
         let site = site?;
         Ok(Site {
             origin_root: site.origin_root,
@@ -384,7 +392,7 @@ where
         );
         match raised {
             Some(e) => Err(e.into()),
-            None => Ok(head),
+            None => self.seams.read().map(|()| head),
         }
     }
 

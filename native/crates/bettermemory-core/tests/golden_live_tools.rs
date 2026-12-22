@@ -149,8 +149,7 @@ fn ready<F: Future>(f: F) -> F::Output {
     }
 }
 
-fn git(at: &Path, args: &[&str], day: u32, config: &Path) {
-    let stamp = format!("2026-01-{day:02}T00:00:00Z");
+fn git(at: &Path, args: &[&str], stamp: &str, config: &Path) {
     let done = std::process::Command::new("git")
         .args(args)
         .current_dir(at)
@@ -160,8 +159,8 @@ fn git(at: &Path, args: &[&str], day: u32, config: &Path) {
         .env("GIT_AUTHOR_EMAIL", "fixture@example.invalid")
         .env("GIT_COMMITTER_NAME", "Fixture")
         .env("GIT_COMMITTER_EMAIL", "fixture@example.invalid")
-        .env("GIT_AUTHOR_DATE", &stamp)
-        .env("GIT_COMMITTER_DATE", &stamp)
+        .env("GIT_AUTHOR_DATE", stamp)
+        .env("GIT_COMMITTER_DATE", stamp)
         .output()
         .expect("git runs");
     assert!(done.status.success(), "{args:?}: {done:?}");
@@ -169,6 +168,8 @@ fn git(at: &Path, args: &[&str], day: u32, config: &Path) {
 
 /// `gen_store_path._repo`.
 fn repo(path: &Path, remote: &str, day: u32, config: &Path) {
+    let stamp = format!("2026-01-{day:02}T00:00:00Z");
+    let day = stamp.as_str();
     std::fs::create_dir(path).unwrap();
     let name = path.file_name().unwrap().to_str().unwrap();
     git(path, &["init", "-q", "-b", "main"], day, config);
@@ -400,6 +401,17 @@ fn run(case: &Value) -> Vec<String> {
     for (n, step) in case["steps"].as_array().unwrap().iter().enumerate() {
         if let Some(given) = step.get("seed") {
             ids.push(seed(&tools, given, &ids));
+            continue;
+        }
+        if let Some(change) = step.get("commit") {
+            let path = change["path"].as_str().unwrap();
+            let here = std::env::current_dir().unwrap();
+            std::fs::write(here.join(path), change["text"].as_str().unwrap()).unwrap();
+            let config = root.join("gitconfig-empty");
+            let stamp = "2099-01-01T00:00:00Z";
+            git(&here, &["add", "-A"], stamp, &config);
+            let message = format!("change {path}");
+            git(&here, &["commit", "-q", "-m", &message], stamp, &config);
             continue;
         }
         let params = py(&json!({

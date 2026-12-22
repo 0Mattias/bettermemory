@@ -5,8 +5,7 @@
 //! putting back the first error kept; the budget's deadline answered
 //! through `DriftGit::deadline`, never kept; one tally and one `Reads`
 //! shared with the walk; every read under its hit's scope; `spelled` and
-//! `literal_floor` keeping a refusal that is no error class of the
-//! reference. The git and the readers are `common::origin_reach_walk`'s
+//! `literal_floor` asking git nothing where no spec or claim needs it. The git and the readers are `common::origin_reach_walk`'s
 //! scripts. POSIX only, as `drift_host` is; `drift_git_not_posix` records
 //! the gap.
 #![cfg(unix)]
@@ -48,7 +47,7 @@ use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::response_drift::{DriftPass, LookupError, Memo, Row};
 use bettermemory_core::unicode::cps;
 use bettermemory_core::verify::literal_lines::LiteralReader;
-use bettermemory_core::verify::weak::{Own, Place, WeakError};
+use bettermemory_core::verify::weak::{LiteralFloor, Own, Place, WeakError};
 use bettermemory_core::verify_candidates::scan::UserHome;
 use common::origin_reach_walk::{Leaves, Process, Scripted, World};
 use serde_json::{json, Value};
@@ -422,43 +421,33 @@ fn the_reads_given_to_the_walk_are_the_counts() {
     );
 }
 
+/// With no anchor and no spec past the spellings bound, both stored
+/// spellings are read, with no git; no literal claim is an empty floor.
 #[test]
-fn spelled_and_literal_floor_keep_a_refusal_no_reference_class() {
-    for leg in ["spelled", "literal_floor"] {
-        let mut bench = Bench::new(json!([]));
-        let mut reads = bench.reads(&[]);
-        let mut walk = HostWalk::new(bench.parts(), &mut reads);
-        with_git(walk.shared(), Flavour::Posix, |git| {
-            let scope = Scope::default();
-            let g = git.under(&scope);
-            let (c, top) = (cwd(), cps("/w/r"));
-            let at = Place {
-                cwd: &c,
-                toplevel: Some(&top),
-            };
-            let spec = cps("caf\u{e9}.py");
-            if leg == "spelled" {
-                let plain = cps("a.py");
-                let own = g.spelled(at, std::slice::from_ref(&plain), None, None);
-                assert_eq!(own.of(&plain), vec![plain.clone()]);
-                assert!(!git.kept(), "one spelling each: `Spelled()`, no refusal");
-                let spelling = g.spelled(at, &[plain, spec.clone()], None, None);
-                assert_eq!(spelling.of(&spec), vec![spec.clone()], "its own spelling");
-            } else {
-                let floor = g.literal_floor(at, &[], &[], &[], &[], &Own);
-                assert_eq!(floor, None);
-            }
-            assert!(git.kept());
-        });
-        let kept = walk.take_error();
-        assert_eq!(kept, Some(Kept::Count(CountError::NotPorted(leg))));
-        assert!(!matches!(
-            kept,
-            Some(Kept::Count(CountError::Reach(_) | CountError::Patch(_)))
-        ));
-        drop(walk);
-        assert_eq!(bench.calls(), 0, "no git");
-    }
+fn spelled_and_literal_floor_ask_git_only_where_they_must() {
+    let mut bench = Bench::new(json!([]));
+    let mut reads = bench.reads(&[]);
+    let mut walk = HostWalk::new(bench.parts(), &mut reads);
+    with_git(walk.shared(), Flavour::Posix, |git| {
+        let scope = Scope::default();
+        let g = git.under(&scope);
+        let (c, top) = (cwd(), cps("/w/r"));
+        let at = Place {
+            cwd: &c,
+            toplevel: Some(&top),
+        };
+        let (plain, spec) = (cps("a.py"), cps("caf\u{e9}.py"));
+        let spelling = g.spelled(at, &[plain.clone(), spec.clone()], None, None);
+        assert_eq!(spelling.of(&plain), vec![plain]);
+        assert_eq!(spelling.of(&spec), vec![spec, cps("cafe\u{301}.py")]);
+        assert!(!spelling.declined());
+        let floor = g.literal_floor(at, &[], &[], &[], &[], &Own);
+        assert_eq!(floor, Some(LiteralFloor::default()));
+        assert!(!git.kept());
+    });
+    assert_eq!(walk.take_error(), None);
+    drop(walk);
+    assert_eq!(bench.calls(), 0, "no git");
 }
 
 /// A count read that keeps an error (here the Windows flavour's shallow

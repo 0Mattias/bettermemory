@@ -224,7 +224,7 @@ pub fn completed(m: &Module, operand: bool, suffix: &[&str]) -> Module {
 
 /// The source checked for NUL and lone surrogates, its line ends
 /// translated and a final newline added.
-fn translated(text: &[u32]) -> Result<Vec<u32>, ModuleError> {
+pub(super) fn translated(text: &[u32]) -> Result<Vec<u32>, ModuleError> {
     let mut s = Vec::with_capacity(text.len() + 1);
     let mut it = text.iter().peekable();
     while let Some(&c) = it.next() {

@@ -57,13 +57,15 @@ use crate::location_stamps::{Platform as StampsPlatform, MOUNTINFO};
 use crate::location_view::{self as view, view_state, Effects as ViewEffects, Recorded};
 use crate::machine::open::{OpenError, StdMachine};
 use crate::machine::MachineIdentity;
-use crate::membership::caller::never;
+use crate::membership::caller::{never, OnMachine};
 use crate::membership::hands::{resolve_caller_on, HostCaller, Parts, Stop};
 use crate::membership::live::{FolderBoard, Live as LiveMachine};
 use crate::membership::rung::TokenBoard;
 use crate::membership::LivenessSeam;
 use crate::origin_capture::{std_getcwd, std_monotonic, std_wall, Error as CaptureError};
-use crate::origin_git::{Counts, Level, Logger, RepositoryFiles, RunnerParts};
+use crate::origin_git::{
+    Context as RunnerContext, Counts, Level, Logger, OriginRunner, RepositoryFiles, RunnerParts,
+};
 use crate::origin_gitfiles::root::{ConfigMemo, NotADirectorySeen};
 use crate::origin_model::CapturedOrigin;
 use crate::project_file::{self, Above, Found};
@@ -338,6 +340,12 @@ struct Reads {
     seen: NotADirectorySeen,
 }
 
+/// The pinned gitdirs a call reads.
+pub type HostPins<'a> = Pins<'a, StdFs, fn() -> [u8; 6]>;
+
+/// The model a live request's caller holds.
+pub type LiveModel = OnMachine<MembershipBinding, LiveMachine<'static, StdFs, OwnedRun>>;
+
 /// The caller a live request resolves.
 pub type LiveCaller = HostCaller<'static, MembershipBinding, StdFs, OwnedRun>;
 
@@ -484,7 +492,7 @@ impl Host {
     pub(super) fn with_parts<T>(
         &self,
         scope: &Scope,
-        body: impl FnOnce(CaptureParts<'_, StdFs, StdFs, Pins<'_, StdFs, fn() -> [u8; 6]>, StdFs>) -> T,
+        body: impl FnOnce(CaptureParts<'_, StdFs, StdFs, HostPins<'_>, StdFs>) -> T,
     ) -> T {
         let here = std_getcwd();
         let cwd = here
@@ -784,6 +792,31 @@ impl Host {
                 "Could not determine home directory.",
             ))),
         }
+    }
+
+    /// `origin.head_sha(Path(root))`; None too where the git could not be
+    /// run, as the reference's `_git` answers.
+    pub fn head_sha(&self, scope: &Scope, root: &[u32]) -> Option<PyStr> {
+        let root = fsencode(root)?;
+        self.with_parts(scope, |parts| {
+            let CaptureParts { runner, emit, .. } = parts;
+            let mut runner = OriginRunner::new(
+                RunnerContext {
+                    flavour: runner.flavour,
+                    scope,
+                    clock: runner.clock,
+                    env: runner.env,
+                    global_unanswered: runner.global_unanswered,
+                    first_not_a_directory: runner.first_not_a_directory,
+                },
+                runner.process,
+                runner.files,
+                runner.counts,
+            );
+            let head = crate::origin_reach::head_sha(&mut runner, Some(&root));
+            runner.lines.drain(..).for_each(emit);
+            head.ok().flatten()
+        })
     }
 
     /// `location.path_liveness` and `path_liveness_many`, reading each

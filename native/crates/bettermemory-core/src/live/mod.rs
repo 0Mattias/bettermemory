@@ -28,6 +28,7 @@ pub mod show;
 pub mod standing;
 pub mod store;
 pub mod update;
+pub mod verify;
 pub mod write;
 
 use std::any::Any;
@@ -498,8 +499,8 @@ impl ToolBodies<LiveStore, LiveRecorder, ResponseBuilder> for Bodies<'_> {
     fn memory_remove(&self, deps: &Deps, args: &RemoveArgs, _: Ctx<'_>) -> Answer {
         handlers::remove::memory_remove(self.on(deps), args)
     }
-    fn memory_verify(&self, _: &Deps, _: &VerifyArgs, _: Ctx<'_>) -> Answer {
-        Err(not_ported("memory_verify"))
+    fn memory_verify(&self, deps: &Deps, args: &VerifyArgs, _: Ctx<'_>) -> Answer {
+        verify::memory_verify(self.on(deps), args)
     }
     fn memory_record_use(&self, deps: &Deps, args: &RecordUseArgs, _: Ctx<'_>) -> Answer {
         handlers::record_use::memory_record_use(self.on(deps), args)
@@ -511,3 +512,8 @@ impl ToolBodies<LiveStore, LiveRecorder, ResponseBuilder> for Bodies<'_> {
         handlers::admin::memory_admin(self.on(deps), args)
     }
 }
+
+const _: () = {
+    const fn shared<T: Send + Sync>() {}
+    shared::<LiveTools>();
+};

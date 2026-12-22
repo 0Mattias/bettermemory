@@ -12,14 +12,14 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::host::{now_monotonic, path_process, user_home, Host};
+use super::host::{now_monotonic, path_process, user_home, Host, HostPins};
 use crate::anchor_host::HostDrift;
 use crate::attestation_paths::PathRefs;
 use crate::commit_anchors::{HostPaths, PathHost};
 use crate::drift_host::{
     CountError, HostCountGit, HostParts, HostResolver, HostWalk, Kept, PathInputs, SharedCell,
 };
-use crate::fsdata::Fs;
+use crate::fsdata::{Fs, StdFs};
 use crate::git_calls::RunRaised;
 use crate::git_read_budget::{Raise, ReadDeadline, Scope};
 use crate::gitfile_rule::bounded::Answers;
@@ -44,7 +44,7 @@ use crate::origin_history::{
     self, timestamps_memo, Cut, HistoryEnv, HistoryUnread, Key, TimestampsMemo, Unwalked,
     ValueError, Walked,
 };
-use crate::origin_reach::{self, RepositoryReads};
+use crate::origin_reach::{self, RepositoryReads, WalkReads};
 use crate::pyvalue::PyStr;
 use crate::response_drift::posix::{Beside, DriftOrigin, Uncaught};
 use crate::response_drift::{Chain, DriftReads, HitArgs, LookupError, Resolve};
@@ -449,6 +449,8 @@ pub struct Memos {
     runner: ConfigMemo,
     config: ConfigMemo,
     index: IndexMemo,
+    /// The walk's own, read while the other is lent out.
+    walk_index: IndexMemo,
     skips: [SkipMemo; 2],
 }
 
@@ -494,6 +496,11 @@ impl Host {
                 inputs,
                 clock: &mut monotonic,
                 darwin,
+            };
+            let mut reads = WalkReads {
+                reads: &mut reads,
+                index_memo: &mut memos.walk_index,
+                index_file_set: self.env.get("GIT_INDEX_FILE").is_some(),
             };
             let walk = HostWalk::new(runner, &mut reads);
             let shared = Rc::clone(walk.shared());
@@ -679,6 +686,27 @@ impl Host {
         });
         self.put_memos(memos);
         out
+    }
+
+    /// `body` over `verify_anchoring`'s path reads alone.
+    pub fn with_drift_reads<T>(
+        &self,
+        scope: &Scope,
+        paths: &LivePaths,
+        body: impl FnOnce(&mut HostDrift<'_, StdFs, StdFs, HostPins<'_>>) -> T,
+    ) -> T {
+        self.with_parts(scope, |parts| {
+            let mut memo = SkipMemo::new();
+            body(&mut HostDrift::new(
+                parts.rule,
+                parts.head_env,
+                self.home.as_deref(),
+                &looked_up,
+                parts.rule.ctx.cwd,
+                &mut memo,
+                paths,
+            ))
+        })
     }
 
     /// What a request's anchoring reads on this machine.

@@ -25,12 +25,11 @@
 //! place of the hit's resolution, before the pass can memoize it, and
 //! `settle` puts the kept error back.
 //!
-//! `literal_floor` (the `verify_layout` leg) and `spelled` past its first
-//! branch (a spec with a second spelling or past the bound) are not
-//! ported here: each keeps a [`CountError::NotPorted`] refusal and
-//! answers None or `Own`, so the hit's answer is replaced before it is
-//! memoized. A `spelled` whose specs each have one spelling answers
-//! `Spelled()` as the reference does, with no git.
+//! `literal_floor` is `verify_layout`'s and `spelled`
+//! `verify_spelling`'s, each over the same cell. Where the module parser
+//! declines a source `ast.parse` may accept, `literal_floor` keeps a
+//! [`CountError::NotPorted`] refusal, so the hit's answer is replaced
+//! before it is memoized.
 //!
 //! [`HostWalk`]: super::HostWalk
 //! [`timestamps_memo`]: crate::origin_history::timestamps_memo
@@ -38,15 +37,16 @@
 use std::cell::{Cell, RefCell};
 
 use super::{Kept, SharedCell};
-use crate::claims::{spellings_capped, stored_spellings, Claim};
+use crate::claims::Claim;
 use crate::commit_anchors::PathHost;
 use crate::datetime::DateTime;
 use crate::fsdata::{Flavour, Fs};
 use crate::git_calls::RunRaised;
 use crate::git_read_budget::Scope;
 use crate::gitfile_rule::bounded::Answers;
-use crate::gitfile_rule::discovery::Rule;
+use crate::gitfile_rule::discovery::{discovery_refusal, Rule};
 use crate::gitfile_rule::follow::Records;
+use crate::gitfile_rule::gitdir::Failure;
 use crate::githead::discovery::{Env as HeadEnv, Host, Owners};
 use crate::githead::RefFs;
 use crate::origin_dates::paths::{self, Asks, HostFiles};
@@ -62,7 +62,16 @@ use crate::unicode::cps;
 use crate::verify::count::CountGit;
 use crate::verify::weak::{DriftGit, LiteralFloor, Own, PatchWindow, Place, Spelling};
 use crate::verify_candidates::scan::UserLookup;
-use crate::verify_spelling;
+use crate::verify_layout::{self, LayoutError};
+use crate::verify_spelling::{self, PairsReader, SpellGit};
+
+/// How `os.fsencode` encodes under `flavour`.
+fn encoding(flavour: Flavour) -> FsEncoding {
+    match flavour {
+        Flavour::Posix => FsEncoding::SurrogateEscape,
+        Flavour::Windows => FsEncoding::SurrogatePass,
+    }
+}
 
 /// An error a count read kept in place of the fallback it answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,7 +82,10 @@ pub enum CountError {
     Reach(origin_reach::Error),
     /// `origin_patch`'s other errors (`BlobNotAscii`, `SizeNotInt`).
     Patch(origin_patch::Error),
-    /// A leg this build does not port (`spelled`, `literal_floor`): a
+    /// `literal_floor`'s own errors: `discovery_refusal`'s, or the
+    /// parser's MemoryError.
+    Layout(LayoutError),
+    /// A read this build does not answer (`literal_floor`'s parse): a
     /// refusal, never an error class of the reference.
     NotPorted(&'static str),
 }
@@ -89,6 +101,16 @@ impl From<origin_patch::Error> for CountError {
         match error {
             origin_patch::Error::Reach(error) => CountError::Reach(error),
             other => CountError::Patch(other),
+        }
+    }
+}
+
+impl From<LayoutError> for CountError {
+    fn from(error: LayoutError) -> Self {
+        match error {
+            LayoutError::Patch(error) => error.into(),
+            LayoutError::NotPorted => CountError::NotPorted("literal_floor"),
+            other => CountError::Layout(other),
         }
     }
 }
@@ -188,10 +210,14 @@ impl<'c, 'u, 'w, 'r, F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Owners 
     /// read from the environment the runner holds: the closure
     /// `HostResolver::literal_pathspecs` receives.
     pub fn literal_pathspecs(&self, names: &[PyStr]) -> Vec<PyStr> {
+        verify_spelling::literal_pathspecs(names, self.literal_env().as_deref())
+    }
+
+    fn literal_env(&self) -> Option<PyStr> {
         let shared = self.shared.borrow();
         let key = cps("GIT_LITERAL_PATHSPECS");
-        let value = shared.parts.env.iter().find(|(k, _)| *k == key);
-        verify_spelling::literal_pathspecs(names, value.map(|(_, v)| v.as_slice()))
+        let found = shared.parts.env.iter().find(|(k, _)| *k == key);
+        found.map(|(_, v)| v.clone())
     }
 }
 
@@ -240,11 +266,8 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Owners + ?Sized>
         if self.met.get() || shared.kept() {
             return fallback;
         }
-        let encoding = match shared.parts.flavour {
-            Flavour::Posix => FsEncoding::SurrogateEscape,
-            Flavour::Windows => FsEncoding::SurrogatePass,
-        };
-        let cwd = match (fsencode_as(at.cwd, encoding), at.toplevel) {
+        let encoded = fsencode_as(at.cwd, encoding(shared.parts.flavour));
+        let cwd = match (encoded, at.toplevel) {
             (Some(cwd), _) => cwd,
             (None, Some(_)) => Vec::new(),
             (None, None) => {
@@ -263,14 +286,6 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Owners + ?Sized>
                 shared.keep(Kept::Count(error));
                 fallback
             }
-        }
-    }
-
-    /// A leg not ported here: its refusal kept.
-    fn refuse(&self, leg: &'static str) {
-        let mut shared = self.git.shared.borrow_mut();
-        if !self.met.get() {
-            shared.keep(Kept::Count(CountError::NotPorted(leg)));
         }
     }
 
@@ -298,11 +313,11 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Owners + ?Sized>
     }
 
     /// `body` over `origin_patch`'s effects.
-    fn patched<T>(
+    fn patched<T, E: Into<CountError>>(
         &self,
         at: Place<'_>,
         fallback: T,
-        body: impl FnOnce(&mut Effects<'_, '_>, &[u8]) -> Result<T, origin_patch::Error>,
+        body: impl FnOnce(&mut Effects<'_, '_>, &[u8]) -> Result<T, E>,
     ) -> T {
         self.read(at, fallback, |runner, git_reads, cwd| {
             let mut keys = self.git.parts.keys();
@@ -312,7 +327,7 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Owners + ?Sized>
                 keys: &mut keys,
                 memo: patch_memo(),
             };
-            Ok(body(&mut fx, cwd)?)
+            body(&mut fx, cwd).map_err(Into::into)
         })
     }
 }
@@ -399,32 +414,91 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Owners + ?Sized> DriftG
 
     fn literal_floor(
         &self,
-        _at: Place,
-        _shas: &[PyStr],
-        _specs: &[PyStr],
-        _pathspecs: &[PyStr],
-        _claims: &[Claim],
-        _spell: &dyn Spelling,
+        at: Place,
+        shas: &[PyStr],
+        specs: &[PyStr],
+        pathspecs: &[PyStr],
+        claims: &[Claim],
+        spell: &dyn Spelling,
     ) -> Option<LiteralFloor> {
-        self.refuse("literal_floor");
-        None
+        self.patched(at, None, |fx, _| {
+            let rule = self.git.parts.rule;
+            let mut refused = |root: &[u32]| {
+                let root = fsencode_as(root, encoding(rule.ctx.flavour)).ok_or(Failure::Value)?;
+                Ok(discovery_refusal(rule, &root)?.is_some())
+            };
+            verify_layout::literal_floor(
+                fx,
+                &mut refused,
+                at,
+                shas,
+                specs,
+                pathspecs,
+                claims,
+                spell,
+            )
+        })
     }
 
-    /// `verify_spelling.spelled`'s first branch only: where no spec has a
-    /// second stored spelling or passes the spellings bound, `Spelled()`
-    /// with no git. Any other spec keeps the refusal.
     fn spelled(
         &self,
-        _at: Place,
+        at: Place,
         specs: &[PyStr],
-        _anchor: Option<&[u32]>,
-        _since: Option<&DateTime>,
+        anchor: Option<&[u32]>,
+        since: Option<&DateTime>,
     ) -> Box<dyn Spelling> {
-        let variant = |s: &PyStr| stored_spellings(s).len() > 1 || spellings_capped(s);
-        if specs.iter().any(variant) {
-            self.refuse("spelled");
+        let value = self.git.literal_env();
+        let literal = |names: &[PyStr]| verify_spelling::literal_pathspecs(names, value.as_deref());
+        let found = self.read(at, None, |runner, reads, _| {
+            let mut git = SpellGit {
+                runner,
+                reads,
+                literal: &literal,
+                pairs: &mut Pairs(&self.git.parts),
+            };
+            let spelled =
+                verify_spelling::spelled(&mut git, at.cwd, specs, at.toplevel, anchor, since)?;
+            Ok(Some(spelled))
+        });
+        match found {
+            Some(spelled) => Box::new(spelled),
+            None => Box::new(Own),
         }
-        Box::new(Own)
+    }
+}
+
+/// The author-date pairs reader over the host's files and the process's
+/// memo, on the runner and reads it is given.
+struct Pairs<'p, 'a, F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Owners + ?Sized>(
+    &'p HostParts<'a, F, A, R, O>,
+);
+
+impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized, O: Owners + ?Sized> PairsReader
+    for Pairs<'_, '_, F, A, R, O>
+{
+    fn pairs(
+        &mut self,
+        runner: &mut OriginRunner<'_>,
+        reads: &mut dyn Reads,
+        cwd: &[u32],
+        pathspecs: &[PyStr],
+        toplevel: Option<&[u32]>,
+    ) -> Result<Option<Vec<(DateTime, PyStr)>>, origin_reach::Error> {
+        let cwd = verify_spelling::encoded(reads.flavour(), cwd)?;
+        let mut files = self.0.files();
+        let memo = timestamps_memo();
+        let mut asks = Asks {
+            runner,
+            reads,
+            files: &mut files,
+            memo: &memo,
+        };
+        paths::commit_author_sha_pairs_touching_pathspecs(
+            &mut asks,
+            Some(&cwd),
+            pathspecs,
+            toplevel,
+        )
     }
 }
 

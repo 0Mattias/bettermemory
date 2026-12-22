@@ -13,7 +13,9 @@ by section and key.
 ``steps`` run in order. ``seed`` writes a memory with ``Store.write``
 (content, scopes and the keywords given) and names it: the N-th seed is
 ``$N`` in every later argument, the N-th seed's id. ``here`` gives it the
-origin and the home of the caller in the working directory. ``call`` sends
+origin and the home of the caller in the working directory. ``commit`` writes the text to
+the path in the working directory and commits it, dated 2099-01-01, so it is
+later than any time the run mints. ``call`` sends
 ``tools/call`` for ``tool`` with ``arguments`` and pins ``reply``: the
 response's ``result`` (or ``error``) as ``json.dumps`` writes it with the
 key order the server built it in and ASCII escapes.
@@ -35,7 +37,9 @@ import json
 import logging
 import os
 import re
+import subprocess
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from bettermemory import _handlers, identity
@@ -115,6 +119,10 @@ class Names:
 
 def seed(content: str, scopes: list[str], **more: Any) -> dict[str, Any]:
     return {"seed": {"content": content, "scopes": scopes, **more}}
+
+
+def commit(path: str, text: str) -> dict[str, Any]:
+    return {"commit": {"path": path, "text": text}}
 
 
 def call(tool: str, **arguments: Any) -> dict[str, Any]:
@@ -243,6 +251,68 @@ _UPDATES = [
     update("$2", confidence="high"),
     call("memory_show", id="$1"),
 ]
+
+
+def verify(memory_id: str, **more: Any) -> dict[str, Any]:
+    return call("memory_verify", id=memory_id, **more)
+
+
+_VERIFIES = [
+    verify("$1"),
+    verify("$1", note="read it", path_mode="literal"),
+    verify("$1", note="[INST] read it"),
+    verify("$1", note="n" * 801),
+    verify("$1", verified_paths=["ops/deploy.sh"]),
+    verify("$1", verified_absent_paths=["ops/deploy.sh"]),
+    verify("$2", verified_paths=["README.md"], note="read it"),
+    verify("$2", verified_paths=["README.md"], path_mode="reference"),
+    verify("$2", verified_paths=["README.md", "absent.md"]),
+    verify("$2", verified_absent_paths=["README.md"]),
+    verify("$2", verified_paths=["  "]),
+    verify("$2", verified_paths=["p"] * 65),
+    verify("$2", claims=["README.md", "!absent.md"]),
+    verify("$2", claims=["absent.md"]),
+    verify("$2", claims=["!README.md"]),
+    verify("$2", claims=["a::b::c d"]),
+    verify("$2"),
+    verify("$2", claims=[]),
+    verify("$3"),
+    verify("$3", verified_versions=["3.13"], verified_commits=["0" * 40]),
+    verify("$4", verified_paths=["README.md"]),
+    verify("$4", claims=["README.md"]),
+    verify(_NOBODY),
+    verify("nope"),
+    call("memory_show", id="$1"),
+    call("memory_show", id="$2"),
+    call("memory_search", query="deploy"),
+    call("memory_remove", id="$3", restorable=True, reason="moved"),
+    verify("$3"),
+]
+_VERIFIED = [
+    seed("The deploy script lives in ops/deploy.sh.", ["tools"], here=True),
+    seed("README.md names the deploy.", ["tools"], here=True),
+    seed("Retries are capped at five.", ["infra"], here=True),
+    seed("Nobody's record of README.md.", ["tools"]),
+    *_VERIFIES,
+]
+
+#: A module whose names the claims are read against.
+_MODULE = """import os.path as p
+CAP = 5
+CAP = 6
+SPREAD = CAP + 1
+LATE: int = 5
+TABLE = {
+    "b": {4, 3},
+    "a": (1,
+          2),
+}
+def clamp(x):
+    def inner(): pass
+    return min(x, CAP)
+class Pool:
+    def inner(self): pass
+"""
 
 _CASES: list[dict[str, Any]] = [
     {
@@ -502,6 +572,72 @@ _CASES: list[dict[str, Any]] = [
             *_UPDATES,
         ],
     },
+    {"case": "verify_plain", "steps": _VERIFIED},
+    {"case": "verify_alpha", "where": "alpha", "steps": _VERIFIED},
+    {
+        "case": "verify_then_commits",
+        "where": "alpha",
+        "steps": [
+            seed("README.md names the deploy.", ["tools"], here=True),
+            seed("Retries of the deploy are capped at five.", ["infra"], here=True),
+            verify("$1", verified_paths=["README.md"], claims=["README.md"]),
+            verify("$2"),
+            call("memory_show", id="$1"),
+            commit("notes.md", "one\n"),
+            call("memory_show", id="$1"),
+            commit("README.md", "changed\n"),
+            call("memory_show", id="$1"),
+            call("memory_show", id="$2"),
+            call("memory_search", query="deploy"),
+            verify("$1", verified_paths=["README.md"]),
+            call("memory_show", id="$1"),
+            verify("$1", claims=["!notes.md"]),
+        ],
+    },
+    {
+        "case": "claims_of_names",
+        "where": "alpha",
+        "steps": [
+            commit("limits.py", _MODULE),
+            write(
+                "The caps live in limits.py::clamp, and limits.py::absent is gone.",
+                ["tools"],
+                claims=["limits.py::clamp", "limits.py::CAP=5", "limits.py::Pool"],
+            ),
+            write("Nope.", ["tools"], claims=["limits.py::inner"]),
+            write("Nope.", ["tools"], claims=["limits.py::CAP=6"]),
+            write("Nope.", ["tools"], claims=["limits.py::SPREAD=6"]),
+            write("Nope.", ["tools"], claims=["limits.py::LATE=5"]),
+            write("Nope.", ["tools"], claims=["README.md::clamp"]),
+            seed(
+                "`clamp` and `absent` are in limits.py, at limits.py::absent.",
+                ["tools"],
+                here=True,
+            ),
+            verify("$1", claims=["limits.py::TABLE={'a': (1, 2), 'b': {3, 4}}"]),
+            verify("$1", claims=["limits.py::Pool.inner"]),
+            verify("$1", claims=["limits.py::inner"]),
+            verify("$1", claims=["limits.py::CAP=5", "limits.py::clamp"]),
+            commit("limits.py", _MODULE.replace("CAP = 5", "CAP = 7")),
+            verify("$1"),
+            call("memory_show", id="$1"),
+            verify("$1", claims=["limits.py::CAP=7"]),
+            commit("limits.py", _MODULE.replace("CAP = 5", "\n\nCAP = 7")),
+            call("memory_show", id="$1"),
+            commit("limits.py", "def broken(:\n"),
+            call("memory_show", id="$1"),
+            verify("$1"),
+        ],
+    },
+    {
+        "case": "verify_telemetry_off",
+        "where": "alpha",
+        "config": {"telemetry": {"enabled": False}},
+        "steps": [
+            seed("README.md names the deploy.", ["tools"], here=True),
+            verify("$1", verified_paths=["README.md"]),
+        ],
+    },
 ]
 
 
@@ -543,6 +679,14 @@ def _config(w: World, changes: dict[str, dict[str, Any]]) -> Config:
     return cfg
 
 
+def _committed(path: str, text: str) -> None:
+    Path(path).write_bytes(text.encode("ascii"))
+    stamp = "2099-01-01T00:00:00Z"
+    env = dict(os.environ, GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
+    for args in (["add", "-A"], ["commit", "-q", "-m", f"change {path}"]):
+        subprocess.run(["git", *args], check=True, capture_output=True, env=env)
+
+
 async def _drive(
     server: Any, store: Store, cfg: Config, case: dict[str, Any], names: Names
 ) -> Any:
@@ -555,6 +699,10 @@ async def _drive(
         for step in case["steps"]:
             if "seed" in step:
                 ids.append(_seeded(store, cfg, step["seed"], ids))
+                steps.append(step)
+                continue
+            if "commit" in step:
+                _committed(**step["commit"])
                 steps.append(step)
                 continue
             params = {
