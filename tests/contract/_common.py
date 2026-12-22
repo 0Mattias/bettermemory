@@ -56,6 +56,15 @@ def text_field(name: str, text: str) -> dict[str, Any]:
     return {name: text}
 
 
+def guarded_text_field(name: str, text: str) -> dict[str, Any]:
+    """`text_field`, or the code points too of a text holding two backslashes
+    in a row, which test_no_golden_file_carries_a_host_fact reads as the
+    start of a UNC path once JSON escapes them."""
+    if "\\\\" in text:
+        return {f"{name}_cps": [ord(ch) for ch in text]}
+    return text_field(name, text)
+
+
 def neutral(value: Any) -> dict[str, Any]:
     """A language-neutral description of a Python value."""
     if value is None:

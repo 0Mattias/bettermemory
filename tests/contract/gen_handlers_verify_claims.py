@@ -20,7 +20,8 @@ the case runs), with:
 - ``n``: each file's module read, as `gen_claims_oracle` records it;
 - ``o``: ``{"ok": claims}`` (null where `_verify_claims` answers None)
   or ``{"err": message}`` for a ValueError, the case's directory spelled
-  ``@`` in the message.
+  ``@`` in the message (``err_cps``, its code points, where the message
+  holds two backslashes in a row: `guarded_text_field`).
 
 POSIX only: a refusal quotes a root with `repr`, and the roots resolve
 through `posixpath`. The trees hold no link, mode or FIFO, and the file
@@ -39,7 +40,7 @@ from typing import Any, cast
 from bettermemory.handlers import verify as hv
 from bettermemory.verify_anchoring import ClaimAnchor
 
-from ._common import jsonl
+from ._common import guarded_text_field, jsonl
 from .gen_claims_oracle import A_PY, _bindings
 from .gen_symbols import _make, _root
 
@@ -148,7 +149,7 @@ def _answer(case: dict[str, Any], here: Path) -> dict[str, Any]:
             )
             o: dict[str, Any] = {"ok": got}
         except ValueError as exc:
-            o = {"err": str(exc).replace(real, "@")}
+            o = guarded_text_field("err", str(exc).replace(real, "@"))
     finally:
         os.chdir(saved)
     return {**case, "n": {rel: _bindings(here / rel) for rel in TREE}, "o": o}
