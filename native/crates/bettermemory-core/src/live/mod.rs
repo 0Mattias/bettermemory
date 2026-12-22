@@ -17,6 +17,7 @@
 //! synchronous step, so the call runs on the thread that published it.
 
 pub mod failure;
+pub mod host;
 pub mod standing;
 pub mod store;
 

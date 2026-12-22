@@ -736,6 +736,14 @@ pub fn getuid() -> u32 {
     unsafe { libc::getuid() }
 }
 
+/// `geteuid()`: the effective user id of this process.
+#[cfg(unix)]
+pub fn geteuid() -> u32 {
+    // SAFETY: `geteuid` takes no argument, always succeeds and touches no
+    // memory of this process.
+    unsafe { libc::geteuid() }
+}
+
 /// `subprocess.Popen(..., start_new_session=True)`: the child calls
 /// `setsid()` between fork and exec, so it leads a session (and a process
 /// group) of its own; a failing `setsid` is the error the spawn reports.
