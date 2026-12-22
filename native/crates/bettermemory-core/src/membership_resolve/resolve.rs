@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::capture::location::Location;
 use crate::capture::{Kind, State};
 use crate::fsdata::Flavour;
-use crate::membership::ladder::{Planned, Unread};
+use crate::membership::ladder::{main_file, Planned, Unread};
 use crate::membership::queries::ProjectFileId;
 use crate::membership::rung::TokenNow;
 use crate::membership::shared_heal::MembershipLog;
@@ -191,7 +191,9 @@ fn bare(outcome: &str, project: Option<&str>, rule: &str) -> Resolution {
 
 impl<'a, S: MembershipLog> Rungs<'a, S> {
     /// `_caller(k, loc, rule, outcome, enclosing, tenant, lines, ...)`
-    /// (786-847): the caller's resolution at checkout `k`.
+    /// (786-847): the caller's resolution at checkout `k`. The project
+    /// file of the main working tree around a linked worktree, bound to
+    /// none yet, is bound to `k`'s project first (ENG-441).
     pub fn caller_at(
         &mut self,
         m: &mut Membership<S>,
@@ -202,6 +204,20 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
         m.asked_here(k)?;
         m.settle_part_questions(k)?;
         let pid = m.canon(&k.project)?;
+        if let Some(mf) = main_file(loc) {
+            // A project still in question takes a file at first sight
+            // only, as `_observe` binds a checkout's own.
+            if m.file_binding_read(&mf.id)?.is_none()
+                && (c.outcome != SILENT
+                    || m.project(&pid)?.provisional.is_none_or(|q| q.is_empty()))
+            {
+                let mut evidence = cps("linked worktree ");
+                evidence.extend_from_slice(&k.id);
+                evidence.extend(cps(" inside "));
+                evidence.extend_from_slice(&mf.dir);
+                m.bind_file(&mf.id, &pid, &evidence, mf.boundary, None, Some(&mf.dir))?;
+            }
+        }
         let mut sub_lines: Vec<PyStr> = Vec::new();
         if let Some(rf) = root_file(loc) {
             if m.file_binding_read(&rf.id)?.as_ref() == Some(&pid) {

@@ -633,6 +633,58 @@ def _caller_cases() -> list[dict[str, Any]]:
             proposals=[_q("Q1", 'bettermemory: "/w/r" one line')],
             **_KNOWN_TABLES,
         ),
+        *_main_file_cases(),
+    ]
+
+
+def _main_file_cases() -> list[dict[str, Any]]:
+    """ENG-441: the project file of the main working tree around a linked
+    worktree, bound to none yet, is bound to the worktree's project; to a
+    project still in question at first sight only."""
+    at = {
+        "kind": "linked",
+        "r": "/w/r/wt/x",
+        "cwd": "/w/r/wt/x",
+        "g": "/w/r/.git/worktrees/x",
+    }
+    main = [["F5", "app", "/w/r", False, None]]
+    tenant = [["F5", "app", "/w/r", True, None]]
+    known = {
+        "checkouts": [dict(_KNOWN, kind="linked", git_dir="/w/r/.git/worktrees/x")],
+        "checkout_views": [_v("K1", "/w/r/wt/x", 1)],
+    }
+    asks: dict[str, Any] = {
+        "keys": ["up"],
+        "project_remotes": [{"project": "P2", "remote_key": "up"}],
+    }
+    asked = _projects(_p("P1", provisional="Q9"))
+    return [
+        _case("main_file_new", loc=dict(at, h=_A, files=main), history={"holds": []}),
+        _case(
+            "main_file_new_boundary",
+            loc=dict(at, h=_A, files=tenant),
+            history={"holds": []},
+        ),
+        _case("main_file_first_sight_asks", loc=dict(at, files=main), **asks),
+        _case("main_file_known", loc=dict(at, files=main) | _HERE, **known),
+        _case("main_file_known_boundary", loc=dict(at, files=tenant) | _HERE, **known),
+        _case(
+            "main_file_known_in_question",
+            loc=dict(at, files=main) | _HERE,
+            projects=asked,
+            **known,
+        ),
+        _case(
+            "main_file_bound_elsewhere",
+            loc=dict(at, files=main) | _HERE,
+            project_files=[{"file_id": "F5", "project": "P2", "evidence": "e"}],
+            **known,
+        ),
+        _case(
+            "main_file_other_repository",
+            loc=dict(at, files=main, g="/w/q/.git/worktrees/x") | _HERE,
+            **known,
+        ),
     ]
 
 

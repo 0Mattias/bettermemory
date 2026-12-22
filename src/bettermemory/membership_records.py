@@ -535,6 +535,30 @@ class Location:
             return self.files
         return tuple(f for f in self.files if not _inside(f.dir, self.root))
 
+    @property
+    def main_root(self) -> str | None:
+        """The main working tree of a linked worktree's repository, read
+        off git's own pointers (`_common_by_pointer`): the folder holding
+        the common directory where that is a ``.git``. None for any other
+        checkout, and where the git directory is kept apart."""
+        if self.kind != LINKED:
+            return None
+        common = _common_by_pointer(self.kind, self.git_dir)
+        if common is None or os.path.basename(common) != ".git":
+            return None
+        return os.path.dirname(common)
+
+    @property
+    def main_file(self) -> ProjectFileRef | None:
+        """The project file at the main working tree's root, for a linked
+        worktree inside that tree (``.claude/worktrees/<name>``): it lies
+        above this checkout and names this checkout's own repository, not
+        a workspace around it (ENG-441)."""
+        main = self.main_root
+        if main is None:
+            return None
+        return next((f for f in self.enclosing_files if _same_path(f.dir, main)), None)
+
 
 @dataclass(frozen=True)
 class Machine:

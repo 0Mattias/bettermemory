@@ -101,4 +101,7 @@
 {"calls":[],"f":"name","loc":{"files":[["F2","fold","/w",false,null]],"kind":"folder"},"o":"fold","tables":{}}
 {"calls":[],"f":"name","loc":{"files":[["F2","","/w/x",false,null]],"kind":"folder"},"o":"r","tables":{}}
 {"calls":[],"f":"name","loc":{"kind":"folder","r":"/w/r"},"o":"r","tables":{}}
+{"calls":[],"f":"name","loc":{"files":[["F3","main","/w",false,null]],"g":"/w/.git/worktrees/r","kind":"linked"},"o":"main","tables":{}}
+{"calls":[],"f":"name","loc":{"files":[["F1","proj","/w/r",false,null],["F3","main","/w",false,null]],"g":"/w/.git/worktrees/r","kind":"linked"},"o":"proj","tables":{}}
+{"calls":[],"f":"name","loc":{"files":[["F3","main","/w",false,null]],"g":"/q/.git/worktrees/r","kind":"linked"},"o":"r","tables":{}}
 {"count":1000,"f":"drawn","seed":20261208,"sha256":"02f5f7a00a172d0135929765806d72e4a7090caee089b11573a8e025431c7224"}

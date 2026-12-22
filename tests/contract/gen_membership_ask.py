@@ -495,6 +495,10 @@ def _name(loc: dict[str, Any]) -> dict[str, Any]:
     return {"f": "name", "tables": {}, "loc": loc}
 
 
+#: The project file at /w, the root of a main working tree around /w/r.
+_MAIN = [["F3", "main", "/w", False, None]]
+
+
 def _name_cases() -> list[Any]:
     return [
         _name({"files": _FILE}),
@@ -509,6 +513,10 @@ def _name_cases() -> list[Any]:
         _name({"kind": "folder", "files": [["F2", "fold", "/w", False, None]]}),
         _name({"kind": "folder", "files": [["F2", "", "/w/x", False, None]]}),
         _name({"kind": "folder", "r": "/w/r"}),
+        # ENG-441: a linked worktree inside the main working tree, /w.
+        _name({"kind": "linked", "g": "/w/.git/worktrees/r", "files": _MAIN}),
+        _name({"kind": "linked", "g": "/w/.git/worktrees/r", "files": _FILE + _MAIN}),
+        _name({"kind": "linked", "g": "/q/.git/worktrees/r", "files": _MAIN}),
     ]
 
 

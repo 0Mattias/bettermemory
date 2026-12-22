@@ -525,6 +525,32 @@ def _enclosing_cases() -> list[dict[str, Any]]:
         _enc([inner, ws, top], fail=["put", 3]),
         _enc([inner, ws, top], fail=["next_id", 2]),
         _enc([inner, ["F4", "q\\uote", '/w/a"b', False, None]], loc={"r": '/w/a"b/r'}),
+        *_main_tree_cases(),
+    ]
+
+
+def _main_tree_cases() -> list[dict[str, Any]]:
+    """ENG-441: a linked worktree inside its repository's main working
+    tree, /w/r. That tree's files bound to none are left unbound; a bound
+    one, and one above the main tree, are read as any other is."""
+    own = ["F0", "n0", "/w/r/wt/x", False, None]
+    main = ["F5", "app", "/w/r", True, ["1", "11", None]]
+    part = ["F6", "part", "/w/r/wt", False, None]
+    ws = ["F1", "ws", "/w", False, ["1", "10", None]]
+    at = {"kind": "linked", "r": "/w/r/wt/x", "g": "/w/r/.git/worktrees/x"}
+    bound = {"project_files": [{"file_id": "F5", "project": "P2", "evidence": "e"}]}
+    return [
+        _enc([main], loc=at),
+        _enc([own, part, main, ws], loc=at),
+        _enc([part, main], loc=at, tables=bound),
+        # No main working tree is named: a git directory kept apart, a bare
+        # repository's worktree, a git directory not under ``worktrees``.
+        _enc([main], loc=at | {"g": "/g/r.git/worktrees/x"}),
+        _enc([main], loc=at | {"g": "/w/r/.git/modules/x"}),
+        _enc([main], loc=at | {"g": None}),
+        # Another repository's worktree, and a primary, inside /w/r.
+        _enc([main], loc=at | {"g": "/w/q/.git/worktrees/x"}),
+        _enc([main], loc=at | {"kind": "primary", "g": "/w/r/wt/x/.git"}),
     ]
 
 

@@ -104,6 +104,7 @@ from .membership_records import (
     _basename,
     _dir_key,
     _found_token,
+    _inside,
     _live_key,
     _norm,
     _same_number,
@@ -724,13 +725,25 @@ def _enclosing(
 ) -> tuple[list[str], str | None, list[str]]:
     """The folder projects above the repository (workspaces), each
     bound from its file at first sight, nearest first; the nearest
-    boundary among them is the tenant."""
+    boundary among them is the tenant.
+
+    A linked worktree inside its repository's main working tree has that
+    tree's own files above it. One bound to no project yet is no workspace
+    (ENG-441): minted as one, the main checkout then resolved to that
+    folder project and the worktree to another, and neither read what the
+    other wrote. The file at the main root is bound to the worktree's
+    project instead (`_caller`), as the main checkout's first sight binds
+    it; one below it names a sub-project, bound when a session stands
+    there (`_subproject`)."""
     chain: list[str] = []
     tenant: str | None = None
     lines: list[str] = []
+    main = loc.main_root
     outer = list(reversed(loc.enclosing_files))  # outermost first
     for depth, f in enumerate(outer):
         pid = self._file_binding(f.id)
+        if pid is None and main is not None and _inside(f.dir, main):
+            continue
         if pid is None:
             p = self._mint_project(
                 f.name or _basename(f.dir),
@@ -802,10 +815,27 @@ def _caller(
     proposal of the checkout named (which turns SILENT into ASK), the
     questions about another project that offer to join it to `k`'s and
     that no sighting showed where they were moved to `k` first
-    (`membership_shared._asked_here`, ENG-215)."""
+    (`membership_shared._asked_here`, ENG-215). The project file of the
+    main working tree around a linked worktree, bound to none yet, is
+    bound to `k`'s project first (`Location.main_file`, ENG-441)."""
     _asked_here(self, k)
     self._settle_part_questions(k)
     pid = self._canon(k.project)
+    mf = loc.main_file
+    if (
+        mf is not None
+        and self._file_binding(mf.id) is None
+        and (outcome != SILENT or not self.project(pid).provisional)
+    ):
+        # A project still in question takes a file at first sight only, as
+        # `_observe` binds a checkout's own.
+        self._bind_file(
+            mf.id,
+            pid,
+            evidence=f"linked worktree {k.id} inside {mf.dir}",
+            boundary=mf.boundary,
+            directory=mf.dir,
+        )
     own_file: list[str] = []
     rf = loc.root_file
     if rf is not None and self._file_binding(rf.id) == pid:
@@ -1295,7 +1325,7 @@ def _new(
 
 
 def _display_name(self: Membership, loc: Location) -> str:
-    rf = loc.root_file
+    rf = loc.root_file or loc.main_file
     if rf is not None and rf.name:
         return rf.name
     return _basename(loc.root or loc.cwd)

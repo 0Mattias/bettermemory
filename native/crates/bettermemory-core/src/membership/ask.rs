@@ -11,6 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::ladder::main_file;
 use super::proposals::{Line, Opening};
 use super::shared_heal::MembershipLog;
 use super::sight::{Ask, Call, SightResult, SightRungs, Witnesses};
@@ -143,10 +144,11 @@ impl<S: MembershipStore> Membership<S> {
         Ok(out)
     }
 
-    /// `_display_name(loc)` (1297-1300): the root file's name where it has
-    /// one, else the last component of `loc.root or loc.cwd`.
+    /// `_display_name(loc)`: the name of the root file, or for a linked
+    /// worktree with none of the main working tree's around it, where it
+    /// has one, else the last component of `loc.root or loc.cwd`.
     pub fn display_name(&self, loc: &Location) -> PyStr {
-        match root_file(loc) {
+        match root_file(loc).or_else(|| main_file(loc)) {
             Some(rf) if !rf.name.is_empty() => rf.name.clone(),
             _ => basename(root_or_cwd(loc)),
         }

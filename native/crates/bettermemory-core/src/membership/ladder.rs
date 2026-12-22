@@ -5,7 +5,8 @@
 //! repository (`_enclosing`, 722-770), the tenant a root file names
 //! (`_filed_tenant`, 773-783) and the folder checkout `git init` turned
 //! into a repository (`_folder_became_repository`, 896-951), with
-//! `Location.enclosing_files` (`membership_records.py` 529-536).
+//! `Location.enclosing_files`, `Location.main_root` and
+//! `Location.main_file` (`membership_records.py`).
 //!
 //! Effects are arguments. `_rung_two`'s `loc.history` and
 //! `_shared_remint` are the caller's, as in `rung`; `membership_alias.
@@ -21,9 +22,10 @@ use super::{column, shared_heal::MembershipLog, Membership, MembershipStore, Que
 use crate::capture::location::{Location, ObjectKey, ProjectFileRef, Sameness};
 use crate::capture::paths::{inside, norm};
 use crate::capture::{Kind, State};
+use crate::fsdata::Flavour;
 use crate::location_witness::NeedWitnesses;
 use crate::membership_lines::{line_folder_project, Raised};
-use crate::membership_records::paths::{basename, same_path};
+use crate::membership_records::paths::{self, basename, same_path};
 use crate::membership_records::records::{
     live_key, Checkout, HistoryReader, LiveKey, View, FOLDER, PRIMARY, UNRESOLVED,
 };
@@ -103,6 +105,22 @@ pub fn enclosing_files(loc: &Location) -> Vec<&ProjectFileRef> {
         None => loc.files.iter().collect(),
         Some(root) => loc.files.iter().filter(|f| !inside(&f.dir, root)).collect(),
     }
+}
+
+/// `Location.main_root`: the main working tree of a linked worktree's
+/// repository.
+pub fn main_root(loc: &Location) -> Option<PyStr> {
+    let kind = loc.kind.map(|k| cps(k.as_str()));
+    paths::main_root(Flavour::host(), kind.as_deref(), loc.git_dir.as_deref())
+}
+
+/// `Location.main_file`: the project file at the main working tree's
+/// root, for a linked worktree inside that tree (ENG-441).
+pub fn main_file(loc: &Location) -> Option<&ProjectFileRef> {
+    let main = main_root(loc)?;
+    enclosing_files(loc)
+        .into_iter()
+        .find(|f| same_path(&f.dir, &main))
 }
 
 /// `dataclasses.asdict(key)`.
@@ -377,11 +395,14 @@ impl<S: MembershipStore> Membership<S> {
 
     /// `_enclosing(loc)` (722-770): the folder projects above the
     /// repository, nearest first, each bound from its file at first
-    /// sight; the nearest boundary among them; and the lines shown.
+    /// sight; the nearest boundary among them; and the lines shown. A file
+    /// bound to none inside the main working tree of a linked worktree's
+    /// own repository is no workspace and is left unbound (ENG-441).
     pub fn enclosing(&mut self, loc: &Location) -> Result2<Enclosing, S::Error> {
         let mut chain: Vec<PyStr> = Vec::new();
         let mut tenant: Option<PyStr> = None;
         let mut lines: Vec<PyStr> = Vec::new();
+        let main = main_root(loc);
         let mut outer = enclosing_files(loc);
         outer.reverse();
         for (depth, f) in outer.iter().enumerate() {
@@ -390,6 +411,7 @@ impl<S: MembershipStore> Membership<S> {
                     lines.extend(self.file_flag(f, &pid)?);
                     pid
                 }
+                None if main.as_ref().is_some_and(|m| inside(&f.dir, m)) => continue,
                 None => {
                     let name = if f.name.is_empty() {
                         basename(&f.dir)

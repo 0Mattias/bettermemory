@@ -1791,7 +1791,11 @@ file at the cwd or an ancestor names the session's project: at a
 repository's root it binds the repository's project and travels with
 every clone; below the root it names a sub-project; above the root it is
 a workspace around repositories; in a plain folder it makes a folder
-project. A file that cannot be used is an error with a reason
+project. A linked worktree inside its main checkout
+(`.claude/worktrees/<name>`) meets the main checkout's file above its own
+root: that file is the repository's, not a workspace, and binds the
+project the two checkouts share, whichever is seen first
+(`Location.main_file`, ENG-441). A file that cannot be used is an error with a reason
 (`unreadable`, `evicted`, `not_a_file`, `too_large`, `toml`,
 `no_project_table`, `id_missing`, `id_malformed`, `name_malformed`,
 `wrong_type`) and a line in the first output. At the root or below, such
