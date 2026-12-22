@@ -1,6 +1,9 @@
 //! `handlers/admin.py`: `memory_admin`'s dispatch over a live call.
 
-use super::{acknowledge_miss, conflicts, rename_scope, restore, scope_toggle, tombstones};
+use super::{
+    acknowledge_miss, conflicts, questions, rename_scope, restore, scope_toggle, standing,
+    tombstones,
+};
 use crate::live::{dict, not_ported, text, text_list, value_error, Call};
 use crate::pyvalue::{repr_str, PyStr, PyValue};
 use crate::tool_handlers::forwarders::AdminArgs;
@@ -56,10 +59,18 @@ pub fn memory_admin(call: Call<'_>, args: &AdminArgs) -> Result<PyValue, Failure
             need(&args.scope, "scope", &action)?,
             name == "disable_scope",
         ),
-        "answer_standing" => Err(not_ported("memory_admin answer_standing")),
-        "answer_question" => Err(not_ported("memory_admin answer_question")),
-        "join_project" => Err(not_ported("memory_admin join_project")),
-        "unjoin_project" => Err(not_ported("memory_admin unjoin_project")),
+        "answer_standing" => {
+            standing::answer_standing(call, args.standing.as_ref(), text(&args.said))
+        }
+        "answer_question" => questions::answer_question(
+            call,
+            text(&args.id),
+            text(&args.answer),
+            text(&args.target),
+            text(&args.said),
+        ),
+        "join_project" => questions::join_project(call, text(&args.id), text(&args.said)),
+        "unjoin_project" => questions::unjoin_project(call, text(&args.id)),
         "restore" => {
             restore::memory_restore(call, need(&args.id, "id", &action)?, text(&args.said))
         }

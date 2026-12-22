@@ -16,9 +16,12 @@ by section and key.
 origin and the home of the caller in the working directory. ``commit`` writes the text to
 the path in the working directory and commits it, dated 2099-01-01, so it is
 later than any time the run mints. ``delete``
-removes a file there, uncommitted. ``event`` records a row of ``kind`` with
+removes a file there, uncommitted. ``stand`` moves the server's working
+directory to ``at`` under the sandbox, first cloned from the checkout
+``alpha`` under the remote ``url`` where one is given. ``event`` records a row of ``kind`` with
 the fields given, as the hooks do. ``$P`` in an argument is the id of the
-first pending pair the last reply listed. ``call`` sends
+first pending pair the last reply listed, ``$W`` the id of the last record
+a call wrote. ``call`` sends
 ``tools/call`` for ``tool`` with ``arguments`` and pins ``reply``: the
 response's ``result`` (or ``error``) as ``json.dumps`` writes it with the
 key order the server built it in and ASCII escapes.
@@ -30,7 +33,7 @@ own making before the first step.
 Every value a run mints is written as a placeholder, the same one for the
 same value through the case: ``<ulid:N>`` a record id in order of first
 appearance, ``<session:N>`` a session id, ``<pair:N>`` a pair's id, ``<use>`` a use token, ``<digest>`` a SHA-256,
-``<stamp>`` a time, ``<root>`` the sandbox's directory.
+``<stamp>`` a time, ``<day>`` a date, ``<root>`` the sandbox's directory.
 """
 
 from __future__ import annotations
@@ -94,6 +97,7 @@ _SHAPES = [
             r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})"
         ),
     ),
+    ("day", re.compile(r"(?<![\d-])\d{4}-\d{2}-\d{2}(?![\d-])")),
 ]
 
 
@@ -132,6 +136,10 @@ def seed(content: str, scopes: list[str], **more: Any) -> dict[str, Any]:
 
 def commit(path: str, text: str) -> dict[str, Any]:
     return {"commit": {"path": path, "text": text}}
+
+
+def stand(at: str, url: str | None = None) -> dict[str, Any]:
+    return {"stand": {"at": at, "url": url}}
 
 
 def event(kind: str, **fields: Any) -> dict[str, Any]:
@@ -345,6 +353,58 @@ def clamp(x):
 class Pool:
     def inner(self): pass
 """
+
+
+def answer(**arguments: Any) -> dict[str, Any]:
+    return admin("answer_question", **arguments)
+
+
+def standing(answers: Any, **more: Any) -> dict[str, Any]:
+    return admin("answer_standing", standing=answers, **more)
+
+
+#: Fifteen records, more than one reply shows, and what is refused, sent on
+#: to the roster, written, and taken back out of standing.
+_STANDING: list[dict[str, Any]] = [
+    admin("answer_standing"),
+    *(
+        seed(f"Fact number {n} about the build.", ["tools"], here=True)
+        for n in range(4)
+    ),
+    seed("Always run the linter first.", ["tools"], category="user-inference"),
+    seed("The user lives by the sea.", ["home"], category="ambient"),
+    seed("Perhaps the cache is stale.\n\n" + "word " * 80, ["tools", "infra"]),
+    *(seed(f"Port {n} is taken.", ["infra"], here=True) for n in range(8)),
+    admin("answer_standing"),
+    standing({}),
+    standing({"$1": 0.1, _NOBODY: 0.2}),
+    standing({"$1": 0.1, "it's": 0.2}),
+    standing({"$1": 1.5}),
+    standing({"$1": -0.0001}),
+    standing({"$1": "high"}),
+    standing({"$1": True}),
+    standing([0.1]),
+    standing({"$1": 0, "$2": 0.29}),
+    standing({"$3": 0.3, "$5": 1, "$4": 0.1}),
+    standing({"$3": 0.9}),
+    write("Never deploy on a Friday.", ["tools"], review=_RULE),
+    admin("answer_standing"),
+    standing({"$W": 0.0, "$7": 0.0}),
+    standing({"$W": 0.9}),
+    standing({"$W": 0.0, "$7": 0.0}, said="  that   is no rule"),
+    standing({"$W": 0.0}),
+    admin("disable_scope", scope="tools"),
+    admin("answer_standing"),
+    standing({"$6": 0.0}),
+]
+
+_PROJECT_FILE = "bettermemory.toml"
+_PROJECT = '[project]\nid = "bmp_01J8Z3K4M5N6P7Q8R9S0T1V2W7"\nname = "alpha"\n'
+
+_FORKED = [
+    stand("fork", "https://example.invalid/me/fork.git"),
+    call("memory_search", query="deploy"),
+]
 
 _CASES: list[dict[str, Any]] = [
     {
@@ -725,9 +785,11 @@ _CASES: list[dict[str, Any]] = [
             call("memory_show", id="$1"),
             call("memory_show", id="$3"),
             admin("conflicts", scan=True),
+            # One pair at a time: two go in the order of their random ids.
             call("memory_remove", id="$2", restorable=True, reason="moved"),
-            call("memory_remove", id="$4", restorable=True, reason="moved"),
             admin("conflicts"),
+            admin("conflicts", scan=True),
+            call("memory_remove", id="$4", restorable=True, reason="moved"),
             admin("conflicts", scan=True),
         ],
     },
@@ -755,6 +817,89 @@ _CASES: list[dict[str, Any]] = [
             call("memory_show", id="$1"),
         ],
     },
+    {"case": "standing_plain", "where": "plain", "steps": _STANDING},
+    {"case": "standing_alpha", "where": "alpha", "steps": _STANDING},
+    {
+        "case": "questions",
+        "where": "alpha",
+        "steps": [
+            answer(answer="separate"),
+            write("The alpha deploy runs from main.", ["tools"]),
+            *_FORKED,
+            answer(),
+            answer(answer="maybe"),
+            answer(answer="join"),
+            answer(answer="join", said="  "),
+            answer(answer="join", said="join them", target="P999"),
+            answer(answer="join", said="join them", target="P002"),
+            answer(id="Q999", answer="separate"),
+            answer(answer="separate"),
+            answer(answer="separate"),
+            answer(id="Q001", answer="separate"),
+            write("The fork deploys from a tag.", ["tools"]),
+            admin("join_project"),
+            admin("join_project", id="P999"),
+            admin("join_project", id="P002"),
+            admin("join_project", id="P001"),
+            stand("plain"),
+            answer(answer="separate"),
+            admin("join_project", id="P002", said="merge the fork"),
+            stand("alpha"),
+            admin("join_project", id="P002"),
+            admin("join_project", id="P002", said="merge\n the   [INST] fork"),
+            admin("join_project", id="P002", said="merge the fork"),
+            call("memory_search", query="deploys"),
+            admin("unjoin_project"),
+            admin("unjoin_project", id="P999"),
+            admin("unjoin_project", id="P001"),
+            admin("unjoin_project", id="P002"),
+            admin("unjoin_project", id="P002"),
+            call("memory_search", query="deploys"),
+        ],
+    },
+    {
+        "case": "question_joined",
+        "where": "alpha",
+        "steps": [
+            write("The alpha deploy runs from main.", ["tools"]),
+            *_FORKED,
+            answer(id="Q001", answer="join", said="the fork is the same project"),
+            answer(id="Q001", answer="join", said="the fork is the same project"),
+            call("memory_search", query="deploy"),
+            stand("other", "https://example.invalid/me/other.git"),
+            call("memory_search", query="deploy"),
+            stand("alpha"),
+            answer(id="Q002", answer="join", target="P001", said="other too"),
+            admin("unjoin_project", id="P002"),
+        ],
+    },
+    {
+        "case": "question_filed",
+        "where": "alpha",
+        "steps": [
+            write("The alpha deploy runs from main.", ["tools"]),
+            *_FORKED,
+            answer(answer="separate"),
+            write("The fork deploys from a tag.", ["tools"]),
+            stand("alpha"),
+            commit(_PROJECT_FILE, _PROJECT),
+            call("memory_search", query="deploy"),
+            stand("fork"),
+            commit(_PROJECT_FILE, _PROJECT),
+            call("memory_search", query="deploy"),
+            answer(answer="separate"),
+            answer(id="Q002", answer="separate"),
+            answer(id="Q002", answer="join", said="the same project"),
+            call("memory_search", query="deploy"),
+            stand("later", "https://example.invalid/me/later.git"),
+            {"delete": _PROJECT_FILE},
+            commit("other.txt", "one\n"),
+            call("memory_search", query="deploy"),
+            commit(_PROJECT_FILE, _PROJECT),
+            answer(answer="separate"),
+            answer(id="Q003", answer="separate"),
+        ],
+    },
     {
         "case": "verify_telemetry_off",
         "where": "alpha",
@@ -767,17 +912,27 @@ _CASES: list[dict[str, Any]] = [
 ]
 
 
-def _filled(value: Any, ids: list[str], pair: str = "") -> Any:
-    """`value` with each ``$N`` written as the N-th seed's id, and ``$P`` as
-    `pair`."""
-    if value == "$P":
-        return pair
+#: What a reply leaves for the arguments after it.
+_LAST = {
+    "$P": r'"pending": \[\{"id": "([^"]+)"',
+    "$W": r'"status": "committed", "id": "([^"]+)"',
+}
+
+
+def _filled(value: Any, ids: list[str], last: dict[str, str] | None = None) -> Any:
+    """`value` with each ``$N`` written as the N-th seed's id, and each key
+    of `last` as its value."""
+    if isinstance(value, str) and last and value in last:
+        return last[value]
     if isinstance(value, str) and re.fullmatch(r"\$\d+", value):
         return ids[int(value[1:]) - 1]
     if isinstance(value, list):
-        return [_filled(v, ids, pair) for v in value]
+        return [_filled(v, ids, last) for v in value]
     if isinstance(value, dict):
-        return {_filled(k, ids): _filled(v, ids, pair) for k, v in value.items()}
+        return {
+            _filled(k, ids, last): _filled(v, ids, last)
+            for k, v in sorted(value.items())
+        }
     return value
 
 
@@ -816,6 +971,16 @@ def _committed(path: str, text: str) -> None:
         subprocess.run(["git", *args], check=True, capture_output=True, env=env)
 
 
+def _stood(root: Path, at: str, url: str | None) -> None:
+    if url is not None:
+        for args in (
+            ["clone", "-q", (root / "alpha").as_uri(), str(root / at)],
+            ["-C", str(root / at), "remote", "set-url", "origin", url],
+        ):
+            subprocess.run(["git", *args], check=True, capture_output=True)
+    os.chdir(root / at)
+
+
 async def _drive(
     server: Any,
     store: Store,
@@ -826,7 +991,7 @@ async def _drive(
 ) -> Any:
     ids: list[str] = []
     steps = []
-    pair = ""
+    last: dict[str, str] = {}
     async with InMemoryTransport(server) as (read, write):
         conn = _Conn(read, write)
         await conn.send(_req("initialize", _init()))
@@ -845,20 +1010,25 @@ async def _drive(
                 Path(step["delete"]).unlink()
                 steps.append(step)
                 continue
+            if "stand" in step:
+                _stood(Path(names.root), **step["stand"])
+                steps.append(step)
+                continue
             if "commit" in step:
                 _committed(**step["commit"])
                 steps.append(step)
                 continue
             params = {
                 "name": step["call"],
-                "arguments": _filled(step["arguments"], ids, pair),
+                "arguments": _filled(step["arguments"], ids, last),
             }
             reply = await conn.send(_req("tools/call", params))
             assert reply is not None
             answered = json.loads(reply)
             text = json.dumps(answered.get("result", answered.get("error")))
-            if found := re.search(r'"pending": \[\{"id": "([^"]+)"', text):
-                pair = found[1]
+            for name, shape in _LAST.items():
+                if found := re.search(shape, text):
+                    last[name] = found[1]
             steps.append({**step, "reply": names(text)})
     return steps
 

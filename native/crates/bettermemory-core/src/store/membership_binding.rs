@@ -354,12 +354,10 @@ impl MembershipBinding {
     ) -> Result<(T, Option<Committed>), E> {
         match &mut *self.state.borrow_mut() {
             State::Open(tx) => held(tx).map(|v| (v, None)),
-            State::Idle(parts) => {
-                own(&mut parts.store, &mut *parts.provider).map(|(v, c)| {
-                    self.count(&c);
-                    (v, Some(c))
-                })
-            }
+            State::Idle(parts) => own(&mut parts.store, &mut *parts.provider).map(|(v, c)| {
+                self.count(&c);
+                (v, Some(c))
+            }),
             State::Gone => lost(),
         }
     }

@@ -50,10 +50,7 @@ pub fn memory_rename_scope(call: Call<'_>, old: &[u32], new: &[u32]) -> Result<P
         .map(|(id, reason)| {
             dict(vec![
                 ("id", PyValue::Str(id.clone())),
-                (
-                    "reason",
-                    reason.clone().map_or(PyValue::None, PyValue::Str),
-                ),
+                ("reason", reason.clone().map_or(PyValue::None, PyValue::Str)),
             ])
         })
         .collect();

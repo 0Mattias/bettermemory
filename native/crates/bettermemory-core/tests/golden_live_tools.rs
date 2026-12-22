@@ -54,7 +54,7 @@ const HOST_KEYS: [&str; 9] = [
 /// The generator's `Names`.
 struct Names {
     root: String,
-    shapes: [(&'static str, Regex); 7],
+    shapes: [(&'static str, Regex); 8],
     seen: HashMap<&'static str, Vec<PyStr>>,
 }
 
@@ -85,6 +85,7 @@ impl Names {
                     "stamp",
                     shape(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})"),
                 ),
+                ("day", shape(r"(?<![\d-])\d{4}-\d{2}-\d{2}(?![\d-])")),
             ],
             seen: HashMap::new(),
         }
@@ -119,24 +120,48 @@ impl Names {
     }
 }
 
-/// `value` with each `$N` written as the N-th seed's id, and `$P` as
-/// `pair`.
-fn filled(value: &Value, ids: &[String], pair: &str) -> Value {
+/// The generator's `_LAST`: what a reply leaves for the arguments after it.
+type Last = HashMap<&'static str, String>;
+const LAST: [(&str, &str); 2] = [
+    ("$P", "\"pending\": [{\"id\": \""),
+    ("$W", "\"status\": \"committed\", \"id\": \""),
+];
+
+/// `value` with each `$N` written as the N-th seed's id, and each key of
+/// `last` as its value.
+fn filled(value: &Value, ids: &[String], last: &Last) -> Value {
     match value {
-        Value::String(s) if s == "$P" => json!(pair),
+        Value::String(s) if last.contains_key(s.as_str()) => json!(last[s.as_str()]),
         Value::String(s) => match s.strip_prefix('$').and_then(|n| n.parse::<usize>().ok()) {
             Some(n) => json!(ids[n - 1]),
             None => value.clone(),
         },
-        Value::Array(items) => items.iter().map(|v| filled(v, ids, pair)).collect(),
+        Value::Array(items) => items.iter().map(|v| filled(v, ids, last)).collect(),
         Value::Object(items) => items
             .iter()
             .map(|(k, v)| {
-                let key = filled(&json!(k), ids, pair).as_str().unwrap().to_owned();
-                (key, filled(v, ids, pair))
+                let key = filled(&json!(k), ids, last).as_str().unwrap().to_owned();
+                (key, filled(v, ids, last))
             })
             .collect(),
         other => other.clone(),
+    }
+}
+
+/// `filled` over a call's arguments, each object's keys in the fixture's
+/// order (the generator sorts them before the ids are written in).
+fn arguments(value: PyValue, ids: &[String], last: &Last) -> PyValue {
+    match &value {
+        PyValue::Str(s) => py(&filled(&json!(to_string(s).unwrap()), ids, last)),
+        PyValue::List(items) => {
+            let items = items.iter().map(|v| arguments(v.clone(), ids, last));
+            PyValue::List(items.collect())
+        }
+        PyValue::Dict(items) => {
+            let of = |v: &PyValue| arguments(v.clone(), ids, last);
+            PyValue::Dict(items.iter().map(|(k, v)| (of(k), of(v))).collect())
+        }
+        _ => value,
     }
 }
 
@@ -284,7 +309,7 @@ fn here(deps: &Deps, tools: &LiveTools, published: &Published) -> Result<(PyValu
 }
 
 fn seed(tools: &LiveTools, given: &Value, ids: &[String]) -> String {
-    let given = filled(given, ids, "");
+    let given = filled(given, ids, &Last::new());
     let of = |name: &str| given.get(name).map(py);
     let links: Vec<Value> = given["links"]
         .as_array()
@@ -401,14 +426,14 @@ fn run(case: &Value) -> Vec<String> {
     };
     let mut wrong = Vec::new();
     let mut ids = Vec::new();
-    let mut pair = String::new();
+    let mut last = Last::new();
     for (n, step) in case["steps"].as_array().unwrap().iter().enumerate() {
         if let Some(given) = step.get("seed") {
             ids.push(seed(&tools, given, &ids));
             continue;
         }
         if let Some(given) = step.get("event") {
-            let PyValue::Dict(ref row) = py(&filled(&given["fields"], &ids, "")) else {
+            let PyValue::Dict(ref row) = py(&filled(&given["fields"], &ids, &Last::new())) else {
                 panic!("an event's fields");
             };
             let kind = given["kind"].as_str().unwrap();
@@ -426,6 +451,18 @@ fn run(case: &Value) -> Vec<String> {
             std::fs::remove_file(here.join(path.as_str().unwrap())).unwrap();
             continue;
         }
+        if let Some(to) = step.get("stand") {
+            let at = root.join(to["at"].as_str().unwrap());
+            if let Some(url) = to["url"].as_str() {
+                let (config, stamp) = (root.join("gitconfig-empty"), "2099-01-01T00:00:00Z");
+                let from = format!("file://{}", root.join("alpha").display());
+                let into = at.to_str().unwrap();
+                git(root, &["clone", "-q", &from, into], stamp, &config);
+                git(&at, &["remote", "set-url", "origin", url], stamp, &config);
+            }
+            std::env::set_current_dir(&at).unwrap();
+            continue;
+        }
         if let Some(change) = step.get("commit") {
             let path = change["path"].as_str().unwrap();
             let here = std::env::current_dir().unwrap();
@@ -437,10 +474,13 @@ fn run(case: &Value) -> Vec<String> {
             git(&here, &["commit", "-q", "-m", &message], stamp, &config);
             continue;
         }
-        let params = py(&json!({
-            "name": step["call"],
-            "arguments": filled(&step["arguments"], &ids, &pair),
-        }));
+        let params = PyValue::Dict(vec![
+            (PyValue::str("name"), py(&step["call"])),
+            (
+                PyValue::str("arguments"),
+                arguments(py(&step["arguments"]), &ids, &last),
+            ),
+        ]);
         let mut caller = Published::default();
         caller.bind(
             Some(&Request {
@@ -463,8 +503,10 @@ fn run(case: &Value) -> Vec<String> {
             other => panic!("{name} {n}: {other:?}"),
         };
         let text = to_string(&dumps(&value, DumpOptions::DEFAULT).unwrap()).unwrap();
-        if let Some((_, rest)) = text.split_once("\"pending\": [{\"id\": \"") {
-            pair = rest.split('"').next().unwrap().to_owned();
+        for (name, before) in LAST {
+            if let Some((_, rest)) = text.split_once(before) {
+                last.insert(name, rest.split('"').next().unwrap().to_owned());
+            }
         }
         let (got, want) = (names.write(&text), step["reply"].as_str().unwrap());
         if got != want {

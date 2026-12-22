@@ -16,8 +16,11 @@ use std::time::Duration;
 use super::drift::Memos;
 use super::store::LogLines;
 use crate::capture::{Capture, Kind};
+use crate::checkout_token::read::Fault as TokenFault;
+use crate::checkout_token::remint::remint;
 use crate::checkout_token::write::Machine as TokenMachine;
 use crate::config::report::SystemFs;
+use crate::declare::{declaring_model, RemintCall};
 use crate::event_recorder::PyException;
 use crate::fsdata::{Flavour, PyErr, StdFs};
 use crate::git_calls::{RunRaised, UNANSWERED};
@@ -38,7 +41,7 @@ use crate::gitobjects::files::ObjectReader;
 use crate::gitsystem::ask::{Budget, Clock as GitClock, Command, Env, Git, Ran};
 use crate::gitsystem::record::{surrogateescape, Place, Sources};
 use crate::gitsystem::sources::{Caller as SourcesCaller, Fault, Held};
-use crate::handler_host::{self, CaptureParts};
+use crate::handler_host::{self, CaptureParts, NOT_PORTED};
 use crate::identity::{workspace_declaration, Published};
 use crate::location::capture::{AboveCache, Declined, Remotes, CACHE_CAP, MODE_T_BITS};
 use crate::location::leaves::{object_key, BirthError, HOST_PLATFORM};
@@ -61,7 +64,8 @@ use crate::membership::caller::{never, OnMachine};
 use crate::membership::hands::{resolve_caller_on, HostCaller, Parts, Stop};
 use crate::membership::live::{FolderBoard, Live as LiveMachine};
 use crate::membership::rung::TokenBoard;
-use crate::membership::LivenessSeam;
+use crate::membership::{Error as ModelRaised, LivenessSeam};
+use crate::membership_lines::Raised;
 use crate::origin_capture::{std_getcwd, std_monotonic, std_wall, Error as CaptureError};
 use crate::origin_git::{
     Context as RunnerContext, Counts, Level, Logger, OriginRunner, RepositoryFiles, RunnerParts,
@@ -356,6 +360,16 @@ pub enum Unresolved {
     /// `os.getcwd()` failed, which the path rules here do not take.
     NoCwd,
     Stop(Stop<WriteError>),
+}
+
+/// Why a declaration has no model to run on.
+#[derive(Debug)]
+pub enum Undeclared {
+    /// `os.getcwd()` failed, which the path rules here do not take.
+    NoCwd,
+    /// What `open_machine` raised, as its text.
+    Machine(PyStr),
+    Model(ModelRaised<WriteError>),
 }
 
 /// The machine, and what the process keeps of it.
@@ -734,29 +748,7 @@ impl Host {
             above: &self.above,
             cache: cache(),
         };
-        let machine = LiveMachine {
-            fs: StdFs,
-            flavour: FLAVOUR,
-            cwd: cwd.clone(),
-            git,
-            run: RefCell::new(OwnedRun {
-                host: Arc::clone(self),
-                scope: scope.clone(),
-            }),
-            process: &HostCwd,
-            darwin: MACOS,
-            tokens: self.tokens.clone(),
-            folders: self.folders.clone(),
-            pause: Arc::new(pause),
-            declined: Cell::new(false),
-        };
-        let parts = Parts {
-            store,
-            machine,
-            liveness: self.liveness(git, cwd.clone()),
-            now: Box::new(now),
-            halt: never(),
-        };
+        let parts = self.parts(scope, store, git, &cwd);
         let pins = Pins::new(
             Ctx {
                 fs: &StdFs,
@@ -778,6 +770,107 @@ impl Host {
             &open_error_text,
         )
         .map_err(Unresolved::Stop)
+    }
+
+    /// What a model of this machine over `store` is made of: the machine
+    /// it reads, the liveness of its views, its clock.
+    fn parts(
+        self: &Arc<Self>,
+        scope: &Scope,
+        store: MembershipBinding,
+        git: GitFacts,
+        cwd: &[u8],
+    ) -> Parts<MembershipBinding, LiveMachine<'static, StdFs, OwnedRun>> {
+        let machine = LiveMachine {
+            fs: StdFs,
+            flavour: FLAVOUR,
+            cwd: cwd.to_vec(),
+            git,
+            run: RefCell::new(OwnedRun {
+                host: Arc::clone(self),
+                scope: scope.clone(),
+            }),
+            process: &HostCwd,
+            darwin: MACOS,
+            tokens: self.tokens.clone(),
+            folders: self.folders.clone(),
+            pause: Arc::new(pause),
+            declined: Cell::new(false),
+        };
+        Parts {
+            store,
+            machine,
+            liveness: self.liveness(git, cwd.to_vec()),
+            now: Box::new(now),
+            halt: never(),
+        }
+    }
+
+    /// `declaring_model(store, config, session=session)`: the model a
+    /// declaration runs on, and the machine its questions are read on.
+    pub fn declaring(
+        self: &Arc<Self>,
+        store: MembershipBinding,
+        write_token: bool,
+        session: Option<PyStr>,
+    ) -> Result<LiveModel, Undeclared> {
+        let cwd = std_getcwd()
+            .as_deref()
+            .and_then(fsencode)
+            .ok_or(Undeclared::NoCwd)?;
+        let identity = self
+            .process
+            .machine
+            .process_machine(|| self.identity())
+            .map_err(|e| Undeclared::Machine(open_error_text(&e)))?;
+        let scope = Scope::default();
+        let (git, _) = self.facts(&scope, &cwd);
+        let parts = self.parts(&scope, store, git, &cwd);
+        let rewrite = move |asked: &RemintCall| {
+            let ctx = Ctx {
+                fs: &StdFs,
+                flavour: FLAVOUR,
+                cwd: &cwd,
+            };
+            let not_ported = || Raised {
+                class: NOT_PORTED,
+                message: String::new(),
+            };
+            let git_dir = to_string(&asked.git_dir).ok_or_else(not_ported)?;
+            let wrote = remint(
+                &ctx,
+                &mut Tokens,
+                &git_dir,
+                asked.policy,
+                asked.bare,
+                asked.replacing.as_ref(),
+                asked.only_siblings,
+            );
+            match wrote {
+                Ok(wrote) => Ok((wrote.token.map(|t| cps(&t)), cps(wrote.status.name()))),
+                Err(TokenFault::Raised(e)) => Err(Raised {
+                    class: e.class.name(),
+                    message: String::new(),
+                }),
+                Err(TokenFault::NotPorted) => Err(not_ported()),
+            }
+        };
+        let model = declaring_model(
+            parts.store,
+            &identity,
+            write_token,
+            session,
+            parts.liveness,
+            parts.now,
+            rewrite,
+            |model, identity| model.record_machine(identity),
+        )
+        .map_err(Undeclared::Model)?;
+        Ok(LiveModel {
+            model: Rc::new(RefCell::new(model)),
+            machine: parts.machine,
+            halt: parts.halt,
+        })
     }
 
     /// `location.process_machine()`: this machine's identity, from its

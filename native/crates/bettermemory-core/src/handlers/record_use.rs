@@ -104,7 +104,10 @@ pub fn memory_record_use(call: Call<'_>, args: &RecordUseArgs) -> Result<PyValue
         ("note", args.note.clone()),
         ("attribution", PyValue::str("model")),
     ];
-    let mut result = vec![("recorded", texts(&ids)), ("outcome", PyValue::Str(outcome))];
+    let mut result = vec![
+        ("recorded", texts(&ids)),
+        ("outcome", PyValue::Str(outcome)),
+    ];
     if let Some(recorded) = recorded {
         fields.push(("claim_excerpts", PyValue::List(recorded.clone())));
         result.push(("claim_excerpts", PyValue::List(recorded)));
