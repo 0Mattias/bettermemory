@@ -2,6 +2,12 @@
 //! time. Each handler's effects (the store, the file system, the checks
 //! the handler calls out to) reach it as arguments.
 
+pub mod admin;
+pub mod record_use;
+pub mod remove;
+pub mod rename_scope;
+pub mod scope_toggle;
 pub mod search_request;
 pub mod show;
+pub mod tombstones;
 pub mod verify;

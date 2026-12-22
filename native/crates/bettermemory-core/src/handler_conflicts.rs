@@ -164,7 +164,8 @@ fn is(text: &[u32], word: &str) -> bool {
     text.iter().copied().eq(word.chars().map(u32::from))
 }
 
-fn use_token_failure(e: UseTokenError) -> Failure {
+/// What the turn's bookkeeping raised, as the tool boundary meets it.
+pub fn use_token_failure(e: UseTokenError) -> Failure {
     match e {
         UseTokenError::Int(PyError::ValueError) => Failure::Value(cps(&e.message())),
         UseTokenError::Store(raised) => recorder_failure(raised),
@@ -172,7 +173,8 @@ fn use_token_failure(e: UseTokenError) -> Failure {
     }
 }
 
-fn sqlite_failure(e: &rusqlite::Error) -> SqliteFailure {
+/// A SQLite error with its `sqlite_errorcode` and its text.
+pub fn sqlite_failure(e: &rusqlite::Error) -> SqliteFailure {
     let text = match e {
         rusqlite::Error::SqliteFailure(_, Some(m)) => m.clone(),
         other => other.to_string(),

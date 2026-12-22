@@ -567,6 +567,11 @@ impl Transaction<'_> {
         &self.store.conn
     }
 
+    /// The store the transaction writes, for a read.
+    pub(super) fn store(&self) -> &WritableStore {
+        &self.store
+    }
+
     /// The store the transaction writes.
     pub(super) fn store_mut(&mut self) -> &mut WritableStore {
         &mut self.store

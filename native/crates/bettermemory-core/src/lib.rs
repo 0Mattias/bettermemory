@@ -997,6 +997,7 @@ pub mod location_view;
 pub mod location_witness;
 pub mod log;
 pub mod machine;
+pub mod live;
 pub mod mcp_args;
 pub mod mcp_call;
 pub mod mcp_http;
