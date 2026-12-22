@@ -360,6 +360,14 @@ default behaviour moves.
   waits 8 s, inside its own timeout. The wait ends when the daemon
   answers or exits. It has no setting. (ENG-352; `_daemon_client.py`,
   `shim.py`, `cli/daemon_cmd.py`, `tests/test_start_timeout.py`)
+- **Replacing an older daemon no longer costs a session its tools.** The
+  shim waited for the older daemon to stop, up to 30 s while it finished
+  its requests, before its own wait for the new one began, and so could
+  answer after the 30 s Claude Code gives a server to connect. The one
+  bound (20 s in the shim, 8 s in a hook) now covers both. A daemon still
+  stopping at its end is left to finish, and the shim serves that session
+  in its own process. `bettermemory up` still waits the stop out.
+  (ENG-352; `_daemon_client.py`, `tests/test_start_timeout.py`)
 - **Two drift messages agree with a single commit.** "1 commit since
   the last verify touch the claims" reads "touched", as its sibling line
   does, and the claim-drift recommendation reads "1 commit ...

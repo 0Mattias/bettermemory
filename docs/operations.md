@@ -106,6 +106,14 @@ store's lock (a daemon starting, busy or hung) and none answered within
 start, so a config change takes effect after `bettermemory down` and the
 next start.
 
+An older daemon is asked to stop before the new one starts. Idle, it stops
+at once; with requests in flight it finishes them first, for up to 30 s.
+The shim's 20 s and a hook's 8 s cover that stop and the start together,
+since Claude Code gives a server 30 s to connect: when the stop outlasts
+them, the shim serves that session in its own process, a hook passes, and
+one line says the daemon "is still finishing its work". The next client
+starts the new daemon. `bettermemory up` waits the stop out.
+
 The daemon reserves a listening socket before publishing its port. If
 another store takes the preferred port during startup, it retries a fresh
 ephemeral port and records that one. On Linux this includes a collision

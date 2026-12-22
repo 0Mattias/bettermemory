@@ -681,6 +681,21 @@ def _warn_foreign(state: Mapping[str, Any]) -> None:
     )
 
 
+def _warn_still_stopping(state: Mapping[str, Any], theirs: object) -> None:
+    """One warning that an older daemon was asked to stop and is still
+    finishing what it had in flight, so this client goes on without one.
+    `logging` is imported here, as in `_warn_foreign`."""
+    import logging
+
+    logging.getLogger(__name__).warning(
+        "the daemon of version %s (pid %s) was asked to stop for a newer one "
+        "and is still finishing its work: a client after this one starts the "
+        "new daemon",
+        theirs,
+        state["pid"],
+    )
+
+
 class NotProven(urllib.error.URLError):
     """The listener at a daemon's port did not prove, on the connection
     `post` opened to it, that it holds the token (`_proven_connection`).
@@ -1229,6 +1244,7 @@ def shutdown_daemon(
     *,
     state_dir: Path,
     timeout: float = SHUTDOWN_TIMEOUT_SECONDS,
+    fall_back: bool = True,
 ) -> bool:
     """Ask the daemon in `state` to stop, then make sure it did. The
     shutdown endpoint is the mechanism; a signal is the fallback. Stopped
@@ -1248,7 +1264,9 @@ def shutdown_daemon(
     is held (`_holds_lock`): never on a state file alone. A daemon killed
     or crashed leaves its state file behind, and once the OS hands its pid
     to another process, a signal on the file's word alone would stop that
-    process instead."""
+    process instead. With `fall_back` false none is sent: a caller that
+    waits less than the daemon may take to finish the requests in flight
+    would cut them off."""
     pid = int(state["pid"])
     port = int(state["port"])
     lock_path = lock_file_for(state_dir, state["store"])
@@ -1261,7 +1279,7 @@ def shutdown_daemon(
             pass
     if _wait_stopped(pid, watched, lock_path, timeout):
         return True
-    if not ours and not _holds_lock(pid, lock_path):
+    if not fall_back or (not ours and not _holds_lock(pid, lock_path)):
         return _stopped(pid, watched, lock_path)
     try:
         os.kill(pid, signal.SIGTERM)
@@ -1409,6 +1427,7 @@ def ensure_daemon(
     start: bool = True,
     port: int | None = None,
     timeout: float = START_TIMEOUT_SECONDS,
+    wait_out_stop: bool = False,
     env: dict[str, str] | None = None,
 ) -> dict[str, Any] | None:
     """The state of a running daemon for `store_path` that a client of
@@ -1416,8 +1435,19 @@ def ensure_daemon(
     daemon of an older version, or of one `version_key` cannot read, is
     stopped and replaced; one of the same or a newer version is kept
     (`_keeps`). None when no daemon can be reached, or none answers within
-    `timeout` of the start. Raises `DaemonExited` when the daemon it
-    started exited before any answered, naming that daemon's error.
+    `timeout`. Raises `DaemonExited` when the daemon it started exited
+    before any answered, naming that daemon's error.
+
+    `timeout` covers the stop of the older daemon too. An idle one stops in
+    milliseconds, but one with requests in flight may take
+    `SHUTDOWN_TIMEOUT_SECONDS`, and that wait came before the start's own:
+    the shim then answered Claude Code after the 30 s it gives a server to
+    connect, and a hook outlived its harness timeout. A stop that outlasts
+    `timeout` is left to finish, no signal sent and the state file kept
+    (`_warn_still_stopping`); the answer is None, and the first client after
+    it has finished starts the new daemon. `wait_out_stop` is for `up`,
+    which nothing bounds: it waits the stop out, and `timeout` is then the
+    start's alone.
 
     A state file whose daemon does not answer is left for the daemon
     started next to overwrite, not removed: it may name a daemon that is
@@ -1445,13 +1475,24 @@ def ensure_daemon(
     spends the proof's half second there, not the start's
     `START_TIMEOUT_SECONDS`. That default is the hooks' wait; `up` and the
     shim pass `SERVER_START_TIMEOUT_SECONDS`."""
+    deadline = time.monotonic() + timeout
     state = read_state(state_dir, store_path)
     if state is not None:
         found = identify(state, timeout=0.5)
         if found.ours and found.answer is not None:
             if _keeps(state, found.answer.get("version"), version):
                 return state
-            shutdown_daemon(state, state_dir=state_dir)
+            if wait_out_stop:
+                shutdown_daemon(state, state_dir=state_dir)
+                deadline = time.monotonic() + timeout
+            elif not shutdown_daemon(
+                state,
+                state_dir=state_dir,
+                timeout=max(deadline - time.monotonic(), _POLL_SECONDS),
+                fall_back=False,
+            ):
+                _warn_still_stopping(state, found.answer.get("version"))
+                return None
             remove_state(state_dir, store_path, pid=int(state["pid"]))
         elif found.foreign:
             if _holds_lock(int(state["pid"]), lock_file_for(state_dir, store_path)):
@@ -1460,7 +1501,6 @@ def ensure_daemon(
             _warn_foreign(state)
     if not start:
         return None
-    deadline = time.monotonic() + timeout
     spawn_lock = try_lock(spawn_lock_file_for(state_dir, store_path))
     while spawn_lock is None:
         state = _answering(state_dir, store_path)

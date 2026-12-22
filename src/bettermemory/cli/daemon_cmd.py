@@ -19,9 +19,11 @@ its process no longer exists, or nobody holds the store's lock
 and gives back only after removing it. A daemon that is starting (the
 state file is written once the port is bound, before it listens), busy
 or hung holds that lock, and removing its file would leave it serving
-the store unseen: every hook would then start a daemon that exits at
-once on the held lock, and wait out `START_TIMEOUT_SECONDS` before
-reporting that no daemon could be reached. `ensure_daemon` already keeps
+the store unseen: every client would then start a daemon that exits at
+once on the held lock, and wait out its bound (a hook's
+`START_TIMEOUT_SECONDS`, the `SERVER_START_TIMEOUT_SECONDS` of `up` and
+the shim) before reporting that no daemon could be reached.
+`ensure_daemon` already keeps
 such a file for that reason; `status` and `down` now follow the same
 rule.
 """
@@ -518,6 +520,7 @@ def run_up(args: argparse.Namespace) -> None:
             version=package_version(),
             port=args.port,
             timeout=SERVER_START_TIMEOUT_SECONDS,
+            wait_out_stop=True,
             env=daemon_env_for(store_path),
         )
     except DaemonExited as exc:
