@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "bettermemory": {
+      "type": "stdio",
+      "command": "/opt/bettermemory-trial/bettermemory-stdio",
+      "args": [
+        "--store", "/opt/bettermemory-trial/data/store",
+        "--keys", "/opt/bettermemory-trial/data/keys",
+        "--state", "/opt/bettermemory-trial/data/state"
+      ]
+    }
+  }
+}
