@@ -224,6 +224,14 @@ fn a_silent_line_is_given_up() {
         let limit = gave_up(|| line.read_to_end(&mut Vec::new()), ms(900));
         assert_eq!(limit, TimeUp::Whole(ms(1000)));
     }
+    // What came in time and was not read is not read later.
+    let (from, mut there) = pipe().expect("a pipe");
+    let (_kept, to) = pipe().expect("a pipe");
+    there.write_all(b"in time").expect("written");
+    let mut line = Timed::over(from, to, patience(5000, 100)).expect("a line");
+    thread::sleep(ms(500));
+    let limit = gave_up(|| line.read(&mut [0]), ms(0));
+    assert_eq!(limit, TimeUp::Whole(ms(100)));
 }
 
 /// What goes over arrives as it was, in pieces or not, and the end of the
