@@ -23,7 +23,7 @@ use super::forget::forget_left;
 use super::given::held_with;
 use super::open::WritableStore;
 use super::paired::{self, id_list, raised};
-use super::record_reads::load_all;
+use super::record_reads::{load_all, ReadError};
 use super::tombstone_reads::{iter_tombstones, tombstone_links};
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
@@ -191,8 +191,16 @@ pub(super) fn is_newer(e: &RecordWriteError) -> bool {
     )
 }
 
-pub(super) fn read_failed(e: &super::record_reads::ReadError) -> RecordWriteError {
-    raised("ValueError", &format!("a memory to sync: {}", e.class()))
+/// A row that cannot be read as a memory is one memory's fault. That SQLite
+/// cannot read it is the store's.
+pub(super) fn read_failed(e: &ReadError) -> RecordWriteError {
+    let class = match e {
+        ReadError::Sqlite(_) | ReadError::Undecodable | ReadError::Bind { .. } => {
+            "OperationalError"
+        }
+        _ => "ValueError",
+    };
+    raised(class, &format!("a memory to sync: {}", e.class()))
 }
 
 /// Every memory of the store, active and removed.

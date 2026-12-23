@@ -817,24 +817,25 @@ fn a_link_to_a_forgotten_memory_does_not_arrive() {
 /// message is taken, and it is not answered as if it had been read.
 #[test]
 fn a_damaged_store_refuses_no_memory() {
-    let mut d = owner("rk-damaged", 2);
-    d[0].write(1, "a kettle");
-    exchange(&mut d, 0, 1);
-    d[0].write(1, "a ladder");
-    let sent = d[0].gives(&BTreeMap::new());
-    let conn = rusqlite::Connection::open(&d[1].file).expect("open");
-    conn.execute(
-        "UPDATE memories_fts_data SET block = x'ffffffffffffffffffff'",
-        [],
-    )
-    .expect("damaged");
-    let log = d[1].log();
-    let came = d[1]
-        .store
-        .take_memories(&mut provider(), &wired(&sent), Terms::of(LIMITS, None));
-    came.map(|(done, _)| done.memories).expect_err("an error");
-    assert_eq!(d[1].log(), log);
-    assert_eq!(d[1].bodies(), ["a kettle"]);
+    let index = "UPDATE memories_fts_data SET block = x'ffffffffffffffffffff'";
+    let text = "UPDATE memories SET confidence = CAST(x'ff' AS TEXT)";
+    for (n, damage) in [index, text].into_iter().enumerate() {
+        let mut d = owner(&format!("rk-damaged-{n}"), 2);
+        d[0].write(1, "a kettle");
+        exchange(&mut d, 0, 1);
+        d[0].write(1, "a ladder");
+        d[0].write(2, "a lamp");
+        let sent = d[0].gives(&BTreeMap::new());
+        let conn = rusqlite::Connection::open(&d[1].file).expect("open");
+        conn.execute(damage, []).expect("damaged");
+        let log = d[1].log();
+        let came =
+            d[1].store
+                .take_memories(&mut provider(), &wired(&sent), Terms::of(LIMITS, None));
+        came.map(|(done, _)| done.memories).expect_err("an error");
+        assert_eq!(d[1].log(), log);
+        assert_eq!(d[1].bodies(), ["a kettle"]);
+    }
 }
 
 /// A store that is not paired takes nothing.

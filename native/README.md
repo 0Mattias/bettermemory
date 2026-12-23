@@ -15093,7 +15093,11 @@ Assumed, for the audit:
   memories link to what it names: each is written again without the link, in
   one transaction, or a crash would leave some of the links. That is some 2
   ms a memory: 10 s where 5,000 link to it, in which another write waits 5 s
-  and then fails with `database is locked`. Nothing is lost by it.
+  and then fails with `database is locked`. Nothing is lost by it. All
+  versions of each are read as well, once for every 100 forgets that take a
+  link out of it: 14 s for eight of 10,000 versions. And where a message
+  names memories with a newer build's fields, the forgets beside them are
+  tried in halves, and long memories read again for each half.
 
 Not covered:
 

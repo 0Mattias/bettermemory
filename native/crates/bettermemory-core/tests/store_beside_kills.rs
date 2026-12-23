@@ -253,7 +253,10 @@ fn a_text_that_links_to_its_own_edit_stops_nothing() {
         meet(&mut d, a, b, AT, &Allowed::default());
     }
     for one in &d {
-        assert_eq!(one.that_say("a kettle of theirs"), [id.clone()]);
+        assert_eq!(
+            one.that_say("a kettle of theirs"),
+            std::slice::from_ref(&id)
+        );
         assert_eq!(one.that_say("a kettle of mine"), [m(1)]);
         assert_eq!(one.count(), 3);
         assert_eq!(one.texts(LINKS), Vec::<String>::new());
