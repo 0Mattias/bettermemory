@@ -199,9 +199,18 @@ default behaviour moves.
 - **Two paired stores can be brought to hold the same.** The exchange
   shows each device which one it is talking to, settles the device list,
   then sends forgets before memories, and only what the other lacks. It
-  can break off at any point and go on later. Nothing starts one yet: the
-  commands and SSH come with the native daemon. (`store::exchange`,
+  can break off at any point and go on later. (`store::exchange`,
   `sync::wire`)
+- **`bettermemory sync now TARGET` syncs with a paired device over SSH.**
+  It uses your own `ssh` and its configuration, asks nothing, forwards
+  nothing and takes no host key you have not accepted before. Then it says
+  in plain words what came, what went, what was refused and why, and what
+  waits for your yes. The other device runs `bettermemory sync answer`,
+  which one line in its `authorized_keys` can make the only thing a key may
+  do. A device that stops answering ends the sync, and neither holds its
+  store meanwhile. Nothing pairs a store yet, and one that is not paired
+  calls nobody. This is the native build's alone, on macOS and Linux for
+  now. (`sync::ssh`, `sync::timed`, `store::over_ssh`, `cli::sync_cmd`)
 - **A mistake on one device does not empty the others.** In a day your
   other devices can erase 20 memories of a store at most, or what those said
   before. Where they forgot more at once, it holds back all those forgets,

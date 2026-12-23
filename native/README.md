@@ -15050,8 +15050,8 @@ Not covered:
 ## Sync: the exchange (`src/store/exchange.rs`, `src/sync/wire.rs`)
 
 `exchange::call` and `exchange::answer` bring two paired stores to hold the
-same, over any stream between them. SSH will be that stream. Nothing starts
-one yet: the commands, the timer and SSH need the daemon.
+same, over any stream between them. SSH is that stream ("Sync: over SSH"
+below). The timer needs the daemon.
 
 - Each side first writes the line `bettermemory sync 1`. A device that
   speaks another number, and a shell that prints a greeting, are each told
@@ -15111,6 +15111,7 @@ Assumed, for the audit:
   said after them from someone inside the SSH connection.
 - There is no time limit here. Whoever opens the stream has to give it one,
   or a device that stops answering holds the exchange, though not the store.
+  `sync::timed` is that limit.
 - A device can hold back what it has, and the other only sees that it was
   not told. `Report::same` is what the caller found, and the answerer can
   only say that it is not so.
@@ -15132,6 +15133,111 @@ and no exchange with it goes on.
 | `store_exchange_kills` | what a review broke: a refused forget and an edit that cannot be sent are not the same, a word that a reader kept is cleared by an idle exchange, a device that asks never lacks its own text and neither does one that holds the copy of a copy, a device removed while it is connected, answers without an end, a long greeting, the longest history, what a broken exchange had done | i |
 | `store_exchange_memory` | the largest message of each shape, from a listed device to the one that answers and the one that calls: what this process holds at its peak, on Linux | i |
 | `store_relay_kills` | an edit whose text lost on another device, heard of through a third one that refused the copy, or got the memory and not the copy: kept, also where it was removed since, and as the same memory the others have; not kept where it was forgotten. Words that two devices typed, or held from before they were paired: one copy where they lost together and one each where they lost apart, none where somebody went on from them, forgotten for both, and no trace of them once they are replaced. Words that a copy says no more, or that were forgotten, and are then written again or were typed on another device: kept. The first text of a copy, made apart on two devices, that was replaced: not kept again | i |
+
+## Sync: over SSH (`src/sync/ssh.rs`, `src/sync/timed.rs`, `src/store/over_ssh.rs`, `src/cli/sync_cmd.rs`)
+
+`bettermemory sync now TARGET` runs one exchange with a paired device and
+says what it did. `bettermemory sync answer` is the other end, which `ssh`
+starts. `over_ssh::call` and `over_ssh::answer` are the same for a program.
+None of them pairs a store, and one that is not paired calls nobody.
+
+On the device that answers, this line in `~/.ssh/authorized_keys` lets a key
+do that one thing (`ssh::authorized_key` makes it from a `.pub` file's text
+and the whole path of the program):
+
+```
+restrict,command="/usr/local/bin/bettermemory sync answer" ssh-ed25519 AAAA...
+```
+
+- SSH carries bytes and encrypts them. The exchange still has each device
+  show its own key, so the SSH key decides who may knock and nothing else.
+- `ssh` is started without a shell. TARGET is a host, `user@host` or a name
+  from the owner's ssh configuration, where a port goes too. It has only
+  letters, digits, `.`, `_`, `-` (and `+` in a user), or is an IPv6 address,
+  and starts with no `-`. It comes after the end of the options, and then
+  one fixed command. The configuration can put it into a command a shell
+  runs (`ProxyCommand`), which is why no other character gets through.
+- The owner's configuration holds but for `ssh::OPTIONS`, which are given
+  first and so stand. `ssh` asks nothing (`BatchMode`), forwards nothing,
+  runs no local command, shares no connection, and gives up on a machine
+  that is not there after 15 s, or went away after 60 s. A host key that is
+  not known is refused and not learned, also where the configuration would
+  take it. So the owner connects once by hand first.
+- It gets a session of its own, and so no terminal to ask on, neither does
+  the `ssh` a jump host needs. It gets no file this process has open.
+- It has ended when `call` returns: it is given 2 s once the line is closed,
+  and is then killed with what it started and reaped. The same is so of
+  every error and of a panic.
+- What it writes as an error is read all the time, so a flood holds nothing
+  up. The last 2 KiB are kept, of which 300 characters are shown on one
+  line, with nothing in them that controls a terminal. They are used where
+  the line failed and for nothing else.
+- `timed::Patience` limits how long no byte goes either way (2 minutes) and
+  the whole (1 hour), at both ends. The silence has to be longer than a
+  device takes for one message and for its wait for its own store. Two
+  threads do the reading and the writing, since a pipe has no time limit on
+  every system.
+- `Why` tells apart that `ssh` is not here, that it did not get through, that
+  nothing answered, that the time was up and that the exchange ended.
+- Neither end holds its store while it waits for the other. Another program
+  can have the store open and write to it. Where one holds it, this waits
+  30 s for it.
+- Both commands find the store as `log verify` does. They make none, and give
+  none a new key: a program started by `sshd` has not the environment of a
+  login shell, and `BETTERMEMORY_KEYS_DIR` missing there would else look like
+  a lost key. A store that needs more than a plain open is to be opened by
+  bettermemory first.
+- `sync answer` ignores `SSH_ORIGINAL_COMMAND` and all arguments, writes
+  nothing on stdout but the exchange, and refuses to run on a terminal. What
+  it says as an error goes to the other device, so it names no path. It ends
+  with 0 when the exchange was done, 1 when it ended early, 2 on a terminal
+  and 3 without a store it can open. `sync now` ends with the same, and with
+  0 also where some memories were refused or kept back: its report says so.
+- The argument parser is the Python build's, whose help the goldens hold, and
+  that build has no sync. So the binary hands `sync` to `cli::sync_cmd`
+  before the parser sees it, and the parser's own help does not list it.
+
+Assumed, for the audit:
+
+- The owner's ssh configuration, their agent and `PATH` are the owner's.
+  Whoever can change them can run programs here anyway.
+- `restrict,command` is what holds an SSH key to one command. A key that may
+  also log in, may.
+- Whoever has a key that may answer, and is on no device list, makes the
+  answering device start one process and hears that they are not on the list,
+  or that the device is not paired or has no store it can open. They can do
+  so again and again. `sshd` is what limits that.
+- What `ssh` said can be the other machine's words. They are shown as said by
+  ssh and nothing is decided by them.
+- A key that may run `sync answer` for one store may do it for no other: the
+  store is the one the account's settings choose.
+
+Not covered:
+
+- Windows. The calling half (`Ssh`, `Link`, `Timed`, `over_ssh`) is built
+  there. The commands are not yet: which store the settings choose is read on
+  POSIX alone, as for `log verify`. What `ssh` started itself is not killed
+  with it there.
+- `ForkAfterAuthentication` and `SessionType` in the owner's configuration
+  cannot be undone for an `ssh` older than 8.7, which refuses options it does
+  not know. A sync over such a host fails, with nothing or by its time limit.
+- A yes to what the limit on forgets holds back (`Allowed`) has no command
+  yet. `sync now` lists what waits.
+- `Lend::here` is left at its default: a project that only some of the
+  evidence says is one of this device's is not asked about in a checkout
+  that is here. The daemon knows its machine and can say.
+- A device whose store another program holds for more than 30 s ends the
+  exchange with `database is locked`. The next one goes on from there.
+- Where `sync now` is killed, or ended with Ctrl-C, nobody kills `ssh`. It
+  sees its input close and ends by itself, after 15 s where it was still
+  connecting.
+- A greeting that the other machine's shell prints before the command ends
+  the sync, with a message that says so.
+
+| test | what | class |
+| --- | --- | --- |
+| `sync_ssh_kills` | what is a target and what could be read as more than one, all that `ssh` is told, the `authorized_keys` line and what could add to it, a line that is silent, that never ends or that nobody reads, a caller that stops halfway, a store that is not paired | i |
+| `sync_over_ssh` | two stores over the real command: a whole sync with what a caller asked for ignored, a line that breaks at 14 places each way, a machine that refuses, greets, sends garbage or an answer of the wrong form, dies, is killed or floods; the program gone after silence, an end that does not come and a panic, and what it started; the store free before every read at both ends, written to by others while a sync waits, and waited for when in use; `sync answer` with arguments, on a terminal, with no store, no key and no pairing; what `sync now` prints. `two_devices_sync_over_openssh` (ignored in CI) is the whole over an `sshd` of its own on 127.0.0.1, with a key held to the command, and a configuration that would take any host key, forward, share the connection and run commands: `cargo test --test sync_over_ssh -- --ignored` | i |
 
 ## Sync: which project a memory is in (`src/store/projects.rs`)
 

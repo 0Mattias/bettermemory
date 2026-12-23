@@ -421,7 +421,7 @@ pub fn authorized_key(key: &str, program: &str) -> Result<String, NoLine> {
 /// Is `blob` base64 of a key that names `kind`?
 fn is_blob(blob: &str, kind: &str) -> bool {
     let digits = blob.trim_end_matches('=');
-    if blob.len() % 4 != 0 || blob.len() - digits.len() > 2 {
+    if !blob.len().is_multiple_of(4) || blob.len() - digits.len() > 2 {
         return false;
     }
     let (mut bytes, mut held, mut bits) = (Vec::new(), 0_u32, 0);
