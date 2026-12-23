@@ -282,6 +282,8 @@ def test_a_disk_that_fails_is_no_damaged_record(
 @pytest.mark.parametrize(
     "damage",
     [b"\n\xff\xfe{", b'\n{"id": ' + b"9" * 5000 + b"}", b"\n" + b"[" * 200_000],
+    # pytest puts a test's id in the environment, which Windows bounds.
+    ids=["bytes", "number", "nesting"],
 )
 def test_a_damaged_sidecar_is_named_and_the_rest_comes_over(
     v8: Path, name: str, damage: bytes
