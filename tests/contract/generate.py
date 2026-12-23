@@ -348,6 +348,7 @@ from . import (
     gen_daemon_framing,
     gen_daemon_guards,
     gen_daemon_hooks,
+    gen_hook_recall,
     gen_daemon_watch,
     gen_daemon_workers,
     gen_daemon_serve,
@@ -754,6 +755,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "daemon_framing": gen_daemon_framing.generate,
     "daemon_guards": gen_daemon_guards.generate,
     "daemon_hooks": gen_daemon_hooks.generate,
+    "hook_recall": gen_hook_recall.generate,
     "daemon_watch": gen_daemon_watch.generate,
     "daemon_watch_posix": gen_daemon_watch.generate_posix,
     "daemon_workers": gen_daemon_workers.generate,
@@ -2261,6 +2263,9 @@ POSIX_ONLY = frozenset(
         # The orphan's and its folders' POSIX modes, links and inodes
         # (`gen_daemon_orphan`).
         "daemon_orphan",
+        # The recall hooks over real stores, a git checkout and POSIX
+        # `Path` spellings of the hook's cwd (`gen_hook_recall`).
+        "hook_recall",
         # Store, key and head paths in the host's spelling
         # (`gen_doctor_store`).
         "doctor_store",
