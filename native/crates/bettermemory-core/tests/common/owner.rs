@@ -168,9 +168,16 @@ pub fn exchange(devices: &mut [Paired], a: usize, b: usize) {
     };
     a.takes(&only(&from_b));
     b.takes(&only(&from_a));
-    let (from_a, from_b) = (a.gives(&b.heads()), b.gives(&a.heads()));
-    a.takes(&from_b);
-    b.takes(&from_a);
+    // Twice where one of them had to keep a text of its own beside a memory,
+    // and the other had that copy already.
+    for _ in 0..2 {
+        let (from_a, from_b) = (a.gives(&b.heads()), b.gives(&a.heads()));
+        a.takes(&from_b);
+        b.takes(&from_a);
+        if a.heads() == b.heads() {
+            break;
+        }
+    }
 }
 
 /// One end of a line between two devices on this machine. It breaks after

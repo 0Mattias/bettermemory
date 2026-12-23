@@ -11,7 +11,8 @@
 //! what is forgotten only where a memory that was not still stands at it; at
 //! the end no device holds any, and another exchange writes nothing. No
 //! memory is gone that nobody forgot, and no text that nobody replaced or
-//! forgot, unless a backup from before it was put back everywhere.
+//! forgot, unless a backup from before it was put back everywhere. Nor does
+//! a device lose such a text to another: whoever else has it may never come.
 //!
 //! Each text, link's note and reason has a word of its own, which the test
 //! looks for in every file of a store, with the hash of its line.
@@ -158,6 +159,20 @@ impl Owner {
                 .get(id)
                 .is_some_and(|f| f.iter().any(|id| self.meant(id)))
     }
+    /// Nothing `device` said `before` it took something is gone from it but
+    /// what an edit replaced or what is forgotten.
+    fn check_kept(&self, device: &Paired, before: &BTreeSet<String>, what: &str) {
+        let ids = device.forgotten();
+        let seen = ids.iter().filter_map(|id| self.seen.get(id)).flatten();
+        let gone: BTreeSet<String> = seen.cloned().collect();
+        for word in before.difference(&bodies(device)) {
+            let is_meant = [&self.replaced, &gone];
+            assert!(
+                is_meant.iter().any(|of| of.contains(word)),
+                "{what}: {word} is lost on one device"
+            );
+        }
+    }
     /// No file of `device` has a word of what it forgot, but where a memory
     /// it kept stands at it.
     fn check_words(&self, device: &mut Paired, what: &str) {
@@ -166,6 +181,12 @@ impl Owner {
         let left = &left_in(&device.c, &gone) - &standing;
         assert!(left.is_empty(), "{what}: {left:?} of what is forgotten");
     }
+}
+
+/// The words of every text `device` has a memory of.
+fn bodies(device: &Paired) -> BTreeSet<String> {
+    let all = device.texts("SELECT body FROM memories UNION ALL SELECT body FROM tombstones");
+    all.iter().flat_map(|body| words(body)).collect()
 }
 
 /// Those of `words` that stand in a file of `c`, or the hash of whose line
@@ -489,6 +510,7 @@ fn meet(d: &mut [Paired], owner: &mut Owner, (a, b): (usize, usize), how: usize,
         }
     }
     say!("{what}: {a} and {b} meet, {how}");
+    let before = [a, b].map(|at| bodies(&d[at]));
     match how {
         0..=9 => exchange(d, a, b),
         10..=19 => {
@@ -534,8 +556,9 @@ fn meet(d: &mut [Paired], owner: &mut Owner, (a, b): (usize, usize), how: usize,
     let (x, y) = (d[a].all(), d[b].all());
     assert_eq!(x, y, "{what}: memories");
     assert_eq!(d[a].heads(), d[b].heads(), "{what}: versions");
-    for at in [a, b] {
+    for (at, before) in [a, b].into_iter().zip(&before) {
         owner.check_words(&mut d[at], what);
+        owner.check_kept(&d[at], before, what);
     }
 }
 
@@ -617,6 +640,7 @@ fn history(seed: u64) {
                 let a = dice.roll(DEVICES - 1);
                 let b = a + 1 + dice.roll(DEVICES - 1 - a);
                 say!("{what}: {a} and {b} meet, busy");
+                let before = [a, b].map(|at| bodies(&d[at]));
                 macro_rules! busy {
                     () => {
                         for at in [a, b] {
@@ -648,10 +672,11 @@ fn history(seed: u64) {
                 d[a].takes(&from_b);
                 busy!();
                 d[b].takes(&from_a);
-                for at in [a, b] {
+                for (at, before) in [a, b].into_iter().zip(&before) {
                     d[at].gives(&BTreeMap::new());
                     owner.look(&mut d[at]);
                     owner.check_words(&mut d[at], &what);
+                    owner.check_kept(&d[at], before, &what);
                 }
             }
             8..=10 => {
@@ -670,21 +695,25 @@ fn history(seed: u64) {
                     late.push((to, sent));
                 } else {
                     say!("{what}: {from} sends to {to}: {}", sent.memories.len());
+                    let before = bodies(&d[to]);
                     d[to].takes(&sent);
                     d[to].gives(&BTreeMap::new());
                     owner.look(&mut d[to]);
                     show(&mut d[to]);
                     owner.check_words(&mut d[to], &what);
+                    owner.check_kept(&d[to], &before, &what);
                 }
             }
             11 if !late.is_empty() => {
                 let (to, sent) = late.remove(0);
                 say!("{what}: a late one reaches {to}");
+                let before = bodies(&d[to]);
                 d[to].takes(&sent);
                 d[to].gives(&BTreeMap::new());
                 owner.look(&mut d[to]);
                 show(&mut d[to]);
                 owner.check_words(&mut d[to], &what);
+                owner.check_kept(&d[to], &before, &what);
             }
             12 => {
                 let at = dice.roll(DEVICES);
@@ -764,9 +793,11 @@ fn history(seed: u64) {
         }
     }
     for (to, sent) in late {
+        let before = bodies(&d[to]);
         d[to].takes(&sent);
         d[to].gives(&BTreeMap::new());
         owner.look(&mut d[to]);
+        owner.check_kept(&d[to], &before, &format!("{seed}: a late one"));
     }
     for round in 0..3 {
         for b in 1..DEVICES {

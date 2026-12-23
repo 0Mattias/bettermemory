@@ -4,16 +4,19 @@
 //! [`merge`] answers for one memory, from each side's history and what its
 //! head's text is known by:
 //!
-//! - one side already knew the other's version: the newer one stands;
+//! - one side already knew the other's version: the newer one stands. The
+//!   older text is kept beside it where it lost to another on some device
+//!   ([`History::lost`]): that device keeps it so too, but this one may not
+//!   have heard of that, or not be able to take it;
 //! - neither did: a merge version is made, whose text is one side's, and
 //!   both go on from it. The side that knew the other's text wins. Of one
 //!   text, removed on one side, the removal stands, since nothing else was
-//!   done to it, and labelled on one side as outside input, the label. Of two texts, one that was forgotten loses
-//!   ([`merge`]'s `forgotten`), then one that is removed; otherwise a hash
-//!   of the versions' ids decides, never a clock. The other side's text is
-//!   kept beside it as a memory of its own ([`Split`]), unless it is the
-//!   same text, the winner was made knowing it, or that memory is
-//!   forgotten. A removal is no text: an edit made knowing what was removed
+//!   done to it, and labelled on one side as outside input, the label. Of two
+//!   texts, one that was forgotten loses ([`merge`]'s `forgotten`), then one
+//!   that is removed; otherwise a hash of the versions' ids decides, never a
+//!   clock. The other side's text is kept beside it as a memory of its own
+//!   ([`Split`]), unless it is the same text, the winner was made by going
+//!   on from it, or that memory is forgotten. A removal is no text: an edit made knowing what was removed
 //!   leaves nothing to keep.
 //!
 //! The answer is the same whichever device asks, so the two hold the same
@@ -28,7 +31,7 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 
-use super::history::{merge_id, Fault, History, Version};
+use super::history::{agree_id, merge_id, Fault, History, Version};
 
 /// One device's side: its history, and its head's text by a hash of all of
 /// the memory that travels but its state. The hash stays on the two
@@ -55,6 +58,10 @@ pub enum Whose {
 pub struct Split {
     pub history: History,
     pub text: Whose,
+    /// The text lost before, on another device, and nothing is lost now.
+    /// Then these are the ids of the copies it can be kept in already, or
+    /// can have been forgotten in. Empty where it is lost now.
+    pub before: BTreeSet<String>,
 }
 
 /// What both devices hold afterwards.
@@ -68,7 +75,8 @@ pub struct Merged {
 /// Settle `ours` against `theirs`, two histories of one memory. A side's
 /// unsent edits are versions before this is asked. `forgotten` are the
 /// memories both have forgotten: a text that was split off under one of
-/// those ids is no text to keep.
+/// those ids is no text to keep. Of a text that lost before, the caller asks
+/// that itself ([`Split::before`]).
 pub fn merge(
     ours: &Side<'_>,
     theirs: &Side<'_>,
@@ -78,21 +86,26 @@ pub fn merge(
         return Err(Fault::Misshapen(theirs.history.head().to_owned()));
     }
     let (us, them) = (ours.history.head(), theirs.history.head());
-    let stands = |history: &History, text| Merged {
-        history: history.clone(),
-        text,
-        split: None,
-    };
     if us == them && (ours.text, ours.removed) != (theirs.text, theirs.removed) {
         return Err(Fault::TwoTexts(us.to_owned()));
     }
     if ours.history.holds(them) {
         let history = ours.history.with(theirs.history.versions().cloned())?;
-        return Ok(stands(&history, Whose::Ours));
+        let split = lost_before(&history, ours, theirs, Whose::Theirs)?;
+        return Ok(Merged {
+            history,
+            text: Whose::Ours,
+            split,
+        });
     }
     if theirs.history.holds(us) {
         let history = theirs.history.with(ours.history.versions().cloned())?;
-        return Ok(stands(&history, Whose::Theirs));
+        let split = lost_before(&history, theirs, ours, Whose::Ours)?;
+        return Ok(Merged {
+            history,
+            text: Whose::Theirs,
+            split,
+        });
     }
 
     let our_text = ours.history.text_id(us);
@@ -124,34 +137,77 @@ pub fn merge(
         (Whose::Theirs, them, us)
     };
     let memory_id = ours.history.memory_id();
+    let made = if same { agree_id } else { merge_id };
     let settled = Version {
-        id: merge_id(memory_id, kept, other),
+        id: made(memory_id, kept, other),
         parents: vec![kept.to_owned(), other.to_owned()],
         split_from: Vec::new(),
         restates: false,
     };
     let more = theirs.history.versions().cloned().chain([settled]);
     let history = ours.history.with(more)?;
-    let (lost, said, whose) = if we_win {
-        (their_text, theirs.history.said_by(them), Whose::Theirs)
+    let (winner, loser, whose) = if we_win {
+        (ours, theirs, Whose::Theirs)
     } else {
-        (our_text, ours.history.said_by(us), Whose::Ours)
+        (theirs, ours, Whose::Ours)
     };
-    let split = if same || they_knew || we_knew || forgotten.contains(lost) {
+    let split = if they_knew || we_knew {
+        lost_before(&history, winner, loser, whose)?
+    } else if same || forgotten.contains(loser.history.text_id(other)) {
         None
     } else {
-        let mut from = history.split_from().to_vec();
-        from.push(memory_id.to_owned());
-        Some(Split {
-            history: History::split(lost, said, from)?,
-            text: whose,
-        })
+        Some(kept_beside(
+            &history,
+            loser,
+            loser.history.text_id(other),
+            whose,
+        )?)
     };
     Ok(Merged {
         history,
         text,
         split,
     })
+}
+
+/// The text `loser` stands at, as the memory `under` that keeps it.
+/// `settled` is the history of both.
+fn kept_beside(
+    settled: &History,
+    loser: &Side<'_>,
+    under: &str,
+    text: Whose,
+) -> Result<Split, Fault> {
+    let mut from = settled.split_from().to_vec();
+    from.push(settled.memory_id().to_owned());
+    let said = loser.history.said_by(loser.history.head());
+    Ok(Split {
+        history: History::split(under, said, from)?,
+        text,
+        before: BTreeSet::new(),
+    })
+}
+
+/// The same, where `winner` knew the text and it was not gone on from, but
+/// lost to another.
+fn lost_before(
+    settled: &History,
+    winner: &Side<'_>,
+    loser: &Side<'_>,
+    whose: Whose,
+) -> Result<Option<Split>, Fault> {
+    let text = loser.history.text_id(loser.history.head());
+    if winner.text == loser.text {
+        return Ok(None);
+    }
+    let Some(lost) = winner.history.lost(text) else {
+        return Ok(None);
+    };
+    let split = kept_beside(settled, loser, &lost.under, whose)?;
+    Ok(Some(Split {
+        before: lost.same,
+        ..split
+    }))
 }
 
 /// An order of versions that no clock and no device decides.

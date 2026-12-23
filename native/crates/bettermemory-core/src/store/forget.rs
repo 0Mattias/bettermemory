@@ -418,7 +418,7 @@ fn holds(conn: &Connection, table: &str, column: &str, value: &str) -> rusqlite:
 }
 
 /// `_is_held`: is `id` an active or a removed record of this store?
-fn is_held(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+pub(super) fn is_held(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     Ok(holds(conn, "memories", "id", id)? || holds(conn, "tombstones", "id", id)?)
 }
 

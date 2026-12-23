@@ -189,7 +189,9 @@ default behaviour moves.
   Each change is checked against the signature of the device that made it
   before anything is written. Of two edits made apart one stands, the
   other is kept beside it as a memory of its own, and `memory_conflicts`
-  lists the pair. A forgotten memory is refused in every form it can
+  lists the pair. An edit that lost on another device is kept beside its
+  memory here too, whether or not the copy made there ever arrives. A
+  forgotten memory is refused in every form it can
   arrive in. A failure part of the way, a full disk too, changes nothing.
   This is the native build's alone. (`store::given`, `store::received`)
 - **Two paired stores can be brought to hold the same.** The exchange

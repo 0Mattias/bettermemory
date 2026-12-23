@@ -25,7 +25,7 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 use super::create::Provider;
-use super::forget::{forget_again, is_forgotten};
+use super::forget::{forget_again, is_forgotten, is_held};
 use super::given::{held, Held};
 use super::open::WritableStore;
 use super::paired::{self, forgotten_of};
@@ -103,8 +103,9 @@ pub enum Took {
     Known,
     /// It is new here, or newer than the one that was.
     Stored,
-    /// Both had changed it. `copy` is the memory that keeps the text that
-    /// does not stand; None when nothing was lost.
+    /// Both had changed it, or this device had and another settled it.
+    /// `copy` is the memory that keeps the text that does not stand; None
+    /// when nothing was lost.
     Settled { copy: Option<String> },
     /// It is forgotten, or its text is.
     Forgotten,
@@ -683,6 +684,17 @@ fn renamed(mut record: Record, id: &str) -> Record {
     record
 }
 
+/// Did the text of `split` lose before, and the store has it in a copy that
+/// another device made, or forgot that?
+fn is_kept(conn: &Connection, split: &Split) -> Result<bool, Stop> {
+    for id in &split.before {
+        if is_held(conn, id)? || is_forgotten(conn, id)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Keep the text that does not stand as a memory of its own, unless the
 /// store has that memory from another device already.
 fn split_off(
@@ -817,6 +829,7 @@ fn take(
 
     // The copy is written from what stands now, so before it is replaced.
     let copy = match &merged.split {
+        Some(split) if is_kept(tx.connection(), split)? => None,
         Some(split) => Some(split_off(tx, key, split, &ours, &theirs, session)?),
         None => None,
     };
@@ -852,7 +865,7 @@ fn take(
     }
     let settled = merged.history.head() != ours.rows.history().head()
         && merged.history.head() != theirs.rows.history().head();
-    let took = if settled {
+    let took = if settled || copy.is_some() {
         Took::Settled { copy }
     } else if same_head || merged.text == Whose::Ours {
         Took::Known

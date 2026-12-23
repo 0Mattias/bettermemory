@@ -6,7 +6,9 @@
 
 use std::collections::BTreeSet;
 
-use bettermemory_core::sync::history::{edit_id, merge_id, split_id, Fault, History, Version};
+use bettermemory_core::sync::history::{
+    agree_id, edit_id, merge_id, split_id, Fault, History, Version,
+};
 use bettermemory_core::sync::merge::{is_taken, Merged, Side, Whose};
 
 fn id(n: u128) -> String {
@@ -121,6 +123,128 @@ fn an_edit_of_the_winner_is_no_new_conflict() {
     let later = winner.edited(&id(30)).expect("edited");
     let next = both(&side(&merged.history, 1), &side(&later, 3));
     assert_eq!((next.text, next.split), (Whose::Theirs, None));
+}
+
+/// A device whose text lost elsewhere hears of it from one that has no copy
+/// of that text. It is kept again, as the same memory, however far the
+/// other has gone on, and also where it was removed here since.
+#[test]
+fn a_text_that_lost_elsewhere_is_kept() {
+    let old = started(10);
+    let a = old.edited(&id(20)).expect("edited");
+    let b = old.edited(&id(21)).expect("edited");
+    let merged = both(&side(&a, 1), &side(&b, 2));
+    let split = merged.split.expect("a copy").history;
+    let (lost, won) = if merged.text == Whose::Ours {
+        (b, a)
+    } else {
+        (a, b)
+    };
+    let later = merged.history.edited(&id(30)).expect("edited");
+    for (theirs, text) in [(&merged.history, 1), (&later, 3)] {
+        let heard = both(&side(&lost, 2), &side(theirs, text));
+        let kept = heard.split.expect("a copy");
+        assert_eq!((&kept.history, kept.text), (&split, Whose::Ours));
+        assert!(kept.before.contains(split.memory_id()));
+        // The winner's was not lost, nor was the text both came from.
+        for known in [&won, &old] {
+            assert_eq!(both(&side(known, 9), &side(theirs, text)).split, None);
+        }
+    }
+    let removed = lost.restated(&id(31)).expect("restated");
+    let kept = both(&gone(&removed, 2), &side(&later, 3)).split;
+    let kept = kept.expect("a copy");
+    assert_eq!(kept.history.memory_id(), split.memory_id());
+    assert!(kept.before.contains(split.memory_id()));
+}
+
+/// Somebody went on from the text, knowing it, before that lost: what is
+/// kept is what they made of it.
+#[test]
+fn a_text_that_was_gone_on_from_is_not_kept() {
+    let old = started(10);
+    for n in 20..40 {
+        let a = old.edited(&id(n)).expect("edited");
+        let b = old.edited(&id(n + 100)).expect("edited");
+        let on = b.edited(&id(n + 200)).expect("edited");
+        let merged = both(&side(&a, 1), &side(&on, 2)).history;
+        assert_eq!(both(&side(&b, 3), &side(&merged, 1)).split, None);
+        // And where it lost first, and was gone on from beside that.
+        let first = both(&side(&a, 1), &side(&b, 3));
+        if first.text == Whose::Ours {
+            let twice = both(&side(&first.history, 1), &side(&on, 2)).history;
+            let split = both(&side(&b, 3), &side(&twice, 1)).split;
+            assert_eq!(split.map(|s| s.history), first.split.map(|s| s.history));
+        }
+    }
+}
+
+/// Two devices typed the same words. Whoever settles them loses nothing, and
+/// a merge that says so tells the one that hears of it after an edit.
+#[test]
+fn a_text_that_was_typed_twice_is_not_kept() {
+    let old = started(10);
+    let a = old.edited(&id(20)).expect("edited");
+    let b = old.edited(&id(21)).expect("edited");
+    let same = both(&side(&a, 1), &side(&b, 1)).history;
+    let ids = [agree_id, merge_id].map(|of| {
+        let made = [(20, 21), (21, 20)].map(|(k, o)| of(&id(MEMORY), &id(k), &id(o)));
+        made.iter().any(|id| same.head() == id)
+    });
+    assert_eq!(ids, [true, false]);
+    let later = same.edited(&id(30)).expect("edited");
+    for (typed, theirs) in [(&a, &later), (&b, &later), (&a, &same), (&b, &same)] {
+        let text = if theirs.head() == same.head() { 1 } else { 3 };
+        assert_eq!(both(&side(typed, 1), &side(theirs, text)).split, None);
+    }
+}
+
+/// Their words then lost to a third edit. Each device keeps them as the one
+/// memory that the device which settled that made, and is told all the ids
+/// they can be forgotten under.
+#[test]
+fn words_typed_twice_that_lost_are_kept_once() {
+    let old = started(10);
+    let texts = [20, 21, 22].map(|n| old.edited(&id(n)).expect("edited"));
+    let same = both(&side(&texts[0], 1), &side(&texts[1], 1)).history;
+    let same = both(&side(&same, 1), &side(&texts[2], 1)).history;
+    let mut lost = 0;
+    for n in 30..50 {
+        let other = old.edited(&id(n)).expect("edited");
+        let merged = both(&side(&same, 1), &side(&other, 2));
+        let later = merged.history.edited(&id(60)).expect("edited");
+        let is_lost = merged.text == Whose::Theirs;
+        lost += usize::from(is_lost);
+        for typed in &texts {
+            let kept = both(&side(typed, 1), &side(&later, 3)).split;
+            assert_eq!(kept.is_some(), is_lost);
+            let Some(kept) = kept else { continue };
+            assert_eq!(kept.before, [20, 21, 22].map(id).into());
+            let of = merged.split.as_ref().expect("a copy").history.memory_id();
+            assert_eq!(kept.history.memory_id(), of);
+        }
+    }
+    assert!(0 < lost && lost < 20, "{lost}");
+}
+
+/// Somebody went on from the words that one of them typed, and that lost to
+/// nothing: the other's words are not kept either.
+#[test]
+fn words_typed_twice_that_were_gone_on_from_are_not_kept() {
+    let old = started(10);
+    for n in 20..30 {
+        let a = old.edited(&id(n)).expect("edited");
+        let b = old.edited(&id(n + 100)).expect("edited");
+        let same = both(&side(&a, 1), &side(&b, 1)).history;
+        for (typed, other) in [(&a, &b), (&b, &a)] {
+            let on = typed.edited(&id(n + 200)).expect("edited");
+            let settled = both(&side(&same, 1), &side(&on, 2));
+            if settled.split.is_none() {
+                let heard = both(&side(other, 1), &side(&settled.history, 2));
+                assert_eq!(heard.split, None);
+            }
+        }
+    }
 }
 
 /// A merge of merges carries one edit's text, and a text that loses to
@@ -393,6 +517,10 @@ fn the_derived_ids_are_these() {
     assert_eq!(
         merge_id(&id(1), &id(2), &id(3)),
         "6AD0E3437HRTACTW8WE32G9HFK"
+    );
+    assert_eq!(
+        agree_id(&id(1), &id(2), &id(3)),
+        "5M0SWH8A1RQF33TDJYMK7YZAN4"
     );
     assert_eq!(split_id(&id(1), &id(2)), "6KZA6W7V7BCFXVVFCX6AGVJWJZ");
 }
