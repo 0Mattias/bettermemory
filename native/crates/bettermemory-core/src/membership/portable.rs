@@ -96,7 +96,24 @@ impl Shown {
 #[derive(Default)]
 struct Placed {
     position: BTreeMap<PyStr, usize>,
-    identities: Vec<PortableIdentity>,
+    projects: Vec<(PyStr, PortableIdentity)>,
+}
+
+/// What [`Membership::exported`] answers.
+#[derive(Clone, Debug, Default)]
+pub struct Exported {
+    /// Each project by its id here, parents first.
+    pub projects: Vec<(PyStr, PortableIdentity)>,
+    pub homes: Vec<ExportedHome>,
+}
+
+/// Where a record of this store is.
+#[derive(Clone, Debug)]
+pub struct ExportedHome {
+    pub record: PyStr,
+    pub kind: PyStr,
+    /// The position of its project, or None for global.
+    pub project: Option<usize>,
 }
 
 /// What [`Membership::import_identity`] was told of the source.
@@ -177,10 +194,10 @@ impl<S: MembershipStore> Membership<S> {
         }
         while let Some(one) = chain.pop() {
             // A project that is its own parent was placed just now.
-            let position = placed.identities.len();
+            let position = placed.projects.len();
             placed.position.insert(one.clone(), position);
             let identity = self.portable_identity(&one, at)?;
-            placed.identities.push(identity);
+            placed.projects.push((one, identity));
             at = Some(position);
         }
         Ok(at.expect("the project is placed"))
@@ -195,6 +212,26 @@ impl<S: MembershipStore> Membership<S> {
         store_id: &[u32],
         record_ids: Option<&[PyStr]>,
     ) -> Result2<PyValue, S::Error> {
+        let out = self.exported(record_ids)?;
+        let homes = out.homes.into_iter().map(|home| {
+            let at = home.project.map(|at| PyValue::int(at as i128));
+            let said = vec![
+                ("kind", PyValue::Str(home.kind)),
+                ("project", at.unwrap_or(PyValue::None)),
+            ];
+            (PyValue::Str(home.record), dict(said))
+        });
+        let projects = out.projects.iter().map(|(_, identity)| identity.to_json());
+        Ok(dict(vec![
+            ("store_id", s(store_id)),
+            ("projects", PyValue::List(projects.collect())),
+            ("homes", PyValue::Dict(homes.collect())),
+        ]))
+    }
+
+    /// What [`Membership::export_document`] says, with the id each project
+    /// has here.
+    pub fn exported(&mut self, record_ids: Option<&[PyStr]>) -> Result2<Exported, S::Error> {
         self.forget_projects();
         self.all_projects()?;
         let (rows, wanted) = match record_ids {
@@ -226,41 +263,35 @@ impl<S: MembershipStore> Membership<S> {
             named.push((str_of(column(r, "record_id")?)?, r));
         }
         named.sort_by(|a, b| a.0.cmp(&b.0));
-        let mut homes: Vec<(PyValue, PyValue)> = Vec::new();
-        for (id, r) in named {
+        let mut homes: Vec<ExportedHome> = Vec::new();
+        for (record, r) in named {
             let recorded = str_of(column(r, "project")?)?;
-            let at = if is(&recorded, GLOBAL) {
-                None
-            } else if self.all_projects()?.get(&recorded).is_some() {
-                let kind = str_of(column(r, "kind")?)?;
-                let pid = self.canon(&recorded)?;
-                Some((kind, self.place(&pid, &mut placed)?))
-            } else {
+            let is_global = is(&recorded, GLOBAL);
+            if !is_global && self.all_projects()?.get(&recorded).is_none() {
                 continue;
+            }
+            let kind = str_of(column(r, "kind")?)?;
+            let project = if is_global {
+                None
+            } else {
+                let pid = self.canon(&recorded)?;
+                Some(self.place(&pid, &mut placed)?)
             };
-            let home = match at {
-                Some((kind, at)) => vec![
-                    ("kind", PyValue::Str(kind)),
-                    ("project", PyValue::int(at as i128)),
-                ],
-                None => vec![
-                    ("kind", PyValue::Str(str_of(column(r, "kind")?)?)),
-                    ("project", PyValue::None),
-                ],
+            let home = ExportedHome {
+                record,
+                kind,
+                project,
             };
             // A dict's: a key written twice stays where it was.
-            let key = PyValue::Str(id);
             match homes.last_mut() {
-                Some((last, value)) if *last == key => *value = dict(home),
-                _ => homes.push((key, dict(home))),
+                Some(last) if last.record == home.record => *last = home,
+                _ => homes.push(home),
             }
         }
-        let projects = placed.identities.iter().map(PortableIdentity::to_json);
-        Ok(dict(vec![
-            ("store_id", s(store_id)),
-            ("projects", PyValue::List(projects.collect())),
-            ("homes", PyValue::Dict(homes)),
-        ]))
+        Ok(Exported {
+            projects: placed.projects,
+            homes,
+        })
     }
 
     /// `_evidence_checkout(project_id)`: the checkout an `import` question

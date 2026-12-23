@@ -30,6 +30,7 @@ use super::forget::{forget_again, is_forgotten, is_held, reached, FORGET_BATCH};
 use super::given::{held, Held};
 use super::open::WritableStore;
 use super::paired::{self, forgotten_of};
+use super::projects::{Arriving, Sent};
 use super::tracked::{
     erase, forgotten_at, is_newer, moved_on, next, outside_labels, unlinked_version,
 };
@@ -93,6 +94,9 @@ pub struct Terms<'a> {
     /// stands as it was shown them. That is asked whenever something is
     /// taken.
     pub allowed: Option<&'a Shown>,
+    /// Where the memories of the message belong. None where nothing is said
+    /// of it: they are in no project then, until one is said.
+    pub projects: Option<Sent<'a>>,
     /// What the log calls it.
     pub session: Option<&'a str>,
 }
@@ -103,6 +107,7 @@ impl<'a> Terms<'a> {
             from: None,
             limits,
             allowed: None,
+            projects: None,
             session,
         }
     }
@@ -153,6 +158,10 @@ pub struct Received {
     /// What the refused ones would have taken from the memories here, for the
     /// owner to allow.
     pub held_back: Shown,
+    /// The memories of which the project that came with them could not be
+    /// read, and why. They were taken all the same, new ones into a project
+    /// for what is from there.
+    pub no_project: BTreeMap<String, String>,
     /// As [`Forgotten::cleared`], of what was erased with them.
     pub cleared: bool,
 }
@@ -815,7 +824,7 @@ fn home_with(
     copy: &str,
     memory: &str,
     session: Option<&str>,
-) -> Result<(), Stop> {
+) -> Result<(), RecordWriteError> {
     let home = |tx: &Transaction<'_>, id: &str| {
         let of = [(unicode::cps("record_id"), PyValue::str(id))];
         super::membership::membership_rows(tx.connection(), "homes", Some(&of), None, &[])
@@ -1463,6 +1472,8 @@ impl WritableStore {
         let mut held_back = Losses::default();
         let mut seen = Seen::of(tx.connection())?;
         let mut came = BTreeSet::new();
+        let mut projects = Arriving::of(key.public(), terms.from, terms.projects);
+        let mut no_project = BTreeMap::new();
         for one in sent {
             brake.next();
             if !came.insert(text(one.get("memory_id"))) {
@@ -1470,15 +1481,25 @@ impl WritableStore {
                 memories.push(Took::Refused(why));
                 continue;
             }
+            let id = text(one.get("memory_id")).unwrap_or_default();
+            let had = is_held(tx.connection(), &id)?;
             let done = tx.scope(|tx| take_one(tx, &devices, &key, one, terms, &mut brake, &seen));
             memories.push(match done {
                 Ok((done, new)) => {
-                    let id = text(one.get("memory_id")).unwrap_or_default();
                     let copies = match &done {
                         Took::Settled { copies } => copies.as_slice(),
                         _ => &[],
                     };
                     seen.add(tx.connection(), &id, new, copies)?;
+                    if done != Took::Forgotten {
+                        let is_new = !had;
+                        if let Some(why) = projects.home(&mut tx, &id, is_new, terms.session)? {
+                            no_project.insert(id.clone(), why);
+                        }
+                        for copy in copies {
+                            home_with(&mut tx, copy, &id, terms.session)?;
+                        }
+                    }
                     brake.wrote(tx.connection())?;
                     done
                 }
@@ -1498,6 +1519,7 @@ impl WritableStore {
         let done = Received {
             memories,
             held_back,
+            no_project,
             cleared,
         };
         Ok((done, committed))

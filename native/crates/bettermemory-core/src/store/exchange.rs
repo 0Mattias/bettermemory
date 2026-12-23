@@ -42,6 +42,7 @@ use super::create::Provider;
 use super::given;
 use super::open::WritableStore;
 use super::paired::{self, dict};
+use super::projects::{self, Here, Sent};
 use super::received::{Limits, Terms, Took};
 use super::tx::Committed;
 use super::writers::RecordWriteError;
@@ -87,6 +88,11 @@ const WHAT: &str = "exchange";
 /// Whoever has the store, and gives it for a moment.
 pub trait Lend {
     fn lend<T>(&mut self, work: impl FnOnce(&mut WritableStore, &mut dyn Provider) -> T) -> T;
+
+    /// The machine this is, and which of the store's checkouts are there.
+    fn here(&self) -> Here {
+        Here::default()
+    }
 }
 
 impl Lend for (&mut WritableStore, &mut dyn Provider) {
@@ -111,6 +117,9 @@ pub struct Report {
     pub refused_there: BTreeMap<String, String>,
     /// What this device cannot send, and why.
     pub kept_here: BTreeMap<String, String>,
+    /// The memories that arrived and are not in the project the other device
+    /// says, and why.
+    pub no_project: BTreeMap<String, String>,
     /// Why each forget that was not taken here was not.
     pub forgets_refused: Vec<String>,
     /// Why each forget that the other device did not take was not.
@@ -796,9 +805,24 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         Ok(self.but_waiting(heads))
     }
 
-    /// As many of `ids`, in their order, as one message carries, and how
-    /// many of them were looked at to fill it.
-    fn memories(&mut self, ids: &[String]) -> Answer<(Vec<PyValue>, usize)> {
+    /// As many of `ids`, in their order, as one message carries, with the
+    /// projects they are in, and how many of them were looked at to fill it.
+    fn memories(&mut self, ids: &[String]) -> Answer<(Vec<(&'static str, PyValue)>, usize)> {
+        let (memories, looked) = self.some_memories(ids)?;
+        let sent = memories.iter();
+        let sent: Vec<String> = sent.filter_map(|one| text(one.get("memory_id"))).collect();
+        let mut said = vec![("memories", PyValue::List(memories))];
+        if !sent.is_empty() {
+            let own = self.key.public();
+            let (projects, homes) = self
+                .store
+                .lend(|store, _| projects::describe(store.connection(), own, &sent))?;
+            said.extend([("projects", projects), ("homes", homes)]);
+        }
+        Ok((said, looked))
+    }
+
+    fn some_memories(&mut self, ids: &[String]) -> Answer<(Vec<PyValue>, usize)> {
         let (mut out, mut bytes) = (Vec::new(), 0);
         for (at, id) in ids.iter().enumerate() {
             let memory = self
@@ -823,14 +847,31 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         Ok((out, ids.len()))
     }
 
-    /// Take `memories`, and say what was refused of them.
-    fn take_memories(&mut self, memories: &[PyValue]) -> Answer<PyValue> {
+    /// Take the memories of `message`, and say what was refused of them.
+    fn take_memories(&mut self, message: &PyValue) -> Answer<PyValue> {
         let mut said = Vec::new();
+        let memories = list(message.get("memories"))?;
         if few(memories, MOST_MEMORIES)?.is_empty() {
             return Ok(PyValue::List(said));
         }
-        let done =
-            self.take(|store, provider, terms| store.take_memories(provider, memories, terms))?;
+        let none = PyValue::Dict(Vec::new());
+        let (from, here) = (self.report.with.clone(), self.store.here());
+        let sent = Sent {
+            projects: message
+                .get("projects")
+                .map_or(Ok(&[][..]), |of| list(Some(of)))?,
+            homes: message.get("homes").unwrap_or(&none),
+            from: &from,
+            here: &here,
+        };
+        let done = self.take(|store, provider, terms| {
+            let terms = Terms {
+                projects: Some(sent),
+                ..terms
+            };
+            store.take_memories(provider, memories, terms)
+        })?;
+        self.report.no_project.extend(done.no_project);
         self.report.held_back.extend(done.held_back);
         for (sent, took) in memories.iter().zip(done.memories) {
             // One that does not even name a memory is not worth a line.
@@ -1025,16 +1066,13 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         // All that these two lists name, before the lists are made again:
         // they are of every memory, and a large store takes many messages.
         while !(behind.is_empty() && want.is_empty()) {
-            let (memories, sent) = self.memories(&behind)?;
+            let (mut ask, sent) = self.memories(&behind)?;
             for id in behind.drain(..sent) {
                 let head = mine[&id].clone();
                 done.sent.insert((id, head));
             }
             let some = &want[..want.len().min(MOST_MEMORIES)];
-            let ask = vec![
-                ("memories", PyValue::List(memories)),
-                ("want", strings(some)),
-            ];
+            ask.push(("want", strings(some)));
             let answer = self.ask("memories", ask)?;
             self.refused_there(answer.get("refused"))?;
             let looked = looked(&answer, some.len())?;
@@ -1042,7 +1080,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 let head = theirs[&id].clone();
                 done.asked.insert((id, head));
             }
-            let refused = self.take_memories(list(answer.get("memories"))?)?;
+            let refused = self.take_memories(&answer)?;
             self.ask("took", vec![("refused", refused)])?;
         }
         Ok(Some(true))
@@ -1151,14 +1189,12 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                     vec![("heads", heads)]
                 }
                 "memories" => {
-                    let refused = self.take_memories(list(asked.get("memories"))?)?;
+                    let refused = self.take_memories(&asked)?;
                     let want = ids(few(list(asked.get("want"))?, MOST_MEMORIES)?)?;
-                    let (memories, looked) = self.memories(&want)?;
-                    vec![
-                        ("looked", PyValue::int(looked as i128)),
-                        ("memories", PyValue::List(memories)),
-                        ("refused", refused),
-                    ]
+                    let (mut answer, looked) = self.memories(&want)?;
+                    answer.push(("looked", PyValue::int(looked as i128)));
+                    answer.push(("refused", refused));
+                    answer
                 }
                 "took" => {
                     self.refused_there(asked.get("refused"))?;
