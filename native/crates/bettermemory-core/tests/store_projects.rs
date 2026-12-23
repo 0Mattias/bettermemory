@@ -225,7 +225,8 @@ fn no_device_speaks_for_the_project_of_another() {
         let mut d = owner(&format!("sp-claims-{knows_it}"), 3);
         for n in [0, 1] {
             d[n].project("P001", &format!("work {n}"), &json!({}));
-            d[n].shows("P001", &[1, 2], &[REMOTE]);
+            // What follows a `?` can be a key, and does not travel.
+            d[n].shows("P001", &[1, 2], &[REMOTE, "example.test/a?token=k"]);
         }
         d[0].write(1, "a plan");
         d[0].home(1, "P001");
@@ -238,6 +239,7 @@ fn no_device_speaks_for_the_project_of_another() {
         let said: Value = serde_json::from_str(&said).expect("json");
         let name = said[0]["known"][0].as_str().expect("a name").to_owned();
         assert_eq!(name.len(), 5 + 64 + 1 + 32);
+        assert_eq!(said[0]["remotes"], json!([REMOTE]));
         d[2].put(
             "project_file",
             &json!({"file_id": name, "project": "P001", "evidence": "x"}),
