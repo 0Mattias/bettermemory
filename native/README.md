@@ -21588,9 +21588,12 @@ Decisions:
   `live::publish` on that thread until the reply is built; one
   `Arc<LiveTools>` serves every worker. A pool that refuses or a step
   that panics answers Starlette's 500.
-- The hook routes are a seam: `daemon::run` takes a closure over the
-  hook pool that answers the four services (`http::Hooks`); with none
-  each answers 501 `Not ported: d_hookroutes`.
+- The hook routes are `hooks::hooks` over `daemon::DaemonBodies` and a
+  `hooks::WorkerPool` over the hook pool, a worker's failed
+  `Store.reopen` raised as `OperationalError` with the open's text. One
+  `Arc<Heard>` is the bodies' notes and the tools' (`LiveTools::hear`).
+  A body no unit binds yet raises `NotImplementedError` naming it, and
+  the route answers as d_hookroutes holds.
 
 Regular expressions: none.
 
@@ -21660,11 +21663,12 @@ reference daemon (`python -m bettermemory up --foreground --port 0`)
 over the same requests, the replies are byte for byte the same but for
 the paths and the pid: `/health`, initialize, the initialized
 notification, `tools/list`, `memory_search`, `memory_write`, a body
-`from_json` refuses, both redirects, the 401, the 400; the hook routes
-answer 501 here (d_hookroutes).
+`from_json` refuses, both redirects, the 401, the 400. The hook routes
+answer the reference's bytes where a gate answers (no session id, no
+prompt, no transcript), and `_failed`'s 500 or the Stop's audit 500
+where the reference runs a body this build does not bind.
 
-Left for later units: the hook routes' services (d_hookroutes, through
-the seam), `_migrate_at_start` under the lock (D1), the CLI's `up
+Left for later units: the hook bodies (d_hookroutes's cut), `_migrate_at_start` under the lock (D1), the CLI's `up
 --foreground` (D2), the pool's connection as the call's (D3), a chunked
 request body (h11chunked: answered 501 `Not ported: h11chunked`), the
 Windows daemon.
@@ -52387,8 +52391,12 @@ Details a reader would not guess:
 
 What is left:
 
-- `said_checked` and `tethered` answer false, and the label for text from
-  an outside tool is not given, until the hooks' process feeds them.
+- In the daemon, `LiveTools::hear` hands the tools the hooks' `Heard`, so
+  `said_checked` and `tethered` read the prompts the prompt hook saw
+  (`HeardReads::words_seen`, `words_hold`); over stdio, and in the daemon
+  until the prompt recall's body is bound, no prompt is seen and both
+  answer false. The label for text from an outside tool is not given (a
+  later unit reads `HeardReads::outside_tools`).
 - `prompts/get` and `resources/read` are not served.
 - The capture of an origin leaves `asked_branch` unset.
 - A checkout's view that cannot be read is reported `unreachable`.

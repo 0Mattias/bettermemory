@@ -19,8 +19,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use axum::body::Body;
-use bettermemory_core::daemon_guards::{internal_error, plain, Header};
+use bettermemory_core::daemon_guards::{internal_error, Header};
+use bettermemory_core::daemon_hooks::{Heard, HookBodies, HookRoutes, PyException};
 use bettermemory_core::daemon_lock::{StdClock, StdLockFs};
 use bettermemory_core::daemon_loop::{self, run_optimizer, Holder, Orphaning};
 use bettermemory_core::daemon_orphan::{save_orphan, Held, Raised, SaveArgs};
@@ -65,7 +65,8 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 use crate::conn::{connection, unless, Served};
-use crate::http::{app, HealthSource, Hooks, Inner, Shell, StoreError};
+use crate::hooks::{hooks, WorkerPool};
+use crate::http::{app, HealthSource, Shell, StoreError};
 use crate::mcp::{service_on, Offload, Parts, Step};
 
 /// `daemon.py`'s logger.
@@ -81,6 +82,25 @@ pub struct Options {
 
 /// The hook pool, for the hook routes' services.
 pub type HookPool = Workers<StoreOpener>;
+
+/// The hook bodies of this build over the process's notes, shared with
+/// the tools (`LiveTools::hear`). A body no unit binds yet raises
+/// `NotImplementedError` naming it (`daemon_hooks::not_ported`), which
+/// the route answers as the reference answers that body's raise.
+pub struct DaemonBodies {
+    pub heard: Arc<Heard>,
+}
+
+impl HookBodies for DaemonBodies {
+    type Conn = StoreConn;
+    fn store_path(&self, conn: &StoreConn) -> PyStr {
+        // As `LiveStore::path` spells it, so the tools read the same key.
+        cps(&conn.store().path().to_string_lossy())
+    }
+    fn heard(&self) -> &Heard {
+        &self.heard
+    }
+}
 
 fn emit(log: &Log, logged: &Logged) {
     if logged.level != "debug" {
@@ -421,16 +441,6 @@ impl HealthSource for DaemonHealth {
     }
 }
 
-/// A route this build does not serve yet: 501, naming the unit.
-fn not_ported(unit: &'static str) -> Inner {
-    Inner::new(tower::service_fn(
-        move |_: ::http::Request<Body>| async move {
-            let reply = plain(501, &format!("Not ported: {unit}"), None);
-            Ok(crate::http::respond(reply, false))
-        },
-    ))
-}
-
 /// The tool pool as the `/mcp` route's offload: each step a job, its
 /// answer sent back to the request's task; a pool that refuses or a step
 /// that panics answers Starlette's 500.
@@ -456,10 +466,8 @@ fn offload_to(pool: Workers<StoreOpener>) -> Offload {
 }
 
 /// `_run_foreground(port)`: the store opened, the state folder entered,
-/// then `serve`. `hooks` builds the hook routes over the hook pool (None:
-/// each answers 501 until unit d_hookroutes plugs in). Answers the exit
-/// status.
-pub fn run(options: &Options, hooks: impl FnOnce(&HookPool) -> Option<Hooks>) -> i32 {
+/// then `serve`. Answers the exit status.
+pub fn run(options: &Options) -> i32 {
     let log = stderr_log();
     let started = match open_for_serve(
         &options.version,
@@ -530,7 +538,6 @@ pub fn run(options: &Options, hooks: impl FnOnce(&HookPool) -> Option<Hooks>) ->
                 &started.keys_dir,
                 &state_dir,
                 &log,
-                hooks,
             )
         },
     );
@@ -557,12 +564,11 @@ fn configured_port(tools: &LiveTools) -> i64 {
 /// `_serve_locked`.
 fn serve_locked(
     options: &Options,
-    tools: LiveTools,
+    mut tools: LiveTools,
     store_path: &Path,
     keys_dir: &Path,
     state_dir: &[u32],
     log: &Log,
-    hooks: impl FnOnce(&HookPool) -> Option<Hooks>,
 ) -> i32 {
     let store_text = text_of(store_path);
     let fail = |what: String| {
@@ -595,7 +601,11 @@ fn serve_locked(
         }
     };
     let wlog: Arc<dyn WorkersLog> = Arc::new(StderrWorkers(Arc::clone(log)));
-    let hook_pool = Workers::new(
+    // `recall.WORDS` and `outside_input.OUTSIDE`: the hooks fill them, the
+    // tools read them.
+    let heard = Arc::new(Heard::new());
+    tools.hear(Arc::clone(&heard) as _);
+    let hook_pool: HookPool = Workers::new(
         opener.clone(),
         HOOK_WORKERS,
         "hook",
@@ -611,7 +621,7 @@ fn serve_locked(
     );
     let lifespan = Lifespan {
         pools: vec![Arc::new(hook_pool.clone()), Arc::new(tool_pool.clone())],
-        log: wlog,
+        log: Arc::clone(&wlog),
     };
     let (stop_tx, stop_rx) = watch::channel(false);
     let stop_tx = Arc::new(stop_tx);
@@ -647,12 +657,17 @@ fn serve_locked(
         messages: Arc::new(SdkMessages),
         version: options.version.clone(),
     };
-    let hooks = hooks(&hook_pool).unwrap_or_else(|| Hooks {
-        session_start: not_ported("d_hookroutes"),
-        prompt: not_ported("d_hookroutes"),
-        stop: not_ported("d_hookroutes"),
-        pre_tool: not_ported("d_hookroutes"),
-    });
+    let hooks = hooks(
+        HookRoutes::new(Arc::new(DaemonBodies { heard }), Arc::clone(&wlog)),
+        Arc::new(WorkerPool {
+            workers: Arc::new(hook_pool.clone()),
+            // A worker's failed `Store.reopen`: sqlite3's error.
+            open_failure: Arc::new(|e: &String| PyException {
+                class: "OperationalError".to_owned(),
+                message: cps(e),
+            }),
+        }),
+    );
     let shell = Shell {
         token: token.clone(),
         port: Some(port),

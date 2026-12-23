@@ -5,8 +5,8 @@
 //! (Host `127.0.0.1:7397`, a JSON body with its Content-Length). The
 //! `/mcp` rows are checked whole through an app whose `/mcp` is the real
 //! service (`mcp::service`, unit mcp_http) over doubles of its arguments.
-//! The rows of the hook routes, which a later unit answers, are named
-//! here; each still goes through the app, which must hand it to the
+//! The rows of the hook routes are checked whole in `serve_hook_routes`;
+//! here each still goes through the app, which must hand it to the
 //! service its route names.
 
 mod support;
@@ -47,9 +47,9 @@ const SHELL_ROWS: &[&str] = &[
 /// Rows `/mcp`'s service answers (mcp_http), checked whole.
 const MCP_ROWS: &[&str] = &["mcp.initialize", "mcp.initialized", "mcp.tools_list"];
 
-/// Rows a later unit answers: the hook routes (d_hookroutes). Here only
-/// the dispatch to the supplied service is checked.
-const LATER_ROWS: &[&str] = &[
+/// Rows the hook routes answer, checked whole in `serve_hook_routes`. Here
+/// only the shell's dispatch to the supplied service is checked.
+const HOOK_ROWS: &[&str] = &[
     "malformed_body",
     "body_not_object",
     "session_start.no_session",
@@ -195,7 +195,7 @@ async fn every_shell_row_of_daemon_http() {
         ArgsDouble::default(),
         health(),
     );
-    let (mut checked, mut later, mut served) = (0usize, 0usize, 0usize);
+    let (mut checked, mut hooked, mut served) = (0usize, 0usize, 0usize);
     for r in &lines[1..] {
         let case = r["case"].as_str().unwrap();
         if MCP_ROWS.contains(&case) {
@@ -213,7 +213,7 @@ async fn every_shell_row_of_daemon_http() {
                 );
             }
             checked += 1;
-        } else if LATER_ROWS.contains(&case) {
+        } else if HOOK_ROWS.contains(&case) {
             // The stub of the route the row names answered it.
             let path = r["request"]["path"].as_str().unwrap();
             let routed = [SESSION_START_PATH, PROMPT_PATH, STOP_PATH]
@@ -226,12 +226,12 @@ async fn every_shell_row_of_daemon_http() {
                 text.starts_with(&format!("{routed} http.request ")),
                 "{case}: {text}"
             );
-            later += 1;
+            hooked += 1;
         } else {
-            panic!("daemon_http.jsonl row {case} is neither the shell's nor a later unit's");
+            panic!("daemon_http.jsonl row {case} is neither the shell's nor the hook routes'");
         }
     }
-    assert_eq!(later, LATER_ROWS.len());
+    assert_eq!(hooked, HOOK_ROWS.len());
     assert_count(
         "serve_daemon_http::every_shell_row_of_daemon_http (mcp)",
         FILE,
