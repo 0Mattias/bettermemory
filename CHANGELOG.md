@@ -208,9 +208,10 @@ default behaviour moves.
 - **A memory from another of your devices counts as your own.** The
   prompt hook and the session brief left out every record labelled
   `synced`, so a rule written on one device would not have held on the
-  others. They now deliver it, with `[provenance: synced]` on its line.
-  Only a record that a device on your list signed gets that label, and an
-  `unaccounted` one is still held. (`recall_state.py`; natively
+  others. They now deliver it, and the prompt hook's line says
+  `[provenance: synced]`. Only a record that a device on your list signed
+  gets that label, and an `unaccounted` one is still held. It stops no tool
+  call: the check of rules before a write reads this device's records alone. (`recall_state.py`; natively
   `recall::choose`, `recall_brief::select`)
 - **And it is in the project you wrote it in.** The same repository on two
   devices is one project, known by its commits and remotes or by the id in
@@ -219,7 +220,9 @@ default behaviour moves.
   `membership::portable`)
 - **A memory altered in the file stays on that device.** Before a memory
   travels it is held against the signed log. One that was changed around
-  bettermemory is named and not sent, until you edit it. (`store::tracked`)
+  bettermemory, or put back to what it said before, is named and not sent
+  until you edit, check or remove it. So is one from before the store got a
+  new key. (`store::tracked`)
 - **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted
   to `"explicit-statement"`, so a write that named no source was stored
   as the user's own words, a guess included, and nothing on the record

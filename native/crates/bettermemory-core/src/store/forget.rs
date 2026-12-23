@@ -34,7 +34,7 @@ use super::digest::{self, DigestError};
 use super::open::WritableStore;
 use super::paired::{self, Sources};
 use super::provenance::{ConnSource, Provenance};
-use super::tracked::{outside_labels, version_now};
+use super::tracked::{outside_labels, version_now, Said};
 use super::tx::Transaction;
 use super::versions::raise_minimums;
 use super::write::WriteError;
@@ -746,12 +746,13 @@ fn unlink(
                 key = Some((
                     paired::device_key(tx)?,
                     outside_labels(tx.connection(), None)?,
+                    Said::of(tx, None)?,
                 ));
             }
             // What its owner changed is a version. That the link goes is
             // another, and no edit ([`Sources::unlinked`]).
-            if let Some((key, labels)) = &key {
-                version_now(tx, key, &id, Some(labels), session)?;
+            if let Some((key, labels, said)) = &key {
+                version_now(tx, key, &id, (labels, said), session)?;
             }
             tx.mutate(kind, &payload, session)?;
             put.push(id);

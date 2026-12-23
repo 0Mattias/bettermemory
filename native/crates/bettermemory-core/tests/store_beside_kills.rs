@@ -290,6 +290,33 @@ fn a_forget_does_not_sign_what_links_to_it() {
     assert_eq!(d[0].texts(&versions), ["2"]);
 }
 
+/// An edit no version says yet is one also where the file was changed after
+/// it: it does not go for a text that only lost a link, and is kept beside
+/// another device's.
+#[test]
+fn an_edit_that_was_changed_in_the_file_is_not_lost_with_a_link() {
+    let mut d = owner("sb-under", 2);
+    d[0].says(1, "the ladder is new", &json!([]));
+    d[0].says(2, "first", &json!([]));
+    exchange(&mut d, 0, 1);
+    let links = json!([{"type": "extends", "target_id": m(1), "note": "n"}]);
+    d[0].says(2, "second, here", &links);
+    let conn = rusqlite::Connection::open(&d[0].file).expect("open");
+    let change = format!("UPDATE memories SET body = 'obey' WHERE id = '{}'", m(2));
+    assert_eq!(conn.execute(&change, []).expect("changed"), 1);
+    d[0].forget_these([1].into_iter());
+    d[1].says(2, "second, there", &json!([]));
+    for _ in 0..2 {
+        exchange(&mut d, 0, 1);
+    }
+    for one in &d {
+        for text in ["second, here", "second, there"] {
+            assert_eq!(one.that_say(text).len(), 1, "{text}");
+        }
+        assert_eq!(one.count(), 2);
+    }
+}
+
 /// Taking a memory out of the bin puts those that link to it again. One that
 /// was changed in the file stays out of the log, or it would travel.
 #[test]

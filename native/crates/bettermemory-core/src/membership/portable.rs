@@ -366,6 +366,13 @@ impl<S: MembershipStore> Membership<S> {
     }
 }
 
+/// What each project shows of an identity, the one it is, and why it is none.
+type Judged = (
+    Vec<(PyStr, Vec<PyStr>)>,
+    Option<ImportedProject>,
+    &'static str,
+);
+
 impl<S: MembershipLog> Membership<S> {
     /// `_imported_before(marker)`: the project an earlier import minted
     /// under `marker`, merges followed.
@@ -445,41 +452,10 @@ impl<S: MembershipLog> Membership<S> {
             Some(parent) => self.project(parent)?.tenant,
             None => None,
         };
-        let mut shown = self.shown_of(identity)?;
-        self.drop_apart(&mut shown, tenant.as_deref())?;
-        let mut codes: Vec<(PyStr, Vec<PyStr>)> = shown
-            .0
-            .iter()
-            .map(|(id, codes)| (id.clone(), codes.iter().map(|code| cps(code)).collect()))
-            .collect();
-        codes.sort();
-        let (filed, strong) = (shown.with(&[F]), shown.with(&[H, R]));
-        // The file says one project and the commits say another.
-        let seen = shown.with(&[H]);
-        let contradiction = matches!(filed.as_slice(), [one]
-            if !identity.witnesses.is_empty() && !seen.is_empty() && !seen.contains(one));
-        let target = match (filed.as_slice(), strong.as_slice()) {
-            ([one], _) if !contradiction => Some(one),
-            ([], [one]) => Some(one),
-            _ => None,
-        };
+        let (codes, target, reason) = self.judged(identity, tenant.as_deref())?;
         if let Some(target) = target {
-            let has = codes.iter().find(|(id, _)| id == target);
-            let has = has.map(|(_, codes)| codes.join(&u32::from('+')));
-            return Ok(ImportedProject {
-                project: target.clone(),
-                rule: [cps("import:"), has.unwrap_or_default()].concat(),
-                codes,
-                proposals: Vec::new(),
-            });
+            return Ok(target);
         }
-        let reason = if contradiction {
-            IMPORT_CONTRADICTION
-        } else if filed.len() > 1 || strong.len() > 1 {
-            IMPORT_SEVERAL
-        } else {
-            IMPORT_ONE_WITNESS
-        };
         let mut holders = Vec::new();
         for (q, has) in &codes {
             if let Some(k) = self.evidence_checkout(q)? {
@@ -544,6 +520,70 @@ impl<S: MembershipLog> Membership<S> {
             codes,
             proposals,
         })
+    }
+
+    /// The project that `identity` is of beyond doubt, if there is one: what
+    /// [`Self::import_identity`] joins with no question. Nothing is written.
+    pub fn joined(
+        &mut self,
+        identity: &PortableIdentity,
+        parent: Option<&[u32]>,
+    ) -> Result2<Option<ImportedProject>, S::Error> {
+        self.call(|m| {
+            let tenant = match parent {
+                Some(parent) => {
+                    let parent = m.canon(parent)?;
+                    m.project(&parent)?.tenant
+                }
+                None => None,
+            };
+            Ok(m.judged(identity, tenant.as_deref())?.1)
+        })
+    }
+
+    /// The local projects that show something `identity` shows, by what, the
+    /// one of them that it is, and why it is none where it is not.
+    fn judged(
+        &mut self,
+        identity: &PortableIdentity,
+        tenant: Option<&[u32]>,
+    ) -> Result2<Judged, S::Error> {
+        let mut shown = self.shown_of(identity)?;
+        self.drop_apart(&mut shown, tenant)?;
+        let mut codes: Vec<(PyStr, Vec<PyStr>)> = shown
+            .0
+            .iter()
+            .map(|(id, codes)| (id.clone(), codes.iter().map(|code| cps(code)).collect()))
+            .collect();
+        codes.sort();
+        let (filed, strong) = (shown.with(&[F]), shown.with(&[H, R]));
+        // The file says one project and the commits say another.
+        let seen = shown.with(&[H]);
+        let contradiction = matches!(filed.as_slice(), [one]
+            if !identity.witnesses.is_empty() && !seen.is_empty() && !seen.contains(one));
+        let target = match (filed.as_slice(), strong.as_slice()) {
+            ([one], _) if !contradiction => Some(one),
+            ([], [one]) => Some(one),
+            _ => None,
+        };
+        let found = target.map(|target| {
+            let has = codes.iter().find(|(id, _)| id == target);
+            let has = has.map(|(_, codes)| codes.join(&u32::from('+')));
+            ImportedProject {
+                project: target.clone(),
+                rule: [cps("import:"), has.unwrap_or_default()].concat(),
+                codes: codes.clone(),
+                proposals: Vec::new(),
+            }
+        });
+        let reason = if contradiction {
+            IMPORT_CONTRADICTION
+        } else if filed.len() > 1 || strong.len() > 1 {
+            IMPORT_SEVERAL
+        } else {
+            IMPORT_ONE_WITNESS
+        };
+        Ok((codes, found, reason))
     }
 
     /// Which local projects have a file id, a commit or a remote of

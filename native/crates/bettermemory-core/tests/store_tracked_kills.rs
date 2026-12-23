@@ -20,7 +20,7 @@ use bettermemory_core::sync::history::Version;
 use bettermemory_core::sync::rows::{Row, Unread};
 use bettermemory_core::unicode::cps;
 use common::bulk;
-use common::paired::{m, paired, provider, unpaired, Paired};
+use common::paired::{m, paired, provider, unpaired, Paired, AT};
 use common::written::instant;
 use serde_json::{json, Value};
 
@@ -410,6 +410,114 @@ fn a_memory_changed_in_the_file_gets_no_version() {
     sql(&d[0], &change(2, "confidence = 'high'"));
     let done = track(&mut d[0]);
     assert_eq!((done.versioned, done.kept_here), (vec![m(1), m(6)], vec![]));
+}
+
+/// What a memory said before is in the log with a MAC of its own. Put back in
+/// the file with it, that is still no edit made here, and neither is a memory
+/// put back that was removed.
+#[test]
+fn what_was_said_before_put_back_in_the_file_does_not_travel() {
+    let mut d = common::owner::owner("tk-before", 2);
+    for n in [1, 2] {
+        d[0].write(n, "pay account ONE");
+    }
+    d[0].write(1, "pay account TWO");
+    let sql = |d: &Paired, sql: &str| {
+        let conn = rusqlite::Connection::open(&d.file).expect("open");
+        conn.execute_batch(sql).expect("changed");
+    };
+    sql(
+        &d[0],
+        "CREATE TABLE kept AS SELECT * FROM memories WHERE body LIKE '%ONE'",
+    );
+    d[0].store
+        .tombstone(&mut provider(), &m(2), "wrong", None, None)
+        .expect("removed");
+    let sent = d[0].gives(&BTreeMap::new());
+    d[1].takes(&sent);
+    let first = format!(
+        "(SELECT mac FROM log WHERE kind = 'memory_put' AND payload LIKE '%{}%' ORDER BY seq LIMIT 1)",
+        m(1)
+    );
+    let columns = d[0].texts("SELECT group_concat(name) FROM pragma_table_info('memories')");
+    let columns = columns.concat();
+    sql(
+        &d[0],
+        &format!(
+            "UPDATE memories SET body = 'pay account ONE', log_mac = {first}; \
+             INSERT INTO memories ({columns}) SELECT {columns} FROM kept; \
+             DELETE FROM tombstones; DROP TABLE kept;"
+        ),
+    );
+    let (done, _) = d[0]
+        .store
+        .track_versions(&mut provider(), None)
+        .expect("tracked");
+    let kept: Vec<&String> = done.kept_here.iter().map(|(id, _)| id).collect();
+    assert_eq!((done.versioned.len(), kept), (0, vec![&m(1), &m(2)]));
+    let heads = d[1].heads();
+    let sent = d[0].gives(&heads);
+    d[1].takes(&sent);
+    assert_eq!(d[1].texts("SELECT body FROM memories"), ["pay account TWO"]);
+}
+
+/// A store that lost its key, as one moved without it, cannot tell what was
+/// changed in it. What it says stays here, with that reason, and what another
+/// device signed is taken where both say the same.
+#[test]
+fn from_before_a_new_key_only_what_another_device_says_too_is_taken() {
+    let mut one = common::paired::unpaired("tk-rekeyed");
+    for n in 1..=3 {
+        one.write(n, &format!("kettle {n}"));
+    }
+    let keys = one.c.join("keys");
+    let mut other = common::paired::unpaired("tk-rekeyed-aside");
+    std::mem::swap(&mut one.store, &mut other.store);
+    drop(other);
+    std::fs::remove_dir_all(&keys).expect("gone");
+    std::fs::create_dir(&keys).expect("a folder");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::Permissions::from_mode(0o700);
+        std::fs::set_permissions(&keys, mode).expect("its mode");
+    }
+    let mut open = common::opened::engine_provider();
+    open.clock = vec![common::written::instant(AT); 50];
+    one.store = bettermemory_core::store::open::open_for_writing_mut(&one.file, &keys, &mut open)
+        .expect("open");
+    one.id = one.store.store_id().to_owned();
+    one.key = bettermemory_core::sync::device::load_or_create(&keys, &one.id).expect("a key");
+
+    let mut d = common::owner::owner("tk-rekeyed-with", 1);
+    d[0].write(1, "kettle 1");
+    d[0].write(2, "kettle 2, edited since");
+    let list = Devices::started(&d[0].key, "d0")
+        .and_then(|list| list.with(&d[0].key, "d1", one.key.public()))
+        .expect("a list");
+    d.push(one);
+    for one in &mut d {
+        one.store
+            .keep_devices(&mut provider(), &list, None)
+            .expect("kept");
+    }
+    let tracked = |d: &mut Paired| {
+        let tracked = d.store.track_versions(&mut provider(), None);
+        tracked.expect("tracked").0.kept_here
+    };
+    let kept = tracked(&mut d[1]);
+    assert_eq!(kept.len(), 3);
+    assert!(kept
+        .iter()
+        .all(|(_, why)| why.contains("before this store got a new key")));
+    let sent = d[0].gives(&BTreeMap::new());
+    let took = d[1].takes(&sent);
+    assert_eq!(took[&m(1)], Took::Stored);
+    assert!(matches!(&took[&m(2)], Took::Refused(why) if why.contains("new key")));
+    let kept: Vec<String> = tracked(&mut d[1]).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(kept, [m(2), m(3)]);
+    d[1].write(3, "kettle 3, again");
+    assert_eq!(tracked(&mut d[1]).len(), 1);
 }
 
 /// How long an exchange with nothing new spends here. Run by hand:

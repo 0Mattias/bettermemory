@@ -32,8 +32,7 @@ use super::open::WritableStore;
 use super::paired::{self, forgotten_of};
 use super::projects::{Arriving, Sent};
 use super::tracked::{
-    erase, forgotten_at, is_altered, is_newer, moved_on, next, outside_labels, unlinked_version,
-    ALTERED,
+    erase, forgotten_at, is_newer, moved_on, next, outside_labels, unlinked_version, Said,
 };
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
@@ -603,8 +602,9 @@ fn ours(
         None => (None, BTreeMap::new()),
     };
     if let Some((row, salt)) = next(key, id, held.kept.as_ref(), &content).map_err(refused)? {
-        if is_altered(tx, &held.record)? {
-            return Err(refused(ALTERED));
+        let said = Said::of(tx, Some(id))?;
+        if let Some(why) = said.is_altered(tx.connection(), &held.record)? {
+            return Err(refused(why));
         }
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
         salts.insert(row.version().id.clone(), salt);
@@ -618,6 +618,22 @@ fn ours(
         salts,
         content,
     }))
+}
+
+/// The memory `id` as it stands here, where it has no version and says just
+/// what `content` does.
+fn unsigned(
+    tx: &Transaction<'_>,
+    id: &str,
+    content: &PyValue,
+) -> Result<Option<Record>, RecordWriteError> {
+    let Some(Ok(held)) = held(tx.connection(), id)? else {
+        return Ok(None);
+    };
+    let here = content::of(&held.record, held.outside.as_ref());
+    let is_same = json::canonical_payload(&here)
+        .is_ok_and(|here| Ok(here) == json::canonical_payload(content));
+    Ok((held.kept.is_none() && is_same).then_some(held.record))
 }
 
 /// What two sides compare: the text apart from its state, from the time it
@@ -1005,9 +1021,21 @@ fn take(
     let history = theirs.rows.history();
     let mut new: BTreeSet<String> = history.versions().map(|v| v.id.clone()).collect();
     let their_said = history.said_by(history.head()).to_owned();
-    let Some(ours) = ours(tx, key, &id, session)? else {
-        let (record, outside) = (theirs.record, theirs.outside);
-        let as_signed = write(tx, &id, record, outside.as_ref(), None, SYNCED, session)?;
+    let (ours, old) = match ours(tx, key, &id, session) {
+        // Nothing shows that what it says here is this device's own, but it
+        // is what they signed.
+        Err(Stop::Refused(why)) => match unsigned(tx, &id, &theirs.content)? {
+            Some(old) => (None, Some(old)),
+            None => return Err(Stop::Refused(why)),
+        },
+        ours => (ours?, None),
+    };
+    let Some(ours) = ours else {
+        let (mut record, outside, old) = (theirs.record, theirs.outside, old.as_ref());
+        if let Some(old) = old {
+            record = with_local(record, old);
+        }
+        let as_signed = write(tx, &id, record, outside.as_ref(), old, SYNCED, session)?;
         let salt = as_signed.then_some((their_said, theirs.salt));
         keep_rows(tx, &theirs.rows, &salt.into_iter().collect(), None, session)?;
         if !as_signed {

@@ -811,21 +811,46 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     /// As many of `ids`, in their order, as one message carries, with the
     /// projects they are in, and how many of them were looked at to fill it.
     fn memories(&mut self, ids: &[String]) -> Answer<(Vec<(&'static str, PyValue)>, usize)> {
-        let (memories, looked) = self.some_memories(ids)?;
-        let sent = memories.iter();
-        let sent: Vec<String> = sent.filter_map(|one| text(one.get("memory_id"))).collect();
-        let mut said = vec![("memories", PyValue::List(memories))];
-        if !sent.is_empty() {
-            let own = self.key.public();
-            let (projects, homes) = self
+        let (mut memories, mut looked) = self.some_memories(ids)?;
+        let own = self.key.public();
+        let mut names_only = false;
+        let mut said = Vec::new();
+        // What they are in has to fit as well. One memory's always does, if
+        // no more is said of its project than its name.
+        while !memories.is_empty() {
+            let sent: Vec<String> = memories.iter().map(|(_, id, _)| id.clone()).collect();
+            let of = self
                 .store
-                .lend(|store, _| projects::describe(store.connection(), own, &sent))?;
-            said.extend([("projects", projects), ("homes", homes)]);
+                .lend(|store, _| projects::describe(store.connection(), own, &sent, names_only))?;
+            let all = memories
+                .iter()
+                .map(|(_, _, memory)| memory.clone())
+                .collect();
+            said = vec![
+                ("memories", PyValue::List(all)),
+                ("projects", of.projects),
+                ("homes", of.homes),
+            ];
+            if names_only || (of.is_whole && fits(&said)) {
+                break;
+            }
+            names_only = memories.len() == 1;
+            for (at, ..) in memories.drain(memories.len().div_ceil(2)..).rev() {
+                looked = at;
+            }
         }
+        if said.is_empty() {
+            said.push(("memories", PyValue::List(Vec::new())));
+        }
+        self.report
+            .sent
+            .extend(memories.into_iter().map(|(_, id, _)| id));
         Ok((said, looked))
     }
 
-    fn some_memories(&mut self, ids: &[String]) -> Answer<(Vec<PyValue>, usize)> {
+    /// Of `ids` those that one message may carry, each with its place among
+    /// them, and how many were looked at.
+    fn some_memories(&mut self, ids: &[String]) -> Answer<(Vec<(usize, String, PyValue)>, usize)> {
         let (mut out, mut bytes) = (Vec::new(), 0);
         for (at, id) in ids.iter().enumerate() {
             let memory = self
@@ -844,8 +869,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
                 return Ok((out, at));
             }
             bytes += size;
-            self.report.sent.insert(id.clone());
-            out.push(memory);
+            out.push((at, id.clone(), memory));
         }
         Ok((out, ids.len()))
     }
@@ -1216,6 +1240,17 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
             self.say(&kind, answer)?;
         }
     }
+}
+
+/// Can a message hold `said`, and an answer or a question beside it?
+fn fits(said: &[(&'static str, PyValue)]) -> bool {
+    let (mut bytes, mut values) = (0, 0);
+    for (_, one) in said {
+        let text = json::canonical_payload(one).unwrap_or_default();
+        bytes += text.len();
+        values += wire::values(&text);
+    }
+    bytes <= wire::MOST_BYTES / 4 * 3 && values <= wire::MOST_VALUES / 4 * 3
 }
 
 fn id_of(row: &PyValue) -> Option<String> {

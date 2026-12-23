@@ -1801,6 +1801,10 @@ pub(crate) fn put_relinked(
         let ids: Vec<&str> = sources.iter().map(|(id, _)| id.as_str()).collect();
         reader.provenance_for(&ids).map_err(provenance_failed)?
     };
+    let said = match super::paired::devices(tx.connection())? {
+        Some(_) => Some(super::tracked::Said::of(tx, None)?),
+        None => None,
+    };
     let mut put = Vec::new();
     for (source_id, record_id) in sources {
         let label = labels.iter().find(|(id, _)| id == source_id);
@@ -1817,10 +1821,11 @@ pub(crate) fn put_relinked(
             continue;
         };
         let memory = rows::memory(&row).map_err(|e| write_error(home::record_refusal(e)))?;
-        if super::paired::devices(tx.connection())?.is_some()
-            && super::tracked::is_altered(tx, &Record::Active(memory.clone()))?
-        {
-            continue;
+        if let Some(said) = &said {
+            let record = Record::Active(memory.clone());
+            if said.is_altered(tx.connection(), &record)?.is_some() {
+                continue;
+            }
         }
         put_in(
             tx,

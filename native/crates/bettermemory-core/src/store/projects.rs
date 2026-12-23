@@ -11,10 +11,11 @@
 //! Those rules go by what a project shows: its commits, remotes and files.
 //! That changes with every commit, and some projects show nothing. So a
 //! project also carries the names other devices know it by
-//! ([`KNOWN`]): the device's key and the id it has there, with those it had
-//! on the devices it came through. A store keeps these as it keeps the id in a
-//! project's file, and from then on the project is found by them, whatever
-//! it shows.
+//! ([`KNOWN`]): the device's key and a tag for the project there, with those
+//! it had on the devices it came through. A store keeps these as it keeps the
+//! id in a project's file, and from then on the project is found by them,
+//! whatever it shows. What one device says of another's project is kept apart
+//! ([`HEARD`]) and counts for less than what the project shows.
 //!
 //! A home is written once. A memory that has one here keeps it.
 //!
@@ -23,11 +24,12 @@
 //! it says.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 
 use rusqlite::Connection;
+use sha2::{Digest, Sha256};
 
 use super::membership as rows;
-
 use super::tx::Transaction;
 use super::write::{WriteError, WriteNotPorted};
 use super::writers::RecordWriteError;
@@ -45,13 +47,18 @@ use crate::pyvalue::{PyStr, PyValue};
 use crate::sync::device::PublicKey;
 use crate::unicode::{cps, to_string};
 
-/// What a name begins with that a store knows a project by, before the
-/// device's key and the project's id there. It is kept with the ids of project
-/// files, none of which begins so.
+/// What a name begins with that a device gave a project of its own, before the
+/// device's key and the project's tag there ([`tag`]). It is kept with the ids
+/// of project files, none of which begins so.
 const KNOWN: &str = "sync:";
 
-/// The most projects one message describes. Its memories are 500 at most.
-const MOST_PROJECTS: usize = 1_000;
+/// The same for a name that another device than its own brought. It is sent
+/// on as the name it is.
+const HEARD: &str = "heard:";
+
+/// The most projects one message describes. Each one that is new to a store
+/// is looked for among all it has.
+const MOST_PROJECTS: usize = 100;
 
 /// The most of each thing a project shows, and the most characters of one.
 const MOST_SHOWN: usize = 64;
@@ -239,15 +246,26 @@ fn failed(e: Failure) -> RecordWriteError {
     }
 }
 
+/// What [`describe`] says.
+pub struct Described {
+    /// Parents first.
+    pub projects: PyValue,
+    /// By the id of a memory the place of its project there, or null where it
+    /// is for every project. A memory the store has no home for is not in it.
+    pub homes: PyValue,
+    /// Are they all there? A message has [`MOST_PROJECTS`] at most.
+    pub is_whole: bool,
+}
+
 /// The projects of the memories `ids` and which each is in, on the device
-/// `own`, as [`Arriving`] reads them: `projects`, parents first, and `homes`, by the
-/// id of a memory the place of its project there, or null where it is for
-/// every project. A memory the store has no home for is not in it.
+/// `own`, as [`Arriving`] reads them. With `names_only` each is described by
+/// its own name for it and nothing it shows.
 pub fn describe(
     conn: &Connection,
     own: PublicKey,
     ids: &[String],
-) -> Result<(PyValue, PyValue), RecordWriteError> {
+    names_only: bool,
+) -> Result<Described, RecordWriteError> {
     let nobody = Here::default();
     let mut model = Membership::new(
         Reading(conn),
@@ -262,18 +280,33 @@ pub fn describe(
     let ids: Vec<PyStr> = ids.iter().map(|id| cps(id)).collect();
     let out = model.exported(Some(&ids)).map_err(failed)?;
     let mut projects = Vec::new();
+    let is_whole = out.projects.len() <= MOST_PROJECTS;
+    let tags = tags(&mut model).map_err(failed)?;
     for (id, mut identity) in out.projects.into_iter().take(MOST_PROJECTS) {
         // Its own first, then those of the projects merged into it.
-        let named = |id: &PyStr| [named_by(own), id.clone()].concat();
-        let mut known = vec![named(&id)];
+        let named = |id: &PyStr| {
+            tags.get(id)
+                .map(|tag| [named_by(own), tag.clone()].concat())
+        };
+        let mut known = Vec::from_iter(named(&id));
         let merged = model.members(&id).map_err(failed)?;
-        known.extend(merged.iter().filter(|one| **one != id).map(named));
+        known.extend(merged.iter().filter(|one| **one != id).filter_map(named));
         let (others, files): (Vec<PyStr>, Vec<PyStr>) = identity
             .file_ids
             .into_iter()
-            .partition(|id| id.starts_with(&cps(KNOWN)));
-        known.extend(others);
+            .partition(|id| is_sync_name(id));
+        known.extend(others.iter().map(|name| as_known(name)));
         identity.file_ids = files;
+        // What follows a `?` in an address can be a key to it.
+        identity
+            .remotes
+            .retain(|one| !one.contains(&u32::from('?')));
+        if names_only {
+            known.truncate(1);
+            identity.file_ids.clear();
+            identity.remotes.clear();
+            identity.witnesses.clear();
+        }
         for list in [&mut known, &mut identity.file_ids, &mut identity.remotes] {
             list.retain(|one| one.len() <= MOST_CHARS);
             list.truncate(MOST_SHOWN);
@@ -291,13 +324,67 @@ pub fn describe(
         (PyValue::Str(home.record), at.unwrap_or(PyValue::None))
     });
     let homes = PyValue::Dict(homes.collect());
-    Ok((PyValue::List(projects), homes))
+    Ok(Described {
+        projects: PyValue::List(projects),
+        homes,
+        is_whole,
+    })
 }
 
 /// What every name begins with by which the device `key` is known to have a
 /// project.
 fn named_by(key: PublicKey) -> PyStr {
     cps(&format!("{KNOWN}{}:", key.to_hex()))
+}
+
+/// Is `file_id` no file's, but a name that came with a memory?
+pub(crate) fn is_sync_name(file_id: &[u32]) -> bool {
+    [KNOWN, HEARD]
+        .iter()
+        .any(|begins| file_id.starts_with(&cps(begins)))
+}
+
+/// A name as it is sent, whoever brought it here.
+fn as_known(name: &[u32]) -> PyStr {
+    match name.strip_prefix(cps(HEARD).as_slice()) {
+        Some(rest) => [cps(KNOWN).as_slice(), rest].concat(),
+        None => name.to_vec(),
+    }
+}
+
+/// `name` as it is kept where another device than its own brought it.
+fn as_heard(name: &[u32]) -> PyStr {
+    let rest = name.strip_prefix(cps(KNOWN).as_slice()).unwrap_or(name);
+    [cps(HEARD).as_slice(), rest].concat()
+}
+
+/// What tells one project of this store from any other it had or will have.
+/// The id alone does not: a store put back from a backup gives the next
+/// project one that another project had.
+fn tag(id: &[u32], minted: &[u32]) -> PyStr {
+    let mut hash = Sha256::new();
+    hash.update("bettermemory project\0");
+    for part in [id, minted] {
+        for one in part {
+            hash.update(one.to_be_bytes());
+        }
+        hash.update([0xff; 4]);
+    }
+    let hex: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    cps(&hex[..TAG])
+}
+
+/// The length of a [`tag`].
+const TAG: usize = 32;
+
+/// The tag of each project of the store, by its id.
+fn tags<S: MembershipStore>(
+    model: &mut Membership<S>,
+) -> Result<BTreeMap<PyStr, PyStr>, Error<S::Error>> {
+    let all = model.all_projects()?;
+    let ids = all.ids().to_vec();
+    let of = |id: PyStr| all.get(&id).map(|p| (id.clone(), tag(&id, &p.minted)));
+    Ok(ids.into_iter().filter_map(of).collect())
 }
 
 /// The projects of a message, and those of them that were found here.
@@ -307,6 +394,8 @@ pub(super) struct Arriving<'a> {
     sent: Option<Sent<'a>>,
     /// By their place in the message, and last the unknown one.
     found: Vec<Option<ImportedProject>>,
+    /// The projects made here, by their [`tag`].
+    made: Option<BTreeMap<PyStr, PyStr>>,
 }
 
 /// One described project, read and not looked for yet.
@@ -327,19 +416,31 @@ fn strings(value: Option<&PyValue>) -> Option<Vec<PyStr>> {
     items.iter().map(text).collect()
 }
 
+/// Is `name` a device's key with a tag, or with none for what comes from it
+/// in no project ([`Arriving::unknown`])?
+fn is_whole(name: &[u32]) -> bool {
+    let hex = |part: &[u32], most: usize| {
+        let is_digit = |c: &u32| matches!(char::from_u32(*c), Some('0'..='9' | 'a'..='f'));
+        part.len() == most && part.iter().all(is_digit)
+    };
+    let rest = name.strip_prefix(cps(KNOWN).as_slice());
+    rest.and_then(|rest| rest.split_at_checked(64))
+        .is_some_and(|(key, rest)| {
+            let tag = rest.strip_prefix(&[u32::from(':')]);
+            hex(key, 64) && tag.is_some_and(|tag| tag.is_empty() || hex(tag, TAG))
+        })
+}
+
 /// The project at `at`, as `sent`.
 fn read(sent: &[PyValue], at: usize) -> Result<Read, String> {
     let row = sent.get(at).ok_or("its project is not described")?;
     let identity = PortableIdentity::from_json(row)
         .map_err(|why| to_string(&why).unwrap_or_else(|| "its project cannot be read".into()))?;
     let known = strings(row.get("known")).ok_or("its project has no name to know it by")?;
-    let begins = cps(KNOWN);
-    // One that ends with the device's key is of no project.
-    let is_name = |one: &PyStr| one.starts_with(&begins) && one.last() != Some(&u32::from(b':'));
-    if known.is_empty() || !known.iter().all(is_name) {
+    if known.is_empty() || !known.iter().all(|name| is_whole(name)) {
         return Err("its project has no name to know it by".to_owned());
     }
-    if identity.file_ids.iter().any(|one| one.starts_with(&begins)) {
+    if identity.file_ids.iter().any(|one| is_sync_name(one)) {
         return Err("its project calls another store's name a file".to_owned());
     }
     let lists = [&known, &identity.file_ids, &identity.remotes];
@@ -381,6 +482,7 @@ impl<'a> Arriving<'a> {
             other,
             found: vec![None; sent.map_or(0, |sent| sent.projects.len().min(MOST_PROJECTS)) + 1],
             sent,
+            made: None,
         }
     }
 
@@ -436,11 +538,19 @@ impl<'a> Arriving<'a> {
             source: &name,
             store: None,
         };
+        if self.made.is_none() && !chain.is_empty() {
+            let tags = tags(&mut model).map_err(failed)?;
+            self.made = Some(tags.into_iter().map(|(id, tag)| (tag, id)).collect());
+        }
+        let whose = Whose {
+            here: named_by(self.own),
+            there: self.other.map(named_by),
+            made: self.made.as_ref(),
+        };
         while let Some((at, one)) = chain.pop() {
             let parent = one.parent.and_then(|at| self.found[at].as_ref());
             let parent = parent.map(|parent| parent.project.clone());
-            let found =
-                find(&mut model, &one, self.own, from, parent.as_deref()).map_err(failed)?;
+            let found = find(&mut model, &one, &whose, from, parent.as_deref()).map_err(failed)?;
             self.found[at] = Some(found);
         }
         let project = at.and_then(|at| self.found[at].as_ref());
@@ -482,31 +592,70 @@ impl<'a> Arriving<'a> {
     }
 }
 
-/// The project here that `one` is: one that is known by a name of its own
-/// already, or what an import makes of it. It is known by all of them then.
+/// Whose name a name is.
+struct Whose<'a> {
+    /// What this device's own begin with, and those of the one that sends.
+    here: PyStr,
+    there: Option<PyStr>,
+    made: Option<&'a BTreeMap<PyStr, PyStr>>,
+}
+
+impl Whose<'_> {
+    /// `name` as it is kept. The device that sends may name its own projects,
+    /// and what it says of another's is hearsay.
+    fn kept(&self, name: &[u32]) -> PyStr {
+        match &self.there {
+            Some(there) if !name.starts_with(there) => as_heard(name),
+            _ => name.to_vec(),
+        }
+    }
+}
+
+/// The project here that `one` is, which is known by all its names then:
+///
+/// 1. one that was made here, or that the device whose name it is said it is;
+/// 2. one that shows the same beyond doubt;
+/// 3. one that any device said it is;
+/// 4. what an import makes of it.
 fn find<S: MembershipLog>(
     model: &mut Membership<S>,
     one: &Read,
-    own: PublicKey,
+    whose: &Whose<'_>,
     from: Source<'_>,
     parent: Option<&[u32]>,
 ) -> Result<ImportedProject, Error<S::Error>> {
+    let named = |project| ImportedProject {
+        project,
+        rule: cps("import:F"),
+        ..ImportedProject::default()
+    };
+    // This device's own name of a project it does not have is one from
+    // before a backup was put back. It is kept as any other.
+    let made = |name: &PyStr| {
+        let tag = name.strip_prefix(whose.here.as_slice())?;
+        whose.made?.get(tag)
+    };
+    let names: Vec<&PyStr> = one
+        .known
+        .iter()
+        .filter(|name| made(name).is_none())
+        .collect();
     let mut found = None;
-    let here = named_by(own);
     for name in &one.known {
-        let project = match name.strip_prefix(here.as_slice()) {
-            // It was made here, and comes back.
-            Some(id) if model.all_projects()?.get(id).is_some() => Some(model.canon(id)?),
-            Some(_) => None,
-            None => model.file_binding_read(name)?,
-        };
-        if let Some(project) = project {
-            found = Some(ImportedProject {
-                project,
-                rule: cps("import:F"),
-                ..ImportedProject::default()
-            });
-            break;
+        if found.is_none() {
+            found = match made(name) {
+                Some(id) => Some(model.canon(id)?),
+                None => model.file_binding_read(name)?,
+            };
+        }
+    }
+    let mut found = found.map(named);
+    if found.is_none() {
+        found = model.joined(&one.identity, parent)?;
+    }
+    for name in &names {
+        if found.is_none() {
+            found = model.file_binding_read(&as_heard(name))?.map(named);
         }
     }
     let found = match found {
@@ -514,14 +663,16 @@ fn find<S: MembershipLog>(
         None => {
             // With them no two projects look the same.
             let mut identity = one.identity.clone();
-            identity.file_ids.extend(one.known.iter().cloned());
+            let names = names.iter().map(|name| whose.kept(name));
+            identity.file_ids.extend(names);
             model.import_identity(&identity, from, parent)?
         }
     };
-    for name in &one.known {
-        if !name.starts_with(&here) && model.file_binding_read(name)?.is_none() {
+    for name in names {
+        let name = whose.kept(name);
+        if model.file_binding_read(&name)?.is_none() {
             let evidence = [&cps("import from "), from.source].concat();
-            model.bind_file(name, &found.project, &evidence, false, None, None)?;
+            model.bind_file(&name, &found.project, &evidence, false, None, None)?;
         }
     }
     Ok(found)

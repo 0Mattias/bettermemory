@@ -2,12 +2,13 @@
 
 mod common;
 
+use bettermemory_core::json::canonical_payload;
 use bettermemory_core::membership_records::records::{Checkout, View};
 use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::exchange::{run, Allowed, Lend, Part, Report};
 use bettermemory_core::store::open::WritableStore;
-use bettermemory_core::store::projects::Here;
+use bettermemory_core::store::projects::{describe, Here};
 use bettermemory_core::unicode::cps;
 use common::brake::{against, all, ask, meet, BRAKE};
 use common::owner::{line, owner};
@@ -208,6 +209,148 @@ fn projects_that_were_merged_are_known_by_both_names() {
     assert_ne!(d[1].is_in(2), d[1].is_in(1));
 }
 
+/// The names `d` keeps its project `id` by, that begin so.
+fn names(d: &Paired, id: &str, begins: &str) -> Vec<String> {
+    let of = format!("project = '{id}' AND file_id LIKE '{begins}%'");
+    d.texts(&format!(
+        "SELECT file_id FROM project_files WHERE {of} ORDER BY 1"
+    ))
+}
+
+/// A device says that a project of its own is one that another device has.
+/// What that device's project shows counts for more, and its own word most.
+#[test]
+fn no_device_speaks_for_the_project_of_another() {
+    for knows_it in [false, true] {
+        let mut d = owner(&format!("sp-claims-{knows_it}"), 3);
+        for n in [0, 1] {
+            d[n].project("P001", &format!("work {n}"), &json!({}));
+            d[n].shows("P001", &[1, 2], &[REMOTE]);
+        }
+        d[0].write(1, "a plan");
+        d[0].home(1, "P001");
+        d[2].project("P001", "another", &json!({}));
+        d[2].write(9, "bait");
+        d[2].home(9, "P001");
+        // The name a device hears that gets the memory.
+        let said = describe(d[0].store.connection(), d[0].key.public(), &[m(1)], false);
+        let said = canonical_payload(&said.expect("said").projects).expect("json");
+        let said: Value = serde_json::from_str(&said).expect("json");
+        let name = said[0]["known"][0].as_str().expect("a name").to_owned();
+        assert_eq!(name.len(), 5 + 64 + 1 + 32);
+        d[2].put(
+            "project_file",
+            &json!({"file_id": name, "project": "P001", "evidence": "x"}),
+        );
+        if knows_it {
+            sync(&mut d, 0, 1);
+        }
+        sync(&mut d, 2, 1);
+        d[0].write(2, "another plan");
+        d[0].home(2, "P001");
+        sync(&mut d, 0, 1);
+        assert_eq!(d[1].is_in(1), pair("P001", "work 1"));
+        assert_eq!(d[1].is_in(2), pair("P001", "work 1"));
+        let of = if knows_it {
+            "P001".to_owned()
+        } else {
+            d[1].is_in(9).0
+        };
+        assert_eq!(d[1].is_in(9).0, of);
+        assert_eq!(names(&d[1], "P001", &name), [name.clone()]);
+    }
+}
+
+/// A store put back from a backup gives the id of a project it no longer has
+/// to another one. No memory of the one is then in the other.
+#[test]
+fn an_id_given_twice_is_two_projects() {
+    let mut d = owner("sp-twice", 2);
+    d[0].project("P002", "kettle", &json!({}));
+    d[0].write(2, "of the kettle");
+    d[0].home(2, "P002");
+    sync(&mut d, 0, 1);
+    // As it is after the backup, and the next project.
+    let conn = rusqlite::Connection::open(&d[0].file).expect("open");
+    conn.execute_batch("DELETE FROM homes; DELETE FROM memories; DELETE FROM versions;")
+        .expect("gone");
+    d[0].project(
+        "P002",
+        "bank",
+        &json!({"minted": "2001-02-03T04:05:06+00:00"}),
+    );
+    d[0].write(3, "of the bank");
+    d[0].home(3, "P002");
+    for _ in 0..2 {
+        for end in meet(&mut d, 0, 1, AT, &Allowed::default()) {
+            assert!(end.no_project.is_empty(), "{:?}", end.no_project);
+        }
+        for one in &d {
+            assert_eq!([one.is_in(2).1, one.is_in(3).1], ["kettle", "bank"]);
+            assert_eq!(one.known(), ["bank", "kettle"]);
+        }
+        d[1].write(4, "of the kettle too");
+        let kettle = d[1].is_in(2).0;
+        d[1].home(4, &kettle);
+    }
+    sync(&mut d, 1, 0);
+    assert_eq!(d[0].is_in(4).1, "kettle");
+}
+
+/// What comes from a device with no project is in one on every other, also
+/// where it came by way of a third.
+#[test]
+fn what_is_in_none_is_in_one_elsewhere() {
+    let mut d = owner("sp-none", 3);
+    d[0].write(1, "in none");
+    sync(&mut d, 0, 1);
+    sync(&mut d, 1, 2);
+    d[0].write(2, "in none either");
+    sync(&mut d, 0, 2);
+    for n in [1, 2] {
+        assert_eq!(d[2].is_in(n).1, "unknown, from d0");
+    }
+    assert_eq!(d[2].known(), ["unknown, from d0"]);
+}
+
+/// What is said of the projects has to fit in a message as well: a few small
+/// memories in projects that show much go in several, and one that shows more
+/// than fits goes with its name.
+#[test]
+fn much_that_projects_show_stops_nothing() {
+    let mut d = owner("sp-much", 2);
+    let wide = "\u{1F600}".repeat(980);
+    for n in 1..=26_u64 {
+        let id = format!("P{n:03}");
+        d[0].project(&id, &format!("notes {n}"), &json!({}));
+        let conn = rusqlite::Connection::open(&d[0].file).expect("open");
+        for at in 0..64 {
+            for (table, more) in [("project_remotes", ""), ("project_files", ", evidence")] {
+                let column = if more.is_empty() {
+                    "remote_key"
+                } else {
+                    "file_id"
+                };
+                let value = if more.is_empty() { "" } else { ", 'x'" };
+                let key = format!("{n}-{at:03}{wide}");
+                let sql = format!(
+                    "INSERT INTO {table} (project, {column}{more}) VALUES ('{id}', '{key}'{value})"
+                );
+                conn.execute(&sql, []).expect("put");
+            }
+        }
+        d[0].write(100 + n, &format!("text {n}"));
+        d[0].home(100 + n, &id);
+    }
+    for end in meet(&mut d, 0, 1, AT, &Allowed::default()) {
+        assert!(end.same && end.no_project.is_empty(), "{end:?}");
+    }
+    assert_eq!(d[1].count(), 26);
+    for n in 1..=26 {
+        assert_eq!(d[1].is_in(100 + n).1, format!("notes {n}"));
+    }
+}
+
 /// A home is written once: the one a memory has here stands. One that has
 /// none here takes the one that comes, and stays without where none does.
 #[test]
@@ -338,7 +481,8 @@ fn what_is_not_sure_is_asked() {
 fn a_bad_description_costs_the_project_only() {
     let mut d = unpaired("sp-bad");
     d.write(1, "the kettle");
-    let good = json!({"name": "notes", "known": ["sync:x:P1"], "file_ids": [], "witnesses": [],
+    let name = |key: &str, tag: &str| format!("sync:{}:{}", key.repeat(64), tag.repeat(32));
+    let good = json!({"name": "notes", "known": [name("a", "1")], "file_ids": [], "witnesses": [],
         "remotes": [], "folder": false, "boundary": false, "parent": null});
     let with = |key: &str, value: Value| {
         let mut one = good.clone();
@@ -356,9 +500,13 @@ fn a_bad_description_costs_the_project_only() {
         (with("known", json!([])), json!(0)),
         (with("known", json!(["x:P1"])), json!(0)),
         (with("known", json!([7])), json!(0)),
-        (with("known", json!(["sync:x:"])), json!(0)),
+        (with("known", json!([name("a", "P")])), json!(0)),
+        (with("known", json!([name("A", "1")])), json!(0)),
+        (with("known", json!([name("a", "12")])), json!(0)),
+        (with("known", json!([name("a", "1"), "sync:"])), json!(0)),
         (with("known", Value::Null), json!(0)),
         (with("file_ids", json!(["sync:y:P1"])), json!(0)),
+        (with("file_ids", json!(["heard:y:P1"])), json!(0)),
         (with("name", json!("")), json!(0)),
         (with("name", json!(long)), json!(0)),
         (with("remotes", json!([long])), json!(0)),
