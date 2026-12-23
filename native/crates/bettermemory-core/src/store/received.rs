@@ -43,7 +43,7 @@ use crate::json;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::Memory;
 use crate::sync::content::{self, Outside, Record};
-use crate::sync::device::DeviceKey;
+use crate::sync::device::{DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
 use crate::sync::merge::{is_taken, merge, Side, Split, Whose};
 use crate::sync::rows::{apart, Forget, Row, Rows, Salt};
@@ -72,6 +72,28 @@ const METHOD: &str = "sync";
 pub struct Limits {
     pub max_content_bytes: i64,
     pub max_scopes: i64,
+}
+
+/// How what another device sends is taken.
+#[derive(Clone, Copy, Debug)]
+pub struct Terms<'a> {
+    /// The device it came from, which has to be on the list still when it is
+    /// taken: the owner can have removed it since. None where the caller
+    /// has none to name.
+    pub from: Option<PublicKey>,
+    pub limits: Limits,
+    /// What the log calls it.
+    pub session: Option<&'a str>,
+}
+
+impl<'a> Terms<'a> {
+    pub fn of(limits: Limits, session: Option<&'a str>) -> Terms<'a> {
+        Terms {
+            from: None,
+            limits,
+            session,
+        }
+    }
 }
 
 /// What became of a memory another device sent.
@@ -156,13 +178,14 @@ fn text(value: Option<&PyValue>) -> Option<String> {
     }
 }
 
-fn paired_with(tx: &Transaction<'_>) -> Result<Devices, RecordWriteError> {
-    paired::devices(tx.connection())?.ok_or_else(|| {
-        paired::raised(
-            "RuntimeError",
-            "this store is not paired with another device",
-        )
-    })
+fn paired_with(tx: &Transaction<'_>, from: Option<PublicKey>) -> Result<Devices, RecordWriteError> {
+    let failed = |why| paired::raised("RuntimeError", why);
+    let devices = paired::devices(tx.connection())?
+        .ok_or_else(|| failed("this store is not paired with another device"))?;
+    if from.is_some_and(|from| devices.named(from).is_none()) {
+        return Err(failed("that device is not on the device list any more"));
+    }
+    Ok(devices)
 }
 
 /// A memory another device sent, read and checked against what was signed.
@@ -230,6 +253,22 @@ fn check_arrival(record: &Record, outside: Option<&Outside>, limits: Limits) -> 
     Ok(())
 }
 
+/// Does one of the memories `from`, which a copy with `content` was split
+/// off, stand at that text here? Then it is this store's own, whatever the
+/// limits are now: refused, it would be gone when the memory moves on.
+fn stands_here(conn: &Connection, from: &[String], content: &PyValue) -> Result<bool, Stop> {
+    for origin in from {
+        let Some(Ok(held)) = held(conn, origin)? else {
+            continue;
+        };
+        let own = content::of(&held.record, held.outside.as_ref());
+        if digest(conn, &own)? == digest(conn, content)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Read `sent`, down to what a forget leaves of it: None when that is
 /// nothing.
 fn read(
@@ -237,8 +276,7 @@ fn read(
     devices: &Devices,
     id: &str,
     sent: &PyValue,
-    limits: Limits,
-    session: Option<&str>,
+    terms: Terms<'_>,
 ) -> Result<Option<Theirs>, Stop> {
     let Some(PyValue::List(versions)) = sent.get("versions") else {
         return Err(refused("it came without its versions"));
@@ -259,7 +297,7 @@ fn read(
         // A copy this store had not heard of goes with its memory, and the
         // other devices hear of it from here.
         if !forgotten.contains(id) {
-            forget_again(tx, &[id.to_owned()], session)?;
+            forget_again(tx, &[id.to_owned()], terms.session)?;
         }
         return Ok(None);
     }
@@ -273,7 +311,9 @@ fn read(
         return Err(refused("its text is not the one that was signed"));
     }
     let (record, outside) = content::read(id, content).map_err(refused)?;
-    check_arrival(&record, outside.as_ref(), limits)?;
+    if !stands_here(tx.connection(), history.split_from(), content)? {
+        check_arrival(&record, outside.as_ref(), terms.limits)?;
+    }
     Ok(Some(Theirs {
         record,
         outside,
@@ -678,11 +718,11 @@ fn take(
     devices: &Devices,
     key: &DeviceKey,
     sent: &PyValue,
-    limits: Limits,
-    session: Option<&str>,
+    terms: Terms<'_>,
 ) -> Result<(Took, BTreeSet<String>), Stop> {
+    let session = terms.session;
     let id = text(sent.get("memory_id")).ok_or_else(|| refused("it came without its id"))?;
-    let Some(theirs) = read(tx, devices, &id, sent, limits, session)? else {
+    let Some(theirs) = read(tx, devices, &id, sent, terms)? else {
         return Ok((Took::Forgotten, BTreeSet::new()));
     };
     let history = theirs.rows.history();
@@ -853,11 +893,11 @@ impl WritableStore {
         &mut self,
         provider: &mut dyn Provider,
         sent: &[PyValue],
-        session: Option<&str>,
+        terms: Terms<'_>,
     ) -> Result<(Forgotten, Committed), RecordWriteError> {
         let mut done = Forgotten::default();
         let mut tx = self.begin(provider)?;
-        let devices = paired_with(&tx)?;
+        let devices = paired_with(&tx, terms.from)?;
         let mut new: BTreeMap<String, Forget> = BTreeMap::new();
         for row in sent {
             match Forget::read(&devices, row) {
@@ -871,7 +911,7 @@ impl WritableStore {
             }
         }
         let new: Vec<Forget> = new.into_values().collect();
-        done.ids = forget_each(&mut tx, &new, &mut done.refused, session)?;
+        done.ids = forget_each(&mut tx, &new, &mut done.refused, terms.session)?;
         let committed = tx.commit()?;
         done.cleared = self.clear_forgotten()?;
         Ok((done, committed))
@@ -884,16 +924,15 @@ impl WritableStore {
         &mut self,
         provider: &mut dyn Provider,
         sent: &[PyValue],
-        limits: Limits,
-        session: Option<&str>,
+        terms: Terms<'_>,
     ) -> Result<(Received, Committed), RecordWriteError> {
         let mut tx = self.begin(provider)?;
-        let devices = paired_with(&tx)?;
+        let devices = paired_with(&tx, terms.from)?;
         let key = paired::device_key(&mut tx)?;
         let mut memories = Vec::with_capacity(sent.len());
         let mut gone = Vec::new();
         for one in sent {
-            let done = tx.scope(|tx| take(tx, &devices, &key, one, limits, session));
+            let done = tx.scope(|tx| take(tx, &devices, &key, one, terms));
             let (done, versions) = match done {
                 Ok(done) => done,
                 Err(Stop::Refused(why)) => (Took::Refused(why), BTreeSet::new()),
@@ -907,7 +946,7 @@ impl WritableStore {
         }
         gone.sort();
         gone.dedup();
-        erase(&mut tx, &gone, session)?;
+        erase(&mut tx, &gone, terms.session)?;
         let committed = tx.commit()?;
         let cleared = self.clear_forgotten()?;
         Ok((Received { memories, cleared }, committed))

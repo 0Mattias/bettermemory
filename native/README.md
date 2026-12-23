@@ -14852,7 +14852,8 @@ Not covered:
 - A memory pruned by a build from before schema step 8 left no record that
   it was forgotten. Another device that has it brings it back.
 - A secret that was acknowledged on the device that wrote it is refused on
-  the others.
+  the others. That device takes the copy of a text of its own back, whatever
+  its limits are now.
 - Where two devices know a memory by different projects, each keeps its
   own.
 
@@ -14882,9 +14883,10 @@ one yet: the commands, the timer and SSH need the daemon.
   One that was removed gets the list that says so. An admin put back to a
   backup may sign a later list on hearing what it missed, which the others
   get the next time.
-- The store's list is read again before each message is sent and after each
-  is heard. A device that is removed while it is connected gets nothing
-  more, and nothing it still sends is taken.
+- The store's list is read again before each message is sent, after each is
+  heard, and in the transaction that takes one. A device that is removed
+  while it is connected gets nothing more, and nothing it still sends is
+  taken.
 - Forgets go first, both ways, and each side has erased what they name
   before a memory is sent.
 - For memories the two compare one hash of all versions, and with nothing

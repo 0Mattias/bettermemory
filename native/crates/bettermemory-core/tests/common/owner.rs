@@ -12,7 +12,7 @@ use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::exchange::{run, Broken, Part, Report};
 use bettermemory_core::store::given;
-use bettermemory_core::store::received::{Limits, Took};
+use bettermemory_core::store::received::{Limits, Terms, Took};
 use bettermemory_core::sync::devices::Devices;
 use bettermemory_core::unicode::cps;
 
@@ -84,14 +84,18 @@ impl Paired {
         };
         let (forgotten, _) = self
             .store
-            .take_forgets(&mut provider(), &wire(&sent.forgets), Some("sync"))
+            .take_forgets(
+                &mut provider(),
+                &wire(&sent.forgets),
+                Terms::of(LIMITS, Some("sync")),
+            )
             .expect("forgets");
         assert_eq!(forgotten.refused, Vec::<String>::new());
         assert!(forgotten.cleared);
         let memories = wire(&sent.memories);
         let (took, _) = self
             .store
-            .take_memories(&mut provider(), &memories, LIMITS, Some("sync"))
+            .take_memories(&mut provider(), &memories, Terms::of(LIMITS, Some("sync")))
             .expect("memories");
         assert!(took.cleared);
         memories

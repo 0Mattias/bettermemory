@@ -11,7 +11,7 @@ use bettermemory_core::capture_batch::body_hash;
 use bettermemory_core::json::{canonical_payload, loads};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::store::forget::COPIES_HELD;
-use bettermemory_core::store::received::{Limits, Took, MOST_VERSIONS};
+use bettermemory_core::store::received::{Limits, Terms, Took, MOST_VERSIONS};
 use bettermemory_core::store::record_event::{record_capture, EventTransaction};
 use bettermemory_core::store::record_reads::get_memory;
 use bettermemory_core::store::writers::{Put, RecordWriteError, Relink, Update};
@@ -710,7 +710,7 @@ fn half_a_character_is_refused_without_a_limit_too() {
     };
     let (took, _) = d[1]
         .store
-        .take_memories(&mut provider(), &sent.memories, limits, None)
+        .take_memories(&mut provider(), &sent.memories, Terms::of(limits, None))
         .expect("taken");
     assert!(matches!(took.memories[0], Took::Refused(_)), "{took:?}");
     assert_eq!(took.memories[1], Took::Stored);

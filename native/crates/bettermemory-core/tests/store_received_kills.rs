@@ -9,7 +9,7 @@ use bettermemory_core::datetime::DateTime;
 use bettermemory_core::json::loads;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::given;
-use bettermemory_core::store::received::Took;
+use bettermemory_core::store::received::{Terms, Took};
 use bettermemory_core::store::writers::Relink;
 use bettermemory_core::sync::device::DeviceKey;
 use bettermemory_core::sync::rows::Forget;
@@ -670,7 +670,7 @@ fn what_is_wrong_is_refused_and_holds_up_nothing() {
         let sent = [read(case)];
         let (took, _) = b
             .store
-            .take_memories(&mut provider(), &sent, LIMITS, None)
+            .take_memories(&mut provider(), &sent, Terms::of(LIMITS, None))
             .expect("taken");
         let Took::Refused(said) = &took.memories[0] else {
             panic!("{why}: {took:?}")
@@ -685,7 +685,7 @@ fn what_is_wrong_is_refused_and_holds_up_nothing() {
     sent.push(read(&ladder));
     let (took, _) = b
         .store
-        .take_memories(&mut provider(), &sent, LIMITS, None)
+        .take_memories(&mut provider(), &sent, Terms::of(LIMITS, None))
         .expect("taken");
     assert_eq!(took.memories.last(), Some(&Took::Stored));
     assert_eq!(b.bodies(), ["the kettle is in the hall", "the ladder"]);
@@ -746,7 +746,7 @@ fn a_forged_forget_is_refused() {
     let sent = [read(&other), stranger.sent(), read(&json!("x")), good];
     let (done, _) = b
         .store
-        .take_forgets(&mut provider(), &sent, None)
+        .take_forgets(&mut provider(), &sent, Terms::of(LIMITS, None))
         .expect("taken");
     assert_eq!(done.ids, [m(1)]);
     assert_eq!(done.refused.len(), 3);
@@ -819,11 +819,11 @@ fn an_unpaired_store_takes_nothing() {
     let mut alone = unpaired("alone");
     let took = alone
         .store
-        .take_memories(&mut provider(), &sent.memories, LIMITS, None);
+        .take_memories(&mut provider(), &sent.memories, Terms::of(LIMITS, None));
     assert!(took.is_err());
     let took = alone
         .store
-        .take_forgets(&mut provider(), &sent.forgets, None);
+        .take_forgets(&mut provider(), &sent.forgets, Terms::of(LIMITS, None));
     assert!(took.is_err());
     assert!(alone.log().iter().all(|row| !row.contains("kettle")));
 }

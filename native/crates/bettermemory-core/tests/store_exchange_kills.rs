@@ -14,7 +14,7 @@ use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::exchange::{answer, call, Lend};
 use bettermemory_core::store::given;
 use bettermemory_core::store::open::WritableStore;
-use bettermemory_core::store::received::Took;
+use bettermemory_core::store::received::{Terms, Took};
 use bettermemory_core::store::writers::{Put, Relink};
 use bettermemory_core::sync::device::DeviceKey;
 use bettermemory_core::sync::devices::Devices;
@@ -504,7 +504,7 @@ fn a_long_history_is_taken() {
         let sent = poisoned(&mut d[1], versions, &m(7));
         let (took, _) = d[0]
             .store
-            .take_memories(&mut provider(), &[sent], LIMITS, None)
+            .take_memories(&mut provider(), &[sent], Terms::of(LIMITS, None))
             .expect("taken");
         assert_eq!(took.memories, [Took::Stored], "{what}");
         assert_eq!(d[0].heads()[&m(7)], history.head());
@@ -560,4 +560,99 @@ fn what_was_forgotten_is_named_though_the_line_broke() {
         named += usize::from(broken && gone);
     }
     assert!(named > 1, "{named}");
+}
+
+/// The copy that keeps a device's own text comes back to it, though its
+/// limit is lower by now, or its text one it would not take from another.
+#[test]
+fn a_device_takes_its_own_text_back() {
+    let mut split = 0;
+    for n in 0..8 {
+        let mut d = owner(&format!("ek-own-{n}"), 2);
+        d[0].write(1, "kettle");
+        sync(&mut d, 0, 1);
+        let own = format!("mine {}", "long ".repeat(500));
+        d[1].write(1, &own);
+        d[0].write(1, "theirs");
+        let caller = n % 2;
+        let ends = sync(&mut d, caller, 1 - caller);
+        assert!(d[1].bodies().contains(&own), "{ends:?}");
+        split += usize::from(d[1].bodies().len() == 2);
+    }
+    assert!(split > 0);
+}
+
+/// Removes the device `d1` just before the store is lent for the `at`th
+/// time.
+struct Removing<'a> {
+    store: &'a mut WritableStore,
+    key: &'a DeviceKey,
+    at: usize,
+    lent: usize,
+    had: Vec<String>,
+}
+
+fn bodies(store: &WritableStore) -> Vec<String> {
+    let conn = store.connection();
+    let mut all = conn
+        .prepare("SELECT body FROM memories ORDER BY body")
+        .expect("sql");
+    let rows = all.query_map([], |r| r.get(0)).expect("rows");
+    rows.collect::<Result<_, _>>().expect("read")
+}
+
+impl Lend for Removing<'_> {
+    fn lend<T>(&mut self, work: impl FnOnce(&mut WritableStore, &mut dyn Provider) -> T) -> T {
+        if self.lent == self.at {
+            let list = bettermemory_core::store::paired::devices(self.store.connection())
+                .expect("read")
+                .expect("paired");
+            let list = list.without(self.key, "d1").expect("removed");
+            self.store
+                .keep_devices(&mut provider(), &list, None)
+                .expect("kept");
+            self.had = bodies(self.store);
+        }
+        self.lent += 1;
+        work(self.store, &mut provider())
+    }
+}
+
+/// At whatever moment a device is removed, nothing of it is taken after.
+#[test]
+fn nothing_is_taken_after_the_removal() {
+    let mut removed = 0;
+    for at in 0..40 {
+        let mut d = owner(&format!("ek-after-{at}"), 2);
+        for n in 1..=3 {
+            d[0].write(n, &format!("kettle {n}"));
+        }
+        sync(&mut d, 0, 1);
+        d[1].forgets(&m(1));
+        d[1].write(9, "new");
+        let (a, b) = two(&mut d, 0, 1);
+        let (mut one, mut other) = line(usize::MAX);
+        let (had, now, lent) = std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let mut clock = provider();
+                let lent = &mut (&mut b.store, &mut clock as &mut dyn Provider);
+                drop(call(lent, &mut one, LIMITS));
+            });
+            let mut lent = Removing {
+                store: &mut a.store,
+                key: &a.key,
+                at,
+                lent: 0,
+                had: Vec::new(),
+            };
+            drop(answer(&mut lent, &mut other, LIMITS));
+            drop(other);
+            (lent.had, bodies(lent.store), lent.lent)
+        });
+        if lent > at {
+            removed += 1;
+            assert_eq!(had, now, "removed at {at}");
+        }
+    }
+    assert!(removed > 10, "{removed}");
 }

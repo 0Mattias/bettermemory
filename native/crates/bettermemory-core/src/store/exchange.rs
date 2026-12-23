@@ -39,7 +39,8 @@ use super::create::Provider;
 use super::given;
 use super::open::WritableStore;
 use super::paired::{self, dict};
-use super::received::{Limits, Took};
+use super::received::{Limits, Terms, Took};
+use super::tx::Committed;
 use super::writers::RecordWriteError;
 use crate::json;
 use crate::lexicon::hex;
@@ -594,16 +595,39 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
             .lend(|store, _| given::forgets(store.connection()))?)
     }
 
+    /// Have the store take what the other device sent. Its key is looked for
+    /// on the list again in the same transaction.
+    fn take<T>(
+        &mut self,
+        work: impl FnOnce(
+            &mut WritableStore,
+            &mut dyn Provider,
+            Terms<'_>,
+        ) -> Result<(T, Committed), RecordWriteError>,
+    ) -> Answer<T> {
+        let terms = Terms {
+            from: self.other,
+            ..Terms::of(self.limits, Some(&self.session))
+        };
+        match self
+            .store
+            .lend(|store, provider| work(store, provider, terms))
+        {
+            Ok((done, _)) => Ok(done),
+            Err(e) => {
+                self.still()?;
+                Err(e.into())
+            }
+        }
+    }
+
     /// Take the forgets in `rows`, and say why each that was not taken was
     /// not.
     fn take_forgets(&mut self, rows: &[PyValue]) -> Answer<PyValue> {
         if rows.is_empty() {
             return Ok(PyValue::List(Vec::new()));
         }
-        let session = &self.session;
-        let (done, _) = self
-            .store
-            .lend(|store, provider| store.take_forgets(provider, rows, Some(session)))?;
+        let done = self.take(|store, provider, terms| store.take_forgets(provider, rows, terms))?;
         self.report.forgotten.extend(done.ids);
         let refused: Vec<String> = done.refused.iter().map(|why| shown(why)).collect();
         let said = strings(&refused);
@@ -659,10 +683,8 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         if memories.is_empty() {
             return Ok(PyValue::List(said));
         }
-        let (session, limits) = (&self.session, self.limits);
-        let (done, _) = self.store.lend(|store, provider| {
-            store.take_memories(provider, memories, limits, Some(session))
-        })?;
+        let done =
+            self.take(|store, provider, terms| store.take_memories(provider, memories, terms))?;
         for (sent, took) in memories.iter().zip(done.memories) {
             // One that does not even name a memory is not worth a line.
             let Some(id) = text(sent.get("memory_id")).filter(|id| is_record_id(id)) else {

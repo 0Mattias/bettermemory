@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bettermemory_core::json::{canonical_payload, loads};
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::paired::devices;
-use bettermemory_core::store::received::Took;
+use bettermemory_core::store::received::{Terms, Took};
 use bettermemory_core::store::writers::{Put, Relink, Verify};
 use bettermemory_core::sync::devices::Devices;
 use bettermemory_core::sync::history::Version;
@@ -487,7 +487,7 @@ fn a_text_a_reader_still_holds_is_not_called_cleared() {
         }
         let (done, _) = d[1]
             .store
-            .take_forgets(&mut provider(), &forgets, None)
+            .take_forgets(&mut provider(), &forgets, Terms::of(LIMITS, None))
             .expect("taken");
         assert_eq!(done.cleared, d[1].holds(WORD) == 0);
         cleared.push(done.cleared);
@@ -747,7 +747,7 @@ fn a_copy_of_too_many_memories_is_refused() {
     });
     let (took, _) = d[1]
         .store
-        .take_memories(&mut provider(), &sent, LIMITS, None)
+        .take_memories(&mut provider(), &sent, Terms::of(LIMITS, None))
         .expect("taken");
     assert!(matches!(took.memories[0], Took::Refused(_)), "{took:?}");
     assert_eq!(took.memories[1], Took::Stored);
@@ -779,7 +779,7 @@ fn a_memory_of_nothing_is_refused() {
         .collect();
     let (took, _) = d[1]
         .store
-        .take_memories(&mut provider(), &sent, LIMITS, None)
+        .take_memories(&mut provider(), &sent, Terms::of(LIMITS, None))
         .expect("taken");
     for took in &took.memories {
         assert!(matches!(took, Took::Refused(_)), "{took:?}");
@@ -801,7 +801,7 @@ fn a_secret_in_the_outside_label_does_not_arrive() {
             let sent = [made_up(&d[0], &m(50 + i as u64), Vec::new(), &content)];
             let (took, _) = d[1]
                 .store
-                .take_memories(&mut provider(), &sent, LIMITS, None)
+                .take_memories(&mut provider(), &sent, Terms::of(LIMITS, None))
                 .expect("taken");
             assert!(matches!(took.memories[0], Took::Refused(_)), "{took:?}");
         }
@@ -877,7 +877,7 @@ fn a_forget_this_build_cannot_do_is_asked_for_again() {
     let forgets = d[0].gives(&BTreeMap::new()).forgets;
     let (done, _) = d[1]
         .store
-        .take_forgets(&mut provider(), &forgets, None)
+        .take_forgets(&mut provider(), &forgets, Terms::of(LIMITS, None))
         .expect("taken");
     assert_eq!(done.ids, [m(2)]);
     assert_eq!(done.refused.len(), 1, "{:?}", done.refused);
@@ -887,14 +887,14 @@ fn a_forget_this_build_cannot_do_is_asked_for_again() {
     // Not taken for done: the next exchange asks again.
     let (again, _) = d[1]
         .store
-        .take_forgets(&mut provider(), &forgets, None)
+        .take_forgets(&mut provider(), &forgets, Terms::of(LIMITS, None))
         .expect("taken");
     assert_eq!(again.ids, Vec::<String>::new());
     assert_eq!(again.refused, done.refused);
     // Asking again writes nothing.
     let log = d[1].texts("SELECT mac FROM log");
     d[1].store
-        .take_forgets(&mut provider(), &forgets, None)
+        .take_forgets(&mut provider(), &forgets, Terms::of(LIMITS, None))
         .expect("taken");
     assert_eq!(d[1].texts("SELECT mac FROM log"), log);
     d[1].sound();
@@ -1055,7 +1055,10 @@ fn what_fails_part_of_the_way_changes_nothing() {
         let sent = d[0].gives(&heads);
 
         let failed = until_done(&mut d[1], fault, |p| {
-            match p.store.take_forgets(&mut provider(), &sent.forgets, None) {
+            match p
+                .store
+                .take_forgets(&mut provider(), &sent.forgets, Terms::of(LIMITS, None))
+            {
                 Ok((done, _)) => {
                     assert_eq!(done.refused, Vec::<String>::new());
                     assert_eq!(done.ids, copy);
@@ -1074,7 +1077,7 @@ fn what_fails_part_of_the_way_changes_nothing() {
         let failed = until_done(&mut d[1], fault, |p| {
             match p
                 .store
-                .take_memories(&mut provider(), &sent.memories, LIMITS, None)
+                .take_memories(&mut provider(), &sent.memories, Terms::of(LIMITS, None))
             {
                 Ok((done, _)) => {
                     let not_taken = |took: &&Took| matches!(took, Took::Refused(_));
@@ -1107,7 +1110,7 @@ fn what_a_store_does_by_itself_is_whole_or_not_at_all() {
     d[0].forgets(&copy[0]);
     let forgets = d[0].gives(&BTreeMap::new()).forgets;
     d[1].store
-        .take_forgets(&mut provider(), &forgets, None)
+        .take_forgets(&mut provider(), &forgets, Terms::of(LIMITS, None))
         .expect("taken");
     d[1].write(1, SHELF);
     for n in 2..6 {
