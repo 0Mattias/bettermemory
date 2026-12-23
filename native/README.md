@@ -132,6 +132,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `daemon_hooks`, `outside_input` | `daemon.py` 368-398 and 701-936 (unit d_hookroutes): `_json_body`, `_cwd_of`, `_posted`, `_text`, `_failed`, the four hook routes (`HookRoutes`: `session_start`, `prompt`, `pre_tool`, `stop`) over a `HookPool` and a `HookBodies` trait, `HookResult.to_response`, `rule_check._answer` with nothing to say, `capture_hook.hook_output` and `StopStep`; `outside_input.py` 69-191: `is_outside_tool`, `OutsideSeen`, `note_pre_tool`; the process's notes as `Heard` read through `HeardReads`; in `bettermemory-serve`, the route set `hooks::hooks` over `hooks::WorkerPool` | `daemon_hooks.jsonl` |
 | `capture_hook`, `hook_audit`, `owner_probe`, `rule_targets`, `bettermemory-serve` (`hook_capture`) | unit hb_stop: `capture_hook.py` whole (`read_stretch`, `unflushed_reply`, `_session_transcript`, `_close_expired`, `_project_scopes`, `on_stop`, `close_failed`) over `BatchedCaptures`, `TranscriptFiles` (`files::OnFs`) and `StopReads`; the front of `hook.audit_transcript` (`audit_front`); `owner_prompt._ENVELOPES` and `probe_text` (`owner_probe`); `_rule_targets.py` whole (`tokens`, a port of `shlex` as it is set up there, `strip_heredoc_bodies`, `bash_authored_targets`, `write_targets`, `needs_check`, `worktree_of`, `checked_targets`); in `bettermemory-serve`, `DaemonBodies`' `on_stop`, `close_failed`, `audit_transcript` and `rule_check` over the worker's lent store (`hook_capture`), and `live::Host::capture_caller` | `capture_hook.jsonl`, `capture_hook_posix.jsonl`, `rule_targets.jsonl`, `rule_targets_posix.jsonl` |
 | `recall_hook`, `recall::turn` | `recall.py`'s `prompt_recall` through `_prompt_turn` and `session_brief` through `_caller_resolution` (unit hb_recall-1): `prompt_turn`, `brief_head`, `caller_where`, the `TurnHost` trait, and `HookCall` over the live tools with `location.resolve_hook`'s own-namespace branches, `capture_caller`, the admission and `WORDS.remember` into `Heard` | `hook_recall.jsonl` |
+| `brief_hook` | `recall.py`'s `session_brief` past `_caller_resolution` up to the probe of a caller in a project (unit hb_recall-2): `_brief_lead_lines` with `recall_admission`'s `first_output_lines`, `standing_line`, `held_line`; `_open_brief_segment`, `_segment_compaction`, `_record_segment_opened`, `_lead_brief`, the admitted-nothing row of `_brief_in_segment` and `_record_brief`, `_delivery_membership`; `brief_past_resolution` over the `BriefHost` trait, `LiveBrief` over the worker's store and the daemon's `RecallState` (`Heard.recall`) | `hook_brief.jsonl` |
 | `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
@@ -20741,7 +20742,7 @@ no HTTP crate. The map, by reference line, and the cut:
 | `_Workers` and the pools' close | 399-698 | threads, the store | built (daemon_min): `daemon_workers`'s `Workers` (`new`, `run`, `run_then`, `run_coroutine`, `close`, `finish`, the `Pool` trait's `stop`, `join`, `living`, `interrupt`), `finish_pools`, `close_pools`, `close_pools_within`, `wait_for_workers`, `HOOK_WORKERS` through `INTERRUPT_EVERY_SECONDS` |
 | `_failed` | 701-713 | nothing | built (d_hookroutes): `failed`, `error_text` |
 | `_add_health_route` | 716-744 | the store's path and orphans, the pid | built: `Health`, `health_reply`, `query_get` |
-| the hook routes | 747-936 | the hook bodies | built (d_hookroutes): `HookRoutes` (`session_start`, `prompt`, `pre_tool`, `stop`) over `HookPool` and `HookBodies`; of the bodies, `on_stop` and `close_failed` built (hb_stop: `DaemonBodies` over `capture_hook`), `rule_check` built up to `find_rules` and `audit_transcript` up to `run_audit` (hb_stop), the two recall bodies bound through their front gates (hb_recall-1): `recall_hook::prompt_recall` and `recall_hook::session_brief` in `bettermemory-serve`'s `DaemonBodies`; the rest later units (below) |
+| the hook routes | 747-936 | the hook bodies | built (d_hookroutes): `HookRoutes` (`session_start`, `prompt`, `pre_tool`, `stop`) over `HookPool` and `HookBodies`; of the bodies, `on_stop` and `close_failed` built (hb_stop: `DaemonBodies` over `capture_hook`), `rule_check` built up to `find_rules` and `audit_transcript` up to `run_audit` (hb_stop), the two recall bodies bound through their front gates (hb_recall-1): `recall_hook::prompt_recall` and `recall_hook::session_brief` in `bettermemory-serve`'s `DaemonBodies`; the session brief past its resolution built up to the probe of a caller in a project (hb_recall-2: `brief_hook::brief_past_resolution` over `LiveBrief`, the routes' one `RecallState` as `Heard.recall`); the rest later units (below) |
 | `_wire_app` | 963-1016 | the SDK's app, the pools | the order of the checks built (`guard`); the lifespan, `close_workers` and `finish_workers` built (daemon_min): `daemon_workers::Lifespan` |
 | `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring built in `bettermemory-serve` (httpserve: `app`, `serve`) |
 | `_StoreWatch` and its constants | 1066-1197 | the clock, the file system | built (d_watch): `daemon_watch`'s `StoreWatch` (`new`, `start`, `moved`, `run`), `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`, `THREAD_NAME`, `STOP_JOIN_SECONDS`, `StopFlag`; the thread daemon_min's |
@@ -21197,9 +21198,10 @@ The prompt body is `recall.prompt_recall` through `_prompt_turn`
 The brief body is `recall.session_brief` past its first gate through
 `_caller_resolution` and its Exchange answer (`recall::turn::brief_head`).
 
-Past those points each body raises `NotImplementedError` (`recall.prompt_recall
-past _prompt_turn`, `recall.session_brief past _caller_resolution`),
-which the route answers with `_failed`'s 500, as for any body not bound.
+Past `_prompt_turn` the prompt body raises `NotImplementedError`
+(`recall.prompt_recall past _prompt_turn`), which the route answers
+with `_failed`'s 500, as for any body not bound. The brief past its
+resolution is unit hb_recall-2's (below).
 The branches of `resolve_hook` that ask the membership model (a probe
 that cannot say, a witness exchange) raise the same way.
 
@@ -21232,6 +21234,88 @@ Regular expressions: `owner_prompt._ENVELOPES` through `owner_probe`
 None. The steps past each body's cut answer `NotImplementedError` where
 the reference runs them; that is the port's cut, not a difference of a
 built function.
+
+### Unit hb_recall-2: the session brief past the resolution (`brief_hook`)
+
+`recall_hook::session_brief` goes on past `_caller_resolution` into
+`brief_hook::brief_past_resolution`, which reproduces `recall.py`'s
+`session_brief` from `_brief_lead_lines` to its return over the
+`BriefHost` trait. The daemon's host is `LiveBrief`: the tools, the
+worker's lent store, the request's cwd, the published caller and the
+routes' one `RecallState`, which `Heard` carries as `recall` (the
+reference's `build_app` makes one and hands it to the three hook
+routes).
+
+| Function | Reference | Status |
+| --- | --- | --- |
+| `_brief_lead_lines`, `first_output_lines`, `standing_line`, `held_line` | `recall.py` 873-879, `recall_admission.py` 279-312 | built: `BriefHost::lead_lines` (`Membership::first_output` over `Host::reading_model`, `standing::backlog` and `standing::held_ids` under the SEARCH_AUTO_SCOPE admission) |
+| `_open_brief_segment` | 882-930 | built: `BriefHost::open_segment` (`confirm_compaction`, `_subagent_transcript` and `_marker_near` over `TranscriptReads`, `RecallState::open_segment`, `settle_unused`) |
+| `_segment_compaction` | 933-942 | built: `segment_compaction` |
+| `_record_segment_opened` | 945-975 | built: in `brief_past_resolution` |
+| `_lead_brief` | 978-997 | built: in `brief_past_resolution`, `orphan_notice` from unit recall_brief-3 |
+| `_brief_in_segment` | 1000-1118 | built through `if not admission.in_project`; the probe, `_select_brief`, `_note_brief_suppressed` and `_print_brief` raise `NotImplementedError` naming `recall._select_brief` (`BriefHost::project_brief`) |
+| `_record_brief` | 1121-1165 | built for the admitted-nothing row, with `identity.bind_transcript` first (`BriefHost::bind_transcript`) |
+| `_delivery_membership` | `recall_admission.py` 107-123 | built: `delivery_membership` |
+
+The store's reads behind the segment are `LogReads` (`SessionEvents`
+and `SettleStore` over `store::event_reads`), the session join `Joins`
+(`sessions::joined_sessions`), the recorder `HookLog` (the tools'
+`LiveRecorder` with the session, the switch, the worktree root, the
+published caller and `triggered_from="session_hook"` of the row). The
+`~user` homes a transcript path names are read from the user table
+(`bettermemory_sys::account_home`).
+
+The outputs and their tiers:
+
+- The SessionStart reply (stdout, ids, chars, rule, event id, the
+  re-mint): T2.
+- The `segment_opened`, `session_brief` and `use` rows the brief
+  records, with the caller `bind_transcript` publishes: T1, signed log
+  payloads.
+- The state left in `RecallState`: T3.
+- The brief of a caller in a project: `NotImplementedError` (T2, the
+  port's cut).
+
+Decisions:
+
+- A daemon job runs in a copy of its caller's context, so the caller
+  `bind_transcript` publishes is the request's alone: `LiveBrief` holds
+  it for the rows recorded after it in the same call.
+- The event reads behind the segment are given aware datetimes only, so
+  no local offset is read (`&|_| None`).
+
+`hook_brief.jsonl` (POSIX only, about 15 KB) is written by
+`tests/contract/gen_hook_brief.py`: 18 cases in a sandboxed world that
+call the real `recall.session_brief` with `_select_brief` replaced by a
+stop, each call in a copy of the case's context: checkouts, a folder
+under no repository, a cwd that is gone, no cwd; each source; a
+transcript holding a compaction marker stamped at the call; subagents;
+another harness; the brief and the telemetry switched off; seeded
+memories; and a saved orphan beside the store. Each call holds the
+reply or the step it went past and the event rows it recorded.
+Tests: `golden_hook_brief` (every row over the live tools, with
+`golden_hook_brief_not_posix` elsewhere), `hook_brief_kills` (each gate
+on its own over a scripted host: the sources, the switch, the order of
+the caller and the count, the admitted-nothing row and its note, the
+segment row, the compaction's and the subagent's fields, the
+membership fields, the notice before the lines, the re-mint, the
+control tokens), `hook_brief_robustness` (100,000 lead lines, megabyte
+notices and session ids, lone surrogates; hostile transcript paths over
+a real store; linear time in lead lines).
+
+### Stated differences
+
+None. The brief of a caller in a project answers `NotImplementedError`
+where the reference runs it; that is the port's cut.
+
+The cut, a later unit (hb_recall-3): the probe (`transcript.owner_words`
+of the transcript), `_select_brief` (`standing_ids`, `light_by_ids`,
+`_delivered`, `_not_outside`, `resolve_search_pool` and the newest
+records, `in_force`, `contradicted_at`, `brief_rows` and the
+suppressed candidates, `_ranked`), `_note_brief_suppressed` and
+`_print_brief` (`disputed_marks`, `claim_brief`, `render_brief`,
+`_rc3_admitted`, `redact_query`, the row and `state.forget` on its
+raise).
 
 ### Unit d_watch, built (`daemon_watch`)
 

@@ -45,11 +45,14 @@ pub const TURN_AUDIT: &str = "turn_audit";
 pub const SETTLED: &str = "settled";
 
 /// The prompts the hooks saw and the outside tools each session called,
-/// in this process only (`recall.WORDS`, `outside_input.OUTSIDE`).
+/// in this process only (`recall.WORDS`, `outside_input.OUTSIDE`), and
+/// the recall surface's per-session state the hook routes share
+/// (`build_app`'s one `RecallState`, `daemon.py` 1050).
 #[derive(Debug, Default)]
 pub struct Heard {
     pub words: WordsSeen,
     pub outside: OutsideSeen,
+    pub recall: crate::recall_state::RecallState,
 }
 
 /// What the tool side reads of [`Heard`]; `store_path` is
