@@ -51336,6 +51336,16 @@ request's state, and the bodies in `handlers` and `live` run over it.
 | `memory_admin` | `handlers/admin.py` and the module of each action | `handlers::admin`; `health` in `live::health`, `relations` in `handlers::capture_relations` |
 | `episode` | `episode.py`, `episode_write.py`, `episode_handoff.py`, `Membership.handoff` | `handlers::episode`, `handlers::episode_handoff`, `membership::handoff` |
 
+A process with workers of its own gives each a store of the tools' file
+(`LiveTools::worker_store`, `Store.reopen`) and runs the worker's calls
+inside `WorkerStore::lend`: they use that store and no other, so its open
+transaction and its interrupt are the call's. A call that panics loses the
+store, and the next lending opens another. A process that serves under the
+store's lock takes the start in steps: `startup::open_store` before the
+lock, `OpenedStore::run_at_open(AtOpen::Daemon)` under it
+(`daemon._migrate_at_start`, in its own words), then `OpenedStore::serve`.
+`live_worker_store.rs` pins both.
+
 Fixture `live_tools.jsonl` holds whole sessions: the calls, the replies
 the reference gives and the rows it leaves, over stores and checkouts the
 test builds again. Ids and times the reference draws are named by the

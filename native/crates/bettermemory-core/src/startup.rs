@@ -5,6 +5,10 @@
 //! refuses it, else opened as its owner opens it or created, and the tools
 //! bound over it.
 //!
+//! A process that holds the store's lock while it serves takes the steps
+//! apart: [`open_store`] before the lock, [`OpenedStore::run_at_open`]
+//! under it (`daemon._migrate_at_start`), then [`OpenedStore::serve`].
+//!
 //! POSIX only: the registry's managed config and `ntpath` are not ported.
 //!
 //! Where this build stops short of the reference, it says so in one line
@@ -195,6 +199,47 @@ pub struct Started {
     pub state_dir: PathBuf,
 }
 
+/// The store opened, before its run at open (`cli.serve.Opened`).
+pub struct OpenedStore {
+    pub config: Config,
+    /// `config.resolved_directory()`.
+    pub directory: PathBuf,
+    /// The store file.
+    pub store_path: PathBuf,
+    pub keys_dir: PathBuf,
+    pub state_dir: PathBuf,
+    store: WritableStore,
+    host: Arc<Host>,
+    lines: LogLines,
+    log: Log,
+    version: String,
+}
+
+/// Which start the run at open belongs to: its logger, and its words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AtOpen {
+    /// `_common.run_migration_at_open`, as `serve` calls it.
+    Serve,
+    /// `daemon._migrate_at_start`.
+    Daemon,
+}
+
+impl AtOpen {
+    fn logger(self) -> &'static str {
+        match self {
+            AtOpen::Serve => "bettermemory",
+            AtOpen::Daemon => "bettermemory.daemon",
+        }
+    }
+
+    fn next(self) -> &'static str {
+        match self {
+            AtOpen::Serve => "open",
+            AtOpen::Daemon => "start",
+        }
+    }
+}
+
 /// The command ended in one line on stderr, exit 1.
 fn ended(message: &str) -> Exit {
     Exit {
@@ -267,16 +312,18 @@ fn open_or_create(
     })
 }
 
-/// `_common.run_migration_at_open(store, config, level=WARNING)`, as far
-/// as it is ported: the backfill an earlier step owes, the settle pass
-/// over open legacy questions, and in place of the migration's run a
-/// warning where it would have had records to home.
+/// `_common.run_migration_at_open(store, config, level=WARNING)` or
+/// `daemon._migrate_at_start(store, config)`, as far as they are ported:
+/// the backfill an earlier step owes, the settle pass over open legacy
+/// questions, and in place of the migration's run a warning where it would
+/// have had records to home.
 fn run_at_open(
     mut store: WritableStore,
     config: &Config,
     host: &Host,
     version: &str,
     log: &Log,
+    at: AtOpen,
 ) -> Result<WritableStore, String> {
     let provider = || System {
         engine_version: version.to_owned(),
@@ -295,18 +342,65 @@ fn run_at_open(
         });
         log(line.level, "bettermemory.store", &cps(&message));
     }
-    let has = |store: &WritableStore, sql: &str, given: &[&str]| {
+    let not_run = format!(
+        "membership migration not run for {}: ",
+        store.path().display()
+    );
+    let identity = match host.identity() {
+        Ok(identity) => identity,
+        Err(e) => {
+            let mut line = cps(&format!("{not_run}no machine id ("));
+            line.extend(open_error_text(&e));
+            line.extend(cps(&format!("); the next {} tries again", at.next())));
+            log("WARNING", at.logger(), &line);
+            return Ok(store);
+        }
+    };
+    let has = |store: &WritableStore, sql: &str| {
         store
             .connection()
             .prepare(sql)
-            .and_then(|mut s| s.exists(rusqlite::params_from_iter(given)))
+            .and_then(|mut s| s.exists([]))
             .map_err(|e| e.to_string())
     };
-    let asked = has(
+    if has(
         &store,
         "SELECT 1 FROM proposals WHERE state = 'open' LIMIT 1",
-        &[],
-    )?;
+    )? {
+        let binding = MembershipBinding::new(store, Box::new(provider()));
+        let settled = (|| {
+            let mut model = Membership::new(
+                binding.clone(),
+                identity.id.clone(),
+                Options {
+                    liveness: LivenessSeam::Given(Box::new(|_, _| cps("unreachable"))),
+                    token_writer: None,
+                    now: Box::new(crate::live::host::now),
+                    session: None,
+                },
+            );
+            model.record_machine(&identity)?;
+            model.settle_legacy_questions()
+        })();
+        store = binding
+            .into_parts()
+            .map_err(|_| "the store is still held after the settle pass".to_owned())?
+            .store;
+        let settled = settled.map_err(|e| format!("the settle pass at open: {e:?}"))?;
+        if at == AtOpen::Daemon && !settled.is_empty() {
+            let mut line = cps(&format!(
+                "membership: {} legacy questions closed as separate (nothing to decide): ",
+                settled.len()
+            ));
+            for (n, question) in settled.iter().enumerate() {
+                if n > 0 {
+                    line.extend(cps(", "));
+                }
+                line.extend_from_slice(&question.id);
+            }
+            log("INFO", at.logger(), &line);
+        }
+    }
     let mut homeless = false;
     for table in ["memories", "tombstones", "episodes"] {
         homeless = homeless
@@ -316,64 +410,30 @@ fn run_at_open(
                     "SELECT 1 FROM {table} t WHERE NOT EXISTS \
                      (SELECT 1 FROM homes h WHERE h.record_id = t.id) LIMIT 1"
                 ),
-                &[],
             )?;
-    }
-    if asked {
-        match host.identity() {
-            Ok(identity) => {
-                let binding = MembershipBinding::new(store, Box::new(provider()));
-                let settled = (|| {
-                    let mut model = Membership::new(
-                        binding.clone(),
-                        identity.id.clone(),
-                        Options {
-                            liveness: LivenessSeam::Given(Box::new(|_, _| cps("unreachable"))),
-                            token_writer: None,
-                            now: Box::new(crate::live::host::now),
-                            session: None,
-                        },
-                    );
-                    model.record_machine(&identity)?;
-                    model.settle_legacy_questions().map(drop)
-                })();
-                store = binding
-                    .into_parts()
-                    .map_err(|_| "the store is still held after the settle pass".to_owned())?
-                    .store;
-                settled.map_err(|e| format!("the settle pass at open: {e:?}"))?;
-            }
-            Err(e) => {
-                let mut line = cps("membership migration not run: no machine id (");
-                line.extend(open_error_text(&e));
-                line.extend(cps("); the next open tries again"));
-                log("WARNING", "bettermemory", &line);
-            }
-        }
     }
     if homeless {
         log(
             "WARNING",
-            "bettermemory",
-            &cps(
-                "membership migration not run: this native build does not have it, and the \
-                 store holds records an earlier build left without a project; open the store \
-                 once with the Python build to migrate it",
-            ),
+            at.logger(),
+            &cps(&format!(
+                "{not_run}this native build does not have it, and the store holds records an \
+                 earlier build left without a project; open the store once with the Python \
+                 build to migrate it"
+            )),
         );
     }
     Ok(store)
 }
 
-/// `open_for_serve()` and the run at open: the store this process serves,
-/// or the one line it ends in. `print` takes what the reference prints on
-/// stderr outside its log (the notice of a config file written).
-pub fn open_for_serve(
+/// `open_for_serve()`: the store this process serves, opened, or the one
+/// line it ends in. `print` takes what the reference prints on stderr
+/// outside its log (the notice of a config file written).
+pub fn open_store(
     version: &str,
-    sessions: Arc<dyn SessionSource + Send + Sync>,
     log: &Log,
     print: &mut dyn FnMut(&str),
-) -> Result<Started, Exit> {
+) -> Result<OpenedStore, Exit> {
     let (config, directory) = configured(log, print)?;
     let directory = PathBuf::from(directory);
     let file = directory.join(STORE_FILENAME);
@@ -409,25 +469,69 @@ pub fn open_for_serve(
         ))),
         Arc::clone(&lines),
     );
-    let store = run_at_open(store, &config, &host, version, log).map_err(|e| ended(&e))?;
-    let tools = LiveTools::over(
-        Setup {
-            config,
-            store_path: file.clone(),
-            keys_dir: keys_dir.clone(),
-            version: version.to_owned(),
-            sessions,
-            lines,
-            host,
-        },
-        Some(store),
-    )
-    .map_err(|e| ended(&e.to_string()))?;
-    Ok(Started {
-        tools,
+    Ok(OpenedStore {
+        config,
         directory,
         store_path: file,
         keys_dir,
         state_dir,
+        store,
+        host,
+        lines,
+        log: Arc::clone(log),
+        version: version.to_owned(),
     })
+}
+
+impl OpenedStore {
+    /// The run at open, on the store in hand.
+    pub fn run_at_open(self, at: AtOpen) -> Result<OpenedStore, Exit> {
+        let store = run_at_open(
+            self.store,
+            &self.config,
+            &self.host,
+            &self.version,
+            &self.log,
+            at,
+        )
+        .map_err(|e| ended(&e))?;
+        Ok(OpenedStore { store, ..self })
+    }
+
+    /// `build_server(config=, store=)`: the tools bound over the store.
+    pub fn serve(self, sessions: Arc<dyn SessionSource + Send + Sync>) -> Result<Started, Exit> {
+        let tools = LiveTools::over(
+            Setup {
+                config: self.config,
+                store_path: self.store_path.clone(),
+                keys_dir: self.keys_dir.clone(),
+                version: self.version,
+                sessions,
+                lines: self.lines,
+                host: self.host,
+            },
+            Some(self.store),
+        )
+        .map_err(|e| ended(&e.to_string()))?;
+        Ok(Started {
+            tools,
+            directory: self.directory,
+            store_path: self.store_path,
+            keys_dir: self.keys_dir,
+            state_dir: self.state_dir,
+        })
+    }
+}
+
+/// `open_for_serve()` and `run_serve`'s run at open: the store a stdio
+/// process serves, with its tools, or the one line it ends in.
+pub fn open_for_serve(
+    version: &str,
+    sessions: Arc<dyn SessionSource + Send + Sync>,
+    log: &Log,
+    print: &mut dyn FnMut(&str),
+) -> Result<Started, Exit> {
+    open_store(version, log, print)?
+        .run_at_open(AtOpen::Serve)?
+        .serve(sessions)
 }
