@@ -454,7 +454,7 @@ def _shim_find_once(
     from bettermemory import shim
 
     store_file.write_bytes(b"")
-    monkeypatch.setattr(_daemon_client, "START_TIMEOUT_SECONDS", 0.4)
+    monkeypatch.setattr(_daemon_client, "SERVER_START_TIMEOUT_SECONDS", 0.4)
     monkeypatch.setattr(_daemon_client, "resolved_store_path", lambda: store_file)
     monkeypatch.setattr(_daemon_client, "resolve_state_dir", lambda: state_dir)
     monkeypatch.setattr(

@@ -241,7 +241,8 @@ impl<S: MembershipLog> Membership<S> {
 
     /// `_join_checkout(k, target, by)` (540-552): the checkout's project
     /// merged into the target when every checkout of it is this one (none
-    /// included), else the checkout moved there.
+    /// included), or when only the boundary its own file declares kept the
+    /// two apart at first sight; else the checkout moved there.
     pub fn join_checkout(
         &mut self,
         k: &Checkout,
@@ -253,7 +254,8 @@ impl<S: MembershipLog> Membership<S> {
         if mine == dst {
             return Ok(dst);
         }
-        if self.checkouts_of(&mine)?.iter().all(|x| x.id == k.id) {
+        let alone = self.checkouts_of(&mine)?.iter().all(|x| x.id == k.id);
+        if alone || self.apart_from(&mine)?.contains(&dst) {
             self.merge_in(&mine, &dst, by)?;
         } else {
             self.move_checkout(k, &dst, by)?;

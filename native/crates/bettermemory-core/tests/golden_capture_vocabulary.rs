@@ -230,7 +230,11 @@ fn check_order(token: &PyValue, order: &[PyStr]) {
     let PyValue::Dict(items) = token else {
         panic!("a token dict")
     };
-    let keys: Vec<PyStr> = items.iter().map(|(k, _)| s(k)).collect();
+    let mut keys: Vec<PyStr> = items.iter().map(|(k, _)| s(k)).collect();
+    // Written last, and only where it is set.
+    if keys.last() == Some(&unicode::cps("main_tree")) {
+        keys.pop();
+    }
     assert_eq!(keys, order, "to_token's key order");
 }
 
@@ -355,6 +359,7 @@ fn location_value(record: &PyValue, bases: &[PyValue]) -> PyValue {
             }),
         ),
         e("session", opt(&l.session)),
+        e("main_tree", PyValue::Bool(l.main_tree)),
         e("born", PyValue::Bool(l.born())),
     ])
 }

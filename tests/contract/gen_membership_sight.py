@@ -144,8 +144,8 @@ def _rungs(m: Any, log: list[Any], case: dict[str, Any]) -> None:
         )
         return Resolution("ask", None, None, "ask:" + reason)
 
-    def new(loc: Any, enclosing: Any, tenant: Any, lines: Any) -> Any:
-        log.append(["new", list(enclosing), tenant, list(lines)])
+    def new(loc: Any, enclosing: Any, tenant: Any, lines: Any, apart: Any) -> Any:
+        log.append(["new", list(enclosing), tenant, list(lines), list(apart)])
         return Resolution("new", None, None, "new")
 
     def content(loc: Any, tenant: Any) -> Any:
@@ -370,6 +370,41 @@ def _first_cases() -> list[dict[str, Any]]:
             project_remotes=_rem("X"),
             keys=["up"],
             loc={"r": "", "cwd": "/w/c"},
+        ),
+        # Across the boundary the repository's own file declares: the line
+        # says it starts empty and names the command, and rung 6 is told.
+        _first(
+            projects=_projects(_p("X")),
+            project_remotes=_rem("X"),
+            keys=["up"],
+            loc={"files": [["F1", "app", "/w/r", True, None]]},
+        ),
+        # One of its checkouts was last seen in that folder, and another
+        # elsewhere: the first project is a candidate as ever, X is not.
+        _first(
+            projects=_projects(_p("Q"), _p("X")),
+            project_remotes=[*_rem("Q"), *_rem("X")],
+            keys=["up"],
+            loc={"files": [["F1", "app", "/w/r", True, None]]},
+            checkouts=[_k("K5", "Q"), _k("K6", "X")],
+            checkout_views=[_v("K5", "/w/r/old", 1), _v("K6", "/w/x", 2)],
+        ),
+        # Neither a clone that stood in the folder and was seen elsewhere
+        # since, nor a worktree beside of a repository that was there, is in
+        # it: the recorded git directory is the one of the first sight.
+        *(
+            _first(
+                projects=_projects(_p("Q")),
+                project_remotes=_rem("Q"),
+                keys=["up"],
+                loc={"files": [["F1", "app", "/w/r", True, None]]},
+                checkouts=[_k("K5", "Q", git_dir=git_dir)],
+                checkout_views=views,
+            )
+            for git_dir, views in (
+                ("/w/r/.git", [_v("K5", "/w/r", 1), _v("K5", "/w/moved", 2)]),
+                ("/w/r/.git/worktrees/t", [_v("K5", "/w/t", 1)]),
+            )
         ),
         # Projects across a boundary that share one fingerprint: named in
         # the order of the fingerprint's set.

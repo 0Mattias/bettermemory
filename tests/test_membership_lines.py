@@ -251,7 +251,7 @@ _WRITERS: dict[str, Callable[[str], str]] = {
     "new_folder": lambda h: membership_lines.line_new_folder(h, h, h),
     "boundary_added": lambda h: membership_lines.line_boundary_added(h, h, h),
     "boundary_dropped": lambda h: membership_lines.line_boundary_dropped(h, h, h, h, h),
-    "across_boundary": lambda h: membership_lines.line_across_boundary(h, [h]),
+    "across_boundary": lambda h: membership_lines.line_across_boundary(h, [h], [h]),
     "content_crowded": lambda h: membership_lines.line_content_crowded(h, 4, 3),
     "restated": lambda h: membership_lines.line_restated(
         h, "subproject_contradiction", h, [(h, h)], folder=h

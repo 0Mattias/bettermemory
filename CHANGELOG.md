@@ -417,6 +417,67 @@ default behaviour moves.
   `membership_queries.same_repository`, `recall.py`,
   `tests/test_standing_guard.py`, `tests/test_membership_questions.py`,
   `membership_views.jsonl`; natively `standing_guard`, `membership`)
+- **A memory saved in a worktree is recalled in the main checkout.**
+  With a `bettermemory.toml` at the main checkout's root and a linked
+  worktree inside it (`.claude/worktrees/<name>`), a session that stood
+  in the worktree first took the main checkout's file for a workspace
+  around the repository and made it a project of its own. The main
+  checkout then resolved to that project, and the brief, the prompt
+  recall and `memory_search` there left out what the worktree had saved.
+  Where both checkouts were known already, the file opened a question
+  instead. The file now names the project the two share. A repository
+  with no project file, and a worktree beside its main checkout, always
+  shared. A `.git` that is a bare repository has no main checkout around
+  its worktrees, so a file beside it stays a workspace's. A store that was
+  split before this keeps its two projects. The native build does the
+  same. (ENG-441; `location.py`, `membership_records.py`,
+  `membership_resolve.py`, `tests/test_worktree_recall.py`,
+  `tests/test_worktree_projects.py`)
+- **`boundary = true` is read before the first match.** The flag was
+  read only after a new checkout had been matched to a project, so a
+  second clone of a repository that declares it joined the first clone's
+  project by their shared commits, and both ended up inside the boundary
+  together. A file that declares it now keeps every known project out of
+  the match. A clone made in another folder, bringing the first such file,
+  therefore starts empty: its first line says so and names the
+  `bettermemory project join` that brings the memories over. That join takes
+  the clone's worktrees along, so its wall stays whole. A repository deleted
+  and cloned again at its old path keeps its memories, unless only a
+  worktree beside it was ever used there.
+  A boundary declared by a sub-project's file no longer takes
+  in the repository around it where a worktree sits in that sub-project's
+  folder. (ENG-441; `membership_resolve.py`, `membership.py`,
+  `tests/test_worktree_projects.py`)
+- **A nested repository used first no longer splits the one around it.**
+  It took the outer checkout's file for a workspace, which it is to it,
+  and a worktree of the outer repository used next became a project of its
+  own. The worktree now joins the outer checkout's project. (ENG-441;
+  `membership_resolve.py`, `tests/test_worktree_projects.py`)
+- **`project new` holds for the other checkouts too.** A project file at
+  the main checkout's root put its memories back in front of a worktree
+  split off from it, and a main checkout first used after the split joined
+  the worktree's new project. Neither reads the other now: that main
+  checkout goes to the project its repository began in. And a new
+  worktree goes with its main checkout. A repository started with a copy
+  of another's project file no longer shows that other project's memories
+  in its worktrees. A checkout joined out of a boundary that its own file
+  declares no longer loses sight of everything it saved. (ENG-441;
+  `membership_resolve.py`, `tests/test_worktree_projects.py`)
+- **`up` and the shim wait 20 s for a daemon, not 8.** A healthy daemon
+  on a starved machine was measured at 11 to 21 s from start to first
+  answer. `bettermemory up` then exited 1 beside a daemon that served a
+  moment later, and the shim served its session in process. A hook still
+  waits 8 s, inside its own timeout. The wait ends when the daemon
+  answers or exits. It has no setting. (ENG-352; `_daemon_client.py`,
+  `shim.py`, `cli/daemon_cmd.py`, `tests/test_start_timeout.py`)
+- **Replacing an older daemon no longer costs a session its tools.** The
+  shim waited for the older daemon to stop, up to 30 s while it finished
+  its requests, before its own wait for the new one began, and so could
+  answer after the 30 s Claude Code gives a server to connect. The one
+  bound (20 s in the shim, 8 s in a hook) now covers both. A daemon still
+  stopping at its end is left to finish, and the shim serves that session
+  in its own process. `bettermemory up` still waits the stop out.
+  (ENG-352; `_daemon_client.py`, `tests/test_start_timeout.py`)
 - **Two drift messages agree with a single commit.** "1 commit since
   the last verify touch the claims" reads "touched", as its sibling line
   does, and the claim-drift recommendation reads "1 commit ...

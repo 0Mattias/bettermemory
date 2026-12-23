@@ -1217,7 +1217,11 @@ class Capture:
     in FILETIME's 100 ns ticks, as this capture's reads decide it
     (`location._ticks`, ENG-235), or None where it was not decided (no
     git directory read, or a client from before it).
-    ``kept_apart`` is set where the repository was reached through a
+    ``main_tree`` is set for a linked worktree whose common directory is
+    the ``.git`` of a main working tree that is the folder holding it, as
+    git reads its config (`location.has_main_tree`); a ``.git`` that is a
+    bare repository has none, and a client from before the field says none
+    (ENG-441). ``kept_apart`` is set where the repository was reached through a
     ``.git`` entry naming a git directory kept apart (`kept_apart`),
     ``tree_recorded`` where this capture made the first record of its
     working tree (`record_working_tree`, ENG-206); ``config_files``
@@ -1255,6 +1259,7 @@ class Capture:
     manifest: tuple[str, tuple[tuple[str, int], ...]] | None = None
     hostname: str | None = None
     alias_keys: tuple[str, ...] = ()
+    main_tree: bool = False
     kept_apart: bool = False
     tree_recorded: bool = False
     config_files: tuple[ConfigFile, ...] = field(default=(), compare=False, repr=False)
@@ -1272,7 +1277,7 @@ class Capture:
         def key(k: Key | None) -> list[str | None] | None:
             return None if k is None else list(k)
 
-        return {
+        token: dict[str, Any] = {
             "v": TOKEN_VERSION,
             "cwd": self.cwd,
             "state": self.state,
@@ -1320,6 +1325,9 @@ class Capture:
             ),
             "hostname": self.hostname,
         }
+        if self.main_tree:
+            token["main_tree"] = True
+        return token
 
     @classmethod
     def from_token(cls, raw: Any) -> Capture | None:
@@ -1380,6 +1388,7 @@ class Capture:
                 detail=_text(raw.get("detail", "")),
                 manifest=_manifest_from(raw.get("manifest")),
                 hostname=_opt_text(raw.get("hostname")),
+                main_tree=raw.get("main_tree") is True,
             )
         except (KeyError, TypeError, ValueError, IndexError):
             return None

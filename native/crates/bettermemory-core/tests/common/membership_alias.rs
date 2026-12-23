@@ -607,6 +607,7 @@ pub fn rejoin_location(spec: &PyValue) -> (Location, bool) {
         detail: Vec::new(),
         manifest: None,
         session: None,
+        main_tree: false,
     };
     (loc, *field(spec, "history") == PyValue::Bool(true))
 }

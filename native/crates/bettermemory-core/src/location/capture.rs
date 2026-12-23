@@ -354,6 +354,8 @@ pub trait Steps {
         stamps: &[Stamp],
     ) -> Result<Option<bool>, Declined>;
     fn isfile(&mut self, path: &[u32]) -> bool;
+    /// `has_main_tree(git)`.
+    fn has_main_tree(&mut self, git: &GitPaths) -> Result<bool, Declined>;
     /// `(time.monotonic(), time.time())`.
     fn clock(&mut self) -> (f64, f64);
 }
@@ -532,6 +534,7 @@ pub fn capture_uncached<S: Steps, P: ProjectFiles>(
             c.manifest = steps.manifest(r)?;
         }
     }
+    c.main_tree = steps.has_main_tree(&git)?;
     (c.hostname, c.kept_apart) = (host, kept);
     Ok(c)
 }

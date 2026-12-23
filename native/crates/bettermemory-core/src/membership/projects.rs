@@ -181,6 +181,32 @@ impl<S: MembershipStore> Membership<S> {
         folder: bool,
         boundary: bool,
     ) -> Result2<Project, S::Error> {
+        self.mint_apart(
+            name,
+            reason,
+            provisional,
+            parent,
+            tenant,
+            folder,
+            boundary,
+            &[],
+        )
+    }
+
+    /// `_mint_project(name, ..., apart=)`: the row keeps the projects this
+    /// one was kept apart from (`apart_from`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn mint_apart(
+        &mut self,
+        name: &[u32],
+        reason: &[u32],
+        provisional: Option<PyStr>,
+        parent: Option<PyStr>,
+        tenant: Option<PyStr>,
+        folder: bool,
+        boundary: bool,
+        apart: &[PyStr],
+    ) -> Result2<Project, S::Error> {
         let pid = self
             .store
             .next_membership_id("projects", "P")
@@ -198,17 +224,19 @@ impl<S: MembershipStore> Membership<S> {
         };
         self.put_project(p.clone())?;
         let opt = |v: &Option<PyStr>| v.clone().map_or(PyValue::None, PyValue::Str);
-        self.event(
-            "project_minted",
-            vec![
-                ("project", PyValue::Str(p.id.clone())),
-                ("name", PyValue::Str(p.name.clone())),
-                ("reason", PyValue::Str(reason.to_vec())),
-                ("provisional", opt(&provisional)),
-                ("parent", opt(&parent)),
-                ("tenant", opt(&p.tenant)),
-            ],
-        )?;
+        let mut payload = vec![
+            ("project", PyValue::Str(p.id.clone())),
+            ("name", PyValue::Str(p.name.clone())),
+            ("reason", PyValue::Str(reason.to_vec())),
+            ("provisional", opt(&provisional)),
+            ("parent", opt(&parent)),
+            ("tenant", opt(&p.tenant)),
+        ];
+        if !apart.is_empty() {
+            let apart = apart.iter().cloned().map(PyValue::Str).collect();
+            payload.push(("apart", PyValue::List(apart)));
+        }
+        self.event("project_minted", payload)?;
         Ok(p)
     }
 }

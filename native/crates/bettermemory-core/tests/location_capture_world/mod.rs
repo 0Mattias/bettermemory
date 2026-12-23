@@ -184,6 +184,10 @@ impl Steps for S<'_> {
         self.0.note(&["kept_apart", &st(&g.git_dir)]);
         Ok(self.0.s("kept").as_bool().unwrap())
     }
+    fn has_main_tree(&mut self, g: &GitPaths) -> Res<bool> {
+        self.0.note(&["main_tree", &st(&g.common_dir)]);
+        Ok(self.0.s("main_tree") == json!(true))
+    }
     fn real_git(&mut self, g: &GitPaths) -> Res<GitPaths> {
         self.0.note(&["real_git", &st(&g.git_dir)]);
         let r = self.0.s("real_git");
@@ -438,6 +442,7 @@ pub fn capture_json(c: &Capture) -> Value {
         "manifest": c.manifest.as_ref().map(|m| json!([st(&m.name),
             m.entries.iter().map(|(p, n)| json!([st(p), int(n)])).collect::<Vec<_>>()])),
         "hostname": sv(&c.hostname), "kept_apart": c.kept_apart,
+        "main_tree": c.main_tree,
     })
 }
 
