@@ -325,6 +325,41 @@ def body_of(self: Store, record_id: str) -> str | None:
     return None if row is None else str(row[0])
 
 
+def texts_of(
+    self: Store, ids: Sequence[str]
+) -> list[tuple[str, str | None, str | None, str]]:
+    """The id, category, source and body of each active record of `ids`, in
+    no order: what a reader of the words alone needs, without the record."""
+    wanted = list(dict.fromkeys(ids))
+    out: list[tuple[str, str | None, str | None, str]] = []
+    for start in range(0, len(wanted), _PROVENANCE_BATCH):
+        chunk = wanted[start : start + _PROVENANCE_BATCH]
+        for row in self._conn.execute(
+            "SELECT id, category, source, body FROM memories "
+            f"WHERE id IN ({','.join('?' * len(chunk))})",
+            chunk,
+        ):
+            category = None if row[1] is None else str(row[1])
+            source = None if row[2] is None else str(row[2])
+            out.append((str(row[0]), category, source, str(row[3])))
+    return out
+
+
+def ids_scoped(self: Store, prefix: str) -> list[str]:
+    """The active records with a scope that starts with `prefix`, newest
+    ``updated`` first."""
+    quoted = json.dumps(prefix, ensure_ascii=False)[:-1]
+    return [
+        str(row[0])
+        for row in self._conn.execute(
+            "SELECT id, scopes_json FROM memories WHERE instr(scopes_json, ?) > 0 "
+            "ORDER BY updated DESC, id DESC",
+            (quoted,),
+        )
+        if any(str(scope).startswith(prefix) for scope in _load_json(row[1], []))
+    ]
+
+
 def get_memory(self: Store, memory_id: str) -> Memory:
     row = self._conn.execute(_MEMORY_SELECT + " WHERE id = ?", (memory_id,)).fetchone()
     if row is None:

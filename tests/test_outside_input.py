@@ -30,8 +30,10 @@ from typing import Any
 import pytest
 
 from bettermemory import _daemon_client, outside_input as oi
+from bettermemory.admission import EVERY_RECORD
+from bettermemory.brief_select import _live
 from bettermemory.cli import outside_cmd
-from bettermemory.recall import WORDS, _not_outside
+from bettermemory.recall import WORDS
 from bettermemory.server import build_server
 from bettermemory.session import SessionState
 
@@ -347,7 +349,8 @@ def test_the_brief_leaves_a_labeled_record_out(tmp_path: Path) -> None:
     world.store.record_event(
         oi.LABEL_KIND, id=held.id, tools=["WebFetch"], owner_lines=[]
     )
-    assert [m.id for m in _not_outside(world.store, [kept, held])] == [kept.id]
+    live = _live(world.store, [kept, held], EVERY_RECORD) or []
+    assert [m.id for m in live] == [kept.id]
 
 
 # ---------------------------------------------------------------------------

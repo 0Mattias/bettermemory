@@ -17,10 +17,14 @@ words match by accident can still be edited without the user.
 from __future__ import annotations
 
 import re
+import threading
+from collections import OrderedDict
 from typing import TYPE_CHECKING
 
+from . import _caches
 from . import standing as _standing
 from .models import Category, Memory, Source
+from .store import body_sha256
 
 if TYPE_CHECKING:
     from .admission import RecordView
@@ -37,6 +41,7 @@ __all__ = [
 
 #: The sources that say the words are the user's own.
 USER_SOURCES = frozenset({Source.EXPLICIT, Source.CORRECTION})
+_USER_VALUES = frozenset(source.value for source in USER_SOURCES)
 
 _PARAGRAPH = re.compile(r"\n\s*\n")
 
@@ -68,26 +73,74 @@ def said_by_user(memory: Memory) -> bool:
     return memory.source in USER_SOURCES
 
 
+#: What the words of a first paragraph say (`_words`).
+_NAMED = 2
+_DIRECTING = 1
+_NEITHER = 0
+
+
+def _words(body: str) -> int:
+    """Whether the body's first paragraph names itself a rule, or else
+    directs later work, or neither."""
+    text = first_paragraph(body).replace("\u2019", "'")
+    if _LABEL.match(text):
+        return _NAMED
+    return _DIRECTING if _DIRECTS.search(text) else _NEITHER
+
+
+def _is_rule(words: int, category: str | None, source: str | None) -> bool:
+    if category == Category.HUNCH.value:
+        return False
+    return words == _NAMED or (words == _DIRECTING and source in _USER_VALUES)
+
+
 def reads_as_rule(memory: Memory) -> bool:
     """Whether the record's first paragraph reads as a rule: it names
     itself one, or it is the user's own words and directs later work. A
     hunch never does."""
-    if memory.category == Category.HUNCH:
-        return False
-    text = first_paragraph(memory.body).replace("\u2019", "'")
-    if _LABEL.search(text):
-        return True
-    return said_by_user(memory) and _DIRECTS.search(text) is not None
+    category = memory.category.value if memory.category else None
+    return _is_rule(_words(memory.body), category, memory.source.value)
+
+
+# What each body read says (`_words`), by its sha256: a session start on a
+# store of 5,000 unanswered records reads their bodies once, not each time.
+_READ_BOUND = 65_536
+_READ: OrderedDict[str, int] = OrderedDict()
+_READ_LOCK = threading.Lock()
+
+
+@_caches.register
+def _clear_read() -> None:
+    with _READ_LOCK:
+        _READ.clear()
+
+
+def _worded_as_rules(store: Store) -> list[str]:
+    """The records that read as rules, of those the digest says hold no
+    answer for their body (every active record where it does not say)."""
+    shas = store.digest_unanswered_shas()
+    if shas is None:
+        shas = dict.fromkeys(store.memory_ids(), "")
+    with _READ_LOCK:
+        words = {i: _READ.get(sha, -1) for i, sha in shas.items()}
+    for record_id, _, _, body in store.texts_of([i for i in words if words[i] < 0]):
+        words[record_id] = _words(body)
+        with _READ_LOCK:
+            _READ[body_sha256(body)] = words[record_id]
+            while len(_READ) > _READ_BOUND:
+                _READ.popitem(last=False)
+    worded = store.texts_of([i for i in words if words[i] > _NEITHER])
+    return [
+        i for i, category, source, _ in worded if _is_rule(words[i], category, source)
+    ]
 
 
 def unanswered_rules(store: Store, admission: RecordView) -> list[str]:
     """The admitted records with no standing answer for their current body
     that read as rules, newest ``updated`` first. History and held records
     are the caller's to drop (`in_force`)."""
-    waiting = _standing.backlog(store, admission).ids
-    if not waiting:
-        return []
-    return [memory.id for memory in store.get_many(waiting) if reads_as_rule(memory)]
+    worded = _worded_as_rules(store)
+    return list(_standing.backlog(store, admission, worded).ids) if worded else []
 
 
 def rule_ids(store: Store, admission: RecordView) -> list[str]:

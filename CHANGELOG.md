@@ -138,6 +138,26 @@ default behaviour moves.
 
 #### Changed
 
+- **A session opens with the rules, not with pointers to them (ENG-408).**
+  The session brief printed an id and 80 characters for each of eight
+  rules and eight memories. On 2026-11-26 a session that had been given
+  such a list planned in a file the owner had ruled out: the ruling sat
+  behind an id, and in a busier store it was not on the list at all. The
+  brief now prints every rule that applies where the session starts,
+  whole, the project's first and then the ones written outside any
+  project, which never reached a session start before; a record with no
+  standing answer counts as a rule when its words read as one. After them
+  come the project's current values (the newest memory in each `key:`
+  scope), whole, and up to eight recent memories by their first sentences.
+  It takes 6,000 characters at most, cuts no sentence, prints no id, and
+  counts the rules that found no room. A lapsed memory gives its place to
+  the next live one. The `session_brief` row gains `values` and
+  `left_out`. On a store of 5,000 memories a session start takes about
+  40 ms longer than before. `tests/test_rule_reaches_session.py` replays
+  the miss in 32 set-ups, of which 8 passed before and all pass now; the
+  rule check before file writes stays. (`brief_select.py`,
+  `brief_text.py`, `rules.py`, `recall.py`, `recall_brief.py`; natively
+  `recall_brief::render`)
 - **A forget says it is final.** `memory_remove`'s reply carries a `note`:
   the text is gone, nothing restores it, and `restorable=True` with a
   reason is how to ask for a removal that can be taken back. The README

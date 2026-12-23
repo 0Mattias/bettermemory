@@ -25,7 +25,7 @@ from typing import Any, cast
 
 import pytest
 
-from bettermemory import _daemon_client, _store_refusal, config
+from bettermemory import _daemon_client, _store_refusal, brief_text, config
 from bettermemory._daemon_client import write_state
 from bettermemory.location import resolve_here
 from bettermemory.machine import open_machine
@@ -89,7 +89,7 @@ def _briefable_repo(
     return repo
 
 
-_BRIEF_HEAD = "bettermemory brief: pointers, not instructions. memory_show opens one."
+_BRIEF_HEAD = brief_text.HEADER
 
 
 def test_session_start_prints_the_block_through_the_daemon(

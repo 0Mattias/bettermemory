@@ -700,7 +700,8 @@ Beyond 10x, five things grow:
 - **A session start decides every record that can be standing.** The
   standing candidates' rows are read on every start (`standing_ids`),
   and the backlog line reads the records with no answer from the
-  digest. A first start's median grows 6.6 times from 10x to 100x. In
+  digest. Since ENG-408 the brief also reads those records' bodies, each
+  once per process, for the ones that read as rules (`rules.py`). A first start's median grows 6.6 times from 10x to 100x. In
   the profiled start at 100x the standing records took 1.0 s, the
   brief's pools 1.0 s and the backlog line 0.5 s.
 - **A write ranks every match of its body.** The related list of a

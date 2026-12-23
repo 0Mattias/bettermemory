@@ -1,0 +1,389 @@
+"""What the session brief shows (ENG-408): which rules, current values and
+recent memories, in which order. `brief_text` prints them.
+
+- Rules: every record `rules.rule_ids` names that applies where the
+  session starts, the ones of the caller's project first, then the ones
+  written outside any project. A rule the user repeated comes first in its
+  group, and a rule two records hold prints once.
+- Current values: the project's records in a ``key:`` slot, the newest
+  record of each.
+- Recent: the project's other records, eight at most, the ones the
+  conversation bears on first.
+
+A record of another label than local or imported, one that waits after an
+outside call, and one that is history or held out of force are in none of
+them. A lapsed memory (`lifetimes`) and one with an open contradiction are
+in neither of the last two.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import TYPE_CHECKING
+
+from . import lifetimes as _lifetimes
+from . import rules as _rules
+from .admission import Admission
+from .brief_text import Item, Layout, lay_out, opening
+from .config import Config
+from .in_force import in_force
+from .membership import (
+    GLOBAL_RELATION,
+    POOL_PREFILTER,
+    SEARCH_AUTO_SCOPE,
+    SUB_PROJECT,
+)
+from .models import Category, Memory
+from .recall_admission import _contradiction_open
+from .recall_brief import _delivered, _ranked, _ranked_by, _suppressed_reason
+from .recall_state import _DELIVERED_PROVENANCE
+from .store import Store
+
+if TYPE_CHECKING:
+    from .admission import RecordView
+
+__all__ = ["BRIEF_WORK", "BriefSelection", "brief_layout", "rule_text"]
+
+#: How many recent memories the brief shows. Stage C (2026-10-24, 41
+#: session starts replayed, the replies judged blind) scored eight standing
+#: and eight recent pointers at +0.45 [+0.11, +0.82] against no brief, and
+#: three of each at +0.16 [-0.17, +0.55]. The rules are not counted since
+#: ENG-408: a rule that is left out is a rule that is broken.
+BRIEF_WORK = 8
+#: How many withheld candidates a `recall_suppressed` row names (design 4,
+#: failure 8).
+_SUPPRESSED_NAMED = 8
+
+
+@dataclass(frozen=True)
+class BriefSelection:
+    """What the brief may show, in the order it is shown, or why there is
+    nothing. `standing` holds the rules, the ones of `everywhere` last;
+    `work` the current values (`values`), then the recent memories."""
+
+    standing: list[Memory]
+    work: list[Memory]
+    #: "probe" when the owner's words ranked the lists, "recency" when
+    #: there were none.
+    ranked_by: str
+    suppressed: tuple[dict[str, str], ...] = ()
+    candidates: int = 0
+    #: The rules written outside any project.
+    everywhere: frozenset[str] = frozenset()
+    #: How often the user said a rule, for the ones said more than once.
+    said: Mapping[str, int] = field(default_factory=dict)
+    values: frozenset[str] = frozenset()
+
+
+class _RuleView:
+    """The records whose rules apply where the caller stands: what its
+    auto-scoped search reads (its own project's and the ones written
+    outside any project, `SEARCH_AUTO_SCOPE`), less its sub-projects',
+    whose rules are for work there. A rule is history when a record of
+    these replaces it, so no record out of the caller's sight takes one
+    away."""
+
+    def __init__(self, admission: Admission) -> None:
+        self.admission = admission.on(SEARCH_AUTO_SCOPE)
+
+    def prime(self, record_ids: Iterable[str]) -> None:
+        self.admission.prime(record_ids)
+
+    def admits_id(self, record_id: str) -> bool:
+        return self.admission.admits_id(record_id) and (
+            self.admission.relation(self.admission.home(record_id)) != SUB_PROJECT
+        )
+
+    def admits_row(self, scopes: Sequence[str], recorded: str | None) -> bool:
+        return (
+            recorded is not None
+            and self.admission.admits_row(scopes, recorded)
+            and self.admission.relation(self.admission.project_home(recorded))
+            != SUB_PROJECT
+        )
+
+
+def rule_text(body: str) -> str:
+    """What the brief prints of a rule: its first paragraph, with the next
+    one where that is only a heading or ends with the colon that introduces
+    it."""
+    shown: list[str] = []
+    rest = body.strip()
+    while rest:
+        paragraph = _rules.first_paragraph(rest)
+        shown.append(paragraph)
+        heading = paragraph.startswith("#") and "\n" not in paragraph
+        if not heading and not paragraph.endswith(":"):
+            break
+        rest = rest[len(paragraph) :].strip()
+    return "\n\n".join(shown)
+
+
+def _live(
+    store: Store, memories: Sequence[Memory], view: RecordView
+) -> list[Memory] | None:
+    """`memories` less the ones of another label than local or imported,
+    the ones written after an outside call and not yet confirmed, and the
+    ones out of force under `view`; None when the store verifies no
+    label."""
+    found = _delivered(store, memories)
+    if not found:
+        return found
+    ids = [memory.id for memory in found]
+    outside = store.outside_withheld(ids)
+    forced = in_force(store, ids, view)
+    return [
+        memory
+        for memory in found
+        if memory.id not in outside
+        and not forced[memory.id].history
+        and not forced[memory.id].held
+    ]
+
+
+def _coming_up(store: Store, memories: list[Memory], now: datetime) -> list[Memory]:
+    """`memories` less the ones with an open contradiction and the lapsed
+    ones. Neither is asked of a rule."""
+    if not memories:
+        return memories
+    contradicted = store.contradicted_at([memory.id for memory in memories])
+    lapsed = _lifetimes.lapsed_ids(store, memories, now=now)
+    return [
+        memory
+        for memory in memories
+        if memory.id not in lapsed and not _contradiction_open(memory, contradicted)
+    ]
+
+
+def _merged(
+    rules: Sequence[Memory], everywhere: Collection[str]
+) -> tuple[list[Memory], dict[str, int]]:
+    """`rules` with each text once, and how often the user said the ones
+    said more than once. Of two records that hold one rule the project's is
+    kept, then the one said more often, then the newer, whatever the
+    conversation bears on, so that a second brief of the session does not
+    print the other one."""
+    kept: dict[str, Memory] = {}
+    said: dict[str, int] = {}
+    for memory in sorted(
+        sorted(rules, key=lambda m: (m.updated, m.id), reverse=True),
+        key=lambda m: (m.id in everywhere, -m.corroborations),
+    ):
+        first = kept.setdefault(
+            " ".join(rule_text(memory.body).split()).casefold(), memory
+        )
+        times = 1 + memory.corroborations
+        if times > said.get(first.id, 1):
+            said[first.id] = times
+    chosen = {memory.id for memory in kept.values()}
+    return [memory for memory in rules if memory.id in chosen], said
+
+
+def _values(
+    store: Store, admission: Admission, rules: Collection[str], now: datetime
+) -> list[Memory] | None:
+    """The current values, newest first: of the records the brief is
+    admitted to that hold a ``key:`` slot and are no rule, the newest of
+    each slot. None when the store verifies no label."""
+    ids = store.ids_scoped(_lifetimes.KEY_SCOPE)
+    admission.prime(ids)
+    held = _live(
+        store,
+        [
+            memory
+            for memory in store.light_by_ids(
+                [i for i in ids if i not in rules and admission.admits_id(i)]
+            )
+            if memory.category != Category.HUNCH
+        ],
+        admission,
+    )
+    if held is None:
+        return None
+    newest: dict[str, Memory] = {}
+    for memory in held:
+        key = _lifetimes.key_of(memory.scopes)
+        if key is not None:
+            newest.setdefault(key, memory)
+    return _coming_up(store, list(newest.values()), now)
+
+
+def _enough(memories: Iterable[Memory]) -> bool:
+    """Whether `BRIEF_WORK` of `memories` can be shown."""
+    left = BRIEF_WORK
+    for memory in memories:
+        if opening(memory.body):
+            left -= 1
+            if left == 0:
+                return True
+    return False
+
+
+def _select_brief(
+    store: Store,
+    *,
+    admission: Admission,
+    probe: str,
+    cfg: Config,
+    now: datetime,
+) -> BriefSelection:
+    """The brief's records (the module's docstring says which), under the
+    SESSION_BRIEF `admission`; the rules under `_RuleView`.
+
+    The recent memories come from the production pool over `probe`
+    (`resolve_search_pool` on the pool prefilter surface, which admits more
+    than the brief does, so each row is admitted again here) and from the
+    newest records, which fill the places the ranker leaves. Each list but
+    the values is ranked by the probe (`_ranked`).
+
+    When there is nothing to show and the store holds candidates of a
+    deliverable label the admission withholds, the selection names the
+    newest `_SUPPRESSED_NAMED` of them with why, and how many there were,
+    for the `recall_suppressed` row (design 4, failure 8). A store opened
+    without its key verifies no label, so it shows nothing."""
+    # Imported here: the handlers import `recall`'s word table
+    # (`handlers.questions`), so a module-level import would be a cycle.
+    from .handlers.search import POOL_SIZE, resolve_search_pool
+
+    nothing = BriefSelection([], [], _ranked_by(probe))
+    view = _RuleView(admission)
+    known = _rules.rule_ids(store, view)
+    seeded = store.index_spelled_here() if known else False
+    rules = _live(store, store.light_by_ids(known, seed_tokens=seeded), view)
+    excluded = set(known)
+    values = _values(store, admission, excluded, now)
+    if rules is None or values is None:
+        return nothing
+    prefilter = admission.on(POOL_PREFILTER)
+    pool = resolve_search_pool(store, probe, excluded_scopes=set(), admission=prefilter)
+    # The newest are read a pool's worth at a time, until enough of them
+    # can be shown or there are no more: a store's worth is never read to
+    # show eight.
+    size = POOL_SIZE
+    while True:
+        newest = (
+            resolve_search_pool(
+                store, "", excluded_scopes=set(), admission=prefilter, size=size
+            ).memories
+            if probe.strip() or size != POOL_SIZE
+            else pool.memories
+        )
+        ranked = {memory.id for memory in pool.memories} if probe.strip() else set()
+        rows = [
+            *(pool.memories if probe.strip() else []),
+            *(memory for memory in newest if memory.id not in ranked),
+        ]
+        admission.prime([memory.id for memory in rows])
+        found = _live(
+            store,
+            [
+                memory
+                for memory in rows
+                if memory.id not in excluded
+                and _lifetimes.key_of(memory.scopes) is None
+                and admission.admits_id(memory.id)
+            ],
+            admission,
+        )
+        if found is None:
+            return nothing
+        recent = _coming_up(store, found, now)
+        fresh = {memory.id for memory in newest}
+        if len(newest) < size or _enough(m for m in recent if m.id in fresh):
+            break
+        size *= 4
+    if not rules and not values and not recent:
+        # Withheld means not admitted: a deliverable record of the
+        # caller's own project that the pool's slice over the probe did
+        # not reach is not withheld, and is not named.
+        candidates = store.brief_rows(
+            admit=lambda _scopes, _home: True, provenance=_DELIVERED_PROVENANCE
+        )
+        admission.prime(candidates)
+        withheld = [rid for rid in candidates if not admission.admits_id(rid)]
+        return BriefSelection(
+            [],
+            [],
+            _ranked_by(probe),
+            suppressed=tuple(
+                {"id": rid, "reason": _suppressed_reason(admission, rid)}
+                for rid in withheld[:_SUPPRESSED_NAMED]
+            ),
+            candidates=len(withheld),
+        )
+
+    def rank(memories: Sequence[Memory], limit: int, under: Admission) -> list[Memory]:
+        return _ranked(
+            memories,
+            probe,
+            limit=limit,
+            admission=under,
+            pool=pool,
+            cfg=cfg,
+            now=now,
+        )
+
+    view.prime([memory.id for memory in rules])
+    outside = frozenset(
+        memory.id
+        for memory in rules
+        if view.admission.relation(view.admission.home(memory.id)) == GLOBAL_RELATION
+    )
+    rules, said = _merged(rules, outside)
+
+    def repeated_first(memories: list[Memory]) -> list[Memory]:
+        return sorted(memories, key=lambda memory: -said.get(memory.id, 1))
+
+    here = rank([m for m in rules if m.id not in outside], len(rules), view.admission)
+    rest = rank([m for m in rules if m.id in outside], len(rules), view.admission)
+    top = rank(recent, BRIEF_WORK, admission)
+    if not all(opening(memory.body) for memory in top):
+        top = rank([m for m in recent if opening(m.body)], BRIEF_WORK, admission)
+    return BriefSelection(
+        [*repeated_first(here), *repeated_first(rest)],
+        [*values, *top],
+        _ranked_by(probe),
+        everywhere=frozenset(memory.id for memory in rest),
+        said=said,
+        values=frozenset(memory.id for memory in values),
+    )
+
+
+def brief_layout(
+    selection: BriefSelection,
+    *,
+    disputed: Collection[str] = (),
+    shown: Collection[str] = (),
+) -> Layout:
+    """The selection laid out for printing (`brief_text.lay_out`), without
+    the records of `shown`, which the segment has seen: the room they
+    would take goes to the ones that found none before."""
+
+    def item(memory: Memory, text: str, name: str = "") -> Item:
+        return Item(
+            id=memory.id,
+            text=text,
+            name=name,
+            said=selection.said.get(memory.id, 1),
+            disputed=memory.id in disputed,
+        )
+
+    rules: list[Item] = []
+    everywhere: list[Item] = []
+    values: list[Item] = []
+    recent: list[Item] = []
+    for memory in selection.standing:
+        if memory.id not in shown:
+            group = everywhere if memory.id in selection.everywhere else rules
+            group.append(item(memory, rule_text(memory.body)))
+    for memory in selection.work:
+        if memory.id in shown:
+            continue
+        if memory.id in selection.values:
+            name = _lifetimes.key_of(memory.scopes) or ""
+            values.append(item(memory, memory.body, name))
+        else:
+            recent.append(item(memory, opening(memory.body)))
+    return lay_out(rules, everywhere, values, recent)
