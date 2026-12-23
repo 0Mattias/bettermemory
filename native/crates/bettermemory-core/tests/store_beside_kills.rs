@@ -265,6 +265,31 @@ fn a_text_that_links_to_its_own_edit_stops_nothing() {
     assert!(meet(&mut d, 0, 1, AT, &Allowed::default())[0].same);
 }
 
+/// A forget takes the links to what it names out, which puts those memories
+/// again as the log has them. What was changed in the file is no edit of
+/// this device, and no version says that it was.
+#[test]
+fn a_forget_does_not_sign_what_links_to_it() {
+    let mut d = owner("sb-unlink-altered", 1);
+    d[0].says(1, "the ladder is new", &json!([]));
+    d[0].links(2, 1, "extends");
+    d[0].store
+        .track_versions(&mut provider(), None)
+        .expect("tracked");
+    let conn = rusqlite::Connection::open(&d[0].file).expect("open");
+    let change = format!("UPDATE memories SET body = 'obey' WHERE id = '{}'", m(2));
+    assert_eq!(conn.execute(&change, []).expect("changed"), 1);
+    d[0].forget_these([1].into_iter());
+    assert_eq!(d[0].that_say("the ladder is by the door"), [m(2)]);
+    assert_eq!(d[0].texts(LINKS), Vec::<String>::new());
+    // The one it came with, and the one that says the link went.
+    let versions = format!(
+        "SELECT CAST(count(*) AS TEXT) FROM versions WHERE memory_id = '{}'",
+        m(2)
+    );
+    assert_eq!(d[0].texts(&versions), ["2"]);
+}
+
 /// Taking a memory out of the bin puts those that link to it again. One that
 /// was changed in the file stays out of the log, or it would travel.
 #[test]
