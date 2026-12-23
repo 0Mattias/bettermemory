@@ -786,7 +786,13 @@
 //!   `memory_search` whole with `_attach_hit_signals` and
 //!   `_attach_hit_relations` (`handlers::search_request::hits`), and
 //!   `handlers/show.py` whole (`memory_show` over its store, objections,
-//!   session, recorder and commit legs as arguments);
+//!   session, recorder and commit legs as arguments), and the bodies of
+//!   `memory_remove`, `memory_record_use`, `memory_admin` and `episode`;
+//! - [`live`]: the nine tools over a live store, a config and a checkout,
+//!   safe to call from several threads;
+//! - [`startup`]: how a process that serves the store starts
+//!   (`cli/serve.py`'s `open_for_serve` and its run at open);
+//! - [`mcp_serve`]: the MCP server over a pair of byte streams;
 //! - `drift_host` (POSIX): the commit legs' drift passes over the host's
 //!   readers, the process's per-hit memo and the walk bound to
 //!   `origin.commits_since_anchor`, which both tools that read a commit

@@ -21,18 +21,27 @@
 //!   (`review_settled`), after the reference's review fields.
 //!
 //! The commit itself (`_persist`, `_file_conflicts`, `_commit_write`, unit
-//! h_write-4) is the reference's. A capture write (`source="capture:..."`)
-//! is not built, nor the outside-input label, whose tools only the hooks'
-//! process knows.
+//! h_write-4) is the reference's. The outside-input label is not built: only
+//! the hooks' process knows its tools.
+//!
+//! A capture write (`source="capture:<token>"`) is admitted, gated and
+//! recorded as the reference's is. The store settles its related records
+//! too, so it leaves none pending for the closing call and its member row
+//! holds no review. It replaces a slot's holder by a new record that
+//! supersedes it, not in place: an undo of the batch removes what the
+//! batch wrote, and the old value then stands again.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use super::caller::model_failure;
+use super::capture::clock;
 use super::fault::Fault;
 use super::guard::{active, rule_line, sentence_with, settled_by_cues, Guard, SharedCaller};
 use super::{dict, failure, flag, not_ported, spelled, text, text_list, texts, Call};
+use crate::capture_batch::rows::Batch;
+use crate::capture_batch::store as batch;
 use crate::claims::oracle::check_claim;
 use crate::conflicts::queue::{Batched, QueueError};
 use crate::conflicts::{pair_id, ConflictCandidate, ConflictQueue};
@@ -42,8 +51,9 @@ use crate::gitfile_rule::follow::fsencode;
 use crate::handler_checks::AMBIENT_LONG_BODY_WORDS;
 use crate::handler_claims::{validate_declared_claims, ClaimsError};
 use crate::handler_write::{
-    check_write_policy, commit_args, corroborate_duplicate, write_payload, CaptureBatchId,
-    CommitArgs, Flags, Payload, WriteCall, WriteDeps, WriteLimits,
+    admit_capture, capture_refusal_hint, check_write_policy, commit_args, corroborate_duplicate,
+    token_of, write_payload, Admission, CommitArgs, Flags, Payload, WriteCall, WriteDeps,
+    WriteLimits,
 };
 use crate::handler_write_review::{
     decided_review_id, questions_page, review_fields, review_refusal, standing_guard, Fields,
@@ -67,7 +77,7 @@ use crate::search_dedup::{find_similar, find_similar_tombstones, RawTokenCache, 
 use crate::standing;
 use crate::store::create::system_ulid;
 use crate::store::exception::StoreException;
-use crate::store::home::{Answer, Home};
+use crate::store::home::Answer;
 use crate::store::record_reads;
 use crate::store::tombstone_reads;
 use crate::store::writers::{RecordWriteError, Update, WriteArgs as StoreWrite};
@@ -75,8 +85,10 @@ use crate::supersession::{SupersessionMatch, SupersessionReport};
 use crate::symbols::Machine;
 use crate::tool_handlers::forwarders::WriteArgs;
 use crate::tool_handlers::Failure;
-use crate::unicode::cps;
-use crate::write_gates::{apply_write_gates, write_gates, GateContext, GateDeps, GateError};
+use crate::unicode::{cps, to_string};
+use crate::write_gates::{
+    apply_write_gates, write_gates, CaptureBatch, GateContext, GateDeps, GateError,
+};
 
 /// `HUNCH_REPLACES_NOTHING`.
 pub const HUNCH_REPLACES_NOTHING: &str = "a hunch replaces nothing and disputes nothing, so it \
@@ -90,16 +102,6 @@ on a value and nothing in the body says which side is current. memory_admin(acti
 lists them; confirm or dismiss there.";
 /// The prefix of a slot's scope (ENG-408 item 1).
 pub const KEY_SCOPE: &str = "key:";
-
-/// A capture batch, which no write here joins.
-#[derive(Clone, Debug, PartialEq)]
-pub struct NoBatch(PyStr);
-
-impl CaptureBatchId for NoBatch {
-    fn batch(&self) -> PyStr {
-        self.0.clone()
-    }
-}
 
 /// The active records as the scope detectors read them.
 pub struct Scopes(Rc<Vec<Memory>>);
@@ -141,7 +143,7 @@ impl Writing<'_> {
 }
 
 impl WriteDeps for Writing<'_> {
-    type Batch = NoBatch;
+    type Batch = Batch;
     type Caller = SharedCaller;
 
     fn record(&mut self, kind: &str, fields: PyValue) -> Result<(), StoreException> {
@@ -168,12 +170,22 @@ impl WriteDeps for Writing<'_> {
         check_overrides(&self.call().deps.config, tool, force, acknowledge)
     }
 
-    fn batch_for_token(&mut self, _: &[u32]) -> (Option<NoBatch>, Option<PyStr>) {
-        (None, None)
+    fn batch_for_token(&mut self, token: &[u32]) -> (Option<Batch>, Option<PyStr>) {
+        let mut rows = self.call().captures();
+        let found = batch::batch_for_token(&mut rows, &mut clock(), token, None);
+        let (found, why) = self.guard.keep(rows.done(found));
+        (found, why.map(cps))
     }
 
-    fn joined_by(&mut self, _: &NoBatch, _: Option<&[u32]>, _: &[u32]) -> Option<PyStr> {
-        None
+    fn joined_by(
+        &mut self,
+        batch: &Batch,
+        harness_session: Option<&[u32]>,
+        server_session: &[u32],
+    ) -> Option<PyStr> {
+        let mut rows = self.call().captures();
+        let how = batch::joined_by(&mut rows, batch, harness_session, Some(server_session));
+        self.guard.keep(rows.done(how)).map(cps)
     }
 
     fn current_harness_session(&mut self) -> Option<PyStr> {
@@ -200,7 +212,7 @@ impl WriteDeps for Writing<'_> {
 
     fn payload_caller(
         &mut self,
-        payload: &mut Payload<NoBatch, SharedCaller>,
+        payload: &mut Payload<Batch, SharedCaller>,
     ) -> Result<(), Failure> {
         if payload.caller.is_some() {
             return Ok(());
@@ -360,7 +372,15 @@ impl GateDeps for Writing<'_> {
     }
 
     fn undone_hashes(&mut self) -> Result<BTreeSet<String>, GateError> {
-        Ok(BTreeSet::new())
+        let mut rows = self.call().captures();
+        let undone = batch::undone_hashes(&mut rows);
+        let undone = self.guard.keep(rows.done(undone));
+        Ok(undone.iter().filter_map(|h| to_string(h)).collect())
+    }
+
+    fn capture_batch_id(&mut self, batch: &CaptureBatch) -> Result<PyStr, GateError> {
+        let batch = batch.0.downcast_ref::<Batch>();
+        Ok(batch.map(|b| b.batch.clone()).unwrap_or_default())
     }
 }
 
@@ -539,10 +559,7 @@ pub fn memory_write(call: Call<'_>, args: &WriteArgs) -> Result<PyValue, Failure
     call.advance(&state, None)?;
     let session = cps(&state.lock().session_id);
     let source = given(&args.source);
-    if crate::handler_write::token_of(&source).is_some() {
-        return Err(not_ported("a capture write"));
-    }
-    let flags = Flags {
+    let mut flags = Flags {
         force: flag(&args.force),
         acknowledge_transient: flag(&args.acknowledge_transient),
         acknowledge_scope_mismatch: flag(&args.acknowledge_scope_mismatch),
@@ -556,6 +573,18 @@ pub fn memory_write(call: Call<'_>, args: &WriteArgs) -> Result<PyValue, Failure
         scopes: Scopes(records),
         holder: None,
     };
+    let mut captured = None;
+    if let Some(token) = token_of(&source) {
+        let scopes = text_list(&args.scopes).unwrap_or_default();
+        let admitted = admit_capture(&mut writing, &session, &token, &scopes);
+        writing.guard.settle()?;
+        match admitted? {
+            Admission::Refused(reply) => return Ok(reply),
+            Admission::Joined(joined) => captured = Some(joined),
+        }
+        // No flag passes the capture bar.
+        flags = Flags::default();
+    }
     check_write_policy(&mut writing, flags)?;
     let (claims, supersedes) = (text_list(&args.claims), text_list(&args.supersedes));
     let category = given(&args.category);
@@ -573,7 +602,7 @@ pub fn memory_write(call: Call<'_>, args: &WriteArgs) -> Result<PyValue, Failure
             source: &source,
             category: &category,
         },
-        None,
+        captured.clone(),
         claims.as_deref(),
         supersedes.as_deref(),
     );
@@ -599,10 +628,23 @@ pub fn memory_write(call: Call<'_>, args: &WriteArgs) -> Result<PyValue, Failure
     gc.acknowledge_scope_mismatch = flags.acknowledge_scope_mismatch;
     gc.acknowledge_credential = flags.acknowledge_credential;
     gc.acknowledge_user_claim = flags.acknowledge_user_claim;
+    gc.capture = captured
+        .as_ref()
+        .map(|c| CaptureBatch(Box::new(c.batch.clone())));
     let refused = apply_write_gates(&mut writing, &mut gc, &write_gates());
     writing.guard.settle()?;
     if let Some(mut refused) = refused.map_err(debugged)? {
-        if refused.response.get("status") == Some(&PyValue::str("duplicate")) {
+        if let Some(joined) = &captured {
+            if !refused
+                .event_kwargs
+                .iter()
+                .any(|(k, _)| *k == "capture_batch")
+            {
+                let batch = PyValue::Str(joined.batch.batch.clone());
+                refused.event_kwargs.push(("capture_batch", batch));
+            }
+            capture_refusal_hint(&mut refused.response)?;
+        } else if refused.response.get("status") == Some(&PyValue::str("duplicate")) {
             if let Some(line) = corroborate_duplicate(&mut writing, &session, &mut refused)? {
                 call.log_line("bettermemory.handlers.write", &line);
             }
@@ -707,7 +749,12 @@ pub fn memory_write(call: Call<'_>, args: &WriteArgs) -> Result<PyValue, Failure
     );
     writing.guard.settle()?;
     match refusal {
-        Refusal::Reply(reply) => return Ok(reply),
+        Refusal::Reply(mut reply) => {
+            if captured.is_some() {
+                capture_refusal_hint(&mut reply)?;
+            }
+            return Ok(reply);
+        }
         Refusal::Restates => return restated(&mut writing, &session, &payload, &decision, fields),
         Refusal::Commit => {}
     }
@@ -765,7 +812,7 @@ fn rule_lines(
 fn restated(
     writing: &mut Writing<'_>,
     session: &[u32],
-    payload: &Payload<NoBatch, SharedCaller>,
+    payload: &Payload<Batch, SharedCaller>,
     decision: &ReviewDecision,
     fields: Fields,
 ) -> Result<PyValue, Failure> {
@@ -789,7 +836,9 @@ fn restated(
         ]),
         event_kwargs: event,
     };
-    if let Some(line) = corroborate_duplicate(writing, session, &mut refused)? {
+    if payload.capture.is_some() {
+        capture_refusal_hint(&mut refused.response)?;
+    } else if let Some(line) = corroborate_duplicate(writing, session, &mut refused)? {
         writing
             .call()
             .log_line("bettermemory.handlers.write", &line);
@@ -841,7 +890,7 @@ fn match_row(m: &SupersessionMatch) -> Vec<(&'static str, PyValue)> {
 /// and the committed response.
 fn persist(
     writing: &mut Writing<'_>,
-    mut payload: Payload<NoBatch, SharedCaller>,
+    mut payload: Payload<Batch, SharedCaller>,
     commit: &CommitArgs,
     declared: Vec<PyStr>,
     settled: Settled,
@@ -892,6 +941,10 @@ fn persist(
         .filter(|t| !linked.contains(t))
         .cloned()
         .collect();
+    if payload.capture.is_some() {
+        let held = writing.holder.iter().filter(|h| !declared.contains(h));
+        reviewed.extend(held.cloned());
+    }
     let disagreements: Vec<SupersessionMatch> = disagreements
         .into_iter()
         .filter(|m| !linked.contains(&&m.memory_id) && !reviewed.contains(&m.memory_id))
@@ -930,12 +983,19 @@ fn persist(
     let conflicts = if hunch {
         Vec::new()
     } else {
-        file_conflicts(writing, &memory, &disagreements)
+        file_conflicts(writing.call(), &writing.active, &memory, &disagreements)
     };
     let filed = if hunch {
         Vec::new()
     } else {
-        file_review_pairs(writing, &memory, &decision.filings, &conflicts)
+        let seen = conflicts.iter().map(|c| c.0.clone()).collect();
+        file_review_pairs(
+            writing.call(),
+            &writing.active,
+            &memory,
+            &decision.filings,
+            seen,
+        )
     };
 
     let mut warnings = Vec::new();
@@ -980,6 +1040,9 @@ fn persist(
     ];
     if !f.claims.is_empty() {
         row.push(("claims", texts(&f.claims)));
+    }
+    if let Some(joined) = &payload.capture {
+        row.push(("capture_batch", PyValue::Str(joined.batch.batch.clone())));
     }
     let mut listed = |name, ids: Vec<&PyStr>| {
         if !ids.is_empty() {
@@ -1062,17 +1125,18 @@ fn persist(
 /// holder rewritten in place.
 fn put(
     writing: &Writing<'_>,
-    payload: &Payload<NoBatch, SharedCaller>,
+    payload: &Payload<Batch, SharedCaller>,
     links: &[PyValue],
     standing: Option<&Answer>,
     caller: &SharedCaller,
 ) -> Result<Memory, Failure> {
     let checked = &payload.checked;
     let binding = &writing.call().deps.store.binding;
-    let holder = writing
+    let held = writing
         .holder
         .as_ref()
-        .and_then(|id| writing.active.iter().find(|m| m.fields.id == *id));
+        .filter(|_| payload.capture.is_none());
+    let holder = held.and_then(|id| writing.active.iter().find(|m| m.fields.id == *id));
     let replaced = holder
         .map(|held| rewritten(held, payload, links))
         .transpose()?;
@@ -1105,12 +1169,7 @@ fn put(
                     .0
             }
             None => {
-                let home = caller.caller.home()?;
-                let home = Home {
-                    project: PyValue::Str(home.project),
-                    checkout: home.checkout.map_or(PyValue::None, PyValue::Str),
-                    rule: PyValue::Str(home.rule),
-                };
+                let home = caller.stored_home()?;
                 let args = StoreWrite {
                     content: &content,
                     scopes: &scopes,
@@ -1134,6 +1193,22 @@ fn put(
             }
         };
         caller.caller.add_head_witness(&cps("write"))?;
+        // The record and its member row commit together, so an undo finds
+        // every record an interrupted batch wrote.
+        if let Some(joined) = &payload.capture {
+            let mut rows = writing.call().captures();
+            let member = batch::record_member(
+                &mut rows,
+                &joined.batch,
+                &memory.fields.id,
+                &memory.fields.body,
+                joined.harness_session.as_deref(),
+                joined.server_session.as_deref(),
+                &joined.joined_by,
+                None,
+            );
+            rows.done(member).map_err(Fault)?;
+        }
         Ok(memory)
     });
     done.map_err(|e| e.0)
@@ -1143,7 +1218,7 @@ fn put(
 /// creation and its links kept, what was verified of the old words gone.
 fn rewritten(
     held: &Memory,
-    payload: &Payload<NoBatch, SharedCaller>,
+    payload: &Payload<Batch, SharedCaller>,
     links: &[PyValue],
 ) -> Result<Memory, Failure> {
     let checked = &payload.checked;
@@ -1194,28 +1269,27 @@ pub(super) fn clear_verification(f: &mut crate::records::RecordFields) {
     f.verified_absent_path_targets = None;
 }
 
-fn warn(writing: &Writing<'_>, what: &str, a: &[u32], b: &[u32], why: &QueueError) {
+fn warn(call: Call<'_>, what: &str, a: &[u32], b: &[u32], why: &QueueError) {
     let mut line = cps(&format!("{what} for "));
     line.extend_from_slice(a);
     line.extend(cps(" / "));
     line.extend_from_slice(b);
     line.extend(cps(&format!(" failed ({}): ", why.class())));
     line.extend(why.text().unwrap_or_default());
-    writing
-        .call()
-        .log_line("bettermemory.handlers.write", &line);
+    call.log_line("bettermemory.handlers.write", &line);
 }
 
 /// One pair filed, best effort.
 #[allow(clippy::too_many_arguments)]
 fn file_pair(
-    writing: &Writing<'_>,
+    call: Call<'_>,
     what: &str,
     memory: &Memory,
     target: &[u32],
     summary: PyStr,
     similarity: f64,
     detector: &[u32],
+    created: &[u32],
 ) -> Option<PyStr> {
     let id = cps(&pair_id(&memory.fields.id, target).ok()?);
     let pair = ConflictCandidate {
@@ -1227,21 +1301,27 @@ fn file_pair(
         similarity,
         method: cps("jaccard"),
         detector: detector.to_vec(),
-        created: cps(&super::host::now().isoformat()),
+        created: created.to_vec(),
         status: cps("pending"),
         verdict_ts: None,
         note: None,
         verdict_hash_a: None,
         verdict_hash_b: None,
     };
-    let binding = &writing.call().deps.store.binding;
-    let done = binding.with_owner::<_, QueueError>(|store, provider, _| {
-        ConflictQueue::new(&mut Batched::new(store, provider)).file_pair(&pair, None)
-    });
+    let binding = &call.deps.store.binding;
+    let done = binding.in_transaction::<_, QueueError>(
+        |tx| ConflictQueue::new(tx).file_pair(&pair, None),
+        |store, provider| {
+            let mut own = Batched::new(store, provider);
+            let filed = ConflictQueue::new(&mut own).file_pair(&pair, None)?;
+            let committed = own.committed.pop();
+            Ok((filed, committed.expect("a pair is filed in a batch")))
+        },
+    );
     match done {
         Ok(_) => Some(id),
         Err(e) => {
-            warn(writing, what, &memory.fields.id, target, &e);
+            warn(call, what, &memory.fields.id, target, &e);
             None
         }
     }
@@ -1254,25 +1334,28 @@ fn snippet(body: &[u32]) -> PyStr {
 
 /// `_file_conflicts`.
 fn file_conflicts(
-    writing: &Writing<'_>,
+    call: Call<'_>,
+    active: &[Memory],
     memory: &Memory,
     matches: &[SupersessionMatch],
 ) -> Vec<(PyStr, SupersessionMatch)> {
+    let created = cps(&super::host::now().isoformat());
     let mut filed = Vec::new();
     for m in matches {
-        let other = writing.active.iter().find(|o| o.fields.id == m.memory_id);
+        let other = active.iter().find(|o| o.fields.id == m.memory_id);
         if other.is_none_or(|o| o.fields.category == Some(Category::Hunch)) {
             continue;
         }
         let Ok(detector) = m.detector() else { continue };
         let pair = file_pair(
-            writing,
+            call,
             "conflict filing",
             memory,
             &m.memory_id,
             m.summary.clone(),
             m.similarity,
             &cps(detector),
+            &created,
         );
         if let Some(id) = pair {
             filed.push((id, m.clone()));
@@ -1281,18 +1364,20 @@ fn file_conflicts(
     filed
 }
 
-/// `_file_review_pairs`.
-fn file_review_pairs(
-    writing: &Writing<'_>,
+/// `_file_review_pairs`: into the held batch where one is open. `seen`
+/// holds the pairs already filed.
+pub(crate) fn file_review_pairs(
+    call: Call<'_>,
+    active: &[Memory],
     memory: &Memory,
     filings: &[(PyStr, PyStr)],
-    cue_filed: &[(PyStr, SupersessionMatch)],
+    mut seen: Vec<PyStr>,
 ) -> Vec<(PyStr, PyStr, PyStr)> {
     let cache = RawTokenCache::default();
-    let mut seen: Vec<PyStr> = cue_filed.iter().map(|c| c.0.clone()).collect();
+    let created = cps(&super::host::now().isoformat());
     let mut filed = Vec::new();
     for (target, detector) in filings {
-        let Some(other) = writing.active.iter().find(|o| o.fields.id == *target) else {
+        let Some(other) = active.iter().find(|o| o.fields.id == *target) else {
             continue;
         };
         let Ok(id) = pair_id(&memory.fields.id, target).map(|p| cps(&p)) else {
@@ -1310,13 +1395,14 @@ fn file_review_pairs(
         };
         let score = crate::search_dedup::pairwise_content_jaccard(&a, &b);
         let pair = file_pair(
-            writing,
+            call,
             "review filing",
             memory,
             target,
             snippet(&other.fields.body),
             crate::search::num::round4(score),
             detector,
+            &created,
         );
         if let Some(id) = pair {
             filed.push((id, target.clone(), detector.clone()));

@@ -438,8 +438,9 @@ pub fn open_batch(
     batch_of(&row)?.ok_or(StoreError::Assertion)
 }
 
-/// The guards' clock: `now` is always given there, so it is never read.
-struct Fixed(DateTime);
+/// A clock that stands still: a guard's, where `now` is always given, and
+/// a request's, whose reads draw no id and no token.
+pub struct Fixed(pub DateTime);
 
 impl CaptureEffects for Fixed {
     fn utcnow(&mut self) -> DateTime {

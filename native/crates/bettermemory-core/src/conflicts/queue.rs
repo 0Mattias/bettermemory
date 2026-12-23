@@ -190,7 +190,8 @@ fn raw_row(cells: Vec<SqlValue>) -> RawRow {
         .collect()
 }
 
-fn rows_of(conn: &rusqlite::Connection) -> Result<Vec<RawRow>, QueueError> {
+/// `store.list_conflicts()` over a connection.
+pub fn rows_of(conn: &rusqlite::Connection) -> Result<Vec<RawRow>, QueueError> {
     let rows = list_conflicts(conn).map_err(QueueError::Store)?;
     Ok(rows.into_iter().map(raw_row).collect())
 }

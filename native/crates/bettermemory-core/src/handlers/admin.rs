@@ -1,10 +1,10 @@
 //! `handlers/admin.py`: `memory_admin`'s dispatch over a live call.
 
 use super::{
-    acknowledge_miss, conflicts, questions, rename_scope, restore, scope_toggle, standing,
-    tombstones,
+    acknowledge_miss, capture_relations, conflicts, questions, rename_scope, restore, scope_toggle,
+    standing, tombstones,
 };
-use crate::live::{dict, health, not_ported, text, text_list, value_error, Call};
+use crate::live::{dict, health, text, text_list, value_error, Call};
 use crate::pyvalue::{repr_str, PyStr, PyValue};
 use crate::tool_handlers::forwarders::AdminArgs;
 use crate::tool_handlers::Failure;
@@ -86,7 +86,7 @@ pub fn memory_admin(call: Call<'_>, args: &AdminArgs) -> Result<PyValue, Failure
                 need(&args.reason, "reason", &action)?,
             ),
         },
-        "relations" => Err(not_ported("memory_admin relations")),
+        "relations" => capture_relations::capture_relations(call, args.relations.as_ref()),
         _ => {
             let mut message = cps("unknown memory_admin action ");
             message.extend(repr_str(&action));
