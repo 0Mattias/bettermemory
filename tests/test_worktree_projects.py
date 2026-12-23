@@ -876,32 +876,79 @@ def test_a_clone_made_again_in_its_place_keeps_the_memories(
         assert _sees(world, "app", record)
 
 
-@pytest.mark.parametrize("known", ["app", "beside"])
-@pytest.mark.parametrize("first", ["app", "beside"])
-def test_a_clone_made_again_with_a_worktree_beside_it_keeps_the_memories(
-    world: _World, known: str, first: str
-) -> None:
-    """The old checkout or the new one is known by a worktree outside its
-    folder only: the repository's main folder is the same."""
-    app, url = world.repository("app", world.root / "app"), "https://x.test/app.git"
-    _git(app, "remote", "add", "origin", url)
-    if known == "beside":
-        world.at = {}
-        world.worktree("old", app, world.root / "old")
-    record = _saved(world, "old" if known == "beside" else "app")
+def _cloned_in_place(world: _World, app: Path, of: Path, url: str) -> None:
+    """A clone of the repository at `of` put at `app`, with the first
+    ``boundary = true`` file."""
     fresh = world.root / "fresh"
-    _git(world.root, "clone", "-q", str(app), str(fresh))
-    shutil.rmtree(app)
-    shutil.rmtree(world.root / "old", ignore_errors=True)
+    _git(world.root, "clone", "-q", str(of), str(fresh))
+    if of == app:
+        shutil.rmtree(app)
     fresh.rename(app)
     _git(app, "remote", "set-url", "origin", url)
     project_file.write(app, name="app", boundary=True)
     _git(app, "add", "bettermemory.toml")
     _git(app, "commit", "-q", "-m", "boundary")
+
+
+_URL = "https://x.test/app.git"
+
+
+@pytest.mark.parametrize("known", ["app", "beside"])
+@pytest.mark.parametrize("first", ["app", "beside"])
+def test_a_clone_made_again_with_a_worktree_beside_it(
+    world: _World, known: str, first: str
+) -> None:
+    """The main folder is the repository's, whichever of its checkouts is
+    used first, so the clone keeps the memories of the one deleted there.
+    Where that was only ever used from a worktree beside it, nothing shows
+    that the two are one, and the first line says why the clone is empty."""
+    app = world.repository("app", world.root / "app")
+    _git(app, "remote", "add", "origin", _URL)
+    if known == "beside":
+        world.at = {}
+        world.worktree("old", app, world.root / "old")
+    record = _saved(world, "old" if known == "beside" else "app")
+    old = world.stand("old" if known == "beside" else "app").project
+    _cloned_in_place(world, app, app, _URL)
+    shutil.rmtree(world.root / "old", ignore_errors=True)
     world.at = {"app": app}
     world.worktree("beside", app, world.root / "beside")
-    world.stand(first)
-    assert _sees(world, "app", record) and _sees(world, "beside", record)
+    said = "\n".join(world.stand(first).lines)
+    kept = known == "app"
+    assert _sees(world, "app", record) == _sees(world, "beside", record) == kept
+    assert ("so it starts empty" in said) == (not kept)
+    assert (f"bettermemory project join {old}" in said) == (not kept)
+
+
+@pytest.mark.parametrize("tree", [None, "beside", "inside"])
+def test_a_clone_put_where_another_was_moved_from_is_kept_apart(
+    world: _World, tree: str | None
+) -> None:
+    """One clone moved aside and used there, and a second with a boundary of
+    its own put at the first one's old path: neither reads the other."""
+    app = world.repository("personal", world.root / "app")
+    _git(app, "remote", "add", "origin", _URL)
+    world.stand("personal")
+    if tree is not None:
+        at = app / ".wt" if tree == "inside" else world.root / "wt"
+        world.worktree("tree", app, at)
+        world.stand("tree")
+    moved = world.root / "personal"
+    app.rename(moved)
+    world.at["personal"] = moved
+    if tree is not None:
+        world.at["tree"] = moved / ".wt" if tree == "inside" else world.root / "wt"
+        _git(moved, "worktree", "repair", str(world.at["tree"]))
+        world.stand("tree")
+    record = _saved(world, "personal")
+    _cloned_in_place(world, app, moved, _URL)
+    world.at["client"] = app
+    here = world.stand("client")
+    assert here.project != world.stand("personal").project
+    assert "so it starts empty" in "\n".join(here.lines)
+    assert not _sees(world, "client", record)
+    mine = set(world.at) - {"client"}
+    assert world.shown([]) == {"client": {"client"}} | dict.fromkeys(mine, mine)
 
 
 @pytest.mark.parametrize("moved", ["inside", "below"])

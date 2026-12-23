@@ -348,7 +348,8 @@ default behaviour moves.
   therefore starts empty: its first line says so and names the
   `bettermemory project join` that brings the memories over. That join takes
   the clone's worktrees along, so its wall stays whole. A repository deleted
-  and cloned again at its old path keeps its memories.
+  and cloned again at its old path keeps its memories, unless only a
+  worktree beside it was ever used there.
   A boundary declared by a sub-project's file no longer takes
   in the repository around it where a worktree sits in that sub-project's
   folder. (ENG-441; `membership_resolve.py`, `membership.py`,

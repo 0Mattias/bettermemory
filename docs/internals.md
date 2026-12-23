@@ -1822,7 +1822,10 @@ repository's, not a workspace (`Location.main_file`, ENG-441):
   left behind and no checkout ends up outside the wall its file asks for
   (`_join_checkout`). A project last seen in that very folder is matched as
   any other is (`_seen_in`): a repository deleted and cloned again at its
-  old path goes on with its memories.
+  old path goes on with its memories. Where that was only ever used from a
+  worktree beside it, the clone starts empty like any other: a recorded git
+  directory does not count, since it is the one of the first sight and that
+  clone may have moved.
 - What a checkout reads is decided by its project and the folders around
   it. After `project join` out of a boundary, the file at its root still
   names the boundary, and no longer decides (`_caller`).

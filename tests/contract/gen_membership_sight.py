@@ -389,14 +389,22 @@ def _first_cases() -> list[dict[str, Any]]:
             checkouts=[_k("K5", "Q"), _k("K6", "X")],
             checkout_views=[_v("K5", "/w/r/old", 1), _v("K6", "/w/x", 2)],
         ),
-        # A worktree beside, of a repository that was in the folder.
-        _first(
-            projects=_projects(_p("Q")),
-            project_remotes=_rem("Q"),
-            keys=["up"],
-            loc={"files": [["F1", "app", "/w/r", True, None]]},
-            checkouts=[_k("K5", "Q", git_dir="/w/r/.git/worktrees/t")],
-            checkout_views=[_v("K5", "/w/t", 1)],
+        # Neither a clone that stood in the folder and was seen elsewhere
+        # since, nor a worktree beside of a repository that was there, is in
+        # it: the recorded git directory is the one of the first sight.
+        *(
+            _first(
+                projects=_projects(_p("Q")),
+                project_remotes=_rem("Q"),
+                keys=["up"],
+                loc={"files": [["F1", "app", "/w/r", True, None]]},
+                checkouts=[_k("K5", "Q", git_dir=git_dir)],
+                checkout_views=views,
+            )
+            for git_dir, views in (
+                ("/w/r/.git", [_v("K5", "/w/r", 1), _v("K5", "/w/moved", 2)]),
+                ("/w/r/.git/worktrees/t", [_v("K5", "/w/t", 1)]),
+            )
         ),
         # Projects across a boundary that share one fingerprint: named in
         # the order of the fingerprint's set.

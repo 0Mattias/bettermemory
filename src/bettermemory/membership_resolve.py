@@ -846,12 +846,11 @@ def _new_walls(self: Membership, loc: Location) -> list[str]:
 def _seen_in(self: Membership, project_id: str, folders: Sequence[str]) -> bool:
     """Whether a checkout of the project was last seen here in one of
     `folders`, live or not, which a boundary there takes inside
-    (`Membership._make_boundary`), or is a worktree of a repository in one."""
+    (`Membership._make_boundary`). Its `git_dir` does not count: that is
+    where it was first seen, and a clone moved since is another's there."""
     for k in self._checkouts_of(project_id):
-        if not (views := k.views_on(self.machine)):
-            continue
-        at = [views[-1].path, *([k.git_dir] if k.git_dir else [])]
-        if any(_inside(path, d) for path in at for d in folders):
+        views = k.views_on(self.machine)
+        if views and any(_inside(views[-1].path, d) for d in folders):
             return True
     return False
 
