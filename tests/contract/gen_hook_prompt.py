@@ -107,6 +107,13 @@ _CASES: list[dict[str, Any]] = [
         "calls": [_call(_P), _call(_P, session_id="s2"), _call(_P)],
     },
     {
+        # A call with ``fresh`` runs over a new `RecallState`: the store's
+        # delivery rows still hold what the segment was shown.
+        "case": "fresh_state",
+        "seeds": [_seed(**m) for m in _MAKE[:2]],
+        "calls": [_call(_P, prompt_id="p1"), _call(_P, prompt_id="p2", fresh=True)],
+    },
+    {
         "case": "no_hits",
         "seeds": [_seed(**_MAKE[0])],
         "calls": [_call("what colour is the sky over the harbour")],
@@ -292,7 +299,11 @@ def _case(case: dict[str, Any]) -> dict[str, Any]:
                 names.seen.append(_seeded(w, store, cfg, seed))
             os.chdir(w.root / "alpha")
             state = RecallState()
-            calls = [_run(w, store, cfg, state, names, c) for c in case["calls"]]
+            calls = []
+            for c in case["calls"]:
+                if c.get("fresh"):
+                    state = RecallState()
+                calls.append(_run(w, store, cfg, state, names, c))
         finally:
             logger.removeHandler(logs)
             recall.WORDS.clear()

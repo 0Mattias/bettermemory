@@ -1,7 +1,7 @@
 //! `hook_prompt.jsonl` against the prompt recall past its turn: each
 //! case's store made anew in the generator's sandbox (with `beta`), its
 //! seeds written from their folders, its calls through
-//! `recall_hook::prompt_recall_in` over one `RecallState` at the wall
+//! `recall_hook::prompt_recall_in` over one `RecallState` (a new one where a call says `fresh`) at the wall
 //! clock plus two minutes; each reply and each row of the recall's kinds
 //! the reference wrote is the same value, ids and stamps as placeholders,
 //! and the lines warned are the reference's. One test, since a case sets
@@ -33,9 +33,12 @@ fn run(case: &Value) -> Vec<String> {
         names.seen.push(id);
     }
     std::env::set_current_dir(world.0.join("alpha")).unwrap();
-    let state = RecallState::default();
+    let mut state = RecallState::default();
     let mut wrong = Vec::new();
     for (n, given) in case["calls"].as_array().unwrap().iter().enumerate() {
+        if given.get("fresh") == Some(&Value::Bool(true)) {
+            state = RecallState::default();
+        }
         let called = run_call(&opened, &state, &mut names, given, &root, &later);
         match &called.reply {
             Some(reply) if *reply == given["reply"] => {}
