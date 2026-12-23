@@ -145,7 +145,7 @@ fn a_device_that_asks_never_lacks_its_own_text() {
         sync(&mut d, 1, 0);
         sync(&mut d, 0, 2);
         let (hub, second) = two(&mut d, 0, 1);
-        let [(one, _), _] = in_batches(second, hub, 8000 + at * 3500, 2000);
+        let [(one, _), _] = in_batches(second, hub, 8000 + at * 2200, 2000);
         broke += usize::from(one.is_err());
         let mut own = d[1].bodies();
         own.dedup();

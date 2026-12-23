@@ -216,9 +216,9 @@ fn is_record_id(id: &str) -> bool {
 }
 
 /// A list of memory ids, each once.
-fn ids(value: Option<&PyValue>) -> Answer<Vec<String>> {
+fn ids(value: &[PyValue]) -> Answer<Vec<String>> {
     let id = |v| text(Some(v)).filter(|id| is_record_id(id));
-    let ids: Option<Vec<String>> = list(value)?.iter().map(id).collect();
+    let ids: Option<Vec<String>> = value.iter().map(id).collect();
     let ids = ids.ok_or_else(astray)?;
     if ids.iter().collect::<BTreeSet<_>>().len() == ids.len() {
         Ok(ids)
@@ -778,7 +778,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
             if done.forgets_same {
                 return Ok(moved);
             }
-            let theirs: BTreeSet<String> = ids(answer.get("ids"))?.into_iter().collect();
+            let theirs: BTreeSet<String> = ids(list(answer.get("ids"))?)?.into_iter().collect();
             let lacking = mine
                 .iter()
                 .filter(|(id, _)| !theirs.contains(*id) && !done.forgets_sent.contains(*id));
@@ -786,6 +786,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
             let want: Vec<String> = theirs
                 .into_iter()
                 .filter(|id| !mine.contains_key(id) && !done.forgets_asked.contains(id))
+                .take(MOST_FORGETS)
                 .collect();
             if rows.is_empty() && want.is_empty() {
                 return Ok(moved);
@@ -938,7 +939,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                     vec![("ids", ids)]
                 }
                 "forget" => {
-                    let want = ids(asked.get("want"))?;
+                    let want = ids(few(list(asked.get("want"))?, MOST_FORGETS)?)?;
                     let refused = self.take_forgets(list(asked.get("rows"))?)?;
                     let mine = self.forgets()?;
                     let rows = want.iter().filter_map(|id| mine.get(id).cloned());
@@ -977,7 +978,8 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 }
                 "memories" => {
                     let refused = self.take_memories(list(asked.get("memories"))?)?;
-                    let (memories, looked) = self.memories(&ids(asked.get("want"))?)?;
+                    let want = ids(few(list(asked.get("want"))?, MOST_MEMORIES)?)?;
+                    let (memories, looked) = self.memories(&want)?;
                     vec![
                         ("looked", PyValue::int(looked as i128)),
                         ("memories", PyValue::List(memories)),

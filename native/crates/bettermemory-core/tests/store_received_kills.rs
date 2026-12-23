@@ -173,9 +173,10 @@ fn an_edit_nobody_was_told_of_is_not_lost() {
     a.write(1, "the kettle is in the attic");
     let sent = a.gives(&b.heads());
     b.write(1, "the kettle is in the cellar");
-    let Took::Settled { copy: Some(copy) } = only(&b.takes(&sent)) else {
+    let Took::Settled { copies } = only(&b.takes(&sent)) else {
         panic!("settled with a copy")
     };
+    let [copy] = copies.try_into().expect("one copy");
     assert_eq!(b.bodies().len(), 2);
     assert_ne!(b.body(&m(1)), b.body(&copy));
     b.sound();

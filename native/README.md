@@ -23,7 +23,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | module | reproduces | pinned by |
 | --- | --- | --- |
 | `json` | `json.dumps` as each call site spells values (`log.canonical_payload` and nine more forms, `review.canonical_json`), `json.loads` | `canonical_json.jsonl`, `json_edges.jsonl` |
-| `sync` | nothing: sync between one owner's devices is native only ("Sync: versions and merging" below) | `tests/sync_histories.rs`, `tests/sync_merge_kills.rs` |
+| `sync` | nothing: sync between one owner's devices is native only ("Sync: versions and merging" below) | `tests/sync_histories.rs`, `tests/sync_same_words.rs`, `tests/sync_merge_kills.rs` |
 | `in_force` | `in_force.py` whole: `InForce` (with `history`), `in_force` and its inner `newest`, `newest_head`, `admitted_sources`, `head`; the store's reads and the admission are traits (`LinkReader`, `RecordView`) | `in_force.jsonl` |
 | `admission` | `admission.py` 59-163 beside `store::caller`'s `Admission` and `NO_RESOLUTION` (re-exported): `DriftScope`, `CountedRecords`, `EveryRecord` (with `admits_row`), `EVERY_RECORD`, `admitted_nothing`, and (unit admission-1) `recorded_caller` | unit tests, `admission_recorded.jsonl` |
 | `admission_handle` | `admission.py` 166-385, `Admission` as one stateful handle (unit admissionhandle): `of` (`new`), `on`, `nothing`, `in_project`, `project_home`, `prime` (`try_prime`), `home`, `admits`, `admits_project`, `admits_row`, `admits_id` (`try_admits_id`), `admitted_ids`, `relation`, `same_project`, `drift_counts` (`try_drift_counts`), `counted`, `admitted_projects`, `admits_global`; the homes rows read through `HomesSource`; `search::outer::Admission`, `in_force::RecordView`, `admission::DriftScope` and `standing::Admission` over it; `pool_admission`, the search pool's table | `admission_handle.jsonl` |
@@ -14541,10 +14541,17 @@ store, no network and no clock.
   under the id of the edit that made it, unless it is the same text, the
   winner was made by going on from it, or that id is forgotten.
 - A device can stand at a text that lost on another one, and hear of the
-  memory before it has the copy. The versions tell (`History::lost`), and
-  the merge names the same copy again, with the ids of all edits that said
-  those words (`Split::before`). Where one of them is held or forgotten, no
-  copy is made.
+  memory before it has the copy. The versions tell (`Words::lost`), and the
+  merge names the same copy again.
+- Two devices can type the same words in two edits, and a merge that finds
+  both says so. If such words lose after that, one copy keeps them for both
+  edits, and an edit that was made from one of them replaces both. An edit
+  that lost by itself has a copy of its own, and that copy keeps no other
+  edit: it can have been changed since, here or on another device. So the
+  same words can be kept twice.
+- Words are forgotten under every edit that said them, by the merges that
+  say so (`Words::are_forgotten`). Words that were written again, knowing
+  the forgotten ones, are new, and stay.
 - A removal, a restore and a change of the outside-input label *restate*
   their parent: each is a version, and no text of its own. An edit made
   knowing what was removed therefore leaves no copy of it. That a version
@@ -14585,6 +14592,7 @@ on the owner's list can write any text it likes.
 | test | what | class |
 | --- | --- | --- |
 | `sync_histories` | random histories of four devices that write, edit, remove, restore and forget apart and sync two at a time, through one hub or any two: equal after every sync and at the end, no text lost that nobody replaced or forgot, no memory taken that nobody forgot, nothing forgotten held once all have met, old backups put back included. `BM_SYNC_HISTORIES` sets how many (250) | i |
+| `sync_same_words` | two to five devices that type the same three to five words again and again, with labels, removals, forgets of copies and parts that never arrive: no edit's words go from a device but where they were replaced or forgotten, or the copy that kept them was changed, and not where that was before the edit was made | i |
 | `sync_merge_kills` | each rule on its own, the same from both sides, and each refusal | i |
 
 ## Sync: device keys, the device list and pairing (`src/sync`)
@@ -14803,8 +14811,7 @@ The exchange (below) calls them.
   versions that arrive say so. This store then makes the copy itself, if it
   has none and nobody forgot it, as the same memory that the other device
   made. So no text goes from a device because a third one never got its
-  copy, or refused it. Where two devices typed the same words, there is one
-  copy of them if they lost, and none if they did not.
+  copy, or refused it.
 - A memory restored elsewhere is restored here: the links to it come back
   with it, and it is marked as returned.
 - What a device alone knows stays: `origin`, the project, corroborations,
@@ -14858,11 +14865,20 @@ Not covered:
 - Two devices that each wrote the same text, for example because both
   imported one folder, hold two memories with no history in common.
   Forgetting one leaves the other, as it does on one device. The same words
-  typed as an edit on two devices are one text with two ids. Where they lose
-  to another edit and that copy is forgotten, the other id is not, unless
-  some device had both edits before: a device whose edit no other has met
-  keeps the words, and they can come back from it as a copy, to be forgotten
-  again.
+  typed as an edit on two devices are one text with two ids. Each of the two
+  can lose by itself and leave a copy of its own, and forgetting one copy
+  leaves the other. One that was made on a device that had not heard of the
+  forget comes back with it, to be forgotten again. A device whose edit has
+  not lost yet makes no copy of it if it knows that it is the same as the
+  forgotten one.
+- Two devices typed the same words, and a third device found that they are
+  the same. A fourth, which had only one of the two edits, saw it lose, and
+  its copy was changed. If the two edits lose together, before that or
+  after it, the copy for both has the id of the changed one, and the words
+  of the second edit can go with it.
+- Of more than 64 edits that said the same words only 64 are asked whether a
+  copy keeps them, and after 64 merges in which they lost the rest are taken
+  to be conflicts that nobody settled, which can leave a copy too many.
 - A memory that is forgotten on a device that never heard of a conflict
   takes the copy the conflict left with it everywhere, edited or not. That
   device had no copy to name.
@@ -14952,7 +14968,7 @@ Assumed, for the audit:
 - A reason the other device gives is shown on one line and cut at 300,
   without characters that control, hide or turn text around.
 - A listed device can make this one work for 2,000 messages: one memory of
-  10,000 versions is 5 MB and takes 2 s to check. How much memory a message
+  10,000 versions is 5 MB and takes up to 3 s to check and settle. How much memory a message
   takes is bounded by its bytes and its values: about 1 GiB for the worst
   shape of message that was tried.
 
@@ -14964,7 +14980,7 @@ memories cannot send their versions in one message.
 | --- | --- | --- |
 | `store_exchange` | cases 1 to 4, 6, 8, 10 and 11 of the design's test plan as far as one machine shows them: a memory on all of four devices, edits made apart, a forget that reaches a device that was away, a line that breaks at each of 24 points, an old copy put back, a removed device, what is refused, another protocol; then a stranger, a replayed or borrowed signature, messages out of shape, messages of a few KB so that all of it goes in many, a message with too much in it. `how_long_an_exchange_takes` is case 13 | i |
 | `store_exchange_kills` | what a review broke: a refused forget and an edit that cannot be sent are not the same, a word that a reader kept is cleared by an idle exchange, a device that asks never lacks its own text and neither does one that holds the copy of a copy, a device removed while it is connected, answers without an end, a long greeting, the longest history, what a broken exchange had done | i |
-| `store_relay_kills` | an edit whose text lost on another device, heard of through a third one that refused the copy, or got the memory and not the copy: kept, also where it was removed since, and as the same memory the others have; not kept where it was forgotten. Words that two devices typed, or held from before they were paired: one copy at most, none where somebody went on from them, and forgotten for both | i |
+| `store_relay_kills` | an edit whose text lost on another device, heard of through a third one that refused the copy, or got the memory and not the copy: kept, also where it was removed since, and as the same memory the others have; not kept where it was forgotten. Words that two devices typed, or held from before they were paired: one copy where they lost together and one each where they lost apart, none where somebody went on from them, forgotten for both, and no trace of them once they are replaced. Words that a copy says no more, or that were forgotten, and are then written again or were typed on another device: kept. The first text of a copy, made apart on two devices, that was replaced: not kept again | i |
 
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 

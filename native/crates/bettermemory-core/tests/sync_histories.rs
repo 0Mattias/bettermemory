@@ -135,17 +135,19 @@ impl Device {
             Held::new(Some(merged.history.clone()), &stands.text, stands.removed),
         );
         let Some(split) = &merged.split else { return };
-        // Lost on another device, and kept or forgotten here since.
-        let known = |id| self.memories.contains_key(id) || self.forgotten.contains(id);
-        if split.before.iter().any(known) {
-            return;
+        let kept = |id: &str| {
+            Ok::<_, Fault>(self.memories.contains_key(id) || self.forgotten.contains(id))
+        };
+        // None where it is kept already.
+        for copy in split.copies(kept).expect("the copies") {
+            assert!(!is_taken(&copy, &self.forgotten));
+            let kept = from(split.text);
+            let key = copy.memory_id().to_owned();
+            let old = self
+                .memories
+                .insert(key, Held::new(Some(copy), &kept.text, kept.removed));
+            assert!(old.is_none());
         }
-        assert!(!is_taken(&split.history, &self.forgotten));
-        let kept = from(split.text);
-        let key = split.history.memory_id().to_owned();
-        self.memories
-            .entry(key)
-            .or_insert_with(|| Held::new(Some(split.history.clone()), &kept.text, kept.removed));
     }
 }
 

@@ -134,7 +134,8 @@ fn edits_made_apart_are_settled_in_one_exchange() {
         assert!(one.same && other.same);
         // The caller settles all twelve, and the other hears how.
         let settled = |r: &Report| {
-            let split = |took: &&Took| matches!(took, Took::Settled { copy: Some(_) });
+            let split =
+                |took: &&Took| matches!(took, Took::Settled { copies } if copies.len() == 1);
             r.took.values().filter(split).count()
         };
         assert_eq!((settled(&one), settled(&other)), (12, 0));
@@ -709,12 +710,21 @@ fn a_message_of_too_many_is_refused() {
         .expect("added");
     d[0].list_is(&list);
     let log = d[0].log();
-    for (kind, field, most) in [("forget", "rows", 1000), ("memories", "memories", 500)] {
+    let kinds = [
+        ("forget", "rows", 1000),
+        ("forget", "want", 1000),
+        ("memories", "memories", 500),
+        ("memories", "want", 500),
+    ];
+    for (kind, field, most) in kinds {
         for (more, says) in [(0, kind), (1, "stop")] {
             let (heard, ended) = against(&mut d[0], |end| {
                 greet(end, &key, "");
-                let rows = vec![json!({}); most + more];
-                let sent = json!({"kind": kind, "want": [], field: rows});
+                let mut sent = json!({"kind": kind, "want": [], "rows": [], "memories": []});
+                sent[field] = match field {
+                    "want" => (0..most + more).map(|n| m(n as u64)).collect(),
+                    _ => vec![json!({}); most + more].into(),
+                };
                 wire::send(end, &message(&sent)).expect("sent");
                 wire::receive(end, wire::MOST_BYTES).expect("heard")
             });

@@ -36,10 +36,6 @@ use crate::unicode;
 /// More memories than a chain of conflicts ever splits one text through.
 const MOST_SPLIT: usize = 256;
 
-/// Of how many edits that lost with the same words it is asked whether
-/// somebody went on from them. As many devices typed those words.
-const MOST_SAID: usize = 16;
-
 /// Why a version or a history is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fault {
@@ -146,16 +142,6 @@ pub fn unlink_id(memory_id: &str, parent: &str, commitment: &str) -> String {
         "bettermemory sync unlink 1",
         &[memory_id, parent, commitment],
     )
-}
-
-/// A text that lost ([`History::lost`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Lost {
-    /// The edit that did, which names the memory that keeps the text.
-    pub under: String,
-    /// Every edit that said the same words, and that one. Where one of them
-    /// is kept or forgotten, the words are.
-    pub same: BTreeSet<String>,
 }
 
 /// The versions of one memory: a set that only grows, closed under parents.
@@ -376,47 +362,6 @@ impl History {
         self.holds(text) || (text == self.memory_id && !self.split_from().is_empty())
     }
 
-    /// Did the text of the edit `text` lose to one that was made without
-    /// knowing it? It did under the id of that edit, or of another that said
-    /// the same words, and the device that settled the two kept it beside
-    /// this memory as a memory of that id. An edit that somebody went on from
-    /// has not lost by that. None where it did not lose.
-    pub fn lost(&self, text: &str) -> Option<Lost> {
-        let texts = self.texts();
-        let (mut agreed, mut settled) = (Vec::new(), Vec::new());
-        for version in self.versions.values() {
-            let [kept, other] = version.parents.as_slice() else {
-                continue;
-            };
-            let of = |version: &str| texts.get(version).copied().unwrap_or_default();
-            if version.id == merge_id(&self.memory_id, kept, other) {
-                settled.push((kept.as_str(), of(other)));
-            } else {
-                agreed.extend([(of(kept), of(other)), (of(other), of(kept))]);
-            }
-        }
-        // All that say the same words, by one merge after another.
-        let same = reached(text, agreed);
-        let mut lost: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for (kept, other) in settled {
-            if same.contains(other) {
-                lost.entry(other).or_default().push(kept);
-            }
-        }
-        let under = lost.into_iter().take(MOST_SAID).find(|(id, kept)| {
-            let made_from = self.versions.values().flat_map(|version| {
-                let parents = version.parents.iter().map(String::as_str);
-                parents.map(|parent| (parent, version.id.as_str()))
-            });
-            let after = reached(id, made_from);
-            kept.iter().any(|kept| !after.contains(kept))
-        });
-        under.map(|(under, _)| Lost {
-            under: under.to_owned(),
-            same: same.into_iter().map(str::to_owned).collect(),
-        })
-    }
-
     /// Is `version` in the history? With one head, the head was made
     /// knowing every version that is.
     pub fn holds(&self, version: &str) -> bool {
@@ -450,27 +395,6 @@ impl History {
     pub(super) fn with(&self, more: impl IntoIterator<Item = Version>) -> Result<History, Fault> {
         History::of(&self.memory_id, self.versions.values().cloned().chain(more))
     }
-}
-
-/// All that a way of `steps` leads to from `start`, and itself.
-fn reached<'a>(
-    start: &'a str,
-    steps: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> BTreeSet<&'a str> {
-    let mut from: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-    for (a, b) in steps {
-        from.entry(a).or_default().push(b);
-    }
-    let mut found = BTreeSet::from([start]);
-    let mut next = vec![start];
-    while let Some(at) = next.pop() {
-        for to in from.get(at).into_iter().flatten() {
-            if found.insert(to) {
-                next.push(to);
-            }
-        }
-    }
-    found
 }
 
 /// Where following `next` from each of `ids` ends, each step taken once. In

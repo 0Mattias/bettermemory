@@ -4,12 +4,15 @@
 
 mod common;
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::exchange::{answer, call, Report};
 use bettermemory_core::store::received::{Limits, Took};
-use bettermemory_core::store::writers::Relink;
+use bettermemory_core::store::writers::{Put, Relink};
 use common::owner::{line, owner, two, Ended, LIMITS};
 use common::paired::{m, provider, Paired};
+use serde_json::json;
 
 const NOW: usize = usize::MAX;
 
@@ -51,6 +54,25 @@ impl Paired {
         self.texts(&format!("SELECT body FROM memories WHERE id = '{}'", m(n)))
             .concat()
     }
+    fn write_id(&mut self, id: &str, body: &str) {
+        let record = json!({"id": id, "body": body, "scopes": ["global"],
+            "confidence": "high", "source": "explicit-statement",
+            "created": "2001-01-01T00:00:00+00:00", "updated": "2001-01-01T00:00:00+00:00"});
+        let record = common::bulk::memory(&record);
+        self.store
+            .put_memory(&mut provider(), &record, Put::default())
+            .expect("put");
+    }
+    /// A label is a version of the memory, and no text of its own.
+    fn label(&mut self, n: u64) {
+        let label = json!({"door": "x", "id": m(n), "tools": ["web"], "owner_lines": []});
+        self.event("outside_input", &label);
+    }
+    fn forget(&mut self, id: &str) {
+        self.store
+            .forget_missing_ok(&mut provider(), &[id.to_owned()], Relink::default(), None)
+            .expect("forgotten");
+    }
 }
 
 const HERS: &str = "the edit made on d0";
@@ -67,8 +89,10 @@ fn apart(name: &str, mine: &str) -> Vec<Paired> {
         both(&mut d, 1, 3);
         d[0].write(1, HERS);
         both(&mut d, 0, 3);
-        // Which of two edits stands is drawn: try again.
-        if d[0].stands(1) == HERS {
+        // Which of two edits stands is drawn, and with it the copy's id. It is
+        // to come after every other here: try again.
+        let copy = d[0].texts("SELECT max(id) FROM memories").concat();
+        if d[0].stands(1) == HERS && copy > m(8) {
             assert!(d[0].says(mine) && d[1].bodies().len() == 1);
             return d;
         }
@@ -139,7 +163,7 @@ fn a_removed_edit_outlives_it_too() {
         .expect("removed");
     well(meet(&mut d, 1, 2, NOW, [LIMITS, low]));
     assert_eq!(d[1].stands(1), HERS);
-    assert_eq!(d[1].texts("SELECT body FROM tombstones"), [mine.clone()]);
+    assert_eq!(d[1].texts("SELECT body FROM tombstones"), [mine.as_str()]);
     for _ in 0..2 {
         both(&mut d, 1, 0);
     }
@@ -323,5 +347,246 @@ fn a_text_from_before_the_pairing_is_kept_once() {
     for one in &d {
         assert!(gone.iter().all(|n| one.times(&old(*n)) == 0));
         assert!(kept.iter().all(|n| one.times(&old(*n)) == 1));
+    }
+}
+
+/// The first two typed the same words. The second has heard both edits from
+/// the third and stands at them, and the first lost its own to the fourth's
+/// and keeps it as a copy, whose id this gives.
+fn knows_both(name: &str) -> (Vec<Paired>, String) {
+    for n in 0.. {
+        let mut d = owner(&format!("{name}-{n}"), 4);
+        d[0].write(1, "the kettle is in the hall");
+        for b in 1..4 {
+            both(&mut d, 0, b);
+        }
+        d[0].write(1, WORDS);
+        d[1].write(1, WORDS);
+        d[3].write(1, THIRD);
+        both(&mut d, 0, 2);
+        d[1].gives(&BTreeMap::new());
+        let own = d[1].heads()[&m(1)].clone();
+        both(&mut d, 1, 2);
+        let agreed = d[1].heads()[&m(1)].clone();
+        let keeps = d[1].texts(&format!(
+            "SELECT id FROM versions WHERE id = '{agreed}' AND parents_json LIKE '[\"{own}\"%'"
+        ));
+        both(&mut d, 0, 3);
+        // Which stands is drawn, twice.
+        if d[0].stands(1) == THIRD && !keeps.is_empty() {
+            assert_eq!(d[1].bodies(), [WORDS]);
+            let copy = d[0].texts(&format!("SELECT id FROM memories WHERE body = '{WORDS}'"));
+            return (d, copy.concat());
+        }
+    }
+    unreachable!()
+}
+
+/// The words lose once more, now those of the other edit, which no copy has:
+/// the one there is can be changed on a device that never heard of these.
+#[test]
+fn words_typed_apart_that_lose_apart_are_each_kept() {
+    let mut won = BTreeSet::new();
+    for n in 0..6 {
+        let (mut d, copy) = knows_both(&format!("rl-two-{n}"));
+        for (a, b) in [(0, 1), (0, 2), (0, 3), (0, 1)] {
+            both(&mut d, a, b);
+        }
+        let stands = d[0].stands(1);
+        for one in &d {
+            // The copy, and the memory at them or a copy of the other edit.
+            assert_eq!(one.times(WORDS), 2);
+            let kept = one.texts(&format!("SELECT body FROM memories WHERE id = '{copy}'"));
+            assert_eq!(kept, [WORDS]);
+        }
+        won.insert(stands);
+        if won.len() == 2 {
+            return;
+        }
+    }
+}
+
+/// They were forgotten under one of them: they lose, and are nowhere.
+#[test]
+fn words_forgotten_under_one_id_are_under_the_other() {
+    for n in 0..3 {
+        let (mut d, copy) = knows_both(&format!("rl-back-{n}"));
+        d[0].store
+            .forget_missing_ok(&mut provider(), &[copy], Relink::default(), None)
+            .expect("forgotten");
+        for (a, b) in [(0, 1), (0, 2), (0, 3), (0, 1)] {
+            both(&mut d, a, b);
+        }
+        for one in &d {
+            assert_eq!(one.bodies(), [THIRD]);
+            assert_eq!(one.holds("zqwordzq"), 0);
+        }
+    }
+}
+
+/// A device that heard of the forget alone still stands at them, and nothing
+/// is left once its owner replaces them.
+#[test]
+fn words_forgotten_under_one_id_go_when_they_are_replaced() {
+    let (mut d, copy) = knows_both("rl-trace");
+    d[0].store
+        .forget_missing_ok(&mut provider(), &[copy], Relink::default(), None)
+        .expect("forgotten");
+    let mut sent = d[0].gives(&BTreeMap::new());
+    sent.memories.clear();
+    d[1].takes(&sent);
+    assert_eq!(d[1].bodies(), [WORDS]);
+    d[1].write(1, "the kettle is gone");
+    d[1].gives(&BTreeMap::new());
+    d[1].store.clear_residue();
+    assert_eq!(d[1].holds("zqwordzq"), 0);
+    d[1].sound();
+}
+
+/// A copy made apart on two devices has two first versions. Its words were
+/// put back once and then replaced, which is no conflict that they lost.
+#[test]
+fn the_first_text_of_a_copy_that_was_replaced_is_not_kept() {
+    for n in 0.. {
+        let mut d = owner(&format!("rl-root-{n}"), 5);
+        d[0].write(1, "the kettle is in the hall");
+        for b in 1..5 {
+            both(&mut d, 0, b);
+        }
+        d[1].write(1, WORDS);
+        both(&mut d, 1, 2);
+        // The third labels it, which is a version and no text of its own.
+        d[2].label(1);
+        d[0].write(1, THIRD);
+        both(&mut d, 0, 3);
+        both(&mut d, 0, 1);
+        if d[0].stands(1) != THIRD {
+            continue;
+        }
+        both(&mut d, 2, 3);
+        if d[2].stands(1) != THIRD || d[3].times(WORDS) != 1 {
+            continue;
+        }
+        let copy = d[0]
+            .texts(&format!("SELECT id FROM memories WHERE body = '{WORDS}'"))
+            .concat();
+        let write = |one: &mut Paired, body: &str| one.write_id(&copy, body);
+        both(&mut d, 0, 4);
+        write(&mut d[2], "another text");
+        both(&mut d, 2, 3);
+        write(&mut d[2], WORDS);
+        both(&mut d, 2, 4);
+        both(&mut d, 0, 3);
+        both(&mut d, 0, 4);
+        assert_eq!(d[0].times(WORDS), 1);
+        write(&mut d[4], "replaced on purpose");
+        for (a, b) in [(2, 4), (0, 2), (0, 1), (0, 3), (0, 4)] {
+            both(&mut d, a, b);
+        }
+        for one in &d {
+            assert_eq!(one.times(WORDS), 0, "{:?}", one.bodies());
+        }
+        return;
+    }
+}
+
+/// What the third device has that heard none of the rest, besides the words
+/// under the first one's edit.
+#[derive(Clone, Copy, Debug)]
+enum Away {
+    /// A label on them.
+    Labelled,
+    /// An edit of its own that says the same, which the fourth device found
+    /// to be so.
+    Typed,
+}
+
+/// The first device's words lost to the second's text, and are the copy that
+/// this names. The third one is away.
+fn lost_while_away(name: &str, away: Away) -> (Vec<Paired>, String) {
+    for n in 0.. {
+        let mut d = owner(&format!("{name}-{away:?}-{n}"), 4);
+        d[0].write(1, "the kettle is in the hall");
+        for b in 1..4 {
+            both(&mut d, 0, b);
+        }
+        d[0].write(1, WORDS);
+        d[1].write(1, THIRD);
+        match away {
+            Away::Labelled => {
+                both(&mut d, 0, 2);
+                d[2].label(1);
+            }
+            Away::Typed => {
+                d[2].write(1, WORDS);
+                both(&mut d, 0, 3);
+                both(&mut d, 2, 3);
+            }
+        }
+        both(&mut d, 0, 1);
+        // Which stands is drawn.
+        if d[0].stands(1) == THIRD {
+            let copy = d[0].texts(&format!("SELECT id FROM memories WHERE body = '{WORDS}'"));
+            return (d, copy.concat());
+        }
+    }
+    unreachable!()
+}
+
+/// The words are written again, and lose again. The copy of the first time
+/// was changed since, so it does not keep them.
+#[test]
+fn words_written_again_are_not_kept_by_a_copy_that_was_changed() {
+    for (n, away) in (0..3).flat_map(|n| [(n, Away::Labelled), (n, Away::Typed)]) {
+        let (mut d, copy) = lost_while_away(&format!("rl-again-{n}"), away);
+        d[0].write_id(&copy, "the copy says this now");
+        both(&mut d, 0, 1);
+        d[0].write(1, WORDS);
+        d[1].write(1, "a text made without them");
+        both(&mut d, 0, 2);
+        assert_eq!(d[0].stands(1), WORDS);
+        for (a, b) in [(0, 1), (0, 2), (0, 3), (0, 1)] {
+            both(&mut d, a, b);
+        }
+        for one in &d {
+            assert!(one.says(WORDS), "{away:?} {:?}", one.bodies());
+            assert!(one.says("the copy says this now"));
+        }
+    }
+}
+
+/// The same words of a device that had not heard of the copy.
+#[test]
+fn words_typed_apart_are_not_kept_by_a_copy_that_was_changed() {
+    for n in 0..4 {
+        let (mut d, copy) = lost_while_away(&format!("rl-apart-{n}"), Away::Typed);
+        d[0].write_id(&copy, "the copy says this now");
+        for (a, b) in [(0, 2), (0, 1), (0, 3), (0, 2), (0, 1)] {
+            both(&mut d, a, b);
+        }
+        for one in &d {
+            assert!(one.says(WORDS), "{:?}", one.bodies());
+        }
+    }
+}
+
+/// The copy is forgotten, and then the words are written again: those are
+/// not the forgotten ones, also where a device still has the first.
+#[test]
+fn words_written_after_a_forget_are_kept() {
+    for (n, away) in (0..3).flat_map(|n| [(n, Away::Labelled), (n, Away::Typed)]) {
+        let (mut d, copy) = lost_while_away(&format!("rl-after-{n}"), away);
+        d[0].forget(&copy);
+        both(&mut d, 0, 1);
+        d[0].write(1, WORDS);
+        d[1].write(1, "a text made without them");
+        both(&mut d, 0, 2);
+        assert_eq!(d[0].stands(1), WORDS);
+        for (a, b) in [(0, 1), (0, 2), (0, 3), (0, 1)] {
+            both(&mut d, a, b);
+        }
+        for one in &d {
+            assert!(one.says(WORDS), "{away:?} {:?}", one.bodies());
+        }
     }
 }

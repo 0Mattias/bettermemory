@@ -45,7 +45,8 @@ use crate::records::Memory;
 use crate::sync::content::{self, Outside, Record};
 use crate::sync::device::{DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
-use crate::sync::merge::{is_taken, merge, Side, Split, Whose};
+use crate::sync::history::{Fault, History};
+use crate::sync::merge::{asked, is_taken, merge, Side, Split, Whose};
 use crate::sync::rows::{apart, Forget, Row, Rows, Salt};
 use crate::unicode;
 
@@ -104,9 +105,10 @@ pub enum Took {
     /// It is new here, or newer than the one that was.
     Stored,
     /// Both had changed it, or this device had and another settled it.
-    /// `copy` is the memory that keeps the text that does not stand; None
-    /// when nothing was lost.
-    Settled { copy: Option<String> },
+    /// `copies` are the memories that keep the text that does not stand:
+    /// one, or more where devices that typed the same words lost them apart,
+    /// and none when nothing was lost.
+    Settled { copies: Vec<String> },
     /// It is forgotten, or its text is.
     Forgotten,
     /// It is not taken, and why.
@@ -151,6 +153,12 @@ impl From<WriteError> for Stop {
 impl From<rusqlite::Error> for Stop {
     fn from(e: rusqlite::Error) -> Self {
         Stop::Failed(e.into())
+    }
+}
+
+impl From<Fault> for Stop {
+    fn from(e: Fault) -> Self {
+        refused(e)
     }
 }
 
@@ -684,32 +692,29 @@ fn renamed(mut record: Record, id: &str) -> Record {
     record
 }
 
-/// Did the text of `split` lose before, and the store has it in a copy that
-/// another device made, or forgot that?
-fn is_kept(conn: &Connection, split: &Split) -> Result<bool, Stop> {
-    for id in &split.before {
-        if is_held(conn, id)? || is_forgotten(conn, id)? {
-            return Ok(true);
+/// The memory that had the text of `split`, which lost only now.
+fn kept_now(conn: &Connection, split: &Split) -> rusqlite::Result<Option<String>> {
+    for lost in split.lost.iter().filter(|lost| !lost.before) {
+        for id in &lost.kept_in {
+            if is_held(conn, id)? {
+                return Ok(Some(id.clone()));
+            }
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
-/// Keep the text that does not stand as a memory of its own, unless the
-/// store has that memory from another device already.
+/// Keep the text that does not stand as a memory of its own.
 fn split_off(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
-    split: &Split,
+    (text, copy): (Whose, &History),
     ours: &Ours,
     theirs: &Theirs,
     session: Option<&str>,
 ) -> Result<String, Stop> {
-    let id = split.history.memory_id();
-    if held(tx.connection(), id)?.is_some() {
-        return Ok(id.to_owned());
-    }
-    let mine = split.text == Whose::Ours;
+    let id = copy.memory_id();
+    let mine = text == Whose::Ours;
     let (record, outside, rows, salt) = if mine {
         let said = ours.rows.history().said_by(ours.rows.history().head());
         let salt = ours.salts.get(said).copied();
@@ -727,12 +732,12 @@ fn split_off(
     } else {
         SYNCED.to_owned()
     };
-    let copy = renamed(record.clone(), id);
-    let as_signed = write(tx, id, copy, outside.as_ref(), None, &label, session)?;
-    let rows = rows.split_off(&split.history, key).map_err(refused)?;
+    let record = renamed(record.clone(), id);
+    let as_signed = write(tx, id, record, outside.as_ref(), None, &label, session)?;
+    let rows = rows.split_off(copy, key).map_err(refused)?;
     let salts = salt
         .filter(|_| as_signed)
-        .map(|salt| (split.history.head().to_owned(), salt))
+        .map(|salt| (copy.head().to_owned(), salt))
         .into_iter()
         .collect();
     keep_rows(tx, &rows, &salts, None, session)?;
@@ -813,11 +818,8 @@ fn take(
             outside: outside.is_some(),
         });
     }
-    let texts = [&ours.rows, &theirs.rows].map(|rows| {
-        let history = rows.history();
-        history.text_id(history.head())
-    });
-    let forgotten = forgotten_of(tx.connection(), texts)?;
+    let asked = asked(ours.rows.history(), theirs.rows.history());
+    let forgotten = forgotten_of(tx.connection(), asked.iter().map(String::as_str))?;
     let merged = merge(&read[0], &read[1], &forgotten).map_err(refused)?;
     let same = json::canonical_payload(&ours.content).ok()
         == json::canonical_payload(&theirs.content).ok();
@@ -828,11 +830,18 @@ fn take(
         .map_err(refused)?;
 
     // The copy is written from what stands now, so before it is replaced.
-    let copy = match &merged.split {
-        Some(split) if is_kept(tx.connection(), split)? => None,
-        Some(split) => Some(split_off(tx, key, split, &ours, &theirs, session)?),
-        None => None,
-    };
+    let mut copies = Vec::new();
+    if let Some(split) = &merged.split {
+        let conn = tx.connection();
+        let kept = |id: &str| Ok::<_, Stop>(is_held(conn, id)? || is_forgotten(conn, id)?);
+        for copy in split.copies(kept)? {
+            let of = (split.text, &copy);
+            copies.push(split_off(tx, key, of, &ours, &theirs, session)?);
+        }
+        if copies.is_empty() {
+            copies.extend(kept_now(tx.connection(), split)?);
+        }
+    }
     let mut as_signed = true;
     if merged.text == Whose::Theirs && !same {
         let old = &ours.held.record;
@@ -859,14 +868,14 @@ fn take(
     if !as_signed {
         unlinked_version(tx, key, &id, session)?;
     }
-    if let Some(copy) = &copy {
+    for copy in &copies {
         home_with(tx, copy, &id, session)?;
         list_pair(tx, &id, copy, session)?;
     }
     let settled = merged.history.head() != ours.rows.history().head()
         && merged.history.head() != theirs.rows.history().head();
-    let took = if settled || copy.is_some() {
-        Took::Settled { copy }
+    let took = if settled || !copies.is_empty() {
+        Took::Settled { copies }
     } else if same_head || merged.text == Whose::Ours {
         Took::Known
     } else {
