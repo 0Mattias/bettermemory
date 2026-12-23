@@ -1,7 +1,8 @@
 //! The ops of `membership_migrate_roots.jsonl`
 //! (`gen_membership_migrate_run._do_roots`) over a run made as
 //! `membership_migrate_probe.jsonl`'s are: `gone_root` with the run's own
-//! `_prior()` and `_moves()`, and the three writers called alone.
+//! `_prior()` and `_moves()`, `split_live` with the run's own probe,
+//! `apart_root` with its `_decisions()`, and the three writers called alone.
 
 #![allow(dead_code)]
 
@@ -79,27 +80,43 @@ pub fn gone<'a>(
     }
 }
 
-/// One of the four ops, None for another.
+/// One of the six ops, None for another.
 pub fn roots_op(
     r: &mut Run<MembershipBinding>,
     at: &Gone<'_, StdFs, WriteError>,
     op: &Value,
 ) -> Option<Result<Value, Error<WriteError>>> {
     let s = |k: &str| text(&op[k]);
+    let records = || -> Vec<Record> {
+        let given = op["records"].as_array().expect("records");
+        given
+            .iter()
+            .enumerate()
+            .map(|(i, x)| record(i, x))
+            .collect()
+    };
     Some(match op["op"].as_str().expect("op") {
         "gone_root" => (|| {
-            let recs: Vec<Record> = op["records"]
-                .as_array()
-                .expect("records")
-                .iter()
-                .enumerate()
-                .map(|(i, x)| record(i, x))
-                .collect();
+            let recs = records();
             let prior = r.prior()?;
             let moves = r.moves()?;
             let root = s("root");
             r.gone_root(at, &root, &recs, &s("state"), &prior, &moves)?;
             Ok(decision_spec(r.decided.get(&root).expect("decided")))
+        })(),
+        "split_live" => (|| {
+            let ids = |recs: &[Record]| recs.iter().map(|x| t(&x.id)).collect::<Vec<_>>();
+            r.probe(at.board, at.machine, &s("root"), true)?;
+            let (here, apart) = r.split_live(at, &s("root"), &records())?;
+            let groups = r.groups(at, &s("root"), &apart)?;
+            let groups: Vec<_> = groups.iter().map(|g| ids(g)).collect();
+            Ok(json!([ids(&here), groups]))
+        })(),
+        "apart_root" => (|| {
+            let besides = op["besides"].as_str().map(cps);
+            let decisions = r.decisions()?;
+            let d = r.apart_root(at, &s("root"), &records(), besides.as_deref(), &decisions)?;
+            Ok(decision_spec(&d))
         })(),
         "mint" => {
             let provisional = op["provisional"].as_str().map(cps);
@@ -121,6 +138,7 @@ pub fn roots_op(
                 &remotes,
                 &s("first"),
                 &s("last"),
+                op["beneath"].as_bool().unwrap_or(false),
             )
             .map(|k| json!(t(&k)))
         }

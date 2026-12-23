@@ -335,14 +335,26 @@ impl<S: MembershipStore> Run<S> {
         bump(&mut self.homed, &rec.table)
     }
 
-    /// `_prior()`: the per-root decisions this machine's earlier runs
-    /// recorded, by normalized path, the last one for a path kept in the
-    /// place of the first.
+    /// `_prior()`: `dict(_decisions())`, the last decision for a path kept
+    /// in the place of the first.
     pub fn prior(&self) -> Result2<OrderedMap<PyStr, PyValue>, S::Error>
     where
         S: MembershipLog,
     {
         let mut out = OrderedMap::default();
+        for (path, d) in self.decisions()? {
+            out.insert(path, d);
+        }
+        Ok(out)
+    }
+
+    /// `_decisions()`: every decision this machine's earlier runs recorded,
+    /// with its normalized path, the oldest first.
+    pub fn decisions(&self) -> Result2<Vec<(PyStr, PyValue)>, S::Error>
+    where
+        S: MembershipLog,
+    {
+        let mut out = Vec::new();
         let machine = PyValue::Str(self.machine.clone());
         log_each(self.model.store(), Some(&[MIGRATED]), None, |row| {
             let payload = match json::loads(&cps(&row.payload)) {
@@ -357,7 +369,7 @@ impl<S: MembershipStore> Run<S> {
                 Some(PyValue::List(items)) => {
                     for d in items {
                         if let Some(PyValue::Str(path)) = d.get("path") {
-                            out.insert(norm(path), d.clone());
+                            out.push((norm(path), d.clone()));
                         }
                     }
                 }
@@ -373,32 +385,57 @@ impl<S: MembershipStore> Run<S> {
         Ok(out)
     }
 
-    /// `_known_view(path)`: the checkout of this machine's view at `path`
-    /// with the greatest `(seen_order, checkout)`, an unresolved
-    /// checkout passed over.
+    /// `_known_view(path)`: the first checkout `_seen_at(path)` yields.
     pub fn known_view(&mut self, path: &[u32]) -> Result2<Option<Checkout>, S::Error> {
-        let query = Query {
+        for kid in self.views_at(path)? {
+            let seen = self.model.checkout(&kid)?;
+            if seen.kind != cps(UNRESOLVED) {
+                return Ok(Some(seen));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The checkouts of this machine's views at `path`, greatest `(seen_order,
+    /// checkout)` first: what `_seen_at(path)` reads one by one, passing over
+    /// an unresolved one.
+    pub(super) fn views_at(&mut self, path: &[u32]) -> Result2<Vec<PyStr>, S::Error> {
+        let mut orders: Vec<(String, PyStr)> = Vec::new();
+        for v in self.model.read("checkout_views", &self.view_query(path))? {
+            let seen = match &py_int(column(&v, "seen_order")?).map_err(py)? {
+                PyValue::Int(digits) => digits.clone(),
+                _ => unreachable!("int() answers an int"),
+            };
+            orders.push((seen, str_of(column(&v, "checkout")?)?));
+        }
+        orders.sort_by(|(s, k), (t, l)| int_cmp(t, s).then_with(|| l.cmp(k)));
+        Ok(orders.into_iter().map(|(_, k)| k).collect())
+    }
+
+    /// The least `seen_order` of this machine's views at `path`, None where
+    /// it has none.
+    pub(super) fn least_order_at(&mut self, path: &[u32]) -> Result2<Option<i64>, S::Error> {
+        let mut least: Option<i64> = None;
+        for v in self.model.read("checkout_views", &self.view_query(path))? {
+            let PyValue::Int(digits) = &py_int(column(&v, "seen_order")?).map_err(py)? else {
+                unreachable!("int() answers an int");
+            };
+            let order: i64 = digits
+                .parse()
+                .map_err(|_| not_ported("an int past 64 bits"))?;
+            least = Some(least.map_or(order, |l| l.min(order)));
+        }
+        Ok(least)
+    }
+
+    fn view_query(&self, path: &[u32]) -> Query {
+        Query {
             where_: Some(vec![
                 (cps("machine"), PyValue::Str(self.machine.clone())),
                 (cps("path"), PyValue::Str(norm(path))),
             ]),
             ..Query::default()
-        };
-        let mut best: Option<(String, PyStr)> = None;
-        for v in self.model.read("checkout_views", &query)? {
-            let seen = match &py_int(column(&v, "seen_order")?).map_err(py)? {
-                PyValue::Int(digits) => digits.clone(),
-                _ => unreachable!("int() answers an int"),
-            };
-            let checkout = str_of(column(&v, "checkout")?)?;
-            let newer = best.as_ref().is_none_or(|(s, k)| {
-                int_cmp(&seen, s).then_with(|| checkout.cmp(k)) == Ordering::Greater
-            });
-            if newer && self.model.checkout(&checkout)?.kind != cps(UNRESOLVED) {
-                best = Some((seen, checkout));
-            }
         }
-        best.map(|(_, k)| self.model.checkout(&k)).transpose()
     }
 
     /// `_remotes()`: each project's remote keys, by canonical project.

@@ -13,8 +13,8 @@ function, "a": [args], "o": answer}``; ``o`` is ``{"raised": class}``
 where the reference raised. A report case is ``{"f": "report", "a":
 report, "o": {"homed", "to_dict", "lines"}}``, the report given as its
 fields (``roots``, ``rootless`` and ``proposals`` as lists of field
-dicts). `_basename` reads ``os.path``, which is the host's; its rows
-carry the answer with ``os.path`` set to `posixpath` (``posix``) and to
+dicts). `_basename` reads ``os.path.basename``, the host's; its rows
+carry the answer with it set to `posixpath`'s (``posix``) and to
 `ntpath` (``nt``), both pure Python on every host, so the file is the
 same everywhere. A text with a backslash is written as code points.
 
@@ -59,13 +59,13 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import ntpath
-import os
 import posixpath
 from collections import Counter
 from typing import Any
 from unittest import mock
 
 from bettermemory import membership_migrate as mm
+from bettermemory import membership_migrate_leaves as leaves
 
 from ._common import jsonl, neutral
 from .gen_location_leaves import _build, _scratch
@@ -195,7 +195,7 @@ def _basename_rows() -> list[dict[str, Any]]:
     for p in _BASENAMES:
         answers = {}
         for key, flavour in (("posix", posixpath), ("nt", ntpath)):
-            with mock.patch.object(os, "path", flavour):
+            with mock.patch.object(leaves, "basename", flavour.basename):
                 answers[key] = _n(mm._basename(p))
         rows.append({"f": "basename", "a": [_n(p)], **answers})
     return rows
