@@ -44,6 +44,7 @@ from typing import Any
 from unittest import mock
 
 from bettermemory import identity, recall
+from bettermemory.location import Exchange
 from bettermemory._location_probe import probe
 from bettermemory.config import Config, StorageConfig
 from bettermemory.recall_state import RecallState
@@ -57,7 +58,13 @@ _LONG = ("tabs before every recipe line " * 80).strip()
 
 
 def _prompt(prompt: str, **more: Any) -> dict[str, Any]:
-    return {"fn": "prompt", "prompt": prompt, "session_id": "s1", "cwd": "alpha", **more}
+    return {
+        "fn": "prompt",
+        "prompt": prompt,
+        "session_id": "s1",
+        "cwd": "alpha",
+        **more,
+    }
 
 
 def _brief(**more: Any) -> dict[str, Any]:
@@ -80,9 +87,13 @@ _CASES: list[dict[str, Any]] = [
         "case": "prompt_envelopes",
         "calls": [
             _prompt("<system-reminder>a</system-reminder> hi there"),
-            _prompt("<SYSTEM-REMINDER x=1>a\nb</system-reminder >and <pasted_content/> here"),
+            _prompt(
+                "<SYSTEM-REMINDER x=1>a\nb</system-reminder >and <pasted_content/> here"
+            ),
             _prompt("<system-reminder>never closed and then words"),
-            _prompt("<artifact-view-context id=1>v</artifact-view-context>look at <b>this</b>"),
+            _prompt(
+                "<artifact-view-context id=1>v</artifact-view-context>look at <b>this</b>"
+            ),
             _prompt("words <system-reminderx>kept</system-reminderx> whole"),
         ],
     },
@@ -98,7 +109,11 @@ _CASES: list[dict[str, Any]] = [
     },
     {"case": "prompt_plain", "where": "plain", "calls": [_prompt(_P, cwd="plain")]},
     {"case": "prompt_no_cwd_plain", "where": "plain", "calls": [_prompt(_P, cwd=None)]},
-    {"case": "prompt_no_cwd_checkout", "where": "alpha", "calls": [_prompt(_P, cwd=None)]},
+    {
+        "case": "prompt_no_cwd_checkout",
+        "where": "alpha",
+        "calls": [_prompt(_P, cwd=None)],
+    },
     {"case": "prompt_gone", "calls": [_prompt(_P, cwd="gone")]},
     {
         "case": "prompt_off",
@@ -155,7 +170,9 @@ def _rooted(root: Path, value: Any) -> Any:
     return json.loads(text.replace(json.dumps(str(root))[1:-1], "<root>"))
 
 
-def _call(w: Any, store: Store, cfg: Config, state: RecallState, call: dict[str, Any]) -> dict[str, Any]:
+def _call(
+    w: Any, store: Store, cfg: Config, state: RecallState, call: dict[str, Any]
+) -> dict[str, Any]:
     root = w.root
     cwd = call.get("cwd")
     path = None if cwd is None else Path(f"{root}/{cwd}")
@@ -181,14 +198,15 @@ def _call(w: Any, store: Store, cfg: Config, state: RecallState, call: dict[str,
 
     def resolution(*args: Any, **kw: Any) -> Any:
         got = real_resolution(*args, **kw)
-        if call["fn"] == "brief" and not isinstance(got, recall.Exchange):
+        if call["fn"] == "brief" and not isinstance(got, Exchange):
             past.append("_caller_resolution")
             raise _Past
         return got
 
     out: dict[str, Any] = {k: v for k, v in call.items()}
-    with mock.patch.object(recall, "_prompt_turn", turn), mock.patch.object(
-        recall, "_caller_resolution", resolution
+    with (
+        mock.patch.object(recall, "_prompt_turn", turn),
+        mock.patch.object(recall, "_caller_resolution", resolution),
     ):
         try:
             if call["fn"] == "prompt":
@@ -226,7 +244,7 @@ def _call(w: Any, store: Store, cfg: Config, state: RecallState, call: dict[str,
     out["words"] = [
         [checkout, list(prompts)]
         for (store_path, checkout), prompts in recall.WORDS._words.items()
-        if store_path == store.path or str(store_path) == str(store.path)
+        if str(store_path) == str(store.path)
     ]
     assert len(out["words"]) == len(recall.WORDS._words)
     return out

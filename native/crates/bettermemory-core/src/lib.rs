@@ -121,8 +121,10 @@
 //!   `stop_turn`, `interrupted_turns`, `owner_words`, `compact_marker`),
 //!   with the file
 //!   and `owner_prompt.py` as traits;
+//! - [`owner_probe`]: `owner_prompt.py`'s `_ENVELOPES` and `probe_text`
+//!   over pyre, and `owner_text` over them (unit hb_recall-1);
 //! - [`owner_prompt`]: `owner_prompt.py` but `probe_text`, which callers
-//!   supply until the regular-expression engine reads its patterns;
+//!   supply as an argument ([`owner_probe`] holds it);
 //! - [`policy`]: `policy.py` whole: the `[policy]` refusal of a write
 //!   tool's override flags and its audit row;
 //! - [`handler_update`]: the carried leaves of `handlers/update.py`
@@ -558,6 +560,10 @@
 //!   with its conversation join, re-show bounds and grades), and the
 //!   readers `is_surface_row`, `is_surface_show`, `surface_of`,
 //!   `shown_ids` and `session_of`;
+//! - [`recall_hook`]: the daemon's two recall hook bodies through their
+//!   front gates, `recall.prompt_recall` through `_prompt_turn` and
+//!   `recall.session_brief` through `_caller_resolution`, over the live
+//!   tools (unit hb_recall-1);
 //! - [`recall_prompt`]: the prompt recall's turn, window, settlement,
 //!   probe and the `recall_held` and `prompt_recall` rows;
 //! - [`control_tokens`]: the chat-template delimiters a stored text may

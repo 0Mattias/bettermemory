@@ -446,7 +446,7 @@ pub fn prompt_recall(
                 session: args.session_id.clone(),
             };
             let mode = match tools.config.get("behavior", "prompt_recall") {
-                crate::config::Setting::Str(s) => Some(cps(&s)),
+                crate::config::Setting::Str(s) => Some(cps(s)),
                 _ => None,
             };
             match prompt_turn(

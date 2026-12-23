@@ -130,6 +130,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `daemon_serve` | `daemon.py` 1408-1440 and 1596-1692 (unit d_serve-1): `bind` and `_listen_socket` (`bind`, `bind_over`, `listen_socket`, `address_of`) over a `Listen` trait, `StdListen` (a nonblocking `TcpListener`, `SO_EXCLUSIVEADDRUSE` on Windows through `bettermemory-sys`), `_write_daemon_state` (`write_daemon_state` over `daemon_state::write_state`), `_stop_serving`'s order over `Stopping`, `_uvicorn_config`'s values (`uvicorn_config`) | `daemon_serve.jsonl`, `daemon_serve_posix.jsonl` |
 | `daemon_loop` | `daemon.py` 1443-1504, 1563-1593 and 1695-1803 (unit d_serve-2): `serve`'s lock and its held status (`serve`, `Served`, `held_line`), the holder's closures over `Orphaning` (`Holder`: `orphaned`, `settle`, `lifespan_end`), the optimizer's run (`run_optimizer`, `optimize_failed`), the token (`token_hex`, `system_token`), `VERSION` | `daemon_serve_loop.jsonl` |
 | `daemon_hooks`, `outside_input` | `daemon.py` 368-398 and 701-936 (unit d_hookroutes): `_json_body`, `_cwd_of`, `_posted`, `_text`, `_failed`, the four hook routes (`HookRoutes`: `session_start`, `prompt`, `pre_tool`, `stop`) over a `HookPool` and a `HookBodies` trait, `HookResult.to_response`, `rule_check._answer` with nothing to say, `capture_hook.hook_output` and `StopStep`; `outside_input.py` 69-191: `is_outside_tool`, `OutsideSeen`, `note_pre_tool`; the process's notes as `Heard` read through `HeardReads`; in `bettermemory-serve`, the route set `hooks::hooks` over `hooks::WorkerPool` | `daemon_hooks.jsonl` |
+| `recall_hook`, `recall::turn` | `recall.py`'s `prompt_recall` through `_prompt_turn` and `session_brief` through `_caller_resolution` (unit hb_recall-1): `prompt_turn`, `brief_head`, `caller_where`, the `TurnHost` trait, and `HookCall` over the live tools with `location.resolve_hook`'s own-namespace branches, `capture_caller`, the admission and `WORDS.remember` into `Heard` | `hook_recall.jsonl` |
 | `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
@@ -165,6 +166,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `gitconfig::wildmatch` | git's `wildmatch` with `WM_PATHNAME` (and `WM_CASEFOLD`) as `gitconfig.py` ports it, its step and depth budgets, `_any_match`, `_literal_head` | `gitconfig_wildmatch.jsonl` |
 | `origin_remote` | `origin_remote.py` whole: `_parse_remote` (the scp-like pattern by hand), `_canonicalize`, `_canonicalize_azure`, and `urllib.parse.urlparse` with `hostname` and `ipaddress`'s grammar for a bracketed host as CPython 3.13.13 has them | `origin_remote.jsonl`, `origin_remote_unicode.jsonl`, `origin_remote_python.jsonl` |
 | `origin_match` | Caller-side repository alternatives and the primary checkout comparison used by the rc3 shadow field in `origin.py` | `origin_match.jsonl`, `origin_match_posix.jsonl` |
+| `owner_probe` | `owner_prompt.py`'s `_ENVELOPES` and `probe_text`, and `owner_text` over them | `hook_recall.jsonl` |
 | `owner_prompt` | `owner_prompt.py` but `_ENVELOPES` and `probe_text`: the constants, `owner_text`, `text_blocks`, `is_submitted`, `submitted_text`, `_subagents`, `queued_text`, `owner_prompt`, with `probe_text` an argument; `Reference` implements `transcript::OwnerPrompt` | `owner_prompt.jsonl` |
 | `gitconfig::remote_rules` | where git's reader of remotes dies on a variable: `_remote_rule` with its worded reasons, `refname_valid`, `refspec_valid` | `gitconfig_remote_rules.jsonl` |
 | `origin_gitfiles` | units 1 to 3 of `origin_gitfiles.py`: the pure decoders (`_unquote_c_path`, `_quoted_header_path`, `_dequote_named_header`, `_dequote_patch_headers` with `claims.hunk_lines`, `_decode_varint`, `_gitmodules_entries`, `_shortening_refs`), the leaves that read the machine (`machine`: `_read_prefix`, `relative_to_root`, `_spelled_as_git`) and the config facts (`facts`: `_facts_of`, `_rev_parse_dies` and its tables, `_merge_word_dies`, `_git_is_at_least`, `_machine_config_dies`, `_machine_value_dies`, `_config_entries`, `_config_variable_names`, `_hold_directory`, `directories_held`, `_global_attributes_path`) and unit 4 (`root`: `_CONFIG_LIMIT`, `_config_facts` and its memo, `_worktree_config_facts`, `_config_moves_worktree`, `refused_worktree_root`, `first_not_a_directory`) and unit 6 (`attrs`: `attribute_files_signature`, `gitattributes_signature`, `_index_gitmodules` and its memo, `_gitdir_at_root`) and unit 7 (`walk`: `capture_files`, `walk_files_signature`, `located_head`, `files_held`), so the whole module | `origin_gitfiles_leaves.jsonl`, `origin_gitfiles_leaves_python.jsonl`, `origin_gitfiles_machine.jsonl`, `origin_gitfiles_machine_python.jsonl`, `origin_gitfiles_darwin.jsonl`, `origin_gitfiles_facts.jsonl`, `origin_gitfiles_facts_posix.jsonl`, `origin_gitfiles_root_posix.jsonl`, `origin_gitfiles_attrs_posix.jsonl`, `origin_gitfiles_walk_posix.jsonl` |
@@ -20738,7 +20740,7 @@ no HTTP crate. The map, by reference line, and the cut:
 | `_Workers` and the pools' close | 399-698 | threads, the store | built (daemon_min): `daemon_workers`'s `Workers` (`new`, `run`, `run_then`, `run_coroutine`, `close`, `finish`, the `Pool` trait's `stop`, `join`, `living`, `interrupt`), `finish_pools`, `close_pools`, `close_pools_within`, `wait_for_workers`, `HOOK_WORKERS` through `INTERRUPT_EVERY_SECONDS` |
 | `_failed` | 701-713 | nothing | built (d_hookroutes): `failed`, `error_text` |
 | `_add_health_route` | 716-744 | the store's path and orphans, the pid | built: `Health`, `health_reply`, `query_get` |
-| the hook routes | 747-936 | the hook bodies | built (d_hookroutes): `HookRoutes` (`session_start`, `prompt`, `pre_tool`, `stop`) over `HookPool` and `HookBodies`; the bodies are later units (below) |
+| the hook routes | 747-936 | the hook bodies | built (d_hookroutes): `HookRoutes` (`session_start`, `prompt`, `pre_tool`, `stop`) over `HookPool` and `HookBodies`; the two recall bodies bound through their front gates (hb_recall-1): `recall_hook::prompt_recall` and `recall_hook::session_brief` in `bettermemory-serve`'s `DaemonBodies`; the rest are later units (below) |
 | `_wire_app` | 963-1016 | the SDK's app, the pools | the order of the checks built (`guard`); the lifespan, `close_workers` and `finish_workers` built (daemon_min): `daemon_workers::Lifespan` |
 | `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring built in `bettermemory-serve` (httpserve: `app`, `serve`) |
 | `_StoreWatch` and its constants | 1066-1197 | the clock, the file system | built (d_watch): `daemon_watch`'s `StoreWatch` (`new`, `start`, `moved`, `run`), `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`, `THREAD_NAME`, `STOP_JOIN_SECONDS`, `StopFlag`; the thread daemon_min's |
@@ -21045,6 +21047,84 @@ Regular expressions: none.
 None. A body not bound answers `NotImplementedError` where the reference
 runs the body; that is the port's cut, not a difference of a built
 function.
+
+### Unit hb_recall-1: the recall hook bodies' front gates (`recall_hook`, `recall::turn`, `owner_probe`)
+
+The daemon's `DaemonBodies` (`bettermemory-serve`'s `daemon`) binds
+`HookBodies::prompt_recall` and `HookBodies::session_brief` to
+`recall_hook::prompt_recall` and `recall_hook::session_brief`. Each runs
+on the hook worker's thread inside `WorkerConn::lend`, so the body reads
+the worker's own store, and inside `within_hook_budget` as `@hook_body`
+wraps it (the prompt's 8.0 seconds, the brief's 13.0, the busy timeout
+of 5.0 never lowered), with `StoreBusy` answered as the reference
+answers it.
+
+The prompt body is `recall.prompt_recall` through `_prompt_turn`
+(`recall::turn::prompt_turn`):
+
+- the mode gate (`behavior.prompt_recall` neither `project` nor
+  `everywhere` answers empty);
+- `owner_prompt.owner_text` over `owner_probe::probe_text`, the
+  reference's `_ENVELOPES` and `probe_text` (no owner text answers
+  empty);
+- `_caller_resolution` over `location.resolve_hook`: no location dict
+  resolves the hook's cwd, a location of this namespace (the store's
+  object key and the hostname) resolves the posted cwd, both through
+  `_hooked` (`membership::hands::hooked_on`, `live::host::Host::hooked`,
+  which keep the stand); another namespace asks its Exchange
+  (`{"location": true, "machine": true, "write_token": ...}`), whose
+  `to_reply` is the answer's `membership`; a raise logs
+  `membership resolution failed: <class>: <message>` on
+  `bettermemory.recall` and answers empty;
+- `WORDS.remember(store.path, checkout, owner_text(prompt, cut=False))`
+  into the daemon's shared `Heard` (`Heard.words`), so a following
+  `memory_write`'s said check reads what the owner wrote;
+- the surface admission (`PROMPT_RECALL`, or `SEARCH_UNSCOPED` outside a
+  project): nothing admitted answers the admission's lines; a remint
+  answers `{"membership": {"remint": true}}`; `PROMPT_RECALL` outside a
+  project answers empty;
+- `capture_caller` over the live parts (`Host::capture_caller`, the
+  tools' own reading).
+
+The brief body is `recall.session_brief` past its first gate through
+`_caller_resolution` and its Exchange answer (`recall::turn::brief_head`).
+
+Past those points each body raises `NotImplementedError` (`recall.prompt_recall
+past _prompt_turn`, `recall.session_brief past _caller_resolution`),
+which the route answers with `_failed`'s 500, as for any body not bound.
+The branches of `resolve_hook` that ask the membership model (a probe
+that cannot say, a witness exchange) raise the same way.
+
+The outputs and their tiers:
+
+- The hook replies (body and status): T2.
+- The prompts remembered in `Heard.words`: T3 (a model sees them only
+  through the said check's answer, which the tools' units pin).
+- The log lines: T3.
+
+`hook_recall.jsonl` (POSIX only, about 15 KB) is written by
+`tests/contract/gen_hook_recall.py`: 19 cases in a sandboxed world that
+call the real `recall.prompt_recall` and `recall.session_brief`, with
+`_prompt_turn`'s and `_caller_resolution`'s next step replaced by a stop
+that records how far the call went; each row holds the reply, the
+prompts remembered and the warning lines. Tests: `golden_hook_recall`
+(every row over the live tools, with `golden_hook_recall_not_posix`
+elsewhere), `hook_recall_kills` (each gate on its own over a scripted
+host, the envelope tags and their order, the cut at 2,000 characters,
+the Exchange's reply, the raise's line, the remint, and a prompt heard
+making a following write's said check answer true),
+`hook_recall_robustness` (megabyte prompts, nested and unclosed
+envelopes, linear time).
+
+Regular expressions: `owner_prompt._ENVELOPES`, three patterns
+`<TAG\b[^>]*?(?:/>|>.*?</TAG\s*>)` with `DOTALL | IGNORECASE`, through
+pyre.
+
+### Stated differences
+
+None. The steps past each body's cut answer `NotImplementedError` where
+the reference runs them; that is the port's cut, not a difference of a
+built function.
 
 ### Unit d_watch, built (`daemon_watch`)
 
@@ -22933,7 +23013,7 @@ Every reader of the two values in the reference, and how it receives them:
 | `store_events._time_left`, `_waiting_until`, `record_event` (`store_events.py` 87-173) | the deadline, as its `deadline` argument | `deadline: Option<f64>`, from `HookScope::deadline()` at the call |
 | `events.Recorder.records`, `Recorder.record` (`events.py` 870-923) | `_SUPPRESSED`, `_DEADLINE` | a borrowed `HookScope` in `event_recorder` |
 | `hook.run_audit` (`hook.py` 319-447, `hook_body("stop")`, `events.suppressed` at 411) | both, through the seams | `hook_stop_side::StopSide::within_hook_budget` and `suppressed` (`hook_stop_side.rs` 79, 88): a later wiring implements them by holding a `HookScope` and the clock in the `StopSide` value and calling `HookScope::within_hook_budget` and `suppressed` from them, mapping `HookFailure` into its `Error`; the seams' shape (event, optional store, a body handed the store back) is this one's |
-| `recall.py`'s `hook_body("session-start")` (713) and `hook_body("prompt")` (1451) | both | `HookScope::hook_body` when those hooks are ported |
+| `recall.py`'s `hook_body("session-start")` (713) and `hook_body("prompt")` (1451) | both | `HookScope::hook_body` in `recall_hook::hook_body` (hb_recall-1) |
 | `_daemon_client` (1698) | `StoreBusy`'s text, as an exception's message | `HookFailure::StoreBusy`'s `message` |
 | `tests/contract/generate.py`'s state guard | both, to see a generator restore them | not ported (a Python check) |
 
@@ -23577,10 +23657,10 @@ a character like any other.
 | `recall_admission.summarize`, `disputed_marks` | recall_admission.py 126-160 | Unicode data (`isspace`) | built (`render::summarize`, `render::disputed_marks`) |
 | `_select_brief` | 388-526 | the store, `recall_brief`'s selection pieces | not built (its pieces are built, recall_brief-1) |
 | `confirm_compaction`, `_attribute_compaction` | 529-710 | the recall state, the store's session read, the transcript (`recall_brief`'s three reads), the caller's capture, the recorder, the clock | built (`compact`) |
-| `session_brief` and the brief's segment and log helpers | 713-1252 | the store, the log, the clock | not built (recall-2) |
-| `clean_prompt` | 1254-1265 | nothing | not built (it is `owner_prompt.probe_text`, a later unit) |
+| `session_brief` and the brief's segment and log helpers | 713-1252 | the store, the log, the clock | the first gate and `_caller_resolution`'s answer built (d_hookroutes, hb_recall-1: `recall::turn::brief_head`); the rest not built |
+| `clean_prompt` | 1254-1265 | nothing | built (hb_recall-1) as `owner_probe::probe_text` |
 | `_seen_in_log` | 1375-1448 | the log (its events as data) | built (`choose::seen_in_log`) |
-| `prompt_recall`, `_caller_resolution`, `_prompt_turn` | 1449-1713 | the store, the log, the caller's resolution | not built |
+| `prompt_recall`, `_caller_resolution`, `_prompt_turn` | 1449-1713 | the store, the log, the caller's resolution | `_prompt_turn` and `_caller_resolution` built (hb_recall-1: `recall::turn`, `recall_hook`) but the model's branches of `resolve_hook`; `prompt_recall` past the turn not built |
 | `_seen_in_segment`, `_choose_hits`, `_deliver_recall` | 1714-1902 | the store, the recall state, the membership model, the clock, `generate_ulid` | built (`choose`) |
 
 No pattern of `re` is used by the built functions.
