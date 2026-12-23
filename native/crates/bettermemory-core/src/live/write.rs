@@ -18,6 +18,9 @@
 //! * A body that reads like a stored memory and states another value is no
 //!   duplicate of it: a rule is read as any rule the write disagrees with,
 //!   and for any other memory the reply says so and counts no recurrence.
+//! * A write is decided on the records as they stand when it commits: one
+//!   that another write overtook is decided again, so a body said at once
+//!   by many callers is kept once and a slot has one holder.
 //! * A `key:<name>` scope is a slot: a write whose key an active record of
 //!   the same project holds replaces that record in place, its id kept.
 //! * The commit's row names the slot (`key`) and what the store settled
@@ -37,6 +40,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::rc::Rc;
+
+use rusqlite::Connection;
 
 use super::caller::model_failure;
 use super::capture::clock;
@@ -77,6 +82,7 @@ use crate::review::{
 use crate::scope_match::detect::{ComputedScopes, ScopeGroup, ScopeMemoKey, ScopeStore};
 use crate::scope_match::{volume_probe, Probe};
 use crate::search_dedup::{find_similar, find_similar_tombstones, RawTokenCache, SimilarHit};
+use crate::session::SessionState;
 use crate::standing;
 use crate::store::create::system_ulid;
 use crate::store::exception::StoreException;
@@ -135,6 +141,29 @@ struct Writing<'a> {
     holder: Option<PyStr>,
     /// The records the duplicate check found that state another value.
     disputed: Vec<PyStr>,
+    /// The log's last row when `active` was read.
+    read_at: i64,
+    /// Whether a record changed between that read and the commit, which
+    /// was then not made.
+    overtaken: &'a Cell<bool>,
+}
+
+/// How often a write overtaken by others is decided again. Each time some
+/// other write was committed, so a caller only gets here among as many.
+const DECISIONS: usize = 100;
+
+/// The rows that change what a write is decided on.
+const RECORDS_CHANGED: &str = "SELECT 1 FROM log WHERE seq > ? AND kind IN \
+('memory_put', 'memory_delete', 'standing_put', 'standing_delete') LIMIT 1";
+
+fn log_end(call: Call<'_>) -> Result<i64, Failure> {
+    let read =
+        |c: &Connection| c.query_row("SELECT coalesce(max(seq), 0) FROM log", [], |r| r.get(0));
+    call.deps
+        .store
+        .binding
+        .with_connection(read)
+        .map_err(debugged)
 }
 
 fn debugged(e: impl std::fmt::Debug) -> Failure {
@@ -580,9 +609,28 @@ fn slot_holder(
 
 /// `memory_write(deps, content, scopes, ...)`.
 pub fn memory_write(call: Call<'_>, args: &WriteArgs) -> Result<PyValue, Failure> {
-    let given = |v: &PyValue| text(v).cloned().unwrap_or_default();
     let state = call.state();
     call.advance(&state, None)?;
+    for _ in 0..DECISIONS {
+        let overtaken = Cell::new(false);
+        let answered = decide(call, args, &state, &overtaken);
+        if !overtaken.get() {
+            return answered;
+        }
+    }
+    Err(Failure::Other(cps(
+        "the store changed under every try of this write; send it again",
+    )))
+}
+
+/// One decision over the records as they stand, and its commit.
+fn decide(
+    call: Call<'_>,
+    args: &WriteArgs,
+    state: &SessionState,
+    overtaken: &Cell<bool>,
+) -> Result<PyValue, Failure> {
+    let given = |v: &PyValue| text(v).cloned().unwrap_or_default();
     let session = cps(&state.lock().session_id);
     let source = given(&args.source);
     let mut flags = Flags {
@@ -592,6 +640,7 @@ pub fn memory_write(call: Call<'_>, args: &WriteArgs) -> Result<PyValue, Failure
         acknowledge_credential: flag(&args.acknowledge_credential),
         acknowledge_user_claim: flag(&args.acknowledge_user_claim),
     };
+    let read_at = log_end(call)?;
     let records = Rc::new(active(call)?);
     let mut writing = Writing {
         guard: Guard::new(call),
@@ -599,6 +648,8 @@ pub fn memory_write(call: Call<'_>, args: &WriteArgs) -> Result<PyValue, Failure
         scopes: Scopes(records),
         holder: None,
         disputed: Vec::new(),
+        read_at,
+        overtaken,
     };
     let mut captured = None;
     if let Some(token) = token_of(&source) {
@@ -1209,6 +1260,15 @@ fn put(
     let claims = payload.claims.as_ref().map(texts);
     let links = PyValue::List(links.to_vec());
     let done = binding.batch_with::<Memory, Fault>(&mut || {
+        // Under the store's write lock: what this write was decided on
+        // still stands, or it is decided again.
+        let changed = binding
+            .with_connection(|c| c.prepare_cached(RECORDS_CHANGED)?.exists([writing.read_at]))
+            .map_err(|e| Fault(debugged(e)))?;
+        if changed {
+            writing.overtaken.set(true);
+            return Err(Fault(Failure::Other(cps("overtaken"))));
+        }
         let mut caller = caller.borrow_mut();
         let memory = match &replaced {
             Some(memory) => {

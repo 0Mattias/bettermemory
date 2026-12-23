@@ -52387,6 +52387,14 @@ Differences by design (ENG-408, one call per write):
   and is quoted, as any other rule is; for another memory the reply stays
   `duplicate`, counts no recurrence and names `memory_update` and `force`.
   The reference counts both as repeats of the memory they contradict.
+- A write is decided on the records as they stand when it commits. The
+  commit looks, under the store's write lock, for a record changed since
+  the write read them, and a write so overtaken is decided again
+  (`live::write::decide`; its `review_issued` row is then written once a
+  decision). So a body sent by many callers at once is kept once, a slot
+  has one holder, and of two rules at odds one is refused. In the
+  reference six such writes left six records.
+  `live_tools_robustness.rs` pins it, with hostile input to every tool.
 - A capture's write leaves no relation pending. The `relations` action
   answers those of an open batch the reference wrote.
 
@@ -52410,6 +52418,10 @@ this build, 2026-12-23; its report is `trial/report.md` on
   one stays a hit, with no corroboration and a hint of its own. Pinned by
   `a_write_that_reads_like_the_rule_it_changes_is_refused_as_any_other` and
   `a_repeat_with_another_value_is_not_counted_as_a_repeat`.
+- The same memory sent by several callers at once (six threads, each with
+  its own store object over one directory) is stored once for each. Reads,
+  gates and commit are not one transaction in `memory_write`. The rule
+  check has the same gap.
 - Two descriptions. The session spent its one needless call because
   `memory_write` says the scores "may go with the first call", and neither
   where they go nor their range. Proposed, in place of its last sentence:
