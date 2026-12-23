@@ -643,9 +643,8 @@ def _candidate_pool(
             admission=admission,
             client_filter=client,
             model_filter=model,
-            # A search returns a hunch, named as one on its hit
-            # (`ResponseBuilder.render_hit`), until it fades
-            # (`search.search`).
+            # A search returns a hunch, whatever its age, named as one on
+            # its hit (`ResponseBuilder.render_hit`).
             hunches=True,
         )
     memories: list[Any] = []

@@ -42,10 +42,8 @@ default behaviour moves.
   it, and its hit carries `category: "hunch"`, the one category a hit
   names; the pool the session brief, the recall pointers, the
   silent-miss probe, the pre-tool rule check and the write review's
-  related statements draw from is read without hunches. A hunch is
-  returned for 30 days after its last change and is then dropped before
-  the ranking, so it takes no hit's place; `memory_show` still reads it
-  and any `memory_update` brings it back. It is standing under no
+  related statements draw from is read without hunches. A search
+  returns a hunch at any age. It is standing under no
   answer, a `supersedes` or `contradicts` link on it is refused,
   write-time supersession is not run for it, and no conflict pair names
   it, from a write or a scan. `memory_update(id, category="fact")`

@@ -165,8 +165,8 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   refused until it is relabelled.
 - A hunch (`category="hunch"`: a half-formed thought or an open
   question) is a record the store does not vouch for. Only
-  `memory_search` returns it, with its category on the hit, and not once
-  it has gone 30 days without a change; the hooks, the rule check and
+  `memory_search` returns it, at any age, with its category on the hit;
+  the hooks, the rule check and
   the write review's related statements read a pool without it. It is
   never standing, takes no `supersedes` or `contradicts` link and is in
   no conflict pair. `memory_update(category="fact")` confirms it.

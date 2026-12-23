@@ -107,9 +107,9 @@ A half-formed thought, or a question you have not answered, is `memory_write(...
 
 - only `memory_search` returns it, with `category: "hunch"` on the hit. The hooks never point to it, and the write review's related statements leave it out;
 - it is never standing, takes no `supersedes` or `contradicts` link, and is paired with nothing in `conflicts`;
-- it fades: 30 days after its last change a search stops returning it. `memory_show(id)` still reads it, and any `memory_update` brings it back.
+- it does not expire: a search returns it at any age.
 
-Read a hunch's hit as a lead to check, never as an answer. Once you have checked it, `memory_update(id, category="fact")` confirms it: rewrite the body in the same call when the answer is not the guess, and pass `links` when it replaces a stored fact. `memory_remove(id, reason)` drops one that proved wrong. One you never return to fades on its own. A hunch about the user still meets the user-claim gate; pass `acknowledge_user_claim=True` to keep it a hunch, and file it as `user-inference` once it holds.
+Read a hunch's hit as a lead to check, never as an answer. Once you have checked it, `memory_update(id, category="fact")` confirms it: rewrite the body in the same call when the answer is not the guess, and pass `links` when it replaces a stored fact. `memory_remove(id, reason)` drops one that proved wrong. A hunch about the user still meets the user-claim gate; pass `acknowledge_user_claim=True` to keep it a hunch, and file it as `user-inference` once it holds.
 
 ## Episodes: the journal for run-state
 

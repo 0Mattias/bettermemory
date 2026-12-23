@@ -9,8 +9,7 @@ what the store holds as a claim.
 * no pool but memory_search's holds one (`resolve_search_pool`), so the
   hooks, the write review's related statements and the rule check never
   read it;
-* it fades: more than `HUNCH_FADE_DAYS` after its last change the ranker
-  drops it, while memory_show still reads it and an update brings it back;
+* a search returns it at any age;
 * it is never standing, whatever its answer;
 * it takes nothing out of force: a declared `supersedes` is refused on the
   write and on an update, and the cue code that links a fact to the fact
@@ -31,13 +30,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from bettermemory import standing
 from bettermemory.config import Config, StorageConfig
 from bettermemory.handlers.search import resolve_search_pool
-from bettermemory.models import (
-    HUNCH_FADE_DAYS,
-    Category,
-    LinkType,
-    Memory,
-    hunch_faded,
-)
+from bettermemory.models import Category, LinkType, Memory
 from bettermemory.review import related_for
 from bettermemory.search import search
 from bettermemory.server import build_server
@@ -176,87 +169,28 @@ async def test_the_write_review_is_shown_no_hunch(
 
 
 # ---------------------------------------------------------------------------
-# Fading
+# At any age
 # ---------------------------------------------------------------------------
 
 
-NOW = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+async def test_a_search_returns_an_old_hunch(server: Any, store: Store) -> None:
+    fact = await _write(server, FACT)
+    hunch = await _write(server, HUNCH, category="hunch")
+    _age(store, hunch, 400)
+    hits = await _call(server, "memory_search", query=QUERY)
+    assert {h["id"]: h.get("category") for h in hits} == {fact: None, hunch: "hunch"}
 
 
-@pytest.mark.parametrize(
-    "age, faded",
-    [
-        (timedelta(0), False),
-        (timedelta(days=HUNCH_FADE_DAYS), False),
-        (timedelta(days=HUNCH_FADE_DAYS, microseconds=1), True),
-        (timedelta(days=400), True),
-    ],
-)
-def test_a_hunch_fades_past_the_horizon(age: timedelta, faded: bool) -> None:
-    assert hunch_faded(Category.HUNCH, NOW - age, NOW) is faded
-
-
-@pytest.mark.parametrize(
-    "category", [None, Category.FACT, Category.USER_INFERENCE, Category.AMBIENT]
-)
-def test_no_other_category_fades(category: Category | None) -> None:
-    assert hunch_faded(category, NOW - timedelta(days=4000), NOW) is False
-    # Its dates are not read: a naive one beside an aware one is no error.
-    assert hunch_faded(category, NOW.replace(tzinfo=None), NOW) is False
-
-
-def test_a_hunch_dated_without_an_offset_raises_as_the_subtraction_does() -> None:
-    with pytest.raises(TypeError):
-        hunch_faded(Category.HUNCH, NOW.replace(tzinfo=None), NOW)
-
-
-async def test_the_ranker_drops_a_faded_hunch(server: Any, store: Store) -> None:
+async def test_the_ranker_and_the_browse_keep_an_old_hunch(
+    server: Any, store: Store
+) -> None:
     fact = await _write(server, FACT)
     hunch = await _write(server, HUNCH, category="hunch")
     memories = store.load_many([fact, hunch])
-    ids = lambda hits: sorted(h.id for h in hits)  # noqa: E731
-    soon = datetime.now(timezone.utc) + timedelta(days=HUNCH_FADE_DAYS - 1)
-    late = datetime.now(timezone.utc) + timedelta(days=HUNCH_FADE_DAYS + 1)
-    assert ids(search(memories, QUERY, now=soon)) == sorted([fact, hunch])
-    assert ids(search(memories, QUERY, now=late)) == [fact]
-    # The browse a `since_prior_session` search runs drops it too.
-    assert ids(search(memories, "", now=late, allow_empty_query=True)) == [fact]
-
-
-async def test_a_search_returns_no_faded_hunch(server: Any, store: Store) -> None:
-    fact = await _write(server, FACT)
-    hunch = await _write(server, HUNCH, category="hunch")
-    _age(store, hunch, HUNCH_FADE_DAYS + 1)
-    hits = await _call(server, "memory_search", query=QUERY)
-    assert [h["id"] for h in hits] == [fact]
-    # It is neither removed nor changed: the show reads it.
-    shown = await _call(server, "memory_show", id=hunch)
-    assert shown["category"] == "hunch"
-
-
-async def test_a_faded_hunch_takes_no_place_from_a_fact(
-    server: Any, store: Store
-) -> None:
-    """The ranker drops it before it ranks, so a search of width 1 whose
-    best match is a faded hunch returns the fact below it."""
-    hunch = await _write(server, HUNCH, category="hunch")
-    fact = await _write(server, FACT)
-    query = "nightly export staging database lock"
-    first = await _call(server, "memory_search", query=query, max_results=1)
-    assert [h["id"] for h in first] == [hunch]
-    _age(store, hunch, HUNCH_FADE_DAYS + 1)
-    after = await _call(server, "memory_search", query=query, max_results=1)
-    assert [h["id"] for h in after] == [fact]
-
-
-async def test_an_update_brings_a_faded_hunch_back(server: Any, store: Store) -> None:
-    hunch = await _write(server, HUNCH, category="hunch")
-    _age(store, hunch, HUNCH_FADE_DAYS + 1)
-    assert await _call(server, "memory_search", query=QUERY) == []
-    updated = await _call(server, "memory_update", id=hunch, confidence="low")
-    assert updated["status"] == "committed", updated
-    hits = await _call(server, "memory_search", query=QUERY)
-    assert [(h["id"], h["category"]) for h in hits] == [(hunch, "hunch")]
+    late = datetime.now(timezone.utc) + timedelta(days=4000)
+    for query, browse in ((QUERY, False), ("", True)):
+        hits = search(memories, query, now=late, allow_empty_query=browse)
+        assert {h.id for h in hits} == {fact, hunch}, query
 
 
 # ---------------------------------------------------------------------------
