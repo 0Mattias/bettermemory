@@ -14476,6 +14476,12 @@ its MAC is the right one for it.
   `min_writer_revision` to `ERASE_REVISION` (7): an older build has no
   word for an erased row and would call the store tampered. Schema step 7
   itself changes nothing in the file.
+- Schema step 8 adds `device_list`, `versions` and `forgets`, the tables of
+  sync (`src/sync`), among the membership tables, by `_add_membership_tables`.
+  `is_forgotten` asks `forgets` before the log, so a forget signed on
+  another device keeps its memory out by itself, and a forget deletes the
+  `versions` of its memory and erases their rows on the log, commitment and
+  salt with them. The signed forget stays.
 - A verify in batches that meets an `erased` row appended after its first
   batch reads the log again, as it does for a rekey.
 - `refuse_forgotten` is `store_records._refuse_forgotten`: `put_memory`,
@@ -14484,7 +14490,10 @@ its MAC is the right one for it.
   `forget(..., missing_ok=True)`, on the store and on a transaction.
 - `prune_tombstones` forgets what it prunes, in one transaction a batch,
   and `forget_pruned` sweeps what an earlier build's prune left on the
-  log.
+  log. In a paired store both do nothing: a removal that is old on this
+  device can be undone or edited on another, and a forget would win there
+  too. A prune has to know first that every device has the removal, which
+  the exchange will be able to say.
 - Not here: `memory_remove`'s body, the audit export, the migration's
   skip of forgotten ids and the CLI's prune. They stay the reference's.
 
@@ -14506,7 +14515,7 @@ and one written again.
 
 Sync has no Python reference: 9.0.0 ships it in the native build alone.
 `sync::history` and `sync::merge` are its rules as pure functions, with no
-store, no network and no clock. Nothing calls them yet.
+store, no network and no clock.
 
 - A version of a memory is an id and its parents' ids, with none of the
   text. An edit's id is random. A merge's and a split's are derived from
@@ -14514,11 +14523,13 @@ store, no network and no clock. Nothing calls them yet.
   same two versions apart from each other make the same version. The
   derived ids are part of the format.
 - `merge` gives both devices one history and one text. Where one side was
-  made knowing the other, it stands. Where neither was, an edit beats an
-  undoable removal, and otherwise a hash of the version ids decides. The
-  text that loses becomes a memory of its own under the id of the edit
-  that made it, unless it is the same text or the winner was made knowing
-  it.
+  made knowing the other, it stands. Of one text, removed on one side, the
+  removal stands, since nothing else was done to it, and a label of outside
+  input on one side stands too. Of two texts, one that
+  was forgotten loses, then one that is removed; otherwise a hash of the
+  version ids decides. The text that loses becomes a memory of its own
+  under the id of the edit that made it, unless it is the same text, the
+  winner was made knowing it, or that id is forgotten.
 - A removal, a restore and a change of the outside-input label *restate*
   their parent: each is a version, and no text of its own. An edit made
   knowing what was removed therefore leaves no copy of it. That a version
@@ -14530,14 +14541,24 @@ store, no network and no clock. Nothing calls them yet.
   would stay different. Where every device syncs through one hub that
   cannot happen; where any two may sync it did, in 2 of 3,000 simulated
   histories.
-- A split's first version names every memory its text came from, and
-  `taken` takes it when any of them is forgotten. Forgetting the split
-  alone leaves the memory. A device that was away, and still has the
-  memory standing at the split's text or an edit of it, lets the memory go
-  without recording a forget, and takes the text the others settled on.
+- A forget takes the memory it names and the copies of it, and no other
+  memory. A split's first version names every memory its text came from, at
+  most 256, and `is_taken` takes it when any of them is forgotten.
+  Forgetting the split alone leaves the memory.
+- Which of two edits keeps the memory's id is drawn, so its owner cannot
+  see that forgetting that one takes the other. A forget they ask for
+  therefore names the copies that are still held, or is refused with their
+  ids (`CopiesHeldError`) and writes nothing. To keep a copy's text and
+  forget the rest, write it as a new memory first. What another device
+  forgot is not asked about again.
+- A device that was away can have the memory standing at the text of a
+  forgotten split. Nobody forgot that memory, so it stays as it is until the
+  text the others settled on arrives, which it always loses to.
 - A split's first version is derived from the edit whose text it keeps and
   the version it was split at. Two devices that split one text off where
-  one of them had it removed make two first versions, which merge.
+  one of them had it removed make two first versions, which merge. Both say
+  one text, named by the split's id (`History::text_id`), so an edit made
+  after either replaces it.
 - `History::of` refuses what no device makes: an id that is no record's,
   one id for two versions, a missing parent, a circle, two heads, a merge
   under an id not derived for it.
@@ -14548,7 +14569,7 @@ on the owner's list can write any text it likes.
 
 | test | what | class |
 | --- | --- | --- |
-| `sync_histories` | random histories of four devices that write, edit, remove, restore and forget apart and sync two at a time, through one hub or any two: equal after every sync and at the end, no text lost that nobody replaced or forgot, nothing forgotten held, old backups put back included. `BM_SYNC_HISTORIES` sets how many (250) | i |
+| `sync_histories` | random histories of four devices that write, edit, remove, restore and forget apart and sync two at a time, through one hub or any two: equal after every sync and at the end, no text lost that nobody replaced or forgot, no memory taken that nobody forgot, nothing forgotten held once all have met, old backups put back included. `BM_SYNC_HISTORIES` sets how many (250) | i |
 | `sync_merge_kills` | each rule on its own, the same from both sides, and each refusal | i |
 
 ## Sync: device keys, the device list and pairing (`src/sync`)
@@ -14609,6 +14630,10 @@ device that made it, and the rows of one memory beside its history.
   new salt.
 - A merge has no text of its own and no commitment. A split keeps the
   commitment and salt of the version whose text it keeps.
+- A text that only lost a link to a forgotten memory is no edit either. Its
+  version draws a new salt, since a guess at the link's note could be tested
+  with the old one, so the commitments cannot show it. Its id does: it is
+  derived from its parent and its commitment (`unlink_id`).
 - A forget's row holds an id, a UTC time and the device, each in the one
   form this build writes, so nothing else can be kept in what is kept for
   good.
@@ -14620,6 +14645,8 @@ Assumed, for the audit:
 - A row signed by a removed device is taken, because only a listed device
   can have sent it. A listed device that has not heard of a removal yet can
   so pass on what the removed one gave it in between.
+- A device can derive such an id for a text that did change. Then its own
+  edit counts as none, and loses to any other: it harms only itself.
 - A listed device is trusted to say what it holds. It can hold back a
   version, and it can edit any memory it may see; it cannot do either in
   another device's name.
@@ -14629,7 +14656,211 @@ Assumed, for the audit:
 
 | test | what | class |
 | --- | --- | --- |
-| `sync_rows` | every field altered on the way, a stranger's and a removed device's rows, a later format, other text in a forget, another text under a version, a commitment equal to Python's `hmac`, two texts under one id, two devices that settle apart and a third that accepts both | i |
+| `sync_rows` | every field altered on the way, a stranger's and a removed device's rows, a later format, other text in a forget, a text that lost a link, another text under a version, a commitment equal to Python's `hmac`, two texts under one id, two devices that settle apart and a third that accepts both | i |
+
+## Sync: what a paired store does with a forget (`src/store/paired.rs`)
+
+`WritableStore::keep_devices` keeps the device list, and from the first one
+on the store is paired. The rest is `WritableStore::forget`, which behaves
+as it did in every store that is not.
+
+- Pairing raises both minimums to 8, so an earlier build cannot write back
+  what another device forgot, and signs each forget the store had made.
+- `keep_devices` never replaces a list with an earlier one of the same
+  admin. It compares the two under the write lock, so of two processes that
+  each read a list and kept a changed one, neither undoes a removal.
+- A forget is signed in its own transaction. With the device key gone it is
+  refused and nothing is written, since the other devices would send the
+  memory back.
+- After any change of the list a device signs again for each forget and
+  version whose signer the list does not know: its own from before a reset,
+  or another device's that the admin's list lost with a restored backup. The
+  others would refuse the old signature, and the memory would come back.
+- A prune does nothing (see Forgetting).
+- Forgetting a memory takes the copies conflicts left of it, which it has
+  to name (see above). Forgetting a copy leaves the memory as it stands and
+  takes the rest of what the store has of its text: the memory's earlier
+  versions on the log and their salts, the free text of the events that name it, the line hashes of its
+  outside-input label, its checks against this device's files, the name and
+  the import row of the file it was read from, its conflicts and its
+  standing answer. All of its earlier texts go, because which of them the
+  copy grew out of cannot be told. A conflict that was open is listed again
+  with the texts that stand.
+- A memory that stands at the forgotten copy's text keeps that text and its
+  salt, and the rest goes as above. When it moves on, by an edit here or by
+  what another device sends, the words are erased (`tracked::erase`): at the
+  next `track_versions`, or in the call that takes what was sent. The salt
+  still kept is what marks them. Where a forget takes that salt first, it
+  takes the words with it.
+- Of a label's line hashes those of the text that stands stay. So does a
+  standing answer about that text.
+- Of the events that name the memory the free text goes, the hashes of its
+  earlier texts, and the paths, commits and versions a check of it found.
+- A record put again without its link to a forgotten memory loses the salts
+  of its earlier versions: a guess at the link's note could be tested with
+  them. The text without the link is a version that counts as no edit, so a
+  removal made elsewhere still stands. An edit no version said yet gets its
+  version first. A record that had such a link in an earlier text only loses
+  the salts of its earlier texts.
+- The reference has no device key, so `Store.forget` raises
+  PairedStoreError in a paired store. Its other writes are taken: they
+  become versions at the next exchange.
+
+Assumed, for the audit: a store is paired when its `device_list` holds a
+row. A program that can write the file but not sign for it could delete the
+row, and forgets would go unsigned until a refold puts it back. The refold
+says the table and the log differ.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_paired_kills` | no byte of a forgotten copy's text, or of its hash, in the store's files, for a copy, a copy of a copy, a memory standing at the text and an edit of it; each forget signed once, those before a pairing and after a second one too; a missing key and an altered list refused; the log and the fold `ok` after each | i |
+| `store_kept_kills` | what a forget must leave: the memory a copy was split from, edited, unsaid or removed elsewhere, standing at the forgotten text until it moves on; a removal and an edit as they are when a link goes; no word of what was forgotten in checks, file names, imports, conflicts, labels or salts; the standing text's salt kept; a paired store pruning nothing; an older list; a forget by a device no list knows; a newer build's memory holding up no other; and a failure at every row the log is given, and on a full disk, that changes nothing | i |
+
+## Sync: what travels and when it is a new version (`src/sync/content.rs`, `src/store/tracked.rs`)
+
+`content::of` is what travels of a memory, as one JSON object: body,
+category, claims, confidence, dates, links, scopes, source, the client and
+model that wrote it, the outside-input label while it stands, and the time
+and reason of a removal that can be undone. `content::read` takes it apart
+on the other side.
+
+- Of a label's line hashes only those of lines the body has travel
+  (`content::line_hashes`, cut as `rule_check.rule_lines` cuts them).
+- What stays: `origin` (folders and repository), every `verified_*` field,
+  corroborations, and the session and principal of the writer.
+- `read` refuses a content that this build would not write byte for byte,
+  so a field it does not know is never dropped in silence.
+- A write makes no version. `WritableStore::track_versions` runs before an
+  exchange and gives a new one to each memory whose content is not what its
+  last version was signed for. Edits between two exchanges are one version,
+  and a check against this device's files is none.
+- A first version's id is random. Two devices that hold one memory from
+  before they were paired each start a history, and the merge joins them.
+- A memory whose versions make no history, or that a later build wrote, is
+  named in `Tracked::kept_here` with the reason. The others go on.
+- Pairing under another admin signs again for each version of a device the
+  new list does not know (`Row::signed_again`), under this device's name
+  and with the salt and commitment it had. `Rows::of` takes one version
+  under two names where the text is the same.
+
+An exchange with nothing new reads every memory: 0.3 s for 5,000 of them,
+0.9 s the first time (`how_long_tracking_takes`, Linux x86-64, optimised).
+
+Assumed, for the audit:
+
+- A listed device may confirm a memory written after outside input, and the
+  confirmation holds on every device that had not changed the memory by
+  itself. One that removed and restored it, or took a link out of it, before
+  it heard of that brings the label back, and it has to be confirmed again.
+- The project a memory belongs to is not part of its content, since each
+  device knows a project by what it has seen of it.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused | i |
+
+## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
+
+`given` spells what a store sends: its signed forgets, the version each
+memory stands at, and one memory with its versions, its text and the salt
+that shows the two belong together. `received` takes it, in two calls:
+`WritableStore::take_forgets`, then `WritableStore::take_memories`.
+Nothing calls them yet: the exchange does.
+
+- What arrives is checked before anything is written. Every row's
+  signature is checked against the device list, the history for its shape,
+  and the text against the commitment of the version it is sent for. Then
+  come the checks a memory written here passes: its size, and no secret or
+  control token in its text, links, scopes, claims, reason or outside-input
+  label.
+- Each memory is taken whole or refused with a reason. A refusal undoes
+  that memory alone. A disk or store failure undoes the whole call.
+- A memory a newer build wrote here is refused, a forget of it too, and the
+  rest is taken. The forget is not marked as done, so the next exchange asks
+  again.
+- Two edits that differ only in when they were made are one text.
+- An edit made here that no version says yet gets its version first, so
+  what arrives never replaces it unseen.
+- Of two edits made apart, one stands and the other becomes a memory of
+  its own in the same project. The pair is listed in `memory_conflicts`
+  with the method `sync` while both are in force.
+- A memory restored elsewhere is restored here: the links to it come back
+  with it, and it is marked as returned.
+- What a device alone knows stays: `origin`, the project, corroborations,
+  and the `verified_*` fields while the body and the claims they were made
+  for are the same.
+- An edit made here from what was read before a forget loses its links to
+  what was forgotten (`update`, in both builds).
+- A forgotten memory is refused by its id, and by any memory it was split
+  from. A memory that nobody forgot is taken with whatever text it stands
+  at, or two devices could each refuse the other's for good. The rows that
+  arrive can show that a text this device had as the memory is a copy
+  forgotten elsewhere. That text then leaves the log and the files too. This
+  is asked of the versions that arrive, once each, so an old forget is not
+  done again with every later edit.
+- `cleared` in the answer is false while the files may still hold what was
+  forgotten in freed pages, for example because another process reads them.
+  The next call tries again. A text that a kept memory still stands at is
+  not counted.
+- A link to a forgotten memory is left out, because its note could quote
+  it.
+- `Took::Refused` is an answer to show the owner, not one to drop: the
+  memory stays different on the two devices until its cause is gone.
+
+Assumed, for the audit:
+
+- The bytes reach these functions as parsed JSON. The limit on the size
+  and number of what is read is the exchange's, not theirs.
+- A listed device that signs two versions under one id and sends one to each
+  of two others makes them refuse each other's for that memory, until it is
+  forgotten. It could as well have forgotten it.
+- A listed device can edit or forget every memory it holds, and the edit
+  or forget is applied. The brake on many forgets at once is not built.
+- Where two devices wrote the same text apart and one of them labelled it
+  as written after outside input, the label stands, unless the other side
+  removed the memory.
+- An old backup put back brings its versions back. A memory forgotten since
+  is refused by every device that knows of the forget, and leaves the
+  restored one at its next exchange. One case gets past this: the backup was
+  made after an edit and before the next exchange, and the text of that edit
+  was later forgotten as a copy. The backup does not know the edit's id, so
+  the text arrives as a new one. The owner has to forget it again.
+
+Not covered:
+
+- A removal undone on one device, or an edit made there, does not outlive a
+  forget of that memory on another device that had not heard of it: a
+  forget wins over every edit.
+- A memory's versions are kept for good and read whole. The exchange limits
+  how many it takes.
+- Two devices that each wrote the same text, for example because both
+  imported one folder, hold two memories with no history in common.
+  Forgetting one leaves the other, as it does on one device. The same words
+  typed as an edit on two devices are one text with two ids. Where they lose
+  to another edit and that copy is forgotten, the other id is not: a device
+  that has not met the others keeps the words, and they can come back from it
+  as a copy, to be forgotten again.
+- A memory that is forgotten on a device that never heard of a conflict
+  takes the copy the conflict left with it everywhere, edited or not. That
+  device had no copy to name.
+- Two devices that hold one memory from before they were paired, one with a
+  later edit, cannot tell which text came first. One stands and the other is
+  kept beside it. A memory one of them forgot or pruned before the pairing
+  is forgotten on both.
+- One memory whose stored record cannot be read stops the tracking of all of
+  them, and so the exchange, until it is repaired.
+- A memory pruned by a build from before schema step 8 left no record that
+  it was forgotten. Another device that has it brings it back.
+- A secret that was acknowledged on the device that wrote it is refused on
+  the others.
+- Where two devices know a memory by different projects, each keeps its
+  own.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_received_kills` | each rule above on its own, from both sides; every refusal, with the memory beside it taken; no byte of a forgotten text in any file of the store | i |
+| `store_beside_kills` | what a review found around a forget and a restore: a forget that would take the other of two edits refused, a removal no version says yet, links, marks and counts after a restore, salts, line hashes and events of earlier texts, a text erased with the salt that marks it, a text split off twice, a label and a standing answer kept, a stale edit's link, half a surrogate without a limit, and the lines of a body as the reference cuts them | i |
+| `store_sync_histories` | random histories of four real stores that write, edit, link, label, check, remove, restore, prune and forget apart and exchange two at a time, with exchanges that break off, bring a part, arrive late or have writes in the middle, backups put back, new lists, and memories from before the pairing: each forget takes the memory and its copies and leaves every other as it was; equal after every full exchange; a word of what is forgotten, or the hash of its line, in no file, but where a kept memory still stands at it, and in none at the end; no memory gone that nobody forgot and no text that nobody replaced or forgot; an idle exchange writes nothing. `BM_STORE_HISTORIES` sets how many (2), `BM_STORE_FROM` the first, `BM_STORE_HISTORY` runs one with its steps printed | i |
 
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 

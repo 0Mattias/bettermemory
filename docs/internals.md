@@ -1870,6 +1870,9 @@ unaccounted.
 | `proposals` | id, checkout, kind, candidates, evidence, reason, line, state, answer, answered by, signature |
 | `standing` | record id, probability, body sha256, source, answered by, answered at: a record's answer to the standing question for its current body (`standing.py`; `standing_put` rows, which a build before rc7 skips) |
 | `returned` | record id, via, returned at: a record a write brought back into force that no standing roster has read since (`store_returned.py`, ENG-200; `returned_put` and `returned_delete` rows, written by schema step 2's builds) |
+| `device_list` | admin, list, removed: the owner's devices as the device whose key is `admin` signed them, and every key a list of its ever removed |
+| `versions` | memory id, version id, parents, the memories a split came from, device, commitment, salt, signature: a version of a memory as a device signed it, with none of its text |
+| `forgets` | memory id, at, device, signature: a memory a device forgot, kept for good, which this store may never have held |
 
 `checkouts.unresolved_json` is the one column added to an existing
 membership table, by `ALTER TABLE` at open where it is missing. A checkout
@@ -2667,8 +2670,12 @@ reader's open of a store at revision 2 reads the questions by a walk of
 the table. Step 6 (`_add_session_index`) adds `log_by_session`, the
 log's rows by session and sequence number, on the same terms: a
 session's recall state is rebuilt through it, and a store without it
-reads those rows by a walk of the kind index. A step that is
-not additive runs under the write lock after `backup.create_backup` has
+reads those rows by a walk of the kind index. Step 8 adds the last three
+tables above, for sync between one owner's devices. Only the native build
+writes them; both fold them, both refuse a memory `forgets` names, and
+both take a memory's `versions` away with it when it is forgotten. They
+are empty until a device is paired, so the minimums stay at 1 and 5 until
+then. A step that is not additive runs under the write lock after `backup.create_backup` has
 written a bundle of the store as it stands (its snapshot reads through
 its own read-only connection, which sees the store before the step) and
 `backup.verify_bundle` has read it `ok`, or `unverifiable` when the

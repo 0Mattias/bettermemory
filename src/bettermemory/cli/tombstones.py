@@ -283,6 +283,7 @@ def _cli_tombstones_prune(
     from datetime import timedelta
 
     from ..store_forget import leftover_ids
+    from ..store_schema import PairedStoreError
 
     ctx = cli_context()
     days = (
@@ -345,6 +346,9 @@ def _cli_tombstones_prune(
     try:
         pruned_ids = store.prune_tombstones(cutoff)
         swept = store.forget_pruned()
+    except PairedStoreError as exc:
+        sys.stderr.write(f"bettermemory tombstones prune: {exc}\n")
+        raise SystemExit(1) from exc
     except sqlite3.Error as exc:
         sys.stderr.write(
             f"bettermemory tombstones prune: stopped part way ({exc}). The "

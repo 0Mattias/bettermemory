@@ -871,6 +871,13 @@ def update(
                     "verified_head": current.verified_head,
                 }
             )
+        # An edit made from what was read before a forget would bring the
+        # link's note back.
+        carried["links"] = [
+            link
+            for link in memory.links
+            if not is_forgotten(self._conn, link.target_id)
+        ]
         new_memory = memory.model_copy(update=carried)
         Memory.model_validate(new_memory.model_dump())
         return self.put_memory(new_memory, session=session, standing=standing)

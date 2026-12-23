@@ -1,4 +1,4 @@
-{"cases":29,"sqlite":"3.50.4"}
+{"cases":32,"sqlite":"3.50.4"}
 {"columns":["key","value"],"table":"meta"}
 {"columns":["rowid","id","created","updated","last_verified_at","confidence","category","body","body_fts","scopes_text","scopes_fts","scopes_json","filename","origin_repo","origin_worktree","provenance","verified_head","actor_client","actor_model","source","origin_json","actor_json","verified_paths_json","verified_commits_json","verified_versions_json","verified_absent_paths_json","claims_json","links_json","corroborations","last_corroborated","log_mac"],"table":"memories"}
 {"columns":["body_fts","scopes_fts"],"table":"memories_fts"}
@@ -28,3 +28,6 @@
 {"columns":["id","checkout","kind","candidates_json","evidence_json","reason","line","state","answer","answered_by","signature_json","opened"],"table":"proposals"}
 {"columns":["record_id","probability","body_sha256","source","answered_by","answered"],"table":"standing"}
 {"columns":["record_id","via","returned"],"table":"returned"}
+{"columns":["admin","list_json","removed_json"],"table":"device_list"}
+{"columns":["memory_id","id","parents_json","split_from_json","device","commitment","salt","signature"],"table":"versions"}
+{"columns":["memory_id","at","device","signature"],"table":"forgets"}

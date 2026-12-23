@@ -139,7 +139,9 @@ def test_a_new_store_carries_this_builds_revision_minimums_and_version(
     # Step 6, the log's rows by session, is an index on the same terms.
     # Step 7 numbers the ``erased`` rows, which raise the minimums of the
     # store that holds one and of no other (tests/test_forget.py).
-    assert (OURS, _READER, _WRITER) == (7, 1, 5)
+    # Step 8 adds the tables of sync, which stay empty, and the minimums as
+    # they are, until a device is paired.
+    assert (OURS, _READER, _WRITER) == (8, 1, 5)
     assert meta[ENGINE_VERSION_KEY] == bettermemory.__version__
 
 

@@ -460,6 +460,7 @@ def test_step_3_indexes_a_store_a_revision_2_build_made(path: Path) -> None:
         (5, None),
         (6, None),
         (7, None),
+        (8, None),
     ]
     assert bundles(path) == []
     with at_revision_2(), Store.open(path, allow_rekey=True) as older:

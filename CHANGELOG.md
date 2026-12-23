@@ -149,6 +149,45 @@ default behaviour moves.
   forgets on the log, 21 ms with 10,000. (`store_records.py`,
   `store_forget.py`, `log.py`; natively `store::forget`,
   `store::writers`, `store::bulk`)
+- **The store has a place for what sync signs (schema step 8).** Three
+  tables join the ones the log folds: `device_list`, `versions` and
+  `forgets`. They hold the owner's devices, the versions of a memory and
+  the memories forgotten, each as the device that made it signed it, and
+  none of a memory's text. They stay empty until a device is paired,
+  which nothing does yet, so an earlier candidate still opens the store.
+  A memory `forgets` names is refused like any forgotten one, and
+  forgetting a memory takes its versions too. (`store_schema.py`,
+  `store_steps.py`, `erasure.py`, `log.py`, `store_forget.py`; natively
+  `store::rows`, `store::fold`, `store::steps`, `store::forget`)
+- **A store that syncs signs what it forgets.** Each forget in a paired
+  store is signed for the owner's other devices as it is made, and pairing
+  signs the ones made before it. It also reaches the copies a conflict
+  between two devices left: forgetting a memory takes them, and
+  forgetting a copy takes its text from the history of the memory it was
+  split from, and leaves that memory. Which of the two edits keeps the
+  id is drawn, so a forget that would take the other one too is refused
+  until it names both. A paired store prunes nothing for
+  now: a removal that is old on one device can have been undone on
+  another. This is the native build's; the Python build refuses to forget
+  or prune in a paired store, since it cannot tell the other devices.
+  (`store_forget.py`, `cli/tombstones.py`; natively
+  `store::paired`, `store::forget`)
+- **An edit loses its links to what was forgotten.** One made from a
+  record read before the forget brought the link back, and the note on it
+  can quote the forgotten memory. (`store_records.py`; natively
+  `store::writers`)
+- **The log's fold drops the links to a removed memory by itself.** It left
+  that to a trigger on the memory's row, which does not fire where a
+  forget erased the memory's earlier text, and the log then read as
+  tampered. (`store_rows.py`; natively `store::fold`)
+- **A paired store can take what another of its owner's devices sends.**
+  Each change is checked against the signature of the device that made it
+  before anything is written. Of two edits made apart one stands, the
+  other is kept beside it as a memory of its own, and `memory_conflicts`
+  lists the pair. A forgotten memory is refused in every form it can
+  arrive in. A failure part of the way, a full disk too, changes nothing.
+  Nothing calls this yet: the exchange between devices comes next, in the
+  native build alone. (`store::given`, `store::received`)
 - **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted
   to `"explicit-statement"`, so a write that named no source was stored
   as the user's own words, a guess included, and nothing on the record

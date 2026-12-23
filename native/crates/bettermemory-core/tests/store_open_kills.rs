@@ -521,8 +521,8 @@ mod steps {
 
     fn draws() -> Draws {
         Draws {
-            wall: std::iter::repeat_n(written::instant(STAMP), 6).collect(),
-            minted: std::iter::repeat_n("5e".repeat(16), 6).collect(),
+            wall: std::iter::repeat_n(written::instant(STAMP), 7).collect(),
+            minted: std::iter::repeat_n("5e".repeat(16), 7).collect(),
             log: Default::default(),
         }
     }
@@ -560,10 +560,12 @@ mod steps {
                 "[{\"applied\": \"2001-02-03T07:08:09.101010Z\", \"backup\": null, \"by\": \
                  \"9.0.0\", \"name\": \"the index of the log's rows by session\", \"step\": 6}, \
                  {\"applied\": \"2001-02-03T07:08:09.101010Z\", \"backup\": null, \"by\": \
-                 \"9.0.0\", \"name\": \"the erased rows of forgotten memories\", \"step\": 7}]"
+                 \"9.0.0\", \"name\": \"the erased rows of forgotten memories\", \"step\": 7}, \
+                 {\"applied\": \"2001-02-03T07:08:09.101010Z\", \"backup\": null, \"by\": \
+                 \"9.0.0\", \"name\": \"the devices, versions and forgets of sync\", \"step\": 8}]"
             )
         );
-        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("7"));
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("8"));
     }
 
     /// A minimum above the step's is kept; one spelled with a leading zero
@@ -581,7 +583,7 @@ mod steps {
         open(&c).expect("open").close().expect("close");
         assert_eq!(meta(&c, "min_reader_revision").as_deref(), Some("3"));
         assert_eq!(meta(&c, "min_writer_revision").as_deref(), Some("5"));
-        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("7"));
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("8"));
     }
 
     /// A step whose apply raises is not recorded, and no later step runs:
@@ -630,14 +632,14 @@ mod steps {
             "step 6 ran after a failed record"
         );
         open(&c).expect("open").close().expect("close");
-        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("7"));
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("8"));
         assert!(has_index(&c, "log_by_session"));
     }
 
     /// The barrier is taken exactly when meta's minimum writer is below 5
     /// and a pending step's writer is above it: a second connection on the
     /// store then refuses the open, and otherwise is no matter. A later
-    /// writer's minimum (8) is still refused as not ported, before any step.
+    /// writer's minimum (9) is still refused as not ported, before any step.
     #[test]
     fn the_barrier_is_taken_exactly_when_an_old_writer_could_be_live() {
         for (revision, writer, want) in [
@@ -645,9 +647,10 @@ mod steps {
             ("5", "4", "barrier"),
             ("4", "2", "barrier"),
             ("1", "1", "barrier"),
-            ("7", "1", "opens"),
-            ("5", "7", "opens"),
-            ("5", "8", "NotPorted"),
+            ("7", "1", "barrier"),
+            ("8", "1", "opens"),
+            ("5", "8", "opens"),
+            ("5", "9", "NotPorted"),
         ] {
             let (_d, c) = made(
                 &format!("barrier-{revision}-{writer}"),
@@ -661,7 +664,7 @@ mod steps {
                 Ok(store) => {
                     assert_eq!(want, "opens", "{label}: opened");
                     store.close().expect("close");
-                    assert_eq!(meta(&c, "schema_revision").as_deref(), Some("7"), "{label}");
+                    assert_eq!(meta(&c, "schema_revision").as_deref(), Some("8"), "{label}");
                 }
                 Err(e) if want == "barrier" => {
                     assert_eq!(e.class(), "StoreVersionError", "{label}");
@@ -789,7 +792,7 @@ mod steps {
         assert_eq!(meta(&c, "schema_revision").as_deref(), Some("5"));
         conn.execute_batch(
             "DROP INDEX log_corroborations; \
-             UPDATE meta SET value = '8' WHERE key = 'min_writer_revision';",
+             UPDATE meta SET value = '9' WHERE key = 'min_writer_revision';",
         )
         .expect("edit");
         let mut logged = Vec::new();
@@ -849,7 +852,7 @@ mod steps {
         let e = open_for_writing_mut(&c.join("memory.sqlite"), &c.join("keys"), &mut d)
             .expect_err("the binding raises");
         assert_eq!(e.class(), "RecursionError", "{e}");
-        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("7"));
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("8"));
         assert_eq!(meta(&c, "min_writer_revision").as_deref(), Some("5"));
         let entries: Value =
             serde_json::from_str(&meta(&c, "schema_steps").expect("the entries")).expect("JSON");
@@ -859,7 +862,7 @@ mod steps {
             .iter()
             .map(|e| e["step"].as_i64().expect("a step"))
             .collect();
-        assert_eq!(numbers, [4, 5, 6, 7]);
+        assert_eq!(numbers, [4, 5, 6, 7, 8]);
         assert_eq!(meta(&c, "engine_version").as_deref(), Some("9.0.0"));
         assert!(has_index(&c, "log_corroborations"), "the membership step");
         assert_eq!(d.wall.len(), 2, "a clock reading per step");
@@ -890,7 +893,7 @@ mod steps {
             .expect("close");
         assert!(held, "the borrowed lock was let go");
         assert!(kept, "the borrowed lock's marker was cleared");
-        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("7"));
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("8"));
         assert!(!c.join("memory.sqlite.restore-lock").exists());
     }
 
@@ -1017,7 +1020,7 @@ mod steps {
         let e = open(&c).expect_err("the held raise");
         assert!(matches!(e, OpenError::KeyUnreadable { .. }), "{e:?}");
         assert!(e.schema_logged().is_empty());
-        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("7"));
+        assert_eq!(meta(&c, "schema_revision").as_deref(), Some("8"));
     }
 
     /// The entries that share the provider draw a step's stamp and the

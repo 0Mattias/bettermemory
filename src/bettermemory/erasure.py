@@ -5,7 +5,8 @@ payload names a memory being forgotten: what of this row may stay?
 `erased_payload` answers it, from the row's kind and payload alone:
 
 * a row about the memory itself (each version of it, its tombstone, its
-  verifications, home and standing answer, a conflict it is half of, and
+  verifications, home and standing answer, the versions sync signed of it,
+  a conflict it is half of, and
   every event under its own id) keeps nothing: its payload becomes
   `log.ERASED_PAYLOAD`;
 * a version of another memory keeps everything but its links to the
@@ -14,8 +15,8 @@ payload names a memory being forgotten: what of this row may stay?
   recall that showed it, a use that credited it) keeps its ids, scores and
   codes and loses its free text, the other memories' snippets included:
   the row does not say which sentence came from which memory;
-* a row that carries only the id (a delete, a returned mark's ``via``)
-  stays as it is, and so does a row the chain itself is read from.
+* a row that carries only the id (a delete, a returned mark's ``via``, the
+  signed forget other devices are sent) stays as it is, and so does a row the chain itself is read from.
 
 The ids stay. They say when a memory was made and nothing about what it
 said, and without them an import could not tell that a record was forgotten
@@ -97,6 +98,9 @@ _RECORD_KEYED = {
     "standing_put": "standing",
     "returned_put": "returned",
 }
+# The rows of sync, keyed by the memory they are about.
+_MEMORY_KEYED = {"version_put": "version", "forget_put": "forget"}
+_MEMORY_KEYED_DELETES = frozenset({"version_delete", "forget_delete"})
 _RECORD_KEYED_DELETES = frozenset({"home_delete", "standing_delete", "returned_delete"})
 # The fields a telemetry or control row names a record under.
 _ID_FIELDS = ("id", "memory_id", "record_id")
@@ -127,6 +131,7 @@ _OWN_PUTS = frozenset(
         "import_put",
         "home_put",
         "standing_put",
+        "version_put",
     }
 )
 
@@ -144,7 +149,8 @@ def record_ids(kind: str, payload: Any) -> list[str]:
     verification row its ``memory_id``; a conflict row the two records
     it pairs (``a_id``, ``b_id``; the conflict's own id is not a record);
     an import row the ``memory_id`` it brought in; a ``homes`` or
-    ``standing`` row the ``record_id`` it describes; an ``import_homed``
+    ``standing`` row the ``record_id`` it describes; a ``versions`` or
+    ``forgets`` row its ``memory_id``; an ``import_homed``
     row the ``record`` it homed (as `membership` reads it). Any other row
     names what its top-level ``id``, ``memory_id`` and ``record_id``
     hold, when they are text: a `show`, an `update` or a `capture_member`
@@ -172,6 +178,12 @@ def record_ids(kind: str, payload: Any) -> list[str]:
             found.append(_text(record.get("record_id")))
     elif kind in _RECORD_KEYED_DELETES:
         found.append(_text(payload.get("record_id")))
+    elif kind in _MEMORY_KEYED:
+        record = payload.get(_MEMORY_KEYED[kind])
+        if isinstance(record, dict):
+            found.append(_text(record.get("memory_id")))
+    elif kind in _MEMORY_KEYED_DELETES:
+        found.append(_text(payload.get("memory_id")))
     elif kind == "import_homed":
         found.append(_text(payload.get("record")))
     elif kind not in MUTATION_KINDS:
