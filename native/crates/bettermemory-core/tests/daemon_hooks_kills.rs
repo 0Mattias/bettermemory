@@ -196,7 +196,8 @@ fn failed_reply_closes_the_batch_and_a_base_raise_is_starlettes() {
 #[test]
 fn capture_hook_output_is_ascii_json() {
     let out = bettermemory_core::daemon_hooks::capture_hook_output(&cps("\u{e9}\"")).unwrap();
-    let want = r#"{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "\u00e9\""}}"#;
+    let want =
+        r#"{"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "\u00e9\""}}"#;
     assert_eq!(out, cps(want));
 }
 
