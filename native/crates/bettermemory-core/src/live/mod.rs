@@ -10,6 +10,11 @@
 //! call has its worker's (`ToolHandlers.offload`), so no offload is needed.
 //! A call that panics loses its store, and the next call opens another.
 //!
+//! A process with workers of its own gives each one a store
+//! ([`LiveTools::worker_store`]) and lends it to the calls the worker runs
+//! ([`WorkerStore::lend`]), so that what the worker's connection shows
+//! (an open transaction, an interrupt) is the call's.
+//!
 //! The request's caller is not an argument of `Tools::call`, as it is not
 //! one of the reference's handlers: the reference publishes it in a
 //! context variable, and here [`publish`] sets it for the thread while the
@@ -35,9 +40,10 @@ pub mod write;
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::config::{fixed_of, Config, Fixed, Setting};
 use crate::daemon_hooks::HeardReads;
@@ -72,6 +78,14 @@ pub type Deps = ToolHandlers<LiveStore, LiveRecorder, ResponseBuilder>;
 
 thread_local! {
     static CURRENT: RefCell<Published> = RefCell::default();
+    static LENT: RefCell<Option<Lent>> = const { RefCell::new(None) };
+}
+
+/// The store a worker lends the calls of its thread, and the tools it is a
+/// store of. `store` is None while a call has it.
+struct Lent {
+    tools: usize,
+    store: Option<Opened>,
 }
 
 /// Restores the caller published before, when dropped.
@@ -94,6 +108,70 @@ pub fn publish(caller: &Published) -> Publishing {
 /// The caller published on this thread.
 pub fn published() -> Published {
     CURRENT.with(|c| c.borrow().clone())
+}
+
+/// A store of the tools' file kept by one worker for its life
+/// (`Store.reopen(busy_timeout=...)`): the connection it writes through and
+/// the one it reads through.
+pub struct WorkerStore {
+    tools: Arc<LiveTools>,
+    opened: Option<Opened>,
+    busy_timeout: Duration,
+}
+
+impl WorkerStore {
+    /// `body`, whose tool calls on this thread run on this store. A call
+    /// that panics loses the store, and the next lending opens another.
+    pub fn lend<T>(&mut self, body: impl FnOnce() -> T) -> Result<T, OpenError> {
+        /// Gives the store back to its worker, a panic's unwinding included.
+        struct Lending<'w> {
+            opened: &'w mut Option<Opened>,
+            before: Option<Lent>,
+        }
+        impl Drop for Lending<'_> {
+            fn drop(&mut self) {
+                let lent = LENT.with(|l| l.replace(self.before.take()));
+                *self.opened = lent.and_then(|l| l.store);
+            }
+        }
+        let store = match self.opened.take() {
+            Some(store) => store,
+            None => self.tools.open_waiting(self.busy_timeout)?,
+        };
+        let lent = Lent {
+            tools: Arc::as_ptr(&self.tools) as usize,
+            store: Some(store),
+        };
+        let _lending = Lending {
+            before: LENT.with(|l| l.replace(Some(lent))),
+            opened: &mut self.opened,
+        };
+        Ok(body())
+    }
+
+    /// Whether a call left a transaction open on it.
+    pub fn in_transaction(&self) -> bool {
+        self.opened.as_ref().is_some_and(|o| {
+            !o.store.connection().is_autocommit() || !o.reader.connection().is_autocommit()
+        })
+    }
+
+    /// The store file (`Store.path`).
+    pub fn path(&self) -> &Path {
+        &self.tools.store_path
+    }
+
+    /// What interrupts the statement either connection is running, from
+    /// any thread. A store opened after a panic has handles of its own.
+    pub fn interrupter(&self) -> impl Fn() + Send + Sync + 'static {
+        let handles = self.opened.as_ref().map(|o| {
+            [
+                o.store.connection().get_interrupt_handle(),
+                o.reader.connection().get_interrupt_handle(),
+            ]
+        });
+        move || handles.iter().flatten().for_each(|h| h.interrupt())
+    }
 }
 
 /// What [`LiveTools::open`] is given.
@@ -204,7 +282,7 @@ impl LiveTools {
             Some(store) => tools.read_beside(store)?,
             None => tools.open_store()?,
         };
-        tools.keep(first);
+        tools.keep(first, false);
         tools.worktree_root = tools
             .host
             .worktree_root(&Published::default())
@@ -229,6 +307,26 @@ impl LiveTools {
         self.read_beside(store)
     }
 
+    /// A store that waits `busy_timeout` for another connection's lock.
+    fn open_waiting(&self, busy_timeout: Duration) -> Result<Opened, OpenError> {
+        let opened = self.open_store()?;
+        opened.store.connection().busy_timeout(busy_timeout)?;
+        opened.reader.connection().busy_timeout(busy_timeout)?;
+        Ok(opened)
+    }
+
+    /// A store of this file for one worker to keep.
+    pub fn worker_store(
+        self: &Arc<LiveTools>,
+        busy_timeout: Duration,
+    ) -> Result<WorkerStore, OpenError> {
+        Ok(WorkerStore {
+            tools: Arc::clone(self),
+            opened: Some(self.open_waiting(busy_timeout)?),
+            busy_timeout,
+        })
+    }
+
     fn read_beside(&self, store: WritableStore) -> Result<Opened, OpenError> {
         // With the writer open, its `-wal` and `-shm` stand and the reader
         // reads the file itself.
@@ -240,7 +338,24 @@ impl LiveTools {
         })
     }
 
-    fn keep(&self, store: Opened) {
+    /// The store lent to this thread's calls on these tools.
+    fn take_lent(&self) -> Option<Opened> {
+        LENT.with(|l| match &mut *l.borrow_mut() {
+            Some(lent) if lent.tools == std::ptr::from_ref(self) as usize => lent.store.take(),
+            _ => None,
+        })
+    }
+
+    /// Puts a call's store back where it was taken from.
+    fn keep(&self, store: Opened, lent: bool) {
+        if lent {
+            LENT.with(|l| {
+                if let Some(l) = &mut *l.borrow_mut() {
+                    l.store = Some(store);
+                }
+            });
+            return;
+        }
         self.idle
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -251,13 +366,15 @@ impl LiveTools {
         self.idle.lock().unwrap_or_else(|e| e.into_inner()).pop()
     }
 
-    /// `body` over a bundle on a store of the pool, for the caller
-    /// published on this thread.
+    /// `body` over a bundle on the store lent to this thread, or on one of
+    /// the pool, for the caller published on this thread.
     pub fn with_deps<T>(
         &self,
         body: impl FnOnce(&Deps, &Published) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
-        let open = match self.take_idle() {
+        let own = self.take_lent();
+        let lent = own.is_some();
+        let open = match own.or_else(|| self.take_idle()) {
             Some(open) => open,
             None => self
                 .open_store()
@@ -312,11 +429,12 @@ impl LiveTools {
             Rc::try_unwrap(reader),
             Rc::try_unwrap(uses),
         ) {
-            self.keep(Opened {
+            let store = Opened {
                 store: parts.store,
                 reader,
                 uses: uses.into_inner(),
-            });
+            };
+            self.keep(store, lent);
         }
         out
     }
