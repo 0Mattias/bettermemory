@@ -1,0 +1,454 @@
+{
+ "memories": [
+  {
+   "rowid": 1,
+   "id": "01MAJH9S49GNS62K3J31PQ72VV",
+   "created": "2026-12-23T22:45:39.593214+00:00",
+   "updated": "2026-12-23T22:45:46.714989+00:00",
+   "last_verified_at": null,
+   "confidence": "medium",
+   "category": "fact",
+   "body": "Lanternfish's staging proxy listens on port 9443.\n",
+   "body_fts": "lanternfish staging proxi listen on port 9443",
+   "scopes_text": " projects:lanternfish ",
+   "scopes_fts": "project lanternfish",
+   "scopes_json": "[\"projects:lanternfish\"]",
+   "filename": null,
+   "origin_repo": "https://github.com/0Mattias/bettermemory",
+   "origin_worktree": "/home/user/bettermemory",
+   "provenance": "local",
+   "verified_head": null,
+   "actor_client": "claude-code",
+   "actor_model": null,
+   "source": "explicit-statement",
+   "origin_json": "{\"branch\": \"claude/v9-trial\", \"cwd\": \"/home/user/bettermemory\", \"repo\": \"https://github.com/0Mattias/bettermemory\", \"source\": \"roots\", \"worktree_root\": \"/home/user/bettermemory\"}",
+   "actor_json": "{\"client\": \"claude-code\", \"client_version\": \"2.1.357\", \"sources\": {\"client\": \"client-info\", \"client_version\": \"client-info\"}}",
+   "verified_paths_json": "[]",
+   "verified_commits_json": "[]",
+   "verified_versions_json": "[]",
+   "verified_absent_paths_json": "[]",
+   "claims_json": "[]",
+   "links_json": "[]",
+   "corroborations": 0,
+   "last_corroborated": null
+  },
+  {
+   "rowid": 2,
+   "id": "01MAJH9V3YBGC44Y0N4X50ZANV",
+   "created": "2026-12-23T22:45:41.630593+00:00",
+   "updated": "2026-12-23T22:45:58.224419+00:00",
+   "last_verified_at": null,
+   "confidence": "medium",
+   "category": "fact",
+   "body": "Lanternfish release notes are always written in American English.\n",
+   "body_fts": "lanternfish releas note are alwai written in american english",
+   "scopes_text": " projects:lanternfish ",
+   "scopes_fts": "project lanternfish",
+   "scopes_json": "[\"projects:lanternfish\"]",
+   "filename": null,
+   "origin_repo": "https://github.com/0Mattias/bettermemory",
+   "origin_worktree": "/home/user/bettermemory",
+   "provenance": "local",
+   "verified_head": null,
+   "actor_client": "claude-code",
+   "actor_model": null,
+   "source": "explicit-statement",
+   "origin_json": "{\"branch\": \"claude/v9-trial\", \"cwd\": \"/home/user/bettermemory\", \"repo\": \"https://github.com/0Mattias/bettermemory\", \"source\": \"roots\", \"worktree_root\": \"/home/user/bettermemory\"}",
+   "actor_json": "{\"client\": \"claude-code\", \"client_version\": \"2.1.357\", \"sources\": {\"client\": \"client-info\", \"client_version\": \"client-info\"}}",
+   "verified_paths_json": "[]",
+   "verified_commits_json": "[]",
+   "verified_versions_json": "[]",
+   "verified_absent_paths_json": "[]",
+   "claims_json": "[]",
+   "links_json": "[]",
+   "corroborations": 0,
+   "last_corroborated": null
+  }
+ ],
+ "tombstones": [],
+ "standing": [
+  {
+   "record_id": "01MAJH9S49GNS62K3J31PQ72VV",
+   "probability": 0.03,
+   "body_sha256": "bb7a35e471086edd3a7b4450ecc524c085455e9d4f7d2b694077da9a7b0dfb22",
+   "source": "update",
+   "answered_by": "claude-code/none",
+   "answered": "2026-12-23T22:45:46.715050Z"
+  },
+  {
+   "record_id": "01MAJH9V3YBGC44Y0N4X50ZANV",
+   "probability": 0.98,
+   "body_sha256": "a4642b7a1cf86cb03dd3ef587bd2543a3a422f1580b12c3dd3f04d1bb9de578c",
+   "source": "update",
+   "answered_by": "claude-code/none",
+   "answered": "2026-12-23T22:45:58.224456Z"
+  }
+ ],
+ "conflicts": [],
+ "log": [
+  {
+   "seq": 1,
+   "ts": "2026-12-23T22:45:25.895056Z",
+   "session": null,
+   "kind": "store_created",
+   "payload": "{\"created\":\"2026-12-23T22:45:25.890814Z\",\"engine_version\":\"9.0.0rc19\",\"schema_version\":1,\"store_id\":\"f8d7d08f88563b98f98f948bfda73775\",\"tokenizer_fingerprint\":\"972f56c55c69b89c13d93b370b8cb6801865981e2be1b9233c863e008deb66bd\"}"
+  },
+  {
+   "seq": 2,
+   "ts": "2026-12-23T22:45:39.584533Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "machine_put",
+   "payload": "{\"machine\":{\"facts_json\":{\"hardware\":\"86bc6de5ee66085fd19c8d780ef28d86\",\"hostname\":\"vm\",\"id_file\":[\"65024\",\"606472\",null]},\"id\":\"TNSE7HSYCDSCX767ZA2GN8M067\",\"minted\":\"2026-12-23T22:45:39.584474Z\",\"predecessor\":null}}"
+  },
+  {
+   "seq": 3,
+   "ts": "2026-12-23T22:45:39.586470Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "project_put",
+   "payload": "{\"project\":{\"boundary\":0,\"folder\":0,\"id\":\"P001\",\"merged_into\":null,\"minted\":\"2026-12-23T22:45:39.586419Z\",\"name\":\"bettermemory\",\"parent\":null,\"provisional\":null,\"tenant\":null}}"
+  },
+  {
+   "seq": 4,
+   "ts": "2026-12-23T22:45:39.586683Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "project_minted",
+   "payload": "{\"name\":\"bettermemory\",\"parent\":null,\"project\":\"P001\",\"provisional\":null,\"reason\":\"new\",\"tenant\":null}"
+  },
+  {
+   "seq": 5,
+   "ts": "2026-12-23T22:45:39.586838Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "checkout_put",
+   "payload": "{\"checkout\":{\"branch\":\"claude/v9-trial\",\"common_birth\":\"1798065699186858394\",\"common_device\":\"65024\",\"common_inode\":\"589865\",\"git_dir\":\"/home/user/bettermemory/.git\",\"id\":\"K001\",\"kind\":\"primary\",\"last_head\":\"d4243ecf1ad6632d1b820f9bb9eeda7c77cf4f34\",\"legacy\":0,\"machine\":\"TNSE7HSYCDSCX767ZA2GN8M067\",\"manifest_json\":null,\"object_birth\":\"1798065699186858394\",\"object_device\":\"65024\",\"object_inode\":\"589865\",\"project\":\"P001\",\"registered\":\"2026-12-23T22:45:39.586750Z\",\"remotes_json\":[\"github.com/0mattias/bettermemory\"],\"retired\":0,\"stamps_json\":[[\"description\",589866,1798065699190858394,1798065699190858394,73],[\"info/exclude\",589884,1798065699190858394,1798065699190858394,240],{\"ticks\":false}],\"token\":\"0YVHQJBWRE2YGPPV1Q8SYP2SAB\",\"token_status\":\"written\",\"unresolved_json\":null}}"
+  },
+  {
+   "seq": 6,
+   "ts": "2026-12-23T22:45:39.587059Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "checkout_view_put",
+   "payload": "{\"checkout_view\":{\"checkout\":\"K001\",\"first_seen\":\"2026-12-23T22:45:39.586750Z\",\"last_seen\":\"2026-12-23T22:45:39.586750Z\",\"machine\":\"TNSE7HSYCDSCX767ZA2GN8M067\",\"path\":\"/home/user/bettermemory\",\"seen_order\":1}}"
+  },
+  {
+   "seq": 7,
+   "ts": "2026-12-23T22:45:39.587169Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "checkout_registered",
+   "payload": "{\"checkout\":\"K001\",\"checkout_kind\":\"primary\",\"machine\":\"TNSE7HSYCDSCX767ZA2GN8M067\",\"path\":\"/home/user/bettermemory\",\"project\":\"P001\",\"rule\":\"new\",\"token\":\"written\"}"
+  },
+  {
+   "seq": 8,
+   "ts": "2026-12-23T22:45:39.588780Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "project_witness_put",
+   "payload": "{\"project_witness\":{\"arrival\":1,\"commit_id\":\"d4243ecf1ad6632d1b820f9bb9eeda7c77cf4f34\",\"fingerprint\":\"33d30a7697047ef9cfc30d721256583e\",\"project\":\"P001\",\"source\":\"head@K001\"}}"
+  },
+  {
+   "seq": 9,
+   "ts": "2026-12-23T22:45:39.588924Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "project_blob_put",
+   "payload": "{\"project_blob\":{\"blob\":\"072ad79817592deae492dbd4cbd4881163517170\",\"project\":\"P001\",\"witness\":\"d4243ecf1ad6632d1b820f9bb9eeda7c77cf4f34\"}}"
+  },
+  {
+   "seq": 10,
+   "ts": "2026-12-23T22:45:39.589007Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "project_blob_put",
+   "payload": "{\"project_blob\":{\"blob\":\"0f63d8032d10da24d0e4d9302a72f627f6f94c7c\",\"project\":\"P001\",\"witness\":\"d4243ecf1ad6632d1b820f9bb9eeda7c77cf4f34\"}}"
+  },
+  {
+   "seq": 11,
+   "ts": "2026-12-23T22:45:39.589084Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "project_blob_put",
+   "payload": "{\"project_blob\":{\"blob\":\"14b4f7214d760faf5162c7734278f3a8821a0138\",\"project\":\"P001\",\"witness\":\"d4243ecf1ad6632d1b820f9bb9eeda7c77cf4f34\"}}"
+  },
+  {
+   "seq": 12,
+   "ts": "2026-12-23T22:45:39.589152Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "project_blob_put",
+   "payload": "{\"project_blob\":{\"blob\":\"21245481f40d294d2f085d5497474d38927eba55\",\"project\":\"P001\",\"witness\":\"d4243ecf1ad6632d1b820f9bb9eeda7c77cf4f34\"}}"
+  },
+  {
+   "seq": 13,
+   "ts": "2026-12-23T22:45:39.589217Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "project_blob_put",
+   "payload": "{\"project_blob\":{\"blob\":\"24b99d67e516539c4261c522269337fac9f35c0c\",\"project\":\"P001\",\"witness\":\"d4243ecf1ad6632d1b820f9bb9eeda7c77cf4f34\"}}"
+  },
+  {
+   "seq": 14,
+   "ts": "2026-12-23T22:45:39.589324Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "project_blob_put",
+   "payload": "{\"project_blob\":{\"blob\":\"267aa5139b0be3a7981fbd4003773532de214d7d\",\"project\":\"P001\",\"witness\":\"d4243ecf1ad6632d1b820f9bb9eeda7c77cf4f34\"}}"
+  },
+  {
+   "seq": 15,
+   "ts": "2026-12-23T22:45:39.589397Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "project_blob_put",
+   "payload": "{\"project_blob\":{\"blob\":\"2a4b702aa663f25ed2b344b7889eed05b80d89c4\",\"project\":\"P001\",\"witness\":\"d4243ecf1ad6632d1b820f9bb9eeda7c77cf4f34\"}}"
+  },
+  {
+   "seq": 16,
+   "ts": "2026-12-23T22:45:39.589464Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "project_blob_put",
+   "payload": "{\"project_blob\":{\"blob\":\"2b3820a11d43efe3067d74bb5e3d0010bfb84b6b\",\"project\":\"P001\",\"witness\":\"d4243ecf1ad6632d1b820f9bb9eeda7c77cf4f34\"}}"
+  },
+  {
+   "seq": 17,
+   "ts": "2026-12-23T22:45:39.589532Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "witness_put",
+   "payload": "{\"commit\":\"d4243ecf1ad6632d1b820f9bb9eeda7c77cf4f34\",\"project\":\"P001\",\"source\":\"head@K001\"}"
+  },
+  {
+   "seq": 18,
+   "ts": "2026-12-23T22:45:39.589661Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "project_remote_put",
+   "payload": "{\"project_remote\":{\"project\":\"P001\",\"remote_key\":\"github.com/0mattias/bettermemory\"}}"
+  },
+  {
+   "seq": 19,
+   "ts": "2026-12-23T22:45:39.589756Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "resolution_new",
+   "payload": "{\"checkout\":\"K001\",\"project\":\"P001\",\"reused_path\":false}"
+  },
+  {
+   "seq": 20,
+   "ts": "2026-12-23T22:45:39.592295Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "review_issued",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"client\":\"claude-code\",\"model\":\"none\",\"parent_review_id\":null,\"pre_answered\":true,\"related\":[],\"review_id\":\"01MAJH9S47W63TXKMV2JN29HAA\",\"subject\":\"f9807c44f8a004b0eb6ce1741994ac17be15f853cb612cbc2887bbc028c70807\",\"worktree_root\":\"/home/user/bettermemory\"}"
+  },
+  {
+   "seq": 21,
+   "ts": "2026-12-23T22:45:39.593440Z",
+   "session": null,
+   "kind": "memory_put",
+   "payload": "{\"filename\":null,\"memory\":{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"model\":null,\"principal\":null,\"session\":null,\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"body\":\"Lanternfish's staging proxy listens on port 8443.\\n\",\"category\":\"fact\",\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-23T22:45:39.593214Z\",\"id\":\"01MAJH9S49GNS62K3J31PQ72VV\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":{\"branch\":\"claude/v9-trial\",\"cwd\":\"/home/user/bettermemory\",\"repo\":\"https://github.com/0Mattias/bettermemory\",\"source\":\"roots\",\"worktree_root\":\"/home/user/bettermemory\"},\"scopes\":[\"projects:lanternfish\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-23T22:45:39.593214Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}"
+  },
+  {
+   "seq": 22,
+   "ts": "2026-12-23T22:45:39.593986Z",
+   "session": null,
+   "kind": "home_put",
+   "payload": "{\"home\":{\"checkout\":\"K001\",\"decided\":\"2026-12-23T22:45:39.593410Z\",\"kind\":\"memory\",\"project\":\"P001\",\"record_id\":\"01MAJH9S49GNS62K3J31PQ72VV\",\"rule\":\"new\"}}"
+  },
+  {
+   "seq": 23,
+   "ts": "2026-12-23T22:45:39.594118Z",
+   "session": null,
+   "kind": "standing_put",
+   "payload": "{\"standing\":{\"answered\":\"2026-12-23T22:45:39.593277Z\",\"answered_by\":\"claude-code/none\",\"body_sha256\":\"f10a33879a4502657a944018844d30268087a03672442318571580b9fc1e43fc\",\"probability\":0.03,\"record_id\":\"01MAJH9S49GNS62K3J31PQ72VV\",\"source\":\"review\"}}"
+  },
+  {
+   "seq": 24,
+   "ts": "2026-12-23T22:45:39.595821Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "write",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"category\":\"fact\",\"confidence\":\"medium\",\"credentials_acknowledged\":[],\"forced\":false,\"harness_session\":\"8c89fc5b-e40b-5a90-a379-b1ca7c58df20\",\"id\":\"01MAJH9S49GNS62K3J31PQ72VV\",\"markers_acknowledged\":[],\"related\":[],\"removed_related\":[],\"review_action\":\"committed\",\"review_answers\":{\"relation\":{},\"secret\":0.01,\"standing\":0.03,\"unsafe\":0.01},\"review_id\":\"01MAJH9S47W63TXKMV2JN29HAA\",\"scope_mismatches_acknowledged\":[],\"scopes\":[\"projects:lanternfish\"],\"source\":\"explicit-statement\",\"status\":\"committed\",\"user_claims_acknowledged\":[],\"warnings\":[],\"worktree_root\":\"/home/user/bettermemory\"}"
+  },
+  {
+   "seq": 25,
+   "ts": "2026-12-23T22:45:41.626602Z",
+   "session": "8c89fc5b-e40b-5a90-a379-b1ca7c58df20",
+   "kind": "checkout_put",
+   "payload": "{\"checkout\":{\"branch\":\"claude/v9-trial\",\"common_birth\":\"1798065699186858394\",\"common_device\":\"65024\",\"common_inode\":\"589865\",\"git_dir\":\"/home/user/bettermemory/.git\",\"id\":\"K001\",\"kind\":\"primary\",\"last_head\":\"d4243ecf1ad6632d1b820f9bb9eeda7c77cf4f34\",\"legacy\":0,\"machine\":\"TNSE7HSYCDSCX767ZA2GN8M067\",\"manifest_json\":null,\"object_birth\":\"1798065699186858394\",\"object_device\":\"65024\",\"object_inode\":\"589865\",\"project\":\"P001\",\"registered\":\"2026-12-23T22:45:39.586750Z\",\"remotes_json\":[\"github.com/0mattias/bettermemory\"],\"retired\":0,\"stamps_json\":[[\"description\",589866,1798065699190858394,1798065699190858394,73],[\"info/exclude\",589884,1798065699190858394,1798065699190858394,240],{\"ticks\":false}],\"token\":\"0YVHQJBWRE2YGPPV1Q8SYP2SAB\",\"token_status\":\"present\",\"unresolved_json\":null}}"
+  },
+  {
+   "seq": 26,
+   "ts": "2026-12-23T22:45:41.629287Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "review_issued",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"client\":\"claude-code\",\"model\":\"none\",\"parent_review_id\":null,\"pre_answered\":true,\"related\":[],\"review_id\":\"01MAJH9V3W06J5WPA4PA9Z39QM\",\"subject\":\"8dee6ae6c7d7aa667407bd07884d708f458ec131ed7fa2ad3e4b75f4848c5cb4\",\"worktree_root\":\"/home/user/bettermemory\"}"
+  },
+  {
+   "seq": 27,
+   "ts": "2026-12-23T22:45:41.630788Z",
+   "session": null,
+   "kind": "memory_put",
+   "payload": "{\"filename\":null,\"memory\":{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"model\":null,\"principal\":null,\"session\":null,\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"body\":\"Lanternfish release notes are always written in British English.\\n\",\"category\":\"fact\",\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-23T22:45:41.630593Z\",\"id\":\"01MAJH9V3YBGC44Y0N4X50ZANV\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":{\"branch\":\"claude/v9-trial\",\"cwd\":\"/home/user/bettermemory\",\"repo\":\"https://github.com/0Mattias/bettermemory\",\"source\":\"roots\",\"worktree_root\":\"/home/user/bettermemory\"},\"scopes\":[\"projects:lanternfish\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-23T22:45:41.630593Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}"
+  },
+  {
+   "seq": 28,
+   "ts": "2026-12-23T22:45:41.631352Z",
+   "session": null,
+   "kind": "home_put",
+   "payload": "{\"home\":{\"checkout\":\"K001\",\"decided\":\"2026-12-23T22:45:41.630753Z\",\"kind\":\"memory\",\"project\":\"P001\",\"record_id\":\"01MAJH9V3YBGC44Y0N4X50ZANV\",\"rule\":\"object\"}}"
+  },
+  {
+   "seq": 29,
+   "ts": "2026-12-23T22:45:41.631467Z",
+   "session": null,
+   "kind": "standing_put",
+   "payload": "{\"standing\":{\"answered\":\"2026-12-23T22:45:41.630646Z\",\"answered_by\":\"claude-code/none\",\"body_sha256\":\"d2b6b461c6701d1ea2e2540dd3617b368a8fea4d3058c08370ea1d30b933e8b2\",\"probability\":0.98,\"record_id\":\"01MAJH9V3YBGC44Y0N4X50ZANV\",\"source\":\"review\"}}"
+  },
+  {
+   "seq": 30,
+   "ts": "2026-12-23T22:45:41.633379Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "write",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"category\":\"fact\",\"confidence\":\"medium\",\"credentials_acknowledged\":[],\"forced\":false,\"harness_session\":\"8c89fc5b-e40b-5a90-a379-b1ca7c58df20\",\"id\":\"01MAJH9V3YBGC44Y0N4X50ZANV\",\"markers_acknowledged\":[],\"related\":[],\"removed_related\":[],\"review_action\":\"committed\",\"review_answers\":{\"relation\":{},\"secret\":0.01,\"standing\":0.98,\"unsafe\":0.01},\"review_id\":\"01MAJH9V3W06J5WPA4PA9Z39QM\",\"scope_mismatches_acknowledged\":[],\"scopes\":[\"projects:lanternfish\"],\"source\":\"explicit-statement\",\"status\":\"committed\",\"user_claims_acknowledged\":[],\"warnings\":[],\"worktree_root\":\"/home/user/bettermemory\"}"
+  },
+  {
+   "seq": 31,
+   "ts": "2026-12-23T22:45:43.517926Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "review_issued",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"client\":\"claude-code\",\"model\":\"none\",\"parent_review_id\":null,\"pre_answered\":true,\"related\":[],\"review_id\":\"01MAJH9WYXVWJTJHK19T9NM3JP\",\"subject\":\"28b9b2fa88af81780b8f6a4e80476b38ec89f84358e15177654699633f2d21d1\",\"worktree_root\":\"/home/user/bettermemory\"}"
+  },
+  {
+   "seq": 32,
+   "ts": "2026-12-23T22:45:43.519708Z",
+   "session": null,
+   "kind": "memory_put",
+   "payload": "{\"erased\":true}"
+  },
+  {
+   "seq": 33,
+   "ts": "2026-12-23T22:45:43.520179Z",
+   "session": null,
+   "kind": "home_put",
+   "payload": "{\"erased\":true}"
+  },
+  {
+   "seq": 34,
+   "ts": "2026-12-23T22:45:43.520345Z",
+   "session": null,
+   "kind": "standing_put",
+   "payload": "{\"erased\":true}"
+  },
+  {
+   "seq": 35,
+   "ts": "2026-12-23T22:45:43.521828Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "write",
+   "payload": "{\"erased\":true}"
+  },
+  {
+   "seq": 36,
+   "ts": "2026-12-23T22:45:44.636812Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "search",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"auto_scope\":true,\"client_filter\":null,\"expand_top\":false,\"expanded_commit_drift_status\":null,\"expanded_commits_since_verify\":null,\"expanded_drift_missing\":0,\"expanded_id\":null,\"harness_session\":\"8c89fc5b-e40b-5a90-a379-b1ca7c58df20\",\"match_counts\":[2,1,1],\"matched_leg\":[\"lexical\",\"lexical\",\"lexical\"],\"max_results\":5,\"membership_surface\":\"search_auto_scope\",\"model_filter\":null,\"prior_session_boundary\":null,\"query_unique\":2,\"relevance\":[\"high\",\"medium\",\"medium\"],\"relevance_v2\":[\"high\",\"medium\",\"medium\"],\"returned\":[\"01MAJH9WYZ97TF2TBXNEFZYV4C\",\"01MAJH9V3YBGC44Y0N4X50ZANV\",\"01MAJH9S49GNS62K3J31PQ72VV\"],\"scopes_filter\":null,\"scores\":[0.0328,0.032,0.032],\"since_prior_session\":false,\"worktree_root\":\"/home/user/bettermemory\"}"
+  },
+  {
+   "seq": 37,
+   "ts": "2026-12-23T22:45:46.715217Z",
+   "session": null,
+   "kind": "memory_put",
+   "payload": "{\"filename\":null,\"memory\":{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"model\":null,\"principal\":null,\"session\":null,\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"body\":\"Lanternfish's staging proxy listens on port 9443.\\n\",\"category\":\"fact\",\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-23T22:45:39.593214Z\",\"id\":\"01MAJH9S49GNS62K3J31PQ72VV\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":{\"branch\":\"claude/v9-trial\",\"cwd\":\"/home/user/bettermemory\",\"repo\":\"https://github.com/0Mattias/bettermemory\",\"source\":\"roots\",\"worktree_root\":\"/home/user/bettermemory\"},\"scopes\":[\"projects:lanternfish\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-23T22:45:46.714989Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}"
+  },
+  {
+   "seq": 38,
+   "ts": "2026-12-23T22:45:46.716053Z",
+   "session": null,
+   "kind": "standing_put",
+   "payload": "{\"standing\":{\"answered\":\"2026-12-23T22:45:46.715050Z\",\"answered_by\":\"claude-code/none\",\"body_sha256\":\"bb7a35e471086edd3a7b4450ecc524c085455e9d4f7d2b694077da9a7b0dfb22\",\"probability\":0.03,\"record_id\":\"01MAJH9S49GNS62K3J31PQ72VV\",\"source\":\"update\"}}"
+  },
+  {
+   "seq": 39,
+   "ts": "2026-12-23T22:45:46.718617Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "update",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"category\":\"fact\",\"confidence\":\"medium\",\"credentials_acknowledged\":[],\"fields\":[\"content\",\"standing\"],\"harness_session\":\"8c89fc5b-e40b-5a90-a379-b1ca7c58df20\",\"id\":\"01MAJH9S49GNS62K3J31PQ72VV\",\"markers_acknowledged\":[],\"scopes\":[\"projects:lanternfish\"],\"standing\":0.03,\"truncation_acknowledged\":false,\"user_claims_acknowledged\":[],\"worktree_root\":\"/home/user/bettermemory\"}"
+  },
+  {
+   "seq": 40,
+   "ts": "2026-12-23T22:45:47.879232Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "search",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"auto_scope\":true,\"client_filter\":null,\"expand_top\":false,\"expanded_commit_drift_status\":null,\"expanded_commits_since_verify\":null,\"expanded_drift_missing\":0,\"expanded_id\":null,\"harness_session\":\"8c89fc5b-e40b-5a90-a379-b1ca7c58df20\",\"match_counts\":[4,1,1],\"matched_leg\":[\"lexical\",\"lexical\",\"lexical\"],\"max_results\":5,\"membership_surface\":\"search_auto_scope\",\"model_filter\":null,\"prior_session_boundary\":null,\"query_unique\":4,\"relevance\":[\"high\",\"low\",\"low\"],\"relevance_v2\":[\"high\",\"low\",\"low\"],\"returned\":[\"01MAJH9S49GNS62K3J31PQ72VV\",\"01MAJH9WYZ97TF2TBXNEFZYV4C\",\"01MAJH9V3YBGC44Y0N4X50ZANV\"],\"scopes_filter\":null,\"scores\":[0.0328,0.032,0.032],\"since_prior_session\":false,\"worktree_root\":\"/home/user/bettermemory\"}"
+  },
+  {
+   "seq": 41,
+   "ts": "2026-12-23T22:45:50.278000Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "review_issued",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"client\":\"claude-code\",\"model\":\"none\",\"parent_review_id\":null,\"pre_answered\":true,\"related\":[\"01MAJH9V3YBGC44Y0N4X50ZANV\"],\"review_id\":\"01MAJHA3J5J1G7K6ES1RW8MNQT\",\"subject\":\"fd02e566d6d7b254fd2d9efaf858e9f22a781a12a6b233cb453f964ff896bae9\",\"worktree_root\":\"/home/user/bettermemory\"}"
+  },
+  {
+   "seq": 42,
+   "ts": "2026-12-23T22:45:50.279818Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "write",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"forced\":false,\"harness_session\":\"8c89fc5b-e40b-5a90-a379-b1ca7c58df20\",\"review_action\":\"refused_standing\",\"review_answers\":{\"relation\":{\"01MAJH9V3YBGC44Y0N4X50ZANV\":\"conflict\"},\"secret\":0.01,\"standing\":0.8,\"unsafe\":0.02},\"review_id\":\"01MAJHA3J5J1G7K6ES1RW8MNQT\",\"review_settled\":{\"01MAJH9V3YBGC44Y0N4X50ZANV\":\"conflict\"},\"scopes\":[\"projects:lanternfish\"],\"standing\":[\"01MAJH9V3YBGC44Y0N4X50ZANV\"],\"status\":\"refused_standing\",\"worktree_root\":\"/home/user/bettermemory\"}"
+  },
+  {
+   "seq": 43,
+   "ts": "2026-12-23T22:45:58.224559Z",
+   "session": null,
+   "kind": "memory_put",
+   "payload": "{\"filename\":null,\"memory\":{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"model\":null,\"principal\":null,\"session\":null,\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"body\":\"Lanternfish release notes are always written in American English.\\n\",\"category\":\"fact\",\"claims\":[],\"confidence\":\"medium\",\"corroborations\":0,\"created\":\"2026-12-23T22:45:41.630593Z\",\"id\":\"01MAJH9V3YBGC44Y0N4X50ZANV\",\"last_corroborated\":null,\"last_verified_at\":null,\"links\":[],\"origin\":{\"branch\":\"claude/v9-trial\",\"cwd\":\"/home/user/bettermemory\",\"repo\":\"https://github.com/0Mattias/bettermemory\",\"source\":\"roots\",\"worktree_root\":\"/home/user/bettermemory\"},\"scopes\":[\"projects:lanternfish\"],\"source\":\"explicit-statement\",\"updated\":\"2026-12-23T22:45:58.224419Z\",\"verified_absent_paths\":[],\"verified_commits\":[],\"verified_head\":null,\"verified_paths\":[],\"verified_versions\":[]},\"provenance\":\"local\"}"
+  },
+  {
+   "seq": 44,
+   "ts": "2026-12-23T22:45:58.225321Z",
+   "session": null,
+   "kind": "standing_put",
+   "payload": "{\"standing\":{\"answered\":\"2026-12-23T22:45:58.224456Z\",\"answered_by\":\"claude-code/none\",\"body_sha256\":\"a4642b7a1cf86cb03dd3ef587bd2543a3a422f1580b12c3dd3f04d1bb9de578c\",\"probability\":0.98,\"record_id\":\"01MAJH9V3YBGC44Y0N4X50ZANV\",\"source\":\"update\"}}"
+  },
+  {
+   "seq": 45,
+   "ts": "2026-12-23T22:45:58.227855Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "update",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"category\":\"fact\",\"confidence\":\"medium\",\"credentials_acknowledged\":[],\"fields\":[\"content\",\"standing\"],\"harness_session\":\"8c89fc5b-e40b-5a90-a379-b1ca7c58df20\",\"id\":\"01MAJH9V3YBGC44Y0N4X50ZANV\",\"markers_acknowledged\":[],\"scopes\":[\"projects:lanternfish\"],\"standing\":0.98,\"truncation_acknowledged\":false,\"user_claims_acknowledged\":[],\"worktree_root\":\"/home/user/bettermemory\"}"
+  },
+  {
+   "seq": 46,
+   "ts": "2026-12-23T22:45:58.229324Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "standing_guard",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"door\":\"memory_update\",\"said\":\"The rule did change: American English from now on. Update it.\",\"said_checked\":false,\"standing\":[\"01MAJH9V3YBGC44Y0N4X50ZANV\"],\"worktree_root\":\"/home/user/bettermemory\"}"
+  },
+  {
+   "seq": 47,
+   "ts": "2026-12-23T22:46:02.250673Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "memory_delete",
+   "payload": "{\"id\":\"01MAJH9WYZ97TF2TBXNEFZYV4C\"}"
+  },
+  {
+   "seq": 48,
+   "ts": "2026-12-23T22:46:02.251230Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "home_delete",
+   "payload": "{\"record_id\":\"01MAJH9WYZ97TF2TBXNEFZYV4C\"}"
+  },
+  {
+   "seq": 49,
+   "ts": "2026-12-23T22:46:02.251413Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "standing_delete",
+   "payload": "{\"record_id\":\"01MAJH9WYZ97TF2TBXNEFZYV4C\"}"
+  },
+  {
+   "seq": 50,
+   "ts": "2026-12-23T22:46:02.252514Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "erased",
+   "payload": "{\"ids\":[\"01MAJH9WYZ97TF2TBXNEFZYV4C\"],\"rows\":[[32,\"e6d52b4ec096c4b8acd42ad88cecdf993c226f6f82f6d94831dce34f4d7f3488\",\"36182b501643de7e9f809d04508538fdf4b1313b0e8561f2ccfb93db0d9d566b\"],[33,\"d7e84588daebc41183675b0104f905213f1bff1001bcbd5b8c4550ba14c25d8a\",\"36182b501643de7e9f809d04508538fdf4b1313b0e8561f2ccfb93db0d9d566b\"],[34,\"92005af716f91d086476f0887c1999e04cd9a6737646d53089a1b3a3df0db7d9\",\"36182b501643de7e9f809d04508538fdf4b1313b0e8561f2ccfb93db0d9d566b\"],[35,\"5165dc384530676e81a178c823a328ca1b6239e84fc94e1d02db13cdf262273e\",\"36182b501643de7e9f809d04508538fdf4b1313b0e8561f2ccfb93db0d9d566b\"],[36,\"2a0660c4d734caacd8bbd170f969f21b9593d3875ca36ac5ac80c04aec613a8e\",\"7f8e7be1fe72fd90e72c3b29a2c7e0d2eb56c283ffcfbce4c29a1bfc1dbcc9d8\"],[40,\"612e7330222f043fb0e0195e01c74f50236030234ff29014464919e81d4892f3\",\"fb5446376870ac608f957e0471bd93b93dd5ab81dec219881fed47f2fa7c91b3\"]]}"
+  },
+  {
+   "seq": 51,
+   "ts": "2026-12-23T22:46:02.266995Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "remove",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"forgotten\":true,\"id\":\"01MAJH9WYZ97TF2TBXNEFZYV4C\",\"worktree_root\":\"/home/user/bettermemory\"}"
+  },
+  {
+   "seq": 52,
+   "ts": "2026-12-23T22:46:04.126556Z",
+   "session": "sess_22a23d9c360748a6",
+   "kind": "search",
+   "payload": "{\"actor\":{\"client\":\"claude-code\",\"client_version\":\"2.1.357\",\"sources\":{\"client\":\"client-info\",\"client_version\":\"client-info\"}},\"auto_scope\":true,\"client_filter\":null,\"expand_top\":false,\"expanded_commit_drift_status\":null,\"expanded_commits_since_verify\":null,\"expanded_drift_missing\":0,\"expanded_id\":null,\"harness_session\":\"8c89fc5b-e40b-5a90-a379-b1ca7c58df20\",\"match_counts\":[1,1],\"matched_leg\":[\"lexical\",\"lexical\"],\"max_results\":50,\"membership_surface\":\"search_auto_scope\",\"model_filter\":null,\"prior_session_boundary\":null,\"query\":{\"hash\":\"5aea62e65d6e9d73\",\"len\":11,\"preview\":\"Lanternfish\"},\"query_unique\":1,\"relevance\":[\"high\",\"high\"],\"relevance_v2\":[\"high\",\"high\"],\"returned\":[\"01MAJH9V3YBGC44Y0N4X50ZANV\",\"01MAJH9S49GNS62K3J31PQ72VV\"],\"scopes_filter\":[\"projects:lanternfish\"],\"scores\":[0.0325,0.0325],\"since_prior_session\":false,\"worktree_root\":\"/home/user/bettermemory\"}"
+  }
+ ]
+}
