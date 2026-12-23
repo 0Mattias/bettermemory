@@ -30,27 +30,55 @@ Anything else in the directory is named as unknown and left alone.
 
 The directory is never written: the readers are pure, and the store file
 lands where the caller says, by default beside the v8 files as
-``memory.sqlite``. A run is idempotent: records already in the store, by
-id, are reported as present and skipped, and so is an event whose exact
-row is already there; a re-run after the directory grew imports only the
-new rows.
+``memory.sqlite``. A new store is built in a folder of its own and gets that
+name only once its import has committed (`migrate_v8_staging`), so a run
+stopped at any point is finished by running it again.
+
+One bad file never stops the rest. A file the readers cannot parse and a
+record the store cannot hold are left out and named with the reason
+(``skipped``); a record 8.x holds in two files, half removed when a process
+was stopped among them, comes from one of them and the report names the other
+(``settled``). A dry run puts the same records through the same writers, in a
+throwaway store, so it names what the run would.
+
+A run is idempotent: records already in the store, by id, are skipped, and so
+is an event whose exact row is already there; a re-run after the directory
+grew imports only the new rows. A record a version 8 session changed after
+its import is not present as it is there: the report names it
+(``changed``, `migrate_v8_compare`), and neither copy is touched.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import sqlite3
+import tempfile
 import time
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TypeVar
 
+from pydantic import ValidationError
+
 from . import _frontmatter
+from ._printable import printable
 from .config_upgrade import ConfigUpgrade
 from .log import canonical_payload, forgotten_ids
+from .migrate_v8_compare import (
+    CHECKED,
+    Changed,
+    Held,
+    Settled,
+    active_version,
+    removed_version,
+    settle,
+)
+from .migrate_v8_staging import Staging, clear_left
 from .origin_model import Origin
 from .mirror_format import (
     EPISODES_DIR,
@@ -71,7 +99,9 @@ from .store import (
     STORE_FILENAME,
     Store,
     event_import_payload,
+    store_path as store_file_path,
 )
+from .store_unfinished import half_made, imported_directories
 from .time_utils import isoformat_utc
 from .v8 import (
     ARCHIVE_PREFIX,
@@ -86,21 +116,41 @@ from .v8 import (
     QUARANTINE_FILENAME,
     SEGMENT_TEMPLATE,
     SHARD_COUNT,
-    iter_active,
     iter_active_memory_paths,
     iter_all_events,
     iter_session_ids,
     iter_tombstone_paths,
-    list_by_session,
     load_conflicts,
     load_quarantine,
     load_watermark_sources,
+    parse_episode_file,
     parse_memory_file,
     parse_tombstone_file,
+    session_dir,
 )
 
 CAPTURES_DIR = "captures"
 _REDACTED_FIELDS = ("query", "probe_query")
+#: What a store writer raises over one record it cannot hold: a value of the
+#: wrong shape, a number SQLite has no room for, text that is not Unicode, a
+#: body past SQLite's length limit. A disk, a lock or a key that fails is none
+#: of these and ends the run.
+_REFUSALS = (
+    ValueError,
+    TypeError,
+    KeyError,
+    OverflowError,
+    RecursionError,
+    sqlite3.DataError,
+    sqlite3.IntegrityError,
+    sqlite3.InterfaceError,
+    sqlite3.ProgrammingError,
+)
+#: How often a new store is built again when the 8.x records changed while
+#: they were read, before the run goes on with what it has and says so.
+_READS = 3
+#: How many files the text report names under each heading.
+_NAMED = 20
 
 
 # ---------------------------------------------------------------------------
@@ -122,6 +172,37 @@ class TombstoneSource:
     legacy_name: bool
 
 
+@dataclass(frozen=True)
+class Skipped:
+    """An 8.x record left out of the store: its kind, its file, its id where
+    the file gave one, and why."""
+
+    kind: str
+    file: str
+    id: str | None
+    why: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"kind": self.kind, "file": self.file, "id": self.id, "why": self.why}
+
+
+def reason(exc: BaseException) -> str:
+    """`exc` as one short line. Pydantic's text quotes the value it refused,
+    which can be a whole memory, so only its field and its words are kept."""
+    if isinstance(exc, ValidationError):
+        first = exc.errors(include_url=False, include_input=False)[0]
+        where = ".".join(str(part) for part in first["loc"])
+        text = f"{where}: {first['msg']}" if where else str(first["msg"])
+    elif isinstance(exc, UnicodeEncodeError):
+        text = "it holds a character that is not valid Unicode text"
+    elif isinstance(exc, OverflowError):
+        text = "it holds a number too large to store"
+    else:
+        lines = str(exc).splitlines()
+        text = lines[0] if lines else type(exc).__name__
+    return text if len(text) <= 200 else text[:197] + "..."
+
+
 @dataclass
 class Inventory:
     root: Path
@@ -129,18 +210,32 @@ class Inventory:
     unparseable_memories: int
     tombstones: list[TombstoneSource]
     unparseable_tombstones: int
-    episodes: list[Episode]
+    #: Every episode with its file, by session and then by age.
+    episode_files: list[tuple[Path, Episode]]
     episode_sessions: int
     conflicts: list[dict[str, Any]]
     imports: list[dict[str, Any]]
     dropped: dict[str, int]
     left: dict[str, int]
     unknown: list[str]
+    #: The files no reader could parse.
+    skipped: list[Skipped] = field(default_factory=list)
+
+    @property
+    def episodes(self) -> list[Episode]:
+        return [episode for _path, episode in self.episode_files]
+
+    def spelled(self, path: Path) -> str:
+        """`path` as the report spells it: from the directory down."""
+        try:
+            return path.relative_to(self.root).as_posix()
+        except ValueError:
+            return str(path)
 
 
 def _count_json_lines(path: Path) -> int:
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return 0
     count = 0
@@ -150,11 +245,38 @@ def _count_json_lines(path: Path) -> int:
             continue
         try:
             parsed = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if isinstance(parsed, dict):
             count += 1
     return count
+
+
+def _sidecar_damage(root: Path) -> Iterator[tuple[str, Path, Exception]]:
+    """What the readers of the conflict queue and the ingest watermark pass
+    over without a word: a line, or a whole file, that is not JSON."""
+    for kind, name, by_line in (
+        ("conflict", CONFLICTS_FILENAME, True),
+        ("import", INGEST_WATERMARK_FILENAME, False),
+    ):
+        path = root / name
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            yield kind, path, exc
+            continue
+        for number, part in enumerate(text.splitlines() if by_line else [text], 1):
+            if not part.strip():
+                continue
+            try:
+                json.loads(part)
+            except RecursionError:
+                yield kind, path, ValueError("it is nested too deep to read")
+            except ValueError as exc:
+                where = f"line {number}: " if by_line else ""
+                yield kind, path, ValueError(f"{where}{exc}")
 
 
 def _is_event_file(name: str) -> bool:
@@ -199,30 +321,27 @@ def _mirror_targets(path: Path, record: _Record) -> _Record:
     return restored
 
 
-def _active_sources(root: Path, *, mirror: bool) -> Iterator[tuple[Path, Memory]]:
-    for path, record in iter_active(root):
+def _read_memories(
+    root: Path, mirror: bool, skip: Callable[[str, Path, Exception], None]
+) -> list[tuple[Path, Memory]]:
+    """Every active memory with its file, in the order a v8 rebuild indexed
+    them in (`v8.iter_active`); `skip` hears of a file that does not parse."""
+    out: list[tuple[Path, Memory]] = []
+    for path in iter_active_memory_paths(root):
         try:
-            yield path, _mirror_targets(path, record) if mirror else record
-        except PARSE_SKIP_EXCEPTIONS:
-            continue
+            memory = parse_memory_file(path)
+            out.append((path, _mirror_targets(path, memory) if mirror else memory))
+        except PARSE_SKIP_EXCEPTIONS as exc:
+            skip("memory", path, exc)
+    return out
 
 
-def inventory(root: Path | str) -> Inventory:
-    """Read a v8 directory. Raises FileNotFoundError when it is not a
-    directory; reads nothing else and writes nothing."""
-    root = Path(root).expanduser().resolve()
-    if not root.is_dir():
-        raise FileNotFoundError(f"no v8 store directory at {root}")
-
-    from .mirror import MIRROR_MARKER
-
-    mirror = os.path.isfile(root / MIRROR_MARKER)
-    active_paths = list(iter_active_memory_paths(root))
-    memories = list(_active_sources(root, mirror=mirror))
-    unparseable_memories = len(active_paths) - len(memories)
-
-    tombstones: list[TombstoneSource] = []
-    unparseable_tombstones = 0
+def _read_tombstones(
+    root: Path, mirror: bool, skip: Callable[[str, Path, Exception], None]
+) -> list[TombstoneSource]:
+    """Every tombstone with what its file keeps beside it, by file name;
+    `skip` hears of a file that does not parse."""
+    out: list[TombstoneSource] = []
     for path in sorted(iter_tombstone_paths(root)):
         try:
             dead = parse_tombstone_file(path)
@@ -232,10 +351,10 @@ def inventory(root: Path | str) -> Inventory:
             # rollup; the memory reader keeps them and ignores the
             # removal keys, so the same file read twice gives both.
             kept = parse_memory_file(path)
-        except PARSE_SKIP_EXCEPTIONS:
-            unparseable_tombstones += 1
+        except PARSE_SKIP_EXCEPTIONS as exc:
+            skip("tombstone", path, exc)
             continue
-        tombstones.append(
+        out.append(
             TombstoneSource(
                 path=path,
                 dead=dead,
@@ -249,16 +368,79 @@ def inventory(root: Path | str) -> Inventory:
                 legacy_name=is_legacy_tombstone_name(path.name),
             )
         )
+    return out
 
-    sessions = sorted(iter_session_ids(root))
-    episodes: list[Episode] = []
+
+def _read_episodes(
+    root: Path,
+    sessions: Sequence[str],
+    mirror: bool,
+    skip: Callable[[str, Path, Exception], None],
+) -> list[tuple[Path, Episode]]:
+    """Every episode with its file, session by session and oldest first
+    (`v8.list_by_session`'s order). An id is one episode: a second file with
+    it is skipped, as is a file that does not parse and a folder whose name
+    is no session id."""
+    out: list[tuple[Path, Episode]] = []
+    seen: dict[str, Path] = {}
     for session_id in sessions:
-        for episode in list_by_session(root, session_id):
-            path = root / EPISODES_DIR / session_id / f"{episode.id}.md"
+        found: list[tuple[Path, Episode]] = []
+        folder = root / EPISODES_DIR / session_id
+        try:
+            entries = list(session_dir(root, session_id).iterdir())
+        except (OSError, ValueError) as exc:
+            skip("episode", folder, exc)
+            continue
+        for path in entries:
             try:
-                episodes.append(_mirror_targets(path, episode) if mirror else episode)
-            except PARSE_SKIP_EXCEPTIONS:
+                if path.is_symlink() or not path.is_file() or path.suffix != ".md":
+                    continue
+                episode = parse_episode_file(path)
+                if mirror:
+                    episode = _mirror_targets(path, episode)
+            except PARSE_SKIP_EXCEPTIONS as exc:
+                skip("episode", path, exc)
                 continue
+            found.append((path, episode))
+        found.sort(key=lambda item: item[1].created)
+        for path, episode in found:
+            if episode.id in seen:
+                other = seen[episode.id].relative_to(root).as_posix()
+                skip("episode", path, ValueError(f"{other} has the same id"))
+                continue
+            seen[episode.id] = path
+            out.append((path, episode))
+    return out
+
+
+def inventory(root: Path | str) -> Inventory:
+    """Read a v8 directory. Raises FileNotFoundError when it is not a
+    directory; reads nothing else and writes nothing."""
+    root = Path(root).expanduser().resolve()
+    if not root.is_dir():
+        raise FileNotFoundError(f"no v8 store directory at {root}")
+
+    from .mirror import MIRROR_MARKER
+
+    mirror = os.path.isfile(root / MIRROR_MARKER)
+    skipped: list[Skipped] = []
+
+    def skip(kind: str, path: Path, exc: Exception) -> None:
+        file = path.relative_to(root).as_posix()
+        # The readers' own messages open with the file's path, named already.
+        why = reason(exc).removeprefix(f"{path}: ")
+        skipped.append(Skipped(kind, file, None, why))
+
+    memories = _read_memories(root, mirror, skip)
+    unparseable_memories = len(skipped)
+    tombstones = _read_tombstones(root, mirror, skip)
+    unparseable_tombstones = len(skipped) - unparseable_memories
+    sessions = sorted(iter_session_ids(root))
+    episode_files = _read_episodes(root, sessions, mirror, skip)
+    if (root / EPISODES_DIR).is_file():
+        skip("episode", root / EPISODES_DIR, ValueError("it is not a folder"))
+    for kind, path, damage in _sidecar_damage(root):
+        skip(kind, path, damage)
 
     conflicts = [candidate.to_dict() for candidate in load_conflicts(root)]
 
@@ -324,13 +506,14 @@ def inventory(root: Path | str) -> Inventory:
         unparseable_memories=unparseable_memories,
         tombstones=tombstones,
         unparseable_tombstones=unparseable_tombstones,
-        episodes=episodes,
+        episode_files=episode_files,
         episode_sessions=len(sessions),
         conflicts=conflicts,
         imports=imports,
         dropped=dropped,
         left=left,
         unknown=unknown,
+        skipped=skipped,
     )
 
 
@@ -360,6 +543,14 @@ class MigrationReport:
     #: config.toml's lines the caller retired beside the import
     #: (`config_upgrade`); None when it had none to retire.
     config: ConfigUpgrade | None = None
+    #: The 8.x records left out, the ones 8.x held in two files, and the ones
+    #: 8.x changed after an earlier run imported them.
+    skipped: list[Skipped] = field(default_factory=list)
+    settled: list[Settled] = field(default_factory=list)
+    changed: list[Changed] = field(default_factory=list)
+    #: Whether the 8.x files changed while the run read them: a version 8
+    #: session is open.
+    in_use: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -380,7 +571,66 @@ class MigrationReport:
             "log_rows": self.log_rows,
             "size_bytes": self.size_bytes,
             "config": None if self.config is None else self.config.to_dict(),
+            "skipped": [item.to_dict() for item in self.skipped],
+            "settled": [item.to_dict() for item in self.settled],
+            "changed": [item.to_dict() for item in self.changed],
+            "in_use": self.in_use,
         }
+
+    def tallies(self) -> list[dict[str, int]]:
+        """The counts of each kind of row a run brings in."""
+        return [
+            self.memories,
+            self.tombstones,
+            self.episodes,
+            self.events,
+            self.conflicts,
+            self.imports,
+        ]
+
+    def _notes(self) -> list[str]:
+        """The records the report names one by one, under what happened to
+        them, and what the reader can do about it."""
+        lines: list[str] = []
+
+        def listed(head: str, items: Sequence[str]) -> None:
+            if not items:
+                return
+            lines.append(head)
+            lines.extend(f"    {printable(item)}" for item in items[:_NAMED])
+            if len(items) > _NAMED:
+                lines.append(
+                    f"    and {len(items) - _NAMED} more (--json lists every one)"
+                )
+
+        left_out = "would not be imported" if self.dry_run else "not imported"
+        listed(
+            f"  skipped     {len(self.skipped)} {left_out}; the files stay where "
+            "they are:",
+            [f"{item.kind} {item.file}: {item.why}" for item in self.skipped],
+        )
+        listed(
+            f"  settled     {len(self.settled)} held in two files by 8.x:",
+            [f"{item.id}: {item.why} ({item.kept})" for item in self.settled],
+        )
+        told = [item for item in self.changed if item.change != CHECKED]
+        listed(
+            f"  changed     {len(told)} changed in 8.x after they were imported; "
+            "this store keeps its own copy and was not changed:",
+            [
+                f"{item.id} {item.change}"
+                + (f" ({', '.join(item.fields)})" if item.change == "edited" else "")
+                + (", and changed here too" if item.changed_here else "")
+                + f": {item.file}"
+                for item in told
+            ],
+        )
+        if len(self.changed) > len(told):
+            lines.append(
+                f"  checked     {len(self.changed) - len(told)} only verified or "
+                "confirmed again in 8.x after they were imported"
+            )
+        return lines
 
     def render_text(self) -> str:
         verb = "would import" if self.dry_run else "imported"
@@ -443,6 +693,12 @@ class MigrationReport:
             lines.append("  unknown     " + ", ".join(self.unknown))
         if self.config is not None:
             lines.append("  config      " + self.config.render_text())
+        lines.extend(self._notes())
+        if self.in_use:
+            lines.append(
+                "The 8.x files changed while this ran: a version 8 session is open. "
+                "Close it, then run this again."
+            )
         if self.dry_run:
             lines.append("Nothing was written (dry run).")
         else:
@@ -450,6 +706,12 @@ class MigrationReport:
                 f"{self.log_rows} log rows appended; the store is "
                 f"{self.size_bytes} bytes; {self.seconds:.2f} s."
             )
+            if not self.in_use:
+                lines.append(
+                    "Restart every session that still runs version 8: what it writes "
+                    "from now on stays in the 8.x files. If one was open, run this "
+                    "again to see what it changed."
+                )
         return "\n".join(lines) + "\n"
 
 
@@ -463,6 +725,8 @@ class _Present:
     """What the target store already holds, by key."""
 
     records: set[str] = field(default_factory=set)
+    #: The 8.x directories whose import has committed into the store.
+    migrated: frozenset[str] = frozenset()
     episodes: set[str] = field(default_factory=set)
     conflicts: set[str] = field(default_factory=set)
     imports: set[str] = field(default_factory=set)
@@ -482,6 +746,7 @@ class _Present:
         forgotten = frozenset(forgotten_ids(conn))
         return cls(
             records=records | forgotten,
+            migrated=imported_directories(conn),
             episodes={str(r["id"]) for r in conn.execute("SELECT id FROM episodes")},
             conflicts={c["id"] for c in store.list_conflicts()},
             imports={i["source"] for i in store.list_imports()},
@@ -497,30 +762,6 @@ class _Present:
 
 def _has_query_text(event: dict[str, Any]) -> bool:
     return any(isinstance(event.get(name), str) for name in _REDACTED_FIELDS)
-
-
-def _open_migration_store(
-    store_path: Path, keys_dir: Path | str | None, dry_run: bool
-) -> Store | None:
-    """Open the store a migration writes to, or for a dry run reads; returns it, or None for a dry run with no store yet."""
-    store: Store | None
-    if dry_run:
-        store = (
-            Store.open(store_path, keys_dir=keys_dir, allow_rekey=False)
-            if store_path.is_file()
-            else None
-        )
-    else:
-        # The migration is the one path that creates a store beside 8.x
-        # files; `open_or_create` refuses that and names this command. It
-        # writes, from the owner's process, so a store whose key moved is
-        # rekeyed here as `open_or_create` would.
-        store = (
-            Store.open(store_path, keys_dir=keys_dir, allow_rekey=True)
-            if store_path.is_file()
-            else Store.create(store_path, keys_dir=keys_dir)
-        )
-    return store
 
 
 def _scan_new_events(
@@ -562,28 +803,388 @@ def _scan_new_events(
     return new_events, kinds, events
 
 
-def _put_imports(
-    store: Store,
-    new_imports: list[dict[str, Any]],
+def _imported_at(
+    stores: Sequence[Store], memory_id: str | None, present: _Present, otherwise: str
+) -> str:
+    """When an ingested source came in: its memory's creation where the
+    store holds the memory, active or removed (`stores` in turn)."""
+    if memory_id is None:
+        return otherwise
+    for store in stores:
+        if store.has_memory(memory_id):
+            return store.get_memory(memory_id).created.isoformat()
+        if memory_id in present.records:
+            with contextlib.suppress(KeyError):
+                return store.get_tombstone(memory_id).created.isoformat()
+    return otherwise
+
+
+# ---------------------------------------------------------------------------
+# One run: what is new, and writing it
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _Plan:
+    """What a run brings in, read against what the store holds, and the
+    report of it so far."""
+
+    inv: Inventory
+    present: _Present
+    memories: list[tuple[Path, Memory]]
+    tombstones: list[TombstoneSource]
+    episodes: list[tuple[Path, Episode]]
+    conflicts: list[dict[str, Any]]
+    imports: list[dict[str, Any]]
+    events: list[dict[str, Any]]
+    imported_now: str
+
+    def counts(self) -> dict[str, int]:
+        return {
+            "memories": len(self.memories),
+            "tombstones": len(self.tombstones),
+            "episodes": len(self.episodes),
+            "conflicts": len(self.conflicts),
+            "imports": len(self.imports),
+            "events": len(self.events),
+        }
+
+
+def _changed(
+    store: Store | None,
     present: _Present,
-    imported_now: str,
+    memories: Sequence[tuple[Path, Memory]],
+    tombstones: Sequence[TombstoneSource],
+    spelled: Callable[[Path], str],
+) -> list[Changed]:
+    """The records in both the store and the 8.x files that 8.x changed after
+    their import (`migrate_v8_compare`)."""
+    if store is None:
+        return []
+    theirs = {
+        memory.id: (path, active_version(memory))
+        for path, memory in memories
+        if memory.id in present.records and memory.id not in present.forgotten
+    }
+    theirs.update(
+        {
+            source.dead.id: (
+                source.path,
+                removed_version(
+                    source.dead,
+                    source.links,
+                    source.corroborations,
+                    source.last_corroborated,
+                ),
+            )
+            for source in tombstones
+            if source.dead.id in present.records
+            and source.dead.id not in present.forgotten
+        }
+    )
+    held = Held.read(store, theirs, present.forgotten)
+    found = (
+        held.difference(record, spelled(path), version)
+        for record, (path, version) in theirs.items()
+    )
+    return [item for item in found if item is not None]
+
+
+def _plan(
+    inv: Inventory, store: Store | None, instant: datetime, report: MigrationReport
+) -> _Plan:
+    """Read what `store` holds (None for no store yet) and fill `report` with
+    what a run would do; returns what is new."""
+    present = _Present.read(store)
+    memories, tombstones, report.settled = settle(
+        inv.memories, inv.tombstones, inv.spelled
+    )
+    report.skipped = list(inv.skipped)
+    report.changed = _changed(store, present, memories, tombstones, inv.spelled)
+    # Two spellings, each the one its table already uses: the log's `ts`
+    # column ends in Z like every other row's, the imports table holds
+    # what `datetime.isoformat` gives, like the created it usually copies.
+    new_events, kinds, report.events = _scan_new_events(
+        inv, isoformat_utc(instant), present
+    )
+    plan = _Plan(
+        inv=inv,
+        present=present,
+        memories=[m for m in memories if m[1].id not in present.records],
+        tombstones=[t for t in tombstones if t.dead.id not in present.records],
+        episodes=[e for e in inv.episode_files if e[1].id not in present.episodes],
+        conflicts=[
+            c
+            for c in inv.conflicts
+            if c["id"] not in present.conflicts
+            and not {c["a_id"], c["b_id"]} & present.forgotten
+        ],
+        imports=[
+            i
+            for i in inv.imports
+            if i["source"] not in present.imports
+            and i["memory_id"] not in present.forgotten
+        ],
+        events=new_events,
+        imported_now=instant.isoformat(),
+    )
+    changed = {item.id for item in report.changed}
+    live = sum(1 for _path, m in memories if m.id in changed)
+    report.memories = {
+        "found": len(inv.memories),
+        "imported": len(plan.memories),
+        "present": len(memories) - len(plan.memories) - live,
+        "unparseable": inv.unparseable_memories,
+    }
+    report.tombstones = {
+        "found": len(inv.tombstones),
+        "imported": len(plan.tombstones),
+        "present": len(tombstones) - len(plan.tombstones) - (len(changed) - live),
+        "unparseable": inv.unparseable_tombstones,
+        "legacy_names": sum(1 for t in inv.tombstones if t.legacy_name),
+    }
+    report.episodes = {
+        "sessions": inv.episode_sessions,
+        "found": len(inv.episode_files),
+        "imported": len(plan.episodes),
+        "present": len(inv.episode_files) - len(plan.episodes),
+    }
+    report.event_kinds = dict(sorted(kinds.items()))
+    report.conflicts = {
+        "found": len(inv.conflicts),
+        "imported": len(plan.conflicts),
+        "present": len(inv.conflicts) - len(plan.conflicts),
+    }
+    report.imports = {
+        "found": len(inv.imports),
+        "imported": len(plan.imports),
+        "present": len(inv.imports) - len(plan.imports),
+    }
+    return plan
+
+
+def _write(
+    store: Store,
+    plan: _Plan,
+    report: MigrationReport,
     session: str | None,
+    beside: Store | None = None,
 ) -> None:
-    """Write the imports the store lacks, each stamped with its memory's creation where the store holds it."""
-    for entry in new_imports:
-        memory_id = entry["memory_id"]
-        imported_at = imported_now
-        if memory_id is not None and store.has_memory(memory_id):
-            imported_at = store.get_memory(memory_id).created.isoformat()
-        elif memory_id is not None and memory_id in present.records:
-            imported_at = store.get_tombstone(memory_id).created.isoformat()
+    """Write `plan` into `store`, inside the caller's transaction, each record
+    under a savepoint of its own (`Store._transaction`): one the store cannot
+    hold is taken back alone, named in `report` and counted out of what it
+    imported. `beside` is the store a dry run's plan was made against, which
+    holds the records its throwaway one does not."""
+    inv, present = plan.inv, plan.present
+    stores = [store] if beside is None else [store, beside]
+
+    def put(
+        tally: dict[str, int],
+        kind: str,
+        file: str,
+        record: str,
+        write: Callable[..., object],
+        *args: Any,
+        **kwargs: Any,
+    ) -> None:
+        try:
+            write(*args, session=session, **kwargs)
+        except _REFUSALS as exc:
+            tally["imported"] -= 1
+            report.skipped.append(Skipped(kind, file, record, reason(exc)))
+
+    def put_import(entry: dict[str, Any], *, session: str | None) -> None:
         store.put_import(
             entry["source"],
             content_hash=entry["content_hash"],
-            imported_at=imported_at,
-            memory_id=memory_id,
+            imported_at=_imported_at(
+                stores, entry["memory_id"], present, plan.imported_now
+            ),
+            memory_id=entry["memory_id"],
             session=session,
         )
+
+    store.record_migration(source=str(inv.root), counts=plan.counts(), session=session)
+    for path, memory in plan.memories:
+        put(
+            report.memories,
+            "memory",
+            inv.spelled(path),
+            memory.id,
+            store.put_memory,
+            memory,
+            provenance=IMPORTED,
+            filename=path.name,
+        )
+    for source in plan.tombstones:
+        put(
+            report.tombstones,
+            "tombstone",
+            inv.spelled(source.path),
+            source.dead.id,
+            store.put_tombstone,
+            source.dead,
+            provenance=IMPORTED,
+            filename=source.filename,
+            links=source.links,
+            corroborations=source.corroborations,
+            last_corroborated=source.last_corroborated,
+        )
+    for path, episode in plan.episodes:
+        file = inv.spelled(path)
+        put(report.episodes, "episode", file, episode.id, store.put_episode, episode)
+    for conflict in plan.conflicts:
+        file, record = CONFLICTS_FILENAME, str(conflict["id"])
+        put(report.conflicts, "conflict", file, record, store.put_conflict, conflict)
+    for entry in plan.imports:
+        file, record = INGEST_WATERMARK_FILENAME, entry["source"]
+        put(report.imports, "import", file, record, put_import, entry)
+    for event in plan.events:
+        try:
+            store.import_event(event, imported_from=IMPORTED_FROM_V8)
+        except _REFUSALS:
+            report.events["imported"] -= 1
+            report.events["malformed"] += 1
+
+
+def _log_length(store: Store) -> int:
+    return int(store.conn.execute("SELECT COUNT(*) FROM log").fetchone()[0])
+
+
+class _NothingNew(Exception):
+    """Raised inside a run's transaction that brought nothing in, to leave no
+    row of it."""
+
+
+def _run(
+    inv: Inventory,
+    store: Store,
+    instant: datetime,
+    report: MigrationReport,
+    session: str | None,
+) -> None:
+    """Import what is new in `inv` into `store`, in one transaction that
+    begins before the store is read, so nothing another run or a session
+    writes meanwhile is imported twice or written over. The first run from a
+    directory writes its ``migrate_v8`` row even when there is nothing to
+    bring in: the row says those files have been read
+    (`store_unfinished.never_imported`).
+
+    What a later run finds is told outside the transaction first: with nothing
+    new it ends there, for the reading and comparing of a large directory
+    would keep every session's writes waiting."""
+    before = _log_length(store)
+    if str(inv.root) in imported_directories(store.conn):
+        plan = _plan(inv, store, instant, report)
+        if not any(plan.counts().values()):
+            report.log_rows = 0
+            return
+    with contextlib.suppress(_NothingNew), store.batch():
+        before = _log_length(store)
+        plan = _plan(inv, store, instant, report)
+        first = store.has_key and str(inv.root) not in plan.present.migrated
+        if first or any(plan.counts().values()):
+            _write(store, plan, report, session)
+        if not first and not any(tally["imported"] for tally in report.tallies()):
+            raise _NothingNew
+    report.log_rows = _log_length(store) - before
+    store.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+
+def _rehearse(
+    inv: Inventory, store: Store | None, instant: datetime, report: MigrationReport
+) -> None:
+    """A dry run: plan against `store`, then write what is new into a
+    throwaway store with keys of its own, so that a record the store cannot
+    hold is named now and by the same code."""
+    plan = _plan(inv, store, instant, report)
+    if not any(plan.counts().values()):
+        return
+    with tempfile.TemporaryDirectory(prefix="bettermemory-dry-run-") as scratch:
+        with Store.create(
+            Path(scratch) / STORE_FILENAME, keys_dir=Path(scratch) / "keys"
+        ) as trial:
+            with trial.batch():
+                _write(trial, plan, report, None, beside=store)
+
+
+_Stamp = dict[str, tuple[int, int]]
+
+
+def _stamp(root: Path) -> tuple[_Stamp, _Stamp]:
+    """The size and write time of every 8.x record file and, apart, of every
+    event file, which a version 8 session writes on each call."""
+    records: _Stamp = {}
+    events: _Stamp = {}
+
+    def add(into: _Stamp, path: Path) -> None:
+        try:
+            seen = path.lstat()
+        except OSError:
+            return
+        into[str(path)] = (seen.st_size, seen.st_mtime_ns)
+
+    def children(path: Path) -> list[Path]:
+        try:
+            return list(path.iterdir())
+        except OSError:
+            return []
+
+    for path in children(root):
+        if path.suffix == ".md" or path.name in (
+            CONFLICTS_FILENAME,
+            INGEST_WATERMARK_FILENAME,
+        ):
+            add(records, path)
+        elif _is_event_file(path.name):
+            add(events, path)
+    for path in children(root / TOMBSTONE_DIR):
+        if path.suffix == ".md":
+            add(records, path)
+    for folder in children(root / EPISODES_DIR):
+        for path in children(folder):
+            if path.suffix == ".md":
+                add(records, path)
+    return records, events
+
+
+def _import_new_store(
+    root: Path,
+    store_path: Path,
+    keys_dir: Path | str | None,
+    instant: datetime,
+    session: str | None,
+) -> MigrationReport:
+    """The import into a store that is not there yet: built in its folder,
+    from records that held still while they were read where `_READS` tries
+    give that, and named once it is whole."""
+    with Staging(store_path, keys_dir) as staging:
+        left = _READS
+        while True:
+            left -= 1
+            before = _stamp(root)
+            inv = inventory(root)
+            report = _new_report(inv, str(store_path), dry_run=False)
+            with staging.fresh() as store:
+                store_id = store.store_id
+                _run(inv, store, instant, report, session)
+            after = _stamp(root)
+            report.in_use = after != before
+            if after[0] == before[0] or not left:
+                break
+        staging.promote(store_id)
+    return report
+
+
+def _new_report(inv: Inventory, store: str | None, *, dry_run: bool) -> MigrationReport:
+    return MigrationReport(
+        source=str(inv.root),
+        store=store,
+        dry_run=dry_run,
+        dropped=dict(inv.dropped),
+        left=dict(inv.left),
+        unknown=list(inv.unknown),
+    )
 
 
 def migrate(
@@ -597,145 +1198,57 @@ def migrate(
 ) -> MigrationReport:
     """Migrate the v8 directory at ``root`` into the store at
     ``store_path`` (created when absent, opened when present). With
-    ``dry_run`` nothing is created or written and the report says what a
-    run would import. ``now`` stamps rows that carry no time of their
+    ``dry_run`` nothing is created or written there and the report says what
+    a run would import. ``now`` stamps rows that carry no time of their
     own (an import whose memory is not in the store, an event without a
-    ``ts``)."""
+    ``ts``).
+
+    A new store has the name only once the import has committed
+    (`migrate_v8_staging`); a half-made one an earlier build left there
+    counts as none. An existing store takes the import in one transaction."""
     started = time.perf_counter()
-    inv = inventory(root)
-    store_path = Path(store_path).expanduser()
+    root = Path(root).expanduser().resolve()
+    if not root.is_dir():
+        raise FileNotFoundError(f"no v8 store directory at {root}")
+    store_path = store_file_path(store_path)
     instant = now or datetime.now(timezone.utc)
-    # Two spellings, each the one its table already uses: the log's `ts`
-    # column ends in Z like every other row's, the imports table holds
-    # what `datetime.isoformat` gives, like the created it usually copies.
-    stamp = isoformat_utc(instant)
-    imported_now = instant.isoformat()
-    report = MigrationReport(
-        source=str(inv.root),
-        store=None if dry_run and not store_path.is_file() else str(store_path),
-        dry_run=dry_run,
-        dropped=dict(inv.dropped),
-        left=dict(inv.left),
-        unknown=list(inv.unknown),
-    )
-
-    store = _open_migration_store(store_path, keys_dir, dry_run)
-    try:
-        present = _Present.read(store)
-
-        new_memories = [
-            (path, memory)
-            for path, memory in inv.memories
-            if memory.id not in present.records
-        ]
-        new_tombstones = [
-            source for source in inv.tombstones if source.dead.id not in present.records
-        ]
-        new_episodes = [e for e in inv.episodes if e.id not in present.episodes]
-        new_conflicts = [
-            c
-            for c in inv.conflicts
-            if c["id"] not in present.conflicts
-            and not {c["a_id"], c["b_id"]} & present.forgotten
-        ]
-        new_imports = [
-            i
-            for i in inv.imports
-            if i["source"] not in present.imports
-            and i["memory_id"] not in present.forgotten
-        ]
-
-        new_events, kinds, events = _scan_new_events(inv, stamp, present)
-
-        report.memories = {
-            "found": len(inv.memories),
-            "imported": len(new_memories),
-            "present": len(inv.memories) - len(new_memories),
-            "unparseable": inv.unparseable_memories,
-        }
-        report.tombstones = {
-            "found": len(inv.tombstones),
-            "imported": len(new_tombstones),
-            "present": len(inv.tombstones) - len(new_tombstones),
-            "unparseable": inv.unparseable_tombstones,
-            "legacy_names": sum(1 for t in inv.tombstones if t.legacy_name),
-        }
-        report.episodes = {
-            "sessions": inv.episode_sessions,
-            "found": len(inv.episodes),
-            "imported": len(new_episodes),
-            "present": len(inv.episodes) - len(new_episodes),
-        }
-        report.events = events
-        report.event_kinds = dict(sorted(kinds.items()))
-        report.conflicts = {
-            "found": len(inv.conflicts),
-            "imported": len(new_conflicts),
-            "present": len(inv.conflicts) - len(new_conflicts),
-        }
-        report.imports = {
-            "found": len(inv.imports),
-            "imported": len(new_imports),
-            "present": len(inv.imports) - len(new_imports),
-        }
-        if dry_run or store is None:
-            report.seconds = time.perf_counter() - started
-            return report
-
-        counts = {
-            "memories": len(new_memories),
-            "tombstones": len(new_tombstones),
-            "episodes": len(new_episodes),
-            "conflicts": len(new_conflicts),
-            "imports": len(new_imports),
-            "events": len(new_events),
-        }
-        rows_before = int(store.conn.execute("SELECT COUNT(*) FROM log").fetchone()[0])
-        nothing_new = not any(counts.values())
-        if not nothing_new:
-            with store.batch():
-                store.record_migration(
-                    source=str(inv.root), counts=counts, session=session
-                )
-                for path, memory in new_memories:
-                    store.put_memory(
-                        memory,
-                        provenance=IMPORTED,
-                        filename=path.name,
-                        session=session,
-                    )
-                for source in new_tombstones:
-                    store.put_tombstone(
-                        source.dead,
-                        provenance=IMPORTED,
-                        filename=source.filename,
-                        links=source.links,
-                        corroborations=source.corroborations,
-                        last_corroborated=source.last_corroborated,
-                        session=session,
-                    )
-                for episode in new_episodes:
-                    store.put_episode(episode, session=session)
-                for conflict in new_conflicts:
-                    store.put_conflict(conflict, session=session)
-                _put_imports(store, new_imports, present, imported_now, session)
-                for event in new_events:
-                    store.import_event(event, imported_from=IMPORTED_FROM_V8)
-        rows_after = int(store.conn.execute("SELECT COUNT(*) FROM log").fetchone()[0])
-        store.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-        report.log_rows = rows_after - rows_before
-        report.size_bytes = int(store.path.stat().st_size)
-        report.seconds = time.perf_counter() - started
-        return report
-    finally:
-        if store is not None:
-            store.close()
+    there = store_path.is_file() and not half_made(store_path)
+    if not there and not dry_run:
+        report = _import_new_store(root, store_path, keys_dir, instant, session)
+    else:
+        # The migration writes from the owner's process, so a store whose key
+        # moved is rekeyed here as `open_or_create` would; a dry run is not.
+        store = (
+            Store.open(store_path, keys_dir=keys_dir, allow_rekey=not dry_run)
+            if there
+            else None
+        )
+        try:
+            before = _stamp(root)
+            inv = inventory(root)
+            report = _new_report(
+                inv, None if store is None else str(store_path), dry_run=dry_run
+            )
+            if dry_run or store is None:
+                _rehearse(inv, store, instant, report)
+            else:
+                _run(inv, store, instant, report, session)
+                clear_left(store_path, keys_dir)
+            report.in_use = _stamp(root) != before
+        finally:
+            if store is not None:
+                store.close()
+    if not dry_run:
+        report.size_bytes = int(store_path.stat().st_size)
+    report.seconds = time.perf_counter() - started
+    return report
 
 
 __all__ = [
     "CAPTURES_DIR",
     "Inventory",
     "MigrationReport",
+    "Skipped",
     "TombstoneSource",
     "inventory",
     "migrate",

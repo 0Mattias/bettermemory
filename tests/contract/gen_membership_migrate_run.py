@@ -58,7 +58,8 @@ from typing import Any
 
 from bettermemory.machine import MachineFacts, MachineIdentity
 from bettermemory.membership import Membership
-from bettermemory.membership_migrate import _Decision, _Record, _Run
+from bettermemory.membership_migrate import _Run
+from bettermemory.membership_migrate_leaves import _Decision, _Live, _Record
 from bettermemory.store import Store
 from bettermemory.time_utils import isoformat_utc
 
@@ -1090,6 +1091,12 @@ class _Fakes:
             kind=spec.get("kind"),
             root=spec.get("root"),
             common_dir=spec.get("common"),
+            head=spec.get("head"),
+            remote_keys=tuple(spec.get("remotes", ())),
+            object_key=tuple(spec["key"]) if "key" in spec else None,
+            common_object_key=tuple(spec["ckey"]) if "ckey" in spec else None,
+            stamps=tuple(tuple(stamp) for stamp in spec.get("stamps", ())),
+            shallow=spec.get("shallow", False),
             evicted=spec.get("ev", False),
             token_status=spec.get("ts", "n/a"),
         )
@@ -1213,8 +1220,6 @@ def _do_probe(
         run._live_set()
         return _live_rows(run)
     if what == "set_live":
-        from bettermemory.membership_migrate import _Live
-
         run.live[op["checkout"]] = _Live(op["checkout"], op["path"], None)
         return None
     if what == "location":
@@ -1227,8 +1232,6 @@ def _do_probe(
         res = run._resolve(probe.capture)
         return None if res is None else [res.project, res.checkout, res.rule]
     if what == "live_project":
-        from bettermemory.membership_migrate import _Live
-
         return run._live_project(_Live(op["checkout"], "", None))
     if what == "live_root":
         recs = []
@@ -1738,7 +1741,7 @@ def generate_probe() -> dict[str, bytes]:
 # ``membership_migrate_roots.jsonl``: runs made as the probe file's are
 # (`run_probe_case`, the same machine, histories and ladder stubs, a
 # history now also answering ``holds`` from its ``holds`` list), with
-# four ops of their own:
+# six ops of their own:
 #
 # - ``gone_root``: `_gone_root(root, recs, state, run._prior(),
 #   run._moves())`, a record being ``[first, last, strong, weak, repo]``
@@ -1746,10 +1749,15 @@ def generate_probe() -> dict[str, bytes]:
 #   first, last)`` with its commit sets), answered by the decision it set
 #   as ``[path, state, project, checkout, rule, recorded, held items,
 #   asks]``;
+# - ``split_live``: `_split_live(root, recs, run._probe(root,
+#   at_root=True))`, answered by the ids it keeps and the ids it tells
+#   apart;
+# - ``apart_root``: `_apart_root(root, recs, besides, run._decisions())`,
+#   answered by the decision;
 # - ``mint``, ``legacy_checkout``, ``prior_view``: the writers called
-#   alone, a checkout's remotes given as a list.
+#   alone, a checkout's remotes given as a list, ``beneath`` where given.
 #
-# Each step records what a probe step records, and after each of the four
+# Each step records what a probe step records, and after each of them
 # that committed a log row the membership tables (every membership write
 # commits one, so a step without one leaves them as they were). The
 # ``carrier`` case's local keys (an absolute path, a ``file://`` URL, a
@@ -1763,7 +1771,13 @@ def generate_probe() -> dict[str, bytes]:
 ABBREV = FULL[:7]
 THIRD = "abcdefabcdefabcdefabcdefabcdefabcdefabcd"
 LONG = "0123456789abcdef" * 4
-ROOT_WRITES = ("gone_root", "mint", "legacy_checkout", "prior_view")
+ROOT_WRITES = (
+    "gone_root",
+    "apart_root",
+    "mint",
+    "legacy_checkout",
+    "prior_view",
+)
 
 
 def _decision(d: _Decision) -> list[Any]:
@@ -1783,13 +1797,21 @@ def _do_roots(
     run: _Run, store: Store, op: dict[str, Any], marks: dict[str, Any]
 ) -> Any:
     what = op["op"]
+    recs = []
+    for i, (first, last, strong, weak, repo) in enumerate(op.get("records", ())):
+        origin = None if repo is None else {"repo": repo}
+        rec = _Record(f"R{i}", "memory", "memories", origin, first, last)
+        rec.strong, rec.weak = set(strong), set(weak)
+        recs.append(rec)
+    if what == "split_live":
+        probe = run._probe(op["root"], at_root=True)
+        here, others = run._split_live(op["root"], recs, probe)
+        groups = run._groups(op["root"], others)
+        return [[r.id for r in here], [[r.id for r in g] for g in groups]]
+    if what == "apart_root":
+        root, besides = op["root"], op["besides"]
+        return _decision(run._apart_root(root, recs, besides, run._decisions()))
     if what == "gone_root":
-        recs = []
-        for i, (first, last, strong, weak, repo) in enumerate(op["records"]):
-            origin = None if repo is None else {"repo": repo}
-            rec = _Record(f"R{i}", "memory", "memories", origin, first, last)
-            rec.strong, rec.weak = set(strong), set(weak)
-            recs.append(rec)
         run._gone_root(op["root"], recs, op["state"], run._prior(), run._moves())
         return _decision(run.decided[op["root"]])
     if what == "mint":
@@ -1802,6 +1824,7 @@ def _do_roots(
             op["remotes"],
             op["first"],
             op["last"],
+            beneath=op.get("beneath", False),
         )
     if what == "prior_view":
         run._prior_view(
@@ -1875,6 +1898,238 @@ def _holds_raise() -> dict[str, Any]:
     )
     case["histories"]["/b/.git"]["raise_holds"] = True
     return case
+
+
+def _born(day: int) -> int:
+    """A time on a day of January 2026, in ns."""
+    at = datetime(2026, 1, day, 12, 30, 15, 250_000, tzinfo=timezone.utc)
+    return int(at.timestamp()) * 1_000_000_000 + 250_000_000
+
+
+def _on(day: int, **kw: Any) -> list[Any]:
+    return rec(first=f"2026-01-{day:02}T12:30:15.100Z", **kw)
+
+
+def _dated_case() -> dict[str, Any]:
+    """Repositories whose git directory's age is known: what one no older
+    than a record says of it (`_told_apart`, `_made_at`)."""
+    gh = "https://github.com/acme/"
+    seven = OTHER[:7]
+
+    def split(root: str, *records: list[Any]) -> dict[str, Any]:
+        return op("split_live", root=root, records=list(records))
+
+    def stamp(name: str, at: int) -> list[Any]:
+        return [name, 5, at, 6, 7]
+
+    repo = {"head": THIRD, "remotes": ["github.com/acme/new"]}
+    older = [_on(5), _on(9, repo=gh + "old"), _on(11, repo=gh + "old"), _on(12)]
+    lacks = [_on(5, strong=[FULL]), _on(11, strong=[FULL])]
+    return {
+        "name": "dated",
+        "capture": {
+            "/born": _repo_cap("/born", key=["1", "2", str(_born(10))], **repo),
+            "/kept": _repo_cap(
+                "/kept",
+                key=["1", "2", str(_born(20))],
+                stamps=[
+                    stamp("description", _born(11)),
+                    stamp("info/exclude", _born(9)),
+                ],
+                **repo,
+            ),
+            "/undated": _repo_cap(
+                "/undated",
+                key=["1", "2", None],
+                stamps=[stamp("description", 1_000_000_000)],
+                **repo,
+            ),
+            "/after": _repo_cap("/after", key=["1", "2", str(10**30)], **repo),
+            "/linked": _repo_cap(
+                "/linked",
+                key=["1", "2", str(_born(10))],
+                ckey=["1", "3", str(_born(3))],
+                **{**repo, "kind": "linked"},
+            ),
+        },
+        "histories": {
+            f"/{root}/.git": {"holds": [THIRD, OTHER, seven, seven[:6]]}
+            for root in ("born", "kept", "undated", "after", "linked")
+        },
+        "steps": [
+            *(split(root, *older) for root in ("/born", "/kept", "/undated", "/after")),
+            *(split(root, *lacks) for root in ("/born", "/undated", "/linked")),
+            # Told by the second, whatever its fraction.
+            split("/born", _on(10, repo=gh + "old"), _on(9, repo=gh + "old")),
+            split("/born", _on(11, repo=gh + "old", strong=[FULL])),
+            split("/born", _on(12), _on(5, strong=[FULL]), _on(6), _on(11, repo=gh)),
+            split("/linked", _on(5, repo=gh + "old"), _on(2)),
+            split("/linked", _on(5, repo=gh + "old"), _on(2, strong=[FULL])),
+            split("/linked", _on(5, repo=gh + "old", strong=[FULL]), _on(6), _on(2)),
+            split("/linked", _on(11, repo=gh + "old", strong=[FULL])),
+            split("/born", _on(1, repo="git@work:Acme/new.git"), _on(2, repo=gh + "x")),
+            split("/born", _on(1, repo="git@work:new"), _on(2, repo="/local/acme/new")),
+            split("/born", _on(1, repo=gh + "a", weak=[seven])),
+            split("/born", _on(1, repo=gh + "a", weak=[seven[:6]])),
+            split(
+                "/born",
+                _on(3, repo=gh + "two"),
+                _on(1),
+                _on(2, repo=gh + "one", weak=[LONG]),
+                _on(4),
+                _on(6, repo=gh + "was", strong=[LONG]),
+                _on(5, repo="git@work:acme/two"),
+                _on(7),
+                _on(9, repo=gh + "three"),
+                _on(8, repo=gh + "new"),
+            ),
+            split(
+                "/born",
+                _on(1, repo=gh + "one", weak=[LONG]),
+                _on(2, repo=gh + "two", weak=[FULL]),
+                _on(3, repo=gh + "both", weak=[FULL, LONG]),
+                _on(4, repo=gh + "short", weak=[LONG[:6]]),
+            ),
+        ],
+    }
+
+
+def _split_case() -> dict[str, Any]:
+    """Live repositories and the records at their roots: each way
+    `_split_live` answers with no question asked of the history, and each way
+    `_told_apart` tells a record."""
+    gh = "https://github.com/acme/"
+
+    def split(root: str, *records: list[Any]) -> dict[str, Any]:
+        return op("split_live", root=root, records=list(records))
+
+    def on(day: int, **kw: Any) -> list[Any]:
+        return rec(first=f"f{day}", **kw)
+
+    remotes = ["github.com/acme/new", "github.com/acme/up"]
+    repo = {"head": THIRD, "remotes": remotes}
+    return {
+        "name": "split",
+        "capture": {
+            "/f": {"s": "outside", "kind": "folder", "root": "/f"},
+            "/nocommon": _repo_cap("/nocommon", common=None),
+            "/r": _repo_cap("/r", **repo),
+            "/mute": _repo_cap("/mute", **repo),
+            "/shallow": _repo_cap("/shallow", shallow=True, **repo),
+            "/unborn": _repo_cap("/unborn"),
+            "/raises": _repo_cap("/raises", **repo),
+        },
+        "stat": {"/gone": ["FileNotFoundError", "ENOENT"]},
+        "histories": {
+            "/r/.git": {"holds": [THIRD, OTHER, ABBREV]},
+            "/shallow/.git": {"holds": [THIRD]},
+            "/raises/.git": {"raise_holds": True},
+        },
+        "steps": [
+            split("/gone", on(1, repo=gh + "old")),
+            split("/f", on(1, repo=gh + "old", strong=[FULL])),
+            split("/nocommon", on(1, repo=gh + "old")),
+            split("/r"),
+            split("/r", on(1, repo=gh + "new"), on(2, repo=gh + "UP.git"), on(3)),
+            split("/r", on(1, repo=gh + "old"), on(1), on(2), on(3, repo=gh + "new")),
+            split("/r", on(1, repo=gh + "old"), on(2, repo=gh + "old", weak=[OTHER])),
+            split("/r", on(1, repo=gh + "x", strong=[ABBREV]), on(2, repo=gh + "old")),
+            split("/r", on(1), on(2, strong=[FULL]), on(3, weak=[FULL]), on(4)),
+            split("/r", on(1, strong=["abcd1234"]), on(2, strong=[LONG])),
+            split("/r", on(1, strong=[FULL, OTHER])),
+            split("/mute", on(1, repo=gh + "old", strong=[FULL])),
+            split("/shallow", on(1, strong=[FULL]), on(2, repo=gh + "old")),
+            split("/shallow", on(1, strong=[FULL])),
+            split("/unborn", on(1, repo=gh + "old"), on(2)),
+            split("/raises", on(1, repo=gh + "old")),
+        ],
+    }
+
+
+def _apart_cases() -> list[dict[str, Any]]:
+    gh = "https://github.com/acme/"
+
+    def apart(
+        root: str, *records: list[Any], besides: str | None = None
+    ) -> dict[str, Any]:
+        return op("apart_root", root=root, besides=besides, records=list(records))
+
+    def decided(path: str, project_id: Any, state: str, **kw: Any) -> dict[str, Any]:
+        return {"path": path, "project": project_id, "state": state, **kw}
+
+    return [
+        _world(
+            "apart_earlier",
+            [("K1", "P1", "/r", [OTHER])],
+            [("P1", "new", None), ("P2", "old", None), ("P3", "gone", "P2")],
+            [
+                remote("P1", "github.com/acme/new"),
+                remote("P2", "github.com/acme/old"),
+                _checkout_sql("K2", "P3"),
+                _checkout_sql("K3", "P2", kind="unresolved"),
+                view("K2", MACHINE, "/v", 3),
+                view("K1", MACHINE, "/v", 9),
+                _checkout_sql("K4", "P4", remotes_json=["github.com/acme/kept"]),
+                project("P4", "bare", None),
+                view("K4", MACHINE, "/v", 2),
+                view("K3", MACHINE, "/u", 4),
+                logged(
+                    "membership_migrated",
+                    {
+                        "machine": MACHINE,
+                        "roots": [
+                            decided("/r/", "P3", "live", checkout="K7", rule="live:x"),
+                            decided("/r", "P1", "live", checkout="K1", rule="live:y"),
+                            decided("/s", "P2", "replaced", checkout=5, rule="none"),
+                            decided("/s", 7, "replaced"),
+                            decided("/s", "P1", "live", checkout="K1"),
+                        ],
+                    },
+                ),
+            ],
+            [
+                apart("/r", rec(repo=gh + "old"), besides="P1"),
+                apart("/r", rec(repo=gh + "old")),
+                apart("/r", rec([FULL]), besides="P1"),
+                apart("/s", rec(repo=gh + "old"), besides="P1"),
+                apart("/v", rec(repo=gh + "old"), besides="P1"),
+                apart("/v", rec(), besides="P1"),
+                apart("/u", rec(repo=gh + "old"), besides="P1"),
+                # By the checkout's own remote, or the same name elsewhere.
+                apart("/v", rec(repo=gh + "kept"), besides="P1"),
+                apart("/v", rec(repo="git@work:acme/old"), besides="P1"),
+                apart("/v", rec(repo=gh + "unknown"), besides="P1"),
+            ],
+        ),
+        _world(
+            "apart_placed",
+            [("K1", "P1", "/r", [OTHER]), ("K2", "P2", "/moved", [FULL])],
+            [("P1", "new", None), ("P2", "old", None)],
+            [
+                remote("P1", "github.com/acme/new"),
+                remote("P2", "github.com/acme/old"),
+                view("K1", MACHINE, "/other", 5),
+                view("K1", "M2", "/fresh", 6),
+            ],
+            [
+                apart("/r", rec([FULL], [], gh + "old"), besides="P1"),
+                apart("/r", rec(repo=gh + "gone", first="f0"), besides="P1"),
+                apart("/r", rec([LONG], first="f3", last="l9"), rec(), besides="P1"),
+                apart("/other", rec(repo=gh + "old"), besides="P1"),
+                apart("/fresh", rec(repo=gh + "lost"), besides="P1"),
+                op(
+                    "legacy_checkout",
+                    project="P1",
+                    path="/r",
+                    rule="none",
+                    remotes=[],
+                    first="f",
+                    last="l",
+                    beneath=True,
+                ),
+            ],
+        ),
+    ]
 
 
 def roots_cases() -> list[dict[str, Any]]:
@@ -2102,6 +2357,9 @@ def roots_cases() -> list[dict[str, Any]]:
                 ),
             ],
         ),
+        _split_case(),
+        _dated_case(),
+        *_apart_cases(),
     ]
 
 

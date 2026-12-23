@@ -19,7 +19,7 @@ from typing import Any, cast
 
 import pytest
 
-from bettermemory import _paths, membership_migrate, membership_records
+from bettermemory import _paths, membership_migrate_leaves, membership_records
 from bettermemory.verify import Anchoring
 
 #: (path, root, inside), each read the same on every host.
@@ -43,14 +43,14 @@ def test_inside_reads_either_slash_on_every_host(
 ) -> None:
     assert _paths.inside(path, root) is expected
     assert membership_records._inside(path, root) is expected
-    assert membership_migrate._inside(path, root) is expected
+    assert membership_migrate_leaves._inside(path, root) is expected
 
 
 def test_the_membership_family_reads_the_one_rule() -> None:
     assert membership_records._inside is _paths.inside
     assert membership_records._norm is _paths.norm
-    assert membership_migrate._inside is _paths.inside
-    assert membership_migrate._norm is _paths.norm
+    assert membership_migrate_leaves._inside is _paths.inside
+    assert membership_migrate_leaves._norm is _paths.norm
 
 
 class _Model:
