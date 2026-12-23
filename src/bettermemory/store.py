@@ -1783,6 +1783,7 @@ class Store:
     declared_scopes = _index.declared_scopes
     pending_conflict_pairs = _index.pending_conflict_pairs
     contradicted_at = _index.contradicted_at
+    renewed_at = _index.renewed_at
     negative_uses = _index.negative_uses
 
     # Provenance and trust (store_provenance.py).

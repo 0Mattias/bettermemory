@@ -31,7 +31,8 @@ source, updated]]}``), ``held`` (what `held_ids` finds held), ``deny``
 (ids the admission refuses), ``mem`` (``{id: [body, updated,
 verified]}``), ``trust`` (``{id: provenance}``, or ``null`` for a store
 that answers None), ``contra`` (``[[id, stamp]]``), ``standing``, ``pairs``
-(pending conflict pairs), ``claim`` (the ids `claim_delivery` keeps, all
+(pending conflict pairs), ``lapsed`` (the heads whose lifetime has run
+out, as `lifetimes.lapsed_ids` answers), ``claim`` (the ids `claim_delivery` keeps, all
 when absent) and ``remint``.
 """
 
@@ -168,6 +169,12 @@ class _Fakes:
         self.log.append(["standing", list(ids)])
         return [i for i in ids if i in self.case.get("standing", [])]
 
+    def lapsed_ids(self, store: Any, memories: Any, *, now: datetime) -> set[str]:
+        asked = [m.id for m in memories]
+        if asked:
+            self.log.append(["lapsed", asked, now])
+        return {i for i in asked if i in self.case.get("lapsed", [])}
+
     def joined(self, events_: Any, *, harness_session: str, worktree_root: Any) -> Any:
         self.log.append(["joined", len(events_), harness_session, worktree_root])
         return set(self.case.get("joined", []))
@@ -218,6 +225,7 @@ def _choose(case: dict[str, Any]) -> dict[str, Any]:
     with (
         mock.patch.object(standing, "held_ids", f.held_ids),
         mock.patch.object(standing, "standing_ids", f.standing_ids),
+        mock.patch.object(recall, "lapsed_ids", f.lapsed_ids),
         mock.patch.object(recall, "joined_sessions", f.joined),
         mock.patch.object(recall, "generate_ulid", f.mint),
         mock.patch.object(recall, "_record_delivery", f.record),
@@ -612,6 +620,30 @@ _CHOOSE_CASES: list[dict[str, Any]] = [
         hits=_hits("old"),
         links={"old": [[SUP, "new", _iso(10)]]},
         outside=["new"],
+        deliver=True,
+    ),
+    # a head whose lifetime has run out holds the slot, and the next hit is
+    # delivered; two hits of one head ask for it twice
+    _base(
+        "old1",
+        "old2",
+        "b",
+        links={"old1": [[SUP, "new", _iso(10)]], "old2": [[SUP, "new", _iso(10)]]},
+        mem=_mems("old1", "old2", "b", "new"),
+        trust=_trust("old1", "old2", "b", "new"),
+        lapsed=["new"],
+        deliver=True,
+    ),
+    # a head that is a hit itself was ranked, so it is not asked about, and
+    # the gates before the lifetime name the hold
+    _base(
+        "old",
+        "new",
+        "past",
+        links={"old": [[SUP, "new", _iso(10)]], "past": [[SUP, "far", _iso(10)]]},
+        mem=_mems("old", "new", "past", "far"),
+        trust=_trust("old", "new", "past"),
+        lapsed=["old", "new", "far"],
         deliver=True,
     ),
     # a record's source is named on its line when it is not the user's own

@@ -22375,7 +22375,7 @@ unit. The map by function:
 | `settle_unused` | 272-347 | the same, `sessions.joined_sessions`, the recorder it builds | built (unit 1) |
 | `previous_audit_at` | 350-365 | the store's event reads, the clock | built (unit 1) |
 | `review_unanswered` | 466-542 | the same, the recorder, the recall state, `review.find_chain` | built (unit 1) |
-| `_probe_message` | 48-153 | the probe (`audit.probe_for_miss`), the pool (`handlers.search.resolve_search_pool`), `store.has_memories`, four settings | built (unit 2, `recall_settle::interrupted`) |
+| `_probe_message` | 48-153 | the probe (`audit.probe_for_miss`), the pool without its lapsed memories (`_live_pool`), `store.has_memories`, four settings | built (unit 2, `recall_settle::interrupted`) |
 | `settle_interrupted` | 368-463 | the transcript (`interrupted_turns`), `Path.expanduser` and `is_file`, the probe, the store's event read, the recorder it builds, the clock | built (unit 2, `recall_settle::interrupted`) |
 
 Unit 1 also builds `events._event_id_items` and `_event_id_list`
@@ -22460,7 +22460,8 @@ calendar, and the event scan's growth (20,000 events against 2,000).
 What unit 2 (settleint) reproduces, in `recall_settle::interrupted`.
 
 - `probe_message` (`_probe_message`): the pool first
-  (`resolve_search_pool(store, message, excluded_scopes=, admission=)`),
+  (`_live_pool(store, message, excluded_scopes=, admission=, now=)`, a
+  closure that holds `now`),
   then `store.has_memories()` only when the pool is empty (the
   reference's `bool(pool) or store.has_memories()` short-circuits), then
   the probe with the pool's records and statistics provider, the
@@ -22943,7 +22944,9 @@ it was the text's length).
   (`outside_input.withheld`), read after the trust rows and before the
   contradiction stamps as the reference reads them, as a set of ids: a
   hit it names is held as ``outside_input``, after the provenance gate
-  and before the contradiction one. Its binding over the log is the
+  and before the contradiction one. `lapsed_ids` is
+  `lifetimes.lapsed_ids` over the heads the probe did not rank: one it
+  names holds its slot as ``lapsed``, after the other gates. Its binding over the log is the
   `RecallStore` binding's, left with the rest of it. `in_force` is the crate's; ids cross into it as Rust
   strings, so an admitted hit id holding a lone surrogate cannot reach it
   unchanged, and `choose_hits` declines (`ChooseError::NotUnicode`)
@@ -22967,9 +22970,9 @@ already-chosen test runs only on a head that took a history hit's slot
 record does not load is dropped before the admission is consulted, so it
 leaves no held entry even when the admission withheld it.
 
-Tests: `recall_choose.jsonl` (not gated, 80 KB) holds 15 `_seen_in_log`
+Tests: `recall_choose.jsonl` (not gated, 84 KB) holds 15 `_seen_in_log`
 cases (kinds, stamps, the harness stamp, the two halves and each cut met
-exactly, statuses, the id lists) and 38 `_choose_hits` cases over scripted fakes (two of them an outside-input hold, of a hit and of a history head), 21 of them
+exactly, statuses, the id lists) and 40 `_choose_hits` cases over scripted fakes (two of them an outside-input hold, of a hit and of a history head, two a lapsed head), 24 of them
 through `_deliver_recall` (admission, provenance, contradiction and its
 standing exemption in the store's order, seen in the view and the log, the cap, history heads
 and their own gates, held records, an extender, disputed marks, a control

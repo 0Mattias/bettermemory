@@ -7,12 +7,17 @@ Four kinds, four lifetimes:
 - a hunch: `HUNCH_DAYS`;
 - work in progress, a record that holds a ``key:`` slot: `STATE_DAYS`.
 
+Nothing the user said in their own words lapses, whatever its kind
+(`rules.said_by_user`).
+
 Using a memory renews it. Its clock runs from the newest of its last
 change, its last verification, its last recurrence, the last time an agent
 opened it (a ``show`` row) and the last time a reply used it (a ``use`` row
-whose outcome is in `_RENEWING`). Being shown by a hook does not renew it:
+that says ``applied`` or ``corrected``; `Store.renewed_at`). Being shown by a hook does not renew it:
 a memory that comes up and is never used would otherwise come up for ever.
-Nothing the user said in their own words lapses (`rules.said_by_user`).
+Nor does being returned by a search: the ``applied`` row the server writes
+by itself for a hit nobody settled (``auto``) says only that the hit was
+returned.
 
 A lapsed memory stops coming up by itself: the session start and the
 prompt recall leave it out. Nothing is written, moved or erased, a search
@@ -23,14 +28,14 @@ the rows that renew are not synced.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from . import rules as _rules
 from . import standing as _standing
 from .models import Category, Memory
-from .time_utils import ensure_utc, parse_event_ts
+from .time_utils import ensure_utc
 
 if TYPE_CHECKING:
     from .store import Store
@@ -40,6 +45,7 @@ __all__ = [
     "HUNCH_DAYS",
     "KEY_SCOPE",
     "STATE_DAYS",
+    "has_lapsed",
     "key_of",
     "lapsed_ids",
     "lifetime_days",
@@ -52,10 +58,6 @@ STATE_DAYS = 14
 #: The scope prefix that makes a record a slot's current value: a write to
 #: a held key replaces the holder (`handlers.write_settle`).
 KEY_SCOPE = "key:"
-
-#: The outcomes of a ``use`` row that say a reply used the memory.
-#: ``ignored``, ``unused`` and ``contradicted`` do not.
-_RENEWING = frozenset({"applied", "corrected"})
 
 
 def key_of(scopes: Iterable[str]) -> str | None:
@@ -70,11 +72,11 @@ def key_of(scopes: Iterable[str]) -> str | None:
 def lifetime_days(memory: Memory) -> int | None:
     """The days `memory` keeps coming up unused, or None for one that
     never lapses by what it says of itself. A standing answer is not on
-    the record, so `lapsed_ids` reads it."""
-    if memory.category == Category.HUNCH:
-        return HUNCH_DAYS
+    the record, so `has_lapsed` takes it."""
     if memory.category == Category.AMBIENT or _rules.said_by_user(memory):
         return None
+    if memory.category == Category.HUNCH:
+        return HUNCH_DAYS
     if key_of(memory.scopes) is not None:
         return STATE_DAYS
     return FACT_DAYS
@@ -86,63 +88,63 @@ def _last_touch(memory: Memory) -> datetime:
     return max(at for at in map(ensure_utc, dates) if at is not None)
 
 
-def _last_used(
-    store: Store, ids: Sequence[str], since: datetime
-) -> dict[str, datetime]:
-    """The last time each of `ids` was opened or used at or after `since`."""
-    wanted = set(ids)
-    found: dict[str, datetime] = {}
-    for event in store.events_of_kinds(("show", "use"), since=since, naming=ids):
-        at = parse_event_ts(event.get("ts"))
-        if at is None:
-            continue
-        if event.get("kind") == "show":
-            named = [event.get("id")]
-        elif event.get("outcome") in _RENEWING:
-            listed = event.get("ids")
-            named = listed if isinstance(listed, list) else []
-        else:
-            continue
-        for memory_id in named:
-            if isinstance(memory_id, str) and memory_id in wanted:
-                found[memory_id] = max(at, found.get(memory_id, at))
-    return found
+def _due_since(memory: Memory, now: datetime) -> datetime | None:
+    """The instant the lifetime of `memory` reaches back to from `now`,
+    when every date on the record is before it; None when one is not, or
+    when the record never lapses. A memory exactly its lifetime old has
+    not lapsed."""
+    days = lifetime_days(memory)
+    if days is None:
+        return None
+    cutoff = now - timedelta(days=days)
+    return cutoff if _last_touch(memory) < cutoff else None
+
+
+def _is_rule(memory: Memory, answer: float | None) -> bool:
+    """Whether `memory` directs later work, `answer` its standing answer
+    for its current body: the answer decides, and with none the words."""
+    if answer is None:
+        return _rules.reads_as_rule(memory)
+    category = memory.category.value if memory.category else None
+    return _standing.is_standing(category, answer)
+
+
+def has_lapsed(
+    memory: Memory,
+    *,
+    answer: float | None,
+    last_used: datetime | None,
+    now: datetime,
+) -> bool:
+    """Whether the lifetime of `memory` has run out by `now`, given its
+    standing answer (None for none) and the last time it was opened or
+    used (None for never). Reads nothing."""
+    cutoff = _due_since(memory, now)
+    if cutoff is None or _is_rule(memory, answer):
+        return False
+    return last_used is None or last_used < cutoff
 
 
 def lapsed_ids(store: Store, memories: Iterable[Memory], *, now: datetime) -> set[str]:
-    """The ids of `memories` whose lifetime has run out by `now`. The log
-    and the standing answers are read only for records whose own dates are
-    past it, so a store in daily use pays for neither."""
-    due: dict[str, tuple[Memory, datetime]] = {}
-    for memory in memories:
-        days = lifetime_days(memory)
-        if days is None:
-            continue
-        cutoff = now - timedelta(days=days)
-        if _last_touch(memory) < cutoff:
-            due[memory.id] = (memory, cutoff)
+    """The ids of `memories` whose lifetime has run out by `now`
+    (`has_lapsed`). The log and the standing answers are read only for
+    records whose own dates are past it, and the log only for those no
+    answer makes a rule, so a store in daily use pays for neither."""
+    due = {m.id: m for m in memories if _due_since(m, now) is not None}
     if not due:
         return set()
-    ids = list(due)
-    answers = _standing.answers(store, ids)
-    for memory_id in ids:
-        memory, _ = due[memory_id]
-        answer = answers.get(memory_id)
-        rule = (
-            _rules.reads_as_rule(memory)
-            if answer is None
-            else _standing.is_standing(
-                memory.category.value if memory.category else None, answer
-            )
-        )
-        if rule:
-            del due[memory_id]
+    answers = _standing.answers(store, list(due))
+    due = {i: m for i, m in due.items() if not _is_rule(m, answers.get(i))}
     if not due:
         return set()
-    earliest = min(cutoff for _, cutoff in due.values())
-    used = _last_used(store, list(due), earliest)
+    used = store.renewed_at(list(due))
     return {
         memory_id
-        for memory_id, (_, cutoff) in due.items()
-        if (at := used.get(memory_id)) is None or at < cutoff
+        for memory_id, memory in due.items()
+        if has_lapsed(
+            memory,
+            answer=answers.get(memory_id),
+            last_used=used.get(memory_id),
+            now=now,
+        )
     }

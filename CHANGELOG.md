@@ -34,6 +34,24 @@ default behaviour moves.
 
 #### Added
 
+- **Lifetimes: a memory nobody uses stops coming up by itself.** The
+  hooks showed a fact for as long as it was stored, so in an old store
+  the prompt recall filled its three places with records no session had
+  used for months, and the Stop's audit counted them as missed. A
+  memory now comes up for a lifetime: a rule until it is replaced, a
+  fact 90 days, a hunch 30, the value of a `key:` scope 14. Opening it,
+  a reply that uses it, an update, a verification and a write that
+  repeats it each start the lifetime again; being shown by a hook,
+  being returned by a search and the automatic `applied` of an
+  unsettled hit do not. Past its lifetime the prompt recall and the
+  audit leave a memory out before they rank, so it takes no other
+  memory's place. Age erases nothing: no row is written or changed, a
+  search returns the memory as before, and `memory_show` brings it
+  back. Nothing stored as the user's own words expires. A record
+  written through 9.0.0rc19 or 8.x with no `source` named carries that
+  label too, so it does not lapse either. (`lifetimes.py`, `rules.py`,
+  `recall_settle.py`, `recall.py`, `store_index.py`; natively `lifetimes`, `rules` and
+  `recall::choose`. `tests/test_lifetimes.py`.)
 - **A category for a hunch (`memory_write(category="hunch")`).** A
   half-formed thought or an open question had nowhere to go: a memory
   is a claim the store vouches for and an episode is a session's

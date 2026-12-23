@@ -68,9 +68,11 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   removed, reminders, pastes and artifact views, then 2,000 characters)
   through the audit's probe without its content-token floor (from
   `rs-v7`: a prompt of one content word or only acknowledgments is
-  probed like any other) and delivers its top three hits admitted for
+  probed like any other), over the memories whose lifetime has not run
+  out (below), and delivers its top three hits admitted for
   the caller, unless held by provenance, an open contradiction or the
-  segment; a superseded hit yields its slot to its head. A recall line
+  segment; a superseded hit yields its slot to its head, and the slot is
+  held as `lapsed` when the head's lifetime has run out. A recall line
   is the id, the 80-character summary, its marks, and ` | ` with the
   query's snippet; the line keeps one excerpt when one holds the other,
   and prints no relevance label. The recall block is cut to
@@ -170,6 +172,26 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   the write review's related statements read a pool without it. It is
   never standing, takes no `supersedes` or `contradicts` link and is in
   no conflict pair. `memory_update(category="fact")` confirms it.
+- A memory comes up by itself for a lifetime and is kept for good
+  (`lifetimes.py`). A rule, which is a record answered standing, an
+  ambient one, or one with no answer whose first paragraph reads as a
+  rule (`rules.py`), comes up until it is replaced; so does anything
+  stored as the user's own words (`source` `explicit-statement` or
+  `user-correction`). A fact comes up for 90 days, a hunch's lifetime is
+  30, and the value of a `key:` scope's slot is 14. The clock runs from
+  the newest of the record's last change, verification and recurrence,
+  the last `show` row that names it and the last `use` row whose outcome
+  is `applied` or `corrected`; being shown by a hook, being returned by a
+  search and the server's own `auto` settlement do not move it. Past its
+  lifetime a memory has lapsed: the prompt recall and the Stop's audit
+  take it out of the pool before they rank
+  (`recall_settle._live_pool`), so it takes no other memory's place and
+  is not counted as missed. Nothing is written or removed when that
+  happens, a search still returns it, and opening or using it brings it
+  back. The `show` and `use` rows are this machine's own and are not
+  synced, so two devices may differ on what has lapsed. When lapsed
+  memories fill the pool, one wider draw of 800 rows is read for the live
+  ones below them, and no more.
 - A record written or updated in a session that called an outside tool
   (WebFetch, WebSearch, an MCP resource or another server's MCP tool)
   carries the outside-input label: an `outside_input` state row on the

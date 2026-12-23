@@ -1113,12 +1113,12 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 
 | Kind | Kept with telemetry off | Read by |
 | --- | --- | --- |
-| `show` | `id` | the recall's seen gate, the Stop's settlement, a segment's close, `health` |
+| `show` | `id` | the recall's seen gate, the Stop's settlement, a segment's close, the lifetimes (`lifetimes.py`), `health` |
 | `search` | `returned` | the seen gate, the Stop's settlement, the miss probe's shield, `health` |
 | `write` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `mismatch_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the override rate, the secret scan, the audit trail |
 | `update` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, `health`, the secret scan, the audit trail |
 | `verify` | `id`, `status`, `verified_head`, `verified_commits` | the membership migration, `health` |
-| `use` | `ids`, `outcome`, `auto`, `surface`, `shown_event_id`, `segment`, `harness`, `agent_id` | the contradiction hold-back, the search response's recent outcomes, the settlements, `health` |
+| `use` | `ids`, `outcome`, `auto`, `surface`, `shown_event_id`, `segment`, `harness`, `agent_id` | the contradiction hold-back, the search response's recent outcomes, the settlements, the lifetimes (`lifetimes.py`), `health` |
 | `turn_audited` | `verdict`, `repeat`, `no_signal_reason`, `prompt_id`, `settled_count`, `probe_query` (its `hash` and `len`) | the next turn's window, the interrupted-turn audit, the re-audit dedup, the miss rate |
 | `search_miss` | `event_id`, `top_hits` (each hit's `id`) | `health`'s silent misses, `memory_admin(action="acknowledge_miss")` |
 | `miss_ack` | `event_id` | the same |

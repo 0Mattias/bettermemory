@@ -142,6 +142,21 @@ A hunch is a half-formed thought or an open question: something worth keeping th
 
 The write gates apply to a hunch as to any write. In particular a hunch about the user meets the user-claim gate, whose hint names `user-inference`; `acknowledge_user_claim=True` keeps it a hunch. A later write is still compared with stored hunches by the dedup gate (a write that restates a hunch is a `duplicate`, and the remedy it names, `memory_update` on the match, is the confirmation) and by write-time supersession (a later fact with a change cue supersedes the hunch it changes, as it would a fact).
 
+### How long a memory comes up by itself
+
+The hooks show a memory unasked for a lifetime after its last use (`src/bettermemory/lifetimes.py`). Past it the memory has lapsed: the hooks leave it out, and `memory_search` and `memory_show` read it as before. Age removes and rewrites nothing.
+
+| Memory | Comes up for |
+|---|---|
+| A rule: answered `standing`, category `ambient`, or not answered yet and its first paragraph reads as a rule | until it is replaced |
+| `source` `"explicit-statement"` or `"user-correction"` | until it is replaced |
+| A fact or a `user-inference` | 90 days |
+| A record with a `key:` scope | 14 days |
+
+A hunch has a lifetime of 30 days, though the hooks show no hunch at any age.
+
+What starts the lifetime again: `memory_show`, `memory_update`, `memory_verify`, a write that repeats the memory (a `duplicate`), and a reply that used it (a use settled as `applied` from the reply's words or by `memory_record_use`, or as `corrected`). What does not: being shown by a hook, being returned by a search, the automatic `applied` of a hit nobody settled, and the outcomes `ignored` and `contradicted`.
+
 ### The outside-input label and `bettermemory outside (list | confirm ID)`
 
 A memory written in a session that read outside content waits for the owner before the surfaces that deliver memory text unasked use it.

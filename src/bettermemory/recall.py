@@ -21,7 +21,8 @@ a tool call, on two hook moments.
   prompt the harness composed), probed through the audit's own probe
   (`_probe_message`: the production ranker, top three, over the
   pool the mode admits: the hooks' prefilter under ``"project"``, the
-  unscoped search's under ``"everywhere"``; without the audit's
+  unscoped search's under ``"everywhere"``; without the memories whose
+  lifetime has run out, `lifetimes`, and without the audit's
   content-token floor from rs-v7),
   and up to three of those hits delivered as pointers when they are
   relevant (medium or high), written or imported here, admitted for the
@@ -105,6 +106,7 @@ from .events import (
     hook_body,
     redact_query,
 )
+from .lifetimes import lapsed_ids
 from .models import Memory, Source, generate_ulid, utcnow
 from .origin import Origin
 from .owner_prompt import PROMPT_CUT_CHARS, owner_text, probe_text
@@ -1499,6 +1501,7 @@ def prompt_recall(
     content-token floor and acknowledgment gate held back a prompt of
     fewer than two content words or only acknowledgments (``no_signal``);
     ENG-115 found the top three of those as often relevant as the rest's.
+    A memory whose lifetime has run out (`lifetimes`) is not ranked.
     A prompt the harness composed and no
     human typed (a task notification, a message from another session, a
     harness tag, a prompt that is only reminder blocks) is not probed and
@@ -1515,7 +1518,8 @@ def prompt_recall(
     an admitted record supersedes is history (`in_force`, RS-F7 part 3):
     its head takes the slot, decided by its own gates, and the slot is
     held as ``superseded`` when the head is shown in its own slot, already
-    taken, or seen in the segment. The line does not name the replaced or
+    taken, or seen in the segment, and as ``lapsed`` when the head's
+    lifetime has run out. The line does not name the replaced or
     extending records: `memory_show` lists a record's links both ways. Until
     rs-v6 a hit was also held as ``low_relevance`` (not medium or high)
     and as ``segment_cap`` (the segment had had twelve deliveries). The
@@ -1790,6 +1794,14 @@ def _choose_hits(
     # held back, as a record of another label is.
     outside = store.outside_withheld(wanted)
     contradicted = _unless_standing(store, admission, store.contradicted_at(wanted))
+    # The probe ranked no lapsed memory (`recall_settle._live_pool`); a head
+    # it did not rank may be one.
+    heads = [
+        memories[entry.id]
+        for entry in forced.values()
+        if entry.history and entry.id in memories and entry.id not in hit_ids
+    ]
+    lapsed = lapsed_ids(store, heads, now=turn.now)
     chosen: list[_Chosen] = []
     suppressed: list[dict[str, str]] = []
     # The hits every gate but the admission passes, in rank order: the
@@ -1807,6 +1819,8 @@ def _choose_hits(
             return "contradicted"
         if memory.id in seen:
             return "seen_in_segment"
+        if memory.id in lapsed:
+            return "lapsed"
         return None
 
     for hit in report.top_hits:

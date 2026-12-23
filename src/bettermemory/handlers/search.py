@@ -136,11 +136,15 @@ class SearchPool(NamedTuple):
 
     `memories` is a search pool, never a census: at most `POOL_SIZE`
     admitted records. Anything that wants the store's size counts it.
+
+    `more` says the pool was filled: the request may admit further
+    records the query matches.
     """
 
     memories: list[Any]
     corpus_stats_provider: Callable[[list[str]], CorpusStats | None] | None
     hydrate: Hydrator | None = None
+    more: bool = False
 
 
 # The ceiling on how many hits one search serves; with the floor of 1 it
@@ -266,6 +270,7 @@ def resolve_search_pool(
         model_filter=model_filter,
         size=size,
     )
+    more = len(memories) >= size
     if not hunches:
         memories = [m for m in memories if m.category != _models.Category.HUNCH]
     return SearchPool(
@@ -279,6 +284,7 @@ def resolve_search_pool(
             model_filter=model_filter,
         ),
         hydrate=Hydrator(store),
+        more=more,
     )
 
 
