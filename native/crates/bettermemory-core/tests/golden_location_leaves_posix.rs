@@ -21,7 +21,7 @@ use bettermemory_core::gitfile_rule::follow::PinPaths;
 use bettermemory_core::gitfile_rule::format::GitFacts;
 use bettermemory_core::gitfile_rule::gitdir::{Ctx, Failure};
 use bettermemory_core::location::leaves::{
-    kept_apart, local_key, real_git, record_working_tree, stamp, PinStore,
+    has_main_tree, kept_apart, local_key, real_git, record_working_tree, stamp, PinStore,
 };
 use bettermemory_core::location_git::Git;
 use common::parity::Ledger;
@@ -161,6 +161,11 @@ fn check(i: usize, row: &Value) {
             assert_eq!(
                 json!(kept_apart(&ctx, &found, &facts).unwrap()),
                 row["r"],
+                "row {i}: {row}"
+            );
+            assert_eq!(
+                json!(has_main_tree(&ctx, &found, &facts).unwrap()),
+                row["main"],
                 "row {i}: {row}"
             );
             let real = real_git(&StdFs, Flavour::Posix, root.as_bytes(), &found).unwrap();

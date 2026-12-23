@@ -241,7 +241,16 @@ def _captures() -> list[Capture]:
         ),
         manifest=("beta", ()),
     )
-    return [Capture(cwd="/work/alpha", state="outside"), full, win, folder]
+    linked = Capture(
+        cwd="/work/alpha/wt",
+        state="repo",
+        root="/work/alpha/wt",
+        kind="linked",
+        git_dir="/work/alpha/.git/worktrees/wt",
+        common_dir="/work/alpha/.git",
+        main_tree=True,
+    )
+    return [Capture(cwd="/work/alpha", state="outside"), full, win, folder, linked]
 
 
 def _edges(full: Capture) -> Iterator[Capture]:
@@ -268,6 +277,7 @@ def _edges(full: Capture) -> Iterator[Capture]:
     for b in (False,):
         yield r(full, shallow=b, evicted=b, ticks=b, file_tracked=True)
     yield r(full, kept_apart=False, tree_recorded=False, config_sources=())
+    yield r(full, main_tree=True)
     for text in (
         "",
         " ",
@@ -381,6 +391,8 @@ def _hostile() -> Iterator[tuple[dict[str, Any], list[str]]]:
     for name in ("ticks", "file_tracked", "shallow", "evicted"):
         for value in ("true", 1, 0, [0]):
             yield {name: value}, []
+    for value in (*_PLAIN, "true"):
+        yield {"main_tree": value}, []
     yield {"token_status": None}, []
     yield {"detail": None}, []
     yield {"cwd": "", "state": "repo"}, []

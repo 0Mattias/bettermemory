@@ -116,6 +116,7 @@ pub struct Location {
     pub detail: PyStr,
     pub manifest: Option<Manifest>,
     pub session: Option<PyStr>,
+    pub main_tree: bool,
 }
 
 impl Location {
@@ -168,5 +169,6 @@ pub fn to_location(cap: &Capture, machine: &[u32], session: Option<&[u32]>) -> L
         detail: cap.detail.clone(),
         manifest: cap.manifest.clone(),
         session: session.map(<[u32]>::to_vec),
+        main_tree: cap.main_tree,
     }
 }

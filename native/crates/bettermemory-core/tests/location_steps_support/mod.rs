@@ -403,6 +403,7 @@ pub fn capture_json(c: &Capture, lab: &mut Labels) -> Value {
         "manifest": c.manifest.as_ref().map(|m| json!([st(&m.name),
             m.entries.iter().map(|(p, n)| json!([st(p), int(n)])).collect::<Vec<_>>()])),
         "hostname": c.hostname.as_ref().map(|h| st(h)), "kept_apart": c.kept_apart,
+        "main_tree": c.main_tree,
     })
 }
 

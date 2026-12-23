@@ -156,6 +156,7 @@ pub fn location(spec: &PyValue) -> Location {
             entries: Vec::new(),
         }),
         session: None,
+        main_tree: spec.get("mt") == Some(&PyValue::Bool(true)),
     }
 }
 

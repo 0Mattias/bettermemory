@@ -21,7 +21,7 @@ use crate::gitfile_rule::follow::{fsencode, recorded_reading, PinPaths};
 use crate::gitfile_rule::format::GitFacts;
 use crate::gitfile_rule::gitdir::{Ctx, Failure};
 use crate::gitfile_rule::hostpath;
-use crate::gitfile_rule::trust::tree_format;
+use crate::gitfile_rule::trust::{inside_reading, tree_format};
 use crate::githead::discovery::stamp as head_stamp;
 use crate::gitsystem::record::surrogateescape;
 use crate::location_git::Git;
@@ -477,6 +477,23 @@ pub fn kept_apart<F: Fs>(ctx: &Ctx<'_, F>, found: &Git, git: &GitFacts) -> Resul
     Ok(tree_format(ctx, &found.git_dir, None, git)?
         .worktree
         .is_none())
+}
+
+/// `has_main_tree(found)`: whether the linked worktree `found` belongs to
+/// a repository whose main working tree is the folder holding its common
+/// directory, a `.git` whose own config puts its working tree there
+/// (`inside_reading`). A bare repository cloned as `.git` has none
+/// (ENG-441).
+pub fn has_main_tree<F: Fs>(
+    ctx: &Ctx<'_, F>,
+    found: &Git,
+    git: &GitFacts,
+) -> Result<bool, Failure> {
+    let base = found.common_dir.rsplit(|&b| b == b'/').next();
+    if found.kind != Kind::Linked || base != Some(b".git".as_slice()) {
+        return Ok(false);
+    }
+    Ok(inside_reading(ctx, &found.common_dir, git)?.1.is_some())
 }
 
 /// `gitdir_pin.recorded` and `gitdir_pin.put`: the record store.

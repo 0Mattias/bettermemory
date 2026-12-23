@@ -96,6 +96,7 @@ from .gitfile_rule import (
     _recorded_reading,
     _recorded_refusal,
     earliest_naming,
+    inside_reading,
     tree_format,
 )
 
@@ -687,8 +688,23 @@ def _capture_uncached(
         file_tracked=tracked,
         manifest=_manifest(git.root) if keep_manifest and git.root else None,
         hostname=host,
+        main_tree=has_main_tree(git),
         kept_apart=kept,
     )
+
+
+def has_main_tree(found: _Git) -> bool:
+    """Whether the linked worktree `found` belongs to a repository whose main
+    working tree is the folder holding its common directory: that is a
+    ``.git``, and its own config puts its working tree there
+    (`gitfile_rule.inside_reading`, as a walk started inside it reads it).
+    A bare repository cloned as ``.git`` with its worktrees beside it has no
+    main working tree, and a ``core.worktree`` puts it elsewhere; the folder
+    is then one like any other, and a project file in it a workspace's
+    (ENG-441)."""
+    if found.kind != LINKED or os.path.basename(found.common_dir) != ".git":
+        return False
+    return inside_reading(found.common_dir)[1] is not None
 
 
 def kept_apart(found: _Git) -> bool:
@@ -1408,6 +1424,7 @@ def to_location(
         ),
         session=session,
         history=history,
+        main_tree=cap.main_tree,
     )
 
 

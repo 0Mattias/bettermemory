@@ -265,6 +265,18 @@ def _cases() -> Iterator[dict[str, Any]]:
         ["t", "w/.git", "gitdir: @/m/.git/worktrees/w\n"],
     ]
     yield case("a linked worktree", linked + _objects("m/.git", objs), "w")
+    # A bare repository cloned as `.git` has no main working tree around its
+    # worktrees, and a `core.worktree` puts it elsewhere (ENG-441).
+    for note, core in (
+        ("bare", "\tbare = true\n"),
+        ("elsewhere", "\tworktree = @/z\n"),
+    ):
+        config = "[core]\n\trepositoryformatversion = 0\n" + core
+        yield case(
+            f"a linked worktree of a .git {note}",
+            linked + [["t", "m/.git/config", config]] + _objects("m/.git", objs),
+            "w",
+        )
     yield case("bare", _repo("b.git", bare=True), "b.git")
     # A bare repository is never given a token, whatever the policy.
     yield case(
@@ -401,6 +413,7 @@ def _capture(c: Any, lab: _Labels) -> dict[str, Any]:
         else [c.manifest[0], [list(e) for e in c.manifest[1]]],
         "hostname": c.hostname,
         "kept_apart": c.kept_apart,
+        "main_tree": c.main_tree,
     }
 
 

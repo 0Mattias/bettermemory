@@ -377,12 +377,14 @@ impl SightRungs<SightStore> for Stubs {
         enclosing: &[PyStr],
         tenant: Option<&[u32]>,
         lines: &[PyStr],
+        apart: &[PyStr],
     ) -> R<Resolution> {
         m.store().note(l(vec![
             s("new"),
             strs_of(enclosing),
             opt(tenant),
             strs_of(lines),
+            strs_of(apart),
         ]));
         Ok(resolution("new", None, None, &cps("new")))
     }

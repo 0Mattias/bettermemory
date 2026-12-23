@@ -1791,7 +1791,69 @@ file at the cwd or an ancestor names the session's project: at a
 repository's root it binds the repository's project and travels with
 every clone; below the root it names a sub-project; above the root it is
 a workspace around repositories; in a plain folder it makes a folder
-project. A file that cannot be used is an error with a reason
+project.
+
+A linked worktree inside its main checkout (`.claude/worktrees/<name>`)
+meets the main checkout's file above its own root. That file is the
+repository's, not a workspace (`Location.main_file`, ENG-441):
+
+- It binds the project the two checkouts share, whichever is seen first
+  (`_bind_main_file`): the main checkout's where that is known
+  (`_main_checkout`), else the worktree's. It never puts another project
+  in front of the worktree. A worktree in the file's project reads it as
+  its own. One split off with `project new`, or in a repository started
+  with a copy of another's file, reads nothing through it.
+- A worktree goes with its main checkout, wherever `project new` or
+  `project join` put that one (`_store_project`). Its own file, where it
+  names another project, opens a question and moves nothing.
+- With the main checkout not known, a new worktree or the main checkout
+  itself goes to the repository's own project: the one its file names, or
+  one that another checkout is in and that `project new` did not make for
+  that checkout alone. A project is the repository's own where a checkout
+  of its object store began it and no other repository's checkout is in it
+  (`_repositorys`). For the main checkout itself that is also a project
+  which every checkout known has left, and after it one that `project new`
+  made. Where there is none, it stays with those known: after a join of the
+  only checkout known, the whole repository is in the other project.
+- A repository whose own file is the first to declare a boundary joins no
+  project outside its folder. Its first line names what matched and, unless
+  that has a wall of its own, the `project join` that brings it here
+  (`_first_sight`). That join takes the whole project, so no worktree is
+  left behind and no checkout ends up outside the wall its file asks for
+  (`_join_checkout`). A project last seen in that very folder is matched as
+  any other is (`_seen_in`): a repository deleted and cloned again at its
+  old path goes on with its memories. Where that was only ever used from a
+  worktree beside it, the clone starts empty like any other: a recorded git
+  directory does not count, since it is the one of the first sight and that
+  clone may have moved.
+- What a checkout reads is decided by its project and the folders around
+  it. After `project join` out of a boundary, the file at its root still
+  names the boundary, and no longer decides (`_caller`).
+- A path, or an inode number, that a deleted repository left behind makes
+  none of its projects this one's (`_of_store`). A worktree split off
+  behind a boundary stays behind that one (`_passed_wall`).
+- A store that an earlier client split in two over this file keeps its two
+  projects, and the worktree goes on reading the main checkout's
+  (`_split_before`).
+- The worktree must have a main working tree. A bare repository cloned as
+  `.git` with its worktrees beside it has none, nor has a `.git` whose
+  `core.worktree` names another folder (`location.has_main_tree`,
+  `Location.main_tree`): the folder's file is then a workspace's, as any
+  other's is.
+- A file between the two, `<main>/<folder>/bettermemory.toml`, names a
+  sub-project of the main checkout, and the worktree is not in it.
+- Another repository nested in the main checkout takes that file for its
+  workspace, as it does any file above it, so it reads the memories of the
+  main checkout and of the repository's worktrees alike. Which folder is
+  first used does not change this. `boundary = true` in the nested
+  repository's own file keeps it out. Where the nested repository comes
+  first, the main checkout is known as a folder project only: its own
+  first sight turns that folder checkout into the repository's
+  (`_folder_became_repository`), and a worktree inside it seen before that
+  joins the same project by the folder's object and file (`_main_folder`,
+  rule `main_folder:F+O`).
+
+A file that cannot be used is an error with a reason
 (`unreadable`, `evicted`, `not_a_file`, `too_large`, `toml`,
 `no_project_table`, `id_missing`, `id_malformed`, `name_malformed`,
 `wrong_type`) and a line in the first output. At the root or below, such
@@ -1800,7 +1862,14 @@ is treated as a tenant boundary until it is fixed.
 
 `boundary = true` is honoured at every placement: the project the file
 binds becomes a tenant, nothing crosses it in either direction, and a
-boundary outranks a sub-project's sharing with its parent. A flag added
+boundary outranks a sub-project's sharing with its parent. The flag is
+read before a repository's first match: with a file that declares it and
+is bound to no project yet, at the root or at the main checkout's root
+around a linked worktree, no known project is a candidate
+(`_declares_boundary`), so another clone is not joined and then walled in
+with it. That holds for a file the first folder used can show. A flag that
+only a folder used later shows is one added to a bound file: it makes the
+project a tenant with everything already in it. A flag added
 to a bound file is applied at the next sighting, logged and said in the
 first output. A flag removed from the file does not lift the boundary:
 the first output says the file no longer declares it, and `bettermemory
