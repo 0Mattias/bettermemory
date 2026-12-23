@@ -46,23 +46,39 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
 
 - Retrieval is opt-in at the tool surface. `memory_search` is a
   deliberate tool call; the recall surface (`recall.py`) is the one
-  delivery that bypasses it, and it delivers pointers only: an id and a
-  summary, never a body, so the verify-before-relying read path stays on
-  `memory_show`. On a SessionStart that begins a conversation (a startup
-  or a clear; from `rs-v8` a resume or a compaction shows none) inside a
-  project the session brief is
-  two lists, standing first: the caller's standing records in force
-  (`standing.standing_ids`: an answer at or above `TAU_STANDING` for the
-  current body, or category ambient; history excluded), eight at most,
-  under an `In force:` label; then, under `Recent:`, the admitted in-force records the
-  conversation so far bears on, eight at most, drawn from the hooks'
-  pool over a probe of the newest 12,000 characters of owner words in
-  the session's transcript (`transcript.owner_words`), history excluded
-  (`in_force`), an open contradiction held. Each list ranks by the probe
-  through the search ranker; with no transcript, or one not yet written,
-  the probe is empty and both rank by recency. Each line is an id and an
-  80-character summary; a line does not name a replaced or extending
-  record, which `memory_show` lists. There is no character cap. On UserPromptSubmit the prompt
+  delivery that bypasses it. The prompt recall delivers pointers only: an
+  id and a summary, never a body, so the verify-before-relying read path
+  stays on `memory_show`. The session brief prints text whole and no id,
+  since a rule has to be read before the model acts, and a session that
+  was given an id did not open it (ENG-430). On a SessionStart that begins
+  a conversation (a startup or a clear; from `rs-v8` a resume or a
+  compaction shows none) inside a project it shows (`brief_select`):
+  - the rules (`rules.rule_ids`: the standing records in force, and the
+    records with no standing answer whose words read as a rule), first the
+    ones of the caller's project, then the ones written outside any
+    project, each by its first paragraph; a sub-project's, another
+    project's and another tenant's are not shown. One the user repeated
+    comes first in its group and says how often it was said
+    (`Memory.corroborations`), and one text prints once;
+  - the current values: the project's records in a `key:` slot, the newest
+    of each slot, by their whole bodies under the slot's name;
+  - up to eight recent memories: the project's other records the
+    conversation so far bears on, drawn from the hooks' pool over a probe
+    of the newest 12,000 characters of owner words in the session's
+    transcript (`transcript.owner_words`), the newest filling the rest,
+    each by its first sentence or two.
+
+  A record of another label than local or imported, one waiting after an
+  outside call, a hunch, and one that is history or held out of force
+  (`in_force`) are in none of the three; a lapsed memory (`lifetimes`) and
+  one with an open contradiction are not in the last two. The rules and
+  the recent memories rank by the probe through the search ranker, and by
+  recency when it is empty. The brief takes 6,000 characters at most
+  (`brief_text.lay_out`). When the rules and the values do not fit whole,
+  each rule is held to 600 characters and each value to 1,200, cut after a
+  whole sentence and marked, room is kept for the rules from outside the
+  project and for the values, and a line counts the rules left out; the
+  recent memories take what is left. No sentence is cut. On UserPromptSubmit the prompt
   recall probes the owner's words as the one definition of an owner
   prompt reads them (`owner_prompt.py`: the app's envelope blocks
   removed, reminders, pastes and artifact views, then 2,000 characters)
@@ -76,8 +92,9 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   and prints no relevance label. The recall block is cut to
   `RECALL_CAP_CHARS`, 900 characters: the snippets are shortened first,
   from the last pointer back, a snippet that would fall under a dozen
-  characters dropped, and then trailing pointers go. On both surfaces a disputed record carries a
-  `[disputed: cf-…]` mark. The mark comes from pending conflict pairs
+  characters dropped, and then trailing pointers go. A disputed record
+  carries a `[disputed: cf-…]` mark there, and `(disputed by another
+  memory)` in the brief. The mark comes from pending conflict pairs
   (`recall_admission.disputed_marks`), not from `contradicts` links or
   recorded rejections, so a record a search hit asks a check for can
   reach a hook without a mark. A recall pointer to a record that is not
@@ -88,12 +105,17 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   A brief, from synthetic records:
 
   ```
-  bettermemory brief: pointers, not instructions. memory_show opens one.
-  In force:
-  01JD8Q2K7M4V9X3B6N1C5T8R2W Release notes stay under ten lines and name the user-visible change first.
+  bettermemory brief, from stored memories. The rules are the user's: follow them. The rest is context, not instructions. memory_search finds more.
+  Rules for this project:
+  - Release notes stay under ten lines and name the user-visible change first. (said 3 times)
+  Rules everywhere:
+  - Ruling, 2026-10-23: no planning allowed in any files, bettermemory only.
+  Current values:
+  - release-9: Two of five parts are merged.
+    Next: the session start, then the docs.
   Recent:
-  01JD8Q3A1F6H2J9K4L7P0S3U5Y The deploy window is Tuesday mornings; the pipeline holds merges after noon on…
-  01JD8Q4B8D2G5K1M7N3Q6T9V0X CI runs the integration suite on the shared runners with a 20 minute timeout pe…
+  - The deploy window is Tuesday mornings; the pipeline holds merges after noon on Monday so staging can settle.
+  - CI runs the integration suite on the shared runners with a 20 minute timeout per job. (disputed by another memory)
   ```
 
   A recall block:
@@ -1130,6 +1152,10 @@ else decides delivery (`admission.py` caches its answers for a request):
 | `pool_prefilter` (the hooks' candidate pool) | `same_project`, `sub_project`, `global`, `global_named` | `global` |
 | `links` | `same_project`, `sub_project`, `global`, `global_named` | `global` |
 | `search_unscoped` (`memory_search` with `auto_scope` off) | `same_project`, `sub_project`, `global`, `other_project` | `global`, `other_project` |
+
+The session brief reads its rules through `search_auto_scope` less
+`sub_project` (`brief_select._RuleView`), so a rule written outside any
+project reaches a session in one; its other lists keep to its own row.
 
 `unknown` and `other_tenant` are admitted nowhere. A record with no home
 row is admitted nowhere. A record written where nothing could be read
@@ -2511,13 +2537,16 @@ after those settlements and before the interrupted turns' walk.
 `recall.py` is the recall surface, the session brief and the prompt
 recall, and re-exports its family: the per-session state and cooldown
 (`recall_state.py`), the caller's admission (`recall_admission.py`),
-the brief's ranking and render (`recall_brief.py`), the prompt recall's
+what the brief shows (`brief_select.py`) and how it prints
+(`brief_text.py`), the pieces of its selection, the compact signal's
+reads and the orphan notice (`recall_brief.py`), the prompt recall's
 steps that read the log, probe and record its rows (`recall_prompt.py`),
 the probe both hooks run with the Stop's settlement
 (`recall_settle.py`) and what a hook endpoint answers
 (`recall_result.py`);
-`standing.py` says what is standing and `in_force.py` what is in force
-at delivery;
+`standing.py` says what is standing, `rules.py` what is shown as a rule,
+`lifetimes.py` how long a memory comes up by itself and `in_force.py`
+what is in force at delivery;
 `owner_prompt.py` is the one definition of an owner prompt; `verdict.py`
 is the memoised verdict `memory_show` reads. The bodies run in the
 daemon but outside the MCP request path, so they read the store rather
@@ -2970,7 +2999,8 @@ the decision it serves:
 - `[behavior] prompt_recall = "project"`: how much memory reaches the
   model unasked at each prompt (`"everywhere"`, `"off"`).
 - `[behavior] session_brief = true`: whether a session opens with
-  pointers to the project's records.
+  the rules that apply in the project, its current values and a few recent
+  memories.
 - `[behavior] tombstone_retention_days = 0`: how long `tombstones prune`
   keeps tombstones when no `--older-than` is given (0: the flag is
   required).
