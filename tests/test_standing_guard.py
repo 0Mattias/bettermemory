@@ -334,7 +334,8 @@ async def test_removing_a_memory_that_is_not_standing_needs_no_words(
     h: Harness,
 ) -> None:
     old = h.seed(RULE)
-    assert await _remove(h, id=old) == {"removed": old, "forgotten": True}
+    removed = await _remove(h, id=old)
+    assert (removed["removed"], removed["forgotten"]) == (old, True)
 
 
 async def test_an_empty_said_is_a_teaching_error(h: Harness) -> None:

@@ -905,8 +905,9 @@ def launches_bettermemory(command: object, args: object, binary: str) -> bool:
 def launcher_problem(command: str, *, what: str, remedy: str) -> Finding | None:
     """What is wrong with the program an entry or a hook runs, or None:
     an absolute path that no longer exists, or a bare name (`bettermemory`,
-    `uvx`) PATH does not find, each fails silently at the client, since
-    every shipped hook ends in `; exit 0`. An absolute `bettermemory` of
+    `uvx`) PATH does not find. An MCP entry that starts nothing shows at
+    most a failed server, and a hook of an older plugin, which ended in
+    `; exit 0`, nothing at all. An absolute `bettermemory` of
     another install is a warning: it runs, at that install's version."""
     path = Path(command)
     if path.is_absolute():
@@ -933,7 +934,7 @@ def _hooks_copy() -> str:
     """The remedy that copies the plugin's hooks by hand, naming the user
     settings file Claude Code reads here (`claude_paths.user_settings_path`)."""
     return (
-        "copy the three hooks of the plugin's hooks/hooks.json into "
+        "copy the hooks of the plugin's hooks/hooks.json into "
         f"{claude_paths.user_settings_path()}"
     )
 
@@ -1033,12 +1034,12 @@ def _claude_registrations(cwd: Path | None, binary: str) -> list[str]:
 
 
 def check_claude_code(ctx: _Context) -> Check:
-    """Claude Code's wiring: the plugin enabled, or the three hooks in a
+    """Claude Code's wiring: the plugin enabled, or the hooks in a
     settings file, each running a bettermemory this machine has, and an
     MCP server registered. The hooks carry the session brief, the prompt
-    recall and the turn-end settlement, and every shipped hook ends in
-    `; exit 0`, so a hook that runs nothing fails silently: this is the
-    one place that says so."""
+    recall, the turn-end settlement and the rule check; one that runs
+    nothing is a line in Claude Code while it happens, and one copied from
+    an older plugin, which ended in `; exit 0`, not even that."""
     from .init import find_binary
 
     # The configuration directory and the global config move together

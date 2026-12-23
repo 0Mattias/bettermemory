@@ -155,11 +155,21 @@ def _forget(
     except OSError as exc:
         raise ValueError(f"failed to forget memory {id}: {exc}") from exc
     deps.recorder.record("remove", id=id, forgotten=True)
-    reply: dict[str, Any] = {"removed": id, "forgotten": True}
+    reply: dict[str, Any] = {"removed": id, "forgotten": True, "note": FOR_GOOD}
     if not done.cleared:
         reply["pending"] = PENDING_CLEAR
     held = _standing.held_by_removal(deps.store, [id])
     return _standing_review.with_held(reply, _standing_review.held_reply(deps, held))
+
+
+#: What every reply to a forget says: the call that sets a memory aside
+#: instead is one argument away, and the reply is where a model that did not
+#: mean this one learns of it before it tells the user the memory was removed.
+FOR_GOOD = (
+    "Permanent: its text is gone from the store and its log, and nothing "
+    "restores it. A removal memory_admin can restore takes restorable=True "
+    "and a reason."
+)
 
 
 #: What a reply says when the memory is gone and the store's freed space
@@ -170,4 +180,4 @@ PENDING_CLEAR = (
 )
 
 
-__all__ = ["DESC_MEMORY_REMOVE", "PENDING_CLEAR", "memory_remove"]
+__all__ = ["DESC_MEMORY_REMOVE", "FOR_GOOD", "PENDING_CLEAR", "memory_remove"]

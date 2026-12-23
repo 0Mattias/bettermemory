@@ -21,9 +21,10 @@ them. An 8.x directory is imported once by
 
 A 9.0.0 release candidate (`9.0.0rc1` and later) is a PEP 440
 pre-release, so `pip install bettermemory`, `uv tool install
-bettermemory` and the plugin's `uvx bettermemory` keep resolving 8.0.0
-until the stable `9.0.0` is tagged. Ask for a candidate by version
-(`uvx bettermemory==9.0.0rc1`) to run it.
+bettermemory` and `uvx bettermemory` keep resolving 8.0.x until the
+stable `9.0.0` is tagged. Ask for a candidate by version
+(`uvx bettermemory==9.0.0rc1`) to run it; the plugin of a candidate
+names its own version.
 
 ### 9.0.0rc20
 
@@ -121,6 +122,10 @@ default behaviour moves.
 
 #### Changed
 
+- **A forget says it is final.** `memory_remove`'s reply carries a `note`:
+  the text is gone, nothing restores it, and `restorable=True` with a
+  reason is how to ask for a removal that can be taken back. The README
+  says so too. (`handlers/remove.py`)
 - **`memory_remove` forgets.** A removal kept a tombstone with the whole
   record, the signed log kept every version of it whatever was pruned,
   and SQLite kept the pages it freed, so nothing removed was ever gone.
@@ -267,6 +272,56 @@ default behaviour moves.
 
 #### Fixed
 
+- **A deleted or renamed folder leaves its files missing.** A relative
+  citation whose folder was gone was dropped as one written from
+  somewhere else, so `src/worker/retry.py` was reported missing when the
+  file went and not when all of `src/worker/` did. The repository can
+  tell the two apart: the path is now missing when the index still holds
+  it, or when HEAD or a commit behind it held it, read from the object
+  files with no git process: 512 commits in all, and fewer below a folder
+  that holds hundreds of files. A path no such commit held (one only
+  another branch has among them), one a tracked file still ends in below
+  another folder, one the sparse patterns leave out, one below a link
+  whose target is away or a submodule not checked out, and any path
+  outside a git checkout read as before. A FIFO in the place of the index
+  no longer holds the read. (ENG-187; `path_history.py`,
+  `verify_anchoring.py`, natively `verify_anchoring::history`,
+  `path_history_posix.jsonl`)
+- **The plugin runs its own version of bettermemory.** Its server and its
+  hooks ran `uvx bettermemory`, which resolves to the newest stable
+  release: the plugin of a 9.0.0 candidate ran 8.0.3, which has no
+  `hook` command and no `migrate v8`. Each command now names the
+  plugin's version (`uvx bettermemory==X`), held to `pyproject.toml` by a
+  test. (ENG-140; `plugin/.mcp.json`, `plugin/hooks/hooks.json`,
+  `docs/release.md`)
+- **A hook that cannot run says so.** Every plugin hook ended in
+  `; exit 0`, which hid a missing `uvx`, a failed download and the 8.x
+  package above alike. A failure now ends the hook with 1, which Claude
+  Code shows with the hook's stderr and goes on from; the 2 that `uv` and
+  argparse end with, which would block the turn, is never handed on. The
+  ending means the same in sh, Git Bash and both PowerShells. (ENG-140,
+  ENG-185; `tests/test_plugin.py`)
+- **An upgraded machine is not warned about settings nobody chose.** 8.x
+  wrote `config.toml` with every setting at its default, and 9.0 warned
+  about sixteen of those lines on each command. `bettermemory migrate v8`
+  now comments out the lines that still hold the value 8.x wrote, once
+  the import is through, and names them in its report (`config` in
+  `--json`); a line somebody changed stays and keeps its warning.
+  `--dry-run` says what it would do, and `--from` leaves the file alone.
+  (ENG-140; `config_upgrade.py`)
+- **The steps from 8.x start with the update.** The README, the plugin's
+  README and the installation guide told an 8.x user to run `migrate v8`,
+  which 8.x does not have, and the server's refusal told a plugin user
+  the same. Each now updates the package first and names a command that
+  has it. (ENG-140; `store_schema.py`, natively `store::schema`)
+- **The README and `init` say what is set up.** The README showed Codex,
+  Gemini and Copilot, which `init` does not configure, counted three
+  hooks where the plugin ships hooks on four events, and promised a
+  staleness verdict finer than a file being gone. `init --client
+  continue` ended on "restart your client" after writing an entry current
+  Continue ignores, and `init --client claude-code` did not say that it
+  adds no hooks; both now end on what is left to do (`note` in `--json`).
+  (ENG-145; `init.py`)
 - **The native build opens a store on macOS while other processes use the
   same descriptor numbers (ENG-419).** A closed store is read through a
   private copy, which macOS and FreeBSD opened as `/dev/fd/N` with its name

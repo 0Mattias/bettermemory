@@ -306,6 +306,31 @@ shape current Continue drops on the floor, init warns and points at the
 correct YAML list form — see docs/clients.md."""
 
 
+#: What `init --client continue` ends on, in place of "restart your client":
+#: the entry it wrote does nothing on a current install.
+CONTINUE_NEXT_STEP = (
+    "Only an older Continue reads this entry. For a current one, add the "
+    "YAML entry shown in the warning to ~/.continue/config.yaml by hand, "
+    "then restart Continue."
+)
+
+#: What `init --client claude-code` adds: the patch registers the server and
+#: nothing else, while the README describes the hooks beside it.
+CLAUDE_CODE_HOOKS_NOTE = (
+    "This registers the server alone. The hooks (the session brief, the "
+    "prompt recall, the turn-end settlement and the rule check) and the "
+    "skill come with the plugin: /plugin marketplace add "
+    "0Mattias/bettermemory, then /plugin install bettermemory@bettermemory. "
+    "The plugin brings its own server entry, so use it in place of this one."
+)
+
+#: The client's own last word, by client.
+CLIENT_NOTES = {
+    "claude-code": CLAUDE_CODE_HOOKS_NOTE,
+    "continue": CONTINUE_NEXT_STEP,
+}
+
+
 def server_snippet(
     *,
     name: str = DEFAULT_SERVER_NAME,
@@ -1579,6 +1604,7 @@ def _print_patch_summary(
     result: dict[str, Any],
     binary: str,
     with_addendum: bool,
+    client: str | None = None,
 ) -> None:
     if result["action"] == "noop":
         print(f"already configured at {result['path']} (no change)")
@@ -1595,8 +1621,11 @@ def _print_patch_summary(
         )
     print(f"binary: {binary}")
     print()
-    print("Restart your MCP client to pick up the change, then ask the")
-    print('model: "what memory tools do you have?"')
+    if client != "continue":
+        print("Restart your MCP client to pick up the change, then ask the")
+        print('model: "what memory tools do you have?"')
+    if client in CLIENT_NOTES:
+        print(CLIENT_NOTES[client])
     if with_addendum:
         print()
         print("--- Optional advanced-tightening addendum ---")
@@ -1690,6 +1719,8 @@ def cli_init(
         }
         if yaml_text is not None:
             out["snippet_yaml"] = yaml_text
+        if client in CLIENT_NOTES:
+            out["note"] = CLIENT_NOTES[client]
         if with_addendum:
             out["system_prompt_addendum"] = SYSTEM_PROMPT_ADDENDUM
         if client_paths is not None and not print_only:
@@ -1727,6 +1758,7 @@ def cli_init(
         result=result,
         binary=binary,
         with_addendum=with_addendum,
+        client=client,
     )
     if client == "claude-code":
         _print_permissions_summary(

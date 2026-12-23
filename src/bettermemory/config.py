@@ -1211,6 +1211,14 @@ def _resolved_for_guard(config_path: ConfigSource) -> ConfigSource:
         return config_path
 
 
+def _removed_guard(
+    resolved: ConfigSource, section: str, key: str
+) -> tuple[ConfigSource, str]:
+    """The guard of one removed key's notice (`_DEPRECATED_KEY_WARNED_PATHS`)."""
+    name = key if section == "behavior" else f"{section}.{key}"
+    return (resolved, f"{name}+removed")
+
+
 def _warn_removed_key(
     *, section: str, key: str, removed_in: str, why: str, resolved: ConfigSource
 ) -> None:
@@ -1223,10 +1231,7 @@ def _warn_removed_key(
     that rereads config on signal does not repeat itself. The `[behavior]` guard key keeps its historical shape
     (`<key>+removed`); the other sections carry their name in it.
     """
-    guard_key = (
-        resolved,
-        f"{key}+removed" if section == "behavior" else f"{section}.{key}+removed",
-    )
+    guard_key = _removed_guard(resolved, section, key)
     if guard_key in _DEPRECATED_KEY_WARNED_PATHS:
         return
     _DEPRECATED_KEY_WARNED_PATHS.add(guard_key)

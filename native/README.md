@@ -4428,7 +4428,13 @@ is unit verify_anchoring-1b (`verify_anchoring/skip.rs`). Unit verify_anchoring-
 (`verify_anchoring/report.rs`, `verify_anchoring/anchor.rs`) holds the
 report and the claim anchors; unit verify_anchoring-attest
 (`verify_anchoring/attest.rs`) holds the attestation write gate and its
-predicates; the drift readers are verify_anchoring-2.
+predicates; the drift readers are verify_anchoring-2. `path_history.py`,
+which `_once_tracked` asks whether HEAD or a commit behind it held a path, is
+`verify_anchoring/history.rs`. Fixture: `path_history_posix.jsonl`
+(`tests/contract/gen_path_history.py`, POSIX only: a scratch checkout
+whose objects are written as stored blocks, so no git and no zlib level
+decides its bytes). Tests: `golden_path_history_posix`, and
+`path_history_not_posix` for the gap.
 
 ### The map
 
@@ -4442,6 +4448,8 @@ predicates; the drift readers are verify_anchoring-2.
 | `_sparse_enabled` | 609-621 | files (the config and `config.worktree`) | built (1b) |
 | `_parts_below` | 624-651 | `realpath`, `normcase` (the flavour) | built (1b) |
 | `_SKIP_MEMO_CAP`, `_SKIP_MEMO`, `_clear_skip_memo`, `_skip_index` | 790-844 | files, `githead.stamp`, `gitfile_rule.object_format` | built (1b: a `SkipMemo` the caller owns, no lock) |
+| `_nearest_checkout`, `_place_below`, `_once_tracked`, `_SkipIndex.keeps`, `_SkipIndex.keeps_below_a_folder` | `_nearest_checkout` to `_once_tracked` | discovery (`githead.locate`), `expanduser`, `isdir` | built (`skip.rs`, `sparse.rs`) |
+| `path_history.py` (`in_past_head`, `_root_trees`, `_folder`) | whole | files, `githead.head_sha`, the object reader | built (`verify_anchoring/history.rs`; the memo is `SkipMemo::folders`, no lock) |
 | `_absent_by_sparsity` | 847-890 | discovery (`githead.locate`), `expanduser`, `isdir` | built (1b) |
 | `PathDriftReport` (`has_drift`, `has_claim_anchored_drift`, `should_report`, `to_dict`) | 68-296 | nothing | built (2a) |
 | `CONVICTING_ANCHORS`, `UNANCHORED`, `SPARSE_CHECKOUT`, `UNCONFIRMED_COMMIT`, `GLOBAL_RECORD` | 298-317 | nothing | built (2a) |

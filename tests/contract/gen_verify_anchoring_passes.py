@@ -17,6 +17,7 @@ call logged (``c``: its initial and argument):
   ASCII capitals lowered;
 - `_path_exists` (``e``): ``ok`` occurs in the path;
 - `_absent_by_sparsity` (``s``): ``sp`` occurs in the path;
+- `_once_tracked` (``h``): ``trk`` occurs in the path;
 - `_resolves_under(p, root)` (``r``, the path): ``p`` starts with
   ``str(root)``;
 - `os.path.isdir` (``d``): ``nod`` does not occur in the path.
@@ -94,6 +95,7 @@ BODIES = (
     "a/b.unknownext; docs/x.MD; a/../../x.py; zz/q.py src/ok.py",
     "x/a.py docs/sp.md nod/q.rs pkg.v2/x.py .hidden/a.toml",
     BUDGET_BODY,
+    "nod/trk.py was moved with nod/sp-trk.py, nod/gone.py and trk/ok.py",
 )
 CITATIONS = (
     "a.py", "a/b.py", "a/b.PY", "a/b.pyc", ".github/x.yml", "a.b/c.py",
@@ -123,6 +125,10 @@ class _Reads:
         self.log.append("s" + p)
         return "sp" in p
 
+    def tracked(self, p: str) -> bool:
+        self.log.append("h" + p)
+        return "trk" in p
+
     def under(self, p: str, root: Any) -> bool:
         self.log.append("r" + p)
         return p.startswith(str(root))
@@ -146,6 +152,7 @@ def _world(nt: bool, reads: _Reads) -> Iterator[None]:
         mock.patch.object(va, "os", fake_os),
         mock.patch.object(va, "_path_exists", reads.exists),
         mock.patch.object(va, "_absent_by_sparsity", reads.sparse),
+        mock.patch.object(va, "_once_tracked", reads.tracked),
         mock.patch.object(va, "_resolves_under", reads.under),
     ):
         yield
