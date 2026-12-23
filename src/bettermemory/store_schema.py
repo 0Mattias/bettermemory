@@ -459,7 +459,7 @@ _MEMBERSHIP_SPECS: dict[str, _MembershipTable] = {
             ),
             floats=("probability",),
         ),
-        # A record that came back into force with no standing roster read
+        # A record that came back into force with nothing read against the rules since
         # (ENG-200, `store_returned`): additive beside the record like its
         # standing answer, and folded the same way.
         _MembershipTable(

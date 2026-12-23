@@ -1557,7 +1557,7 @@ class Store:
 
     def release_returned(self, record_id: str, *, session: str | None = None) -> bool:
         """Drop the record's ``returned`` mark (`store_returned`): a
-        standing roster read it. Joins the caller's transaction, so the
+        memory_update read it against the rules. Joins the caller's transaction, so the
         release commits with the change that read it. Returns whether a
         mark was there."""
         with self._transaction() as tx:

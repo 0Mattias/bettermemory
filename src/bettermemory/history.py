@@ -707,7 +707,7 @@ def _record_row(
         action = "returned"
         _set(detail, via=returned.get("via"))
     elif row.kind == "returned_delete":
-        # A roster read releases the mark; removing the record, or a
+        # A read against the rules releases the mark; removing the record, or a
         # record superseding it again, drops it (ENG-200).
         dropped = payload.get("dropped")
         action = "unmarked" if dropped is not None else "released"

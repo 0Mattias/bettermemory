@@ -29,12 +29,7 @@ from .admission import Admission
 from .brief_text import Item, Layout, lay_out, opening
 from .config import Config
 from .in_force import in_force
-from .membership import (
-    GLOBAL_RELATION,
-    POOL_PREFILTER,
-    SEARCH_AUTO_SCOPE,
-    SUB_PROJECT,
-)
+from .membership import GLOBAL_RELATION, POOL_PREFILTER
 from .models import Category, Memory
 from .recall_admission import _contradiction_open
 from .recall_brief import _delivered, _ranked, _ranked_by, _suppressed_reason
@@ -75,34 +70,6 @@ class BriefSelection:
     #: How often the user said a rule, for the ones said more than once.
     said: Mapping[str, int] = field(default_factory=dict)
     values: frozenset[str] = frozenset()
-
-
-class _RuleView:
-    """The records whose rules apply where the caller stands: what its
-    auto-scoped search reads (its own project's and the ones written
-    outside any project, `SEARCH_AUTO_SCOPE`), less its sub-projects',
-    whose rules are for work there. A rule is history when a record of
-    these replaces it, so no record out of the caller's sight takes one
-    away."""
-
-    def __init__(self, admission: Admission) -> None:
-        self.admission = admission.on(SEARCH_AUTO_SCOPE)
-
-    def prime(self, record_ids: Iterable[str]) -> None:
-        self.admission.prime(record_ids)
-
-    def admits_id(self, record_id: str) -> bool:
-        return self.admission.admits_id(record_id) and (
-            self.admission.relation(self.admission.home(record_id)) != SUB_PROJECT
-        )
-
-    def admits_row(self, scopes: Sequence[str], recorded: str | None) -> bool:
-        return (
-            recorded is not None
-            and self.admission.admits_row(scopes, recorded)
-            and self.admission.relation(self.admission.project_home(recorded))
-            != SUB_PROJECT
-        )
 
 
 def rule_text(body: str) -> str:
@@ -230,7 +197,7 @@ def _select_brief(
     now: datetime,
 ) -> BriefSelection:
     """The brief's records (the module's docstring says which), under the
-    SESSION_BRIEF `admission`; the rules under `_RuleView`.
+    SESSION_BRIEF `admission`; the rules under `_rules.RuleView`.
 
     The recent memories come from the production pool over `probe`
     (`resolve_search_pool` on the pool prefilter surface, which admits more
@@ -248,7 +215,7 @@ def _select_brief(
     from .handlers.search import POOL_SIZE, resolve_search_pool
 
     nothing = BriefSelection([], [], _ranked_by(probe))
-    view = _RuleView(admission)
+    view = _rules.RuleView(admission)
     known = _rules.rule_ids(store, view)
     seeded = store.index_spelled_here() if known else False
     rules = _live(store, store.light_by_ids(known, seed_tokens=seeded), view)

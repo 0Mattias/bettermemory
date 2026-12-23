@@ -569,7 +569,7 @@ def roster_candidates(
     return memories
 
 
-def _write_sentences(content: str) -> list[str]:
+def write_sentences(content: str) -> list[str]:
     """The write's sentences that hold a content token, each once."""
     parts = (p.strip() for p in _SENTENCE_BREAK_RE.split(content))
     return list(dict.fromkeys(p for p in parts if p and raw_content_tokens(p)))
@@ -634,7 +634,7 @@ def roster_for(
             client_filter=None,
             model_filter=None,
         )
-        for sentence in _write_sentences(content):
+        for sentence in write_sentences(content):
             ranked = rank(
                 pool,
                 sentence,

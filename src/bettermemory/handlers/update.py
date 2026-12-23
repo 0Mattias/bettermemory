@@ -64,7 +64,6 @@ from .write import HUNCH_REPLACES_NOTHING, _find_user_claims
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
-    from ..session import SessionState
 
 
 _STANDING_HINT = (
@@ -105,7 +104,8 @@ _CONTROL_TOKEN_HINT = (
 DESC_MEMORY_UPDATE = (
     "Edit a memory; pass what changes. `content` needs `standing`, resets "
     "verification. `links` replaces all edges (supersedes, contradicts, "
-    "extends, depends_on)."
+    "extends, depends_on). `said`: the user's own words, needed for a "
+    "standing rule."
 )
 
 
@@ -139,7 +139,7 @@ def _guarded_change(
     guarded = set(_standing.guarded_ids(deps.store, [existing.id, *added]))
     edited = new_body != existing.body
     # An edit still owing its answer is read on the record's current one,
-    # as its roster is, so the reply that asks for the answer names every
+    # as `check_rules` reads it, so the reply that asks for the answer names every
     # memory the words are owed for.
     answer = (
         standing_answer.probability
@@ -177,7 +177,6 @@ async def memory_update(
     acknowledge_truncation: bool = False,
     standing: float | None = None,
     said: str | None = None,
-    review: dict[str, Any] | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     state = deps.sessions.for_request(ctx)
@@ -205,9 +204,7 @@ async def memory_update(
     existing = deps.store.load_one(id)
 
     if metadata_only and standing_answer is not None:
-        return _answer_standing_only(
-            deps, state, id, existing, standing_answer, said=said, review=review
-        )
+        return _answer_standing_only(deps, id, existing, standing_answer, said=said)
 
     new_scopes = _new_scopes(deps, existing, scopes)
     new_confidence = _new_confidence(existing, confidence)
@@ -225,7 +222,7 @@ async def memory_update(
     )
     refusal = body_edit.refusal
     if refusal is not None and refusal["status"] == "control_token_warning":
-        return _owed_reply(deps, id, [refusal], False, None)
+        return _owed_reply(deps, id, [refusal], False)
     new_body = body_edit.body
     new_links = _new_links(id, existing, links)
     if new_category == Category.HUNCH and any(
@@ -252,47 +249,42 @@ async def memory_update(
         refusals.append(guard_refusal)
     asks_standing = _asks_standing(existing, new_body, standing_answer)
 
-    # A change that makes a standing statement is read against the
-    # standing roster (ENG-112, `standing_review`). An edit still owing
-    # its standing answer is read on the record's current one, so the
-    # page that asks for the answer carries the roster too.
-    roster = _standing_review.review_change(
+    # A change that makes a rule is read against the rules in force
+    # (`standing_review`). An edit still owing its standing answer is read
+    # on the record's current one, so one reply names all it owes.
+    check = _standing_review.check_rules(
         deps,
-        state,
         existing,
         body=new_body,
         category=new_category.value if new_category is not None else None,
         probability=_answer_for(deps, existing, standing_answer),
-        review=review,
-        said=said,
-        scopes=new_scopes,
         links=new_links,
+        said=said,
     )
+    if check is not None and check.refusal is not None:
+        refusals.append(_rule_refusal(check.refusal))
     if refusals or asks_standing:
-        return _owed_reply(deps, id, refusals, asks_standing, roster)
-    early = _standing_review.early_response(deps, id, roster)
-    if early is not None:
-        return early
+        return _owed_reply(deps, id, refusals, asks_standing)
 
-    reviewed_links = _standing_review.review_links(list(new_links), roster)
+    settled_links = _standing_review.rule_links(list(new_links), check)
     update_fields = _update_fields(
         content,
         new_body=new_body,
         new_scopes=new_scopes,
         new_confidence=new_confidence,
         new_category=new_category,
-        new_links=reviewed_links,
+        new_links=settled_links,
     )
     merged = existing.model_copy(update=update_fields)
-    # A held memory the roster read is released with the commit (ENG-200).
-    with _standing_review.releasing(deps, roster):
+    # A held memory the check read is released with the commit (ENG-200).
+    with _standing_review.releasing(deps, check):
         commit = _commit_update(deps, id, merged, content, standing_answer)
         if commit[0] is not None:
-            _standing_review.release(deps, id, roster)
+            _standing_review.release(deps, id, check)
     if commit[1] is not None:
         return commit[1]
     updated = commit[0]
-    extras = _standing_review.after_commit(deps, updated, roster)
+    extras = _standing_review.after_commit(deps, check)
     _record_update(
         deps,
         updated,
@@ -304,12 +296,11 @@ async def memory_update(
         links=links,
         standing=standing,
         standing_answer=standing_answer,
-        review_fields=roster.fields() if roster is not None else {},
-        review_linked=reviewed_links != list(new_links),
+        rule_linked=settled_links != list(new_links),
     )
     _label_outside(deps, updated)
     response = deps.responses.committed(updated, **extras)
-    response.update(_words_written(deps, held, roster))
+    response.update(_words_written(deps, held, check))
     # A supersedes link this edit dropped may bring a standing memory back
     # into force, held until it is read (ENG-200).
     return _standing_review.with_held(
@@ -352,18 +343,18 @@ def _dropped_supersedes(existing: Memory, updated: Memory) -> list[str]:
 def _words_written(
     deps: ToolHandlers,
     held: _guard.Held | None,
-    roster: _standing_review.StandingReview | None,
+    check: _standing_review.RuleCheck | None,
 ) -> dict[str, Any]:
     """Write the guard's row for the committed change (`_guard.Held`);
     return the reply's ``said_checked: false`` when any words the change
-    rests on, the guard's or the roster's, were taken unchecked."""
+    rests on, the guard's or the rule check's, were taken unchecked."""
     if held is not None:
         held.write(deps)
     words = [
         w
         for w in (
             held.words if held is not None else None,
-            roster.words if roster is not None and roster.rests else None,
+            check.words if check is not None else None,
         )
         if w is not None
     ]
@@ -375,11 +366,16 @@ def _answer_for(
     existing: Memory,
     standing_answer: StandingAnswer | None,
 ) -> float | None:
-    """The standing answer the roster reads the edit on: the call's own,
+    """The standing answer the edit is read on: the call's own,
     else the record's current one."""
     if standing_answer is not None:
         return standing_answer.probability
     return _standing.answers(deps.store, [existing.id]).get(existing.id)
+
+
+def _rule_refusal(refusal: dict[str, Any]) -> dict[str, Any]:
+    """`refusal` as `_owed_reply` takes a part: with its row's status."""
+    return {_ROW: {"status": refusal["status"]}, **refusal}
 
 
 def _owed_reply(
@@ -387,18 +383,13 @@ def _owed_reply(
     id: str,
     refusals: list[dict[str, Any]],
     asks_standing: bool,
-    roster: _standing_review.StandingReview | None,
 ) -> dict[str, Any]:
     """Write nothing; return one reply carrying everything the change still
-    owes, so the next call can commit: the gate's and the guard's refusals
-    (the first one's status), the standing question, and the roster's page.
-    A decision the roster reached is not acted on while anything else is
-    owed; the call that pays the rest is decided again on the same chain.
+    owes, so the next call can commit: the refusals of the gate, the guard
+    and the rule check (the first one's status) and the standing question.
     The reply leaves one ``update`` row: the first refusal's status and
     fields, else ``standing_question``, with ``owed`` naming every status
     the reply carries when it carries more than one."""
-    paged = roster if roster is not None and roster.page is not None else None
-    page = paged.page if paged is not None else None
     parts = [dict(r) for r in refusals]
     row: dict[str, Any] = {}
     owed: list[str] = []
@@ -410,13 +401,10 @@ def _owed_reply(
     if asks_standing:
         owed.append(_STANDING_QUESTION)
         row.setdefault("status", _STANDING_QUESTION)
-    if paged is not None and page is not None:
-        owed.append(_standing_review.ROSTER_STATUS)
-        row.setdefault("status", _standing_review.ROSTER_STATUS)
     if len(owed) > 1:
         row["owed"] = owed
     deps.recorder.record("update", id=id, **row)
-    if not parts and page is None:
+    if not parts:
         return {
             "status": "review",
             "written": False,
@@ -424,18 +412,17 @@ def _owed_reply(
             "hint": _STANDING_HINT,
         }
     out: dict[str, Any] = {}
-    for part in [*parts, *([page] if page is not None else [])]:
+    for part in parts:
         for key, value in part.items():
-            if key != "hint":
+            if key == "standing" and key in out:
+                # Two refusals can each quote rules: the memory's own and
+                # the ones the edit conflicts with.
+                out[key] = [*out[key], *value]
+            elif key != "hint":
                 out.setdefault(key, value)
+    hints = [part["hint"] for part in parts]
     if asks_standing:
         out["questions"] = {"standing": _standing_question()}
-    hints = [part["hint"] for part in parts]
-    if paged is not None:
-        hints.append(
-            _standing_review.page_hint(paged, standing=asks_standing, lead=not parts)
-        )
-    elif asks_standing:
         hints.append(_STANDING_ALSO)
     out["hint"] = " ".join(hints)
     return out
@@ -529,20 +516,18 @@ def _check_update_request(
 
 def _answer_standing_only(
     deps: ToolHandlers,
-    state: SessionState,
     id: str,
     existing: Memory,
     standing_answer: StandingAnswer,
     *,
     said: str | None,
-    review: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """Take an answer-only call; store the answer and return the response."""
     # Only the answer: its row, for the current body, and no edit. A
     # lower answer for a guarded record rests on the user's words; one
-    # that makes the record standing is read against the standing roster
-    # first (ENG-112), whose update and extends answers link from it.
-    # No link is added here, so rule S names nothing.
+    # that makes the record standing is read against the rules in force
+    # first, and links the ones the user's words replace. No link is added
+    # by the call itself, so rule S names nothing.
     records, _ = _guarded_change(
         deps,
         existing,
@@ -553,29 +538,24 @@ def _answer_standing_only(
         standing_answer=standing_answer,
     )
     refusal, held = _guard.check(deps, "memory_update", records, said)
-    if refusal is not None:
-        refusal = {_ROW: {"status": "refused_standing"}, **refusal}
-    roster = _standing_review.review_change(
+    refusals = [] if refusal is None else [_rule_refusal(refusal)]
+    check = _standing_review.check_rules(
         deps,
-        state,
         existing,
         body=existing.body,
         category=existing.category.value if existing.category is not None else None,
         probability=standing_answer.probability,
-        review=review,
-        said=said,
-        scopes=existing.scopes,
         links=existing.links,
+        said=said,
     )
-    if refusal is not None:
-        return _owed_reply(deps, id, [refusal], False, roster)
-    early = _standing_review.early_response(deps, id, roster)
-    if early is not None:
-        return early
-    links = _standing_review.review_links(list(existing.links), roster)
+    if check is not None and check.refusal is not None:
+        refusals.append(_rule_refusal(check.refusal))
+    if refusals:
+        return _owed_reply(deps, id, refusals, False)
+    links = _standing_review.rule_links(list(existing.links), check)
     updated = existing
-    # A held memory the roster read is released with the answer (ENG-200).
-    with _standing_review.releasing(deps, roster):
+    # A held memory the check read is released with the answer (ENG-200).
+    with _standing_review.releasing(deps, check):
         if links != list(existing.links):
             merged = existing.model_copy(update={"links": links})
             commit = _commit_update(deps, id, merged, None, standing_answer)
@@ -584,17 +564,16 @@ def _answer_standing_only(
             updated = commit[0]
         else:
             deps.store.put_standing(id, standing_answer)
-        _standing_review.release(deps, id, roster)
-    extras = _standing_review.after_commit(deps, updated, roster)
+        _standing_review.release(deps, id, check)
+    extras = _standing_review.after_commit(deps, check)
     deps.recorder.record(
         "update",
         id=id,
         fields=["standing"] if updated is existing else ["standing", "links"],
         standing=standing_answer.probability,
-        **(roster.fields() if roster is not None else {}),
     )
     response = deps.responses.committed(updated, **extras)
-    response.update(_words_written(deps, held, roster))
+    response.update(_words_written(deps, held, check))
     return response
 
 
@@ -1285,12 +1264,10 @@ def _record_update(
     links: list[dict[str, Any]] | None,
     standing: float | None,
     standing_answer: StandingAnswer | None,
-    review_fields: dict[str, Any],
-    review_linked: bool,
+    rule_linked: bool,
 ) -> None:
     """Take the committed record and the call; record the `update` success
-    row, with the standing roster's review fields when it decided it
-    (``links`` among the fields when its answers set links)."""
+    row (``links`` among the fields when the change replaced a rule)."""
     fields_changed = [
         name
         for name, value in (
@@ -1303,7 +1280,7 @@ def _record_update(
         )
         if value is not None
     ]
-    if review_linked and "links" not in fields_changed:
+    if rule_linked and "links" not in fields_changed:
         fields_changed.append("links")
     deps.recorder.record(
         "update",
@@ -1321,7 +1298,6 @@ def _record_update(
             if standing_answer is not None
             else {}
         ),
-        **review_fields,
     )
 
 

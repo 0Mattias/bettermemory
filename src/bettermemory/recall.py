@@ -852,7 +852,7 @@ def _brief_in_segment(
     What the brief may show is the SESSION_BRIEF surface's admission for
     the caller's `resolution` (design 3.5): its own project's memories
     (the home on the caller's chain), and from ENG-408 the rules written
-    outside any project (`brief_select._RuleView`); nothing for a caller
+    outside any project (`rules.RuleView`); nothing for a caller
     outside any project. A caller whose resolution raised (None), read nothing
     (INDETERMINATE) or is deferred (DEFERRED) is shown nothing and its
     row says so (``membership: "admitted nothing: <outcome>"``, no ids);

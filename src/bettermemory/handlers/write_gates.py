@@ -39,6 +39,8 @@ from ..search_dedup import find_similar_in, find_similar_tombstones_in
 from .. import capture as _capture
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from .._response import ResponseBuilder
     from ..config import Config
     from ..store import Store
@@ -95,6 +97,16 @@ class GateContext:
     # write. Set, it turns on the capture gates; the orchestrator has
     # already cleared `force` and the acknowledge flags.
     capture: _capture.Batch | None = None
+    # The memory whose slot this write takes, which it replaces and so
+    # cannot repeat (`write_settle.slot_holder`).
+    holder_id: str | None = None
+    # Of the memories the duplicate check found, those that state another
+    # value, and those among them the settlement refuses and quotes itself
+    # (`write_settle.disputed_ids`). None for a caller that settles nothing.
+    disputes: Callable[[list[SimilarHit]], tuple[list[str], list[str]]] | None = None
+    # Whether the duplicate gate's first match states another value: a
+    # contradiction in the memory's own words, and no recurrence of it.
+    top_disputed: bool = False
     # Outputs the gates accumulate as they pass — read by later gates
     # or the final commit step.
     credential_hits: list[Any] = None  # type: ignore[assignment]
@@ -540,10 +552,24 @@ class ScopeMismatchGate(WriteGate):
         )
 
 
+#: The reply to a write that reads like a stored memory and states another
+#: value.
+DISPUTED_HINT = (
+    "Not written. The first memory under `matches` says nearly the same with "
+    "another value, so this was not counted as a repeat of it. If this write "
+    "is the newer one, use memory_update on that id. If both hold, re-send "
+    "this same call with force=True."
+)
+
+
 class DedupActiveGate(WriteGate):
     """Content dedup against the active set. High overlap → reject as
     duplicate (the right move is memory_update on the matched id);
-    medium overlap → record as `related` for the eventual response.
+    medium overlap → record as `related` for the eventual response. The
+    memory whose slot the write takes is no duplicate of it, and a match
+    that states another value is refused in other words: overlap reads the
+    words, so "deploys run on Friday" and "deploys run on Monday" look the
+    same to it.
 
     Skipped when `force=True`.
     """
@@ -551,16 +577,27 @@ class DedupActiveGate(WriteGate):
     def evaluate(self, deps: GateDeps, gc: GateContext) -> GateResult:
         if gc.force:
             return Continue()
-        similar = find_similar_in(deps.store, gc.payload["content"])
+        similar = [
+            hit
+            for hit in find_similar_in(deps.store, gc.payload["content"])
+            if hit.id != gc.holder_id
+        ]
+        disputed: list[str] = []
+        if gc.disputes is not None and any(h.relevance == "high" for h in similar):
+            disputed, settled = gc.disputes(similar)
+            similar = [hit for hit in similar if hit.id not in settled]
         high = [h for h in similar if h.relevance == "high"]
         if high:
+            gc.top_disputed = high[0].id in disputed
             response: dict[str, Any] = {"status": "duplicate"}
             deps.responses.add_similar(response, "matches", high)
             return Reject(
                 response={
                     **response,
                     "hint": (
-                        "An existing memory has high content overlap with "
+                        DISPUTED_HINT
+                        if gc.top_disputed
+                        else "An existing memory has high content overlap with "
                         "this write. Prefer memory_update on the matched "
                         "id over creating a parallel entry. Pass force=True "
                         "if the new memory is meaningfully different."

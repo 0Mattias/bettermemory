@@ -23,14 +23,18 @@ from typing import TYPE_CHECKING
 
 from . import _caches
 from . import standing as _standing
+from .membership import SEARCH_AUTO_SCOPE, SUB_PROJECT
 from .models import Category, Memory, Source
 from .store import body_sha256
 
 if TYPE_CHECKING:
-    from .admission import RecordView
+    from collections.abc import Iterable, Sequence
+
+    from .admission import Admission, RecordView
     from .store import Store
 
 __all__ = [
+    "RuleView",
     "USER_SOURCES",
     "first_paragraph",
     "reads_as_rule",
@@ -149,3 +153,31 @@ def rule_ids(store: Store, admission: RecordView) -> list[str]:
     known = _standing.standing_ids(store, admission)
     held = set(known)
     return known + [i for i in unanswered_rules(store, admission) if i not in held]
+
+
+class RuleView:
+    """The records whose rules apply where the caller stands: what its
+    auto-scoped search reads (its own project's and the ones written
+    outside any project, `SEARCH_AUTO_SCOPE`), less its sub-projects',
+    whose rules are for work there. A rule is history when a record of
+    these replaces it, so no record out of the caller's sight takes one
+    away."""
+
+    def __init__(self, admission: Admission) -> None:
+        self.admission = admission.on(SEARCH_AUTO_SCOPE)
+
+    def prime(self, record_ids: Iterable[str]) -> None:
+        self.admission.prime(record_ids)
+
+    def admits_id(self, record_id: str) -> bool:
+        return self.admission.admits_id(record_id) and (
+            self.admission.relation(self.admission.home(record_id)) != SUB_PROJECT
+        )
+
+    def admits_row(self, scopes: Sequence[str], recorded: str | None) -> bool:
+        return (
+            recorded is not None
+            and self.admission.admits_row(scopes, recorded)
+            and self.admission.relation(self.admission.project_home(recorded))
+            != SUB_PROJECT
+        )
