@@ -532,7 +532,7 @@ def run_shim() -> None:
     """The default entry point: find or start the daemon for the store
     this process would open, and serve stdio in front of it."""
     from ._daemon_client import (
-        START_TIMEOUT_SECONDS,
+        SERVER_START_TIMEOUT_SECONDS,
         DaemonExited,
         _answering,
         daemon_env_for,
@@ -573,6 +573,7 @@ def run_shim() -> None:
             store_path,
             version=version,
             port=config.daemon.port,
+            timeout=SERVER_START_TIMEOUT_SECONDS,
             env=env,
         )
     except Exception as exc:  # noqa: BLE001 - the fallback below is the answer
@@ -631,7 +632,7 @@ def run_shim() -> None:
                 store_path,
                 port=config.daemon.port,
                 env=env,
-                timeout=START_TIMEOUT_SECONDS,
+                timeout=SERVER_START_TIMEOUT_SECONDS,
             )
         except (DaemonExited, OSError) as exc:
             return None, f"{exc.__class__.__name__}: {exc}"
@@ -641,11 +642,12 @@ def run_shim() -> None:
             # the reason names the held lock rather than a start, in the
             # words `up` uses too (`held_lock_reason`).
             held = held_lock_reason(
-                state_dir, store_path, timeout=START_TIMEOUT_SECONDS
+                state_dir, store_path, timeout=SERVER_START_TIMEOUT_SECONDS
             )
             if held is not None:
                 return None, held
-            return None, f"none answered within {START_TIMEOUT_SECONDS:g} s of a start"
+            waited = f"{SERVER_START_TIMEOUT_SECONDS:g} s"
+            return None, f"none answered within {waited} of a start"
         return found, None
 
     anyio.run(_serve_through_daemon, state, version, find)

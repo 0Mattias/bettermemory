@@ -39,6 +39,8 @@
 //!   child launcher;
 //! - [`daemon_lock`]: the store's advisory locks (`try_lock`,
 //!   `acquire_lock`, `release_lock`, `daemon_locks`) and `pid_alive`;
+//! - [`daemon_loop`]: the daemon's serve loop around its store: the lock
+//!   held while it serves, the orphan's save and settle, the optimizer;
 //! - [`sync`]: sync between one owner's devices, native only: a memory's
 //!   versions, and what two devices holding different ones end up with;
 //! - [`in_force`]: what is in force at delivery (`in_force.py` whole):
@@ -501,6 +503,24 @@
 //!   shutdown bodies; and the client's side of the proof: `proves`,
 //!   `identify` over a probe trait and the two warning lines (unit
 //!   dc_proof);
+//! - [`daemon_hooks`] and [`outside_input`]: the daemon's four hook
+//!   routes over the request's body, a hook pool trait and a trait of the
+//!   bodies they call (the payload helpers, `_failed`, each route's gates,
+//!   the Stop's capture half and audit with their `except` branches), and
+//!   the process's notes the tool side reads: the prompts the hooks saw
+//!   and the outside tools each session called (unit d_hookroutes);
+//! - [`daemon_orphan`]: the orphan store's save beside a removed or
+//!   replaced store path (SQLite's backup through the daemon's
+//!   connection, the stamped name, the owner-only folder) and the
+//!   successor store's `created_after_orphans` hand-off (unit d_orphan);
+//! - [`daemon_workers`]: the daemon's two worker pools (`_Workers`), each
+//!   thread with its own store connection, their stop under one deadline
+//!   with the interrupts after it, and `_wire_app`'s lifespan (unit
+//!   daemon_min);
+//! - [`daemon_serve`]: the daemon's listener (`bind` over a socket trait
+//!   with a `TcpListener` implementation), its state file and the line it
+//!   logs, the order of its stop's effects and the uvicorn settings it
+//!   serves under (unit d_serve-1);
 //! - [`pyhttp`]: CPython 3.13.13's `http.client` as the daemon client
 //!   uses it: the request's bytes, the status line, the 100 Continue
 //!   skip, the header block through `email.feedparser`'s rules, the
@@ -920,11 +940,17 @@ pub mod control_tokens;
 pub mod credentials;
 pub mod daemon_client;
 pub mod daemon_guards;
+pub mod daemon_hooks;
 pub mod daemon_lock;
+pub mod daemon_loop;
+pub mod daemon_orphan;
 pub mod daemon_proof;
+pub mod daemon_serve;
 pub mod daemon_spawn;
 pub mod daemon_state;
 pub mod daemon_wait;
+pub mod daemon_watch;
+pub mod daemon_workers;
 pub mod datetime;
 pub mod declare;
 pub mod difflib;
@@ -1042,6 +1068,7 @@ pub mod origin_patch;
 pub mod origin_pathspecs;
 pub mod origin_reach;
 pub mod origin_remote;
+pub mod outside_input;
 pub mod owner_prompt;
 pub mod path_drift_steps;
 pub mod policy;

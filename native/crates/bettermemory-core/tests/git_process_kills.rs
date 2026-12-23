@@ -430,7 +430,7 @@ mod streams {
 mod live {
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
+    use std::sync::{Mutex, MutexGuard};
     use std::time::{Duration, Instant};
 
     use bettermemory_core::git_process::StdGitProcess;
@@ -439,8 +439,17 @@ mod live {
     use bettermemory_core::pyvalue::PyStr;
     use bettermemory_core::unicode::{cps, to_string};
 
-    /// The process's environment changes in one test: the others wait.
+    /// Held to start a program, since one test changes the process's
+    /// environment, and to write one: a child forked while a program is
+    /// still open for writing keeps a copy of that descriptor until its
+    /// exec, and Linux refuses to run the program meanwhile (ETXTBSY,
+    /// "Text file busy").
     static ENV: Mutex<()> = Mutex::new(());
+
+    fn held() -> MutexGuard<'static, ()> {
+        ENV.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 
     fn root(name: &str) -> PathBuf {
         let at = std::env::temp_dir().join(format!("bm-gpk-{name}-{}", std::process::id()));
@@ -450,6 +459,7 @@ mod live {
     }
 
     fn script(at: &Path, body: &str) {
+        let _held = held();
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, format!("#!/bin/sh\n{body}")).unwrap();
         std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -464,9 +474,7 @@ mod live {
     }
 
     fn run(argv: &[&str], cwd: Option<&Path>, env: &Env, timeout: f64) -> Spawned {
-        let _held = ENV
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _held = held();
         let argv: Vec<PyStr> = argv.iter().map(|a| p(a)).collect();
         let cwd = cwd.map(|c| p(c.to_str().unwrap()));
         StdGitProcess.run(&argv, cwd.as_deref(), env, None, timeout)
@@ -513,9 +521,7 @@ mod live {
         let mut given = env(bin.to_str().unwrap());
         given.push((p("GIVEN"), p("yes")));
         let got = {
-            let _held = ENV
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _held = held();
             std::env::set_var("GIT_DIR", "/sentinel/.git");
             let argv = [p("git")];
             let got = StdGitProcess.run(&argv, None, &given, None, 30.0);
@@ -586,6 +592,7 @@ mod live {
     }
 
     fn plain(at: &Path, text: &[u8]) {
+        let _held = held();
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
         std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -736,12 +743,14 @@ mod live {
             ),
         ];
         for (argv, cwd, e) in cases {
+            let _held = held();
             let got = StdGitProcess.run(&argv, cwd.as_deref(), &e, None, 30.0);
             assert_eq!(got, Spawned::Other, "{argv:?} {e:?}");
         }
         assert!(!r.join("ran").exists());
         // An escaped byte (U+DC80 to U+DCFF) is the byte itself.
         script(&r.join("bin/git"), "printf '%s' \"$1\"\n");
+        let _held = held();
         let got = StdGitProcess.run(&[p("git"), vec![0xDCFF]], None, &base, None, 30.0);
         assert!(
             matches!(&got, Spawned::Exited { stdout, .. } if stdout == &[0xFF]),

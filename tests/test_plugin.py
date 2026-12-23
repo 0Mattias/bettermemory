@@ -164,9 +164,9 @@ def test_plugin_mcp_config_registers_bettermemory_under_canonical_name() -> None
 
 
 # ---------------------------------------------------------------------------
-# Version sync — the same number lives in three places. They must agree
-# at release time, otherwise the marketplace lists a different version
-# than the published wheel.
+# Version sync: the same number lives in the two manifests and in every
+# command the plugin runs. They must agree at release time, otherwise the
+# marketplace lists a different version than the one that runs.
 # ---------------------------------------------------------------------------
 
 
@@ -196,6 +196,20 @@ def test_marketplace_version_matches_pyproject() -> None:
         f"does not match pyproject.toml version ({pyproject_v!r}). "
         f"Bump both at release time."
     )
+
+
+def test_every_command_runs_the_plugins_own_version() -> None:
+    """`uvx bettermemory` with no version resolves to the newest stable
+    release: a pre-release of the plugin ran 8.0.3, whose parser knows
+    neither `hook` nor `migrate v8`. The server and every hook name the
+    version pyproject.toml holds, so one plugin runs one version."""
+    pin = f"bettermemory=={_load_pyproject_version()}"
+    entry = json.loads(PLUGIN_MCP_PATH.read_text(encoding="utf-8"))["mcpServers"][
+        "bettermemory"
+    ]
+    assert (entry["command"], entry["args"]) == ("uvx", [pin])
+    for hook in _command_hooks():
+        assert str(hook["command"]).split()[:3] == ["uvx", pin, "hook"], hook
 
 
 # ---------------------------------------------------------------------------
@@ -312,9 +326,7 @@ def test_stop_hook_calls_audit_turn() -> None:
         if h.get("type") == "command"
     ]
     assert command_hooks, "no command-form hook under Stop"
-    matched = [
-        h for h in command_hooks if "bettermemory hook stop" in h.get("command", "")
-    ]
+    matched = [h for h in command_hooks if " hook stop" in h.get("command", "")]
     assert matched, (
         f"none of the Stop command hooks call `bettermemory hook stop`; "
         f"got: {[h.get('command') for h in command_hooks]}"
@@ -343,23 +355,28 @@ def test_stop_hook_has_reasonable_timeout() -> None:
 
 
 # ---------------------------------------------------------------------------
-# The guard every hook ends in (ENG-185).
+# The guard every hook ends in (ENG-185, ENG-140).
 #
 # A hook's program can fail before bettermemory's own client runs: uvx
-# without a network, or an older published wheel without the subcommand,
-# whose argparse exits 2, the status Claude Code reads as "block" (for
-# UserPromptSubmit, the prompt is erased). The guard turns any status into
-# 0. Claude Code 2.1.316 (read from its hook runner) runs a hook that names
-# no `shell` in /bin/sh, on Windows in Git Bash, and on Windows without Git
-# Bash in PowerShell: pwsh, else Windows PowerShell 5.1. 5.1 has no `||`,
-# so `|| true` did not parse there and every hook failed; pwsh parses it
-# but finds no `true` on Windows. `; exit 0` means the same in all of them.
+# missing or without a network, or a package without the subcommand, whose
+# argparse exits 2, the status Claude Code reads as "block" (for
+# UserPromptSubmit, the prompt is erased). The guard turns every failure
+# into 1, which Claude Code shows the user with the hook's stderr and goes
+# on from, and leaves 0 alone. It was `; exit 0`, which hid the failure:
+# the 8.x package the plugin once ran knows no `hook` word, and nothing
+# said so. Claude Code 2.1.316 (read from its hook runner) runs a hook that
+# names no `shell` in /bin/sh, on Windows in Git Bash, and on Windows
+# without Git Bash in PowerShell: pwsh, else Windows PowerShell 5.1. 5.1
+# has no `||`, and no one word reads a status in both families: `$?` is a
+# number in sh and a boolean in PowerShell, so 0+$? is 0 for a success in
+# the first and 1 in the second. 010 is octal in sh alone, and
+# (10-010)/2 turns the sh answer round.
 # ---------------------------------------------------------------------------
 
-_HOOK_GUARD = "; exit 0"
+_HOOK_GUARD = "; exit $(((0+!(0+$?)+(10-010)/2)%2))"
 
 #: The first line Claude Code 2.1.316 appends to a PowerShell hook's
-#: command, which hands a status of 2 on as "block"; the guard's `exit 0`
+#: command, which hands a status of 2 on as "block"; the guard's `exit`
 #: ends the script before it.
 _POWERSHELL_TAIL = "\n; if (-not $?) { if ($LASTEXITCODE -eq 2) { exit 2 } }"
 
@@ -376,7 +393,7 @@ def _command_hooks() -> list[dict[str, object]]:
 
 
 def test_every_hook_ends_in_the_guard_and_no_one_shells_operator() -> None:
-    """Each shipped hook ends in `; exit 0` and carries no `||` or `&&`,
+    """Each shipped hook ends in the guard and carries no `||` or `&&`,
     which Windows PowerShell 5.1 does not parse."""
     hooks = _command_hooks()
     # Stop, SessionStart, UserPromptSubmit and PreToolUse's two entries
@@ -411,33 +428,42 @@ def _shells() -> list[str]:
     return [shell for shell in found if shell is not None]
 
 
-def _failing(shell: str, failure: str) -> str:
-    """A program to run in `uvx`'s place that fails as `failure` names."""
-    if failure == "not found":
+def _program(shell: str, outcome: str) -> str:
+    """A program to run in `uvx`'s place that ends as `outcome` names."""
+    if outcome == "not found":
         return "bettermemory-no-such-program"
     call = "& " if _is_powershell(shell) else ""
-    return f'{call}"{sys.executable}" -c "import sys; sys.exit(2)"'
+    code = outcome.removeprefix("exit ")
+    script = f"import sys; sys.stderr.write('said'); sys.exit({code})"
+    return f'{call}"{sys.executable}" -c "{script}"'
 
 
-@pytest.mark.parametrize("failure", ["exit 2", "not found"])
-def test_each_hook_ends_0_when_its_program_fails_in_each_shell(failure: str) -> None:
-    """Each shipped command, its `uvx` swapped for a program that exits 2
-    or one no PATH has, ends with status 0 under every shell present here
-    that Claude Code runs hooks in. Without the guard, the one that exits
-    2 ends with 2, so the program ran and the guard is what answers."""
+@pytest.mark.parametrize(
+    ("outcome", "status"),
+    [("exit 0", 0), ("exit 1", 1), ("exit 2", 1), ("exit 127", 1), ("not found", 1)],
+)
+def test_each_hook_hands_on_a_failure_that_does_not_block(
+    outcome: str, status: int
+) -> None:
+    """Each shipped command, its `uvx` swapped for a program that ends as
+    named or one no PATH has, ends with 1 for a failure and 0 for a success
+    under every shell present here that Claude Code runs hooks in, and the
+    failure's words reach stderr. Without the guard, the one that exits 2
+    ends with 2, so the program ran and the guard is what answers."""
     shells = _shells()
     if not shells:
         pytest.skip("no shell Claude Code runs hooks in is on PATH")
+    commands = {str(hook["command"]) for hook in _command_hooks()}
     for shell in shells:
-        for hook in _command_hooks():
-            shipped = str(hook["command"])
+        for shipped in sorted(commands):
             assert shipped.startswith("uvx "), shipped
-            command = _failing(shell, failure) + shipped[len("uvx") :]
-            if failure == "exit 2":
+            command = _program(shell, outcome) + shipped[len("uvx") :]
+            if outcome == "exit 2":
                 bare = _run(shell, command[: -len(_HOOK_GUARD)])
                 assert bare.returncode == 2, (shell, command, bare.stderr)
             done = _run(shell, command)
-            assert done.returncode == 0, (shell, command, done.stdout, done.stderr)
+            assert done.returncode == status, (shell, command, done.stderr)
+            assert done.stderr.strip(), (shell, command)
 
 
 # ---------------------------------------------------------------------------
@@ -472,9 +498,8 @@ _SESSION_START_MATCHERS = frozenset({"startup", "resume", "clear", "compact", "f
 def test_plugin_ships_session_start_hook() -> None:
     """The SessionStart binding exists and calls the right subcommand.
 
-    Pin the exact subcommand: a rename would otherwise degrade silently
-    into "the hook runs, argparse exits 2, `; exit 0` swallows it" — a
-    feature that ships and never fires."""
+    Pin the exact subcommand: after a rename every session would open on
+    a failed hook."""
     body = json.loads(PLUGIN_HOOKS_PATH.read_text(encoding="utf-8"))
     assert "SessionStart" in body["hooks"], "SessionStart event binding missing"
     entries = body["hooks"]["SessionStart"]
@@ -487,16 +512,14 @@ def test_plugin_ships_session_start_hook() -> None:
     ]
     assert command_hooks, "no command-form hook under SessionStart"
     matched = [
-        h
-        for h in command_hooks
-        if "bettermemory hook session-start" in h.get("command", "")
+        h for h in command_hooks if " hook session-start" in h.get("command", "")
     ]
     assert matched, (
         f"none of the SessionStart command hooks call `bettermemory "
         f"session-start`; got: {[h.get('command') for h in command_hooks]}"
     )
-    # The guard is why an older published wheel without the subcommand
-    # (argparse exits 2) can't surface as a hook error.
+    # The guard is why a failure (uv and argparse exit 2) is shown and
+    # does not block.
     for hook in matched:
         assert hook["command"].endswith(_HOOK_GUARD), (
             f"SessionStart hook drops the `{_HOOK_GUARD}` guard: {hook['command']!r}"
@@ -552,7 +575,7 @@ def test_session_start_hook_has_reasonable_timeout() -> None:
 # runs the same silent-miss predicate the Stop hook audits with and prints
 # a one-hit pointer block only on the ~2% of prompts that clear it; empty
 # stdout — the common case — adds nothing to context. The four guards
-# below mirror the SessionStart set: exact-subcommand pin, `; exit 0`,
+# below mirror the SessionStart set: exact-subcommand pin, the guard,
 # matcher discipline, timeout window. UserPromptSubmit differs from
 # SessionStart on the matcher axis — the hooks reference defines NO
 # matcher values for it at all — so where the SessionStart guard checks
@@ -565,10 +588,8 @@ def test_session_start_hook_has_reasonable_timeout() -> None:
 
 def test_plugin_ships_prompt_recall_hook() -> None:
     """The UserPromptSubmit binding exists and calls the right
-    subcommand, with the `; exit 0` guard that keeps an older published
-    wheel (argparse exit 2) from surfacing as a hook error on
-    every single prompt — the same degradation the SessionStart pin
-    guards, but per-prompt instead of per-session."""
+    subcommand, with the guard that keeps a failure (uv and argparse
+    exit 2) from erasing the prompt."""
     body = json.loads(PLUGIN_HOOKS_PATH.read_text(encoding="utf-8"))
     assert "UserPromptSubmit" in body["hooks"], "UserPromptSubmit event binding missing"
     entries = body["hooks"]["UserPromptSubmit"]
@@ -580,9 +601,7 @@ def test_plugin_ships_prompt_recall_hook() -> None:
         if h.get("type") == "command"
     ]
     assert command_hooks, "no command-form hook under UserPromptSubmit"
-    matched = [
-        h for h in command_hooks if "bettermemory hook prompt" in h.get("command", "")
-    ]
+    matched = [h for h in command_hooks if " hook prompt" in h.get("command", "")]
     assert matched, (
         f"none of the UserPromptSubmit command hooks call `bettermemory "
         f"prompt-recall`; got: {[h.get('command') for h in command_hooks]}"

@@ -13,6 +13,7 @@ import json
 import sqlite3
 from datetime import timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -21,8 +22,10 @@ from mcp.server.mcpserver.exceptions import ToolError
 from bettermemory import anchor, backup, store_schema
 from bettermemory.audit_export import export_lines
 from bettermemory.capture import body_hash
+from bettermemory.cli import tombstones
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.erasure import erased_payload
+from bettermemory.handlers.remove import FOR_GOOD
 from bettermemory.history import record_history
 from bettermemory.log import (
     ERASED,
@@ -31,7 +34,7 @@ from bettermemory.log import (
     forgotten_ids,
     is_forgotten,
 )
-from bettermemory.models import LinkType, Memory, MemoryLink
+from bettermemory.models import LinkType, Memory, MemoryLink, utcnow
 from bettermemory.server import build_server
 from bettermemory.store import (
     SYNCED,
@@ -40,6 +43,7 @@ from bettermemory.store import (
     StandingAnswer,
     Store,
 )
+from bettermemory.store_schema import PairedStoreError
 from bettermemory.store_versions import StoreVersionError
 
 from ._mcp import call_tool
@@ -70,6 +74,35 @@ def _payloads(store: Store) -> dict[int, tuple[str, str]]:
     return {row.seq: (row.kind, row.payload) for row in store.log_rows()}
 
 
+#: A version's id, as sync draws one.
+SIGNED = "01M5K000000000000000000009"
+
+
+LISTED = {
+    "admin": "1" * 64,
+    "list_json": {
+        "list": {"admin": "1" * 64, "revision": 1},
+        "signature": "5" * 128,
+    },
+    "removed_json": [],
+}
+
+
+def _version(memory_id: str, version: str, **fields: Any) -> dict[str, Any]:
+    """A version of `memory_id` as sync signs one."""
+    return {
+        "memory_id": memory_id,
+        "id": version,
+        "parents_json": [],
+        "split_from_json": [],
+        "device": "1" * 64,
+        "commitment": "c" * 64,
+        "salt": "a" * 64,
+        "signature": "5" * 128,
+        **fields,
+    }
+
+
 def _told_everywhere(store: Store) -> tuple[Memory, Memory]:
     """A memory whose text is in every place the store puts one, and the
     memory that replaced it."""
@@ -98,6 +131,7 @@ def _told_everywhere(store: Store) -> tuple[Memory, Memory]:
         verified_at=old.updated,
         verified_paths=[f"/srv/{WORD}"],
     )
+    store.put_membership("version", _version(old.id, SIGNED, salt=f"{WORD} salt"))
     store.put_conflict(
         {
             "id": "cf-1",
@@ -341,6 +375,27 @@ def test_a_forgotten_memory_is_not_taken_back(
     assert store.has_memory(kept.id)
 
 
+def test_an_edit_made_before_the_forget_brings_no_link_back(
+    store: Store, memory_dir: Path
+) -> None:
+    """The caller read the record while it still linked to the forgotten one,
+    and a link's note can quote what it points to."""
+    gone, stays, other = (
+        store.write(content=body, scopes=["x"])
+        for body in ("the ladder", "the shed", "the kettle")
+    )
+    links = [
+        MemoryLink(type=LinkType.EXTENDS, target_id=gone.id, note=f"see {WORD}"),
+        MemoryLink(type=LinkType.EXTENDS, target_id=stays.id),
+    ]
+    read = store.update(other.model_copy(update={"links": links}))
+    store.forget([gone.id])
+    done = store.update(read.model_copy(update={"body": "the kettle, moved"}))
+    assert [link.target_id for link in done.links] == [stays.id]
+    _settled(store)
+    assert _bytes_with(memory_dir) == {}
+
+
 def test_a_batch_holding_a_forgotten_memory_writes_none_of_it(store: Store) -> None:
     gone = store.write(content="gone", scopes=["x"])
     store.forget([gone.id])
@@ -384,6 +439,87 @@ def test_a_forget_is_recorded_before_the_memory_ever_arrives(
     with pytest.raises(ForgottenError):
         store.put_memory(late, provenance=SYNCED)
     assert [m.id for m in store.load_all()] == [kept.id]
+
+
+def test_what_another_device_forgot_is_refused_here(store: Store) -> None:
+    """A signed forget keeps its memory out by itself, whatever the log says
+    of it, and stays when the same memory is forgotten here too."""
+    kept = store.write(content="kept", scopes=["x"])
+    late = kept.model_copy(update={"id": NEVER_HELD})
+    signed = {
+        "memory_id": NEVER_HELD,
+        "at": "2026-12-22T01:02:03Z",
+        "device": "1" * 64,
+        "signature": "5" * 128,
+    }
+    store.put_membership("forget", signed)
+
+    assert is_forgotten(store.conn, NEVER_HELD)
+    assert not is_forgotten(store.conn, kept.id)
+    assert forgotten_ids(store.conn) == {NEVER_HELD}
+    with pytest.raises(ForgottenError):
+        store.put_memory(late, provenance=SYNCED)
+
+    store.forget([NEVER_HELD], missing_ok=True)
+    assert [dict(row) for row in store.membership_rows("forgets")] == [signed]
+    assert store.refold()["status"] == "ok"
+
+
+def test_the_versions_of_a_forgotten_memory_go_and_no_others(store: Store) -> None:
+    gone = store.write(content="gone", scopes=["x"])
+    kept = store.write(content="kept", scopes=["x"])
+    for memory_id in (gone.id, kept.id):
+        for version in (SIGNED, NEVER_HELD):
+            store.put_membership("version", _version(memory_id, version))
+    store.forget([gone.id])
+    left = store.membership_rows("versions")
+    assert [(row["memory_id"], row["id"]) for row in left] == [
+        (kept.id, NEVER_HELD),
+        (kept.id, SIGNED),
+    ]
+    puts = [p for kind, p in _payloads(store).values() if kind == "version_put"]
+    assert puts.count(ERASED_PAYLOAD) == 2
+    assert sum(gone.id in payload for payload in puts) == 0
+    assert store.log_verify()["status"] == "ok"
+
+
+def test_this_build_does_not_forget_in_a_store_that_syncs(
+    store: Store, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other devices would not hear of it, and would send it back."""
+    old = store.write(content="old", scopes=["x"])
+    kept = store.write(content="kept", scopes=["x"])
+    store.tombstone(old.id, "stale")
+    store.put_membership("device_list", LISTED)
+    rows = _payloads(store)
+    for ids, missing_ok in (([kept.id], False), ([NEVER_HELD], True)):
+        with pytest.raises(PairedStoreError, match="other devices"):
+            store.forget(ids, missing_ok=missing_ok)
+    monkeypatch.setattr(
+        "bettermemory.store_records.utcnow", lambda: utcnow() + timedelta(days=9)
+    )
+    monkeypatch.setattr(
+        tombstones, "cli_context", lambda: SimpleNamespace(store=store, config=Config())
+    )
+    with pytest.raises(SystemExit) as stopped:
+        tombstones._cli_tombstones_prune(
+            older_than_days=1, dry_run=False, json_out=False, parser=None
+        )
+    assert stopped.value.code == 1
+    assert "Use the native build" in capsys.readouterr().err
+    assert _payloads(store) == rows
+    assert [m.id for m in store.load_all()] == [kept.id]
+    assert [t.id for t in store.load_tombstones()] == [old.id]
+
+
+def test_a_store_without_the_tables_of_sync_still_says_what_it_forgot(
+    store: Store,
+) -> None:
+    gone = store.write(content="gone", scopes=["x"])
+    store.forget([gone.id])
+    store.conn.execute("DROP TABLE forgets")
+    assert is_forgotten(store.conn, gone.id)
+    assert forgotten_ids(store.conn) == {gone.id}
 
 
 def test_the_same_forget_made_twice_writes_once(store: Store) -> None:
@@ -534,7 +670,8 @@ async def test_memory_remove_forgets_and_needs_no_reason(
 ) -> None:
     memory = store.write(content=f"{WORD} one", scopes=["x"])
     said = await call_tool(server, "memory_remove", {"id": memory.id})
-    assert said == {"removed": memory.id, "forgotten": True}
+    assert said == {"removed": memory.id, "forgotten": True, "note": FOR_GOOD}
+    assert "restorable=True" in FOR_GOOD and "nothing restores it" in FOR_GOOD
     assert store.count_tombstones() == 0
     assert _bytes_with(memory_dir) == {}
     with pytest.raises(ToolError):

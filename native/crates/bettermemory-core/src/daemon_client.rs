@@ -6,8 +6,11 @@
 /// (tests/test_hook_client.py pins the two equal).
 pub use crate::store::create::STORE_FILENAME;
 
-/// `START_TIMEOUT_SECONDS`: the client's wait for a daemon to start.
+/// `START_TIMEOUT_SECONDS`: a hook's wait for a daemon to start.
 pub const START_TIMEOUT_SECONDS: f64 = 8.0;
+/// `SERVER_START_TIMEOUT_SECONDS`: the wait of `up` and the shim, which no
+/// hook timeout bounds (ENG-352).
+pub const SERVER_START_TIMEOUT_SECONDS: f64 = 20.0;
 /// `HOOK_TIMEOUT_SECONDS`: the client's wait for the daemon's reply to a
 /// hook.
 pub const HOOK_TIMEOUT_SECONDS: f64 = 15.0;

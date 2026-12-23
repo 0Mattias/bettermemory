@@ -184,6 +184,10 @@ pub struct Capture {
     pub manifest: Option<Manifest>,
     pub hostname: Option<PyStr>,
     pub alias_keys: Vec<PyStr>,
+    /// `main_tree`: a linked worktree's common directory is the `.git` of
+    /// a main working tree that is the folder holding it (ENG-441). In the
+    /// token only where it is.
+    pub main_tree: bool,
     pub kept_apart: bool,
     pub tree_recorded: bool,
     pub config_sources: Vec<PyStr>,
@@ -225,6 +229,7 @@ impl Capture {
             manifest: None,
             hostname: None,
             alias_keys: Vec::new(),
+            main_tree: false,
             kept_apart: false,
             tree_recorded: false,
             config_sources: Vec::new(),
@@ -245,7 +250,7 @@ impl Capture {
         let strs = |v: &[PyStr]| PyValue::List(v.iter().map(s).collect());
         let opt_bool = |b: Option<bool>| b.map_or(PyValue::None, PyValue::Bool);
         let entry = |k: &str, v: PyValue| (PyValue::str(k), v);
-        let items = vec![
+        let mut items = vec![
             entry("v", PyValue::int(TOKEN_VERSION)),
             entry("cwd", s(&self.cwd)),
             entry("state", PyValue::str(self.state.as_str())),
@@ -327,6 +332,9 @@ impl Capture {
             ),
             entry("hostname", opt(&self.hostname)),
         ];
+        if self.main_tree {
+            items.push(entry("main_tree", PyValue::Bool(true)));
+        }
         PyValue::Dict(items)
     }
 
@@ -531,6 +539,7 @@ fn read(raw: &PyValue) -> R<Capture> {
         manifest,
         hostname,
         alias_keys,
+        main_tree: matches!(get("main_tree"), Some(PyValue::Bool(true))),
         kept_apart: false,
         tree_recorded: false,
         config_sources: Vec::new(),

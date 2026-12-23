@@ -6,8 +6,16 @@
 //!   Origin check, the bearer check and the body cap in that order over
 //!   `daemon_guards`, the router, `/health` and the shutdown route, with
 //!   the hook routes and `/mcp` as services the caller supplies.
+//! - [`hooks`]: the four hook routes' services (unit d_hookroutes): the
+//!   body read, `daemon_hooks`'s reply, and the hook pool awaited.
 //! - [`mcp`]: the `/mcp` service (unit mcp_http): the SDK's body cap, then
 //!   `mcp_http`'s reply over the kernel, run in a synchronous step.
+//! - [`conn`]: the connection reader on the daemon's listener (uvicorn's
+//!   h11 cycle over [`h11`] and [`h11_write`]) and uvicorn's
+//!   `ProxyHeadersMiddleware`'s scheme.
+//! - [`daemon`]: the daemon in this process (`daemon.py`'s `serve` and
+//!   `_serve_locked`): the store, the lock, the pools, the watch, the
+//!   optimizer, the server and the ordered stop.
 //! - [`h11`]: a server connection as h11 under uvicorn reads it (units
 //!   h11head and h11body): a sans-IO reader that answers the request with
 //!   its `RawHead`, framing, keep-alive, `100-continue` and switch facts,
@@ -22,7 +30,10 @@
 
 #![forbid(unsafe_code)]
 
+pub mod conn;
+pub mod daemon;
 pub mod h11;
 pub mod h11_write;
+pub mod hooks;
 pub mod http;
 pub mod mcp;

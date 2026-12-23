@@ -44,7 +44,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `datetime` | `datetime.fromisoformat` (CPython 3.13's C parser, with stated difference D1: an offset of zero hours, minutes and seconds with a non-zero fraction after the seconds kept in a text 3.14 reads, as 3.13.18 and 3.14 keep it), `isoformat`, `str`, the `strftime` patterns (`%Y` of a year before 1000 as the host's C library writes it: unpadded with glibc, padded elsewhere; `datetime.jsonl` marks those cells, not pins them), pydantic's JSON spelling, `parse_event_ts`, `store_rows._dt`, `v8._as_dt`, `origin_history.instant`/`seconds`, `review.ulid_time` | `datetime.jsonl`, `datetime_edges.jsonl`, `datetime_offsets.jsonl` |
 | `argparse` | unit argparse-1a: the flat-parser subset of CPython 3.13.13's `argparse` the hook mains use: `ArgumentParser(prog, description, add_help)`, `add_argument` (`store`, `store_true`, `help`, `version`; positionals of one argument with `choices`), `parse_args` (`_parse_known_args` with `_parse_optional`, `_get_option_tuples`, `consume_optional`, `consume_positionals`, `_match_argument`, `_match_arguments_partial`, the negative-number matcher), `error` and `_format_usage` with its wrapping, as an `Outcome` without a process exit; unit argparse-1b: `add_subparsers(dest)` with its `prog` derived from the parent's positionals, `add_parser`, the PARSER `nargs` and `_SubParsersAction.__call__` with the child's namespace merged in the reference's order and its leftovers after the parent's. Unit argparse-1c adds the one-value `append` action used by `log verify --anchor FILE`. Unit argparse-2a formats default help and wraps version text. Unit cli_eval-1a adds `type=` (`str`, `int` through `int_from_str`, a text default converted after the parse) | `argparse.jsonl`, `argparse_python.jsonl`, `argparse_subparsers.jsonl`, `argparse_subparsers_python.jsonl`, `cli_log_args.jsonl`, `argparse_help.jsonl`, `argparse_help_python.jsonl` |
 | `cli::eval` | unit cli_eval-1a of `cli/eval.py`: `_add_rate_args`, `_add_mode_args` and `add_subparser`'s arguments (`add_arguments`, registered by `cli::root::build_product_parser`), `run`'s namespace mapping (`EvalArgs`), `_reject_eval_flags` (`reject_eval_flags`, `Refusal`), `_cli_eval` up to the store's open (`plan`, `Plan`, `Mode`, `Stop`, `run`), and `product_main`'s `eval` arm; `argparse`'s `type=` (`Type::Str`, `Type::Int`) | `cli_eval.jsonl`, `cli_eval_python.jsonl`, `cli_surface.json` |
-| `native_text`, `caches`, `daemon_client`, `install_hints` | `native_text.py` 15-40 (`has_surrogates`, `utf8_text`, `encoded_json`, `origin_projection`), `_caches.py` whole (`register` under a key, `clear_all`), `_daemon_client.py` 149-172 (`STORE_FILENAME` re-exported, `START_TIMEOUT_SECONDS`, `HOOK_TIMEOUT_SECONDS`, `HOOK_HARNESS_TIMEOUT_SECONDS`, `HOOK_MARGIN_SECONDS`, `hook_budget_seconds`), `_install_hints.py` 41-130 (every spelling) | `native_text.jsonl`, `daemon_client.jsonl`, `install_hints.jsonl` |
+| `native_text`, `caches`, `daemon_client`, `install_hints` | `native_text.py` 15-40 (`has_surrogates`, `utf8_text`, `encoded_json`, `origin_projection`), `_caches.py` whole (`register` under a key, `clear_all`), `_daemon_client.py` 149-172 (`STORE_FILENAME` re-exported, `START_TIMEOUT_SECONDS`, `SERVER_START_TIMEOUT_SECONDS`, `HOOK_TIMEOUT_SECONDS`, `HOOK_HARNESS_TIMEOUT_SECONDS`, `HOOK_MARGIN_SECONDS`, `hook_budget_seconds`), `_install_hints.py` 41-130 (every spelling) | `native_text.jsonl`, `daemon_client.jsonl`, `install_hints.jsonl` |
 | `daemon_state` | `_daemon_client.py` 87-99 but 95 and 97 (`STATE_DIR_ENV`, `_STORE_DIR_ENV`, `_KEYS_DIR_ENV`, `_PATH_ENVS`, `DEFAULT_PORT`, `SHUTDOWN_PATH`, `HOOK_PATH`), 139-144 (`HOOK_EVENTS`, `_ALIASES`), 185-209 (the timeouts, `_STDIN_CAP_BYTES`, `_STATE_KEYS`, `DAEMON_HELD_STATUS`, `LOCK_WAIT_SECONDS`), `resolve_state_dir`, `_folded_entry`, `canonical_store_path` with its cache, `state_file_for`, `log_file_for`, `read_state`, `read_state_file`, `write_state`, `remove_state`, `lock_file_for`, `spawn_lock_file_for`; `_fsutil.replace_atomic` | `daemon_state.jsonl`, `daemon_state_darwin.jsonl`, `daemon_state_writes.jsonl`, `state_files.json` (read) |
 | `daemon_spawn` | `_daemon_client.py` 816-1035: `Started`, `DaemonExited`, `_LOG_TAIL_BYTES`, `_last_log_line`, `start_daemon`, `daemon_process_env`, `_pin_keys_dir`, `enter_state_dir`, `_spawn`, `_open_log` (`Launch`, `LogFs` with `StdLogFs`, `ProcessEnv` with `StdProcessEnv`) | `daemon_spawn.jsonl` |
 | `daemon_wait` | `_daemon_client.py` 196, 1038-1190 but `held_lock_reason`, 1285-1297: `_answering`, `_session_version` with `_SESSION_VERSIONS` and `_RESTART_TOLD` (`SessionVersions`), `wait_for_daemon`, `start_and_wait`, `_held_elsewhere`, `_lock_free`, and the machine's child launcher (`StdLaunch`, `Children`, `spawn_daemon`) | `daemon_wait.jsonl`, `daemon_wait_posix.jsonl` |
@@ -124,6 +124,12 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `bettermemory-serve` (`h11`) | the request head as h11 0.16.0 reads it under uvicorn 0.54.0 (unit h11head): `ReceiveBuffer` (`maybe_extract_lines`, `is_next_line_obviously_invalid_request_line`), `_obsolete_line_fold`, `_decode_header_lines`, `maybe_read_from_IDLE_client`, `Request`'s validation (through `http::h11_headers`), `get_comma_header`, `has_expect_100_continue`, `_keep_alive`, `_body_framing` for a request, `Connection.receive_data` and `next_event` from IDLE with the 16 KiB limit, uvicorn's `_get_upgrade`; `Reader`, `Head`, `Head::request`. Unit h11body: `ContentLengthReader` with `read_eof` (`Body`), `expect_nothing`, `ReceiveBuffer.maybe_extract_at_most`, `_state.py`'s `ConnectionState` of both roles (`process_error`, `process_keep_alive_disabled`, `process_client_switch_proposal`, `process_event`, the event and state triggered transitions, `start_next_cycle`), `Connection`'s `_extract_next_receive_event` past the head (`PAUSED`), `_process_event` and `_server_switch_event` for the server's events (`Reader::process_server_event`), `states`, `they_are_waiting_for_100_continue`, `their_http_version`, `start_next_cycle`; a chunked body declined; stated difference D1 (a request read while the server is not IDLE refused as `Unhandled` where h11 raises `AttributeError`, unreachable under uvicorn) | `h11_head.jsonl`, `h11_body.jsonl` |
 | `bettermemory-serve` (`h11_write`) | the send side of h11 0.16.0 under uvicorn 0.54.0 (unit h11write): `Response` and `InformationalResponse` (status ranges, then `write_any_response`), `Data`, `EndOfMessage`, `normalize_and_validate` with `_parsed=False` (`_field_name_re`, `_field_value_re`, `_content_length_re` through the engine; Content-Length merged, Transfer-Encoding held to `chunked`), `set_comma_header` with `bytes.title`, `write_headers`, `ContentLengthWriter`, `ChunkedWriter`, `Http10Writer` (`BodyWriter`, `WRITERS[SEND_BODY]`), `LocalProtocolError` texts with `bytes` repr, uvicorn's `STATUS_PHRASES` (`status_phrase`, CPython 3.13.13's table) | `h11_write.jsonl`, `h11_write_python.jsonl` |
 | `daemon_proof`, `daemon_guards` | `_daemon_client.py`'s `HOST`, `HEALTH_PATH`, `PROOF_STATE_KEY`, `HEALTH_NONCE_PARAM`, `_PROOF_CONTEXT`, `valid_nonce`, `health_proof`; `daemon.py`'s `OPEN_PATHS`, `LOCAL_HOSTS`, `MAX_BODY_BYTES`, `CAPPED_PREFIX`, `_host_port`, `LocalHostMiddleware`, `BodyLimitMiddleware`, `BearerAuthMiddleware`, the order of `_wire_app`, the `/health` endpoint, `admin_shutdown`'s body, uvicorn's target decoding and Starlette's routing answers (unit httpguards); `_daemon_client.py`'s `PROOF_REPLY_CAP`, `proves`, `Identified`, `identify` over a probe trait, `_warn_unreplaceable` and `_warn_foreign` (unit dc_proof) | `daemon_guards.jsonl`, `daemon_proof_client.jsonl` |
+| `daemon_watch` | `daemon.py` 1066-1197 (unit d_watch): `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `_SIBLINGS`, `_StoreWatch` (`StoreWatch`: the path made absolute, `start` up to the thread, `moved`, `_run` over a `Ticker`), the stat through `StoreStat` (`OnFs` over `fsdata::Fs`), the log through `WatchLog`, the stop event as `StopFlag` | `daemon_watch.jsonl`, `daemon_watch_posix.jsonl` |
+| `daemon_orphan` | `daemon.py` 1201-1405 (unit d_orphan): `_utc_stamp`, `_orphan_path`, `save_orphan` (SQLite's online backup through the daemon's connection, into an owner-only folder, renamed into place) and `_tell_successor` (the successor's `created_after_orphans`); the writes through `OrphanFs` over `StateFs` (`StdStateFs`), the reads through `Fs` | `daemon_orphan.jsonl` |
+| `daemon_workers` | `daemon.py` 399-698 and 963-1016 (unit daemon_min): `HOOK_WORKERS`, `TOOL_WORKERS`, `GRACEFUL_SHUTDOWN_SECONDS`, `WORKERS_CLOSE_SECONDS`, `INTERRUPT_EVERY_SECONDS`, `_Workers` (`Workers` over an `Opener` of per-worker `Connection`s, answering through `Pending` or a callback), `_finish_pools`, `_close_pools`, `_wait_for_workers`, `_wire_app`'s lifespan with `close_workers` and `finish_workers` (`Lifespan`) | `daemon_workers.jsonl` |
+| `daemon_serve` | `daemon.py` 1408-1440 and 1596-1692 (unit d_serve-1): `bind` and `_listen_socket` (`bind`, `bind_over`, `listen_socket`, `address_of`) over a `Listen` trait, `StdListen` (a nonblocking `TcpListener`, `SO_EXCLUSIVEADDRUSE` on Windows through `bettermemory-sys`), `_write_daemon_state` (`write_daemon_state` over `daemon_state::write_state`), `_stop_serving`'s order over `Stopping`, `_uvicorn_config`'s values (`uvicorn_config`) | `daemon_serve.jsonl`, `daemon_serve_posix.jsonl` |
+| `daemon_loop` | `daemon.py` 1443-1504, 1563-1593 and 1695-1803 (unit d_serve-2): `serve`'s lock and its held status (`serve`, `Served`, `held_line`), the holder's closures over `Orphaning` (`Holder`: `orphaned`, `settle`, `lifespan_end`), the optimizer's run (`run_optimizer`, `optimize_failed`), the token (`token_hex`, `system_token`), `VERSION` | `daemon_serve_loop.jsonl` |
+| `daemon_hooks`, `outside_input` | `daemon.py` 368-398 and 701-936 (unit d_hookroutes): `_json_body`, `_cwd_of`, `_posted`, `_text`, `_failed`, the four hook routes (`HookRoutes`: `session_start`, `prompt`, `pre_tool`, `stop`) over a `HookPool` and a `HookBodies` trait, `HookResult.to_response`, `rule_check._answer` with nothing to say, `capture_hook.hook_output` and `StopStep`; `outside_input.py` 69-191: `is_outside_tool`, `OutsideSeen`, `note_pre_tool`; the process's notes as `Heard` read through `HeardReads`; in `bettermemory-serve`, the route set `hooks::hooks` over `hooks::WorkerPool` | `daemon_hooks.jsonl` |
 | `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
 | `pyhttp` | CPython 3.13.13's `http.client` as the daemon client uses it (unit pyhttp): `_read_headers`, `parse_headers` with `email.feedparser`'s `headerRE`, line splitting and `_parse_headers` under `compat32`, `Message.get`, `HTTPResponse`'s `_read_status`, `begin` (the 100 skip, bounded: D1), `_check_close`, `read`, `_read_chunked`, `_get_chunk_left`, `_read_next_chunk_size`, `_read_and_discard_trailer` (bounded: D2), `_safe_read`, `HTTPConnection`'s `_get_hostport`, `connect`, `putrequest`, `putheader`, `endheaders`, `request`, `getresponse`, over the `Socket` trait and `StdSocket` | `pyhttp.jsonl`, `pyhttp_python.jsonl`, `pyhttp_platform.jsonl` |
 | `events` | `events.py`'s first unit: the kind tables (`HARNESS_STAMPED_KINDS`, `AUDIT_KINDS`, `OVERRIDE_EVIDENCE_KINDS`, `AUDIT_STATUSES`, `OVERRIDABLE_REFUSALS`, `STATE_STAMP_FIELDS`, `STATE_FIELDS` as `_kept` builds it, `MEASUREMENT_KINDS`, `ROW_KINDS`), `RowClass`, `is_audit_row`, `row_class`, `prunable`, `state_fields` (the redaction passed in) and `_keys_of` | `events_kinds.jsonl` |
@@ -4431,7 +4437,13 @@ is unit verify_anchoring-1b (`verify_anchoring/skip.rs`). Unit verify_anchoring-
 (`verify_anchoring/report.rs`, `verify_anchoring/anchor.rs`) holds the
 report and the claim anchors; unit verify_anchoring-attest
 (`verify_anchoring/attest.rs`) holds the attestation write gate and its
-predicates; the drift readers are verify_anchoring-2.
+predicates; the drift readers are verify_anchoring-2. `path_history.py`,
+which `_once_tracked` asks whether HEAD or a commit behind it held a path, is
+`verify_anchoring/history.rs`. Fixture: `path_history_posix.jsonl`
+(`tests/contract/gen_path_history.py`, POSIX only: a scratch checkout
+whose objects are written as stored blocks, so no git and no zlib level
+decides its bytes). Tests: `golden_path_history_posix`, and
+`path_history_not_posix` for the gap.
 
 ### The map
 
@@ -4445,6 +4457,8 @@ predicates; the drift readers are verify_anchoring-2.
 | `_sparse_enabled` | 609-621 | files (the config and `config.worktree`) | built (1b) |
 | `_parts_below` | 624-651 | `realpath`, `normcase` (the flavour) | built (1b) |
 | `_SKIP_MEMO_CAP`, `_SKIP_MEMO`, `_clear_skip_memo`, `_skip_index` | 790-844 | files, `githead.stamp`, `gitfile_rule.object_format` | built (1b: a `SkipMemo` the caller owns, no lock) |
+| `_nearest_checkout`, `_place_below`, `_once_tracked`, `_SkipIndex.keeps`, `_SkipIndex.keeps_below_a_folder` | `_nearest_checkout` to `_once_tracked` | discovery (`githead.locate`), `expanduser`, `isdir` | built (`skip.rs`, `sparse.rs`) |
+| `path_history.py` (`in_past_head`, `_root_trees`, `_folder`) | whole | files, `githead.head_sha`, the object reader | built (`verify_anchoring/history.rs`; the memo is `SkipMemo::folders`, no lock) |
 | `_absent_by_sparsity` | 847-890 | discovery (`githead.locate`), `expanduser`, `isdir` | built (1b) |
 | `PathDriftReport` (`has_drift`, `has_claim_anchored_drift`, `should_report`, `to_dict`) | 68-296 | nothing | built (2a) |
 | `CONVICTING_ANCHORS`, `UNANCHORED`, `SPARSE_CHECKOUT`, `UNCONFIRMED_COMMIT`, `GLOBAL_RECORD` | 298-317 | nothing | built (2a) |
@@ -14515,6 +14529,12 @@ its MAC is the right one for it.
   `min_writer_revision` to `ERASE_REVISION` (7): an older build has no
   word for an erased row and would call the store tampered. Schema step 7
   itself changes nothing in the file.
+- Schema step 8 adds `device_list`, `versions` and `forgets`, the tables of
+  sync (`src/sync`), among the membership tables, by `_add_membership_tables`.
+  `is_forgotten` asks `forgets` before the log, so a forget signed on
+  another device keeps its memory out by itself, and a forget deletes the
+  `versions` of its memory and erases their rows on the log, commitment and
+  salt with them. The signed forget stays.
 - A verify in batches that meets an `erased` row appended after its first
   batch reads the log again, as it does for a rekey.
 - `refuse_forgotten` is `store_records._refuse_forgotten`: `put_memory`,
@@ -14523,7 +14543,10 @@ its MAC is the right one for it.
   `forget(..., missing_ok=True)`, on the store and on a transaction.
 - `prune_tombstones` forgets what it prunes, in one transaction a batch,
   and `forget_pruned` sweeps what an earlier build's prune left on the
-  log.
+  log. In a paired store both do nothing: a removal that is old on this
+  device can be undone or edited on another, and a forget would win there
+  too. A prune has to know first that every device has the removal, which
+  the exchange will be able to say.
 - Not here: `memory_remove`'s body, the audit export, the migration's
   skip of forgotten ids and the CLI's prune. They stay the reference's.
 
@@ -14545,7 +14568,7 @@ and one written again.
 
 Sync has no Python reference: 9.0.0 ships it in the native build alone.
 `sync::history` and `sync::merge` are its rules as pure functions, with no
-store, no network and no clock. Nothing calls them yet.
+store, no network and no clock.
 
 - A version of a memory is an id and its parents' ids, with none of the
   text. An edit's id is random. A merge's and a split's are derived from
@@ -14553,11 +14576,13 @@ store, no network and no clock. Nothing calls them yet.
   same two versions apart from each other make the same version. The
   derived ids are part of the format.
 - `merge` gives both devices one history and one text. Where one side was
-  made knowing the other, it stands. Where neither was, an edit beats an
-  undoable removal, and otherwise a hash of the version ids decides. The
-  text that loses becomes a memory of its own under the id of the edit
-  that made it, unless it is the same text or the winner was made knowing
-  it.
+  made knowing the other, it stands. Of one text, removed on one side, the
+  removal stands, since nothing else was done to it, and a label of outside
+  input on one side stands too. Of two texts, one that
+  was forgotten loses, then one that is removed; otherwise a hash of the
+  version ids decides. The text that loses becomes a memory of its own
+  under the id of the edit that made it, unless it is the same text, the
+  winner was made knowing it, or that id is forgotten.
 - A removal, a restore and a change of the outside-input label *restate*
   their parent: each is a version, and no text of its own. An edit made
   knowing what was removed therefore leaves no copy of it. That a version
@@ -14569,14 +14594,24 @@ store, no network and no clock. Nothing calls them yet.
   would stay different. Where every device syncs through one hub that
   cannot happen; where any two may sync it did, in 2 of 3,000 simulated
   histories.
-- A split's first version names every memory its text came from, and
-  `taken` takes it when any of them is forgotten. Forgetting the split
-  alone leaves the memory. A device that was away, and still has the
-  memory standing at the split's text or an edit of it, lets the memory go
-  without recording a forget, and takes the text the others settled on.
+- A forget takes the memory it names and the copies of it, and no other
+  memory. A split's first version names every memory its text came from, at
+  most 256, and `is_taken` takes it when any of them is forgotten.
+  Forgetting the split alone leaves the memory.
+- Which of two edits keeps the memory's id is drawn, so its owner cannot
+  see that forgetting that one takes the other. A forget they ask for
+  therefore names the copies that are still held, or is refused with their
+  ids (`CopiesHeldError`) and writes nothing. To keep a copy's text and
+  forget the rest, write it as a new memory first. What another device
+  forgot is not asked about again.
+- A device that was away can have the memory standing at the text of a
+  forgotten split. Nobody forgot that memory, so it stays as it is until the
+  text the others settled on arrives, which it always loses to.
 - A split's first version is derived from the edit whose text it keeps and
   the version it was split at. Two devices that split one text off where
-  one of them had it removed make two first versions, which merge.
+  one of them had it removed make two first versions, which merge. Both say
+  one text, named by the split's id (`History::text_id`), so an edit made
+  after either replaces it.
 - `History::of` refuses what no device makes: an id that is no record's,
   one id for two versions, a missing parent, a circle, two heads, a merge
   under an id not derived for it.
@@ -14587,7 +14622,7 @@ on the owner's list can write any text it likes.
 
 | test | what | class |
 | --- | --- | --- |
-| `sync_histories` | random histories of four devices that write, edit, remove, restore and forget apart and sync two at a time, through one hub or any two: equal after every sync and at the end, no text lost that nobody replaced or forgot, nothing forgotten held, old backups put back included. `BM_SYNC_HISTORIES` sets how many (250) | i |
+| `sync_histories` | random histories of four devices that write, edit, remove, restore and forget apart and sync two at a time, through one hub or any two: equal after every sync and at the end, no text lost that nobody replaced or forgot, no memory taken that nobody forgot, nothing forgotten held once all have met, old backups put back included. `BM_SYNC_HISTORIES` sets how many (250) | i |
 | `sync_merge_kills` | each rule on its own, the same from both sides, and each refusal | i |
 
 ## Sync: device keys, the device list and pairing (`src/sync`)
@@ -14648,6 +14683,10 @@ device that made it, and the rows of one memory beside its history.
   new salt.
 - A merge has no text of its own and no commitment. A split keeps the
   commitment and salt of the version whose text it keeps.
+- A text that only lost a link to a forgotten memory is no edit either. Its
+  version draws a new salt, since a guess at the link's note could be tested
+  with the old one, so the commitments cannot show it. Its id does: it is
+  derived from its parent and its commitment (`unlink_id`).
 - A forget's row holds an id, a UTC time and the device, each in the one
   form this build writes, so nothing else can be kept in what is kept for
   good.
@@ -14659,6 +14698,8 @@ Assumed, for the audit:
 - A row signed by a removed device is taken, because only a listed device
   can have sent it. A listed device that has not heard of a removal yet can
   so pass on what the removed one gave it in between.
+- A device can derive such an id for a text that did change. Then its own
+  edit counts as none, and loses to any other: it harms only itself.
 - A listed device is trusted to say what it holds. It can hold back a
   version, and it can edit any memory it may see; it cannot do either in
   another device's name.
@@ -14668,7 +14709,211 @@ Assumed, for the audit:
 
 | test | what | class |
 | --- | --- | --- |
-| `sync_rows` | every field altered on the way, a stranger's and a removed device's rows, a later format, other text in a forget, another text under a version, a commitment equal to Python's `hmac`, two texts under one id, two devices that settle apart and a third that accepts both | i |
+| `sync_rows` | every field altered on the way, a stranger's and a removed device's rows, a later format, other text in a forget, a text that lost a link, another text under a version, a commitment equal to Python's `hmac`, two texts under one id, two devices that settle apart and a third that accepts both | i |
+
+## Sync: what a paired store does with a forget (`src/store/paired.rs`)
+
+`WritableStore::keep_devices` keeps the device list, and from the first one
+on the store is paired. The rest is `WritableStore::forget`, which behaves
+as it did in every store that is not.
+
+- Pairing raises both minimums to 8, so an earlier build cannot write back
+  what another device forgot, and signs each forget the store had made.
+- `keep_devices` never replaces a list with an earlier one of the same
+  admin. It compares the two under the write lock, so of two processes that
+  each read a list and kept a changed one, neither undoes a removal.
+- A forget is signed in its own transaction. With the device key gone it is
+  refused and nothing is written, since the other devices would send the
+  memory back.
+- After any change of the list a device signs again for each forget and
+  version whose signer the list does not know: its own from before a reset,
+  or another device's that the admin's list lost with a restored backup. The
+  others would refuse the old signature, and the memory would come back.
+- A prune does nothing (see Forgetting).
+- Forgetting a memory takes the copies conflicts left of it, which it has
+  to name (see above). Forgetting a copy leaves the memory as it stands and
+  takes the rest of what the store has of its text: the memory's earlier
+  versions on the log and their salts, the free text of the events that name it, the line hashes of its
+  outside-input label, its checks against this device's files, the name and
+  the import row of the file it was read from, its conflicts and its
+  standing answer. All of its earlier texts go, because which of them the
+  copy grew out of cannot be told. A conflict that was open is listed again
+  with the texts that stand.
+- A memory that stands at the forgotten copy's text keeps that text and its
+  salt, and the rest goes as above. When it moves on, by an edit here or by
+  what another device sends, the words are erased (`tracked::erase`): at the
+  next `track_versions`, or in the call that takes what was sent. The salt
+  still kept is what marks them. Where a forget takes that salt first, it
+  takes the words with it.
+- Of a label's line hashes those of the text that stands stay. So does a
+  standing answer about that text.
+- Of the events that name the memory the free text goes, the hashes of its
+  earlier texts, and the paths, commits and versions a check of it found.
+- A record put again without its link to a forgotten memory loses the salts
+  of its earlier versions: a guess at the link's note could be tested with
+  them. The text without the link is a version that counts as no edit, so a
+  removal made elsewhere still stands. An edit no version said yet gets its
+  version first. A record that had such a link in an earlier text only loses
+  the salts of its earlier texts.
+- The reference has no device key, so `Store.forget` raises
+  PairedStoreError in a paired store. Its other writes are taken: they
+  become versions at the next exchange.
+
+Assumed, for the audit: a store is paired when its `device_list` holds a
+row. A program that can write the file but not sign for it could delete the
+row, and forgets would go unsigned until a refold puts it back. The refold
+says the table and the log differ.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_paired_kills` | no byte of a forgotten copy's text, or of its hash, in the store's files, for a copy, a copy of a copy, a memory standing at the text and an edit of it; each forget signed once, those before a pairing and after a second one too; a missing key and an altered list refused; the log and the fold `ok` after each | i |
+| `store_kept_kills` | what a forget must leave: the memory a copy was split from, edited, unsaid or removed elsewhere, standing at the forgotten text until it moves on; a removal and an edit as they are when a link goes; no word of what was forgotten in checks, file names, imports, conflicts, labels or salts; the standing text's salt kept; a paired store pruning nothing; an older list; a forget by a device no list knows; a newer build's memory holding up no other; and a failure at every row the log is given, and on a full disk, that changes nothing | i |
+
+## Sync: what travels and when it is a new version (`src/sync/content.rs`, `src/store/tracked.rs`)
+
+`content::of` is what travels of a memory, as one JSON object: body,
+category, claims, confidence, dates, links, scopes, source, the client and
+model that wrote it, the outside-input label while it stands, and the time
+and reason of a removal that can be undone. `content::read` takes it apart
+on the other side.
+
+- Of a label's line hashes only those of lines the body has travel
+  (`content::line_hashes`, cut as `rule_check.rule_lines` cuts them).
+- What stays: `origin` (folders and repository), every `verified_*` field,
+  corroborations, and the session and principal of the writer.
+- `read` refuses a content that this build would not write byte for byte,
+  so a field it does not know is never dropped in silence.
+- A write makes no version. `WritableStore::track_versions` runs before an
+  exchange and gives a new one to each memory whose content is not what its
+  last version was signed for. Edits between two exchanges are one version,
+  and a check against this device's files is none.
+- A first version's id is random. Two devices that hold one memory from
+  before they were paired each start a history, and the merge joins them.
+- A memory whose versions make no history, or that a later build wrote, is
+  named in `Tracked::kept_here` with the reason. The others go on.
+- Pairing under another admin signs again for each version of a device the
+  new list does not know (`Row::signed_again`), under this device's name
+  and with the salt and commitment it had. `Rows::of` takes one version
+  under two names where the text is the same.
+
+An exchange with nothing new reads every memory: 0.3 s for 5,000 of them,
+0.9 s the first time (`how_long_tracking_takes`, Linux x86-64, optimised).
+
+Assumed, for the audit:
+
+- A listed device may confirm a memory written after outside input, and the
+  confirmation holds on every device that had not changed the memory by
+  itself. One that removed and restored it, or took a link out of it, before
+  it heard of that brings the label back, and it has to be confirmed again.
+- The project a memory belongs to is not part of its content, since each
+  device knows a project by what it has seen of it.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused | i |
+
+## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
+
+`given` spells what a store sends: its signed forgets, the version each
+memory stands at, and one memory with its versions, its text and the salt
+that shows the two belong together. `received` takes it, in two calls:
+`WritableStore::take_forgets`, then `WritableStore::take_memories`.
+Nothing calls them yet: the exchange does.
+
+- What arrives is checked before anything is written. Every row's
+  signature is checked against the device list, the history for its shape,
+  and the text against the commitment of the version it is sent for. Then
+  come the checks a memory written here passes: its size, and no secret or
+  control token in its text, links, scopes, claims, reason or outside-input
+  label.
+- Each memory is taken whole or refused with a reason. A refusal undoes
+  that memory alone. A disk or store failure undoes the whole call.
+- A memory a newer build wrote here is refused, a forget of it too, and the
+  rest is taken. The forget is not marked as done, so the next exchange asks
+  again.
+- Two edits that differ only in when they were made are one text.
+- An edit made here that no version says yet gets its version first, so
+  what arrives never replaces it unseen.
+- Of two edits made apart, one stands and the other becomes a memory of
+  its own in the same project. The pair is listed in `memory_conflicts`
+  with the method `sync` while both are in force.
+- A memory restored elsewhere is restored here: the links to it come back
+  with it, and it is marked as returned.
+- What a device alone knows stays: `origin`, the project, corroborations,
+  and the `verified_*` fields while the body and the claims they were made
+  for are the same.
+- An edit made here from what was read before a forget loses its links to
+  what was forgotten (`update`, in both builds).
+- A forgotten memory is refused by its id, and by any memory it was split
+  from. A memory that nobody forgot is taken with whatever text it stands
+  at, or two devices could each refuse the other's for good. The rows that
+  arrive can show that a text this device had as the memory is a copy
+  forgotten elsewhere. That text then leaves the log and the files too. This
+  is asked of the versions that arrive, once each, so an old forget is not
+  done again with every later edit.
+- `cleared` in the answer is false while the files may still hold what was
+  forgotten in freed pages, for example because another process reads them.
+  The next call tries again. A text that a kept memory still stands at is
+  not counted.
+- A link to a forgotten memory is left out, because its note could quote
+  it.
+- `Took::Refused` is an answer to show the owner, not one to drop: the
+  memory stays different on the two devices until its cause is gone.
+
+Assumed, for the audit:
+
+- The bytes reach these functions as parsed JSON. The limit on the size
+  and number of what is read is the exchange's, not theirs.
+- A listed device that signs two versions under one id and sends one to each
+  of two others makes them refuse each other's for that memory, until it is
+  forgotten. It could as well have forgotten it.
+- A listed device can edit or forget every memory it holds, and the edit
+  or forget is applied. The brake on many forgets at once is not built.
+- Where two devices wrote the same text apart and one of them labelled it
+  as written after outside input, the label stands, unless the other side
+  removed the memory.
+- An old backup put back brings its versions back. A memory forgotten since
+  is refused by every device that knows of the forget, and leaves the
+  restored one at its next exchange. One case gets past this: the backup was
+  made after an edit and before the next exchange, and the text of that edit
+  was later forgotten as a copy. The backup does not know the edit's id, so
+  the text arrives as a new one. The owner has to forget it again.
+
+Not covered:
+
+- A removal undone on one device, or an edit made there, does not outlive a
+  forget of that memory on another device that had not heard of it: a
+  forget wins over every edit.
+- A memory's versions are kept for good and read whole. The exchange limits
+  how many it takes.
+- Two devices that each wrote the same text, for example because both
+  imported one folder, hold two memories with no history in common.
+  Forgetting one leaves the other, as it does on one device. The same words
+  typed as an edit on two devices are one text with two ids. Where they lose
+  to another edit and that copy is forgotten, the other id is not: a device
+  that has not met the others keeps the words, and they can come back from it
+  as a copy, to be forgotten again.
+- A memory that is forgotten on a device that never heard of a conflict
+  takes the copy the conflict left with it everywhere, edited or not. That
+  device had no copy to name.
+- Two devices that hold one memory from before they were paired, one with a
+  later edit, cannot tell which text came first. One stands and the other is
+  kept beside it. A memory one of them forgot or pruned before the pairing
+  is forgotten on both.
+- One memory whose stored record cannot be read stops the tracking of all of
+  them, and so the exchange, until it is repaired.
+- A memory pruned by a build from before schema step 8 left no record that
+  it was forgotten. Another device that has it brings it back.
+- A secret that was acknowledged on the device that wrote it is refused on
+  the others.
+- Where two devices know a memory by different projects, each keeps its
+  own.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_received_kills` | each rule above on its own, from both sides; every refusal, with the memory beside it taken; no byte of a forgotten text in any file of the store | i |
+| `store_beside_kills` | what a review found around a forget and a restore: a forget that would take the other of two edits refused, a removal no version says yet, links, marks and counts after a restore, salts, line hashes and events of earlier texts, a text erased with the salt that marks it, a text split off twice, a label and a standing answer kept, a stale edit's link, half a surrogate without a limit, and the lines of a body as the reference cuts them | i |
+| `store_sync_histories` | random histories of four real stores that write, edit, link, label, check, remove, restore, prune and forget apart and exchange two at a time, with exchanges that break off, bring a part, arrive late or have writes in the middle, backups put back, new lists, and memories from before the pairing: each forget takes the memory and its copies and leaves every other as it was; equal after every full exchange; a word of what is forgotten, or the hash of its line, in no file, but where a kept memory still stands at it, and in none at the end; no memory gone that nobody forgot and no text that nobody replaced or forgot; an idle exchange writes nothing. `BM_STORE_HISTORIES` sets how many (2), `BM_STORE_FROM` the first, `BM_STORE_HISTORY` runs one with its steps printed | i |
 
 ## The episode journal's reads and the upgrade's proof (`store_journal.py`, `store_upgrade.py`)
 
@@ -20489,16 +20734,23 @@ no HTTP crate. The map, by reference line, and the cut:
 | `BodyLimitMiddleware` | 240-311 | the body's chunks as they arrive | built: `capped`, `declared`, `BodyCount::take`, `too_large`, `int_of_bytes` |
 | `BearerAuthMiddleware` | 314-350 | the token | built: `bearer` |
 | `Handler`, `_route` | 353-359 | the MCP server's route table | built: `Route`, `route` (Starlette's answers) |
-| `_version`, `_json_body`, `_cwd_of`, `_posted`, `_text` | 362-398 | the request body | d_health's remainder |
-| `_Workers` and the pools' close | 400-700 | threads, the store | daemon_min |
-| `_failed` | 701-713 | nothing | d_health's remainder |
+| `_version`, `_json_body`, `_cwd_of`, `_posted`, `_text` | 362-398 | the request body | built (d_hookroutes): `daemon_hooks`'s `json_body`, `cwd_of`, `posted`, `text`; `_version` is the served version every caller passes (`Health::served_version`, the kernel's `version`) |
+| `_Workers` and the pools' close | 399-698 | threads, the store | built (daemon_min): `daemon_workers`'s `Workers` (`new`, `run`, `run_then`, `run_coroutine`, `close`, `finish`, the `Pool` trait's `stop`, `join`, `living`, `interrupt`), `finish_pools`, `close_pools`, `close_pools_within`, `wait_for_workers`, `HOOK_WORKERS` through `INTERRUPT_EVERY_SECONDS` |
+| `_failed` | 701-713 | nothing | built (d_hookroutes): `failed`, `error_text` |
 | `_add_health_route` | 716-744 | the store's path and orphans, the pid | built: `Health`, `health_reply`, `query_get` |
-| the hook routes | 747-936 | the hook bodies | d_hookroutes |
-| `_wire_app` | 938-991 | the SDK's app, the pools | the order of the checks built (`guard`); the lifespan daemon_min's |
+| the hook routes | 747-936 | the hook bodies | built (d_hookroutes): `HookRoutes` (`session_start`, `prompt`, `pre_tool`, `stop`) over `HookPool` and `HookBodies`; the bodies are later units (below) |
+| `_wire_app` | 963-1016 | the SDK's app, the pools | the order of the checks built (`guard`); the lifespan, `close_workers` and `finish_workers` built (daemon_min): `daemon_workers::Lifespan` |
 | `build_app` | 994-1040 | config, store | the shutdown route's body built (`shutdown_reply`); the wiring built in `bettermemory-serve` (httpserve: `app`, `serve`) |
-| `_StoreWatch` and its constants | 1043-1173 | the clock, the file system | d_watch |
-| `_utc_stamp` through `_tell_successor` | 1175-1380 | the file system, other daemons | d_orphan |
-| `bind` through `_serve_locked` | 1382-end | sockets, uvicorn, the state files | d_serve-1 and d_serve-2 |
+| `_StoreWatch` and its constants | 1066-1197 | the clock, the file system | built (d_watch): `daemon_watch`'s `StoreWatch` (`new`, `start`, `moved`, `run`), `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`, `THREAD_NAME`, `STOP_JOIN_SECONDS`, `StopFlag`; the thread daemon_min's |
+| `_utc_stamp` through `_tell_successor` | 1201-1405 | the file system, SQLite, the clock's reading | built (d_orphan): `utc_stamp`, `orphan_path`, `save_orphan`, `tell_successor` of `daemon_orphan` |
+| `bind`, `_listen_socket` | 1408-1440 | sockets | built (d_serve-1): `daemon_serve`'s `bind`, `bind_over`, `listen_socket`, `address_of`, the `Listen` trait and `StdListen`, `BindError`, `BACKLOG` |
+| `serve` | 1443-1504 | the store's lock | built (d_serve-2): `daemon_loop::serve` over `LockFs` and `Clock`, `Served`, `held_line`; the run in `bettermemory-serve`'s `daemon::run` |
+| `_migrate_at_start` | 1507-1560 | the store, the machine id | not built: `startup::open_for_serve`'s run at open stands in for it, before the lock (d_serve-2, D1) |
+| `_watch_lifespan` | 1563-1593 | the event loop, the watch's thread | built (d_serve-2): `daemon_loop::Holder::lifespan_end`; the thread under `THREAD_NAME` over a `StopFlag` in `daemon::run` |
+| `_write_daemon_state` | 1596-1621 | the state files, the clock, the pid | built (d_serve-1): `daemon_state`, `serving_line`, `write_daemon_state` over `Serving` |
+| `_stop_serving`, `_wait_for_workers` | 1624-1669, 684-698 | the pools, the watch, the store, the state files, the socket | the order built (d_serve-1): `stop_serving` and `wait_for_workers` over the `Stopping` trait, `Fault`; the effects built (d_serve-2): `daemon`'s `Down` |
+| `_uvicorn_config`, `GRACEFUL_SHUTDOWN_SECONDS` | 1672-1692, 417 | the platform, `FORWARDED_ALLOW_IPS` | built (d_serve-1): `uvicorn_config`, `UvicornConfig`, `GRACEFUL_SHUTDOWN_SECONDS`, `FORWARDED_ALLOW_IPS`, `H11_MAX_INCOMPLETE_EVENT_SIZE` |
+| `_serve_locked` and its closures (`shutdown`, `save`, `orphaned`, `settle`, `store_gone`, `optimize`, `optimized`) | 1695-1803 | sockets, the loop, the pools, the store, the state files, SIGTERM | built (d_serve-2): `daemon_loop`'s `Holder` (`orphaned`, `settle`), `Orphaning`, `run_optimizer`, `optimize_failed`, `token_hex`; the server, the connection reader (`conn`) and SIGTERM in `bettermemory-serve` |
 
 `daemon_proof` holds `_daemon_client.py`'s `HOST` (line 95),
 `HEALTH_PATH` (97), `HEALTH_NONCE_PARAM`, `_NONCE` and `_PROOF_CONTEXT`
@@ -20646,6 +20898,776 @@ final newline, the first nonce winning, a lossy token, a cap without
 the scope type test), and
 `daemon_guards_robustness` (hostile targets, headers and queries, the
 integer bounds, linear time).
+
+### Unit d_hookroutes: the hook routes (`daemon_hooks`, `outside_input`)
+
+`daemon_hooks` holds the four hook routes of `daemon.py` (747-936) with
+their request helpers (362-398) and `_failed` (701-713), as async
+functions over the request's body bytes, a hook pool (`HookPool`, the
+reference's `await workers.run(body)`, a job being `FnOnce(&mut Conn) ->
+T`) and the bodies the routes call (`HookBodies`). `bettermemory-serve`'s
+`hooks` module is the optional route set the shell takes as its `Hooks`:
+`hooks::hooks(routes, pool)` reads each request's body and answers the
+route's reply, and `hooks::WorkerPool` is `daemon_workers::Workers`
+awaited through a callback, not blocked on, with a dropped request
+cancelling a job no worker took yet.
+
+What the routes hold:
+
+- The payload: `json_body` is `request.json()` over the body's bytes
+  (`json.detect_encoding`, a UTF-8 BOM, UTF-16 and UTF-32), any
+  ValueError (a decode failure, an integer past 4,300 digits) or
+  RecursionError, or a value that is not an object, answering an empty
+  dict; a repeated key keeps its last value. `text`, `cwd_of` and
+  `posted` read it as `_text`, `_cwd_of` and `_posted` do; `posted`
+  keeps `location`, `machine` and `answers` in that order. `cwd_of`
+  answers the text; the `Path` made of it (its spelling on the
+  platform's flavour) is the body's, as is the transcript's.
+- The gates. The prompt route's `prompt` and truthy `session_id` are
+  read before any job, so a stopped pool still answers the empty recall.
+  The session brief's first line (`if not session_id: return empty`) and
+  `pre_tool_check`'s first lines (no session id: the empty answer; an
+  outside call: noted under its session and answered empty) run in the
+  job, as the reference runs them on a worker, so a stopped pool answers
+  `_failed` there. The Stop's `transcript_path` and `session_id` are read
+  for truthiness of any type before any job.
+- The `str()` the routes take of a payload value (`session_id` of any
+  type, the Stop's `transcript_path`) is `pyvalue::py_str_limited`, its
+  raise the body's raise.
+- The Stop: the capture half first, its raise logged and costing the
+  audit nothing; a step whose action is `settled` skips the audit; an
+  audit raise with an opened capture's instruction is logged and the
+  reply carries the instruction and the error with status 200, without
+  one the raise is the route's 500 (`quiet_fields` and `error`); the
+  reply carries `capture` and `hook_output` only for a step; a
+  `hook_output` raise closes the batch on the pool (`close_failed`, its
+  own raise suppressed) and answers 500. The result's `stdout` is
+  `json.dumps(result, sort_keys=True)` unless `quiet` (default true) is
+  truthy, `chars` its length in code points, `rule` the result's
+  `threshold_rule`.
+- The replies, their keys in the reference's order: `HookResult`'s
+  `to_response` (`membership` only where truthy), `_failed`'s 500,
+  `rule_check._answer()`, the Stop's `quiet_fields` with the reference's
+  replacements. Every reply is `JSONResponse`: compact, non-ASCII kept,
+  `allow_nan=False`; a value it cannot encode (a lone surrogate, a float
+  that is not finite) or a result that is not a dict answers
+  `ServerErrorMiddleware`'s 500 "Internal Server Error", as does a job
+  cancelled or dropped (`Unanswered::Base`, a BaseException no route
+  catches) and a body the client broke off.
+- The pool's failures, as `WorkerPool` gives them: a stopped pool is the
+  reference's RuntimeError (`the daemon's hook workers are stopped`), a
+  worker's store that will not open is the exception its `open_failure`
+  names, and a body that panics is a RuntimeError with the panic's text;
+  each is answered as a body's raise.
+- The log lines (`hook <route> failed`, `capture at stop failed`, `hook
+  stop audit failed`, `hook stop failed`, `capture reply failed`) go to
+  the daemon's `WorkersLog` with the reference's wording.
+
+The bodies, each a `HookBodies` method with the configuration and the
+recall state the implementor's: `session_brief` (`recall.session_brief`
+past its first gate), `prompt_recall`, `rule_check`
+(`rule_check.pre_tool_check` from `checked_targets` on), `on_stop`
+(`capture_hook.on_stop`), `audit_transcript` (`hook.audit_transcript`),
+`hook_output` (built: `capture_hook_output`) and `close_failed`. A body
+not bound raises `NotImplementedError` naming it (`not_ported`), and the
+route answers as the reference answers that body's raise: `_failed`'s
+500 for the brief, the prompt recall and the rule check, and for the
+Stop the capture's raise logged and then the audit's as the route's 500.
+The cut, leaves first, each a later unit binding one method: the
+session brief (recall-2 with `_select_brief`, over `recall_brief`), the
+prompt recall's entry (`prompt_recall`, `_caller_resolution`,
+`_prompt_turn`, over `recall::choose` and `recall_prompt`), the rule
+check (`rule_check.py` and `_rule_targets.py`, not ported), the capture
+half (`capture_hook.py`, not ported), the Stop audit's entry
+(`audit_transcript` over `hook_stop::run_audit` and `hook_settle`, which
+needs a live `StopSide`), and recall's and the hooks' `capture_caller`
+binding, which each of those bodies takes over `handler_host`'s `Live`
+reads as the handlers do. The `within_hook_budget` each body runs under
+(`@hook_body`, `event_hook`) is the body's; the gates the route runs
+before calling a body read no store, so the budget has nothing of theirs
+to bound.
+
+The process's notes: `Heard` holds `recall.WORDS` (`words::WordsSeen`,
+which the prompt recall's body fills) and `outside_input.OUTSIDE`
+(`OutsideSeen`, which the pre-tool route fills), shared by the bodies
+(`HookBodies::heard`). The tool side reads them through `HeardReads`:
+`words_seen(store_path, checkout)`, `words_hold(store_path, checkout,
+quote)` and `outside_tools(store_path, session)`, `store_path` being
+`str(store.path)` throughout. `outside_input` holds `is_outside_tool`
+(WebFetch, WebSearch, an MCP tool of a server other than bettermemory's
+own, `bettermemory` or `plugin_bettermemory_` with one or more of
+`[A-Za-z0-9_-]`, and the resource tools unless their `server` names it),
+`OutsideSeen` (at most `MAX_TOOLS` tools per session, first seen first,
+and `MAX_SESSIONS` sessions, the least recently noted dropped) and
+`note_pre_tool` (noted only under a non-empty `str` session). The
+label's rows and owner lines (`label_committed`, `owner_lines`,
+`withheld`, `confirm`, `pending`) are later units.
+
+The outputs and their tiers:
+
+- Each route's reply body and status (200, `_failed`'s 500, the Stop's
+  500 with `quiet_fields`, `ServerErrorMiddleware`'s 500): T2, the hook
+  output contract the clients read.
+- The arguments each body receives: T2 where they reach a text a model
+  sees, checked whole against the reference's calls.
+- The outside notes: T3 in this unit (they reach a row through the
+  label, a later unit).
+- The log lines: T3.
+
+`daemon_hooks.jsonl` (ungated, about 70 KB) is written by
+`tests/contract/gen_daemon_hooks.py`: 94 requests through Starlette's
+TestClient over a real `build_app` with the bodies replaced by scripted
+stand-ins (the session brief's calling the real `recall.session_brief`
+for a falsy session id, the pre-tool route running the real
+`pre_tool_check` with `checked_targets` and `find_rules` scripted),
+each with its reply, the stand-ins' calls with their arguments and the
+outside notes it left; then `is_outside_tool` over names and inputs and
+`OutsideSeen` sequences (the cap, the eviction at 501 sessions, the
+refresh). The hook rows of `daemon_http.jsonl` (`malformed_body`,
+`body_not_object`, `session_start.no_session`, `prompt.missing_fields`,
+`stop.missing_fields`) are answered by the gates this unit holds, with
+no body bound. Tests: `golden_daemon_hooks` (every row, through
+`common::daemon_hooks`'s scripted bodies and a pool that runs each job
+at once), `daemon_hooks_kills` (each gate's side of the pool, the
+outside note's order and session rule, every Stop branch, the reply's
+order, `allow_nan`, `quiet`'s default, the log lines, unbound bodies,
+the notes' bounds), `daemon_hooks_robustness` (megabyte bodies of
+nesting, keys and text, bytes of no encoding, a session nested past
+`str`'s limit, a 100,000-key result, 50,000 notes, linear time), and in
+`bettermemory-serve` `serve_hook_routes` (the five `daemon_http.jsonl`
+hook rows whole through the app over real hook workers, and a stopped
+pool, a store that will not open and a body that panics).
+
+Regular expressions: none.
+
+### Stated differences
+
+None. A body not bound answers `NotImplementedError` where the reference
+runs the body; that is the port's cut, not a difference of a built
+function.
+
+### Unit d_watch, built (`daemon_watch`)
+
+`daemon_watch` holds `_StoreWatch` and the constants beside it
+(`daemon.py` 1066-1197). The watch stops the daemon once its store path
+no longer names the file it opened: removed, or replaced by a rename
+over its path. `StoreWatch<T>` holds the path, the interval, the
+identity, the files recorded and the start time, `T` being what the
+clock answers; its methods take the effects as arguments: the stat
+(`StoreStat`, `(st_dev, st_ino)` of `os.stat` with links followed, over
+the crate's file system through `OnFs`), the log (`WatchLog`), the clock
+(a closure `start` calls once) and the stop event's timed wait
+(`Ticker`). The thread itself (its spawn under `THREAD_NAME` as a daemon
+thread, and `stop`'s join with `STOP_JOIN_SECONDS`) is left to
+daemon_min, which owns the serve loop's threads: it spawns the thread
+where `start` answers true, runs `StoreWatch::run` on it over a
+`StopFlag`, and sets the flag to stop it.
+
+The outputs and their tiers:
+
+- `start`'s answer, `identity`, `files` (the store's and its `-wal` and
+  `-shm` siblings' identities, in the order recorded) and `started_at`:
+  T3, read by the serve loop and the orphan save (d_orphan), never
+  written.
+- `moved`'s answer and the run's single call of the callback: T3.
+- The three warnings, `cannot watch the store <path>: <class>: <exc>`,
+  `could not stat the store <path>: <class>: <exc>` and `the store
+  <path> was removed or replaced; the daemon stops`: T3. They go to the
+  daemon's log, which no model reads and nothing signs. The prefix, the
+  path and the class are the reference's word for word; `str(exc)` is
+  `[Errno n] <strerror>: '<path>'` as CPython spells it where the file
+  system names the number (`StdFs`), with the C library's words.
+- `STORE_WATCH_SECONDS`, `OPTIMIZE_EVERY_SECONDS`, `SIBLINGS`,
+  `THREAD_NAME`, `STOP_JOIN_SECONDS`: T3 constants.
+
+Decisions:
+
+- The path is `os.path.abspath` against the working directory handed in
+  (`fsdata::realpath::abspath`); links are left for the stat to follow.
+  Under the Windows flavour, where `start` answers false before any
+  stat, the path is kept as given.
+- `start` answers false at once on Windows. A failed stat of the path
+  is logged and answers false, keeping what an earlier start recorded.
+  Otherwise the identity is recorded, `files` starts again from the
+  path's, and each sibling's stat adds it or, failing with an OSError,
+  leaves it out. A ValueError (a NUL in the path) is raised through
+  (`Declined::Raised`) wherever it comes, after the path's identity is
+  recorded where a sibling raises it; the clock is read last, so such a
+  start records no time. A file system that gives no device or inode
+  declines (`Declined::NotPorted`).
+- `moved` answers false for a watch that never started, true for
+  FileNotFoundError or NotADirectoryError, false (logged) for another
+  OSError, and otherwise whether the device or the inode differs. Only
+  the path is stat'ed; the siblings are recorded for the orphan save and
+  never watched. A copy over the path (`shutil.copyfile`, SQLite's own
+  VACUUM, checkpoint and backup) writes into the same inode and does not
+  count; neither does a hard link renamed over the path.
+- `run` waits first, then checks; a move logs, calls the callback once
+  and returns. A raise ends the loop with it, as it ends the reference's
+  thread.
+- `StopFlag::wait_for` is `threading.Event.wait`: true at once where set,
+  the flag at once for a timeout that is not positive (NaN too), else the
+  flag once set or once the time is out.
+
+#### Stated differences
+
+- D1: `threading.Event.wait` raises OverflowError for a timeout past
+  `threading.TIMEOUT_MAX` (`1e300`, `inf`), which ends the reference's
+  watch thread at its first wait. `StopFlag::wait_for` waits until the
+  flag is set for any timeout a `Duration` cannot hold. The interval is
+  `STORE_WATCH_SECONDS` outside tests.
+
+#### Fixtures and tests
+
+`tests/contract/gen_daemon_watch.py` writes two files.
+`daemon_watch.jsonl` (ungated, about 18 KB) drives the real `_StoreWatch`
+over a scripted `os.stat` (answers by suffix of the path, the
+exceptions' texts recorded with their numbers written out), clock,
+thread and stop event: the path against a working directory, starts
+(Windows, failed stats of every class, siblings failing or raising, two
+starts in a row), ticks of `moved`, runs of `_run` over scripted waits,
+`stop`, and a real `threading.Event`'s waits (the D1 rows).
+`daemon_watch_posix.jsonl` (POSIX only, about 7 KB) runs the real
+`os.stat` over 25 scenes in a scratch folder: siblings present, relative
+paths, a write or a copy in place, a rename over, an unlink, a folder
+renamed over, the parent moved or replaced by a file, a hard link
+renamed over, links retargeted, dangling or through a linked folder, and
+the three failed starts whose texts quote `os.strerror` of ENOENT and
+ENOTDIR, alike on glibc and macOS. Tests: `golden_daemon_watch` (every
+row), `golden_daemon_watch_posix` (every scene, built again with
+`std::fs`; `daemon_watch_not_posix` records the gap on Windows),
+`daemon_watch_kills` (an identity of the inode or the device alone, a
+missing path logged, every failure read as missing, a ValueError logged,
+the siblings watched, the clock read first, a second start keeping the
+first's siblings, a check before the first wait, a run ending on a
+logged failure, a log without the class), and `daemon_watch_robustness`
+(paths of a megabyte or of many `..`, not UTF-8 or holding a NUL, file
+systems without numbers, every timeout, 200,000 ticks, linear growth).
+### Unit d_orphan: the orphan's save and the successor (`daemon_orphan`)
+
+`daemon_orphan` ports `daemon.py`'s `_utc_stamp`, `_orphan_path`,
+`save_orphan` and `_tell_successor` (lines 1201-1405). The daemon's
+store is a `Held`: its connection, `str(store.path)` and its
+`store_id`. The clock's reading is an argument, the file system's reads
+go through `Fs` (`os.stat`, `Path.exists`) and its writes through
+`OrphanFs`, a `StateFs` with `mkstemp`, `fsync_dir` and `getcwd`
+(`StdStateFs` is the machine's). SQLite runs on real files, as the
+reference's does. The log lines are returned as `Logged` values, with a
+level and the reference's words.
+
+The outputs and their tiers:
+
+- The orphan's name, `<store name>.orphaned-<stamp>.sqlite` with `-2`,
+  `-3` and so on before `.sqlite` while a name is taken, and the stamp
+  (`%Y%m%dT%H%M%SZ` of the reading in UTC, the microseconds dropped):
+  T1.
+- The orphan's bytes: T1. They are SQLite's online backup through the
+  daemon's own connection (rusqlite's `backup` feature, a step of every
+  page, a pause of 0.25 s on a busy or locked step, as
+  `Connection.backup` does), so rows still in the WAL are in the copy.
+  The header's bytes 96 to 99 hold the version number of the SQLite
+  library that wrote the file; the fixture's digest zeroes them, and the
+  test checks they hold the bundled library's number.
+- The orphan's mode 0600 (`mkstemp`'s) and the store's folder made again
+  with each folder it makes 0700 and the leaf healed
+  (`ensure_owner_only_dir`): T1.
+- The successor's `created_after_orphans`: T1. The names it held that
+  `orphan_names` keeps, with the orphan's, sorted by `orphan_order` (the
+  stamp, then the counter by value), as `json.dumps` writes a list
+  (`", "`, ASCII escapes). A BLOB value is read as `json.loads` reads
+  bytes (`json.detect_encoding`).
+- The log lines (the daemon's log file): T3, their words kept; the text
+  of an exception they quote is this build's.
+
+Decisions:
+
+- The save's `try` catches what the reference's does: an OSError or a
+  SQLite error is logged and the answer is None, the temporary file
+  removed. What the reference lets escape escapes as `Raised` with its
+  class: OverflowError from a reading whose UTC instant leaves years 1 to
+  9999, ValueError from a store path with no name (`with_name`) or a NUL,
+  UnicodeEncodeError from a lone surrogate no file system takes, and from
+  the hand-off a counter past 4,300 digits (`orphan_order`'s `int`) and
+  a naive `created_after` compared with an aware `created` (TypeError).
+  A naive reading of the clock is local time to the reference; it
+  declines (`NotPorted`).
+- The temporary name is the folder joined to `.<name>.orphaned-`, eight
+  of `tempfile`'s characters and `.tmp`, as given: `mkstemp` makes it
+  absolute first, which names the same file.
+- `Path.exists` counts a folder or a link to a file as taken and a
+  dangling or looping link as free (ENOENT, ENOTDIR, EBADF, ELOOP); any
+  other OSError of the stat is the save's logged failure.
+- The hand-off opens nothing while the path or its `-wal` or `-shm` is
+  one of `own_files` (by `(st_dev, st_ino)`), or a `-wal` or `-shm` of
+  no known owner is there; it warns once and stops. A stat error other
+  than FileNotFoundError ends it silently. The store is opened as
+  `file:` and the absolute path with `mode=rw`, a busy timeout of five
+  seconds, admitted (`admission::admit`, the refusal named
+  StoreRefusedError, LaterStoreError, or OperationalError where the
+  reference raises from SQLite), then `BEGIN IMMEDIATE`, the three meta
+  rows read (a text that is no UTF-8 fails the read, as `sqlite3`'s
+  decode raises OperationalError), and the decision in the reference's
+  order: a `store_id` missing or the orphan's, a `created` missing or not
+  after `created_after` (`<=`), or the name already there rolls back.
+  A relative store path is made absolute with `os.getcwd()`; on Windows
+  that is `ntpath.abspath`, which is not ported, and declines.
+
+`daemon_orphan.jsonl` (POSIX only, about 65 KB) is written by
+`tests/contract/gen_daemon_orphan.py`: 63 cases, each in a scratch
+folder over the real `save_orphan` and `_tell_successor` with a fixed
+clock reading. A case is the daemon's store (SQL statements on a plain
+connection, rollback or WAL), steps on the file system (removed and
+replaced folders, files, links, successor stores moved over the path)
+and the call; it answers the result, the log lines (each exception's
+text written `<exc>`), the tree with the modes of folders and orphans,
+the orphan's digest and the successor's meta rows. Tests:
+`golden_daemon_orphan` (every row), `daemon_orphan_kills` (a stamp in
+local time or rounded, the counter's start and a dangling link, a copy
+of the main file in place of the backup, the modes, a temporary file
+left, a saved-at line for `into`, `<` for `<=`, plain sorting and
+compact JSON, an unknown store file warned of), `daemon_orphan_robustness`
+(paths no file system takes, a megabyte path, a value nested a million
+deep or ten megabytes long, a million-digit counter, a hundred thousand
+names in linear time) and `daemon_orphan_not_posix` (the gap).
+
+### Unit daemon_min, built (`daemon_workers`)
+
+`daemon_workers` ports `daemon.py`'s worker pools and their stop (lines
+399-698: the constants `HOOK_WORKERS` through `INTERRUPT_EVERY_SECONDS`,
+`_awaited`, `_Workers`, `_finish_pools`, `_close_pools`,
+`_wait_for_workers`) and `_wire_app`'s lifespan with `close_workers` and
+`finish_workers` (963-1016). The pool is generic over the store: an
+`Opener` is `Store.reopen(busy_timeout=...)` and answers one worker's
+`Connection`, which says whether it is inside a transaction
+(`in_batch or conn.in_transaction`), its path, its `Interrupter`
+(`sqlite3.Connection.interrupt`, callable from any thread) and closes.
+The log is `WorkersLog`, whose `residue` is `store.note_residue`, once
+per process (`store::reads::note_residue`). The threads are std threads
+named `bettermemory-<name>-<i>`; the queue, the pool's state and the
+interrupters of the running jobs are under one lock.
+
+The outputs and their tiers:
+
+- A job's answer (its value, `Failed::Open` for a connection that could
+  not be opened, `Failed::Raised` for a body that panicked,
+  `Failed::Cancelled`), the order a worker takes its jobs in, when a
+  connection is opened, replaced and closed: T3, read by the hook and
+  tool routes, never written.
+- `Refused::Stopped`'s text, `the daemon's <name> workers are stopped`:
+  T3, the reference's RuntimeError, which no model reads.
+- The warnings `<n> of the daemon's workers still run a job after the
+  stop's 10 s; interrupting them`, `interrupted while the daemon's
+  workers end; the store's lock is kept until they have` and the
+  residue's `a <name> worker's connection to <path> was left inside a
+  transaction; it was closed and a new one opened`: T3, the daemon's
+  log, word for word.
+- The constants and `HOOK_BUSY_TIMEOUT_SECONDS`,
+  `TOOL_BUSY_TIMEOUT_SECONDS` (`store.py` 284-287): T3.
+
+Decisions:
+
+- A job is a closure over `&mut` the worker's connection. `run` answers
+  a `Pending` (the `concurrent.futures.Future`: `wait`, `wait_timeout`,
+  `cancel`), `run_then` calls a callback on the worker, and
+  `run_coroutine` polls the future its closure makes to completion on
+  the worker, the worker's own loop of the reference. A job cancelled
+  before a worker takes it is skipped with no connection opened
+  (`set_running_or_notify_cancel`); dropping its `Pending` cancels it,
+  as a cancelled request's task cancels the future it waits on. A job a
+  worker has taken runs to its end.
+- The context copy (`contextvars.copy_context`) is what the closure
+  captures: a body that needs the request's caller publishes it on the
+  worker (`live::publish`), and what it publishes ends with the job.
+- A body that panics answers `Failed::Raised` and leaves its worker and
+  connection in place, as an exception does; the next job's check finds
+  a transaction the body left open. A panic of the opener is the same
+  answer; a callback that panics loses only its own answer.
+- The pool starts its threads at its first job and refuses once
+  stopped. `stop` puts one sentinel per worker after the jobs queued,
+  so every queued job runs before its worker ends; a second `stop` does
+  nothing. `join` waits for every worker until one deadline (an
+  `Instant`; a timeout that is not a number counts as none, one past
+  what a `Duration` holds as a year).
+- `finish_pools` interrupts every living worker of every pool in each
+  round from the calling thread, then waits `INTERRUPT_EVERY_SECONDS`
+  for the first of them, until none lives; the warning is said once.
+  An interrupt reaches a connection only while its job runs, under the
+  lock the job's end takes. `living` also joins the threads of the
+  workers that have ended, so no thread is left once a close returns.
+- `close_pools` stops every pool, joins them all under one deadline
+  `WORKERS_CLOSE_SECONDS` away and finishes them; `close_pools_within`
+  takes the bound, which the tests set short. `wait_for_workers` calls
+  its finish again while it answers `Interrupted`, the
+  KeyboardInterrupt of a repeated Ctrl-C, logging each.
+- `Lifespan` holds the two pools and the log: `run` runs the served
+  app's lifespan, then `close_workers` however it ends, a panic going on
+  after the close; `close_workers` and `finish_workers` are the app
+  state's two closures. Wiring it into the axum app and the serve loop
+  is d_serve's.
+- The store watch's thread is spawned in `_StoreWatch.start`
+  (`daemon.py` 1133-1161) and started from `_watch_lifespan` (1563), both
+  outside this unit's lines: it is left to d_serve with the lifespan's
+  wiring.
+
+#### Stated differences
+
+- D1: `_Workers.run` checks that the pool is not stopped (`_start`) and
+  then puts its job, two steps apart. A `stop` landing between them puts
+  the sentinels before the job; the worker ends first and the caller
+  waits for ever (the reference's `hung`). `Workers` checks and puts
+  under one lock, so the run is refused as stopped instead.
+
+#### Fixtures and tests
+
+`tests/contract/gen_daemon_workers.py` writes `daemon_workers.jsonl`
+(ungated, about 8 KB), driving the real `_Workers` over a stand-in store
+whose `reopen` answers a script: jobs one after another on one worker
+(a connection kept, a residue in a transaction or a batch replaced, an
+open that fails, a body that raises, a coroutine body, no jobs, the tool
+pool's busy timeout), 64 jobs at once on four workers, a queued job
+cancelled while another runs, runs refused after a stop, the D1 race,
+jobs that end only once interrupted one to three times under `close(0.0)`
+and under `_close_pools` with its deadline past (beside a pool whose
+worker has ended and one never started), an interrupt with no job
+running, `_wait_for_workers` through 0 to 3 KeyboardInterrupts, and
+`_wire_app`'s lifespan over two pools with the served lifespan returning
+or raising. No row holds a time; an interrupt is recorded once, since
+how many rounds one takes follows the machine. Tests:
+`golden_daemon_workers` (every row), `daemon_workers_kills` (a
+connection opened per job, a residue left, a worker lost to a failed
+open or a panic, a cancelled job run, an interrupt between jobs, a stop
+that returns with a connection open, a deadline per pool, one interrupt
+only, the warning said each round, a pool started early, a hook queued
+behind a tool, a lifespan that skips the close on a panic, the wait's
+interrupts, the order on one worker), and `daemon_workers_robustness`
+(8,000 jobs from eight threads, a panic in every job and every callback,
+an opener that always fails, 5,000 cancelled jobs, jobs stuck past the
+deadline in three pools, every close timeout, sixteen pools closed
+together, linear growth of a batch).
+
+#### What the tools side needs
+
+The tool pool's connection is one `live::LiveTools` call's store taken
+for a worker's life: an `Opener` over `LiveTools` that opens a store
+(the pool's `idle` entry, `Store.reopen` at `TOOL_BUSY_TIMEOUT_SECONDS`)
+and a `Connection` that is that store with `in_transaction`, its path,
+the rusqlite connection's `get_interrupt_handle` as the `Interrupter`,
+and `close`; then a `LiveTools` call over a given store
+(`ToolHandlers.with_store`) in place of one taken from `idle`. The hook
+pool needs the same over the hook bodies' store at
+`HOOK_BUSY_TIMEOUT_SECONDS`.
+### Unit d_serve-1: the listener, the state file and the stop's order (`daemon_serve`)
+
+`daemon_serve` ports `daemon.py`'s `bind` and `_listen_socket`
+(1408-1440), `_write_daemon_state` (1596-1621), the order of
+`_stop_serving` (1624-1669) with `_wait_for_workers` (684-698), and the
+values `_uvicorn_config` (1672-1692) gives uvicorn. The effects are
+arguments: the name lookup and the socket through `Listen`, the pid, the
+clock's reading and the version through `Serving`, the state folder
+through `daemon_state`'s `Host` and `StateFs`, and the stop's effects
+through `Stopping`. Log lines are returned as `Logged` values.
+
+The outputs and their tiers:
+
+- The state file: T1. `write_daemon_state` builds the reference's dict
+  (pid, port, token, version, `str(store.path)`, started and
+  `health_proof: 1`) and writes it through `daemon_state::write_state`,
+  whose name, mode, `sort_keys` JSON and atomic rename are that
+  module's. `started` is `isoformat()` of the UTC reading with `+00:00`
+  as `Z` (`DateTime::isoformat_utc`), so a reading on a whole second
+  has no fraction.
+- The listener: T3 behaviour. An `AF_INET` stream socket on the host,
+  listening with a backlog of 128 (Python's `listen()` with no argument,
+  `min(SOMAXCONN, 128)`; the standard library's backlog is 128 too) and
+  nonblocking. On POSIX `SO_REUSEADDR` is set before the bind, as the
+  standard library's `TcpListener::bind` sets it, so a port in
+  TIME_WAIT is bound again at once. On Windows
+  `bettermemory_sys::exclusive_listener` sets `SO_EXCLUSIVEADDRUSE`
+  before the bind (the socket made with `WSASocketW`, not inherited), so
+  no other socket shares a held port.
+- The port bound, which the state file records (T1) and the Host check
+  reads: T3 behaviour. A port that is free is the port asked for; an
+  `OSError` of a port other than 0 (the port held, or a `gaierror`) asks
+  once more for port 0; any other failure raises.
+- The line logged once the file is written
+  (`bettermemory daemon <version> on <host>:<port>, store <store>`) and
+  the stop's three error lines and its warning: T3, their words kept.
+- The uvicorn settings: T2 where they shape a reply, T3 else. `loop` is
+  `winloop:new_event_loop` on Windows and `auto` elsewhere; `lifespan`
+  `on`, `log_level` `warning`, `access_log` off,
+  `timeout_graceful_shutdown` 20 (`GRACEFUL_SHUTDOWN_SECONDS`); the
+  defaults the daemon leaves: `timeout_keep_alive` 5, h11's
+  `max_incomplete_event_size` 16 KiB (the serve crate's
+  `h11::MAX_INCOMPLETE_EVENT_SIZE` is the same value), no
+  `limit_concurrency` or `limit_max_requests`, the `server` and `date`
+  headers on, `root_path` empty, `proxy_headers` on with
+  `forwarded_allow_ips` read from `FORWARDED_ALLOW_IPS` (default
+  `127.0.0.1,::1`). `backlog` 2048 is unread, since the daemon hands
+  uvicorn a socket already listening.
+
+Decisions:
+
+- `socket.bind`'s checks run in CPython's order (`getsockaddrarg`,
+  `setipaddr`): a NUL in the host is TypeError; a port outside a C `int`
+  is OverflowError before any lookup; then the address (`""` any address,
+  `<broadcast>` and `255.255.255.255` the broadcast one, a dotted quad as
+  `inet_pton` reads it, else the first IPv4 answer of a lookup, none a
+  `gaierror`); then a port outside 0-65535 is OverflowError. `bind`
+  retries only on `OSError` and its subclass `gaierror`, so `::1` (no
+  IPv4 address) is looked up twice and a NUL or an overflowing port once.
+- `bind_over` is the retry over any `_listen_socket`, so the tests count
+  the calls the reference makes.
+- `stop_serving` follows Python's `try` and `finally`: the workers'
+  close logs any failure; the watch's stop and, where the holder is not
+  settled, `settle` (an `Exception` logged, a `BaseException` raised)
+  form one group; the wait for the workers (each `KeyboardInterrupt`
+  logged and waited through), the store's optimize and its close form a
+  second, which runs whatever the first raised, an `Exception` there
+  logged and the steps after it in the group skipped; `remove_state` and
+  the socket's close run last, a failed `remove_state` skipping the
+  close. What propagates is the last fault raised and not caught, as a
+  `finally` replaces one exception by the next. `Fault` tells an
+  `Exception` from a `BaseException` outside it by the class's name.
+
+Regular expressions: none.
+
+The cut. d_serve-2 holds the rest of the serving: `serve` (the store's
+lock taken under `LOCK_WAIT_SECONDS` through `daemon_lock`,
+`DAEMON_HELD_STATUS` without binding, the lock given back last),
+`_migrate_at_start` (the backfill, the machine id, `settle_at_open` and
+`ensure_migrated` with their log lines, which wait on the entry-point
+openers of the membership migration), `_watch_lifespan`, and
+`_serve_locked` with its closures (`shutdown`, `save`, `orphaned`,
+`settle`, `store_gone`, `optimize`, `optimized`): the token, `build_app`
+over `bettermemory-serve`'s `app`, the watch's thread, the optimizer's
+timer, the h11 connection reader serving the app on the listener, the
+SIGTERM handler, and the `Stopping` implementation over daemon_min's
+pools, the watch, the orphan's save, `index_check::optimize`, the store
+and `daemon_state::remove_state` with this process's pid. uvicorn's
+`ProxyHeadersMiddleware` (`proxy_headers` on) is d_serve-2's to place
+in front of the app.
+
+`daemon_serve.jsonl` (ungated, about 6 KB) is written by
+`tests/contract/gen_daemon_serve.py`: 17 calls of the real `bind` over
+loopback sockets with `_listen_socket` spied on (a port free, held by a
+listener of `bind` or by a plain one, `localhost`, `::1`, a NUL, ports
+past 65535 and past a C `int`, and the order of the checks), each with
+the calls and what the socket answers (address, the port asked for or
+an ephemeral one, nonblocking, accepting), and six `_uvicorn_config`
+settings rows over three platforms with `FORWARDED_ALLOW_IPS` unset and
+set. No port number is written. `daemon_serve_posix.jsonl` (POSIX only,
+about 36 KB) holds `SO_REUSEADDR` on the listener, a TIME_WAIT port
+bound again, five real `_write_daemon_state` calls into a scratch state
+folder with the pid, the clock and the version patched (the file's name
+and text, the line logged), and 123 calls of the real `_stop_serving`
+over scripted effects: every step failing with an `Exception`, a
+`KeyboardInterrupt` and a `SystemExit`, every pair of steps failing,
+interrupted waits, a settled holder. Tests: `golden_daemon_serve` (every
+row, over `StdListen`), `golden_daemon_serve_posix` (every row:
+`bettermemory_sys::reuse_address`, the state file into a folder in
+memory, the stop over the scripted effects), `daemon_serve_not_posix`
+(the gap on Windows), `daemon_serve_kills` (a retry on every failure,
+none, on port 0 or of the same port, a `gaierror` not retried, the
+range checked first, a NUL looked up; `started` without the `Z` or with
+six digits always, the port as text, the proof's key true or missing,
+the line's host or level; each part of the store's close apart, the
+socket closed whatever, the first fault raised, `settle`'s every fault
+caught, no wait through an interrupt, a failed close of the workers
+raised, a settled store settled, the close skipped after a failed
+watch) and `daemon_serve_robustness` (hosts of a megabyte, every integer
+bound of the port, 200 listeners at once, a state file of megabyte
+texts, a stop interrupted 100,000 times, the address check and the wait
+in linear time).
+
+### Stated differences
+
+None.
+
+### Unit d_serve-2: the serve loop and the daemon in this process (`daemon_loop`, `bettermemory-serve`'s `daemon` and `conn`)
+
+`daemon_loop` ports what `daemon.py`'s `serve` (1443-1504),
+`_watch_lifespan` (1563-1593) and `_serve_locked`'s closures (1695-1803)
+decide, with every effect an argument: `serve` takes the store's lock
+through `daemon_lock::acquire_lock` under `LOCK_WAIT_SECONDS` over a
+`LockFs` and a `Clock`, logs `held_line` and answers `Served::Held`
+(`DAEMON_HELD_STATUS`) where another daemon holds it, else runs its
+body and gives the lock back last, a panic included. `Holder` is the
+holder dict (`settled`, `fired`, `orphan`, `stopping`) and its
+closures over an `Orphaning` (the save, `watch.moved()`, the server's
+exit, the optimizer's stop, `watch.stop()`): `orphaned`, `settle` and
+`lifespan_end`, `_watch_lifespan`'s `finally`. `run_optimizer` is
+`optimize` and `optimized` over a `Ticker`. `token_hex` and
+`system_token` make `secrets.token_hex(32)`; `VERSION` is `_version()`.
+
+`bettermemory-serve` holds the effects. `daemon::run` is
+`_run_foreground` and `serve`: the store opened as the owner's process
+opens it (`startup::open_for_serve`), the state folder entered
+(`daemon_spawn::enter_state_dir`), the lock file named
+(`daemon_state::file_for`), then `daemon_loop::serve` over
+`StdLockFs`. Its body is `_serve_locked`: the port bound
+(`daemon_serve::bind`; `[daemon] port` where `--port` is not given),
+the token, the daemon's own store (the reference's event loop
+connection, for the save, `/health`'s orphans, the stop's optimize and
+its close), the hook and tool pools (`daemon_workers::Workers` over
+`StoreOpener`, a `WritableStore` per worker), the app (`http::app` over
+`Shell`, `/mcp` through `mcp::service_on`), the state file
+(`write_daemon_state`), the SIGTERM thread, the lifespan's start (the
+watch started and its thread spawned under `THREAD_NAME` where
+`StoreWatch::start` answers true, run over a `StopFlag`; the optimizer's
+thread), the server, then the lifespan's end (`Lifespan::close_workers`,
+then `Holder::lifespan_end`) and `stop_serving` over `Down`, whose
+steps are the pools' close and finish, the watch's stop (the flag set
+and the thread joined within `STOP_JOIN_SECONDS`), `settle`,
+`index_check::optimize` with `why="shutdown"`, the store's close and
+`daemon_state::remove_state` with this process's pid. The process entry
+is `bettermemory-daemon [--port N]`, which `up --foreground [--port N]`
+is (D2).
+
+`conn` is the connection reader on the listener, uvicorn's h11 cycle as
+far as the daemon's app needs it, over `h11::Reader` and `h11_write`:
+one task per connection on a current-thread tokio runtime, the head read
+as h11 reads it and handed to the app with its `RawHead`, h11's refusal
+answered with uvicorn's 400 and the close, `100 Continue` sent to a
+client waiting for it before its body is read, the reply's headers
+cleaned as `_clean_up_response_headers_for_sending` cleans them (a body
+without a length chunked for HTTP/1.1, read to the close for HTTP/1.0,
+`Connection: close` title-cased with the connection's other values but
+`keep-alive`), no body for HEAD, keep-alive while both sides keep it,
+`TIMEOUT_KEEP_ALIVE_SECONDS` (5) idle, and the stop: the listener closed,
+idle connections closed, those in flight given
+`GRACEFUL_SHUTDOWN_SECONDS` and then cut. `forwarded_scheme` is
+uvicorn's `ProxyHeadersMiddleware` for an HTTP scope (`proxy_headers`
+on, `forwarded_allow_ips` from `FORWARDED_ALLOW_IPS`, default
+`127.0.0.1,::1`): for a trusted client the last `x-forwarded-proto`
+value, latin-1 and `str.strip()`ped, sets the scope's scheme when it is
+`http`, `https`, `ws` or `wss`; the shell reads it (`http::Scheme`) for
+the 307's Location. `bettermemory-sys` gains `block_sigterm` and
+`wait_sigterm`: the signal blocked before any thread starts and taken by
+a thread of the daemon's own, which asks the server to exit as the
+reference's handler does.
+
+The outputs and their tiers:
+
+- The state file and the lock file (names, bytes, the removal at the
+  stop by pid): T1, through `daemon_serve::write_daemon_state`,
+  `daemon_state::remove_state` and `daemon_lock`.
+- `DAEMON_HELD_STATUS` (75) and the exit status 0 of a stop: T2, read by
+  `_daemon_client` and the supervisors.
+- The orphan's bytes and name: T1, `daemon_orphan::save_orphan`'s; when
+  it runs (once on the watch's removal, again over the same file at the
+  shutdown, or at the shutdown for a removal no tick saw): T3, pinned by
+  the fixture.
+- Every reply on the wire, the 400 to a refused head and the 307's
+  Location with the forwarded scheme: T2.
+- The log lines (`another bettermemory daemon already serves <store>
+  (it holds <lock>); this one exits`, `saving the removed store <store>
+  failed`, `the store <store> was removed or replaced; the daemon was
+  already stopping`, `PRAGMA optimize on <store> failed: <exc>`): T3,
+  their words kept.
+
+Decisions:
+
+- `orphaned` runs on the watch's thread under the daemon's lock (the
+  holder and the daemon's own store), where the reference hands it to
+  the event loop (`call_soon_threadsafe`). The backup reads through the
+  daemon's own connection either way, so what the tool and hook workers
+  committed is in it; `/health` waits on the lock while a backup runs,
+  as the reference's loop is busy for it.
+- A fault of the lifespan's end is logged as uvicorn logs it
+  (`Exception in 'lifespan' protocol`) and the stop goes on; the
+  fixture's scripted server raises it out of its run instead, which the
+  golden test reads as the row's end.
+- The body is read before the app runs, to its end or to one byte past
+  the 4 MiB cap every route that reads one holds; past it the app's 413
+  is sent and the connection closed, the rest unread, as uvicorn closes
+  a connection whose request body was not read to its end.
+- `/mcp`'s step runs on a tool worker (`daemon::offload_to`): the
+  middleware (`identity::wire::middleware` over the request's headers,
+  latin-1, and its JSON-RPC id; no client info and no roots, the
+  stateless session's) is made there and publishes the caller with
+  `live::publish` on that thread until the reply is built; one
+  `Arc<LiveTools>` serves every worker. A pool that refuses or a step
+  that panics answers Starlette's 500.
+- The hook routes are a seam: `daemon::run` takes a closure over the
+  hook pool that answers the four services (`http::Hooks`); with none
+  each answers 501 `Not ported: d_hookroutes`.
+
+Regular expressions: none.
+
+#### Stated differences
+
+- D1: `_migrate_at_start` runs under the store's lock, before the bind,
+  with its own words (`membership migration not run for <store>: no
+  machine id (<exc>); the next start tries again`) and the migration's
+  run. Here `startup::open_for_serve`'s run at open stands in for it,
+  before the lock is taken, with startup's words and its warning in
+  place of the migration, which this build does not have. Moving it
+  under the lock needs `open_for_serve` to hand the store back before
+  its run at open and the run to be callable apart (startup.rs is
+  another thread's).
+- D2: `bettermemory up --foreground` runs the daemon in the CLI's
+  process. The CLI binary is the core crate's, which the serve crate
+  depends on, so the daemon's entry is the serve crate's
+  `bettermemory-daemon` with the same `--port`; `up --foreground` reaches
+  it once the CLI binary moves to a crate that can depend on the serve
+  crate.
+- D3: a tool worker's connection is a store of its own, opened at
+  `TOOL_BUSY_TIMEOUT_SECONDS`, and the call runs on a store `LiveTools`
+  takes from its own pool, so `finish_pools`'s interrupt reaches the
+  worker's connection and not the call's. The pool's connection being
+  the call's needs `LiveTools` to call over a given store (the README's
+  "What the tools side needs").
+- D4: a network entry of `FORWARDED_ALLOW_IPS` (`10.0.0.0/8`) is not
+  read and trusts nobody; `*` and addresses are. The daemon's default
+  names two addresses.
+- D5: uvicorn's `date` and `server` headers are not sent (no part of
+  the contract), and the log lines on stderr carry no time.
+- D6: off POSIX the daemon is declined (exit 2), as the CLI's other
+  unported commands are.
+
+#### Fixtures and tests
+
+`tests/contract/gen_daemon_serve_loop.py` writes `daemon_serve_loop.jsonl`
+(ungated, about 11 KB): 8 runs of the real `serve` with `acquire_lock`
+answering a handle or None and `_serve_locked` returning or raising
+RuntimeError, KeyboardInterrupt or SystemExit (the calls in order, the
+line logged, the status or the class), and 14 runs of the real
+`_serve_locked` over a scripted server whose run enters the app's
+lifespan, waits for the optimizer's first run, plays its script (the
+watch's callback from another thread, the shutdown callback) and leaves
+the lifespan, with `save_orphan`, `watch.moved()` and `optimize_apart`
+scripted: every effect in order, the lines logged and the end. Tests:
+`golden_daemon_serve_loop` (every row: the lock over a scripted lock file
+and clock, each script over `Holder`, `run_optimizer` and
+`stop_serving`), `daemon_serve_loop_kills` (a settle that warns though
+the watch fired, one that saves anew over its orphan, one that leaves
+the holder unmarked, an orphaned that skips the exit on a failed save or
+raises its save, a lifespan that settles before the watch stops or
+leaves the settle to the stop, the lock given back before the body, only
+on a return, or a held lock served anyway), `daemon_serve_loop_robustness`
+(megabyte and foreign store paths, 100,000 removals after the settle, an
+optimizer failing every run in linear time, a held lock over paths of
+every length, a save that always fails). In the serve crate,
+`serve_daemon_loop` (POSIX) starts `bettermemory-daemon --port 0` over a
+scratch store, state folder and home: the state file, `/health` with and
+without a nonce, MCP initialize, `tools/list` and a `memory_search` call,
+the 401 without the token, the 307 with a forwarded `https`, a second
+daemon's exit 75 and its line, the shutdown route's stop (exit 0, the
+state file removed, the lock file kept, the port closed), a SIGTERM's
+stop, uvicorn's 400 bytes and the close, and the proxy's trust and
+reading; `serve_daemon_loop_not_posix` records the gap. Run beside the
+reference daemon (`python -m bettermemory up --foreground --port 0`)
+over the same requests, the replies are byte for byte the same but for
+the paths and the pid: `/health`, initialize, the initialized
+notification, `tools/list`, `memory_search`, `memory_write`, a body
+`from_json` refuses, both redirects, the 401, the 400; the hook routes
+answer 501 here (d_hookroutes).
+
+Left for later units: the hook routes' services (d_hookroutes, through
+the seam), `_migrate_at_start` under the lock (D1), the CLI's `up
+--foreground` (D2), the pool's connection as the call's (D3), a chunked
+request body (h11chunked: answered 501 `Not ported: h11chunked`), the
+Windows daemon.
 
 ### Unit httpserve: the app on the wire (`bettermemory-serve`)
 

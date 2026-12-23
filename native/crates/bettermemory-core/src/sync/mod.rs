@@ -7,6 +7,7 @@
 //!   both end up with, and which memories a forget takes;
 //! - [`device`]: a device's own signing key, its file, and what it signs;
 //! - [`devices`]: the signed list of an owner's devices, and who changes it;
+//! - [`content`]: what travels of a memory;
 //! - [`pairing`]: how two devices show each other their keys, and the words
 //!   a person compares;
 //! - [`rows`]: a memory's versions and its forget as a device signs them.
@@ -15,6 +16,7 @@
 //! same on both devices, whichever of them asks and in whatever order
 //! devices meet.
 
+pub mod content;
 pub mod device;
 pub mod devices;
 pub mod history;

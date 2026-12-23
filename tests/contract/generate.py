@@ -185,6 +185,7 @@ from . import (
     gen_daemon_spawn,
     gen_daemon_wait,
     gen_daemon_lock,
+    gen_daemon_orphan,
     gen_install_hints,
     gen_in_force,
     gen_health_report,
@@ -346,6 +347,11 @@ from . import (
     gen_tool_handlers,
     gen_daemon_framing,
     gen_daemon_guards,
+    gen_daemon_hooks,
+    gen_daemon_watch,
+    gen_daemon_workers,
+    gen_daemon_serve,
+    gen_daemon_serve_loop,
     gen_mcp_http,
     gen_h11_head,
     gen_h11_body,
@@ -420,6 +426,7 @@ from . import (
     gen_verify_anchoring_detect,
     gen_verify_anchoring_passes,
     gen_anchor_host,
+    gen_path_history,
     gen_response_leaf,
     gen_response_history,
     gen_response_drift,
@@ -481,6 +488,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "daemon_wait": gen_daemon_wait.generate,
     "daemon_wait_posix": gen_daemon_wait.generate_posix,
     "daemon_lock": gen_daemon_lock.generate,
+    "daemon_orphan": gen_daemon_orphan.generate,
     "install_hints": gen_install_hints.generate,
     "in_force": gen_in_force.generate,
     "health_report": gen_health_report.generate,
@@ -745,6 +753,13 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "tool_handlers": gen_tool_handlers.generate,
     "daemon_framing": gen_daemon_framing.generate,
     "daemon_guards": gen_daemon_guards.generate,
+    "daemon_hooks": gen_daemon_hooks.generate,
+    "daemon_watch": gen_daemon_watch.generate,
+    "daemon_watch_posix": gen_daemon_watch.generate_posix,
+    "daemon_workers": gen_daemon_workers.generate,
+    "daemon_serve": gen_daemon_serve.generate,
+    "daemon_serve_posix": gen_daemon_serve.generate_posix,
+    "daemon_serve_loop": gen_daemon_serve_loop.generate,
     "mcp_http": gen_mcp_http.generate,
     "h11_head": gen_h11_head.generate,
     "h11_body": gen_h11_body.generate,
@@ -935,6 +950,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "verify_anchoring_passes": gen_verify_anchoring_passes.generate,
     "verify_anchoring_passes_unicode": gen_verify_anchoring_passes.generate_unicode,
     "anchor_host_posix": gen_anchor_host.generate_posix,
+    "path_history_posix": gen_path_history.generate_posix,
     "response_leaf": gen_response_leaf.generate,
     "response_history": gen_response_history.generate,
     "response_drift": gen_response_drift.generate,
@@ -2074,6 +2090,8 @@ PLATFORM_GATED = frozenset(
 #: ``anchor_host_posix`` reads a scratch tree with links and a sparse
 #: checkout through the reference's own module functions
 #: (`gen_anchor_host`);
+#: ``path_history_posix`` reads a scratch checkout the same way
+#: (`gen_path_history`);
 #: ``commit_anchors_posix`` holds the rows that reach `ntpath.relpath`, which
 #: asks `nt._getfullpathname` on Windows, or expand a ``~`` path, which
 #: `ntpath.expanduser` reads from ``USERPROFILE`` (`gen_commit_anchors`);
@@ -2171,6 +2189,7 @@ POSIX_ONLY = frozenset(
         "verify_anchoring_attest_posix",
         "verify_anchoring_detect",
         "anchor_host_posix",
+        "path_history_posix",
         "commit_anchors_posix",
         "commit_legs_posix",
         "handler_search_expand_posix",
@@ -2233,6 +2252,15 @@ POSIX_ONLY = frozenset(
         "daemon_wait_posix",
         # `flock`, `os.kill` and POSIX folder modes (`gen_daemon_lock`).
         "daemon_lock",
+        # The real `os.stat` over links, hard links and renames
+        # (`gen_daemon_watch`).
+        "daemon_watch_posix",
+        # SO_REUSEADDR and TIME_WAIT reuse of POSIX sockets
+        # (`gen_daemon_serve`).
+        "daemon_serve_posix",
+        # The orphan's and its folders' POSIX modes, links and inodes
+        # (`gen_daemon_orphan`).
+        "daemon_orphan",
         # Store, key and head paths in the host's spelling
         # (`gen_doctor_store`).
         "doctor_store",

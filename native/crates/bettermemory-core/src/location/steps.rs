@@ -370,6 +370,10 @@ where
         leaves::kept_apart(self.rule.ctx, &git_bytes(git)?, self.rule.git).map_err(failure)
     }
 
+    fn has_main_tree(&mut self, git: &GitPaths) -> Result<bool, Declined> {
+        leaves::has_main_tree(self.rule.ctx, &git_bytes(git)?, self.rule.git).map_err(failure)
+    }
+
     fn real_git(&mut self, git: &GitPaths) -> Result<GitPaths, Declined> {
         let ctx = self.rule.ctx;
         leaves::real_git(ctx.fs, ctx.flavour, ctx.cwd, &git_bytes(git)?)

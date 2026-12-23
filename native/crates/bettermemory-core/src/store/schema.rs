@@ -491,8 +491,9 @@ pub fn refuse_unmigrated_v8<F: Fs>(fs: &F, path: &str) -> Option<String> {
     }
     Some(format!(
         "{} holds a bettermemory 8 store and no {STORE_FILENAME}; run `bettermemory migrate v8` \
-         to import it (`uvx bettermemory migrate v8` through the Claude Code plugin); the 8.x \
-         files are left as they are",
+         to import it (with the Claude Code plugin, `uvx bettermemory@latest migrate v8`, or \
+         `uvx bettermemory==X migrate v8` for a release candidate X); the 8.x files are left as \
+         they are",
         parent
     ))
 }

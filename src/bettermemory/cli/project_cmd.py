@@ -787,6 +787,15 @@ def _question_for(
     return _join_question(model, asked, target)
 
 
+def _along(model: Membership, k: Checkout, mine: str, target: str) -> str:
+    """The checkouts a join takes along with `k`: its whole project's, where
+    only its own boundary kept the two apart (`_join_checkout`)."""
+    others = [x for x in model._checkouts_of(mine) if x.id != k.id]
+    if not others or target not in model._apart_from(mine):
+        return ""
+    return ", ".join(f"{x.id} at {_where(x)}" for x in others)
+
+
 def _join(project_id: str) -> None:
     from ..membership import FILE_CONTRADICTION, SUBPROJECT_CONTRADICTION, Declaration
 
@@ -816,6 +825,9 @@ def _join(project_id: str) -> None:
             f"{named(model, mine)} and joins {named(model, target)}; what was "
             "written there goes with it"
         )
+        along = _along(model, k, mine, target)
+        if along:
+            print(f"  as do the project's other checkouts: {along}")
     if pr is None or pr.kind == FILE_CONTRADICTION:
         parts = _parts_said(model, k)
         if parts:

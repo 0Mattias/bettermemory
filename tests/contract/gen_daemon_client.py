@@ -2,7 +2,8 @@
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/daemon_client.rs``. The header pins
-`STORE_FILENAME`, `START_TIMEOUT_SECONDS`, `HOOK_TIMEOUT_SECONDS`,
+`STORE_FILENAME`, `START_TIMEOUT_SECONDS`,
+`SERVER_START_TIMEOUT_SECONDS`, `HOOK_TIMEOUT_SECONDS`,
 `HOOK_HARNESS_TIMEOUT_SECONDS` (in order) and `HOOK_MARGIN_SECONDS`; each
 row is one event and its `hook_budget_seconds` (``repr``) and harness
 timeout (null where the mapping has none). Not gated.
@@ -44,6 +45,7 @@ def generate() -> dict[str, bytes]:
     header = {
         "store": dc.STORE_FILENAME,
         "start": repr(dc.START_TIMEOUT_SECONDS),
+        "server_start": repr(dc.SERVER_START_TIMEOUT_SECONDS),
         "hook": repr(dc.HOOK_TIMEOUT_SECONDS),
         "harness": [[k, repr(v)] for k, v in dc.HOOK_HARNESS_TIMEOUT_SECONDS.items()],
         "margin": repr(dc.HOOK_MARGIN_SECONDS),

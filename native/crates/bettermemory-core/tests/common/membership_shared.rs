@@ -172,6 +172,7 @@ pub fn make_location(stamps: Vec<Stamp>, ticks: Option<bool>) -> Location {
         detail: Vec::new(),
         manifest: None,
         session: None,
+        main_tree: false,
     }
 }
 

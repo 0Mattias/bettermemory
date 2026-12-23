@@ -1,0 +1,345 @@
+# bettermemory config
+#
+# See: https://github.com/0Mattias/bettermemory
+
+[storage]
+# Where memories live. Leave commented to use the default resolution rule:
+#   1. $BETTERMEMORY_DIR
+#   2. ./.claude-memory if cwd has one
+#   3. ~/.claude-memory
+# directory = "~/.claude-memory"
+
+[behavior]
+# If true, memory_write returns a "pending" result and the consumer must
+# call memory_write_confirm to commit. MVP defaults to false for solo use.
+require_write_confirmation = false
+
+# Default cap on memory_search results. Clamped to 1..50 where it is read
+# (the same range an explicit max_results is clamped to), not rejected
+# here: a value outside the range is a harmless typo, and erroring at load
+# would take the whole server down over one knob.
+default_max_results = 5
+
+# Recency boost decay. Larger = older memories get a meaningful bump.
+recency_boost_half_life_days = 30
+
+# Retrieval ranker for memory_search. One of:
+#   "keyword" — the original TF + coverage + recency scorer (legacy default
+#       in 1.6.0). No IDF weighting, so rare-term queries underperform.
+#   "bm25"    — Okapi BM25 with the same scope-bonus + recency boost
+#   "hybrid"  — reciprocal-rank-fusion of keyword + BM25. Default since
+#       2.6.8; a strict improvement over either alone. Every mode is
+#       deterministic code — the project ships no embedding models
+#       (removed in 4.0.0). The MCP `mode` parameter on memory_search
+#       overrides this per-call.
+search_mode = "hybrid"
+
+# Hybrid-mode query repairs from the retrieval campaign (5.1): listed
+# discourse-filler words get a document-frequency floor in the BM25 legs
+# (so corpus-rare filler like "supposed"/"remember" can't outprice real
+# content terms), and when the base ranking is not confident about its
+# top hit, one extra down-weighted BM25 leg over synthesized vocabulary
+# (inflection variants, clipping full-forms, synonym mates — see
+# src/bettermemory/expansion.py) joins the fusion. OFF BY DEFAULT: the
+# lane's preregistered held-out check killed default-on (worth +15/+30
+# recall@1/@5 as-asked on the technical-prose gold set; cost 1.65
+# macro@5 points on conversational stores — bench/retrieval and
+# bench/longmemeval carry the artifacts and the scoring). Set true if
+# your store is technical prose queried casually — that is the shape
+# the gains were measured on.
+rescue_expansion = false
+
+# The Lane L conversational repairs (6.1.0): when a query has a temporal
+# reading ("how many weeks ago did I…", "what did I do in March?"), its
+# temporal-scaffold words (day/week/ago/last/many and kin) are priced as
+# common words in the BM25 legs so the question's own syntax cannot
+# outprice its content, and date-anchored items matching an explicit
+# window are boosted. ON BY DEFAULT: the L1 gate read measured +1.27
+# LongMemEval macro-recall@5 points (+0.93 at @1) with the dev
+# instrument byte-identical and no question type regressed
+# (the L1 record). Queries with no temporal reading are untouched
+# byte for byte. Set false to reproduce the pre-6.1.0 ranking exactly.
+conversational = true
+
+# Usage-aware ranking. When true, a bounded "endorsement" factor (the same
+# shape as the recency boost — capped at +10%, so it only breaks near-ties,
+# never overrides relevance) nudges memories the model has DELIBERATELY
+# applied (an explicit memory_record_use(applied), not the auto-
+# fallback) up the results — so a fact that keeps proving load-bearing wins
+# a tie over a never-endorsed peer. Off by default: it reorders results and
+# costs one event-log read per search. Counts are recent (active-log window),
+# so the signal tracks current usefulness rather than lifetime popularity.
+endorsement_boost = false
+
+# The negative half of usage-aware ranking. When true, memories the model
+# recently REJECTED slide down: `memory_record_use(ignored)` mildly
+# (~-4% once), `contradicted` at double weight (~-7% once), both on a
+# saturating curve floored at -15% — so like endorsement it can only
+# break near-ties, never bury a strongly-relevant hit. A negative stops
+# counting when (a) it ages out of the 30-day window, (b) a later
+# NON-AUTO applied re-validates the memory, or (c) memory_update /
+# memory_verify postdates it (the judged claim was fixed or re-attested).
+# `corrected` never demotes — the fix already landed. Off by default: it
+# reorders results and widens the per-search event read from the ~10-min
+# attribution window to the full 30-day negative window (which also
+# feeds `recent_negative_outcomes` annotations a complete window instead
+# of a best-effort one). Enable together with endorsement_boost to close
+# the usage loop in both directions.
+outcome_demotion = false
+
+# Write-time supersession. When a claim-sized memory_write carries a
+# change cue (moved, switched, renamed, raised, no longer, the previous,
+# ...) and diverges on a value from a stored claim about the same
+# subject, the new memory gets a `supersedes` link to the stored one,
+# which memory_search renders as `superseded_by` on the stale hit and
+# on nothing else. The same divergence with no cue files the pair for
+# memory_conflicts instead of guessing which side is current. Measured
+# on bench/integrity's sealed corpus: 26 of the 40 update statements
+# link to the statement they replace and nothing links a distractor,
+# a hard negative or a cross-topic pair (docs/eval-results.md). Set
+# false to leave links to the writer's explicit `supersedes=` list.
+write_supersession = true
+
+# Score-gated recall at prompt time. The plugin's UserPromptSubmit hook
+# probes every submitted prompt with the SAME predicate the Stop hook's
+# silent-miss audit uses (same pool, ranker, threshold, shields); where
+# the audit would later have flagged "the model should have searched",
+# the hook instead injects the top hit's id + snippet into context
+# before the turn starts — a pointer, never a body, so the read path's
+# verify-before-relying discipline still runs through memory_show. The
+# predicate fires on ~2% of audited turns (docs/eval-results.md), which
+# is what keeps generic answers unpolluted. A delivered recall is
+# recorded as a `prompt_recall` event and counts as retrieval for the
+# audit's shield, so it also suppresses further injections for the
+# ~10-minute attribution window. Needs telemetry.enabled (off-the-books
+# injections are refused). Set false to return to purely opt-in
+# retrieval.
+prompt_recall = true
+
+# Deliver recall inside the caller's own project. The silent-miss audit
+# deliberately declines to FLAG a turn whose top hit belongs to the git
+# project the caller is standing in ("update <repo>", "push it" — no
+# memory_search was owed with the source tree open). Delivery answers a
+# different question: memory-resident facts (decisions, run state,
+# rulings) are exactly what the source tree cannot serve, and measured
+# dogfood put ~95% of replayable misses in this cohort. With this on
+# (default), the prompt-recall hook also injects on those turns; the v1
+# "high" bar, the retrieval shield, and the attribution-window anti-spam
+# bound still apply unchanged. The audit lane is unaffected either way.
+# Set false to restore the strict fires-only-where-the-audit-would-flag
+# coupling.
+recall_in_project = true
+
+# Standing tier at session start. When true, the plugin's SessionStart
+# hook appends the `ambient` memories the index labels local and the
+# verdict reads fresh, bodies, not pointers, to the scope-counts hint it
+# already prints, newest-verified first under a ~1 KB budget that
+# truncates only at whole-memory boundaries, and points at the other
+# ambient memories (id, scopes, provenance label, never the body) under
+# the same budget. This is the one surface that delivers without being
+# asked: ambient context whose trigger condition is not knowing you need
+# it. Provenance and verification are the admission ticket (a body needs
+# a local label and a computed-fresh staleness verdict; stale local
+# ambient memories collapse to one aggregate verify-to-restore line), so
+# the tier cannot ship a planted, pulled or unverified body into every
+# session. Default OFF: the recall hook's default-on was
+# earned by a measured ~2% firing bar, and no equivalent measurement
+# exists for a tier that fires on every session open.
+standing_tier = false
+
+
+# Floor on `applied_count` for inclusion in `memory_health.heavily_used`.
+# Default 3 — at 1 the bucket is dominated by one-off acknowledgements
+# rather than repeat-use patterns. Lower it on a fresh store; raise it
+# once the event log has weeks of data.
+heavily_used_min_applied = 3
+
+# Cold-endorsement ratio threshold (0.0-1.0). When > 0, the
+# `cold_endorsement_memories` bucket in `memory_health` ALSO flags
+# memories whose explicit-applied / total-applied ratio falls below
+# this fraction — catching the "1 explicit endorsement out of 50
+# auto" case the strict "explicit == 0" check misses. Default 0.0
+# keeps the strict behaviour (only zero-explicit memories surface).
+# Set to 0.1 to additionally surface memories where less than 10% of
+# applies are explicit endorsements.
+cold_endorsement_ratio_threshold = 0.0
+
+# Days after `last_verified_at` past which a memory's verification is
+# considered "stale" — the retrieval surface attaches a re-spot-check
+# recommendation to the response. 30 days mirrors the recency-boost
+# half-life: memories the ranker no longer treats as fresh for ordering
+# also stop counting as fresh for verification. Set 0 to mark every
+# verified memory stale immediately (useful in tests, rarely in practice).
+verification_stale_days = 30
+
+# Default retention for `bettermemory tombstones prune` (days). Tombstones
+# are never auto-pruned; this is just the default for the CLI subcommand,
+# which still requires an explicit invocation. 0 means "no default" — the
+# CLI requires --older-than to be passed. Set this to e.g. 365 if you want
+# `bettermemory tombstones prune` with no flag to default to one-year
+# retention. Active memories are unaffected.
+tombstone_retention_days = 0
+
+# Hard cap on a single memory body's UTF-8 byte length at `memory_write`
+# / `memory_update` time. Existing memories on disk are never re-validated
+# — this is a write-time bound that protects against a runaway model or a
+# hostile client filling disk with a multi-gigabyte body. The default of
+# 1 MB is ~1000x a typical memory (which sits at 1–2 KB); raise it if you
+# legitimately curate very long context dumps as single memories, lower
+# it for stricter resource boundaries. Set to 0 to disable the cap.
+max_content_bytes = 1000000
+
+# Hard cap on a single episode takeaway's UTF-8 byte length at
+# `episode_write` time. Separate from `max_content_bytes` because the
+# takeaway lives in the YAML frontmatter region, which is itself capped
+# at 64 KB (see `_frontmatter._MAX_YAML_BYTES`) — a takeaway over that
+# threshold would corrupt the frontmatter, the loader would raise
+# ValueError on every subsequent read, and `EpisodeStore.list_by_session`
+# would silently skip the file. The episode would look committed (the
+# write returned status="committed") but vanish from every read surface.
+# 4 KB is generous for the documented "one-sentence summary" while
+# leaving comfortable headroom inside the 64 KB YAML cap for the rest
+# of the frontmatter (id, session_id, created, scopes, origin). Set to
+# 0 to disable the cap.
+max_takeaway_bytes = 4096
+
+# Hard cap on the number of scopes accepted by a single memory_write,
+# memory_update, or episode_write call. Defense-in-depth alongside the
+# model-layer cap (also 64) — every list-shaped frontmatter field needs one.
+# Roughly 2200 short scope names serialise to ~64 KB of YAML and push the
+# frontmatter past `_frontmatter._MAX_YAML_BYTES`, after which the loader
+# raises `ValueError` on every subsequent read and the record vanishes from
+# every read surface despite the write returning status="committed". 64
+# matches the verified_paths cap and is well above any realistic per-record
+# scope count (1-5 in practice). Set to 0 to disable the handler-boundary
+# cap (the model-layer cap still fires at 64).
+max_scopes_per_write = 64
+
+# Opt-in floor on a memory body's whitespace-separated token count at
+# `memory_write` time. 0 (the default) disables it: the only shipped lower
+# bound is "non-empty after stripping", so a one-word body still commits —
+# which is correct for a caller storing an identifier, a path, or a version
+# pin. Set it (5-8 is a reasonable band for a self-contained statement) when
+# writes arrive from unattended or bulk callers, where a fragment costs a
+# durable record plus the curation pass that later removes it. Enabling it
+# also binds `bettermemory proposals accept` / `memory_proposals`, which
+# share the write validator; `memory_update` does NOT, so a body edit can
+# still take an existing memory below the floor. The default is revisited
+# at 4.0.
+min_content_tokens = 0
+
+# Passive in-conversation curation surface. When the sum of dead_weight
+# + drifted + cold_endorsement_memories counts (the `curation_pending`
+# rollup you'd otherwise have to call `memory_scope_overview` to see)
+# crosses this threshold, the FIRST successful `memory_write` of each
+# session inlines a one-line `curation_hint` block on its response so
+# a model that never asks for the overview still gets the nudge.
+# One-shot per session — subsequent writes stay quiet. Pull-based
+# discovery via `memory_health` / `memory_scope_overview` remains the
+# primary path; this is a non-detour notification. Set to 0 to disable
+# numerically, or set `curation_hint_enabled = false` to disable
+# structurally.
+curation_hint_threshold = 5
+curation_hint_enabled = true
+
+# Tool-surface breadth. Lean by default: the curation / power-user tools
+# — the ones serving a deliberate curation pass rather than a
+# conversational turn — are NOT registered on the MCP server, keeping the
+# per-turn tool-description context lean for the common case. The set
+# grows as curation-tier tools are added, so it isn't listed here:
+# `docs/api.md` (in the repo linked at the top of this file) names which
+# tools the gate covers and maps each to its `bettermemory` CLI
+# counterpart — not all have one. Set true for the full surface — the
+# curate-loop skill needs it.
+# (memory_proposals also surfaces when [proposals] auto_propose is on.)
+full_tool_surface = false
+
+[scopes]
+# If non-empty, writes with caller-supplied scopes outside this list fail.
+# Empty = anything. Two narrow exemptions, and neither is a property of
+# the scopes themselves. One is ingest's: the scopes it stamps on a row
+# (its provenance scope + the type tag) are exempt there — you never typed
+# them, so an allowlist that doesn't name them can't silently refuse a
+# whole import. And `memory_update`, whose `scopes` argument REPLACES the
+# stored list: keeping a scope means resubmitting it, so the check runs
+# over what an edit ADDS. A scope already on the record passes because it
+# was already accepted; one that is not is still checked by name, so
+# neither exemption can be borrowed to plant an unallowed scope.
+allowed = []
+
+# Singleton scopes the `fix_typo_scopes` health check must stop flagging.
+# That check looks for a one-memory scope that resembles a more common one
+# ("projct:foo" against "projects:foo") and recommends folding it with
+# memory_rename_scope. When two projects legitimately share a name stem it
+# is a FALSE POSITIVE, and it had no off switch: the recommendation
+# re-fired on every curation pass, so every pass had to re-adjudicate the
+# same question, and the cost of getting it wrong is asymmetric. On
+# 2026-09-15 a client folded a scope this way that the memory it was
+# folding forbids in bold on the owner's confirmation, after several
+# earlier passes had each declined it. Its siblings (`dead_weight`,
+# `cold_endorsement`) already carry suppression flags; this is that.
+# Name the scope exactly as it appears; entries that are not currently
+# flagged are simply inert.
+typo_exceptions = []
+
+[telemetry]
+# Append-only JSONL event log at <storage>/.events.jsonl. One line per tool
+# call: search queries, returned IDs, write/update/remove events. Used by the
+# memory_health view, by use-recording feedback, and to tune the durability
+# marker list against real traffic. Lives next to the memories — same trust
+# boundary, no new permissions story. Set `enabled = false` to opt out.
+enabled = true
+
+# Rotate (gzip) the active log when it crosses this many bytes. Archives are
+# kept indefinitely — prune by hand if disk pressure matters.
+max_bytes = 10000000
+
+# Search query privacy. When false (the default since 2.6.8), `memory_search`
+# `query` and `memory_audit_turn` `probe_query` fields are redacted to
+# `{"hash": "<sha256-prefix>", "preview": "<first 32 chars>", "len": N}`
+# before landing in the event log. Correlation across events still works (a
+# repeated query has the same hash) and the first ~32 characters survive for
+# triage, but a secret pasted into a query no longer lives on disk verbatim.
+# Set true to restore the legacy verbatim shape — useful for debugging your
+# own ranker, less so for shared boxes.
+log_queries_verbatim = false
+
+[consolidate]
+# Opt-in unattended consolidation — the self-improving loop. OFF by
+# default. When enabled (and [telemetry] is on — the event log is both
+# the debounce clock and the audit trail), the Stop hook runs the
+# STRUCTURALLY-SAFE consolidation subset at turn end: conservative
+# near-duplicate dedup (a reversible tombstone) and demote-never-applied
+# (a non-destructive fact->ambient retag). No LLM passes, no contradiction
+# resolution — nothing that needs judgement. Every action lands as a
+# reviewable, reversible tombstone/event (memory_list_tombstones + the
+# event log) — the deliberate opposite of invisible "Dreaming"
+# consolidation. Turn this on to let the store quietly improve itself.
+auto_apply = false
+
+# Minimum hours between unattended runs. The Stop hook fires every turn;
+# this debounces so the O(N^2) dedup runs at most once per window.
+auto_apply_interval_hours = 24.0
+
+# Skip the unattended pass when the active set exceeds this many memories
+# — the pairwise dedup is O(N^2) and the turn-end hook must stay
+# responsive. Larger stores should run `bettermemory consolidate --apply`
+# by hand (or raise this once you've measured the cost on your store).
+auto_apply_max_memories = 500
+
+[proposals]
+# Opt-in write-reflex closure — the capture half of the self-improving
+# loop. OFF by default. When enabled, the Stop hook scans each turn's
+# USER message for durable-looking statements you made but the model
+# didn't save (explicit "remember…" requests, first-person
+# preferences/setup facts) and queues them as INERT proposals. Nothing
+# is ever written to memory automatically: review the queue with the
+# `memory_proposals` tool and accept (a normal memory write) or dismiss.
+# Closes the gap where durable content slips by during head-down work
+# without breaking the "writes are confirmed, never silent" contract.
+auto_propose = false
+
+# Cap on the pending-proposal queue. Once it holds this many, extraction
+# stops until you accept or dismiss some — bounds growth and avoids
+# nagging.
+max_pending = 20

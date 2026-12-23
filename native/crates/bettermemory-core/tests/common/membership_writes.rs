@@ -161,6 +161,7 @@ pub fn location(spec: &PyValue) -> Location {
         detail: Vec::new(),
         manifest: g("manifest").and_then(|m| manifest_from_json(m).expect("a manifest")),
         session: None,
+        main_tree: false,
     }
 }
 

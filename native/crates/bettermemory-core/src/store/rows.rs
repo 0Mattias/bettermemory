@@ -31,7 +31,7 @@ pub struct Spec {
     pub floats: &'static [&'static str],
 }
 
-pub const SPECS: [Spec; 14] = [
+pub const SPECS: [Spec; 17] = [
     Spec {
         table: "native_membership_rows",
         kind: "native_member",
@@ -208,6 +208,39 @@ pub const SPECS: [Spec; 14] = [
         kind: "returned",
         key: &["record_id"],
         columns: &["record_id", "via", "returned"],
+        optional: &[],
+        floats: &[],
+    },
+    Spec {
+        table: "device_list",
+        kind: "device_list",
+        key: &["admin"],
+        columns: &["admin", "list_json", "removed_json"],
+        optional: &[],
+        floats: &[],
+    },
+    Spec {
+        table: "versions",
+        kind: "version",
+        key: &["memory_id", "id"],
+        columns: &[
+            "memory_id",
+            "id",
+            "parents_json",
+            "split_from_json",
+            "device",
+            "commitment",
+            "salt",
+            "signature",
+        ],
+        optional: &[],
+        floats: &[],
+    },
+    Spec {
+        table: "forgets",
+        kind: "forget",
+        key: &["memory_id"],
+        columns: &["memory_id", "at", "device", "signature"],
         optional: &[],
         floats: &[],
     },
@@ -668,7 +701,7 @@ pub(super) fn json_eq_column(a: &PyValue, b: &SqlValue) -> bool {
 
 /// `store_schema.MUTATION_KINDS`: `<table>_put` and `<table>_delete` of
 /// the record tables and the membership tables.
-pub const MUTATION_TABLES: [&str; 21] = [
+pub const MUTATION_TABLES: [&str; 24] = [
     "memory",
     "tombstone",
     "episode",
@@ -690,6 +723,9 @@ pub const MUTATION_TABLES: [&str; 21] = [
     "standing",
     "returned",
     "native_member",
+    "device_list",
+    "version",
+    "forget",
 ];
 
 /// Whether `kind` is in `MUTATION_KINDS`.

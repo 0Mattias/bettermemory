@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from bettermemory import gitobjects
 from bettermemory import verify_anchoring as va
 
 from ._common import jsonl
@@ -450,7 +451,7 @@ def generate() -> dict[str, bytes]:
 # ``{"k": "w", ...}`` worlds: ``f`` files (text, or ``{"hex"}``), ``d``
 # folders, ``l`` links (``<root>`` the case's folder), ``home`` the
 # folder ``~`` names, ``mv`` a file rewritten with ``{"hex"}`` just before
-# its first ``read_bytes``, and ``q`` the queries in order, each
+# its first ``read_regular``, and ``q`` the queries in order, each
 # ``{"p", "v"}`` over one memo:
 #
 # - ``S:<start>``: `_sparse_enabled(locate(start))`, null where nothing
@@ -779,15 +780,14 @@ def _skip_answer(world: dict[str, Any], base: Path) -> list[dict[str, Any]]:
             os.path.join(real, rel): bytes.fromhex(v["hex"])
             for rel, v in world["mv"].items()
         }
-        original = Path.read_bytes
+        original = gitobjects.read_regular
 
-        def read_bytes(self: Path) -> bytes:
-            new = moves.pop(os.fspath(self), None)
+        def read_regular(path: Path) -> bytes | None:
+            new = moves.pop(os.fspath(path), None)
             if new is not None:
-                original_write(self, new)
-            return original(self)
+                path.write_bytes(new)
+            return original(path)
 
-        original_write = Path.write_bytes
         env = {"HOME": world["home"].replace("<root>", real)} if world["home"] else {}
         out = []
         va._clear_skip_memo()
@@ -795,7 +795,7 @@ def _skip_answer(world: dict[str, Any], base: Path) -> list[dict[str, Any]]:
             patch.dict(os.environ, env),
             patch.object(g, "_git_is_at_least", lambda want: (2, 54) >= want),
             patch.object(g, "_reads_compat", lambda: True),
-            patch.object(Path, "read_bytes", read_bytes),
+            patch.object(va, "read_regular", read_regular),
         ):
             for name in (
                 "GIT_DIR",

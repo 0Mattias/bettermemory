@@ -551,6 +551,7 @@ class Membership:
         tenant: str | None = None,
         folder: bool = False,
         boundary: bool = False,
+        apart: Collection[str] = (),
     ) -> Project:
         pid = self._store.next_membership_id("projects", "P")
         p = Project(
@@ -573,6 +574,7 @@ class Membership:
             provisional=provisional,
             parent=parent,
             tenant=p.tenant,
+            **({"apart": list(apart)} if apart else {}),
         )
         return p
 
@@ -820,6 +822,10 @@ class Membership:
                     and _inside(views[-1].path, around)
                 ):
                     enclosed.add(self._canon(checkout.project))
+        # A sub-project is inside its parents, never around them: a worktree
+        # of the repository kept in its folder is no repository of its own
+        # there (ENG-441).
+        enclosed.difference_update(self.chain_of(pid))
         for q in list(self._all_projects().values()):
             if q.merged_into is not None or q.id == pid:
                 continue
@@ -1321,6 +1327,21 @@ class Membership:
     _resolve = membership_resolve._resolve
     _enclosing = membership_resolve._enclosing
     _filed_tenant = membership_resolve._filed_tenant
+    _main_tenant = membership_resolve._main_tenant
+    _declares_boundary = membership_resolve._declares_boundary
+    _new_walls = membership_resolve._new_walls
+    _seen_in = membership_resolve._seen_in
+    _of_store = membership_resolve._of_store
+    _main_checkout = membership_resolve._main_checkout
+    _bind_main_file = membership_resolve._bind_main_file
+    _main_folder = membership_resolve._main_folder
+    _repositorys = membership_resolve._repositorys
+    _passed_wall = membership_resolve._passed_wall
+    _store_project = membership_resolve._store_project
+    _split_before = membership_resolve._split_before
+    _began_in = membership_resolve._began_in
+    _apart_from = membership_resolve._apart_from
+    _split_off = membership_resolve._split_off
     _caller = membership_resolve._caller
     _resolve_repository = membership_resolve._resolve_repository
     _folder_became_repository = membership_resolve._folder_became_repository

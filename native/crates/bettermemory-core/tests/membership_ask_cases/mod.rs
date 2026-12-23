@@ -137,6 +137,7 @@ pub fn answer(m: &mut Model, case: &PyValue) -> PyValue {
     }
     let enclosing = texts(case.get("enclosing"));
     let lines = texts(case.get("lines"));
+    let apart = texts(case.get("apart"));
     let mut rungs = Stubs {
         content: Vec::new(),
     };
@@ -170,7 +171,7 @@ pub fn answer(m: &mut Model, case: &PyValue) -> PyValue {
             },
         )
     } else {
-        m.new_project(&mut rungs, &loc, &enclosing, tenant, &lines)
+        m.new_project(&mut rungs, &loc, &enclosing, tenant, &lines, &apart)
     };
     match got {
         Ok(r) => enc(&l(vec![

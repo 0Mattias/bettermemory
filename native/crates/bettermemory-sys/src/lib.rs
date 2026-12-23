@@ -11,6 +11,15 @@ use std::fs::File;
 use std::io;
 
 pub mod child;
+mod listen;
+#[cfg(windows)]
+pub use listen::exclusive_listener;
+#[cfg(unix)]
+pub use listen::reuse_address;
+#[cfg(unix)]
+mod sigterm;
+#[cfg(unix)]
+pub use sigterm::{block_sigterm, wait_sigterm};
 pub mod sqlite_status;
 mod terminal;
 pub use terminal::stdout_columns;

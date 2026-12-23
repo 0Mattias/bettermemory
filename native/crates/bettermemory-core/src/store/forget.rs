@@ -15,12 +15,15 @@
 //! writer revisions to [`ERASE_REVISION`], since a build that does not know
 //! the `erased` row reads the replaced payloads as tampering.
 //!
+//! In a paired store a forget is signed for the other devices, and reaches
+//! what a conflict left of the memory's text ([`super::paired`]).
+//!
 //! A forget is for good: every write of a record the store does not hold
 //! asks the `erased` rows for its id ([`refuse_forgotten`]). A forget made
 //! elsewhere can reach this store before its memory, or without it, so
 //! [`WritableStore::forget_missing_ok`] records an id never held too.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use rusqlite::{params_from_iter, Connection, OptionalExtension};
 
@@ -28,7 +31,9 @@ use super::bulk::{Bulk, Hook};
 use super::create::Provider;
 use super::digest::{self, DigestError};
 use super::open::WritableStore;
+use super::paired::{self, Sources};
 use super::provenance::{ConnSource, Provenance};
+use super::tracked::version_now;
 use super::tx::Transaction;
 use super::versions::raise_minimums;
 use super::write::WriteError;
@@ -54,6 +59,11 @@ pub const RESIDUE_CLEARED_KEY: &str = "freed_pages_cleared";
 
 /// `FORGET_BATCH`: how many memories one pass over the log looks for.
 pub const FORGET_BATCH: usize = 100;
+
+const ULID_LENGTH: usize = 26;
+
+/// The error of a forget that would take a copy nobody named.
+pub const COPIES_HELD: &str = "CopiesHeldError";
 
 /// The fields a put carries beside its record that say why that put was
 /// made (`_PUT_MARKS`).
@@ -122,6 +132,9 @@ fn digest_failed(e: DigestError) -> RecordWriteError {
 enum Missing {
     Refused,
     Recorded,
+    /// Recorded, and one already forgotten is forgotten once more
+    /// ([`forget_again`]).
+    Again,
 }
 
 /// `forget`'s writes, inside `tx`'s own nested entry: all of `ids`, or
@@ -136,12 +149,18 @@ fn forget_in(
 ) -> Result<Forgotten, RecordWriteError> {
     let mut asked = Vec::new();
     for id in ids {
-        if missing == Missing::Refused
+        if missing != Missing::Recorded
             || is_held(tx.connection(), id)?
             || !is_forgotten(tx.connection(), id)?
         {
             asked.push(id.clone());
         }
+    }
+    // In a paired store a memory goes with the copies split off it.
+    let named = asked.len();
+    let asked = paired::copies_of(tx.connection(), &asked)?;
+    if missing != Missing::Again {
+        refuse_copies(&asked[..named], &asked[named..])?;
     }
     let ids = asked.as_slice();
     if ids.is_empty() {
@@ -153,10 +172,18 @@ fn forget_in(
     let mut rows = 0;
     let mut unlinked: Vec<String> = Vec::new();
     let mut replaced: Vec<(i64, String)> = Vec::new();
+    let mut left = BTreeSet::new();
     for batch in ids.chunks(FORGET_BATCH) {
-        let (count, relinked) = forget_batch(tx, batch, missing, reads, session, &mut replaced)?;
-        rows += count;
-        unlinked.extend(relinked);
+        let sources = Sources::of(tx.connection(), batch, ids)?;
+        let of = Batch {
+            ids: batch,
+            sources,
+            missing,
+        };
+        let done = forget_batch(tx, of, reads, session, &mut replaced)?;
+        rows += done.rows;
+        unlinked.extend(done.unlinked);
+        left.extend(done.left);
     }
     raise_minimums(tx.connection(), ERASE_REVISION)?;
     tx.connection().execute(
@@ -164,6 +191,11 @@ fn forget_in(
         [],
     )?;
     tx.payloads_replaced(&replaced);
+    left.retain(|id| !ids.contains(id));
+    if !left.is_empty() {
+        let left: Vec<String> = left.into_iter().collect();
+        rows += forget_in(tx, &left, Missing::Again, reads, session)?.rows;
+    }
     Ok(Forgotten {
         ids: ids.to_vec(),
         rows,
@@ -172,17 +204,67 @@ fn forget_in(
     })
 }
 
-/// `_forget`: one batch. How many log rows were replaced, and the records
-/// put again without a link; each replaced row's seq and payload is added
-/// to `replaced`.
+/// Of two edits made apart one keeps the memory's id, and which is drawn.
+/// Its owner cannot see that forgetting that one takes the other, which may
+/// be the one they want. So a forget they ask for names both, or is refused
+/// with the ids of the `copies` the store holds.
+fn refuse_copies(named: &[String], copies: &[String]) -> Result<(), RecordWriteError> {
+    if copies.is_empty() {
+        return Ok(());
+    }
+    Err(RecordWriteError::Raised {
+        class: COPIES_HELD,
+        message: unicode::cps(&format!(
+            "forgetting {} also forgets the other side of a conflict between your devices, {}. \
+             To forget both, name both. To keep its text, write it as a new memory first.",
+            named.join(", "),
+            copies.join(", "),
+        )),
+    })
+}
+
+/// What one pass over the log did.
+struct Batched {
+    /// How many log rows were replaced.
+    rows: usize,
+    /// The records put again without a link.
+    unlinked: Vec<String>,
+    /// [`Sources::left`].
+    left: BTreeSet<String>,
+}
+
+/// What one pass over the log forgets.
+struct Batch<'a> {
+    ids: &'a [String],
+    sources: Sources,
+    missing: Missing,
+}
+
+/// Erase what the store has of `ids`, whose signed forgets it keeps
+/// already: another device forgot them, or its versions show now that a
+/// text here is one of theirs, or the memory that stood at one moved on.
+pub(super) fn forget_again(
+    tx: &mut Transaction<'_>,
+    ids: &[String],
+    session: Option<&str>,
+) -> Result<Forgotten, RecordWriteError> {
+    tx.scope(|tx| forget_in(tx, ids, Missing::Again, Relink::default(), session))
+}
+
+/// `_forget`: one batch. Each replaced row's seq and payload is added to
+/// `replaced`.
 fn forget_batch(
     tx: &mut Transaction<'_>,
-    batch: &[String],
-    missing: Missing,
+    of: Batch<'_>,
     reads: Relink<'_>,
     session: Option<&str>,
     replaced: &mut Vec<(i64, String)>,
-) -> Result<(usize, Vec<String>), RecordWriteError> {
+) -> Result<Batched, RecordWriteError> {
+    let Batch {
+        ids: batch,
+        mut sources,
+        missing,
+    } = of;
     let ids: BTreeSet<PyStr> = batch.iter().map(|id| unicode::cps(id)).collect();
     for id in batch {
         if missing == Missing::Refused
@@ -196,19 +278,54 @@ fn forget_batch(
         }
         delete_rows(tx, id, &ids, session)?;
     }
+    sources.clear_tables(tx, session)?;
     let unlinked = unlink(tx, &ids, reads, session)?;
-    let named = naming_rows(tx.connection(), batch)?;
-    let digests = body_digests(&named, &ids);
+    sources.unlinked(tx, &unlinked, session)?;
+    let searched: Vec<String> = batch.iter().chain(sources.ids()).cloned().collect();
+    let mut named = naming_rows(tx.connection(), &searched)?;
+    // Others had a link to these in a text before the one they stand at.
+    let quoting = links_to(&named, &ids);
+    let more = sources.quoted(tx, &quoting, session)?;
+    if !more.is_empty() {
+        named = naming_rows(tx.connection(), &[searched, more].concat())?;
+    }
+    let mut digests = body_digests(&named, &ids);
+    if !sources.is_empty() {
+        let of = sources.ids().map(|id| unicode::cps(id)).collect();
+        let mut earlier = Vec::new();
+        for row in &named {
+            if !is_live(tx.connection(), row)? {
+                earlier.push(row.clone());
+            }
+        }
+        digests.extend(body_digests(&earlier, &of));
+        // An earlier put often had the text that stands: a check or a
+        // corroboration puts it again. Its hash says nothing forgotten.
+        for id in sources.ids() {
+            if let Some(body) = paired::body_of(tx.connection(), id)? {
+                for hash in hashes_of(&unicode::cps(&body)) {
+                    digests.remove(&hash);
+                }
+            }
+        }
+    }
     let mut entries = Vec::new();
     for row in &named {
         if is_live(tx.connection(), row)? {
             continue;
         }
-        let Some(left) =
-            erased_payload(&row.kind, &row.payload, &ids, &digests).map_err(py_failed)?
-        else {
-            continue;
-        };
+        let mut left = None;
+        if batch.iter().any(|id| row.payload.contains(id.as_str())) {
+            left = erased_payload(&row.kind, &row.payload, &ids, &digests).map_err(py_failed)?;
+        }
+        let so_far = left.as_deref().unwrap_or(&row.payload);
+        if let Some(less) = sources
+            .cleared(&row.kind, so_far, &digests)
+            .map_err(py_failed)?
+        {
+            left = Some(less);
+        }
+        let Some(left) = left else { continue };
         tx.connection().execute(
             "UPDATE log SET payload = ? WHERE seq = ?",
             rusqlite::params![left, row.seq],
@@ -228,10 +345,44 @@ fn forget_batch(
         ),
         ("rows", PyValue::List(entries)),
     ]);
-    let session = session.map(unicode::cps);
-    tx.append_at(&unicode::cps(ERASED), &payload, session.as_deref(), None)?;
-    digest::drop_records(tx.connection(), batch).map_err(digest_failed)?;
-    Ok((count, unlinked))
+    let logged = session.map(unicode::cps);
+    let erased = tx.append_at(&unicode::cps(ERASED), &payload, logged.as_deref(), None)?;
+    paired::sign_forgets(tx, batch, &erased.ts, session)?;
+    sources.list_again(tx, session)?;
+    // Read again, so the search digest has no word of an earlier text.
+    let gone: Vec<String> = batch.iter().chain(sources.ids()).cloned().collect();
+    digest::drop_records(tx.connection(), &gone).map_err(digest_failed)?;
+    Ok(Batched {
+        rows: count,
+        unlinked,
+        left: sources.left(),
+    })
+}
+
+/// The records that a put among `rows` gives a link to one of `ids`, which
+/// are none of them.
+fn links_to(rows: &[LogRow], ids: &BTreeSet<PyStr>) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for row in rows {
+        let Some(record) = put_record(row) else {
+            continue;
+        };
+        let links = match row.kind.as_str() {
+            "memory_put" => record.get("links").cloned(),
+            "tombstone_put" => json::loads(&unicode::cps(&row.payload))
+                .ok()
+                .and_then(|payload| payload.get("links").cloned()),
+            _ => continue,
+        };
+        if without_links(links.as_ref(), ids).is_none() {
+            continue;
+        }
+        match record.get("id") {
+            Some(PyValue::Str(id)) if !ids.contains(id) => out.extend(unicode::to_string(id)),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// A put row's record (`json.loads(row.payload)["memory"]`), or None where
@@ -271,11 +422,29 @@ fn is_held(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     Ok(holds(conn, "memories", "id", id)? || holds(conn, "tombstones", "id", id)?)
 }
 
-/// `log.is_forgotten`: is `id` one the `erased` rows name as forgotten?
-/// Asked for one id by every write of a record the store does not hold:
-/// SQLite looks through the `erased` rows for the id as a whole JSON
+/// `log._forgets`: the ids a query of the `forgets` table answers; none in
+/// a store an earlier build made and no writing open has added it to.
+fn forgets(conn: &Connection, sql: &str, params: &[&str]) -> rusqlite::Result<Vec<String>> {
+    let ids = conn.prepare(sql).and_then(|mut statement| {
+        let rows = statement.query_map(rusqlite::params_from_iter(params), |row| row.get(0))?;
+        rows.collect()
+    });
+    match ids {
+        Err(e) if e.to_string().contains("no such table") => Ok(Vec::new()),
+        other => other,
+    }
+}
+
+/// `log.is_forgotten`: is `id` one the `erased` rows name as forgotten, or
+/// one another of the owner's devices forgot? Asked for one id by every
+/// write of a record the store does not hold: SQLite looks it up in
+/// `forgets`, then through the `erased` rows for the id as a whole JSON
 /// string, which among what such a row holds only its `ids` can be.
 pub fn is_forgotten(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+    let sql = "SELECT memory_id FROM forgets WHERE memory_id = ?";
+    if !forgets(conn, sql, &[id])?.is_empty() {
+        return Ok(true);
+    }
     conn.prepare_cached(
         "SELECT 1 FROM log WHERE kind = ? AND seq > 0 AND instr(payload, ?) > 0 LIMIT 1",
     )?
@@ -339,6 +508,40 @@ fn delete_rows(
     } else if holds(tx.connection(), "tombstones", "id", id)? {
         tx.mutate("tombstone_delete", &named("id"), session)?;
     }
+    delete_checks(tx, id, session)?;
+    for (table, kind) in [("homes", "home_delete"), ("standing", "standing_delete")] {
+        if holds(tx.connection(), table, "record_id", id)? {
+            tx.mutate_home_or_standing(kind, &named("record_id"), session)?;
+        }
+    }
+    for conflict in column_of(
+        tx.connection(),
+        "SELECT id FROM conflicts WHERE a_id = ? OR b_id = ? ORDER BY id",
+        &[id, id],
+    )? {
+        let payload = dict(vec![("id", PyValue::str(&conflict.py_str()))]);
+        tx.mutate("conflict_delete", &payload, session)?;
+    }
+    for version in column_of(
+        tx.connection(),
+        "SELECT id FROM versions WHERE memory_id = ? ORDER BY id",
+        &[id],
+    )? {
+        let payload = dict(vec![
+            ("memory_id", PyValue::str(id)),
+            ("id", PyValue::str(&version.py_str())),
+        ]);
+        tx.mutate_membership("version_delete", &payload, session)?;
+    }
+    delete_imports(tx, id, ids, session)
+}
+
+/// What each machine found when it checked `id` against its files.
+pub(super) fn delete_checks(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
     for machine in column_of(
         tx.connection(),
         "SELECT machine_id FROM verifications WHERE memory_id = ? \
@@ -355,19 +558,16 @@ fn delete_rows(
         ]);
         tx.mutate("verification_delete", &payload, session)?;
     }
-    for (table, kind) in [("homes", "home_delete"), ("standing", "standing_delete")] {
-        if holds(tx.connection(), table, "record_id", id)? {
-            tx.mutate_home_or_standing(kind, &named("record_id"), session)?;
-        }
-    }
-    for conflict in column_of(
-        tx.connection(),
-        "SELECT id FROM conflicts WHERE a_id = ? OR b_id = ? ORDER BY id",
-        &[id, id],
-    )? {
-        let payload = dict(vec![("id", PyValue::str(&conflict.py_str()))]);
-        tx.mutate("conflict_delete", &payload, session)?;
-    }
+    Ok(())
+}
+
+/// The import rows of `id`, one of `ids`.
+pub(super) fn delete_imports(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    ids: &BTreeSet<PyStr>,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
     for source in column_of(
         tx.connection(),
         "SELECT source FROM imports WHERE memory_id = ? ORDER BY source",
@@ -425,13 +625,28 @@ fn unlink(
     session: Option<&str>,
 ) -> Result<Vec<String>, RecordWriteError> {
     let mut put = Vec::new();
+    let paired = paired::devices(tx.connection())?.is_some();
     for (table, kind) in [("memories", "memory_put"), ("tombstones", "tombstone_put")] {
         for (id, payload) in linking(tx, table, kind, ids, reads)? {
+            // What its owner changed is a version. That the link goes is
+            // another, and no edit ([`Sources::unlinked`]).
+            if paired {
+                let key = paired::device_key(tx)?;
+                version_now(tx, &key, &id, session)?;
+            }
             tx.mutate(kind, &payload, session)?;
             put.push(id);
         }
     }
     Ok(put)
+}
+
+/// The payload of a put, to put its record again: less [`PUT_MARKS`].
+pub(super) fn without_marks(mut payload: PyValue) -> PyValue {
+    if let PyValue::Dict(items) = &mut payload {
+        items.retain(|(k, _)| !PUT_MARKS.iter().any(|mark| *k == PyValue::str(mark)));
+    }
+    payload
 }
 
 /// The records of `table` [`unlink`] puts again, each with the payload it
@@ -496,14 +711,11 @@ fn linking(
         let Some(kept) = without_links(memory.unwrap_or(&payload).get("links"), ids) else {
             continue;
         };
-        let mut payload = match memory {
+        let payload = match memory {
             Some(record) => with_field(&payload, "memory", with_field(record, "links", kept)),
             None => with_field(&payload, "links", kept),
         };
-        if let PyValue::Dict(items) = &mut payload {
-            items.retain(|(k, _)| !PUT_MARKS.iter().any(|mark| *k == PyValue::str(mark)));
-        }
-        out.push((id, payload));
+        out.push((id, without_marks(payload)));
     }
     Ok(out)
 }
@@ -511,6 +723,9 @@ fn linking(
 /// `_naming_rows`: every log row whose payload contains one of `ids`, in
 /// order: one walk over the log, however many ids are asked.
 fn naming_rows(conn: &Connection, ids: &[String]) -> Result<Vec<LogRow>, RecordWriteError> {
+    if ids.len() > FEW_IDS && ids.iter().all(|id| is_valid_ulid(&unicode::cps(id))) {
+        return naming_any(conn, ids);
+    }
     let mut statement = conn.prepare(&format!(
         "{LOG_SELECT} WHERE seq > 0 AND ({}) ORDER BY seq",
         vec!["instr(payload, ?) > 0"; ids.len()].join(" OR ")
@@ -521,6 +736,49 @@ fn naming_rows(conn: &Connection, ids: &[String]) -> Result<Vec<LogRow>, RecordW
         out.push(log_row(row)?);
     }
     Ok(out)
+}
+
+/// Up to how many ids SQLite looks for in each payload, one after another.
+const FEW_IDS: usize = 8;
+
+/// [`naming_rows`] for many ids: each payload is read once, and each run of
+/// 26 characters an id can have is looked up.
+fn naming_any(conn: &Connection, ids: &[String]) -> Result<Vec<LogRow>, RecordWriteError> {
+    let ids: HashSet<&[u8]> = ids.iter().map(String::as_bytes).collect();
+    let names_one = |payload: &[u8]| {
+        payload
+            .split(|b| !(b.is_ascii_digit() || b.is_ascii_uppercase()))
+            .flat_map(|run| run.windows(ULID_LENGTH))
+            .any(|id| ids.contains(id))
+    };
+    let mut found = Vec::new();
+    let mut statement = conn.prepare("SELECT seq, payload FROM log WHERE seq > 0 ORDER BY seq")?;
+    let mut rows = statement.query([])?;
+    while let Some(row) = rows.next()? {
+        let payload = row.get_ref(1)?;
+        if payload
+            .as_bytes_or_null()
+            .ok()
+            .flatten()
+            .is_some_and(names_one)
+        {
+            found.push(row.get::<_, i64>(0)?);
+        }
+    }
+    let mut statement = conn.prepare(&format!("{LOG_SELECT} WHERE seq = ?"))?;
+    found
+        .into_iter()
+        .map(|seq| Ok(statement.query_row([seq], |row| Ok(log_row(row)))??))
+        .collect()
+}
+
+/// The hashes of `body` as rows spell them: its own SHA-256, and the
+/// normalized one a capture undo keeps.
+fn hashes_of(body: &PyStr) -> impl Iterator<Item = PyStr> {
+    let own = unicode::to_string(body).map(|b| unicode::cps(&payload_sha256(&b)));
+    let normalized = crate::capture_batch::body_hash(body).ok();
+    own.into_iter()
+        .chain(normalized.map(|hash| unicode::cps(&hash)))
 }
 
 /// `_body_digests`: the hashes of every body the forgotten records had on
@@ -541,12 +799,7 @@ fn body_digests(rows: &[LogRow], ids: &BTreeSet<PyStr>) -> BTreeSet<PyStr> {
             continue;
         };
         if ids.contains(id) {
-            out.extend(unicode::to_string(body).map(|b| unicode::cps(&payload_sha256(&b))));
-            out.extend(
-                crate::capture_batch::body_hash(body)
-                    .ok()
-                    .map(|h| unicode::cps(&h)),
-            );
+            out.extend(hashes_of(body));
         }
     }
     out
@@ -584,10 +837,10 @@ pub fn leftover_ids(conn: &Connection) -> Result<Vec<String>, RecordWriteError> 
         erased.push(log_row(row)?);
     }
     held.extend(forgotten_ids(&erased).iter().map(|id| json::utf8_text(id)));
-    Ok(unique(&named)
-        .into_iter()
-        .filter(|id| !held.contains(id))
-        .collect())
+    held.extend(forgets(conn, "SELECT memory_id FROM forgets", &[])?);
+    let mut left = unique(&named);
+    left.retain(|id| !held.contains(id));
+    Ok(left)
 }
 
 impl Transaction<'_> {
@@ -719,7 +972,9 @@ impl WritableStore {
     }
 
     /// `Store.forget_pruned(session=)`: what [`leftover_ids`] finds
-    /// forgotten, a batch to a transaction, and the ids.
+    /// forgotten, a batch to a transaction, and the ids. Nothing in a
+    /// paired store, as [`WritableStore::prune_tombstones`] prunes nothing
+    /// there.
     pub fn forget_pruned(
         &mut self,
         provider: &mut dyn Provider,
@@ -745,7 +1000,11 @@ impl WritableStore {
         };
         let mut value = Vec::new();
         let mut chunks = Vec::new();
-        for batch in leftover_ids(self.connection())?.chunks(FORGET_BATCH) {
+        let left = match paired::devices(self.connection())? {
+            Some(_) => Vec::new(),
+            None => leftover_ids(self.connection())?,
+        };
+        for batch in left.chunks(FORGET_BATCH) {
             let (forgotten, committed) =
                 self.forget_hooked(&mut *provider, batch, reads, session, Some(&mut relay))?;
             value.extend(forgotten.ids);

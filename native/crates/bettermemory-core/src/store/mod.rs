@@ -49,6 +49,7 @@ pub mod event_reads;
 pub mod exception;
 pub mod fold;
 pub mod forget;
+pub mod given;
 pub mod home;
 pub mod index_reads;
 pub mod journal;
@@ -60,9 +61,11 @@ pub mod membership;
 pub mod membership_binding;
 pub mod mint;
 pub mod open;
+pub mod paired;
 pub mod pool;
 pub mod provenance;
 pub mod reads;
+pub mod received;
 pub mod record_event;
 pub mod record_reads;
 pub mod recorder;
@@ -77,6 +80,7 @@ pub mod status;
 pub mod steps;
 pub mod tables;
 pub mod tombstone_reads;
+pub mod tracked;
 pub mod tx;
 pub mod upgrade;
 pub mod versions;
@@ -106,7 +110,7 @@ use versions::shown;
 
 /// `store_schema.SCHEMA_VERSION`, `SCHEMA_REVISION`.
 pub const SCHEMA_VERSION: i64 = 1;
-pub const SCHEMA_REVISION: i64 = 7;
+pub const SCHEMA_REVISION: i64 = 8;
 const SNAPSHOT_TRIES: usize = 3;
 
 /// Why a store could not be opened or read.
