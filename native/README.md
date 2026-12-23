@@ -14677,8 +14677,8 @@ on the owner's list can write any text it likes.
 
 ## Sync: device keys, the device list and pairing (`src/sync`)
 
-`sync::device`, `sync::devices` and `sync::pairing`. Nothing calls them
-yet: the commands need the exchange over SSH.
+`sync::device`, `sync::devices` and `sync::pairing`. What a store does with
+them is in "Sync: adding, removing and resetting a device" below.
 
 - A device's key is one Ed25519 pair to a store on a machine
   (`ed25519-dalek`, checked with `verify_strict`), in
@@ -14897,8 +14897,12 @@ on the other side.
   that never was sent.
 - So is one from before the store got a new key, as it does when it is moved
   without the old one: nothing shows what was changed since. Where another
-  device sends the same text signed, that is taken. The rest wait for an edit,
-  one by one, until pairing can ask about them all at once.
+  device sends the same text signed, that is taken. The rest wait for an edit
+  each, or for one yes to all of them, which pairing asks for
+  (`WritableStore::own_again`). Each is then written again as the log has it,
+  under the key the store has now. One that says something else than the
+  log's old row does, or does not point to a row that says the same, was
+  changed around the store, and is not among them.
 - Pairing under another admin signs again for each version of a device the
   new list does not know (`Row::signed_again`), under this device's name
   and with the salt and commitment it had. `Rows::of` takes one version
@@ -15245,6 +15249,91 @@ Not covered:
 | --- | --- | --- |
 | `sync_ssh_kills` | what is a target and what could be read as more than one, all that `ssh` is told, the `authorized_keys` line and what could add to it, a line that is silent, that is only slow, that never ends or that nobody reads, a caller that stops halfway, a store that is not paired | i |
 | `sync_over_ssh` | two stores over the real command: a whole sync with what a caller asked for ignored, a line that breaks at 14 places each way, a machine that refuses, greets, sends garbage or an answer of the wrong form, dies, is killed or floods; the program gone after silence, an end that does not come and a panic, and what it started; the store free before every read at both ends, written to by others while a sync waits, and waited for when in use; `sync answer` with arguments, on a terminal, with no store, no key and no pairing; what `sync now` prints. `two_devices_sync_over_openssh` (ignored in CI) is the whole over an `sshd` of its own on 127.0.0.1, with a key held to the command, and a configuration that would take any host key, forward, share the connection and run commands. `answer_ends_where_nobody_reads_it` (ignored in CI, it takes two minutes) is a caller whose machine falls asleep. Both: `cargo test --test sync_over_ssh -- --ignored` | i |
+
+## Sync: adding, removing and resetting a device (`src/store/pairing.rs`)
+
+`pairing::add` on the admin and `pairing::join` on the new device pair two
+stores over any stream between them. `pairing::remove` takes a device off the
+list, and `pairing::reset` makes a store a device of its own again. The words
+and the questions go to the caller (`Ask`). Nothing calls them yet: the
+commands `bettermemory device add`, `remove` and `reset` come later.
+
+- Both screens show the six words, and a person says yes on both. The admin
+  signs the new key into its list only when it has its own owner's yes and
+  has heard the other's. The new device takes a list only after its own.
+  Asked on the admin alone, someone in between who was turned away there
+  could still hand the new device a list of their own.
+- Each yes is signed with the device's key (`DeviceKey::sign`, as the
+  exchange signs), over the two keys and the two random numbers of this
+  pairing. So nobody in between can say it for a device whose owner said no,
+  nor send one from an earlier pairing.
+- The new device takes the list from the key the words were made of alone,
+  and only one that names it.
+- What can be told before anyone compares words is: a name that cannot be
+  had, a key that was removed, a copy of this device, a device that is on the
+  list under another name or follows another admin.
+- The admin keeps the list and then sends it. What breaks before that leaves
+  both as they were. What breaks after it leaves the new device on a list it
+  may not have. `add` then says so, and adding the device again under the
+  same name sends it the list. What breaks later still, when both have it,
+  is the same to the admin, and adding again does no harm.
+- The words can take minutes, and the store is not held meanwhile. The list
+  is read again in the transaction that changes it, so a device that another
+  process removed by then stays removed. A store that was reset by then is
+  not paired.
+- Removing is the admin's alone, and for good. The new device sends the
+  admin the list it has of it, if it has one. An admin put back to a backup
+  so hears what it had removed when it adds a device, and not only at the
+  next exchange. It keeps what it hears also where that is why the device
+  cannot be added.
+- Resetting draws a new device key first and drops the list then. Stopped in
+  between, the store is on a list that does not have its key, which nobody
+  talks to, and another reset ends it. Memories stay, and what was forgotten
+  stays forgotten: the next pairing signs all of it again under the new key.
+- A paired store whose device key is gone says so and draws no other one,
+  which no list would have.
+- Two stores with the same memories, migrated from one folder or copied, join
+  up by the memories' ids at their first exchange.
+- After a pairing each side looks for memories from before its store got a
+  new key. Where there are any, its owner is told of them (`Ask::vouch`,
+  `Unchecked` has how many and which) and can say yes to all once. The yes is
+  to those they were told of, as they stood then. On a no they stay here, and
+  `pairing::own_again` asks again. Where rows were taken out of the log or
+  changed under the key it has now, nobody is asked: the last word on a
+  memory could be among them. That is an error of its own
+  (`Added::vouched`), and the pairing stands.
+
+Assumed, for the audit:
+
+- The person compares the words on two screens. Shown through the one
+  connection that is being checked, they would show nothing.
+- Someone who says yes to words that differ pairs with whoever is in between.
+- The yes to memories from before a new key covers whatever was done to the
+  store's file and its log together while it had another key or none. Nothing
+  can show that. Their outside-input labels are not held against the log
+  either, before the yes or after it.
+- There is no time limit here. Whoever opens the stream gives it one.
+- A device that keeps silent about its removal can be added again by an admin
+  that was put back to before it. The others refuse it, and the first of them
+  the admin meets ends it there as well.
+
+Not covered:
+
+- A memory pruned by a build from before schema step 8 left no record that
+  it was forgotten (`leftover_ids`), and comes back from a device that has
+  it.
+- Two copies of one store under one user of one machine have one keys
+  directory and so one device key. Resetting either gives both a new one.
+- A device that was reset and not removed is on the list twice when it is
+  added again: under its old name with a key nobody has, and under a new one.
+  `remove` of the old name frees it.
+- When the admin is reset, the others follow a list that nobody can change
+  any more. Each has to be reset and added again.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_pairing` | devices added, removed, reset and added again; a no on either screen; what is refused before the words; a lost and a damaged device key; a removed device that comes back to an admin with an old backup, from before the removal and from before any list, whether it says that it was removed or not; a new list after the admin is lost; a reset that stops half way; two stores with the same memories, one of them edited, removed and forgotten in part; a copy without its key, with a yes and a no; memories altered under the old key, the new one, or between question and answer, and a log that was cut; the limit on forgets and the projects in two stores paired by nothing else | i |
+| `store_pairing_kills` | every field of every message altered while both say yes; a yes forged, borrowed and replayed, on either side; someone in between with keys of their own; a list from another key, or without this device; a line that breaks at any byte (each third, or all with `BM_PAIRING_STEP=1`); either store failing at each row it writes; a process that dies at each message; a device removed, a store reset and one paired with another while the words are compared | i |
 
 ## Sync: which project a memory is in (`src/store/projects.rs`)
 

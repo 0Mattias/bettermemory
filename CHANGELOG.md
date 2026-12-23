@@ -208,9 +208,18 @@ default behaviour moves.
   waits for your yes. The other device runs `bettermemory sync answer`,
   which one line in its `authorized_keys` can make the only thing a key may
   do. A device that stops answering ends the sync, and neither holds its
-  store meanwhile. Nothing pairs a store yet, and one that is not paired
-  calls nobody. This is the native build's alone, on macOS and Linux for
+  store meanwhile. No command pairs a store yet, and one that is not
+  paired calls nobody. This is the native build's alone, on macOS and Linux for
   now. (`sync::ssh`, `sync::timed`, `store::over_ssh`, `cli::sync_cmd`)
+- **Your devices can be paired.** Both show the same six words, and nothing
+  is paired until you have said yes on both. The device that added the
+  first one keeps the list, and is the only one that can add or remove. A
+  removed device stays out, also when the one that keeps the list is put
+  back to an old backup. A device can be reset to start again with its
+  memories, and what it forgot stays forgotten. Where a store was moved
+  without its key, you are told once how many memories are from before and
+  can say yes to all of them. Nothing starts it yet: the commands come
+  later. (`store::pairing`, `store::tracked`)
 - **A mistake on one device does not empty the others.** In a day your
   other devices can erase 20 memories of a store at most, or what those said
   before. Where they forgot more at once, it holds back all those forgets,
