@@ -64,6 +64,7 @@ pub mod origin_history_located;
 pub mod origin_reach_walk;
 pub mod owner;
 pub mod paired;
+pub mod pairing;
 pub mod parity;
 pub mod provenance;
 pub mod recall_brief_fs;

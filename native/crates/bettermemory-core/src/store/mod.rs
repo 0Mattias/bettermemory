@@ -65,6 +65,7 @@ pub mod mint;
 pub mod open;
 pub mod over_ssh;
 pub mod paired;
+pub mod pairing;
 pub mod pool;
 pub mod projects;
 pub mod provenance;

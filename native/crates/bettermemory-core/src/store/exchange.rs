@@ -87,6 +87,10 @@ const MOST_REASON: usize = 300;
 /// What a device signs to show it holds its key.
 const WHAT: &str = "exchange";
 
+pub(super) const A_COPY: &str =
+    "the other device has this one's key: one is a copy of the other. Run \
+     `bettermemory device reset` on the copy and pair it again";
+
 /// Whoever has the store, and gives it for a moment.
 pub trait Lend {
     fn lend<T>(&mut self, work: impl FnOnce(&mut WritableStore, &mut dyn Provider) -> T) -> T;
@@ -216,14 +220,14 @@ impl From<rusqlite::Error> for Stopped {
     }
 }
 
-type Answer<T> = Result<T, Stopped>;
+pub(super) type Answer<T> = Result<T, Stopped>;
 
-fn refused(why: impl ToString) -> Stopped {
+pub(super) fn refused(why: impl ToString) -> Stopped {
     Stopped::Refused(why.to_string())
 }
 
 /// What the other device sent is no message of this protocol.
-fn astray() -> Stopped {
+pub(super) fn astray() -> Stopped {
     refused("the other device sent something this version does not know")
 }
 
@@ -235,7 +239,7 @@ fn shown(text: &str) -> String {
         .collect()
 }
 
-fn text(value: Option<&PyValue>) -> Option<String> {
+pub(super) fn text(value: Option<&PyValue>) -> Option<String> {
     match value {
         Some(PyValue::Str(s)) => unicode::to_string(s),
         _ => None,
@@ -351,14 +355,22 @@ fn digest_of_heads(heads: &BTreeMap<String, String>) -> PyValue {
 
 /// The stream, and whose turn it is not checked: each side reads after it
 /// has written.
-struct Line<'a, S> {
-    stream: &'a mut S,
+pub(super) struct Line<'a, S> {
+    pub stream: &'a mut S,
     /// The most bytes of a message it reads now.
-    most: usize,
+    pub most: usize,
 }
 
 impl<S: Read + Write> Line<'_, S> {
-    fn say(&mut self, kind: &str, mut with: Vec<(&str, PyValue)>) -> Answer<()> {
+    /// Say what this is, and hear that the other end is the same. What it
+    /// said instead is told even when it hung up after it.
+    pub fn open(&mut self) -> Answer<()> {
+        let said = wire::open(self.stream);
+        wire::opened(self.stream)?;
+        Ok(said?)
+    }
+
+    pub fn say(&mut self, kind: &str, mut with: Vec<(&str, PyValue)>) -> Answer<()> {
         with.push(("kind", PyValue::str(kind)));
         match wire::send(self.stream, &dict(with)) {
             // The other device can have stopped and hung up meanwhile. Then
@@ -371,7 +383,7 @@ impl<S: Read + Write> Line<'_, S> {
         }
     }
 
-    fn hear(&mut self) -> Answer<(String, PyValue)> {
+    pub fn hear(&mut self) -> Answer<(String, PyValue)> {
         let message = wire::receive(self.stream, self.most)?;
         let kind = text(message.get("kind")).ok_or_else(astray)?;
         if kind == "stop" {
@@ -381,7 +393,7 @@ impl<S: Read + Write> Line<'_, S> {
         Ok((kind, message))
     }
 
-    fn hear_a(&mut self, kind: &str) -> Answer<PyValue> {
+    pub fn hear_a(&mut self, kind: &str) -> Answer<PyValue> {
         let (heard, message) = self.hear()?;
         if heard == kind {
             Ok(message)
@@ -397,7 +409,7 @@ impl<S: Read + Write> Line<'_, S> {
 
     /// Tell the other side that this one stops. Whether it hears it is not
     /// waited for.
-    fn stop(&mut self, why: &Stopped) {
+    pub fn stop(&mut self, why: &Stopped) {
         let why = match why {
             Stopped::Refused(why) => why.as_str(),
             // What fails here says nothing of this store to the other.
@@ -475,10 +487,7 @@ fn introduced(message: &PyValue, own: PublicKey) -> Answer<(PublicKey, String)> 
         .filter(|n| n.len() == 64)
         .ok_or_else(astray)?;
     if key == own {
-        return Err(refused(
-            "the other device has this one's key: one is a copy of the other. Run \
-             `bettermemory device reset` on the copy and pair it again",
-        ));
+        return Err(refused(A_COPY));
     }
     Ok((key, nonce))
 }
@@ -643,16 +652,8 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         Ok(())
     }
 
-    /// Say what this is, and hear that the other end is the same. What it
-    /// said instead is told even when it hung up after it.
-    fn open(&mut self) -> Answer<()> {
-        let said = wire::open(self.line.stream);
-        wire::opened(self.line.stream)?;
-        Ok(said?)
-    }
-
     fn greet_as_caller(&mut self) -> Answer<()> {
-        self.open()?;
+        self.line.open()?;
         let own = self.key.public();
         let caller_nonce = nonce()?;
         let hello = vec![
@@ -677,7 +678,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     }
 
     fn greet_as_answerer(&mut self) -> Answer<()> {
-        self.open()?;
+        self.line.open()?;
         let own = self.key.public();
         let hello = self.line.hear_a("hello")?;
         let (caller, caller_nonce) = introduced(&hello, own)?;

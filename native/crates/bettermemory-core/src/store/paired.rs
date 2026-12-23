@@ -1072,6 +1072,59 @@ fn forget_filename(
     Ok(waiting)
 }
 
+/// [`WritableStore::keep_devices`] inside `tx`.
+pub(super) fn keep(
+    tx: &mut Transaction<'_>,
+    devices: &Devices,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    // A list that was read before another process kept a later one does
+    // not take its place: what one of them removed stays removed. One
+    // that cannot be read does not stand.
+    let devices = match self::devices(tx.connection()) {
+        Ok(Some(mut kept)) if kept.admin() == devices.admin() => {
+            if let Some(sent) = devices.sent() {
+                kept.receive(&sent)
+                    .map_err(|e| raised("ValueError", &format!("a device list: {e}")))?;
+            }
+            kept
+        }
+        _ => devices.clone(),
+    };
+    let admin = devices.admin().to_hex();
+    let before = drop_lists(tx, Some(&admin), session)?;
+    put(tx, "device_list", &devices.row(), session)?;
+    if before == 0 {
+        raise_minimums(tx.connection(), SYNC_REVISION)?;
+        for (ids, at) in forgotten_before(tx)? {
+            sign_forgets(tx, &ids, &at, session)?;
+        }
+    }
+    // A device can also be off a list that never said it was removed:
+    // its admin was put back to a backup from before it was added.
+    sign_forgets_again(tx, &devices, session)?;
+    sign_versions(tx, &devices, session)
+}
+
+/// Delete the device lists of the store, but that of `admin`. How many it
+/// had.
+pub(super) fn drop_lists(
+    tx: &mut Transaction<'_>,
+    admin: Option<&str>,
+    session: Option<&str>,
+) -> Result<usize, RecordWriteError> {
+    let before: Vec<String> = tx
+        .connection()
+        .prepare("SELECT admin FROM device_list")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for old in before.iter().filter(|old| Some(old.as_str()) != admin) {
+        let key = [(PyValue::str("admin"), PyValue::str(old))];
+        tx.delete_membership(&unicode::cps("device_list"), &key, session)?;
+    }
+    Ok(before.len())
+}
+
 impl WritableStore {
     /// Keep `devices` as the list this store syncs by. The first list pairs
     /// the store (the module docs). A list started by another device takes
@@ -1086,40 +1139,7 @@ impl WritableStore {
         session: Option<&str>,
     ) -> Result<Committed, RecordWriteError> {
         let mut tx = self.begin(provider)?;
-        // A list that was read before another process kept a later one does
-        // not take its place: what one of them removed stays removed. One
-        // that cannot be read does not stand.
-        let devices = match self::devices(tx.connection()) {
-            Ok(Some(mut kept)) if kept.admin() == devices.admin() => {
-                if let Some(sent) = devices.sent() {
-                    kept.receive(&sent)
-                        .map_err(|e| raised("ValueError", &format!("a device list: {e}")))?;
-                }
-                kept
-            }
-            _ => devices.clone(),
-        };
-        let before: Vec<String> = tx
-            .connection()
-            .prepare("SELECT admin FROM device_list")?
-            .query_map([], |r| r.get(0))?
-            .collect::<rusqlite::Result<_>>()?;
-        let admin = devices.admin().to_hex();
-        for old in before.iter().filter(|old| **old != admin) {
-            let key = [(PyValue::str("admin"), PyValue::str(old))];
-            tx.delete_membership(&unicode::cps("device_list"), &key, session)?;
-        }
-        put(&mut tx, "device_list", &devices.row(), session)?;
-        if before.is_empty() {
-            raise_minimums(tx.connection(), SYNC_REVISION)?;
-            for (ids, at) in forgotten_before(&mut tx)? {
-                sign_forgets(&mut tx, &ids, &at, session)?;
-            }
-        }
-        // A device can also be off a list that never said it was removed:
-        // its admin was put back to a backup from before it was added.
-        sign_forgets_again(&mut tx, &devices, session)?;
-        sign_versions(&mut tx, &devices, session)?;
+        keep(&mut tx, devices, session)?;
         Ok(tx.commit()?)
     }
 }
