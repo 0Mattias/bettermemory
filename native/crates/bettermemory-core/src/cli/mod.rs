@@ -2,6 +2,7 @@
 //! `cli/_common.py` ([`common`]), the root parser and `main`'s
 //! dispatch of `cli/__init__.py` ([`root`]), `bettermemory index`
 //! ([`index_cmd`]), and `bettermemory eval`'s parser and plan ([`eval`]).
+//! `bettermemory sync` ([`sync_cmd`]) is native only.
 
 use crate::pyvalue::PyStr;
 
@@ -15,6 +16,7 @@ pub mod log_report;
 pub mod log_verify;
 pub mod membership_health;
 pub mod root;
+pub mod sync_cmd;
 
 /// `SystemExit(code)` with what the command wrote to stderr before it:
 /// the one way the CLI's ported code ends a command.
