@@ -63,6 +63,8 @@ use bettermemory_core::origin_capture::std_getcwd;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::recall::choose::HookResult;
 use bettermemory_core::recall_hook;
+use bettermemory_core::recall_hook::prompt::PromptLive;
+use bettermemory_core::recall_state::RecallState;
 use bettermemory_core::session::SessionRegistry;
 use bettermemory_core::startup::{open_store, AtOpen, Log, OpenedStore, Started};
 use bettermemory_core::store::create::{store_orphans, System};
@@ -97,6 +99,9 @@ pub type HookPool = Workers<ToolsOpener>;
 /// the route answers as the reference answers that body's raise.
 pub struct DaemonBodies {
     pub heard: Arc<Heard>,
+    /// `recall`'s per-process `RecallState`, which the prompt recall's
+    /// segments and deliveries are held in, beside `heard`.
+    pub recall: Arc<RecallState>,
     /// The tools whose store each worker lends the bodies.
     pub tools: Arc<LiveTools>,
     pub log: Log,
@@ -145,7 +150,16 @@ impl HookBodies for DaemonBodies {
         args: PromptArgs,
     ) -> Result<HookResult, PyException> {
         let log = |logger: &str, line: &[u32]| (self.log)("WARNING", logger, line);
-        lent(conn.lend(|| recall_hook::prompt_recall(&self.tools, &self.heard, &log, &args)))
+        let live = PromptLive {
+            state: &self.recall,
+            account_home: &crate::hook_capture::account_home,
+            now: &bettermemory_core::live::host::now,
+        };
+        lent(
+            conn.lend(|| {
+                recall_hook::prompt_recall_in(&self.tools, &self.heard, &live, &log, &args)
+            }),
+        )
     }
 }
 
@@ -764,6 +778,7 @@ fn serve_locked(options: &Options, opened: OpenedStore, state_dir: &[u32], log: 
         HookRoutes::new(
             Arc::new(DaemonBodies {
                 heard,
+                recall: Arc::new(RecallState::default()),
                 tools: hook_tools,
                 log: Arc::clone(log),
             }),
