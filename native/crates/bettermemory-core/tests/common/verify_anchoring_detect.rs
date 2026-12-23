@@ -45,6 +45,9 @@ impl ClaimReads for DLogged {
     fn absent_by_sparsity(&mut self, p: &[u32]) -> bool {
         self.inner.absent_by_sparsity(p)
     }
+    fn once_tracked(&mut self, p: &[u32]) -> bool {
+        self.inner.once_tracked(p)
+    }
     fn resolves_under(&mut self, p: &[u32], root: &[u32]) -> Result<bool, Raised> {
         self.inner.resolves_under(p, root)
     }

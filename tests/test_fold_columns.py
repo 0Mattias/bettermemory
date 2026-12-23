@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from bettermemory import store_rows
 from bettermemory.models import Confidence, LinkType, Memory, MemoryLink, Source
 from bettermemory.models import generate_ulid
 from bettermemory.store import STORE_FILENAME, Store
@@ -146,3 +147,21 @@ def test_a_table_holding_its_columns_in_another_order_is_compared_by_name(
     report = _fold(path)
     assert _unaccounted(report) == {}
     assert report["status"] == "ok"
+
+
+def test_a_removal_drops_the_links_of_a_memory_the_fold_never_had(path: Path) -> None:
+    """A forget can erase every put of a memory that is removed by now. In
+    the fold it is never there, so no trigger deletes the links to it."""
+    conn = sqlite3.connect(str(path), isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    try:
+        source = conn.execute("SELECT source_id FROM memory_links").fetchone()[0]
+        gone = generate_ulid()
+        conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("UPDATE memory_links SET target_id = ?", (gone,))
+        store_rows._apply_mutation(conn, "memory_delete", {"id": gone}, log_mac="")
+        assert conn.execute("SELECT count(*) FROM memory_links").fetchone()[0] == 0
+        held = "SELECT count(*) FROM memories WHERE id = ?"
+        assert conn.execute(held, (source,)).fetchone()[0] == 1
+    finally:
+        conn.close()

@@ -70,7 +70,7 @@ const fn step(number: i64, name: &'static str, writer: i64, apply: Apply) -> Ste
 }
 
 /// `STEPS` (`store_steps.py`), in order, numbered from 1.
-pub const STEPS: [Step; 7] = [
+pub const STEPS: [Step; 8] = [
     step(
         1,
         "the membership tables and the additive indexes",
@@ -114,6 +114,14 @@ pub const STEPS: [Step; 7] = [
         "the erased rows of forgotten memories",
         5,
         Apply::Nothing,
+    ),
+    // The tables of sync, empty until a device is paired, which raises the
+    // minimums to 8.
+    step(
+        8,
+        "the devices, versions and forgets of sync",
+        5,
+        Apply::MembershipTables,
     ),
 ];
 

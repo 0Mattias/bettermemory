@@ -100,16 +100,25 @@ def _cli_migrate_v8(
     (`backup.bundle_refusal`): the run opens and writes the store, which
     would change a bundle's snapshot and fail its hash. A key file that is
     there and cannot be read (`log.KeyUnreadableError`) is 1 too, in one
-    line made printable as the other owner's openers make theirs."""
+    line made printable as the other owner's openers make theirs.
+
+    Without ``--from`` the run upgrades this machine's own bettermemory, so
+    it also comments out the lines of config.toml 8.x wrote for settings
+    9.0 no longer reads (`config_upgrade`), once the import is through; the
+    report names them in place of the loader's warning for each."""
     import json as _json
 
     from ..backup import bundle_refusal
-    from ..config import load_config
+    from ..config import default_config_path, load_config
+    from ..config_upgrade import plan
     from ..history import printable
     from ..log import KeyUnreadableError
     from ..migrate_v8 import migrate
     from ..store import STORE_FILENAME
 
+    upgrade = None if source else plan(default_config_path())
+    if upgrade is not None:
+        upgrade.quiet()
     root = Path(source).expanduser() if source else load_config().resolved_directory()
     if not root.is_dir():
         parser.error(f"--from: no v8 store directory at {root}")
@@ -132,6 +141,10 @@ def _cli_migrate_v8(
     except (OSError, ValueError, sqlite3.Error) as exc:
         sys.stderr.write(f"migrate v8: {exc}\n")
         raise SystemExit(1) from None
+    if upgrade is not None:
+        if not dry_run:
+            upgrade.write()
+        report.config = upgrade
     if json_out:
         sys.stdout.write(_json.dumps(report.to_dict(), indent=2) + "\n")
     else:

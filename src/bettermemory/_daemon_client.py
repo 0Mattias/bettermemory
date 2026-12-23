@@ -1397,8 +1397,8 @@ def _keeps(state: dict[str, Any], theirs: object, mine: str) -> bool:
     newer one, with one log line for the newer; no for an older one and
     for one whose version `version_key` cannot read, which the caller
     then replaces. A newer daemon is kept and used because two installs
-    at different versions on one store (the plugin's unpinned `uvx
-    bettermemory` beside a `uv tool install` or a venv) would otherwise
+    at different versions on one store (the plugin's `uvx bettermemory==X`
+    beside a `uv tool install` or a venv) would otherwise
     restart the daemon under each other, each flip costing the other
     client a failed call and the shutdown wait. `logging` is imported
     here, not at the top: only a kept newer daemon pays for it, and the

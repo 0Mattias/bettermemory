@@ -12,8 +12,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use bettermemory_core::datetime::DateTime;
-use bettermemory_core::log::Key;
-use bettermemory_core::pyvalue::PyStr;
+use bettermemory_core::log::{Key, LogRow};
+use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::records::{Memory, Tombstone};
 use bettermemory_core::store::bulk::{put_plain, Renamed};
 use bettermemory_core::store::create::Provider;
@@ -199,6 +199,14 @@ pub fn dead(record: &Value) -> Tombstone {
     Tombstone::from_payload(&written::payload(&text)).expect("a valid tombstone")
 }
 
+/// A row of a table only sync writes, as the setup puts it.
+fn put_row(tx: &mut Transaction<'_>, kind: &str, row: &PyValue) -> Result<LogRow, WriteError> {
+    let PyValue::Dict(row) = row else {
+        panic!("a row is a dict")
+    };
+    tx.put_membership(&unicode::cps(kind), row, Some("setup"))
+}
+
 /// `gen_store_bulk.LOG_ROW`: a log row appended as given.
 const LOG_ROW: &str = "INSERT INTO log(seq, ts, session, kind, payload, prev_mac, mac) \
      SELECT seq + 1, '2001-02-03T04:05:06.000000Z', 'raw', ?, ?, mac, \
@@ -261,6 +269,8 @@ pub fn setup(step: &Value, store: &mut WritableStore, at: DateTime) {
                 let written = match item[0].as_str().expect("kind") {
                     "home_put" => put_home(&mut tx, row("home"), Some("setup")),
                     "standing_put" => put_standing_row(&mut tx, row("standing"), Some("setup")),
+                    "version_put" => put_row(&mut tx, "version", row("version")),
+                    "forget_put" => put_row(&mut tx, "forget", row("forget")),
                     kind => tx.mutate(kind, &payload, Some("setup")),
                 };
                 written.expect("setup mutation");

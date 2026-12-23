@@ -37,7 +37,8 @@ from . import _caches, gitconfig, gitfile_rule
 from .commit_anchors import expected_home, relative_under
 from ._paths import inside
 from .githead import GitDir, Stamp, locate, stamp
-from .gitobjects import ObjectReader
+from .gitobjects import ObjectReader, read_regular
+from .path_history import in_past_head
 from .path_drift_steps import _check_body_candidates
 from .verify_candidates import (
     _CHECKABLE_CITATION_EXTENSIONS,
@@ -686,6 +687,21 @@ class _SkipIndex:
         below = name + b"/"
         return _any_below(self.skipped, below) and not _any_below(self.kept, below)
 
+    def keeps(self, parts: Sequence[bytes]) -> bool:
+        """Whether the index holds the path of `parts` for the working tree."""
+        return _holds(self.kept, b"/".join(parts))
+
+    def keeps_below_a_folder(self, parts: Sequence[bytes]) -> bool:
+        """Whether an entry kept for the working tree ends in the path of
+        `parts` below some folder of it."""
+        tail = b"/" + b"/".join(parts)
+        return any(name.endswith(tail) for name in self.kept)
+
+    def keeps_above(self, parts: Sequence[bytes]) -> bool:
+        """Whether an entry kept for the working tree is itself one above
+        the path of `parts`, as a submodule's folder is."""
+        return any(self.keeps(parts[:cut]) for cut in range(1, len(parts)))
+
 
 def _holds(names: tuple[bytes, ...], name: bytes) -> bool:
     at = bisect.bisect_left(names, name)
@@ -823,10 +839,12 @@ def _skip_index(found: GitDir) -> _SkipIndex | None:
             if held is not None and held[0] == current:
                 _SKIP_MEMO.move_to_end(key)
                 return held[1]
-        text = config.read_bytes() if current[1] is not None else b""
-        data = path.read_bytes()
+        text = read_regular(config) if current[1] is not None else b""
+        data = read_regular(path)
         settled = (stamp(path), stamp(config)) == current
     except (OSError, ValueError):
+        return None
+    if text is None or data is None:
         return None
     name = gitfile_rule.object_format(text)
     hash_len = None if name is None else _INDEX_HASH_LEN.get(name)
@@ -868,26 +886,74 @@ def _absent_by_sparsity(path: str) -> bool:
     path a cone leaves out would read missing on Windows. The path's place
     in the working tree is read by `_parts_below`, on resolved paths in
     this platform's case."""
-    expanded = os.path.expanduser(path)
-    tail: list[str] = []
-    start = expanded
-    while not os.path.isdir(start):
-        parent, name = os.path.split(start)
-        if not name or parent == start:
-            return False
-        tail.append(name)
-        start = parent
-    found = locate(Path(start))
-    if found is None or not _sparse_enabled(found):
+    place = _nearest_checkout(path)
+    if place is None or not _sparse_enabled(place[0]):
         return False
-    base = _parts_below(start, found.worktree_root)
-    if base is None:
-        return False
-    parts = [os.fsencode(part) for part in (*base, *reversed(tail))]
+    found = place[0]
+    parts = _place_below(place)
     if not parts:
         return False
     index = _skip_index(found)
     return index is None or index.skips(parts)
+
+
+def _nearest_checkout(path: str) -> tuple[GitDir, str, list[str]] | None:
+    """The working tree `path` lies in, found from the nearest folder at or
+    above it that is there: its git directory, that folder, and the names
+    from the folder down to `path`. None outside any repository."""
+    start = os.path.expanduser(path)
+    tail: list[str] = []
+    while not os.path.isdir(start):
+        parent, name = os.path.split(start)
+        if not name or parent == start:
+            return None
+        tail.append(name)
+        start = parent
+    found = locate(Path(start))
+    return None if found is None else (found, start, tail[::-1])
+
+
+def _place_below(place: tuple[GitDir, str, list[str]]) -> list[bytes] | None:
+    """The components of a `_nearest_checkout` path below its working tree's
+    root, as an index and a tree spell them; None when it is not below it."""
+    found, start, tail = place
+    base = _parts_below(start, found.worktree_root)
+    return None if base is None else [os.fsencode(part) for part in (*base, *tail)]
+
+
+def _once_tracked(path: str) -> bool:
+    """Whether `path`, absent from the disk with its folder, is known to have
+    been a file of its checkout: the index still holds it (the folder was
+    deleted and nothing staged), or a commit HEAD descends from held it
+    (`path_history.in_past_head`: the deletion was committed, pulled or
+    merged).
+
+    A path the sparse patterns leave out is not one: its absence is the
+    checkout's shape. Nor is one that a tracked file still ends in below some
+    folder (``pkg/src/run.py`` for ``src/run.py``): the citation may name
+    that file from its folder, whatever the root held once. Nor is one below
+    a folder that is still there under its name with its content elsewhere:
+    a link whose target does not answer (a disk not mounted), or a submodule
+    not checked out. Where the index cannot be read exactly (`_skip_index`)
+    nothing is known, and outside a repository nothing is recorded; both
+    answer False."""
+    place = _nearest_checkout(path)
+    if place is None:
+        return False
+    found, start, tail = place
+    if not tail or os.path.islink(os.path.join(start, tail[0])):
+        return False
+    parts = _place_below(place)
+    index = _skip_index(found) if parts else None
+    if not parts or index is None or index.skips(parts):
+        return False
+    if index.keeps(parts):
+        return True
+    if index.keeps_below_a_folder(parts):
+        return False
+    if index.keeps_above(parts[: len(parts) - len(tail) + 1]):
+        return False
+    return in_past_head(found, parts)
 
 
 def detect_path_drift(
@@ -1359,7 +1425,7 @@ def _attestation_read(
 
 def _read_citations(anchor: ClaimAnchor, body: str, out: _AnchoredRead) -> None:
     """The body's relative citations at the anchor's root, behind the
-    filter and the live-parent rule `_check_anchored_citations` applies at
+    filter and the parent rule `_check_anchored_citations` applies at
     a recorded root, with its budget. A miss convicts only at the home
     checkout's live view; a stand-in leaves it unconfirmed."""
     assert anchor.root is not None
@@ -1379,7 +1445,7 @@ def _read_citations(anchor: ClaimAnchor, body: str, out: _AnchoredRead) -> None:
             out.checked.append(resolved)
             continue
         parent = os.path.expanduser(os.path.dirname(resolved))
-        if not os.path.isdir(parent):
+        if not os.path.isdir(parent) and not _once_tracked(resolved):
             continue
         out.miss(resolved, convicting=anchor.convicting, reason=anchor.rule, claim=True)
 
@@ -1662,16 +1728,17 @@ def _check_anchored_citations(
       so validating the bare form would drop everything.
 
     * **A missing file is only reported when its immediate parent
-      directory exists.** An existing parent means the neighbourhood is
-      real and the absence is genuine drift; a missing parent means the
-      citation was probably never root-relative in the first place (prose
-      noise, or a path written relative to a subdirectory the author was
-      standing in). This is the same "existing parent proves the
-      neighbourhood" test `_is_multi_segment_routelike` already uses, and
-      it inherits the same bound: a whole-directory rename or delete
-      takes its citations down with it and they are silently dropped
-      rather than flagged. False negative over fabricated drift, as
-      everywhere else in this module.
+      directory exists, or the checkout is known to have held the file.**
+      An existing parent means the neighbourhood is real and the absence is
+      genuine drift. A missing parent alone means the citation was probably
+      never root-relative in the first place (prose noise, or a path
+      written relative to a subdirectory the author was standing in), so it
+      is dropped unless the repository answers for it: the index still
+      holds the path, or a commit HEAD descends from did (`_once_tracked`).
+      A whole-directory delete or rename therefore reads missing, as
+      deleting the files alone does. Outside a git repository there is no
+      such record and the citation is dropped: false negative over
+      fabricated drift, as everywhere else in this module.
 
     Dropped citations leave no trace on the report, matching the
     ambiguous-truncation and spaced-prefix drops in `detect_path_drift`.
@@ -1711,7 +1778,7 @@ def _check_anchored_citations(
             checked.append(resolved)
             continue
         parent = os.path.expanduser(os.path.dirname(resolved))
-        if not os.path.isdir(parent):
+        if not os.path.isdir(parent) and not _once_tracked(resolved):
             continue
         checked.append(resolved)
         missing.append(resolved)

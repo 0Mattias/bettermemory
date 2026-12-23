@@ -370,6 +370,42 @@ POPULATED: list[tuple[str, Any]] = [
         "native_member_put",
         {"native_member": {"member_kind": "k", "key_text": "x", "row_text": "{}"}},
     ),
+    (
+        "device_list_put",
+        {
+            "device_list": {
+                "admin": "1" * 64,
+                "list_json": {"list": {"revision": 2}, "signature": "5" * 128},
+                "removed_json": ["2" * 64],
+            }
+        },
+    ),
+    (
+        "version_put",
+        {
+            "version": {
+                "memory_id": M5,
+                "id": M3,
+                "parents_json": [M2],
+                "split_from_json": [],
+                "device": "1" * 64,
+                "commitment": None,
+                "salt": None,
+                "signature": "5" * 128,
+            }
+        },
+    ),
+    (
+        "forget_put",
+        {
+            "forget": {
+                "memory_id": "01M7GGTCEH000000000000000B",
+                "at": TS,
+                "device": "1" * 64,
+                "signature": "5" * 128,
+            }
+        },
+    ),
 ]
 
 M8 = "01M7GGTCEH0000000000000008"

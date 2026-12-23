@@ -6,11 +6,15 @@
 //!
 //! - one side already knew the other's version: the newer one stands;
 //! - neither did: a merge version is made, whose text is one side's, and
-//!   both go on from it. An edit beats an undoable removal; otherwise a
-//!   hash of the versions' ids decides, never a clock. The other side's
-//!   text is kept beside it as a memory of its own ([`Split`]), unless it is
-//!   the same text or the winner was made knowing it. A removal is no text:
-//!   an edit made knowing what was removed leaves nothing to keep.
+//!   both go on from it. The side that knew the other's text wins. Of one
+//!   text, removed on one side, the removal stands, since nothing else was
+//!   done to it, and labelled on one side as outside input, the label. Of two texts, one that was forgotten loses
+//!   ([`merge`]'s `forgotten`), then one that is removed; otherwise a hash
+//!   of the versions' ids decides, never a clock. The other side's text is
+//!   kept beside it as a memory of its own ([`Split`]), unless it is the
+//!   same text, the winner was made knowing it, or that memory is
+//!   forgotten. A removal is no text: an edit made knowing what was removed
+//!   leaves nothing to keep.
 //!
 //! The answer is the same whichever device asks, so the two hold the same
 //! history and text afterwards. Recording the outcome as a version is what
@@ -18,8 +22,7 @@
 //! way meets a version, and not two devices each sure the other is behind.
 //!
 //! A forget is no version. It wins over every one of them, for good, and
-//! takes what was split off the memory too, and the text of a copy that was
-//! split off wherever a device still stands at it ([`taken`]).
+//! takes what was split off the memory too ([`is_taken`]).
 
 use std::collections::BTreeSet;
 
@@ -36,6 +39,8 @@ pub struct Side<'a> {
     pub text: [u8; 32],
     /// Removed, and could be restored.
     pub removed: bool,
+    /// Under the label of outside input, which its owner has not confirmed.
+    pub outside: bool,
 }
 
 /// Whose text.
@@ -61,8 +66,14 @@ pub struct Merged {
 }
 
 /// Settle `ours` against `theirs`, two histories of one memory. A side's
-/// unsent edits are versions before this is asked.
-pub fn merge(ours: &Side<'_>, theirs: &Side<'_>) -> Result<Merged, Fault> {
+/// unsent edits are versions before this is asked. `forgotten` are the
+/// memories both have forgotten: a text that was split off under one of
+/// those ids is no text to keep.
+pub fn merge(
+    ours: &Side<'_>,
+    theirs: &Side<'_>,
+    forgotten: &BTreeSet<String>,
+) -> Result<Merged, Fault> {
     if ours.history.memory_id() != theirs.history.memory_id() {
         return Err(Fault::Misshapen(theirs.history.head().to_owned()));
     }
@@ -84,15 +95,24 @@ pub fn merge(ours: &Side<'_>, theirs: &Side<'_>) -> Result<Merged, Fault> {
         return Ok(stands(&history, Whose::Theirs));
     }
 
-    let our_text = ours.history.text_of(us);
-    let their_text = theirs.history.text_of(them);
+    let our_text = ours.history.text_id(us);
+    let their_text = theirs.history.text_id(them);
     // Each side may have been made knowing the other's text: then it was
     // edited since, or already kept beside this memory.
-    let they_knew = theirs.history.holds(our_text);
-    let we_knew = ours.history.holds(their_text);
-    let same = ours.text == theirs.text;
+    let they_knew = theirs.history.knows(our_text);
+    let we_knew = ours.history.knows(their_text);
+    let same = ours.text == theirs.text || our_text == their_text;
+    let (we_forgot, they_forgot) = (forgotten.contains(our_text), forgotten.contains(their_text));
     let we_win = if they_knew != we_knew {
         we_knew
+    } else if same && ours.removed != theirs.removed {
+        ours.removed
+    } else if same && ours.outside != theirs.outside {
+        ours.outside
+    } else if we_forgot != they_forgot {
+        // Of one text said twice, the id that was forgotten stands: by it
+        // the text is erased once the memory moves on.
+        we_forgot == same
     } else if ours.removed != theirs.removed {
         theirs.removed
     } else {
@@ -112,19 +132,19 @@ pub fn merge(ours: &Side<'_>, theirs: &Side<'_>) -> Result<Merged, Fault> {
     };
     let more = theirs.history.versions().cloned().chain([settled]);
     let history = ours.history.with(more)?;
-    let split = if same || they_knew || we_knew {
+    let (lost, said, whose) = if we_win {
+        (their_text, theirs.history.said_by(them), Whose::Theirs)
+    } else {
+        (our_text, ours.history.said_by(us), Whose::Ours)
+    };
+    let split = if same || they_knew || we_knew || forgotten.contains(lost) {
         None
     } else {
-        let (lost, said, text) = if we_win {
-            (their_text, theirs.history.said_by(them), Whose::Theirs)
-        } else {
-            (our_text, ours.history.said_by(us), Whose::Ours)
-        };
         let mut from = history.split_from().to_vec();
         from.push(memory_id.to_owned());
         Some(Split {
             history: History::split(lost, said, from)?,
-            text,
+            text: whose,
         })
     };
     Ok(Merged {
@@ -139,44 +159,12 @@ fn rank(version: &str) -> [u8; 32] {
     Sha256::digest(version.as_bytes()).into()
 }
 
-/// What a set of forgotten memories takes of one a device holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Taken {
-    Nothing,
-    /// The memory, for good: it is forgotten, or a memory its text was
-    /// split off is. Its own id is forgotten with it.
-    Memory,
-    /// The text it stands at, and not the memory: another device settled a
-    /// conflict, kept this text beside the memory, and that copy was
-    /// forgotten. This device lets the memory go without a word of it, and
-    /// takes the text the others settled on.
-    Text,
-}
-
-/// The versions of `history` whose text was made from a `forgotten` one,
-/// without those that are forgotten themselves. Where one of them is kept as
-/// a memory of its own, it goes too, as an edit goes with what it was made
-/// from.
-pub fn taken_versions<'a>(history: &'a History, forgotten: &BTreeSet<String>) -> BTreeSet<&'a str> {
-    history
-        .versions()
-        .map(|version| version.id.as_str())
-        .filter(|id| {
-            !forgotten.contains(*id) && history.texts_of(id).any(|v| forgotten.contains(v))
-        })
-        .collect()
-}
-
-/// What `forgotten` takes of the memory of `history`. An edit of a text
-/// goes with the text, as an edit of a memory goes with the memory.
-pub fn taken(history: &History, forgotten: &BTreeSet<String>) -> Taken {
-    if forgotten.contains(history.memory_id())
-        || history.split_from().iter().any(|id| forgotten.contains(id))
-    {
-        Taken::Memory
-    } else if history.texts().any(|version| forgotten.contains(version)) {
-        Taken::Text
-    } else {
-        Taken::Nothing
-    }
+/// Does a memory go with the `forgotten` ones? It does when it is one, and
+/// when its text was split off one: forgetting a memory takes its copies.
+/// No text is a reason. A memory that stands at the text of a forgotten copy
+/// was not forgotten.
+pub fn is_taken(history: &History, forgotten: &BTreeSet<String>) -> bool {
+    let from = history.split_from().iter().map(String::as_str);
+    from.chain([history.memory_id()])
+        .any(|id| forgotten.contains(id))
 }

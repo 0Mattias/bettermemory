@@ -42,9 +42,10 @@ for the same thing. -->
       Deprecated / Removed / Fixed / Security)
 - [ ] Docs (README, `docs/api.md`, `docs/clients.md`, `docs/installation.md`)
       updated when the change is user-visible
-- [ ] No version field changed, or all seven fields in the table in
-      `docs/release.md` agree (`tests/test_version.py` and
-      `tests/test_plugin.py` check the manifests and `uv.lock`)
+- [ ] No version field changed, or every place in the table in
+      `docs/release.md` agrees (`tests/test_version.py` and
+      `tests/test_plugin.py` check the manifests,
+      the plugin's commands and `uv.lock`)
 
 ## Notes for the reviewer
 

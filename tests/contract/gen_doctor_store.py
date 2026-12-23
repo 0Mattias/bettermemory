@@ -352,7 +352,7 @@ STORE_CASES: list[tuple[str, str | None, dict[str, Any]]] = [
         None,
         {
             "admit": META + "INSERT INTO meta VALUES('schema_revision','9'),"
-            "('min_reader_revision','8'),('engine_version','9.9.9');" + VIEW
+            "('min_reader_revision','9'),('engine_version','9.9.9');" + VIEW
         },
     ),
     ("refused_foreign", None, {"admit": VIEW}),

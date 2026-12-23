@@ -134,6 +134,9 @@ def _nothing_to_add(conn: sqlite3.Connection, path: Path, meta: dict[str, str]) 
 #: forget writes (`store_forget`), which an earlier build misreads: the
 #: minimums stay at 1 and 5 until a store holds one, and the write that
 #: puts the first one there raises both to 7 (`store_versions.raise_minimums`).
+#: Step 8 adds the tables of sync between one owner's devices, among the
+#: membership tables `_add_membership_tables` adds. They stay empty, and
+#: the minimums at 1 and 5, until a device is paired.
 
 STEPS: tuple[Step, ...] = (
     Step(
@@ -191,6 +194,14 @@ STEPS: tuple[Step, ...] = (
         reader=1,
         writer=5,
         apply=_nothing_to_add,
+    ),
+    Step(
+        number=8,
+        name="the devices, versions and forgets of sync",
+        additive=True,
+        reader=1,
+        writer=5,
+        apply=_add_membership_tables,
     ),
 )
 

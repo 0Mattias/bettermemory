@@ -933,6 +933,18 @@ fn update_in(
         n.claims = c.claims.clone();
         n.verified_head = c.verified_head.clone();
     }
+    // An edit made from what was read before a forget would bring the link's
+    // note back.
+    let mut links = Vec::with_capacity(new.links.len());
+    for link in new.links {
+        let target = unicode::to_string(&link.target_id);
+        if !target.map_or(Ok(false), |id| {
+            super::forget::is_forgotten(tx.connection(), &id)
+        })? {
+            links.push(link);
+        }
+    }
+    new.links = links;
     validate_as_check(&new)?;
     let put = Put {
         session: update.session,
@@ -1741,7 +1753,7 @@ pub(crate) struct Ring {
 /// `_relink` (696-703) inside `tx`: each active record whose links name
 /// `record_id` put again unchanged with the relink mark
 /// ([`put_relinked`]).
-fn relink(
+pub(super) fn relink(
     tx: &mut Transaction<'_>,
     ring: &Ring,
     reads: Relink<'_>,

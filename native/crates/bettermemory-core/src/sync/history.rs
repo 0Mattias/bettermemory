@@ -31,6 +31,9 @@ use crate::machine::CROCKFORD;
 use crate::records::is_valid_ulid;
 use crate::unicode;
 
+/// More memories than a chain of conflicts ever splits one text through.
+const MOST_SPLIT: usize = 256;
+
 /// Why a version or a history is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fault {
@@ -75,8 +78,9 @@ pub struct Version {
     /// A split's first version: the memories the text came from, the
     /// oldest first. Empty for every other version.
     pub split_from: Vec<String>,
-    /// Its text is its one parent's. Not said by the row itself, but by the
-    /// two rows' commitments ([`super::rows::Rows::of`]).
+    /// Its text is its one parent's, or that less a link to a forgotten
+    /// memory. Not said by the row itself, but by the two rows' commitments
+    /// or by its id ([`super::rows::Rows::of`]).
     pub restates: bool,
 }
 
@@ -118,6 +122,17 @@ pub fn merge_id(memory_id: &str, kept: &str, other: &str) -> String {
 /// had it removed and the other had not make two, which then merge.
 pub fn split_id(memory_id: &str, version: &str) -> String {
     derived("bettermemory sync split 1", &[memory_id, version])
+}
+
+/// The id of the version of `memory_id` made at `parent` by taking the links
+/// to a forgotten memory out of its text, `commitment` being the row's.
+/// The device that forgot it did not edit the memory, and this is how every
+/// other one sees that ([`super::rows::Rows::unlinked`]).
+pub fn unlink_id(memory_id: &str, parent: &str, commitment: &str) -> String {
+    derived(
+        "bettermemory sync unlink 1",
+        &[memory_id, parent, commitment],
+    )
 }
 
 /// The versions of one memory: a set that only grows, closed under parents.
@@ -182,6 +197,9 @@ impl History {
         check_id(&version.id)?;
         for id in version.parents.iter().chain(&version.split_from) {
             check_id(id)?;
+        }
+        if version.split_from.len() > MOST_SPLIT {
+            return Err(Fault::Misshapen(version.id));
         }
         let as_made = match version.parents.as_slice() {
             [] => !version.split_from.contains(&self.memory_id),
@@ -302,16 +320,20 @@ impl History {
         at
     }
 
-    /// The versions the head's text was made through, the head first: each
-    /// one's first parent, whose text it edited or carries.
-    pub fn texts(&self) -> impl Iterator<Item = &str> {
-        self.texts_of(self.head())
+    /// What names the text `version` stands at: the edit that made it, or
+    /// for the text a memory was split off with, the memory, whose id is
+    /// that edit's. It is one text however many times it was split off.
+    pub fn text_id<'a>(&'a self, version: &'a str) -> &'a str {
+        let edit = self.text_of(version);
+        match self.versions.get(edit) {
+            Some(first) if !first.split_from.is_empty() => &self.memory_id,
+            _ => edit,
+        }
     }
 
-    /// The versions the text of `version` was made through, itself first.
-    pub fn texts_of<'a>(&'a self, version: &'a str) -> impl Iterator<Item = &'a str> {
-        let first = |id: &str| self.versions.get(id)?.parents.first().map(String::as_str);
-        std::iter::successors(Some(version), move |id| first(id))
+    /// Was the memory's head made knowing `text` ([`History::text_id`])?
+    pub fn knows(&self, text: &str) -> bool {
+        self.holds(text) || (text == self.memory_id && !self.split_from().is_empty())
     }
 
     /// Is `version` in the history? With one head, the head was made

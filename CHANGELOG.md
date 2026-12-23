@@ -21,9 +21,10 @@ them. An 8.x directory is imported once by
 
 A 9.0.0 release candidate (`9.0.0rc1` and later) is a PEP 440
 pre-release, so `pip install bettermemory`, `uv tool install
-bettermemory` and the plugin's `uvx bettermemory` keep resolving 8.0.0
-until the stable `9.0.0` is tagged. Ask for a candidate by version
-(`uvx bettermemory==9.0.0rc1`) to run it.
+bettermemory` and `uvx bettermemory` keep resolving 8.0.x until the
+stable `9.0.0` is tagged. Ask for a candidate by version
+(`uvx bettermemory==9.0.0rc1`) to run it; the plugin of a candidate
+names its own version.
 
 ### 9.0.0rc20
 
@@ -121,6 +122,10 @@ default behaviour moves.
 
 #### Changed
 
+- **A forget says it is final.** `memory_remove`'s reply carries a `note`:
+  the text is gone, nothing restores it, and `restorable=True` with a
+  reason is how to ask for a removal that can be taken back. The README
+  says so too. (`handlers/remove.py`)
 - **`memory_remove` forgets.** A removal kept a tombstone with the whole
   record, the signed log kept every version of it whatever was pruned,
   and SQLite kept the pages it freed, so nothing removed was ever gone.
@@ -149,6 +154,45 @@ default behaviour moves.
   forgets on the log, 21 ms with 10,000. (`store_records.py`,
   `store_forget.py`, `log.py`; natively `store::forget`,
   `store::writers`, `store::bulk`)
+- **The store has a place for what sync signs (schema step 8).** Three
+  tables join the ones the log folds: `device_list`, `versions` and
+  `forgets`. They hold the owner's devices, the versions of a memory and
+  the memories forgotten, each as the device that made it signed it, and
+  none of a memory's text. They stay empty until a device is paired,
+  which nothing does yet, so an earlier candidate still opens the store.
+  A memory `forgets` names is refused like any forgotten one, and
+  forgetting a memory takes its versions too. (`store_schema.py`,
+  `store_steps.py`, `erasure.py`, `log.py`, `store_forget.py`; natively
+  `store::rows`, `store::fold`, `store::steps`, `store::forget`)
+- **A store that syncs signs what it forgets.** Each forget in a paired
+  store is signed for the owner's other devices as it is made, and pairing
+  signs the ones made before it. It also reaches the copies a conflict
+  between two devices left: forgetting a memory takes them, and
+  forgetting a copy takes its text from the history of the memory it was
+  split from, and leaves that memory. Which of the two edits keeps the
+  id is drawn, so a forget that would take the other one too is refused
+  until it names both. A paired store prunes nothing for
+  now: a removal that is old on one device can have been undone on
+  another. This is the native build's; the Python build refuses to forget
+  or prune in a paired store, since it cannot tell the other devices.
+  (`store_forget.py`, `cli/tombstones.py`; natively
+  `store::paired`, `store::forget`)
+- **An edit loses its links to what was forgotten.** One made from a
+  record read before the forget brought the link back, and the note on it
+  can quote the forgotten memory. (`store_records.py`; natively
+  `store::writers`)
+- **The log's fold drops the links to a removed memory by itself.** It left
+  that to a trigger on the memory's row, which does not fire where a
+  forget erased the memory's earlier text, and the log then read as
+  tampered. (`store_rows.py`; natively `store::fold`)
+- **A paired store can take what another of its owner's devices sends.**
+  Each change is checked against the signature of the device that made it
+  before anything is written. Of two edits made apart one stands, the
+  other is kept beside it as a memory of its own, and `memory_conflicts`
+  lists the pair. A forgotten memory is refused in every form it can
+  arrive in. A failure part of the way, a full disk too, changes nothing.
+  Nothing calls this yet: the exchange between devices comes next, in the
+  native build alone. (`store::given`, `store::received`)
 - **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted
   to `"explicit-statement"`, so a write that named no source was stored
   as the user's own words, a guess included, and nothing on the record
@@ -228,6 +272,56 @@ default behaviour moves.
 
 #### Fixed
 
+- **A deleted or renamed folder leaves its files missing.** A relative
+  citation whose folder was gone was dropped as one written from
+  somewhere else, so `src/worker/retry.py` was reported missing when the
+  file went and not when all of `src/worker/` did. The repository can
+  tell the two apart: the path is now missing when the index still holds
+  it, or when HEAD or a commit behind it held it, read from the object
+  files with no git process: 512 commits in all, and fewer below a folder
+  that holds hundreds of files. A path no such commit held (one only
+  another branch has among them), one a tracked file still ends in below
+  another folder, one the sparse patterns leave out, one below a link
+  whose target is away or a submodule not checked out, and any path
+  outside a git checkout read as before. A FIFO in the place of the index
+  no longer holds the read. (ENG-187; `path_history.py`,
+  `verify_anchoring.py`, natively `verify_anchoring::history`,
+  `path_history_posix.jsonl`)
+- **The plugin runs its own version of bettermemory.** Its server and its
+  hooks ran `uvx bettermemory`, which resolves to the newest stable
+  release: the plugin of a 9.0.0 candidate ran 8.0.3, which has no
+  `hook` command and no `migrate v8`. Each command now names the
+  plugin's version (`uvx bettermemory==X`), held to `pyproject.toml` by a
+  test. (ENG-140; `plugin/.mcp.json`, `plugin/hooks/hooks.json`,
+  `docs/release.md`)
+- **A hook that cannot run says so.** Every plugin hook ended in
+  `; exit 0`, which hid a missing `uvx`, a failed download and the 8.x
+  package above alike. A failure now ends the hook with 1, which Claude
+  Code shows with the hook's stderr and goes on from; the 2 that `uv` and
+  argparse end with, which would block the turn, is never handed on. The
+  ending means the same in sh, Git Bash and both PowerShells. (ENG-140,
+  ENG-185; `tests/test_plugin.py`)
+- **An upgraded machine is not warned about settings nobody chose.** 8.x
+  wrote `config.toml` with every setting at its default, and 9.0 warned
+  about sixteen of those lines on each command. `bettermemory migrate v8`
+  now comments out the lines that still hold the value 8.x wrote, once
+  the import is through, and names them in its report (`config` in
+  `--json`); a line somebody changed stays and keeps its warning.
+  `--dry-run` says what it would do, and `--from` leaves the file alone.
+  (ENG-140; `config_upgrade.py`)
+- **The steps from 8.x start with the update.** The README, the plugin's
+  README and the installation guide told an 8.x user to run `migrate v8`,
+  which 8.x does not have, and the server's refusal told a plugin user
+  the same. Each now updates the package first and names a command that
+  has it. (ENG-140; `store_schema.py`, natively `store::schema`)
+- **The README and `init` say what is set up.** The README showed Codex,
+  Gemini and Copilot, which `init` does not configure, counted three
+  hooks where the plugin ships hooks on four events, and promised a
+  staleness verdict finer than a file being gone. `init --client
+  continue` ended on "restart your client" after writing an entry current
+  Continue ignores, and `init --client claude-code` did not say that it
+  adds no hooks; both now end on what is left to do (`note` in `--json`).
+  (ENG-145; `init.py`)
 - **The native build opens a store on macOS while other processes use the
   same descriptor numbers (ENG-419).** A closed store is read through a
   private copy, which macOS and FreeBSD opened as `/dev/fd/N` with its name

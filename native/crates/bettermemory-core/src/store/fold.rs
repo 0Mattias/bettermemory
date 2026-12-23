@@ -64,7 +64,7 @@ pub const FOLDED_TABLES: [&str; 8] = [
 ];
 
 /// `MEMBERSHIP_TABLES`, in the reference's order.
-pub const MEMBERSHIP_TABLES: [&str; 14] = [
+pub const MEMBERSHIP_TABLES: [&str; 17] = [
     "machines",
     "projects",
     "project_witnesses",
@@ -79,6 +79,9 @@ pub const MEMBERSHIP_TABLES: [&str; 14] = [
     "standing",
     "returned",
     "native_membership_rows",
+    "device_list",
+    "versions",
+    "forgets",
 ];
 
 /// `INDEX_TEXT_COLUMNS`.
@@ -101,6 +104,9 @@ pub fn table_keys(table: &str) -> &'static [&'static str] {
         "checkout_views" => &["checkout", "machine", "path"],
         "homes" | "standing" | "returned" => &["record_id"],
         "native_membership_rows" => &["member_kind", "key_text"],
+        "device_list" => &["admin"],
+        "versions" => &["memory_id", "id"],
+        "forgets" => &["memory_id"],
         _ => &[],
     }
 }
@@ -1026,6 +1032,14 @@ impl<'c> Applier<'c> {
                     // `_refuse_unknown_fields` binds the id to read the
                     // log (empty in the fold's scratch database).
                     self.refuse_unknown(&id, kind)?;
+                }
+                if kind == "memory_delete" {
+                    // The table's trigger does this too, but not where the
+                    // record's puts were erased and it is not in the fold.
+                    for end in ["source_id", "target_id"] {
+                        let links = format!("DELETE FROM memory_links WHERE {end} = ?");
+                        self.exec(&links, std::slice::from_ref(&id))?;
+                    }
                 }
                 self.exec(&format!("DELETE FROM {table} WHERE id = ?"), &[id])
             }

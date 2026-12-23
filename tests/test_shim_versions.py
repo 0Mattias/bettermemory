@@ -1,8 +1,8 @@
 """A shim and a daemon of different versions, across a candidate boundary
 (ENG-107).
 
-The plugin's unpinned `uvx bettermemory` moves to the next candidate while
-a `uv tool install` or a venv beside it does not, so a shim from one
+The plugin moves to the next candidate when it is updated, while a `uv
+tool install` or a venv beside it does not, so a shim from one
 candidate meets the daemon of the next. This build's shim stands for the
 earlier candidate. The daemon is this build's own, made to report the
 next candidate by a `sitecustomize` in its environment that sets

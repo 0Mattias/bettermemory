@@ -1073,11 +1073,23 @@ def erased_rows(conn: sqlite3.Connection) -> Iterator[LogRow]:
         yield _row(raw)
 
 
+def _forgets(conn: sqlite3.Connection, sql: str, *params: str) -> list[Any]:
+    """The ``forgets`` rows `sql` asks for; none in a store an earlier
+    build made and no owner's open has added the table to."""
+    try:
+        return conn.execute(sql, params).fetchall()
+    except sqlite3.OperationalError as exc:
+        if "no such table" not in str(exc):
+            raise
+        return []
+
+
 def forgotten_ids(conn: sqlite3.Connection) -> set[str]:
-    """Every id an ``erased`` row names as forgotten. Read without
+    """Every id an ``erased`` row names as forgotten, and every id another
+    of the owner's devices forgot (the ``forgets`` table). Read without
     checking the rows: it only keeps an import from bringing a record
     back, and a forged row could do no more than keep one out."""
-    out: set[str] = set()
+    out = {str(row[0]) for row in _forgets(conn, "SELECT memory_id FROM forgets")}
     for row in erased_rows(conn):
         try:
             ids = json.loads(row.payload)["ids"]
@@ -1090,9 +1102,12 @@ def forgotten_ids(conn: sqlite3.Connection) -> set[str]:
 
 def is_forgotten(conn: sqlite3.Connection, record_id: str) -> bool:
     """Is ``record_id`` one of `forgotten_ids`? Asked for one id, by every
-    write of a record the store does not hold: SQLite looks through the
-    ``erased`` rows for the id as a whole JSON string, which among what
-    such a row holds only its ``ids`` can be."""
+    write of a record the store does not hold: SQLite looks it up in
+    ``forgets``, then through the ``erased`` rows for the id as a whole
+    JSON string, which among what such a row holds only its ``ids`` can
+    be."""
+    if _forgets(conn, "SELECT 1 FROM forgets WHERE memory_id = ?", record_id):
+        return True
     return (
         conn.execute(
             "SELECT 1 FROM log WHERE kind = ? AND seq > 0 AND instr(payload, ?) > 0 "

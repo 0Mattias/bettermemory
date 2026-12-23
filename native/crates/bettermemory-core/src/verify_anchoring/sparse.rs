@@ -155,6 +155,26 @@ impl SkipIndex {
         name.push(b'/');
         any_below(&self.skipped, &name) && !any_below(&self.kept, &name)
     }
+
+    /// `_SkipIndex.keeps(parts)`: the index holds the path for the working
+    /// tree.
+    pub fn keeps(&self, parts: &[Vec<u8>]) -> bool {
+        holds(&self.kept, &parts.join(&b'/'))
+    }
+
+    /// `_SkipIndex.keeps_below_a_folder(parts)`: an entry kept for the
+    /// working tree ends in the path below some folder of it.
+    pub fn keeps_below_a_folder(&self, parts: &[Vec<u8>]) -> bool {
+        let mut tail = vec![b'/'];
+        tail.extend(parts.join(&b'/'));
+        self.kept.iter().any(|name| name.ends_with(&tail))
+    }
+
+    /// `_SkipIndex.keeps_above(parts)`: an entry kept for the working tree
+    /// is itself one above the path, as a submodule's folder is.
+    pub fn keeps_above(&self, parts: &[Vec<u8>]) -> bool {
+        (1..parts.len()).any(|cut| self.keeps(&parts[..cut]))
+    }
 }
 
 fn word(data: &[u8], at: usize, width: usize) -> u64 {

@@ -1740,7 +1740,9 @@ def test_an_unreadable_settings_file_warns(env: Env) -> None:
     assert any(str(path) in s and "cannot be read" in s for s in summaries)
 
 
-@pytest.mark.parametrize("guard", ["|| true", "; exit 0", ";exit 0"])
+@pytest.mark.parametrize(
+    "guard", ["|| true", "; exit 0", ";exit 0", "; exit $(((0+!(0+$?)+(10-010)/2)%2))"]
+)
 def test_hook_commands_split_at_the_first_operator(guard: str) -> None:
     """A settings file's hook may end in the guard an older plugin
     shipped or the one it ships now; the program and its arguments are
