@@ -14853,7 +14853,8 @@ Not covered:
   it was forgotten. Another device that has it brings it back.
 - A secret that was acknowledged on the device that wrote it is refused on
   the others. That device takes the copy of a text of its own back, whatever
-  its limits are now.
+  its limits are now, but not a removal's reason or a tool's name that is
+  past them: then the copy is refused and only the other device keeps it.
 - Where two devices know a memory by different projects, each keeps its
   own.
 

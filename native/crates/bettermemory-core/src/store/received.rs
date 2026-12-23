@@ -199,38 +199,52 @@ struct Theirs {
 
 /// The checks a memory written here passes: its size, and no secret or
 /// control token in any text of it.
-fn check_arrival(record: &Record, outside: Option<&Outside>, limits: Limits) -> Result<(), Stop> {
+///
+/// What is this store's `own` is not asked again ([`stands_here`]).
+fn check_arrival(
+    record: &Record,
+    outside: Option<&Outside>,
+    limits: Limits,
+    own: Own,
+) -> Result<(), Stop> {
+    if own == Own::All {
+        return Ok(());
+    }
     let fields = record.fields();
     let body = &fields.body;
     let of = |e: crate::handler_checks::CheckError| {
         refused(unicode::to_string(e.message()).unwrap_or_else(|| "its text is not valid".into()))
     };
-    if body
-        .iter()
-        .all(|c| char::from_u32(*c).is_some_and(char::is_whitespace))
-    {
-        return Err(refused("it says nothing"));
+    let mut others: Vec<&PyStr> = Vec::new();
+    if own == Own::Nothing {
+        if body
+            .iter()
+            .all(|c| char::from_u32(*c).is_some_and(char::is_whitespace))
+        {
+            return Err(refused("it says nothing"));
+        }
+        validate_scope_count(fields.scopes.len(), limits.max_scopes).map_err(of)?;
+        let what = unicode::cps("content");
+        validate_content_size(body, limits.max_content_bytes, &what).map_err(of)?;
+        utf8_len(body).map_err(of)?;
+        let links = match record {
+            Record::Active(memory) => &memory.links,
+            Record::Removed(_, links) => links,
+        };
+        others.extend(links.iter().filter_map(|l| l.note.as_ref()));
+        others.extend(fields.scopes.iter().chain(&fields.claims));
+        if let Some(actor) = &fields.actor {
+            others.extend(actor.client.iter().chain(&actor.model));
+        }
     }
-    validate_scope_count(fields.scopes.len(), limits.max_scopes).map_err(of)?;
-    validate_content_size(body, limits.max_content_bytes, &unicode::cps("content")).map_err(of)?;
-    let links = match record {
-        Record::Active(memory) => &memory.links,
-        Record::Removed(_, links) => links,
-    };
-    let mut others: Vec<&PyStr> = links.iter().filter_map(|l| l.note.as_ref()).collect();
-    others.extend(fields.scopes.iter().chain(&fields.claims));
     if let Some(outside) = outside {
         others.extend(outside.tools.iter().chain(&outside.owner_lines));
     }
     if let Record::Removed(dead, _) = record {
         others.push(&dead.removed_reason);
     }
-    if let Some(actor) = &fields.actor {
-        others.extend(actor.client.iter().chain(&actor.model));
-    }
     // Each is counted as an entry too, or empty ones would be free.
     let mut size = 0;
-    utf8_len(body).map_err(of)?;
     for other in &others {
         size += utf8_len(other).map_err(of)? + ENTRY_BYTES;
     }
@@ -239,7 +253,8 @@ fn check_arrival(record: &Record, outside: Option<&Outside>, limits: Limits) -> 
             "its links, scopes and claims are too long: {size} bytes"
         )));
     }
-    for part in others.into_iter().chain([body]) {
+    others.extend((own == Own::Nothing).then_some(body));
+    for part in others {
         if let Some(hit) = find_credential_markers(part).first() {
             return Err(refused(format!(
                 "it looks like it holds a secret ({})",
@@ -253,20 +268,37 @@ fn check_arrival(record: &Record, outside: Option<&Outside>, limits: Limits) -> 
     Ok(())
 }
 
+/// Whose words are in a copy that arrives.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Own {
+    /// All are this store's.
+    All,
+    /// The text is. That it was removed, or written after outside input, is
+    /// the other device's to say.
+    Text,
+    Nothing,
+}
+
 /// Does one of the memories `from`, which a copy with `content` was split
 /// off, stand at that text here? Then it is this store's own, whatever the
 /// limits are now: refused, it would be gone when the memory moves on.
-fn stands_here(conn: &Connection, from: &[String], content: &PyValue) -> Result<bool, Stop> {
+fn stands_here(conn: &Connection, from: &[String], content: &PyValue) -> Result<Own, Stop> {
+    let mut found = Own::Nothing;
     for origin in from {
         let Some(Ok(held)) = held(conn, origin)? else {
             continue;
         };
         let own = content::of(&held.record, held.outside.as_ref());
-        if digest(conn, &own)? == digest(conn, content)? {
-            return Ok(true);
+        if digest(conn, &own)? != digest(conn, content)? {
+            continue;
         }
+        let state = |of| json::canonical_payload(&apart(of).1).ok();
+        if state(&own) == state(content) {
+            return Ok(Own::All);
+        }
+        found = Own::Text;
     }
-    Ok(false)
+    Ok(found)
 }
 
 /// Read `sent`, down to what a forget leaves of it: None when that is
@@ -311,9 +343,8 @@ fn read(
         return Err(refused("its text is not the one that was signed"));
     }
     let (record, outside) = content::read(id, content).map_err(refused)?;
-    if !stands_here(tx.connection(), history.split_from(), content)? {
-        check_arrival(&record, outside.as_ref(), terms.limits)?;
-    }
+    let own = stands_here(tx.connection(), history.split_from(), content)?;
+    check_arrival(&record, outside.as_ref(), terms.limits, own)?;
     Ok(Some(Theirs {
         record,
         outside,

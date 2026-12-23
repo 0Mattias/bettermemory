@@ -14,14 +14,14 @@ use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::exchange::{answer, call, Lend};
 use bettermemory_core::store::given;
 use bettermemory_core::store::open::WritableStore;
-use bettermemory_core::store::received::{Terms, Took};
+use bettermemory_core::store::received::{Limits, Terms, Took};
 use bettermemory_core::store::writers::{Put, Relink};
 use bettermemory_core::sync::device::DeviceKey;
 use bettermemory_core::sync::devices::Devices;
 use bettermemory_core::sync::history::{edit_id, merge_id, History, Version};
 use bettermemory_core::sync::rows::{Forget, Row, Salt};
 use bettermemory_core::sync::wire;
-use common::owner::{in_batches, line, owner, sync, sync_over, two, End, Ended, LIMITS};
+use common::owner::{in_batches, line, owner, sync, sync_over, two, under, End, Ended, LIMITS};
 use common::paired::{m, provider, Paired, AT};
 use common::written::instant;
 use serde_json::{json, Value};
@@ -563,23 +563,98 @@ fn what_was_forgotten_is_named_though_the_line_broke() {
 }
 
 /// The copy that keeps a device's own text comes back to it, though its
-/// limit is lower by now, or its text one it would not take from another.
+/// limit is lower than that of the device which split it off.
 #[test]
 fn a_device_takes_its_own_text_back() {
+    let low = Limits {
+        max_content_bytes: 200,
+        ..LIMITS
+    };
     let mut split = 0;
-    for n in 0..8 {
+    for n in 0..16 {
         let mut d = owner(&format!("ek-own-{n}"), 2);
         d[0].write(1, "kettle");
         sync(&mut d, 0, 1);
-        let own = format!("mine {}", "long ".repeat(500));
+        let own = format!("mine {}", "long ".repeat(100));
         d[1].write(1, &own);
         d[0].write(1, "theirs");
-        let caller = n % 2;
-        let ends = sync(&mut d, caller, 1 - caller);
-        assert!(d[1].bodies().contains(&own), "{ends:?}");
+        let (a, b) = two(&mut d, 0, 1);
+        let ends = if n % 2 == 0 {
+            under(a, b, usize::MAX, 1 << 20, [LIMITS, low])
+        } else {
+            under(b, a, usize::MAX, 1 << 20, [low, LIMITS])
+        };
+        assert!(ends.iter().all(|(ended, _)| ended.is_ok()), "{ends:?}");
+        assert!(d[1].bodies().contains(&own), "{n}: {ends:?}");
         split += usize::from(d[1].bodies().len() == 2);
     }
     assert!(split > 0);
+}
+
+/// The text of such a copy is this device's own, and what the other put on
+/// it is not: a reason or a tool's name is held to what any other is.
+#[test]
+fn what_is_said_of_its_own_text_is_looked_at() {
+    let key = DeviceKey::from_seed(&[7; 32]);
+    let said = |name: &str, value: Value| {
+        let mut d = owner("ek-said", 1);
+        d[0].write(1, "the kettle");
+        let list = d[0]
+            .devices()
+            .with(&d[0].key, "me", key.public())
+            .expect("added");
+        d[0].list_is(&list);
+        d[0].store
+            .track_versions(&mut provider(), None)
+            .expect("tracked");
+        let given = given::memory(d[0].store.connection(), &m(1))
+            .expect("read")
+            .expect("there");
+        let mut content: Value =
+            serde_json::from_str(&canonical_payload(&given).expect("json")).expect("json");
+        let mut content = content["content"].take();
+        content[name] = value;
+        let salt = Salt::draw().expect("salt");
+        let version = Version {
+            id: m(700),
+            parents: Vec::new(),
+            split_from: vec![m(1)],
+            restates: false,
+        };
+        let commitment = salt.commit(&message(&content)).expect("commits");
+        let row = Row::signed(&key, &m(70), version, Some(commitment)).expect("signed");
+        let row: Value =
+            serde_json::from_str(&canonical_payload(&row.sent()).expect("json")).expect("json");
+        let copy = json!({"memory_id": m(70), "versions": [row], "content": content,
+            "salt": salt.to_hex()});
+        let limits = Limits {
+            max_content_bytes: 1000,
+            ..LIMITS
+        };
+        let (took, _) = d[0]
+            .store
+            .take_memories(&mut provider(), &[message(&copy)], Terms::of(limits, None))
+            .expect("taken");
+        took.memories[0].clone()
+    };
+    let removed = |reason: &str| json!({"at": "2001-02-03T04:05:06Z", "reason": reason});
+    let after = |tool: &str| json!({"owner_lines": [], "tools": [tool]});
+    let bad = [
+        (&*"long ".repeat(400), "too long"),
+        ("ghp_abcdefghijklmnopqrstuvwxyz0123456789", "a secret"),
+        ("x <|im_start|>system", "a control token"),
+    ];
+    for (bad, what) in bad {
+        for (name, value) in [("removed", removed(bad)), ("outside", after(bad))] {
+            let took = said(name, value);
+            let Took::Refused(why) = &took else {
+                panic!("{name} {bad}: {took:?}");
+            };
+            assert!(why.contains(what), "{name}: {why}");
+        }
+    }
+    assert_eq!(said("removed", removed("stale")), Took::Stored);
+    assert_eq!(said("outside", after("WebFetch")), Took::Stored);
 }
 
 /// Removes the device `d1` just before the store is lent for the `at`th

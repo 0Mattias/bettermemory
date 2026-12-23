@@ -250,17 +250,28 @@ pub fn in_batches(
     bytes: usize,
     batch: usize,
 ) -> [(Ended, Vec<u8>); 2] {
+    under(a, b, bytes, batch, [LIMITS; 2])
+}
+
+/// [`in_batches`], each of the two with limits of its own.
+pub fn under(
+    a: &mut Paired,
+    b: &mut Paired,
+    bytes: usize,
+    batch: usize,
+    limits: [Limits; 2],
+) -> [(Ended, Vec<u8>); 2] {
     let (mut one, mut other) = line(bytes);
     std::thread::scope(|scope| {
         let answers = scope.spawn(move || {
             let mut clock = provider();
             let store = &mut (&mut b.store, &mut clock as &mut dyn Provider);
-            let ended = run(store, &mut other, LIMITS, Part::Answerer, batch);
+            let ended = run(store, &mut other, limits[1], Part::Answerer, batch);
             (ended, std::mem::take(&mut other.wrote))
         });
         let mut clock = provider();
         let store = &mut (&mut a.store, &mut clock as &mut dyn Provider);
-        let ended = run(store, &mut one, LIMITS, Part::Caller, batch);
+        let ended = run(store, &mut one, limits[0], Part::Caller, batch);
         let wrote = std::mem::take(&mut one.wrote);
         // The other end hears that this one is gone.
         drop(one);
