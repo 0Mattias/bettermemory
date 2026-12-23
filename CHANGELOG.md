@@ -212,14 +212,14 @@ default behaviour moves.
   Only a record that a device on your list signed gets that label, and an
   `unaccounted` one is still held. (`recall_state.py`; natively
   `recall::choose`, `recall_brief::select`)
-- **A memory altered in the file stays on that device.** Before a memory
-  travels it is held against the signed log. One that was changed around
-  bettermemory is named and not sent, until you edit it. (`store::tracked`)
 - **And it is in the project you wrote it in.** The same repository on two
   devices is one project, known by its commits and remotes or by the id in
   its file. Where only one of them says so, you are asked. A project the
   other device has not is made there. (`store::projects`, and natively
   `membership::portable`)
+- **A memory altered in the file stays on that device.** Before a memory
+  travels it is held against the signed log. One that was changed around
+  bettermemory is named and not sent, until you edit it. (`store::tracked`)
 - **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted
   to `"explicit-statement"`, so a write that named no source was stored
   as the user's own words, a guess included, and nothing on the record
