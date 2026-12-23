@@ -34,6 +34,7 @@ from bettermemory.membership_declare import _join_checkout, _split
 from bettermemory.membership_records import SEARCH_AUTO_SCOPE, ObjectKey, admitted
 from bettermemory.store import Store
 
+from .test_membership_anchoring import _remove
 from .test_membership_security import _git
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="git not on PATH")
@@ -242,7 +243,7 @@ def test_a_boundary_is_no_content_match(world: _World, unborn: str) -> None:
     (first / "notes").write_text("n\n", encoding="utf-8")
     world.at["first"] = first
     known = world.stand("first").project
-    shutil.rmtree(first)
+    _remove(first)
     second = world.root / "two" / unborn
     second.mkdir(parents=True)
     _git(second, "init", "-q")
@@ -567,7 +568,7 @@ def test_a_deleted_repositorys_inode_number_joins_nothing(
             model.checkout(home.checkout), object_key=key, common_object_key=key
         )
         model._put_checkout(was)
-    shutil.rmtree(gone)
+    _remove(gone)
     del world.at["gone"]
     world.stand(split)
     world.split(split)
@@ -781,7 +782,7 @@ def test_a_clone_made_again_says_why_it_is_empty(world: _World) -> None:
     _git(app, "add", "bettermemory.toml")
     _git(app, "commit", "-q", "-m", "boundary")
     _git(app, "push", "-q", str(up), "main")
-    shutil.rmtree(app)
+    _remove(app)
     world.at["app"] = world.root / "again"
     _git(world.root, "clone", "-q", str(up), str(world.at["app"]))
     here = world.stand("app")
@@ -821,7 +822,7 @@ def _cloned_again(world: _World, at: Path) -> tuple[str, Resolution]:
     assert old is not None
     fresh = world.root / "fresh"
     _git(world.root, "clone", "-q", str(app), str(fresh))
-    shutil.rmtree(app)
+    _remove(app)
     fresh.rename(at)
     project_file.write(at, name="app", boundary=True)
     _git(at, "add", "bettermemory.toml")
@@ -862,7 +863,7 @@ def test_a_clone_made_again_in_its_place_keeps_the_memories(
     theirs = world.stand("other").project
     fresh = world.root / "fresh"
     _git(world.root, "clone", "-q", str(app), str(fresh))
-    shutil.rmtree(app)
+    _remove(app)
     fresh.rename(app)
     project_file.write(app, name="app", boundary=True)
     _git(app, "add", "bettermemory.toml")
@@ -882,7 +883,7 @@ def _cloned_in_place(world: _World, app: Path, of: Path, url: str) -> None:
     fresh = world.root / "fresh"
     _git(world.root, "clone", "-q", str(of), str(fresh))
     if of == app:
-        shutil.rmtree(app)
+        _remove(app)
     fresh.rename(app)
     _git(app, "remote", "set-url", "origin", url)
     project_file.write(app, name="app", boundary=True)
