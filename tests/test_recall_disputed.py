@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from bettermemory.brief_text import DISPUTED_MARK
 from bettermemory.conflicts import ConflictCandidate, ConflictQueue, _pair_id
 from bettermemory.models import Memory, utcnow
 from bettermemory.recall import disputed_marks
@@ -76,8 +77,10 @@ def test_every_detector_marks_a_brief_pointer(tmp_path: Path, detector: str) -> 
     memory = world.fresh("prefer short release notes in this project")
     other = world.store.write(content="prefer long release notes", scopes=["tools"])
     pair_id = _file(world.store, memory, other, detector)
-    line = world.brief().stdout.splitlines()[2]
-    assert line.endswith(f"[disputed: {pair_id}]")
+    text = world.brief().stdout
+    assert text.splitlines()[2].endswith(DISPUTED_MARK)
+    # The brief names no id, a pair's included.
+    assert pair_id not in text
 
 
 def test_several_pairs_read_plus_n(tmp_path: Path) -> None:

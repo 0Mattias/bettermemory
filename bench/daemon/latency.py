@@ -139,12 +139,12 @@ The first start (as_migrated) runs on the store as migrated, where only
 a record of category ambient is standing (`standing.is_standing`), so the
 brief is its WORK list and the ambient records. Then, with the daemon
 down, standing is answered in the scratch store on the first
-`recall.BRIEF_STANDING` WORK ids the first probed brief showed, the ids
-after its in-force lines (probability BRIEF_STANDING_PROBABILITY, source
+`BRIEF_ANSWERED` WORK ids the first probed brief showed, the ids after its
+rules (probability BRIEF_STANDING_PROBABILITY, source
 asked, `Store.put_standing`), and the second start (standing_answered)
 times the brief with both lists filled. The
 artifact records each pass's timings and the shape of its briefs (pointers
-and characters per brief, the header's in-force and recent counts), never
+and characters per brief, the first one's rules and other items), never
 an id or a line.
 
     python bench/daemon/latency.py --arm brief \
@@ -690,6 +690,9 @@ BRIEF_TRANSCRIPT_PROMPTS = PROMPT_SESSION_LEN
 #: `standing.TAU_STANDING`.
 BRIEF_STANDING_PROBABILITY = 0.9
 BRIEF_TRANSCRIPT_VERSION = "2.1.295"
+#: How many WORK ids the second pass answers standing: the standing lines a
+#: brief had until ENG-408.
+BRIEF_ANSWERED = 8
 
 
 def brief_transcripts(tdir: Path, prompts: list[str], n: int) -> list[Path]:
@@ -803,34 +806,37 @@ def brief_hook_wall(
 
 def brief_shape(replies: list[dict[str, Any]]) -> dict[str, Any]:
     """What the briefs showed, as counts: briefs, briefs with no pointer,
-    pointers and characters per brief at the median, and how many lines
-    the first brief prints under its in-force and recent labels (0 for a
-    label it does not print)."""
-    from bettermemory.recall_brief import (
-        BRIEF_HEADER,
-        BRIEF_STANDING_LABEL,
-        BRIEF_WORK_LABEL,
+    pointers and characters per brief at the median, and how many items
+    the first brief prints under its rule labels and under the others."""
+    from bettermemory.brief_text import (
+        EVERYWHERE_LABEL,
+        HEADER,
+        RECENT_LABEL,
+        RULES_LABEL,
+        VALUES_LABEL,
     )
 
     pointers = [len(reply.get("ids") or []) for reply in replies]
     chars = [int(reply.get("chars") or 0) for reply in replies]
-    counts = {BRIEF_STANDING_LABEL: 0, BRIEF_WORK_LABEL: 0}
+    counts = dict.fromkeys(
+        (RULES_LABEL, EVERYWHERE_LABEL, VALUES_LABEL, RECENT_LABEL), 0
+    )
     # The brief follows the membership lines in the hook's stdout.
     lines = str(replies[0].get("stdout") or "").splitlines() if replies else []
-    if BRIEF_HEADER in lines:
+    if HEADER in lines:
         label = None
-        for line in lines[lines.index(BRIEF_HEADER) + 1 :]:
+        for line in lines[lines.index(HEADER) + 1 :]:
             if line in counts:
                 label = line
-            elif label is not None:
+            elif label is not None and line.startswith("- "):
                 counts[label] += 1
     return {
         "briefs": len(replies),
         "empty": sum(1 for count in pointers if count == 0),
         "pointers_p50": statistics.median(pointers) if pointers else 0,
         "chars_p50": statistics.median(chars) if chars else 0,
-        "first_in_force": counts[BRIEF_STANDING_LABEL],
-        "first_recent": counts[BRIEF_WORK_LABEL],
+        "first_in_force": counts[RULES_LABEL] + counts[EVERYWHERE_LABEL],
+        "first_recent": counts[VALUES_LABEL] + counts[RECENT_LABEL],
     }
 
 
@@ -916,7 +922,7 @@ def _brief_pass(
 
 def run_brief_arm(*, v8: Path, scratch: Path, n: int) -> dict[str, Any]:
     from bettermemory import __version__
-    from bettermemory.recall import BRIEF_PROBE_CHARS, BRIEF_STANDING, BRIEF_WORK
+    from bettermemory.recall import BRIEF_PROBE_CHARS, BRIEF_WORK
 
     refuse_live_store(scratch)
     scratch.mkdir(parents=True, exist_ok=True)
@@ -947,7 +953,7 @@ def run_brief_arm(*, v8: Path, scratch: Path, n: int) -> dict[str, Any]:
     # The first probed brief's WORK ids follow its in-force lines.
     in_force = int(first["briefs"]["probed"]["first_in_force"])
     answered = answer_standing(
-        scratch, first["first_ids"][in_force : in_force + BRIEF_STANDING]
+        scratch, first["first_ids"][in_force : in_force + BRIEF_ANSWERED]
     )
     print(f"standing answered on {answered} records", file=sys.stderr)
     second = _brief_pass(
@@ -982,7 +988,7 @@ def run_brief_arm(*, v8: Path, scratch: Path, n: int) -> dict[str, Any]:
             "cwd": "the repository root",
             "transcript_prompts": BRIEF_TRANSCRIPT_PROMPTS,
             "probe_chars": BRIEF_PROBE_CHARS,
-            "brief_standing": BRIEF_STANDING,
+            "brief_answered": BRIEF_ANSWERED,
             "brief_work": BRIEF_WORK,
             "standing_answered": answered,
             "standing_probability": BRIEF_STANDING_PROBABILITY,
@@ -1002,7 +1008,7 @@ def run_brief_arm(*, v8: Path, scratch: Path, n: int) -> dict[str, Any]:
             "passes": (
                 "as_migrated on the store as migrated (ambient records standing by "
                 "category, no answers); standing_answered after standing was "
-                "answered, the daemon down, on the first brief_standing WORK ids "
+                "answered, the daemon down, on the first brief_answered WORK ids "
                 "the first probed brief of as_migrated showed"
             ),
         },

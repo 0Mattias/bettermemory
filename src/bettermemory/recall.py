@@ -2,19 +2,16 @@
 a tool call, on two hook moments.
 
 - The session brief (`session_brief`), on SessionStart inside a
-  project: the caller's standing records and the records the
-  conversation bears on, eight of each at most (RS-F7 part 4, Stage C's
-  decision of 2026-10-24). STANDING is the project's records answered
-  standing or ambient and in force (the SESSION_BRIEF surface of design
-  3.5), WORK its other in-force records; each list is ranked by the
-  owner's words in the transcript before the start
-  (`transcript.owner_words`) with production's ranker, the newest
-  filling what the ranker leaves, and by recency alone at a startup with
-  no words yet. Each line is an id and a short summary, the standing
-  lines and the others under a label each, below a header that says they
-  are pointers, not instructions. No body, no scope list, nothing outside a
-  project, nothing for a caller nothing could be read for (its row says
-  so), nothing for an empty selection.
+  project: every rule that applies there, then the project's current
+  values, then up to eight recent memories (ENG-408; `brief_select` says
+  which, `brief_text` prints them). A rule and a value are printed whole,
+  no sentence is cut and no id is printed, in at most 6,000 characters.
+  The rules and the recent memories are ranked by the owner's words in the
+  transcript before the start (`transcript.owner_words`) with production's
+  ranker, the newest filling what the ranker leaves, and by recency alone
+  at a startup with no words yet. Nothing outside a project, nothing for a
+  caller nothing could be read for (its row says so), nothing for an empty
+  selection.
 - The prompt recall (`prompt_recall`), on UserPromptSubmit: the owner's
   words as the one definition reads them (`owner_prompt.owner_text`: the
   app's envelope blocks removed, cut at 2,000 characters, nothing for a
@@ -30,10 +27,12 @@ a tool call, on two hook moments.
   unscoped search's admission, decision B21), not contradicted, and not
   already shown, retrieved, written or updated in this session segment.
 
-Both are pointers by construction. The read path's staleness machinery
-lives on `memory_show`; a body delivered around it would be the one read
-surface that skips verification, so the model is told to fetch, and the
-fetch carries the signals.
+The recall is pointers by construction. The read path's staleness
+machinery lives on `memory_show`; a body delivered around it skips
+verification, so the model is told to fetch, and the fetch carries the
+signals. The brief is not: a session broke a rule it had been shown an id
+of (2026-11-26, ENG-430), so what a session must know before it acts is
+printed where it starts.
 
 Per-session state (`RecallState`) replaces the old 600-second
 any-retrieval shield for delivery: a session segment shows no id twice,
@@ -61,21 +60,21 @@ twice. Telemetry off no longer blanks either surface (ENG-108); a show
 whose row cannot be recorded is not shown, and the hook fails with its
 one stderr line (`events.Recorder.record`).
 
-The brief reads no verdict and runs no git process: a pointer's
-staleness is `memory_show`'s to report when the pointer is opened. The
-rc6 brief selected the newest rows `memory_show` would read fresh,
+The brief reads no verdict and runs no git process: a record's
+staleness is `memory_show`'s to report when it is opened. The rc6 brief selected the newest rows `memory_show` would read fresh,
 through `verdict.memoised_verdicts` and a background fill; Stage C
 (2026-10-24, 41 session starts replayed on a copy of the live store,
 one reply each, judged blind) read that brief as not separable from no
 brief (-0.07 [-0.33, +0.16]) and the standing and work lists at +0.45
 [+0.11, +0.82], so the selection and its machinery left with rs-v6.
 
-Six modules beside this one hold parts of the surface, and this module
+Eight modules beside this one hold parts of the surface, and this module
 re-exports the names callers import from them, so every import path is
 unchanged: `recall_state` (the per-session state and the vocabulary its
 rows share), `recall_admission` (the caller's admission and the helpers
-both surfaces' rows read), `recall_brief` (the brief's selection pieces,
-its render and the orphan notice), `recall_settle` (the probe both
+both surfaces' rows read), `brief_select` (what the brief shows),
+`brief_text` (how it prints), `recall_brief` (the pieces of the brief's
+selection, the compact signal's reads and the orphan notice), `recall_settle` (the probe both
 hooks run and the Stop's settlement), `recall_prompt` (the prompt
 recall's steps that read the log, probe and record its rows) and
 `recall_result` (`HookResult`, what a hook endpoint answers).
@@ -95,8 +94,13 @@ from typing import Any
 
 from . import identity
 from . import origin as _origin
-from . import standing as _standing
 from .audit import MissReport
+from .brief_select import (
+    BRIEF_WORK as BRIEF_WORK,
+    BriefSelection,
+    _select_brief as _select_brief,  # tests patch it here
+    brief_layout,
+)
 from .config import Config, load_config
 from .control_tokens import defang_control_tokens
 from .events import (
@@ -129,17 +133,11 @@ from .recall_brief import (
     COMPACT_MARKER_WINDOW_SECONDS,
     HOOK_TIMEOUT_SECONDS as HOOK_TIMEOUT_SECONDS,
     SUBAGENT_WAIT_SECONDS as SUBAGENT_WAIT_SECONDS,
-    _BriefSelection,
-    _delivered,
     _marker_near,
-    _ranked,
-    _ranked_by,
     _session_went_on,
     _subagent_marker_near,
     _subagent_transcript,
-    _suppressed_reason,
     orphan_notice as orphan_notice,
-    render_brief,
 )
 from .recall_prompt import (
     _Chosen,
@@ -180,11 +178,10 @@ from .sessions import joined_sessions
 from .store import LOCAL, Store, TrustRow
 from .time_utils import isoformat_utc, parse_event_ts
 from .transcript import owner_words
-from .admission import Admission, admitted_nothing
-from .in_force import InForce, in_force
+from .admission import admitted_nothing
+from .in_force import in_force
 from .location import Exchange
 from .membership import (
-    POOL_PREFILTER,
     PROMPT_RECALL,
     Membership,
     SEARCH_UNSCOPED,
@@ -196,7 +193,6 @@ log = logging.getLogger("bettermemory.recall")
 
 __all__ = [
     "BRIEF_PROBE_CHARS",
-    "BRIEF_STANDING",
     "BRIEF_WORK",
     "COMPACT_MARKER_WINDOW_SECONDS",
     "DEFAULT_HARNESS",
@@ -219,7 +215,6 @@ __all__ = [
     "is_settlement",
     "previous_audit_at",
     "prompt_recall",
-    "render_brief",
     "render_recall_block",
     "review_unanswered",
     "session_brief",
@@ -231,16 +226,6 @@ __all__ = [
 
 # -- the brief ----------------------------------------------------------------
 
-# Stage C (2026-10-24): 41 session starts since 2026-10-12 replayed on a
-# copy of the live store, one reply each under six briefs, the replies
-# judged blind; the paired score against no brief, 95% bootstrap by
-# session. The standing records alone at 3 (+0.19 [-0.14, +0.52]), 3
-# standing and 3 work (+0.16 [-0.17, +0.55]) and rc6's newest-fresh
-# eight (-0.07 [-0.33, +0.16]) did not clear zero; 8 standing and 8 work
-# did (+0.45 [+0.11, +0.82]), as did the oracle of graded-relevant
-# pointers (+0.46 [+0.10, +0.88]). The brief is that condition.
-BRIEF_STANDING = 8
-BRIEF_WORK = 8
 # ENG-115 Stage 2 (2026-11-01): 42 starts replayed over up to three owner
 # turns each, the brief against no brief, judged blind, 95% bootstrap by
 # session. After a resume or a compaction (21 cases, 19 sessions) the
@@ -254,9 +239,6 @@ _NO_BRIEF_SOURCES: frozenset[str] = frozenset({"resume", "compact"})
 # length Stage C ranked with (Stage B set 12,000 as the conversation
 # tail the agent and the judges saw).
 BRIEF_PROBE_CHARS = 12_000
-# How many withheld candidates a `recall_suppressed` row names (design
-# 4, failure 8): the rc6 brief's count, kept as the row's size.
-_SUPPRESSED_NAMED = 8
 
 # SessionStart sources (Claude Code's `source` field). Anything else
 # reads as a startup.
@@ -386,157 +368,6 @@ _RECALL_HEADER = (
 # ---------------------------------------------------------------------------
 # The session brief
 # ---------------------------------------------------------------------------
-
-
-def _not_outside(store: Store, memories: list[Memory]) -> list[Memory]:
-    """`memories` less the ones written after an outside call and not yet
-    confirmed (`outside_input`): the brief delivers a body unasked."""
-    if not memories:
-        return memories
-    outside = store.outside_withheld([memory.id for memory in memories])
-    return [memory for memory in memories if memory.id not in outside]
-
-
-def _select_brief(
-    store: Store,
-    *,
-    admission: Admission,
-    probe: str,
-    cfg: Config,
-    now: datetime,
-) -> _BriefSelection:
-    """The brief's lists (RS-F7 part 4, Stage C's decision).
-
-    STANDING: the caller's standing records in force (`standing_ids`
-    under the SESSION_BRIEF `admission`: answered standing for the
-    current body, or category ambient; not history), label local or
-    imported. WORK: the admitted in-force records that are not standing,
-    from the production pool over `probe` (`resolve_search_pool` under
-    the admission on the pool prefilter surface, which admits more than
-    the brief does, so each row is re-admitted here), the same label
-    rule, history and records held out of force excluded (`in_force`,
-    ENG-200), a record with an open contradiction withheld
-    (`_contradiction_open`; a standing record is never withheld for one,
-    part 5).
-    Each list is ranked by the probe (`_ranked`), `BRIEF_STANDING` and
-    `BRIEF_WORK` at most; a shown record another in-force record extends
-    carries that record's id as its note (part 3).
-
-    When both lists are empty and the store holds candidates of a
-    deliverable label the admission withholds, the selection names the
-    newest `_SUPPRESSED_NAMED` of them with why each was withheld, and how
-    many there were, for the `recall_suppressed` row (design 4, failure
-    8); a candidate the admission admits is not withheld and is not
-    named. A store opened without its key verifies no label, so it shows
-    nothing."""
-    # Imported here: the handlers import this module's word table
-    # (`handlers.questions`), so a module-level import would be a cycle.
-    from .handlers.search import POOL_SIZE, resolve_search_pool
-
-    standing_ids = _standing.standing_ids(store, admission)
-    standing = _delivered(
-        store,
-        store.light_by_ids(standing_ids, seed_tokens=store.index_spelled_here())
-        if standing_ids
-        else [],
-    )
-    if standing is None:
-        return _BriefSelection([], [], _ranked_by(probe))
-    standing = _not_outside(store, standing)
-    excluded = set(standing_ids)
-    prefilter = admission.on(POOL_PREFILTER)
-    pool = resolve_search_pool(store, probe, excluded_scopes=set(), admission=prefilter)
-    # WORK is drawn from the probe's pool and from the newest admitted
-    # records, which fill the places the ranker leaves whatever the probe
-    # matches (every place when it is empty). The newest are read a pool's
-    # worth at a time, until `BRIEF_WORK` of them can be delivered or
-    # there are no more: a store's worth is never read to show eight.
-    size = POOL_SIZE
-    forced: dict[str, InForce] = {}
-    while True:
-        newest = (
-            resolve_search_pool(
-                store, "", excluded_scopes=set(), admission=prefilter, size=size
-            ).memories
-            if probe.strip() or size != POOL_SIZE
-            else pool.memories
-        )
-        ranked = {memory.id for memory in pool.memories} if probe.strip() else set()
-        rows = [
-            *(pool.memories if probe.strip() else []),
-            *(memory for memory in newest if memory.id not in ranked),
-        ]
-        admission.prime([memory.id for memory in rows])
-        found = _delivered(
-            store,
-            [
-                memory
-                for memory in rows
-                if memory.id not in excluded and admission.admits_id(memory.id)
-            ],
-        )
-        if found is None:
-            return _BriefSelection([], [], _ranked_by(probe))
-        work = _not_outside(store, found)
-        forced = {}
-        if standing or work:
-            forced = in_force(
-                store, [memory.id for memory in [*standing, *work]], admission
-            )
-        if work:
-            # History yields to its head, and a record held out of force
-            # (ENG-200) is not delivered: a held standing record is out of
-            # the standing list, so it reaches here, and is dropped.
-            work = [
-                memory
-                for memory in work
-                if not forced[memory.id].history and not forced[memory.id].held
-            ]
-            contradicted = store.contradicted_at([memory.id for memory in work])
-            work = [
-                memory
-                for memory in work
-                if not _contradiction_open(memory, contradicted)
-            ]
-        fresh = {memory.id for memory in newest}
-        if (
-            len(newest) < size
-            or sum(1 for memory in work if memory.id in fresh) >= BRIEF_WORK
-        ):
-            break
-        size *= 4
-    if not standing and not work:
-        # Withheld means not admitted: a deliverable record of the
-        # caller's own project that the pool's slice over the probe did
-        # not reach is not withheld, and is not named.
-        candidates = store.brief_rows(
-            admit=lambda _scopes, _home: True, provenance=_DELIVERED_PROVENANCE
-        )
-        admission.prime(candidates)
-        withheld = [rid for rid in candidates if not admission.admits_id(rid)]
-        return _BriefSelection(
-            [],
-            [],
-            _ranked_by(probe),
-            suppressed=tuple(
-                {"id": rid, "reason": _suppressed_reason(admission, rid)}
-                for rid in withheld[:_SUPPRESSED_NAMED]
-            ),
-            candidates=len(withheld),
-        )
-    standing = _ranked(
-        standing,
-        probe,
-        limit=BRIEF_STANDING,
-        admission=admission,
-        pool=pool,
-        cfg=cfg,
-        now=now,
-    )
-    work = _ranked(
-        work, probe, limit=BRIEF_WORK, admission=admission, pool=pool, cfg=cfg, now=now
-    )
-    return _BriefSelection(standing, work, _ranked_by(probe))
 
 
 def confirm_compaction(
@@ -1018,8 +849,9 @@ def _brief_in_segment(
 
     What the brief may show is the SESSION_BRIEF surface's admission for
     the caller's `resolution` (design 3.5): its own project's memories
-    (the home on the caller's chain), nothing for a caller outside any
-    project. A caller whose resolution raised (None), read nothing
+    (the home on the caller's chain), and from ENG-408 the rules written
+    outside any project (`brief_select._RuleView`); nothing for a caller
+    outside any project. A caller whose resolution raised (None), read nothing
     (INDETERMINATE) or is deferred (DEFERRED) is shown nothing and its
     row says so (``membership: "admitted nothing: <outcome>"``, no ids);
     the origin columns never stand in. A brief whose candidates the
@@ -1028,14 +860,16 @@ def _brief_in_segment(
 
     The cooldown's rule, on the brief: an id the segment has shown (by
     either surface) is not printed again. The selection is split after
-    `_select_brief` and before `render_brief`, in selection order, into
-    the ids kept and the ids omitted, under the state's lock
+    `_select_brief`, in selection order, into the ids kept and the ids
+    omitted: first by what the segment had shown when it was read, so the
+    room is laid out for what is left (`brief_layout`), then under the
+    state's lock
     (`RecallState.claim_brief`), which notes the kept ids as shown in the
     same step: a prompt recall of the same session running at once can
     neither show an id the brief is printing nor have the brief print one
-    it has just delivered. The freed slots are not filled, so the
-    selection stays the ranker's. The
-    rule reads the shown set on both sources that show a brief: on a
+    it has just delivered. The recent memories' freed places are not
+    filled, so they stay the ranker's; a rule that found no room before
+    takes the room of one shown. The rule reads the shown set on both sources that show a brief: on a
     ``clear`` the set is empty by construction, and on a ``startup`` for
     a session the state has not seen it is empty too. `compaction` (the
     subagent's fields when the brief is a subagent's) rides on the row.
@@ -1049,12 +883,13 @@ def _brief_in_segment(
     the printed ids rc3's rule would have delivered (`_rc3_admitted`,
     design 8.11), empty on the row of a caller admitted nothing.
 
-    From rs-v6 the brief is STANDING and WORK (`_select_brief`), ranked by
-    the owner's words in the transcript before this start
-    (`transcript.owner_words`, the newest `BRIEF_PROBE_CHARS`); the row
-    carries the two lists as printed (``standing``, ``work``), the probe
-    as `redact_query` renders it (``probe_query``) and ``ranked_by``
-    ("probe", or "recency" when there were no words)."""
+    The lists are ranked by the owner's words in the transcript before
+    this start (`transcript.owner_words`, the newest `BRIEF_PROBE_CHARS`).
+    The row carries what was printed: the rules (``standing``), the
+    current values and the recent memories together (``work``) and the
+    values alone (``values``); how many rules found no room (``left_out``);
+    the probe as `redact_query` renders it (``probe_query``) and
+    ``ranked_by`` ("probe", or "recency" when there were no words)."""
     empty = HookResult.empty("session_brief")
     if opened_by in _NO_BRIEF_SOURCES or not cfg.behavior.session_brief:
         return empty
@@ -1109,6 +944,7 @@ def _brief_in_segment(
         state,
         key,
         selection,
+        shown=view.shown,
         now=now,
         event_id=brief_event_id,
         probe=probe,
@@ -1169,7 +1005,7 @@ def _note_brief_suppressed(
     store: Store,
     session: str,
     resolution: Resolution | None,
-    selection: _BriefSelection,
+    selection: BriefSelection,
 ) -> None:
     """Take an empty selection; record `recall_suppressed` when it withheld records."""
     if selection.suppressed and resolution is not None:
@@ -1190,8 +1026,9 @@ def _print_brief(
     store: Store,
     state: RecallState,
     key: tuple[str, str],
-    selection: _BriefSelection,
+    selection: BriefSelection,
     *,
+    shown: Collection[str],
     now: datetime,
     event_id: str,
     probe: str,
@@ -1206,15 +1043,21 @@ def _print_brief(
     # that fails. The recorder raises when the row itself cannot land (a
     # state row, `events.Recorder.record`); the claim is then dropped
     # with the session's held state, which is read back from the log.
-    marks = disputed_marks(store.pending_conflict_pairs())
+    layout = brief_layout(
+        selection,
+        disputed=disputed_marks(store.pending_conflict_pairs()),
+        shown=shown,
+    )
+    fits = set(layout.ids())
     # The cooldown decides atomically: a concurrent prompt of the same
     # session may have shown some of these ids since `_open_brief_segment`
     # read the segment's view, and what the claim keeps is noted as shown
-    # before anything is printed.
+    # before anything is printed. An id that found no room is not claimed:
+    # it was not shown.
     kept_standing, kept_work, segment = state.claim_brief(
         key,
-        [memory.id for memory in selection.standing],
-        [memory.id for memory in selection.work],
+        [memory.id for memory in selection.standing if memory.id in fits],
+        [memory.id for memory in selection.work if memory.id in fits],
         now=now,
         event_id=event_id,
     )
@@ -1224,10 +1067,11 @@ def _print_brief(
     omitted = [
         memory.id
         for memory in [*selection.standing, *selection.work]
-        if memory.id not in kept
+        if memory.id in shown or (memory.id in fits and memory.id not in kept)
     ]
-    text, ids = render_brief(standing, work, marks)
-    if not ids and not omitted:
+    text = layout.text(kept)
+    ids = [memory.id for memory in [*standing, *work]]
+    if not text and not omitted:
         return empty
     try:
         record(
@@ -1236,6 +1080,8 @@ def _print_brief(
             extra={
                 "standing": [memory.id for memory in standing],
                 "work": [memory.id for memory in work],
+                "values": [m.id for m in work if m.id in selection.values],
+                "left_out": layout.left_out,
                 "omitted": omitted,
                 "probe_query": redact_query(probe),
                 "ranked_by": selection.ranked_by,

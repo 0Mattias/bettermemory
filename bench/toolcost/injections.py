@@ -1,15 +1,15 @@
 """Characters of the two hook injections, re-rendered from a store's log.
 
 The session brief and the prompt recall each record what they delivered:
-`session_brief` names its standing and work ids, `prompt_recall` its
+`session_brief` names its rules, values and work ids, `prompt_recall` its
 shown ids and the probe's top hits (relevance and query snippet). This
 script re-renders every recorded delivery with the checkout's own
-renderers (`recall_brief.render_brief`, `recall.render_recall_block`)
+renderers (`brief_select.brief_layout`, `recall.render_recall_block`)
 over the same records, so two checkouts measured on one snapshot compare
 on the same inputs. The marks are the snapshot's: a disputed mark for a
-record in a pending conflict pair, and, on a checkout whose brief names
-in-force records, an extended-by note naming the newest active record
-that extends it (`in_force`'s admission and held checks not repeated).
+record in a pending conflict pair.
+A brief is laid out again from what it printed, so a rule or value it cut
+for want of room can read whole here.
 
 It reads a copy, never a live store: pass a snapshot taken with
 `bench/panel/store_side.snapshot`. Output is aggregates only.
@@ -26,6 +26,7 @@ import json
 import sqlite3
 import statistics
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -47,14 +48,10 @@ def _quantiles(values: list[int]) -> dict[str, Any]:
 
 
 def measure(snapshot: Path, since: str = "", each: bool = False) -> dict[str, Any]:
-    from bettermemory import recall
     from bettermemory.recall import RecallPointer, render_recall_block
     from bettermemory.recall_admission import disputed_marks, summarize
 
-    # A checkout that names in-force records on a pointer line has this
-    # helper; one that leaves them to memory_show has not.
-    in_force_marks = getattr(recall, "_in_force_marks", lambda *_: [])
-    from bettermemory.recall_brief import render_brief
+    from bettermemory.brief_select import BriefSelection, brief_layout
 
     sys.path.insert(0, str(_PANEL))
     import store_side
@@ -64,19 +61,18 @@ def measure(snapshot: Path, since: str = "", each: bool = False) -> dict[str, An
         events = [
             ev for ev in store_side.events(conn) if str(ev.get("ts") or "") >= since
         ]
-        bodies = dict(conn.execute("SELECT id, body FROM memories"))
+        rows = {
+            row[0]: row[1:]
+            for row in conn.execute(
+                "SELECT m.id, m.body, m.scopes_json, m.corroborations, h.project "
+                "FROM memories m LEFT JOIN homes h ON h.record_id = m.id"
+            )
+        }
         pairs = list(
             conn.execute(
                 "SELECT a_id, b_id, id FROM conflicts WHERE status = 'pending'"
             )
         )
-        extended_by: dict[str, str] = {}
-        for target, source in conn.execute(
-            "SELECT l.target_id, l.source_id FROM memory_links l "
-            "JOIN memories m ON m.id = l.source_id "
-            "WHERE l.type = 'extends' ORDER BY m.updated, m.id"
-        ):
-            extended_by[target] = source
     finally:
         conn.close()
 
@@ -90,21 +86,13 @@ def measure(snapshot: Path, since: str = "", each: bool = False) -> dict[str, An
             return {}
         return {"relevance": str(hit.get("relevance") or "medium")}
 
-    def marks(ids: list[str]) -> dict[str, str]:
-        out: dict[str, str] = {}
-        for memory_id in ids:
-            parts = [disputed.get(memory_id, "")]
-            parts.extend(in_force_marks(None, extended_by.get(memory_id)))
-            text = " ".join(part for part in parts if part)
-            if text:
-                out[memory_id] = text
-        return out
-
     def memory(memory_id: str) -> Any:
-        # The renderers read a record's id and body alone; a removed
-        # record has no body and its delivery is skipped.
-        body = bodies.get(memory_id)
-        return None if body is None else SimpleNamespace(id=memory_id, body=body)
+        # What the renderers read of a record; a removed record has no
+        # body and its delivery is skipped.
+        row = rows.get(memory_id)
+        if row is None:
+            return None
+        return SimpleNamespace(id=memory_id, body=row[0], scopes=json.loads(row[1]))
 
     brief_chars: list[int] = []
     brief_recorded: list[int] = []
@@ -119,11 +107,17 @@ def measure(snapshot: Path, since: str = "", each: bool = False) -> dict[str, An
         work = [memory(i) for i in ev.get("work") or []]
         if any(m is None for m in [*standing, *work]):
             continue
-        text, ids = render_brief(
-            [m for m in standing if m],
-            [m for m in work if m],
-            marks([*(ev.get("standing") or []), *(ev.get("work") or [])]),
+        selection = BriefSelection(
+            standing=standing,
+            work=work,
+            ranked_by="",
+            everywhere=frozenset(m.id for m in standing if rows[m.id][3] == "global"),
+            said={m.id: 1 + rows[m.id][2] for m in standing},
+            values=frozenset(ev.get("values") or []),
         )
+        layout = brief_layout(selection, disputed=disputed)
+        text = replace(layout, left_out=int(ev.get("left_out") or 0)).text()
+        ids = layout.ids()
         brief_chars.append(len(text))
         brief_recorded.append(int(ev.get("chars") or 0))
         brief_same_ids += ids == list(ev["ids"])

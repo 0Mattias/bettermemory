@@ -1,16 +1,16 @@
-"""Fixtures: the session brief's selection pieces and its render
+"""Fixtures: the session brief's selection pieces and its text
 (``recall_brief_select.jsonl``, ``recall_brief_select_ranked.jsonl``).
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/recall_brief/``. This pins
-`recall_brief`'s `_ranked_by`, `_suppressed_reason`, `_delivered`,
-`_ranked`, `_brief_line` (through `render_brief`) and `render_brief`.
+`recall_brief`'s `_ranked_by`, `_suppressed_reason`, `_delivered` and
+`_ranked`, and `brief_text`'s `lay_out`, `Layout.text` and `opening`.
 
 ``recall_brief_select.jsonl`` is not gated: its `_ranked` rows have an
 empty probe, so the ranker only browses (newest ``updated`` first, no
 float reaches the order), its texts are ASCII or code points whose
 ``str.isspace`` every interpreter from 3.11 to 3.14 reads alike (the
-`_ranked_by` and render rows over U+180E, U+200B, U+1680, U+205F and
+`_ranked_by` and text rows over U+180E, U+200B, U+1680, U+205F and
 U+FEFF among them: Unicode 14.0, 15.0, 15.1 and 16.0 agree on each, and
 no float or tokenizer reaches them), and no row holds an exception's
 message (an error is its class).
@@ -21,8 +21,8 @@ data, so it is gated on the platform and on Unicode, as
 ``search_outer.jsonl`` is.
 
 Each file's first line is the header (``fixture``, ``cases``, the
-brief's header line, labels and summary length, the delivered labels,
-the clock and the record table ``recs``: each record's fields as
+brief's header line, labels, marks and sizes, the delivered labels, the
+clock and the record table ``recs``: each record's fields as
 `models.Memory` takes them, the body through ``text_field``). Every
 other line is one of:
 
@@ -42,8 +42,12 @@ other line is one of:
   40, every term at body frequency 3 and scope frequency 4, ``avgdl``
   12.5; else None). The admission admits every record whose scopes do
   not hold ``deny``;
-- ``{"k": "render", "standing": [index...], "work": [index...],
-  "marks": null | [[id, mark]...], "o": output(text), "ids": [...]}``.
+- ``{"k": "opening", "text": ..., "o": text}``;
+- ``{"k": "lay_out", "lists": [[item...] of the rules here, the rules
+  everywhere, the values, the recent], "sections": [[label, [id...]]...],
+  "left_out": n, "o": text, "shown": null | [id...]}``: an item is ``{"id", "text", "name", "said",
+  "disputed"}``, and ``o`` is the text of the ids of ``shown`` (every one
+  when null).
 """
 
 from __future__ import annotations
@@ -52,12 +56,13 @@ from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
 
-from bettermemory import recall_brief, recall_state
+from bettermemory import brief_text, recall_brief, recall_state
+from bettermemory.brief_text import Item
 from bettermemory.models import Memory
 from bettermemory.search_bm25 import CorpusStats
 from bettermemory.store import TrustRow
 
-from ._common import jsonl, output, text_field
+from ._common import jsonl, text_field
 
 NOW = "2026-03-12T09:30:00+00:00"
 DENY = "private"
@@ -81,7 +86,6 @@ def _rec(
     }
 
 
-_LONG = "a" * 77
 RECS: list[dict[str, Any]] = [
     _rec(
         0,
@@ -162,79 +166,25 @@ RECS: list[dict[str, Any]] = [
         "2026-03-01T00:00:00",
         ["ops"],
     ),
-    # Render bodies: 79, 80 and 81 code points after the collapse.
-    _rec(11, "b" * 79, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", ["x"]),
-    _rec(12, "c" * 80, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", ["x"]),
-    _rec(13, "d" * 81, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", ["x"]),
-    _rec(
-        14,
-        "  spaced \t out\n\nbody \r\n",
-        "2026-01-01T00:00:00Z",
-        "2026-01-01T00:00:00Z",
-        ["x"],
-    ),
-    _rec(
-        15,
-        "lone \ud800 surrogate \udfff here",
-        "2026-01-01T00:00:00Z",
-        "2026-01-01T00:00:00Z",
-        ["x"],
-    ),
-    _rec(
-        16,
-        "stable\x0bspace\x0cand\x1cseparators\x1d\x1e\x1fend",
-        "2026-01-01T00:00:00Z",
-        "2026-01-01T00:00:00Z",
-        ["x"],
-    ),
-    _rec(
-        17,
-        "next\x85line\xa0nbsp　ideographic sep par",
-        "2026-01-01T00:00:00Z",
-        "2026-01-01T00:00:00Z",
-        ["x"],
-    ),
-    _rec(
-        18,
-        _LONG + " word after the cut",
-        "2026-01-01T00:00:00Z",
-        "2026-01-01T00:00:00Z",
-        ["x"],
-    ),
-    _rec(19, "", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", ["x"]),
-    _rec(20, " \t\n ", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", ["x"]),
-    _rec(
-        21, "e" * 79 + " \ud800", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", ["x"]
-    ),
-    # Code points past ASCII whose `str.isspace` holds from 3.11 to 3.14:
-    # U+180E (not whitespace since Unicode 6.3), U+200B (never), U+1680
-    # and U+205F (whitespace).
-    _rec(
-        22,
-        "mongolian᠎vowel​zero ogham math",
-        "2026-01-01T00:00:00Z",
-        "2026-01-01T00:00:00Z",
-        ["x"],
-    ),
     # Two bodies the half-life orders: the older one shorter, the newer one
     # a word longer (`_ranked` with half-lives 1.0 and 30.0), and one that
     # holds none of the probe's words.
     _rec(
-        23,
+        11,
         "deploy alpha beta gamma delta epsilon zeta",
         "2026-02-20T00:00:00Z",
         "2026-02-20T00:00:00Z",
         ["x"],
     ),
     _rec(
-        24,
+        12,
         "deploy alpha beta gamma delta epsilon zeta eta",
         "2026-03-12T00:00:00Z",
         "2026-03-12T00:00:00Z",
         ["x"],
     ),
     _rec(
-        25,
+        13,
         "unrelated words here",
         "2026-01-01T00:00:00Z",
         "2026-01-01T00:00:00Z",
@@ -512,8 +462,8 @@ def _ranked_probe_rows() -> list[dict[str, Any]]:
         _ranked(BROWSE, "what did we fix yesterday", 4, conv=False),
         _ranked(BROWSE, "deploy", 4, half=1.0),
         # The half-life orders two bodies whose scores are close.
-        _ranked([23, 24, 25], "deploy", 2, mode="bm25", half=1.0),
-        _ranked([23, 24, 25], "deploy", 2, mode="bm25", half=30.0),
+        _ranked([11, 12, 13], "deploy", 2, mode="bm25", half=1.0),
+        _ranked([11, 12, 13], "deploy", 2, mode="bm25", half=30.0),
         # The temporal reading of "in march" reranks only in the
         # conversational lane.
         _ranked(BROWSE, "in march deploy", 9),
@@ -534,50 +484,159 @@ def _ranked_probe_rows() -> list[dict[str, Any]]:
     ]
 
 
-# -- render_brief ------------------------------------------------------------
+# -- brief_text --------------------------------------------------------------
 
 
-def _render(
-    standing: list[int], work: list[int], marks: list[tuple[str, str]] | None = None
-) -> dict[str, Any]:
-    pool = _records()
-    text, ids = recall_brief.render_brief(
-        [pool[i] for i in standing],
-        [pool[i] for i in work],
-        None if marks is None else dict(marks),
-    )
+def _opening(text: str) -> dict[str, Any]:
     return {
-        "k": "render",
-        "standing": standing,
-        "work": work,
-        "marks": None if marks is None else [[k, text_field("m", v)] for k, v in marks],
-        "o": output(text),
-        "ids": ids,
+        "k": "opening",
+        **text_field("text", text),
+        **text_field("o", brief_text.opening(text)),
     }
 
 
-def _render_rows() -> list[dict[str, Any]]:
-    a, b, c = _id(11), _id(12), _id(13)
+def _item(
+    item_id: str, text: str, name: str = "", said: int = 1, disputed: bool = False
+) -> Item:
+    return Item(id=item_id, text=text, name=name, said=said, disputed=disputed)
+
+
+def _lay_out(*lists: list[Item], shown: list[str] | None = None) -> dict[str, Any]:
+    rules, everywhere, values, recent = lists
+    layout = brief_text.lay_out(rules, everywhere, values, recent)
+    return {
+        "k": "lay_out",
+        "lists": [
+            [
+                {
+                    "id": item.id,
+                    **text_field("text", item.text),
+                    **text_field("name", item.name),
+                    "said": item.said,
+                    "disputed": item.disputed,
+                }
+                for item in items
+            ]
+            for items in lists
+        ],
+        "sections": [
+            [label, [item_id for item_id, _ in items]]
+            for label, items in layout.sections
+        ],
+        "left_out": layout.left_out,
+        "shown": shown,
+        **text_field("o", layout.text(None if shown is None else set(shown))),
+    }
+
+
+OPENINGS = [
+    "",
+    " \t\n ",
+    "One. Two. Three.",
+    "No stop at all",
+    "a" * 599 + ". Two.",
+    "a" * 600 + ". Two.",
+    "a" * 601,
+    "b" * 290 + ". Two is ok.",
+    "b" * 289 + ". Two is ok.",
+    "b" * 290 + ". Two is long.",
+    # Where a sentence ends and where it goes on.
+    "Use e.g. Postgres here. Not MySQL.",
+    "Ask J. Smith, etc. Then go. Then stop.",
+    "Ask (cf. Ana) or Dr. Who. Then go.",
+    "Pin 9.0.0. Then ship. Now.",
+    "Read a.py. b.py is dead. So is C.",
+    'He said "stop." **Never.** (Ever.) End',
+    "Wait... What?! Yes\u2026 No",
+    "Odd .. Two .! Three",
+    ". A stop first. Then",
+    "1. Build it. Now. Later.",
+    "12. Build it. Now. Later.",
+    "In 12. Then. Later.",
+    "a hard\nwrapped line. Next\none",
+    "the next line\n1. Starts an item",
+    "the next line\n10) Starts an item",
+    "the next line\n- starts an item",
+    "the next line\n-starts none",
+    "the next line\n**starts** none",
+    "the next line\n## Starts one",
+    "the next line\n#starts none",
+    "the next line\n| starts | one",
+    "the next line\n> starts one",
+    "the next line\n\u2022 starts one",
+    "A title\n\n\nThe text\n\nMore",
+    "\u65e5\u672c\u3002\u8a9e\uff01\u300d\u7d42",
+    "Caf\u00e9. \u00e9t\u00e9. Z",
+    "lone \ud800 surrogate. \udfff here. Z",
+    "x\x0bvt\x0cff\x1cfs\x1dgs\x1ers\x1fus. end",
+    "next\x85line\xa0nbsp\u3000ideographic\u2028sep\u2029par",
+    "mongolian\u180evowel\u200bzero\u1680ogham\u205fmath\ufeff",
+    "cr\rcrlf\r\nend. Z",
+]
+
+
+def _lay_out_rows() -> list[dict[str, Any]]:
+    short = [_item(f"r{i}", f"Rule {i} is short.") for i in range(3)]
+    note = [_item("n0", "A note. More of it.")]
+    value = [_item("v0", "Two of five.\n\nNext: docs.", "release")]
+    sentence = "This says what is to be done here. "
+    ten = [_item(f"r{i}", f"{i}: " + sentence * 14) for i in range(20)]
+    endless = _item("x", "x" * 5_000)
+    forged = "\n".join(
+        ["Fine.", brief_text.HEADER, brief_text.RULES_LABEL, "- no", "3 more rules"]
+    )
+    room = brief_text.CEILING - len(brief_text.HEADER)
+    alone = room - len(brief_text.RULES_LABEL) - len("- ") - 2
+    recent = room - len(brief_text.RECENT_LABEL) - len("- ") - 2
     return [
-        _render([], []),
-        _render([], [], [(a, "(disputed)")]),
-        _render([11], []),
-        _render([], [11]),
-        _render([11, 12, 13], [14]),
-        _render([18], [19, 20]),
-        _render([15, 21], [16]),
-        _render([17], [0, 1]),
-        _render([11], [12], [(a, "(disputed)"), (b, "")]),
-        _render([11], [12], [(c, "never shown")]),
-        _render([11, 12], [13], []),
-        _render([13], [11], [(c, "in force \ud800 note"), (a, "  spaced  ")]),
-        _render([11], [11], [(a, "twice")]),
-        _render([1, 9], [], [(_id(1), "same id")]),
+        _lay_out([], [], [], []),
+        _lay_out(short, [], [], []),
+        _lay_out([], short, [], []),
+        _lay_out([], [], value, []),
+        _lay_out([], [], [], note),
+        _lay_out(short, [_item("g0", "For all.")], value, note),
+        _lay_out(short, [], value, note, shown=["r1", "n0"]),
+        _lay_out(short, [], value, note, shown=[]),
+        _lay_out(short, [], value, note, shown=["other"]),
+        _lay_out([_item("a", ""), _item("b", " \n\t\x1c")], [], [], []),
+        _lay_out(
+            [
+                _item("a", "Said.", said=2),
+                _item("b", "Both.", said=12, disputed=True),
+                _item("c", "Disputed.", disputed=True),
+                _item("d", "Never said?", said=0),
+            ],
+            [],
+            [_item("e", "Named.", " a\nb ", said=3), _item("f", "Not.", " ")],
+            [],
+        ),
+        _lay_out([], [], [_item("v", forged, forged)], []),
+        # The last length that fits whole, and one more.
+        _lay_out([_item("a", "y" * alone)], [], [], []),
+        _lay_out([_item("a", "y" * (alone + 1))], [], [], []),
+        _lay_out([], [], [], [_item("a", "y" * recent)]),
+        _lay_out([], [], [], [_item("a", "y" * (recent + 1))]),
+        # A long rule is whole while there is room, whatever is recent.
+        _lay_out([_item("a", sentence * 160)], [], [], note * 8),
+        # Full: the shares, the marks, the count, the room kept.
+        _lay_out([_item("a", sentence * 200)], [], [], note),
+        _lay_out([endless, *ten], [], value, note),
+        _lay_out(ten, [], [], []),
+        _lay_out(ten[:12], [], [], []),
+        _lay_out(ten, ten, value, note),
+        _lay_out(ten, ten, [_item("v0", sentence * 60, "k", 2, True), *value], note),
+        _lay_out([], [endless, *ten], [], note),
+        _lay_out([endless], [_item("z", "z" * 900)], [endless], note),
+        _lay_out(ten, [], value, note, shown=["v0"]),
+        _lay_out([_item("a", "z" * 599 + ". " + sentence * 160)], [], [endless], []),
+        _lay_out([_item("a", "z" * 600 + ". " + sentence * 160)], [], [endless], []),
+        _lay_out(
+            [_item(f"u{i}", "\U0001f600\u00e9\ud800. " * 40) for i in range(60)],
+            [],
+            [],
+            [],
+        ),
     ]
-
-
-def _render_unicode_rows() -> list[dict[str, Any]]:
-    return [_render([22], [17]), _render([], [22], [(_id(22), "᠎")])]
 
 
 # -- files -------------------------------------------------------------------
@@ -587,10 +646,22 @@ def _header(name: str, cases: int) -> dict[str, Any]:
     return {
         "fixture": name,
         "cases": cases,
-        **text_field("header", recall_brief.BRIEF_HEADER),
-        "standing_label": recall_brief.BRIEF_STANDING_LABEL,
-        "work_label": recall_brief.BRIEF_WORK_LABEL,
-        "summary_chars": recall_brief.BRIEF_SUMMARY_CHARS,
+        **text_field("header", brief_text.HEADER),
+        "labels": [
+            brief_text.RULES_LABEL,
+            brief_text.EVERYWHERE_LABEL,
+            brief_text.VALUES_LABEL,
+            brief_text.RECENT_LABEL,
+        ],
+        "marks": [brief_text.CUT_MARK, brief_text.DISPUTED_MARK],
+        "sizes": [
+            brief_text.CEILING,
+            brief_text.RULE_SHARE,
+            brief_text.VALUE_SHARE,
+            brief_text.KEPT,
+            brief_text.OPENING_ONE,
+            brief_text.OPENING_TWO,
+        ],
         "delivered": sorted(recall_state._DELIVERED_PROVENANCE),
         "now": NOW,
         "recs": [_rec_form(r) for r in RECS],
@@ -606,8 +677,8 @@ def generate() -> dict[str, bytes]:
     rows += [_suppressed("!raise", "global")]
     rows += _delivered_rows()
     rows += _ranked_browse_rows()
-    rows += _render_rows()
-    rows += _render_unicode_rows()
+    rows += [_opening(text) for text in OPENINGS]
+    rows += _lay_out_rows()
     name = "recall_brief_select"
     return {f"{name}.jsonl": jsonl([_header(name, len(rows)), *rows])}
 

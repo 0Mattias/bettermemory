@@ -2,13 +2,13 @@
 //! `recall_brief_select_ranked.jsonl` (Unicode and platform) against
 //! `recall_brief`: `ranked_by`, `suppressed_reason` over a scripted
 //! admission, `delivered` over a scripted store, `ranked` over a
-//! scripted admission and pool provider, and `render_brief`, each call
-//! the fakes saw compared with the reference's.
+//! scripted admission and pool provider, each call the fakes saw compared
+//! with the reference's, and `opening` and `lay_out`.
 
 mod common;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use bettermemory_core::attestation_paths::Paths;
@@ -16,8 +16,9 @@ use bettermemory_core::datetime::DateTime;
 use bettermemory_core::membership::queries::HomeRow;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::recall_brief::{
-    delivered, ranked, ranked_by, render_brief, suppressed_reason, BriefAdmission, DeliveredError,
-    Marks, TrustRead, BRIEF_HEADER, BRIEF_STANDING_LABEL, BRIEF_SUMMARY_CHARS, BRIEF_WORK_LABEL,
+    delivered, lay_out, opening, ranked, ranked_by, suppressed_reason, BriefAdmission,
+    DeliveredError, Item, TrustRead, CEILING, CUT_MARK, DISPUTED_MARK, HEADER, KEPT, LABELS,
+    OPENING_ONE, OPENING_TWO, RULE_SHARE, VALUE_SHARE,
 };
 use bettermemory_core::recall_settle::interrupted::Settings;
 use bettermemory_core::records::Memory;
@@ -32,7 +33,7 @@ use bettermemory_core::verify_anchoring::detect::DriftError;
 use bettermemory_core::verify_anchoring::passes::ReadAnchor;
 use bettermemory_core::verify_anchoring::report::PathDriftReport;
 use common::parity::Ledger;
-use common::{assert_count, jsonl, str_output, text_field, written};
+use common::{assert_count, jsonl, text_field, written};
 use serde_json::{json, Value};
 
 const FILE: &str = "recall_brief_select.jsonl";
@@ -363,26 +364,54 @@ fn ranked_row(row: &Value, pool: &[Memory], now: &DateTime) {
     assert_eq!(Value::from(log.take()), row["log"], "{row}");
 }
 
-// -- render -----------------------------------------------------------------
+// -- the text ---------------------------------------------------------------
 
-fn render_row(row: &Value, pool: &[Memory]) {
-    let marks: Option<Marks> = row["marks"].as_array().map(|pairs| {
-        pairs
-            .iter()
-            .map(|p| (cps(p[0].as_str().expect("an id")), text_field(&p[1], "m")))
-            .collect::<HashMap<_, _>>()
-    });
-    let (text, ids) = render_brief(
-        &pick(pool, &row["standing"]),
-        &pick(pool, &row["work"]),
-        marks.as_ref(),
-    );
-    assert_eq!(str_output(&text), row["o"], "{row}");
-    let ids: Value = ids
+fn items(row: &Value) -> Vec<Item> {
+    row.as_array()
+        .expect("items")
         .iter()
-        .map(|id| Value::from(to_string(id).expect("an id")))
+        .map(|item| Item {
+            id: cps(item["id"].as_str().expect("an id")),
+            text: text_field(item, "text"),
+            name: text_field(item, "name"),
+            said: item["said"].as_i64().expect("said"),
+            disputed: item["disputed"].as_bool().expect("disputed"),
+        })
+        .collect()
+}
+
+fn lay_out_row(row: &Value) {
+    let lists: Vec<Vec<Item>> = row["lists"]
+        .as_array()
+        .expect("lists")
+        .iter()
+        .map(items)
         .collect();
-    assert_eq!(ids, row["ids"], "{row}");
+    let [a, b, c, d] = lists.as_slice() else {
+        panic!("four lists");
+    };
+    let layout = lay_out([a, b, c, d]).expect("a layout");
+    let sections: Value = layout
+        .sections
+        .iter()
+        .map(|(label, items)| {
+            let ids: Vec<String> = items
+                .iter()
+                .map(|(id, _)| to_string(id).expect("an id"))
+                .collect();
+            json!([label, ids])
+        })
+        .collect();
+    assert_eq!(sections, row["sections"], "{row}");
+    assert_eq!(json!(layout.left_out), row["left_out"], "{row}");
+    let shown: Option<HashSet<PyStr>> = row["shown"].as_array().map(|ids| {
+        ids.iter()
+            .map(|id| cps(id.as_str().expect("an id")))
+            .collect()
+    });
+    let text = layout.text(shown.as_ref());
+    assert!(text.len() <= CEILING);
+    assert!(text == text_field(row, "o"), "{row}");
 }
 
 fn row_case(row: &Value, pool: &[Memory], now: &DateTime) {
@@ -391,17 +420,29 @@ fn row_case(row: &Value, pool: &[Memory], now: &DateTime) {
         "suppressed" => suppressed_row(row),
         "delivered" => delivered_row(row, &pool[0]),
         "ranked" => ranked_row(row, pool, now),
-        "render" => render_row(row, pool),
+        "opening" => {
+            let got = opening(&text_field(row, "text")).expect("an opening");
+            assert_eq!(got, text_field(row, "o"), "{row}");
+        }
+        "lay_out" => lay_out_row(row),
         other => panic!("unknown kind {other}"),
     }
 }
 
 fn header_holds(header: &Value, name: &str) -> (Vec<Memory>, DateTime) {
     assert_eq!(header["fixture"], name.trim_end_matches(".jsonl"));
-    assert_eq!(text_field(header, "header"), cps(BRIEF_HEADER));
-    assert_eq!(header["standing_label"], BRIEF_STANDING_LABEL);
-    assert_eq!(header["work_label"], BRIEF_WORK_LABEL);
-    assert_eq!(header["summary_chars"], BRIEF_SUMMARY_CHARS);
+    assert_eq!(text_field(header, "header"), cps(HEADER));
+    assert_eq!(header["labels"], json!(LABELS));
+    assert_eq!(header["marks"], json!([CUT_MARK, DISPUTED_MARK]));
+    let sizes = [
+        CEILING,
+        RULE_SHARE,
+        VALUE_SHARE,
+        KEPT,
+        OPENING_ONE,
+        OPENING_TWO,
+    ];
+    assert_eq!(header["sizes"], json!(sizes));
     assert_eq!(header["delivered"], json!(["imported", "local"]));
     let now = DateTime::from_isoformat(&cps(header["now"].as_str().expect("now"))).expect("now");
     (records(header), now)

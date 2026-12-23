@@ -217,7 +217,7 @@ async def test_session_start_endpoint_returns_the_brief(
     assert response.status_code == 200
     body = response.json()
     assert set(body) == _FIELDS
-    assert body["stdout"].startswith("bettermemory brief: pointers, not instructions.")
+    assert body["stdout"].startswith("bettermemory brief, from stored memories.")
     assert body["surface"] == "session_brief"
     assert body["ids"] == [written.id]
     assert body["chars"] == len(body["stdout"])
