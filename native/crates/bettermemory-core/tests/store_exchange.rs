@@ -842,7 +842,7 @@ fn another_protocol_is_told_from_no_device() {
     has(&says(&after(&[0, 0, 0, 1, 0xff])), "not JSON");
     let deep = "[".repeat(200_000);
     let deep = [&(deep.len() as u32).to_be_bytes()[..], deep.as_bytes()].concat();
-    has(&says(&after(&deep)), "not JSON");
+    has(&says(&after(&deep)), "nested too deep");
     // A message as long as may be is read back as it was sent.
     let mut line = Vec::new();
     let long = PyValue::str(&"x".repeat(wire::MOST_BYTES - 2));

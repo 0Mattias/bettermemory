@@ -397,9 +397,12 @@ impl<S: Read + Write> Line<'_, S> {
             Stopped::Refused(why) => why.as_str(),
             // What fails here says nothing of this store to the other.
             Stopped::Store(_) => "its store could not be written",
-            Stopped::Wire(WireError::TooLong(_) | WireError::TooMany(_) | WireError::NotJson) => {
-                "a message was not read"
-            }
+            Stopped::Wire(
+                WireError::TooLong(_)
+                | WireError::TooMany(_)
+                | WireError::TooDeep
+                | WireError::NotJson,
+            ) => "a message was not read",
             Stopped::There(_) | Stopped::Wire(_) => return,
         };
         let _ = self.say("stop", vec![("why", PyValue::str(why))]);
