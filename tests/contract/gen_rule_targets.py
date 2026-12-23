@@ -36,7 +36,7 @@ COMMANDS = [
     "",
     "ls",
     "echo hi > notes.md",
-    "echo hi >> /tmp/plan.txt; ls > out.txt",
+    "echo hi >> /var/plan.txt; ls > out.txt",
     "pytest > log.txt",
     "printf '%s' x | tee -a a.md b.txt > c.md",
     "cat <<EOF > plan.md\n# Plan\n> not a redirect\nEOF\nls",
@@ -109,7 +109,11 @@ def _sweep() -> list[str]:
     out = []
     for _ in range(400):
         n = lcg.next() % 10 + 1
-        out.append("".join(ALPHABET[lcg.next() % len(ALPHABET)] for _ in range(n)))
+        text = "".join(ALPHABET[lcg.next() % len(ALPHABET)] for _ in range(n))
+        # Two backslashes in a row read as a UNC path to the host-fact
+        # check; the lexer's escapes are pinned by single ones.
+        if "\\\\" not in text:
+            out.append(text)
     return out
 
 
@@ -277,13 +281,17 @@ def generate_posix() -> dict[str, bytes]:
         os.chdir(root)
         try:
             for cwd in cwds:
-                got = rt.worktree_of(_fill(cwd, root))
-                rows.append({"k": "worktree", "cwd": cwd, "o": _unroot(got, root)})
+                tree = rt.worktree_of(_fill(cwd, root))
+                rows.append({"k": "worktree", "cwd": cwd, "o": _unroot(tree, root)})
             with mock.patch.dict(os.environ, {"HOME": "/h"}):
                 for payload in payloads:
-                    got = rt.checked_targets(_fill(payload, root))
+                    targets = rt.checked_targets(_fill(payload, root))
                     rows.append(
-                        {"k": "checked", "payload": payload, "o": _unroot(got, root)}
+                        {
+                            "k": "checked",
+                            "payload": payload,
+                            "o": _unroot(targets, root),
+                        }
                     )
         finally:
             os.chdir(here)

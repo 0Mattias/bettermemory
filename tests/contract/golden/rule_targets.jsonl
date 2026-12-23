@@ -1,8 +1,8 @@
-{"cases":511,"k":"header"}
+{"cases":509,"k":"header"}
 {"k":"tokens","o":[],"text":""}
 {"k":"tokens","o":["ls"],"text":"ls"}
 {"k":"tokens","o":["echo","hi",">","notes.md"],"text":"echo hi > notes.md"}
-{"k":"tokens","o":["echo","hi",">>","/tmp/plan.txt",";","ls",">","out.txt"],"text":"echo hi >> /tmp/plan.txt; ls > out.txt"}
+{"k":"tokens","o":["echo","hi",">>","/var/plan.txt",";","ls",">","out.txt"],"text":"echo hi >> /var/plan.txt; ls > out.txt"}
 {"k":"tokens","o":["pytest",">","log.txt"],"text":"pytest > log.txt"}
 {"k":"tokens","o":["printf","%s","x","|","tee","-a","a.md","b.txt",">","c.md"],"text":"printf '%s' x | tee -a a.md b.txt > c.md"}
 {"k":"tokens","o":["cat","<<","EOF",">","plan.md\n",">","not","a","redirect\nEOF\nls"],"text":"cat <<EOF > plan.md\n# Plan\n> not a redirect\nEOF\nls"}
@@ -41,7 +41,6 @@
 {"k":"tokens","o":["&","--"],"text":"#>#;<\n&--"}
 {"k":"tokens","o":null,"text":"||'\r\"\"|"}
 {"k":"tokens","o":[],"text":"\t#&\\|| )"}
-{"k":"tokens","o":null,"text":"\r\"\\\\"}
 {"k":"tokens","o":[">"],"text":"\r>"}
 {"k":"tokens","o":["("],"text":"("}
 {"k":"tokens","o":["e-","|","<"],"text":"e-| <"}
@@ -320,7 +319,6 @@
 {"k":"tokens","o":["|>&"],"text":"|>&#"}
 {"k":"tokens","o":null,"text":"a'e\t\\ ((>\r"}
 {"k":"tokens","o":null,"text":"\n)'\\#\te-&"}
-{"k":"tokens","o":["-",">)<","\\a"],"text":"->)< \\\\a"}
 {"k":"tokens","o":null,"text":" -& \\"}
 {"k":"tokens","o":null,"text":"\t'\ra"}
 {"k":"tokens","o":["a","("],"text":"\ta("}
@@ -442,8 +440,8 @@
 {"k":"bash","o":[],"text":"ls"}
 {"k":"strip","o":["echo hi > notes.md",false],"text":"echo hi > notes.md"}
 {"k":"bash","o":["notes.md"],"text":"echo hi > notes.md"}
-{"k":"strip","o":["echo hi >> /tmp/plan.txt; ls > out.txt",false],"text":"echo hi >> /tmp/plan.txt; ls > out.txt"}
-{"k":"bash","o":["/tmp/plan.txt"],"text":"echo hi >> /tmp/plan.txt; ls > out.txt"}
+{"k":"strip","o":["echo hi >> /var/plan.txt; ls > out.txt",false],"text":"echo hi >> /var/plan.txt; ls > out.txt"}
+{"k":"bash","o":["/var/plan.txt"],"text":"echo hi >> /var/plan.txt; ls > out.txt"}
 {"k":"strip","o":["pytest > log.txt",false],"text":"pytest > log.txt"}
 {"k":"bash","o":[],"text":"pytest > log.txt"}
 {"k":"strip","o":["printf '%s' x | tee -a a.md b.txt > c.md",false],"text":"printf '%s' x | tee -a a.md b.txt > c.md"}

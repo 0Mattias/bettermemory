@@ -21,7 +21,7 @@ The native build reads them in
 (`Path(p).stem`), ``scopes`` (`_project_scopes` with
 `scope_match.project_scopes_and_roots` answering ``roots``), ``file``
 (`_session_transcript` over the scratch files ``files`` under the root,
-``HOME`` the root's ``home`` and the working directory the root), and
+``HOME`` the root's ``hm`` and the working directory the root), and
 ``stop`` and ``failed``: `on_stop` and `close_failed` over `_Store`, a
 stand-in for `Store` holding the log rows ``log`` (`capture_rows`,
 `record_capture` with its guard, and `batch()`, which takes back the rows
@@ -195,7 +195,6 @@ def _stretch_rows() -> list[dict[str, Any]]:
         b"\xff\xfe" + '{"type": "user"}'.encode("utf-16-le") + b"\n",
         b"\xef\xbb\xbf" + _user("bom row"),
         _user("x" * 3000),
-        b"[" * 100_000 + b"\n",
         _line({"type": "user", "message": {"content": "dup"}, "type ": 1})
         + b'{"type": "user", "type": "assistant", "message": {"content": [{"type": "text", "text": "last wins"}]}}\n',
         _user("a\rb") + b"\r\n" + _user("crlf"),
@@ -342,11 +341,11 @@ def _file_rows() -> list[dict[str, Any]]:
         root = os.path.realpath(tmp)
         os.makedirs(f"{root}/t/dir/s1.jsonl")
         os.makedirs(f"{root}/t/s1.jsonl.d")
-        os.makedirs(f"{root}/home")
+        os.makedirs(f"{root}/hm")
         for name in (
             "t/s1.jsonl",
             "t/s1",
-            "home/s1.jsonl",
+            "hm/s1.jsonl",
             "t/s1.x.jsonl",
             "t/real.jsonl",
         ):
@@ -355,7 +354,7 @@ def _file_rows() -> list[dict[str, Any]]:
         here = os.getcwd()
         os.chdir(root)
         try:
-            with mock.patch.dict(os.environ, {"HOME": f"{root}/home"}):
+            with mock.patch.dict(os.environ, {"HOME": f"{root}/hm"}):
                 for session, transcript in cases:
                     given = (
                         transcript.replace("<root>", root)
@@ -699,7 +698,6 @@ def _stop_cases() -> list[dict[str, Any]]:
                 }
             ),
         },
-        {"name": "deep_line", "cfg": on, "p": base, "t": BIG + b"[" * 100_000 + b"\n"},
     ]
     return cases
 

@@ -23,7 +23,9 @@ use std::time::{Duration, Instant};
 
 use bettermemory_core::cli::Exit;
 use bettermemory_core::daemon_guards::{internal_error, Header};
-use bettermemory_core::daemon_hooks::{Heard, HookBodies, HookRoutes, PyException};
+use bettermemory_core::daemon_hooks::{
+    AuditArgs, Heard, HookBodies, HookRoutes, PyException, RuleArgs, StopStep,
+};
 use bettermemory_core::daemon_lock::{StdClock, StdLockFs};
 use bettermemory_core::daemon_loop::{self, run_optimizer, Holder, Orphaning};
 use bettermemory_core::daemon_orphan::{save_orphan, Held, Raised, SaveArgs};
@@ -92,6 +94,16 @@ pub type HookPool = Workers<ToolsOpener>;
 /// the route answers as the reference answers that body's raise.
 pub struct DaemonBodies {
     pub heard: Arc<Heard>,
+    /// The tools whose store each worker lends to the bodies.
+    pub tools: Arc<LiveTools>,
+}
+
+/// A worker's store that would not open, as the body's raise.
+fn unopened(e: &OpenError) -> PyException {
+    PyException {
+        class: e.class().to_owned(),
+        message: cps(&e.to_string()),
+    }
 }
 
 impl HookBodies for DaemonBodies {
@@ -102,6 +114,29 @@ impl HookBodies for DaemonBodies {
     }
     fn heard(&self) -> &Heard {
         &self.heard
+    }
+    fn on_stop(
+        &self,
+        conn: &mut WorkerConn,
+        payload: &PyValue,
+    ) -> Result<Option<StopStep>, PyException> {
+        conn.lend(|| crate::hook_capture::on_stop(&self.tools, payload))
+            .map_err(|e| unopened(&e))?
+    }
+    fn rule_check(&self, _: &mut WorkerConn, args: RuleArgs) -> Result<PyValue, PyException> {
+        crate::hook_capture::rule_check(&self.tools, &args)
+    }
+    fn audit_transcript(
+        &self,
+        conn: &mut WorkerConn,
+        args: AuditArgs,
+    ) -> Result<Option<PyValue>, PyException> {
+        conn.lend(|| crate::hook_capture::audit_transcript(&self.tools, &args))
+            .map_err(|e| unopened(&e))?
+    }
+    fn close_failed(&self, conn: &mut WorkerConn, batch_id: &[u32]) -> Result<(), PyException> {
+        conn.lend(|| crate::hook_capture::close_failed(&self.tools, batch_id))
+            .map_err(|e| unopened(&e))?
     }
 }
 
@@ -651,6 +686,7 @@ fn serve_locked(options: &Options, opened: OpenedStore, state_dir: &[u32], log: 
     let heard = Arc::new(Heard::new());
     tools.hear(Arc::clone(&heard) as _);
     let tools = Arc::new(tools);
+    let hook_tools = Arc::clone(&tools);
     let workers = ToolsOpener {
         tools: Arc::clone(&tools),
     };
@@ -707,7 +743,13 @@ fn serve_locked(options: &Options, opened: OpenedStore, state_dir: &[u32], log: 
         version: options.version.clone(),
     };
     let hooks = hooks(
-        HookRoutes::new(Arc::new(DaemonBodies { heard }), Arc::clone(&wlog)),
+        HookRoutes::new(
+            Arc::new(DaemonBodies {
+                heard,
+                tools: Arc::clone(&hook_tools),
+            }),
+            Arc::clone(&wlog),
+        ),
         Arc::new(WorkerPool {
             workers: Arc::new(hook_pool.clone()),
             // A worker's failed `Store.reopen`: sqlite3's error.

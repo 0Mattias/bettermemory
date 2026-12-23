@@ -647,6 +647,18 @@ impl Host {
             .map_err(|e| handler_host::raised(&e))
     }
 
+    /// `hook._origin_for(cwd)` for `published`: the hooks' and recall's
+    /// `origin.capture_caller(cwd)` over the reads the tools' capture uses.
+    pub fn capture_caller(
+        &self,
+        cwd: Option<&[u32]>,
+        published: &Published,
+    ) -> Result<CapturedOrigin, PyException> {
+        self.with_parts(&Scope::default(), |mut parts| {
+            crate::hook_host::origin_for(cwd, published, &mut parts)
+        })
+    }
+
     /// `identity.workspace_declaration()` over `published`.
     pub fn workspace_declaration(
         &self,

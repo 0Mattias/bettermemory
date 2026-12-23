@@ -8,6 +8,8 @@
 //!   the hook routes and `/mcp` as services the caller supplies.
 //! - [`hooks`]: the four hook routes' services (unit d_hookroutes): the
 //!   body read, `daemon_hooks`'s reply, and the hook pool awaited.
+//! - [`hook_capture`]: the Stop's capture half bound to a worker's store
+//!   (`capture_hook.on_stop` and `close_failed` over `capture_hook`).
 //! - [`mcp`]: the `/mcp` service (unit mcp_http): the SDK's body cap, then
 //!   `mcp_http`'s reply over the kernel, run in a synchronous step.
 //! - [`conn`]: the connection reader on the daemon's listener (uvicorn's
@@ -34,6 +36,7 @@ pub mod conn;
 pub mod daemon;
 pub mod h11;
 pub mod h11_write;
+pub mod hook_capture;
 pub mod hooks;
 pub mod http;
 pub mod mcp;

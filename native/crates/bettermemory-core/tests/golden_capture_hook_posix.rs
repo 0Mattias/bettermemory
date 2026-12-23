@@ -34,20 +34,20 @@ fn texts(v: &Value) -> PyStr {
 fn file_row(row: &Value) -> Value {
     let dir = scratch("file");
     let root = dir.0.to_str().unwrap().to_owned();
-    for d in ["t/dir/s1.jsonl", "t/s1.jsonl.d", "home"] {
+    for d in ["t/dir/s1.jsonl", "t/s1.jsonl.d", "hm"] {
         std::fs::create_dir_all(dir.0.join(d)).unwrap();
     }
     for f in [
         "t/s1.jsonl",
         "t/s1",
-        "home/s1.jsonl",
+        "hm/s1.jsonl",
         "t/s1.x.jsonl",
         "t/real.jsonl",
     ] {
         std::fs::write(dir.0.join(f), b"{}\n").unwrap();
     }
     std::os::unix::fs::symlink(dir.0.join("t/s1.jsonl"), dir.0.join("t/link.jsonl")).unwrap();
-    let home = cps(&format!("{root}/home"));
+    let home = cps(&format!("{root}/hm"));
     let lookup = |_: &[u32]| UserHome::Unknown;
     let mut files = OnFs {
         fs: &StdFs,
