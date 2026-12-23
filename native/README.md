@@ -52390,6 +52390,36 @@ Differences by design (ENG-408, one call per write):
 - A capture's write leaves no relation pending. The `relations` action
   answers those of an open batch the reference wrote.
 
+Open for the Python side of ENG-408 (seen in a real Claude Code session on
+this build, 2026-12-23; its report is `trial/report.md` on
+`claude/v9-trial`):
+
+- A contradiction answered as `duplicate`. `DedupActiveGate` runs before
+  the relation is settled, so a body that differs from a stored one in the
+  value alone is refused as its repeat, and `_corroborate_duplicate` counts
+  it as support. Two examples, both run against `memory_write` in Python,
+  each second write answered `duplicate`, `corroborations: 1`:
+  - "Lanternfish release notes are always written in British English.", then
+    the same with "American";
+  - "The Lanternfish gateway listens on port 8443 behind the proxy.", then
+    the same with "9443".
+
+  Here `live::write::Writing::find_similar` asks the cue code which hits
+  the body replaces or disagrees with. A standing one is no hit, so the
+  settlement refuses the write (`refused_standing`) and quotes it. Another
+  one stays a hit, with no corroboration and a hint of its own. Pinned by
+  `a_write_that_reads_like_the_rule_it_changes_is_refused_as_any_other` and
+  `a_repeat_with_another_value_is_not_counted_as_a_repeat`.
+- Two descriptions. The session spent its one needless call because
+  `memory_write` says the scores "may go with the first call", and neither
+  where they go nor their range. Proposed, in place of its last sentence:
+  "Send review={unsafe, secret, standing} with every write, each a
+  probability from 0 to 1; a rule for later sessions has a high standing."
+  `memory_update` does not mention `said`. Proposed, added at its end:
+  "`said`: the user's own words, needed to change a standing rule." The
+  fixtures pin this build's descriptions to Python's, so Python's change
+  first.
+
 Details a reader would not guess:
 
 - The rows of one call's conflicts and review pairs carry one `created`,
