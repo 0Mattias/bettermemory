@@ -243,6 +243,53 @@ fn a_write_against_a_rule_is_refused_with_its_sentence_and_no_id() {
     }
 }
 
+/// The first real session of the native build: one word decided whether the
+/// user heard of the rule or the write counted as its repetition.
+#[test]
+fn a_write_that_reads_like_the_rule_it_changes_is_refused_as_any_other() {
+    let rule_text = "Lanternfish release notes are always written in British English.";
+    for body in [
+        "Lanternfish release notes are always written in American English.",
+        "Lanternfish release notes are written in American English.",
+    ] {
+        let served = Served::new();
+        let rule = id(&served.write(rule_text, &["docs"], standing()));
+        let reply = served.write(body, &["docs"], standing());
+        assert_eq!(reply["status"], "refused_standing", "{body}: {reply}");
+        assert_eq!(reply["standing"][0]["text"], rule_text);
+        assert_eq!(reply["standing"][0]["said"], 1);
+        assert!(served.rows("corroborate").is_empty());
+        let reply = served.write(body, &["docs"], said(standing(), "American from now on"));
+        id(&reply);
+        assert_eq!(reply["supersedes"][0]["id"], json!(rule), "{reply}");
+    }
+}
+
+#[test]
+fn a_repeat_with_another_value_is_not_counted_as_a_repeat() {
+    let served = Served::new();
+    let old = id(&served.write(RULE, &["infra"], plain()));
+    let changed = RULE.replace("8443", "9443");
+    let reply = served.write(&changed, &["infra"], plain());
+    assert_eq!(reply["status"], "duplicate", "{reply}");
+    assert_eq!(reply["matches"][0]["id"], json!(old));
+    assert!(reply.get("corroborations").is_none(), "{reply}");
+    let hint = reply["hint"].as_str().unwrap();
+    assert!(hint.contains("another value") && hint.contains("memory_update"));
+    let row = served.rows("write").pop().unwrap();
+    assert!(row.get("corroborated_id").is_none(), "{row}");
+    // The same words again are a repeat.
+    let reply = served.write(RULE, &["infra"], plain());
+    assert_eq!(reply["status"], "duplicate");
+    assert_eq!(reply["corroborations"], 1, "{reply}");
+    // Both kept on the caller's word.
+    let reply = served.call(
+        "memory_write",
+        json!({"content": changed, "scopes": ["infra"], "review": plain(), "force": true}),
+    );
+    id(&reply);
+}
+
 #[test]
 fn a_held_key_is_rewritten_in_place() {
     let served = Served::new();

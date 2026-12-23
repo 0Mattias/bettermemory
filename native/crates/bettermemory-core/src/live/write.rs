@@ -15,6 +15,9 @@
 //!   with no id, and any other is filed as the reference files it. A
 //!   `review.relation` the call gives is read for the active records it
 //!   names.
+//! * A body that reads like a stored memory and states another value is no
+//!   duplicate of it: a rule is read as any rule the write disagrees with,
+//!   and for any other memory the reply says so and counts no recurrence.
 //! * A `key:<name>` scope is a slot: a write whose key an active record of
 //!   the same project holds replaces that record in place, its id kept.
 //! * The commit's row names the slot (`key`) and what the store settled
@@ -130,6 +133,8 @@ struct Writing<'a> {
     /// The record whose slot this write replaces, which no gate reads as
     /// its duplicate.
     holder: Option<PyStr>,
+    /// The records the duplicate check found that state another value.
+    disputed: Vec<PyStr>,
 }
 
 fn debugged(e: impl std::fmt::Debug) -> Failure {
@@ -139,6 +144,24 @@ fn debugged(e: impl std::fmt::Debug) -> Failure {
 impl Writing<'_> {
     fn call(&self) -> Call<'_> {
         self.guard.call
+    }
+
+    /// Those of `hits` that the cue code says the body replaces or
+    /// disagrees with, however alike the two read.
+    fn disputed_among(&self, body: &[u32], hits: &[SimilarHit]) -> Result<Vec<PyStr>, GateError> {
+        let config = &self.call().deps.config;
+        if hits.is_empty() || !config.get("behavior", "write_supersession").as_bool() {
+            return Ok(Vec::new());
+        }
+        let report = settled_by_cues(body, &self.active, &[])
+            .map_err(|_| GateError::Unbound("detect_supersession"))?;
+        Ok(report
+            .conflicts
+            .into_iter()
+            .chain(report.supersedes)
+            .map(|m| m.memory_id)
+            .filter(|id| hits.iter().any(|h| h.id == *id))
+            .collect())
     }
 }
 
@@ -353,6 +376,9 @@ impl GateDeps for Writing<'_> {
     fn find_similar(&mut self, body: &[u32]) -> Result<Vec<SimilarHit>, GateError> {
         let mut hits = find_similar(&RawTokenCache::default(), body, &self.active, None, None)?;
         hits.retain(|h| Some(&h.id) != self.holder.as_ref());
+        self.disputed = self.disputed_among(body, &hits)?;
+        let rules = crate::standing_guard::GuardDeps::guarded_ids(&mut self.guard, &self.disputed);
+        hits.retain(|h| !rules.contains(&h.id));
         Ok(hits)
     }
 
@@ -572,6 +598,7 @@ pub fn memory_write(call: Call<'_>, args: &WriteArgs) -> Result<PyValue, Failure
         active: Rc::clone(&records),
         scopes: Scopes(records),
         holder: None,
+        disputed: Vec::new(),
     };
     let mut captured = None;
     if let Some(token) = token_of(&source) {
@@ -644,6 +671,8 @@ pub fn memory_write(call: Call<'_>, args: &WriteArgs) -> Result<PyValue, Failure
                 refused.event_kwargs.push(("capture_batch", batch));
             }
             capture_refusal_hint(&mut refused.response)?;
+        } else if disputes_its_match(&refused.response, &writing.disputed) {
+            set_hint(&mut refused.response, DISPUTED_HINT);
         } else if refused.response.get("status") == Some(&PyValue::str("duplicate")) {
             if let Some(line) = corroborate_duplicate(&mut writing, &session, &mut refused)? {
                 call.log_line("bettermemory.handlers.write", &line);
@@ -778,6 +807,32 @@ pub fn memory_write(call: Call<'_>, args: &WriteArgs) -> Result<PyValue, Failure
         }
     }
     Ok(response)
+}
+
+/// The hint of a write that reads like a stored memory and states another
+/// value: no recurrence of it.
+const DISPUTED_HINT: &str = "Not written. The first memory under `matches` says nearly the same \
+with another value, so this was not counted as a repeat of it. If this write is the newer one, use \
+memory_update on that id. If both hold, re-send this same call with force=True.";
+
+/// Whether a duplicate reply's first match states another value.
+fn disputes_its_match(reply: &PyValue, disputed: &[PyStr]) -> bool {
+    let Some(PyValue::List(matches)) = reply.get("matches") else {
+        return false;
+    };
+    reply.get("status") == Some(&PyValue::str("duplicate"))
+        && matches
+            .first()
+            .and_then(|m| m.get("id"))
+            .and_then(text)
+            .is_some_and(|id| disputed.contains(id))
+}
+
+fn set_hint(reply: &mut PyValue, hint: &str) {
+    if let PyValue::Dict(items) = reply {
+        items.retain(|(k, _)| *k != PyValue::str("hint"));
+        items.push((PyValue::str("hint"), PyValue::str(hint)));
+    }
 }
 
 /// The rules a refusal quotes: for one the cue code disputes, the sentence

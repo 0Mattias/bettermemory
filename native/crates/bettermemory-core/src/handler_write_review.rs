@@ -45,7 +45,7 @@ mislead the user. Store it as a fact about its source (who said it, where), or d
 pub const STANDING_CONFLICT_HINT: &str = "Not written. Each rule under `standing` directs work \
 in its scope until the user changes it, and this write conflicts with it or replaces it. If the \
 user changed it in this conversation, re-send this same call with review.said, the user's words \
-as they typed them; otherwise rewrite the body to comply with it.";
+as they typed them, and it takes the rule's place; otherwise rewrite the body to comply with it.";
 
 /// The refused_standing hint of a standing write (rule S) that would take
 /// stored memories out of force (ENG-408; replaces

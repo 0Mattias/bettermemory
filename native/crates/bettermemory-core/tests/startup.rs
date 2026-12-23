@@ -228,8 +228,9 @@ fn an_unmigrated_v8_directory_is_refused_and_left_alone() {
     assert_eq!(
         home.refused(&[("BETTERMEMORY_DIR", "@/v8")]),
         "bettermemory: @/v8 holds a bettermemory 8 store and no memory.sqlite; run \
-         `bettermemory migrate v8` to import it (`uvx bettermemory migrate v8` through the \
-         Claude Code plugin); the 8.x files are left as they are"
+         `bettermemory migrate v8` to import it (with the Claude Code plugin, `uvx \
+         bettermemory@latest migrate v8`, or `uvx bettermemory==X migrate v8` for a release \
+         candidate X); the 8.x files are left as they are"
     );
     assert_eq!(fs::read_dir(home.at("v8")).unwrap().count(), 1);
 }

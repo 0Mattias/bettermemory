@@ -59,7 +59,7 @@ const STANDING_QUESTION: &str = "standing_question";
 pub const RULE_CONFLICT_HINT: &str = "Not updated. Each rule under `standing` directs work in its \
 scope until the user changes it, and this edit conflicts with it or replaces it. If the user \
 changed it in this conversation, re-send this same call with said, the user's words as they typed \
-them; otherwise leave this memory as it is, or change it to comply.";
+them, and it takes the rule's place; otherwise leave this memory as it is, or change it to comply.";
 /// The stale reply's hint.
 const STALE_HINT: &str = "Memory was updated concurrently. Re-fetch with memory_show and retry \
 your edit on top of the current snapshot.";

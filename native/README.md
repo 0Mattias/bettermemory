@@ -52382,6 +52382,11 @@ Differences by design (ENG-408, one call per write):
 - A write whose `key:<name>` scope an active record of the project holds
   replaces that record in place, its id kept. A capture's write supersedes
   it by a new record, so that undoing the batch leaves the old value.
+- A body that reads like a stored memory and states another value (the cue
+  code's word) is no repeat of it. A rule so contradicted refuses the write
+  and is quoted, as any other rule is; for another memory the reply stays
+  `duplicate`, counts no recurrence and names `memory_update` and `force`.
+  The reference counts both as repeats of the memory they contradict.
 - A capture's write leaves no relation pending. The `relations` action
   answers those of an open batch the reference wrote.
 
