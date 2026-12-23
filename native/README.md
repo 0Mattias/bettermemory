@@ -193,6 +193,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `doctor_model`, `index_check` | doctor's model (`doctor_model.py` whole: `Status` with the rank and exit codes, `Finding`, `Check`, `Context`, `not_checked`, `worst`, `from_findings`) and the integrity and optimize half of `store_index.py` (`quick_check`, `fts_integrity`, `tokenizer_drift`, `index_report`, `_more`, `doctor_check`, `index_problems`, `optimize`, `optimize_apart`) | `index_check.jsonl`, `index_check_sqlite.jsonl`, `index_check_plain.jsonl` |
 | `doctor_store` | doctor's store, key, restore and index checks (`doctor_store.py` whole: `check_store` with `OpenFailure` and `open_remedy`, `head_finding`, `ROLLBACK_REMEDY`, `check_restore`, `check_index`), every effect a closure | `doctor_store.jsonl`, `doctor_store_posix.jsonl`, `doctor_store_sqlite.jsonl`, `doctor_store_plain.jsonl` |
 | `membership_records` | unit 1 of `membership_records.py`: `legacy_asks`, `_same_number`, and in `paths` `_same_path`, `_flavour`, `_path_under`, `_rebase`, `_basename`, `_common_by_pointer`, `_dir_key`, `_dir_below`; `gitfile_rule::hostpath::text`, `os.path` of both flavours over a `str` (`join`, `normpath`, `normcase`, `split`, `abspath`, `relpath`); units 2 and 3 in `records`: `Manifest.to_json`, `Manifest.from_json`, `manifest_match`, `HistoryReader` and `IndependentReader` (traits), `NeedIndependent`, `Specific`, `Machine`, `View`, `Checkout` (`token_superseded`, `lineage`, `token_refutes`, `views_on`, `newest_view`), `_live_key`, `Project`, `ProjectFile`, `Proposal`, `_found_token`; unit 4 in `identity`: `_strings`, `_flag`, `_FULL_SHA`, `PortableIdentity` (`to_json`, `from_json`, `digest`), `ImportedProject` and the bounds and import words, and in `outcomes`: `Declaration`, `Declared`, `Why`, `UnresolvedProject`, `Health`, `EpisodeRef`, `Handoff`, `RecallAdmission` | `membership_records_paths.jsonl`, `membership_records_paths_python.jsonl`, `membership_records_paths_platform.jsonl`, `membership_records_records.jsonl`, `membership_records_identity.jsonl`, `membership_records_identity_python.jsonl` |
+| `membership::portable` | `membership_portable.py` whole: `portable_identity`, `export_document`, `_imported_before`, `_evidence_checkout`, `import_identity`, `_import_line`, `import_home` | `membership_portable.jsonl` |
 | `membership_shared` | unit 1 of `membership_shared.py`: its constants, `_shared_remint` and `_view_made` over carriers given as a closure, `_continues`, `_in_ticks`, `_carried_in_ticks`, `_ticked`, `_read_here`, `_moved_under`, `_read_as_now`, `_loose`, `_exact`, `_made_by`, `_same_files`, `_same_file`, `_asked_where`, `_decides`, `_declared_answer`, `_joined_silently_by_token`, `_by_declaration`, `_asks`; unit 2a in `membership::shared_heal`: `_carriers`, `_restamped`, `_healed`, `_chosen`, `retired_into`, `_folded`, and the `MembershipLog` trait; unit 2b in `membership::shared_ask`: `_ask_which`, `_retire_into`, `_asked_at`, `_asked_here`, `_unseen`, `_asked_plan` | `membership_shared.jsonl`, `membership_shared_python.jsonl`, `membership_shared_heal.jsonl`, `membership_shared_ask.jsonl` |
 | `membership_alias` | units malias1 and malias2 of `membership_alias.py`: `_KEPT`, `_MARKS`, `_DECLARING`, the memos `_PASSED`, `_HOLDS`, `_DECLARED`, `_SCANNED` and `_FIRST` with `_kept`, `_keep` and `_clear`, `rejoin`, `_held`, `_keys`, `planned`, `_target`, `_alias_clones`, `_settled`, `_minted_on`, `_first_remotes`, `_committed`, `_loads`, `_declared`, `_says`, `_moved_into`, `_values`, over the `AliasLog` trait; unit storebatch: `AliasLog` over the bound writing store (`store::membership_binding`) with the open store's memo identity (`WritableStore::memo_id`, forgotten when the store drops) | `membership_alias_rules.jsonl`, `membership_alias_rejoin.jsonl`, `membership_alias_store.jsonl` (POSIX only) |
 | `membership_rows` | `membership_rows.py` whole: `_key_columns`, `_key_from`, `TICKS_KEY`, `_stamps_from`, `_ticks_from`, `_stamps_json`, `_view_from`, `_checkout_from`, `_checkout_row`, `_project_from`, `_project_row`, `_proposal_from`, `_proposal_row`, `_jsonable`, `_signature` (with `Location.root_file`), `_unwritten`, `_Tally`; `dict()` of a value in `membership_lines` (`dict_of`) | `membership_rows.jsonl`, `membership_rows_python.jsonl` |
@@ -15548,9 +15549,35 @@ ids within the tenfold growth bound, a witness of a million U+0130 named
 in 72, values nested 100,000 deep in every field, a parent of 100,000
 digits).
 
-Left for later units: `export_document`, `import_identity` and the rest
-of `membership_portable.py`. Every function of `membership_records.py`
-is now ported.
+Every function of `membership_records.py` is now ported.
+
+## A project's identity from one store to another (`membership_portable.py`)
+
+`membership_portable.py` (design 8.7, E27) describes a store's projects as
+another store can recognise them, and maps a described project to a local
+one: the one place an import decides membership. `src/membership/portable.rs`,
+one `impl Membership<S>` block and one more bound on `MembershipLog`, for
+`_imported_before`.
+
+- `Store.membership_store_id` is not on `MembershipStore`, so
+  `export_document` is given it.
+- `import_identity` takes the import's name and the store it came from as
+  one `Source`.
+- `place`, the function inside `export_document`, is the reference's
+  recursion written out, so a chain of any length needs no stack. A circle
+  of parents ends where the reference ends it, also a project that is its
+  own parent, which is in the document twice.
+- The candidates are kept in the order they were found, so of two projects
+  the store has no row for the same one is named in the KeyError.
+- `_import_line` is `line_import` with the candidate's name read before the
+  question's id is drawn. Nothing between the two writes a project.
+
+Fixture: `gen_membership_portable.py` writes `membership_portable.jsonl` (not
+gated, 146 cases): every rule of T16 by hand, over one store, and 60 small
+stores drawn by the LCG of unit 1, each with the answer and every store call
+in order. 3,000 more drawn stores were compared once and agree. Test:
+`golden_membership_portable`. No robustness file: an identity's lists are cut
+by `PortableIdentity.from_json`, and the rest are store rows.
 
 ## One git directory several machines see (`membership_shared.py`)
 
@@ -16163,7 +16190,7 @@ further `impl<S: MembershipStore> Membership<S>` blocks over the
 | `_record_counts`, `_records_by_project` | 1675-1697 | the store | built (mlegacy) |
 | `why` | 1743-1814 | `Store.membership_log` (`MembershipLog`), `declared_scopes` (`ScopeReader`) | built (membership-4, membershipwhy) |
 | `_home_from` | 1700-1729 | nothing beyond the above | built (mqueries) |
-| `portable_export` | 1827-1834 | `membership_portable.export_document` | membership_portable's unit |
+| `portable_export` | 1827-1834 | `membership_portable.export_document` | built (`membership::portable`) |
 | `_decides` | 1846-1889 | nothing | built (membership-4, membershipwhy) |
 | `__all__` | 1892-1996 | nothing: the module's export list | nothing to port |
 | `_foreign` | 1835-1844 | nothing (`checkout_token.succeeds`) | built (membership-4a, mtoken) |
@@ -16175,8 +16202,7 @@ the proposals; membership-3 (membview) the views, liveness, history and
 tokens; membership-4 (membershipwhy) `why` and `_decides`, over
 `MembershipLog`, the trait unit 2a of `membership_shared.py` put beside
 the store trait for `Store.membership_log`. `merge` and the
-`membership_declare` bindings wait for that module's units, and
-`portable_export` for `membership_portable`'s.
+`membership_declare` bindings wait for that module's units.
 
 ### Unit membership-1
 
@@ -16939,9 +16965,8 @@ raising RecursionError in the log and in the folded checkouts' read,
 100,000 keys in one payload, integers past i64 and sequence numbers at
 i64's bounds). A payload nested to the decoder's limit is left out of the
 fixtures: where `json.loads` stops recursing follows the release and the
-system. Left for later units: `portable_export` (`membership_portable`'s
-unit), the `membership_declare` bindings and `merge` (that module's
-units), and the `project why` command (a CLI unit).
+system. Left for later units: the `membership_declare` bindings and `merge`
+(that module's units), and the `project why` command (a CLI unit).
 
 ## The resolution ladder (`membership_resolve.py`)
 
