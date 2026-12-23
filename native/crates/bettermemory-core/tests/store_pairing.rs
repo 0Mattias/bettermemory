@@ -688,3 +688,25 @@ fn a_paired_store_has_the_limit_and_the_projects() {
     meet_limited(&mut d, 0, 1, AT, &nobody);
     assert_eq!(d[1].count(), 30);
 }
+
+/// How long a store is held for a yes to 5,000 memories. Run by hand:
+/// `cargo test --release -- --ignored how_long`.
+#[test]
+#[ignore = "a measurement"]
+fn how_long_a_yes_takes() {
+    let mut p = unpaired("pair-timing");
+    for n in 0..5000 {
+        p.write(
+            n,
+            &format!("the kettle of house {n} is in the kitchen, by the window"),
+        );
+    }
+    closed(&mut p, without_keys);
+    let from = std::time::Instant::now();
+    let told = p.store.unchecked(&mut provider()).expect("read");
+    println!("told: {:?}", from.elapsed());
+    let from = std::time::Instant::now();
+    let done = p.store.own_again(&mut provider(), &told, None);
+    assert_eq!(done.expect("written").0.len(), 5000);
+    println!("written: {:?}", from.elapsed());
+}

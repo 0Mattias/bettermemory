@@ -367,7 +367,8 @@ fn a_list_that_is_not_the_admins_is_not_taken() {
     let mut hub = unpaired("pk-played-copy");
     let path = device::key_path(&hub.c.join("keys"), &hub.id);
     std::fs::write(path, [9; 32]).expect("copied");
-    let copy = play_to(&mut hub, &seeded(9), &of(9)).expect_err("refused");
+    let its_own = |_| Devices::started(&seeded(9), "mac").expect("a list");
+    let copy = play_to(&mut hub, &seeded(9), &its_own).expect_err("refused");
     assert!(copy.contains("one is a copy of the other"), "{copy}");
 }
 
