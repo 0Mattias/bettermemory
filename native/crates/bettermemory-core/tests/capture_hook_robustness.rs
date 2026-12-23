@@ -57,12 +57,12 @@ fn a_reply_against_a_repeating_tail() {
 fn a_probe_of_a_hundred_thousand_envelopes() {
     let text = cps(&"<system-reminder>x</system-reminder>".repeat(100_000));
     // Each envelope leaves one space; the cut keeps the first 2,000.
-    assert_eq!(probe_text(&text, true).len(), 2_000);
-    let cut = probe_text(&text, false);
+    assert_eq!(probe_text(&text, true).unwrap().len(), 2_000);
+    let cut = probe_text(&text, false).unwrap();
     assert_eq!(cut.len(), 100_000);
     assert!(cut.iter().all(|&c| c == u32::from(' ')));
     let open = cps(&"<system-reminder>".repeat(100_000));
-    assert_eq!(probe_text(&open, false), open);
+    assert_eq!(probe_text(&open, false).unwrap(), open);
 }
 
 #[test]

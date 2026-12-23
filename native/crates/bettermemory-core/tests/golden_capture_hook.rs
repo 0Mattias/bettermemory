@@ -59,7 +59,8 @@ fn capture_hook_every_case() {
                 let got = probe_text(
                     &cps(row["text"].as_str().unwrap()),
                     row["cut"].as_bool().unwrap(),
-                );
+                )
+                .unwrap();
                 assert_eq!(text(&got), row["o"], "{label}");
             }
             other => panic!("unknown row kind {other}"),

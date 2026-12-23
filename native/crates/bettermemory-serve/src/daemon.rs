@@ -24,7 +24,8 @@ use std::time::{Duration, Instant};
 use bettermemory_core::cli::Exit;
 use bettermemory_core::daemon_guards::{internal_error, Header};
 use bettermemory_core::daemon_hooks::{
-    AuditArgs, Heard, HookBodies, HookRoutes, PyException, RuleArgs, StopStep,
+    AuditArgs, BriefArgs, Heard, HookBodies, HookRoutes, PromptArgs, PyException, RuleArgs,
+    StopStep,
 };
 use bettermemory_core::daemon_lock::{StdClock, StdLockFs};
 use bettermemory_core::daemon_loop::{self, run_optimizer, Holder, Orphaning};
@@ -60,6 +61,8 @@ use bettermemory_core::mcp_message::{self, Message, Refused};
 use bettermemory_core::mcp_params::SdkParams;
 use bettermemory_core::origin_capture::std_getcwd;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
+use bettermemory_core::recall::choose::HookResult;
+use bettermemory_core::recall_hook;
 use bettermemory_core::session::SessionRegistry;
 use bettermemory_core::startup::{open_store, AtOpen, Log, OpenedStore, Started};
 use bettermemory_core::store::create::{store_orphans, System};
@@ -94,16 +97,9 @@ pub type HookPool = Workers<ToolsOpener>;
 /// the route answers as the reference answers that body's raise.
 pub struct DaemonBodies {
     pub heard: Arc<Heard>,
-    /// The tools whose store each worker lends to the bodies.
+    /// The tools whose store each worker lends the bodies.
     pub tools: Arc<LiveTools>,
-}
-
-/// A worker's store that would not open, as the body's raise.
-fn unopened(e: &OpenError) -> PyException {
-    PyException {
-        class: e.class().to_owned(),
-        message: cps(&e.to_string()),
-    }
+    pub log: Log,
 }
 
 impl HookBodies for DaemonBodies {
@@ -120,8 +116,7 @@ impl HookBodies for DaemonBodies {
         conn: &mut WorkerConn,
         payload: &PyValue,
     ) -> Result<Option<StopStep>, PyException> {
-        conn.lend(|| crate::hook_capture::on_stop(&self.tools, payload))
-            .map_err(|e| unopened(&e))?
+        lent(conn.lend(|| crate::hook_capture::on_stop(&self.tools, payload)))
     }
     fn rule_check(&self, _: &mut WorkerConn, args: RuleArgs) -> Result<PyValue, PyException> {
         crate::hook_capture::rule_check(&self.tools, &args)
@@ -131,13 +126,36 @@ impl HookBodies for DaemonBodies {
         conn: &mut WorkerConn,
         args: AuditArgs,
     ) -> Result<Option<PyValue>, PyException> {
-        conn.lend(|| crate::hook_capture::audit_transcript(&self.tools, &args))
-            .map_err(|e| unopened(&e))?
+        lent(conn.lend(|| crate::hook_capture::audit_transcript(&self.tools, &args)))
     }
     fn close_failed(&self, conn: &mut WorkerConn, batch_id: &[u32]) -> Result<(), PyException> {
-        conn.lend(|| crate::hook_capture::close_failed(&self.tools, batch_id))
-            .map_err(|e| unopened(&e))?
+        lent(conn.lend(|| crate::hook_capture::close_failed(&self.tools, batch_id)))
     }
+    fn session_brief(
+        &self,
+        conn: &mut WorkerConn,
+        args: BriefArgs,
+    ) -> Result<HookResult, PyException> {
+        let log = |logger: &str, line: &[u32]| (self.log)("WARNING", logger, line);
+        lent(conn.lend(|| recall_hook::session_brief(&self.tools, &self.heard, &log, &args)))
+    }
+    fn prompt_recall(
+        &self,
+        conn: &mut WorkerConn,
+        args: PromptArgs,
+    ) -> Result<HookResult, PyException> {
+        let log = |logger: &str, line: &[u32]| (self.log)("WARNING", logger, line);
+        lent(conn.lend(|| recall_hook::prompt_recall(&self.tools, &self.heard, &log, &args)))
+    }
+}
+
+/// A body run on a worker's lent store; a store that would not open
+/// raises as the open's error.
+fn lent<T>(got: Result<Result<T, PyException>, OpenError>) -> Result<T, PyException> {
+    got.map_err(|e| PyException {
+        class: e.class().to_owned(),
+        message: cps(&e.to_string()),
+    })?
 }
 
 fn emit(log: &Log, logged: &Logged) {
@@ -746,7 +764,8 @@ fn serve_locked(options: &Options, opened: OpenedStore, state_dir: &[u32], log: 
         HookRoutes::new(
             Arc::new(DaemonBodies {
                 heard,
-                tools: Arc::clone(&hook_tools),
+                tools: hook_tools,
+                log: Arc::clone(log),
             }),
             Arc::clone(&wlog),
         ),

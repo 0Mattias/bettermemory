@@ -85,7 +85,7 @@ fn a_line_nested_past_the_decoder_raises_recursion() {
 
 #[test]
 fn the_probe_cuts_envelopes_in_any_case() {
-    let p = |t: &str, cut: bool| to_string(&probe_text(&cps(t), cut)).unwrap();
+    let p = |t: &str, cut: bool| to_string(&probe_text(&cps(t), cut).unwrap()).unwrap();
     assert_eq!(
         p(
             "<system-reminder>x</system-reminder> hi <command-name>/a</command-name>",

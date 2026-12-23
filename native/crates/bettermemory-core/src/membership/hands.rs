@@ -197,7 +197,7 @@ pub fn resolve_caller_on<'m, S, F, A, G, E, O>(
     process: &Process,
     req: &crate::location_resolve::Request,
     capture: &mut crate::location_host::CaptureHost<'_, F, A>,
-    mut parts: Parts<S, crate::membership::live::Live<'m, F, G>>,
+    parts: Parts<S, crate::membership::live::Live<'m, F, G>>,
     open_machine: O,
     token_machine: Box<dyn crate::checkout_token::write::Machine>,
     pins: &dyn PinStore,
@@ -216,6 +216,89 @@ where
     G: crate::repository_history::GitRun,
     O: FnOnce() -> Result<MachineIdentity, E>,
 {
+    let on = On {
+        capture,
+        parts,
+        token_machine,
+        pins,
+        error_text,
+    };
+    caller_on(process, req, on, open_machine, false)
+}
+
+/// `_hooked(store, config, cwd, session)` over one host, as
+/// [`resolve_caller_on`] runs `resolve_caller`: `_caller` with no stand,
+/// its resolution kept as the session's stand once it is answered.
+pub fn hooked_on<'m, S, F, A, G, E, O>(
+    process: &Process,
+    req: &crate::location_resolve::Request,
+    on: On<'_, '_, 'm, S, F, A, G, E>,
+    open_machine: O,
+) -> Result<HostCaller<'m, S, F, G>, Stop<S::Error>>
+where
+    S: AliasLog,
+    S::Error: From<crate::repository_history_readers::ReaderDeclined>,
+    F: crate::checkout_token::write::TokenFs
+        + crate::gitdir_pin::PinFs
+        + Clone
+        + Send
+        + Sync
+        + 'static,
+    A: Answers + ?Sized,
+    G: crate::repository_history::GitRun,
+    O: FnOnce() -> Result<MachineIdentity, E>,
+{
+    let caller = caller_on(process, req, on, open_machine, true)?;
+    process.stands.keep_stand(
+        &req.store_path,
+        req.session.as_deref(),
+        &caller.location,
+        &caller.resolution,
+    );
+    Ok(caller)
+}
+
+/// What a resolution over one host is given beside the request and the
+/// machine's open.
+pub struct On<'c, 'h, 'm, S, F, A, G, E>
+where
+    F: crate::checkout_token::write::TokenFs + crate::gitdir_pin::PinFs + Clone + Send + 'static,
+    A: Answers + ?Sized,
+{
+    pub capture: &'c mut crate::location_host::CaptureHost<'h, F, A>,
+    pub parts: Parts<S, crate::membership::live::Live<'m, F, G>>,
+    pub token_machine: Box<dyn crate::checkout_token::write::Machine>,
+    pub pins: &'c dyn PinStore,
+    pub error_text: &'c dyn Fn(&E) -> PyStr,
+}
+
+fn caller_on<'m, S, F, A, G, E, O>(
+    process: &Process,
+    req: &crate::location_resolve::Request,
+    on: On<'_, '_, 'm, S, F, A, G, E>,
+    open_machine: O,
+    hook: bool,
+) -> Result<HostCaller<'m, S, F, G>, Stop<S::Error>>
+where
+    S: AliasLog,
+    S::Error: From<crate::repository_history_readers::ReaderDeclined>,
+    F: crate::checkout_token::write::TokenFs
+        + crate::gitdir_pin::PinFs
+        + Clone
+        + Send
+        + Sync
+        + 'static,
+    A: Answers + ?Sized,
+    G: crate::repository_history::GitRun,
+    O: FnOnce() -> Result<MachineIdentity, E>,
+{
+    let On {
+        capture,
+        mut parts,
+        token_machine,
+        pins,
+        error_text,
+    } = on;
     let (ctx, answers, cache) = (capture.ctx, capture.answers, capture.cache);
     let slot = crate::location_host::StopSlot::default();
     let seen = Rc::clone(&slot);
@@ -242,11 +325,12 @@ where
         process,
         strict: req.policy.strict,
     };
-    let got = crate::location_resolve::resolve_caller(
-        process,
-        req,
-        hands(parts, &mut captures, open_machine, remint, raised, early),
-    );
+    let hands = hands(parts, &mut captures, open_machine, remint, raised, early);
+    let got = if hook {
+        crate::location_resolve::caller(process, req, None, hands)
+    } else {
+        crate::location_resolve::resolve_caller(process, req, hands)
+    };
     if let Some(stopped) = slot.borrow_mut().take() {
         return Err(Stop::Capture(stopped));
     }
