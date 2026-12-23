@@ -323,8 +323,22 @@ their own, which the old repository joins again when you open it where it
 is now. The memories are told apart by the remote and the commits they
 recorded, and by whether the repository there now is older than they are:
 one renamed since keeps its memories. A memory that recorded neither goes
-with its neighbours in time. If two of them are one project after all,
-`bettermemory project join` joins them.
+with its neighbours in time.
+
+Two cases the records cannot tell, each with its way back:
+
+- **A repository that was renamed and cloned again.** If it holds none of
+  the commits its old memories recorded, they become a second project at
+  the same folder. `bettermemory project list` shows both. In the
+  repository's folder, run `bettermemory project join P002` with the old
+  project's id: the two are one from then on, and every memory of both is
+  found there.
+- **An older repository moved to where another one was.** If it was made
+  before every memory the other one left there, those memories go to it.
+  Open a session once in the other repository where it is now, so that
+  `bettermemory project list` shows it, and move each memory that is its
+  own: `bettermemory memory move MEMORY_ID --project P002`, with that
+  project's id.
 
 The 8.x files are never written; `bettermemory export --mirror DIR`
 writes the store back out as an 8.x directory whenever you want one.
