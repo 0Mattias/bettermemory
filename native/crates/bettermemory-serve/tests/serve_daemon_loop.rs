@@ -2,10 +2,10 @@
 //! store, state folder and home, driven over its socket. It writes its
 //! state file once bound, answers `/health` without the token, MCP's
 //! initialize, `tools/list` and a `memory_search` call at `/mcp` with
-//! it, refuses a second daemon for the same store with
-//! `DAEMON_HELD_STATUS`, redirects with the scheme a loopback client's
-//! `X-Forwarded-Proto` names, and stops on the shutdown route and on a
-//! SIGTERM, removing its state file and keeping the lock file. The
+//! it, answers a hook route's gate, refuses a second daemon for the same
+//! store with `DAEMON_HELD_STATUS`, redirects with the scheme a loopback
+//! client's `X-Forwarded-Proto` names, and stops on the shutdown route
+//! and on a SIGTERM, removing its state file and keeping the lock file. The
 //! connection reader's own decisions (the proxy's trust, the 400 bytes)
 //! are checked over their functions.
 
@@ -32,21 +32,49 @@ fn scratch() -> PathBuf {
     dir
 }
 
-fn daemon(root: &Path) -> Child {
-    Command::new(BIN)
-        .args(["--port", "0"])
-        .current_dir(root)
-        .env("HOME", root.join("home"))
-        .env("XDG_CONFIG_HOME", root.join("home/.config"))
-        .env("BETTERMEMORY_DIR", root.join("dir"))
-        .env("BETTERMEMORY_KEYS_DIR", root.join("keys"))
-        .env("BETTERMEMORY_STATE_DIR", root.join("state"))
-        .env_remove("FORWARDED_ALLOW_IPS")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the daemon starts")
+/// A daemon child, killed and reaped when dropped, so a failed assertion
+/// leaves no process behind.
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        if matches!(self.0.try_wait(), Ok(None)) {
+            let _ = self.0.kill();
+        }
+        let _ = self.0.wait();
+    }
+}
+
+impl std::ops::Deref for Running {
+    type Target = Child;
+    fn deref(&self) -> &Child {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for Running {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.0
+    }
+}
+
+fn daemon(root: &Path) -> Running {
+    Running(
+        Command::new(BIN)
+            .args(["--port", "0"])
+            .current_dir(root)
+            .env("HOME", root.join("home"))
+            .env("XDG_CONFIG_HOME", root.join("home/.config"))
+            .env("BETTERMEMORY_DIR", root.join("dir"))
+            .env("BETTERMEMORY_KEYS_DIR", root.join("keys"))
+            .env("BETTERMEMORY_STATE_DIR", root.join("state"))
+            .env_remove("FORWARDED_ALLOW_IPS")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the daemon starts"),
+    )
 }
 
 fn state_files(root: &Path, ext: &str) -> Vec<PathBuf> {
@@ -197,6 +225,18 @@ fn the_daemon_serves_its_store_and_stops_in_order() {
 
     let (status, _, _) = send(port, "POST /mcp HTTP/1.1", "");
     assert_eq!(status, 401);
+
+    // The hook routes over the hook pool: a gate's answer, the reference's
+    // bytes.
+    let head = format!("POST /api/v1/hook/session-start HTTP/1.1\r\nAuthorization: Bearer {token}");
+    let (status, _, body) = send(port, &head, "{}");
+    assert_eq!(
+        (status, body.as_str()),
+        (
+            200,
+            r#"{"stdout":"","surface":"session_brief","ids":[],"chars":0,"rule":"rs-v8","event_id":null}"#
+        )
+    );
 
     // A second daemon for the same store waits out the lock and exits.
     let mut second = daemon(&root);
