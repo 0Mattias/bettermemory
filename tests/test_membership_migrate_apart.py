@@ -530,7 +530,7 @@ def test_another_remote_is_a_rename_only_where_the_repository_was_there() -> Non
     assert _told([_rec(5)], [old], new, set(), made=None) == ([], ["r5"])
     assert _told([lost], [old], new, set(), made="2026-01-01") == (["r5"], [])
     # The records of one remote stay together, at whatever host it is named.
-    both = ["w.x/a/old", old]
+    both: list[str | None] = ["w.x/a/old", old]
     told = _told([_rec(5), _rec(7)], both, new, set(), made="2026-01-06")
     assert told == ([], ["r5", "r7"])
     # A worktree younger than its repository: only a commit it lacks tells.

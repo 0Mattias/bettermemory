@@ -196,7 +196,7 @@ def _basename_rows() -> list[dict[str, Any]]:
         answers = {}
         for key, flavour in (("posix", posixpath), ("nt", ntpath)):
             with mock.patch.object(leaves, "basename", flavour.basename):
-                answers[key] = _n(mm._basename(p))
+                answers[key] = _n(leaves._basename(p))
         rows.append({"f": "basename", "a": [_n(p)], **answers})
     return rows
 
@@ -267,10 +267,14 @@ def _helper_rows() -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for raw in _ORIGINS:
         rows.append(
-            {"f": "origin", "a": [_arg(raw)], "o": _call(mm._origin, _raw(raw))}
+            {"f": "origin", "a": [_arg(raw)], "o": _call(leaves._origin, _raw(raw))}
         )
         rows.append(
-            {"f": "json_list", "a": [_arg(raw)], "o": _call(mm._json_list, _raw(raw))}
+            {
+                "f": "json_list",
+                "a": [_arg(raw)],
+                "o": _call(leaves._json_list, _raw(raw)),
+            }
         )
     origins = [
         None,
@@ -291,9 +295,11 @@ def _helper_rows() -> list[dict[str, Any]]:
     ]
     for o in origins:
         for key in ("k", "K", ""):
-            rows.append({"f": "text", "a": [_n(o), _n(key)], "o": _n(mm._text(o, key))})
+            rows.append(
+                {"f": "text", "a": [_n(o), _n(key)], "o": _n(leaves._text(o, key))}
+            )
     for i in ("", "P1", "P9", "P10", "P\ud800", "\u00e9\u00e9"):
-        rows.append({"f": "id_order", "a": [_n(i)], "o": _n(list(mm._id_order(i)))})
+        rows.append({"f": "id_order", "a": [_n(i)], "o": _n(list(leaves._id_order(i)))})
     keys = [
         "",
         "github.com/acme/app",
@@ -319,7 +325,7 @@ def _helper_rows() -> list[dict[str, Any]]:
     ]
     for k in keys:
         rows.append(
-            {"f": "repository_name", "a": [_n(k)], "o": _n(mm._repository_name(k))}
+            {"f": "repository_name", "a": [_n(k)], "o": _n(leaves._repository_name(k))}
         )
     sha_sets: list[list[Any]] = [
         [],
@@ -331,7 +337,7 @@ def _helper_rows() -> list[dict[str, Any]]:
         ["12 34", "1234\x00", "\x1c1234\x1f", "deadbeef" * 8],
     ]
     for vs in sha_sets:
-        rows.append({"f": "shas", "a": [_n(vs)], "o": _n(sorted(mm._shas(vs)))})
+        rows.append({"f": "shas", "a": [_n(vs)], "o": _n(sorted(leaves._shas(vs)))})
     return rows
 
 
@@ -366,7 +372,7 @@ def _sweep_row() -> dict[str, Any]:
     nothing, a line each, SHA-256 of the lines in order."""
     digest = hashlib.sha256()
     for t in _sweep_texts():
-        got = sorted(mm._shas([t]))
+        got = sorted(leaves._shas([t]))
         digest.update(((got[0] if got else "-") + "\n").encode())
     return {
         "f": "shas_sweep",
@@ -506,10 +512,14 @@ def generate_python() -> dict[str, bytes]:
     rows: list[dict[str, Any]] = []
     for raw in _deep_texts():
         rows.append(
-            {"f": "origin", "a": [_arg(raw)], "o": _call(mm._origin, _raw(raw))}
+            {"f": "origin", "a": [_arg(raw)], "o": _call(leaves._origin, _raw(raw))}
         )
         rows.append(
-            {"f": "json_list", "a": [_arg(raw)], "o": _call(mm._json_list, _raw(raw))}
+            {
+                "f": "json_list",
+                "a": [_arg(raw)],
+                "o": _call(leaves._json_list, _raw(raw)),
+            }
         )
     return {_PYTHON: jsonl(rows)}
 
@@ -537,7 +547,7 @@ def _shapes() -> dict[str, Any]:
         "k": "shapes",
         "o": [
             [cls.__name__, [[f.name, _default(f)] for f in dataclasses.fields(cls)]]
-            for cls in (mm._Record, mm._Decision, mm._Live, mm._Probe)
+            for cls in (leaves._Record, leaves._Decision, leaves._Live, leaves._Probe)
         ],
     }
 
@@ -546,13 +556,13 @@ def _shapes() -> dict[str, Any]:
 #: distinct, so a constructor taking two of them in the other order shows.
 _INSTANCES: list[tuple[Any, tuple[Any, ...]]] = [
     (
-        mm._Record,
+        leaves._Record,
         ("M1", "memory", "memories", {"repo": "https://h.example/o/r"}, "t1", "t2"),
     ),
-    (mm._Decision, ("/p", "live", "P1", "K1", "rule")),
-    (mm._Decision, ("/q", "gone", "P2", None, "why")),
-    (mm._Live, ("K1", "/p", None)),
-    (mm._Probe, ("live",)),
+    (leaves._Decision, ("/p", "live", "P1", "K1", "rule")),
+    (leaves._Decision, ("/q", "gone", "P2", None, "why")),
+    (leaves._Live, ("K1", "/p", None)),
+    (leaves._Probe, ("live",)),
 ]
 
 
@@ -716,8 +726,8 @@ _REMOTES_POSIX: list[tuple[str, list[Any]]] = [
 ]
 
 
-def _record(origin: Any, strong: Any = (), weak: Any = ()) -> mm._Record:
-    rec = mm._Record("M1", "memory", "memories", origin, "t1", "t2")
+def _record(origin: Any, strong: Any = (), weak: Any = ()) -> leaves._Record:
+    rec = leaves._Record("M1", "memory", "memories", origin, "t1", "t2")
     rec.strong |= set(strong)
     rec.weak |= set(weak)
     return rec
@@ -733,10 +743,10 @@ def _move_row(
     for a, b, n in spec:
         moves[(a, b)] += n
     made = {
-        b: mm._Decision(b, state, "P1", checkout, "rule")
+        b: leaves._Decision(b, state, "P1", checkout, "rule")
         for b, (state, checkout) in decided.items()
     }
-    got = mm._move_targets(root, moves, made, live)
+    got = leaves._move_targets(root, moves, made, live)
     return {
         "k": "move_targets",
         "root": root,
@@ -748,7 +758,7 @@ def _move_row(
 
 
 def _commit_row(spec: list[tuple[list[str], list[str]]]) -> dict[str, Any]:
-    strong, weak = mm._commit_sets([_record(None, s, w) for s, w in spec])
+    strong, weak = leaves._commit_sets([_record(None, s, w) for s, w in spec])
     return {
         "k": "commit_sets",
         "recs": [[sorted(s), sorted(w)] for s, w in spec],
@@ -767,8 +777,8 @@ def _held_row(by_strong: _Holders, by_weak: _Holders) -> dict[str, Any]:
         "k": "held",
         "by_strong": _holders(by_strong),
         "by_weak": _holders(by_weak),
-        "counts": [[k, n] for k, n in mm._held_counts(by_strong, by_weak).items()],
-        "anywhere": sorted(mm._held_anywhere(by_strong, by_weak)),
+        "counts": [[k, n] for k, n in leaves._held_counts(by_strong, by_weak).items()],
+        "anywhere": sorted(leaves._held_anywhere(by_strong, by_weak)),
     }
 
 
@@ -778,7 +788,7 @@ def _keys_row(root: str, origins: list[Any]) -> dict[str, Any]:
         "k": "remote_keys",
         "root": root,
         "origins": [neutral(o) for o in origins],
-        "o": sorted(mm._remote_keys(recs, root)),
+        "o": sorted(leaves._remote_keys(recs, root)),
     }
 
 
@@ -809,7 +819,7 @@ def generate_leaves_posix() -> dict[str, bytes]:
         with _scratch() as root:
             _build(root, _POSIX_TREE)
             recs = [_record(_scrubbed(o, root)) for o in origins]
-            got = mm._remote_keys(recs, root_spec.replace("@", root))
+            got = leaves._remote_keys(recs, root_spec.replace("@", root))
             rows.append(
                 {
                     "k": "remote_keys",

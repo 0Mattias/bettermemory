@@ -58,7 +58,8 @@ from typing import Any
 
 from bettermemory.machine import MachineFacts, MachineIdentity
 from bettermemory.membership import Membership
-from bettermemory.membership_migrate import _Decision, _Record, _Run
+from bettermemory.membership_migrate import _Run
+from bettermemory.membership_migrate_leaves import _Decision, _Live, _Record
 from bettermemory.store import Store
 from bettermemory.time_utils import isoformat_utc
 
@@ -1219,8 +1220,6 @@ def _do_probe(
         run._live_set()
         return _live_rows(run)
     if what == "set_live":
-        from bettermemory.membership_migrate import _Live
-
         run.live[op["checkout"]] = _Live(op["checkout"], op["path"], None)
         return None
     if what == "location":
@@ -1233,8 +1232,6 @@ def _do_probe(
         res = run._resolve(probe.capture)
         return None if res is None else [res.project, res.checkout, res.rule]
     if what == "live_project":
-        from bettermemory.membership_migrate import _Live
-
         return run._live_project(_Live(op["checkout"], "", None))
     if what == "live_root":
         recs = []
