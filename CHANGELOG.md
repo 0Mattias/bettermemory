@@ -189,10 +189,17 @@ default behaviour moves.
   Each change is checked against the signature of the device that made it
   before anything is written. Of two edits made apart one stands, the
   other is kept beside it as a memory of its own, and `memory_conflicts`
-  lists the pair. A forgotten memory is refused in every form it can
+  lists the pair. An edit that lost on another device is kept beside its
+  memory here too, whether or not the copy made there ever arrives. A
+  forgotten memory is refused in every form it can
   arrive in. A failure part of the way, a full disk too, changes nothing.
-  Nothing calls this yet: the exchange between devices comes next, in the
-  native build alone. (`store::given`, `store::received`)
+  This is the native build's alone. (`store::given`, `store::received`)
+- **Two paired stores can be brought to hold the same.** The exchange
+  shows each device which one it is talking to, settles the device list,
+  then sends forgets before memories, and only what the other lacks. It
+  can break off at any point and go on later. Nothing starts one yet: the
+  commands and SSH come with the native daemon. (`store::exchange`,
+  `sync::wire`)
 - **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted
   to `"explicit-statement"`, so a write that named no source was stored
   as the user's own words, a guess included, and nothing on the record

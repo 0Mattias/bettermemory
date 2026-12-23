@@ -355,7 +355,9 @@ fn two_devices_that_settle_hold_rows_a_third_accepts() {
         } else {
             theirs
         };
-        let split = lost.split_off(&split.history, &key(by)).expect("split");
+        let copies = split.copies(|_| Ok::<_, Fault>(false));
+        let copy = copies.expect("a history").remove(0);
+        let split = lost.split_off(&copy, &key(by)).expect("split");
         for (rows, text) in [(&rows, &texts[&mac_won]), (&split, &texts[&!mac_won])] {
             assert!(rows.is_text(text.0, &text.1));
         }

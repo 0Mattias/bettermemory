@@ -2,11 +2,17 @@
 //! exchange between two of them with nothing in the way.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, Read, Write};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 
 use bettermemory_core::json::{canonical_payload, loads};
 use bettermemory_core::pyvalue::PyValue;
+use bettermemory_core::store::create::Provider;
+use bettermemory_core::store::exchange::{run, Broken, Part, Report};
 use bettermemory_core::store::given;
-use bettermemory_core::store::received::{Limits, Took};
+use bettermemory_core::store::received::{Limits, Terms, Took};
 use bettermemory_core::sync::devices::Devices;
 use bettermemory_core::unicode::cps;
 
@@ -78,14 +84,18 @@ impl Paired {
         };
         let (forgotten, _) = self
             .store
-            .take_forgets(&mut provider(), &wire(&sent.forgets), Some("sync"))
+            .take_forgets(
+                &mut provider(),
+                &wire(&sent.forgets),
+                Terms::of(LIMITS, Some("sync")),
+            )
             .expect("forgets");
         assert_eq!(forgotten.refused, Vec::<String>::new());
         assert!(forgotten.cleared);
         let memories = wire(&sent.memories);
         let (took, _) = self
             .store
-            .take_memories(&mut provider(), &memories, LIMITS, Some("sync"))
+            .take_memories(&mut provider(), &memories, Terms::of(LIMITS, Some("sync")))
             .expect("memories");
         assert!(took.cleared);
         memories
@@ -158,7 +168,127 @@ pub fn exchange(devices: &mut [Paired], a: usize, b: usize) {
     };
     a.takes(&only(&from_b));
     b.takes(&only(&from_a));
-    let (from_a, from_b) = (a.gives(&b.heads()), b.gives(&a.heads()));
-    a.takes(&from_b);
-    b.takes(&from_a);
+    // Twice where one of them had to keep a text of its own beside a memory,
+    // and the other had that copy already.
+    for _ in 0..2 {
+        let (from_a, from_b) = (a.gives(&b.heads()), b.gives(&a.heads()));
+        a.takes(&from_b);
+        b.takes(&from_a);
+        if a.heads() == b.heads() {
+            break;
+        }
+    }
+}
+
+/// One end of a line between two devices on this machine. It breaks after
+/// it has carried as many bytes as it is given.
+pub struct End {
+    to: Sender<Vec<u8>>,
+    from: Receiver<Vec<u8>>,
+    waiting: Vec<u8>,
+    left: Arc<AtomicUsize>,
+    /// All that this end wrote.
+    pub wrote: Vec<u8>,
+}
+
+/// Both ends of a line that breaks after `bytes`, whoever wrote them.
+pub fn line(bytes: usize) -> (End, End) {
+    let left = Arc::new(AtomicUsize::new(bytes));
+    let ((to_b, from_a), (to_a, from_b)) = (channel(), channel());
+    let end = |to, from| End {
+        to,
+        from,
+        waiting: Vec::new(),
+        left: left.clone(),
+        wrote: Vec::new(),
+    };
+    (end(to_b, from_b), end(to_a, from_a))
+}
+
+impl Write for End {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let left = self.left.load(Ordering::SeqCst);
+        let n = bytes.len().min(left);
+        if n == 0 && !bytes.is_empty() {
+            // What is on its way arrives, and then nothing does.
+            self.to = channel().0;
+            return Err(io::ErrorKind::BrokenPipe.into());
+        }
+        self.left.store(left - n, Ordering::SeqCst);
+        self.wrote.extend(&bytes[..n]);
+        self.to
+            .send(bytes[..n].to_vec())
+            .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Read for End {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        if self.waiting.is_empty() {
+            let Ok(bytes) = self.from.recv() else {
+                return Ok(0);
+            };
+            self.waiting = bytes;
+        }
+        let n = into.len().min(self.waiting.len());
+        into[..n].copy_from_slice(&self.waiting[..n]);
+        self.waiting.drain(..n);
+        Ok(n)
+    }
+}
+
+pub type Ended = Result<Report, Box<Broken>>;
+
+/// `a` calls `b` over a line that breaks after `bytes`: how it ended on
+/// each, and what each wrote.
+pub fn sync_over(a: &mut Paired, b: &mut Paired, bytes: usize) -> [(Ended, Vec<u8>); 2] {
+    in_batches(a, b, bytes, 1024 * 1024)
+}
+
+/// [`sync_over`] with messages of about `batch` bytes.
+pub fn in_batches(
+    a: &mut Paired,
+    b: &mut Paired,
+    bytes: usize,
+    batch: usize,
+) -> [(Ended, Vec<u8>); 2] {
+    under(a, b, bytes, batch, [LIMITS; 2])
+}
+
+/// [`in_batches`], each of the two with limits of its own.
+pub fn under(
+    a: &mut Paired,
+    b: &mut Paired,
+    bytes: usize,
+    batch: usize,
+    limits: [Limits; 2],
+) -> [(Ended, Vec<u8>); 2] {
+    let (mut one, mut other) = line(bytes);
+    std::thread::scope(|scope| {
+        let answers = scope.spawn(move || {
+            let mut clock = provider();
+            let store = &mut (&mut b.store, &mut clock as &mut dyn Provider);
+            let ended = run(store, &mut other, limits[1], Part::Answerer, batch);
+            (ended, std::mem::take(&mut other.wrote))
+        });
+        let mut clock = provider();
+        let store = &mut (&mut a.store, &mut clock as &mut dyn Provider);
+        let ended = run(store, &mut one, limits[0], Part::Caller, batch);
+        let wrote = std::mem::take(&mut one.wrote);
+        // The other end hears that this one is gone.
+        drop(one);
+        [(ended, wrote), answers.join().expect("it answers")]
+    })
+}
+
+/// `a` calls `b`, and it goes well.
+pub fn sync(devices: &mut [Paired], a: usize, b: usize) -> [Report; 2] {
+    let (left, right) = two(devices, a.min(b), a.max(b));
+    let (caller, answerer) = if a < b { (left, right) } else { (right, left) };
+    sync_over(caller, answerer, usize::MAX).map(|(ended, _)| ended.expect("it ends well"))
 }

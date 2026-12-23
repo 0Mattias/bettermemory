@@ -416,3 +416,43 @@ fn a_signed_version_fits_the_table() {
     assert_eq!(p.texts("SELECT salt FROM versions"), [salt.to_hex()]);
     p.sound();
 }
+
+/// More ids at once than are looked for one after another find the same
+/// rows, wherever in a word an id stands, and no other row is touched.
+#[test]
+fn many_forgotten_at_once_go_as_a_few_do() {
+    let ids: Vec<String> = (1..=20).map(m).collect();
+    let after = |at_once: usize| {
+        let mut p = paired("many-at-once");
+        for n in 1..=24 {
+            p.write(n, "the kettle");
+        }
+        let around = [("", ""), ("A", "B"), ("see", "now"), ("0", ""), ("é", "é")];
+        for n in 1..=24 {
+            let (before, after) = around[n as usize % around.len()];
+            let named = format!("{WORD}{n:02} {before}{}{after}", m(n));
+            p.event("use", &json!({"id": m(n), "note": named}));
+            p.event("use", &json!({"id": m(24), "note": named}));
+            p.event(
+                "search",
+                &json!({"returned": [m(n), m(24)], "snippet": named}),
+            );
+        }
+        // An id cut short is not that id.
+        p.event(
+            "use",
+            &json!({"id": &m(1)[..25], "note": format!("{WORD}00")}),
+        );
+        for ids in ids.chunks(at_once) {
+            p.forget(ids);
+        }
+        p.sound();
+        p.texts("SELECT payload FROM log WHERE kind IN ('use', 'search') ORDER BY seq")
+    };
+    let (few, many) = (after(5), after(20));
+    assert_eq!(few, many);
+    let left = many.concat();
+    let times = |n: u64| left.matches(&format!("{WORD}{n:02}")).count();
+    assert_eq!((times(0), times(21)), (1, 3));
+    assert!((1..=20).all(|n| times(n) < 3));
+}

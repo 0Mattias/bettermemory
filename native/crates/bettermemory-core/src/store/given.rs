@@ -49,6 +49,14 @@ pub fn heads(conn: &Connection) -> rusqlite::Result<BTreeMap<String, String>> {
     Ok(rows.into_iter().filter_map(of).collect())
 }
 
+/// Does the store know `version` of the memory `id`: is it the one that
+/// stands, or one that was made knowing it?
+pub fn knows(conn: &Connection, id: &str, version: &str) -> Result<bool, RecordWriteError> {
+    let rows = version_rows(conn, Some(id))?;
+    let kept = rows.get(id).and_then(|rows| kept(id, rows).ok());
+    Ok(kept.is_some_and(|kept| kept.rows.history().holds(version)))
+}
+
 /// A memory of the store as it stands.
 #[derive(Clone, Debug)]
 pub(super) struct Held {

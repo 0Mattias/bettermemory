@@ -33,6 +33,7 @@ use crate::sync::content::{self, Outside, Record};
 use crate::sync::device::DeviceKey;
 use crate::sync::history::{edit_id, History};
 use crate::sync::rows::{Row, Rows, Salt};
+use crate::sync::words::Words;
 use crate::unicode;
 
 const LABEL: &str = "outside_input";
@@ -47,6 +48,9 @@ pub struct Tracked {
     pub kept_here: Vec<(String, String)>,
     /// Was a forgotten text erased that one of them stood at until now?
     pub erased: bool,
+    /// The version each memory stands at now, as [`super::given::heads`]
+    /// reads it.
+    pub heads: BTreeMap<String, String>,
 }
 
 /// The signed versions of a memory, and the salts of the texts the store
@@ -291,7 +295,9 @@ pub(super) fn unlinked_version(
 /// The forgotten texts to erase under the memory `id`, which it was at and
 /// has moved on from: those whose salt the store still keeps, and those
 /// among the versions that are `new` here. A device can have had such a
-/// text under a version of its own, which only the ones that came say.
+/// text under a version of its own, which only the ones that came say, and
+/// one can have been forgotten under the id of another edit that said the
+/// same words ([`Words::all_alike`]).
 pub(super) fn moved_on(
     conn: &Connection,
     id: &str,
@@ -301,15 +307,11 @@ pub(super) fn moved_on(
         return Ok(Vec::new());
     };
     let history = kept.rows.history();
-    let texts: BTreeSet<&str> = kept
-        .salts
-        .keys()
-        .chain(new)
-        .map(|v| history.text_of(v))
-        .collect();
-    let gone = paired::forgotten_of(conn, texts)?;
-    let stands = history.text_of(history.head());
-    Ok(gone.into_iter().filter(|text| text != stands).collect())
+    let words = Words::of(&[history]);
+    let stands = words.all_alike([history.head()]);
+    let moved = words.all_alike(kept.salts.keys().chain(new).map(String::as_str));
+    let gone = paired::forgotten_of(conn, moved.difference(&stands).copied())?;
+    Ok(gone.into_iter().collect())
 }
 
 /// Give each memory that changed since its last version a new one.
@@ -327,11 +329,12 @@ pub(super) fn track(
     for record in records(tx.connection())? {
         let id = unicode::to_string(&record.fields().id).unwrap_or_default();
         let content = content::of(&record, labels.get(&id));
-        let made = held
-            .get(&id)
-            .map(|rows| kept(&id, rows))
-            .transpose()
-            .and_then(|held| next(&key, &id, held.as_ref(), &content));
+        let held = held.get(&id).map(|rows| kept(&id, rows)).transpose();
+        if let Ok(Some(held)) = &held {
+            let head = held.rows.history().head().to_owned();
+            done.heads.insert(id.clone(), head);
+        }
+        let made = held.and_then(|held| next(&key, &id, held.as_ref(), &content));
         let (row, salt) = match made {
             Ok(None) => continue,
             Ok(Some(made)) => made,
@@ -347,6 +350,7 @@ pub(super) fn track(
             continue;
         }
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
+        done.heads.insert(id.clone(), row.version().id.clone());
         done.versioned.push(id);
     }
     let none = BTreeSet::new();

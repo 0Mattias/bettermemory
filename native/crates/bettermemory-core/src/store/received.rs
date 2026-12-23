@@ -25,7 +25,7 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 use super::create::Provider;
-use super::forget::{forget_again, is_forgotten};
+use super::forget::{forget_again, is_forgotten, is_held};
 use super::given::{held, Held};
 use super::open::WritableStore;
 use super::paired::{self, forgotten_of};
@@ -43,9 +43,10 @@ use crate::json;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::Memory;
 use crate::sync::content::{self, Outside, Record};
-use crate::sync::device::DeviceKey;
+use crate::sync::device::{DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
-use crate::sync::merge::{is_taken, merge, Side, Split, Whose};
+use crate::sync::history::{Fault, History};
+use crate::sync::merge::{asked, is_taken, merge, Side, Split, Whose};
 use crate::sync::rows::{apart, Forget, Row, Rows, Salt};
 use crate::unicode;
 
@@ -58,6 +59,11 @@ const NEWER: &str = "a newer bettermemory wrote it on this device; update this d
 /// What one link, scope, claim or line costs beside its text.
 const ENTRY_BYTES: usize = 8;
 
+/// The most versions of one memory that are read. A device makes one for all
+/// the edits between two exchanges, so this is years of a memory that changes
+/// every time. Each is a signature to check, before anything else is.
+pub const MOST_VERSIONS: usize = 10_000;
+
 /// How a conflict that sync found is named in the queue.
 const METHOD: &str = "sync";
 
@@ -69,6 +75,28 @@ pub struct Limits {
     pub max_scopes: i64,
 }
 
+/// How what another device sends is taken.
+#[derive(Clone, Copy, Debug)]
+pub struct Terms<'a> {
+    /// The device it came from, which has to be on the list still when it is
+    /// taken: the owner can have removed it since. None where the caller
+    /// has none to name.
+    pub from: Option<PublicKey>,
+    pub limits: Limits,
+    /// What the log calls it.
+    pub session: Option<&'a str>,
+}
+
+impl<'a> Terms<'a> {
+    pub fn of(limits: Limits, session: Option<&'a str>) -> Terms<'a> {
+        Terms {
+            from: None,
+            limits,
+            session,
+        }
+    }
+}
+
 /// What became of a memory another device sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Took {
@@ -76,9 +104,11 @@ pub enum Took {
     Known,
     /// It is new here, or newer than the one that was.
     Stored,
-    /// Both had changed it. `copy` is the memory that keeps the text that
-    /// does not stand; None when nothing was lost.
-    Settled { copy: Option<String> },
+    /// Both had changed it, or this device had and another settled it.
+    /// `copies` are the memories that keep the text that does not stand:
+    /// one, or more where devices that typed the same words lost them apart,
+    /// and none when nothing was lost.
+    Settled { copies: Vec<String> },
     /// It is forgotten, or its text is.
     Forgotten,
     /// It is not taken, and why.
@@ -126,6 +156,12 @@ impl From<rusqlite::Error> for Stop {
     }
 }
 
+impl From<Fault> for Stop {
+    fn from(e: Fault) -> Self {
+        refused(e)
+    }
+}
+
 impl From<RecordWriteError> for Stop {
     /// A record this store's writers refuse is refused. The disk and the
     /// store failing are not about the record.
@@ -151,13 +187,14 @@ fn text(value: Option<&PyValue>) -> Option<String> {
     }
 }
 
-fn paired_with(tx: &Transaction<'_>) -> Result<Devices, RecordWriteError> {
-    paired::devices(tx.connection())?.ok_or_else(|| {
-        paired::raised(
-            "RuntimeError",
-            "this store is not paired with another device",
-        )
-    })
+fn paired_with(tx: &Transaction<'_>, from: Option<PublicKey>) -> Result<Devices, RecordWriteError> {
+    let failed = |why| paired::raised("RuntimeError", why);
+    let devices = paired::devices(tx.connection())?
+        .ok_or_else(|| failed("this store is not paired with another device"))?;
+    if from.is_some_and(|from| devices.named(from).is_none()) {
+        return Err(failed("that device is not on the device list any more"));
+    }
+    Ok(devices)
 }
 
 /// A memory another device sent, read and checked against what was signed.
@@ -171,38 +208,52 @@ struct Theirs {
 
 /// The checks a memory written here passes: its size, and no secret or
 /// control token in any text of it.
-fn check_arrival(record: &Record, outside: Option<&Outside>, limits: Limits) -> Result<(), Stop> {
+///
+/// What is this store's `own` is not asked again ([`stands_here`]).
+fn check_arrival(
+    record: &Record,
+    outside: Option<&Outside>,
+    limits: Limits,
+    own: Own,
+) -> Result<(), Stop> {
+    if own == Own::All {
+        return Ok(());
+    }
     let fields = record.fields();
     let body = &fields.body;
     let of = |e: crate::handler_checks::CheckError| {
         refused(unicode::to_string(e.message()).unwrap_or_else(|| "its text is not valid".into()))
     };
-    if body
-        .iter()
-        .all(|c| char::from_u32(*c).is_some_and(char::is_whitespace))
-    {
-        return Err(refused("it says nothing"));
+    let mut others: Vec<&PyStr> = Vec::new();
+    if own == Own::Nothing {
+        if body
+            .iter()
+            .all(|c| char::from_u32(*c).is_some_and(char::is_whitespace))
+        {
+            return Err(refused("it says nothing"));
+        }
+        validate_scope_count(fields.scopes.len(), limits.max_scopes).map_err(of)?;
+        let what = unicode::cps("content");
+        validate_content_size(body, limits.max_content_bytes, &what).map_err(of)?;
+        utf8_len(body).map_err(of)?;
+        let links = match record {
+            Record::Active(memory) => &memory.links,
+            Record::Removed(_, links) => links,
+        };
+        others.extend(links.iter().filter_map(|l| l.note.as_ref()));
+        others.extend(fields.scopes.iter().chain(&fields.claims));
+        if let Some(actor) = &fields.actor {
+            others.extend(actor.client.iter().chain(&actor.model));
+        }
     }
-    validate_scope_count(fields.scopes.len(), limits.max_scopes).map_err(of)?;
-    validate_content_size(body, limits.max_content_bytes, &unicode::cps("content")).map_err(of)?;
-    let links = match record {
-        Record::Active(memory) => &memory.links,
-        Record::Removed(_, links) => links,
-    };
-    let mut others: Vec<&PyStr> = links.iter().filter_map(|l| l.note.as_ref()).collect();
-    others.extend(fields.scopes.iter().chain(&fields.claims));
     if let Some(outside) = outside {
         others.extend(outside.tools.iter().chain(&outside.owner_lines));
     }
     if let Record::Removed(dead, _) = record {
         others.push(&dead.removed_reason);
     }
-    if let Some(actor) = &fields.actor {
-        others.extend(actor.client.iter().chain(&actor.model));
-    }
     // Each is counted as an entry too, or empty ones would be free.
     let mut size = 0;
-    utf8_len(body).map_err(of)?;
     for other in &others {
         size += utf8_len(other).map_err(of)? + ENTRY_BYTES;
     }
@@ -211,7 +262,8 @@ fn check_arrival(record: &Record, outside: Option<&Outside>, limits: Limits) -> 
             "its links, scopes and claims are too long: {size} bytes"
         )));
     }
-    for part in others.into_iter().chain([body]) {
+    others.extend((own == Own::Nothing).then_some(body));
+    for part in others {
         if let Some(hit) = find_credential_markers(part).first() {
             return Err(refused(format!(
                 "it looks like it holds a secret ({})",
@@ -225,6 +277,39 @@ fn check_arrival(record: &Record, outside: Option<&Outside>, limits: Limits) -> 
     Ok(())
 }
 
+/// Whose words are in a copy that arrives.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Own {
+    /// All are this store's.
+    All,
+    /// The text is. That it was removed, or written after outside input, is
+    /// the other device's to say.
+    Text,
+    Nothing,
+}
+
+/// Does one of the memories `from`, which a copy with `content` was split
+/// off, stand at that text here? Then it is this store's own, whatever the
+/// limits are now: refused, it would be gone when the memory moves on.
+fn stands_here(conn: &Connection, from: &[String], content: &PyValue) -> Result<Own, Stop> {
+    let mut found = Own::Nothing;
+    for origin in from {
+        let Some(Ok(held)) = held(conn, origin)? else {
+            continue;
+        };
+        let own = content::of(&held.record, held.outside.as_ref());
+        if digest(conn, &own)? != digest(conn, content)? {
+            continue;
+        }
+        let state = |of| json::canonical_payload(&apart(of).1).ok();
+        if state(&own) == state(content) {
+            return Ok(Own::All);
+        }
+        found = Own::Text;
+    }
+    Ok(found)
+}
+
 /// Read `sent`, down to what a forget leaves of it: None when that is
 /// nothing.
 fn read(
@@ -232,12 +317,14 @@ fn read(
     devices: &Devices,
     id: &str,
     sent: &PyValue,
-    limits: Limits,
-    session: Option<&str>,
+    terms: Terms<'_>,
 ) -> Result<Option<Theirs>, Stop> {
     let Some(PyValue::List(versions)) = sent.get("versions") else {
         return Err(refused("it came without its versions"));
     };
+    if versions.len() > MOST_VERSIONS {
+        return Err(refused(format!("it has {} versions", versions.len())));
+    }
     let rows = versions
         .iter()
         .map(|row| Row::read(devices, row))
@@ -251,7 +338,7 @@ fn read(
         // A copy this store had not heard of goes with its memory, and the
         // other devices hear of it from here.
         if !forgotten.contains(id) {
-            forget_again(tx, &[id.to_owned()], session)?;
+            forget_again(tx, &[id.to_owned()], terms.session)?;
         }
         return Ok(None);
     }
@@ -265,7 +352,8 @@ fn read(
         return Err(refused("its text is not the one that was signed"));
     }
     let (record, outside) = content::read(id, content).map_err(refused)?;
-    check_arrival(&record, outside.as_ref(), limits)?;
+    let own = stands_here(tx.connection(), history.split_from(), content)?;
+    check_arrival(&record, outside.as_ref(), terms.limits, own)?;
     Ok(Some(Theirs {
         record,
         outside,
@@ -604,21 +692,29 @@ fn renamed(mut record: Record, id: &str) -> Record {
     record
 }
 
-/// Keep the text that does not stand as a memory of its own, unless the
-/// store has that memory from another device already.
+/// The memory that had the text of `split`, which lost only now.
+fn kept_now(conn: &Connection, split: &Split) -> rusqlite::Result<Option<String>> {
+    for lost in split.lost.iter().filter(|lost| !lost.before) {
+        for id in &lost.kept_in {
+            if is_held(conn, id)? {
+                return Ok(Some(id.clone()));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Keep the text that does not stand as a memory of its own.
 fn split_off(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
-    split: &Split,
+    (text, copy): (Whose, &History),
     ours: &Ours,
     theirs: &Theirs,
     session: Option<&str>,
 ) -> Result<String, Stop> {
-    let id = split.history.memory_id();
-    if held(tx.connection(), id)?.is_some() {
-        return Ok(id.to_owned());
-    }
-    let mine = split.text == Whose::Ours;
+    let id = copy.memory_id();
+    let mine = text == Whose::Ours;
     let (record, outside, rows, salt) = if mine {
         let said = ours.rows.history().said_by(ours.rows.history().head());
         let salt = ours.salts.get(said).copied();
@@ -636,12 +732,12 @@ fn split_off(
     } else {
         SYNCED.to_owned()
     };
-    let copy = renamed(record.clone(), id);
-    let as_signed = write(tx, id, copy, outside.as_ref(), None, &label, session)?;
-    let rows = rows.split_off(&split.history, key).map_err(refused)?;
+    let record = renamed(record.clone(), id);
+    let as_signed = write(tx, id, record, outside.as_ref(), None, &label, session)?;
+    let rows = rows.split_off(copy, key).map_err(refused)?;
     let salts = salt
         .filter(|_| as_signed)
-        .map(|salt| (split.history.head().to_owned(), salt))
+        .map(|salt| (copy.head().to_owned(), salt))
         .into_iter()
         .collect();
     keep_rows(tx, &rows, &salts, None, session)?;
@@ -670,11 +766,11 @@ fn take(
     devices: &Devices,
     key: &DeviceKey,
     sent: &PyValue,
-    limits: Limits,
-    session: Option<&str>,
+    terms: Terms<'_>,
 ) -> Result<(Took, BTreeSet<String>), Stop> {
+    let session = terms.session;
     let id = text(sent.get("memory_id")).ok_or_else(|| refused("it came without its id"))?;
-    let Some(theirs) = read(tx, devices, &id, sent, limits, session)? else {
+    let Some(theirs) = read(tx, devices, &id, sent, terms)? else {
         return Ok((Took::Forgotten, BTreeSet::new()));
     };
     let history = theirs.rows.history();
@@ -722,11 +818,8 @@ fn take(
             outside: outside.is_some(),
         });
     }
-    let texts = [&ours.rows, &theirs.rows].map(|rows| {
-        let history = rows.history();
-        history.text_id(history.head())
-    });
-    let forgotten = forgotten_of(tx.connection(), texts)?;
+    let asked = asked(ours.rows.history(), theirs.rows.history());
+    let forgotten = forgotten_of(tx.connection(), asked.iter().map(String::as_str))?;
     let merged = merge(&read[0], &read[1], &forgotten).map_err(refused)?;
     let same = json::canonical_payload(&ours.content).ok()
         == json::canonical_payload(&theirs.content).ok();
@@ -737,10 +830,18 @@ fn take(
         .map_err(refused)?;
 
     // The copy is written from what stands now, so before it is replaced.
-    let copy = match &merged.split {
-        Some(split) => Some(split_off(tx, key, split, &ours, &theirs, session)?),
-        None => None,
-    };
+    let mut copies = Vec::new();
+    if let Some(split) = &merged.split {
+        let conn = tx.connection();
+        let kept = |id: &str| Ok::<_, Stop>(is_held(conn, id)? || is_forgotten(conn, id)?);
+        for copy in split.copies(kept)? {
+            let of = (split.text, &copy);
+            copies.push(split_off(tx, key, of, &ours, &theirs, session)?);
+        }
+        if copies.is_empty() {
+            copies.extend(kept_now(tx.connection(), split)?);
+        }
+    }
     let mut as_signed = true;
     if merged.text == Whose::Theirs && !same {
         let old = &ours.held.record;
@@ -767,14 +868,14 @@ fn take(
     if !as_signed {
         unlinked_version(tx, key, &id, session)?;
     }
-    if let Some(copy) = &copy {
+    for copy in &copies {
         home_with(tx, copy, &id, session)?;
         list_pair(tx, &id, copy, session)?;
     }
     let settled = merged.history.head() != ours.rows.history().head()
         && merged.history.head() != theirs.rows.history().head();
-    let took = if settled {
-        Took::Settled { copy }
+    let took = if settled || !copies.is_empty() {
+        Took::Settled { copies }
     } else if same_head || merged.text == Whose::Ours {
         Took::Known
     } else {
@@ -830,7 +931,7 @@ impl WritableStore {
     /// every exchange, and not only after one that forgot something: the
     /// last could have been stopped before it got here, or by a reader of
     /// the old pages.
-    fn clear_forgotten(&mut self) -> Result<bool, RecordWriteError> {
+    pub(super) fn clear_forgotten(&mut self) -> Result<bool, RecordWriteError> {
         let any = self
             .connection()
             .prepare_cached("SELECT 1 FROM forgets LIMIT 1")?
@@ -845,11 +946,11 @@ impl WritableStore {
         &mut self,
         provider: &mut dyn Provider,
         sent: &[PyValue],
-        session: Option<&str>,
+        terms: Terms<'_>,
     ) -> Result<(Forgotten, Committed), RecordWriteError> {
         let mut done = Forgotten::default();
         let mut tx = self.begin(provider)?;
-        let devices = paired_with(&tx)?;
+        let devices = paired_with(&tx, terms.from)?;
         let mut new: BTreeMap<String, Forget> = BTreeMap::new();
         for row in sent {
             match Forget::read(&devices, row) {
@@ -863,7 +964,7 @@ impl WritableStore {
             }
         }
         let new: Vec<Forget> = new.into_values().collect();
-        done.ids = forget_each(&mut tx, &new, &mut done.refused, session)?;
+        done.ids = forget_each(&mut tx, &new, &mut done.refused, terms.session)?;
         let committed = tx.commit()?;
         done.cleared = self.clear_forgotten()?;
         Ok((done, committed))
@@ -876,16 +977,15 @@ impl WritableStore {
         &mut self,
         provider: &mut dyn Provider,
         sent: &[PyValue],
-        limits: Limits,
-        session: Option<&str>,
+        terms: Terms<'_>,
     ) -> Result<(Received, Committed), RecordWriteError> {
         let mut tx = self.begin(provider)?;
-        let devices = paired_with(&tx)?;
+        let devices = paired_with(&tx, terms.from)?;
         let key = paired::device_key(&mut tx)?;
         let mut memories = Vec::with_capacity(sent.len());
         let mut gone = Vec::new();
         for one in sent {
-            let done = tx.scope(|tx| take(tx, &devices, &key, one, limits, session));
+            let done = tx.scope(|tx| take(tx, &devices, &key, one, terms));
             let (done, versions) = match done {
                 Ok(done) => done,
                 Err(Stop::Refused(why)) => (Took::Refused(why), BTreeSet::new()),
@@ -899,7 +999,7 @@ impl WritableStore {
         }
         gone.sort();
         gone.dedup();
-        erase(&mut tx, &gone, session)?;
+        erase(&mut tx, &gone, terms.session)?;
         let committed = tx.commit()?;
         let cleared = self.clear_forgotten()?;
         Ok((Received { memories, cleared }, committed))

@@ -47,6 +47,7 @@ pub mod docfreq;
 pub mod docfreq_store;
 pub mod event_reads;
 pub mod exception;
+pub mod exchange;
 pub mod fold;
 pub mod forget;
 pub mod given;

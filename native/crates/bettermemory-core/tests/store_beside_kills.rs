@@ -11,7 +11,7 @@ use bettermemory_core::capture_batch::body_hash;
 use bettermemory_core::json::{canonical_payload, loads};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::store::forget::COPIES_HELD;
-use bettermemory_core::store::received::{Limits, Took};
+use bettermemory_core::store::received::{Limits, Terms, Took, MOST_VERSIONS};
 use bettermemory_core::store::record_event::{record_capture, EventTransaction};
 use bettermemory_core::store::record_reads::get_memory;
 use bettermemory_core::store::writers::{Put, RecordWriteError, Relink, Update};
@@ -303,6 +303,30 @@ fn a_link_left_out_on_arrival_is_no_edit() {
             assert_eq!(one.holds(WORD), 0);
             one.sound();
         }
+    }
+}
+
+/// The same for a memory this device never had.
+#[test]
+fn a_new_memory_without_a_link_it_came_with_is_no_edit() {
+    let mut d = owner("new-left-out", 2);
+    d[1].write(2, "the ladder");
+    d[1].links(1, 2, "extends");
+    d[0].store
+        .forget_missing_ok(&mut provider(), &[m(2)], Relink::default(), None)
+        .expect("forgotten");
+    let (a, b) = two(&mut d, 0, 1);
+    send(b, a);
+    let (tracked, _) = d[0]
+        .store
+        .track_versions(&mut provider(), None)
+        .expect("tracked");
+    assert!(tracked.versioned.is_empty(), "{tracked:?}");
+    settle(&mut d);
+    for one in &mut d {
+        assert_eq!(one.all().into_keys().collect::<Vec<_>>(), [m(1)]);
+        assert_eq!(one.holds(WORD), 0);
+        one.sound();
     }
 }
 
@@ -626,6 +650,30 @@ fn what_an_earlier_build_pruned_is_no_forget_in_a_paired_store() {
     }
 }
 
+/// More versions than a memory can have are refused before one signature is
+/// checked, and hold up nothing.
+#[test]
+fn too_many_versions_are_refused_unread() {
+    let mut d = owner("versions", 2);
+    d[0].write(1, HALL);
+    d[0].write(2, ATTIC);
+    let mut sent = d[0].gives(&BTreeMap::new());
+    let PyValue::Dict(ref mut memory) = sent.memories[0] else {
+        unreachable!("a dict")
+    };
+    for (name, value) in memory.iter_mut() {
+        if *name == PyValue::str("versions") {
+            *value = PyValue::List(vec![PyValue::None; MOST_VERSIONS + 1]);
+        }
+    }
+    let took = d[1].takes(&sent);
+    let Took::Refused(why) = &took[&m(1)] else {
+        panic!("{took:?}")
+    };
+    assert!(why.contains("10001 versions"), "{why}");
+    assert_eq!(took[&m(2)], Took::Stored);
+}
+
 /// Half a surrogate is no text, whatever the limit, and holds up nothing.
 #[test]
 fn half_a_character_is_refused_without_a_limit_too() {
@@ -662,7 +710,7 @@ fn half_a_character_is_refused_without_a_limit_too() {
     };
     let (took, _) = d[1]
         .store
-        .take_memories(&mut provider(), &sent.memories, limits, None)
+        .take_memories(&mut provider(), &sent.memories, Terms::of(limits, None))
         .expect("taken");
     assert!(matches!(took.memories[0], Took::Refused(_)), "{took:?}");
     assert_eq!(took.memories[1], Took::Stored);
