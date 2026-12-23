@@ -1113,7 +1113,57 @@ def forget_cases() -> list[dict[str, Any]]:
                 forget_missing_ok(),
             ],
         },
+        {
+            # What sync signed of record 1 goes with it, the salt and the
+            # commitment on the log included, and record 2's stays.
+            "name": "forget_signed_versions",
+            "steps": [
+                many(2),
+                mutate(signed_version(1, 11), signed_version(2, 11)),
+                mutate(signed_version(1, 12, 11), signed_version(2, 12, 11)),
+                forget(1),
+                put_back(1),
+            ],
+        },
+        {
+            # Record 1 was forgotten on another device: it is refused by
+            # the signed row alone, which a forget here leaves as it is.
+            "name": "forget_signed_elsewhere",
+            "steps": [
+                many(1, start=2),
+                mutate(signed_forget(1)),
+                put_back(1),
+                forget_missing_ok(1),
+                put_back(1),
+            ],
+        },
     ]
+
+
+def signed_version(n: int, version: int, *parents: int) -> tuple[str, dict[str, Any]]:
+    """The row of a version of record `n` as sync signs it."""
+    row = {
+        "memory_id": ulid(n),
+        "id": ulid(version),
+        "parents_json": [ulid(p) for p in parents],
+        "split_from_json": [],
+        "device": "1" * 64,
+        "commitment": f"{version:064x}",
+        "salt": f"{version + 256 * n:064x}",
+        "signature": "5" * 128,
+    }
+    return "version_put", {"version": row}
+
+
+def signed_forget(n: int) -> tuple[str, dict[str, Any]]:
+    """The row of record `n` as the device that forgot it signed it."""
+    row = {
+        "memory_id": ulid(n),
+        "at": "2001-02-03T04:05:06Z",
+        "device": "1" * 64,
+        "signature": "5" * 128,
+    }
+    return "forget_put", {"forget": row}
 
 
 def removed_linked(n: int, links: list[dict[str, Any]]) -> dict[str, Any]:

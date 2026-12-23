@@ -11,6 +11,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::ladder::main_file;
 use super::proposals::{Line, Opening};
 use super::shared_heal::MembershipLog;
 use super::sight::{Ask, Call, SightResult, SightRungs, Witnesses};
@@ -91,6 +92,9 @@ impl<S: MembershipStore> Membership<S> {
             Some(m) if !loc.born() && !token => m,
             _ => return Ok(Vec::new()),
         };
+        if self.declares_boundary(loc)? {
+            return Ok(Vec::new());
+        }
         let witnessed = self.witnessed()?;
         let bare: Vec<PyStr> = self
             .projects()?
@@ -143,10 +147,11 @@ impl<S: MembershipStore> Membership<S> {
         Ok(out)
     }
 
-    /// `_display_name(loc)` (1297-1300): the root file's name where it has
-    /// one, else the last component of `loc.root or loc.cwd`.
+    /// `_display_name(loc)`: the name of the root file, or for a linked
+    /// worktree with none of the main working tree's around it, where it
+    /// has one, else the last component of `loc.root or loc.cwd`.
     pub fn display_name(&self, loc: &Location) -> PyStr {
-        match root_file(loc) {
+        match root_file(loc).or_else(|| main_file(loc)) {
             Some(rf) if !rf.name.is_empty() => rf.name.clone(),
             _ => basename(root_or_cwd(loc)),
         }
@@ -246,11 +251,12 @@ impl<S: MembershipLog> Membership<S> {
         )
     }
 
-    /// `_new(loc, enclosing, tenant, lines)` (1245-1294), rung 6: the
+    /// `_new(loc, enclosing, tenant, lines, apart)`, rung 6: the
     /// checkouts seen at this path on this machine before (the unresolved
     /// left out) read first, then a new project, the checkout registered
-    /// to it, `_observe`, the new-project line naming those checkouts, a
-    /// `resolution_new` row, and `_caller`.
+    /// to it, `_observe`, the new-project line naming those checkouts (but
+    /// for one in a project of `apart`, which `lines` names and the project's
+    /// ``project_minted`` row keeps), a `resolution_new` row, and `_caller`.
     pub fn new_project(
         &mut self,
         rungs: &mut dyn SightRungs<S>,
@@ -258,6 +264,7 @@ impl<S: MembershipLog> Membership<S> {
         enclosing: &[PyStr],
         tenant: Option<&[u32]>,
         lines: &[PyStr],
+        apart: &[PyStr],
     ) -> SightResult<Resolution, S::Error> {
         let path = root_or_cwd(loc);
         let views = self.read(
@@ -279,7 +286,7 @@ impl<S: MembershipLog> Membership<S> {
             }
         }
         let name = self.display_name(loc);
-        let p = self.mint_project(
+        let p = self.mint_apart(
             &name,
             &cps("new"),
             None,
@@ -287,12 +294,16 @@ impl<S: MembershipLog> Membership<S> {
             tenant.map(<[u32]>::to_vec),
             false,
             false,
+            apart,
         )?;
         let k = self.register(loc, &p.id, &cps("new"))?;
         let (k, more) = rungs.observe(self, k, loc, tenant, true, false)?;
         let mut before = Vec::with_capacity(previous.len());
         for x in &previous {
             let id = self.canon(&x.project)?;
+            if apart.contains(&id) {
+                continue;
+            }
             before.push(Previous {
                 checkout: x.id.clone(),
                 name: self.project(&id)?.name,

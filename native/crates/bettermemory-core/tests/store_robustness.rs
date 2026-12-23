@@ -44,7 +44,7 @@ fn base(dir: &Path, rows: usize) -> Connection {
         ("store_id", STORE_ID),
         ("key_fingerprint", fp.as_str()),
         ("schema_version", "1"),
-        ("schema_revision", "7"),
+        ("schema_revision", "8"),
         ("min_reader_revision", "1"),
         ("min_writer_revision", "5"),
     ] {

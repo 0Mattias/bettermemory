@@ -15,6 +15,12 @@
 //! removal is no text of its own ([`Version::restates`]), without a word of
 //! the text and without having to believe the device that says so.
 //!
+//! One change to the text is no edit either: a device that forgets a memory
+//! takes the links to it out of the others ([`Rows::unlinked`]). The text is
+//! another and so is its salt, so the version's id says what it is. Here a
+//! device is believed. One that says it of an edit only makes its own edit
+//! lose to every other.
+//!
 //! A merge has no text of its own and so no commitment: it carries the one
 //! of its first parent. A split keeps a version's text and with it that
 //! version's commitment and salt.
@@ -34,7 +40,7 @@ use subtle::ConstantTimeEq;
 
 use super::device::{unhex, DeviceKey, PublicKey, FORMAT};
 use super::devices::{field, text, Devices};
-use super::history::{Fault, History, Version};
+use super::history::{unlink_id, Fault, History, Version};
 use crate::datetime::DateTime;
 use crate::erasure::with_field;
 use crate::json;
@@ -357,7 +363,7 @@ pub struct Rows {
     rows: BTreeMap<String, Row>,
 }
 
-/// Is the text of `row` the one its parent stands at?
+/// Is the text of `row` the one its parent stands at, or that less a link?
 fn restates(held: &BTreeMap<String, Row>, row: &Row) -> bool {
     let [parent] = row.version.parents.as_slice() else {
         return false;
@@ -369,6 +375,10 @@ fn restates(held: &BTreeMap<String, Row>, row: &Row) -> bool {
             Some([kept, _]) => at = held.get(kept),
             _ => break,
         }
+    }
+    let commitment = row.commitment.map(Commitment::to_hex).unwrap_or_default();
+    if row.version.id == unlink_id(&row.memory_id, parent, &commitment) {
+        return true;
     }
     let said = |row: &Row| row.commitment.map(|c| c.text);
     at.is_some_and(|parent| said(parent).is_some() && said(parent) == said(row))
@@ -432,6 +442,24 @@ impl Rows {
             .map(|v| Row::signed(key, id, v.clone(), self.commitment()))
             .collect::<Result<Vec<_>, _>>()?;
         Rows::of(id, rows)
+    }
+
+    /// The row of these with their links to a forgotten memory taken out,
+    /// which left `content`. It is under a salt of its own: with the one
+    /// before, a guess at the link's note could be tested.
+    pub fn unlinked(&self, key: &DeviceKey, salt: Salt, content: &PyValue) -> Result<Row, Fault> {
+        let id = self.history.memory_id();
+        let head = self.history.head();
+        let commitment = salt
+            .commit(content)
+            .ok_or_else(|| Fault::Misshapen(head.to_owned()))?;
+        let version = Version {
+            id: unlink_id(id, head, &commitment.to_hex()),
+            parents: vec![head.to_owned()],
+            split_from: Vec::new(),
+            restates: false,
+        };
+        Row::signed(key, id, version, Some(commitment))
     }
 
     pub fn history(&self) -> &History {

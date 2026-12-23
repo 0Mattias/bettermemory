@@ -66,6 +66,7 @@ pub fn location() -> Location {
         detail: Vec::new(),
         manifest: None,
         session: None,
+        main_tree: false,
     }
 }
 

@@ -1,0 +1,164 @@
+//! One owner's devices, each a store of its own on this machine, and an
+//! exchange between two of them with nothing in the way.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use bettermemory_core::json::{canonical_payload, loads};
+use bettermemory_core::pyvalue::PyValue;
+use bettermemory_core::store::given;
+use bettermemory_core::store::received::{Limits, Took};
+use bettermemory_core::sync::devices::Devices;
+use bettermemory_core::unicode::cps;
+
+use super::paired::{provider, unpaired, Paired};
+
+pub const LIMITS: Limits = Limits {
+    max_content_bytes: 2000,
+    max_scopes: 8,
+};
+
+/// What one device sends another.
+#[derive(Clone, Default)]
+pub struct Sent {
+    pub forgets: Vec<PyValue>,
+    pub memories: Vec<PyValue>,
+}
+
+/// `n` devices on one list, which the first started.
+pub fn owner(name: &str, n: usize) -> Vec<Paired> {
+    let mut stores: Vec<Paired> = (0..n).map(|i| unpaired(&format!("{name}-{i}"))).collect();
+    let mut list = Devices::started(&stores[0].key, "d0").expect("a list");
+    for (i, other) in stores.iter().enumerate().skip(1) {
+        let name = format!("d{i}");
+        list = list
+            .with(&stores[0].key, &name, other.key.public())
+            .expect("added");
+    }
+    for store in &mut stores {
+        store
+            .store
+            .keep_devices(&mut provider(), &list, None)
+            .expect("paired");
+    }
+    stores
+}
+
+impl Paired {
+    /// Everything another device that has `heads` lacks.
+    pub fn gives(&mut self, heads: &BTreeMap<String, String>) -> Sent {
+        self.store
+            .track_versions(&mut provider(), None)
+            .expect("tracked");
+        let conn = self.store.connection();
+        let mine = given::heads(conn).expect("heads");
+        Sent {
+            forgets: given::forgets(conn)
+                .expect("forgets")
+                .into_values()
+                .collect(),
+            memories: mine
+                .iter()
+                .filter(|(id, head)| heads.get(*id) != Some(head))
+                .filter_map(|(id, _)| given::memory(conn, id).expect("read"))
+                .collect(),
+        }
+    }
+
+    pub fn heads(&self) -> BTreeMap<String, String> {
+        given::heads(self.store.connection()).expect("heads")
+    }
+
+    /// Take `sent`, as text went over a wire, and say what became of each
+    /// memory by its id.
+    pub fn takes(&mut self, sent: &Sent) -> BTreeMap<String, Took> {
+        let wire = |rows: &[PyValue]| -> Vec<PyValue> {
+            rows.iter()
+                .map(|row| loads(&cps(&canonical_payload(row).expect("json"))).expect("json"))
+                .collect()
+        };
+        let (forgotten, _) = self
+            .store
+            .take_forgets(&mut provider(), &wire(&sent.forgets), Some("sync"))
+            .expect("forgets");
+        assert_eq!(forgotten.refused, Vec::<String>::new());
+        assert!(forgotten.cleared);
+        let memories = wire(&sent.memories);
+        let (took, _) = self
+            .store
+            .take_memories(&mut provider(), &memories, LIMITS, Some("sync"))
+            .expect("memories");
+        assert!(took.cleared);
+        memories
+            .iter()
+            .map(|m| match m.get("memory_id") {
+                Some(PyValue::Str(id)) => id.iter().filter_map(|c| char::from_u32(*c)).collect(),
+                _ => String::new(),
+            })
+            .zip(took.memories)
+            .collect()
+    }
+
+    /// Every memory as it travels, by id.
+    pub fn all(&mut self) -> BTreeMap<String, String> {
+        let conn = self.store.connection();
+        given::heads(conn)
+            .expect("heads")
+            .keys()
+            .filter_map(|id| {
+                let sent = given::memory(conn, id).expect("read")?;
+                let content = sent.get("content").expect("content");
+                Some((id.clone(), canonical_payload(content).expect("json")))
+            })
+            .collect()
+    }
+
+    pub fn forgotten(&self) -> BTreeSet<String> {
+        given::forgets(self.store.connection())
+            .expect("forgets")
+            .into_keys()
+            .collect()
+    }
+
+    /// How often `word` stands in the bytes of the store's files.
+    pub fn holds(&self, word: &str) -> usize {
+        std::fs::read_dir(&self.c)
+            .expect("the store's folder")
+            .map(|e| e.expect("an entry").path())
+            .filter(|p| p.is_file())
+            .map(|p| {
+                let bytes = std::fs::read(&p).expect("read");
+                let of = word.as_bytes();
+                bytes.windows(of.len()).filter(|w| *w == of).count()
+            })
+            .sum()
+    }
+}
+
+/// Send what `from` has to `to`, and say what became of each memory.
+pub fn send(from: &mut Paired, to: &mut Paired) -> BTreeMap<String, Took> {
+    let sent = from.gives(&to.heads());
+    to.takes(&sent)
+}
+
+/// Two of `devices`, to exchange between.
+pub fn two(devices: &mut [Paired], a: usize, b: usize) -> (&mut Paired, &mut Paired) {
+    assert!(a < b);
+    let (left, right) = devices.split_at_mut(b);
+    (&mut left[a], &mut right[0])
+}
+
+/// Both ways at once: each sends what it had before the other's arrived.
+pub fn exchange(devices: &mut [Paired], a: usize, b: usize) {
+    let (a, b) = two(devices, a, b);
+    // Forgets go first in both directions.
+    let (from_a, from_b) = (a.gives(&b.heads()), b.gives(&a.heads()));
+    let only = |sent: &Sent| Sent {
+        forgets: sent.forgets.clone(),
+        memories: Vec::new(),
+    };
+    a.takes(&only(&from_b));
+    b.takes(&only(&from_a));
+    let (from_a, from_b) = (a.gives(&b.heads()), b.gives(&a.heads()));
+    a.takes(&from_b);
+    b.takes(&from_a);
+}

@@ -13,7 +13,7 @@ After any setup change, restart the client so it picks up the new MCP server ent
 /plugin install bettermemory@bettermemory
 ```
 
-For Claude Code 2.x. Bundles the MCP server registration AND a system-prompt-level skill carrying the long-form policy. Uses `uvx bettermemory`, so the only prerequisite is [`uv`](https://docs.astral.sh/uv/). See [`../plugin/README.md`](../plugin/README.md).
+For Claude Code 2.x. Bundles the MCP server registration AND a system-prompt-level skill carrying the long-form policy. Runs its own version through `uvx`, so the only prerequisite is [`uv`](https://docs.astral.sh/uv/). See [`../plugin/README.md`](../plugin/README.md).
 
 ## Claude Code (manual)
 

@@ -21,14 +21,15 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::capture::location::Location;
 use crate::capture::{Kind, State};
 use crate::fsdata::Flavour;
-use crate::membership::ladder::{Planned, Unread};
+use crate::membership::ladder::{main_file, Planned, Unread};
 use crate::membership::queries::ProjectFileId;
 use crate::membership::rung::TokenNow;
 use crate::membership::shared_heal::MembershipLog;
 use crate::membership::sight::{Ask, Call, Sight, SightReads, SightResult, SightRungs, Witnesses};
 use crate::membership::views::Remint;
 use crate::membership::vocab::{
-    ASK, DEFERRED, GLOBAL, GLOBAL_OUTCOME, INDETERMINATE, S as SHARED, SILENT,
+    ASK, DEFERRED, F as FILE, GLOBAL, GLOBAL_OUTCOME, INDETERMINATE, O as OBJECT, S as SHARED,
+    SILENT,
 };
 use crate::membership::{Error, Membership, MembershipStore, Result2};
 use crate::membership_folder::{Declared, FolderReads};
@@ -208,17 +209,36 @@ impl<'a, S: MembershipLog> Rungs<'a, S> {
                 sub_lines = m.file_flag(rf, &pid)?;
             }
         }
+        if let Some(mf) = main_file(loc) {
+            let shown = root_file(loc).is_none_or(|rf| rf.id != mf.id || mf.boundary);
+            if shown && m.file_binding_read(&mf.id)?.as_ref() == Some(&pid) {
+                sub_lines.extend(m.file_flag(mf, &pid)?);
+            }
+        }
         let (sub, more) = (self.subproject)(m, loc, k, &pid)?;
         sub_lines.extend(more);
-        let caller = sub.filter(|p| !p.is_empty()).unwrap_or(pid);
-        let own = m.chain_of(Some(&caller))?;
-        let mut chain = own.clone();
+        let caller = sub.filter(|p| !p.is_empty()).unwrap_or_else(|| pid.clone());
+        let own_line = m.chain_of(Some(&caller))?;
+        let mut chain = own_line.clone();
+        if let Some(split) = m.split_before(loc, &pid)? {
+            if !chain.contains(&split) {
+                chain.push(split);
+            }
+        }
+        let own = chain.clone();
         chain.extend(c.enclosing.iter().filter(|e| !own.contains(e)).cloned());
-        let mut tenant = c.tenant.map(<[u32]>::to_vec);
+        // The one the repository's own file names (`filed_tenant`) is not the
+        // caller's where the checkout was moved out of it (ENG-441).
+        let mut tenant = None;
         for p in &chain {
             if m.project(p)?.boundary {
                 tenant = Some(p.clone());
                 break;
+            }
+        }
+        if tenant.as_ref().is_some_and(|t| !own_line.contains(t)) {
+            if let Some(wall) = m.passed_wall(loc, &caller)? {
+                tenant = Some(wall);
             }
         }
         if tenant.is_none() && caller != cps(GLOBAL) {
@@ -286,8 +306,9 @@ impl<'a, S: MembershipLog> SightRungs<S> for Rungs<'a, S> {
         enclosing: &[PyStr],
         tenant: Option<&[u32]>,
         lines: &[PyStr],
+        apart: &[PyStr],
     ) -> SightResult<Resolution, S::Error> {
-        m.new_project(self, loc, enclosing, tenant, lines)
+        m.new_project(self, loc, enclosing, tenant, lines, apart)
     }
 
     fn content_candidates(
@@ -555,9 +576,24 @@ impl<S: MembershipLog> Membership<S> {
             let call = plain(&rule, enclosing, tenant, &lines);
             return r.rungs.caller(self, &k, loc, call);
         }
-        let (base, rule) = self.by_common(loc, history, &mut *r.remint)?;
-        if let Some(base) = base {
-            let pid = self.canon(&base.project)?;
+        let (mut base, mut rule) = self.by_common(loc, history, &mut *r.remint)?;
+        let mut codes = vec![cps(SHARED)];
+        if base.is_none() {
+            (base, rule) = (self.main_folder(loc)?, "main_folder:F+O");
+            codes = vec![cps(FILE), cps(OBJECT)];
+        }
+        let pid = match base {
+            Some(base) => {
+                let pid = self.canon(&base.project)?;
+                if codes.contains(&cps(SHARED)) {
+                    Some(self.store_project(loc, &pid)?)
+                } else {
+                    Some(pid)
+                }
+            }
+            None => None,
+        };
+        if let Some(pid) = pid {
             let rule = cps(rule);
             let k = self.register(loc, &pid, &rule)?;
             let (k, lines) = r.rungs.observe(self, k, loc, tenant, false, strict)?;
@@ -566,10 +602,13 @@ impl<S: MembershipLog> Membership<S> {
                 vec![
                     ("checkout", s(&k.id)),
                     ("project", s(&pid)),
-                    ("witnesses", PyValue::List(vec![PyValue::str(SHARED)])),
+                    (
+                        "witnesses",
+                        PyValue::List(codes.iter().map(|c| s(c)).collect()),
+                    ),
                 ],
             )?;
-            let witnesses: Witnesses = vec![(pid, vec![cps(SHARED)])];
+            let witnesses: Witnesses = vec![(pid, codes)];
             let call = Call {
                 witnesses: Some(&witnesses),
                 ..plain(&rule, enclosing, tenant, &lines)
@@ -577,8 +616,15 @@ impl<S: MembershipLog> Membership<S> {
             return r.rungs.caller(self, &k, loc, call);
         }
         let reads = r.rungs.reads;
-        let (res, superseded) =
-            self.first_sight(&mut r.rungs, loc, enclosing, tenant, strict, reads)?;
+        let tenant = self.main_tenant(loc, tenant)?;
+        let (res, superseded) = self.first_sight(
+            &mut r.rungs,
+            loc,
+            enclosing,
+            tenant.as_deref(),
+            strict,
+            reads,
+        )?;
         if superseded {
             if let Some(kid) = &res.checkout {
                 let k = self.checkout(kid)?;

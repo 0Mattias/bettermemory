@@ -30,16 +30,18 @@ The `pypi` and `testpypi` environment names match the `environment:` blocks in `
 
 Working tree clean, on the branch the tag will point at (normally `main`), all CI green.
 
-A release version has to land on **seven fields across six files**.
+A release version has to land in **every place this table lists**, eight files.
 The version-sync tests in step 5 (`tests/test_version.py`,
-`tests/test_plugin.py`) fail when any of the five manifest and lock
-fields disagrees with `pyproject.toml`; nothing checks the CHANGELOG
+`tests/test_plugin.py`) fail when a manifest, a command the plugin
+runs or the lock entry disagrees with `pyproject.toml`; nothing checks the CHANGELOG
 heading, so check it by eye.
 
 | Surface | Field |
 | --- | --- |
 | `pyproject.toml` | `[project] version` (source of truth) |
 | `plugin/.claude-plugin/plugin.json` | `.version` |
+| `plugin/.mcp.json` | `bettermemory==<X.Y.Z>`, the server's package |
+| `plugin/hooks/hooks.json` | `bettermemory==<X.Y.Z>` in each of the five commands |
 | `.claude-plugin/marketplace.json` | `.metadata.version` |
 | `server.json` | `.version` **and** `.packages[0].version` (two places) |
 | `uv.lock` | the `bettermemory` self-entry (`uv lock` rewrites it) |
@@ -51,11 +53,17 @@ heading, so check it by eye.
 #    surfaces noise in the diff.
 $EDITOR pyproject.toml
 
-# 2. Bump the SAME version in the three manifests. server.json carries
+# 2. Bump the SAME version in the three manifests and in the package the
+#    plugin's commands name, so the plugin runs its own version rather
+#    than the newest stable one. A plugin whose version is not on PyPI
+#    yet starts nothing, so publish before the marketplace's branch
+#    (`main`) moves. server.json carries
 #    it TWICE (the top-level `.version` and the nested package version
 #    the registry validates against pypi.org), so it is the easiest one
 #    to half-bump.
 $EDITOR plugin/.claude-plugin/plugin.json    # `.version`
+$EDITOR plugin/.mcp.json                     # `bettermemory==`
+$EDITOR plugin/hooks/hooks.json              # `bettermemory==`, five times
 $EDITOR .claude-plugin/marketplace.json      # `.metadata.version`
 $EDITOR server.json                          # `.version` AND
                                              # `.packages[0].version`
@@ -121,7 +129,7 @@ The tag push triggers the `Release` workflow. Watch it from the Actions tab. On 
 
 A tag whose version carries any letter (`v9.0.0rc1`, `v9.0.0b1`, `v9.0.0.dev1`) runs the same workflow with three differences, each keyed on that letter rather than on a flag. The test is any letter, so a `.postN` tag would be treated the same way; do not cut post-releases.
 
-- PyPI gets the version, and resolvers skip it: `pip install bettermemory`, `uv tool install bettermemory` and the plugin's `uvx bettermemory` keep resolving the latest stable release until a stable tag follows. Asking for it by version (`uvx bettermemory==9.0.0rc1`) installs it.
+- PyPI gets the version, and resolvers skip it: `pip install bettermemory`, `uv tool install bettermemory` and `uvx bettermemory` keep resolving the latest stable release until a stable tag follows. Asking for it by version (`uvx bettermemory==9.0.0rc1`) installs it, which is how the plugin of a candidate runs the candidate.
 - The GitHub release is created marked **pre-release**, so it never takes the "latest" slot (`release.yml`, the "Read the tag's kind" step).
 - The MCP registry listing is skipped (`publish-mcp.yml`): the registry carries one version per server and a listing is what registry clients install by default. The stable tag that follows lists as usual.
 

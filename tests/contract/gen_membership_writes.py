@@ -427,6 +427,25 @@ _WALLS: dict[str, list[dict[str, Any]]] = {
 }
 
 
+# The repository P001 has a worktree inside its own sub-project's folder,
+# /ws/app/part: walling the sub-project takes neither the repository nor a
+# project beside it in, and does take the one nested there (ENG-441).
+_NESTED: dict[str, list[dict[str, Any]]] = {
+    "projects": [
+        _p("P001", "app"),
+        _p("P002", "part", parent="P001"),
+        _p("P003", "beside", parent="P001"),
+        _p("P004", "nested"),
+    ],
+    "checkouts": [_k("K1", "P001"), _k("K2", "P001"), _k("K3", "P004")],
+    "checkout_views": [
+        _v("K1", "/ws/app", 1),
+        _v("K2", "/ws/app/part/wt", 2),
+        _v("K3", "/ws/app/part/lib", 3),
+    ],
+}
+
+
 # One short of the bound: the add that reaches it releases nothing.
 _EDGE: dict[str, list[dict[str, Any]]] = {
     "projects": [_p("P001", "edge")],
@@ -443,6 +462,10 @@ def _edge() -> list[dict[str, Any]]:
         {"op": w, "a": ["P001", _hex(900), "head", None]},
         {"op": w, "a": ["P001", _hex(901), "head", None]},
     ]
+
+
+def _nested() -> list[dict[str, Any]]:
+    return [{"op": "make_boundary", "a": ["P002", "/ws/app/part"]}, _all()]
 
 
 def _walls() -> list[dict[str, Any]]:
@@ -532,6 +555,7 @@ def _sequences() -> list[dict[str, Any]]:
         _sequence("boundaries", _TABLES, _boundaries()),
         _sequence("boundaries2", _TABLES, _boundaries2()),
         _sequence("boundaries_walls", _WALLS, _walls()),
+        _sequence("boundaries_nested", _NESTED, _nested()),
         _sequence("witness_edge", _EDGE, _edge()),
         _sequence("refreshes", _TABLES, _refreshes()),
         _sequence("views", _TABLES, _views()),

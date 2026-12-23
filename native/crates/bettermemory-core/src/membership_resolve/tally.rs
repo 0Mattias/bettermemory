@@ -10,6 +10,7 @@ use crate::capture::{
     Kind,
 };
 use crate::membership::history::ordered_members;
+use crate::membership::ladder::{boundary_files, main_root};
 use crate::membership::{column, shared_heal::token_error, str_of, vocab::*, Query, Result2};
 use crate::membership_records::{
     identity::WALK_LIMIT,
@@ -220,9 +221,21 @@ pub fn tally_with_reads<M: TallyModel>(
     if let Some(reader) = history.filter(|_| loc.born()) {
         blob_witnesses(model, reader, &mut candidates)?;
     }
+    // One the repository's own file is the first to declare has no known
+    // project inside but those with a checkout in its folder.
+    let mut walls = Vec::new();
+    for f in boundary_files(loc) {
+        if model.file_binding(&f.id)?.is_none() {
+            walls.push(f.dir.clone());
+        }
+    }
+    if !walls.is_empty() {
+        walls.extend(main_root(loc).filter(|m| !m.is_empty()));
+    }
     let projects: Vec<_> = candidates.keys().cloned().collect();
     for pid in projects {
-        if model.project_tenant(&pid)?.as_deref() != tenant {
+        let apart = !walls.is_empty() && !model.seen_in(&pid, &walls)?;
+        if apart || model.project_tenant(&pid)?.as_deref() != tenant {
             candidates.remove(&pid);
             tally.dropped.push(Rc::unwrap_or_clone(pid));
         }

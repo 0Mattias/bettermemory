@@ -572,6 +572,12 @@ def _apply_mutation(
         )
     elif kind == "memory_delete":
         _refuse_unknown_fields(conn, str(payload["id"]), kind)
+        # The table's trigger deletes the links too, but not where the
+        # record's puts were erased and it is not in the fold.
+        for end in ("source_id", "target_id"):
+            conn.execute(
+                f"DELETE FROM memory_links WHERE {end} = ?", (str(payload["id"]),)
+            )
         conn.execute("DELETE FROM memories WHERE id = ?", (str(payload["id"]),))
     elif kind == "tombstone_put":
         dead = TombstonedMemory.model_validate(payload["tombstone"])

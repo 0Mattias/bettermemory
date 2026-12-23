@@ -1,4 +1,4 @@
-{"cases":635}
+{"cases":710}
 {"columns":["id","created","updated","last_verified_at","confidence","category","body","body_fts","scopes_text","scopes_fts","scopes_json","filename","origin_repo","origin_worktree","provenance","verified_head","actor_client","actor_model","source","origin_json","actor_json","verified_paths_json","verified_commits_json","verified_versions_json","verified_absent_paths_json","claims_json","links_json","corroborations","last_corroborated","log_mac"],"key":"id","op":"upsert","out":"INSERT INTO memories(id, created, updated, last_verified_at, confidence, category, body, body_fts, scopes_text, scopes_fts, scopes_json, filename, origin_repo, origin_worktree, provenance, verified_head, actor_client, actor_model, source, origin_json, actor_json, verified_paths_json, verified_commits_json, verified_versions_json, verified_absent_paths_json, claims_json, links_json, corroborations, last_corroborated, log_mac) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET created = excluded.created, updated = excluded.updated, last_verified_at = excluded.last_verified_at, confidence = excluded.confidence, category = excluded.category, body = excluded.body, body_fts = excluded.body_fts, scopes_text = excluded.scopes_text, scopes_fts = excluded.scopes_fts, scopes_json = excluded.scopes_json, filename = excluded.filename, origin_repo = excluded.origin_repo, origin_worktree = excluded.origin_worktree, provenance = excluded.provenance, verified_head = excluded.verified_head, actor_client = excluded.actor_client, actor_model = excluded.actor_model, source = excluded.source, origin_json = excluded.origin_json, actor_json = excluded.actor_json, verified_paths_json = excluded.verified_paths_json, verified_commits_json = excluded.verified_commits_json, verified_versions_json = excluded.verified_versions_json, verified_absent_paths_json = excluded.verified_absent_paths_json, claims_json = excluded.claims_json, links_json = excluded.links_json, corroborations = excluded.corroborations, last_corroborated = excluded.last_corroborated, log_mac = excluded.log_mac","table":"memories"}
 {"columns":["id","created","updated","last_verified_at","confidence","category","body","scopes_json","filename","origin_repo","origin_worktree","provenance","verified_head","actor_client","actor_model","source","origin_json","actor_json","verified_paths_json","verified_commits_json","verified_versions_json","verified_absent_paths_json","claims_json","links_json","corroborations","last_corroborated","removed","removed_reason","removed_session","log_mac"],"key":"id","op":"upsert","out":"INSERT INTO tombstones(id, created, updated, last_verified_at, confidence, category, body, scopes_json, filename, origin_repo, origin_worktree, provenance, verified_head, actor_client, actor_model, source, origin_json, actor_json, verified_paths_json, verified_commits_json, verified_versions_json, verified_absent_paths_json, claims_json, links_json, corroborations, last_corroborated, removed, removed_reason, removed_session, log_mac) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET created = excluded.created, updated = excluded.updated, last_verified_at = excluded.last_verified_at, confidence = excluded.confidence, category = excluded.category, body = excluded.body, scopes_json = excluded.scopes_json, filename = excluded.filename, origin_repo = excluded.origin_repo, origin_worktree = excluded.origin_worktree, provenance = excluded.provenance, verified_head = excluded.verified_head, actor_client = excluded.actor_client, actor_model = excluded.actor_model, source = excluded.source, origin_json = excluded.origin_json, actor_json = excluded.actor_json, verified_paths_json = excluded.verified_paths_json, verified_commits_json = excluded.verified_commits_json, verified_versions_json = excluded.verified_versions_json, verified_absent_paths_json = excluded.verified_absent_paths_json, claims_json = excluded.claims_json, links_json = excluded.links_json, corroborations = excluded.corroborations, last_corroborated = excluded.last_corroborated, removed = excluded.removed, removed_reason = excluded.removed_reason, removed_session = excluded.removed_session, log_mac = excluded.log_mac","table":"tombstones"}
 {"columns":["a"],"key":"a","op":"upsert","out":"INSERT INTO t(a) VALUES (?) ON CONFLICT(a) DO UPDATE SET ","table":"t"}
@@ -23,6 +23,9 @@
 {"k":"proposal","op":"spec","out":{"kind":"proposal","table":"proposals"}}
 {"k":"standing","op":"spec","out":{"kind":"standing","table":"standing"}}
 {"k":"returned","op":"spec","out":{"kind":"returned","table":"returned"}}
+{"k":"device_list","op":"spec","out":{"kind":"device_list","table":"device_list"}}
+{"k":"version","op":"spec","out":{"kind":"version","table":"versions"}}
+{"k":"forget","op":"spec","out":{"kind":"forget","table":"forgets"}}
 {"k":"","op":"spec","out":{"raise":["ValueError","'' is not a membership row kind"]}}
 {"k":"memory","op":"spec","out":{"raise":["ValueError","'memory' is not a membership row kind"]}}
 {"k":"Project","op":"spec","out":{"raise":["ValueError","'Project' is not a membership row kind"]}}
@@ -48,6 +51,9 @@
 {"k":"proposals","op":"by_table","out":"proposal"}
 {"k":"standing","op":"by_table","out":"standing"}
 {"k":"returned","op":"by_table","out":"returned"}
+{"k":"device_list","op":"by_table","out":"device_list"}
+{"k":"versions","op":"by_table","out":"version"}
+{"k":"forgets","op":"by_table","out":"forget"}
 {"k":"memories","op":"by_table","out":null}
 {"k":"machine","op":"by_table","out":null}
 {"k":"","op":"by_table","out":null}
@@ -363,6 +369,69 @@
 {"k":"member_kind","kind":"returned","op":"column","out":{"raise":["ValueError","returned has no column 'member_kind'"]}}
 {"k":"key_text","kind":"returned","op":"column","out":{"raise":["ValueError","returned has no column 'key_text'"]}}
 {"k":"row_text","kind":"returned","op":"column","out":{"raise":["ValueError","returned has no column 'row_text'"]}}
+{"k":"admin","kind":"device_list","op":"column","out":null}
+{"k":"list_json","kind":"device_list","op":"column","out":null}
+{"k":"removed_json","kind":"device_list","op":"column","out":null}
+{"k":"","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column ''"]}}
+{"k":"memory","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column 'memory'"]}}
+{"k":"Project","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column 'Project'"]}}
+{"k":"machine_put","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column 'machine_put'"]}}
+{"k":" machine","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column ' machine'"]}}
+{"k":"x'y","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column \"x'y\""]}}
+{"k":"x\"y","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column 'x\"y'"]}}
+{"k":[233],"kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column '\u00e9'"]}}
+{"k":[56448],"kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column '\\udc80'"]}}
+{"k":"\u0000","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column '\\x00'"]}}
+{"k":"machines","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column 'machines'"]}}
+{"k":"rowid","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column 'rowid'"]}}
+{"k":"admin ","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column 'admin '"]}}
+{"k":"member_kind","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column 'member_kind'"]}}
+{"k":"key_text","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column 'key_text'"]}}
+{"k":"row_text","kind":"device_list","op":"column","out":{"raise":["ValueError","device_list has no column 'row_text'"]}}
+{"k":"memory_id","kind":"version","op":"column","out":null}
+{"k":"id","kind":"version","op":"column","out":null}
+{"k":"parents_json","kind":"version","op":"column","out":null}
+{"k":"split_from_json","kind":"version","op":"column","out":null}
+{"k":"device","kind":"version","op":"column","out":null}
+{"k":"commitment","kind":"version","op":"column","out":null}
+{"k":"salt","kind":"version","op":"column","out":null}
+{"k":"signature","kind":"version","op":"column","out":null}
+{"k":"","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column ''"]}}
+{"k":"memory","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column 'memory'"]}}
+{"k":"Project","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column 'Project'"]}}
+{"k":"machine_put","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column 'machine_put'"]}}
+{"k":" machine","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column ' machine'"]}}
+{"k":"x'y","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column \"x'y\""]}}
+{"k":"x\"y","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column 'x\"y'"]}}
+{"k":[233],"kind":"version","op":"column","out":{"raise":["ValueError","versions has no column '\u00e9'"]}}
+{"k":[56448],"kind":"version","op":"column","out":{"raise":["ValueError","versions has no column '\\udc80'"]}}
+{"k":"\u0000","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column '\\x00'"]}}
+{"k":"machines","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column 'machines'"]}}
+{"k":"rowid","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column 'rowid'"]}}
+{"k":"memory_id ","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column 'memory_id '"]}}
+{"k":"member_kind","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column 'member_kind'"]}}
+{"k":"key_text","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column 'key_text'"]}}
+{"k":"row_text","kind":"version","op":"column","out":{"raise":["ValueError","versions has no column 'row_text'"]}}
+{"k":"memory_id","kind":"forget","op":"column","out":null}
+{"k":"at","kind":"forget","op":"column","out":null}
+{"k":"device","kind":"forget","op":"column","out":null}
+{"k":"signature","kind":"forget","op":"column","out":null}
+{"k":"","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column ''"]}}
+{"k":"memory","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column 'memory'"]}}
+{"k":"Project","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column 'Project'"]}}
+{"k":"machine_put","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column 'machine_put'"]}}
+{"k":" machine","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column ' machine'"]}}
+{"k":"x'y","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column \"x'y\""]}}
+{"k":"x\"y","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column 'x\"y'"]}}
+{"k":[233],"kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column '\u00e9'"]}}
+{"k":[56448],"kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column '\\udc80'"]}}
+{"k":"\u0000","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column '\\x00'"]}}
+{"k":"machines","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column 'machines'"]}}
+{"k":"rowid","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column 'rowid'"]}}
+{"k":"memory_id ","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column 'memory_id '"]}}
+{"k":"member_kind","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column 'member_kind'"]}}
+{"k":"key_text","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column 'key_text'"]}}
+{"k":"row_text","kind":"forget","op":"column","out":{"raise":["ValueError","forgets has no column 'row_text'"]}}
 {"by":["a"],"op":"sort","out":[],"rows":[]}
 {"by":["a"],"op":"sort","out":[0],"rows":[{"a":["i",1]}]}
 {"by":["b"],"op":"sort","out":{"raise":["KeyError","'b'"]},"rows":[{"a":["i",1]}]}
@@ -472,9 +541,13 @@
 {"kind":"conflict_put","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
 {"kind":"declared_remote_delete","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
 {"kind":"declared_remote_put","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
+{"kind":"device_list_delete","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
+{"kind":"device_list_put","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
 {"kind":"episode_delete","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
 {"kind":"episode_put","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
 {"kind":"erased","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
+{"kind":"forget_delete","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
+{"kind":"forget_put","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
 {"kind":"history_accepted","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
 {"kind":"home_delete","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
 {"kind":"home_put","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
@@ -537,6 +610,8 @@
 {"kind":"tombstone_put","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
 {"kind":"verification_delete","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
 {"kind":"verification_put","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
+{"kind":"version_delete","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
+{"kind":"version_put","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
 {"kind":"witness_put","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
 {"kind":"witness_released","op":"event","out":null,"payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"T"}
 {"kind":"recall","op":"event","out":"{\"ts\": \"2004-01-02T03:04:05\", \"session\": \"S\", \"kind\": \"recall\", \"q\": \"x\", \"n\": 1}","payload":["s","{\"q\": \"x\", \"n\": 1}"],"session":"S","ts":"2004-01-02T03:04:05"}
@@ -622,11 +697,11 @@
 {"op":"raw","out":"{\"ts\": \"A\", \"session\": \"S\", \"kind\": \"recall\"}","row":[["ts",["s","A"]],["ts",["s","B"]],["session",["s","S"]],["kind",["s","recall"]],["payload",["s","{}"]]]}
 {"op":"raw","out":null,"row":[["ts",["s","T"]],["session",["s","S"]],["kind",["s","memory_put"]],["kind",["s","recall"]],["payload",["s","{\"a\": 1}"]]]}
 {"op":"raw","out":null,"row":[["ts",["s","T"]],["session",["s","S"]],["kind",["s","recall"]],["payload",["s","{"]]]}
-{"kinds":["checkout_delete","checkout_put","checkout_view_delete","checkout_view_put","conflict_delete","conflict_put","declared_remote_delete","declared_remote_put","episode_delete","episode_put","home_delete","home_put","import_delete","import_put","machine_delete","machine_put","memory_delete","memory_put","native_member_delete","native_member_put","project_blob_delete","project_blob_put","project_delete","project_file_delete","project_file_put","project_put","project_remote_delete","project_remote_put","project_witness_delete","project_witness_put","proposal_delete","proposal_put","quarantine_delete","quarantine_put","returned_delete","returned_put","standing_delete","standing_put","tombstone_delete","tombstone_put","verification_delete","verification_put"],"name":"MUTATION_KINDS","op":"kinds"}
-{"kinds":["checkout_delete","checkout_put","checkout_view_delete","checkout_view_put","declared_remote_delete","declared_remote_put","home_delete","home_put","machine_delete","machine_put","native_member_delete","native_member_put","project_blob_delete","project_blob_put","project_delete","project_file_delete","project_file_put","project_put","project_remote_delete","project_remote_put","project_witness_delete","project_witness_put","proposal_delete","proposal_put","returned_delete","returned_put","standing_delete","standing_put"],"name":"MEMBERSHIP_MUTATION_KINDS","op":"kinds"}
+{"kinds":["checkout_delete","checkout_put","checkout_view_delete","checkout_view_put","conflict_delete","conflict_put","declared_remote_delete","declared_remote_put","device_list_delete","device_list_put","episode_delete","episode_put","forget_delete","forget_put","home_delete","home_put","import_delete","import_put","machine_delete","machine_put","memory_delete","memory_put","native_member_delete","native_member_put","project_blob_delete","project_blob_put","project_delete","project_file_delete","project_file_put","project_put","project_remote_delete","project_remote_put","project_witness_delete","project_witness_put","proposal_delete","proposal_put","quarantine_delete","quarantine_put","returned_delete","returned_put","standing_delete","standing_put","tombstone_delete","tombstone_put","verification_delete","verification_put","version_delete","version_put"],"name":"MUTATION_KINDS","op":"kinds"}
+{"kinds":["checkout_delete","checkout_put","checkout_view_delete","checkout_view_put","declared_remote_delete","declared_remote_put","device_list_delete","device_list_put","forget_delete","forget_put","home_delete","home_put","machine_delete","machine_put","native_member_delete","native_member_put","project_blob_delete","project_blob_put","project_delete","project_file_delete","project_file_put","project_put","project_remote_delete","project_remote_put","project_witness_delete","project_witness_put","proposal_delete","proposal_put","returned_delete","returned_put","standing_delete","standing_put","version_delete","version_put"],"name":"MEMBERSHIP_MUTATION_KINDS","op":"kinds"}
 {"kinds":["capture_close","capture_member","capture_open","capture_relations","capture_undo","erased","history_accepted","index_rebuilt","key_adopted","key_imported","migrate_v8","rekey","store_created","store_restored"],"name":"CONTROL_KINDS","op":"kinds"}
 {"kinds":["checkout_moved","checkout_object_refreshed","checkout_registered","checkout_rekeyed","checkout_retired","checkout_view_added","import_homed","machine_cloned","machine_facts_updated","membership_migrated","project_absorbed","project_file_bound","project_merged","project_minted","project_reparented","project_unmerged","proposal_answered","proposal_opened","recall_suppressed","remote_declared","resolution_deferred","resolution_indeterminate","resolution_joined","resolution_new","resolution_session","store_forked","token_reminted","token_superseded","witness_put","witness_released"],"name":"MEMBERSHIP_EVENT_KINDS","op":"kinds"}
-{"kinds":["capture_close","capture_member","capture_open","capture_relations","capture_undo","checkout_delete","checkout_moved","checkout_object_refreshed","checkout_put","checkout_registered","checkout_rekeyed","checkout_retired","checkout_view_added","checkout_view_delete","checkout_view_put","conflict_delete","conflict_put","declared_remote_delete","declared_remote_put","episode_delete","episode_put","erased","history_accepted","home_delete","home_put","import_delete","import_homed","import_put","index_rebuilt","key_adopted","key_imported","machine_cloned","machine_delete","machine_facts_updated","machine_put","membership_migrated","memory_delete","memory_put","migrate_v8","native_member_delete","native_member_put","project_absorbed","project_blob_delete","project_blob_put","project_delete","project_file_bound","project_file_delete","project_file_put","project_merged","project_minted","project_put","project_remote_delete","project_remote_put","project_reparented","project_unmerged","project_witness_delete","project_witness_put","proposal_answered","proposal_delete","proposal_opened","proposal_put","quarantine_delete","quarantine_put","recall_suppressed","rekey","remote_declared","resolution_deferred","resolution_indeterminate","resolution_joined","resolution_new","resolution_session","returned_delete","returned_put","standing_delete","standing_put","store_created","store_forked","store_restored","token_reminted","token_superseded","tombstone_delete","tombstone_put","verification_delete","verification_put","witness_put","witness_released"],"name":"_NOT_TELEMETRY","op":"kinds"}
+{"kinds":["capture_close","capture_member","capture_open","capture_relations","capture_undo","checkout_delete","checkout_moved","checkout_object_refreshed","checkout_put","checkout_registered","checkout_rekeyed","checkout_retired","checkout_view_added","checkout_view_delete","checkout_view_put","conflict_delete","conflict_put","declared_remote_delete","declared_remote_put","device_list_delete","device_list_put","episode_delete","episode_put","erased","forget_delete","forget_put","history_accepted","home_delete","home_put","import_delete","import_homed","import_put","index_rebuilt","key_adopted","key_imported","machine_cloned","machine_delete","machine_facts_updated","machine_put","membership_migrated","memory_delete","memory_put","migrate_v8","native_member_delete","native_member_put","project_absorbed","project_blob_delete","project_blob_put","project_delete","project_file_bound","project_file_delete","project_file_put","project_merged","project_minted","project_put","project_remote_delete","project_remote_put","project_reparented","project_unmerged","project_witness_delete","project_witness_put","proposal_answered","proposal_delete","proposal_opened","proposal_put","quarantine_delete","quarantine_put","recall_suppressed","rekey","remote_declared","resolution_deferred","resolution_indeterminate","resolution_joined","resolution_new","resolution_session","returned_delete","returned_put","standing_delete","standing_put","store_created","store_forked","store_restored","token_reminted","token_superseded","tombstone_delete","tombstone_put","verification_delete","verification_put","version_delete","version_put","witness_put","witness_released"],"name":"_NOT_TELEMETRY","op":"kinds"}
 {"in":null,"op":"iso_opt","out":null}
 {"in":"2024-01-02T03:04:05","op":"iso_opt","out":"2024-01-02T03:04:05"}
 {"in":"2024-01-02T03:04:05.000001","op":"iso_opt","out":"2024-01-02T03:04:05.000001"}

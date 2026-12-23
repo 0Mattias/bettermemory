@@ -56,7 +56,7 @@ def where(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
     no daemon ever spawned."""
     monkeypatch.setenv("BETTERMEMORY_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("BETTERMEMORY_DIR", str(tmp_path / "store"))
-    monkeypatch.setattr(_daemon_client, "START_TIMEOUT_SECONDS", _WAIT)
+    monkeypatch.setattr(_daemon_client, "SERVER_START_TIMEOUT_SECONDS", _WAIT)
 
     def spawn(*_args: object, **_kwargs: object) -> Any:
         raise AssertionError("a daemon was started beside the lock's holder")

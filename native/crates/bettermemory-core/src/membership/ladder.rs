@@ -5,7 +5,8 @@
 //! repository (`_enclosing`, 722-770), the tenant a root file names
 //! (`_filed_tenant`, 773-783) and the folder checkout `git init` turned
 //! into a repository (`_folder_became_repository`, 896-951), with
-//! `Location.enclosing_files` (`membership_records.py` 529-536).
+//! `Location.enclosing_files`, `Location.main_root` and
+//! `Location.main_file` (`membership_records.py`).
 //!
 //! Effects are arguments. `_rung_two`'s `loc.history` and
 //! `_shared_remint` are the caller's, as in `rung`; `membership_alias.
@@ -13,24 +14,29 @@
 //! through [`ReadLiveness`], which the model's own seam and the witness
 //! exchange's [`AnsweredLiveness`] implement.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ops::ControlFlow;
+use std::rc::Rc;
 use std::sync::Arc;
 
+use super::shared_heal::{log_each, MembershipLog};
 use super::views::{is, Remint};
-use super::{column, shared_heal::MembershipLog, Membership, MembershipStore, Query, Result2};
+use super::{column, Error, Membership, MembershipStore, Query, Result2};
 use crate::capture::location::{Location, ObjectKey, ProjectFileRef, Sameness};
 use crate::capture::paths::{inside, norm};
 use crate::capture::{Kind, State};
+use crate::fsdata::Flavour;
+use crate::json;
 use crate::location_witness::NeedWitnesses;
 use crate::membership_lines::{line_folder_project, Raised};
-use crate::membership_records::paths::{basename, same_path};
+use crate::membership_records::paths::{self, basename, same_path};
 use crate::membership_records::records::{
     live_key, Checkout, HistoryReader, LiveKey, View, FOLDER, PRIMARY, UNRESOLVED,
 };
 use crate::membership_records::same_number;
 use crate::membership_rows::root_file;
 use crate::pyvalue::{PyStr, PyValue};
-use crate::unicode::cps;
+use crate::unicode::{cps, to_string};
 use crate::witness_questions::AnsweredLiveness;
 
 /// A view whose liveness the ladder may read, with its checkout. The
@@ -103,6 +109,47 @@ pub fn enclosing_files(loc: &Location) -> Vec<&ProjectFileRef> {
         None => loc.files.iter().collect(),
         Some(root) => loc.files.iter().filter(|f| !inside(&f.dir, root)).collect(),
     }
+}
+
+/// `Location.main_root`: the main working tree of a linked worktree's
+/// repository.
+pub fn main_root(loc: &Location) -> Option<PyStr> {
+    let kind = loc.kind.map(|k| cps(k.as_str()));
+    paths::main_root(
+        Flavour::host(),
+        kind.as_deref(),
+        loc.git_dir.as_deref(),
+        loc.main_tree,
+    )
+}
+
+/// `Location.main_file`: the project file at the main working tree's
+/// root, for a linked worktree inside that tree (ENG-441).
+pub fn main_file(loc: &Location) -> Option<&ProjectFileRef> {
+    let main = main_root(loc)?;
+    enclosing_files(loc)
+        .into_iter()
+        .find(|f| same_path(&f.dir, &main))
+}
+
+/// The repository's own project files (`_declares_boundary`): the one at
+/// its root, then the one at the main working tree's around a linked
+/// worktree, each where it says ``boundary = true``. None for a folder.
+pub fn boundary_files(loc: &Location) -> impl Iterator<Item = &ProjectFileRef> {
+    let of_repository = loc.kind != Some(Kind::Folder);
+    let own = root_file(loc).filter(|_| of_repository);
+    let main = main_file(loc).filter(|_| of_repository);
+    own.into_iter().chain(main).filter(|f| f.boundary)
+}
+
+/// `json.loads(row.payload)` of a membership log row.
+fn payload_of<E>(payload: &str) -> Result2<PyValue, E> {
+    json::loads_detailed(&cps(payload)).map_err(|e| {
+        Error::Raised(Raised {
+            class: e.name(),
+            message: String::new(),
+        })
+    })
 }
 
 /// `dataclasses.asdict(key)`.
@@ -378,13 +425,23 @@ impl<S: MembershipStore> Membership<S> {
     /// `_enclosing(loc)` (722-770): the folder projects above the
     /// repository, nearest first, each bound from its file at first
     /// sight; the nearest boundary among them; and the lines shown.
+    ///
+    /// The files inside the main working tree around a linked worktree are
+    /// no workspaces and are passed over, bound or not (ENG-441): the one at
+    /// its root names the repository, whose worktrees have its project on
+    /// their own chain, and one below the root a sub-project of the main
+    /// checkout's.
     pub fn enclosing(&mut self, loc: &Location) -> Result2<Enclosing, S::Error> {
         let mut chain: Vec<PyStr> = Vec::new();
         let mut tenant: Option<PyStr> = None;
         let mut lines: Vec<PyStr> = Vec::new();
+        let main = main_root(loc);
         let mut outer = enclosing_files(loc);
         outer.reverse();
         for (depth, f) in outer.iter().enumerate() {
+            if main.as_ref().is_some_and(|m| inside(&f.dir, m)) {
+                continue;
+            }
             let pid = match self.file_binding_read(&f.id)? {
                 Some(pid) => {
                     lines.extend(self.file_flag(f, &pid)?);
@@ -447,6 +504,140 @@ impl<S: MembershipStore> Membership<S> {
             Some(bound) if self.project(&bound)?.boundary => Ok(Some(bound)),
             _ => Ok(tenant),
         }
+    }
+
+    /// `_main_tenant(loc, tenant)`: `_filed_tenant` at the first sight of a
+    /// linked worktree inside its main working tree, by the file at the main
+    /// root, where no file of its own is bound (ENG-441).
+    pub fn main_tenant(
+        &mut self,
+        loc: &Location,
+        tenant: Option<&[u32]>,
+    ) -> Result2<Option<PyStr>, S::Error> {
+        let outer = tenant.map(<[u32]>::to_vec);
+        let Some(mf) = main_file(loc) else {
+            return Ok(outer);
+        };
+        if let Some(rf) = root_file(loc) {
+            if self.file_binding_read(&rf.id)?.is_some() {
+                return Ok(outer);
+            }
+        }
+        match self.file_binding_read(&mf.id)? {
+            Some(bound) if self.project(&bound)?.boundary => Ok(Some(bound)),
+            _ => Ok(outer),
+        }
+    }
+
+    /// `_declares_boundary(loc)`: whether one of the repository's own
+    /// project files says ``boundary = true`` and is bound to no project
+    /// yet. The project it will name is a tenant no known project sits in,
+    /// so at first sight none is a candidate (ENG-441).
+    pub fn declares_boundary(&mut self, loc: &Location) -> Result2<bool, S::Error> {
+        let mut found = false;
+        for f in boundary_files(loc) {
+            found |= self.file_binding_read(&f.id)?.is_none();
+        }
+        Ok(found)
+    }
+
+    /// `_seen_in(project_id, folders)`: whether a checkout of the project was
+    /// last seen here in one of `folders`, live or not. Its `git_dir` does not
+    /// count: that is where it was first seen, and it may have moved since.
+    pub fn seen_in(&mut self, project_id: &[u32], folders: &[PyStr]) -> Result2<bool, S::Error> {
+        let machine = self.machine.clone();
+        for k in self.checkouts_of(project_id)? {
+            if let Some(v) = k.views_on(&machine).last() {
+                if folders.iter().any(|d| inside(&v.path, d)) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// `_of_store(loc)`: this machine's checkouts recorded in `loc`'s
+    /// object store, by id, none retired and none told apart from it by
+    /// birth time.
+    pub fn of_store(&mut self, loc: &Location) -> Result2<Vec<Checkout>, S::Error> {
+        let Some(key) = loc.common_object_key.as_ref() else {
+            return Ok(Vec::new());
+        };
+        let mut found: BTreeMap<PyStr, Checkout> = BTreeMap::new();
+        for column in ["common", "object"] {
+            let at = vec![
+                (cps("machine"), text(&loc.machine)),
+                (cps(&format!("{column}_device")), text(&key.device)),
+                (cps(&format!("{column}_inode")), text(&key.inode)),
+            ];
+            for k in self.checkouts_where(Some(at), None)? {
+                if !is(&k.kind, FOLDER) && !is(&k.kind, UNRESOLVED) && !k.retired {
+                    found.insert(k.id.clone(), k);
+                }
+            }
+        }
+        let of_key = |k: &Checkout, verdict: Sameness| {
+            [&k.common_object_key, &k.object_key]
+                .into_iter()
+                .flatten()
+                .any(|o| o.compare(Some(key)) == verdict)
+        };
+        Ok(found
+            .into_values()
+            .filter(|k| {
+                of_key(k, Sameness::Same)
+                    || (of_key(k, Sameness::Unproven) && self.by_pointer(k, loc))
+            })
+            .collect())
+    }
+
+    /// `_main_checkout(loc)`: the main checkout of the linked worktree at
+    /// `loc`, where the store holds it.
+    pub fn main_checkout(&mut self, loc: &Location) -> Result2<Option<Checkout>, S::Error> {
+        let Some(key) = loc.common_object_key.as_ref() else {
+            return Ok(None);
+        };
+        for k in self.of_store(loc)? {
+            let proven = k
+                .object_key
+                .as_ref()
+                .is_some_and(|own| own.compare(Some(key)) != Sameness::Different);
+            if is(&k.kind, PRIMARY) && proven {
+                return Ok(Some(k));
+            }
+        }
+        Ok(None)
+    }
+
+    /// `_main_folder(loc)`: the folder checkout of the main working tree
+    /// around a linked worktree, which a repository nested in it, seen
+    /// first, took for a workspace: the folder's own object and its project
+    /// file name it (ENG-441).
+    pub fn main_folder(&mut self, loc: &Location) -> Result2<Option<Checkout>, S::Error> {
+        let Some(mf) = main_file(loc) else {
+            return Ok(None);
+        };
+        let Some(key) = mf.object_key.as_ref() else {
+            return Ok(None);
+        };
+        let Some(bound) = self.file_binding_read(&mf.id)? else {
+            return Ok(None);
+        };
+        let at = vec![
+            (cps("machine"), text(&loc.machine)),
+            (cps("object_device"), text(&key.device)),
+            (cps("object_inode"), text(&key.inode)),
+        ];
+        for k in self.checkouts_where(Some(at), None)? {
+            let same = k
+                .object_key
+                .as_ref()
+                .is_some_and(|own| own.compare(Some(key)) != Sameness::Different);
+            if is(&k.kind, FOLDER) && same && self.canon(&k.project)? == bound {
+                return Ok(Some(k));
+            }
+        }
+        Ok(None)
     }
 
     /// `_folder_became_repository(loc)` (896-951): the folder checkout at
@@ -518,6 +709,284 @@ impl<S: MembershipStore> Membership<S> {
     }
 }
 
+impl<S: MembershipLog> Membership<S> {
+    /// `_bind_main_file(k, loc, pid, first)`: the project file at the main
+    /// working tree's root, met from the linked worktree `k` inside that
+    /// tree before the main checkout showed it, bound to that checkout's
+    /// project where it is known, else to `k`'s: one still in question at
+    /// first sight only, and none where `project new` split `k` or another
+    /// of the store's checkouts off (ENG-441).
+    pub fn bind_main_file(
+        &mut self,
+        k: &Checkout,
+        loc: &Location,
+        pid: &[u32],
+        first: bool,
+    ) -> Result2<(), S::Error> {
+        let Some(mf) = main_file(loc) else {
+            return Ok(());
+        };
+        if self.file_binding_read(&mf.id)?.is_some() {
+            return Ok(());
+        }
+        let mut settled = None;
+        if let Some(main) = self.main_checkout(loc)? {
+            let theirs = self.canon(&main.project)?;
+            let question = self.project(&theirs)?.provisional;
+            if question.is_none_or(|q| q.is_empty()) {
+                settled = Some((main, theirs));
+            }
+        }
+        let (to, evidence) = if let Some((main, theirs)) = settled {
+            let mut evidence = cps("checkout ");
+            evidence.extend_from_slice(&main.id);
+            evidence.extend(cps(" at "));
+            evidence.extend_from_slice(&mf.dir);
+            evidence.extend(cps(", seen from a linked worktree"));
+            (theirs, evidence)
+        } else {
+            let question = self.project(pid)?.provisional;
+            if question.is_some_and(|q| !q.is_empty()) && !first {
+                return Ok(());
+            }
+            for c in self.of_store(loc)? {
+                if self.canon(&c.project)? != pid {
+                    return Ok(());
+                }
+            }
+            if self.split_off(pid)? {
+                return Ok(());
+            }
+            let mut evidence = cps("linked worktree ");
+            evidence.extend_from_slice(&k.id);
+            evidence.extend(cps(" inside "));
+            evidence.extend_from_slice(&mf.dir);
+            (pid.to_vec(), evidence)
+        };
+        self.bind_file(&mf.id, &to, &evidence, mf.boundary, None, Some(&mf.dir))
+    }
+
+    /// `_repositorys(project_id, store)`: whether the project is one
+    /// repository's alone: no checkout in it but those of its object store,
+    /// `store`, one of which is the first checkout logged in it.
+    fn repositorys(&mut self, project_id: &[u32], store: &[Checkout]) -> Result2<bool, S::Error> {
+        let of_store = |id: &PyStr| store.iter().any(|c| c.id == *id);
+        if !self
+            .checkouts_of(project_id)?
+            .iter()
+            .all(|k| of_store(&k.id))
+        {
+            return Ok(false);
+        }
+        let mut found = false;
+        let log = Rc::clone(&self.store);
+        let quoted = to_string(project_id).map(|p| format!("\"{p}\""));
+        log_each(&*log, Some(&["checkout_put"]), None, |row| {
+            if !quoted.as_ref().is_some_and(|q| row.payload.contains(q)) {
+                return Ok(ControlFlow::Continue(()));
+            }
+            let payload = payload_of(&row.payload)?;
+            let Some(put) = payload.get("checkout") else {
+                return Ok(ControlFlow::Continue(()));
+            };
+            if !matches!(put.get("project"), Some(PyValue::Str(p)) if p == project_id) {
+                return Ok(ControlFlow::Continue(()));
+            }
+            found = matches!(put.get("id"), Some(PyValue::Str(id)) if of_store(id));
+            Ok(ControlFlow::Break(()))
+        })?;
+        Ok(found)
+    }
+
+    /// `_passed_wall(loc, project_id)`: the tenant the project sits in, where
+    /// a file inside the main working tree around a linked worktree, which
+    /// `_enclosing` passes over, declares it.
+    pub fn passed_wall(
+        &mut self,
+        loc: &Location,
+        project_id: &[u32],
+    ) -> Result2<Option<PyStr>, S::Error> {
+        let Some(main) = main_root(loc) else {
+            return Ok(None);
+        };
+        let Some(tenant) = self.project(project_id)?.tenant else {
+            return Ok(None);
+        };
+        for f in enclosing_files(loc) {
+            if inside(&f.dir, &main) && self.file_binding_read(&f.id)?.as_ref() == Some(&tenant) {
+                return Ok(Some(tenant));
+            }
+        }
+        Ok(None)
+    }
+
+    /// `_split_off(project_id)`: whether `project new` made the project (its
+    /// ``project_minted`` row).
+    pub fn split_off(&mut self, project_id: &[u32]) -> Result2<bool, S::Error> {
+        let mut found = false;
+        let log = Rc::clone(&self.store);
+        log_each(&*log, Some(&["project_minted"]), None, |row| {
+            let payload = payload_of(&row.payload)?;
+            let split =
+                matches!(payload.get("reason"), Some(PyValue::Str(r)) if is(r, "declared_split"));
+            if split && matches!(payload.get("project"), Some(PyValue::Str(p)) if p == project_id) {
+                found = true;
+                return Ok(ControlFlow::Break(()));
+            }
+            Ok(ControlFlow::Continue(()))
+        })?;
+        Ok(found)
+    }
+
+    /// `_store_project(loc, pid)`: the project a new checkout of a known
+    /// object store joins (S), where `pid` is the one `_by_common`'s
+    /// checkout is in: the main checkout's; with that one not known, the
+    /// repository's own project (for the main checkout itself also one that
+    /// every checkout known has left, or else a split of theirs), and `pid`
+    /// where there is none (ENG-441).
+    pub fn store_project(&mut self, loc: &Location, pid: &[u32]) -> Result2<PyStr, S::Error> {
+        if let Some(main) = self.main_checkout(loc)? {
+            return self.canon(&main.project);
+        }
+        let store = self.of_store(loc)?;
+        let mf = main_file(loc);
+        let f = root_file(loc).or(mf);
+        let bound = match f {
+            Some(f) => self.file_binding_read(&f.id)?,
+            None => None,
+        };
+        if let (Some(f), Some(bound)) = (f, bound.filter(|b| b != pid)) {
+            if self.repositorys(&bound, &store)? {
+                return Ok(bound);
+            }
+            // A folder project is the workspace a nested repository made of the
+            // file: the main checkout's own first sight turns the one at its
+            // root into its project, so a worktree inside it goes there too.
+            // Beside one that an older client put in a project of its own, it
+            // stays with that one (`split_before`).
+            let known_inside = store
+                .iter()
+                .flat_map(|c| &c.views)
+                .any(|v| inside(&v.path, &f.dir));
+            if Some(f) == mf
+                && self.project(&bound)?.folder
+                && self.main_folder(loc)?.is_some()
+                && (self.split_off(pid)? || !known_inside)
+            {
+                return Ok(bound);
+            }
+        }
+        if !self.split_off(pid)? && self.repositorys(pid, &store)? {
+            return Ok(pid.to_vec());
+        }
+        let mut theirs: BTreeSet<PyStr> = BTreeSet::new();
+        for c in &store {
+            theirs.insert(self.canon(&c.project)?);
+        }
+        for q in &theirs {
+            if !self.split_off(q)? && self.repositorys(q, &store)? {
+                return Ok(q.clone());
+            }
+        }
+        if loc.kind == Some(Kind::Primary) {
+            let began = self.began_in(&store)?;
+            for q in began.into_iter().chain([pid.to_vec()]).chain(theirs) {
+                if self.repositorys(&q, &store)? {
+                    return Ok(q);
+                }
+            }
+        }
+        Ok(pid.to_vec())
+    }
+
+    /// `_began_in(store)`: the projects the checkouts of `store` were first
+    /// in, merges followed, but for one the store holds no row of.
+    fn began_in(&mut self, store: &[Checkout]) -> Result2<BTreeSet<PyStr>, S::Error> {
+        let mut first: BTreeMap<PyStr, PyStr> = BTreeMap::new();
+        let log = Rc::clone(&self.store);
+        log_each(&*log, Some(&["checkout_put"]), None, |row| {
+            let payload = payload_of(&row.payload)?;
+            if let Some(put) = payload.get("checkout") {
+                if let (Some(PyValue::Str(id)), Some(PyValue::Str(project))) =
+                    (put.get("id"), put.get("project"))
+                {
+                    if store.iter().any(|c| c.id == *id) {
+                        first.entry(id.clone()).or_insert_with(|| project.clone());
+                    }
+                }
+            }
+            Ok(ControlFlow::Continue(()))
+        })?;
+        let mut found = BTreeSet::new();
+        for q in first.values() {
+            let q = self.canon(q)?;
+            if self.all_projects()?.get(&q).is_some() {
+                found.insert(q);
+            }
+        }
+        Ok(found)
+    }
+
+    /// `_apart_from(project_id)`: the projects this one matched at its first
+    /// sight, and only the boundary its own file declares kept it apart
+    /// from, merges followed.
+    pub fn apart_from(&mut self, project_id: &[u32]) -> Result2<BTreeSet<PyStr>, S::Error> {
+        let mut apart: Vec<PyStr> = Vec::new();
+        let log = Rc::clone(&self.store);
+        log_each(&*log, Some(&["project_minted"]), None, |row| {
+            let payload = payload_of(&row.payload)?;
+            if !matches!(payload.get("project"), Some(PyValue::Str(p)) if p == project_id) {
+                return Ok(ControlFlow::Continue(()));
+            }
+            if let Some(PyValue::List(pids)) = payload.get("apart") {
+                apart.extend(pids.iter().filter_map(|p| match p {
+                    PyValue::Str(p) => Some(p.clone()),
+                    _ => None,
+                }));
+            }
+            Ok(ControlFlow::Break(()))
+        })?;
+        apart.iter().map(|p| self.canon(p)).collect()
+    }
+
+    /// `_split_before(loc, pid)`: the main checkout's project, where a client
+    /// from before ENG-441 took the file at the main root for a workspace's
+    /// and so split it from the linked worktree's, `pid`. None where the
+    /// split was asked for (`project new`) and where the two are in different
+    /// tenants.
+    pub fn split_before(
+        &mut self,
+        loc: &Location,
+        pid: &[u32],
+    ) -> Result2<Option<PyStr>, S::Error> {
+        let Some(mf) = main_file(loc) else {
+            return Ok(None);
+        };
+        let Some(bound) = self.file_binding_read(&mf.id)?.filter(|b| b != pid) else {
+            return Ok(None);
+        };
+        let theirs = self.project(&bound)?;
+        if !theirs.folder || theirs.tenant != self.project(pid)?.tenant {
+            return Ok(None);
+        }
+        let mut held = false;
+        for c in self.of_store(loc)? {
+            if is(&c.kind, PRIMARY) && self.canon(&c.project)? == bound {
+                held = true;
+                break;
+            }
+        }
+        if !held && self.main_folder(loc)?.is_none() {
+            return Ok(None);
+        }
+        Ok(if self.split_off(pid)? {
+            None
+        } else {
+            Some(bound)
+        })
+    }
+}
+
 /// The folder `_enclosing` registers: a FOLDER location at `f`'s
 /// directory, its object `f`'s, with `files` nearest first.
 fn folder_location(loc: &Location, f: &ProjectFileRef, files: Vec<ProjectFileRef>) -> Location {
@@ -548,5 +1017,6 @@ fn folder_location(loc: &Location, f: &ProjectFileRef, files: Vec<ProjectFileRef
         detail: Vec::new(),
         manifest: None,
         session: None,
+        main_tree: false,
     }
 }

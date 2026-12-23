@@ -18,6 +18,7 @@ fn daemon_client_every_case() {
     assert_eq!(h["cases"].as_u64().unwrap() as usize, rows.len());
     assert_eq!(h["store"], dc::STORE_FILENAME);
     assert_eq!(h["start"], repr(dc::START_TIMEOUT_SECONDS));
+    assert_eq!(h["server_start"], repr(dc::SERVER_START_TIMEOUT_SECONDS));
     assert_eq!(h["hook"], repr(dc::HOOK_TIMEOUT_SECONDS));
     assert_eq!(h["margin"], repr(dc::HOOK_MARGIN_SECONDS));
     let table: Vec<Value> = dc::HOOK_HARNESS_TIMEOUT_SECONDS

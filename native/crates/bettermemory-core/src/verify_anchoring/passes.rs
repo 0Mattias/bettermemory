@@ -45,6 +45,8 @@ pub trait ClaimReads {
     fn path_exists(&mut self, path: &[u32]) -> bool;
     /// `_absent_by_sparsity(path)`.
     fn absent_by_sparsity(&mut self, path: &[u32]) -> bool;
+    /// `_once_tracked(path)`.
+    fn once_tracked(&mut self, path: &[u32]) -> bool;
     /// `_resolves_under(path, Path(root))`, `root` spelled as `str` of it.
     fn resolves_under(&mut self, path: &[u32], root: &[u32]) -> Result<bool, Raised>;
     /// `os.path.isdir(path)`.
@@ -319,7 +321,7 @@ pub fn read_citations(
             out.checked.push(resolved);
             continue;
         }
-        if !parent_is_dir(host, reads, &resolved)? {
+        if !parent_is_dir(host, reads, &resolved)? && !reads.once_tracked(&resolved) {
             continue;
         }
         let (convicting, rule) = (anchor.convicting(), anchor.rule());
@@ -451,7 +453,7 @@ pub fn check_anchored_citations(
             out.checked.push(resolved);
             continue;
         }
-        if !parent_is_dir(host, reads, &resolved)? {
+        if !parent_is_dir(host, reads, &resolved)? && !reads.once_tracked(&resolved) {
             continue;
         }
         out.checked.push(resolved.clone());

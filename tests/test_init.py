@@ -21,6 +21,7 @@ import yaml
 
 from bettermemory.identity import ENV_CLIENT
 from bettermemory.init import (
+    CLIENT_NOTES,
     DEFAULT_SERVER_NAME,
     FORMAT_HERMES_YAML,
     FORMAT_MCP_SERVERS_JSON,
@@ -1194,6 +1195,45 @@ def test_cli_init_continue_client_warns_legacy_shape(
     # …but warns that current Continue ignores this shape and points at YAML.
     assert "config.yaml" in captured.err
     assert "deprecated" in captured.err.lower()
+    # The last word is what is left to do, not that a restart is enough.
+    assert "Restart your MCP client" not in captured.out
+    assert "by hand, then restart Continue" in captured.out
+
+
+@pytest.mark.parametrize("client", ["claude-code", "continue", "cursor"])
+def test_init_says_what_it_left_out(
+    client: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Claude Code patch registers the server and no hook, and the
+    Continue one writes an entry a current install ignores: both say so, in
+    text and in `--json`. A client the patch wires whole gets no such word."""
+    monkeypatch.setattr("bettermemory.init.find_binary", lambda: "/fake/bm")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    note = CLIENT_NOTES.get(client)
+    assert (note is None) == (client == "cursor")
+    target = tmp_path / "config.json"
+    cli_init(**_shared_kwargs(client=client, config_path=target))
+    said = capsys.readouterr().out
+    if note is not None:
+        assert note in said
+    cli_init(**_shared_kwargs(client=client, config_path=target, json_out=True))
+    assert json.loads(capsys.readouterr().out).get("note") == note
+
+
+def test_the_hooks_note_names_every_hook_the_plugin_ships() -> None:
+    manifest = Path(__file__).resolve().parents[1] / "plugin" / "hooks" / "hooks.json"
+    events = set(json.loads(manifest.read_text(encoding="utf-8"))["hooks"])
+    named = {
+        "SessionStart": "session brief",
+        "UserPromptSubmit": "prompt recall",
+        "Stop": "turn-end settlement",
+        "PreToolUse": "rule check",
+    }
+    assert events == set(named)
+    assert all(words in CLIENT_NOTES["claude-code"] for words in named.values())
 
 
 def test_patch_locks_private_sidecar_not_client_lock_name(tmp_path: Path) -> None:

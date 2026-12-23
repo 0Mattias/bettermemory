@@ -622,7 +622,7 @@ mod steps {
         set(&c, "schema_steps", text);
         match open(&c) {
             Ok(_) => {
-                assert_eq!(get(&c, "schema_revision").as_deref(), Some("7"), "{name}");
+                assert_eq!(get(&c, "schema_revision").as_deref(), Some("8"), "{name}");
                 Ok(get(&c, "schema_steps").expect("recorded"))
             }
             Err(e) => {
@@ -660,7 +660,7 @@ mod steps {
             let got = under(&format!("shape-{i}"), text);
             let recorded = got.unwrap_or_else(|e| panic!("{text:?}: {e}"));
             assert!(recorded.starts_with('['), "{text:?}: {recorded}");
-            assert!(recorded.ends_with("\"step\": 7}]"), "{text:?}: {recorded}");
+            assert!(recorded.ends_with("\"step\": 8}]"), "{text:?}: {recorded}");
         }
     }
 
@@ -680,7 +680,7 @@ mod steps {
                 match under(&format!("depth-{shape}-{depth}"), &text) {
                     Ok(recorded) => {
                         assert!(depth < 100_000, "{shape} {depth}: read past the limit");
-                        assert!(recorded.ends_with("\"step\": 7}]"), "{shape} {depth}");
+                        assert!(recorded.ends_with("\"step\": 8}]"), "{shape} {depth}");
                     }
                     Err(class) => {
                         assert!(depth > 1_000, "{shape} {depth}: {class}");
@@ -719,7 +719,7 @@ mod steps {
                 Ok(_) => {
                     let after = get(&c, "schema_revision").expect("revision");
                     assert!(
-                        after == *revision || after == "7",
+                        after == *revision || after == "8",
                         "{revision:?}: {after:?}"
                     );
                 }

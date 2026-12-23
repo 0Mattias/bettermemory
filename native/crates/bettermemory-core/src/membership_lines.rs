@@ -609,17 +609,28 @@ pub fn line_boundary_dropped(
         .done()
 }
 
-/// `line_across_boundary` (642-649): `named` are `_named` spellings.
-pub fn line_across_boundary(root: &[u32], named: &[PyStr]) -> PyStr {
-    Out::new()
-        .s("bettermemory: ")
+/// `line_across_boundary`: `named` are `_named` spellings, `joins` the ids
+/// where the boundary is the one the repository's own file declares.
+pub fn line_across_boundary(root: &[u32], named: &[PyStr], joins: &[PyStr]) -> PyStr {
+    let mut o = Out::new();
+    o.s("bettermemory: ")
         .q(root)
         .s(" matches ")
         .join(", ", named, |o, n| {
             o.p(n);
         })
-        .s(" across a boundary; kept apart")
-        .done()
+        .s(" across a boundary; kept apart");
+    if !joins.is_empty() {
+        o.s(
+            ": its project file says boundary = true, so it starts empty, with no \
+            memory from there; if it is the same project, this brings them here, \
+            when the user says so: ",
+        )
+        .join(" | ", joins, |o, p| {
+            o.s("bettermemory project join ").p(p);
+        });
+    }
+    o.done()
 }
 
 /// `line_content_crowded` (652-660).

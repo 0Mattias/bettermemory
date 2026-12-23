@@ -198,6 +198,7 @@ impl<S: MembershipLog> Membership<S> {
                 Some(_) => {}
             }
         }
+        self.bind_main_file(&k, loc, &pid, first)?;
         if !first {
             for pr in self.open_proposals(Some(&k.id))? {
                 if pr.kind == cps(REMOTE_DIVERGED) {

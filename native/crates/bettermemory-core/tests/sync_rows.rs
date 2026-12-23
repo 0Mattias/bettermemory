@@ -2,7 +2,7 @@
 //! on the way, a text put under another's version, and what two devices
 //! hold after they settle.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::json;
@@ -258,6 +258,29 @@ fn a_removal_restates_its_text() {
     assert_eq!(text_of(rows), id(4));
 }
 
+/// The text less a link to a forgotten memory is no text of its own, though
+/// it is under another salt. Its id is bound to what it says.
+#[test]
+fn a_text_that_lost_a_link_restates_it() {
+    let rows = Rows::of(&id(100), [edit(2, 1, vec![], "tea, see 9")]).expect("rows");
+    let row = rows
+        .unlinked(&key(3), salt(7), &content("tea"))
+        .expect("signed");
+    let arrived = Row::read(&lab(), &passed(&row.sent())).expect("read");
+    let first = edit(2, 1, vec![], "tea, see 9");
+    let after = Rows::of(&id(100), [first.clone(), arrived]).expect("rows");
+    let history = after.history();
+    assert_eq!(history.head(), row.version().id);
+    assert_eq!(history.text_of(history.head()), id(1));
+    assert!(after.is_text(salt(7), &content("tea")));
+
+    let other = salt(8).commit(&content("coffee"));
+    let claimed = Row::signed(&key(3), &id(100), row.version().clone(), other).expect("signed");
+    let after = Rows::of(&id(100), [first, claimed]).expect("rows");
+    let history = after.history();
+    assert_eq!(history.text_of(history.head()), history.head());
+}
+
 #[test]
 fn a_merge_is_signed_without_a_text_and_an_edit_never() {
     let merged = Version {
@@ -302,6 +325,7 @@ fn as_side(rows: &Rows, of: u8) -> Side<'_> {
         history: rows.history(),
         text: [of; 32],
         removed: false,
+        outside: false,
     }
 }
 
@@ -322,7 +346,7 @@ fn two_devices_that_settle_hold_rows_a_third_accepts() {
     ]);
     let settle = |ours: &Rows, theirs: &Rows, by: u8, is_mac: bool| {
         let (a, b) = if is_mac { (2, 3) } else { (3, 2) };
-        let done = merge(&as_side(ours, a), &as_side(theirs, b)).expect("merged");
+        let done = merge(&as_side(ours, a), &as_side(theirs, b), &BTreeSet::new()).expect("merged");
         let rows = ours.settled(theirs, &done.history, &key(by)).expect("rows");
         let mac_won = (done.text == Whose::Ours) == is_mac;
         let split = done.split.expect("both kept");

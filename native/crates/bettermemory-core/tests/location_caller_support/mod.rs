@@ -57,6 +57,7 @@ pub fn loc(
         detail: Vec::new(),
         manifest: None,
         session: None,
+        main_tree: false,
     }
 }
 

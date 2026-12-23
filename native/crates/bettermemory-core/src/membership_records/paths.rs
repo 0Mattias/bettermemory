@@ -2,13 +2,14 @@
 //! recorded paths compared, joined and rebased in either spelling.
 //!
 //! A recorded path crosses machines, so its spelling picks the path
-//! module ([`flavour`]) and the host never does. Three functions read
+//! module ([`flavour`]) and the host never does. Four functions read
 //! the host all the same, and take it as an argument:
 //!
 //! - [`rebase`] calls `relpath`, which makes both paths absolute: a
 //!   relative one is joined to the working directory, and `ntpath` on
 //!   Windows asks `nt._getfullpathname` first (`hostpath::text::Process`);
-//! - [`common_by_pointer`] splits with the host's `os.path`;
+//! - [`common_by_pointer`] and [`main_root`] split with the host's
+//!   `os.path`;
 //! - [`dir_key`] and [`dir_below`] fold with `_DIR_PATHS`, the host's
 //!   `os.path` unless a caller swaps it.
 
@@ -98,6 +99,23 @@ pub fn common_by_pointer(
         return Some(recorded::norm(git_dir));
     }
     None
+}
+
+/// `Location.main_root`: the main working tree of a linked worktree's
+/// repository, the folder holding the common directory its git directory
+/// names by where it sits, where that is a ``.git``. None for any other
+/// kind, and where the capture found no working tree there (`main_tree`).
+pub fn main_root(
+    os_path: Flavour,
+    kind: Option<&[u32]>,
+    git_dir: Option<&[u32]>,
+    main_tree: bool,
+) -> Option<PyStr> {
+    if !main_tree || !kind.is_some_and(|k| is(k, "linked")) {
+        return None;
+    }
+    let common = common_by_pointer(os_path, kind, git_dir)?;
+    is(&text::basename(os_path, &common), ".git").then(|| text::dirname(os_path, &common))
 }
 
 /// `_dir_key`: a directory normalised and case folded as `dir_paths`

@@ -233,6 +233,30 @@ _ROWS: dict[str, dict[str, Any]] = {
         "via": "01M5K000000000000000000001",
         "returned": "t0",
     },
+    "device_list": {
+        "admin": "1" * 64,
+        "list_json": {
+            "list": {"admin": "1" * 64, "revision": 1},
+            "signature": "5" * 128,
+        },
+        "removed_json": ["2" * 64],
+    },
+    "version": {
+        "memory_id": "01M5K000000000000000000000",
+        "id": "01M5K000000000000000000002",
+        "parents_json": ["01M5K000000000000000000001"],
+        "split_from_json": [],
+        "device": "1" * 64,
+        "commitment": "c" * 64,
+        "salt": "a" * 64,
+        "signature": "5" * 128,
+    },
+    "forget": {
+        "memory_id": "01M5K000000000000000000003",
+        "at": "2026-12-22T01:02:03Z",
+        "device": "1" * 64,
+        "signature": "5" * 128,
+    },
 }
 
 
@@ -262,6 +286,9 @@ def test_the_membership_tables_and_kinds() -> None:
         "standing",
         "returned",
         "native_membership_rows",
+        "device_list",
+        "versions",
+        "forgets",
     }
     assert MEMBERSHIP_MUTATION_KINDS <= MUTATION_KINDS
     assert MUTATION_KINDS - MEMBERSHIP_MUTATION_KINDS == _RC3_MUTATION_KINDS
@@ -520,7 +547,8 @@ def _populated(store: Store) -> Membership:
         reason="one_witness",
         line="bettermemory: a question",
     )
-    store.put_membership("native_member", _ROWS["native_member"])
+    for kind in ("native_member", "device_list", "version", "forget"):
+        store.put_membership(kind, _ROWS[kind])
     for table in MEMBERSHIP_TABLES:
         assert store.membership_rows(table), table
     return model
@@ -788,7 +816,7 @@ def test_the_open_questions_are_read_through_their_index(tmp_path: Path) -> None
         made = s.meta()
         rows = len(s.log_rows())
         assert "USING INDEX proposals_by_state" in _open_questions_plan(s)
-    assert made["schema_revision"] == "7"
+    assert made["schema_revision"] == "8"
     assert index in _master(path)
     assert store_admission._PLAIN_INDEX.fullmatch(text)
     conn = sqlite3.connect(str(path))
@@ -815,6 +843,7 @@ def test_the_open_questions_are_read_through_their_index(tmp_path: Path) -> None
         (5, None),
         (6, None),
         (7, None),
+        (8, None),
     ]
 
 
