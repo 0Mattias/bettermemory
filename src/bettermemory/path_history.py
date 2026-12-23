@@ -8,12 +8,13 @@ a file there. The disk cannot tell them apart. The repository can: a path
 the checkout's own history held was a file of the project.
 
 The commits asked are HEAD and the commits it descends from, nearest first
-and through every parent, up to `WALK_LIMIT` of them. A commit that is only
+and through every parent, `WALK_LIMIT` of them in all. A commit that is only
 on another branch is not one: a folder that branch holds was never deleted
 here, whatever the checkout stood on in between, so HEAD's reflog is not
 asked. A clone, a new worktree and a branch cut after the deletion descend
-from it and read the same. A deletion more than `WALK_LIMIT` commits back
-is not seen.
+from it and read the same. A deletion further back than that is
+not seen, nor one behind the newest `_ENTRY_LIMIT` entries of a folder above
+it that holds very many.
 
 Everything is read from the repository's files (`gitobjects.ObjectReader`):
 no git process runs. A HEAD that names no commit the files give, a commit or
@@ -31,17 +32,17 @@ from collections import OrderedDict, deque
 from collections.abc import Iterable, Sequence
 
 from . import _caches
-from .githead import GitDir, head_sha
+from .githead import GitDir, Stamp, head_sha, stamp
 from .gitobjects import ObjectReader
 
 __all__ = ["WALK_LIMIT", "in_past_head"]
 
-#: At most this many commits are read back from HEAD.
+#: At most this many commits are read, HEAD the first.
 WALK_LIMIT = 512
 #: The trees of one folder are read until they gave this many entries; the
 #: older ones are left. It bounds the work a very large flat folder makes,
 #: which a commit to any of its files writes again whole.
-_ENTRY_LIMIT = 1 << 16
+_ENTRY_LIMIT = 1 << 17
 
 #: What a failed read raises: the files' own errors, and what a damaged pack
 #: ends the object reader in. Nothing is known of the path then, and one
@@ -54,9 +55,12 @@ _Folder = dict[bytes, tuple[str, ...]]
 
 # The folders read, by the names down to each (the root's are none), for a
 # repository and the commit HEAD named. A commit's history does not change,
-# so there is no stamp. Bounded, and registered with `_caches`.
+# but which of it is here does: the stamps are those of the repository's
+# ``shallow`` file and pack folder, which a fetch of the missing part moves.
+# Bounded, and registered with `_caches`.
 _FOLDERS_CAP = 4
-_FOLDERS: OrderedDict[tuple[str, str], dict[tuple[bytes, ...], _Folder]] = OrderedDict()
+_Key = tuple[str, str, Stamp | None, Stamp | None]
+_FOLDERS: OrderedDict[_Key, dict[tuple[bytes, ...], _Folder]] = OrderedDict()
 _FOLDERS_LOCK = threading.Lock()
 
 
@@ -111,7 +115,12 @@ def in_past_head(found: GitDir, parts: Sequence[bytes]) -> bool:
         head = head_sha(found)
         if head is None:
             return False
-        key = (os.fspath(found.commondir), head)
+        key = (
+            os.fspath(found.commondir),
+            head,
+            stamp(found.commondir / "shallow"),
+            stamp(found.commondir / "objects" / "pack"),
+        )
         with _FOLDERS_LOCK:
             folders = _FOLDERS.setdefault(key, {})
             _FOLDERS.move_to_end(key)

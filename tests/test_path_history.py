@@ -208,11 +208,16 @@ def test_a_worktree_made_after_the_deletion_reads_the_same(checkout: Path) -> No
     assert _missing(tree) == ["src/worker/retry.py"]
 
 
-def test_a_shallow_clone_keeps_the_older_reading(checkout: Path) -> None:
+def test_a_shallow_clone_keeps_the_older_reading_until_it_is_whole(
+    checkout: Path,
+) -> None:
     _delete_and_commit(checkout)
     clone = checkout.parent / "shallow"
     _git(checkout, "clone", "-q", "--depth=1", checkout.as_uri(), str(clone))
     assert _missing(clone) == []
+    # The rest arrives behind the same HEAD, in one process.
+    _git(clone, "fetch", "-q", "--unshallow")
+    assert _missing(clone) == ["src/worker/retry.py"]
 
 
 def test_the_answer_holds_as_commits_land_until_the_limit(

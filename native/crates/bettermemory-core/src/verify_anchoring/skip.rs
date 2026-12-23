@@ -80,11 +80,17 @@ pub(super) fn joined(dir: &[u8], name: &[u8]) -> Vec<u8> {
     pure(&out)
 }
 
+/// `gitobjects.read_regular(path)`: the whole of a regular file; Err for
+/// anything else, which the caller declines on.
+fn read_regular<F: Fs + ?Sized>(ctx: &Ctx<'_, F>, path: &[u8]) -> Result<Vec<u8>, Failure> {
+    if ctx.fs.stat(&ctx.at(path)?)?.kind != Kind::Regular {
+        return Err(Failure::Unsettled);
+    }
+    read_bytes(ctx, path)
+}
+
 /// `Path.read_bytes()`: the whole file.
-pub(super) fn read_bytes<F: Fs + ?Sized>(
-    ctx: &Ctx<'_, F>,
-    path: &[u8],
-) -> Result<Vec<u8>, Failure> {
+fn read_bytes<F: Fs + ?Sized>(ctx: &Ctx<'_, F>, path: &[u8]) -> Result<Vec<u8>, Failure> {
     let at = ctx.at(path)?;
     let mut file = ctx.fs.open_result(&at)?;
     let mut out = Vec::new();
@@ -225,11 +231,11 @@ fn skip_index_at<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     }
     let read = || -> Result<(Vec<u8>, Vec<u8>, bool), Failure> {
         let text = if current[1].is_some() {
-            read_bytes(ctx, config)?
+            read_regular(ctx, config)?
         } else {
             Vec::new()
         };
-        let data = read_bytes(ctx, path)?;
+        let data = read_regular(ctx, path)?;
         Ok((text, data, both()? == current))
     };
     let (text, data, settled) = match read() {

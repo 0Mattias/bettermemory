@@ -238,14 +238,16 @@ default behaviour moves.
   somewhere else, so `src/worker/retry.py` was reported missing when the
   file went and not when all of `src/worker/` did. The repository can
   tell the two apart: the path is now missing when the index still holds
-  it, or when HEAD or one of the 512 commits nearest behind it held it,
-  read from the object files with no git process. A path no such commit
-  held (one only another branch has among them), one a tracked file still
-  ends in below another folder, one the sparse patterns leave out, one
-  below a link whose target is away or a submodule not checked out, and
-  any path outside a git checkout read as before. A FIFO in the place of
-  the index no longer holds the read. (ENG-187; `path_history.py`, `verify_anchoring.py`, natively
-  `verify_anchoring::history`, `path_history_posix.jsonl`)
+  it, or when HEAD or a commit behind it held it, read from the object
+  files with no git process: 512 commits in all, and fewer below a folder
+  that holds hundreds of files. A path no such commit held (one only
+  another branch has among them), one a tracked file still ends in below
+  another folder, one the sparse patterns leave out, one below a link
+  whose target is away or a submodule not checked out, and any path
+  outside a git checkout read as before. A FIFO in the place of the index
+  no longer holds the read. (ENG-187; `path_history.py`,
+  `verify_anchoring.py`, natively `verify_anchoring::history`,
+  `path_history_posix.jsonl`)
 - **The plugin runs its own version of bettermemory.** Its server and its
   hooks ran `uvx bettermemory`, which resolves to the newest stable
   release: the plugin of a 9.0.0 candidate ran 8.0.3, which has no

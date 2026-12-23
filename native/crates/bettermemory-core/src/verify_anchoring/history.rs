@@ -11,20 +11,24 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use crate::fsdata::Fs;
+use crate::gitconfig::legacy::Stamp;
 use crate::gitfile_rule::bounded::Answers;
 use crate::gitfile_rule::discovery::Rule;
 use crate::gitfile_rule::follow::Records;
 use crate::gitfile_rule::gitdir::Failure;
+use crate::githead::discovery::stamp;
 use crate::githead::signature::CtxRefs;
 use crate::githead::{head_sha, GitDir};
 use crate::gitobjects::files::reader::{Fault, MAX_OBJECT_BYTES};
 use crate::gitobjects::files::{ObjectReader, Stop};
 
-/// `WALK_LIMIT`: at most this many commits are read back from HEAD.
+use super::skip::joined;
+
+/// `WALK_LIMIT`: at most this many commits are read, HEAD the first.
 pub const WALK_LIMIT: usize = 512;
 /// `_ENTRY_LIMIT`: the trees of one folder are read until they gave this
 /// many entries.
-pub const ENTRY_LIMIT: usize = 1 << 16;
+pub const ENTRY_LIMIT: usize = 1 << 17;
 /// `_FOLDERS_CAP`: the memo holds the folders of this many heads.
 pub const FOLDERS_CAP: usize = 4;
 
@@ -35,11 +39,15 @@ pub type Folder = HashMap<Vec<u8>, Vec<String>>;
 /// One head's folders, by the names down to each.
 type Folders = HashMap<Vec<Vec<u8>>, Arc<Folder>>;
 
-/// `_FOLDERS`: (common directory, HEAD's commit) to the folders read, least
-/// recently used first.
+/// `_Key`: the common directory, HEAD's commit, and the stamps of the
+/// repository's `shallow` file and pack folder, which a fetch of a missing
+/// part of the history moves.
+type Key = (Vec<u8>, String, Option<Stamp>, Option<Stamp>);
+
+/// `_FOLDERS`: [`Key`] to the folders read, least recently used first.
 #[derive(Clone, Debug, Default)]
 pub struct FolderMemo {
-    held: Vec<((Vec<u8>, String), Folders)>,
+    held: Vec<(Key, Folders)>,
 }
 
 impl FolderMemo {
@@ -50,18 +58,14 @@ impl FolderMemo {
 
     /// The heads held, least recently used first.
     pub fn heads(&self) -> Vec<&str> {
-        self.held.iter().map(|((_, h), _)| h.as_str()).collect()
+        self.held.iter().map(|(key, _)| key.1.as_str()).collect()
     }
 
-    /// The folders of `head`, moved to the end.
-    fn folders(&mut self, commondir: &[u8], head: &str) -> &mut Folders {
-        let at = self
-            .held
-            .iter()
-            .position(|((c, h), _)| c == commondir && h == head);
-        let entry = match at {
+    /// The folders of `key`, moved to the end.
+    fn folders(&mut self, key: Key) -> &mut Folders {
+        let entry = match self.held.iter().position(|(k, _)| *k == key) {
             Some(at) => self.held.remove(at),
-            None => ((commondir.to_vec(), head.to_owned()), Folders::new()),
+            None => (key, Folders::new()),
         };
         if self.held.len() >= FOLDERS_CAP {
             self.held.remove(0);
@@ -182,7 +186,10 @@ fn read<F: Fs, A: Answers + ?Sized, R: Records + ?Sized>(
     let Some(head) = head_sha(&CtxRefs(ctx), found) else {
         return Ok(false);
     };
-    let folders = memo.folders(&found.commondir, &head);
+    let shallow = stamp(ctx, &joined(&found.commondir, b"shallow"), true)?;
+    let objects = joined(&found.commondir, b"objects");
+    let packs = stamp(ctx, &joined(&objects, b"pack"), true)?;
+    let folders = memo.folders((found.commondir.clone(), head.clone(), shallow, packs));
     let mut reader = ObjectReader::new(ctx.fs, ctx.flavour, ctx.cwd, *rule.git, &found.commondir);
     let mut trees: Option<Vec<String>> = None;
     for (depth, part) in parts.iter().enumerate() {

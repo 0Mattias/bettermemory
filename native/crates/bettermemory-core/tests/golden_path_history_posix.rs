@@ -3,7 +3,8 @@
 //! `in_past_head` over the scratch tree of the first row (twice, the
 //! second answered from the memo), and `detect_path_drift` over it through
 //! `anchor_host::HostDrift`. Then what the fixture cannot hold: a HEAD that
-//! moves under the memo, the memo's cap, a FIFO for an index, and the
+//! moves under the memo, the memo's cap, history that arrives later, a FIFO
+//! or a device for an index, and the
 //! Windows flavour, which declines.
 #![cfg(unix)]
 
@@ -146,27 +147,52 @@ fn a_head_that_moves_is_read_again() {
     assert!(!memo.heads().contains(&other));
 }
 
-/// A FIFO in the place of the index does not hold the read: nothing is
-/// known.
+/// History that was missing is read once it arrives behind the same HEAD:
+/// a fetch of it moves the `shallow` file.
 #[test]
-fn a_fifo_for_the_index_answers_false() {
+fn a_missing_part_of_the_history_is_read_when_it_arrives() {
+    let w = tree("arrives");
+    let mut memo = FolderMemo::default();
+    let git = format!("{}/w/.git", w.root);
+    std::fs::rename(format!("{git}/objects"), format!("{git}/away")).unwrap();
+    std::fs::create_dir(format!("{git}/objects")).unwrap();
+    std::fs::write(format!("{git}/shallow"), "x").unwrap();
+    assert!(!past(&w, "w", "src/a.py", &mut memo));
+    std::fs::remove_dir(format!("{git}/objects")).unwrap();
+    std::fs::rename(format!("{git}/away"), format!("{git}/objects")).unwrap();
+    std::fs::remove_file(format!("{git}/shallow")).unwrap();
+    assert!(past(&w, "w", "src/a.py", &mut memo));
+}
+
+/// Neither a FIFO in the place of the index nor an endless device holds the
+/// read: nothing is known.
+#[test]
+fn what_is_no_file_for_the_index_answers_false() {
     let w = tree("fifo");
     let index = format!("{}/w/.git/index", w.root);
-    std::fs::remove_file(&index).unwrap();
-    let made = std::process::Command::new("mkfifo").arg(&index).status();
+    let made = std::process::Command::new("mkfifo")
+        .arg(format!("{}/fifo", w.root))
+        .status();
     assert!(made.unwrap().success());
-    let path = format!("{}/w/src/deep/b.py", w.root);
-    let got = with_rule(Flavour::Posix, |rule| {
-        let mut memo = SkipMemo::new();
+    for target in [format!("{}/fifo", w.root), "/dev/zero".to_owned()] {
+        std::fs::remove_file(&index).unwrap();
+        std::os::unix::fs::symlink(target, &index).unwrap();
+        assert_eq!(once(&w, "src/deep/b.py"), Ok(false));
+    }
+}
+
+/// `once_tracked` of `path` in the checkout `w`.
+fn once(w: &World, path: &str) -> Result<bool, Failure> {
+    let path = format!("{}/w/{path}", w.root);
+    with_rule(Flavour::Posix, |rule| {
         once_tracked(
             rule,
             &Env::default(),
             &|p| p.to_vec(),
-            &mut memo,
+            &mut SkipMemo::new(),
             path.as_bytes(),
         )
-    });
-    assert_eq!(got, Ok(false));
+    })
 }
 
 #[test]
