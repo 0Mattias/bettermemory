@@ -876,6 +876,34 @@ def test_a_clone_made_again_in_its_place_keeps_the_memories(
         assert _sees(world, "app", record)
 
 
+@pytest.mark.parametrize("known", ["app", "beside"])
+@pytest.mark.parametrize("first", ["app", "beside"])
+def test_a_clone_made_again_with_a_worktree_beside_it_keeps_the_memories(
+    world: _World, known: str, first: str
+) -> None:
+    """The old checkout or the new one is known by a worktree outside its
+    folder only: the repository's main folder is the same."""
+    app, url = world.repository("app", world.root / "app"), "https://x.test/app.git"
+    _git(app, "remote", "add", "origin", url)
+    if known == "beside":
+        world.at = {}
+        world.worktree("old", app, world.root / "old")
+    record = _saved(world, "old" if known == "beside" else "app")
+    fresh = world.root / "fresh"
+    _git(world.root, "clone", "-q", str(app), str(fresh))
+    shutil.rmtree(app)
+    shutil.rmtree(world.root / "old", ignore_errors=True)
+    fresh.rename(app)
+    _git(app, "remote", "set-url", "origin", url)
+    project_file.write(app, name="app", boundary=True)
+    _git(app, "add", "bettermemory.toml")
+    _git(app, "commit", "-q", "-m", "boundary")
+    world.at = {"app": app}
+    world.worktree("beside", app, world.root / "beside")
+    world.stand(first)
+    assert _sees(world, "app", record) and _sees(world, "beside", record)
+
+
 @pytest.mark.parametrize("moved", ["inside", "below"])
 def test_a_repository_whose_commits_the_new_wall_holds_keeps_its_memories(
     world: _World, moved: str

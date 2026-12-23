@@ -827,27 +827,31 @@ def _declares_boundary(self: Membership, loc: Location) -> bool:
 def _new_walls(self: Membership, loc: Location) -> list[str]:
     """The folders of the repository's own project files, at its root and at
     the main working tree's around a linked worktree, that say
-    ``boundary = true`` and are bound to no project yet. The project such a
-    file will name is a tenant, and at first sight only a project seen in
-    that folder (`_seen_in`) is a candidate for it: the file was read only
-    after the match, and the tenant it then made held whatever other clone
-    the evidence had named (ENG-441)."""
+    ``boundary = true`` and are bound to no project yet, and with one the
+    main working tree's own. The project such a file will name is a tenant,
+    and at first sight only a project seen in one of these folders
+    (`_seen_in`) is a candidate for it: the file was read only after the
+    match, and the tenant it then made held whatever other clone the
+    evidence had named (ENG-441)."""
     if loc.kind == FOLDER:
         return []
-    return [
+    walls = [
         f.dir
         for f in (loc.root_file, loc.main_file)
         if f is not None and f.boundary and self._file_binding(f.id) is None
     ]
+    return [*walls, loc.main_root] if walls and loc.main_root else walls
 
 
 def _seen_in(self: Membership, project_id: str, folders: Sequence[str]) -> bool:
     """Whether a checkout of the project was last seen here in one of
-    `folders`, live or not: what a boundary there takes inside
-    (`Membership._make_boundary`)."""
+    `folders`, live or not, which a boundary there takes inside
+    (`Membership._make_boundary`), or is a worktree of a repository in one."""
     for k in self._checkouts_of(project_id):
-        views = k.views_on(self.machine)
-        if views and any(_inside(views[-1].path, d) for d in folders):
+        if not (views := k.views_on(self.machine)):
+            continue
+        at = [views[-1].path, *([k.git_dir] if k.git_dir else [])]
+        if any(_inside(path, d) for path in at for d in folders):
             return True
     return False
 

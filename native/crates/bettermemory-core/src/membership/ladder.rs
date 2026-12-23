@@ -542,12 +542,15 @@ impl<S: MembershipStore> Membership<S> {
     }
 
     /// `_seen_in(project_id, folders)`: whether a checkout of the project was
-    /// last seen here in one of `folders`, live or not.
+    /// last seen here in one of `folders`, live or not, or is a worktree of a
+    /// repository in one.
     pub fn seen_in(&mut self, project_id: &[u32], folders: &[PyStr]) -> Result2<bool, S::Error> {
         let machine = self.machine.clone();
         for k in self.checkouts_of(project_id)? {
             if let Some(v) = k.views_on(&machine).last() {
-                if folders.iter().any(|d| inside(&v.path, d)) {
+                let git_dir = k.git_dir.as_ref().filter(|g| !g.is_empty());
+                let mut at = std::iter::once(&v.path).chain(git_dir);
+                if at.any(|path| folders.iter().any(|d| inside(path, d))) {
                     return Ok(true);
                 }
             }
