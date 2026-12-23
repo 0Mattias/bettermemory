@@ -2,8 +2,9 @@
 //! in the generator's sandbox, the process standing where the case
 //! stood, each call through the body the daemon binds. A reply the
 //! reference gave before any record is read is answered the same, value
-//! for value; a call the reference took past `_prompt_turn` or the brief's
-//! `_caller_resolution` raises `NotImplementedError` naming that step;
+//! for value; a call the reference took past `_prompt_turn` raises
+//! `NotImplementedError` naming that step (the brief past its
+//! `_caller_resolution` is `golden_hook_brief`'s);
 //! after every call the notes hold the reference's `WORDS`, checkout by
 //! checkout, prompts in order; and the lines warned are the reference's.
 //! One test, since a case sets the process's working directory.
@@ -62,6 +63,8 @@ fn run(case: &Value) -> Vec<String> {
                     wrong.push(format!("{name}[{n}]: raised {e:?}, not past {step}"));
                 }
             }
+            // The brief past its resolution is `hook_brief.jsonl`'s.
+            (Ok(_), Some(step)) if step == "_caller_resolution" => {}
             (got, past) => wrong.push(format!("{name}[{n}]: got {got:?} where past is {past:?}")),
         }
         for pair in given["words"].as_array().unwrap() {
