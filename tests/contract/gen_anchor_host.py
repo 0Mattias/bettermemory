@@ -203,8 +203,8 @@ DRIFTS: tuple[
 )
 
 
-def _build(root: str) -> None:
-    for kind, rel, text in TREE:
+def _build(root: str, tree: tuple[tuple[str, str, str], ...] = TREE) -> None:
+    for kind, rel, text in tree:
         path = os.path.join(root, rel)
         if kind == "d":
             os.mkdir(path)

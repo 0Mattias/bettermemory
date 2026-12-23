@@ -102,9 +102,10 @@ verification policy:
 
 - **Claude Code**: install the [plugin](../plugin/README.md). Its skill
   ships the policy without Claude Code's `instructions` truncation, and
-  its three hooks carry the recall surface: the session brief at
-  session start, up to three pointers per submitted prompt, and the
-  turn-end settlement of what was shown and retrieved. Session capture,
+  its hooks carry the recall surface: the session brief at session
+  start, up to three pointers per submitted prompt, the turn-end
+  settlement of what was shown and retrieved, and the check of the
+  stored rules before a file is written. Session capture,
   where the Stop hook asks the chat model to save what a stretch of
   conversation established, rides the same hook and is off until
   `[capture] stop_checkpoint = true`.
@@ -265,12 +266,37 @@ has the rollout, and SECURITY.md what the file does and does not bind.
 
 The 9.0 store is one SQLite file, `memory.sqlite`, in the store
 directory, and it is not created from an 8.x directory automatically.
-Run the migration once:
+Update bettermemory first, since 8.x has no `migrate v8`, then run the
+migration once:
 
 ```sh
+uv tool upgrade bettermemory        # or pipx upgrade / pip install -U
 bettermemory migrate v8 --dry-run   # the report, nothing written
 bettermemory migrate v8             # the store beside the 8.x files
 ```
+
+An 8.x that was installed by its exact version (`bettermemory==8.0.3`)
+stays there on `uv tool upgrade`: run `uv tool install
+bettermemory@latest` instead.
+
+With the Claude Code plugin, update the plugin and let `uvx` run the
+new package (a plain `uvx bettermemory` can run the 8.x it kept):
+
+```sh
+claude plugin marketplace update bettermemory
+claude plugin update bettermemory@bettermemory
+uvx bettermemory@latest migrate v8
+```
+
+A release candidate is never what `upgrade` or `@latest` picks. Name its
+version: `uv tool install bettermemory==9.0.0rcN`, or `uvx
+bettermemory==9.0.0rcN migrate v8`.
+
+8.x wrote `config.toml` with every setting spelled out, some of which
+9.0 no longer reads and warns about. The migration comments out the
+lines that still hold the value 8.x wrote and leaves a line you changed,
+which keeps its warning. `--from DIR` imports a directory and leaves
+`config.toml` alone.
 
 The 8.x files are never written; `bettermemory export --mirror DIR`
 writes the store back out as an 8.x directory whenever you want one.
@@ -332,7 +358,9 @@ its fix.
 - **The server refuses to start, naming `bettermemory migrate v8`**: the
   store directory holds an 8.x store (memory files, event shards or a
   tombstone directory) and no `memory.sqlite`. Run the migration once
-  (section 6); nothing in the directory is written.
+  (section 6); the 8.x files are left as they are.
+- **`invalid choice: 'v8'`**: the bettermemory that ran is an 8.x one.
+  Update it first (section 6).
 - **The daemon's log says the store was opened without its key**: this
   machine did not hold the store's key, which lives under the user
   config directory (`keys/<store_id>.key`, or under

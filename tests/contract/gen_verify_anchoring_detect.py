@@ -8,8 +8,8 @@ Drift rows (``k`` ``d``) run `detect_path_drift` over the scripted host of
 `gen_attestation_paths` (``nt`` the row's) and the closure rules of
 `gen_verify_anchoring_passes`, each call logged (``c``) with its initial:
 `_path_exists` (``e``, also the one `path_drift_steps` imports),
-`_absent_by_sparsity` (``s``), `_resolves_under` (``r``), `os.path.isdir`
-(``d``), and two more rules this file adds:
+`_absent_by_sparsity` (``s``), `_once_tracked` (``h``), `_resolves_under`
+(``r``), `os.path.isdir` (``d``), and two more rules this file adds:
 
 - `_is_multi_segment_routelike` (``t``): the path starts with ``/api/``;
 - `_worktree_root_is_live` (``l``): ``dead`` does not occur in the root.
@@ -143,6 +143,7 @@ def _world(nt: bool, reads: _DReads) -> Iterator[None]:
         mock.patch.object(va, "_is_multi_segment_routelike", reads.routelike),
         mock.patch.object(pds, "_is_multi_segment_routelike", reads.routelike),
         mock.patch.object(va, "_absent_by_sparsity", reads.sparse),
+        mock.patch.object(va, "_once_tracked", reads.tracked),
         mock.patch.object(va, "_resolves_under", reads.under),
         mock.patch.object(va, "_worktree_root_is_live", reads.live),
     ):

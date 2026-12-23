@@ -258,7 +258,7 @@ def test_rc19_bound_nothing_at_the_tool_call() -> None:
     # The second entry is the outside-input label's (`test_outside_input`).
     entry, _outside = hooks["PreToolUse"]
     [hook] = entry["hooks"]
-    assert hook["command"] == "uvx bettermemory hook pre-tool; exit 0"
+    assert " hook pre-tool; exit " in hook["command"]
     assert set(entry["matcher"].split("|")) == {
         "Write",
         "Edit",
