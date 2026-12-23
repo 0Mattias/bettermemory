@@ -863,22 +863,29 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         if behind.is_empty() && want.is_empty() {
             return Ok(Some(false));
         }
-        let (memories, sent) = self.memories(&behind)?;
-        for id in behind.iter().take(sent) {
-            done.sent.insert((id.clone(), mine[id].clone()));
+        // All that these two lists name, before the lists are made again:
+        // they are of every memory, and a large store takes many messages.
+        while !(behind.is_empty() && want.is_empty()) {
+            let (memories, sent) = self.memories(&behind)?;
+            for id in behind.drain(..sent) {
+                let head = mine[&id].clone();
+                done.sent.insert((id, head));
+            }
+            let some = &want[..want.len().min(MOST_MEMORIES)];
+            let ask = vec![
+                ("memories", PyValue::List(memories)),
+                ("want", strings(some)),
+            ];
+            let answer = self.ask("memories", ask)?;
+            self.refused_there(answer.get("refused"))?;
+            let looked = looked(&answer, some.len())?;
+            for id in want.drain(..looked) {
+                let head = theirs[&id].clone();
+                done.asked.insert((id, head));
+            }
+            let refused = self.take_memories(list(answer.get("memories"))?)?;
+            self.ask("took", vec![("refused", refused)])?;
         }
-        let ask = vec![
-            ("memories", PyValue::List(memories)),
-            ("want", strings(&want)),
-        ];
-        let answer = self.ask("memories", ask)?;
-        self.refused_there(answer.get("refused"))?;
-        let looked = looked(&answer, want.len())?;
-        for id in want.iter().take(looked) {
-            done.asked.insert((id.clone(), theirs[id].clone()));
-        }
-        let refused = self.take_memories(list(answer.get("memories"))?)?;
-        self.ask("took", vec![("refused", refused)])?;
         Ok(Some(true))
     }
 
