@@ -278,8 +278,8 @@ fn as_it_stands(
 
 /// Why a memory that was changed around the store is not sent.
 pub(super) const ALTERED: &str =
-    "it was changed in the store's file and not by bettermemory; an edit of \
-                       it here makes it this device's own again";
+    "it was changed in the store's file and not by bettermemory; an edit of it here makes it \
+     this device's own again";
 
 /// Those of `records` that do not say what the log row says that they stand
 /// on, or that stand on none. Whoever can write the file can change one so.
@@ -372,7 +372,8 @@ pub(super) fn is_altered(
 }
 
 /// Give the memory `id` a version if it changed since its last one. Not where
-/// it was changed around the store: it is put again from the log then.
+/// it was changed around the store: whoever takes a link out of it puts it
+/// again as the log has it.
 pub(super) fn version_now(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,

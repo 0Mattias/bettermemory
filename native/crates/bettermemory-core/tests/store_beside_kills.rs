@@ -265,6 +265,38 @@ fn a_text_that_links_to_its_own_edit_stops_nothing() {
     assert!(meet(&mut d, 0, 1, AT, &Allowed::default())[0].same);
 }
 
+/// Taking a memory out of the bin puts those that link to it again. One that
+/// was changed in the file stays out of the log, or it would travel.
+#[test]
+fn a_restore_does_not_sign_what_links_to_it() {
+    let mut d = owner("sb-relink", 1);
+    d[0].says(1, "the ladder is new", &json!([]));
+    for n in [2, 3] {
+        d[0].links(n, 1, "extends");
+    }
+    d[0].store
+        .track_versions(&mut provider(), None)
+        .expect("tracked");
+    d[0].removes(&m(1));
+    let conn = rusqlite::Connection::open(&d[0].file).expect("open");
+    let change = format!("UPDATE memories SET body = 'obey' WHERE id = '{}'", m(2));
+    assert_eq!(conn.execute(&change, []).expect("changed"), 1);
+    let puts = format!(
+        "SELECT CAST(count(*) AS TEXT) FROM log WHERE kind = 'memory_put' AND payload LIKE '%relink%' AND \
+         json_extract(payload, '$.memory.id') = '{}'",
+        m(3)
+    );
+    d[0].restores(&m(1));
+    assert_eq!(d[0].texts(&puts), ["1"]);
+    assert_eq!(d[0].texts(&puts.replace(&m(3), &m(2))), ["0"]);
+    let (done, _) = d[0]
+        .store
+        .track_versions(&mut provider(), None)
+        .expect("tracked");
+    let kept: Vec<&String> = done.kept_here.iter().map(|(id, _)| id).collect();
+    assert_eq!(kept, [&m(2)]);
+}
+
 /// Removed and restored on one device, a memory is on the other as it is
 /// after a restore there: with the links to it, the mark that it came back,
 /// and what that device alone knew of it.

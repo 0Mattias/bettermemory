@@ -14768,8 +14768,11 @@ on the other side.
   (ENG-318). Before a memory gets a version, it is held against the log row
   it stands on, whose MAC has to verify: a version would sign the change as
   an edit made here, and every other device would take it. Until it is
-  edited here, what another device sends of it is refused as well. The other
-  build's trust label still says `local` of such a memory.
+  edited here, what another device sends of it is refused as well, and a
+  restore of what it links to does not put it again. Any other write that
+  puts the whole memory again counts as an edit, one that only marks it as
+  checked too. The other build's trust label still says `local` of such a
+  memory, and its outside-input label is not held against the log.
 - Pairing under another admin signs again for each version of a device the
   new list does not know (`Row::signed_again`), under this device's name
   and with the salt and commitment it had. `Rows::of` takes one version
