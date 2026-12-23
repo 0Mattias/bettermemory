@@ -22,6 +22,12 @@ const NAME: &str = "bettermemory sync ";
 /// The most bytes of one message.
 pub const MOST_BYTES: usize = 32 * 1024 * 1024;
 
+/// The most values of one message. Each takes many times the memory of the
+/// few bytes that can stand for it, so [`MOST_BYTES`] alone is no limit on
+/// what a message costs to read. A list of ids has the most of what a device
+/// sends, about one million at the most bytes.
+pub const MOST_VALUES: usize = 2_000_000;
+
 /// The most bytes of a message from a device that has not yet shown who it
 /// is. A device list is the largest of them.
 pub const MOST_GREETING: usize = 256 * 1024;
@@ -37,6 +43,8 @@ pub enum WireError {
     Protocol(u32),
     /// A message is over [`MOST_BYTES`].
     TooLong(usize),
+    /// A message has more than [`MOST_VALUES`].
+    TooMany(usize),
     /// A message is not JSON.
     NotJson,
     /// The stream ended, or failed.
@@ -57,6 +65,9 @@ impl fmt::Display for WireError {
                 f.write_str("the other device has an older bettermemory; update it")
             }
             WireError::TooLong(bytes) => write!(f, "a message of {bytes} bytes is too long"),
+            WireError::TooMany(values) => {
+                write!(f, "a message of {values} values is too much")
+            }
             WireError::NotJson => f.write_str("a message is not JSON"),
             WireError::Lost(e) => write!(f, "the connection was lost: {e}"),
         }
@@ -114,6 +125,22 @@ pub fn send(to: &mut dyn Write, message: &PyValue) -> Result<(), WireError> {
     Ok(to.flush()?)
 }
 
+/// About how many values the JSON `text` has, without reading them: each
+/// follows a comma or opens a list or an object.
+pub fn values(text: &str) -> usize {
+    let (mut count, mut in_text, mut escaped) = (0, false, false);
+    for byte in text.bytes() {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' if in_text => escaped = true,
+            b'"' => in_text = !in_text,
+            b',' | b'[' | b'{' if !in_text => count += 1,
+            _ => {}
+        }
+    }
+    count
+}
+
 /// Read a message of at most `most` bytes.
 pub fn receive(from: &mut dyn Read, most: usize) -> Result<PyValue, WireError> {
     let mut length = [0; 4];
@@ -129,5 +156,9 @@ pub fn receive(from: &mut dyn Read, most: usize) -> Result<PyValue, WireError> {
         return Err(WireError::Lost(io::ErrorKind::UnexpectedEof.into()));
     }
     let text = String::from_utf8(bytes).map_err(|_| WireError::NotJson)?;
+    let values = values(&text);
+    if values > MOST_VALUES {
+        return Err(WireError::TooMany(values));
+    }
     json::loads(&crate::unicode::cps(&text)).map_err(|_| WireError::NotJson)
 }

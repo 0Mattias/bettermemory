@@ -62,6 +62,12 @@ const MOST_MEMORY: usize = wire::MOST_BYTES / 2;
 /// no end. What is left goes with the next one.
 const MOST_ASKED: usize = 2000;
 
+/// The most memories, and the most forgets, in one message. Each is taken or
+/// refused by itself, so many that are nothing cost more than the bytes they
+/// came in.
+const MOST_MEMORIES: usize = 500;
+const MOST_FORGETS: usize = 1_000;
+
 /// The most characters shown of a reason the other device gives.
 const MOST_REASON: usize = 300;
 
@@ -221,6 +227,18 @@ fn ids(value: Option<&PyValue>) -> Answer<Vec<String>> {
     }
 }
 
+fn too_long() -> Stopped {
+    refused("this exchange has gone on for too long; the next one goes on from here")
+}
+
+/// `all`, where a message may have so many.
+fn few(all: &[PyValue], most: usize) -> Answer<&[PyValue]> {
+    if all.len() > most {
+        return Err(refused("the other device sent too much in one message"));
+    }
+    Ok(all)
+}
+
 /// How many of the `asked` ids the other device looked at: one at least, so
 /// that asking ends.
 fn looked(answer: &PyValue, asked: usize) -> Answer<usize> {
@@ -237,7 +255,10 @@ fn looked(answer: &PyValue, asked: usize) -> Answer<usize> {
 
 /// Reasons, as the other device is told them and as it told them.
 fn reasons(value: Option<&PyValue>) -> Answer<Vec<String>> {
-    let all: Option<Vec<String>> = list(value)?.iter().map(|v| text(Some(v))).collect();
+    let all: Option<Vec<String>> = few(list(value)?, MOST_FORGETS)?
+        .iter()
+        .map(|v| text(Some(v)))
+        .collect();
     Ok(all.ok_or_else(astray)?.iter().map(|w| shown(w)).collect())
 }
 
@@ -309,7 +330,9 @@ impl<S: Read + Write> Line<'_, S> {
             Stopped::Refused(why) => why.as_str(),
             // What fails here says nothing of this store to the other.
             Stopped::Store(_) => "its store could not be written",
-            Stopped::Wire(WireError::TooLong(_) | WireError::NotJson) => "a message was not read",
+            Stopped::Wire(WireError::TooLong(_) | WireError::TooMany(_) | WireError::NotJson) => {
+                "a message was not read"
+            }
             Stopped::There(_) | Stopped::Wire(_) => return,
         };
         let _ = self.say("stop", vec![("why", PyValue::str(why))]);
@@ -470,9 +493,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     fn ask(&mut self, kind: &str, with: Vec<(&str, PyValue)>) -> Answer<PyValue> {
         self.asked += 1;
         if self.asked > MOST_ASKED {
-            return Err(refused(
-                "this exchange has gone on for too long; the next one goes on from here",
-            ));
+            return Err(too_long());
         }
         self.say(kind, with)?;
         let (heard, message) = self.hear()?;
@@ -624,7 +645,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     /// Take the forgets in `rows`, and say why each that was not taken was
     /// not.
     fn take_forgets(&mut self, rows: &[PyValue]) -> Answer<PyValue> {
-        if rows.is_empty() {
+        if few(rows, MOST_FORGETS)?.is_empty() {
             return Ok(PyValue::List(Vec::new()));
         }
         let done = self.take(|store, provider, terms| store.take_forgets(provider, rows, terms))?;
@@ -661,13 +682,15 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
                 .store
                 .lend(|store, _| given::memory(store.connection(), id))?;
             let Some(memory) = memory else { continue };
-            let size = json::canonical_payload(&memory).map_or(usize::MAX, |text| text.len());
-            if size > MOST_MEMORY {
+            let text = json::canonical_payload(&memory).unwrap_or_default();
+            let size = text.len();
+            if !(1..=MOST_MEMORY).contains(&size) || wire::values(&text) > wire::MOST_VALUES / 2 {
                 let why = "it is too large to send".to_owned();
                 self.report.kept_here.insert(id.clone(), why);
                 continue;
             }
-            if !out.is_empty() && bytes + size > self.batch {
+            let full = out.len() == MOST_MEMORIES || bytes + size > self.batch;
+            if !out.is_empty() && full {
                 return Ok((out, at));
             }
             bytes += size;
@@ -680,7 +703,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     /// Take `memories`, and say what was refused of them.
     fn take_memories(&mut self, memories: &[PyValue]) -> Answer<PyValue> {
         let mut said = Vec::new();
-        if memories.is_empty() {
+        if few(memories, MOST_MEMORIES)?.is_empty() {
             return Ok(PyValue::List(said));
         }
         let done =
@@ -702,7 +725,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
 
     /// Note what the other device said it refused.
     fn refused_there(&mut self, said: Option<&PyValue>) -> Answer<()> {
-        for one in list(said)? {
+        for one in few(list(said)?, MOST_MEMORIES)? {
             let PyValue::List(pair) = one else {
                 return Err(astray());
             };
@@ -730,7 +753,7 @@ struct Done {
     asked: BTreeSet<(String, String)>,
 }
 
-/// As many of `rows` as one message carries.
+/// As many forgets of `rows` as one message carries.
 fn batch(rows: impl Iterator<Item = PyValue>, most: usize) -> Vec<PyValue> {
     let mut bytes = 0;
     rows.take_while(|row| {
@@ -738,6 +761,7 @@ fn batch(rows: impl Iterator<Item = PyValue>, most: usize) -> Vec<PyValue> {
         bytes += json::canonical_payload(row).map_or(0, |text| text.len());
         first || bytes <= most
     })
+    .take(MOST_FORGETS)
     .collect()
 }
 
@@ -819,7 +843,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         }
         // What the other does not have goes before what it is behind on: a
         // text that one of its memories moves on from can be in a copy that
-        // is new to it, and would be gone from it until that arrives. The
+        // is new to it, which it would have to make itself otherwise. The
         // same is so of what this side asks for.
         behind.sort_by_key(|id| theirs.contains_key(id));
         let mut want = Vec::new();
@@ -890,6 +914,10 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         let mut tracked = false;
         loop {
             let (kind, asked) = self.hear()?;
+            self.asked += 1;
+            if self.asked > MOST_ASKED {
+                return Err(too_long());
+            }
             let answer = match kind.as_str() {
                 "forgets" => {
                     let mine = self.forgets()?;

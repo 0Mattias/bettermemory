@@ -695,6 +695,82 @@ fn what_is_no_message_stops_it() {
     assert!(said.len() < 400 && !said.contains('\u{1b}'));
 }
 
+/// A message of very many rows that are nothing is refused as a whole. Each
+/// would get its own answer otherwise, and those take many times the memory
+/// that the message did.
+#[test]
+fn a_message_of_too_many_is_refused() {
+    let mut d = owner("ex-many", 1);
+    d[0].write(1, "the kettle");
+    let key = DeviceKey::from_seed(&[7; 32]);
+    let list = d[0]
+        .devices()
+        .with(&d[0].key, "me", key.public())
+        .expect("added");
+    d[0].list_is(&list);
+    let log = d[0].log();
+    for (kind, field, most) in [("forget", "rows", 1000), ("memories", "memories", 500)] {
+        for (more, says) in [(0, kind), (1, "stop")] {
+            let (heard, ended) = against(&mut d[0], |end| {
+                greet(end, &key, "");
+                let rows = vec![json!({}); most + more];
+                let sent = json!({"kind": kind, "want": [], field: rows});
+                wire::send(end, &message(&sent)).expect("sent");
+                wire::receive(end, wire::MOST_BYTES).expect("heard")
+            });
+            assert_eq!(self::kind(&heard), json!(says), "{kind} {more}");
+            if more == 1 {
+                has(&why(&ended), "too much in one message");
+            }
+        }
+    }
+    // Nor is it read where even that takes too much.
+    let empty = "{},".repeat(wire::MOST_VALUES / 2);
+    let raw = format!("{{\"kind\":\"forget\",\"want\":[],\"rows\":[{empty}{{}}]}}");
+    let (_, ended) = against(&mut d[0], |end| {
+        greet(end, &key, "");
+        let length = (raw.len() as u32).to_be_bytes();
+        end.write_all(&length).expect("written");
+        end.write_all(raw.as_bytes()).expect("written");
+        wire::receive(end, wire::MOST_BYTES).expect("heard")
+    });
+    has(&why(&ended), "values is too much");
+    assert_eq!(d[0].log(), log);
+}
+
+/// More than one message may hold of each still goes, in several.
+#[test]
+fn more_than_a_message_holds_goes_in_several() {
+    for caller in [0, 1] {
+        let mut d = owner(&format!("ex-more-{caller}"), 2);
+        for n in 1..=501 {
+            d[0].write(n, &format!("kettle {n}"));
+        }
+        let ids: Vec<String> = (10_000..11_001).map(m).collect();
+        d[0].store
+            .forget_missing_ok(&mut provider(), &ids, Relink::default(), None)
+            .expect("forgotten");
+        sync(&mut d, caller, 1 - caller);
+        assert_eq!(d[0].all(), d[1].all());
+        assert_eq!(d[1].texts("SELECT id FROM memories").len(), 501);
+        assert_eq!(d[1].forgotten().len(), 1001);
+    }
+}
+
+/// Values are counted where they are, and not in a text.
+#[test]
+fn values_are_counted_without_a_text() {
+    for (text, count) in [
+        ("[]", 1),
+        ("7", 0),
+        (r#"{"a":[1,2,3],"b":{}}"#, 6),
+        (r#"["a,b,c[{","\\",1]"#, 3),
+        (r#"["a\",b,c",2]"#, 2),
+    ] {
+        assert_eq!(wire::values(text), count, "{text}");
+    }
+}
+
 /// Case 10, the older build, and something else at the other end.
 #[test]
 fn another_protocol_is_told_from_no_device() {
