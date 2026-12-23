@@ -16,12 +16,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use rusqlite::{Connection, OptionalExtension};
+use sha2::{Digest, Sha256};
 
 use super::brake::Losses;
 use super::create::Provider;
 use super::event_reads::all_of_kinds;
 use super::fold::unknown_record_fields;
-use super::forget::forget_left;
+use super::forget::{forget_left, without_marks};
 use super::given::{held_with, Held};
 use super::keys::load_key_ring;
 use super::open::WritableStore;
@@ -338,7 +339,8 @@ const ALTERED: &str =
 /// Why a memory is not sent that is from before the store got a new key.
 const UNCHECKED: &str =
     "it is from before this store got a new key, so nothing shows that it was not changed; an \
-     edit of it here makes it this device's own again";
+     edit of it here, or a yes to all of them when a device is added, makes it this device's own \
+     again";
 
 /// Why nothing new is sent where the log cannot say what was changed.
 const BROKEN: &str = "the store's log was changed and not by bettermemory, so it cannot say who \
@@ -353,6 +355,18 @@ pub(super) struct Said {
     holds: Rc<OnceCell<bool>>,
     /// The versions that the log says it kept, by their ids.
     versions: OnceCell<BTreeSet<String>>,
+}
+
+/// How a memory stands to what the log says of it last.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stands {
+    AsLogged,
+    /// So too, on the row it points to, and the key of that row is gone
+    /// ([`UNCHECKED`]).
+    Unchecked,
+    /// Not so, and the key of that row is gone.
+    Changed,
+    Altered,
 }
 
 /// What a memory is put again as, once a link goes out of it.
@@ -427,6 +441,36 @@ impl Said {
         Ok(self.holds(conn)? && self.has_versions(conn, id)?)
     }
 
+    /// What the log says of each of `records`. Whether it holds is not asked.
+    fn stands(
+        &self,
+        conn: &Connection,
+        records: &[&Record],
+    ) -> Result<Vec<(String, Stands)>, RecordWriteError> {
+        let source = ConnSource(conn);
+        let reader =
+            Provenance::new(&source, &self.ring, true, false).map_err(provenance_failed)?;
+        let mut out = Vec::with_capacity(records.len());
+        for record in records {
+            let id = unicode::to_string(&record.fields().id).unwrap_or_default();
+            let is_same = |row: &Record| content::of(row, None) == content::of(record, None);
+            let stands = match logged(conn, &reader, &id, record.is_removed(), &self.last)? {
+                Logged::As(row) if is_same(&row) => Stands::AsLogged,
+                Logged::Unchecked(row) => {
+                    match row.is_some_and(|row| is_same(&row))
+                        && stands_on_its_row(conn, &id, record)?
+                    {
+                        true => Stands::Unchecked,
+                        false => Stands::Changed,
+                    }
+                }
+                _ => Stands::Altered,
+            };
+            out.push((id, stands));
+        }
+        Ok(out)
+    }
+
     /// Those of `records` that do not say what the log says of them, each
     /// with why. Whoever can write the file can change one so, also back to
     /// what it said before. A version would sign that as an edit made here,
@@ -437,20 +481,12 @@ impl Said {
         records: &[&Record],
     ) -> Result<BTreeMap<String, &'static str>, RecordWriteError> {
         let mut out = BTreeMap::new();
-        let source = ConnSource(conn);
-        let reader =
-            Provenance::new(&source, &self.ring, true, false).map_err(provenance_failed)?;
-        for record in records {
-            let id = unicode::to_string(&record.fields().id).unwrap_or_default();
-            let why = match logged(conn, &reader, &id, record.is_removed(), &self.last)? {
-                Logged::Unchecked => UNCHECKED,
-                Logged::As(row) if content::of(&row, None) == content::of(record, None) => {
-                    if self.vouches(conn, &id)? {
-                        continue;
-                    }
-                    BROKEN
-                }
-                _ => ALTERED,
+        for (id, stands) in self.stands(conn, records)? {
+            let why = match stands {
+                Stands::Altered | Stands::Changed => ALTERED,
+                _ if !self.vouches(conn, &id)? => BROKEN,
+                Stands::Unchecked => UNCHECKED,
+                Stands::AsLogged => continue,
             };
             out.insert(id, why);
         }
@@ -528,20 +564,26 @@ impl Said {
             Some(Ok(held)) if held.record.is_removed() == is_removed => held,
             _ => return Ok(Again::AsItStands),
         };
-        let stands = stands_on_its_row(conn, id, &held.record)?;
-        match self.is_altered(conn, &held.record)? {
-            None if stands => return Ok(Again::AsItStands),
-            None => {}
-            Some(BROKEN) if stands => return Ok(Again::Unsigned),
-            Some(UNCHECKED) => {
+        let stands = self.stands(conn, &[&held.record])?;
+        let stands = stands.first().map(|(_, stands)| *stands);
+        match stands {
+            Some(Stands::Unchecked) => {
                 let content = content::of(&held.record, held.outside.as_ref());
-                return Ok(match stands && says(held.kept.as_ref(), &content) {
+                return Ok(match says(held.kept.as_ref(), &content) {
                     true => Again::AsItStands,
                     false => Again::Unchecked,
                 });
             }
-            Some(_) if !self.vouches(conn, id)? => return Ok(Again::Unsaid),
-            Some(_) => {}
+            Some(Stands::Changed) => return Ok(Again::Unchecked),
+            _ => {}
+        }
+        let is_as_logged =
+            stands == Some(Stands::AsLogged) && stands_on_its_row(conn, id, &held.record)?;
+        match (self.vouches(conn, id)?, is_as_logged) {
+            (true, true) => return Ok(Again::AsItStands),
+            (false, true) => return Ok(Again::Unsigned),
+            (false, false) => return Ok(Again::Unsaid),
+            (true, false) => {}
         }
         let source = ConnSource(conn);
         let reader =
@@ -615,7 +657,9 @@ fn holds(conn: &Connection, ring: &KeyRing) -> Result<bool, RecordWriteError> {
 
 /// The kind and the MAC of the row that says what a memory is, by its id, for
 /// those that stand and those that were removed.
-type LastPuts = [BTreeMap<String, (String, String)>; 2];
+type LastPuts = [BTreeMap<String, LastPut>; 2];
+
+type LastPut = (String, String);
 
 /// The last such rows of the log: of every memory, or of `only`.
 ///
@@ -656,8 +700,9 @@ fn last_puts(conn: &Connection, only: Option<&str>) -> Result<LastPuts, RecordWr
 /// What the log says a memory is.
 enum Logged {
     As(Box<Record>),
-    /// The row is from before a key this store no longer has.
-    Unchecked,
+    /// The row is from before the key this store has, and the key it was
+    /// signed with is gone. None where it holds no record.
+    Unchecked(Option<Box<Record>>),
     /// It has none that says so and is this store's.
     Nothing,
 }
@@ -682,16 +727,17 @@ fn logged(
         return Ok(Logged::Nothing);
     };
     let is_ours = reader.pointer_verified(id, kind, &SqlValue::Text(mac.clone()));
-    match is_ours.map_err(provenance_failed)? {
-        Some(true) => {}
-        None => return Ok(Logged::Unchecked),
-        Some(false) => return Ok(Logged::Nothing),
-    }
-    let Some(payload) = payload_of(conn, mac, kind)? else {
+    let is_ours = is_ours.map_err(provenance_failed)?;
+    if is_ours == Some(false) {
         return Ok(Logged::Nothing);
-    };
-    let record = record_in(&payload, is_removed);
-    Ok(record.map_or(Logged::Nothing, |record| Logged::As(Box::new(record))))
+    }
+    let record = payload_of(conn, mac, kind)?
+        .and_then(|payload| record_in(&payload, is_removed))
+        .map(Box::new);
+    Ok(match is_ours {
+        None => Logged::Unchecked(record),
+        _ => record.map_or(Logged::Nothing, Logged::As),
+    })
 }
 
 /// The record that `payload` of a put holds.
@@ -846,6 +892,76 @@ pub(super) fn moved_on(
     Ok(gone.into_iter().collect())
 }
 
+/// Memories from before the store got a new key ([`UNCHECKED`]), as they
+/// stood when their owner was told of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Unchecked(BTreeMap<String, [u8; 32]>);
+
+impl Unchecked {
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        self.0.keys().map(String::as_str)
+    }
+}
+
+/// Every such memory, with the row of the log that said it last.
+///
+/// Those that do not say what that row does are left out: whoever changed
+/// them did it around the store, whatever key it had. An error where the log
+/// does not hold under the key the store has now, or lost a version of one of
+/// them. A row that was taken out of it could have said that one of these is
+/// another.
+fn unchecked(
+    tx: &mut Transaction<'_>,
+) -> Result<(Unchecked, BTreeMap<String, LastPut>), RecordWriteError> {
+    let labels = outside_labels(tx.connection(), None)?;
+    let held = version_rows(tx.connection(), None)?;
+    let mut said_here = BTreeMap::new();
+    let mut unsaid = Vec::new();
+    for record in records(tx.connection())? {
+        let id = unicode::to_string(&record.fields().id).unwrap_or_default();
+        let content = content::of(&record, labels.get(&id));
+        let held = held.get(&id).map(|rows| kept(&id, rows)).transpose();
+        let is_unsaid = held.is_ok_and(|held| !says(held.as_ref(), &content));
+        if is_unsaid && unknown_record_fields(tx.connection(), &PyValue::str(&id))?.is_empty() {
+            said_here.insert(id, (content, record.is_removed()));
+            unsaid.push(record);
+        }
+    }
+    let said = Said::of(tx, None)?;
+    let unsaid: Vec<&Record> = unsaid.iter().collect();
+    let stands = said.stands(tx.connection(), &unsaid)?;
+    let (mut out, mut rows) = (Unchecked::default(), BTreeMap::new());
+    for (id, _) in stands
+        .into_iter()
+        .filter(|(_, how)| *how == Stands::Unchecked)
+    {
+        let (content, is_removed) = &said_here[&id];
+        let content = json::canonical_payload(content).unwrap_or_default();
+        if let Some(row) = said.last[usize::from(*is_removed)].get(&id) {
+            rows.insert(id.clone(), row.clone());
+            out.0.insert(id, Sha256::digest(content.as_bytes()).into());
+        }
+    }
+    for id in out.ids() {
+        if !said.vouches(tx.connection(), id)? {
+            return Err(raised(
+                "ValueError",
+                "the store's log was changed around bettermemory, so what is from before its \
+                 new key cannot be taken all at once; `bettermemory log verify` says where",
+            ));
+        }
+    }
+    Ok((out, rows))
+}
+
 /// Give each memory that changed since its last version a new one.
 pub(super) fn track(
     tx: &mut Transaction<'_>,
@@ -998,5 +1114,41 @@ impl WritableStore {
             self.clear_residue();
         }
         Ok((tracked, committed))
+    }
+
+    /// The memories that are not sent because they are from before this
+    /// store got a new key. Its owner can say of all at once that they are
+    /// as they left them ([`WritableStore::own_again`]). Those that were
+    /// changed in the file are not among them.
+    pub fn unchecked(
+        &mut self,
+        provider: &mut dyn Provider,
+    ) -> Result<Unchecked, RecordWriteError> {
+        let mut tx = self.begin(provider)?;
+        Ok(unchecked(&mut tx)?.0)
+    }
+
+    /// The owner said yes to `shown`: each of these that still stands as it
+    /// did then is written again as the log has it, now under the key the
+    /// store has. Those written.
+    pub fn own_again(
+        &mut self,
+        provider: &mut dyn Provider,
+        shown: &Unchecked,
+        session: Option<&str>,
+    ) -> Result<(Vec<String>, Committed), RecordWriteError> {
+        let mut tx = self.begin(provider)?;
+        let (now, rows) = unchecked(&mut tx)?;
+        let mut done = Vec::new();
+        for (id, (kind, mac)) in rows {
+            if shown.0.get(&id) != now.0.get(&id) {
+                continue;
+            }
+            if let Some(payload) = payload_of(tx.connection(), &mac, &kind)? {
+                tx.mutate(&kind, &without_marks(payload), session)?;
+                done.push(id);
+            }
+        }
+        Ok((done, tx.commit()?))
     }
 }
