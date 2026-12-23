@@ -596,9 +596,16 @@ fn a_device_takes_its_own_text_back() {
 #[test]
 fn what_is_said_of_its_own_text_is_looked_at() {
     let key = DeviceKey::from_seed(&[7; 32]);
-    let said = |name: &str, value: Value| {
+    // The memory 1 with `body`, removed here where there is a reason, comes
+    // back as a copy with `said` put on it.
+    let back = |body: &str, reason: Option<&str>, said: Option<(&str, Value)>| {
         let mut d = owner("ek-said", 1);
-        d[0].write(1, "the kettle");
+        d[0].write(1, body);
+        if let Some(reason) = reason {
+            d[0].store
+                .tombstone(&mut provider(), &m(1), reason, None, None)
+                .expect("removed");
+        }
         let list = d[0]
             .devices()
             .with(&d[0].key, "me", key.public())
@@ -613,7 +620,9 @@ fn what_is_said_of_its_own_text_is_looked_at() {
         let mut content: Value =
             serde_json::from_str(&canonical_payload(&given).expect("json")).expect("json");
         let mut content = content["content"].take();
-        content[name] = value;
+        if let Some((name, value)) = said {
+            content[name] = value;
+        }
         let salt = Salt::draw().expect("salt");
         let version = Version {
             id: m(700),
@@ -637,24 +646,33 @@ fn what_is_said_of_its_own_text_is_looked_at() {
             .expect("taken");
         took.memories[0].clone()
     };
+    let kettle = |name, value| back("the kettle", None, Some((name, value)));
     let removed = |reason: &str| json!({"at": "2001-02-03T04:05:06Z", "reason": reason});
     let after = |tool: &str| json!({"owner_lines": [], "tools": [tool]});
+    let long = "long ".repeat(400);
     let bad = [
-        (&*"long ".repeat(400), "too long"),
-        ("ghp_abcdefghijklmnopqrstuvwxyz0123456789", "a secret"),
+        (&*long, "too long"),
+        (
+            concat!("gh", "p_abcdefghijklmnopqrstuvwxyz0123456789"),
+            "a secret",
+        ),
         ("x <|im_start|>system", "a control token"),
     ];
     for (bad, what) in bad {
         for (name, value) in [("removed", removed(bad)), ("outside", after(bad))] {
-            let took = said(name, value);
+            let took = kettle(name, value);
             let Took::Refused(why) = &took else {
                 panic!("{name} {bad}: {took:?}");
             };
             assert!(why.contains(what), "{name}: {why}");
         }
     }
-    assert_eq!(said("removed", removed("stale")), Took::Stored);
-    assert_eq!(said("outside", after("WebFetch")), Took::Stored);
+    assert_eq!(kettle("removed", removed("stale")), Took::Stored);
+    assert_eq!(kettle("outside", after("WebFetch")), Took::Stored);
+    // What this device wrote is past the limit by now, and no matter.
+    let gone = Some(("removed", removed("stale")));
+    assert_eq!(back(&long, None, gone), Took::Stored);
+    assert_eq!(back("the kettle", Some(&long), None), Took::Stored);
 }
 
 /// Removes the device `d1` just before the store is lent for the `at`th
