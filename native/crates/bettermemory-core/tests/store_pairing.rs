@@ -145,6 +145,7 @@ fn what_cannot_be_added_is_told_first() {
     let name = "a device's name is 1 to 32 of a-z, 0-9 and -";
     let not_the_admin = "only the device that started the list can change it";
     assert_eq!(refuse(1, "hub", "flight"), not_the_admin);
+    assert_eq!(refuse(1, "hub", "mac"), not_the_admin);
     assert_eq!(refuse(0, "mac", "Flight 1"), name);
     assert_eq!(refuse(2, "Flight 1", "mac"), name);
 
@@ -545,6 +546,76 @@ fn nothing_that_was_altered_is_vouched_for() {
         .expect("written");
     assert_eq!(done, Vec::<String>::new());
     assert_eq!(p.store.unchecked(&mut provider()).expect("read").len(), 1);
+}
+
+/// Both the file and the old part of the log can be changed together, and
+/// nothing shows it. The yes is still to what was there when it was asked
+/// for. A memory a newer build wrote is left to that build, and how often one
+/// was confirmed is not counted again.
+#[test]
+fn the_yes_is_to_what_was_shown() {
+    let mut p = unpaired("pair-shown");
+    for n in 1..=3 {
+        p.write(n, &format!("kettle {n}"));
+    }
+    p.store
+        .record_corroboration(&mut provider(), &m(1), Some("s9"))
+        .expect("confirmed");
+    around(
+        &p,
+        &format!(
+            "UPDATE log SET payload = json_set(payload, '$.memory.later', 1)
+             WHERE kind = 'memory_put' AND payload LIKE '%{}%'",
+            m(3)
+        ),
+    );
+    closed(&mut p, without_keys);
+    let told = p.store.unchecked(&mut provider()).expect("read");
+    assert_eq!(told.ids().collect::<Vec<_>>(), [1, 2].map(m));
+    around(
+        &p,
+        "UPDATE log SET payload = replace(payload, 'kettle 2', 'altered');
+         UPDATE memories SET body = 'altered' WHERE body = 'kettle 2'",
+    );
+    let again = p.store.unchecked(&mut provider()).expect("read");
+    assert_eq!(again.len(), 2);
+    let (done, _) = p
+        .store
+        .own_again(&mut provider(), &told, None)
+        .expect("written");
+    assert_eq!(done, [m(1)]);
+    let last = "SELECT payload FROM log WHERE kind = 'memory_put' ORDER BY seq DESC LIMIT 1";
+    let last = p.texts(last).concat();
+    assert!(last.contains("kettle 1") && !last.contains("\"corroboration\""));
+    assert!(last.contains("\"corroborations\":1"), "{last}");
+}
+
+/// A paired device's store is moved without its keys. What a version of it
+/// says is signed, by this device before or by another, and nobody is asked
+/// about it: only about what was written since the last exchange.
+#[test]
+fn what_was_exchanged_before_needs_no_yes() {
+    let mut d = three("pair-moved");
+    for n in 1..=3 {
+        d[0].write(n, &format!("kettle {n}"));
+    }
+    let (mac, hub) = two(&mut d, 0, 1);
+    pair(mac, hub, "hub");
+    sync(&mut d, 0, 1);
+    d[1].write(2, "kettle 2, edited since");
+    d[1].write(4, "kettle 4");
+    closed(&mut d[1], without_keys);
+    reset(&mut d[1]).expect("reset");
+    remove(&mut d[0], "hub").expect("removed");
+    let (mac, hub) = two(&mut d, 0, 1);
+    let [_, there] = pair(mac, hub, "hub");
+    assert_eq!(there.told, [[2, 4].map(m).into()]);
+    assert!(sync(&mut d, 0, 1).iter().all(|end| end.same));
+    let expected = ["kettle 1", "kettle 2, edited since", "kettle 3", "kettle 4"];
+    for p in &d[..2] {
+        assert_eq!(bodies(p), expected);
+        folds(p);
+    }
 }
 
 /// The log's last word on a memory was taken out of it, which makes an

@@ -18,7 +18,7 @@ use bettermemory_core::store::open::{open_for_writing, WritableStore};
 use bettermemory_core::store::pairing::{self, Ask, Names, Words};
 use bettermemory_core::store::tracked::Unchecked;
 use bettermemory_core::store::writers::Relink;
-use bettermemory_core::sync::device::{DeviceKey, PublicKey};
+use bettermemory_core::sync::device::{self, DeviceKey, PublicKey};
 use bettermemory_core::sync::devices::Devices;
 use bettermemory_core::sync::pairing::{Answer, Answering, Opening, Reveal};
 use bettermemory_core::sync::wire;
@@ -293,11 +293,18 @@ fn someone_in_between_is_seen_and_gets_nobody() {
 /// The first device's side of a pairing, played by `admin`, which says
 /// `list` of the new device's key. How the new device ended.
 fn play(admin: &DeviceKey, list: &dyn Fn(PublicKey) -> Devices) -> Result<(), String> {
-    let mut hub = unpaired("pk-played");
+    play_to(&mut unpaired("pk-played"), admin, list)
+}
+
+fn play_to(
+    hub: &mut Paired,
+    admin: &DeviceKey,
+    list: &dyn Fn(PublicKey) -> Devices,
+) -> Result<(), String> {
     let (mut end, mut hub_end) = line(usize::MAX);
     let mut yes = Says::yes();
     let joined = std::thread::scope(|scope| {
-        let (hub, yes) = (&mut hub, &mut yes);
+        let (hub, yes) = (&mut *hub, &mut yes);
         let joined = scope.spawn(move || joins(hub, &mut hub_end, yes));
         greet(&mut end);
         let opening = Opening::new(admin.public()).expect("drawn");
@@ -313,7 +320,9 @@ fn play(admin: &DeviceKey, list: &dyn Fn(PublicKey) -> Devices) -> Result<(), St
             &mut end,
             &json!({"kind": "reveal", "device": own, "nonce": hex(&reveal.nonce)}),
         );
-        assert_eq!(hear(&mut end).expect("heard")["kind"], "agreed");
+        if hear(&mut end).expect("heard")["kind"] == "stop" {
+            return joined.join().expect("joins");
+        }
         let sent = list(public(&theirs["device"])).sent().expect("a list");
         let body = json!({"admin": own, "admin_nonce": hex(&reveal.nonce),
             "device": theirs["device"], "device_nonce": theirs["nonce"],
@@ -326,7 +335,7 @@ fn play(admin: &DeviceKey, list: &dyn Fn(PublicKey) -> Devices) -> Result<(), St
         hear(&mut end);
         joined.join().expect("joins")
     });
-    assert_eq!(list_of(&hub).is_some(), joined.is_ok());
+    assert_eq!(list_of(hub).is_some(), joined.is_ok());
     joined.map(|_| ()).map_err(|e| e.to_string())
 }
 
@@ -354,6 +363,12 @@ fn a_list_that_is_not_the_admins_is_not_taken() {
         without.expect_err("refused"),
         "the list that came does not name this device"
     );
+    // One that has this device's own key is a copy of it.
+    let mut hub = unpaired("pk-played-copy");
+    let path = device::key_path(&hub.c.join("keys"), &hub.id);
+    std::fs::write(path, [9; 32]).expect("copied");
+    let copy = play_to(&mut hub, &seeded(9), &of(9)).expect_err("refused");
+    assert!(copy.contains("one is a copy of the other"), "{copy}");
 }
 
 /// How far apart the bytes are after which the line breaks. With

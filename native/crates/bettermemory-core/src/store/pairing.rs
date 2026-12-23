@@ -341,7 +341,7 @@ fn add_over<S: Read + Write>(
 fn heard(own: &DeviceKey, devices: Option<Devices>, theirs: &str) -> Answer<Devices> {
     let mut devices = devices.unwrap_or_else(|| Devices::paired(own.public()));
     devices.receive(theirs).map_err(refused)?;
-    Ok(devices.settled(own).map_err(refused)?.unwrap_or(devices))
+    Ok(devices)
 }
 
 /// The list is kept here, and nobody heard whether the other device has it.
