@@ -618,6 +618,10 @@ fn a_text_with_no_version_yet_is_not_sent() {
     );
 }
 
+fn wired(sent: &Sent) -> Vec<PyValue> {
+    sent.memories.iter().map(|one| read(&wire(one))).collect()
+}
+
 fn wire(value: &PyValue) -> Value {
     let text = bettermemory_core::json::canonical_payload(value).expect("json");
     serde_json::from_str(&text).expect("json")
@@ -807,6 +811,30 @@ fn a_link_to_a_forgotten_memory_does_not_arrive() {
     assert_eq!(d[0].holds(WORD), 0);
     assert_eq!(d[0].all(), d[1].all());
     assert!(d[0].texts("SELECT id FROM conflicts").is_empty());
+}
+
+/// A damaged file is no fault of the memory that met it: nothing of the
+/// message is taken, and it is not answered as if it had been read.
+#[test]
+fn a_damaged_store_refuses_no_memory() {
+    let mut d = owner("rk-damaged", 2);
+    d[0].write(1, "a kettle");
+    exchange(&mut d, 0, 1);
+    d[0].write(1, "a ladder");
+    let sent = d[0].gives(&BTreeMap::new());
+    let conn = rusqlite::Connection::open(&d[1].file).expect("open");
+    conn.execute(
+        "UPDATE memories_fts_data SET block = x'ffffffffffffffffffff'",
+        [],
+    )
+    .expect("damaged");
+    let log = d[1].log();
+    let came = d[1]
+        .store
+        .take_memories(&mut provider(), &wired(&sent), Terms::of(LIMITS, None));
+    came.map(|(done, _)| done.memories).expect_err("an error");
+    assert_eq!(d[1].log(), log);
+    assert_eq!(d[1].bodies(), ["a kettle"]);
 }
 
 /// A store that is not paired takes nothing.

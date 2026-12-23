@@ -7,7 +7,7 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bettermemory_core::store::create::Provider;
-use bettermemory_core::store::exchange::{answer, call, Report};
+use bettermemory_core::store::exchange::{answer, call, Allowed, Report};
 use bettermemory_core::store::received::{Limits, Took};
 use bettermemory_core::store::writers::{Put, Relink};
 use common::owner::{line, owner, two, Ended, LIMITS};
@@ -29,7 +29,7 @@ fn meet(d: &mut [Paired], a: usize, b: usize, bytes: usize, limits: [Limits; 2])
         });
         let mut clock = provider();
         let lent = &mut (&mut x.store, &mut clock as &mut dyn Provider);
-        let said = call(lent, &mut one, limits[0]);
+        let said = call(lent, &mut one, limits[0], &Allowed::default());
         drop(one);
         [said, heard.join().expect("answers")]
     })

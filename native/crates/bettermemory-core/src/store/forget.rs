@@ -23,17 +23,18 @@
 //! elsewhere can reach this store before its memory, or without it, so
 //! [`WritableStore::forget_missing_ok`] records an id never held too.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use rusqlite::{params_from_iter, Connection, OptionalExtension};
 
+use super::brake::{Loss, Losses};
 use super::bulk::{Bulk, Hook};
 use super::create::Provider;
 use super::digest::{self, DigestError};
 use super::open::WritableStore;
 use super::paired::{self, Sources};
 use super::provenance::{ConnSource, Provenance};
-use super::tracked::version_now;
+use super::tracked::{outside_labels, version_now};
 use super::tx::Transaction;
 use super::versions::raise_minimums;
 use super::write::WriteError;
@@ -98,6 +99,8 @@ pub struct Forgotten {
     pub rows: usize,
     /// The records put again without their links to the forgotten ones.
     pub unlinked: Vec<String>,
+    /// The memories of the store it took from.
+    pub(super) losses: Losses,
     pub residue: Residue,
 }
 
@@ -135,14 +138,21 @@ enum Missing {
     /// Recorded, and one already forgotten is forgotten once more
     /// ([`forget_again`]).
     Again,
+    /// Memories moved on from it, and what is left of it goes ([`forget_left`]).
+    /// Its copies went before.
+    Left,
 }
 
 /// `forget`'s writes, inside `tx`'s own nested entry: all of `ids`, or
 /// none when one cannot be. With [`Missing::Recorded`] an id already
 /// forgotten, and not held again, is passed over.
+///
+/// The memories that `ids` came of lose their earlier texts too, or those
+/// of them that are among `only`.
 fn forget_in(
     tx: &mut Transaction<'_>,
     ids: &[String],
+    only: Option<&BTreeSet<String>>,
     missing: Missing,
     reads: Relink<'_>,
     session: Option<&str>,
@@ -157,10 +167,12 @@ fn forget_in(
         }
     }
     // In a paired store a memory goes with the copies split off it.
-    let named = asked.len();
-    let asked = paired::copies_of(tx.connection(), &asked)?;
-    if missing != Missing::Again {
-        refuse_copies(&asked[..named], &asked[named..])?;
+    if missing != Missing::Left {
+        let named = asked.len();
+        asked = paired::copies_of(tx.connection(), &asked)?;
+        if missing != Missing::Again {
+            refuse_copies(&asked[..named], &asked[named..])?;
+        }
     }
     let ids = asked.as_slice();
     if ids.is_empty() {
@@ -172,9 +184,20 @@ fn forget_in(
     let mut rows = 0;
     let mut unlinked: Vec<String> = Vec::new();
     let mut replaced: Vec<(i64, String)> = Vec::new();
-    let mut left = BTreeSet::new();
+    let (mut left, mut moved) = (BTreeSet::new(), BTreeSet::new());
+    let mut losses = Losses::default();
+    for id in ids {
+        if is_held(tx.connection(), id)? {
+            losses.add(id, Loss::Whole);
+        }
+    }
+    let mut texts = BTreeMap::new();
     for batch in ids.chunks(FORGET_BATCH) {
-        let sources = Sources::of(tx.connection(), batch, ids)?;
+        let sources = Sources::of(tx.connection(), batch, ids, only, &mut texts)?;
+        // `ids` are all that go, so what a memory loses is known the first time.
+        let first = sources.kept().filter(|id| !losses.has(id)).cloned();
+        let first: Vec<String> = first.collect();
+        lose_texts(tx.connection(), first.iter(), ids, &mut losses)?;
         let of = Batch {
             ids: batch,
             sources,
@@ -182,8 +205,11 @@ fn forget_in(
         };
         let done = forget_batch(tx, of, reads, session, &mut replaced)?;
         rows += done.rows;
+        // The text without the link is one more.
+        texts.retain(|id, _| !done.unlinked.contains(id));
         unlinked.extend(done.unlinked);
         left.extend(done.left);
+        moved.extend(done.moved);
     }
     raise_minimums(tx.connection(), ERASE_REVISION)?;
     tx.connection().execute(
@@ -194,12 +220,15 @@ fn forget_in(
     left.retain(|id| !ids.contains(id));
     if !left.is_empty() {
         let left: Vec<String> = left.into_iter().collect();
-        rows += forget_in(tx, &left, Missing::Again, reads, session)?.rows;
+        let more = forget_in(tx, &left, Some(&moved), Missing::Left, reads, session)?;
+        rows += more.rows;
+        losses.extend(&more.losses);
     }
     Ok(Forgotten {
         ids: ids.to_vec(),
         rows,
         unlinked: unique(&unlinked),
+        losses,
         residue: Residue::Pending,
     })
 }
@@ -231,6 +260,9 @@ struct Batched {
     unlinked: Vec<String>,
     /// [`Sources::left`].
     left: BTreeSet<String>,
+    /// The memories that moved on from those. What others that came of them
+    /// said since is no part of what was forgotten.
+    moved: BTreeSet<String>,
 }
 
 /// What one pass over the log forgets.
@@ -243,12 +275,33 @@ struct Batch<'a> {
 /// Erase what the store has of `ids`, whose signed forgets it keeps
 /// already: another device forgot them, or its versions show now that a
 /// text here is one of theirs, or the memory that stood at one moved on.
+///
+/// Of the memories that `ids` came of it takes the earlier texts, or of
+/// those that are among `only`: the others lost theirs before, and what they
+/// said since is no part of what was forgotten.
 pub(super) fn forget_again(
     tx: &mut Transaction<'_>,
     ids: &[String],
+    only: Option<&BTreeSet<String>>,
     session: Option<&str>,
 ) -> Result<Forgotten, RecordWriteError> {
-    tx.scope(|tx| forget_in(tx, ids, Missing::Again, Relink::default(), session))
+    tx.scope(|tx| forget_in(tx, ids, only, Missing::Again, Relink::default(), session))
+}
+
+/// Erase what is left of the forgotten texts `ids` in the memories `from`,
+/// which moved on from them: their earlier texts.
+///
+/// No memory goes. One can say that it was split off a text of its own, or
+/// off one that went as a copy itself, and whoever edits it now was told that
+/// it stays.
+pub(super) fn forget_left(
+    tx: &mut Transaction<'_>,
+    ids: &[String],
+    from: &BTreeSet<String>,
+    session: Option<&str>,
+) -> Result<Forgotten, RecordWriteError> {
+    let reads = Relink::default();
+    tx.scope(|tx| forget_in(tx, ids, Some(from), Missing::Left, reads, session))
 }
 
 /// `_forget`: one batch. Each replaced row's seq and payload is added to
@@ -352,11 +405,72 @@ fn forget_batch(
     // Read again, so the search digest has no word of an earlier text.
     let gone: Vec<String> = batch.iter().chain(sources.ids()).cloned().collect();
     digest::drop_records(tx.connection(), &gone).map_err(digest_failed)?;
+    let (left, moved) = sources.left();
     Ok(Batched {
         rows: count,
         unlinked,
-        left: sources.left(),
+        left,
+        moved,
     })
+}
+
+/// What [`forget_again`] of `ids` would take, by what the store knows now, or
+/// [`forget_left`] of them in `from`. It reads no log. The forgotten texts that others had moved on from
+/// ([`Sources::left`]) are not in it.
+pub(super) fn reached(
+    conn: &Connection,
+    ids: &[String],
+    from: Option<&BTreeSet<String>>,
+) -> Result<Losses, RecordWriteError> {
+    let ids = match from {
+        Some(_) => ids.to_vec(),
+        None => paired::copies_of(conn, ids)?,
+    };
+    let mut out = Losses::default();
+    for id in &ids {
+        if is_held(conn, id)? {
+            out.add(id, Loss::Whole);
+        }
+    }
+    let mut kept = paired::sources_of(conn, &ids)?;
+    kept.retain(|id| !ids.contains(id) && from.is_none_or(|from| from.contains(id)));
+    lose_texts(conn, kept.iter(), &ids, &mut out)?;
+    Ok(out)
+}
+
+/// Is one of `ids` a version of the memory `id`? That is none of them itself.
+fn names_any(conn: &Connection, id: &str, ids: &HashSet<&str>) -> rusqlite::Result<bool> {
+    let mut versions = conn.prepare_cached("SELECT id FROM versions WHERE memory_id = ?")?;
+    let mut rows = versions.query([id])?;
+    while let Some(row) = rows.next()? {
+        if ids.contains(row.get_ref(0)?.as_str()?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Add to `losses` those of the memories `kept` that the store holds: a
+/// forget of `ids` takes their earlier texts.
+fn lose_texts<'a>(
+    conn: &Connection,
+    kept: impl Iterator<Item = &'a String>,
+    ids: &[String],
+    losses: &mut Losses,
+) -> Result<(), RecordWriteError> {
+    let ids: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    for id in kept {
+        if is_held(conn, id)? {
+            // Few have one of them, and all versions are read to see which
+            // text a memory stands at.
+            let goes = names_any(conn, id, &ids)?
+                && paired::stands_at(conn, id)?
+                    .iter()
+                    .any(|text| ids.contains(text.as_str()));
+            losses.add(id, if goes { Loss::Current } else { Loss::Earlier });
+        }
+    }
+    Ok(())
 }
 
 /// The records that a put among `rows` gives a link to one of `ids`, which
@@ -625,14 +739,19 @@ fn unlink(
     session: Option<&str>,
 ) -> Result<Vec<String>, RecordWriteError> {
     let mut put = Vec::new();
-    let paired = paired::devices(tx.connection())?.is_some();
+    let mut key = None;
     for (table, kind) in [("memories", "memory_put"), ("tombstones", "tombstone_put")] {
         for (id, payload) in linking(tx, table, kind, ids, reads)? {
+            if key.is_none() && paired::devices(tx.connection())?.is_some() {
+                key = Some((
+                    paired::device_key(tx)?,
+                    outside_labels(tx.connection(), None)?,
+                ));
+            }
             // What its owner changed is a version. That the link goes is
             // another, and no edit ([`Sources::unlinked`]).
-            if paired {
-                let key = paired::device_key(tx)?;
-                version_now(tx, &key, &id, session)?;
+            if let Some((key, labels)) = &key {
+                version_now(tx, key, &id, Some(labels), session)?;
             }
             tx.mutate(kind, &payload, session)?;
             put.push(id);
@@ -857,7 +976,7 @@ impl Transaction<'_> {
         if ids.is_empty() {
             return Ok(nothing_forgotten());
         }
-        self.scope(|tx| forget_in(tx, &ids, Missing::Refused, reads, session))
+        self.scope(|tx| forget_in(tx, &ids, None, Missing::Refused, reads, session))
     }
 
     /// [`WritableStore::forget_missing_ok`] joining this transaction, as
@@ -873,7 +992,7 @@ impl Transaction<'_> {
             return Ok(nothing_forgotten());
         }
         check_ids(&ids)?;
-        self.scope(|tx| forget_in(tx, &ids, Missing::Recorded, reads, session))
+        self.scope(|tx| forget_in(tx, &ids, None, Missing::Recorded, reads, session))
     }
 }
 
@@ -882,6 +1001,7 @@ fn nothing_forgotten() -> Forgotten {
         ids: Vec::new(),
         rows: 0,
         unlinked: Vec::new(),
+        losses: Losses::default(),
         residue: Residue::Cleared,
     }
 }
@@ -960,7 +1080,7 @@ impl WritableStore {
         }
         let done = {
             let mut tx = super::writers::start(self, provider, hook)?;
-            let value = forget_in(&mut tx, &ids, missing, reads, session)?;
+            let value = forget_in(&mut tx, &ids, None, missing, reads, session)?;
             Done {
                 value,
                 committed: tx.commit()?,

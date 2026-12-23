@@ -496,6 +496,36 @@ pub fn events_of_kinds(
     run().unwrap_or_else(Read::failed)
 }
 
+/// Every telemetry row of `kinds` in the log, in log order, narrowed to the
+/// payloads holding `naming` as the log spells a string.
+///
+/// [`events_of_kinds`] from the start of time reads the same rows, but looks
+/// through the whole log for where that window starts, which an exchange
+/// would do for each memory it carries.
+pub(super) fn all_of_kinds(
+    conn: &Connection,
+    kinds: &[PyStr],
+    naming: Option<&[u32]>,
+) -> Read<PyValue> {
+    let run = || -> Result<Read<PyValue>, EventReadError> {
+        let mut asked: Vec<String> = kinds.iter().map(|k| bound(k)).collect::<Result<_, _>>()?;
+        let mut held = "";
+        if let Some(naming) = naming {
+            let quoted = dumps(&PyValue::Str(naming.to_vec()), DumpOptions::LOG_PAYLOAD)
+                .map_err(|_| EventReadError::Raised("TypeError"))?;
+            asked.push(bound(&quoted[1..quoted.len() - 1])?);
+            held = "AND instr(payload, ?) > 0 ";
+        }
+        let sql = format!(
+            "{LOG_SELECT} WHERE kind IN ({}) {held}ORDER BY seq",
+            vec!["?"; kinds.len()].join(",")
+        );
+        let params: Vec<&dyn ToSql> = asked.iter().map(|a| a as &dyn ToSql).collect();
+        Ok(from_floor(conn, &sql, &params))
+    };
+    run().unwrap_or_else(Read::failed)
+}
+
 /// `session_events_of_kinds`: the telemetry rows of `kinds` recorded under
 /// `session`, in log order, through `log_by_session`; when the hinted
 /// `execute` raises an OperationalError (a store without the index, or an

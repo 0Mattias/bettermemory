@@ -13,7 +13,9 @@
 //!    message is sent and after each is heard: a device that is removed
 //!    while it is connected gets and gives nothing more.
 //! 3. Forgets go both ways, and each side has erased what they name before
-//!    a memory is sent.
+//!    a memory is sent. Where they would take more of a store's memories
+//!    than others may in a day, it holds back all that take one until its
+//!    owner allows it ([`Allowed`]), and takes the rest.
 //! 4. Memories go both ways. The caller sends those the other is behind on
 //!    and asks for those it is behind on itself. Where each has a version
 //!    the other does not know, the caller settles the two
@@ -35,6 +37,7 @@ use std::io::{Read, Write};
 
 use sha2::{Digest, Sha256};
 
+use super::brake::{HeldBack, Loss, Shown};
 use super::create::Provider;
 use super::given;
 use super::open::WritableStore;
@@ -62,11 +65,18 @@ const MOST_MEMORY: usize = wire::MOST_BYTES / 2;
 /// no end. What is left goes with the next one.
 const MOST_ASKED: usize = 2000;
 
-/// The most memories, and the most forgets, in one message. Each is taken or
-/// refused by itself, so many that are nothing cost more than the bytes they
-/// came in.
+/// The most memories, and the most forgets, in one message. Taking one can
+/// need a pass over the log, and all are taken in one transaction.
 const MOST_MEMORIES: usize = 500;
 const MOST_FORGETS: usize = 1_000;
+
+/// The most forgets named in one message ([`super::brake`]). Of more, the one
+/// that answers judges so many at a time.
+const MOST_NAMED: usize = 50_000;
+
+/// The most memories that are held back named to the other device at the end,
+/// or allowed there: more would be too many values for one message.
+const MOST_SHOWN: usize = 10_000;
 
 /// The most characters shown of a reason the other device gives.
 const MOST_REASON: usize = 300;
@@ -105,12 +115,34 @@ pub struct Report {
     pub forgets_refused: Vec<String>,
     /// Why each forget that the other device did not take was not.
     pub forgets_refused_there: Vec<String>,
+    /// What this device keeps though the other forgot it, for its owner to
+    /// allow. The memories stay as they are here.
+    pub held_back: Shown,
+    /// The forgets of the other device that are held back for it, also those
+    /// that came with them and take nothing here.
+    pub forgets_held_back: BTreeSet<String>,
+    /// What the other device says it keeps so.
+    pub held_back_there: Shown,
     /// Did both hold the same memories and the same forgets when they
     /// compared them? What is written while they talk is for the next time.
     pub same: bool,
     /// Is there nothing left in the store's files of what was erased, by
     /// this exchange or before it?
     pub cleared: bool,
+}
+
+/// What the owner said may go of what an earlier exchange held back. A yes
+/// covers the memories they were shown, each for what they were shown it
+/// would lose, and as long as it stands as it did then: nothing that came
+/// under the same forget since, and nothing written since, also by this very
+/// exchange.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Allowed {
+    /// Of [`Report::held_back`].
+    pub here: Shown,
+    /// Of [`Report::held_back_there`]. The other device goes by it when the
+    /// one that says so is the list's admin.
+    pub there: Shown,
 }
 
 /// An exchange that ended before it was done, and what it had done here.
@@ -227,6 +259,15 @@ fn ids(value: &[PyValue]) -> Answer<Vec<String>> {
     }
 }
 
+/// The first `most` of [`Shown`], as they are sent.
+fn shown_as(of: &Shown, most: usize) -> PyValue {
+    let one = |(id, loss, at): (&String, Loss, &String)| {
+        let row = [id, loss.name(), at].map(PyValue::str);
+        PyValue::List(row.into())
+    };
+    PyValue::List(of.iter().take(most).map(one).collect())
+}
+
 fn too_long() -> Stopped {
     refused("this exchange has gone on for too long; the next one goes on from here")
 }
@@ -237,6 +278,23 @@ fn few(all: &[PyValue], most: usize) -> Answer<&[PyValue]> {
         return Err(refused("the other device sent too much in one message"));
     }
     Ok(all)
+}
+
+fn shown_of(sent: Option<&PyValue>) -> Answer<Shown> {
+    let mut out = Shown::default();
+    for one in list(sent)? {
+        let PyValue::List(row) = one else {
+            return Err(astray());
+        };
+        let [id, loss, at] = row.as_slice() else {
+            return Err(astray());
+        };
+        let id = text(Some(id)).filter(|id| is_record_id(id));
+        let loss = text(Some(loss)).and_then(|name| Loss::named(&name));
+        let (id, loss) = id.zip(loss).ok_or_else(astray)?;
+        out.insert(id, loss, text(Some(at)).ok_or_else(astray)?);
+    }
+    Ok(out)
 }
 
 /// How many of the `asked` ids the other device looked at: one at least, so
@@ -420,6 +478,13 @@ struct Side<'a, L, S> {
     /// The other device's key, once it stands on the list.
     other: Option<PublicKey>,
     asked: usize,
+    /// What the owner allowed, each memory as they were shown it, or as it
+    /// stood after what they allowed was done to it.
+    allowed: Shown,
+    /// Why the changes made here have no version, where that failed.
+    untracked: Option<RecordWriteError>,
+    /// The memories here that would go with a forget that is held back.
+    waiting: BTreeSet<String>,
     report: Report,
 }
 
@@ -445,6 +510,9 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
             session: String::new(),
             other: None,
             asked: 0,
+            allowed: Shown::default(),
+            untracked: None,
+            waiting: BTreeSet::new(),
             report: Report::default(),
         })
     }
@@ -628,6 +696,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     ) -> Answer<T> {
         let terms = Terms {
             from: self.other,
+            allowed: Some(&self.allowed),
             ..Terms::of(self.limits, Some(&self.session))
         };
         match self
@@ -650,27 +719,81 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         }
         let done = self.take(|store, provider, terms| store.take_forgets(provider, rows, terms))?;
         self.report.forgotten.extend(done.ids);
-        let refused: Vec<String> = done.refused.iter().map(|why| shown(why)).collect();
+        self.allowed = done.allowed;
+        let mut refused: Vec<String> = done.refused.iter().map(|why| shown(why)).collect();
+        // Those past what `hold_back` was told of.
+        let held = done.held_back.forgets.iter();
+        refused.extend(held.map(|id| format!("{id}: held back until its owner allows it")));
+        self.held_back(done.held_back);
         let said = strings(&refused);
         self.report.forgets_refused.extend(refused);
         Ok(said)
     }
 
-    /// Give each change made here since the last exchange its version, and
-    /// say what each memory stands at.
-    fn track(&mut self) -> Answer<BTreeMap<String, String>> {
-        let session = &self.session;
-        let (tracked, _) = self
-            .store
-            .lend(|store, provider| store.track_versions(provider, Some(session)))?;
-        self.report.kept_here.extend(tracked.kept_here);
-        Ok(tracked.heads)
+    fn held_back(&mut self, held: HeldBack) {
+        self.waiting.extend(held.losses.whole());
+        self.report.forgets_held_back.extend(held.forgets);
+        self.report.held_back.extend(held.losses);
     }
 
-    fn heads(&mut self) -> Answer<BTreeMap<String, String>> {
-        Ok(self
+    /// The owner said yes to `shown`.
+    fn allow(&mut self, shown: &Shown) -> Answer<()> {
+        if !shown.is_empty() {
+            self.take(|store, provider, terms| store.allow(provider, shown, terms))?;
+            self.allowed.extend(shown.clone());
+        }
+        Ok(())
+    }
+
+    /// What this device holds back, each memory as it stands now that the
+    /// exchange is over. The owner sees it so.
+    fn all_held_back(&mut self) -> Answer<PyValue> {
+        let held = &self.report.held_back;
+        let held = self.store.lend(|store, _| held.now(store.connection()))?;
+        self.report.held_back = held;
+        Ok(shown_as(&self.report.held_back, MOST_SHOWN))
+    }
+
+    /// Of the memories the other device forgot, those this one holds back.
+    fn hold_back(&mut self, forgotten: &[String]) -> Answer<BTreeSet<String>> {
+        let held =
+            self.take(|store, provider, terms| store.hold_back(provider, forgotten, terms))?;
+        let forgets = held.forgets.clone();
+        self.held_back(held);
+        Ok(forgets)
+    }
+
+    /// Give each change made here since the last exchange its version. Before
+    /// any forget is taken: with a version, what goes when a memory moved on
+    /// from a forgotten text is this owner's doing, and gone already. Where
+    /// it fails the forgets go on.
+    fn track(&mut self) {
+        let session = &self.session;
+        let tracked = self
             .store
-            .lend(|store, _| given::heads(store.connection()))?)
+            .lend(|store, provider| store.track_versions(provider, Some(session)));
+        match tracked {
+            Ok((tracked, _)) => self.report.kept_here.extend(tracked.kept_here),
+            Err(e) => self.untracked = Some(e),
+        }
+    }
+
+    /// What the other device forgot, and this one holds back, is not offered
+    /// to it, nor a copy of it that it has not heard of.
+    fn but_waiting(&self, mut heads: BTreeMap<String, String>) -> BTreeMap<String, String> {
+        heads.retain(|id, _| !self.waiting.contains(id));
+        heads
+    }
+
+    /// What each memory stands at.
+    fn heads(&mut self) -> Answer<BTreeMap<String, String>> {
+        if let Some(e) = self.untracked.take() {
+            return Err(e.into());
+        }
+        let heads = self
+            .store
+            .lend(|store, _| given::heads(store.connection()))?;
+        Ok(self.but_waiting(heads))
     }
 
     /// As many of `ids`, in their order, as one message carries, and how
@@ -708,6 +831,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         }
         let done =
             self.take(|store, provider, terms| store.take_memories(provider, memories, terms))?;
+        self.report.held_back.extend(done.held_back);
         for (sent, took) in memories.iter().zip(done.memories) {
             // One that does not even name a memory is not worth a line.
             let Some(id) = text(sent.get("memory_id")).filter(|id| is_record_id(id)) else {
@@ -746,7 +870,11 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
 struct Done {
     /// Did both hold the same forgets when they last compared them?
     forgets_same: bool,
+    /// Those named to the other device before they are sent.
+    forgets_told: BTreeSet<String>,
     forgets_sent: BTreeSet<String>,
+    /// Those the other device named, and what they take was looked up.
+    forgets_looked: BTreeSet<String>,
     forgets_asked: BTreeSet<String>,
     /// Each memory at the version it was sent or asked for.
     sent: BTreeSet<(String, String)>,
@@ -779,15 +907,30 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 return Ok(moved);
             }
             let theirs: BTreeSet<String> = ids(list(answer.get("ids"))?)?.into_iter().collect();
-            let lacking = mine
-                .iter()
-                .filter(|(id, _)| !theirs.contains(*id) && !done.forgets_sent.contains(*id));
-            let rows = batch(lacking.map(|(_, row)| row.clone()), self.batch);
-            let want: Vec<String> = theirs
+            let mut lacking: Vec<&String> = mine
+                .keys()
+                .filter(|id| !theirs.contains(*id) && !done.forgets_sent.contains(*id))
+                .collect();
+            // All of them at once, so that it can tell a few from many.
+            if lacking.iter().any(|id| !done.forgets_told.contains(*id)) {
+                let held = self.tell_forgets(&lacking)?;
+                lacking.retain(|id| !held.contains(*id));
+                done.forgets_told.extend(lacking.iter().copied().cloned());
+                done.forgets_sent.extend(held);
+            }
+            let rows = batch(lacking.into_iter().map(|id| mine[id].clone()), self.batch);
+            let mut want: Vec<String> = theirs
                 .into_iter()
                 .filter(|id| !mine.contains_key(id) && !done.forgets_asked.contains(id))
-                .take(MOST_FORGETS)
                 .collect();
+            // Here as well: all of them, before it asks for the first.
+            if want.iter().any(|id| !done.forgets_looked.contains(id)) {
+                let held = self.hold_back(&want)?;
+                want.retain(|id| !held.contains(id));
+                done.forgets_looked.extend(want.iter().cloned());
+                done.forgets_asked.extend(held);
+            }
+            want.truncate(MOST_FORGETS);
             if rows.is_empty() && want.is_empty() {
                 return Ok(moved);
             }
@@ -804,6 +947,21 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 self.ask("untaken", vec![("refused", refused)])?;
             }
         }
+    }
+
+    /// Name to the other device the forgets it lacks. Those it holds back.
+    fn tell_forgets(&mut self, lacking: &[&String]) -> Answer<BTreeSet<String>> {
+        let mut held = BTreeSet::new();
+        for some in lacking.chunks(MOST_NAMED) {
+            let ids_of = strings(some.iter().copied());
+            let answer = self.ask("forgotten", vec![("ids", ids_of)])?;
+            held.extend(ids(list(answer.get("held_back"))?)?);
+        }
+        let lacking: BTreeSet<&String> = lacking.iter().copied().collect();
+        if !held.iter().all(|id| lacking.contains(id)) {
+            return Err(astray());
+        }
+        Ok(held)
     }
 
     /// One round of memories. `None` when both hold the same, and otherwise
@@ -890,11 +1048,17 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         Ok(Some(true))
     }
 
-    fn call(&mut self) -> Answer<()> {
+    fn call(&mut self, allowed: &Allowed) -> Answer<()> {
         self.greet_as_caller()?;
+        self.track();
+        self.allow(&allowed.here)?;
+        if !allowed.there.is_empty() {
+            let yes = shown_as(&allowed.there, MOST_SHOWN);
+            self.ask("allowed", vec![("shown", yes)])?;
+        }
         let mut done = Done::default();
         self.call_forgets(&mut done)?;
-        let mut mine = self.track()?;
+        let mut mine = self.heads()?;
         loop {
             let memories = self.call_memories(&mine, &mut done)?;
             // A memory that arrives can take a forget with it, and one that
@@ -912,14 +1076,16 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
         // An edit that has no version yet is one the other knows nothing of.
         self.report.same &= self.report.kept_here.is_empty();
         let same = PyValue::Bool(self.report.same);
-        let answer = self.ask("done", vec![("same", same)])?;
+        let held = self.all_held_back()?;
+        let answer = self.ask("done", vec![("held_back", held), ("same", same)])?;
+        self.report.held_back_there = shown_of(answer.get("held_back"))?;
         self.report.same &= answer.get("same") == Some(&PyValue::Bool(true));
         Ok(())
     }
 
     fn answer(&mut self) -> Answer<()> {
         self.greet_as_answerer()?;
-        let mut tracked = false;
+        self.track();
         loop {
             let (kind, asked) = self.hear()?;
             self.asked += 1;
@@ -937,6 +1103,19 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                         strings(mine.keys())
                     };
                     vec![("ids", ids)]
+                }
+                "allowed" => {
+                    let yes = shown_of(asked.get("shown"))?;
+                    // Only the admin's word is its owner's at this distance.
+                    if self.other == Some(self.devices.admin()) {
+                        self.allow(&yes)?;
+                    }
+                    Vec::new()
+                }
+                "forgotten" => {
+                    let forgotten = ids(few(list(asked.get("ids"))?, MOST_NAMED)?)?;
+                    let held = self.hold_back(&forgotten)?;
+                    vec![("held_back", strings(&held))]
                 }
                 "forget" => {
                     let want = ids(few(list(asked.get("want"))?, MOST_FORGETS)?)?;
@@ -960,12 +1139,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                     Vec::new()
                 }
                 "heads" => {
-                    let mine = if tracked {
-                        self.heads()?
-                    } else {
-                        tracked = true;
-                        self.track()?
-                    };
+                    let mine = self.heads()?;
                     let same = asked.get("digest") == Some(&digest_of_heads(&mine));
                     let heads =
                         |(id, head): (&String, &String)| (PyValue::str(id), PyValue::str(head));
@@ -994,7 +1168,9 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                     self.report.same = asked.get("same") == Some(&PyValue::Bool(true))
                         && self.report.kept_here.is_empty();
                     let same = PyValue::Bool(self.report.same);
-                    return self.say("done", vec![("same", same)]);
+                    self.report.held_back_there = shown_of(asked.get("held_back"))?;
+                    let held = self.all_held_back()?;
+                    return self.say("done", vec![("held_back", held), ("same", same)]);
                 }
                 _ => return Err(astray()),
             };
@@ -1012,8 +1188,9 @@ pub fn call(
     store: &mut impl Lend,
     stream: &mut (impl Read + Write),
     limits: Limits,
+    allowed: &Allowed,
 ) -> Result<Report, Box<Broken>> {
-    run(store, stream, limits, Part::Caller, BATCH)
+    run(store, stream, limits, Part::Caller, allowed, BATCH)
 }
 
 /// Answer the device that [`call`]s at the other end of `stream`.
@@ -1022,7 +1199,8 @@ pub fn answer(
     stream: &mut (impl Read + Write),
     limits: Limits,
 ) -> Result<Report, Box<Broken>> {
-    run(store, stream, limits, Part::Answerer, BATCH)
+    let nobody = Allowed::default();
+    run(store, stream, limits, Part::Answerer, &nobody, BATCH)
 }
 
 /// Which of the two a device is.
@@ -1039,6 +1217,7 @@ pub fn run(
     stream: &mut (impl Read + Write),
     limits: Limits,
     part: Part,
+    allowed: &Allowed,
     batch: usize,
 ) -> Result<Report, Box<Broken>> {
     let ended = |why, report| Err(Box::new(Broken { why, report }));
@@ -1047,7 +1226,7 @@ pub fn run(
         Err(why) => return ended(why, Report::default()),
     };
     let done = match part {
-        Part::Caller => side.call(),
+        Part::Caller => side.call(allowed),
         Part::Answerer => side.answer(),
     };
     if let Err(why) = &done {
