@@ -1,7 +1,6 @@
 //! What a change to a standing memory rests on, and what a write settles
 //! by itself, over a live call: [`GuardDeps`] for the write and the update
-//! ([`Guard`]), and the records a new body conflicts with or replaces
-//! ([`settled_by_cues`]).
+//! ([`Guard`]), and what a refusal quotes of a rule.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -12,12 +11,10 @@ use super::{failure, spelled, Call};
 use crate::handler_update::UpdateReads;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::Memory;
-use crate::search_dedup::RawTokenCache;
 use crate::standing::{self, ReadError};
 use crate::standing_guard::{check, GuardDeps, GuardError};
 use crate::store::caller::Surface;
 use crate::store::record_reads;
-use crate::supersession::{detect_supersession, SupersessionReport};
 use crate::tool_handlers::Failure;
 use crate::unicode::{cps, lower};
 
@@ -183,26 +180,6 @@ impl Call<'_> {
         }
         Ok(refusal)
     }
-}
-
-/// The store's active records.
-pub fn active(call: Call<'_>) -> Result<Vec<Memory>, Failure> {
-    call.deps
-        .store
-        .binding
-        .with_connection(record_reads::load_all)
-        .map_err(failure::read)
-}
-
-/// The cue code over `active`: what `body` replaces and what it disagrees
-/// with. The reference reads the same from the store's digest.
-pub fn settled_by_cues(
-    body: &[u32],
-    active: &[Memory],
-    exclude: &[PyStr],
-) -> Result<SupersessionReport, Failure> {
-    detect_supersession(&RawTokenCache::default(), body, active, exclude)
-        .map_err(|e| Failure::Other(cps(e.class())))
 }
 
 /// The sentence of `memory` that states `value`, whole; its first line

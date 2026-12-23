@@ -12,8 +12,8 @@ use crate::config::Setting;
 use crate::conflicts::queue::{rows_of, RawRow};
 use crate::events::truthy;
 use crate::live::capture::clock;
+use crate::live::digest::Actives;
 use crate::live::fault::Fault;
-use crate::live::guard::active;
 use crate::live::write::file_review_pairs;
 use crate::live::{dict, failure, spelled, text, texts, value_error, Call};
 use crate::pyvalue::{py_str, repr, repr_str, PyError, PyStr, PyValue};
@@ -485,8 +485,11 @@ fn apply(
         }
         filings.clear();
     }
-    let active = active(call).map_err(Fault)?;
-    let stands = |id: &PyStr| active.iter().any(|m| m.fields.id == *id);
+    let active = Actives::new(call);
+    for id in links.iter().chain(&extends) {
+        active.get(id).map_err(Fault)?;
+    }
+    let stands = |id: &PyStr| matches!(active.get(id), Ok(Some(_)));
     links.retain(stands);
     extends.retain(stands);
     let mut memory = memory;

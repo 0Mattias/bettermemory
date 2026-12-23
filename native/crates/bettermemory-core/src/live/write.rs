@@ -45,8 +45,9 @@ use rusqlite::Connection;
 
 use super::caller::model_failure;
 use super::capture::clock;
+use super::digest::Actives;
 use super::fault::Fault;
-use super::guard::{active, rule_line, sentence_with, settled_by_cues, Guard, SharedCaller};
+use super::guard::{rule_line, sentence_with, Guard, SharedCaller};
 use super::{dict, failure, flag, not_ported, spelled, text, text_list, texts, Call};
 use crate::capture_batch::rows::Batch;
 use crate::capture_batch::store as batch;
@@ -73,22 +74,20 @@ use crate::origin_model::CapturedOrigin;
 use crate::policy::{check_overrides, PolicyRefusal};
 use crate::pysyntax::names::ParsedModules;
 use crate::pyvalue::{repr_str, PyStr, PyValue};
-use crate::records::{is_valid_ulid, Category, Memory, MemoryLink, Tombstone};
+use crate::records::{is_valid_ulid, Category, Memory, MemoryLink};
 use crate::response_write::{committed, CommittedExtras};
 use crate::review::{
     self, apply_review, related_entry, AnswerFault, CueReport, RelatedSet, ReviewAnswers,
     ReviewDecision, ReviewOptions, LABEL_CONFLICT, LABEL_UPDATE,
 };
-use crate::scope_match::detect::{ComputedScopes, ScopeGroup, ScopeMemoKey, ScopeStore};
 use crate::scope_match::{volume_probe, Probe};
-use crate::search_dedup::{find_similar, find_similar_tombstones, RawTokenCache, SimilarHit};
+use crate::search_dedup::{RawTokenCache, SimilarHit};
 use crate::session::SessionState;
 use crate::standing;
 use crate::store::create::system_ulid;
 use crate::store::exception::StoreException;
 use crate::store::home::Answer;
 use crate::store::record_reads;
-use crate::store::tombstone_reads;
 use crate::store::writers::{RecordWriteError, Update, WriteArgs as StoreWrite};
 use crate::supersession::{SupersessionMatch, SupersessionReport};
 use crate::symbols::Machine;
@@ -112,36 +111,16 @@ lists them; confirm or dismiss there.";
 /// The prefix of a slot's scope (ENG-408 item 1).
 pub const KEY_SCOPE: &str = "key:";
 
-/// The active records as the scope detectors read them.
-pub struct Scopes(Rc<Vec<Memory>>);
-
-impl ScopeStore for Scopes {
-    fn digest_scope_groups(&mut self) -> Option<Vec<ScopeGroup>> {
-        None
-    }
-    fn digest_memo(
-        &mut self,
-        _: &ScopeMemoKey,
-        compute: &mut dyn FnMut(&mut Self) -> ComputedScopes,
-    ) -> ComputedScopes {
-        compute(self)
-    }
-    fn load_all(&mut self) -> Vec<Memory> {
-        self.0.to_vec()
-    }
-}
-
 /// What the write's leaves read, over a live call.
 struct Writing<'a> {
     guard: Guard<'a>,
-    active: Rc<Vec<Memory>>,
-    scopes: Scopes,
+    active: Actives<'a>,
     /// The record whose slot this write replaces, which no gate reads as
     /// its duplicate.
     holder: Option<PyStr>,
     /// The records the duplicate check found that state another value.
     disputed: Vec<PyStr>,
-    /// The log's last row when `active` was read.
+    /// The log's last row before the first read of `active`.
     read_at: i64,
     /// Whether a record changed between that read and the commit, which
     /// was then not made.
@@ -182,7 +161,9 @@ impl Writing<'_> {
         if hits.is_empty() || !config.get("behavior", "write_supersession").as_bool() {
             return Ok(Vec::new());
         }
-        let report = settled_by_cues(body, &self.active, &[])
+        let report = self
+            .active
+            .settled_by_cues(body, &[])
             .map_err(|_| GateError::Unbound("detect_supersession"))?;
         Ok(report
             .conflicts
@@ -390,20 +371,24 @@ impl WriteDeps for Writing<'_> {
     }
 }
 
-impl GateDeps for Writing<'_> {
-    type Store = Scopes;
+impl<'a> GateDeps for Writing<'a> {
+    type Store = Actives<'a>;
 
     fn with_scope_world<R>(
         &mut self,
-        f: impl FnOnce(&mut Scopes, Option<&[u32]>, &mut Probe<'_>) -> R,
+        f: impl FnOnce(&mut Actives<'a>, Option<&[u32]>, &mut Probe<'_>) -> R,
     ) -> R {
         let home = self.guard.call.tools.host.home.clone();
         let mut probe = volume_probe(&StdFs);
-        f(&mut self.scopes, home.as_deref(), &mut probe)
+        let out = f(&mut self.active.clone(), home.as_deref(), &mut probe);
+        let read = self.active.settled(());
+        self.guard.keep(read);
+        out
     }
 
     fn find_similar(&mut self, body: &[u32]) -> Result<Vec<SimilarHit>, GateError> {
-        let mut hits = find_similar(&RawTokenCache::default(), body, &self.active, None, None)?;
+        let hits = self.active.similar(body);
+        let mut hits = self.guard.keep(hits.map(Some)).unwrap_or(Ok(Vec::new()))?;
         hits.retain(|h| Some(&h.id) != self.holder.as_ref());
         self.disputed = self.disputed_among(body, &hits)?;
         let rules = crate::standing_guard::GuardDeps::guarded_ids(&mut self.guard, &self.disputed);
@@ -412,18 +397,8 @@ impl GateDeps for Writing<'_> {
     }
 
     fn find_similar_tombstones(&mut self, body: &[u32]) -> Result<Vec<SimilarHit>, GateError> {
-        let binding = &self.guard.call.deps.store.binding;
-        let removed = binding
-            .with_connection(tombstone_reads::load_tombstones)
-            .map_err(failure::read);
-        let removed: Vec<Tombstone> = self.guard.keep(removed);
-        Ok(find_similar_tombstones(
-            &RawTokenCache::default(),
-            body,
-            &removed,
-            None,
-            None,
-        )?)
+        let hits = self.active.removed_similar(body);
+        Ok(self.guard.keep(hits.map(Some)).unwrap_or(Ok(Vec::new()))?)
     }
 
     fn undone_hashes(&mut self) -> Result<BTreeSet<String>, GateError> {
@@ -520,12 +495,12 @@ fn settle(
         .as_bool();
     let exclude: Vec<PyStr> = declared.iter().chain(&writing.holder).cloned().collect();
     let report = on
-        .then(|| settled_by_cues(body, &writing.active, &exclude))
+        .then(|| writing.active.settled_by_cues(body, &exclude))
         .transpose()?;
     let mut entries = Vec::new();
     let mut entry = |id: &PyStr| -> Result<(), Failure> {
-        if let Some(m) = writing.active.iter().find(|m| m.fields.id == *id) {
-            entries.push(related_entry(body, m).map_err(debugged)?);
+        if let Some(m) = writing.active.get(id)? {
+            entries.push(related_entry(body, &m).map_err(debugged)?);
         }
         Ok(())
     };
@@ -546,8 +521,8 @@ fn settle(
         None => LABEL_CONFLICT,
     };
     let mut entry = |id: &PyStr, label: &str| -> Result<(), Failure> {
-        if let Some(m) = writing.active.iter().find(|m| m.fields.id == *id) {
-            entries.push(related_entry(body, m).map_err(debugged)?);
+        if let Some(m) = writing.active.get(id)? {
+            entries.push(related_entry(body, &m).map_err(debugged)?);
             answers.relation.push((id.clone(), cps(label)));
         }
         Ok(())
@@ -641,11 +616,9 @@ fn decide(
         acknowledge_user_claim: flag(&args.acknowledge_user_claim),
     };
     let read_at = log_end(call)?;
-    let records = Rc::new(active(call)?);
     let mut writing = Writing {
         guard: Guard::new(call),
-        active: Rc::clone(&records),
-        scopes: Scopes(records),
+        active: Actives::new(call),
         holder: None,
         disputed: Vec::new(),
         read_at,
@@ -693,7 +666,7 @@ fn decide(
             .caller
             .clone()
             .expect("the caller was just resolved");
-        writing.holder = slot_holder(&writing.active, key, &caller)?;
+        writing.holder = slot_holder(writing.active.all()?, key, &caller)?;
     }
 
     let mut gc = GateContext::new(
@@ -819,7 +792,7 @@ fn decide(
             .collect();
         fields.push(("review_settled", PyValue::Dict(settled)));
     }
-    let lines = rule_lines(&writing.active, &decision, report.as_ref(), &related);
+    let lines = rule_lines(&writing.active, &decision, report.as_ref(), &related)?;
     let refusal = review_refusal(
         &mut writing,
         &payload.checked.scopes,
@@ -889,14 +862,14 @@ fn set_hint(reply: &mut PyValue, hint: &str) {
 /// The rules a refusal quotes: for one the cue code disputes, the sentence
 /// that states the other value; else the text the settlement chose.
 fn rule_lines(
-    active: &[Memory],
+    active: &Actives<'_>,
     decision: &ReviewDecision,
     report: Option<&SupersessionReport>,
     related: &RelatedSet,
-) -> Vec<PyValue> {
+) -> Result<Vec<PyValue>, Failure> {
     let mut lines = Vec::new();
     for id in &decision.standing {
-        let Some(memory) = active.iter().find(|m| m.fields.id == *id) else {
+        let Some(memory) = active.get(id)? else {
             continue;
         };
         let disputed = report
@@ -904,13 +877,13 @@ fn rule_lines(
             .flat_map(|r| r.conflicts.iter().chain(&r.supersedes))
             .find(|m| m.memory_id == *id);
         let text = match (disputed, related.entries.iter().find(|e| e.id == *id)) {
-            (Some(m), _) => sentence_with(memory, &m.old_value),
+            (Some(m), _) => sentence_with(&memory, &m.old_value),
             (None, Some(e)) => e.text.clone(),
             (None, None) => standing::record_text(&memory.fields.body),
         };
-        lines.push(rule_line(memory, text));
+        lines.push(rule_line(&memory, text));
     }
-    lines
+    Ok(lines)
 }
 
 /// A write its own answer says a stored record already says: the
@@ -1025,11 +998,7 @@ fn persist(
         }
     } else if report.is_none() && on {
         let exclude: Vec<PyStr> = declared.iter().chain(&writing.holder).cloned().collect();
-        report = Some(settled_by_cues(
-            &checked.content,
-            &writing.active,
-            &exclude,
-        )?);
+        report = Some(writing.active.settled_by_cues(&checked.content, &exclude)?);
     }
     let (all, disagreements) =
         report.map_or_else(Default::default, |r| (r.supersedes, r.conflicts));
@@ -1242,9 +1211,9 @@ fn put(
         .holder
         .as_ref()
         .filter(|_| payload.capture.is_none());
-    let holder = held.and_then(|id| writing.active.iter().find(|m| m.fields.id == *id));
+    let holder = held.map(|id| writing.active.get(id)).transpose()?.flatten();
     let replaced = holder
-        .map(|held| rewritten(held, payload, links))
+        .map(|held| rewritten(&held, payload, links))
         .transpose()?;
     let (content, scopes) = (
         PyValue::Str(checked.content.clone()),
@@ -1450,14 +1419,14 @@ fn snippet(body: &[u32]) -> PyStr {
 /// `_file_conflicts`.
 fn file_conflicts(
     call: Call<'_>,
-    active: &[Memory],
+    active: &Actives<'_>,
     memory: &Memory,
     matches: &[SupersessionMatch],
 ) -> Vec<(PyStr, SupersessionMatch)> {
     let created = cps(&super::host::now().isoformat());
     let mut filed = Vec::new();
     for m in matches {
-        let other = active.iter().find(|o| o.fields.id == m.memory_id);
+        let other = active.get(&m.memory_id).ok().flatten();
         if other.is_none_or(|o| o.fields.category == Some(Category::Hunch)) {
             continue;
         }
@@ -1483,7 +1452,7 @@ fn file_conflicts(
 /// holds the pairs already filed.
 pub(crate) fn file_review_pairs(
     call: Call<'_>,
-    active: &[Memory],
+    active: &Actives<'_>,
     memory: &Memory,
     filings: &[(PyStr, PyStr)],
     mut seen: Vec<PyStr>,
@@ -1492,7 +1461,7 @@ pub(crate) fn file_review_pairs(
     let created = cps(&super::host::now().isoformat());
     let mut filed = Vec::new();
     for (target, detector) in filings {
-        let Some(other) = active.iter().find(|o| o.fields.id == *target) else {
+        let Ok(Some(other)) = active.get(target) else {
             continue;
         };
         let Ok(id) = pair_id(&memory.fields.id, target).map(|p| cps(&p)) else {
