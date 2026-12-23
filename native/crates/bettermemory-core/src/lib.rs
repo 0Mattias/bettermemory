@@ -565,6 +565,9 @@
 //! - [`user_claims`]: the user-claim detector of `handlers/write_gates.py`
 //!   (`_find_user_claims` with its sentence, list and claim patterns on
 //!   the engine) and `UserClaimGate`'s decision, refusal and event fields;
+//! - [`rules`] and [`lifetimes`]: whether a record reads as a rule, and
+//!   whether it still comes up by itself given its dates, its standing
+//!   answer and its last use;
 //! - [`gitconfig`]: the text of a git config file as the reference reads it;
 //! - [`git_read_budget`] and [`git_calls`]: the shared deadline of a
 //!   call's history reads (`git_read_budget.py` whole), and `_git.py`'s
@@ -976,6 +979,7 @@ pub mod install_hints;
 pub mod jiter;
 pub mod json;
 pub mod lexicon;
+pub mod lifetimes;
 pub mod location;
 pub mod location_answer;
 pub mod location_cache;
@@ -1059,6 +1063,7 @@ pub mod response_trust;
 pub mod response_write;
 pub mod review;
 pub mod review_counters;
+pub mod rules;
 pub mod scope_match;
 pub mod search;
 pub mod search_dedup;

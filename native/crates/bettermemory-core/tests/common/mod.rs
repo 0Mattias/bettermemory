@@ -41,6 +41,7 @@ pub mod health_report;
 pub mod history_channel;
 pub mod hook_settle;
 pub mod hook_stop;
+pub mod lifetimes;
 pub mod location_git;
 pub mod location_host;
 pub mod location_reads;
