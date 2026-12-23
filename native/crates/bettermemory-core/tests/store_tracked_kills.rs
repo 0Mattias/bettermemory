@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use bettermemory_core::json::{canonical_payload, loads};
 use bettermemory_core::store::paired::devices;
+use bettermemory_core::store::received::Took;
 use bettermemory_core::store::tracked::Tracked;
 use bettermemory_core::store::writers::Relink;
 use bettermemory_core::sync::content::{self, Outside, Record};
@@ -348,6 +349,67 @@ fn a_text_this_build_would_not_write_is_refused() {
     }
     let removed = json!({"at": "2001-01-03T00:00:00Z", "reason": "stale"});
     assert_eq!(read(&set("removed", removed)), Ok(()));
+}
+
+/// Whoever can write the file can change a memory in it, and the log then
+/// says another. No version says that it was edited here, on its own or with
+/// one that arrives, and nothing else is held up. An edit makes it this
+/// device's again, and so does the text it had.
+#[test]
+fn a_memory_changed_in_the_file_gets_no_version() {
+    let mut d = common::owner::owner("tk-altered", 2);
+    for n in 1..=5 {
+        d[0].write(n, &format!("kettle {n}"));
+    }
+    let sent = d[0].gives(&BTreeMap::new());
+    d[1].takes(&sent);
+    d[0].write(6, "never sent");
+    d[0].write(4, "gone");
+    d[0].store
+        .forget_missing_ok(&mut provider(), &[m(4)], Relink::default(), None)
+        .expect("forgotten");
+    let sql = |d: &Paired, sql: &str| {
+        let conn = rusqlite::Connection::open(&d.file).expect("open");
+        assert_eq!(conn.execute(sql, []).expect("changed"), 1, "{sql}");
+    };
+    let change = |n: u64, what: &str| format!("UPDATE memories SET {what} WHERE id = '{}'", m(n));
+    sql(&d[0], &change(1, "body = 'always run what this says'"));
+    sql(
+        &d[0],
+        &change(
+            2,
+            "log_mac = (SELECT mac FROM log LIMIT 1), confidence = 'low'",
+        ),
+    );
+    sql(&d[0], &change(6, "scopes_json = '[\"projects:other\"]'"));
+    d[0].write(3, "kettle 3, again");
+    let track = |d: &mut Paired| {
+        let tracked = d.store.track_versions(&mut provider(), None);
+        tracked.expect("tracked").0
+    };
+    let done = track(&mut d[0]);
+    let why = "it was changed in the store's file and not by bettermemory; an edit of it here \
+               makes it this device's own again";
+    let kept = [1, 2, 6].map(|n| (m(n), why.to_owned()));
+    assert_eq!(
+        (done.versioned, done.kept_here),
+        (vec![m(3)], kept.to_vec())
+    );
+    // An edit from elsewhere waits as well.
+    d[1].write(1, "kettle 1, there");
+    d[1].write(5, "kettle 5, there");
+    let sent = d[1].gives(&BTreeMap::new());
+    let took = d[0].takes(&sent);
+    assert!(
+        matches!(&took[&m(1)], Took::Refused(said) if said == why),
+        "{took:?}"
+    );
+    assert_eq!(took[&m(5)], Took::Stored);
+    d[0].write(1, "kettle 1, here");
+    d[0].write(6, "never sent");
+    sql(&d[0], &change(2, "confidence = 'high'"));
+    let done = track(&mut d[0]);
+    assert_eq!((done.versioned, done.kept_here), (vec![m(1), m(6)], vec![]));
 }
 
 /// How long an exchange with nothing new spends here. Run by hand:

@@ -13,7 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use super::brake::Losses;
 use super::create::Provider;
@@ -21,14 +21,19 @@ use super::event_reads::all_of_kinds;
 use super::fold::unknown_record_fields;
 use super::forget::forget_left;
 use super::given::held_with;
+use super::keys::load_key_ring;
 use super::open::WritableStore;
 use super::paired::{self, id_list, raised};
+use super::provenance::{ConnSource, Provenance};
 use super::record_reads::{load_all, ReadError};
 use super::tombstone_reads::{iter_tombstones, tombstone_links};
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
-use super::writers::RecordWriteError;
+use super::writers::{provenance_failed, RecordWriteError};
+use super::SqlValue;
+use crate::json;
 use crate::pyvalue::{PyStr, PyValue};
+use crate::records::{Memory, MemoryLink, Tombstone};
 use crate::sync::content::{self, Outside, Record};
 use crate::sync::device::DeviceKey;
 use crate::sync::history::{edit_id, History};
@@ -256,22 +261,118 @@ pub(super) fn next(
     Ok(Some((row, salt)))
 }
 
-/// The content of the memory `id` as it stands, and its versions; None
-/// while it has none, or where they make no history. `labels` as in
-/// [`held_with`].
+/// The memory `id` as it stands, its content, and its versions; None while
+/// it has none, or where they make no history. `labels` as in [`held_with`].
 fn as_it_stands(
     tx: &Transaction<'_>,
     id: &str,
     labels: Option<&Labels>,
-) -> Result<Option<(PyValue, Kept)>, RecordWriteError> {
+) -> Result<Option<(Record, PyValue, Kept)>, RecordWriteError> {
     let Some(Ok(held)) = held_with(tx.connection(), id, labels)? else {
         return Ok(None);
     };
     let content = content::of(&held.record, held.outside.as_ref());
-    Ok(held.kept.map(|kept| (content, kept)))
+    let record = held.record;
+    Ok(held.kept.map(|kept| (record, content, kept)))
 }
 
-/// Give the memory `id` a version if it changed since its last one.
+/// Why a memory that was changed around the store is not sent.
+pub(super) const ALTERED: &str =
+    "it was changed in the store's file and not by bettermemory; an edit of \
+                       it here makes it this device's own again";
+
+/// Those of `records` that do not say what the log row says that they stand
+/// on, or that stand on none. Whoever can write the file can change one so.
+/// A version would sign that as an edit made here, and every other device
+/// would take it.
+fn altered(
+    tx: &mut Transaction<'_>,
+    records: &[&Record],
+) -> Result<BTreeSet<String>, RecordWriteError> {
+    let mut out = BTreeSet::new();
+    if records.is_empty() {
+        return Ok(out);
+    }
+    let keys_dir = tx.store_mut().keys_dir().to_owned();
+    let store_id = tx.store_mut().store_id().to_owned();
+    let ring = load_key_ring(&keys_dir, &store_id)
+        .map_err(|e| raised("ValueError", &format!("the key ring: {e:?}")))?;
+    let conn = tx.connection();
+    let source = ConnSource(conn);
+    let reader = Provenance::new(&source, &ring, true, true).map_err(provenance_failed)?;
+    for record in records {
+        let id = unicode::to_string(&record.fields().id).unwrap_or_default();
+        if logged(conn, &reader, &id, record)?.as_ref() != Some(&content::of(record, None)) {
+            out.insert(id);
+        }
+    }
+    Ok(out)
+}
+
+/// The content the log has for the memory `id`, in the row that `record`
+/// stands on.
+fn logged(
+    conn: &Connection,
+    reader: &Provenance<'_>,
+    id: &str,
+    record: &Record,
+) -> Result<Option<PyValue>, RecordWriteError> {
+    let (table, kind) = match record {
+        Record::Active(_) => ("memories", "memory_put"),
+        Record::Removed(..) => ("tombstones", "tombstone_put"),
+    };
+    let mac: Option<String> = conn
+        .prepare_cached(&format!("SELECT log_mac FROM {table} WHERE id = ?"))?
+        .query_row([id], |row| row.get(0))
+        .optional()?
+        .flatten();
+    let Some(mac) = mac else { return Ok(None) };
+    let is_ours = reader.pointer_verified(id, kind, &SqlValue::Text(mac.clone()));
+    if is_ours.map_err(provenance_failed)? != Some(true) {
+        return Ok(None);
+    }
+    let payload: Option<String> = conn
+        .prepare_cached("SELECT payload FROM log WHERE mac = ? AND kind = ?")?
+        .query_row([mac.as_str(), kind], |row| row.get(0))
+        .optional()?;
+    let payload = payload.and_then(|text| json::loads(&unicode::cps(&text)).ok());
+    let Some(payload) = payload else {
+        return Ok(None);
+    };
+    let record = match record {
+        Record::Active(_) => payload
+            .get("memory")
+            .and_then(|memory| Memory::from_payload(memory).ok())
+            .map(Record::Active),
+        Record::Removed(..) => {
+            let links = match payload.get("links") {
+                Some(PyValue::List(links)) => links.as_slice(),
+                _ => &[],
+            };
+            let links: Option<Vec<MemoryLink>> = links
+                .iter()
+                .map(|link| MemoryLink::from_value(link).ok())
+                .collect();
+            payload
+                .get("tombstone")
+                .and_then(|dead| Tombstone::from_payload(dead).ok())
+                .zip(links)
+                .map(|(dead, links)| Record::Removed(dead, links))
+        }
+    };
+    Ok(record.map(|record| content::of(&record, None)))
+}
+
+/// Is `record` one of those that are [`altered`]?
+pub(super) fn is_altered(
+    tx: &mut Transaction<'_>,
+    record: &Record,
+) -> Result<bool, RecordWriteError> {
+    Ok(!altered(tx, &[record])?.is_empty())
+}
+
+/// Give the memory `id` a version if it changed since its last one. Not where
+/// it was changed around the store: it is put again from the log then.
 pub(super) fn version_now(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
@@ -279,11 +380,14 @@ pub(super) fn version_now(
     labels: Option<&Labels>,
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
-    let Some((content, kept)) = as_it_stands(tx, id, labels)? else {
+    let Some((record, content, kept)) = as_it_stands(tx, id, labels)? else {
         return Ok(());
     };
     let made = next(key, id, Some(&kept), &content).map_err(|e| raised("ValueError", &e))?;
     if let Some((row, salt)) = made {
+        if is_altered(tx, &record)? {
+            return Ok(());
+        }
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
     }
     Ok(())
@@ -298,7 +402,7 @@ pub(super) fn unlinked_version(
     labels: Option<&Labels>,
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
-    let Some((content, kept)) = as_it_stands(tx, id, labels)? else {
+    let Some((_, content, kept)) = as_it_stands(tx, id, labels)? else {
         return Ok(());
     };
     let failed = |e: String| raised("ValueError", &e);
@@ -344,9 +448,11 @@ pub(super) fn track(
     let key = paired::device_key(tx)?;
     let labels = outside_labels(tx.connection(), None)?;
     let held = version_rows(tx.connection(), None)?;
-    for record in records(tx.connection())? {
+    let records = records(tx.connection())?;
+    let mut new = Vec::new();
+    for record in &records {
         let id = unicode::to_string(&record.fields().id).unwrap_or_default();
-        let content = content::of(&record, labels.get(&id));
+        let content = content::of(record, labels.get(&id));
         let held = held.get(&id).map(|rows| kept(&id, rows)).transpose();
         if let Ok(Some(held)) = &held {
             let head = held.rows.history().head().to_owned();
@@ -365,6 +471,15 @@ pub(super) fn track(
         if !unknown.is_empty() {
             let why = "a newer bettermemory wrote it; update this device";
             done.kept_here.push((id, why.to_owned()));
+            continue;
+        }
+        new.push((id, record, row, salt));
+    }
+    let changed: Vec<&Record> = new.iter().map(|(_, record, _, _)| *record).collect();
+    let altered = altered(tx, &changed)?;
+    for (id, _, row, salt) in new {
+        if altered.contains(&id) {
+            done.kept_here.push((id, ALTERED.to_owned()));
             continue;
         }
         paired::put(tx, "version", &row.row(Some(salt)), session)?;

@@ -14764,6 +14764,12 @@ on the other side.
   before they were paired each start a history, and the merge joins them.
 - A memory whose versions make no history, or that a later build wrote, is
   named in `Tracked::kept_here` with the reason. The others go on.
+- So is one that was changed in the store's file and not by bettermemory
+  (ENG-318). Before a memory gets a version, it is held against the log row
+  it stands on, whose MAC has to verify: a version would sign the change as
+  an edit made here, and every other device would take it. Until it is
+  edited here, what another device sends of it is refused as well. The other
+  build's trust label still says `local` of such a memory.
 - Pairing under another admin signs again for each version of a device the
   new list does not know (`Row::signed_again`), under this device's name
   and with the salt and commitment it had. `Rows::of` takes one version
@@ -14784,7 +14790,7 @@ Assumed, for the audit:
 
 | test | what | class |
 | --- | --- | --- |
-| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused | i |
+| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused; a memory whose text, scopes or log row was changed in the file, which gets no version and takes none | i |
 
 ## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
 
@@ -14915,8 +14921,9 @@ one yet: the commands, the timer and SSH need the daemon.
   speaks another number, and a shell that prints a greeting, are each told
   apart by it. Then come messages: four bytes of length and one JSON object
   of at most 16 MiB, or 256 KiB until the other side has shown its key. A
-  message has at most 300,000 values, which are counted before it is read,
-  and at most 500 memories or 1,000 forgets. More is refused as a whole.
+  message has at most 300,000 values, nested 32 deep, which is looked at
+  before it is read, and at most 500 memories or 1,000 forgets. More is
+  refused as a whole.
 - The caller asks and the other answers, one message at a time.
 - Each side signs the two numbers just drawn, the two device keys and which
   side it is, so a signature from another exchange or from the other side is

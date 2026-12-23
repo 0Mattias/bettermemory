@@ -212,6 +212,9 @@ default behaviour moves.
   Only a record that a device on your list signed gets that label, and an
   `unaccounted` one is still held. (`recall_state.py`; natively
   `recall::choose`, `recall_brief::select`)
+- **A memory altered in the file stays on that device.** Before a memory
+  travels it is held against the signed log. One that was changed around
+  bettermemory is named and not sent, until you edit it. (`store::tracked`)
 - **And it is in the project you wrote it in.** The same repository on two
   devices is one project, known by its commits and remotes or by the id in
   its file. Where only one of them says so, you are asked. A project the

@@ -741,17 +741,30 @@ fn a_message_of_too_many_is_refused() {
             }
         }
     }
-    // Nor is it read where even that takes too much.
+    // Nor is it read where even that takes too much, or where it is nested so
+    // deep that the other build could not read it from the store.
     let empty = "{},".repeat(wire::MOST_VALUES / 2);
-    let raw = format!("{{\"kind\":\"forget\",\"want\":[],\"rows\":[{empty}{{}}]}}");
-    let (_, ended) = against(&mut d[0], |end| {
-        greet(end, &key, "");
-        let length = (raw.len() as u32).to_be_bytes();
-        end.write_all(&length).expect("written");
-        end.write_all(raw.as_bytes()).expect("written");
-        wire::receive(end, wire::MOST_BYTES).expect("heard")
-    });
-    has(&why(&ended), "values is too much");
+    let many = format!("{{\"kind\":\"forget\",\"want\":[],\"rows\":[{empty}{{}}]}}");
+    let nested = |deep: usize| {
+        let (open, close) = ("[".repeat(deep), "]".repeat(deep));
+        format!("{{\"kind\":\"[[\\\"[[\",\"rows\":[],\"more\":{open}{close}}}")
+    };
+    let raws = [
+        (many, "values is too much"),
+        (nested(31), "does not know"),
+        (nested(32), "a message is nested too deep"),
+        (nested(100_000), "a message is nested too deep"),
+    ];
+    for (raw, what) in raws {
+        let (_, ended) = against(&mut d[0], |end| {
+            greet(end, &key, "");
+            let length = (raw.len() as u32).to_be_bytes();
+            end.write_all(&length).expect("written");
+            end.write_all(raw.as_bytes()).expect("written");
+            wire::receive(end, wire::MOST_BYTES).expect("heard")
+        });
+        has(&why(&ended), what);
+    }
     assert_eq!(d[0].log(), log);
 }
 

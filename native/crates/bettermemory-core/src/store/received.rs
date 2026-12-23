@@ -32,7 +32,8 @@ use super::open::WritableStore;
 use super::paired::{self, forgotten_of};
 use super::projects::{Arriving, Sent};
 use super::tracked::{
-    erase, forgotten_at, is_newer, moved_on, next, outside_labels, unlinked_version,
+    erase, forgotten_at, is_altered, is_newer, moved_on, next, outside_labels, unlinked_version,
+    ALTERED,
 };
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
@@ -602,6 +603,9 @@ fn ours(
         None => (None, BTreeMap::new()),
     };
     if let Some((row, salt)) = next(key, id, held.kept.as_ref(), &content).map_err(refused)? {
+        if is_altered(tx, &held.record)? {
+            return Err(refused(ALTERED));
+        }
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
         salts.insert(row.version().id.clone(), salt);
         let earlier: Vec<Row> = rows.iter().flat_map(Rows::rows).cloned().collect();
