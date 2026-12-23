@@ -506,7 +506,7 @@ def list_by_session(root: Path | str, session_id: str) -> list[Episode]:
 def iter_session_ids(root: Path | str) -> Iterator[str]:
     """Every session id that has an episode directory."""
     episodes_dir = Path(root) / EPISODES_DIR
-    if not episodes_dir.exists():
+    if not episodes_dir.is_dir():
         return
     for entry in episodes_dir.iterdir():
         if entry.is_dir() and not entry.is_symlink():
@@ -584,7 +584,9 @@ def _parse_event_line(raw: bytes) -> dict[str, Any] | None:
         return None
     try:
         parsed = json.loads(line)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
+        # Not JSON, a number longer than Python reads, or nested past its
+        # stack: one line's damage, never the file's.
         return None
     if not isinstance(parsed, dict):
         return None
@@ -791,7 +793,7 @@ def load_conflicts(root: Path | str) -> list[ConflictCandidate]:
     if not path.exists():
         return []
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
     out: list[ConflictCandidate] = []
@@ -801,7 +803,7 @@ def load_conflicts(root: Path | str) -> list[ConflictCandidate]:
             continue
         try:
             raw = json.loads(line)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             continue
         if not isinstance(raw, dict) or "id" not in raw:
             continue
@@ -833,7 +835,7 @@ def load_quarantine(root: Path | str) -> dict[str, dict[str, Any]]:
     filename that could reach outside the root, is dropped."""
     path = Path(root) / QUARANTINE_FILENAME
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8", errors="replace")
     except FileNotFoundError:
         return {}
     except OSError as exc:
@@ -841,7 +843,7 @@ def load_quarantine(root: Path | str) -> dict[str, dict[str, Any]]:
         return {}
     try:
         payload = json.loads(text)
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         log.warning("quarantine sidecar %s is not valid JSON: %s", path, exc)
         return {}
     files = payload.get("files") if isinstance(payload, dict) else None
@@ -883,12 +885,14 @@ def load_watermark_sources(root: Path | str) -> dict[str, dict[str, Any]]:
     reads as "no provenance recorded", the reading the v8 module gave a
     hand-mangled sidecar."""
     try:
-        raw = (Path(root) / INGEST_WATERMARK_FILENAME).read_text(encoding="utf-8")
+        raw = (Path(root) / INGEST_WATERMARK_FILENAME).read_text(
+            encoding="utf-8", errors="replace"
+        )
     except OSError:
         return {}
     try:
         data = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         return {}
     if not isinstance(data, dict):
         return {}

@@ -606,17 +606,20 @@ class Store:
         *,
         keys_dir: Path | str | None = None,
         strict_provenance: bool | None = None,
+        named: Path | None = None,
     ) -> Store:
         """A new store at ``path`` with a fresh key. Refuses an existing file.
         Its ``store_created`` row, seq 1, is where this machine's history
         of it begins, and the origin anchor names it; the key ring is bound
         to this file (`log.KeyRing.bind_store`). ``strict_provenance`` is
-        `open`'s."""
+        `open`'s. ``named`` is the store file this one will become, for one
+        made elsewhere first (`migrate_v8_staging`): the saved orphans it
+        records are the ones beside that."""
         path = store_path(path)
         if path.exists():
             raise FileExistsError(f"a store already exists at {path}")
         prepare_store_dir(path, keys_dir)
-        orphans = orphans_beside(path)
+        orphans = orphans_beside(named or path)
         conn = _connect(path)
         try:
             conn.executescript(SCHEMA)
@@ -804,7 +807,9 @@ class Store:
         in a directory that holds an un-migrated bettermemory 8 store: a
         server pointed at such a directory would otherwise serve an empty
         store and say nothing, and `bettermemory migrate v8` is the
-        answer. `create` itself is unchanged. ``strict_provenance`` is
+        answer. A store file there that a stopped import left, half made or
+        empty, is refused the same way (`store_unfinished`). `create` itself
+        is unchanged. ``strict_provenance`` is
         `open`'s."""
         path = store_path(path)
         # Two owners of a fresh directory (a daemon still starting and the
@@ -821,13 +826,8 @@ class Store:
         while True:
             try:
                 if path.is_file():
-                    # The owner-process opener: a store this machine writes
-                    # to whose key moved is its owner's to rekey.
-                    return cls.open(
-                        path,
-                        keys_dir=keys_dir,
-                        allow_rekey=True,
-                        strict_provenance=strict_provenance,
+                    return cls._open_imported(
+                        path, keys_dir=keys_dir, strict_provenance=strict_provenance
                     )
                 refuse_unmigrated_v8(path)
                 return cls._create_alone(
@@ -844,6 +844,35 @@ class Store:
                 ):
                     raise
             time.sleep(_CREATE_POLL_SECONDS)
+
+    @classmethod
+    def _open_imported(
+        cls,
+        path: Path,
+        *,
+        keys_dir: Path | str | None,
+        strict_provenance: bool | None,
+    ) -> Store:
+        """`open` for `open_or_create`, as the owner's process: a store this
+        machine writes to whose key moved is its owner's to rekey. Raises
+        `UnmigratedV8DirectoryError` for a file a stopped 8.x import left."""
+        from . import store_unfinished
+
+        try:
+            store = cls.open(
+                path,
+                keys_dir=keys_dir,
+                allow_rekey=True,
+                strict_provenance=strict_provenance,
+            )
+        except (ValueError, sqlite3.DatabaseError) as exc:
+            store_unfinished.refuse_half_made(path, exc)
+        try:
+            store_unfinished.refuse_unfinished(store)
+        except BaseException:
+            store.close()
+            raise
+        return store
 
     @classmethod
     def _create_alone(

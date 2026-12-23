@@ -104,6 +104,7 @@ fn doctor_store_posix_every_case() {
             found,
             |d| holds_v8_files(&StdFs, d.as_os_str().as_bytes()),
             |_| panic!("no store file to look beside"),
+            |_| panic!("no store file to look into"),
             |_| -> Result<(), OpenFailure> { panic!("no store file to open") },
             |()| -> Result<Opened, CheckError> { panic!("nothing opened") },
         )

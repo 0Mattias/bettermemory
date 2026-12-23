@@ -2,14 +2,16 @@
 
 `v8.py` (the frozen v8 readers) and `migrate_v8.py` (`bettermemory
 migrate v8`, which reads an 8.x directory into the store) are the v8
-migration modules. 9.x keeps them only so an 8.x directory can still be
-imported, and the release that drops that import deletes them; the
-deletion is clean only while nothing else imports them. This test reads
+migration modules, with the two parts it keeps apart
+(`migrate_v8_staging.py`, `migrate_v8_compare.py`). 9.x keeps them only so
+an 8.x directory can still be imported, and the release that drops that
+import deletes them; the deletion is clean only while nothing else imports
+them. This test reads
 every Python file under src, bench and tools with ast, lazy imports
 inside functions and `TYPE_CHECKING` blocks included, and holds the
-imports of either module to the two modules themselves and the
+imports of any of them to the four modules themselves and the
 allow-list `_ALLOWED`, each entry with its reason. The tests are outside
-the pin: they import the two modules to test them, and go with them.
+the pin: they import the modules to test them, and go with them.
 
 The mirror (`export --mirror`) is a 9.x export and stays. The v8 file
 names and frontmatter it writes, which the migration shares, are in
@@ -33,8 +35,15 @@ PACKAGE = SRC / "bettermemory"
 _ROOTS = (PACKAGE, REPO / "bench", REPO / "tools")
 
 #: The v8 migration modules the pin holds.
-_V8_MODULES = frozenset({"bettermemory.v8", "bettermemory.migrate_v8"})
-#: The modules besides those two that may import them, and why. A name
+_V8_MODULES = frozenset(
+    {
+        "bettermemory.v8",
+        "bettermemory.migrate_v8",
+        "bettermemory.migrate_v8_compare",
+        "bettermemory.migrate_v8_staging",
+    }
+)
+#: The modules besides those that may import them, and why. A name
 #: ending in `.` holds every module below it.
 _ALLOWED: dict[str, str] = {
     "bettermemory.cli.migrate": "its one subcommand is `migrate v8` (pinned below)",
