@@ -756,6 +756,25 @@ pub fn start_new_session(cmd: &mut std::process::Command) {
     }
 }
 
+/// Kill `child`, which was started by [`start_new_session`], and all it
+/// started that stayed in its process group. One that ended is left alone,
+/// since its number can be another's by now.
+#[cfg(unix)]
+pub fn kill_session(child: &mut std::process::Child) -> io::Result<()> {
+    if child.try_wait()?.is_some() {
+        return Ok(());
+    }
+    let pid =
+        libc::pid_t::try_from(child.id()).map_err(|_| io::Error::from_raw_os_error(libc::ESRCH))?;
+    // SAFETY: `kill` takes two integers and touches no memory. The child was
+    // not reaped, so its number, and the group's, is still its own.
+    if unsafe { libc::kill(-pid, libc::SIGKILL) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 /// `subprocess.Popen(..., close_fds=True)`: the child marks every
 /// descriptor from 3 up close-on-exec between fork and exec, so exec
 /// leaves it none but its standard streams, a descriptor this process
@@ -1568,6 +1587,26 @@ mod tests {
             assert!(bound < libc::c_int::MAX, "{bound}");
         }
         let _ = (bound, table);
+    }
+
+    /// What a child started goes with it, and one that ended is no error.
+    #[cfg(unix)]
+    #[test]
+    fn kill_session_takes_what_the_child_started() {
+        use std::io::Read;
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 60 & echo up; wait"])
+            .stdout(std::process::Stdio::piped());
+        super::start_new_session(&mut cmd);
+        let mut child = cmd.spawn().expect("spawn");
+        let mut out = child.stdout.take().expect("piped");
+        let mut up = [0; 3];
+        out.read_exact(&mut up).expect("it is up");
+        super::kill_session(&mut child).expect("killed");
+        // The sleep holds the pipe open for as long as it runs.
+        assert_eq!(out.read(&mut up).expect("read"), 0);
+        assert!(!child.wait().expect("wait").success());
+        super::kill_session(&mut child).expect("nothing to kill");
     }
 
     /// `waitpid` reaps a child behind the standard library's back.

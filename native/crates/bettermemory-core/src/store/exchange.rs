@@ -52,6 +52,7 @@ use crate::pyvalue::PyValue;
 use crate::records::is_valid_ulid;
 use crate::sync::device::{DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
+use crate::sync::ssh::unseen;
 use crate::sync::wire::{self, WireError, PROTOCOL};
 use crate::unicode;
 
@@ -222,12 +223,6 @@ fn refused(why: impl ToString) -> Stopped {
 /// What the other device sent is no message of this protocol.
 fn astray() -> Stopped {
     refused("the other device sent something this version does not know")
-}
-
-/// Does `c` show nothing, or change how what is beside it is shown?
-fn unseen(c: char) -> bool {
-    c.is_control()
-        || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
 /// The other device's words, fit to be shown: one line, and not long.

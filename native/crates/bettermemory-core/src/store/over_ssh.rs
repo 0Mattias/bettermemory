@@ -1,0 +1,198 @@
+//! An exchange with another device over SSH, from both ends: what the
+//! commands call, and what a daemon can.
+//!
+//! [`call`] starts `ssh` ([`crate::sync::ssh`]) and is done when it has
+//! ended. [`answer`] is what runs on the other device, on whatever stream it
+//! was started with. Both give an exchange the time limits it has not
+//! itself ([`crate::sync::timed`]), and neither holds the store while it
+//! waits for the other device ([`Lend`]).
+
+use std::fmt;
+use std::io::{self, Read, Write};
+use std::path::Path;
+
+use super::brake::MOST_FORGOTTEN;
+use super::create::{Provider, System};
+use super::exchange::{self, Allowed, Broken, Lend, Report, Stopped};
+use super::open::{open_for_writing, OpenError, WritableStore};
+use super::paired;
+use super::reads;
+use super::received::Limits;
+use crate::config::{fixed_of, Fixed};
+use crate::sync::ssh::{Closed, Ssh, Target};
+use crate::sync::timed::{Patience, TimeUp, Timed};
+use crate::sync::wire::WireError;
+
+/// How long this end waits for another program to be done with the store.
+/// Shorter than the other device waits for this one ([`Patience`]).
+const STORE_WAIT: f64 = 30.0;
+
+/// The limits of what is taken from another device: those of a memory
+/// written here, and what others may forget in a day.
+pub fn limits() -> Limits {
+    let of = |key| match fixed_of("behavior", key) {
+        Some(Fixed::Int(n)) => n,
+        _ => 0,
+    };
+    Limits {
+        max_content_bytes: of("max_content_bytes"),
+        max_scopes: of("max_scopes_per_write"),
+        max_forgotten: MOST_FORGOTTEN,
+    }
+}
+
+/// A store opened for an exchange alone.
+pub struct Opened {
+    store: WritableStore,
+    provider: System,
+}
+
+impl Opened {
+    /// Open the store at `path`. It is neither made nor given a new key:
+    /// where one of the two is not found, a program that was started with
+    /// another environment than the owner's is the likely reason.
+    pub fn at(path: &Path, keys_dir: &Path, version: &str) -> Result<Opened, OpenError> {
+        let provider = System {
+            engine_version: version.to_owned(),
+        };
+        let mut store = open_for_writing(path, keys_dir, &provider)?;
+        if reads::set_busy_timeout(store.connection(), STORE_WAIT).is_ok() {
+            store.busy_timeout_seconds = STORE_WAIT;
+        }
+        Ok(Opened { store, provider })
+    }
+}
+
+impl Lend for Opened {
+    fn lend<T>(&mut self, work: impl FnOnce(&mut WritableStore, &mut dyn Provider) -> T) -> T {
+        work(&mut self.store, &mut self.provider)
+    }
+}
+
+/// Why a call did not come to its end.
+#[derive(Debug)]
+pub enum Why {
+    /// `ssh` was not started on this device.
+    NoSsh(io::Error),
+    /// `ssh` did not get through, and what it said.
+    Unreached(String),
+    /// It got through, or ended for a reason of its own, and nothing that
+    /// answers a sync was there. What was said instead.
+    NoAnswer(String),
+    /// The other device was waited for as long as it may be.
+    TimeUp(TimeUp),
+    /// The exchange itself, and what `ssh` said where it was the line.
+    Ended(Stopped, String),
+}
+
+impl fmt::Display for Why {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let said = match self {
+            Why::NoSsh(e) if e.kind() == io::ErrorKind::NotFound => {
+                return f.write_str("ssh was not found on this device");
+            }
+            Why::NoSsh(e) => return write!(f, "ssh could not be started: {e}"),
+            Why::TimeUp(limit) => return write!(f, "{limit}"),
+            Why::Unreached(said) => {
+                f.write_str("the other device was not reached")?;
+                said
+            }
+            Why::NoAnswer(said) => {
+                f.write_str("the other device did not answer")?;
+                said
+            }
+            Why::Ended(why, said) => {
+                write!(f, "{why}")?;
+                said
+            }
+        };
+        if said.is_empty() {
+            Ok(())
+        } else {
+            write!(f, ". ssh said: {said}")
+        }
+    }
+}
+
+/// A call that did not come to its end, and what it had done here.
+#[derive(Debug)]
+pub struct Failed {
+    pub why: Why,
+    pub report: Report,
+}
+
+impl fmt::Display for Failed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.why.fmt(f)
+    }
+}
+
+impl std::error::Error for Failed {}
+
+impl From<Why> for Box<Failed> {
+    fn from(why: Why) -> Self {
+        let report = Report::default();
+        Box::new(Failed { why, report })
+    }
+}
+
+/// Is the store paired? Nobody is called for one that is not.
+fn is_paired(store: &mut impl Lend) -> Result<(), Stopped> {
+    match store.lend(|store, _| paired::devices(store.connection())) {
+        Ok(Some(_)) => Ok(()),
+        Ok(None) => Err(Stopped::Refused(
+            "this device is not paired with another".into(),
+        )),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Exchange with the device that `ssh` finds at `target`. `ssh` has ended
+/// when this returns.
+pub fn call(
+    store: &mut impl Lend,
+    ssh: &Ssh,
+    target: &Target,
+    limits: Limits,
+    allowed: &Allowed,
+) -> Result<Report, Box<Failed>> {
+    is_paired(store).map_err(|why| Why::Ended(why, String::new()))?;
+    let mut link = ssh.call(target).map_err(Why::NoSsh)?;
+    let ended = exchange::call(store, &mut link, limits, allowed);
+    let closed = link.end();
+    ended.map_err(|broken| {
+        let Broken { why, report } = *broken;
+        let why = why_of(why, closed);
+        Box::new(Failed { why, report })
+    })
+}
+
+/// What `stopped` comes from, going by how `ssh` ended.
+fn why_of(stopped: Stopped, closed: Closed) -> Why {
+    let Stopped::Wire(WireError::Lost(e)) = &stopped else {
+        // The two talked: what `ssh` has to say is not about this.
+        return Why::Ended(stopped, String::new());
+    };
+    match TimeUp::of(e) {
+        Some(limit) => Why::TimeUp(limit),
+        None if closed.heard => Why::Ended(stopped, closed.said),
+        None if closed.code == Some(255) => Why::Unreached(closed.said),
+        None => Why::NoAnswer(closed.said),
+    }
+}
+
+/// Answer the device that [`call`]s at the other end of `from` and `to`.
+pub fn answer(
+    store: &mut impl Lend,
+    from: impl Read + Send + 'static,
+    to: impl Write + Send + 'static,
+    patience: Patience,
+    limits: Limits,
+) -> Result<Report, Box<Broken>> {
+    let mut line = Timed::over(from, to, patience).map_err(|e| {
+        let why = Stopped::Wire(WireError::Lost(e));
+        let report = Report::default();
+        Box::new(Broken { why, report })
+    })?;
+    exchange::answer(store, &mut line, limits)
+}
