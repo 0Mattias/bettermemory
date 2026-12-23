@@ -235,13 +235,18 @@ class Backlog:
         return len(self.ids)
 
 
-def backlog(store: Store, admission: RecordView) -> Backlog:
-    """The records `admission` admits that wait for a standing answer.
-    The rows read are those the digest says hold no answer for their body
+def backlog(
+    store: Store, admission: RecordView, among: Sequence[str] | None = None
+) -> Backlog:
+    """The records `admission` admits (of `among`, when given) that wait
+    for a standing answer. With no `among` the rows read are those the
+    digest says hold no answer for their body
     (`Store.digest_unanswered_ids`), each decided here as before; every
     record's row where the digest does not answer."""
+    if among is None:
+        among = store.digest_unanswered_ids()
     waiting: list[str] = []
-    for row in store.standing_rows(store.digest_unanswered_ids()):
+    for row in store.standing_rows(among):
         if not admission.admits_row(row["scopes"], row["recorded"]):
             continue
         if _current(store, row) is None:

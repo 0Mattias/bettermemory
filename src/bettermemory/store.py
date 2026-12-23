@@ -1649,6 +1649,8 @@ class Store:
     load_many = _records.load_many
     light_many = _records.light_many
     light_by_ids = _records.light_by_ids
+    texts_of = _records.texts_of
+    ids_scoped = _records.ids_scoped
     records_linking_to = _records.records_linking_to
     standing_candidate_ids = _records.standing_candidate_ids
     load_all = _records.load_all
@@ -1677,6 +1679,7 @@ class Store:
     digest_admission_rows = _digest.digest_admission_rows
     digest_ambient_ids = _digest.digest_ambient_ids
     digest_unanswered_ids = _digest.digest_unanswered_ids
+    digest_unanswered_shas = _digest.digest_unanswered_shas
     light_records = _digest.light_records
     bodies_of = _digest.bodies_of
 
