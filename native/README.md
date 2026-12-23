@@ -20745,7 +20745,7 @@ no HTTP crate. The map, by reference line, and the cut:
 | `_utc_stamp` through `_tell_successor` | 1201-1405 | the file system, SQLite, the clock's reading | built (d_orphan): `utc_stamp`, `orphan_path`, `save_orphan`, `tell_successor` of `daemon_orphan` |
 | `bind`, `_listen_socket` | 1408-1440 | sockets | built (d_serve-1): `daemon_serve`'s `bind`, `bind_over`, `listen_socket`, `address_of`, the `Listen` trait and `StdListen`, `BindError`, `BACKLOG` |
 | `serve` | 1443-1504 | the store's lock | built (d_serve-2): `daemon_loop::serve` over `LockFs` and `Clock`, `Served`, `held_line`; the run in `bettermemory-serve`'s `daemon::run` |
-| `_migrate_at_start` | 1507-1560 | the store, the machine id | not built: `startup::open_for_serve`'s run at open stands in for it, before the lock (d_serve-2, D1) |
+| `_migrate_at_start` | 1507-1560 | the store, the machine id | built (d_serve-2) as `startup::OpenedStore::run_at_open(AtOpen::Daemon)`, run first under the lock in `daemon::serve_locked`; the migration's own run not built (D1) |
 | `_watch_lifespan` | 1563-1593 | the event loop, the watch's thread | built (d_serve-2): `daemon_loop::Holder::lifespan_end`; the thread under `THREAD_NAME` over a `StopFlag` in `daemon::run` |
 | `_write_daemon_state` | 1596-1621 | the state files, the clock, the pid | built (d_serve-1): `daemon_state`, `serving_line`, `write_daemon_state` over `Serving` |
 | `_stop_serving`, `_wait_for_workers` | 1624-1669, 684-698 | the pools, the watch, the store, the state files, the socket | the order built (d_serve-1): `stop_serving` and `wait_for_workers` over the `Stopping` trait, `Fault`; the effects built (d_serve-2): `daemon`'s `Down` |
@@ -21347,8 +21347,9 @@ together, linear growth of a batch).
 
 #### What the tools side needs
 
-The tool pool's connection is one `live::LiveTools` call's store taken
-for a worker's life: an `Opener` over `LiveTools` that opens a store
+Built in d_serve-2 over `LiveTools::worker_store` (`daemon::ToolsOpener`,
+`daemon::WorkerConn`). What it took: the tool pool's connection is one
+`live::LiveTools` call's store taken for a worker's life: an `Opener` over `LiveTools` that opens a store
 (the pool's `idle` entry, `Store.reopen` at `TOOL_BUSY_TIMEOUT_SECONDS`)
 and a `Connection` that is that store with `in_transaction`, its path,
 the rusqlite connection's `get_interrupt_handle` as the `Interrupter`,
@@ -21501,15 +21502,19 @@ exit, the optimizer's stop, `watch.stop()`): `orphaned`, `settle` and
 
 `bettermemory-serve` holds the effects. `daemon::run` is
 `_run_foreground` and `serve`: the store opened as the owner's process
-opens it (`startup::open_for_serve`), the state folder entered
+opens it (`startup::open_store`), the state folder entered
 (`daemon_spawn::enter_state_dir`), the lock file named
 (`daemon_state::file_for`), then `daemon_loop::serve` over
-`StdLockFs`. Its body is `_serve_locked`: the port bound
+`StdLockFs`. Its body is `_serve_locked`: `_migrate_at_start` first
+(`OpenedStore::run_at_open(AtOpen::Daemon)`, its lines under the
+`bettermemory.daemon` logger), the tools bound over the store
+(`OpenedStore::serve`), the port bound
 (`daemon_serve::bind`; `[daemon] port` where `--port` is not given),
 the token, the daemon's own store (the reference's event loop
 connection, for the save, `/health`'s orphans, the stop's optimize and
-its close), the hook and tool pools (`daemon_workers::Workers` over
-`StoreOpener`, a `WritableStore` per worker), the app (`http::app` over
+its close, `daemon::StoreOpener`), the hook and tool pools
+(`daemon_workers::Workers` over `daemon::ToolsOpener`, a `WorkerConn`
+per worker holding the tools' `WorkerStore`), the app (`http::app` over
 `Shell`, `/mcp` through `mcp::service_on`), the state file
 (`write_daemon_state`), the SIGTERM thread, the lifespan's start (the
 watch started and its thread spawned under `THREAD_NAME` where
@@ -21586,8 +21591,15 @@ Decisions:
   latin-1, and its JSON-RPC id; no client info and no roots, the
   stateless session's) is made there and publishes the caller with
   `live::publish` on that thread until the reply is built; one
-  `Arc<LiveTools>` serves every worker. A pool that refuses or a step
-  that panics answers Starlette's 500.
+  `Arc<LiveTools>` serves every worker. The step runs inside
+  `WorkerConn::lend`, so the call runs on the worker's own store
+  (`WorkerStore::lend`) and the interrupter the pool takes at the job's
+  start reaches that call's connections; a lending first reopens a store
+  an earlier call's panic lost and points the interrupter at it. The
+  residue check reads the same store (`WorkerStore::in_transaction`). A
+  pool that refuses, a store that cannot be reopened or a step that
+  panics answers Starlette's 500. The hook pool's workers hold the same
+  `WorkerConn` at `HOOK_BUSY_TIMEOUT_SECONDS`, for the hook bodies to lend.
 - The hook routes are `hooks::hooks` over `daemon::DaemonBodies` and a
   `hooks::WorkerPool` over the hook pool, a worker's failed
   `Store.reopen` raised as `OperationalError` with the open's text. One
@@ -21599,27 +21611,22 @@ Regular expressions: none.
 
 #### Stated differences
 
-- D1: `_migrate_at_start` runs under the store's lock, before the bind,
-  with its own words (`membership migration not run for <store>: no
-  machine id (<exc>); the next start tries again`) and the migration's
-  run. Here `startup::open_for_serve`'s run at open stands in for it,
-  before the lock is taken, with startup's words and its warning in
-  place of the migration, which this build does not have. Moving it
-  under the lock needs `open_for_serve` to hand the store back before
-  its run at open and the run to be callable apart (startup.rs is
-  another thread's).
+- D1: `_migrate_at_start` runs under the store's lock before the bind,
+  in its place and with its words (`membership migration not run for
+  <store>: no machine id (<exc>); the next start tries again`, the
+  settle's line), but the migration's own run (`ensure_migrated`) is not
+  in this build: a store holding records an earlier build left without
+  a home is served as it is, with startup's warning under
+  `bettermemory.daemon` in place of the run's totals.
 - D2: `bettermemory up --foreground` runs the daemon in the CLI's
   process. The CLI binary is the core crate's, which the serve crate
   depends on, so the daemon's entry is the serve crate's
   `bettermemory-daemon` with the same `--port`; `up --foreground` reaches
   it once the CLI binary moves to a crate that can depend on the serve
   crate.
-- D3: a tool worker's connection is a store of its own, opened at
-  `TOOL_BUSY_TIMEOUT_SECONDS`, and the call runs on a store `LiveTools`
-  takes from its own pool, so `finish_pools`'s interrupt reaches the
-  worker's connection and not the call's. The pool's connection being
-  the call's needs `LiveTools` to call over a given store (the README's
-  "What the tools side needs").
+- D3: withdrawn. A worker's connection is the store its calls run on
+  (`WorkerConn::lend`), so the stop's interrupt reaches the call that
+  still runs, as `sqlite3.Connection.interrupt` reaches the reference's.
 - D4: a network entry of `FORWARDED_ALLOW_IPS` (`10.0.0.0/8`) is not
   read and trusts nobody; `*` and addresses are. The daemon's default
   names two addresses.
@@ -21658,7 +21665,12 @@ the 401 without the token, the 307 with a forwarded `https`, a second
 daemon's exit 75 and its line, the shutdown route's stop (exit 0, the
 state file removed, the lock file kept, the port closed), a SIGTERM's
 stop, uvicorn's 400 bytes and the close, and the proxy's trust and
-reading; `serve_daemon_loop_not_posix` records the gap. Run beside the
+reading; `serve_daemon_loop_not_posix` records the gap.
+`serve_daemon_interrupt` (POSIX) runs a call that never ends on a pool
+of `ToolsOpener` and closes the pool: the stop's interrupt ends the
+call with `OperationInterrupted` and the warning is said once, also
+after an earlier call's panic lost the worker's store; a worker's store
+is the tools' file and shows a transaction a call left open. Run beside the
 reference daemon (`python -m bettermemory up --foreground --port 0`)
 over the same requests, the replies are byte for byte the same but for
 the paths and the pid: `/health`, initialize, the initialized
@@ -21668,8 +21680,9 @@ answer the reference's bytes where a gate answers (no session id, no
 prompt, no transcript), and `_failed`'s 500 or the Stop's audit 500
 where the reference runs a body this build does not bind.
 
-Left for later units: the hook bodies (d_hookroutes's cut), `_migrate_at_start` under the lock (D1), the CLI's `up
---foreground` (D2), the pool's connection as the call's (D3), a chunked
+Left for later units: the hook bodies (d_hookroutes's cut), the
+membership migration's run at the start (D1), the CLI's `up
+--foreground` (D2), a chunked
 request body (h11chunked: answered 501 `Not ported: h11chunked`), the
 Windows daemon.
 
