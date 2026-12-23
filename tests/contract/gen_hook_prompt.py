@@ -7,7 +7,8 @@ is one store in a sandbox world (`_sandbox.world`: the checkout
 repository) and the reference's own `recall.prompt_recall`, called as the
 daemon's prompt route calls it (`daemon._add_prompt_route`): the daemon's
 configuration (``config``: the settings the case changes, by section and
-key), the worker's store, one `RecallState` for the case (the daemon's),
+key), the worker's store, one `RecallState` for the case (the daemon's;
+a call with ``fresh`` true runs over a new one from there on),
 ``posted`` as `daemon._posted` keeps it.
 
 ``seeds`` are written first, in order, from the folder each names
@@ -61,15 +62,22 @@ _LATER = 120
 #: The rows the prompt recall writes; the caller's resolution's own rows
 #: are pinned by the membership fixtures.
 _KINDS = frozenset(
-    {"recall_held", "prompt_recall", "recall_suppressed", "segment_opened",
-     "turn_audited", "unused", "use"}
+    {
+        "recall_held",
+        "prompt_recall",
+        "recall_suppressed",
+        "segment_opened",
+        "turn_audited",
+        "unused",
+        "use",
+    }
 )
 _ULID = re.compile(r"(?<![0-9A-Za-z])[0-9A-HJKMNP-TV-Z]{26}(?![0-9A-Za-z])")
 _STAMP = re.compile(
     r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?"
 )
 
-_MAKE = [
+_MAKE: list[dict[str, Any]] = [
     {"content": "Makefiles indent recipe lines with a tab.", "scopes": ["build"]},
     {"content": "Makefiles in alpha use tabs, never spaces.", "scopes": ["build"]},
     {"content": "The indent of a Makefile recipe is one tab.", "scopes": ["build"]},
