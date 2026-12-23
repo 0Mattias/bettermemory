@@ -41,6 +41,8 @@ of:
   after the check saw it;
 - ``{"not_utf8": hex}``: the OperationalError sqlite3 raises fetching a
   meta value whose bytes (``hex``) are not UTF-8;
+- ``{"unfinished": true}``: no open; `store_unfinished.unfinished_at` answers
+  true (it answers false for every other row);
 - ``{"opened": ...}``: the stub store. Its ``key`` is a real
   `store_keys.KeyState` (present, missing, foreign) over a key ring in
   ``<T>/keys``; the row records the key's ``present``, ``summary``,
@@ -483,6 +485,7 @@ STORE_CASES: list[tuple[str, str | None, dict[str, Any]]] = [
         None,
         {"py": "ValueError", "message": "invalid literal for int() with base 10: 'x'"},
     ),
+    ("unfinished", None, {"unfinished": True}),
     ("changed", None, {"changed": True}),
     ("vanished", None, {"vanished": True}),
     ("not_utf8", None, {"not_utf8": "78ff"}),
@@ -533,6 +536,10 @@ def _store_row(
     with (
         patch.object(bettermemory, "__version__", VERSION),
         patch("bettermemory.backup.bundle_manifest_beside", lambda p: manifest),
+        patch(
+            "bettermemory.store_unfinished.unfinished_at",
+            lambda p: "unfinished" in spec,
+        ),
         patch.object(Store, "open", opened),
         patch("bettermemory.store_index.index_report", report),
     ):

@@ -240,6 +240,10 @@ default behaviour moves.
 
 #### Upgrading
 
+- Coming from 8.x, close every version 8 session before `bettermemory
+  migrate v8`: what one writes after the import stays in the 8.x files. The
+  report says so, and a later run names what changed there. Run it again if
+  it was stopped.
 - Run `bettermemory config check` after upgrading: it names every line
   that is no longer read, and says when the file's value is not used.
 - A caller that relied on `memory_write` storing `"explicit-statement"`
@@ -279,6 +283,52 @@ default behaviour moves.
 
 #### Fixed
 
+- **A stopped `migrate v8` leaves no store to be served empty.** The
+  import into a new store is two commits, the store's creation and the
+  records, made at the store's own name: a run killed or out of disk
+  between them left an empty `memory.sqlite`, which every session then
+  served as if there had never been a memory, and one stopped inside the
+  first left a file that neither a session nor the migration opened again
+  until it was deleted by hand. A new store is now built in
+  `memory.sqlite.importing/` and renamed once its import has committed and
+  been synced, so a run stopped anywhere is finished by running it again.
+  An empty or half-made store that an earlier candidate left beside 8.x
+  files is refused by every owner's open, named by `bettermemory doctor`
+  and taken over by the migration. (ENG-442 for the 8.x case;
+  `migrate_v8_staging.py`, `store_unfinished.py`, `doctor_store.py`,
+  natively `doctor_store`; `tests/test_migrate_v8_stops.py`)
+- **One damaged 8.x record no longer stops the import.** A memory 8.x was
+  stopped removing is active and removed at once; the migration refused it
+  and, with it, every other record, after a dry run that promised them all.
+  Each record is now written by itself: what the store cannot hold is left
+  out and named, an id in two files comes from one of them and the report
+  says which, and a dry run writes the records into a throwaway store so
+  that it names the same ones. A damaged conflict queue, watermark or event
+  line stops nothing either, and is named. Two runs into one store take
+  turns: each read what was new before it had the store's lock, and both
+  imported it. (`migrate_v8.py`, `migrate_v8_compare.py`;
+  `tests/test_migrate_v8_differences.py`)
+- **What version 8 changed after its import is named.** A second `migrate
+  v8` called a memory a version 8 session had edited, removed or restored
+  since "already present". It is now listed as changed, with how and
+  whether this store changed it too. Neither copy is written over.
+  (`migrate_v8_compare.py`)
+- **An old project's memories stay out of another repository at its
+  path.** Where a repository was moved or deleted and another one made
+  in its place, the membership migration homed the first one's records
+  in the second. A live repository now takes only the records it can
+  have written, by their remote, the commits they recorded and the age
+  of its git directory, so that one renamed since keeps its own; the
+  others go where the records of a missing root go, each repository's
+  apart, and an old repository opened at its new place joins them. Not
+  told apart: the records of a repository in whose place one was moved
+  that is older than all of them. Split though they are one: those from
+  before a repository was both renamed and cloned again, where it holds
+  none of their commits; `bettermemory project join` joins the two. A
+  store an earlier candidate already migrated keeps the homes it has;
+  `bettermemory memory move` moves one. (`membership_migrate.py`,
+  `membership_migrate_leaves.py`, natively `membership_migrate::apart`;
+  `tests/test_membership_migrate_apart.py`)
 - **A deleted or renamed folder leaves its files missing.** A relative
   citation whose folder was gone was dropped as one written from
   somewhere else, so `src/worker/retry.py` was reported missing when the

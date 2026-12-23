@@ -47,15 +47,18 @@ prints the entry to add to its configuration by hand.
 Restart the client and ask the model what memory tools it has; nine
 tools, `memory_search` among them, mean the server is wired.
 
-Coming from 8.x: update bettermemory first, then import the old store,
-once. 8.x itself has no `migrate v8`.
+Coming from 8.x: update bettermemory first, close every session that
+uses it, then import the old store, once. 8.x itself has no `migrate v8`,
+and what a version 8 session writes after the import stays in the old
+files.
 
 ```sh
 uv tool upgrade bettermemory        # or pipx upgrade / pip install -U
 bettermemory migrate v8
 ```
 
-With the plugin, run these in a terminal and restart Claude Code:
+With the plugin, quit Claude Code, run these in a terminal and start it
+again:
 
 ```sh
 claude plugin marketplace update bettermemory
@@ -63,8 +66,9 @@ claude plugin update bettermemory@bettermemory
 uvx bettermemory@latest migrate v8
 ```
 
-Until the import has run the server refuses to start beside the old
-files and says why. While 9.0.0 is a release candidate, name its version
+Until the import has finished the server refuses to start beside the old
+files and says why. An import that was stopped is finished by running it
+again. While 9.0.0 is a release candidate, name its version
 instead: [installation][installation-8x] has the commands.
 
 ## What it does
@@ -133,7 +137,8 @@ step 3. Everywhere else, every step is idempotent:
 
 With an 8.x store, update the package and run `bettermemory migrate v8`
 (with the plugin, update it and run `uvx bettermemory@latest migrate
-v8`) before step 3; until then the server refuses to start.
+v8`) before step 3, with every session that uses bettermemory closed;
+until then the server refuses to start.
 
 Your operating contract (tool signatures, retrieval discipline, write
 gates, the write review) is [docs/api.md][api]; the server's

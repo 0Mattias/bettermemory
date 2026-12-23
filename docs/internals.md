@@ -2867,7 +2867,16 @@ if it exists (unless `[storage] cwd_store = false`), else
 `~/.claude-memory/`. `bettermemory config path` prints the directory and
 the rule that chose it. An 8.x directory is read by
 `bettermemory migrate v8` and written by `bettermemory export --mirror`;
-the running server never reads or writes markdown files.
+the running server never reads or writes markdown files. The migration
+builds a new store in `memory.sqlite.importing/` beside the 8.x files and
+renames it to `memory.sqlite` once its import has committed and been
+synced (`migrate_v8_staging.py`), so no opener ever finds a store that is
+part of one: a run stopped before the rename leaves the folder, which the
+next run throws away. The key ring made with the store is bound to the
+folder's file until the rename and to the store's name after it. An empty
+or half-made `memory.sqlite` that a candidate before 9.0.0rc20 left beside
+8.x files is refused by every owner's open, named by `doctor`, and replaced
+or filled by the migration (`store_unfinished.py`).
 
 ## Tools
 

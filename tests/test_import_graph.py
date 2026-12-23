@@ -70,6 +70,7 @@ SPLIT_PARENTS: tuple[tuple[str, str], ...] = (
     ("bettermemory.posture_sandbox", "bettermemory.posture"),
     ("bettermemory.doctor_model", "bettermemory.doctor"),
     ("bettermemory.doctor_store", "bettermemory.doctor"),
+    ("bettermemory.membership_migrate_leaves", "bettermemory.membership_migrate"),
     ("bettermemory.origin_model", "bettermemory.origin"),
     ("bettermemory.location_witness", "bettermemory.location"),
     ("bettermemory.location_reads", "bettermemory.location_git"),
