@@ -23,7 +23,9 @@ use std::time::{Duration, Instant};
 
 use bettermemory_core::cli::Exit;
 use bettermemory_core::daemon_guards::{internal_error, Header};
-use bettermemory_core::daemon_hooks::{Heard, HookBodies, HookRoutes, PyException};
+use bettermemory_core::daemon_hooks::{
+    BriefArgs, Heard, HookBodies, HookRoutes, PromptArgs, PyException,
+};
 use bettermemory_core::daemon_lock::{StdClock, StdLockFs};
 use bettermemory_core::daemon_loop::{self, run_optimizer, Holder, Orphaning};
 use bettermemory_core::daemon_orphan::{save_orphan, Held, Raised, SaveArgs};
@@ -58,6 +60,8 @@ use bettermemory_core::mcp_message::{self, Message, Refused};
 use bettermemory_core::mcp_params::SdkParams;
 use bettermemory_core::origin_capture::std_getcwd;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
+use bettermemory_core::recall::choose::HookResult;
+use bettermemory_core::recall_hook;
 use bettermemory_core::session::SessionRegistry;
 use bettermemory_core::startup::{open_store, AtOpen, Log, OpenedStore, Started};
 use bettermemory_core::store::create::{store_orphans, System};
@@ -92,6 +96,9 @@ pub type HookPool = Workers<ToolsOpener>;
 /// the route answers as the reference answers that body's raise.
 pub struct DaemonBodies {
     pub heard: Arc<Heard>,
+    /// The tools whose store each worker lends the bodies.
+    pub tools: Arc<LiveTools>,
+    pub log: Log,
 }
 
 impl HookBodies for DaemonBodies {
@@ -103,6 +110,31 @@ impl HookBodies for DaemonBodies {
     fn heard(&self) -> &Heard {
         &self.heard
     }
+    fn session_brief(
+        &self,
+        conn: &mut WorkerConn,
+        args: BriefArgs,
+    ) -> Result<HookResult, PyException> {
+        let log = |logger: &str, line: &[u32]| (self.log)("WARNING", logger, line);
+        lent(conn.lend(|| recall_hook::session_brief(&self.tools, &self.heard, &log, &args)))
+    }
+    fn prompt_recall(
+        &self,
+        conn: &mut WorkerConn,
+        args: PromptArgs,
+    ) -> Result<HookResult, PyException> {
+        let log = |logger: &str, line: &[u32]| (self.log)("WARNING", logger, line);
+        lent(conn.lend(|| recall_hook::prompt_recall(&self.tools, &self.heard, &log, &args)))
+    }
+}
+
+/// A body run on a worker's lent store; a store that cannot be reopened
+/// raises as sqlite3's error.
+fn lent<T>(got: Result<Result<T, PyException>, OpenError>) -> Result<T, PyException> {
+    got.map_err(|e| PyException {
+        class: "OperationalError".to_owned(),
+        message: cps(&e.to_string()),
+    })?
 }
 
 fn emit(log: &Log, logged: &Logged) {
@@ -651,6 +683,7 @@ fn serve_locked(options: &Options, opened: OpenedStore, state_dir: &[u32], log: 
     let heard = Arc::new(Heard::new());
     tools.hear(Arc::clone(&heard) as _);
     let tools = Arc::new(tools);
+    let hook_tools = Arc::clone(&tools);
     let workers = ToolsOpener {
         tools: Arc::clone(&tools),
     };
@@ -707,7 +740,14 @@ fn serve_locked(options: &Options, opened: OpenedStore, state_dir: &[u32], log: 
         version: options.version.clone(),
     };
     let hooks = hooks(
-        HookRoutes::new(Arc::new(DaemonBodies { heard }), Arc::clone(&wlog)),
+        HookRoutes::new(
+            Arc::new(DaemonBodies {
+                heard,
+                tools: hook_tools,
+                log: Arc::clone(log),
+            }),
+            Arc::clone(&wlog),
+        ),
         Arc::new(WorkerPool {
             workers: Arc::new(hook_pool.clone()),
             // A worker's failed `Store.reopen`: sqlite3's error.
