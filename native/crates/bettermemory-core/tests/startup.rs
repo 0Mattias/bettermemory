@@ -235,6 +235,133 @@ fn an_unmigrated_v8_directory_is_refused_and_left_alone() {
     assert_eq!(fs::read_dir(home.at("v8")).unwrap().count(), 1);
 }
 
+const V8_NAME: &str = "2026-01-01-odd-01m3dkqk58cthcc16kv6s5w7ag.md";
+
+fn unfinished(store: &str) -> String {
+    format!(
+        "bettermemory: @/{store} holds a bettermemory 8 store, and memory.sqlite beside it holds \
+         none of it: its import did not finish; run `bettermemory migrate v8` to finish it (with \
+         the Claude Code plugin, `uvx bettermemory@latest migrate v8`, or `uvx bettermemory==X \
+         migrate v8` for a release candidate X); the 8.x files are left as they are"
+    )
+}
+
+/// What a stopped import left beside 8.x memories reads as a store that
+/// lost them all, so none is served: a whole store with no record, a file
+/// with a store's tables and no row, and an empty one.
+#[test]
+fn a_store_whose_import_did_not_finish_is_refused() {
+    let home = Home::new();
+    let store = &[("BETTERMEMORY_DIR", "@/v8")];
+    home.served(store, "v8");
+    home.write(&format!("v8/{V8_NAME}"), "\u{feff}not frontmatter");
+    assert_eq!(home.refused(store), unfinished("v8"));
+
+    let file = home.at("v8/memory.sqlite");
+    let whole = rusqlite::Connection::open(&file).unwrap();
+    let texts: Vec<String> = whole
+        .prepare(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name IN \
+             ('meta', 'log', 'memories', 'tombstones', 'episodes')",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    drop(whole);
+    for tables in [texts, Vec::new()] {
+        for name in ["memory.sqlite", "memory.sqlite-wal", "memory.sqlite-shm"] {
+            let _ = fs::remove_file(home.at("v8").join(name));
+        }
+        let made = rusqlite::Connection::open(&file).unwrap();
+        for text in &tables {
+            made.execute_batch(text).unwrap();
+        }
+        drop(made);
+        if tables.is_empty() {
+            fs::write(&file, "").unwrap();
+        }
+        assert_eq!(home.refused(store), unfinished("v8"), "{tables:?}");
+    }
+}
+
+/// Each record 8.x keeps is one that waits; an event log, another
+/// program's page and a damaged name are none.
+#[test]
+fn only_an_8x_record_keeps_an_empty_store_from_being_served() {
+    let id = "01M3DKQK58CTHCC16KV6S5W7AG";
+    let page = |id: &str| format!("---\r\nscopes: [a]\r\nid: '{id}' \r\n---\r\nWords.\n");
+    let waits = vec![
+        (V8_NAME.to_owned(), String::new()),
+        ("renamed.md".to_owned(), page(id)),
+        (".tombstones/x.tombstone.md".to_owned(), String::new()),
+        ("episodes/2026-01/x.md".to_owned(), String::new()),
+    ];
+    let none = vec![
+        ("notes.md".to_owned(), page("42")),
+        ("late.md".to_owned(), format!("---\n---\nid: {id}\n")),
+        ("plain.md".to_owned(), format!("id: {id}\n")),
+        (".md".to_owned(), page(id)),
+        (".tombstones/x.md".to_owned(), String::new()),
+        ("episodes/x.md".to_owned(), String::new()),
+    ];
+    let store = &[("BETTERMEMORY_DIR", "@/v8")];
+    for (waiting, files) in [(true, waits), (false, none)]
+        .into_iter()
+        .flat_map(|(w, files)| files.into_iter().map(move |f| (w, f)))
+    {
+        let home = Home::new();
+        home.served(store, "v8");
+        // What marks the directory as one 8.x kept.
+        home.write("v8/.events.jsonl", "");
+        home.write(&format!("v8/{}", files.0), &files.1);
+        if waiting {
+            assert_eq!(home.refused(store), unfinished("v8"), "{}", files.0);
+        } else {
+            home.served(store, "v8");
+        }
+    }
+}
+
+#[test]
+fn a_store_that_holds_a_record_is_served_beside_8x_files() {
+    let home = Home::new();
+    let store = &[("BETTERMEMORY_DIR", "@/v8")];
+    let written = json!({"content": "The queue drains at night.", "scopes": ["ops"],
+                         "review": {"unsafe": 0, "secret": 0, "standing": 0}});
+    home.run(store, &[("memory_write", written)]);
+    home.write(&format!("v8/{V8_NAME}"), "");
+    home.served(store, "v8");
+}
+
+/// A store whose log names the directory took its import: it is empty
+/// because the files were.
+#[test]
+fn an_empty_store_that_took_its_import_waits_for_nothing() {
+    use bettermemory_core::store::unfinished::never_imported;
+    let home = Home::new();
+    home.write(&format!("v8/{V8_NAME}"), "");
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE memories (id); CREATE TABLE tombstones (id); CREATE TABLE episodes (id);
+         CREATE TABLE log (kind TEXT, payload TEXT)",
+    )
+    .unwrap();
+    let file = home.at("v8/memory.sqlite");
+    let waits = |kind: &str, payload: &str| {
+        conn.execute("INSERT INTO log VALUES (?, ?)", [kind, payload])
+            .unwrap();
+        never_imported(&conn, &file).unwrap()
+    };
+    let named = json!({"source": home.at("v8")}).to_string();
+    assert!(waits("migrate_v8", "not json"));
+    assert!(waits("migrate_v8", "[]"));
+    assert!(waits("migrate_v8", "{\"source\": \"/elsewhere\"}"));
+    assert!(waits("rekey", &named));
+    assert!(!waits("migrate_v8", &named));
+}
+
 #[test]
 fn a_bundle_and_a_file_that_is_no_store_are_refused_unchanged() {
     let home = Home::new();
@@ -297,6 +424,108 @@ fn a_key_that_cannot_be_read_is_not_replaced() {
 }
 
 #[test]
+fn a_lost_key_is_replaced_and_said_so_once() {
+    let home = Home::new();
+    let said = home.served(&[], "home/.claude-memory");
+    assert!(!said.contains("WARNING"), "{said}");
+    let keys = home.config_dir().join("keys");
+    for entry in fs::read_dir(&keys).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "key") {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    let said = home.served(&[], "home/.claude-memory");
+    let warned: Vec<&str> = said.lines().filter(|l| l.contains("[WARNING]")).collect();
+    let [line] = warned[..] else {
+        panic!("{said}");
+    };
+    let start = "bettermemory.store: store @/home/.claude-memory/memory.sqlite was opened \
+                 without its key (fingerprint ";
+    assert!(line.contains(start), "{line}");
+    assert!(line.contains("); a new key ") && line.ends_with(" was written and the log rekeyed"));
+    let said = home.served(&[], "home/.claude-memory");
+    assert!(!said.contains("WARNING"), "{said}");
+}
+
+/// A copy of the store's folder under the same keys is served for reading
+/// only, as said once at the start; the first store still writes.
+#[test]
+fn a_copied_folder_is_read_and_never_written() {
+    let home = Home::new();
+    let write = |body: &str| {
+        let review = json!({"relation": {}, "unsafe": 0.0, "secret": 0.0, "standing": 0.0});
+        (
+            "memory_write",
+            json!({"content": body, "scopes": ["tools"], "review": review}),
+        )
+    };
+    let search = ("memory_search", json!({"query": "queue"}));
+    home.run(&[], &[write("The queue is drained at noon.")]);
+    let first = home.at("home/.claude-memory");
+    let copy = home.at("copy");
+    fs::create_dir(&copy).unwrap();
+    for entry in fs::read_dir(&first).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
+    }
+    let rows = |dir: &Path| -> i64 {
+        rusqlite::Connection::open(dir.join("memory.sqlite"))
+            .unwrap()
+            .query_row("SELECT count(*) FROM log", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = rows(&copy);
+    let at_copy = [("BETTERMEMORY_DIR", "@/copy")];
+    let said = home.served(&at_copy, "copy");
+    let warned: Vec<&str> = said.lines().filter(|l| l.contains("[WARNING]")).collect();
+    let [line] = warned[..] else {
+        panic!("{said}");
+    };
+    let start = "bettermemory.store: store @/copy/memory.sqlite: the key ring under ";
+    assert!(line.contains(start), "{line}");
+    assert!(
+        line.contains("every open of this file is read-only"),
+        "{line}"
+    );
+    let out = home.run(&at_copy, &[search, write("A row for the copy.")]);
+    assert!(answer(&out, 1).to_string().contains("drained at noon"));
+    let replies = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        replies.contains("\"Error executing tool memory_write\""),
+        "{replies}"
+    );
+    assert_eq!(rows(&copy), before);
+    let kept = rows(&first);
+    home.run(&[], &[write("Invoices are sent on the first.")]);
+    assert!(rows(&first) > kept);
+}
+
+/// The facts file gone and the id file kept: a new id naming the old one,
+/// with no facts to say what it was.
+#[test]
+fn a_machine_whose_facts_are_lost_is_recorded_without_them() {
+    let home = Home::new();
+    let state = [("BETTERMEMORY_STATE_DIR", "@/state")];
+    let search = [("memory_search", json!({"query": "queue"}))];
+    home.run(&state, &search);
+    fs::remove_file(home.at("state/machine.json")).unwrap();
+    home.run(&state, &search);
+    let file = home.at("home/.claude-memory/memory.sqlite");
+    let cloned: String = rusqlite::Connection::open(file)
+        .unwrap()
+        .query_row(
+            "SELECT payload FROM log WHERE kind = 'machine_cloned'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let cloned: Value = serde_json::from_str(&cloned).unwrap();
+    assert!(cloned["old"].is_string() && cloned["seen"].is_object());
+    assert_eq!(cloned["recorded"], Value::Null, "{cloned}");
+}
+
+#[test]
 fn a_directory_that_is_not_utf8_is_refused_not_ignored() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
@@ -314,27 +543,124 @@ fn a_directory_that_is_not_utf8_is_refused_not_ignored() {
     assert!(!home.at("home/.claude-memory").exists());
 }
 
-#[test]
-fn a_store_with_records_no_project_holds_is_served_with_a_warning() {
-    let home = Home::new();
+/// What an older store's start is asked: `n` memories written, then the
+/// homes taken away, as a store from before the membership model has none.
+/// Answers the store's file.
+fn unhomed(home: &Home, n: usize) -> PathBuf {
     let review = json!({"unsafe": 0, "secret": 0, "standing": 0});
-    let out = home.run(
-        &[],
-        &[(
-            "memory_write",
-            json!({"content": "The queue drains.", "scopes": ["ops"], "review": review}),
-        )],
-    );
-    let id = answer(&out, 1)["id"].clone();
+    let calls: Vec<(&str, Value)> = (0..n)
+        .map(|i| {
+            let content = format!("The queue {i} drains.");
+            (
+                "memory_write",
+                json!({"content": content, "scopes": ["ops"], "review": review}),
+            )
+        })
+        .collect();
+    let out = home.run(&[], &calls);
+    for i in 1..=n {
+        assert!(answer(&out, i as u64)["id"].is_string());
+    }
     let file = home.at("home/.claude-memory/memory.sqlite");
     let conn = rusqlite::Connection::open(&file).unwrap();
-    assert_eq!(conn.execute("DELETE FROM homes", []).unwrap(), 1);
+    assert_eq!(conn.execute("DELETE FROM homes", []).unwrap(), n);
+    file
+}
+
+/// Each row of the tables a migration writes, and the log's length.
+fn held(file: &Path) -> Vec<String> {
+    let conn = rusqlite::Connection::open(file).unwrap();
+    let mut out = Vec::new();
+    for table in [
+        "homes",
+        "projects",
+        "checkouts",
+        "checkout_views",
+        "project_witnesses",
+        "proposals",
+        "log",
+    ] {
+        let mut asked = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
+        let wide = asked.column_count();
+        let mut rows = asked.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let cells: Vec<_> = (0..wide)
+                .map(|i| format!("{:?}", row.get_ref(i).unwrap()))
+                .collect();
+            out.push(format!("{table}: {}", cells.join("|")));
+        }
+    }
+    out
+}
+
+fn homes(file: &Path) -> i64 {
+    rusqlite::Connection::open(file)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM homes", [], |r| r.get(0))
+        .unwrap()
+}
+
+const MIGRATED: &str = "[INFO] bettermemory: membership migrated: ";
+
+#[test]
+fn a_store_with_records_no_project_holds_is_migrated_once() {
+    let home = Home::new();
+    let file = unhomed(&home, 2);
+    let said = home.stderr(&home.run(&[], &[]));
+    assert_eq!(said.matches(MIGRATED).count(), 1, "{said}");
+    assert!(said.contains(" 2 records homed (2 memories, "), "{said}");
+    assert!(!said.contains("WARNING"), "{said}");
+    assert_eq!(homes(&file), 2);
+    // A store with nothing left to do is not migrated again.
+    let was = held(&file);
+    let said = home.stderr(&home.run(&[], &[]));
+    assert!(!said.contains(MIGRATED), "{said}");
+    assert_eq!(held(&file), was);
+}
+
+#[test]
+fn a_migration_killed_at_any_moment_is_done_whole_by_the_next_start() {
+    let home = Home::new();
+    let file = unhomed(&home, 40);
+    let was = held(&file);
+    let kept = home.at("kept.sqlite");
+    let conn = rusqlite::Connection::open(&file).unwrap();
+    conn.execute("VACUUM INTO ?1", [kept.to_str().unwrap()])
+        .unwrap();
     drop(conn);
-    let out = home.run(&[], &[("memory_show", json!({"id": id}))]);
-    let said = home.stderr(&out);
-    assert!(
-        said.contains("[WARNING] bettermemory: membership migration not run"),
-        "{said}"
-    );
-    assert_eq!(answer(&out, 1)["body"], "The queue drains.\n");
+    let (mut before, mut after) = (0, 0);
+    for step in 0..24 {
+        for end in ["", "-wal", "-shm"] {
+            let _ = fs::remove_file(format!("{}{end}", file.display()));
+        }
+        fs::copy(&kept, &file).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_bettermemory-stdio"))
+            .arg("--user")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", home.at("home"))
+            .current_dir(home.at("work"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(step * 8));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        // All of it or none of it.
+        match homes(&file) {
+            0 => {
+                before += 1;
+                assert_eq!(held(&file), was, "killed after {} ms", step * 8);
+            }
+            40 => after += 1,
+            n => panic!("{n} of 40 homes after {} ms", step * 8),
+        }
+        let out = home.run(&[], &[]);
+        assert!(out.status.success(), "{}", home.stderr(&out));
+        assert_eq!(homes(&file), 40);
+    }
+    eprintln!("{before} killed before the commit, {after} after it");
+    assert!(before > 0);
 }

@@ -825,8 +825,8 @@ def _event_from_columns(
 ) -> dict[str, Any] | None:
     """A telemetry row's columns in the v8 event shape: ``ts``,
     ``session`` (when the row has one), ``kind``, then the payload's
-    fields. None for a mutation or control row, and for a payload that is
-    not a JSON object."""
+    fields. None for a mutation or control row, for a row a forget
+    erased, and for a payload that is not a JSON object."""
     if kind in _NOT_TELEMETRY or is_erased(payload):
         return None
     try:

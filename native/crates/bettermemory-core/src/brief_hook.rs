@@ -59,7 +59,6 @@ use crate::store::caller;
 use crate::store::caller::{Resolution, Surface, NO_RESOLUTION};
 use crate::store::event_reads::{self, EventReadError, Read};
 use crate::store::pool::PoolReader;
-use crate::store::provenance::Provenance;
 use crate::store_bind::{Marks as StandingMarks, StandingReads, StoreMarks};
 use crate::transcript::reverse::FsOpener;
 use crate::transcript::{owner_words, CHUNK_BYTES, WALK_BYTES};
@@ -1002,9 +1001,9 @@ impl BriefHost for LiveBrief<'_> {
     ) -> Result<BriefSelection, PyException> {
         let (tools, store) = (self.tools, &self.deps.store);
         let conn = store.reader.connection();
-        let ring = self.call().key_ring().map_err(failure)?;
-        let strict = tools.config.get("security", "strict_provenance").as_bool();
-        let trust = Provenance::new(&*store.reader, &ring, true, strict).ok();
+        let call = self.call();
+        let ring = call.key_ring().map_err(failure)?;
+        let trust = call.provenance(&ring).ok();
         let path = crate::json::utf8_text(&store.path);
         let model = caller::Membership::read(conn);
         let prefilter = caller::Admission::new(Surface::PoolPrefilter, resolution, &model)
@@ -1028,6 +1027,7 @@ impl BriefHost for LiveBrief<'_> {
             settings: &settings,
             now: crate::store::create::system_now(),
             stats: None,
+            seeds: crate::search::Seeds::new(),
         };
         select_brief(&mut reads, probe)
     }

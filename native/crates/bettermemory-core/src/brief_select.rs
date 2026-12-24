@@ -288,6 +288,9 @@ pub struct LiveSelect<'a> {
     pub now: DateTime,
     /// The probe's pool, whose statistics the ranker prices with.
     pub stats: Option<pool::SearchPool<'a, 'a>>,
+    /// The index text of every record read with `seed_tokens`: the
+    /// standing records' and every pool's, the first read of each kept.
+    pub seeds: crate::search::Seeds,
 }
 
 impl LiveSelect<'_> {
@@ -309,7 +312,11 @@ impl SelectReads for LiveSelect<'_> {
     }
 
     fn light_by_ids(&mut self, ids: &[PyStr]) -> Result<Vec<Memory>, PyException> {
-        crate::store::record_reads::light_by_ids(self.conn, &strings(ids))
+        // `seed_tokens=store.index_spelled_here()`, asked before the read.
+        let spelled =
+            pool::index_spelled_here(self.conn).map_err(|e| raised("OperationalError", &e))?;
+        let seeds = if spelled { Some(&mut self.seeds) } else { None };
+        crate::store::record_reads::light_by_ids_seeded(self.conn, &strings(ids), seeds)
             .map_err(|e| raised("OperationalError", &e))
     }
 
@@ -345,6 +352,9 @@ impl SelectReads for LiveSelect<'_> {
             )
             .map_err(|e| raised("OperationalError", &e))?;
         let memories = found.memories().to_vec();
+        for (id, text) in found.seeds() {
+            self.seeds.entry(id.clone()).or_insert_with(|| text.clone());
+        }
         if self.stats.is_none() {
             self.stats = Some(found);
         }
@@ -425,6 +435,7 @@ impl SelectReads for LiveSelect<'_> {
             limit,
             &mut admission,
             provider,
+            Some(&self.seeds),
             self.settings,
             &self.now,
             &crate::recall_hook::prompt::Unread,

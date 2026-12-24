@@ -127,6 +127,11 @@ impl<K: Eq + Hash + Clone, V> OrderedMap<K, V> {
         &mut self.slots[slot].as_mut().expect("indexed slot").1
     }
 
+    /// The values, in order.
+    pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
+        self.slots.iter_mut().flatten().map(|(_, value)| value)
+    }
+
     /// Consuming the map releases the index before its ordered entries are used.
     pub(crate) fn into_entries(self) -> impl Iterator<Item = (K, V)> {
         self.slots.into_iter().flatten()

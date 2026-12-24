@@ -202,6 +202,7 @@ fn answer(row: &Value) -> Value {
                 episode_homes: g("episode_homes"),
                 proposals: g("proposals"),
                 log_rows: g("log_rows"),
+                ..MigrationTotals::default()
             };
             out["line"] = json!(str_of(&migration_line(&totals)));
         }

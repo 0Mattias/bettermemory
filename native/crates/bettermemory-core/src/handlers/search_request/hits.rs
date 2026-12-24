@@ -24,7 +24,7 @@ use super::event::{record_search, EventError, SearchEvent};
 use super::expand::{
     expand_top_hit, verdict_memory, ExpandError, LegVerdict, LegVerdictError, PathDrift,
 };
-use super::front::{front, Deps, FrontError, Host, Request};
+use super::front::{front, Begun, Deps, FrontError, Host, Request};
 use crate::admission::DriftScope;
 use crate::admission_handle::{AdmissionHandle, HandleError};
 use crate::commit_legs::{LegAnchoring, LegError, Passes};
@@ -354,12 +354,14 @@ impl<'a> Admissions<'a, AdmissionHandle, AdmissionHandle> {
 }
 
 /// `memory_search(deps, query, ...)`, lines 405-531, under
-/// `git_read_budget.async_call`'s scope: the answer is each hit's wire
-/// shape (`render_hit`), in order.
+/// `git_read_budget.async_call`'s scope, for a request that has
+/// [`begun`](super::front::begin): the answer is each hit's wire shape
+/// (`render_hit`), in order.
 #[allow(clippy::too_many_arguments)]
 pub fn memory_search<H, L, X, A, K, S, T>(
     deps: &mut Deps<'_>,
     req: &Request<'_>,
+    begun: Begun,
     expand_top: bool,
     admissions: Admissions<'_, H, L>,
     machine: Machine<'_, '_, X, A, K>,
@@ -402,7 +404,7 @@ where
             paths,
             drift,
         };
-        let f = front(deps, req, search, table, host).map_err(SearchError::Front)?;
+        let f = front(deps, req, begun, search, table, host).map_err(SearchError::Front)?;
         let mut out: Vec<Row> = f
             .out
             .iter()

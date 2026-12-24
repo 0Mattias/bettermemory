@@ -104,6 +104,29 @@ impl RpcError {
     }
 }
 
+/// `_handle_get_prompt`: the server has no prompt, so a name is unknown,
+/// a ValueError the dispatcher answers with code 0.
+fn unknown_prompt(params: Option<&PyValue>) -> RpcError {
+    let Some(PyValue::Str(name)) = params.and_then(|p| p.get("name")) else {
+        return RpcError::invalid_params();
+    };
+    let mut text = cps("Unknown prompt: ");
+    text.extend_from_slice(name);
+    RpcError::other(text)
+}
+
+/// `_handle_read_resource`: the server has no resource and no template,
+/// so every URI is a `ResourceNotFoundError`, the URI as data.
+fn unknown_resource(params: Option<&PyValue>) -> RpcError {
+    let Some(PyValue::Str(uri)) = params.and_then(|p| p.get("uri")) else {
+        return RpcError::invalid_params();
+    };
+    let mut text = cps("Unknown resource: ");
+    text.extend_from_slice(uri);
+    let data = PyValue::Dict(vec![(PyValue::str("uri"), PyValue::Str(uri.clone()))]);
+    RpcError::new(INVALID_PARAMS, text, Some(data))
+}
+
 /// What the kernel answers a request.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Reply {
@@ -359,7 +382,9 @@ impl Kernel<'_> {
             "resources/list" => resources_list_result(),
             "resources/templates/list" => resource_templates_list_result(),
             "tools/call" => return self.call_tool(params),
-            _ => return Ok(Reply::NotPorted("mcp_rest: prompts/get and resources/read")),
+            "prompts/get" => return Err(unknown_prompt(params)),
+            "resources/read" => return Err(unknown_resource(params)),
+            _ => unreachable!("every method of SERVED is above"),
         }))
     }
 

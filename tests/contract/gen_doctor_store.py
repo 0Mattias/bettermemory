@@ -542,6 +542,8 @@ def _store_row(
         ),
         patch.object(Store, "open", opened),
         patch("bettermemory.store_index.index_report", report),
+        # The `upgrade` check's facts, which no row of this fixture reads.
+        patch("bettermemory.doctor_upgrade.read_upgrade", lambda store: None),
     ):
         try:
             checks = doctor_store.check_store(ctx)

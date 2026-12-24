@@ -16,6 +16,10 @@ state it has had since, all of them in the log. If it does, the record is
 present, however it was edited here. If it does not, 8.x changed it after the
 import. The run reports that and changes nothing: the two copies have both
 been in use, and only the person who wrote them knows which one is right.
+A record in no file any more was removed there and then pruned, and one
+restored and removed again may have another reason. The order of a record's
+scopes says nothing, here or in 8.x, and is no change; nor is a source 8.x
+ingested again, whose memory says what changed.
 """
 
 from __future__ import annotations
@@ -29,16 +33,32 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from .erasure import without_links
 from .models import Memory, TombstonedMemory, record_payload
+from .time_utils import parse_event_ts
 
 if TYPE_CHECKING:
     from .store import Store
 
 ACTIVE = "active"
 REMOVED = "removed"
+#: The status of a conflict nobody has answered, in 8.x and here.
+_PENDING = "pending"
 
 #: What a record says, and what was only checked or counted about it. A
 #: change to the second is reported apart: nothing it says went missing.
-_SAYS = ("body", "scopes", "confidence", "source", "category", "links", "claims")
+_SAYS = (
+    "body",
+    "scopes",
+    "confidence",
+    "source",
+    "category",
+    "links",
+    "claims",
+    "origin",
+    "removed_reason",
+)
+#: The fields of an origin that say where a record belongs. A build that adds
+#: one to the model changes no record.
+_ORIGIN = ("cwd", "repo", "worktree_root")
 _CHECKED = (
     "last_verified_at",
     "verified_head",
@@ -55,6 +75,16 @@ _TIMES = frozenset({"last_verified_at", "last_corroborated"})
 EDITED = "edited"
 RESTORED = "restored"
 CHECKED = "checked"
+#: Restored, then removed for another reason.
+REMOVED_AGAIN = "removed again"
+#: In no file any more, active or removed: 8.x removed it and then pruned it.
+GONE = "gone"
+#: A conflict somebody answered.
+ANSWERED = "answered"
+
+# What changed (`Changed.kind`).
+MEMORY = "memory"
+CONFLICT = "conflict"
 
 
 class DeadSource(Protocol):
@@ -100,17 +130,20 @@ class Settled:
 @dataclass(frozen=True)
 class Changed:
     """A record 8.x changed after its import: how (``edited``, ``removed``,
-    ``restored`` or, for its checks and counts alone, ``checked``), in which
-    fields, and whether this store changed it too."""
+    ``restored``, ``removed again``, ``gone`` or, for its checks and counts
+    alone, ``checked``), in which fields, and whether this store changed it
+    too. `kind` tells a memory from a conflict 8.x ``answered``."""
 
     id: str
     file: str
     change: str
     fields: tuple[str, ...]
     changed_here: bool
+    kind: str = MEMORY
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "kind": self.kind,
             "id": self.id,
             "file": self.file,
             "change": self.change,
@@ -225,6 +258,13 @@ class _Version:
         links = without_links(self.says["links"], forgotten) or None
         return replace(self, says={**self.says, "links": links})
 
+    def agrees(self, other: _Version, here: bool) -> bool:
+        """Whether both say the same. In a store that made the change itself
+        (`here`) the reason for a removal is its own, and where a record was
+        written nobody edits: neither keeps a report from being answered."""
+        beside = ("removed_reason", "origin") if here else ()
+        return all(self.says[n] == other.says[n] for n in _SAYS if n not in beside)
+
     def same(self, other: _Version) -> bool:
         return (
             self.state == other.state
@@ -259,6 +299,11 @@ def _version(
             return got.strip()
         if name == "scopes" and isinstance(got, list):
             return sorted(got, key=str)
+        if name == "origin":
+            where = got if isinstance(got, dict) else {}
+            return {k: where[k] for k in _ORIGIN if where.get(k)} or None
+        if name == "removed_reason" and state != REMOVED:
+            return None
         # An empty list and a field an older build did not write say the same.
         return got or None
 
@@ -343,10 +388,17 @@ class Held:
             v.same(now) and not (v.at and now.at and now.at > v.at) for v in versions
         ):
             return None
-        says = tuple(n for n in _SAYS if now.says[n] != first.says[n])
+        says = tuple(
+            n
+            for n in _SAYS
+            if now.says[n] != first.says[n]
+            and (n != "removed_reason" or now.state == first.state)
+        )
         checked = tuple(n for n in _CHECKED if now.checked[n] != first.checked[n])
         if now.state != first.state:
             change = REMOVED if now.state == REMOVED else RESTORED
+        elif says == ("removed_reason",):
+            change = REMOVED_AGAIN
         elif says:
             change = EDITED
         elif checked:
@@ -354,25 +406,84 @@ class Held:
         else:
             # Written again with the words it was imported with.
             return None
-        if now.state == last.state and now.says == last.says and change != CHECKED:
+        here = not last.same(first)
+        if change != CHECKED and now.state == last.state and now.agrees(last, here):
             # This store came to say the same by its own way: an answered
             # report is not repeated.
             return None
-        return Changed(
-            record, file, change, says + checked, changed_here=not last.same(first)
-        )
+        return Changed(record, file, change, says + checked, changed_here=here)
+
+    def gone(self, record: str, file: str) -> Changed:
+        """A record this store has as active and 8.x in no file."""
+        versions = self.versions.get(record) or []
+        here = bool(versions) and not versions[-1].same(versions[0])
+        return Changed(record, file, GONE, (), changed_here=here)
+
+
+def answered(
+    store: Store, theirs: Iterable[Mapping[str, Any]], file: str
+) -> list[Changed]:
+    """The conflicts 8.x answered after their import that wait for an answer
+    here. One answered here too is settled, whichever way, and so is one a
+    memory of which is gone here. One this store opened again, since a memory
+    changed, waits here for its own reason: only an answer 8.x gave later than
+    the last one here is news of 8.x."""
+    answers = {str(c["id"]): c for c in theirs if c["status"] != _PENDING}
+    if not answers:
+        return []
+    active = {str(r[0]) for r in store.conn.execute("SELECT id FROM memories")}
+    waiting = {
+        str(c["id"])
+        for c in store.list_conflicts()
+        if c["status"] == _PENDING and {c["a_id"], c["b_id"]} <= active
+    }
+    had: dict[str, list[Mapping[str, Any]]] = {}
+    for (text,) in store.conn.execute(
+        "SELECT payload FROM log WHERE kind = 'conflict_put'"
+    ):
+        try:
+            row = json.loads(text)["conflict"]
+            if row["status"] != _PENDING:
+                had.setdefault(str(row["id"]), []).append(row)
+        except (ValueError, KeyError, TypeError, RecursionError):
+            # A row a forget erased holds no pair any more.
+            continue
+    return [
+        Changed(record, file, ANSWERED, ("status",), False, CONFLICT)
+        for record, answer in answers.items()
+        if record in waiting
+        and not any(_as_late(ours, answer) for ours in had.get(record, ()))
+    ]
+
+
+def _as_late(ours: Mapping[str, Any], theirs: Mapping[str, Any]) -> bool:
+    """Whether the answer `ours` is `theirs`, or was given after it. An answer
+    from a build that kept no time is the same when it says the same."""
+    at, then = (
+        parse_event_ts(ours.get("verdict_ts")),
+        parse_event_ts(theirs.get("verdict_ts")),
+    )
+    if at is None or then is None:
+        return bool(ours["status"] == theirs["status"])
+    return at >= then
 
 
 __all__ = [
     "ACTIVE",
+    "ANSWERED",
     "CHECKED",
+    "CONFLICT",
     "EDITED",
+    "GONE",
+    "MEMORY",
     "REMOVED",
+    "REMOVED_AGAIN",
     "RESTORED",
     "Changed",
     "Held",
     "Settled",
     "active_version",
+    "answered",
     "removed_version",
     "settle",
 ]

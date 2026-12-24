@@ -221,6 +221,17 @@ fn pin_token() -> [u8; 6] {
     out
 }
 
+/// The folder the path rules here resolve a relative path from: the
+/// process's own, or the root where that folder was deleted (the path
+/// rules have no reading without one; the reference goes on, and what it
+/// asks of the caller's own folder is answered by `os.getcwd` itself).
+pub(super) fn standing_folder() -> Vec<u8> {
+    std_getcwd()
+        .as_deref()
+        .and_then(fsencode)
+        .unwrap_or_else(|| b"/".to_vec())
+}
+
 /// `os.getcwd()` as the path rules ask it.
 struct HostCwd;
 
@@ -316,6 +327,16 @@ pub struct OwnedRun {
     scope: Scope,
 }
 
+impl OwnedRun {
+    /// The runner outside any request's budget.
+    pub(super) fn unbounded(host: &Arc<Host>) -> OwnedRun {
+        OwnedRun {
+            host: Arc::clone(host),
+            scope: Scope::default(),
+        }
+    }
+}
+
 impl GitRun for OwnedRun {
     fn run(
         &mut self,
@@ -358,16 +379,12 @@ pub type LiveCaller = HostCaller<'static, MembershipBinding, StdFs, OwnedRun>;
 /// Why no caller was resolved.
 #[derive(Debug)]
 pub enum Unresolved {
-    /// `os.getcwd()` failed, which the path rules here do not take.
-    NoCwd,
     Stop(Stop<WriteError>),
 }
 
 /// Why a declaration has no model to run on.
 #[derive(Debug)]
 pub enum Undeclared {
-    /// `os.getcwd()` failed, which the path rules here do not take.
-    NoCwd,
     /// What `open_machine` raised, as its text.
     Machine(PyStr),
     Model(ModelRaised<WriteError>),
@@ -482,7 +499,7 @@ impl Host {
 
     /// What the git on PATH reads of a repository's format; unread where
     /// the sources raise, as a format no release settles.
-    fn facts(&self, scope: &Scope, cwd: &[u8]) -> (GitFacts, Option<Sources>) {
+    pub(super) fn facts(&self, scope: &Scope, cwd: &[u8]) -> (GitFacts, Option<Sources>) {
         match self.sources(scope, cwd, true) {
             Ok(found) => (facts(&found), Some(found)),
             Err(_) => (
@@ -511,10 +528,7 @@ impl Host {
         body: impl FnOnce(CaptureParts<'_, StdFs, StdFs, HostPins<'_>, StdFs>) -> T,
     ) -> T {
         let here = std_getcwd();
-        let cwd = here
-            .as_deref()
-            .and_then(fsencode)
-            .unwrap_or_else(|| b"/".to_vec());
+        let cwd = standing_folder();
         let (git, found) = self.facts(scope, &cwd);
         let ctx = Ctx {
             fs: &StdFs,
@@ -551,6 +565,8 @@ impl Host {
                 .unwrap_or_default(),
             git,
             cwd: cwd.clone(),
+            // An origin's reads of the configuration are stamps, taken
+            // whatever the branch (`_stamped_read`): none asks for it.
             asked_branch: None,
         };
         let config_fs = SystemFs {
@@ -726,20 +742,63 @@ impl Host {
         req: &Request,
         hook: bool,
     ) -> Result<LiveCaller, Unresolved> {
-        let cwd = std_getcwd()
-            .as_deref()
-            .and_then(fsencode)
-            .ok_or(Unresolved::NoCwd)?;
+        let cwd = standing_folder();
         let (git, _) = self.facts(scope, &cwd);
+        self.capturing(scope, &cwd, git, |capture| {
+            let parts = self.parts(scope, store, git, &cwd);
+            let pins = Pins::new(
+                Ctx {
+                    fs: &StdFs,
+                    flavour: FLAVOUR,
+                    cwd: &cwd,
+                },
+                self.state_bytes(),
+                pin_token as fn() -> [u8; 6],
+            );
+            let open = || self.identity();
+            let on = On {
+                capture,
+                parts,
+                token_machine: Box::new(Tokens),
+                pins: &pins,
+                error_text: &open_error_text,
+            };
+            if hook {
+                hooked_on(&self.process, req, on, open)
+            } else {
+                resolve_caller_on(
+                    &self.process,
+                    req,
+                    on.capture,
+                    on.parts,
+                    open,
+                    on.token_machine,
+                    on.pins,
+                    on.error_text,
+                )
+            }
+        })
+        .map_err(Unresolved::Stop)
+    }
+
+    /// `body` over what `location.capture` reads of this machine, git run
+    /// under `scope`.
+    pub(super) fn capturing<T>(
+        &self,
+        scope: &Scope,
+        cwd: &[u8],
+        git: GitFacts,
+        body: impl FnOnce(&mut CaptureHost<'_, StdFs, StdFs>) -> T,
+    ) -> T {
         let head_env = self.env.head();
         let state = self.state_bytes();
         let ctx = Ctx {
             fs: &StdFs,
             flavour: FLAVOUR,
-            cwd: &cwd,
+            cwd,
         };
         let mut read = |common: &[u32], git_dir: &[u32], base: &[u32]| {
-            self.given(&cwd, |given| {
+            self.given(cwd, |given| {
                 remotes_live(
                     &StdFs,
                     &githead::StdFs,
@@ -747,7 +806,7 @@ impl Host {
                     common,
                     git_dir,
                     base,
-                    || self.sources(scope, &cwd, true),
+                    || self.sources(scope, cwd, true),
                     |git_dir| with_run(self, scope, |run| asked_branch_live(run, git_dir)),
                 )
             })
@@ -757,16 +816,16 @@ impl Host {
             let named: Option<Vec<Vec<u8>>> =
                 cap.config_sources.iter().map(|s| fsencode(s)).collect();
             let named = named.ok_or(CacheDeclined::NotPorted)?;
-            self.given(&cwd, |given| {
+            self.given(cwd, |given| {
                 config_unchanged_live(&StdFs, given, &named, &cap.config_files, || {
-                    self.sources(scope, &cwd, false)
+                    self.sources(scope, cwd, false)
                 })
             })
             .map_err(|_: Declined| CacheDeclined::NotPorted)
         };
         let mut token = Tokens;
         let clocks = || (std_monotonic(), std_wall());
-        let mut capture = CaptureHost {
+        body(&mut CaptureHost {
             ctx: &ctx,
             answers: &StdFs,
             git: &git,
@@ -786,45 +845,12 @@ impl Host {
             mode_bits: MODE_T_BITS,
             above: &self.above,
             cache: cache(),
-        };
-        let parts = self.parts(scope, store, git, &cwd);
-        let pins = Pins::new(
-            Ctx {
-                fs: &StdFs,
-                flavour: FLAVOUR,
-                cwd: &cwd,
-            },
-            state.clone(),
-            pin_token as fn() -> [u8; 6],
-        );
-        let open = || self.identity();
-        let on = On {
-            capture: &mut capture,
-            parts,
-            token_machine: Box::new(Tokens),
-            pins: &pins,
-            error_text: &open_error_text,
-        };
-        if hook {
-            hooked_on(&self.process, req, on, open)
-        } else {
-            resolve_caller_on(
-                &self.process,
-                req,
-                on.capture,
-                on.parts,
-                open,
-                on.token_machine,
-                on.pins,
-                on.error_text,
-            )
-        }
-        .map_err(Unresolved::Stop)
+        })
     }
 
     /// What a model of this machine over `store` is made of: the machine
     /// it reads, the liveness of its views, its clock.
-    fn parts(
+    pub(super) fn parts(
         self: &Arc<Self>,
         scope: &Scope,
         store: MembershipBinding,
@@ -862,10 +888,7 @@ impl Host {
         self: &Arc<Self>,
         store: MembershipBinding,
     ) -> Result<LiveModel, Undeclared> {
-        let cwd = std_getcwd()
-            .as_deref()
-            .and_then(fsencode)
-            .ok_or(Undeclared::NoCwd)?;
+        let cwd = standing_folder();
         let scope = Scope::default();
         let (git, _) = self.facts(&scope, &cwd);
         let parts = self.parts(&scope, store, git, &cwd);
@@ -893,14 +916,9 @@ impl Host {
         write_token: bool,
         session: Option<PyStr>,
     ) -> Result<LiveModel, Undeclared> {
-        let cwd = std_getcwd()
-            .as_deref()
-            .and_then(fsencode)
-            .ok_or(Undeclared::NoCwd)?;
+        let cwd = standing_folder();
         let identity = self
-            .process
-            .machine
-            .process_machine(|| self.identity())
+            .process_identity()
             .map_err(|e| Undeclared::Machine(open_error_text(&e)))?;
         let scope = Scope::default();
         let (git, _) = self.facts(&scope, &cwd);
@@ -952,9 +970,16 @@ impl Host {
         })
     }
 
-    /// `location.process_machine()`: this machine's identity, from its
-    /// record in the state directory (written when there is none).
-    pub fn identity(&self) -> Result<MachineIdentity, OpenError> {
+    /// `location.process_machine()`: this machine's identity as the process
+    /// first opened it. Opening it again would read back the record the
+    /// first open wrote, as if it had stood before.
+    pub fn process_identity(&self) -> Result<MachineIdentity, OpenError> {
+        self.process.machine.process_machine(|| self.identity())
+    }
+
+    /// `machine.open_machine()`: the identity from the record in the state
+    /// directory (written when there is none).
+    fn identity(&self) -> Result<MachineIdentity, OpenError> {
         match self.state_bytes() {
             Some(dir) => self.machine.open(&os(&dir), &now(), || {
                 let mut raw = [0; crate::machine::ID_RANDOM_BYTES];

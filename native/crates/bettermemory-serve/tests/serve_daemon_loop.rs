@@ -59,13 +59,18 @@ impl std::ops::DerefMut for Running {
 }
 
 fn daemon(root: &Path) -> Running {
+    daemon_at(root, "dir")
+}
+
+/// The daemon of the store in `root`'s folder `dir`.
+fn daemon_at(root: &Path, dir: &str) -> Running {
     Running(
         Command::new(BIN)
             .args(["--port", "0"])
             .current_dir(root)
             .env("HOME", root.join("home"))
             .env("XDG_CONFIG_HOME", root.join("home/.config"))
-            .env("BETTERMEMORY_DIR", root.join("dir"))
+            .env("BETTERMEMORY_DIR", root.join(dir))
             .env("BETTERMEMORY_KEYS_DIR", root.join("keys"))
             .env("BETTERMEMORY_STATE_DIR", root.join("state"))
             .env_remove("FORWARDED_ALLOW_IPS")
@@ -268,6 +273,51 @@ fn a_sigterm_stops_the_daemon_as_the_shutdown_route_does() {
     assert!(killed.success());
     assert_eq!(exits(&mut child, Duration::from_secs(60)), 0);
     assert!(state_files(&root, ".json").is_empty());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A copy of a store that still stands holds no key of its own: the daemon
+/// serves it for reading, and nothing is written to its log.
+#[test]
+fn a_copied_store_is_served_for_reading() {
+    let root = scratch();
+    let stop = |mut child: Running, port: u16, token: &str| {
+        let head = format!("POST /api/v1/admin/shutdown HTTP/1.1\r\nAuthorization: Bearer {token}");
+        send(port, &head, "");
+        assert_eq!(exits(&mut child, Duration::from_secs(60)), 0);
+        stderr_of(&mut child)
+    };
+    let served = |dir: &str| {
+        let child = daemon_at(&root, dir);
+        let st = state(&root);
+        let port = st["port"].as_u64().expect("a port") as u16;
+        (
+            child,
+            port,
+            st["token"].as_str().expect("a token").to_owned(),
+        )
+    };
+    let search = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"memory_search","arguments":{"query":"hello"}}}"#;
+    let (child, port, token) = served("dir");
+    // The first call records this machine and folder, which a copy cannot.
+    mcp(port, &token, search);
+    stop(child, port, &token);
+    std::fs::create_dir(root.join("copy")).expect("a folder");
+    let copy = root.join("copy/memory.sqlite");
+    std::fs::copy(root.join("dir/memory.sqlite"), &copy).expect("a copy");
+
+    let (child, port, token) = served("copy");
+    let found = mcp(port, &token, search);
+    assert_eq!(found["result"]["isError"], false, "{found}");
+    let write = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"memory_write","arguments":{"content":"The queue drains at noon.","scopes":["tools"],"review":{"unsafe":0,"secret":0,"standing":0}}}}"#;
+    let refused = mcp(port, &token, write);
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    let said = stop(child, port, &token);
+    assert!(
+        said.contains("every open of this file is read-only"),
+        "{said}"
+    );
+    assert!(said.contains("event search not recorded"), "{said}");
     let _ = std::fs::remove_dir_all(&root);
 }
 

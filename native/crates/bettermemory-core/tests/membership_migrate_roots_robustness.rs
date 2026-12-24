@@ -30,7 +30,7 @@ use bettermemory_core::membership::{Error, Result2};
 use bettermemory_core::membership_migrate::{
     read_probe, Gone, History, MigrationHistory, MigrationMachine, ProbeRead, Record,
 };
-use bettermemory_core::membership_records::records::HistoryReader;
+use bettermemory_core::membership_records::records::{HistoryReader, IndependentReader};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::session::OrderedMap;
 use bettermemory_core::unicode::cps;
@@ -70,6 +70,12 @@ impl<E> HistoryReader<E> for All {
     }
     fn blobs(&self, _commit: &[u32]) -> Result2<Vec<PyStr>, E> {
         Ok(Vec::new())
+    }
+}
+
+impl<E> IndependentReader<E> for All {
+    fn independent(&self, _commits: &[PyStr]) -> Result2<Option<BTreeSet<PyStr>>, E> {
+        Ok(None)
     }
 }
 

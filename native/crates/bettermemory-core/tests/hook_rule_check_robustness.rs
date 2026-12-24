@@ -8,12 +8,11 @@ mod timing;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
-use bettermemory_core::outside_label::line_sha;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::rule_check::{
-    ledger_read, ledger_text, paused, render_reason, rule_lines, DirStat, Ledger, LedgerFs,
-    RuleLine,
+    ledger_read, ledger_text, paused, render_reason, DirStat, Ledger, LedgerFs, RuleLine,
 };
+use bettermemory_core::rule_line::{line_sha, rule_lines};
 use bettermemory_core::unicode::cps;
 
 struct Memory(RefCell<Option<Vec<u8>>>);
@@ -57,16 +56,16 @@ fn hostile_bodies_answer_without_a_panic() {
     let mut odd = cps("Never notes in files ");
     odd.extend([0xD800, 0, 0xDFFF, 0x10FFFF]);
     odd.extend(cps(". ").iter().chain(&cps(&"-".repeat(100_000))));
-    let got = rule_lines(&odd).unwrap();
+    let got = rule_lines(&odd);
     assert_eq!(got.len(), 1);
     assert_eq!(line_sha(&got[0]), None);
     let huge = cps(&format!("{}never notes in files", "x ".repeat(1 << 19)));
-    let got = rule_lines(&huge).unwrap();
+    let got = rule_lines(&huge);
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].len(), 400);
-    assert!(rule_lines(&cps(&"\n".repeat(1 << 20))).unwrap().is_empty());
-    assert!(rule_lines(&cps(&". ".repeat(1 << 19))).unwrap().is_empty());
-    let lines = rule_lines(&sentences(20_000)).unwrap();
+    assert!(rule_lines(&cps(&"\n".repeat(1 << 20))).is_empty());
+    assert!(rule_lines(&cps(&". ".repeat(1 << 19))).is_empty());
+    let lines = rule_lines(&sentences(20_000));
     assert_eq!(lines.len(), 20_000);
 }
 
@@ -119,8 +118,8 @@ fn time_grows_linearly_in_sentences_and_targets() {
     timing::grows_within(
         "rule_lines: 1,000 and 10,000 rule sentences",
         timing::TENFOLD,
-        &mut || timing::once(|| rule_lines(&small).unwrap()),
-        &mut || timing::once(|| rule_lines(&large).unwrap()),
+        &mut || timing::once(|| rule_lines(&small)),
+        &mut || timing::once(|| rule_lines(&large)),
     );
     let rule = [RuleLine {
         memory_id: cps("A"),

@@ -13,8 +13,7 @@
 //! `initialize` is checked to commit nothing. The argument models
 //! (mcp_args) are a double: it fills the forwarders' defaults, and for an
 //! `owner: mcp_args` row answers the validation text the row's reply holds
-//! after the prefix. A step marked `owner: mcp_rest` is declined
-//! (`Reply::NotPorted`).
+//! after the prefix.
 
 mod common;
 
@@ -229,10 +228,6 @@ fn reply_text(reply: &Reply) -> Option<String> {
 }
 
 fn check_reply(row: &Value, reply: &Reply, what: &str) {
-    if row.get("owner").and_then(Value::as_str) == Some("mcp_rest") {
-        assert!(matches!(reply, Reply::NotPorted(_)), "{what}: {reply:?}");
-        return;
-    }
     let text = reply_text(reply).unwrap_or_else(|| panic!("{what}: declined"));
     if let Some(want) = row.get("reply_hex") {
         assert_eq!(

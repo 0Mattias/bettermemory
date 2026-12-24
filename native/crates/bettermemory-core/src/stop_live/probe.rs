@@ -177,6 +177,7 @@ impl ProbeSearch for Ranker<'_, '_> {
             } else {
                 None
             },
+            seeds: Some(stats.seeds()),
             ..Options::default()
         };
         let mut sel = Selection {

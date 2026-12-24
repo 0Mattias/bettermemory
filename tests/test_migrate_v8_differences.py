@@ -22,7 +22,16 @@ import pytest
 
 from bettermemory import migrate_v8
 from bettermemory.migrate_v8 import MigrationReport, migrate
-from bettermemory.migrate_v8_compare import CHECKED, EDITED, REMOVED, RESTORED
+from bettermemory.migrate_v8_compare import (
+    ANSWERED,
+    CHECKED,
+    CONFLICT,
+    EDITED,
+    GONE,
+    REMOVED,
+    REMOVED_AGAIN,
+    RESTORED,
+)
 from bettermemory.mirror import render_memory, render_tombstone
 from bettermemory.mirror_format import (
     EPISODES_DIR,
@@ -31,6 +40,7 @@ from bettermemory.mirror_format import (
     tombstone_filename,
 )
 from bettermemory.models import Memory, TombstonedMemory
+from bettermemory.origin import Origin
 from bettermemory.store import STORE_FILENAME, Store
 from bettermemory.v8 import parse_memory_file
 
@@ -461,6 +471,185 @@ def test_a_check_alone_is_counted_and_not_called_an_edit(v8: Path) -> None:
     text = report.render_text()
     assert "1 only verified or confirmed again in 8.x" in text
     assert "changed in 8.x after" not in text
+
+
+def test_a_memory_8x_removed_and_pruned_is_named(v8: Path) -> None:
+    """It is in no file any more, and this store still finds it."""
+    store_file = v8 / STORE_FILENAME
+    migrate(v8, store_file)
+    (v8 / PLAIN["filename"]).unlink()
+    (v8 / TOMBSTONE_DIR / DEAD["filename"]).unlink()
+    damaged = v8 / VERIFIED["filename"]
+    damaged.write_bytes(b"---\nid: \xff\xfe")
+    report = _dry_and_real(v8)
+    # A removed one that was pruned says nothing new, and a damaged file is
+    # there: it is named as skipped.
+    assert _changes(report) == {PLAIN["id"]: (GONE, False)}
+    assert f"{PLAIN['id']} gone: was {PLAIN['filename']}" in report.render_text()
+    assert report.memories["present"] == report.memories["found"]
+
+
+def test_a_memory_from_another_directory_is_not_called_pruned(
+    v8: Path, tmp_path: Path
+) -> None:
+    store_file = v8 / STORE_FILENAME
+    migrate(v8, store_file)
+    other = tmp_path / "other"
+    (other / TOMBSTONE_DIR).mkdir(parents=True)
+    memory = parse_memory_file(v8 / PLAIN["filename"]).model_copy(
+        update={"id": "01M3DKQK58CTHCC16KV6S5W7AG"}
+    )
+    (other / memory_filename(memory)).write_bytes(render_memory(memory))
+    migrate(other, store_file)
+    assert not migrate(v8, store_file).changed
+    assert not migrate(other, store_file).changed
+
+
+def test_a_removal_for_another_reason_is_named(v8: Path) -> None:
+    store_file = v8 / STORE_FILENAME
+    migrate(v8, store_file)
+    path = v8 / TOMBSTONE_DIR / DEAD["filename"]
+    text = path.read_text(encoding="utf-8")
+    again = text.replace("no longer true", "it leaked a name")
+    again = again.replace("removed: 2026-09-26", "removed: 2026-09-27")
+    assert again.count("2026-09-27") == again.count("leaked") == 1
+    path.write_bytes(again.encode("utf-8"))
+    report = _dry_and_real(v8)
+    assert _changes(report) == {DEAD["id"]: (REMOVED_AGAIN, False)}
+    assert f"{DEAD['id']} removed again: " in report.render_text()
+
+
+@pytest.mark.parametrize("first", ["8.x", "here"])
+def test_a_memory_removed_in_both_is_settled_whatever_each_reason(
+    v8: Path, first: str
+) -> None:
+    store_file = v8 / STORE_FILENAME
+    migrate(v8, store_file)
+    if first == "8.x":
+        _remove_in_v8(v8, PLAIN)
+        [change] = migrate(v8, store_file).changed
+        assert (change.change, change.fields) == (REMOVED, ())
+    with Store.open(store_file) as store:
+        store.tombstone(PLAIN["id"], reason="obsolete, in other words")
+    if first == "here":
+        _remove_in_v8(v8, PLAIN)
+    assert not _dry_and_real(v8).changed
+
+
+def test_the_same_edit_made_here_answers_one_that_filled_in_an_origin_too(
+    v8: Path,
+) -> None:
+    """Nobody edits where a memory was written, so it would be named for good."""
+    store_file = v8 / STORE_FILENAME
+    path = v8 / PLAIN["filename"]
+    bare = parse_memory_file(path).model_copy(update={"origin": None})
+    path.write_bytes(render_memory(bare))
+    migrate(v8, store_file)
+    filled = Origin(cwd="/work/app", repo="https://example.invalid/acme/app.git")
+    path.write_bytes(
+        render_memory(
+            bare.model_copy(
+                update={
+                    "origin": filled,
+                    "body": "Edited in both.\n",
+                    "updated": bare.updated + timedelta(days=1),
+                }
+            )
+        )
+    )
+    assert _changes(migrate(v8, store_file)) == {PLAIN["id"]: (EDITED, False)}
+    with Store.open(store_file) as store:
+        _edit_here(store, "Edited in both.\n")
+    assert not _dry_and_real(v8).changed
+
+
+def test_an_origin_8x_filled_in_is_named(v8: Path) -> None:
+    """`bettermemory migrate origin` says where an old memory belongs, which
+    is what its project here is read from."""
+    store_file = v8 / STORE_FILENAME
+    path = v8 / PLAIN["filename"]
+    bare = parse_memory_file(path).model_copy(update={"origin": None})
+    path.write_bytes(render_memory(bare))
+    migrate(v8, store_file)
+    filled = Origin(cwd="/work/app", repo="https://example.invalid/acme/app.git")
+    path.write_bytes(render_memory(bare.model_copy(update={"origin": filled})))
+    report = _dry_and_real(v8)
+    assert _changes(report) == {PLAIN["id"]: (EDITED, False)}
+    assert f"{PLAIN['id']} edited (origin)" in report.render_text()
+
+
+def test_a_conflict_8x_answered_is_named_until_it_is_answered_here(v8: Path) -> None:
+    store_file = v8 / STORE_FILENAME
+    queue = v8 / ".conflicts.jsonl"
+    [row] = [json.loads(line) for line in queue.read_text("utf-8").splitlines()][:1]
+    queue.write_text(json.dumps({**row, "status": "pending"}) + "\n", "utf-8")
+    migrate(v8, store_file)
+    assert not migrate(v8, store_file).changed
+    queue.write_text(json.dumps({**row, "status": "dismissed"}) + "\n", "utf-8")
+    report = _dry_and_real(v8)
+    [change] = report.changed
+    assert (change.kind, change.id, change.change) == (CONFLICT, row["id"], ANSWERED)
+    assert f"conflict {row['id']} answered: .conflicts.jsonl" in report.render_text()
+    assert report.conflicts["present"] == 0
+    assert report.memories["present"] == report.memories["found"]
+    with Store.open(store_file) as store:
+        [here] = [c for c in store.list_conflicts() if c["id"] == row["id"]]
+        assert here["status"] == "pending"
+        store.put_conflict({**here, "status": "confirmed"})
+    assert not migrate(v8, store_file).changed
+
+
+def test_a_conflict_opened_again_here_is_no_answer_of_8x(v8: Path) -> None:
+    """The import brought the answer over, and an edit here asked anew."""
+    store_file = v8 / STORE_FILENAME
+    queue = v8 / ".conflicts.jsonl"
+    [row] = [json.loads(line) for line in queue.read_text("utf-8").splitlines()][:1]
+    queue.write_text(json.dumps({**row, "status": "dismissed"}) + "\n", "utf-8")
+    migrate(v8, store_file)
+    with Store.open(store_file) as store:
+        [here] = [c for c in store.list_conflicts() if c["id"] == row["id"]]
+        store.put_conflict({**here, "status": "pending"})
+    assert not _dry_and_real(v8).changed
+
+
+def test_only_an_answer_8x_gave_after_the_last_one_here_is_news(v8: Path) -> None:
+    store_file = v8 / STORE_FILENAME
+    queue = v8 / ".conflicts.jsonl"
+    [row] = [json.loads(line) for line in queue.read_text("utf-8").splitlines()][:1]
+    queue.write_text(json.dumps({**row, "status": "pending"}) + "\n", "utf-8")
+    migrate(v8, store_file)
+    with Store.open(store_file) as store:
+        [here] = [c for c in store.list_conflicts() if c["id"] == row["id"]]
+        ours = {**here, "status": "dismissed", "verdict_ts": "2026-10-02T00:00:00Z"}
+        store.put_conflict(ours)
+        store.put_conflict({**here, "status": "pending"})
+    for day, news in (("2026-10-01", []), ("2026-10-03", [ANSWERED])):
+        theirs = {**row, "status": "dismissed", "verdict_ts": f"{day}T00:00:00Z"}
+        queue.write_text(json.dumps(theirs) + "\n", "utf-8")
+        assert [item.change for item in _dry_and_real(v8).changed] == news
+
+
+def test_a_conflict_whose_memory_is_gone_here_waits_for_no_answer(v8: Path) -> None:
+    store_file = v8 / STORE_FILENAME
+    queue = v8 / ".conflicts.jsonl"
+    [row] = [json.loads(line) for line in queue.read_text("utf-8").splitlines()][:1]
+    queue.write_text(json.dumps({**row, "status": "pending"}) + "\n", "utf-8")
+    migrate(v8, store_file)
+    queue.write_text(json.dumps({**row, "status": "dismissed"}) + "\n", "utf-8")
+    assert [item.change for item in migrate(v8, store_file).changed] == [ANSWERED]
+    with Store.open(store_file) as store:
+        store.tombstone(row["a_id"], reason="gone")
+    assert not _dry_and_real(v8).changed
+
+
+def test_a_copy_with_no_file_left_is_not_a_store_pruned_whole(v8: Path) -> None:
+    """A directory that lost every memory file at once was moved or emptied:
+    a list of all it held would say nothing."""
+    store_file = v8 / STORE_FILENAME
+    migrate(v8, store_file)
+    for path in [*v8.glob("*.md"), *(v8 / TOMBSTONE_DIR).glob("*.md")]:
+        path.unlink()
+    assert not _dry_and_real(v8).changed
 
 
 def test_a_forgotten_memory_is_never_brought_back_or_named(v8: Path) -> None:

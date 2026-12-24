@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use bettermemory_core::config::{config_from_data, Ctx, Guards, Source};
+use bettermemory_core::daemon_hooks::Heard;
 use bettermemory_core::json::{dumps, loads, DumpOptions};
 use bettermemory_core::live::host::{Environment, Host};
 use bettermemory_core::live::{LiveTools, LogLines, Setup};
@@ -81,6 +82,11 @@ impl Served {
             root,
             tools: Some(tools),
         }
+    }
+
+    /// The tools read what these hooks noted.
+    pub fn hear(&mut self, heard: Arc<Heard>) {
+        self.tools.as_mut().unwrap().hear(heard);
     }
 
     pub fn tools(&self) -> &LiveTools {

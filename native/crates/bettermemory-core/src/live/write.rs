@@ -27,8 +27,7 @@
 //!   (`review_settled`), after the reference's review fields.
 //!
 //! The commit itself (`_persist`, `_file_conflicts`, `_commit_write`, unit
-//! h_write-4) is the reference's. The outside-input label is not built: only
-//! the hooks' process knows its tools.
+//! h_write-4) is the reference's.
 //!
 //! A capture write (`source="capture:<token>"`) is admitted, gated and
 //! recorded as the reference's is. The store settles its related records
@@ -47,7 +46,7 @@ use super::caller::model_failure;
 use super::capture::clock;
 use super::digest::Actives;
 use super::fault::Fault;
-use super::guard::{rule_line, sentence_with, Guard, SharedCaller};
+use super::guard::{label_outside, rule_line, sentence_with, Guard, SharedCaller};
 use super::{dict, failure, flag, not_ported, spelled, text, text_list, texts, Call};
 use crate::capture_batch::rows::Batch;
 use crate::capture_batch::store as batch;
@@ -125,11 +124,32 @@ struct Writing<'a> {
     /// Whether a record changed between that read and the commit, which
     /// was then not made.
     overtaken: &'a Cell<bool>,
+    /// The caller, where it was resolved before the decision.
+    known: Option<Known>,
 }
 
-/// How often a write overtaken by others is decided again. Each time some
-/// other write was committed, so a caller only gets here among as many.
-const DECISIONS: usize = 100;
+/// A caller resolved before the store's write lock was taken. Resolving
+/// one holds the process's lock on its checkout while it waits for the
+/// store's, so none is resolved the other way round.
+#[derive(Clone)]
+struct Known {
+    origin: CapturedOrigin,
+    caller: SharedCaller,
+}
+
+impl Known {
+    fn of(call: Call<'_>) -> Result<Known, Failure> {
+        let origin = call.capture_origin()?;
+        let caller = Rc::new(RefCell::new(call.resolve_caller(&origin)?));
+        Ok(Known { origin, caller })
+    }
+}
+
+/// How often a write is decided without the store's write lock. One that
+/// others overtook each time is decided a last time under it, where none
+/// can: a rename of a large scope commits once for each record, faster than
+/// a write beside it is decided.
+const DECISIONS_UNLOCKED: usize = 3;
 
 /// The rows that change what a write is decided on.
 const RECORDS_CHANGED: &str = "SELECT 1 FROM log WHERE seq > ? AND kind IN \
@@ -142,7 +162,7 @@ fn log_end(call: Call<'_>) -> Result<i64, Failure> {
         .store
         .binding
         .with_connection(read)
-        .map_err(debugged)
+        .map_err(|e| failure::sqlite(&e))
 }
 
 fn debugged(e: impl std::fmt::Debug) -> Failure {
@@ -233,6 +253,9 @@ impl WriteDeps for Writing<'_> {
     }
 
     fn capture_origin(&mut self) -> Option<CapturedOrigin> {
+        if let Some(known) = &self.known {
+            return Some(known.origin.clone());
+        }
         let found = self.call().capture_origin().map(Some);
         self.guard.keep(found)
     }
@@ -250,8 +273,13 @@ impl WriteDeps for Writing<'_> {
         if payload.caller.is_some() {
             return Ok(());
         }
-        let origin = payload.origin.clone().unwrap_or_default();
-        let found = Rc::new(RefCell::new(self.call().resolve_caller(&origin)?));
+        let found = match &self.known {
+            Some(known) => Rc::clone(&known.caller),
+            None => {
+                let origin = payload.origin.clone().unwrap_or_default();
+                Rc::new(RefCell::new(self.call().resolve_caller(&origin)?))
+            }
+        };
         self.guard.caller = Some(Rc::clone(&found));
         payload.caller = Some(found);
         Ok(())
@@ -587,16 +615,22 @@ fn slot_holder(
 pub fn memory_write(call: Call<'_>, args: &WriteArgs) -> Result<PyValue, Failure> {
     let state = call.state();
     call.advance(&state, None)?;
-    for _ in 0..DECISIONS {
+    for _ in 0..DECISIONS_UNLOCKED {
         let overtaken = Cell::new(false);
-        let answered = decide(call, args, &state, &overtaken);
+        let answered = decide(call, args, &state, &overtaken, None);
         if !overtaken.get() {
             return answered;
         }
     }
-    Err(Failure::Other(cps(
-        "the store changed under every try of this write; send it again",
-    )))
+    // A decision that raised keeps what it had recorded, as one that is
+    // decided without the lock does.
+    let known = Known::of(call)?;
+    let decided = &mut || {
+        let never = Cell::new(false);
+        Ok(decide(call, args, &state, &never, Some(known.clone())))
+    };
+    let binding = &call.deps.store.binding;
+    binding.batch_with::<_, Fault>(decided).map_err(|e| e.0)?
 }
 
 /// One decision over the records as they stand, and its commit.
@@ -605,6 +639,7 @@ fn decide(
     args: &WriteArgs,
     state: &SessionState,
     overtaken: &Cell<bool>,
+    known: Option<Known>,
 ) -> Result<PyValue, Failure> {
     let given = |v: &PyValue| text(v).cloned().unwrap_or_default();
     let session = cps(&state.lock().session_id);
@@ -624,7 +659,9 @@ fn decide(
         disputed: Vec::new(),
         read_at,
         overtaken,
+        known,
     };
+    writing.guard.caller = writing.known.as_ref().map(|k| Rc::clone(&k.caller));
     let mut captured = None;
     if let Some(token) = token_of(&source) {
         let scopes = text_list(&args.scopes).unwrap_or_default();
@@ -1159,6 +1196,9 @@ fn persist(
     }
     row.extend(settled.fields);
     writing.call().record("write", row)?;
+    label_outside(writing.call(), &memory, "write", || {
+        Ok(caller.borrow().resolution().checkout.clone())
+    })?;
 
     let evidence = |ids: &[PyStr], said: &str| -> Vec<PyValue> {
         ids.iter()
@@ -1234,7 +1274,7 @@ fn put(
         // still stands, or it is decided again.
         let changed = binding
             .with_connection(|c| c.prepare_cached(RECORDS_CHANGED)?.exists([writing.read_at]))
-            .map_err(|e| Fault(debugged(e)))?;
+            .map_err(|e| Fault(failure::sqlite(&e)))?;
         if changed {
             writing.overtaken.set(true);
             return Err(Fault(Failure::Other(cps("overtaken"))));

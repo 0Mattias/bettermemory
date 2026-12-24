@@ -158,6 +158,7 @@ fn run(
     let excluded = options.get("excluded_scopes").and_then(strings);
     let provide = |terms: &[String]| whole.provide(terms);
     let opts = Options {
+        seeds: None,
         mode,
         max_results: options
             .get("max_results")

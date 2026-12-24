@@ -1,34 +1,16 @@
 //! The outside-input label as the rule check reads it (`outside_input.py`
-//! 194-198, 262-308): `line_sha`, `Label`, `fold` and `withheld`
+//! 262-308): `Label`, `fold` and `withheld`
 //! (`Store.outside_withheld`) over the store's log.
 
 use std::collections::{BTreeSet, HashSet};
 
 use rusqlite::Connection;
-use sha2::{Digest, Sha256};
 
 use crate::datetime::DateTime;
 use crate::outside_input::{CONFIRMED_KIND, LABEL_KIND, MAX_TOOLS};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::store::event_reads::{events_of_kinds, EventReadError};
-use crate::unicode::{self, casefold, cps, is_space};
-
-/// `line_sha(line)`: the sha256 of the line with its whitespace runs one
-/// space and its case folded; None where the text holds a lone surrogate,
-/// which `encode("utf-8")` refuses.
-pub fn line_sha(line: &[u32]) -> Option<PyStr> {
-    let words: Vec<&[u32]> = line
-        .split(|&c| is_space(c))
-        .filter(|w| !w.is_empty())
-        .collect();
-    let folded = casefold(&words.join(&u32::from(' ')));
-    let text = unicode::to_string(&folded)?;
-    let hex: String = Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    Some(cps(&hex))
-}
+use crate::unicode::cps;
 
 /// `Label`: the tools a record's newest label row names and the rule
 /// lines (by `line_sha`) the user typed.

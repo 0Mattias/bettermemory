@@ -21,13 +21,14 @@ use crate::fsdata::StdFs;
 use crate::in_force::{in_force, RecordView};
 use crate::live::standing::bound;
 use crate::live::{Call, Deps, LiveTools};
-use crate::outside_label::{line_sha, withheld};
+use crate::outside_label::withheld;
 use crate::pyvalue::{py_str_limited, PyError, PyStr, PyValue};
 use crate::recall::turn::{Resolved, TurnHost};
 use crate::recall_brief::select::delivered;
 use crate::recall_hook::{admission_for, hook_body, posix_path_text, HookCall, HookLog};
 use crate::recall_prompt::PyException;
-use crate::rule_check::{answer, paused, rule_lines, LedgerFs, RuleLine, RULE_PROBE};
+use crate::rule_check::{answer, paused, LedgerFs, RuleLine, RULE_PROBE};
+use crate::rule_line::{line_sha, rule_lines};
 use crate::rule_targets::{checked_targets, Host as TargetHost};
 use crate::standing::standing_ids;
 use crate::store::caller::{self, Membership, Surface};
@@ -190,7 +191,7 @@ pub fn find_rules(hook: &mut HookCall<'_>, call: Call<'_>) -> Result<Found, PyEx
     for (memory, id) in memories.iter().zip(&mids) {
         let label = labels.get(id).map_or("unclassified", String::as_str);
         let waiting = outside.iter().find(|(rid, _)| *rid == memory.fields.id);
-        for line in rule_lines(&memory.fields.body)? {
+        for line in rule_lines(&memory.fields.body) {
             if let Some((_, label)) = waiting {
                 let sha = line_sha(&line).ok_or_else(|| exception("UnicodeEncodeError", &[]))?;
                 if !label.owner_lines.contains(&sha) {

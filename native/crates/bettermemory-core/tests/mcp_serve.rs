@@ -235,6 +235,59 @@ fn a_client_silent_on_its_roots_costs_the_bound_once() {
     client.end().0.unwrap();
 }
 
+/// Answers the `roots/list` the server sent with one folder.
+fn answer_roots(client: &Client, asked: &Value, uri: &str) {
+    assert_eq!(asked["method"], "roots/list", "{asked}");
+    client.send(json!({"jsonrpc": "2.0", "id": asked["id"], "result": {"roots": [{"uri": uri}]}}));
+}
+
+#[test]
+fn a_client_that_moved_is_asked_for_its_roots_again() {
+    let client = Client::start();
+    client.open(json!({"roots": {"listChanged": true}}));
+    client.send(search(json!(1)));
+    answer_roots(&client, &client.next(), "file:///work/one");
+    assert_eq!(answered(&client.next())["root"], "/work/one");
+    client.send(json!({"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}));
+    client.send(search(json!(2)));
+    answer_roots(&client, &client.next(), "file:///work/two");
+    assert_eq!(answered(&client.next())["root"], "/work/two");
+    client.send(search(json!(3)));
+    let third = client.next();
+    assert_eq!(
+        (&third["id"], &answered(&third)["root"]),
+        (&json!(3), &json!("/work/two"))
+    );
+    client.end().0.unwrap();
+}
+
+#[test]
+fn an_answer_from_before_a_move_is_not_kept() {
+    let client = Client::start();
+    client.open(json!({"roots": {"listChanged": true}}));
+    client.send(search(json!(1)));
+    let asked = client.next();
+    client.send(json!({"jsonrpc": "2.0", "method": "notifications/roots/list_changed"}));
+    answer_roots(&client, &asked, "file:///work/old");
+    assert_eq!(answered(&client.next())["root"], "/work/old");
+    client.send(search(json!(2)));
+    answer_roots(&client, &client.next(), "file:///work/new");
+    assert_eq!(answered(&client.next())["root"], "/work/new");
+    client.end().0.unwrap();
+}
+
+#[test]
+fn a_call_before_the_handshake_does_not_settle_the_roots() {
+    let client = Client::start();
+    client.send(search(json!(1)));
+    assert_eq!(client.next()["error"]["code"], -32602);
+    client.open(json!({"roots": {}}));
+    client.send(search(json!(2)));
+    answer_roots(&client, &client.next(), "file:///work/one");
+    assert_eq!(answered(&client.next())["root"], "/work/one");
+    client.end().0.unwrap();
+}
+
 #[test]
 fn a_request_this_build_does_not_serve_is_an_error_not_a_silence() {
     let client = Client::start();
@@ -324,5 +377,74 @@ fn the_trial_entry_serves_the_five_tools_and_keeps_the_store() {
     assert!(to_string(&cps(&String::from_utf8_lossy(&none.stderr)))
         .unwrap()
         .starts_with("usage: "));
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// An agent in a temporary worktree: the folder its server started in is
+/// deleted, and the tools go on without a place.
+#[cfg(unix)]
+#[test]
+fn the_tools_outlive_the_folder_they_started_in() {
+    let root = std::env::temp_dir().join(format!("bm-stdio-gone-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let here = root.join("here");
+    std::fs::create_dir_all(&here).unwrap();
+    let mut server = Command::new(env!("CARGO_BIN_EXE_bettermemory-stdio"))
+        .arg("--store")
+        .arg(root.join("mem"))
+        .arg("--keys")
+        .arg(root.join("keys"))
+        .arg("--state")
+        .arg(root.join("state"))
+        .current_dir(&here)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .unwrap();
+    let mut to = server.stdin.take().unwrap();
+    let mut from = BufReader::new(server.stdout.take().unwrap()).lines();
+    let mut ask = |method: &str, params: Value| {
+        let message = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        writeln!(to, "{message}").unwrap();
+        serde_json::from_str::<Value>(&from.next().unwrap().unwrap()).unwrap()
+    };
+    ask(
+        "initialize",
+        json!({"protocolVersion": "2025-06-18", "capabilities": {},
+               "clientInfo": {"name": "tester", "version": "7"}}),
+    );
+    let mut call = |tool: &str, arguments: Value| {
+        let reply = ask("tools/call", json!({"name": tool, "arguments": arguments}));
+        assert_eq!(reply["result"]["isError"], false, "{tool}: {reply}");
+        // An empty list is answered without a text.
+        if reply["result"]["content"] == json!([]) {
+            return Value::Null;
+        }
+        answered(&reply)
+    };
+    let review = json!({"unsafe": 0, "secret": 0, "standing": 0});
+    let made = call(
+        "memory_write",
+        json!({"content": "The queue drains at night.", "scopes": ["ops"], "review": review}),
+    );
+    std::fs::remove_dir(&here).unwrap();
+    let id = made["id"].clone();
+    // With no place, the record of a project is not in sight of a search.
+    let queue = json!({"query": "queue"});
+    assert_eq!(call("memory_search", queue.clone()), Value::Null);
+    assert_eq!(call("memory_show", json!({"id": id}))["id"], id);
+    call("memory_verify", json!({"id": id, "note": "read again"}));
+    call("memory_admin", json!({"action": "health"}));
+    call("memory_admin", json!({"action": "conflicts"}));
+    let other = call(
+        "memory_write",
+        json!({"content": "Invoices leave on Tuesday.", "scopes": ["ops"], "review": review}),
+    );
+    assert_eq!(other["status"], "committed", "{other}");
+    std::fs::create_dir(&here).unwrap();
+    assert_eq!(call("memory_search", queue), Value::Null);
+    drop(to);
+    assert!(server.wait().unwrap().success());
     std::fs::remove_dir_all(&root).unwrap();
 }

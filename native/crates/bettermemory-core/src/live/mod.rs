@@ -31,6 +31,7 @@ pub mod fault;
 pub mod guard;
 pub mod health;
 pub mod host;
+pub mod migrate;
 pub mod search;
 pub mod show;
 pub mod standing;
@@ -60,7 +61,7 @@ use crate::response_rows::ResponseBuilder;
 use crate::session::{SessionSource, SessionState, System as SystemEffects};
 use crate::store::create::System;
 use crate::store::membership_binding::MembershipBinding;
-use crate::store::open::{open_for_writing_mut, OpenError, WritableStore};
+use crate::store::open::{open_as_owner, OpenError, WritableStore};
 use crate::store::StoreFile;
 use crate::tool_handlers::forwarders::{
     AdminArgs, EpisodeArgs, RecordUseArgs, RemoveArgs, SearchArgs, ShowArgs, ToolBodies,
@@ -304,8 +305,15 @@ impl LiveTools {
     }
 
     fn open_store(&self) -> Result<Opened, OpenError> {
-        let store = open_for_writing_mut(&self.store_path, &self.keys_dir, &mut self.provider())?;
-        self.read_beside(store)
+        // What a reader's open says was said when the process opened first.
+        let mut said = Vec::new();
+        let provider = &mut self.provider();
+        self.read_beside(open_as_owner(
+            &self.store_path,
+            &self.keys_dir,
+            provider,
+            &mut said,
+        )?)
     }
 
     /// A store that waits `busy_timeout` for another connection's lock.

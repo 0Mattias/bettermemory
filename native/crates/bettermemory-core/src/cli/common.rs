@@ -23,6 +23,7 @@ use std::path::Path;
 use super::{Exit, UsageError};
 use crate::datetime::{DateError, DateTime};
 use crate::log::ring::{KeyUnreadable, RingError};
+pub use crate::membership_migrate::MigrationTotals;
 use crate::printable::printable;
 use crate::pyvalue::{repr_str, PyStr};
 use crate::unicode::is_re_digit;
@@ -111,18 +112,6 @@ pub fn exit_if_key_unreadable<T>(
         }
         other => Ok(other),
     }
-}
-
-/// The totals `migration_line` reads off a `MigrationReport`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct MigrationTotals {
-    pub projects: i64,
-    pub checkouts: i64,
-    pub memory_homes: i64,
-    pub tombstone_homes: i64,
-    pub episode_homes: i64,
-    pub proposals: i64,
-    pub log_rows: i64,
 }
 
 /// `migration_line(report)` (`_common.py` 320-328); `report.homed` is the

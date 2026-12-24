@@ -25,8 +25,11 @@ from bettermemory.capture import body_hash
 from bettermemory.cli import tombstones
 from bettermemory.config import BehaviorConfig, Config, StorageConfig
 from bettermemory.erasure import erased_payload
+from bettermemory.events import Recorder
 from bettermemory.handlers.remove import FOR_GOOD
+from bettermemory.health import report_for_store
 from bettermemory.history import record_history
+from bettermemory.identity import HEADER_SESSION
 from bettermemory.log import (
     ERASED,
     ERASED_PAYLOAD,
@@ -47,6 +50,7 @@ from bettermemory.store_schema import PairedStoreError
 from bettermemory.store_versions import StoreVersionError
 
 from ._mcp import call_tool
+from .test_daemon import _auth, mcp_session, running_app
 
 WORD = "zqxcanary"
 
@@ -242,6 +246,24 @@ def test_what_stays_is_the_id_and_the_shape_of_shared_rows(store: Store) -> None
     puts = [p["memory"] for p in kinds["memory_put"] if "memory" in p]
     assert [(p["id"], p["links"]) for p in puts] == [(new.id, []), (new.id, [])]
     assert store.show(new.id).body.startswith("Deploys go through the vault.")
+
+
+def test_every_event_read_skips_the_rows_a_forget_erased(store: Store) -> None:
+    old, new = _told_everywhere(store)
+    store.record_event("show", id=old.id)
+    store.record_event("show", id=new.id)
+    before = report_for_store(store).total_events
+    store.forget([old.id])
+
+    events = list(store.iter_events())
+    assert [e for e in events if "erased" in e] == []
+    assert events == list(store.iter_events_backward())[::-1]
+    assert events == list(store.events_since(old.created - timedelta(days=1)))
+    # The rows stay on the log, and one of them is still an event.
+    erased = [row for row in store.log_rows() if row.payload == ERASED_PAYLOAD]
+    assert {"show", "verify"} <= {row.kind for row in erased}
+    assert [e["id"] for e in events if e["kind"] == "show"] == [new.id]
+    assert report_for_store(store).total_events == len(events) < before
 
 
 def test_the_history_says_it_was_forgotten(store: Store) -> None:
@@ -704,3 +726,35 @@ async def test_a_restorable_removal_keeps_its_tombstone_until_it_is_forgotten(
     said = await call_tool(server, "memory_remove", {"id": memory.id})
     assert said["forgotten"] is True
     assert _bytes_with(memory_dir) == {}
+
+
+async def test_a_forget_does_not_move_the_prior_sessions_end(
+    store: Store, memory_dir: Path
+) -> None:
+    """`since_prior_session` starts at the last event of another session. A
+    show of a memory forgotten since is no event, so what was written before
+    that show is still new to this session."""
+    config = Config(storage=StorageConfig(directory=str(memory_dir)))
+    Recorder(store=store, session_id="sess_first").record("search", query="earlier")
+    gone = store.write(
+        content="Backups run nightly from the Oslo bucket.", scopes=["x"]
+    )
+    kept = store.write(content="Deploys go through the vault.", scopes=["x"])
+
+    async def new_here(session: Any) -> set[str]:
+        said = await session.call_tool(
+            "memory_search", {"query": "", "since_prior_session": True}
+        )
+        assert not said.is_error
+        return {hit["id"] for hit in said.structured_content["result"]}
+
+    async with running_app(config, store) as client:
+        async with mcp_session(
+            client, headers=_auth(**{HEADER_SESSION: "sess_second"})
+        ) as session:
+            assert kept.id in await new_here(session)
+            Recorder(store=store, session_id="sess_first").record("show", id=gone.id)
+            assert await new_here(session) == set()
+            said = await session.call_tool("memory_remove", {"id": gone.id})
+            assert not said.is_error
+            assert await new_here(session) == {kept.id}

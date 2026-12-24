@@ -735,6 +735,7 @@ impl ProbeSearch for Ranker<'_, '_> {
             } else {
                 None
             },
+            seeds: Some(stats.seeds()),
             ..Options::default()
         };
         let mut sel = Selection {
@@ -891,14 +892,15 @@ pub fn rest(
     let slot = Slot::default();
     let store = &deps.store;
     let conn = store.reader.connection();
-    let ring = crate::live::Call {
+    let reads = crate::live::Call {
         deps,
         tools,
         published: &published,
     };
-    let ring = ring.key_ring().map_err(|f| debug("OperationalError", &f))?;
-    let strict = config.get("security", "strict_provenance").as_bool();
-    let trust = crate::store::provenance::Provenance::new(&*store.reader, &ring, true, strict).ok();
+    let ring = reads
+        .key_ring()
+        .map_err(|f| debug("OperationalError", &f))?;
+    let trust = reads.provenance(&ring).ok();
     let path = crate::json::utf8_text(&store.path);
     let resolution = turn.resolution.clone();
     let empty = turn.empty.clone();

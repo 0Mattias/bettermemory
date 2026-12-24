@@ -4,11 +4,9 @@
 
 mod common;
 
-use bettermemory_core::outside_label::line_sha;
 use bettermemory_core::pyvalue::PyStr;
-use bettermemory_core::rule_check::{
-    ledger_name, ledger_text, render_reason, rule_lines, RuleLine,
-};
+use bettermemory_core::rule_check::{ledger_name, ledger_text, render_reason, RuleLine};
+use bettermemory_core::rule_line::{line_sha, rule_lines};
 use bettermemory_core::unicode::{cps, to_string};
 use common::{assert_count, jsonl};
 use serde_json::{json, Value};
@@ -40,7 +38,7 @@ fn every_row_answers_as_the_reference() {
     for row in &body {
         match row["kind"].as_str().unwrap() {
             "lines" => {
-                let got = shown(&rule_lines(&text(&row["body"])).unwrap());
+                let got = shown(&rule_lines(&text(&row["body"])));
                 if got != row["lines"] {
                     wrong.push(format!("lines {}: {got} != {}", row["body"], row["lines"]));
                 }

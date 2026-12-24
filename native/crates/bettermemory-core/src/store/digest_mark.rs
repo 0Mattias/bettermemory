@@ -302,7 +302,7 @@ impl WritableStore {
     /// read-only, holding the key, ``PRAGMA query_only`` off): `cannot_write`
     /// answers None.
     pub fn may_write(&self) -> Result<bool, rusqlite::Error> {
-        cannot_write(&self.conn, false, true).map(|why| why.is_none())
+        cannot_write(&self.conn, false, self.has_key()).map(|why| why.is_none())
     }
 
     /// The warnings the digest's method logged so far, and none kept after.

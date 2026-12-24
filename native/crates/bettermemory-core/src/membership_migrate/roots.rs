@@ -45,29 +45,29 @@ pub struct Gone<'a, F: ?Sized, E> {
     pub cwd: &'a [u8],
 }
 
-fn declined<E>(what: &str) -> Error<E> {
+pub(super) fn declined<E>(what: &str) -> Error<E> {
     Error::Raised(Raised {
         class: "NotPorted",
         message: what.into(),
     })
 }
 
-fn raised<E>(class: &'static str) -> Error<E> {
+pub(super) fn raised<E>(class: &'static str) -> Error<E> {
     Error::Raised(Raised {
         class,
         message: String::new(),
     })
 }
 
-fn s(text: &[u32]) -> PyValue {
+pub(super) fn s(text: &[u32]) -> PyValue {
     PyValue::Str(text.to_vec())
 }
 
-fn opt(text: Option<&[u32]>) -> PyValue {
+pub(super) fn opt(text: Option<&[u32]>) -> PyValue {
     text.map_or(PyValue::None, s)
 }
 
-fn dict(pairs: Vec<(&str, PyValue)>) -> PyValue {
+pub(super) fn dict(pairs: Vec<(&str, PyValue)>) -> PyValue {
     PyValue::Dict(
         pairs
             .into_iter()
@@ -76,7 +76,7 @@ fn dict(pairs: Vec<(&str, PyValue)>) -> PyValue {
     )
 }
 
-fn is(value: &[u32], word: &str) -> bool {
+pub(super) fn is(value: &[u32], word: &str) -> bool {
     value.iter().copied().eq(word.chars().map(u32::from))
 }
 

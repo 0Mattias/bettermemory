@@ -130,8 +130,9 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `daemon_serve` | `daemon.py` 1408-1440 and 1596-1692 (unit d_serve-1): `bind` and `_listen_socket` (`bind`, `bind_over`, `listen_socket`, `address_of`) over a `Listen` trait, `StdListen` (a nonblocking `TcpListener`, `SO_EXCLUSIVEADDRUSE` on Windows through `bettermemory-sys`), `_write_daemon_state` (`write_daemon_state` over `daemon_state::write_state`), `_stop_serving`'s order over `Stopping`, `_uvicorn_config`'s values (`uvicorn_config`) | `daemon_serve.jsonl`, `daemon_serve_posix.jsonl` |
 | `daemon_loop` | `daemon.py` 1443-1504, 1563-1593 and 1695-1803 (unit d_serve-2): `serve`'s lock and its held status (`serve`, `Served`, `held_line`), the holder's closures over `Orphaning` (`Holder`: `orphaned`, `settle`, `lifespan_end`), the optimizer's run (`run_optimizer`, `optimize_failed`), the token (`token_hex`, `system_token`), `VERSION` | `daemon_serve_loop.jsonl` |
 | `daemon_hooks`, `outside_input` | `daemon.py` 368-398 and 701-936 (unit d_hookroutes): `_json_body`, `_cwd_of`, `_posted`, `_text`, `_failed`, the four hook routes (`HookRoutes`: `session_start`, `prompt`, `pre_tool`, `stop`) over a `HookPool` and a `HookBodies` trait, `HookResult.to_response`, `rule_check._answer` with nothing to say, `capture_hook.hook_output` and `StopStep`; `outside_input.py` 69-191: `is_outside_tool`, `OutsideSeen`, `note_pre_tool`; the process's notes as `Heard` read through `HeardReads`; in `bettermemory-serve`, the route set `hooks::hooks` over `hooks::WorkerPool` | `daemon_hooks.jsonl` |
+| `rule_line`, `outside_input` (`owner_lines`) | `rule_check.py` 65-132: `rule_lines` with its patterns; `outside_input.line_sha`, `_spellings`, `owner_lines` | `rule_line.jsonl` |
 | `capture_hook`, `hook_audit`, `owner_probe`, `rule_targets`, `bettermemory-serve` (`hook_capture`) | unit hb_stop: `capture_hook.py` whole (`read_stretch`, `unflushed_reply`, `_session_transcript`, `_close_expired`, `_project_scopes`, `on_stop`, `close_failed`) over `BatchedCaptures`, `TranscriptFiles` (`files::OnFs`) and `StopReads`; the front of `hook.audit_transcript` (`audit_front`); `owner_prompt._ENVELOPES` and `probe_text` (`owner_probe`); `_rule_targets.py` whole (`tokens`, a port of `shlex` as it is set up there, `strip_heredoc_bodies`, `bash_authored_targets`, `write_targets`, `needs_check`, `worktree_of`, `checked_targets`); in `bettermemory-serve`, `DaemonBodies`' `on_stop`, `close_failed`, `audit_transcript` and `rule_check` over the worker's lent store (`hook_capture`), and `live::Host::capture_caller` | `capture_hook.jsonl`, `capture_hook_posix.jsonl`, `rule_targets.jsonl`, `rule_targets_posix.jsonl` |
-| `rule_check`, `rule_check_hook`, `outside_label` | `rule_check.py` 65-337 and `outside_input.py`'s `line_sha`, `fold` and `withheld` (unit hb_rules): the patterns, `rule_lines`, `RuleLine`, `find_rules` over the live call, the ledger over `LedgerFs` (`StdLedger`), `render_reason`, `_answer`, the deny (`paused`), `pre_tool_check` past the route's gates, bound by `bettermemory-serve`'s `DaemonBodies::rule_check` | `hook_rule_check.jsonl`, `hook_rule_check_posix.jsonl` |
+| `rule_check`, `rule_check_hook`, `outside_label` | `rule_check.py` 134-337 and `outside_input.py`'s `fold` and `withheld` (unit hb_rules; the patterns, `rule_lines` and `line_sha` are `rule_line`'s): `RuleLine`, `find_rules` over the live call, the ledger over `LedgerFs` (`StdLedger`), `render_reason`, `_answer`, the deny (`paused`), `pre_tool_check` past the route's gates, bound by `bettermemory-serve`'s `DaemonBodies::rule_check` | `hook_rule_check.jsonl`, `hook_rule_check_posix.jsonl` |
 | `stop_live`, `stop_live::probe`, `review_chain` | unit hb_audit: `hook.run_audit` and `_audit_turn` over `hook_stop::run_audit` and `hook_settle::Settlement` with a live `StopSide` over the worker's lent store (`LiveStop`, `StopRecorder`, `Probing`, `audit_transcript_in`); `review.find_chain` (`find_chain`, `Chain`); in `bettermemory-serve`, `DaemonBodies::audit_transcript` over it | `hook_audit.jsonl` |
 | `recall_hook`, `recall::turn` | `recall.py`'s `prompt_recall` through `_prompt_turn` and `session_brief` through `_caller_resolution` (unit hb_recall-1): `prompt_turn`, `brief_head`, `caller_where`, the `TurnHost` trait, and `HookCall` over the live tools with `location.resolve_hook`'s own-namespace branches, `capture_caller`, the admission and `WORDS.remember` into `Heard` | `hook_recall.jsonl` |
 | `brief_hook` | `recall.py`'s `session_brief` past `_caller_resolution` (unit hb_recall-2, the brief of a caller in a project unit hb_brief2): `_brief_lead_lines` with `recall_admission`'s `first_output_lines`, `standing_line`, `held_line`; `_open_brief_segment`, `_segment_compaction`, `_record_segment_opened`, `_lead_brief`, the admitted-nothing row of `_brief_in_segment` and `_record_brief`, `_delivery_membership`; `brief_past_resolution` over the `BriefHost` trait, `LiveBrief` over the worker's store and the daemon's `RecallState` (`Heard.recall`) | `hook_brief.jsonl` |
@@ -220,7 +221,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `membership_declare` | unit mdecl1 of `membership_declare.py`: `_merge`, `_merging_projects` and `Membership.merge` of `membership.py`, `_absorb`, `_unmerge`; in `membership_declare::moves`: `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_split`, `parts_in`, `_reparent_parts`, `_move_record`; unit mdecl2 in `membership_declare::unresolved`: `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of`, `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import`; unit mdecl3 in `membership_declare::answers`: `_settle_part_questions`, `_declare_below_root`, `_declare_subproject`, `_answer_join`, `_answer_new`, `_COMMANDS` (`COMMANDS`); unit mdecl4 in `membership_declare::declare`: `declare`, `_declared`, `_join_question`, `_question_of`, `_declare` | `membership_declare_moves.jsonl`, `membership_declare_unresolved.jsonl`, `membership_declare_answers.jsonl`, `membership_declare_entry.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
 | `printable`, `membership_lines` | `_printable.printable`, `quoted`; `membership_lines`' `folder_said`, `run_in`, `_named`, `_answer`, L1 to L10, `line_unresolved`, `line_restated` with `REASON_SAID`, and the lines without a number (the whole module); a question's row as `_proposal_from` and `_restatement` read it for the restated line | `membership_lines.jsonl`, `membership_lines_python.jsonl`, `membership_lines_unicode.jsonl` |
-| `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report`; unit 2b (`probe`): `_Run.prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root`; unit 3a (`roots`): `_Run._gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl`, `membership_migrate_roots.jsonl`, `membership_migrate_probe.jsonl` |
+| `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report`; unit 2b (`probe`): `_Run.prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root`; unit 3a (`roots`): `_Run._gone_root`, `_mint`, `_legacy_checkout`, `_prior_view`; unit 2c (`steps`): `_Run.run`; unit 3b (`questions`, `rootless`): `_legacy_questions` to `_resolved_at`; unit 4 (`entry`): `unhomed`, `migrate`, `ensure_migrated`; over a real machine, `live::host::Host::migrate` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl`, `membership_migrate_roots.jsonl`, `membership_migrate_probe.jsonl`, `membership_migrate_live_posix.jsonl` |
 | `store_refusal` | `_store_refusal.py` whole: `bundle_refusal`, `_may_be_bundle_manifest`, `restore_state`, `_record_lock_held`, `_restore_marker`, `_restore_marker_at`, `_describe_restore`, `restore_refusal`, `store_refusal` and the constants; `json::loads_bytes` (`json.loads` of bytes) | `store_refusal.jsonl`, `store_refusal_posix.jsonl` |
 | `cli::common::read_only_path` (POSIX) | `cli._common.read_only_store_path`, `Config.resolved_directory` with the physical filesystem | `cli_read_only_path.jsonl`, `cli_read_only_path_posix.jsonl` |
 | `store::key_directory` (POSIX) | `log.default_keys_dir`, `store_schema.resolve_keys_dir` and the explicit key-directory selection in `store_open._open_connected` | `key_directory_posix.jsonl` |
@@ -3842,17 +3843,12 @@ handlers-2b).
 - The pool keeps the models its one light read made beside the ranker's
   records (`SearchPool::memories`), as the reference keeps the models it
   read: the ranking and the side map see the same read.
-- The since path inherits the pool's reading of a record's tokens
-  (`store::pool`, `resolve_search_pool`): the reference reads the slice
-  with `light_many(..., seed_tokens=index_spelled_here())`, so under a
-  matching tokenizer stamp, and only when the process-wide token cache
-  holds no entry for the record, it ranks the record from its row's
-  `body_fts`; this build tokenizes the body. The two agree on every row
-  the reference writes (`body_fts` is the tokenizer's output of the
-  body); they differ only on a row whose `body_fts` was spelled otherwise
-  under a matching stamp, which takes a hand-edited store. Then the hits
-  (T2) and the event (T1) differ, on the default path as on the since
-  path. Recorded for the pool's owner, not changed here.
+- Both paths rank a record on its row's `body_fts` under a matching
+  tokenizer stamp, as the reference's `seed_tokens` has it
+  (`SearchPool::seeds`, passed as `Options::seeds`), so a body edited by
+  hand is found by the words the index holds. The reference first asks its
+  process-wide token cache, by body and scopes; a pool here does not, which
+  shows only where a hand-edited body equals one tokenized before.
 - A scope in the excluded set or the scope filter that holds a lone
   surrogate is dropped before the pool and the ranking compare: no
   validated record scope can equal it.
@@ -13107,8 +13103,7 @@ Decisions:
   reference's provider does, not from inputs the pool held when drawn.
 
 Left for later units: the error surface of a refused prepare (set-aside
-item 1), the hydrator and `seed_tokens` (the pool still tokenizes
-bodies), and a writable open's pool, whose digest the memo's source
+item 1), the hydrator, and a writable open's pool, whose digest the memo's source
 would bring current by writing it.
 
 Tests: `store_provenance_cache.rs`' pool cases, each against the
@@ -14210,6 +14205,7 @@ earlier build made, and four leaves of `store_schema.py`. Read from
 | `orphan_names` | 1135-1150 | the host's path flavour (a parameter, `IS_WINDOWS` for the host) | built |
 | `refuse_unmigrated_v8` | 1169-1179 | `Fs::stat`, `Fs::listdir` | built for POSIX (`#[cfg(unix)]`) |
 | `holds_v8_files`, `is_v8_name` | 1183-1201 | `Fs::listdir` | built |
+| `store_unfinished.py` but `unfinished_at` | whole file | the files, SQLite | built for POSIX as `store::unfinished` |
 
 What each reproduces:
 
@@ -20365,10 +20361,8 @@ process's document frequency memo's (`store::docfreq`), keyed by the
 store's path as opened and its id, at the memory head, with the
 fingerprint in the key where it is not the one this build computes. The reference reads pool records with
 `seed_tokens=index_spelled_here()` (token streams split from `body_fts`
-where the log's tokenizer stamp is this build's); this port reads the
-stamp as the reference does and tokenizes the body, which agrees wherever
-`body_fts` is the stamped tokenizer's spelling of the body, as on every
-row the reference writes. `rank`'s
+where the log's tokenizer stamp is this build's), and so does this port
+(`SearchPool::seeds`, `Corpus::seeded`). `rank`'s
 half-life (30 days) and lane (on) are constants because
 `config.FIXED_SETTINGS` fixes both. A scope list holding anything but
 strings is refused (TypeError); `int()` of a digest row's number or
@@ -21690,9 +21684,10 @@ worker's reading connection, as the prompt recall's are.
 
 The reads behind `LiveSelect`: `standing::standing_ids` and `in_force`
 over `StandingReads` and the SESSION_BRIEF `AdmissionHandle`;
-`record_reads::light_by_ids`; `recall_brief::delivered` over the
-`Provenance` the tools' key ring opens (None, the reader that verifies
-no label, where it cannot open); the pool and the newest records through
+`record_reads::light_by_ids_seeded`; `recall_brief::delivered` over the
+`Provenance` of `Call::provenance` (the store's `can_verify`, the
+configuration's `strict_provenance`; None, the reader that verifies no
+label, where it cannot open); the pool and the newest records through
 `PoolReader::resolve_search_pool` with the POOL_PREFILTER admission's
 table (`caller::Admission::pool_admission`), the probe's pool kept for
 the ranker's statistics; `UseReads::contradicted_at`;
@@ -21719,18 +21714,23 @@ Decisions:
   reference's `RecallState(agent_id=...)`), which `LiveBrief` keeps as
   `scoped` for the claim, the note of an admitted-nothing row and
   `forget`; the daemon's state is the session's.
-- `light_by_ids` reads without `seed_tokens`: the token cache it seeds
-  changes no ranking.
+- The standing records are read with `seed_tokens` set to
+  `index_spelled_here()`, as the reference reads them
+  (`light_by_ids_seeded`), and every pool's records with it too
+  (`SearchPool::seeds`): the index text of each record so read is kept
+  in `LiveSelect::seeds`, the first read of an id standing, and the
+  ranker is given it as `Options.seeds` (`recall_brief::ranked`'s
+  `seeds`), so a body edited by hand is ranked by the words its index
+  holds. The reference keeps a stream by body and scopes for the
+  process; here each brief keeps its own.
 - A record id or a probe that is not a sequence of Unicode scalars is
   handed to the store's reads through `json::utf8_text`, as the prompt
   recall hands it.
-- The joined branch of the tools thread (`claude/v9-agent-tools`)
-  changes three things this unit reads, none on its base: a search
-  starts with `handlers::search_request::front::begin`, a ranked pool
-  passes `SearchPool::seeds()` as `Options.seeds` (`LiveSelect::ranked`
-  takes it from `stats`), and a read-only owner store answers
-  `WritableStore::has_key()` false (the trust read of `LiveSelect` is
-  where a store without its key verifies nothing).
+- The rows the brief writes go through the recorder's `LiveSink`,
+  which refuses a store opened without its key, and the
+  `recall_suppressed` row through `record_membership`, whose transaction
+  refuses it too. The caller is resolved (`brief_head`) before any of
+  them takes the store's lock.
 
 `hook_brief_project.jsonl` (POSIX only, about 36 KB) is written by
 `tests/contract/gen_hook_brief_project.py`: 12 cases in a sandboxed
@@ -22949,7 +22949,7 @@ int, big, negative, text and escaped ids, the three lists, the
 unhandled methods, an unknown tool, refused params). `x_parse` is the
 parser's text computed apart from the app; `x_valid` marks a body the
 union refuses. Rows of `owner: mcp_args` (a tool's arguments refused),
-`mcp_rest` (`prompts/get`), `mcp_modern` and `mcp_http_sse` belong to
+`mcp_modern` and `mcp_http_sse` belong to
 those units.
 
 Tests:
@@ -22960,7 +22960,7 @@ Tests:
   params models and the argument models (the row's validation text for
   `owner: mcp_args`): status, headers in order and body bytes whole; an
   `mcp_envelope_text` row is also declined without its text, and the
-  `mcp_rest`, `mcp_modern` and `mcp_http_sse` rows are declined.
+  `mcp_modern` and `mcp_http_sse` rows are declined.
 - `mcp_http_kills`: the checks reordered, the cap after a security
   check or read off the header only, `int`'s and `str.strip`'s
   whitespace confused, the daemon's Host rule taken for the SDK's, the
@@ -25615,7 +25615,9 @@ The outputs and their tiers:
   transport gives it and never respelled here.
 - The roots entry primed per connection: T1 where it becomes the
   workspace later units record; the decisions around it (ask only on a
-  `tools/call`, only a client that declares roots, once per connection,
+  `tools/call`, only a client that declares roots, once per connection
+  and again after `initialize` or `notifications/roots/list_changed`
+  (`Roots::changed`: an answer asked for before it is not kept),
   bounded by two seconds, every failure recorded as no roots) are T3.
 - The caller published around a request (published before the handler,
   reset after it however it ends): T3 as a decision, its value T1
@@ -32560,11 +32562,17 @@ What it reproduces:
 Decisions. The type: an enum of the writer and a reader, not a
 `WritableStore` with an optional key, so no writing method can reach a
 connection without its key. The once-a-process memory: process-wide, as
-the reference's. `Store.reopen`'s branch for an owner whose ring was
-bound elsewhere (`_bound_elsewhere`) has no native counterpart: the
-owner's open refuses that state (`NotPorted::BoundElsewhere`), so no
-`WritableStore` is ever bound elsewhere (`store_reopen_kills` holds the
-refusal). `strict_provenance` and the unaccounted-id set are the caller's
+the reference's. `open_for_writing` and its siblings still refuse a ring
+bound elsewhere, an unclaimed ring and a later minimum writer
+(`store_reopen_kills` holds the refusal). A server's open is
+`open_as_owner` (`store::open::reopen`): in those states it answers the
+store the reference does, a `WritableStore` open for reading only. One
+held to reading by its versions keeps its key and fails at the writer
+check; one whose ring is withheld holds no key (`has_key` false), keeps
+`_open_reader`'s keys for checking (`can_verify`), and
+`Transaction::append_fields`, which every signed row passes through,
+refuses with `KeyState.refusal`'s words before it reads anything. Its
+events are not recorded, with one warning each. `strict_provenance` and the unaccounted-id set are the caller's
 (`store::provenance::Provenance`, handed to both connections). Not here:
 a read-only store's reopen (`StoreFile` has no reopen; no reader calls
 one), the daemon's worker threads.
@@ -40113,8 +40121,9 @@ git. Every git process is the caller's `OriginGit` (`git` is
 the caller's `DateFiles`. `RefLeaves` answers `head_unborn` and
 `packed_names` through `githead::head_unborn` and `githead::packed_names`
 over a `RefFs`, and takes `gitdir_at`, `locate`, `discovery_refusal` and
-`entry_above` as closures (`githead::discovery::{gitdir_at, locate,
-any_entry_above}`, `gitfile_rule::discovery::discovery_refusal`), which
+`entry_above` as closures (`githead::discovery::{gitdir_at, locate}`,
+`githead::signature::entry_above`,
+`gitfile_rule::discovery::discovery_refusal`), which
 the caller builds over its rule and environment.
 
 | function | reference lines | needs from the machine | status |
@@ -44147,7 +44156,7 @@ connection: no clock, no file, no environment.
 | `has_memory` | `store_records.py:320-326` | `has_memory` |
 | `get_many` | `store_records.py:329-338` | `get_many` |
 | `light_many` | `store_records.py:341-369` | `light_many` (`seed_tokens=False`) |
-| `light_by_ids` | `store_records.py:372-392` | `light_by_ids` (`seed_tokens=False`) |
+| `light_by_ids` | `store_records.py:372-392` | `light_by_ids` (`seed_tokens=False`), `light_by_ids_seeded` (the index text filed by id where `seed_tokens` is set) |
 | `memory_ids` | `store_records.py:472-476` | `memory_ids` |
 | `count_memories` | `store_records.py:479-480` | `count_memories` |
 | `has_memories` | `store_records.py:483-485` | `has_memories` |
@@ -44882,10 +44891,13 @@ counting functions the run reads.
 | `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere` | 518-619 | `_remote_keys`: the file system for a local key (`location::leaves::local_key`) | built (unit 1b, `leaves.rs`) |
 | `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report` | 622-802, 978-1004, 1817-1868 | the store (its connection, its membership rows and log), the clock as an argument | built (unit 2a, `run.rs`, `reads.rs`) |
 | `prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root` | 804-976, 1088-1119 | the probes, the file system, git, the ladder, the histories | built (unit 2b, `probe.rs`) |
-| `run` | 1006-1086 | all of the above | unit 2c |
+| `run` | 1006-1086 | all of the above | built (unit 2c, `steps.rs`) |
 | `_gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | 1121-1368 | the store, the live set, the histories, the file system for a local key | built (unit 3a, `roots.rs`) |
-| `_legacy_questions` to `_resolved_at` | 1370-1815 | the store, the probes | unit 3b |
-| `unhomed`, `migrate`, `run_command`, `settle_at_open`, `ensure_migrated` | 317-461 | the store, the machine, the clock | unit 4 |
+| `_legacy_questions` to `_resolved_at` | 1370-1815 | the store, the probes | built (unit 3b, `questions.rs`, `rootless.rs`) |
+| `_split_live`, `_groups`, `_apart_root` (v9's `membership_migrate_leaves.py`) | | the store, the live set | built on v9 (`apart.rs`) |
+| `unhomed`, `migrate`, `ensure_migrated` | 317-461 | the store, the machine, the clock | built (unit 4, `entry.rs`; the machine in `live::migrate`) |
+| `settle_at_open` | 442-456 | the store | built in `startup` |
+| `run_command` (`bettermemory membership migrate`) | 404-440 | the command line | not built: the native command line has no store-writing command yet |
 
 What unit 1 reproduces, and how:
 
@@ -45556,6 +45568,48 @@ Left for later units: `run` (2c, which reads `prior` and `moves` once and
 hands `gone_root` the state kept under `(norm(r), True)` after
 `_live_root`), `_legacy_questions` to `_resolved_at` (3b), and the entry
 points with the machine binding (4).
+
+### The run over a real machine, as built (`membership_migrate::entry`, `live::migrate`)
+
+`startup` runs it as a store opens, for the stdio entry and the daemon
+alike, where a record has no home. `Host::migrate` binds the run to the
+machine: its probes (`Probed`), its histories through the object reader
+(`Reads`) and the ladder a session's caller resolves on (`Ladder`, over
+`membership::live::Live`), so a folder homes a record where a session
+there resolves.
+
+- One transaction holds the run, the probes made before it begins. A
+  process killed at any moment leaves the store as it was or migrated
+  whole, and the next start does what is left:
+  `startup::a_migration_killed_at_any_moment_is_done_whole_by_the_next_start`
+  kills it at 24 moments. A dry run is the run rolled back.
+- A read this build does not make (`NotPorted`) ends the run, rolled back
+  whole. The reference would have run it: the start says in a warning
+  what was not read and that one open with the Python build migrates the
+  store, and serves the store as it is. Any other error ends the start in
+  one line.
+- The working directory's text is leaked once a run, for the ladder's
+  borrow. A process runs one migration.
+
+Tests: `golden_membership_migrate_live_posix` over
+`membership_migrate_live_posix.jsonl` (`gen_membership_migrate_live.py`,
+POSIX only; `membership_migrate_live_not_posix` records the gap): eight
+stores over real folders and repositories, each run's report, lines, log
+rows and homes. They hold live, gone and replaced roots homed by lineage, citation,
+remote and view, an ambiguous one with its question, records with no
+root, a repository replaced by another at its path and records that
+came later, a sub-project and a linked worktree inside a root, folder
+projects inside one another, a copied project file, `strict`, a dry run
+and origins no build wrote. Units 2c, 3b and 4 have no cases over fakes.
+
+The differential, `tools/migrate_differential.py` with the example
+`bm-migrate`, runs both builds over copies of every store the Python
+migration tests make (its docstring has the command). On 2026-12-24 it
+compared 87 runs: 86 were equal in the report, its lines, every table and
+the log. The other,
+`test_a_worktree_made_again_keeps_its_records`, replaces the
+repository's birth time inside the reference, which native reads from the
+disk.
 
 ## Membership health on the command line
 
@@ -47016,11 +47070,10 @@ The kernel is an async fn with no runtime; the tests poll it with
 
 - mcp_args: the argument models and their `ValidationError` text (about
   450 lines).
-- mcp_rest: `prompts/get` and `resources/read`, the two served methods
-  past the gate, are declined (`Reply::NotPorted`), never answered
-  METHOD_NOT_FOUND. The reference answers `prompts/get` code 0 `Unknown
+- `prompts/get` and `resources/read` (built since): the server has no
+  prompt, resource or template, so `prompts/get` is code 0 `Unknown
   prompt: <name>` and `resources/read` -32602 `Unknown resource: <uri>`
-  with `{"uri": ...}` as `data` (rows marked `owner: mcp_rest`).
+  with `{"uri": ...}` as `data`, past the gate and the params check.
   `completion/complete`, `logging/setLevel` and the subscribe pair have no
   handler in the reference and are answered METHOD_NOT_FOUND here as
   there.
@@ -47062,8 +47115,7 @@ which the host-fact guard reads as a UNC path. No stub text holds a
 backslash for the same reason; `mcp_call_kills.rs` pins its escape. Rows whose params the
 models refuse carry `owner: mcp_params`, whose arguments the models
 refuse `owner: mcp_args` (the pydantic text is that unit's; the prefix
-and defang around it are pinned here), and the two `mcp_rest` steps
-`owner: mcp_rest`. The text pydantic-core writes does not follow the
+and defang around it are pinned here). The text pydantic-core writes does not follow the
 Python release (the lock pins one pydantic-core for every interpreter CI
 runs), so no row is gated.
 
@@ -51620,8 +51672,7 @@ where the reference reads it, before a pool's records and for an empty
 pool too (`index_spelled_here`, `handlers/search.py:321`,
 `store_index.py:301-306`): it is `fold::stored_fingerprint`, whose
 statements are cached for the fold as well, and what it raises a pool
-raises, before anything a record raises; its answer is still not used
-(the pool's notes). And a pool's records are read by `record_reads`'
+raises, before anything a record raises. And a pool's records are read by `record_reads`'
 batch statement in place of one statement per row. Each row is decoded
 and converted before the next one is decoded, as a loop over a `sqlite3`
 cursor does, so a pool (and `light_many`) raises for the first row that
@@ -53277,7 +53328,11 @@ Differences by design (ENG-408, one call per write):
   commit looks, under the store's write lock, for a record changed since
   the write read them, and a write so overtaken is decided again
   (`live::write::decide`; its `review_issued` row is then written once a
-  decision). So a body sent by many callers at once is kept once, a slot
+  decision). One overtaken three times is decided under the write lock,
+  where none can be: a rename commits once for each record, faster than a
+  write beside it is decided. Its caller is resolved before the lock is
+  taken, since resolving one holds the process's lock on the checkout
+  while it waits for the store's. So a body sent by many callers at once is kept once, a slot
   has one holder, and of two rules at odds one is refused. In the
   reference six such writes left six records.
   `live_tools_robustness.rs` pins it, with hostile input to every tool.
@@ -53327,22 +53382,58 @@ Details a reader would not guess:
 - The binding's borrow is never held across a call into the binding.
 - The caller of a request is set for the thread by `live::publish`, where
   the reference sets a context variable.
+- A server whose starting folder was deleted goes on with no place, as the
+  reference does: `memory_show` answers, and a search finds no record of a
+  project. The path rules then read from the root
+  (`live::host::standing_folder`).
+- An empty store beside 8.x records that no import of its log names is
+  refused at the start (`store::unfinished`, `store_unfinished.py`), and so
+  is a file a stopped import left half made.
 
 What is left:
 
 - In the daemon, `LiveTools::hear` hands the tools the hooks' `Heard`, so
   `said_checked` and `tethered` read the prompts the prompt hook saw
   (`HeardReads::words_seen`, `words_hold`); over stdio no prompt is seen
-  and both answer false. The label for text from an outside tool is not given (a
-  later unit reads `HeardReads::outside_tools`).
-- `prompts/get` and `resources/read` are not served.
-- The capture of an origin leaves `asked_branch` unset.
+  and both answer false. A write or an update in a session whose hooks saw
+  an outside tool is given its `outside_input` row (`live::guard`,
+  `label_outside`), with the rule lines the user typed
+  (`outside_input::owner_lines`, `rule_line`); confirming one is the
+  command line's.
 - A checkout's view that cannot be read is reported `unreachable`.
 - A claim on a source whose parse `pysyntax` declines is refused, with
   nothing written.
-- `membership_migrate`'s run is not ported: a store with records an
-  earlier build left without a home is served as it is, with a warning.
+- A store whose migration meets a read this build does not make is served
+  as it is, with a warning that names the read ("The run over a real
+  machine", below).
 - Windows.
+
+A search checks its request and moves the session's turn before it asks
+who is calling (`handlers::search_request::front::begin`), as the
+reference does: resolving the caller writes to the log, so a refused
+search leaves none and the rows of a day-old session keep their order.
+`live_tools.jsonl` holds the first refused call of a new store and the
+first call after a day for every tool (`refused_first_*`, `next_day_*`), a
+checkout whose HEAD does not read (`broken_head_*`) and records edited in
+SQL (`edited_by_hand_*`). A start says on stderr what the store's open
+logged (`startup::open_store`): a key it replaced, a tail it closed, an
+anchor it could not write.
+
+A store the reference serves for reading only is served so here too
+(`open_as_owner`; `read_only_*`, `no_project_3`): a copy of a
+store's folder under the same keys, and a store a later build asks a
+later writer of. A copy whose checkout's record has to be written again
+(a day old, or a checkout the store has not met) fails every call that
+resolves the caller, a search included, as the reference does
+(`read_only_view_*`).
+
+`tools/daemon_session.py` plays one Claude Code session against the
+daemon on a home of its own, through the reference's stdio shim and hook
+client (its docstring has the command). On 2026-12-24 the shim, the
+tools, `bettermemory status` and `bettermemory down` worked with the
+native daemon, and it migrated a store at its start; the session brief,
+the prompt recall, the rule check and the Stop audit answered that their
+bodies are not ported.
 
 ## Signed-log verification output
 
@@ -53467,24 +53558,11 @@ What the reference has and this build does not, by area:
   `prefetch_declared` and `_declared_todo` (`_resolve_folder`,
   `_asked_folder`, `_declared_folder` and `_declared_dirs` are built in
   `membership_folder`).
-- `membership_migrate.py` past its constants, its report types
-  (`RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals`,
-  `MigrationReport` with `homed`, `to_dict` and `lines`) and its text
-  helpers (`_basename`, `_origin`, `_text`, `_id_order`,
-  `_repository_name`, `_shas`, `_json_list`) and the run's leaves
-  (`_Record` through `_held_anywhere`, membership_migrate-1b) and
-  `_Run`'s state, its store reads, its homes and its report (`__init__`,
-  `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`,
-  `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`,
-  `_remotes`, `_home`, `_totals` and `_root_report`,
-  membership_migrate-2a), and its probes, resolutions and live roots
-  (`prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`,
-  `_resolve`, `_live_set`, `_live_project`, `_live_root`,
-  membership_migrate-2b), and its gone roots and mints (`_gone_root`,
-  `_mint`, `_legacy_checkout`, `_prior_view`, membership_migrate-3a),
-  which are built in `membership_migrate`: `unhomed`, `migrate` and the
-  rest of `_Run` (`run`, the legacy questions and rootless homes; units
-  2c, 3b and 4).
+- `membership_migrate.py`'s `run_command`, the command
+  `bettermemory membership migrate`. The rest is built in
+  `membership_migrate` and runs at a store's open.
+- `membership_portable.py`: not ported, and on no branch. The migration
+  does not use it.
 - Each hit's signals and drift report: `claims.py` past its leaves,
   its literal reader, its drift index, its module tokenizer (unit
   5a) and that tokenizer's f-string modes (unit 5b, first part) (the

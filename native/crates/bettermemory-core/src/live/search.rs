@@ -19,7 +19,7 @@ use crate::git_read_budget::{Scope, Store as Keyed};
 use crate::handler_checks::CheckError;
 use crate::handler_conflicts::use_token_failure;
 use crate::handlers::search_request::event::EventError;
-use crate::handlers::search_request::front::{Behavior, Deps, FrontError, Request};
+use crate::handlers::search_request::front::{begin, Behavior, Deps, FrontError, Request};
 use crate::handlers::search_request::hits::{self, Admissions, Machine, Relations, SearchError};
 use crate::handlers::search_request::width::Width;
 use crate::identity::registry_key;
@@ -64,21 +64,7 @@ fn front_failure(e: FrontError) -> Failure {
 /// `memory_search(deps, query, ...)`.
 pub fn memory_search(call: Call<'_>, args: &SearchArgs) -> Result<PyValue, Failure> {
     let store = &call.deps.store;
-    let origin = call.capture_origin()?;
-    let mut caller = call.resolve_caller(&origin)?;
     let auto_scope = flag(&args.auto_scope);
-    let surface = if auto_scope {
-        Surface::SearchAutoScope
-    } else {
-        Surface::SearchUnscoped
-    };
-    let conn = store.reader.connection();
-    let model = Membership::read(conn);
-    let table = caller::Admission::new(surface, Some(caller.resolution()), &model)
-        .pool_admission(conn)
-        .map_err(|e| debug(&e))?;
-    let mut admission = caller.admission(surface);
-
     let query = spelled(text(&args.query).map_or(&[][..], Vec::as_slice));
     let (scopes, excluded) = (text_list(&args.scopes), text_list(&args.exclude_scopes));
     let (client, model_name) = (text(&args.client), text(&args.model));
@@ -101,6 +87,35 @@ pub fn memory_search(call: Call<'_>, args: &SearchArgs) -> Result<PyValue, Failu
         Some(Fixed::Int(n)) => n as f64,
         other => panic!("behavior.recency_boost_half_life_days is a number, not {other:?}"),
     };
+    let behavior = Behavior {
+        default_max_results: Width::Value(&width),
+        search_mode: &mode,
+        recency_boost_half_life_days: half_life,
+        conversational: matches!(
+            fixed_of("behavior", "conversational"),
+            Some(Fixed::Bool(true))
+        ),
+    };
+    let begun = call
+        .deps
+        .recorder
+        .with_log(|log| begin(call.state(), log, &mut SystemEffects, behavior, &req))
+        .map_err(front_failure)?;
+
+    let origin = call.capture_origin()?;
+    let mut caller = call.resolve_caller(&origin)?;
+    let surface = if auto_scope {
+        Surface::SearchAutoScope
+    } else {
+        Surface::SearchUnscoped
+    };
+    let conn = store.reader.connection();
+    let model = Membership::read(conn);
+    let table = caller::Admission::new(surface, Some(caller.resolution()), &model)
+        .pool_admission(conn)
+        .map_err(|e| debug(&e))?;
+    let mut admission = caller.admission(surface);
+
     let harness: Option<PyStr> = call
         .published
         .current_harness_session()
@@ -110,7 +125,7 @@ pub fn memory_search(call: Call<'_>, args: &SearchArgs) -> Result<PyValue, Failu
     let pools = PoolReader::new(&store.reader);
     let naive = |_: &crate::datetime::DateTime| None;
     let mut uses = store.uses.borrow_mut();
-    let mut objecting = StoreReads::new(conn, true, &mut uses, None, &naive);
+    let mut objecting = StoreReads::new(conn, store.has_key(), &mut uses, None, &naive);
     let path = spelled(&store.path);
     let mut standing =
         StandingReads::new(conn, &path, tau_set(), Marks::Store(StoreMarks::new(store)));
@@ -146,19 +161,12 @@ pub fn memory_search(call: Call<'_>, args: &SearchArgs) -> Result<PyValue, Failu
                     session_fx: &mut SystemEffects,
                     recorder: log,
                     harness_session: harness.as_deref(),
-                    behavior: Behavior {
-                        default_max_results: Width::Value(&width),
-                        search_mode: &mode,
-                        recency_boost_half_life_days: half_life,
-                        conversational: matches!(
-                            fixed_of("behavior", "conversational"),
-                            Some(Fixed::Bool(true))
-                        ),
-                    },
+                    behavior,
                     responses: &call.deps.responses,
                     clock: &mut clock,
                 },
                 &req,
+                begun,
                 flag(&args.expand_top),
                 admissions,
                 Machine {

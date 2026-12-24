@@ -29,14 +29,16 @@ use crate::gitfile_rule::probe::{path_gone, Raised as StatError};
 use crate::location_reads::{bounded_read, Board, Read};
 use crate::membership::{key_error, Error, Membership, MembershipStore, Result2};
 use crate::membership_lines::Raised;
-use crate::membership_records::records::{Checkout, HistoryReader, View, LINKED, PRIMARY};
+use crate::membership_records::records::{
+    Checkout, HistoryReader, IndependentReader, View, LINKED, PRIMARY,
+};
 use crate::pyvalue::PyStr;
 use crate::store::caller::Resolution;
 use crate::unicode::cps;
 
-/// `location.RepositoryHistory` as the run asks it: the ladder's reader
-/// and `expand`.
-pub trait MigrationHistory<E>: HistoryReader<E> {
+/// `location.RepositoryHistory` as the run asks it: the ladder's reader,
+/// which can ask git, and `expand`.
+pub trait MigrationHistory<E>: IndependentReader<E> {
     /// `expand(ids)`: `{id: full id}` of the ids the repository holds, as
     /// pairs in the reference's dict order, or the reader's raise.
     fn expand(&self, ids: &[PyStr]) -> Result2<Vec<(PyStr, PyStr)>, E>;

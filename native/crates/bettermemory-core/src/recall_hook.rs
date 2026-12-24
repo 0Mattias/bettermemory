@@ -62,6 +62,7 @@ use crate::search::outer::EffectError;
 use crate::store::caller::{Membership, Resolution, Surface};
 use crate::store::create::system_now;
 use crate::store::membership_binding::MembershipBinding;
+use crate::store::write::WriteError;
 use crate::unicode::cps;
 
 pub mod prompt;
@@ -187,12 +188,16 @@ impl HookModel for Unbound {
 }
 
 /// The class and text of what a resolution raised, for its warning.
-fn resolve_raised(e: &ResolveError<crate::store::write::WriteError>) -> PyException {
+fn resolve_raised(e: &ResolveError<WriteError>) -> PyException {
     match e {
         ResolveError::Sight(Sight::Model(ModelRaised::Raised(r))) => exception(r.class, &r.message),
-        ResolveError::Sight(Sight::Model(ModelRaised::Store(e))) => {
-            exception("OperationalError", &e.to_string())
-        }
+        ResolveError::Sight(Sight::Model(ModelRaised::Store(e))) => PyException {
+            class: match e {
+                WriteError::Refused { class, .. } => (*class).to_owned(),
+                _ => "OperationalError".to_owned(),
+            },
+            message: e.message_points(),
+        },
         other => exception("Exception", &format!("{other:?}")),
     }
 }
@@ -313,7 +318,6 @@ impl TurnHost for HookCall<'_> {
             Err(HookError::Raised(e)) => exception(e.name(), ""),
             Err(HookError::Model(HookFault::NotBound(what))) => return Err(not_bound(what)),
             Err(HookError::Model(HookFault::Unresolved(u))) => match u {
-                Unresolved::NoCwd => exception("FileNotFoundError", ""),
                 Unresolved::Stop(Stop::Resolve(e)) => resolve_raised(&e),
                 Unresolved::Stop(Stop::Capture(_) | Stop::NotPorted) => {
                     return Err(not_bound("a read of this caller's location"))

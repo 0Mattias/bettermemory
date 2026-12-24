@@ -192,6 +192,36 @@ impl Warning {
         }
     }
 
+    /// The logger it is said on.
+    pub fn logger(&self) -> &'static str {
+        match self {
+            Warning::Restore(_) => "bettermemory.restore_rows",
+            _ => "bettermemory.store",
+        }
+    }
+
+    /// `record.getMessage()` for the store at `path`. A cause is given by
+    /// its names, as its text is not kept ([`Cause`]).
+    pub fn message(&self, path: &Path) -> PyStr {
+        let mut args = self.args().into_iter();
+        let mut out = PyStr::new();
+        let mut rest = self.format();
+        while let Some(at) = rest.find('%') {
+            out.extend(unicode::cps(&rest[..at]));
+            match args.next().expect("one argument for each field") {
+                Arg::Path => out.extend(crate::fsutil::fsdecode(path.as_os_str())),
+                Arg::Text(text) => out.extend(text),
+                Arg::Int(n) => out.extend(unicode::cps(&n.to_string())),
+                Arg::Cause(cause) => {
+                    out.extend(unicode::cps(cause.sqlite.unwrap_or(&cause.class)));
+                }
+            }
+            rest = &rest[at + 2..];
+        }
+        out.extend(unicode::cps(rest));
+        out
+    }
+
     /// The format's arguments, in order (a name cut to 16 code points, as
     /// `[:16]` cuts it).
     pub fn args(&self) -> Vec<Arg<'_>> {

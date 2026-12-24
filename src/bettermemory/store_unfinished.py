@@ -30,13 +30,13 @@ from typing import TYPE_CHECKING, NoReturn
 from .log import MIGRATE_V8
 from .mirror_format import EPISODES_DIR, TOMBSTONE_DIR
 from .store_schema import (
-    _V8_MEMORY_NAME,
     ADDITIVE_SCHEMA,
     MEMBERSHIP_SCHEMA,
     SCHEMA,
     UnmigratedV8DirectoryError,
     connect_read_only,
     holds_v8_files,
+    is_v8_memory_name,
 )
 
 if TYPE_CHECKING:
@@ -124,7 +124,7 @@ def _records_waiting(directory: Path) -> bool:
     read it lacks no memory."""
     try:
         pages = [child for child in directory.iterdir() if child.suffix == ".md"]
-        if any(_V8_MEMORY_NAME.match(p.name) or _names_an_id(p) for p in pages):
+        if any(is_v8_memory_name(p.name) or _names_an_id(p) for p in pages):
             return True
     except OSError:
         return False

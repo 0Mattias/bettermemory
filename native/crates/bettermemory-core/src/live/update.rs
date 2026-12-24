@@ -13,14 +13,13 @@
 //! `review` is not read.
 //!
 //! The edit's checks, its commit, its row and the stale reply are the
-//! reference's. The outside-input label is not built, whose tools only the
-//! hooks' process knows.
+//! reference's.
 
 use std::cell::Cell;
 
 use super::digest::Actives;
 use super::fault::Fault;
-use super::guard::{guard_failure, rule_line, sentence_with, Guard};
+use super::guard::{guard_failure, label_outside, rule_line, sentence_with, Guard};
 use super::write::{clear_verification, link, HUNCH_REPLACES_NOTHING};
 use super::{dict, failure, flag, spelled, text, text_list, texts, value_error, Call};
 use crate::handler_update::{
@@ -316,6 +315,7 @@ pub fn memory_update(call: Call<'_>, args: &UpdateArgs) -> Result<PyValue, Failu
         &check,
         metadata_only,
     )?;
+    label_outside(call, &updated, "update", || Ok(guard.caller()?.0))?;
 
     let replaced: Vec<PyValue> = check
         .replaces

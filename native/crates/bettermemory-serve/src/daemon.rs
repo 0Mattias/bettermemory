@@ -70,7 +70,7 @@ use bettermemory_core::session::SessionRegistry;
 use bettermemory_core::startup::{open_store, AtOpen, Log, OpenedStore, Started};
 use bettermemory_core::stop_live::{audit_transcript_in, AuditLive};
 use bettermemory_core::store::create::{store_orphans, System};
-use bettermemory_core::store::open::{open_for_writing, OpenError, WritableStore};
+use bettermemory_core::store::open::{open_as_owner, OpenError, WritableStore};
 use bettermemory_core::unicode::cps;
 use bettermemory_core::verify_candidates::scan::UserHome;
 use tokio::sync::watch;
@@ -215,13 +215,14 @@ pub struct StoreOpener {
 }
 
 impl StoreOpener {
-    /// A store of the file waiting `busy_timeout` seconds for a lock.
+    /// A store of the file waiting `busy_timeout` seconds for a lock; one
+    /// open for reading only where its key is withheld, as the start said.
     pub fn open(&self, busy_timeout: f64) -> Result<WritableStore, String> {
-        let provider = System {
+        let mut provider = System {
             engine_version: self.version.clone(),
         };
-        let store =
-            open_for_writing(&self.path, &self.keys_dir, &provider).map_err(|e| e.to_string())?;
+        let store = open_as_owner(&self.path, &self.keys_dir, &mut provider, &mut Vec::new())
+            .map_err(|e| e.to_string())?;
         store
             .connection()
             .busy_timeout(Duration::from_secs_f64(busy_timeout))

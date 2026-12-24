@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::hit::{build_hit, claim_anchors, Drift, RecordAnchors, Scored};
 use super::snippet::SnippetMemo;
-use super::{query_tokens, slice_len, Corpus, Legs, Options, SearchError};
+use super::{query_tokens, slice_len, Corpus, Legs, Options, SearchError, Seeds};
 use crate::datetime::DateTime;
 use crate::identity::{self, actor_matches};
 use crate::pyvalue::PyStr;
@@ -350,12 +350,12 @@ fn browse_hits(
 }
 
 /// The admitted candidates as one corpus, in order.
-fn corpus(candidates: &[&Memory]) -> Result<Corpus, SearchError> {
+fn corpus(candidates: &[&Memory], seeds: Option<&Seeds>) -> Result<Corpus, SearchError> {
     let records = candidates
         .iter()
         .map(|m| m.to_search_record().ok_or(SearchError::InvalidInput))
         .collect::<Result<Vec<_>, _>>()?;
-    Corpus::new(&records)
+    Corpus::seeded(&records, seeds)
 }
 
 /// `search.search(memories, query, ...)`: `opts` as the ranker reads it,
@@ -398,7 +398,7 @@ pub fn search(
     };
     let mut legs = Legs::default();
     let tracked = legs_out.is_some().then_some(&mut legs);
-    let ranked = corpus(&candidates)?.search_legs(query, now, &inner, tracked)?;
+    let ranked = corpus(&candidates, opts.seeds)?.search_legs(query, now, &inner, tracked)?;
     if let Some(out) = legs_out {
         let ids: Vec<&str> = ranked.iter().map(|h| h.id.as_str()).collect();
         record_matched_legs(&ids, &legs, out);
@@ -452,6 +452,6 @@ pub fn rank(
         excluded_scopes: None,
         ..*opts
     };
-    let ranked = corpus(&candidates)?.search(query, now, &inner)?;
+    let ranked = corpus(&candidates, opts.seeds)?.search(query, now, &inner)?;
     Ok(ranked.into_iter().map(|h| (h.id, h.match_terms)).collect())
 }

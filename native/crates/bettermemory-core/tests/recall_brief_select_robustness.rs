@@ -107,6 +107,7 @@ fn rank(memories: &[Memory], probe: &str, limit: i64) -> Vec<Memory> {
         limit,
         &mut All,
         None,
+        None,
         &settings(),
         &now(),
         &NoPaths,

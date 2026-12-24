@@ -56,6 +56,10 @@ pub struct Run<S: MembershipStore> {
     pub model: Membership<S>,
     pub stamp: PyStr,
     pub decided: OrderedMap<PyStr, Decision>,
+    /// Where another repository's records were told apart from those of
+    /// the one at their root now, or of one another: where each one's went
+    /// and how many, the newest first.
+    pub apart: OrderedMap<PyStr, Vec<(Decision, Counter)>>,
     pub live: OrderedMap<PyStr, Live<S::Error>>,
     pub live_complete: bool,
     pub remint: Vec<PyStr>,
@@ -71,14 +75,14 @@ pub struct Run<S: MembershipStore> {
     pub probed: OrderedMap<(PyStr, bool), Probe>,
 }
 
-fn raise<T, E>(class: &'static str) -> Result2<T, E> {
+pub(super) fn raise<T, E>(class: &'static str) -> Result2<T, E> {
     Err(Error::Raised(Raised {
         class,
         message: String::new(),
     }))
 }
 
-fn py<E>(e: PyError) -> Error<E> {
+pub(super) fn py<E>(e: PyError) -> Error<E> {
     Error::Raised(class(e))
 }
 
@@ -89,7 +93,7 @@ fn class(e: PyError) -> Raised {
     }
 }
 
-fn not_ported<E>(what: &str) -> Error<E> {
+pub(super) fn not_ported<E>(what: &str) -> Error<E> {
     Error::Raised(Raised {
         class: "NotPorted",
         message: what.into(),
@@ -101,7 +105,7 @@ fn count<E>(n: i128) -> Result2<i64, E> {
     i64::try_from(n).map_err(|_| not_ported("an int past 64 bits"))
 }
 
-fn bump<E>(counter: &mut Counter, key: &[u32]) -> Result2<(), E> {
+pub(super) fn bump<E>(counter: &mut Counter, key: &[u32]) -> Result2<(), E> {
     let n = counter.get_or_insert_default(key.to_vec());
     *n = count(i128::from(*n) + 1)?;
     Ok(())
@@ -159,7 +163,7 @@ fn int_cmp(a: &str, b: &str) -> Ordering {
 }
 
 /// Python's truth value of a JSON value.
-fn truthy(v: &PyValue) -> bool {
+pub(super) fn truthy(v: &PyValue) -> bool {
     match v {
         PyValue::None | PyValue::Bool(false) => false,
         PyValue::Int(t) => t != "0",
@@ -224,6 +228,7 @@ impl<S: MembershipStore> Run<S> {
             model,
             stamp,
             decided: OrderedMap::default(),
+            apart: OrderedMap::default(),
             live: OrderedMap::default(),
             live_complete: false,
             remint: Vec::new(),
@@ -455,18 +460,23 @@ impl<S: MembershipStore> Run<S> {
             return key_error(root);
         };
         let n = self.per_root.get_or_insert_default(root.to_vec()).clone();
+        self.report_of(&d, &n)
+    }
+
+    /// `_report_of(d, n)`.
+    pub fn report_of(&mut self, d: &Decision, n: &Counter) -> Result2<RootDecision, S::Error> {
         let mut rule = cps(RULE_PREFIX);
         rule.extend_from_slice(&d.rule);
         Ok(RootDecision {
-            path: root.to_vec(),
-            state: d.state,
+            path: d.path.clone(),
+            state: d.state.clone(),
             project: self.canon(&d.project)?,
             project_name: self.name(&d.project)?,
-            checkout: d.checkout,
+            checkout: d.checkout.clone(),
             rule,
-            memories: tally(&n, "memories"),
-            episodes: tally(&n, "episodes"),
-            tombstones: tally(&n, "tombstones"),
+            memories: tally(n, "memories"),
+            episodes: tally(n, "episodes"),
+            tombstones: tally(n, "tombstones"),
             recorded: d.recorded,
             held: d.held.iter().map(|(k, v)| (k.clone(), *v)).collect(),
         })

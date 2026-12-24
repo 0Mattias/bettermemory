@@ -1,51 +1,24 @@
-//! `rule_check.py`'s reading of rule lines and its answer past
-//! `find_rules` (65-112, 196-337): the three patterns and the sentence
-//! split, `rule_lines`, `RuleLine`, the once-per-session ledger
-//! (`_ledger_path`, `_ledger_dir_trusted`, `_ledger_read`,
-//! `_ledger_write`), `render_reason`, `_answer`, and the tail of
-//! `pre_tool_check` that turns the rule lines into a `deny`. The rule
-//! lines themselves (`find_rules`) are read over the live store in
+//! `rule_check.py`'s answer past `find_rules` (134-337): `RuleLine`, the
+//! once-per-session ledger (`_ledger_path`, `_ledger_dir_trusted`,
+//! `_ledger_read`, `_ledger_write`), `render_reason`, `_answer`, and the
+//! tail of `pre_tool_check` that turns the rule lines into a `deny`. The
+//! lines of a body are [`rule_line`](crate::rule_line)'s; `find_rules`
+//! is read over the live store in
 //! [`rule_check_hook`](crate::rule_check_hook).
 //!
-//! Each pattern is built by `pyre` from the reference's own text under
-//! `IGNORECASE`. The ledger's file system (the temp directory, `lstat`,
-//! the user id, the read, the `mkdir` and the atomic write) is the trait
-//! [`LedgerFs`].
+//! The ledger's file system (the temp directory, `lstat`, the user id,
+//! the read, the `mkdir` and the atomic write) is the trait [`LedgerFs`].
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::LazyLock;
 
 use sha2::{Digest, Sha256};
 
 use crate::daemon_hooks::{PyException, RULE_CHECK};
 use crate::json::{dumps, loads, DumpOptions};
-use crate::models_text::strip;
-use crate::pyre::regex::Regex;
-use crate::pyre::tree::IGNORECASE;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::unicode::{self, cps};
 
-/// `_NORMATIVE.pattern`.
-pub const NORMATIVE: &str = concat!(
-    r"\b(?:no|never|nothing|only|must|mustn'?t|don'?t|do\s+not|",
-    r"shouldn'?t|should\s+not|not\s+allowed|forbidden|keep|always)\b"
-);
-/// `_SUBJECT.pattern`.
-pub const SUBJECT: &str = concat!(
-    r"\b(?:plans?|planning|planners?|documentation|docs|notes?|prose|",
-    r"briefs?|write-?ups?|todos?)\b|\bnote\.txt\b"
-);
-/// `_PLACE.pattern`.
-pub const PLACE: &str = concat!(
-    r"\b(?:files?|disk|director(?:y|ies)|folders?|bettermemory|store|",
-    r"memory|memories|markdown|cache)\b|\.(?:md|txt|json)\b"
-);
-/// `_SENTENCE_SPLIT.pattern`, compiled with no flags.
-pub const SENTENCE_SPLIT: &str = r"(?<=[.!?])\s+|\n+";
-
-/// `_MAX_LINE_CHARS`.
-pub const MAX_LINE_CHARS: usize = 400;
 /// `_MAX_LINES`.
 pub const MAX_LINES: usize = 6;
 /// `RULE_PROBE`.
@@ -56,46 +29,6 @@ pub const RULE_PROBE: &str = concat!(
 /// The ledger's folder in the temp directory.
 pub const LEDGER_DIR: &str = "bettermemory-rule-check";
 
-type Built = Result<Regex, String>;
-
-fn build(pattern: &str, flags: u32) -> Built {
-    Regex::new_str(pattern, flags).map_err(|e| format!("{e:?}"))
-}
-
-static PATTERNS: LazyLock<[Built; 4]> = LazyLock::new(|| {
-    [
-        build(NORMATIVE, IGNORECASE),
-        build(SUBJECT, IGNORECASE),
-        build(PLACE, IGNORECASE),
-        build(SENTENCE_SPLIT, 0),
-    ]
-});
-
-/// Where the engine gave no answer: a pattern it refused or a scan it
-/// stopped. The reference never raises here.
-fn engine(what: &str) -> PyException {
-    PyException {
-        class: "RuntimeError".to_owned(),
-        message: cps(&format!("the engine gave no answer for {what}")),
-    }
-}
-
-fn pattern(at: usize) -> Result<&'static Regex, PyException> {
-    PATTERNS[at].as_ref().map_err(|e| engine(e))
-}
-
-/// `pattern.search(text)` is not None.
-fn found(at: usize, text: &[u32]) -> Result<bool, PyException> {
-    let end = isize::try_from(text.len()).unwrap_or(isize::MAX);
-    let got = pattern(at)?.search(text, 0, end);
-    got.map(|m| m.is_some()).map_err(|e| engine(&e.to_string()))
-}
-
-/// `_NORMATIVE.search(text)` is not None.
-pub fn normative(text: &[u32]) -> Result<bool, PyException> {
-    found(0, text)
-}
-
 /// `RuleLine`: one normative line and the record it was read from, with
 /// the record's verified provenance label.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,45 +36,6 @@ pub struct RuleLine {
     pub memory_id: PyStr,
     pub text: PyStr,
     pub provenance: PyStr,
-}
-
-/// `rule_lines(body)`: the sentences that carry a normative word, a
-/// planning or documentation subject and a place, each whole (cut past
-/// `MAX_LINE_CHARS`), each once, in order.
-pub fn rule_lines(body: &[u32]) -> Result<Vec<PyStr>, PyException> {
-    let parts = pattern(3)?
-        .split(body, 0)
-        .map_err(|e| engine(&e.to_string()))?;
-    let marks = cps("-*#> ");
-    let mut out: Vec<PyStr> = Vec::new();
-    let mut seen: HashSet<PyStr> = HashSet::new();
-    for raw in parts.into_iter().flatten() {
-        let trimmed = strip(&raw);
-        let from = trimmed
-            .iter()
-            .position(|c| !marks.contains(c))
-            .unwrap_or(trimmed.len());
-        let mut sentence = strip(&trimmed[from..]).to_vec();
-        if sentence.is_empty() {
-            continue;
-        }
-        if !(found(0, &sentence)? && found(1, &sentence)? && found(2, &sentence)?) {
-            continue;
-        }
-        if sentence.len() > MAX_LINE_CHARS {
-            let head = &sentence[..MAX_LINE_CHARS - 1];
-            let end = head
-                .iter()
-                .rposition(|&c| !unicode::is_space(c))
-                .map_or(0, |at| at + 1);
-            sentence = head[..end].to_vec();
-            sentence.push(u32::from('…'));
-        }
-        if seen.insert(sentence.clone()) {
-            out.push(sentence);
-        }
-    }
-    Ok(out)
 }
 
 /// `render_reason(rules, targets)`.

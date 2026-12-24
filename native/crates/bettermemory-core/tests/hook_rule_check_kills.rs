@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 use bettermemory_core::json::{dumps, DumpOptions};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::rule_check::{
-    answer, ledger_dir_trusted, ledger_name, ledger_read, paused, render_reason, rule_lines,
-    DirStat, LedgerFs, RuleLine,
+    answer, ledger_dir_trusted, ledger_name, ledger_read, paused, render_reason, DirStat, LedgerFs,
+    RuleLine,
 };
+use bettermemory_core::rule_line::rule_lines;
 use bettermemory_core::unicode::{cps, to_string};
 
 struct Fake {
@@ -68,7 +69,6 @@ impl LedgerFs for Fake {
 
 fn lines(body: &str) -> Vec<String> {
     rule_lines(&cps(body))
-        .unwrap()
         .iter()
         .map(|l| to_string(l).unwrap())
         .collect()

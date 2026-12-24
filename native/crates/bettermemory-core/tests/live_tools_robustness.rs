@@ -10,6 +10,7 @@ mod live_served;
 
 use std::collections::BTreeSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use live_served::{id, plain, Served};
 use serde_json::{json, Value};
@@ -418,4 +419,90 @@ fn rules_at_odds_sent_at_once_leave_one_standing() {
     let mut wanted = vec!["refused_standing"; THREADS];
     wanted[0] = "committed";
     assert_eq!(statuses, wanted, "{replies:?}");
+}
+
+/// Another program's connection to the store of `served`.
+fn beside(served: &Served) -> rusqlite::Connection {
+    let path = served.tools().with_deps(|deps, _| {
+        Ok(deps
+            .store
+            .binding
+            .with_connection(|c| c.path().unwrap().to_owned()))
+    });
+    let conn = rusqlite::Connection::open(path.unwrap()).unwrap();
+    conn.busy_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    conn
+}
+
+/// A rename of a large scope commits once for each record, faster than a
+/// write beside it is decided: the write is kept all the same.
+#[test]
+fn a_write_others_overtake_without_end_is_kept() {
+    let served = Served::new();
+    served.write(SUBJECTS[0], &["infra"], plain());
+    let conn = beside(&served);
+    let columns: Vec<String> = conn
+        .prepare("SELECT name FROM pragma_table_info('log') WHERE name <> 'seq'")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let columns = columns.join(", ");
+    let again = format!(
+        "INSERT INTO log ({columns}) SELECT {columns} FROM log WHERE kind = 'memory_put' LIMIT 1"
+    );
+    let (done, commits) = (AtomicBool::new(false), AtomicUsize::new(0));
+    std::thread::scope(|scope| {
+        let (done, commits) = (&done, &commits);
+        scope.spawn(move || {
+            while !done.load(Ordering::SeqCst) {
+                conn.execute(&again, []).unwrap();
+                commits.fetch_add(1, Ordering::SeqCst);
+                std::thread::sleep(std::time::Duration::from_micros(200));
+            }
+        });
+        while commits.load(Ordering::SeqCst) < 20 {
+            std::thread::yield_now();
+        }
+        let written = served.text(
+            "memory_write",
+            &json!({"content": SUBJECTS[1], "scopes": ["infra"], "review": plain()}),
+        );
+        done.store(true, Ordering::SeqCst);
+        assert!(!written.1, "{written:?}");
+        assert!(written.0.contains("\"committed\""), "{written:?}");
+    });
+}
+
+/// Every tool that finds the write lock held past the wait says so, the
+/// ones that meet it as they resolve the caller too.
+#[test]
+fn a_store_another_program_holds_is_said_to_be_busy() {
+    let served = Served::new();
+    let kept = id(&served.write(SUBJECTS[0], &["infra"], plain()));
+    let conn = beside(&served);
+    conn.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let calls = [
+        ("memory_search", json!({"query": "ledger"})),
+        ("memory_show", json!({"id": kept})),
+        ("memory_verify", json!({"id": kept, "note": "read again"})),
+        ("memory_admin", json!({"action": "health"})),
+        (
+            "memory_write",
+            json!({"content": SUBJECTS[1], "scopes": ["infra"], "review": plain()}),
+        ),
+    ];
+    let replies = at_once(|n| calls.get(n).map(|(tool, a)| served.text(tool, a)));
+    conn.execute_batch("ROLLBACK").unwrap();
+    for ((tool, _), reply) in calls.iter().zip(replies.iter().flatten()) {
+        assert!(reply.1, "{tool}: {reply:?}");
+        assert!(
+            reply.0.contains("store_busy (retryable)"),
+            "{tool}: {reply:?}"
+        );
+    }
+    let found = served.call("memory_search", json!({"query": "ledger"}));
+    assert!(found.to_string().contains(&kept), "{found}");
 }

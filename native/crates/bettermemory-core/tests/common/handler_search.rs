@@ -17,7 +17,7 @@ use bettermemory_core::attestation_paths::PathRefs;
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::fsdata::Flavour;
 use bettermemory_core::git_read_budget::{self as budget, Progresses, Scope};
-use bettermemory_core::handlers::search_request::front::{Behavior, Deps, Request};
+use bettermemory_core::handlers::search_request::front::{begin_with, Behavior, Deps, Request};
 use bettermemory_core::handlers::search_request::hits::{
     memory_search, Admissions, KeptError, Machine, Relations, SearchError,
 };
@@ -540,16 +540,20 @@ where
             },
             tau_set: extra.get("tau").and_then(Value::as_bool).unwrap_or(true),
         };
-        memory_search(
-            &mut deps,
-            &request,
-            expand_top,
-            admissions,
-            machine,
-            &mut relations,
-            &trust,
-            verification_stale,
-        )
+        match begin_with(&mut deps, &request) {
+            Ok(begun) => memory_search(
+                &mut deps,
+                &request,
+                begun,
+                expand_top,
+                admissions,
+                machine,
+                &mut relations,
+                &trust,
+                verification_stale,
+            ),
+            Err(e) => Err(SearchError::Front(e)),
+        }
     };
     let answer = result
         .map(|rows| {
