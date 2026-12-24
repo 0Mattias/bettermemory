@@ -5,9 +5,14 @@
 
 mod common;
 
+use bettermemory_core::json::{canonical_payload, loads};
 use bettermemory_core::store::open::open_for_writing_mut;
 use bettermemory_core::store::tracked::Tracked;
 use bettermemory_core::store::writers::{Put, Relink};
+use bettermemory_core::sync::devices::Devices;
+use bettermemory_core::sync::history::Version;
+use bettermemory_core::sync::rows::{Row, Salt};
+use bettermemory_core::unicode::cps;
 use common::bulk;
 use common::owner::{exchange, owner, sync};
 use common::paired::{m, provider, Paired, AT};
@@ -382,4 +387,48 @@ fn edits_beside_a_long_forget_travel() {
     for n in [500, 501] {
         assert_eq!(body(&d[1], n), ["after"]);
     }
+}
+
+/// Under another admin's list this device signs again for the versions of a
+/// device that the list does not know. One whose row was changed in the file
+/// is none of the log's, and is not signed.
+#[test]
+fn a_version_that_was_changed_is_not_signed_again() {
+    let mut d = owner("al-again", 2);
+    d[0].write(1, "attic");
+    sync(&mut d, 0, 1);
+    let content = d[1].all().remove(&m(1)).expect("content");
+    let content = loads(&cps(&content.replace("attic", "other"))).expect("json");
+    let salt = d[1].texts("SELECT salt FROM versions").concat();
+    let forged = Salt::from_hex(&salt).expect("a salt").commit(&content);
+    let version = Version {
+        id: m(77),
+        parents: vec![],
+        split_from: vec![],
+        restates: false,
+    };
+    let forged = Some(forged.expect("a commitment"));
+    let row = Row::signed(&d[1].key, &m(1), version, forged).expect("signed");
+    let row = canonical_payload(&row.row(None)).expect("json");
+    let row: Value = serde_json::from_str(&row).expect("json");
+    let forged = row["commitment"].as_str().expect("text");
+    sql(
+        &d[1],
+        &format!(
+            "UPDATE memories SET body = 'other'; \
+             UPDATE versions SET commitment = '{forged}'"
+        ),
+    );
+    let mut hub = common::paired::unpaired("al-again-hub");
+    let list = Devices::started(&hub.key, "hub")
+        .and_then(|list| list.with(&hub.key, "d1", d[1].key.public()))
+        .expect("a list");
+    for one in [&mut hub, &mut d[1]] {
+        one.store
+            .keep_devices(&mut provider(), &list, None)
+            .expect("kept");
+    }
+    let mut d = [d.remove(1), hub];
+    sync(&mut d, 0, 1);
+    assert_eq!(body(&d[1], 1), Vec::<String>::new());
 }

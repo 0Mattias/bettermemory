@@ -14789,7 +14789,14 @@ on the other side.
   (`paired::settle`). A row that does not stand is cleared and not signed for
   (`tracked::broken_rows`), so a forget never makes a damaged log hold. In
   such a log a memory that nobody touched is put again without its link or
-  file name, and gets no version.
+  file name, and gets no version. One from before a new key is not put again:
+  it loses them where it is, and in the row that it stands on.
+- Pairing under another admin signs again only for rows that this store's own
+  log says (`Provenance::wrote`). One that was put in the file is left out.
+- Not caught: the head outside the file moves on once the log is longer than
+  it was. Who cuts the end of the log off, takes the later versions out of
+  their table and waits for that can have an earlier text of the owner signed
+  that never was sent.
 - So is one from before the store got a new key, as it does when it is moved
   without the old one: nothing shows what was changed since. Where another
   device sends the same text signed, that is taken. The rest wait for an edit,
@@ -14814,7 +14821,7 @@ Assumed, for the audit:
 
 | test | what | class |
 | --- | --- | --- |
-| `store_altered_kills` | an earlier text put back in the file, with its row, and then a copy forgotten, a link of before forgotten, a later row damaged, or the log cut off and grown again: the other device keeps the later text; what nobody touched stays in a damaged log; edits beside a forget in several parts travel | i |
+| `store_altered_kills` | an earlier text put back in the file, with its row, and then a copy forgotten, a link of before forgotten, a later row damaged, or the log cut off and grown again: the other device keeps the later text; what nobody touched stays in a damaged log; what is from before a new key keeps its row, and gets no version when a link or a file name goes; edits beside a forget in several parts travel; a version that was changed is not signed again | i |
 | `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused; a memory whose text, scopes or log row was changed in the file, or that was put back to what it said before, which gets no version and takes none, also when a link goes out of it; a log with a row damaged or gone; one from before a new key, which takes what another device says too | i |
 
 ## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)

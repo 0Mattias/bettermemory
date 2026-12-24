@@ -35,15 +35,17 @@ use rusqlite::{Connection, OptionalExtension};
 
 use super::create::Provider;
 use super::forget::{delete_checks, delete_imports, without_marks};
-use super::given::held;
+use super::given::{forgets_kept, held};
+use super::keys::load_key_ring;
 use super::open::WritableStore;
+use super::provenance::{ConnSource, Provenance};
 use super::tracked::{
     kept, logged_versions, moved_on, outside_labels, payload_of, read_failed, unlinked_version,
     version_rows, Again, Kept, Said,
 };
 use super::tx::{Committed, Transaction};
 use super::versions::raise_minimums;
-use super::writers::RecordWriteError;
+use super::writers::{provenance_failed, RecordWriteError};
 use super::{log_row, SqlValue, LOG_SELECT};
 use crate::datetime::DateTime;
 use crate::erasure::{is_kept, with_field, without_text};
@@ -190,6 +192,56 @@ pub(super) fn sign_forgets(
     Ok(())
 }
 
+/// Every row of `kind` on the log, but those that this store did not write.
+/// Whoever can write its file can put rows in it. Signed here, one would be
+/// taken everywhere. Of those from before the store got a new key nobody can
+/// tell.
+fn written(tx: &mut Transaction<'_>, kind: &str) -> Result<Vec<LogRow>, RecordWriteError> {
+    let keys_dir = tx.store_mut().keys_dir().to_owned();
+    let store_id = tx.store_mut().store_id().to_owned();
+    let ring = load_key_ring(&keys_dir, &store_id)
+        .map_err(|e| raised("ValueError", &format!("the key ring: {e:?}")))?;
+    let source = ConnSource(tx.connection());
+    let reader = Provenance::new(&source, &ring, true, false).map_err(provenance_failed)?;
+    let mut statement = tx.connection().prepare(&format!(
+        "{LOG_SELECT} WHERE kind = ? AND seq > 0 ORDER BY seq"
+    ))?;
+    let mut rows = statement.query([kind])?;
+    let mut out = Vec::new();
+    while let Some(row) = rows.next()? {
+        let row = log_row(row)?;
+        if reader.wrote(&row).map_err(provenance_failed)? {
+            out.push(row);
+        }
+    }
+    Ok(out)
+}
+
+/// What devices signed, as the store sends it, by the rows of `kind` on its
+/// log ([`written`]). `read` takes one of them from what such a row holds.
+fn on_the_log(
+    tx: &mut Transaction<'_>,
+    kind: &str,
+    read: impl Fn(&PyValue) -> Option<PyValue>,
+) -> Result<BTreeSet<String>, RecordWriteError> {
+    let rows = written(tx, kind)?;
+    let sent = rows.iter().filter_map(|row| {
+        let payload = json::loads(&unicode::cps(&row.payload)).ok()?;
+        json::canonical_payload(&read(&payload)?).ok()
+    });
+    Ok(sent.collect())
+}
+
+fn is_among(on_the_log: &BTreeSet<String>, sent: &PyValue) -> bool {
+    json::canonical_payload(sent).is_ok_and(|sent| on_the_log.contains(&sent))
+}
+
+/// Is `device` another one, of which `devices` does not know? What it signed
+/// the others would refuse.
+fn is_stranger(device: PublicKey, key: &DeviceKey, devices: &Devices) -> bool {
+    device != key.public() && !devices.knew(device)
+}
+
 /// Sign again for each forget of a device `devices` does not know. The
 /// others would refuse it, and what was forgotten would come back.
 fn sign_forgets_again(
@@ -198,16 +250,18 @@ fn sign_forgets_again(
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
     let key = device_key(tx)?;
-    let signed: Vec<(String, String, String)> = tx
-        .connection()
-        .prepare("SELECT memory_id, device, at FROM forgets ORDER BY memory_id")?
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    for (id, device, at) in signed {
-        if PublicKey::from_hex(&device).is_some_and(|d| d == key.public() || devices.knew(d)) {
+    let mut signed = forgets_kept(tx.connection())?;
+    signed.retain(|forget| is_stranger(forget.device(), &key, devices));
+    if signed.is_empty() {
+        return Ok(());
+    }
+    let read = |payload: &PyValue| Some(Forget::stored(payload.get("forget")?)?.sent());
+    let on_the_log = on_the_log(tx, "forget_put", read)?;
+    for forget in signed {
+        if !is_among(&on_the_log, &forget.sent()) {
             continue;
         }
-        let forget = Forget::signed(&key, &id, &time(&at)?)
+        let forget = Forget::signed(&key, forget.memory_id(), &time(forget.at())?)
             .map_err(|e| raised("ValueError", &format!("a forget to sign: {e}")))?;
         put(tx, "forget", &forget.row(), session)?;
     }
@@ -223,11 +277,15 @@ fn sign_versions(
 ) -> Result<(), RecordWriteError> {
     let key = device_key(tx)?;
     let rows = version_rows(tx.connection(), None)?;
-    for row in rows.values().flatten() {
-        let Some((version, salt)) = Row::stored(row) else {
-            continue;
-        };
-        if version.device() == key.public() || devices.knew(version.device()) {
+    let mut signed: Vec<_> = rows.values().flatten().filter_map(Row::stored).collect();
+    signed.retain(|(version, _)| is_stranger(version.device(), &key, devices));
+    if signed.is_empty() {
+        return Ok(());
+    }
+    let read = |payload: &PyValue| Some(Row::stored(payload.get("version")?)?.0.sent());
+    let on_the_log = on_the_log(tx, "version_put", read)?;
+    for (version, salt) in signed {
+        if !is_among(&on_the_log, &version.sent()) {
             continue;
         }
         let again = version
@@ -1045,7 +1103,7 @@ impl WritableStore {
         put(&mut tx, "device_list", &devices.row(), session)?;
         if before.is_empty() {
             raise_minimums(tx.connection(), SYNC_REVISION)?;
-            for (ids, at) in forgotten_before(tx.connection())? {
+            for (ids, at) in forgotten_before(&mut tx)? {
                 sign_forgets(&mut tx, &ids, &at, session)?;
             }
         }
@@ -1058,20 +1116,17 @@ impl WritableStore {
 }
 
 /// What each `erased` row of the log forgot, and when.
-fn forgotten_before(conn: &Connection) -> Result<Vec<(Vec<String>, String)>, RecordWriteError> {
-    let mut statement = conn.prepare(&format!(
-        "{LOG_SELECT} WHERE kind = ? AND seq > 0 ORDER BY seq"
-    ))?;
-    let mut rows = statement.query([ERASED])?;
-    let mut out = Vec::new();
-    while let Some(row) = rows.next()? {
-        let row: LogRow = log_row(row)?;
+fn forgotten_before(
+    tx: &mut Transaction<'_>,
+) -> Result<Vec<(Vec<String>, String)>, RecordWriteError> {
+    let rows = written(tx, ERASED)?;
+    let forgotten = rows.into_iter().map(|row| {
         let ids = json::loads(&unicode::cps(&row.payload))
             .ok()
             .and_then(|p| json::canonical_payload(p.get("ids")?).ok())
             .map(|ids| id_list(&ids))
             .unwrap_or_default();
-        out.push((ids, row.ts));
-    }
-    Ok(out)
+        (ids, row.ts)
+    });
+    Ok(forgotten.collect())
 }
