@@ -73,6 +73,7 @@ fn hostile_values_answer() {
         episode_homes: i64::MIN,
         proposals: -1,
         log_rows: 0,
+        ..MigrationTotals::default()
     };
     let line: String = migration_line(&t)
         .iter()

@@ -314,27 +314,124 @@ fn a_directory_that_is_not_utf8_is_refused_not_ignored() {
     assert!(!home.at("home/.claude-memory").exists());
 }
 
-#[test]
-fn a_store_with_records_no_project_holds_is_served_with_a_warning() {
-    let home = Home::new();
+/// What an older store's start is asked: `n` memories written, then the
+/// homes taken away, as a store from before the membership model has none.
+/// Answers the store's file.
+fn unhomed(home: &Home, n: usize) -> PathBuf {
     let review = json!({"unsafe": 0, "secret": 0, "standing": 0});
-    let out = home.run(
-        &[],
-        &[(
-            "memory_write",
-            json!({"content": "The queue drains.", "scopes": ["ops"], "review": review}),
-        )],
-    );
-    let id = answer(&out, 1)["id"].clone();
+    let calls: Vec<(&str, Value)> = (0..n)
+        .map(|i| {
+            let content = format!("The queue {i} drains.");
+            (
+                "memory_write",
+                json!({"content": content, "scopes": ["ops"], "review": review}),
+            )
+        })
+        .collect();
+    let out = home.run(&[], &calls);
+    for i in 1..=n {
+        assert!(answer(&out, i as u64)["id"].is_string());
+    }
     let file = home.at("home/.claude-memory/memory.sqlite");
     let conn = rusqlite::Connection::open(&file).unwrap();
-    assert_eq!(conn.execute("DELETE FROM homes", []).unwrap(), 1);
+    assert_eq!(conn.execute("DELETE FROM homes", []).unwrap(), n);
+    file
+}
+
+/// Each row of the tables a migration writes, and the log's length.
+fn held(file: &Path) -> Vec<String> {
+    let conn = rusqlite::Connection::open(file).unwrap();
+    let mut out = Vec::new();
+    for table in [
+        "homes",
+        "projects",
+        "checkouts",
+        "checkout_views",
+        "project_witnesses",
+        "proposals",
+        "log",
+    ] {
+        let mut asked = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
+        let wide = asked.column_count();
+        let mut rows = asked.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let cells: Vec<_> = (0..wide)
+                .map(|i| format!("{:?}", row.get_ref(i).unwrap()))
+                .collect();
+            out.push(format!("{table}: {}", cells.join("|")));
+        }
+    }
+    out
+}
+
+fn homes(file: &Path) -> i64 {
+    rusqlite::Connection::open(file)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM homes", [], |r| r.get(0))
+        .unwrap()
+}
+
+const MIGRATED: &str = "[INFO] bettermemory: membership migrated: ";
+
+#[test]
+fn a_store_with_records_no_project_holds_is_migrated_once() {
+    let home = Home::new();
+    let file = unhomed(&home, 2);
+    let said = home.stderr(&home.run(&[], &[]));
+    assert_eq!(said.matches(MIGRATED).count(), 1, "{said}");
+    assert!(said.contains(" 2 records homed (2 memories, "), "{said}");
+    assert!(!said.contains("WARNING"), "{said}");
+    assert_eq!(homes(&file), 2);
+    // A store with nothing left to do is not migrated again.
+    let was = held(&file);
+    let said = home.stderr(&home.run(&[], &[]));
+    assert!(!said.contains(MIGRATED), "{said}");
+    assert_eq!(held(&file), was);
+}
+
+#[test]
+fn a_migration_killed_at_any_moment_is_done_whole_by_the_next_start() {
+    let home = Home::new();
+    let file = unhomed(&home, 40);
+    let was = held(&file);
+    let kept = home.at("kept.sqlite");
+    let conn = rusqlite::Connection::open(&file).unwrap();
+    conn.execute("VACUUM INTO ?1", [kept.to_str().unwrap()])
+        .unwrap();
     drop(conn);
-    let out = home.run(&[], &[("memory_show", json!({"id": id}))]);
-    let said = home.stderr(&out);
-    assert!(
-        said.contains("[WARNING] bettermemory: membership migration not run"),
-        "{said}"
-    );
-    assert_eq!(answer(&out, 1)["body"], "The queue drains.\n");
+    let (mut before, mut after) = (0, 0);
+    for step in 0..24 {
+        for end in ["", "-wal", "-shm"] {
+            let _ = fs::remove_file(format!("{}{end}", file.display()));
+        }
+        fs::copy(&kept, &file).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_bettermemory-stdio"))
+            .arg("--user")
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("HOME", home.at("home"))
+            .current_dir(home.at("work"))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(step * 8));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        // All of it or none of it.
+        match homes(&file) {
+            0 => {
+                before += 1;
+                assert_eq!(held(&file), was, "killed after {} ms", step * 8);
+            }
+            40 => after += 1,
+            n => panic!("{n} of 40 homes after {} ms", step * 8),
+        }
+        let out = home.run(&[], &[]);
+        assert!(out.status.success(), "{}", home.stderr(&out));
+        assert_eq!(homes(&file), 40);
+    }
+    eprintln!("{before} killed before the commit, {after} after it");
+    assert!(before > 0);
 }

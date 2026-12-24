@@ -23,7 +23,9 @@ use bettermemory_core::membership_migrate::{
     read_probe, Found, History, MigrationHistory, MigrationLadder, MigrationMachine, Plan, Probe,
     ProbeBoard, ProbeRead, ProbeReads, Run,
 };
-use bettermemory_core::membership_records::records::{Checkout, HistoryReader, View};
+use bettermemory_core::membership_records::records::{
+    Checkout, HistoryReader, IndependentReader, View,
+};
 use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::store::caller::Resolution;
 use bettermemory_core::store::membership_binding::MembershipBinding;
@@ -286,6 +288,12 @@ impl<E> HistoryReader<E> for StubHistory {
                 .map(|a| a.iter().map(|b| cps(b.as_str().expect("a blob"))).collect())
                 .unwrap_or_default()
         })
+    }
+}
+
+impl<E> IndependentReader<E> for StubHistory {
+    fn independent(&self, _commits: &[PyStr]) -> Result2<Option<BTreeSet<PyStr>>, E> {
+        panic!("the roots ask no independent commits")
     }
 }
 
