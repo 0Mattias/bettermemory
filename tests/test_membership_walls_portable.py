@@ -120,9 +120,7 @@ def test_a_walled_repository_no_checkout_here_shows_waits_behind_its_wall(
 
     _imported(scene, monkeypatch, doc)
 
-    homes = {r: scene.model.home(r) for r in (walled, open_)}
-    assert homes[walled] is not None and homes[open_] is not None
-    assert homes[walled].project != homes[open_].project
+    assert _home(scene, walled) != _home(scene, open_)
     assert _reaches(scene, walled, other) == (False, False)
     outside = _see(scene, clone_of(theirs, scene.root / "b" / "kettle", remote=URL1))
     assert _reaches(scene, walled, outside) == (False, False)
@@ -177,10 +175,10 @@ def test_a_split_off_project_is_not_taken_for_the_one_it_left(
 
     _imported(scene, monkeypatch, doc)
 
-    home = {r: scene.model.home(r) for r in (left, split)}
-    assert home[left] is not None and home[left].project == mine.project
-    assert home[split] is not None and home[split].project != mine.project
-    assert home[split].rule == "import:ask:import_one_witness"
+    assert _home(scene, left) == mine.project
+    home = scene.model.home(split)
+    assert home is not None and home.project != mine.project
+    assert home.rule == "import:ask:import_one_witness"
     assert _reaches(scene, split, mine)[0] is False
 
 
@@ -196,9 +194,7 @@ def test_two_that_show_the_same_stay_two_where_neither_was_seen(
         put_record(scene.store, record, None)
     for _ in range(2):
         _imported(scene, monkeypatch, portable_export(teammate.store))
-    home = {r: scene.model.home(r) for r in (left, split)}
-    assert home[left] is not None and home[split] is not None
-    assert home[left].project != home[split].project
+    assert _home(scene, left) != _home(scene, split)
     mine = scene.see(clone_of(first, scene.root / "b" / "kettle", remote=URL1))
     assert _reaches(scene, left, mine) == (True, True)
     assert _reaches(scene, split, mine)[0] is False
