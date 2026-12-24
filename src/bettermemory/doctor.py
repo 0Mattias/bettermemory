@@ -64,7 +64,6 @@ import importlib.util
 import json
 import logging
 import os
-import re
 import shlex
 import shutil
 import sys
@@ -1233,7 +1232,8 @@ def _plugins_behind(claude_dir: Path, cwd: Path | None) -> list[str]:
             major = version.split(".", 1)[0] if isinstance(version, str) else ""
             if (
                 (project is None or str(project).rstrip("/\\") in here)
-                and re.fullmatch(r"[0-9]{1,6}", major)
+                and major.isdecimal()
+                and len(major) < 7
                 and int(major) < int(__version__.split(".", 1)[0])
             ):
                 out.add(printable(str(version)))
