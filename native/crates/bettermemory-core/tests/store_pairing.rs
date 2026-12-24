@@ -927,7 +927,7 @@ mod waits {
                     let began = Instant::now();
                     let mut other = unpaired("asked-other");
                     let busy = adds(&mut other, &mut call(), NAMES, &mut Slow(0));
-                    assert!(why(busy).contains("it is asking its owner about another call"));
+                    assert!(why(busy).contains("it is busy with another call"));
                     assert!(began.elapsed() < Duration::from_secs(5));
                     cut.shutdown(std::net::Shutdown::Both).expect("cut");
                 });
@@ -958,6 +958,57 @@ mod waits {
         joined.expect("added");
         assert_eq!(missed.len(), 1, "{missed:?}");
         assert!(missed[0].contains("locked"), "{missed:?}");
+    }
+
+    /// Nor does one that has it when the owner has said yes: nothing was
+    /// kept, and the next call pairs the two.
+    #[test]
+    fn a_store_in_use_after_the_yes_does_not_end_the_wait() {
+        let mut mac = unpaired("late-mac");
+        let mut hub = Hub::new("late-hub");
+        let other = rusqlite::Connection::open(&hub.hub.file).expect("open");
+        let (joined, missed) = hub.joined(0, |call| {
+            struct Holds<'a>(&'a rusqlite::Connection);
+            impl Ask for Holds<'_> {
+                fn same(&mut self, _: &Words) -> bool {
+                    self.0.execute_batch("BEGIN IMMEDIATE").expect("held");
+                    true
+                }
+                fn vouch(&mut self, _: &Unchecked) -> bool {
+                    true
+                }
+            }
+            let ended = adds(&mut mac, &mut call(), NAMES, &mut Holds(&other));
+            assert!(why(ended).contains("add it again under the same name"));
+            other.execute_batch("COMMIT").expect("let go");
+            adds(&mut mac, &mut call(), NAMES, &mut Slow(0)).expect("added");
+        });
+        joined.expect("added");
+        assert_eq!(missed.len(), 1, "{missed:?}");
+        assert!(missed[0].contains("locked"), "{missed:?}");
+    }
+
+    /// Those who send a byte now and then hold back neither the question nor
+    /// the end, and are told why they are turned away.
+    #[test]
+    fn who_is_turned_away_holds_up_nobody() {
+        let mut mac = unpaired("away-mac");
+        let mut hub = Hub::new("away-hub");
+        let (joined, _) = hub.joined(0, |call| {
+            let mut line = call();
+            let drips: Vec<UnixStream> = (0..7).map(|_| call()).collect();
+            for mut drip in drips {
+                std::thread::spawn(move || {
+                    while drip.write_all(b"b").is_ok() {
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                });
+            }
+            let began = Instant::now();
+            adds(&mut mac, &mut line, NAMES, &mut Slow(0)).expect("added");
+            assert!(began.elapsed() < Duration::from_secs(3));
+        });
+        joined.expect("added");
     }
 
     /// The place is found also where the temporary directory has a long

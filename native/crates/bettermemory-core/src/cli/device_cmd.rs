@@ -16,7 +16,7 @@ use crate::store::over_ssh::Opened;
 use crate::store::pair_over_ssh::{self, A_CALLER};
 use crate::store::pairing::{self, Added, Ask, Names, Words};
 use crate::store::tracked::Unchecked;
-use crate::sync::devices::{Devices, MOST_NAME};
+use crate::sync::devices::{Devices, Refused, MOST_NAME};
 use crate::sync::ssh::{Ssh, Target};
 
 const USAGE: &str = "\
@@ -100,8 +100,15 @@ fn answered() -> io::Result<String> {
 
     let mut typed = std::fs::File::from(io::stdin().as_fd().try_clone_to_owned()?);
     let (mut line, mut byte) = (Vec::new(), [0]);
-    while typed.read(&mut byte)? == 1 && byte != *b"\n" && byte != *b"\r" {
-        line.push(byte[0]);
+    loop {
+        match typed.read(&mut byte) {
+            Ok(1) if byte != *b"\n" && byte != *b"\r" => line.push(byte[0]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            read => {
+                read?;
+                break;
+            }
+        }
     }
     Ok(String::from_utf8_lossy(&line).into_owned())
 }
@@ -240,6 +247,9 @@ fn join(version: &str) -> Outcome {
                 missed += 1;
                 match why {
                     _ if missed > MOST_MISSED => {}
+                    _ if missed == MOST_MISSED => {
+                        println!("More calls that come to nothing are not shown.");
+                    }
                     // Nobody knows yet whose words those would be.
                     Stopped::There(_) => {
                         println!("A device called, and stopped by itself. Still waiting.");
@@ -262,7 +272,8 @@ fn join(version: &str) -> Outcome {
 fn remove(store: &mut Opened, name: &str) -> Result<String, String> {
     let (devices, own) = store.devices().map_err(|e| e.to_string())?;
     if let Some(devices) = devices {
-        if Some(devices.admin()) != own {
+        // One that lost its key hears that below.
+        if own.is_some_and(|own| devices.admin() != own) {
             let admin = devices.named(devices.admin());
             return Err(format!(
                 "only the device that keeps the list can do this{}",
@@ -271,6 +282,12 @@ fn remove(store: &mut Opened, name: &str) -> Result<String, String> {
         }
         if !devices.listed().any(|device| device.name == name) {
             return Err(format!("no device is called {name}"));
+        }
+        if devices
+            .named(devices.admin())
+            .is_some_and(|admin| admin.name == name)
+        {
+            return Err(Refused::IsTheAdmin.to_string());
         }
         let what = format!(
             "{name} will get nothing new from your devices, and can only come back as a new one. \
@@ -341,7 +358,12 @@ fn listed(devices: &Devices, own: Option<crate::sync::device::PublicKey>) -> Str
         };
         out.push_str(&format!("{}{marks}\n", device.name));
     }
-    if own.is_none_or(|own| devices.named(own).is_none()) {
+    if own.is_none() {
+        out.push_str(
+            "This device's key is gone, so it syncs with none of them. `bettermemory device \
+             reset` makes a new one.\n",
+        );
+    } else if own.is_none_or(|own| devices.named(own).is_none()) {
         out.push_str("This device is not on the list any more, so it syncs with none of them.\n");
     }
     let removed = devices.removed().len();

@@ -103,7 +103,7 @@ mod socket {
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
     use std::thread::{self, JoinHandle};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use super::super::exchange::{Lend, Stopped};
     use super::super::pairing::{self, Added, Ask};
@@ -155,12 +155,17 @@ mod socket {
         place.is_dir() && place.uid() == keys.uid() && place.mode() & 0o077 == 0
     }
 
-    /// What those who call are told while the owner is asked about another.
-    const BUSY: &str = "it is asking its owner about another call; have them answer that there, \
-                        and then add it again";
+    /// What those who call are told while the owner is asked about another, or
+    /// that one is waited for.
+    const BUSY: &str = "it is busy with another call; answer that there, or stop it with Ctrl-C \
+                        and run `bettermemory device join` again, and then add it again";
 
-    /// How many callers wait for their turn. The next one is told so.
+    /// How many callers wait for their turn, and what the next one is told.
     const IN_LINE: usize = 8;
+    const FULL: &str = "too many are calling it; try again in a minute";
+
+    /// How long one that is turned away has to hear it.
+    const A_MOMENT: Duration = Duration::from_millis(500);
 
     /// Those who call, in the order they came.
     #[derive(Default)]
@@ -197,7 +202,7 @@ mod socket {
             if asking {
                 let others = std::mem::take(&mut line.callers);
                 drop(line);
-                others.into_iter().for_each(turn_away);
+                others.into_iter().for_each(|one| turn_away(one, BUSY));
             }
         }
 
@@ -210,8 +215,9 @@ mod socket {
                 }
                 match came {
                     Ok((caller, _)) if line.asking || line.callers.len() == IN_LINE => {
+                        let why = if line.asking { BUSY } else { FULL };
                         drop(line);
-                        turn_away(caller);
+                        turn_away(caller, why);
                     }
                     Ok((caller, _)) => {
                         line.callers.push_back(caller);
@@ -227,20 +233,24 @@ mod socket {
         }
     }
 
-    /// Say [`BUSY`] to `caller`, who gets a moment to hear it.
-    fn turn_away(mut caller: UnixStream) {
-        let moment = Some(Duration::from_millis(500));
-        let _ = caller.set_write_timeout(moment);
-        let _ = caller.set_read_timeout(moment);
-        let stop = ["kind", "stop", "why", BUSY].map(PyValue::str);
-        let [kind, is, why, busy] = stop;
-        let said = wire::open(&mut caller)
-            .and_then(|()| wire::send(&mut caller, &PyValue::Dict(vec![(kind, is), (why, busy)])));
+    /// Say `why` to `caller`, who gets a moment to hear it. Nobody waits for
+    /// that: a thread does, and there are as many as call in a moment.
+    fn turn_away(caller: UnixStream, why: &'static str) {
+        let _ = thread::Builder::new().spawn(move || said_to(caller, why));
+    }
+
+    fn said_to(mut caller: UnixStream, why: &str) {
+        let until = Instant::now() + A_MOMENT;
+        let _ = caller.set_write_timeout(Some(A_MOMENT));
+        let _ = caller.set_read_timeout(Some(A_MOMENT));
+        let of = |(name, is)| (PyValue::str(name), PyValue::str(is));
+        let stop = PyValue::Dict([("kind", "stop"), ("why", why)].map(of).to_vec());
+        let said = wire::open(&mut caller).and_then(|()| wire::send(&mut caller, &stop));
         let _ = caller.shutdown(Shutdown::Write);
         // A line that is closed with something unread can lose what was said.
         let mut heard = [0; 4096];
-        for _ in 0..16 {
-            if said.is_err() || !matches!(caller.read(&mut heard), Ok(1..)) {
+        while said.is_ok() && Instant::now() < until {
+            if !matches!(caller.read(&mut heard), Ok(1..)) {
                 return;
             }
         }
@@ -352,7 +362,11 @@ mod socket {
                 let _ = stream.shutdown(Shutdown::Both);
                 match joined {
                     // Nothing was kept of it: the list comes last.
-                    Err(why) if !ask.shown || matches!(why, Stopped::Wire(_)) => missed(&why),
+                    Err(why)
+                        if !ask.shown || matches!(why, Stopped::Wire(_) | Stopped::Store(_)) =>
+                    {
+                        missed(&why);
+                    }
                     joined => return joined,
                 }
                 door.asks(false);

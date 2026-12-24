@@ -23,10 +23,12 @@ const BIN: &str = env!("CARGO_BIN_EXE_bettermemory");
 /// the next of the answers between `|`, and with the last from then on. `~` is
 /// a line end. `INT` is Ctrl-C while it waits.
 const TERMINAL: &str = r#"
-import os, pty, sys
+import os, pty, signal, sys
 answer, command = sys.argv[1], sys.argv[2:]
 pid, fd = pty.fork()
 if pid == 0:
+    # A program that was started in the background ignores it.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
     os.execv(command[0], command)
 said = b""
 answers = answer.split("|")
@@ -219,9 +221,11 @@ fn two_people_pair_their_devices() {
     let (code, why) = said(two.sits(1, "yes", &["device", "remove", "mac"]));
     assert_eq!(code, Some(1), "{why}");
     assert!(why.contains("which is mac"), "{why}");
-    let (code, why) = said(two.sits(0, "yes", &["device", "remove", "nobody"]));
-    assert_eq!(code, Some(1), "{why}");
-    assert!(!why.contains("Type yes"), "{why}");
+    for name in ["nobody", "mac"] {
+        let (code, why) = said(two.sits(0, "yes", &["device", "remove", name]));
+        assert_eq!(code, Some(1), "{why}");
+        assert!(!why.contains("Type yes"), "{why}");
+    }
     let (code, why) = said(two.sits(0, "yes", &remove));
     assert_eq!(code, Some(0), "{why}");
     assert_eq!(
