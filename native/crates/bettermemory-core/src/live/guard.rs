@@ -186,6 +186,16 @@ impl Call<'_> {
     }
 }
 
+/// The store's active records, every one read: what a hook's rule check
+/// takes its project roots from. A write reads the digest instead.
+pub fn active(call: Call<'_>) -> Result<Vec<Memory>, Failure> {
+    call.deps
+        .store
+        .binding
+        .with_connection(record_reads::load_all)
+        .map_err(failure::read)
+}
+
 /// The sentence of `memory` that states `value`, whole; its first line
 /// where none does.
 pub fn sentence_with(memory: &Memory, value: &[u32]) -> PyStr {
