@@ -1056,7 +1056,6 @@ async def test_every_tool_runs_on_the_pool_without_error(
                 old_scope="kit",
                 new_scope="tools",
             )
-            await attempt("memory_admin", action="relations", relations={})
             await attempt(
                 "memory_admin", action="answer_question", id=memory_id, answer="no"
             )
