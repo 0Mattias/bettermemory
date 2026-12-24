@@ -798,6 +798,41 @@ fn a_clone_that_comes_into_the_boundary_is_the_one_in_it() {
     }
 }
 
+/// Two that share their first commit go into a boundary together. Each comes
+/// into it as the one it was, also beside a clone of the first here.
+#[test]
+fn what_goes_into_a_boundary_together_stays_two() {
+    for is_here in [false, true] {
+        let mut d = owner(&format!("sp-wall-both-{is_here}"), 2);
+        let other = "example.test/a/teapot";
+        for (id, name, remote) in [("P002", "kettle", REMOTE), ("P003", "teapot", other)] {
+            d[0].project(id, name, &json!({}));
+            d[0].shows(id, &[1], &[remote]);
+        }
+        writes_in(&mut d[0], 1, "P002");
+        writes_in(&mut d[0], 2, "P003");
+        sync(&mut d, 0, 1);
+        let work = json!({"boundary": 1, "tenant": "P001"});
+        folder(&mut d[0], ["P001", "work", "bmp_W"], &work);
+        if is_here {
+            let work = json!({"boundary": 1, "tenant": "P008"});
+            folder(&mut d[1], ["P008", "work", "bmp_W"], &work);
+            d[1].project("P009", "kettle there", &json!({"tenant": "P008"}));
+            d[1].shows("P009", &[1], &[REMOTE]);
+        }
+        for (id, name) in [("P002", "kettle"), ("P003", "teapot")] {
+            d[0].project(id, name, &json!({"tenant": "P001"}));
+        }
+        writes_in(&mut d[0], 3, "P002");
+        writes_in(&mut d[0], 4, "P003");
+        sync(&mut d, 0, 1);
+        let kettle = if is_here { "kettle there" } else { "kettle" };
+        assert_eq!([3, 4].map(|n| d[1].is_in(n).1), [kettle, "teapot"]);
+        assert_eq!([3, 4].map(|n| wall(&d[1], n)), ["work", "work"]);
+        assert_eq!(d[1].is_in(4), d[1].is_in(2), "{is_here}");
+    }
+}
+
 /// The owner split a fork off here. The project it was forked from comes from
 /// another device, and is not the fork, where it is here as well or not.
 #[test]

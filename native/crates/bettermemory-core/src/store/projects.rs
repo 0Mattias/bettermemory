@@ -785,6 +785,18 @@ fn named<S: MembershipLog>(
     Ok(None)
 }
 
+/// Does the device that sends tell the project `is` from what `one` says? It
+/// has it by a name that is none of its names for `one`.
+fn is_another<S: MembershipLog>(
+    model: &mut Membership<S>,
+    is: &PyStr,
+    (one, whose): (&Read, &Whose<'_>),
+) -> Result<bool, Error<S::Error>> {
+    let names = model.portable_identity(is, None)?.file_ids;
+    let mut names = names.iter().map(|name| bare(name).to_vec());
+    Ok(names.any(|name| whose.is_theirs(&name) && !one.known.contains(&name)))
+}
+
 /// Let the project `is` stand and show what `one` does by now, where only the
 /// device that sends spoke of it.
 fn keep_up<S: MembershipLog>(
@@ -924,10 +936,13 @@ fn find<S: MembershipLog>(
                 found = is_so.then(|| by_name(id));
             }
         }
-        // Nor does one come in beside another that could be it. Then the owner
-        // is asked, as they are where nothing came before.
-        let is_asked = !is_none_here && !alike.is_empty();
-        if found.is_none() && !(comes_in && is_asked) {
+        // Nor does one come in beside a clone here that could be it. Then the
+        // owner is asked, as they are where nothing came before.
+        let mut is_asked = false;
+        for id in alike.iter().filter(|_| comes_in && !is_none_here) {
+            is_asked |= !model.is_only_imported(id)? && !is_another(model, id, said)?;
+        }
+        if found.is_none() && !is_asked {
             found = coming;
             comes_in = false;
         }
