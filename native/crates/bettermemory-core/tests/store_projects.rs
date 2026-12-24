@@ -601,7 +601,8 @@ fn what_the_owner_did_with_a_wall_that_is_none_here_stays() {
         let made = d[1].is_in(1);
         assert_eq!(made.1, "app");
         let is_it = if is_asked {
-            let into = json!({"merged_into": "P002"});
+            let of = format!("SELECT tenant FROM projects WHERE id = '{}'", made.0);
+            let into = json!({"merged_into": "P002", "tenant": d[1].texts(&of).concat()});
             d[1].project(&made.0, "app", &into);
             pair("P002", "app there")
         } else {
@@ -619,7 +620,7 @@ fn what_the_owner_did_with_a_wall_that_is_none_here_stays() {
             }
             assert_eq!(d[1].is_in(n), is_it, "{is_asked} {n}");
         }
-        assert_eq!(d[1].known().len(), 2);
+        assert_eq!(d[1].known().len(), 3);
     }
 }
 
@@ -637,7 +638,7 @@ fn folder(d: &mut Paired, [id, name, file]: [&str; 3], more: &Value) {
 }
 
 /// A repository goes from one client's folder to another's, which is a plain
-/// one on the second device. What is written there is in neither boundary.
+/// one on the second device. What is written there is never in the first one.
 #[test]
 fn a_wall_that_is_none_here_is_not_another_one() {
     let mut d = owner("sp-wall-other", 2);
@@ -655,7 +656,7 @@ fn a_wall_that_is_none_here_is_not_another_one() {
         sync(&mut d, 0, 1);
     }
     let walls = [1, 2, 3, 4].map(|n| wall(&d[1], n));
-    assert_eq!(walls, ["two", "none", "two", "none"]);
+    assert_eq!(walls, ["two", "one", "two", "one"]);
     assert_eq!(d[1].is_in(2), d[1].is_in(4));
 }
 
@@ -681,7 +682,7 @@ fn a_wall_that_is_none_here_can_be_in_another() {
         writes_in(&mut d[0], n, "P003");
         sync(&mut d, 0, 1);
         assert_eq!(d[1].is_in(n).1, "app");
-        assert_eq!(wall(&d[1], n), "outer");
+        assert_eq!(wall(&d[1], n), "inner");
     }
     assert_eq!(d[1].is_in(1), d[1].is_in(2));
 }
@@ -705,7 +706,7 @@ fn a_wall_that_was_none_here_takes_what_came_from_in_it() {
         plain_folder(&mut d[1], "P001");
         writes_in(&mut d[0], 2, "P002");
         sync(&mut d, 0, 1);
-        assert_eq!(wall(&d[1], 2), "none");
+        assert_eq!(wall(&d[1], 2), "work");
         let work = json!({"folder": 1, "boundary": 1, "tenant": "P001"});
         d[1].project("P001", "work", &work);
         for n in [3, 4] {
@@ -714,7 +715,7 @@ fn a_wall_that_was_none_here_takes_what_came_from_in_it() {
         }
         let walls = [2, 3, 4].map(|n| wall(&d[1], n));
         assert_eq!(walls, ["work", "work", "work"], "{is_known}");
-        assert_eq!(d[1].is_in(4), d[1].is_in(2));
+        assert_eq!(d[1].is_in(4), d[1].is_in(3));
     }
 }
 
@@ -748,8 +749,7 @@ fn a_boundary_that_a_hub_tells_of_as_well_has_one_project() {
             let there = [3, 4, 5].map(|n| d[1].is_in(n));
             let of = d[1].is_in(2);
             assert_eq!(there, [of.clone(), of.clone(), of], "{is_here} {hub_first}");
-            let around = if is_here { "work" } else { "none" };
-            assert_eq!(wall(&d[1], 5), around);
+            assert_eq!(wall(&d[1], 5), "work");
         }
     }
 }
@@ -1452,33 +1452,26 @@ fn is_there(_: &Checkout, view: &View) -> PyStr {
     })
 }
 
-/// Where only the commits say it, the owner is asked in a checkout that is
-/// there, and the memory waits in a project of its own.
-#[test]
-fn what_is_not_sure_is_asked() {
-    let mut d = owner("sp-asked", 2);
-    d[0].project("P001", "kettle", &json!({}));
-    d[0].shows("P001", &[1], &[]);
-    d[0].write(1, "the kettle");
-    d[0].home(1, "P001");
-    d[1].project("P001", "pot", &json!({}));
-    d[1].shows("P001", &[1], &[REMOTE]);
-    for (id, path) in [("K001", "/w/gone"), ("K002", "/w/there")] {
-        d[1].put(
-            "checkout",
-            &json!({"id": id, "project": "P001", "machine": "M1", "kind": "primary",
-                "object_device": null, "object_inode": null, "object_birth": null,
-                "common_device": null, "common_inode": null, "common_birth": null,
-                "git_dir": null, "token": null, "token_status": "absent", "stamps_json": [],
-                "last_head": null, "branch": null, "remotes_json": [], "manifest_json": null,
-                "legacy": 0, "retired": 0, "registered": AT, "unresolved_json": null}),
-        );
-        d[1].put(
-            "checkout_view",
-            &json!({"checkout": id, "machine": "M1", "path": path, "first_seen": AT,
-                "last_seen": AT, "seen_order": 1}),
-        );
-    }
+/// Somebody is in the project `id` here, in the folder `path`.
+fn is_open_at(d: &mut Paired, [checkout, id, path]: [&str; 3]) {
+    d.put(
+        "checkout",
+        &json!({"id": checkout, "project": id, "machine": "M1", "kind": "primary",
+            "object_device": null, "object_inode": null, "object_birth": null,
+            "common_device": null, "common_inode": null, "common_birth": null,
+            "git_dir": null, "token": null, "token_status": "absent", "stamps_json": [],
+            "last_head": null, "branch": null, "remotes_json": [], "manifest_json": null,
+            "legacy": 0, "retired": 0, "registered": AT, "unresolved_json": null}),
+    );
+    d.put(
+        "checkout_view",
+        &json!({"checkout": checkout, "machine": "M1", "path": path, "first_seen": AT,
+            "last_seen": AT, "seen_order": 1}),
+    );
+}
+
+/// The first of two devices calls the second, which knows its checkouts.
+fn sync_at_home(d: &mut [Paired]) {
     let (mut one, mut two) = line(usize::MAX);
     let (a, b) = d.split_at_mut(1);
     std::thread::scope(|scope| {
@@ -1497,6 +1490,24 @@ fn what_is_not_sure_is_asked() {
         drop(one);
         assert!(answers.join().expect("it answers").same);
     });
+    d[1].sound();
+}
+
+/// Where only the commits say it, the owner is asked in a checkout that is
+/// there, and the memory waits in a project of its own.
+#[test]
+fn what_is_not_sure_is_asked() {
+    let mut d = owner("sp-asked", 2);
+    d[0].project("P001", "kettle", &json!({}));
+    d[0].shows("P001", &[1], &[]);
+    d[0].write(1, "the kettle");
+    d[0].home(1, "P001");
+    d[1].project("P001", "pot", &json!({}));
+    d[1].shows("P001", &[1], &[REMOTE]);
+    for (id, path) in [("K001", "/w/gone"), ("K002", "/w/there")] {
+        is_open_at(&mut d[1], [id, "P001", path]);
+    }
+    sync_at_home(&mut d);
     assert_eq!(d[1].is_in(1).1, "kettle");
     let asked =
         d[1].texts("SELECT checkout || kind || state || candidates_json || line FROM proposals");
@@ -1506,7 +1517,475 @@ fn what_is_not_sure_is_asked() {
         "{asked:?}"
     );
     assert!(asked[0].contains("from \"d0\""), "{asked:?}");
-    d[1].sound();
+}
+
+/// A repository that is a boundary itself, by the file in it.
+fn walled(d: &mut Paired, id: &str) {
+    let wall = json!({"boundary": 1, "tenant": id});
+    d.project(id, "kettle", &wall);
+    d.shows(id, &[1], &[REMOTE]);
+    d.put(
+        "project_file",
+        &json!({"file_id": "bmp_K", "project": id, "evidence": "x"}),
+    );
+}
+
+/// A clone of it here that the file has not reached, with a part of its own,
+/// and somebody is in it.
+fn clone_without_the_file(d: &mut Paired) {
+    d.project("P005", "kettle here", &json!({}));
+    d.shows("P005", &[1], &[REMOTE]);
+    d.project("P006", "lid", &json!({"parent": "P005"}));
+    d.project("P007", "ladder", &json!({}));
+    is_open_at(d, ["K001", "P005", "/w/there"]);
+    for (n, id) in [(11, "P005"), (12, "P006"), (13, "P007")] {
+        writes_in(d, n, id);
+    }
+}
+
+/// The questions here that are open, and the checkout each is asked in.
+fn asked(d: &Paired) -> Vec<String> {
+    d.texts("SELECT checkout FROM proposals WHERE state = 'open' ORDER BY id")
+}
+
+/// The file came to the clone and says that it is a boundary, with its part.
+fn gets_the_file(d: &mut Paired) {
+    walled(d, "P005");
+    d.project(
+        "P005",
+        "kettle here",
+        &json!({"boundary": 1, "tenant": "P005"}),
+    );
+    d.project("P006", "lid", &json!({"parent": "P005", "tenant": "P005"}));
+}
+
+/// A repository is a boundary on one device, and the clone on the other has
+/// not got the file yet that says so. What comes from it waits behind a
+/// boundary of its own, and the owner is asked once. The clone stays what it
+/// is. Once it has the file, what comes is in the clone, and what came before
+/// as soon as the owner says it. So it is where the boundary is made after the
+/// first exchange, and on a third device.
+#[test]
+fn what_is_behind_a_boundary_waits_for_the_file() {
+    for is_later in [false, true] {
+        for is_said in [false, true] {
+            let mut d = owner(&format!("sp-own-wall-{is_later}-{is_said}"), 3);
+            clone_without_the_file(&mut d[1]);
+            clone_without_the_file(&mut d[2]);
+            d[0].project("P001", "kettle", &json!({}));
+            d[0].shows("P001", &[1], &[REMOTE]);
+            let here = pair("P005", "kettle here");
+            if is_later {
+                writes_in(&mut d[0], 1, "P001");
+                sync(&mut d, 0, 1);
+                assert_eq!(d[1].is_in(1), here);
+            }
+            walled(&mut d[0], "P001");
+            for n in [2, 3] {
+                writes_in(&mut d[0], n, "P001");
+                sync(&mut d, 0, 1);
+                sync(&mut d, 1, 2);
+            }
+            for one in &d[1..] {
+                assert_eq!(
+                    [2, 3, 11, 12, 13].map(|n| wall(one, n)),
+                    ["kettle", "kettle", "none", "none", "none"]
+                );
+                assert_eq!(one.is_in(2), one.is_in(3));
+                assert_eq!(asked(one), ["K001"], "{is_later} {is_said}");
+            }
+            assert_eq!(d[0].is_in(11), pair("P001", "kettle"));
+            let waits = d[1].is_in(2).0;
+            if is_said {
+                let into = json!({"merged_into": "P005", "boundary": 1, "tenant": waits});
+                d[1].project(&waits, "kettle", &into);
+            }
+            gets_the_file(&mut d[1]);
+            for n in [4, 5] {
+                writes_in(&mut d[0], n, "P001");
+                sync(&mut d, 0, 1);
+            }
+            let is_it = if is_said { "P005" } else { "none" };
+            assert_eq!(merged(&d[1], &waits), is_it);
+            assert_eq!([4, 5].map(|n| d[1].is_in(n)), [here.clone(), here]);
+            assert_eq!(wall(&d[1], 4), "kettle here");
+            let kettles = "SELECT id FROM projects WHERE merged_into IS NULL AND boundary";
+            assert_eq!(d[1].texts(kettles).len(), 2 - usize::from(is_said));
+            assert_eq!(asked(&d[1]), ["K001"]);
+        }
+    }
+}
+
+/// The owner says that what waits is not the clone here. The file changes
+/// nothing about that.
+#[test]
+fn what_the_owner_kept_apart_stays_apart() {
+    let mut d = owner("sp-own-wall-new", 2);
+    clone_without_the_file(&mut d[1]);
+    walled(&mut d[0], "P001");
+    writes_in(&mut d[0], 1, "P001");
+    sync_at_home(&mut d);
+    let waits = d[1].is_in(1);
+    let of = "SELECT id FROM proposals";
+    let id = d[1].texts(of).concat();
+    let evidence = json!({"imported_project": waits.0});
+    d[1].put(
+        "proposal",
+        &json!({"id": id, "checkout": "K001", "kind": "import", "candidates_json": ["P005"],
+            "evidence_json": evidence, "reason": "x", "line": "x", "state": "answered",
+            "answer": "new", "answered_by": "x", "signature_json": null, "opened": AT}),
+    );
+    gets_the_file(&mut d[1]);
+    writes_in(&mut d[0], 2, "P001");
+    sync(&mut d, 0, 1);
+    assert_eq!(d[1].is_in(2), waits);
+}
+
+/// The owner joined the two, and then took the boundary away here. It stays
+/// so, and what comes is in the clone, by way of a third device as well.
+#[test]
+fn a_boundary_that_was_taken_away_here_stays_away() {
+    let mut d = owner("sp-own-wall-lifted", 3);
+    clone_without_the_file(&mut d[1]);
+    walled(&mut d[0], "P001");
+    writes_in(&mut d[0], 1, "P001");
+    sync(&mut d, 0, 1);
+    let waits = d[1].is_in(1).0;
+    let into = json!({"merged_into": "P005", "boundary": 1, "tenant": waits});
+    d[1].project(&waits, "kettle", &into);
+    gets_the_file(&mut d[1]);
+    d[1].project("P005", "kettle here", &json!({}));
+    d[1].project("P006", "lid", &json!({"parent": "P005"}));
+    for (n, way) in [(2, 0), (3, 2), (4, 0)] {
+        writes_in(&mut d[0], n, "P001");
+        if way != 0 {
+            sync(&mut d, 0, way);
+        }
+        sync(&mut d, way, 1);
+        assert_eq!(d[1].is_in(n), pair("P005", "kettle here"));
+        assert_eq!([n, 11, 12].map(|n| wall(&d[1], n)), ["none"; 3]);
+    }
+}
+
+/// The folder is a boundary there and a plain one here, with a clone in it.
+/// What is in it there is found from nowhere outside here, and in the clone
+/// once the folder is a boundary here.
+#[test]
+fn what_is_in_a_folder_waits_with_it() {
+    let mut d = owner("sp-own-wall-folder", 2);
+    workspace(&mut d[0], ["P001", "P002"]);
+    plain_folder(&mut d[1], "P001");
+    is_open_at(&mut d[1], ["K001", "P001", "/w/there"]);
+    d[1].project("P002", "app here", &json!({}));
+    d[1].shows("P002", &[1], &[REMOTE]);
+    is_open_at(&mut d[1], ["K002", "P002", "/w/there/app"]);
+    writes_in(&mut d[1], 11, "P002");
+    for (n, id) in [(1, "P001"), (2, "P002")] {
+        writes_in(&mut d[0], n, id);
+    }
+    sync_at_home(&mut d);
+    let waits = [1, 2].map(|n| d[1].is_in(n));
+    assert_ne!(waits[0].0, "P001");
+    assert_eq!([1, 2, 11].map(|n| wall(&d[1], n)), ["work", "work", "none"]);
+    assert_eq!(asked(&d[1]), ["K001"]);
+    workspace(&mut d[1], ["P001", "P002"]);
+    writes_in(&mut d[0], 3, "P002");
+    sync(&mut d, 0, 1);
+    assert_eq!(d[1].is_in(3), pair("P002", "app"));
+    assert_eq!([0, 1].map(|n| merged(&d[1], &waits[n].0)), ["none"; 2]);
+}
+
+fn has_file(d: &mut Paired, id: &str, file: &str) {
+    d.put(
+        "project_file",
+        &json!({"file_id": file, "project": id, "evidence": "x"}),
+    );
+}
+
+/// The project that `id` was merged into.
+fn merged(d: &Paired, id: &str) -> String {
+    let of = "SELECT coalesce(merged_into, 'none') FROM projects WHERE id";
+    d.texts(&format!("{of} = '{id}'")).concat()
+}
+
+/// Another has a copy of the file in something else, which is here as well or
+/// only told of. What comes is in neither, whatever that one shows.
+#[test]
+fn a_copy_of_the_file_joins_nothing() {
+    for (is_here, shows) in [(true, &[][..]), (false, &[]), (false, &[77])] {
+        let mut d = owner(&format!("sp-own-wall-copy-{is_here}-{}", shows.len()), 3);
+        clone_without_the_file(&mut d[1]);
+        let wall_of = json!({"folder": 1, "boundary": 1, "tenant": "P020"});
+        for one in &mut d[if is_here { 1 } else { 2 }..] {
+            one.project("P020", "sheets", &wall_of);
+            one.shows("P020", shows, &[]);
+            has_file(one, "P020", "bmp_K");
+            writes_in(one, 31, "P020");
+        }
+        if !is_here {
+            sync(&mut d, 2, 1);
+        }
+        walled(&mut d[0], "P001");
+        writes_in(&mut d[0], 1, "P001");
+        sync(&mut d, 0, 1);
+        let waits = d[1].is_in(1);
+        if !shows.is_empty() {
+            d[2].shows("P020", &[1], &[]);
+        }
+        writes_in(&mut d[2], 32, "P020");
+        sync(&mut d, 2, 1);
+        writes_in(&mut d[0], 2, "P001");
+        sync(&mut d, 0, 1);
+        assert_eq!(d[1].is_in(2), waits, "{is_here} {shows:?}");
+        assert_eq!(merged(&d[1], &waits.0), "none");
+    }
+}
+
+/// The clone here shares the remote only, so that no commit says that the copy
+/// is another one. What comes stays where it waited, and is in the clone once
+/// that has the file.
+#[test]
+fn a_copy_of_the_file_takes_nothing_that_waited() {
+    let mut d = owner("sp-own-wall-other", 2);
+    d[1].project("P005", "kettle here", &json!({}));
+    d[1].shows("P005", &[2], &[REMOTE]);
+    walled(&mut d[0], "P001");
+    writes_in(&mut d[0], 1, "P001");
+    sync(&mut d, 0, 1);
+    let waits = d[1].is_in(1);
+    let wall_of = json!({"boundary": 1, "tenant": "P020"});
+    d[1].project("P020", "other client", &wall_of);
+    d[1].shows("P020", &[77], &["example.test/b/other"]);
+    has_file(&mut d[1], "P020", "bmp_K");
+    for n in [2, 3] {
+        writes_in(&mut d[0], n, "P001");
+        sync(&mut d, 0, 1);
+        assert_eq!(d[1].is_in(n), waits);
+    }
+}
+
+/// A boundary that names no file waits as well, and what a plain clone says is
+/// in the clone here.
+#[test]
+fn a_boundary_with_no_file_waits_as_well() {
+    let mut d = owner("sp-own-wall-no-file", 3);
+    for at in [1, 2] {
+        clone_without_the_file(&mut d[at]);
+    }
+    let wall_of = json!({"boundary": 1, "tenant": "P001"});
+    d[0].project("P001", "kettle", &wall_of);
+    d[0].shows("P001", &[1], &[REMOTE]);
+    writes_in(&mut d[0], 1, "P001");
+    sync(&mut d, 0, 1);
+    writes_in(&mut d[2], 2, "P005");
+    sync(&mut d, 2, 1);
+    assert_eq!([1, 2].map(|n| wall(&d[1], n)), ["kettle", "none"]);
+    assert_eq!(d[1].is_in(2).0, "P005");
+    assert_eq!(asked(&d[1]), ["K001"]);
+}
+
+/// The owner joined what waited with the clone, and took the two apart again.
+/// Then the file changes nothing.
+#[test]
+fn what_the_owner_took_apart_stays_apart() {
+    let mut d = owner("sp-own-wall-undo", 2);
+    clone_without_the_file(&mut d[1]);
+    walled(&mut d[0], "P001");
+    writes_in(&mut d[0], 1, "P001");
+    sync(&mut d, 0, 1);
+    let waits = d[1].is_in(1).0;
+    let into = json!({"merged_into": "P005", "boundary": 1, "tenant": waits});
+    d[1].project(&waits, "kettle", &into);
+    gets_the_file(&mut d[1]);
+    writes_in(&mut d[0], 2, "P001");
+    sync(&mut d, 0, 1);
+    assert_eq!(d[1].is_in(2).0, "P005");
+    d[1].project(&waits, "kettle", &json!({"boundary": 1, "tenant": waits}));
+    let row = [
+        ("project", waits.as_str()),
+        ("was_into", "P005"),
+        ("evidence", "x"),
+    ];
+    let row = row.map(|(key, value)| (PyValue::str(key), PyValue::str(value)));
+    d[1].store
+        .record_membership(&mut provider(), &cps("project_unmerged"), &row, None)
+        .expect("recorded");
+    writes_in(&mut d[0], 3, "P001");
+    sync(&mut d, 0, 1);
+    assert_eq!(d[1].is_in(3).0, waits);
+}
+
+/// A part with a file of its own waited with the repository, and what comes is
+/// in the part here once that is a boundary, as it is where the file came
+/// first. So it is where the owner joined the two repositories.
+#[test]
+fn a_part_is_the_part_here_once_the_file_came() {
+    for (waits, is_said) in [(false, false), (true, false), (true, true)] {
+        let mut d = owner(&format!("sp-own-wall-part-{waits}-{is_said}"), 2);
+        walled(&mut d[0], "P001");
+        let inner = json!({"parent": "P001", "tenant": "P001"});
+        d[0].project("P002", "lid", &inner);
+        has_file(&mut d[0], "P002", "bmp_L");
+        clone_without_the_file(&mut d[1]);
+        has_file(&mut d[1], "P006", "bmp_L");
+        if waits {
+            for (n, id) in [(1, "P001"), (2, "P002")] {
+                writes_in(&mut d[0], n, id);
+            }
+            sync(&mut d, 0, 1);
+            assert_eq!(wall(&d[1], 2), "kettle");
+        }
+        gets_the_file(&mut d[1]);
+        if is_said {
+            let [root, lid] = [1, 2].map(|n| d[1].is_in(n).0);
+            let into = json!({"merged_into": "P005", "boundary": 1, "tenant": root});
+            d[1].project(&root, "kettle", &into);
+            let moved = json!({"parent": root, "tenant": "P005"});
+            d[1].project(&lid, "lid", &moved);
+        }
+        for (n, id) in [(3, "P002"), (4, "P001"), (5, "P002")] {
+            writes_in(&mut d[0], n, id);
+            sync(&mut d, 0, 1);
+        }
+        let there = [3, 4, 5].map(|n| d[1].is_in(n).0);
+        assert_eq!(there, ["P006", "P005", "P006"], "{waits} {is_said}");
+    }
+}
+
+/// A fork is behind a boundary as the repository here is, and gets the remote
+/// of that. The two stay two: only what waited looks for another project.
+#[test]
+fn a_fork_in_a_boundary_stays_a_fork() {
+    let mut d = owner("sp-own-wall-fork", 2);
+    for (at, id, name, file) in [(0, "P001", "fork", "bmp_F"), (1, "P005", "kettle", "bmp_K")] {
+        let wall_of = json!({"boundary": 1, "tenant": id});
+        d[at].project(id, name, &wall_of);
+        has_file(&mut d[at], id, file);
+    }
+    d[0].shows("P001", &[1], &["example.test/me/kettle"]);
+    d[1].shows("P005", &[1], &[REMOTE]);
+    is_open_at(&mut d[1], ["K001", "P005", "/w/there"]);
+    writes_in(&mut d[0], 1, "P001");
+    sync(&mut d, 0, 1);
+    let fork = d[1].is_in(1);
+    assert_eq!(fork.1, "fork");
+    d[0].shows("P001", &[], &[REMOTE]);
+    writes_in(&mut d[0], 2, "P001");
+    sync(&mut d, 0, 1);
+    assert_eq!(d[1].is_in(2), fork);
+    assert_eq!(merged(&d[1], &fork.0), "none");
+}
+
+/// Two devices have the folder and the clone in it, and what they have waited.
+/// Whoever speaks first once the folder is a boundary here, both are the clone.
+#[test]
+fn two_that_waited_find_the_one_clone() {
+    let mut d = owner("sp-own-wall-both", 3);
+    for at in [0, 2] {
+        workspace(&mut d[at], ["P001", "P002"]);
+    }
+    plain_folder(&mut d[1], "P001");
+    d[1].project("P002", "app here", &json!({}));
+    d[1].shows("P002", &[1], &[REMOTE]);
+    writes_in(&mut d[0], 1, "P002");
+    sync(&mut d, 0, 1);
+    workspace(&mut d[1], ["P001", "P002"]);
+    for (n, at) in [(2, 2), (3, 0), (4, 2), (5, 0)] {
+        writes_in(&mut d[at], n, "P002");
+        sync(&mut d, at, 1);
+    }
+    assert_eq!([2, 3, 4, 5].map(|n| d[1].is_in(n).0), ["P002"; 4]);
+}
+
+/// The part is a boundary itself, and neither is one here. Each waits for its
+/// own file, which is the part's here when it comes, and nobody else's.
+#[test]
+fn a_boundary_in_one_that_waits_does_as_well() {
+    let mut d = owner("sp-own-wall-nested", 2);
+    walled(&mut d[0], "P001");
+    let inner = json!({"parent": "P001", "boundary": 1, "tenant": "P002"});
+    d[0].project("P002", "lid", &inner);
+    has_file(&mut d[0], "P002", "bmp_L");
+    clone_without_the_file(&mut d[1]);
+    for (n, id) in [(1, "P001"), (2, "P002")] {
+        writes_in(&mut d[0], n, id);
+    }
+    sync(&mut d, 0, 1);
+    assert_eq!([1, 2].map(|n| wall(&d[1], n)), ["kettle", "lid"]);
+    let files = "SELECT file_id FROM project_files WHERE file_id LIKE 'bmp%'";
+    assert_eq!(d[1].texts(files), Vec::<String>::new());
+    gets_the_file(&mut d[1]);
+    let inner = json!({"parent": "P005", "boundary": 1, "tenant": "P006"});
+    d[1].project("P006", "lid", &inner);
+    has_file(&mut d[1], "P006", "bmp_L");
+    for n in [3, 4] {
+        writes_in(&mut d[0], n, "P002");
+        sync(&mut d, 0, 1);
+        assert_eq!(d[1].is_in(n).0, "P006");
+    }
+}
+
+/// The clone was only seen at another commit. The file and the remote say it.
+#[test]
+fn what_waits_needs_no_commit_in_common() {
+    let mut d = owner("sp-own-wall-remote", 2);
+    d[1].project("P005", "kettle here", &json!({}));
+    d[1].shows("P005", &[2], &[REMOTE]);
+    is_open_at(&mut d[1], ["K001", "P005", "/w/there"]);
+    walled(&mut d[0], "P001");
+    writes_in(&mut d[0], 1, "P001");
+    sync(&mut d, 0, 1);
+    assert_eq!(wall(&d[1], 1), "kettle");
+    let wall_of = json!({"boundary": 1, "tenant": "P005"});
+    d[1].project("P005", "kettle here", &wall_of);
+    has_file(&mut d[1], "P005", "bmp_K");
+    writes_in(&mut d[0], 2, "P001");
+    sync(&mut d, 0, 1);
+    assert_eq!(d[1].is_in(2).0, "P005");
+}
+
+/// Two repositories come from one template, with one file. Each waits by
+/// itself, and what a plain clone elsewhere says is in the clone here.
+#[test]
+fn two_with_one_file_wait_apart() {
+    let mut d = owner("sp-own-wall-two", 4);
+    const PAN: &str = "example.test/a/pan";
+    for (id, name, at, remote) in [("P005", "kettle", 1, REMOTE), ("P006", "pan", 7, PAN)] {
+        d[1].project(id, name, &json!({}));
+        d[1].shows(id, &[at], &[remote]);
+    }
+    walled(&mut d[0], "P001");
+    let wall_of = json!({"boundary": 1, "tenant": "P001"});
+    d[2].project("P001", "pan there", &wall_of);
+    d[2].shows("P001", &[7], &[PAN]);
+    has_file(&mut d[2], "P001", "bmp_K");
+    d[3].project("P001", "kettle plain", &json!({}));
+    d[3].shows("P001", &[1], &[REMOTE]);
+    for n in 0..3 {
+        for from in [0, 2, 3] {
+            writes_in(&mut d[from], 1 + n + 10 * from as u64, "P001");
+            sync(&mut d, from, 1);
+        }
+    }
+    let of = |n: u64| [1, 2, 3].map(|at| d[1].is_in(at + 10 * n).0);
+    assert!(of(0).iter().all(|one| *one == of(0)[0]));
+    assert!(of(2).iter().all(|one| *one == of(2)[0]));
+    assert_eq!([wall(&d[1], 1), wall(&d[1], 21)], ["kettle", "pan there"]);
+    assert_eq!(of(3), ["P005"; 3]);
+}
+
+/// No device says that one is in a boundary that is none.
+#[test]
+fn a_boundary_that_is_none_costs_the_project() {
+    let mut d = owner("sp-no-wall", 2);
+    d[0].project("P001", "work", &json!({"folder": 1}));
+    d[0].project("P002", "app", &json!({"tenant": "P001"}));
+    writes_in(&mut d[0], 1, "P002");
+    sync(&mut d, 0, 1);
+    assert_eq!(
+        (d[1].is_in(1).1, wall(&d[1], 1)),
+        ("app".into(), "none".into())
+    );
 }
 
 /// A memory whose project is described badly is taken, into a project for

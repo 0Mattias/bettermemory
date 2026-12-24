@@ -56,10 +56,10 @@ const KNOWN: &str = "sync:";
 /// on as the name it is.
 const HEARD: &str = "heard:";
 
-/// What stands before either where the project is in a boundary on its device
-/// whose folder is none here. The one it is here then is not the one it was
-/// when it was in none. It is not sent on: nobody could tell the two apart.
-const INSIDE: &str = "inside:";
+/// What stands before the id of a project and that of its file where the
+/// project waits here for the file to come ([`waiting_for`]). The file's is
+/// sent on as the id it is. What is made in one that waits has no file's.
+const WAITS: &str = "waits:";
 
 /// Where a described project says the place of the boundary around it, or null
 /// where it is in none or is one. A repository in a workspace has no parent,
@@ -332,9 +332,15 @@ pub fn describe(
             .file_ids
             .into_iter()
             .partition(|id| is_sync_name(id));
-        let is_told = |name: &&PyStr| bare(name).len() == name.len();
-        known.extend(others.iter().filter(is_told).map(|name| as_known(name)));
         identity.file_ids = files;
+        for name in others {
+            // The next device can have the file already.
+            match awaited(&name) {
+                Some([]) => {}
+                Some(file) => identity.file_ids.push(file.to_vec()),
+                None => known.push(as_known(&name)),
+            }
+        }
         // The rest of an address can be a key to it, or a path here.
         identity.remotes.retain(|one| is_plain(one));
         if names_only {
@@ -399,14 +405,21 @@ fn is_plain(remote: &[u32]) -> bool {
 
 /// Is `file_id` no file's, but a name that came with a memory?
 pub(crate) fn is_sync_name(file_id: &[u32]) -> bool {
-    [KNOWN, HEARD, INSIDE]
+    [KNOWN, HEARD, WAITS]
         .iter()
         .any(|begins| file_id.starts_with(&cps(begins)))
 }
 
-/// `name` without what says that it is one from inside of a boundary.
-fn bare(name: &[u32]) -> &[u32] {
-    name.strip_prefix(cps(INSIDE).as_slice()).unwrap_or(name)
+/// The name by which the project `id` waits for `file`.
+pub(crate) fn waits_as(id: &[u32], file: &[u32]) -> PyStr {
+    [&cps(WAITS), id, &cps(":"), file].concat()
+}
+
+/// The id of the file that `name` says a project waits for.
+fn awaited(name: &[u32]) -> Option<&[u32]> {
+    let rest = name.strip_prefix(cps(WAITS).as_slice())?;
+    let at = rest.iter().position(|one| *one == u32::from(':'))?;
+    Some(&rest[at + 1..])
 }
 
 /// A name as it is sent, whoever brought it here.
@@ -544,6 +557,10 @@ fn read(sent: &[PyValue], at: usize) -> Result<Read, String> {
         ),
         _ => return Err("its project does not say what boundary it is in".to_owned()),
     };
+    let is_wall = |at: usize| sent[at].get("boundary") == Some(&PyValue::Bool(true));
+    if wall.is_some_and(|wall| !is_wall(wall)) {
+        return Err("its project is in one that is no boundary".to_owned());
+    }
     let Some(PyValue::Bool(is_split)) = row.get(SPLIT) else {
         return Err("its project does not say if it was split off".to_owned());
     };
@@ -641,11 +658,8 @@ impl<'a> Arriving<'a> {
                 wall: wall.as_deref(),
                 is_split: one.is_split,
                 skips_gone: true,
-            };
-            let is_none_here = is_none_here(&mut model, around).map_err(failed)?;
-            let around = Around {
-                is_split: around.is_split || is_none_here,
-                ..around
+                is_asked: false,
+                has_come: false,
             };
             let found = find(&mut model, &one, &whose, from, around).map_err(failed)?;
             self.found[at] = Some(found);
@@ -739,13 +753,15 @@ fn is_theirs_alone<S: MembershipLog>(
 ) -> Result<bool, Error<S::Error>> {
     let mut names = model.portable_identity(is, None)?.file_ids;
     // What it said that others call it does not count: they did not.
-    names.retain(|name| bare(name).starts_with(&cps(KNOWN)));
-    let is_alone = !names.is_empty() && names.iter().all(|name| whose.is_theirs(bare(name)));
+    names.retain(|name| name.starts_with(&cps(KNOWN)));
+    let is_alone = !names.is_empty() && names.iter().all(|name| whose.is_theirs(name));
     Ok(is_alone && model.is_only_imported(is)?)
 }
 
-/// May what `one` says be in the project `is`, by a name? Not across a
-/// boundary, unless the project can come into that ([`keep_up`]).
+/// May what `one` says be in the project `is`? Not across a boundary, unless
+/// the project can come into that, or become it ([`keep_up`]). One that is a
+/// boundary there is not the same as one that is none here: what is behind it
+/// would be found from everywhere.
 fn is_beside<S: MembershipLog>(
     model: &mut Membership<S>,
     is: &PyStr,
@@ -753,36 +769,48 @@ fn is_beside<S: MembershipLog>(
     around: Around<'_>,
 ) -> Result<bool, Error<S::Error>> {
     let known = model.project(is)?;
-    if one.identity.boundary || known.boundary || known.tenant == model.tenant_in(around)? {
+    if known.boundary {
         return Ok(true);
     }
-    Ok(known.tenant.is_none() && is_theirs_alone(model, is, whose)?)
-}
-
-/// Is the folder that is a boundary there, by what `around` says, none here?
-/// Then nobody can tell which side of it a project here is on.
-fn is_none_here<S: MembershipLog>(
-    model: &mut Membership<S>,
-    around: Around<'_>,
-) -> Result<bool, Error<S::Error>> {
-    let Some(wall) = around.wall else {
-        return Ok(false);
-    };
-    let wall = model.canon(wall)?;
-    Ok(!model.project(&wall)?.boundary)
-}
-
-/// The project here that the first of `names` that is one says.
-fn named<S: MembershipLog>(
-    model: &mut Membership<S>,
-    names: &[PyStr],
-) -> Result<Option<PyStr>, Error<S::Error>> {
-    for name in names {
-        if let Some(id) = model.file_binding_read(name)? {
-            return Ok(Some(model.canon(&id)?));
+    if !one.identity.boundary {
+        let tenant = model.tenant_in(around)?;
+        if known.tenant == tenant || known.tenant.is_some() {
+            return Ok(known.tenant == tenant);
         }
     }
-    Ok(None)
+    is_theirs_alone(model, is, whose)
+}
+
+/// The project here that `name` says, where it may be what `one` says. That is
+/// also one that the owner joined it with, whatever is around that. Did they?
+fn named<S: MembershipLog>(
+    model: &mut Membership<S>,
+    name: &PyStr,
+    said: (&Read, &Whose<'_>),
+    around: Around<'_>,
+) -> Result<Option<(PyStr, bool)>, Error<S::Error>> {
+    match model.file_bound_to(name)? {
+        Some(bound) => as_bound(model, &bound, said, around),
+        None => Ok(None),
+    }
+}
+
+/// The same for the project that a name was bound to.
+fn as_bound<S: MembershipLog>(
+    model: &mut Membership<S>,
+    bound: &PyStr,
+    said: (&Read, &Whose<'_>),
+    around: Around<'_>,
+) -> Result<Option<(PyStr, bool)>, Error<S::Error>> {
+    let id = model.canon(bound)?;
+    let was = model.project(bound)?;
+    let was_beside = match said.0.identity.boundary {
+        true => was.boundary,
+        false => model.canonical(was.tenant.as_deref())? == model.tenant_in(around)?,
+    };
+    let is_joined = id != *bound && was_beside;
+    let is_it = is_joined || is_beside(model, &id, said, around)?;
+    Ok(is_it.then_some((id, is_joined)))
 }
 
 /// Does the device that sends tell the project `is` from what `one` says? It
@@ -793,8 +821,8 @@ fn is_another<S: MembershipLog>(
     (one, whose): (&Read, &Whose<'_>),
 ) -> Result<bool, Error<S::Error>> {
     let names = model.portable_identity(is, None)?.file_ids;
-    let mut names = names.iter().map(|name| bare(name).to_vec());
-    Ok(names.any(|name| whose.is_theirs(&name) && !one.known.contains(&name)))
+    let mut names = names.iter();
+    Ok(names.any(|name| whose.is_theirs(name) && !one.known.contains(name)))
 }
 
 /// Let the project `is` stand and show what `one` does by now, where only the
@@ -837,6 +865,77 @@ fn keep_up<S: MembershipLog>(
     Ok(())
 }
 
+/// Does the project `id` here show some of what `one` does, whatever boundary
+/// it is in?
+fn shows_some<S: MembershipLog>(
+    model: &mut Membership<S>,
+    id: &[u32],
+    one: &PortableIdentity,
+) -> Result<bool, Error<S::Error>> {
+    let here = model.portable_identity(id, None)?;
+    let shares = |some: &[PyStr], all: &[PyStr]| some.iter().any(|one| all.contains(one));
+    Ok(shares(&here.witnesses, &one.witnesses)
+        || shares(&here.remotes, &one.remotes)
+        || shares(&here.file_ids, &one.file_ids))
+}
+
+/// Do both show some of the same, or does neither show a commit?
+fn are_alike(one: &PortableIdentity, other: &PortableIdentity) -> bool {
+    let shares = |some: &[PyStr], all: &[PyStr]| some.iter().any(|one| all.contains(one));
+    let is_quiet = one.witnesses.is_empty() && other.witnesses.is_empty();
+    is_quiet || shares(&one.witnesses, &other.witnesses) || shares(&one.remotes, &other.remotes)
+}
+
+/// The project that was made here for `one`, whoever told of it, beside a
+/// boundary that is the same and was none, or in one ([`WAITS`]). It has the same file,
+/// and one that shows something else than it does can have that by a copy.
+fn waiting_for<S: MembershipLog>(
+    model: &mut Membership<S>,
+    said: (&Read, &Whose<'_>),
+    around: Around<'_>,
+) -> Result<Option<PyStr>, Error<S::Error>> {
+    let one = &said.0.identity;
+    if one.file_ids.is_empty() {
+        return Ok(None);
+    }
+    for (name, bound) in model.names_from(&cps(WAITS))? {
+        if !awaited(&name).is_some_and(|file| one.file_ids.iter().any(|one| one == file)) {
+            continue;
+        }
+        if let Some((id, _)) = as_bound(model, &bound, said, around)? {
+            if are_alike(one, &model.portable_identity(&id, None)?) {
+                return Ok(Some(id));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Did what the project `is` waited for come? That is the file of the boundary,
+/// to a project that it made one, or that the owner joined the boundary around
+/// `is` with one here. Not where somebody is in `is`, or the owner said that it
+/// is another one.
+fn has_come<S: MembershipLog>(
+    model: &mut Membership<S>,
+    is: &PyStr,
+) -> Result<bool, Error<S::Error>> {
+    let Some(files) = model.awaited_by(is)? else {
+        return Ok(false);
+    };
+    let known = model.project(is)?;
+    let mut is_there = false;
+    if known.boundary {
+        for file in files {
+            if let Some(id) = model.file_binding_read(&file)? {
+                is_there |= id != *is && model.project(&id)?.boundary;
+            }
+        }
+    } else if let Some(wall) = model.canonical(known.tenant.as_deref())? {
+        is_there = model.awaited_by(&wall)?.is_none();
+    }
+    Ok(is_there && model.is_only_imported(is)? && !model.was_kept_apart(is)?)
+}
+
 /// Does the project `id` show nothing here but the names that came for it?
 fn nothing_shown_by<S: MembershipLog>(
     model: &mut Membership<S>,
@@ -873,76 +972,92 @@ fn find<S: MembershipLog>(
         ..ImportedProject::default()
     };
     let said = (one, whose);
-    let inside = |name: &[u32]| [cps(INSIDE).as_slice(), name].concat();
-    let is_none_here = is_none_here(model, around)? && !one.identity.boundary;
     let tenant = model.tenant_in(around)?;
+    let is_in = |model: &mut Membership<S>, id: &PyStr| -> Result<bool, Error<S::Error>> {
+        Ok(one.identity.boundary || model.project(id)?.tenant == tenant)
+    };
     let mut found = None;
     // Would it only now come to where it is said to be?
     let mut comes_in = false;
     for name in one.known.iter().filter(|name| whose.is_theirs(name)) {
-        let mut names = [name.clone(), inside(name)];
-        if is_none_here || tenant.is_some() {
-            names.reverse();
-        }
-        for name in &names {
-            let known_as = named(model, std::slice::from_ref(name))?;
-            let Some(id) = known_as.filter(|_| found.is_none()) else {
-                continue;
-            };
-            // By this name it is the one it was before the boundary.
-            let is_earlier = is_none_here && bare(name).len() == name.len();
-            if is_beside(model, &id, said, around)?
-                && (!is_earlier || is_theirs_alone(model, &id, whose)?)
-            {
-                let is_in = one.identity.boundary || model.project(&id)?.tenant == tenant;
-                comes_in = is_earlier || !is_in;
+        if found.is_none() {
+            if let Some((id, is_joined)) = named(model, name, said, around)? {
+                comes_in = !is_joined && !is_in(model, &id)?;
                 found = Some(by_name(id));
             }
         }
     }
+    if found.is_none() {
+        found = waiting_for(model, said, around)?.map(by_name);
+    }
+    // What it waited for is it from now on. What came before is where it is, and
+    // the two are joined by the owner only.
+    let mut has_waited = false;
+    if let Some(waits) = found.as_ref().filter(|_| !comes_in) {
+        has_waited = has_come(model, &waits.project)?;
+        comes_in = has_waited;
+    }
+    let mut is_asked = false;
     if found.is_none() || comes_in {
         // One that is there already is it before one that comes in.
         let coming = found;
-        let (joined, alike) = model.joined(&one.identity, around)?;
-        found = joined;
+        let looked = Around {
+            has_come: has_waited,
+            ..around
+        };
+        let (joined, alike) = model.joined(&one.identity, looked)?;
+        found = match joined {
+            Some(joined) if is_beside(model, &joined.project, said, around)? => Some(joined),
+            _ => None,
+        };
+        // Something else can have a copy of the file it waited for.
+        if let Some(come) = found.as_ref().filter(|_| has_waited) {
+            let here = model.portable_identity(&come.project, None)?;
+            found = found.filter(|_| are_alike(&one.identity, &here));
+        }
+        // Is it a boundary there and none here? Then it waits for the file that
+        // says so to come here. The owner can say it before.
+        for id in alike.iter().filter(|_| found.is_none()) {
+            is_asked |= !is_beside(model, id, said, around)?;
+        }
         let is_free = shows_nothing(&one.identity);
         for name in &one.known {
-            if found.is_some() {
+            // What others call it is no reason to leave what waited.
+            if found.is_some() || has_waited {
                 break;
             }
             let is_said = match whose.made(name) {
-                // One of this device is not in a boundary that is none here.
-                Some(_) if is_none_here => None,
                 Some(id) => {
                     // A folder here, and a repository since on the other.
                     let id = model.canon(id)?;
-                    if nothing_shown_by(model, &id)? && is_beside(model, &id, said, around)? {
+                    let is_beside = is_beside(model, &id, said, around)?;
+                    if is_beside && nothing_shown_by(model, &id)? {
                         found = Some(by_name(id));
                         continue;
                     }
-                    Some(id)
+                    is_beside.then_some((id, false))
                 }
-                None => {
-                    let mut names = [name.clone(), as_heard(name)];
-                    if is_none_here {
-                        names = names.map(|name| inside(&name));
-                    }
-                    named(model, &names)?
-                }
+                None => match named(model, name, said, around)? {
+                    Some(id) => Some(id),
+                    None => named(model, &as_heard(name), said, around)?,
+                },
             };
-            if let Some(id) = is_said.filter(|id| is_free || alike.contains(id)) {
-                let is_in = !comes_in || model.project(&id)?.tenant == tenant;
-                let is_so = is_in && is_beside(model, &id, said, around)?;
+            if let Some((id, is_joined)) = is_said {
+                let is_shown = is_joined && shows_some(model, &id, &one.identity)?;
+                if !(is_free || is_shown || alike.contains(&id)) {
+                    continue;
+                }
+                let is_so = !comes_in || is_in(model, &id)?;
                 found = is_so.then(|| by_name(id));
             }
         }
         // Nor does one come in beside a clone here that could be it. Then the
         // owner is asked, as they are where nothing came before.
-        let mut is_asked = false;
-        for id in alike.iter().filter(|_| comes_in && !is_none_here) {
-            is_asked |= !model.is_only_imported(id)? && !is_another(model, id, said)?;
+        let mut has_clone = false;
+        for id in alike.iter().filter(|_| comes_in && !has_waited) {
+            has_clone |= !model.is_only_imported(id)? && !is_another(model, id, said)?;
         }
-        if found.is_none() && !is_asked {
+        if found.is_none() && !has_clone {
             found = coming;
             comes_in = false;
         }
@@ -952,12 +1067,7 @@ fn find<S: MembershipLog>(
         keep_up(model, &found.project, said, from, around)?;
     }
     let names = one.known.iter().filter(|name| whose.made(name).is_none());
-    let names: Vec<PyStr> = names
-        .map(|name| match is_none_here {
-            true => inside(&whose.kept(name)),
-            false => whose.kept(name),
-        })
-        .collect();
+    let names: Vec<PyStr> = names.map(|name| whose.kept(name)).collect();
     let found = match found {
         Some(found) => found,
         None => {
@@ -966,21 +1076,45 @@ fn find<S: MembershipLog>(
             // boundary.
             let mut identity = one.identity.clone();
             for name in &names {
-                if whose.is_theirs(bare(name)) || model.file_binding_read(name)?.is_none() {
+                if whose.is_theirs(name) || model.file_binding_read(name)?.is_none() {
                     identity.file_ids.push(name.clone());
                 }
             }
-            model.import_identity_around(&identity, from, around)?
+            // In one that waits all of it does, as the files are the ones of what
+            // is in the clone here.
+            let is_in_one = match &tenant {
+                Some(wall) => {
+                    let wall = model.canon(wall)?;
+                    model.awaited_by(&wall)?.is_some()
+                }
+                None => false,
+            };
+            let is_asked = is_asked || is_in_one;
+            let made =
+                model.import_identity_around(&identity, from, Around { is_asked, ..around })?;
+            let mut awaited = Vec::new();
+            if is_asked {
+                awaited.extend(one.identity.file_ids.iter().cloned());
+            }
+            if is_asked && awaited.is_empty() {
+                awaited.push(PyStr::new());
+            }
+            for file in awaited {
+                let name = waits_as(&made.project, &file);
+                let evidence = [&cps("import from "), from.source].concat();
+                model.bind_file(&name, &made.project, &evidence, false, None, None)?;
+            }
+            made
         }
     };
     for name in names {
-        let bound = named(model, std::slice::from_ref(&name))?;
+        let bound = model.file_binding_read(&name)?;
         // One across a boundary is not what it names by now, and neither is one
         // that did not come in. One that was merged on the other device, and
         // is a project here still, is.
         let has_moved = match &bound {
-            Some(bound) if whose.is_theirs(bare(&name)) && *bound != found.project => {
-                is_passed_over || !is_beside(model, bound, said, around)?
+            Some(bound) if whose.is_theirs(&name) && *bound != found.project => {
+                is_passed_over || named(model, &name, said, around)?.is_none()
             }
             _ => false,
         };
