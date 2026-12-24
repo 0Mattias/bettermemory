@@ -435,9 +435,9 @@ impl History {
     }
 
     /// The same once it `is_removed` or is not, on a device that knows of
-    /// `known` of them elsewhere: what is done to a copy is done after all
-    /// that this device heard was done to its text in the memory it was split
-    /// off, whether or not the copy heard of it.
+    /// `known` of them elsewhere: what is done to a copy, or to the memory it
+    /// was split off, is done after all that this device heard was done to
+    /// the text in the other one.
     pub fn changes_to(&self, is_removed: bool, known: u32) -> u32 {
         let changes = self.changes().max(known.min(MOST_CHANGES));
         changes.saturating_add(u32::from((changes % 2 == 1) != is_removed))

@@ -14597,16 +14597,20 @@ store, no network and no clock.
 - Every version says how often its text was removed or restored, all in all
   (`Version::changes`): even while it is active, odd while it is removed.
   Each removal or restore adds one to the most that its device has heard of
-  (`Words::changes`), over all edits that said the words. So one that was
-  made knowing another has the higher number and stands, on whatever way the
-  two meet: over a third device, or after a forget gave the memory a version
-  of its own on each. Of two made apart the one stands whose device had
-  heard of more; with the same number both did the same. An edit starts at
-  0 again, or at 1 where it was removed before it was sent.
+  (`Words::changes`), over all edits that said the words, and over the copy
+  and the memory it was split off where the device has both
+  (`tracked::known_elsewhere`). So one that was made knowing another has the
+  higher number and stands, on whatever way the two meet: over a third
+  device, or after a forget gave the memory a version of its own on each. Of
+  two made apart the one stands whose device had heard of more; with the
+  same number both did the same. An edit starts at 0 again, or at 1 where it
+  was removed before it was sent.
 - A text can lose on one device while it is removed or restored on another.
   The copy that the first keeps has not heard of that. Whoever has both
   settles that copy with the one it would make itself (`Split::copy`), by the
-  same rules. And where both texts were removed, each while it lost
+  same rules. Where the text stands there as an earlier change left it, the
+  copy starts so, and the last change that is known is made to it in a
+  version of its own (`Split::last`). And where both texts were removed, each while it lost
   somewhere, the memory is removed (`Restate`).
 - A text that somebody replaced stays where it was kept as a copy before
   that was known, as it was then. A removal, a restore or a label does not
@@ -14614,7 +14618,8 @@ store, no network and no clock.
   had heard of it, nor from a device that did not know that the text was
   replaced. Two pairs of devices that settle the same two edits apart can
   each keep another one at the memory, and one text is then two memories. A
-  removal is of the one it was asked for. Both are left for the owner to
+  removal is of the one it was asked for. One that is taken back before the
+  next exchange makes no version, so it says nothing to the others. Both are left for the owner to
   clean up, because the copies are listed as conflicts, and to take one
   away could lose an edit.
 - A removal, a restore and a change of the outside-input label *restate*
@@ -14716,8 +14721,8 @@ device that made it, and the rows of one memory beside its history.
   text, and of its state (removed or not, labelled or not). Eight more hold
   in the clear how often the text was removed or restored. `Rows::of`
   refuses a number that no device comes to: less than its parent's, more
-  than there are versions for it, or, with the text, one that says removed
-  of a text that is not. A version that changes only the state keeps the
+  than 2^24 and there are versions for, in an edit more than 1, or, with the
+  text, one that says removed of a text that is not. A version that changes only the state keeps the
   salt, so its text half equals its parent's, which is how a removal is
   told from an edit. An edit draws a new salt.
 - A merge has no text of its own and no commitment. A split keeps the
@@ -14751,8 +14756,7 @@ Assumed, for the audit:
   them. A row also says whether the memory was removed, and how often. That
   is all a row without its salt says of a text.
 - A listed device can say that a text was removed or restored more often
-  than it was: by one for each version it adds, or up to 2^24 times where it
-  says that a copy started so. Then its own word on that stands, as it does
+  than it was, up to 2^24 times and one for each version it adds. Then its own word on that stands, as it does
   where it removes the memory last. The owner's next removal or restore
   counts on from there. A text with a higher number is kept as a copy with
   2^24, or 2^24 + 1 where it is removed: the removal stands, and the owner

@@ -604,6 +604,18 @@ fn ours(
     id: &str,
     session: Option<&str>,
 ) -> Result<Option<Ours>, Stop> {
+    ours_knowing(tx, key, id, None, session)
+}
+
+/// The same where its text is `known` to have been removed or restored so
+/// often ([`next`]).
+fn ours_knowing(
+    tx: &mut Transaction<'_>,
+    key: &DeviceKey,
+    id: &str,
+    known: Option<u32>,
+    session: Option<&str>,
+) -> Result<Option<Ours>, Stop> {
     let Some(held) = held(tx.connection(), id)? else {
         return Ok(None);
     };
@@ -617,8 +629,15 @@ fn ours(
         Some(kept) => (Some(kept.rows.clone()), kept.salts.clone()),
         None => (None, BTreeMap::new()),
     };
-    if let Some((row, salt)) =
-        next(tx.connection(), key, id, held.kept.as_ref(), &content).map_err(refused)?
+    if let Some((row, salt)) = next(
+        tx.connection(),
+        key,
+        id,
+        held.kept.as_ref(),
+        &content,
+        known,
+    )
+    .map_err(refused)?
     {
         let said = Said::of(tx, Some(id))?;
         if let Some(why) = said.is_altered(tx.connection(), &held.record)? {
@@ -1295,7 +1314,7 @@ fn do_last(
     };
     let (outside, was) = (old.outside.as_ref(), Some(&old.record));
     write(tx, id, record, outside, was, SYNCED, session)?;
-    let made = ours(tx, key, id, session)?;
+    let made = ours_knowing(tx, key, id, Some(last), session)?;
     Ok(made.map(|made| made.rows.history().head().to_owned()))
 }
 
@@ -1342,7 +1361,7 @@ fn restate(
         label,
         session,
     )?;
-    let made = ours(tx, key, id, session)?;
+    let made = ours_knowing(tx, key, id, Some(0), session)?;
     Ok(made.map(|made| made.rows.history().head().to_owned()))
 }
 

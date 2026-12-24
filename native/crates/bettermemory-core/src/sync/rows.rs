@@ -415,20 +415,12 @@ fn said_by(held: &BTreeMap<String, Row>) -> BTreeMap<&str, &str> {
 
 /// Does each of `held` say a number of changes that a device can have come
 /// to? One that was removed and restored in one version has the number of the
-/// second. What is done to a copy counts on from what was done to its text
-/// in another memory, which these versions do not show.
+/// second. A device counts on from what was done to the same text in another
+/// memory, a copy or the one it was split off, which these do not show.
 fn check_changes(held: &BTreeMap<String, Row>) -> Result<(), Fault> {
     let said = said_by(held);
-    let first = |row: &&Row| !row.version.restates && row.version.parents.len() < 2;
-    let most = held.values().filter(first).map(|row| {
-        if row.version.split_from.is_empty() {
-            row.version.changes
-        } else {
-            MOST_CHANGES + 1
-        }
-    });
     let versions = u32::try_from(held.len()).unwrap_or(MOST_CHANGES);
-    let most = most.max().unwrap_or(0).saturating_add(versions);
+    let most = (MOST_CHANGES + 1).saturating_add(versions);
     for row in held.values() {
         let changes = row.version.changes;
         let is_one = match row.version.parents.as_slice() {

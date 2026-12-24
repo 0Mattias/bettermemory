@@ -95,19 +95,28 @@ impl Device {
             .collect()
     }
 
-    /// How often the text of each copy was removed or restored in the
-    /// memories it was split off.
+    /// How often the text each memory stands at was removed or restored, by
+    /// the other memories that say it: a copy, or the one it was split off.
     fn known_elsewhere(&self) -> BTreeMap<String, u32> {
         let mut known = BTreeMap::new();
         for (id, held) in &self.memories {
-            for origin in held.history.iter().flat_map(History::origins) {
-                let of = self.memories.get(origin).and_then(|m| m.history.as_ref());
-                let stands = held.history.iter().any(|h| h.text_id(h.head()) == id);
-                if let Some(of) = of.filter(|of| stands && of.holds(id)) {
-                    let here: &mut u32 = known.entry(id.clone()).or_default();
-                    *here = (*here).max(Words::of(&[of]).changes(id));
-                }
-            }
+            let Some(history) = &held.history else {
+                continue;
+            };
+            let text = history.text_id(history.head());
+            let of = |id: &str| self.memories.get(id).and_then(|m| m.history.as_ref());
+            let most = if text == id {
+                let origins = history.origins().filter_map(of);
+                let said = origins.filter(|origin| origin.holds(text));
+                said.map(|origin| Words::of(&[origin]).changes_alike(text))
+                    .max()
+            } else {
+                let alike = Words::of(&[history]).all_alike([text]);
+                let copies = alike.into_iter().filter_map(of);
+                let still = copies.filter(|copy| copy.text_id(copy.head()) == copy.memory_id());
+                still.map(History::changes).max()
+            };
+            known.insert(id.clone(), most.unwrap_or(0));
         }
         known
     }

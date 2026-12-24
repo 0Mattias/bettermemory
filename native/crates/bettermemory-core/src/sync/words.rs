@@ -401,6 +401,14 @@ impl<'a> Words<'a> {
         self.alike(versions, &BTreeSet::new())
     }
 
+    /// How often the words of the edit `text` were removed or restored, by
+    /// whichever version that says them knows of most of it.
+    pub fn changes_alike(&self, text: &'a str) -> u32 {
+        let alike = self.all_alike([text]);
+        let versions = alike.iter().filter_map(|id| self.versions.get(id));
+        versions.map(|version| version.changes).max().unwrap_or(0)
+    }
+
     /// Were the words `version` stands at `forgotten`? They were where a copy
     /// was of an edit that said them, or of several, unless they were written again after that
     /// one.

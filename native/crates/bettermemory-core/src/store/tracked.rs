@@ -232,34 +232,50 @@ fn says(held: Option<&Kept>, content: &PyValue) -> bool {
     held.is_some_and(|h| h.salt().is_some_and(|salt| h.rows.is_text(salt, content)))
 }
 
-/// How often the text of a copy was removed or restored, by what the memories
-/// say that it was split off. Nothing where it says another text by now.
-fn known_elsewhere(conn: &Connection, copy: &History) -> rusqlite::Result<u32> {
-    let text = copy.memory_id();
-    if copy.text_id(copy.head()) != text {
-        return Ok(0);
-    }
-    let mut known = 0;
-    for origin in copy.origins().collect::<BTreeSet<_>>() {
-        if let Some(kept) = paired::versions_kept(conn, origin)? {
-            let of = kept.rows.history();
-            // The copy has the id of the edit that said its text there.
-            if of.holds(text) {
-                known = known.max(Words::of(&[of]).changes(text));
+/// How often the text that `history` stands at was removed or restored, by
+/// the other memories that say it: for a copy the one it was split off, and
+/// for any other its copies that say it still.
+fn known_elsewhere(conn: &Connection, history: &History) -> rusqlite::Result<u32> {
+    let text = history.text_id(history.head());
+    if text != history.memory_id() {
+        let mut known = 0;
+        for id in Words::of(&[history]).all_alike([text]) {
+            if let Some(kept) = paired::versions_kept(conn, id)? {
+                let copy = kept.rows.history();
+                if copy.text_id(copy.head()) == id {
+                    known = known.max(copy.changes());
+                }
             }
         }
+        return Ok(known);
     }
-    Ok(known)
+    // The copy has the id of the edit that said its text there, and one
+    // memory alone has a version of that id.
+    let mut said =
+        conn.prepare_cached("SELECT 1 FROM versions WHERE memory_id = ?1 AND id = ?2")?;
+    for origin in history.origins().collect::<BTreeSet<_>>() {
+        if said.exists([origin, text])? {
+            let kept = paired::versions_kept(conn, origin)?;
+            return Ok(kept.map_or(0, |kept| {
+                let origin = kept.rows.history();
+                Words::of(&[origin]).changes_alike(text)
+            }));
+        }
+    }
+    Ok(0)
 }
 
 /// The version `content` is to have after `held`, with its salt, signed
-/// here; None when `held` already stands at it.
+/// here; None when `held` already stands at it. `known` is how often its text
+/// was removed or restored by all that is known here, where the caller has
+/// found that out; otherwise this does.
 pub(super) fn next(
     conn: &Connection,
     key: &DeviceKey,
     memory_id: &str,
     held: Option<&Kept>,
     content: &PyValue,
+    known: Option<u32>,
 ) -> Result<Option<(Row, Salt)>, String> {
     if says(held, content) {
         return Ok(None);
@@ -286,7 +302,10 @@ pub(super) fn next(
     };
     let commitment = match held.filter(|_| restated.is_some()) {
         Some(held) => {
-            let known = known_elsewhere(conn, held.rows.history()).map_err(|e| e.to_string())?;
+            let known = match known {
+                Some(known) => known,
+                None => known_elsewhere(conn, held.rows.history()).map_err(|e| e.to_string())?,
+            };
             salt.commit_as(content, held.rows.changes_to(content, known))
         }
         None => salt.commit(content),
@@ -729,7 +748,7 @@ pub(super) fn version_now(
         return Ok(());
     };
     let content = content::of(&record, held.outside.as_ref());
-    let made = next(tx.connection(), key, id, Some(&kept), &content)
+    let made = next(tx.connection(), key, id, Some(&kept), &content, None)
         .map_err(|e| raised("ValueError", &e))?;
     if let Some((row, salt)) = made {
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
@@ -803,7 +822,8 @@ pub(super) fn track(
             let head = held.rows.history().head().to_owned();
             done.heads.insert(id.clone(), head);
         }
-        let made = held.and_then(|held| next(tx.connection(), &key, &id, held.as_ref(), &content));
+        let made =
+            held.and_then(|held| next(tx.connection(), &key, &id, held.as_ref(), &content, None));
         let (row, salt) = match made {
             Ok(None) => continue,
             Ok(Some(made)) => made,

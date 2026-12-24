@@ -10,6 +10,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
+use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::received::Limits;
 use bettermemory_core::store::writers::{Put, Relink};
 use common::owner::{owner, sync, two, under, LIMITS};
@@ -81,6 +82,11 @@ impl Paired {
             "SELECT id FROM (SELECT id, body FROM memories UNION ALL SELECT id, body \
              FROM tombstones) WHERE id = '{id}' AND body = '{body}'"
         );
+        !self.texts(&sql).is_empty()
+    }
+
+    fn is_removed(&self, id: &str) -> bool {
+        let sql = format!("SELECT id FROM tombstones WHERE id = '{id}'");
         !self.texts(&sql).is_empty()
     }
 
@@ -467,6 +473,98 @@ fn a_restored_copy_does_not_go_with_an_older_restore() {
         d[A].removes(&m(1));
         the_last_word(d)
     });
+}
+
+/// The line breaks once D has `id` of what C sends, or whoever `from` is.
+fn only(d: &mut [Paired], from: usize, id: &str) {
+    let mut sent = d[from].gives(&d[D].heads());
+    let is_it = |row: &PyValue| row.get("memory_id") == Some(&PyValue::str(id));
+    sent.memories.retain(is_it);
+    assert_eq!(sent.memories.len(), 1);
+    d[D].takes(&sent);
+}
+
+/// The id of the copy that `at` made of the attic, where it did.
+fn copy_at(at: &Paired) -> Option<String> {
+    let sql = format!("SELECT id FROM memories WHERE body = '{ATTIC}'");
+    at.texts(&sql).into_iter().find(|id| *id != m(1))
+}
+
+/// A and E wrote the same words, and E removed and restored its own. The copy
+/// is of A's, and its owner on D has heard of what E did.
+#[test]
+fn a_removed_copy_stays_removed_where_two_wrote_its_text() {
+    const E: usize = 4;
+    each("twins", (5, FEW), |d| {
+        d[A].write(1, ATTIC);
+        sync(d, A, C);
+        d[E].write(1, ATTIC);
+        d[E].tracks();
+        d[E].removes(&m(1));
+        d[E].restores(&m(1));
+        d[B].write(1, CELLAR);
+        sync(d, A, B);
+        let copy = copy_at(&d[A])?;
+        only(d, A, &copy);
+        sync(d, C, E);
+        sync(d, B, C);
+        if d[C].stands_at(&m(1), ATTIC) {
+            return None;
+        }
+        only(d, C, &m(1));
+        d[D].removes(&copy);
+        sync(d, C, D);
+        assert!(d[D].bodies().contains(&removed(ATTIC)));
+        around(d);
+        Some((
+            vec![d[D].is_removed(&copy).to_string()],
+            vec!["true".to_owned()],
+        ))
+    });
+}
+
+/// D has the copy of the attic, on which more was done than D's memory 1 says,
+/// and stands at the attic there itself. What its owner does to memory 1 is
+/// done after that.
+fn the_memory_after_its_copy(name: &str, is_restore: bool) {
+    each(name, (4, FEW), |d| {
+        d[A].write(1, ATTIC);
+        sync(d, A, D);
+        if is_restore {
+            d[D].removes(&m(1));
+        }
+        d[B].write(1, CELLAR);
+        sync(d, A, B);
+        let copy = copy_at(&d[A])?;
+        d[A].removes(&copy);
+        d[A].restores(&copy);
+        if is_restore {
+            d[A].removes(&copy);
+        }
+        only(d, A, &copy);
+        let meant = if is_restore {
+            d[D].restores(&m(1));
+            ATTIC.to_owned()
+        } else {
+            d[D].removes(&m(1));
+            removed(ATTIC)
+        };
+        sync(d, A, D);
+        let mut is = settled(d);
+        is.retain(|body| body.starts_with(ATTIC));
+        is.dedup();
+        Some((is, vec![meant]))
+    });
+}
+
+#[test]
+fn a_restore_is_done_after_all_that_was_done_to_the_copy() {
+    the_memory_after_its_copy("after-restore", true);
+}
+
+#[test]
+fn a_removal_is_done_after_all_that_was_done_to_the_copy() {
+    the_memory_after_its_copy("after-removal", false);
 }
 
 /// D and E stand alike, and read one message in two orders.
