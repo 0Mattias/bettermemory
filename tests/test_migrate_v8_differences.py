@@ -710,8 +710,15 @@ def test_a_memory_an_earlier_candidate_pruned_is_not_brought_back(v8: Path) -> N
     assert report.memories["present"] == before.memories["imported"]
     # Its events are on the log as they came, and are present by their rows.
     assert report.events["imported"] == 0
+    # One 8.x wrote since is as new as any other: only an erased record's
+    # rows no longer read as 8.x's do.
+    with (v8 / ".events.jsonl").open("a", encoding="utf-8") as handle:
+        row = {"ts": "2026-12-01T00:00:00Z", "kind": "show", "id": PLAIN["id"]}
+        handle.write(json.dumps(row) + "\n")
     _edit_in_v8(v8, PLAIN, body="Edited in version 8.")
-    assert not _dry_and_real(v8).changed
+    report = _dry_and_real(v8)
+    assert not report.changed
+    assert report.events["imported"] == 1
 
 
 # ---------------------------------------------------------------------------

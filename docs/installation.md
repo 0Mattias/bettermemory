@@ -314,16 +314,18 @@ What the report can say beyond its counts:
   line names and make the change in version 9 if you want it. A memory
   that is `gone` was removed and pruned in 8.x and is still found here; a
   conflict that was `answered` there still waits for its answer here.
-- **`no folder`**: 8.x wrote memories in a folder that is gone, and its
-  repository had no remote, so nothing says where it is now. If the
-  repository, or the one the folder was a worktree of, is still somewhere,
+- **`no folder`**: 8.x wrote memories in a folder that is gone and noted no
+  commit there, so no session knows them for its own: a remote alone could be
+  a fork's. If the repository, or the one the folder was a worktree of, is
+  still somewhere,
   open a session there and ask the agent to merge the old project into this
   one: "merge project P001 into this one, it is the same repository". The
   report names the project once a session has run; `bettermemory project
   list` names it too, as the one last seen at the old folder. Merge as many
   as were that one repository. If it is gone for good, there is nothing to
   do. A linked worktree whose repository was renamed is named as well: `git
-  worktree repair` in the repository makes it work again.
+  worktree repair` in the repository mends the worktree, and its memories
+  want the merge all the same.
 - **`recheck`**: memories 8.x verified against files in a repository with
   no remote. It did not keep the commit it checked them at, so each asks
   for one more check before version 9 calls it current. One whose folder is
@@ -336,9 +338,10 @@ the same report as the run.
 
 If you deleted or moved a repository and put another one at the same path,
 the first one's memories do not go to the second where they recorded a
-remote or a commit: they stay a project of their own, which the old
-repository joins again when you open it where it is now. The memories are
-told apart by those, and by whether the repository there now is older than
+remote or a commit: they stay a project of their own. The old repository
+joins it again when you open it where it is now, by a commit; by a remote
+alone, the session asks you first. The memories are told apart by those, and
+by whether the repository there now is older than
 they are: one renamed since keeps its memories. A memory that recorded
 neither goes with its neighbours in time. Where none of them did, as in a
 repository with no remote, all of them are found in the repository at that

@@ -354,10 +354,11 @@ default behaviour moves.
   `membership_migrate_leaves.py`, natively `membership_migrate::apart`;
   `tests/test_membership_migrate_apart.py`)
 - **What an upgrade cannot follow is said.** 8.x found a memory by its
-  folder and recorded nothing else in a repository with no remote, so one
-  moved before the upgrade lost sight of its memories without a word. The
-  report of `migrate v8` now names each folder that is gone and that no
-  remote or commit leads away from, and `bettermemory doctor` goes on
+  folder or its remote. A session here knows a repository that moved by a
+  commit and asks at a remote, so one that moved before the upgrade could
+  lose sight of its memories without a word. The report of `migrate v8` now
+  names each folder that is gone and that no commit, and no other
+  repository with its remote, leads away from; `bettermemory doctor` goes on
   naming it. Both say what brings them back: the agent's `join_project`,
   which merges the old project into the one of the session there. A linked
   worktree whose repository was moved away is named too. The report also

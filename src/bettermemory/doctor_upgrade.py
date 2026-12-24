@@ -114,14 +114,15 @@ def _missing(store: Store, imported: bool) -> tuple[list[str], list[str]]:
 
 def read_upgrade(store: Store) -> Upgrade:
     """What `check_upgrade` tells, from the store check's own open."""
-    from .migrate_v8_moved import from_store
+    from .migrate_v8_moved import from_store, unplaced
     from .store_unfinished import imported_directories
 
     try:
         here = str(store.path.parent.resolve())
         imported = here in imported_directories(store.conn)
         waiting, left_out = _missing(store, imported)
-        return Upgrade(imported, waiting, left_out, from_store(store))
+        unfollowed = [*from_store(store), *unplaced(store)]
+        return Upgrade(imported, waiting, left_out, unfollowed)
     except (OSError, ValueError, sqlite3.Error) as exc:
         return Upgrade(failed=str(exc))
 
@@ -177,8 +178,8 @@ def check_upgrade(ctx: _Context) -> Check:
         )
     if found.unfollowed:
         told.append(
-            "8.x wrote memories that no session finds, since nothing says where "
-            "their repository is now: "
+            "8.x wrote memories that no session finds until it is told they are "
+            "its own: "
             + _some([item.line() for item in found.unfollowed])
             + f"; {way_back(found.unfollowed)}"
         )

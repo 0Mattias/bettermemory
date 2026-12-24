@@ -1,10 +1,11 @@
 """The repositories an upgrade from 8.x cannot follow to where they are now.
 
 8.x found a memory by the folder it was written in, or by the remote its
-repository named. Version 9 knows a repository by its remote and by the
-commits its memories were checked at (`membership_migrate`), so one that was
-moved or renamed is found again as soon as a session opens in it. A
-repository with no remote gave 8.x neither: once its folder is gone, a removed
+repository named. Version 9 knows a repository by the commits its memories
+were checked at (`membership_migrate`), so one that was moved or renamed is
+found again as soon as a session opens in it. A remote alone is one witness,
+which a fork has too: the session asks whether the two are one, and only the
+hook that opens it says so. With neither, once the folder is gone, a removed
 worktree's among them, nothing in the store says where it went. Its memories
 are kept, as a project of their own with no folder, and no search from the
 repository's new place finds them until its user has the two merged. That is
@@ -104,24 +105,31 @@ def _full(commit: str | None) -> bool:
 
 
 def from_records(records: Iterable[Written]) -> list[Unfollowed]:
-    """The folders no longer there whose records name no remote and no
-    commit, the most memories first."""
+    """The folders no longer there whose records name no commit, and no
+    remote that a repository still at its own folder is among the records
+    with; the most memories first."""
     memories: dict[str, int] = {}
     led_away: set[str] = set()
+    remotes: dict[str, set[str]] = {}
     for record in records:
         root = None if record.origin is None else record.origin.worktree_root
         if record.origin is None or not root:
             continue
         folder = norm(root)
-        if _full(record.verified_head) or location.remote_key(
-            record.origin.repo, folder
-        ):
+        if _full(record.verified_head):
             led_away.add(folder)
+        if remote := location.remote_key(record.origin.repo, folder):
+            remotes.setdefault(folder, set()).add(remote)
         memories[folder] = memories.get(folder, 0) + record.counts
+    gone = {folder for folder in memories if no_repository(folder)}
+    there = {r for folder, keys in remotes.items() if folder not in gone for r in keys}
     return _sorted(
         Unfollowed(folder, count)
         for folder, count in memories.items()
-        if count and folder not in led_away and no_repository(folder)
+        if count
+        and folder in gone
+        and folder not in led_away
+        and not remotes.get(folder, set()) & there
     )
 
 
@@ -142,9 +150,9 @@ def _joined(store: Store) -> Iterator[tuple[str, str]]:
 def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
     """The projects the upgrade left with active memories and no folder: every
     checkout of one is a folder 8.x wrote in and no session has opened since,
-    and it has no remote, commit or project file of its own that another
-    checkout could be known by. With `empty`, the ones no active memory is
-    left in too."""
+    and it has no commit or project file of its own that a session would know
+    another checkout by; at a remote it only asks. With `empty`, the ones no
+    active memory is left in too."""
     conn = store.conn
     tables = {
         str(r[0])
@@ -168,11 +176,7 @@ def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
     # no way back with it.
     known = {
         project
-        for table in (
-            "project_witnesses",
-            "project_remotes",
-            "declared_remotes",
-        )
+        for table in ("project_witnesses", "declared_remotes")
         for project in _values(store, table, "project")
     }
     known |= {
@@ -191,7 +195,7 @@ def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
         for checkout, project in _joined(store)
         if now_in.get(checkout) not in (None, standing(project))
     }
-    folders: dict[str, str] = {}
+    folders: dict[str, list[str]] = {}
     taken: set[str] = set()
     for project, legacy, path in conn.execute(
         "SELECT c.project, c.legacy, (SELECT v.path FROM checkout_views v WHERE "
@@ -202,7 +206,7 @@ def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
             known.add(now)
             taken.add(str(path))
         else:
-            folders[now] = str(path)
+            folders.setdefault(now, []).append(str(path))
     memories: dict[str, int] = {}
     for project, count in conn.execute(
         "SELECT h.project, COUNT(*) FROM homes h JOIN memories m ON m.id = "
@@ -211,13 +215,37 @@ def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
         now = standing(str(project))
         memories[now] = memories.get(now, 0) + int(count)
     return _sorted(
-        Unfollowed(folder, memories.get(project, 0), project)
-        for project, folder in folders.items()
+        Unfollowed(at[-1], memories.get(project, 0), project)
+        for project, at in folders.items()
         if project not in known
         and (empty or memories.get(project))
         # Its repository is back, and the next session in it says so.
-        and (folder in taken or no_repository(folder))
+        and all(folder in taken or no_repository(folder) for folder in at)
     )
+
+
+def unplaced(store: Store) -> list[Unfollowed]:
+    """The same of the imported records that have no project yet, which the
+    first session gives them, as the migration's own report names them: by
+    their origins. One from a folder the store knows goes where that one's
+    do."""
+    from .origin_model import Origin
+
+    known = seen_at(store)
+    records: list[Written] = []
+    for table, head, counts in (
+        ("memories", "verified_head", True),
+        ("tombstones", "verified_head", False),
+        ("episodes", "NULL", False),
+    ):
+        for record, origin, commit in store.conn.execute(
+            f"SELECT id, origin_json, {head} FROM {table} WHERE origin_json IS NOT "
+            "NULL AND id NOT IN (SELECT record_id FROM homes)"
+        ):
+            with contextlib.suppress(ValueError):
+                written = Origin.model_validate_json(origin)
+                records.append(Written(str(record), written, commit, counts))
+    return [item for item in from_records(records) if item.folder not in known]
 
 
 def _sorted(items: Iterable[Unfollowed]) -> list[Unfollowed]:
@@ -257,5 +285,6 @@ __all__ = [
     "from_store",
     "no_repository",
     "seen_at",
+    "unplaced",
     "way_back",
 ]

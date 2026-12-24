@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -156,23 +157,68 @@ def test_a_repository_with_no_remote_that_moved_is_named_until_it_is_joined(
     assert v8.check().summary.startswith("no memory waits")
 
 
-@pytest.mark.parametrize("known_by", ["remote", "commit", "neighbour"])
-def test_a_folder_something_leads_away_from_is_not_named(
+@pytest.mark.parametrize("known_by", ["commit", "neighbour"])
+def test_a_folder_a_commit_leads_away_from_is_not_named(
     v8: Upgrade, known_by: str
 ) -> None:
-    """A session in the repository's new place finds these, or asks."""
+    """A session in the repository's new place finds these."""
     [sha] = make_repo(v8.work, commits=1, remote=None)
-    if known_by == "remote":
-        v8.wrote(_REMOTE)
-    elif known_by == "commit":
-        v8.wrote(head=sha, verified=True)
-    else:
+    if known_by == "neighbour":
         v8.wrote()
-        v8.wrote(_REMOTE)
+    v8.wrote(head=sha, verified=True)
     v8.work.rename(v8.moved)
     assert v8.migrate().unfollowed == []
     v8.open()
     assert v8.left() == []
+
+
+def test_a_folder_only_a_remote_leads_away_from_is_named_until_it_is_merged(
+    v8: Upgrade,
+) -> None:
+    """A fork has the same remote, so a session in the new place finds
+    nothing and asks, and only the hook that opened it passes that on."""
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    memory = v8.wrote(_REMOTE)
+    v8.work.rename(v8.moved)
+    assert v8.migrate().unfollowed == [Unfollowed(str(v8.work), 1)]
+    v8.open()
+    [item] = v8.left()
+    assert (item.folder, item.memories) == (str(v8.work), 1)
+    assert item.project is not None
+    _seen_from(v8, v8.moved)
+    assert v8.left() == [item]
+    _merge(v8, v8.moved, item.project)
+    assert v8.left() == []
+    assert memory.id in _seen_from(v8, v8.moved)
+
+
+def test_a_removed_worktree_goes_with_the_repository_that_has_its_remote(
+    v8: Upgrade,
+) -> None:
+    """And is not named, before the first session and after it, whichever of
+    the two the store lists last."""
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    gone = [v8.work.with_name(name) for name in ("a-gone", "z-gone")]
+    ids = {v8.wrote(_REMOTE, at=at).id for at in (gone[0], v8.work, gone[1])}
+    assert v8.migrate().unfollowed == []
+    v8.open()
+    assert v8.left() == []
+    assert _seen_from(v8, v8.work) == ids
+
+
+def test_doctor_names_a_folder_before_any_session_has_run(v8: Upgrade) -> None:
+    make_repo(v8.work, commits=1, remote=None)
+    v8.wrote()
+    v8.work.rename(v8.moved)
+    named = v8.migrate().unfollowed
+    assert v8.check().details["unfollowed"] == [item.to_dict() for item in named]
+    v8.open()
+    [now] = v8.check().details["unfollowed"]
+    assert now["project"] is not None
+    # A later import from the folder goes where the store keeps it.
+    v8.wrote()
+    v8.migrate()
+    assert v8.check().details["unfollowed"] == [now]
 
 
 def test_a_repository_still_in_its_place_is_not_named(v8: Upgrade) -> None:
@@ -530,11 +576,17 @@ def test_a_memory_checked_without_its_commit_is_told_to_ask_once_more(
     v8.wrote(cites=", see `README.md`", verified=True)
     v8.wrote(cites=", see `docs/none.md`", verified=True)
     v8.wrote(attests=("/etc/hosts",), verified=True)
+    link = v8.work.with_name("link")
+    if sys.platform == "win32":  # links need a privilege there
+        link = v8.work
+    else:
+        link.symlink_to(v8.work)
+    v8.wrote(attests=(str(link / "README.md"),), verified=True)
     v8.wrote(attests=("README.md",))
     v8.wrote(verified=True)
     v8.wrote()
     report = v8.migrate()
-    assert (report.recheck, report.recheck_moved) == (3, 0)
+    assert (report.recheck, report.recheck_moved) == (4, 0)
     text = report.render_text()
     assert "until it is verified once more" in text and "go on asking" not in text
     assert v8.migrate().recheck == 0
@@ -546,11 +598,13 @@ def test_a_check_from_a_folder_that_is_gone_is_not_promised_to_settle(
     make_repo(v8.work, commits=1, remote=None)
     v8.wrote(attests=("README.md",), verified=True)
     v8.wrote(cites=", see `README.md`", verified=True)
+    v8.wrote(attests=("/etc/hosts",), verified=True)
+    v8.wrote(verified=True)
     v8.work.rename(v8.moved)
     report = v8.migrate()
-    assert (report.recheck, report.recheck_moved) == (2, 2)
-    assert "2 of them from a folder that is no repository now" in report.render_text()
-    assert report.to_dict()["recheck_moved"] == 2
+    assert (report.recheck, report.recheck_moved) == (3, 3)
+    assert "3 of them from a folder that is no repository now" in report.render_text()
+    assert report.to_dict()["recheck_moved"] == 3
 
 
 # ---------------------------------------------------------------------------

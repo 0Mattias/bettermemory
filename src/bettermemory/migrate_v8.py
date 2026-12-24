@@ -668,7 +668,7 @@ class MigrationReport:
             )
         listed(
             f"  no folder   {len(self.unfollowed)} where 8.x wrote memories that no "
-            "session finds, since nothing says where their repository is now:",
+            "session finds until it is told they are its own:",
             [item.line() for item in self.unfollowed],
         )
         if self.unfollowed:
@@ -677,7 +677,7 @@ class MigrationReport:
             lines.append(
                 f"  recheck     {self.recheck} verified against files by 8.x, which "
                 "did not keep the commit; each reads as needing a check until it is "
-                "verified once more"
+                "verified once more, unless git never kept the file"
             )
         if self.recheck_moved:
             lines.append(
@@ -1033,21 +1033,25 @@ def _doubted(memory: Memory, root: str, gone: bool) -> bool:
     """Whether a search doubts 8.x's check of `memory`, written in the
     repository at `root`: it kept no commit, and the memory says something of
     a file there, one it attests, declares a claim about or cites. A cited
-    one counts where it is there to be read, or the folder is `gone` whole."""
+    one counts where it is there to be read. Of a folder that is `gone` any
+    file does, for no check of it is read there."""
     if memory.last_verified_at is None or memory.verified_head is not None:
         return False
     if load_claims(memory.claims):
         return True
     attested = commit_drift_anchor_paths("", memory.verified_paths)
     cited = set(commit_drift_anchor_paths(memory.body)) - set(attested)
+    if gone:
+        return bool(attested or cited)
 
-    def inside(path: str) -> str | None:
-        at = os.path.normpath(os.path.join(root, os.path.expanduser(path)))
-        return at if at.startswith(root.rstrip(os.sep) + os.sep) else None
+    def within(path: str) -> str | None:
+        # A path spelled through a link names what the link leads to.
+        at = os.path.realpath(os.path.join(root, os.path.expanduser(path)))
+        return at if at.startswith(top.rstrip(os.sep) + os.sep) else None
 
-    return any(inside(path) for path in attested) or any(
-        (at := inside(path)) is not None and (gone or os.path.lexists(at))
-        for path in cited
+    top = os.path.realpath(root)
+    return any(within(path) for path in attested) or any(
+        (at := within(path)) is not None and os.path.lexists(at) for path in cited
     )
 
 
@@ -1432,9 +1436,12 @@ def migrate(
         raise FileNotFoundError(f"no v8 store directory at {root}")
     store_path = store_file_path(store_path)
     instant = now or datetime.now(timezone.utc)
-    if store_path.parent.exists() and not store_path.parent.is_dir():
+    folder = store_path.parent
+    while not os.path.lexists(folder) and folder != folder.parent:
+        folder = folder.parent
+    if not folder.is_dir():
         raise NotADirectoryError(
-            f"{store_path.parent} is a file, and a store goes in a folder"
+            f"{folder} is no folder, and a store goes in one: {store_path}"
         )
     there = store_path.is_file() and not half_made(store_path)
     if not there and not dry_run:

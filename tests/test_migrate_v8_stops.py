@@ -438,13 +438,18 @@ def test_a_file_where_the_folder_goes_is_said_at_once(v8: Path, tmp_path: Path) 
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
+@pytest.mark.parametrize("target", ["page.txt", "page.txt/a/b.sqlite", "dead"])
 def test_a_target_in_a_file_is_refused_by_a_dry_run_too(
-    v8: Path, tmp_path: Path, dry_run: bool
+    v8: Path, tmp_path: Path, dry_run: bool, target: str
 ) -> None:
     page = tmp_path / "page.txt"
     page.write_bytes(b"mine")
-    with pytest.raises(NotADirectoryError, match="a store goes in a folder"):
-        migrate(v8, page, keys_dir=tmp_path / "keys", dry_run=dry_run)
+    if target == "dead":
+        if sys.platform == "win32":
+            pytest.skip("links need a privilege there")
+        (tmp_path / "dead").symlink_to(tmp_path / "nowhere")
+    with pytest.raises(NotADirectoryError, match="is no folder"):
+        migrate(v8, tmp_path / target, keys_dir=tmp_path / "keys", dry_run=dry_run)
     assert page.read_bytes() == b"mine"
 
 
