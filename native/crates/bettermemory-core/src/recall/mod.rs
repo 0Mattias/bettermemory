@@ -10,6 +10,7 @@
 pub mod choose;
 pub mod compact;
 pub mod render;
+pub mod turn;
 pub mod words;
 
 /// `RECALL_MAX_POINTERS`.

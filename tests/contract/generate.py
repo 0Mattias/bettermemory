@@ -349,6 +349,9 @@ from . import (
     gen_daemon_framing,
     gen_daemon_guards,
     gen_daemon_hooks,
+    gen_capture_hook,
+    gen_rule_targets,
+    gen_hook_recall,
     gen_daemon_watch,
     gen_daemon_workers,
     gen_daemon_serve,
@@ -755,6 +758,11 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "daemon_framing": gen_daemon_framing.generate,
     "daemon_guards": gen_daemon_guards.generate,
     "daemon_hooks": gen_daemon_hooks.generate,
+    "capture_hook": gen_capture_hook.generate,
+    "capture_hook_posix": gen_capture_hook.generate_posix,
+    "rule_targets": gen_rule_targets.generate,
+    "rule_targets_posix": gen_rule_targets.generate_posix,
+    "hook_recall": gen_hook_recall.generate,
     "daemon_watch": gen_daemon_watch.generate,
     "daemon_watch_posix": gen_daemon_watch.generate_posix,
     "daemon_workers": gen_daemon_workers.generate,
@@ -2258,12 +2266,21 @@ POSIX_ONLY = frozenset(
         # The real `os.stat` over links, hard links and renames
         # (`gen_daemon_watch`).
         "daemon_watch_posix",
+        # Real transcripts, links and folders under a scratch root, read
+        # through `posixpath` (`gen_capture_hook`).
+        "capture_hook_posix",
+        # `posixpath`, `~` and a scratch tree of `.git` folders, files and
+        # links (`gen_rule_targets`).
+        "rule_targets_posix",
         # SO_REUSEADDR and TIME_WAIT reuse of POSIX sockets
         # (`gen_daemon_serve`).
         "daemon_serve_posix",
         # The orphan's and its folders' POSIX modes, links and inodes
         # (`gen_daemon_orphan`).
         "daemon_orphan",
+        # The recall hooks over real stores, a git checkout and POSIX
+        # `Path` spellings of the hook's cwd (`gen_hook_recall`).
+        "hook_recall",
         # Store, key and head paths in the host's spelling
         # (`gen_doctor_store`).
         "doctor_store",

@@ -1,8 +1,10 @@
 //! The daemon in this process (`daemon.py` `serve` and `_serve_locked`,
 //! 1443-1803; `cli/daemon_cmd.py` `_run_foreground`): the store opened as
-//! the owner's process opens it (`startup::open_for_serve`), the state
-//! folder entered, the store's lock held while it serves
-//! (`daemon_loop::serve`), the port bound, the state file written, the
+//! the owner's process opens it (`startup::open_store`), the state folder
+//! entered, the store's lock held while it serves (`daemon_loop::serve`),
+//! the run at open under it (`_migrate_at_start`), the tools bound over
+//! the store, each pool's worker keeping a store of the tools' file that
+//! it lends to the calls it runs, the port bound, the state file written, the
 //! app served on the listener through [`conn`](crate::conn) until the
 //! shutdown route, a SIGTERM or the store's removal stops it, and then
 //! `_stop_serving`'s order (`daemon_serve::stop_serving`) over the pools,
@@ -19,8 +21,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use axum::body::Body;
-use bettermemory_core::daemon_guards::{internal_error, plain, Header};
+use bettermemory_core::cli::Exit;
+use bettermemory_core::daemon_guards::{internal_error, Header};
+use bettermemory_core::daemon_hooks::{
+    AuditArgs, BriefArgs, Heard, HookBodies, HookRoutes, PromptArgs, PyException, RuleArgs,
+    StopStep,
+};
 use bettermemory_core::daemon_lock::{StdClock, StdLockFs};
 use bettermemory_core::daemon_loop::{self, run_optimizer, Holder, Orphaning};
 use bettermemory_core::daemon_orphan::{save_orphan, Held, Raised, SaveArgs};
@@ -47,7 +53,7 @@ use bettermemory_core::identity::Published;
 use bettermemory_core::index_check::{optimize, optimize_apart, Logged, Reopen};
 use bettermemory_core::json::utf8_text;
 use bettermemory_core::live::host::{now, Environment};
-use bettermemory_core::live::{publish, LiveTools};
+use bettermemory_core::live::{publish, LiveTools, WorkerStore};
 use bettermemory_core::mcp_args::ToolArguments;
 use bettermemory_core::mcp_call::{Chain, RpcError};
 use bettermemory_core::mcp_http::{Answer, Incoming, JsonBody, Messages};
@@ -55,17 +61,20 @@ use bettermemory_core::mcp_message::{self, Message, Refused};
 use bettermemory_core::mcp_params::SdkParams;
 use bettermemory_core::origin_capture::std_getcwd;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
+use bettermemory_core::recall::choose::HookResult;
+use bettermemory_core::recall_hook;
 use bettermemory_core::session::SessionRegistry;
-use bettermemory_core::startup::{open_for_serve, Log};
+use bettermemory_core::startup::{open_store, AtOpen, Log, OpenedStore, Started};
 use bettermemory_core::store::create::{store_orphans, System};
-use bettermemory_core::store::open::{open_for_writing, WritableStore};
+use bettermemory_core::store::open::{open_for_writing, OpenError, WritableStore};
 use bettermemory_core::unicode::cps;
 use bettermemory_core::verify_candidates::scan::UserHome;
 use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 use crate::conn::{connection, unless, Served};
-use crate::http::{app, HealthSource, Hooks, Inner, Shell, StoreError};
+use crate::hooks::{hooks, WorkerPool};
+use crate::http::{app, HealthSource, Shell, StoreError};
 use crate::mcp::{service_on, Offload, Parts, Step};
 
 /// `daemon.py`'s logger.
@@ -80,7 +89,74 @@ pub struct Options {
 }
 
 /// The hook pool, for the hook routes' services.
-pub type HookPool = Workers<StoreOpener>;
+pub type HookPool = Workers<ToolsOpener>;
+
+/// The hook bodies of this build over the process's notes, shared with
+/// the tools (`LiveTools::hear`). A body no unit binds yet raises
+/// `NotImplementedError` naming it (`daemon_hooks::not_ported`), which
+/// the route answers as the reference answers that body's raise.
+pub struct DaemonBodies {
+    pub heard: Arc<Heard>,
+    /// The tools whose store each worker lends the bodies.
+    pub tools: Arc<LiveTools>,
+    pub log: Log,
+}
+
+impl HookBodies for DaemonBodies {
+    type Conn = WorkerConn;
+    fn store_path(&self, conn: &WorkerConn) -> PyStr {
+        // As `LiveStore::path` spells it, so the tools read the same key.
+        cps(&conn.path().to_string_lossy())
+    }
+    fn heard(&self) -> &Heard {
+        &self.heard
+    }
+    fn on_stop(
+        &self,
+        conn: &mut WorkerConn,
+        payload: &PyValue,
+    ) -> Result<Option<StopStep>, PyException> {
+        lent(conn.lend(|| crate::hook_capture::on_stop(&self.tools, payload)))
+    }
+    fn rule_check(&self, _: &mut WorkerConn, args: RuleArgs) -> Result<PyValue, PyException> {
+        crate::hook_capture::rule_check(&self.tools, &args)
+    }
+    fn audit_transcript(
+        &self,
+        conn: &mut WorkerConn,
+        args: AuditArgs,
+    ) -> Result<Option<PyValue>, PyException> {
+        lent(conn.lend(|| crate::hook_capture::audit_transcript(&self.tools, &args)))
+    }
+    fn close_failed(&self, conn: &mut WorkerConn, batch_id: &[u32]) -> Result<(), PyException> {
+        lent(conn.lend(|| crate::hook_capture::close_failed(&self.tools, batch_id)))
+    }
+    fn session_brief(
+        &self,
+        conn: &mut WorkerConn,
+        args: BriefArgs,
+    ) -> Result<HookResult, PyException> {
+        let log = |logger: &str, line: &[u32]| (self.log)("WARNING", logger, line);
+        lent(conn.lend(|| recall_hook::session_brief(&self.tools, &self.heard, &log, &args)))
+    }
+    fn prompt_recall(
+        &self,
+        conn: &mut WorkerConn,
+        args: PromptArgs,
+    ) -> Result<HookResult, PyException> {
+        let log = |logger: &str, line: &[u32]| (self.log)("WARNING", logger, line);
+        lent(conn.lend(|| recall_hook::prompt_recall(&self.tools, &self.heard, &log, &args)))
+    }
+}
+
+/// A body run on a worker's lent store; a store that would not open
+/// raises as the open's error.
+fn lent<T>(got: Result<Result<T, PyException>, OpenError>) -> Result<T, PyException> {
+    got.map_err(|e| PyException {
+        class: e.class().to_owned(),
+        message: cps(&e.to_string()),
+    })?
+}
 
 fn emit(log: &Log, logged: &Logged) {
     if logged.level != "debug" {
@@ -102,7 +178,8 @@ fn bytes_of(text: &[u32]) -> Vec<u8> {
     utf8_text(text).into_bytes()
 }
 
-/// `Store.reopen(busy_timeout=...)`: a worker's own connection.
+/// The daemon's own store and the optimizer's: `Store.reopen` of the
+/// served file, as the event loop's connection of the reference.
 #[derive(Clone)]
 pub struct StoreOpener {
     pub path: PathBuf,
@@ -110,33 +187,9 @@ pub struct StoreOpener {
     pub version: String,
 }
 
-/// One worker's store.
-pub struct StoreConn(WritableStore);
-
-impl StoreConn {
-    pub fn store(&self) -> &WritableStore {
-        &self.0
-    }
-}
-
-impl Connection for StoreConn {
-    fn in_transaction(&self) -> bool {
-        !self.0.connection().is_autocommit()
-    }
-    fn path(&self) -> String {
-        self.0.path().display().to_string()
-    }
-    fn interrupter(&self) -> Interrupter {
-        let handle = self.0.connection().get_interrupt_handle();
-        Arc::new(move || handle.interrupt())
-    }
-    fn close(self) {}
-}
-
-impl Opener for StoreOpener {
-    type Conn = StoreConn;
-    type Error = String;
-    fn reopen(&self, busy_timeout: f64) -> Result<StoreConn, String> {
+impl StoreOpener {
+    /// A store of the file waiting `busy_timeout` seconds for a lock.
+    pub fn open(&self, busy_timeout: f64) -> Result<WritableStore, String> {
         let provider = System {
             engine_version: self.version.clone(),
         };
@@ -146,7 +199,70 @@ impl Opener for StoreOpener {
             .connection()
             .busy_timeout(Duration::from_secs_f64(busy_timeout))
             .map_err(|e| e.to_string())?;
-        Ok(StoreConn(store))
+        Ok(store)
+    }
+}
+
+/// `Store.reopen(busy_timeout=...)` for a pool's worker: a store of the
+/// tools' file that the worker keeps and lends to the calls it runs
+/// (`LiveTools::worker_store`).
+#[derive(Clone)]
+pub struct ToolsOpener {
+    pub tools: Arc<LiveTools>,
+}
+
+/// One worker's store. The interrupter the pool takes at a job's start
+/// reads `running`, which each lending sets to the store the call runs on,
+/// so `finish_pools`'s interrupt reaches that call's connections, those of
+/// a store opened anew after a panic included.
+pub struct WorkerConn {
+    store: WorkerStore,
+    running: Arc<Mutex<Interrupter>>,
+}
+
+impl WorkerConn {
+    /// `body`, whose tool calls on this thread run on this worker's store.
+    pub fn lend<T>(&mut self, body: impl FnOnce() -> T) -> Result<T, OpenError> {
+        // Opens a store where a call's panic lost the last one.
+        self.store.lend(|| ())?;
+        *self.running.lock().unwrap_or_else(|e| e.into_inner()) =
+            Arc::new(self.store.interrupter());
+        self.store.lend(body)
+    }
+
+    /// The store file.
+    pub fn path(&self) -> &Path {
+        self.store.path()
+    }
+}
+
+impl Connection for WorkerConn {
+    fn in_transaction(&self) -> bool {
+        self.store.in_transaction()
+    }
+    fn path(&self) -> String {
+        self.store.path().display().to_string()
+    }
+    fn interrupter(&self) -> Interrupter {
+        let running = Arc::clone(&self.running);
+        Arc::new(move || (running.lock().unwrap_or_else(|e| e.into_inner()))())
+    }
+    fn close(self) {}
+}
+
+impl Opener for ToolsOpener {
+    type Conn = WorkerConn;
+    type Error = String;
+    fn reopen(&self, busy_timeout: f64) -> Result<WorkerConn, String> {
+        let store = self
+            .tools
+            .worker_store(Duration::from_secs_f64(busy_timeout))
+            .map_err(|e| e.to_string())?;
+        let running: Interrupter = Arc::new(store.interrupter());
+        Ok(WorkerConn {
+            store,
+            running: Arc::new(Mutex::new(running)),
+        })
     }
 }
 
@@ -421,24 +537,19 @@ impl HealthSource for DaemonHealth {
     }
 }
 
-/// A route this build does not serve yet: 501, naming the unit.
-fn not_ported(unit: &'static str) -> Inner {
-    Inner::new(tower::service_fn(
-        move |_: ::http::Request<Body>| async move {
-            let reply = plain(501, &format!("Not ported: {unit}"), None);
-            Ok(crate::http::respond(reply, false))
-        },
-    ))
-}
-
 /// The tool pool as the `/mcp` route's offload: each step a job, its
 /// answer sent back to the request's task; a pool that refuses or a step
 /// that panics answers Starlette's 500.
-fn offload_to(pool: Workers<StoreOpener>) -> Offload {
+fn offload_to(pool: Workers<ToolsOpener>) -> Offload {
     Arc::new(move |step: Step| {
         let (send, answer) = tokio::sync::oneshot::channel();
+        // The step publishes the caller inside the lending, so the call
+        // runs on the worker's store with its caller.
         let sent = pool.run_then(
-            move |_: &mut StoreConn| step(),
+            move |conn: &mut WorkerConn| {
+                conn.lend(step)
+                    .unwrap_or_else(|_| Answer::Reply(internal_error()))
+            },
             move |outcome| {
                 let _ = send.send(outcome);
             },
@@ -456,24 +567,15 @@ fn offload_to(pool: Workers<StoreOpener>) -> Offload {
 }
 
 /// `_run_foreground(port)`: the store opened, the state folder entered,
-/// then `serve`. `hooks` builds the hook routes over the hook pool (None:
-/// each answers 501 until unit d_hookroutes plugs in). Answers the exit
-/// status.
-pub fn run(options: &Options, hooks: impl FnOnce(&HookPool) -> Option<Hooks>) -> i32 {
+/// then `serve`. Answers the exit status.
+pub fn run(options: &Options) -> i32 {
     let log = stderr_log();
-    let started = match open_for_serve(
-        &options.version,
-        Arc::new(SessionRegistry::default()),
-        &log,
-        &mut |notice| eprint!("{notice}"),
-    ) {
-        Ok(started) => started,
-        Err(exit) => {
-            eprint!("{}", utf8_text(&exit.stderr));
-            return exit.code;
-        }
+    // The run at open waits for the lock (`_migrate_at_start`).
+    let opened = match open_store(&options.version, &log, &mut |notice| eprint!("{notice}")) {
+        Ok(opened) => opened,
+        Err(exit) => return ended(&exit),
     };
-    let store_text = text_of(&started.store_path);
+    let store_text = text_of(&opened.store_path);
     let fail = |what: &str| {
         log("ERROR", LOGGER, &cps(what));
         1
@@ -498,7 +600,7 @@ pub fn run(options: &Options, hooks: impl FnOnce(&HookPool) -> Option<Hooks>) ->
         &mut paths,
         &mut StdStateFs,
         &mut StdProcessEnv,
-        &text_of(&started.state_dir),
+        &text_of(&opened.state_dir),
         &store_text,
     ) {
         Ok(dir) => dir,
@@ -522,17 +624,7 @@ pub fn run(options: &Options, hooks: impl FnOnce(&HookPool) -> Option<Hooks>) ->
         &lock_path,
         &store_text,
         &mut said,
-        || {
-            serve_locked(
-                options,
-                started.tools,
-                &started.store_path,
-                &started.keys_dir,
-                &state_dir,
-                &log,
-                hooks,
-            )
-        },
+        || serve_locked(options, opened, &state_dir, &log),
     );
     for line in &said {
         emit(&log, line);
@@ -541,6 +633,12 @@ pub fn run(options: &Options, hooks: impl FnOnce(&HookPool) -> Option<Hooks>) ->
         Ok(served) => served.status(),
         Err(e) => fail(&format!("the store's lock: {}", e.name())),
     }
+}
+
+/// The status a start's refusal ends in, its text on stderr.
+fn ended(exit: &Exit) -> i32 {
+    eprint!("{}", utf8_text(&exit.stderr));
+    exit.code
 }
 
 /// `[daemon] port`.
@@ -554,16 +652,22 @@ fn configured_port(tools: &LiveTools) -> i64 {
     }
 }
 
-/// `_serve_locked`.
-fn serve_locked(
-    options: &Options,
-    tools: LiveTools,
-    store_path: &Path,
-    keys_dir: &Path,
-    state_dir: &[u32],
-    log: &Log,
-    hooks: impl FnOnce(&HookPool) -> Option<Hooks>,
-) -> i32 {
+/// `_serve_locked`: `_migrate_at_start` first, then the tools bound over
+/// the store (`build_server`) and the serving.
+fn serve_locked(options: &Options, opened: OpenedStore, state_dir: &[u32], log: &Log) -> i32 {
+    let started = opened
+        .run_at_open(AtOpen::Daemon)
+        .and_then(|opened| opened.serve(Arc::new(SessionRegistry::default())));
+    let Started {
+        mut tools,
+        store_path,
+        keys_dir,
+        ..
+    } = match started {
+        Ok(started) => started,
+        Err(exit) => return ended(&exit),
+    };
+    let (store_path, keys_dir) = (store_path.as_path(), keys_dir.as_path());
     let store_text = text_of(store_path);
     let fail = |what: String| {
         log("ERROR", LOGGER, &cps(&what));
@@ -585,8 +689,8 @@ fn serve_locked(
         keys_dir: keys_dir.to_path_buf(),
         version: options.version.clone(),
     };
-    let own = match opener.reopen(TOOL_BUSY_TIMEOUT_SECONDS) {
-        Ok(own) => own.0,
+    let own = match opener.open(TOOL_BUSY_TIMEOUT_SECONDS) {
+        Ok(own) => own,
         Err(e) => {
             return fail(format!(
                 "the store {} cannot be opened: {e}",
@@ -595,15 +699,24 @@ fn serve_locked(
         }
     };
     let wlog: Arc<dyn WorkersLog> = Arc::new(StderrWorkers(Arc::clone(log)));
-    let hook_pool = Workers::new(
-        opener.clone(),
+    // `recall.WORDS` and `outside_input.OUTSIDE`: the hooks fill them, the
+    // tools read them.
+    let heard = Arc::new(Heard::new());
+    tools.hear(Arc::clone(&heard) as _);
+    let tools = Arc::new(tools);
+    let hook_tools = Arc::clone(&tools);
+    let workers = ToolsOpener {
+        tools: Arc::clone(&tools),
+    };
+    let hook_pool: HookPool = Workers::new(
+        workers.clone(),
         HOOK_WORKERS,
         "hook",
         HOOK_BUSY_TIMEOUT_SECONDS,
         Arc::clone(&wlog),
     );
     let tool_pool = Workers::new(
-        opener.clone(),
+        workers,
         TOOL_WORKERS,
         "tool",
         TOOL_BUSY_TIMEOUT_SECONDS,
@@ -611,7 +724,7 @@ fn serve_locked(
     );
     let lifespan = Lifespan {
         pools: vec![Arc::new(hook_pool.clone()), Arc::new(tool_pool.clone())],
-        log: wlog,
+        log: Arc::clone(&wlog),
     };
     let (stop_tx, stop_rx) = watch::channel(false);
     let stop_tx = Arc::new(stop_tx);
@@ -642,17 +755,29 @@ fn serve_locked(
     let parts = Parts {
         params: Arc::new(SdkParams),
         arguments: Arc::new(ToolArguments),
-        tools: Arc::new(tools),
+        tools,
         parser: Arc::new(JiterBody),
         messages: Arc::new(SdkMessages),
         version: options.version.clone(),
     };
-    let hooks = hooks(&hook_pool).unwrap_or_else(|| Hooks {
-        session_start: not_ported("d_hookroutes"),
-        prompt: not_ported("d_hookroutes"),
-        stop: not_ported("d_hookroutes"),
-        pre_tool: not_ported("d_hookroutes"),
-    });
+    let hooks = hooks(
+        HookRoutes::new(
+            Arc::new(DaemonBodies {
+                heard,
+                tools: hook_tools,
+                log: Arc::clone(log),
+            }),
+            Arc::clone(&wlog),
+        ),
+        Arc::new(WorkerPool {
+            workers: Arc::new(hook_pool.clone()),
+            // A worker's failed `Store.reopen`: sqlite3's error.
+            open_failure: Arc::new(|e: &String| PyException {
+                class: "OperationalError".to_owned(),
+                message: cps(e),
+            }),
+        }),
+    );
     let shell = Shell {
         token: token.clone(),
         port: Some(port),
@@ -807,7 +932,7 @@ fn lifespan_start(shared: &Arc<Mutex<Daemon>>, opener: &StoreOpener) {
                 &mut &*theirs,
                 &store,
                 || {
-                    let reopen = || opener.reopen(0.0).map(|c| c.0).map_err(Reopen::Skipped);
+                    let reopen = || opener.open(0.0).map_err(Reopen::Skipped);
                     match optimize_apart(
                         &opener.path,
                         "schedule",

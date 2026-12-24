@@ -121,8 +121,11 @@
 //!   `stop_turn`, `interrupted_turns`, `owner_words`, `compact_marker`),
 //!   with the file
 //!   and `owner_prompt.py` as traits;
+//! - [`owner_probe`]: `owner_prompt.py`'s `_ENVELOPES` and `probe_text`
+//!   over pyre, `owner_text` over them, and `probe`, the `Probe` the
+//!   capture and the audit pass (units hb_stop, hb_recall-1);
 //! - [`owner_prompt`]: `owner_prompt.py` but `probe_text`, which callers
-//!   supply until the regular-expression engine reads its patterns;
+//!   supply as a `Probe` ([`owner_probe`] holds it);
 //! - [`policy`]: `policy.py` whole: the `[policy]` refusal of a write
 //!   tool's override flags and its audit row;
 //! - [`handler_update`]: the carried leaves of `handlers/update.py`
@@ -558,6 +561,10 @@
 //!   with its conversation join, re-show bounds and grades), and the
 //!   readers `is_surface_row`, `is_surface_show`, `surface_of`,
 //!   `shown_ids` and `session_of`;
+//! - [`recall_hook`]: the daemon's two recall hook bodies through their
+//!   front gates, `recall.prompt_recall` through `_prompt_turn` and
+//!   `recall.session_brief` through `_caller_resolution`, over the live
+//!   tools (unit hb_recall-1);
 //! - [`recall_prompt`]: the prompt recall's turn, window, settlement,
 //!   probe and the `recall_held` and `prompt_recall` rows;
 //! - [`control_tokens`]: the chat-template delimiters a stored text may
@@ -721,6 +728,17 @@
 //! - [`capture_batch`]: `capture.py`'s first half (capture-1a): the bar and
 //!   the Stop hook's instruction, the token and the body hash, the batch
 //!   vocabulary and the readers of the capture rows;
+//! - [`capture_hook`]: `capture_hook.py` whole (unit hb_stop): the Stop
+//!   hook's stretch since the last close, its transcript, the batch it
+//!   opens or the instruction it repeats, and `close_failed`, over the
+//!   capture store with a batch, the transcript files and the caller's
+//!   project roots as traits;
+//! - [`hook_audit`]: the front of `hook.audit_transcript` (unit hb_stop):
+//!   the transcript path, its Stop turn and the reply it audits;
+//! - [`rule_targets`]: `_rule_targets.py` whole (unit hb_stop): the paths
+//!   a tool call writes, a Bash command's redirections and `tee`
+//!   arguments through a port of `shlex`, heredoc bodies cut by `pyre`,
+//!   and the worktree a target is checked against;
 //! - [`response_counts`]: the commit-drift stamps of a search's hits
 //!   (`apply_commit_drift_unread`, `apply_commit_drift_unchecked`,
 //!   `_stamp_hit_drift`, `count_hits` in `for_resume`'s order, and
@@ -928,6 +946,7 @@ pub mod builder;
 pub mod caches;
 pub mod capture;
 pub mod capture_batch;
+pub mod capture_hook;
 pub mod checkout_token;
 pub mod claim_drift;
 pub mod claims;
@@ -1005,6 +1024,7 @@ pub mod history_record;
 pub mod history_render;
 pub mod history_rows;
 pub mod hook;
+pub mod hook_audit;
 pub mod hook_host;
 pub mod hook_settle;
 pub mod hook_stop;
@@ -1069,6 +1089,7 @@ pub mod origin_pathspecs;
 pub mod origin_reach;
 pub mod origin_remote;
 pub mod outside_input;
+pub mod owner_probe;
 pub mod owner_prompt;
 pub mod path_drift_steps;
 pub mod policy;
@@ -1082,6 +1103,7 @@ pub mod pyvalue;
 pub mod recall;
 pub mod recall_brief;
 pub mod recall_counters;
+pub mod recall_hook;
 pub mod recall_prompt;
 pub mod recall_settle;
 pub mod recall_state;
@@ -1103,6 +1125,7 @@ pub mod response_trust;
 pub mod response_write;
 pub mod review;
 pub mod review_counters;
+pub mod rule_targets;
 pub mod scope_match;
 pub mod search;
 pub mod search_dedup;

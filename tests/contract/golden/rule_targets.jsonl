@@ -1,0 +1,510 @@
+{"cases":509,"k":"header"}
+{"k":"tokens","o":[],"text":""}
+{"k":"tokens","o":["ls"],"text":"ls"}
+{"k":"tokens","o":["echo","hi",">","notes.md"],"text":"echo hi > notes.md"}
+{"k":"tokens","o":["echo","hi",">>","/var/plan.txt",";","ls",">","out.txt"],"text":"echo hi >> /var/plan.txt; ls > out.txt"}
+{"k":"tokens","o":["pytest",">","log.txt"],"text":"pytest > log.txt"}
+{"k":"tokens","o":["printf","%s","x","|","tee","-a","a.md","b.txt",">","c.md"],"text":"printf '%s' x | tee -a a.md b.txt > c.md"}
+{"k":"tokens","o":["cat","<<","EOF",">","plan.md\n",">","not","a","redirect\nEOF\nls"],"text":"cat <<EOF > plan.md\n# Plan\n> not a redirect\nEOF\nls"}
+{"k":"tokens","o":["cat","<<","EOF",">","plan.md\nbody\n","EOF","\necho","done",">","x.md"],"text":"cat <<'EOF' >plan.md\nbody\n  EOF  \necho done > x.md"}
+{"k":"tokens","o":["cat","<<","END","|","tee","out.md\nx\nEND"],"text":"cat <<\"END\" | tee out.md\nx\nEND"}
+{"k":"tokens","o":["cat","<<","-EOF",">","a.md\n","x\n","EOF"],"text":"cat <<-EOF >a.md\n\tx\n\tEOF"}
+{"k":"tokens","o":["cat","<<","EOF\nx"],"text":"cat << EOF\nx"}
+{"k":"tokens","o":["echo","a","2",">&","1",">","b.md"],"text":"echo a 2>&1 > b.md"}
+{"k":"tokens","o":["echo","a",">&","2"],"text":"echo a >&2"}
+{"k":"tokens","o":["echo","a",">","/dev/null"],"text":"echo a > /dev/null"}
+{"k":"tokens","o":null,"text":"echo 'unclosed"}
+{"k":"tokens","o":["echo","a\"b",">","my notes.md"],"text":"echo \"a\\\"b\" > \"my notes.md\""}
+{"k":"tokens","o":null,"text":"echo a\\"}
+{"k":"tokens","o":["echo","x"],"text":"echo x # > c.md"}
+{"k":"tokens","o":["echo","x"],"text":"echo x#y > d.md"}
+{"k":"tokens","o":["(","echo","a",">","p.md",")","&&","echo","b",">","q.md","||","true",">","r.md"],"text":"(echo a > p.md) && echo b > q.md || true > r.md"}
+{"k":"tokens","o":["echo","a","&","echo","b",">","s.md"],"text":"echo a & echo b > s.md"}
+{"k":"tokens","o":["x=1","echo","a",">","t.md"],"text":"x=1 echo a > t.md"}
+{"k":"tokens","o":["tee"],"text":"tee"}
+{"k":"tokens","o":["echo","a","|","tee","--","x.md",">","y.md"],"text":"echo a | tee -- x.md > y.md"}
+{"k":"tokens","o":["echo","a",">|","f.md"],"text":"echo a >| f.md"}
+{"k":"tokens","o":["echo","a",">",""],"text":"echo a > ''"}
+{"k":"tokens","o":["echo","a",">","<>"],"text":"echo a > '<>'"}
+{"k":"tokens","o":["echo","a\nls",">","z.md"],"text":"echo a\nls > z.md"}
+{"k":"tokens","o":["echo","a",";","\nls",">","z.md"],"text":"echo a;\nls > z.md"}
+{"k":"tokens","o":["echo","a","\nb",">","w.md"],"text":"echo a\r\nb > w.md"}
+{"k":"tokens","o":["echo","~/x",">","~/notes.md"],"text":"echo ~/x > ~/notes.md"}
+{"k":"tokens","o":["cat","<<","A","<<","B",">","two.md\na\nA\nb\nB\nafter",">","n.md"],"text":"cat <<A <<B > two.md\na\nA\nb\nB\nafter > n.md"}
+{"k":"tokens","o":["echo","\u00e9",">","\u00e9.md"],"text":"echo \u00e9 > \u00e9.md"}
+{"k":"tokens","o":["echo","a",">","b.md"],"text":"echo a>b.md"}
+{"k":"tokens","o":["echo","a","<<<","c",">","h.md"],"text":"echo a<<<c > h.md"}
+{"k":"tokens","o":["echo","\\",">","k.md"],"text":"echo '\\' > k.md"}
+{"k":"tokens","o":["echo","x\\$y\\z",">","m.md"],"text":"echo \"x\\$y\\z\" > m.md"}
+{"k":"tokens","o":[],"text":"# \"\\\re"}
+{"k":"tokens","o":null,"text":"&)'\\\n\t|<"}
+{"k":"tokens","o":["&","--"],"text":"#>#;<\n&--"}
+{"k":"tokens","o":null,"text":"||'\r\"\"|"}
+{"k":"tokens","o":[],"text":"\t#&\\|| )"}
+{"k":"tokens","o":[">"],"text":"\r>"}
+{"k":"tokens","o":["("],"text":"("}
+{"k":"tokens","o":["e-","|","<"],"text":"e-| <"}
+{"k":"tokens","o":["a"],"text":"a"}
+{"k":"tokens","o":[";"],"text":";"}
+{"k":"tokens","o":[],"text":"#"}
+{"k":"tokens","o":[],"text":"#;"}
+{"k":"tokens","o":null,"text":">))a|e\r\"a"}
+{"k":"tokens","o":null,"text":">;>\\"}
+{"k":"tokens","o":null,"text":"'e>\\a-\t<"}
+{"k":"tokens","o":["><"],"text":"><"}
+{"k":"tokens","o":null,"text":"\">"}
+{"k":"tokens","o":null,"text":"\\;a ' \n"}
+{"k":"tokens","o":null,"text":"|\"\t> e#"}
+{"k":"tokens","o":["e"],"text":"\re\t"}
+{"k":"tokens","o":["&"],"text":"&\t"}
+{"k":"tokens","o":null,"text":"\n;\"&\\\te-|-"}
+{"k":"tokens","o":["e"],"text":"e#a"}
+{"k":"tokens","o":["-",">"],"text":"->"}
+{"k":"tokens","o":[")"],"text":")"}
+{"k":"tokens","o":[";"],"text":";"}
+{"k":"tokens","o":null,"text":"\n\"\n&"}
+{"k":"tokens","o":["-","e"],"text":"-\re"}
+{"k":"tokens","o":["(","a",">>"],"text":"(a>>"}
+{"k":"tokens","o":null,"text":";>(|\n\\ &)\\"}
+{"k":"tokens","o":null,"text":"><\"# # "}
+{"k":"tokens","o":[")|;(|","-","a"],"text":")|;(|\\- a"}
+{"k":"tokens","o":null,"text":"' <"}
+{"k":"tokens","o":null,"text":"'-|\\\r"}
+{"k":"tokens","o":["&","-","&>",";","\""],"text":"\r&-&> ;\t\\\""}
+{"k":"tokens","o":null,"text":";   )> '("}
+{"k":"tokens","o":[">|","e","|&(;","&"],"text":">|e|&(; &"}
+{"k":"tokens","o":["\na","|"],"text":"\na\r|"}
+{"k":"tokens","o":["<)>"],"text":"#;&|a|\n<)>"}
+{"k":"tokens","o":["&"],"text":"&#e| ;"}
+{"k":"tokens","o":null,"text":"\"-"}
+{"k":"tokens","o":[],"text":"##"}
+{"k":"tokens","o":[")"],"text":")#"}
+{"k":"tokens","o":null,"text":"';\n(|&"}
+{"k":"tokens","o":null,"text":")&\r\" |'()\n"}
+{"k":"tokens","o":["\t\\;|"],"text":"\"\t\\;|\""}
+{"k":"tokens","o":null,"text":"\")e "}
+{"k":"tokens","o":[";","&"],"text":" ; &"}
+{"k":"tokens","o":null,"text":"\"e"}
+{"k":"tokens","o":null,"text":"a\"\\"}
+{"k":"tokens","o":null,"text":"(a<\t(a'\\\t("}
+{"k":"tokens","o":["\n\r"],"text":"\n\\\r"}
+{"k":"tokens","o":null,"text":"\"<"}
+{"k":"tokens","o":[],"text":"#"}
+{"k":"tokens","o":[],"text":"#"}
+{"k":"tokens","o":null,"text":"'<\t"}
+{"k":"tokens","o":["e"],"text":"e#e "}
+{"k":"tokens","o":null,"text":" ()>&(>\r'"}
+{"k":"tokens","o":["<>>"],"text":"\t<>>"}
+{"k":"tokens","o":null,"text":"'; ;"}
+{"k":"tokens","o":[")",")","&","-",";>"],"text":")\\)&-;>"}
+{"k":"tokens","o":[],"text":"#"}
+{"k":"tokens","o":["|","\n"],"text":"|\r \n"}
+{"k":"tokens","o":null,"text":"&(\n'#>#"}
+{"k":"tokens","o":["a"],"text":"a#&\\\";\n"}
+{"k":"tokens","o":null,"text":"\n\r\\-|>|'<-"}
+{"k":"tokens","o":null,"text":"'<\t\n\r#"}
+{"k":"tokens","o":null,"text":"'e>\n(\\"}
+{"k":"tokens","o":null,"text":"\"| '\\>"}
+{"k":"tokens","o":null,"text":")&\n\";| (\n"}
+{"k":"tokens","o":["-","|","ee\n","&","\n"],"text":"-|ee\n\r&\\\n"}
+{"k":"tokens","o":["e",";>","&"],"text":"e;> &#"}
+{"k":"tokens","o":null,"text":"\"\t)\"\""}
+{"k":"tokens","o":null,"text":"'a\\\n((|>"}
+{"k":"tokens","o":["a","&"],"text":"a&"}
+{"k":"tokens","o":null,"text":"'\t -"}
+{"k":"tokens","o":["|","a",">"],"text":"|a>"}
+{"k":"tokens","o":["a","(","e","<","e","&","e"],"text":"a(e<e&e"}
+{"k":"tokens","o":[";"],"text":";"}
+{"k":"tokens","o":null,"text":"< <&\" )>"}
+{"k":"tokens","o":null,"text":"\n\\"}
+{"k":"tokens","o":["-","a","|;"],"text":"-\ra''|;"}
+{"k":"tokens","o":["e)>"],"text":"e\\)\\>\t"}
+{"k":"tokens","o":["|>"],"text":"|>"}
+{"k":"tokens","o":null,"text":"'\r;\n\te&("}
+{"k":"tokens","o":null,"text":"|\";;"}
+{"k":"tokens","o":[],"text":"#\n"}
+{"k":"tokens","o":null,"text":"\r'"}
+{"k":"tokens","o":["|>","&"],"text":"|>  &"}
+{"k":"tokens","o":["ae","|","\n",")"],"text":"ae| \n)\t"}
+{"k":"tokens","o":null,"text":"-\n\t<)>a|-\\"}
+{"k":"tokens","o":["a","|)(","e","|"],"text":"a|)(e|##;"}
+{"k":"tokens","o":[],"text":"\t"}
+{"k":"tokens","o":null,"text":"-&)\n'\r)a|"}
+{"k":"tokens","o":["|;"],"text":"|;"}
+{"k":"tokens","o":[";",";","<","e","&;"],"text":"\t\\;; \t<e&;"}
+{"k":"tokens","o":[")","(","a"],"text":"\\)(a"}
+{"k":"tokens","o":null,"text":"'\"\\\re<&&&<"}
+{"k":"tokens","o":[],"text":"#<#a("}
+{"k":"tokens","o":null,"text":"a> ;><e\"\\\t"}
+{"k":"tokens","o":null,"text":">'"}
+{"k":"tokens","o":[";"],"text":";"}
+{"k":"tokens","o":null,"text":"\\e'"}
+{"k":"tokens","o":null,"text":"a-\\"}
+{"k":"tokens","o":[")<"],"text":")<#'e<|#>"}
+{"k":"tokens","o":["a",";"],"text":"a ;"}
+{"k":"tokens","o":null,"text":"a'\n)\\&-(\"\t"}
+{"k":"tokens","o":[">"],"text":">"}
+{"k":"tokens","o":[";|"],"text":";|\r"}
+{"k":"tokens","o":null,"text":"|>-<\""}
+{"k":"tokens","o":null,"text":"->\"-(\n "}
+{"k":"tokens","o":["\n","("],"text":"\n(\r#&\" "}
+{"k":"tokens","o":[">;"],"text":"\r>;"}
+{"k":"tokens","o":[";"],"text":";#';\\('"}
+{"k":"tokens","o":["<"],"text":"<\r##'\\"}
+{"k":"tokens","o":null,"text":"\na&\t \"&);"}
+{"k":"tokens","o":null,"text":">a\\"}
+{"k":"tokens","o":null,"text":">\n'#((()>"}
+{"k":"tokens","o":[">","-",";("],"text":">-;("}
+{"k":"tokens","o":null,"text":">(>\\(;)';)"}
+{"k":"tokens","o":null,"text":";'|&\\<e|"}
+{"k":"tokens","o":["a","&",";"],"text":"a&\t;"}
+{"k":"tokens","o":["-","<("],"text":"\"\"\\-<(#"}
+{"k":"tokens","o":null,"text":"'e|>'\""}
+{"k":"tokens","o":null,"text":"\t\r\n;(\t'&a"}
+{"k":"tokens","o":["("],"text":"(\r"}
+{"k":"tokens","o":null,"text":"'<"}
+{"k":"tokens","o":null,"text":"e\r'\n#"}
+{"k":"tokens","o":["<&"],"text":"<&"}
+{"k":"tokens","o":["a"],"text":"a"}
+{"k":"tokens","o":null,"text":";\"e\\-|"}
+{"k":"tokens","o":[")"],"text":")"}
+{"k":"tokens","o":["\n"],"text":"\n#')|;)'"}
+{"k":"tokens","o":["\n"],"text":"\r\t\t\n#"}
+{"k":"tokens","o":null,"text":" <'a"}
+{"k":"tokens","o":["\ne"],"text":"\ne"}
+{"k":"tokens","o":null,"text":"\\ee\"\r \t\n"}
+{"k":"tokens","o":["\n","&&","\""],"text":"\r\\\n&&\\\""}
+{"k":"tokens","o":[">","","|)",")","-",")"],"text":">''|)\r)-)"}
+{"k":"tokens","o":["ea-","(","-",")"],"text":"ea-(-)"}
+{"k":"tokens","o":["e\na","","("],"text":"e\na ''("}
+{"k":"tokens","o":[],"text":"#('a)|a<#("}
+{"k":"tokens","o":[">;"],"text":">;"}
+{"k":"tokens","o":null,"text":" e|;\\<\n\\\"'"}
+{"k":"tokens","o":null,"text":"\";|\"\"a("}
+{"k":"tokens","o":["(;)"],"text":"(;)#> e\"-"}
+{"k":"tokens","o":null,"text":"(>>\\"}
+{"k":"tokens","o":[";"],"text":"\t;#\te\t; >\r"}
+{"k":"tokens","o":[">","("],"text":">\r(\r\t"}
+{"k":"tokens","o":null,"text":";<|&;<\"--e"}
+{"k":"tokens","o":[");"],"text":");"}
+{"k":"tokens","o":["|"],"text":"|"}
+{"k":"tokens","o":[],"text":" "}
+{"k":"tokens","o":[],"text":"\r#\\<"}
+{"k":"tokens","o":null,"text":"';\\\r\n&"}
+{"k":"tokens","o":["-",">"],"text":"->#\"';a'"}
+{"k":"tokens","o":["&"],"text":"&"}
+{"k":"tokens","o":["-","<"],"text":"-\t<"}
+{"k":"tokens","o":[],"text":"#|)#\""}
+{"k":"tokens","o":null,"text":"&;|\"# )&"}
+{"k":"tokens","o":null,"text":"'\\#e\te) "}
+{"k":"tokens","o":null,"text":"-a&&|'\r\t>"}
+{"k":"tokens","o":[")","\n-<"],"text":"\t)\n-\\<"}
+{"k":"tokens","o":null,"text":"\n>&;>'"}
+{"k":"tokens","o":[";)"],"text":";) "}
+{"k":"tokens","o":null,"text":"\r\t>'"}
+{"k":"tokens","o":["a-<\r>"],"text":"a-\"<\r>\""}
+{"k":"tokens","o":["\n",")"],"text":"\n)\t##"}
+{"k":"tokens","o":["|","a"],"text":"|\\a#("}
+{"k":"tokens","o":["a\r-\na",">>"],"text":"a\\\r-\na\t>>#"}
+{"k":"tokens","o":null,"text":";'"}
+{"k":"tokens","o":["&|","-"],"text":"&| -"}
+{"k":"tokens","o":["\n","\n<;e"],"text":"\n \r\n\"<;e\""}
+{"k":"tokens","o":[")","\n"],"text":")\n#\t'"}
+{"k":"tokens","o":["<<"],"text":"\t <<\r#\\)\""}
+{"k":"tokens","o":["e"],"text":"e"}
+{"k":"tokens","o":null,"text":"<e>'"}
+{"k":"tokens","o":null,"text":"<&\t\r'-\t("}
+{"k":"tokens","o":["<"],"text":"< "}
+{"k":"tokens","o":[">"],"text":">"}
+{"k":"tokens","o":null,"text":"\r;\"|#\n&-"}
+{"k":"tokens","o":[")"],"text":")"}
+{"k":"tokens","o":null,"text":")\""}
+{"k":"tokens","o":null,"text":"\t\""}
+{"k":"tokens","o":["||"],"text":"\t\r||"}
+{"k":"tokens","o":["("],"text":"( #e#-\\"}
+{"k":"tokens","o":null,"text":"\t>>a ;&e\""}
+{"k":"tokens","o":["\nee"],"text":"\nee"}
+{"k":"tokens","o":["\n"],"text":"\n"}
+{"k":"tokens","o":null,"text":"<eea'\"<"}
+{"k":"tokens","o":null,"text":"\n|e\\"}
+{"k":"tokens","o":null,"text":"\ra\\(\"|("}
+{"k":"tokens","o":["<","\n",">","&<;"],"text":"<\n>\t&<;"}
+{"k":"tokens","o":null,"text":" ;|'\\)"}
+{"k":"tokens","o":["<"],"text":"<"}
+{"k":"tokens","o":["-","<"],"text":"\\-<# e<>"}
+{"k":"tokens","o":["|)","<"],"text":" \t|)\r<"}
+{"k":"tokens","o":[],"text":"##e\t ><)\r"}
+{"k":"tokens","o":["("],"text":"("}
+{"k":"tokens","o":null,"text":"\"#"}
+{"k":"tokens","o":null,"text":"\"\na&&\n&e"}
+{"k":"tokens","o":null,"text":")\""}
+{"k":"tokens","o":null,"text":" |;&')"}
+{"k":"tokens","o":["a"],"text":"a\t"}
+{"k":"tokens","o":["-","\ne","&("],"text":"-#\n\ne\r\t&("}
+{"k":"tokens","o":null,"text":"e(\""}
+{"k":"tokens","o":[],"text":"\t\r#(#e>"}
+{"k":"tokens","o":["->\\"],"text":"-'>\\'"}
+{"k":"tokens","o":["("],"text":"(#|"}
+{"k":"tokens","o":["<)","a"],"text":"<)\\a"}
+{"k":"tokens","o":null,"text":"'\t <\\-"}
+{"k":"tokens","o":[")(;|"],"text":")(;|"}
+{"k":"tokens","o":["a\n-","<"],"text":"a\n-<"}
+{"k":"tokens","o":null,"text":"'  a\r("}
+{"k":"tokens","o":["|","|","\n","|","-"],"text":"|\t|\n#\n|-"}
+{"k":"tokens","o":[";","-"],"text":";-#"}
+{"k":"tokens","o":null,"text":"'  -(|"}
+{"k":"tokens","o":["-<eaa","(("],"text":"\r-\"<\"eaa(("}
+{"k":"tokens","o":["-e(","|"],"text":"-e\\( #\n|"}
+{"k":"tokens","o":null,"text":"-\"(>|'|>;"}
+{"k":"tokens","o":[],"text":"# >"}
+{"k":"tokens","o":null,"text":"|>>;\t'&\t\r-"}
+{"k":"tokens","o":[")"],"text":")\r"}
+{"k":"tokens","o":null,"text":">\""}
+{"k":"tokens","o":[],"text":"#\"\r;\r)e\""}
+{"k":"tokens","o":null,"text":"\r\"-|(&\t"}
+{"k":"tokens","o":null,"text":"a&| )\\"}
+{"k":"tokens","o":null,"text":"'\">>\n|"}
+{"k":"tokens","o":["|"],"text":"|#"}
+{"k":"tokens","o":null,"text":"(&\""}
+{"k":"tokens","o":["\n",">","a"],"text":"\n>a"}
+{"k":"tokens","o":["e# ",";(","aae"],"text":"e\"# \";(aae"}
+{"k":"tokens","o":[">(","-"],"text":">(-"}
+{"k":"tokens","o":[">"],"text":">"}
+{"k":"tokens","o":null,"text":"-\r'\t#&"}
+{"k":"tokens","o":["e","&",";;","ae","-"],"text":"e&\r;;ae\r-"}
+{"k":"tokens","o":null,"text":"\"\n\r;a"}
+{"k":"tokens","o":[],"text":"# ('\re\r"}
+{"k":"tokens","o":[";",";","a"],"text":"\\;;#\r\na#\n"}
+{"k":"tokens","o":["<a","<"],"text":"\"<a\"<"}
+{"k":"tokens","o":["e","&&","\n"],"text":"e&&\n"}
+{"k":"tokens","o":null,"text":"'e&''"}
+{"k":"tokens","o":["&"],"text":"&"}
+{"k":"tokens","o":["<;)|"],"text":"<;)|#\t)"}
+{"k":"tokens","o":["|","(",")","ae","e","<"],"text":"|\\()ae e<"}
+{"k":"tokens","o":[";)","\n","&&"],"text":"\r;)#\n\n&&"}
+{"k":"tokens","o":["a-",";"],"text":"a-;"}
+{"k":"tokens","o":["&||"],"text":"&||"}
+{"k":"tokens","o":["|","e",")","ea'"],"text":"|e)ea\\'#"}
+{"k":"tokens","o":["a"],"text":"a\t"}
+{"k":"tokens","o":["e"],"text":"\te"}
+{"k":"tokens","o":null,"text":";)a\";\\)"}
+{"k":"tokens","o":["--","(|;"],"text":"--(|;\r"}
+{"k":"tokens","o":null,"text":"\t\n-'\\>\n\t"}
+{"k":"tokens","o":["a"],"text":"a"}
+{"k":"tokens","o":["("],"text":"( "}
+{"k":"tokens","o":null,"text":"'-"}
+{"k":"tokens","o":null,"text":"' )\t&-(\n"}
+{"k":"tokens","o":["||","->ea",">"],"text":"||-\\>e\\a\r>"}
+{"k":"tokens","o":["-","&>",")",")|;","a"],"text":"-&>\\))|;a\r"}
+{"k":"tokens","o":["aa"],"text":"aa "}
+{"k":"tokens","o":["<"],"text":"<"}
+{"k":"tokens","o":null,"text":"\r\"("}
+{"k":"tokens","o":["<;>","e","<"],"text":"<;>e\t<"}
+{"k":"tokens","o":[],"text":"##a\"(\\(a("}
+{"k":"tokens","o":["|","&"],"text":"|\r&"}
+{"k":"tokens","o":null,"text":"'\n\r \\(e\r"}
+{"k":"tokens","o":null,"text":"e|a\n(|||\\"}
+{"k":"tokens","o":["&(","-","&"],"text":"&(\\-&"}
+{"k":"tokens","o":["e","a","|","-"],"text":"e\ta|-\t "}
+{"k":"tokens","o":[],"text":"\r"}
+{"k":"tokens","o":null,"text":";;\\>a\"&( -"}
+{"k":"tokens","o":null,"text":"-)\\||\t\"a'"}
+{"k":"tokens","o":null,"text":"\r'&;"}
+{"k":"tokens","o":["(","&"],"text":"( &\t#-\\&|"}
+{"k":"tokens","o":["a"],"text":"a "}
+{"k":"tokens","o":["e\n"],"text":"e\n#&\t\r\\&"}
+{"k":"tokens","o":[")"],"text":")\t#<\r')|"}
+{"k":"tokens","o":[">"],"text":">"}
+{"k":"tokens","o":[],"text":"\r"}
+{"k":"tokens","o":["|>&"],"text":"|>&#"}
+{"k":"tokens","o":null,"text":"a'e\t\\ ((>\r"}
+{"k":"tokens","o":null,"text":"\n)'\\#\te-&"}
+{"k":"tokens","o":null,"text":" -& \\"}
+{"k":"tokens","o":null,"text":"\t'\ra"}
+{"k":"tokens","o":["a","("],"text":"\ta("}
+{"k":"tokens","o":null,"text":"'  "}
+{"k":"tokens","o":null,"text":"\\\t)'\\"}
+{"k":"tokens","o":["|","-\n","<"],"text":"|-\n<"}
+{"k":"tokens","o":[],"text":"\r#)>e\t-e;\r"}
+{"k":"tokens","o":[],"text":"#"}
+{"k":"tokens","o":["-","&|&&"],"text":"\\-&|&&"}
+{"k":"tokens","o":["e-","))","a"],"text":"e-))a \t"}
+{"k":"tokens","o":["-",";","-"],"text":"-;-#"}
+{"k":"tokens","o":["-"],"text":"-"}
+{"k":"tokens","o":["(","--\n"],"text":"(--\n "}
+{"k":"tokens","o":["&","a","&)>"],"text":"&#|\na &)>"}
+{"k":"tokens","o":["-"],"text":"\t-#>>#\\'<\n"}
+{"k":"tokens","o":["|<","-","|","("],"text":"|<-| \\("}
+{"k":"tokens","o":["a \n","ee"],"text":"a\\ \n ee"}
+{"k":"tokens","o":[">"],"text":">"}
+{"k":"tokens","o":null,"text":"|&(;')\n\""}
+{"k":"tokens","o":["e"],"text":"e\r"}
+{"k":"tokens","o":null,"text":"'\"\r-)'\\()'"}
+{"k":"tokens","o":null,"text":";>\t'\\a#|"}
+{"k":"tokens","o":["\n","<<","ea"],"text":"\n<<\rea\r#\n\r"}
+{"k":"tokens","o":null,"text":")'e\" \\\"><"}
+{"k":"tokens","o":["><"],"text":"><"}
+{"k":"tokens","o":["ae"],"text":"\r\\ae"}
+{"k":"tokens","o":null,"text":"-\\\"<)\\"}
+{"k":"tokens","o":["&",";;(&)"],"text":"& ;;(&)"}
+{"k":"tokens","o":null,"text":")\t\"|e\r\"'"}
+{"k":"tokens","o":["(","<","-","&"],"text":"(\t\t<\r-&"}
+{"k":"tokens","o":null,"text":"e\r><'&\r|#"}
+{"k":"tokens","o":["|",">",">"],"text":" |\t> \r>"}
+{"k":"tokens","o":["\n"],"text":"\n"}
+{"k":"tokens","o":["e"],"text":"e"}
+{"k":"tokens","o":["\n-","a","&","|"],"text":"\n- a&\\|"}
+{"k":"tokens","o":null,"text":"<a>\r-<\t\t\"e"}
+{"k":"tokens","o":[";|","\n;"],"text":";|\"\n;\""}
+{"k":"tokens","o":["ee"],"text":"\r\tee "}
+{"k":"tokens","o":null,"text":"\\\r&\"\t\n"}
+{"k":"tokens","o":[";","a\n","&<"],"text":";a\n&<#e\t>"}
+{"k":"tokens","o":["(","\n",">"],"text":"(\n>\t"}
+{"k":"tokens","o":null,"text":"\"\t-|"}
+{"k":"tokens","o":["a",">","-","&"],"text":"a>\t-\r&"}
+{"k":"tokens","o":null,"text":"\"\\e) \n\n)"}
+{"k":"tokens","o":[")","\ne\n","&","\t"],"text":")\ne\\\n&\\\t#>"}
+{"k":"tokens","o":["&)","-","("],"text":"&)\t-( #\\\""}
+{"k":"tokens","o":[">"],"text":"> #-\ta>"}
+{"k":"tokens","o":["-","\n",">","\""],"text":"-\r\"\n\">\\\""}
+{"k":"tokens","o":null,"text":"\t\\"}
+{"k":"tokens","o":["<\n\r<'"],"text":"\"<\n\r<'\""}
+{"k":"tokens","o":null,"text":"e\"#\\"}
+{"k":"tokens","o":[";>","a-","(;"],"text":";>a-(;"}
+{"k":"tokens","o":null,"text":"'ea\n))\n'\""}
+{"k":"tokens","o":["\n","&;","\n-",")|","-"],"text":"\n&;\n-)|-"}
+{"k":"tokens","o":[";","e"],"text":";e "}
+{"k":"tokens","o":["-","<|"],"text":"-<|"}
+{"k":"tokens","o":null,"text":"\r|||\"\\"}
+{"k":"tokens","o":["&",">#"],"text":"&\t'>#'\t"}
+{"k":"tokens","o":["\n"],"text":" \n"}
+{"k":"tokens","o":["|"," \n",")","e","&&"],"text":"|\\ \n\r)e&& "}
+{"k":"tokens","o":[],"text":"\t\t"}
+{"k":"tokens","o":["e","&","\n",";","a"],"text":"e\t&\n\r;\\a\r\r"}
+{"k":"tokens","o":["a"],"text":"a"}
+{"k":"tokens","o":null,"text":"\n\r'> "}
+{"k":"tokens","o":[");"],"text":");#\t"}
+{"k":"tokens","o":null,"text":"a>\\)&'|&<e"}
+{"k":"tokens","o":null,"text":"'ae"}
+{"k":"tokens","o":["&"],"text":"&#;"}
+{"k":"tokens","o":["<"],"text":"<"}
+{"k":"tokens","o":[],"text":"#;'\\-\r>\""}
+{"k":"tokens","o":["e","><","-","<","&","e"],"text":"e><\"\"-< &e"}
+{"k":"tokens","o":["-","))|"],"text":"\t-))|"}
+{"k":"tokens","o":["a","<"],"text":"a <"}
+{"k":"tokens","o":["a"],"text":"a# )"}
+{"k":"tokens","o":["e","-"],"text":"e\t-"}
+{"k":"tokens","o":null,"text":"'-"}
+{"k":"tokens","o":[">","<<","\n"],"text":" >\r<<\n"}
+{"k":"tokens","o":[";"],"text":"\r;#ae\\)"}
+{"k":"tokens","o":null,"text":")\r '  \r"}
+{"k":"tokens","o":["<)","-e-"],"text":"<)\\-e-"}
+{"k":"tokens","o":null,"text":"<(\"a&#a\ne|"}
+{"k":"tokens","o":[],"text":"#'|')< \">"}
+{"k":"tokens","o":null,"text":"'<\\a &(&;e"}
+{"k":"tokens","o":null,"text":"\";\r;|;e|> "}
+{"k":"tokens","o":["|","a","\n-",";"],"text":"|a\r\n-;"}
+{"k":"tokens","o":null,"text":"\"a\\aa)\\)\r\r"}
+{"k":"tokens","o":[">(","ee","(",">"],"text":">(\ree(\t\t>"}
+{"k":"tokens","o":null,"text":"\")<--&e"}
+{"k":"tokens","o":[";","\r","&"],"text":"\t;\\\r&"}
+{"k":"tokens","o":null,"text":"'\t\\>\\"}
+{"k":"tokens","o":[],"text":"\r "}
+{"k":"tokens","o":null,"text":"';)"}
+{"k":"tokens","o":null,"text":"&\"'<&<(\t;<"}
+{"k":"tokens","o":null,"text":"' |\n&)&>|"}
+{"k":"tokens","o":["a\n",")","ee-"],"text":"a\n)ee-\r"}
+{"k":"tokens","o":[")<","a","&"],"text":")<a\t&"}
+{"k":"tokens","o":[">","\t",";&);"],"text":"\t>\\\t;&);"}
+{"k":"tokens","o":["-",")","\n","("],"text":"-)\n("}
+{"k":"tokens","o":["&;|","\n",")"],"text":" &;|\n)"}
+{"k":"tokens","o":["a(a#","-","&"],"text":"a\"(a#\" -&"}
+{"k":"tokens","o":["&;","&"],"text":"&;\r\\&"}
+{"k":"tokens","o":["<"],"text":"<"}
+{"k":"tokens","o":[">"],"text":">"}
+{"k":"tokens","o":null,"text":"' |"}
+{"k":"tokens","o":["\n"],"text":"\n\r"}
+{"k":"tokens","o":["(","e-"],"text":"(e-"}
+{"k":"tokens","o":["|>|<"],"text":"|>|<"}
+{"k":"tokens","o":[";&"],"text":";&#|\r->&#"}
+{"k":"tokens","o":["&","e",")"],"text":"&e\t)"}
+{"k":"tokens","o":[">"],"text":">"}
+{"k":"tokens","o":[],"text":"\r"}
+{"k":"tokens","o":["\n"],"text":"\n"}
+{"k":"tokens","o":null,"text":"\r|\r\""}
+{"k":"tokens","o":["(","a","<(","e"],"text":"(a\t<(e "}
+{"k":"tokens","o":[],"text":"#a-"}
+{"k":"strip","o":["",false],"text":""}
+{"k":"bash","o":[],"text":""}
+{"k":"strip","o":["ls",false],"text":"ls"}
+{"k":"bash","o":[],"text":"ls"}
+{"k":"strip","o":["echo hi > notes.md",false],"text":"echo hi > notes.md"}
+{"k":"bash","o":["notes.md"],"text":"echo hi > notes.md"}
+{"k":"strip","o":["echo hi >> /var/plan.txt; ls > out.txt",false],"text":"echo hi >> /var/plan.txt; ls > out.txt"}
+{"k":"bash","o":["/var/plan.txt"],"text":"echo hi >> /var/plan.txt; ls > out.txt"}
+{"k":"strip","o":["pytest > log.txt",false],"text":"pytest > log.txt"}
+{"k":"bash","o":[],"text":"pytest > log.txt"}
+{"k":"strip","o":["printf '%s' x | tee -a a.md b.txt > c.md",false],"text":"printf '%s' x | tee -a a.md b.txt > c.md"}
+{"k":"bash","o":["a.md","b.txt","c.md"],"text":"printf '%s' x | tee -a a.md b.txt > c.md"}
+{"k":"strip","o":["cat <<EOF > plan.md\nls",true],"text":"cat <<EOF > plan.md\n# Plan\n> not a redirect\nEOF\nls"}
+{"k":"bash","o":["plan.md\nls"],"text":"cat <<EOF > plan.md\n# Plan\n> not a redirect\nEOF\nls"}
+{"k":"strip","o":["cat <<'EOF' >plan.md\necho done > x.md",true],"text":"cat <<'EOF' >plan.md\nbody\n  EOF  \necho done > x.md"}
+{"k":"bash","o":["plan.md\necho","x.md"],"text":"cat <<'EOF' >plan.md\nbody\n  EOF  \necho done > x.md"}
+{"k":"strip","o":["cat <<\"END\" | tee out.md",true],"text":"cat <<\"END\" | tee out.md\nx\nEND"}
+{"k":"bash","o":["out.md"],"text":"cat <<\"END\" | tee out.md\nx\nEND"}
+{"k":"strip","o":["cat <<-EOF >a.md",true],"text":"cat <<-EOF >a.md\n\tx\n\tEOF"}
+{"k":"bash","o":["a.md"],"text":"cat <<-EOF >a.md\n\tx\n\tEOF"}
+{"k":"strip","o":["cat << EOF",true],"text":"cat << EOF\nx"}
+{"k":"bash","o":[],"text":"cat << EOF\nx"}
+{"k":"strip","o":["echo a 2>&1 > b.md",false],"text":"echo a 2>&1 > b.md"}
+{"k":"bash","o":["b.md"],"text":"echo a 2>&1 > b.md"}
+{"k":"strip","o":["echo a >&2",false],"text":"echo a >&2"}
+{"k":"bash","o":[],"text":"echo a >&2"}
+{"k":"strip","o":["echo a > /dev/null",false],"text":"echo a > /dev/null"}
+{"k":"bash","o":[],"text":"echo a > /dev/null"}
+{"k":"strip","o":["echo 'unclosed",false],"text":"echo 'unclosed"}
+{"k":"bash","o":[],"text":"echo 'unclosed"}
+{"k":"strip","o":["echo \"a\\\"b\" > \"my notes.md\"",false],"text":"echo \"a\\\"b\" > \"my notes.md\""}
+{"k":"bash","o":["my notes.md"],"text":"echo \"a\\\"b\" > \"my notes.md\""}
+{"k":"strip","o":["echo a\\",false],"text":"echo a\\"}
+{"k":"bash","o":[],"text":"echo a\\"}
+{"k":"strip","o":["echo x # > c.md",false],"text":"echo x # > c.md"}
+{"k":"bash","o":[],"text":"echo x # > c.md"}
+{"k":"strip","o":["echo x#y > d.md",false],"text":"echo x#y > d.md"}
+{"k":"bash","o":[],"text":"echo x#y > d.md"}
+{"k":"strip","o":["(echo a > p.md) && echo b > q.md || true > r.md",false],"text":"(echo a > p.md) && echo b > q.md || true > r.md"}
+{"k":"bash","o":["p.md","q.md"],"text":"(echo a > p.md) && echo b > q.md || true > r.md"}
+{"k":"strip","o":["echo a & echo b > s.md",false],"text":"echo a & echo b > s.md"}
+{"k":"bash","o":["s.md"],"text":"echo a & echo b > s.md"}
+{"k":"strip","o":["x=1 echo a > t.md",false],"text":"x=1 echo a > t.md"}
+{"k":"bash","o":[],"text":"x=1 echo a > t.md"}
+{"k":"strip","o":["tee",false],"text":"tee"}
+{"k":"bash","o":[],"text":"tee"}
+{"k":"strip","o":["echo a | tee -- x.md > y.md",false],"text":"echo a | tee -- x.md > y.md"}
+{"k":"bash","o":["x.md","y.md"],"text":"echo a | tee -- x.md > y.md"}
+{"k":"strip","o":["echo a >| f.md",false],"text":"echo a >| f.md"}
+{"k":"bash","o":["f.md"],"text":"echo a >| f.md"}
+{"k":"strip","o":["echo a > ''",false],"text":"echo a > ''"}
+{"k":"bash","o":[],"text":"echo a > ''"}
+{"k":"strip","o":["echo a > '<>'",false],"text":"echo a > '<>'"}
+{"k":"bash","o":[],"text":"echo a > '<>'"}
+{"k":"strip","o":["echo a\nls > z.md",false],"text":"echo a\nls > z.md"}
+{"k":"bash","o":["z.md"],"text":"echo a\nls > z.md"}
+{"k":"strip","o":["echo a;\nls > z.md",false],"text":"echo a;\nls > z.md"}
+{"k":"bash","o":[],"text":"echo a;\nls > z.md"}
+{"k":"strip","o":["echo a\r\nb > w.md",false],"text":"echo a\r\nb > w.md"}
+{"k":"bash","o":["w.md"],"text":"echo a\r\nb > w.md"}
+{"k":"strip","o":["echo ~/x > ~/notes.md",false],"text":"echo ~/x > ~/notes.md"}
+{"k":"bash","o":["~/notes.md"],"text":"echo ~/x > ~/notes.md"}
+{"k":"strip","o":["cat <<A <<B > two.md\nafter > n.md",true],"text":"cat <<A <<B > two.md\na\nA\nb\nB\nafter > n.md"}
+{"k":"bash","o":["two.md\nafter","n.md"],"text":"cat <<A <<B > two.md\na\nA\nb\nB\nafter > n.md"}
+{"k":"strip","o":["echo \u00e9 > \u00e9.md",false],"text":"echo \u00e9 > \u00e9.md"}
+{"k":"bash","o":["\u00e9.md"],"text":"echo \u00e9 > \u00e9.md"}
+{"k":"strip","o":["echo a>b.md",false],"text":"echo a>b.md"}
+{"k":"bash","o":["b.md"],"text":"echo a>b.md"}
+{"k":"strip","o":["echo a<<<c > h.md",true],"text":"echo a<<<c > h.md"}
+{"k":"bash","o":["h.md"],"text":"echo a<<<c > h.md"}
+{"k":"strip","o":["echo '\\' > k.md",false],"text":"echo '\\' > k.md"}
+{"k":"bash","o":["k.md"],"text":"echo '\\' > k.md"}
+{"k":"strip","o":["echo \"x\\$y\\z\" > m.md",false],"text":"echo \"x\\$y\\z\" > m.md"}
+{"k":"bash","o":["m.md"],"text":"echo \"x\\$y\\z\" > m.md"}

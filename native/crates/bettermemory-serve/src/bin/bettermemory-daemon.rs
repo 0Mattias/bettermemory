@@ -43,7 +43,7 @@ fn main() -> ExitCode {
         host: bettermemory_core::daemon_proof::HOST.to_owned(),
         version: bettermemory_core::daemon_loop::VERSION.to_owned(),
     };
-    let code = bettermemory_serve::daemon::run(&options, |_| None);
+    let code = bettermemory_serve::daemon::run(&options);
     ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 

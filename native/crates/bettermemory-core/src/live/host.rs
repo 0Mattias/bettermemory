@@ -62,7 +62,7 @@ use crate::location_view::{self as view, view_state, Effects as ViewEffects, Rec
 use crate::machine::open::{OpenError, StdMachine};
 use crate::machine::MachineIdentity;
 use crate::membership::caller::{never, OnMachine};
-use crate::membership::hands::{resolve_caller_on, HostCaller, Parts, Stop};
+use crate::membership::hands::{hooked_on, resolve_caller_on, HostCaller, On, Parts, Stop};
 use crate::membership::live::{FolderBoard, Live as LiveMachine};
 use crate::membership::rung::TokenBoard;
 use crate::membership::{Error as ModelRaised, LivenessSeam, Options};
@@ -657,6 +657,18 @@ impl Host {
             .map_err(|e| handler_host::raised(&e))
     }
 
+    /// `hook._origin_for(cwd)` for `published`: the hooks' and recall's
+    /// `origin.capture_caller(cwd)` over the reads the tools' capture uses.
+    pub fn capture_caller(
+        &self,
+        cwd: Option<&[u32]>,
+        published: &Published,
+    ) -> Result<CapturedOrigin, PyException> {
+        self.with_parts(&Scope::default(), |mut parts| {
+            crate::hook_host::origin_for(cwd, published, &mut parts)
+        })
+    }
+
     /// `identity.workspace_declaration()` over `published`.
     pub fn workspace_declaration(
         &self,
@@ -698,6 +710,32 @@ impl Host {
         store: MembershipBinding,
         req: &Request,
     ) -> Result<LiveCaller, Unresolved> {
+        self.resolve_as(scope, store, req, false)
+    }
+
+    /// `_hooked(store, config, cwd, session)` for `req` over `store`: a
+    /// hook's caller, resolved with no stand and kept as its session's.
+    pub fn hooked(
+        self: &Arc<Self>,
+        scope: &Scope,
+        store: MembershipBinding,
+        req: &Request,
+    ) -> Result<LiveCaller, Unresolved> {
+        self.resolve_as(scope, store, req, true)
+    }
+
+    /// What the process keeps of its machine, its locks and its stands.
+    pub fn process(&self) -> &Process {
+        &self.process
+    }
+
+    fn resolve_as(
+        self: &Arc<Self>,
+        scope: &Scope,
+        store: MembershipBinding,
+        req: &Request,
+        hook: bool,
+    ) -> Result<LiveCaller, Unresolved> {
         let cwd = std_getcwd()
             .as_deref()
             .and_then(fsencode)
@@ -715,16 +753,27 @@ impl Host {
                 pin_token as fn() -> [u8; 6],
             );
             let open = || self.identity();
-            resolve_caller_on(
-                &self.process,
-                req,
+            let on = On {
                 capture,
                 parts,
-                open,
-                Box::new(Tokens),
-                &pins,
-                &open_error_text,
-            )
+                token_machine: Box::new(Tokens),
+                pins: &pins,
+                error_text: &open_error_text,
+            };
+            if hook {
+                hooked_on(&self.process, req, on, open)
+            } else {
+                resolve_caller_on(
+                    &self.process,
+                    req,
+                    on.capture,
+                    on.parts,
+                    open,
+                    on.token_machine,
+                    on.pins,
+                    on.error_text,
+                )
+            }
         })
         .map_err(Unresolved::Stop)
     }

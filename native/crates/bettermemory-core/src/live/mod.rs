@@ -48,6 +48,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::config::{fixed_of, Config, Fixed, Setting};
+use crate::daemon_hooks::HeardReads;
 use crate::git_read_budget::Progresses;
 use crate::handler_conflicts::use_token_failure;
 use crate::handler_write::WriteLimits;
@@ -208,6 +209,9 @@ pub struct LiveTools {
     pub(crate) progresses: Progresses<u8>,
     /// `health_roots.progress_for_store` of this store.
     pub(crate) estate: Mutex<EstateProgress>,
+    /// `recall.WORDS` and `outside_input.OUTSIDE` of the daemon's hooks;
+    /// None where no hook runs in this process.
+    pub(crate) heard: Option<Arc<dyn HeardReads + Send + Sync>>,
 }
 
 /// One store of the pool: open for writing and for reading.
@@ -274,6 +278,7 @@ impl LiveTools {
             host,
             progresses: Progresses::default(),
             estate: Mutex::default(),
+            heard: None,
         };
         let first = match opened {
             Some(store) => tools.read_beside(store)?,
@@ -285,6 +290,12 @@ impl LiveTools {
             .worktree_root(&Published::default())
             .unwrap_or_default();
         Ok(tools)
+    }
+
+    /// The notes the daemon's hooks keep in this process, which the
+    /// guard's `WORDS.seen` and `WORDS.holds` read.
+    pub fn hear(&mut self, heard: Arc<dyn HeardReads + Send + Sync>) {
+        self.heard = Some(heard);
     }
 
     fn provider(&self) -> System {

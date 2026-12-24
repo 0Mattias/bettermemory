@@ -13,6 +13,7 @@ pub mod attestation_paths;
 pub mod audit_probe;
 pub mod brake;
 pub mod bulk;
+pub mod capture_hook;
 pub mod choose;
 pub mod claims_oracle;
 pub mod cli_eval;

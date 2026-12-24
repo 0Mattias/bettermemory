@@ -101,15 +101,19 @@ impl GuardDeps for Guard<'_> {
         self.keep(found)
     }
 
-    /// `recall.WORDS`: the prompts the hooks showed this process. Nothing
-    /// here receives a prompt, so none was seen, and the words are taken
-    /// unchecked, as in the reference's server without its daemon.
-    fn words_seen(&mut self, _checkout: &[u32]) -> bool {
-        false
+    /// `WORDS.seen(deps.store.path, checkout)`: the prompts the daemon's
+    /// hooks showed this process. Without the daemon nothing here receives
+    /// a prompt, so none was seen, and the words are taken unchecked, as
+    /// in the reference's server without its daemon.
+    fn words_seen(&mut self, checkout: &[u32]) -> bool {
+        let store = &self.call.deps.store.path;
+        (self.call.tools.heard.as_ref()).is_some_and(|h| h.words_seen(store, checkout))
     }
 
-    fn words_hold(&mut self, _checkout: &[u32], _quote: &[u32]) -> bool {
-        false
+    /// `WORDS.holds(deps.store.path, checkout, quote)`.
+    fn words_hold(&mut self, checkout: &[u32], quote: &[u32]) -> bool {
+        let store = &self.call.deps.store.path;
+        (self.call.tools.heard.as_ref()).is_some_and(|h| h.words_hold(store, checkout, quote))
     }
 
     fn record_row(&mut self, kind: &str, fields: Vec<(&'static str, PyValue)>) {
