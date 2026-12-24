@@ -309,9 +309,9 @@ fn an_edit_no_version_says_outlasts_the_copy() {
     all_say(&d, &[ATTIC, SHELF]);
 }
 
-/// Two pairs of devices settle one conflict in opposite ways, because of a
-/// removal. The memory then has the text of its own copy. The copy is
-/// forgotten, and the memory still syncs with a device that was away.
+/// Two pairs of devices settle one conflict in opposite ways, one of them
+/// because of a removal. The memory then has the text of its own copy. The
+/// copy is forgotten, and the memory still syncs with a device that was away.
 #[test]
 fn a_memory_with_the_text_of_its_forgotten_copy_still_syncs() {
     let mut seen = 0;
@@ -325,20 +325,19 @@ fn a_memory_with_the_text_of_its_forgotten_copy_still_syncs() {
         d[1].write(1, CELLAR);
         exchange(&mut d, 1, 2);
         exchange(&mut d, 0, 3);
-        d[3].removes(&m(1));
         d[2].removes(&m(1));
         d[4].write(1, SHELF);
-        exchange(&mut d, 0, 2);
-        exchange(&mut d, 1, 3);
+        exchange(&mut d, 2, 3);
         exchange(&mut d, 0, 1);
-        let copies = d[0].texts(&format!(
-            "SELECT id FROM tombstones WHERE body = '{CELLAR}'"
-        ));
-        if d[0].that_say(CELLAR) != [m(1)] || copies.len() != 1 {
+        if d[0].that_say(CELLAR) != [m(1)] {
             continue;
         }
+        exchange(&mut d, 0, 2);
+        let mut copies = d[0].that_say(ATTIC);
+        copies.retain(|id| *id != m(1));
+        assert_eq!(copies.len(), 1);
         d[0].forgets(&copies[0]);
-        assert_eq!(d[0].that_say(CELLAR), [m(1)]);
+        assert_eq!(d[0].that_say(ATTIC), [m(1)]);
         settle(&mut d);
         let first = d[0].all();
         for one in &mut d {
