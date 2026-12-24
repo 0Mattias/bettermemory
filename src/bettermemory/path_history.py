@@ -1,11 +1,11 @@
 """Whether a path was in a checkout's tree at a commit HEAD descends from.
 
-`verify_anchoring` asks this of one shape only: a body citation whose file
-is absent and whose folder is absent too. The absent folder leaves two
-readings: the folder was deleted or renamed with the file in it, or the
-citation was written relative to some folder below the root and never named
-a file there. The disk cannot tell them apart. The repository can: a path
-the checkout's own history held was a file of the project.
+`verify_anchoring` asks this of a body citation whose file is absent. That
+leaves two readings: the file was deleted or renamed, or it never was here
+(it is another branch's or another project's, a build makes it, it is still
+to be written, or it was named from some folder below the root). The disk
+cannot tell them apart. The repository can: a path the checkout's own
+history held was a file of the project.
 
 The commits asked are HEAD and the commits it descends from, nearest first
 and through every parent, `WALK_LIMIT` of them in all. A commit that is only
@@ -19,8 +19,8 @@ it that holds very many.
 Everything is read from the repository's files (`gitobjects.ObjectReader`):
 no git process runs. A HEAD that names no commit the files give, a commit or
 tree the reader cannot read (a shallow or partial clone's), and any failed
-read count as holding nothing: the caller then keeps its older reading, that
-the citation names nothing here.
+read count as holding nothing: the caller then reads the citation as naming
+nothing here.
 """
 
 from __future__ import annotations

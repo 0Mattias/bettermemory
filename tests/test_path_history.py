@@ -1,6 +1,7 @@
-"""A cited file whose whole folder is gone is named missing when the
-checkout is known to have held it: by its index, or by a commit HEAD
-descends from (`path_history`)."""
+"""A cited file that is not there is named missing when the checkout is
+known to have held it: by its index, or by a commit HEAD descends from
+(`path_history`). A file no commit here held is not, and neither is one the
+record itself says is gone."""
 
 from __future__ import annotations
 
@@ -8,13 +9,17 @@ import os
 import shutil
 import subprocess
 from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from bettermemory import _caches, path_history
+from bettermemory.attestation_paths import absent_paths
 from bettermemory.gitobjects import ObjectReader
+from bettermemory.models import Memory
 from bettermemory.path_history import in_past_head
+from bettermemory.search import _build_hit
 from bettermemory.verify_anchoring import ClaimAnchor, detect_path_drift
 
 BODY = "Retries live in src/worker/retry.py, and config in src/settings.toml."
@@ -357,3 +362,211 @@ def test_a_name_that_is_not_utf_8_is_read(checkout: Path) -> None:
     assert found is not None
     assert in_past_head(found, [b"caf\xe9", b"a.py"])
     assert not in_past_head(found, [b"cafe", b"a.py"])
+
+
+# A file that is not there while its folder is.
+
+HERE = "Defaults live in src/settings.toml."
+
+
+def _missing_at_home(root: Path, body: str) -> list[str]:
+    """What the read a homed record gets says is missing or unconfirmed."""
+    report = detect_path_drift(
+        body, anchor=ClaimAnchor(root=str(root), rule="home_checkout")
+    )
+    assert report.claim_anchored_missing == report.missing
+    return [
+        Path(p).relative_to(root).as_posix()
+        for p in (*report.missing, *report.unconfirmed)
+    ]
+
+
+def _file_on_another_branch(root: Path) -> None:
+    _git(root, "switch", "-q", "-c", "side")
+    (root / "src" / "tool.py").write_text("x\n")
+    _commit(root)
+    _git(root, "switch", "-q", "main")
+
+
+def _ignored_and_cleaned(root: Path) -> None:
+    (root / ".gitignore").write_text("src/tool.py\n")
+    _commit(root)
+    (root / "src" / "tool.py").write_text("built\n")
+    _git(root, "clean", "-fdXq")
+
+
+def _in_a_folder_further_down(root: Path) -> None:
+    (root / "pkg" / "src").mkdir(parents=True)
+    (root / "pkg" / "src" / "tool.py").write_text("x\n")
+    _commit(root)
+
+
+def _never_written(root: Path) -> None:
+    """Planned, or another project's: the repository has no word of it."""
+
+
+@pytest.mark.parametrize("read", [_missing, _missing_at_home])
+@pytest.mark.parametrize(
+    "elsewhere",
+    [
+        _file_on_another_branch,
+        _ignored_and_cleaned,
+        _in_a_folder_further_down,
+        _never_written,
+    ],
+)
+def test_a_file_never_here_is_not_reported_for_its_folder(
+    checkout: Path,
+    elsewhere: Callable[[Path], None],
+    read: Callable[[Path, str], list[str]],
+) -> None:
+    elsewhere(checkout)
+    assert (checkout / "src").is_dir()
+    assert not (checkout / "src" / "tool.py").exists()
+    assert read(checkout, "The tool is src/tool.py.") == []
+
+
+def _remove(root: Path) -> None:
+    (root / "src" / "settings.toml").unlink()
+
+
+def _remove_and_stage(root: Path) -> None:
+    _git(root, "rm", "-q", "src/settings.toml")
+
+
+def _remove_and_commit(root: Path) -> None:
+    _remove(root)
+    _commit(root)
+
+
+def _move_beside(root: Path) -> None:
+    _git(root, "mv", "src/settings.toml", "src/defaults.toml")
+    _commit(root)
+
+
+def _move_under_a_package(root: Path) -> None:
+    """The new path ends in the old one, and still is not the old one."""
+    (root / "pkg" / "src").mkdir(parents=True)
+    _git(root, "mv", "src/settings.toml", "pkg/src/settings.toml")
+    _commit(root)
+
+
+@pytest.mark.parametrize("read", [_missing, _missing_at_home])
+@pytest.mark.parametrize(
+    "gone",
+    [
+        _remove,
+        _remove_and_stage,
+        _remove_and_commit,
+        _move_beside,
+        _move_under_a_package,
+    ],
+)
+def test_a_file_deleted_or_moved_is_missing_while_its_folder_stays(
+    checkout: Path,
+    gone: Callable[[Path], None],
+    read: Callable[[Path, str], list[str]],
+) -> None:
+    assert read(checkout, HERE) == []
+    gone(checkout)
+    assert (checkout / "src").is_dir()
+    assert read(checkout, HERE) == ["src/settings.toml"]
+
+
+def test_a_file_made_and_deleted_without_a_commit_is_not_reported(
+    checkout: Path,
+) -> None:
+    """Nothing tells it from a planned one, unless a verify attested it."""
+    (checkout / "src" / "draft.py").write_text("x\n")
+    (checkout / "src" / "draft.py").unlink()
+    body = "The draft is src/draft.py."
+    assert _missing(checkout, body) == []
+    report = detect_path_drift(
+        body, worktree_root=checkout, verified_paths=["src/draft.py"]
+    )
+    assert [Path(p).name for p in report.claim_anchored_missing] == ["draft.py"]
+
+
+def test_outside_a_repository_the_folder_answers(tmp_path: Path) -> None:
+    (tmp_path / "src").mkdir()
+    body = "The tool is src/tool.py, its notes are lore/tool.md."
+    assert _missing(tmp_path, body) == ["src/tool.py"]
+
+
+@pytest.mark.parametrize("unread", ["index", "HEAD"])
+def test_a_repository_that_does_not_answer_leaves_it_to_the_folder(
+    checkout: Path, unread: str
+) -> None:
+    """An index with no reading, and a HEAD that names no ref in the files
+    (as a reftable repository's does)."""
+    _remove_and_commit(checkout)
+    text = {"index": "not an index", "HEAD": "ref: refs/heads/.invalid\n"}[unread]
+    (checkout / ".git" / unread).write_text(text)
+    body = HERE + " Retries once lived in lore/retry.py."
+    assert _missing(checkout, body) == ["src/settings.toml"]
+
+
+def test_a_file_the_sparse_patterns_leave_out_stays_unconfirmed(
+    checkout: Path,
+) -> None:
+    _git(checkout, "sparse-checkout", "set", "--no-cone", "/*", "!/src/settings.toml")
+    assert (checkout / "src").is_dir()
+    assert not (checkout / "src" / "settings.toml").exists()
+    anchor = ClaimAnchor(root=str(checkout), rule="home_checkout")
+    report = detect_path_drift(HERE, anchor=anchor)
+    assert report.missing == ()
+    assert report.unconfirmed_reasons == ("sparse_checkout",)
+
+
+# A record whose own claim says the file is gone.
+
+GONE = "We removed src/settings.toml on purpose; the defaults are in code."
+
+
+def _record(**fields: object) -> Memory:
+    now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    return Memory.model_validate(
+        {
+            "id": "01HX0000000000000000000000",
+            "created": now,
+            "updated": now,
+            "scopes": ["projects:x"],
+            "source": "explicit-statement",
+            "confidence": "high",
+            "body": GONE,
+            **fields,
+        }
+    )
+
+
+def test_an_absence_claim_that_holds_is_no_drift(checkout: Path) -> None:
+    _remove_and_commit(checkout)
+    anchor = ClaimAnchor(root=str(checkout), rule="home_checkout")
+    silent = _build_hit(_record(), 1.0, [], query_unique=1, anchor=anchor)
+    assert len(silent.path_drift_missing_paths) == 1
+    record = _record(claims=["!src/settings.toml", "src/worker/retry.py"])
+    hit = _build_hit(record, 1.0, [], query_unique=1, anchor=anchor)
+    assert hit.path_drift_missing_paths == []
+    assert [Path(p).name for p in hit.path_drift_expected_absent_paths] == [
+        "settings.toml"
+    ]
+
+
+def test_an_absence_claim_warns_when_the_file_is_back(checkout: Path) -> None:
+    """Also on a record no verify ever stamped."""
+    record = _record(claims=["!src/settings.toml"])
+    assert record.last_verified_at is None
+    anchor = ClaimAnchor(root=str(checkout), rule="home_checkout")
+    hit = _build_hit(record, 1.0, [], query_unique=1, anchor=anchor)
+    assert [Path(p).name for p in hit.path_drift_present_but_attested_absent] == [
+        "settings.toml"
+    ]
+
+
+def test_absent_paths_joins_the_claims_to_the_attested_ones() -> None:
+    attested = _record(verified_absent_paths=["src/a.py,"])
+    assert absent_paths(attested) == ("src/a.py,",)
+    both = _record(
+        verified_absent_paths=["src/a.py,"], claims=["!src/b, c.py", "src/d.py", "!"]
+    )
+    assert absent_paths(both) == ("src/a.py", "src/b, c.py")

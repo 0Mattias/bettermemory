@@ -89,6 +89,7 @@ class _Store:
 
 
 DOCS: Folder = {"docs": {"g.md": "g\n"}}
+OLD: Folder = {"docs": {"g.md": "g\n", "old.md": "o\n"}}
 SRC: Folder = {"src": {"a.py": "a\n", "deep": {"b.py": "b\n"}}}
 SUB: Folder = {"sub": {"deep": {"x.py": "x\n"}}}
 SWAP: Folder = {"swap": {"a.py": "a\n"}}
@@ -102,7 +103,7 @@ LINKED: Folder = {"linked": {"l.py": "l\n"}}
 #: Each commit's name, parents and tree, a parent before its child. HEAD is
 #: `last`.
 HISTORY: tuple[tuple[str, tuple[str, ...], Folder], ...] = (
-    ("first", (), DOCS | SRC | EARLY | FILE),
+    ("first", (), OLD | SRC | EARLY | FILE),
     ("base", ("first",), DOCS | SRC | SUB | FILE),
     ("side", ("base",), DOCS | SRC | SUB | SIDE),
     ("back", ("side",), DOCS | SRC | SUB),
@@ -168,6 +169,10 @@ def _tree() -> tuple[tuple[str, str, str], ...]:
     checkout("bad", "cd" * 20, _index(("kept/k.py",)), _Store())
     checkout("cut", cut_head, _index(("docs/g.md",)), cut)
     checkout("new", None, _index(()), _Store())
+    checkout("odd", None, _index(("docs/g.md",)), _Store())
+    rows.append(("f", "odd/.git/HEAD", "ref: refs/heads/.invalid\n"))
+    for folder in ("bad/docs", "cut/docs", "new/docs", "odd/docs", "plain/docs"):
+        rows.append(("d", folder, ""))
     return tuple(rows)
 
 
@@ -196,6 +201,8 @@ BODY = (
     "other/o.py, linked/l.py, sub/deep/x.py, never/z.py, docs/h.md and "
     "docs/g.md."
 )
+#: Files whose folder is there: one no commit held, one that was deleted.
+STAYS = "See docs/h.md, docs/old.md and docs/g.md."
 DRIFTS: tuple[tuple[str, str | None, tuple[str | None, str] | None], ...] = (
     (BODY, "@/w", None),
     (BODY, None, ("@/w", "home_checkout")),
@@ -205,6 +212,8 @@ DRIFTS: tuple[tuple[str, str | None, tuple[str | None, str] | None], ...] = (
     (BODY, "@/new", None),
     (BODY, "@/plain", None),
     (BODY, None, ("@/plain", "home_checkout")),
+    *((STAYS, f"@/{at}", None) for at in ("w", "bad", "cut", "new", "odd", "plain")),
+    (STAYS, None, ("@/w", "home_checkout")),
 )
 
 

@@ -87,7 +87,7 @@ fn a_path_of_a_million_code_points() {
             kept: &kept,
         };
         assert!(!reads.path_exists(p));
-        assert!(!reads.isdir(p));
+        let _ = reads.once_here(p);
         let _ = reads.key(p);
         assert_eq!(reads.routelike(p), std::ptr::eq(p, &deep));
         let _ = reads.resolves_under(p, &root);

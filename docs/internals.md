@@ -2440,10 +2440,11 @@ Ranking is drift-independent; `verify.py` then annotates each hit with
 the staleness verdict from path, commit and calendar drift (path drift
 in `verify_anchoring.py`, with its body-candidate pass in
 `path_drift_steps.py`, over the candidates `verify_candidates.py`
-extracts; a cited file whose folder is gone too counts as missing when
-the index holds it, or HEAD or one of the 511 commits nearest behind it
-did, which `path_history.py` reads from the object files, and otherwise
-as a path that names nothing here; the calendar leg in `verify_status.py`; the commit-drift
+extracts; a cited file that is absent counts as missing when the index
+holds it, or HEAD or one of the 511 commits nearest behind it did, which
+`path_history.py` reads from the object files, and otherwise as a path
+that names nothing here, but where no repository answers its folder does:
+absent from an existing folder is missing; the calendar leg in `verify_status.py`; the commit-drift
 count's bases in `verify_basis.py`; a claim
 window's patch over the commits whose blobs a partial clone holds, the
 rest counted per file, in `origin_patch.py`; every git `origin.py` runs

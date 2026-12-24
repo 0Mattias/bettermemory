@@ -115,7 +115,7 @@ fn nothing_is_read_after_a_kept_raise() {
     let fresh = Kept::default();
     with_reads(r, Flavour::Posix, &fresh, |reads| {
         assert!(reads.path_exists(&at(r, "@/w/src/ok.py")));
-        assert!(reads.isdir(&at(r, "@/w")));
+        assert!(reads.once_here(&at(r, "@/w/src/never.py")));
         assert_eq!(
             reads.key(&at(r, "@/link/src/ok.py")),
             at(r, "@/w/src/ok.py")
@@ -133,7 +133,7 @@ fn nothing_is_read_after_a_kept_raise() {
     kept.keep(Raised::Value(Vec::new()).into());
     with_reads(r, Flavour::Posix, &kept, |reads| {
         assert!(!reads.path_exists(&at(r, "@/w/src/ok.py")));
-        assert!(!reads.isdir(&at(r, "@/w")));
+        assert!(!reads.once_here(&at(r, "@/w/src/never.py")));
         assert_eq!(
             reads.key(&at(r, "@/link/src/ok.py")),
             at(r, "@/link/src/ok.py")
@@ -223,23 +223,6 @@ fn the_skip_memo_lives_with_the_binder() {
     }
     let key = format!("{}/sp/.git/index", w.root);
     assert_eq!(memo.keys(), vec![key.as_bytes()]);
-}
-
-#[test]
-fn isdir_answers_false_on_what_raises() {
-    let w = tree();
-    let kept = Kept::default();
-    with_reads(&w.root, Flavour::Posix, &kept, |reads| {
-        let mut nul = at(&w.root, "@/w");
-        nul.extend([0, u32::from('x')]);
-        assert!(!reads.isdir(&nul));
-        let mut lone = at(&w.root, "@/w/");
-        lone.push(0xD800);
-        assert!(!reads.isdir(&lone));
-        assert!(!reads.isdir(&at(&w.root, "@/w/src/ok.py")));
-        assert!(reads.isdir(&at(&w.root, "@/link")));
-    });
-    assert!(kept.take().is_none());
 }
 
 #[test]
@@ -344,7 +327,6 @@ fn the_windows_flavour_declines() {
     let kept = Kept::default();
     with_reads(&w.root, Flavour::Windows, &kept, |reads| {
         assert!(!reads.path_exists(&at(&w.root, "@/w/src/ok.py")));
-        assert!(!reads.isdir(&at(&w.root, "@/w")));
     });
     assert_eq!(kept.take(), Some(Raised::NotPorted.into()));
     let mut memo = SkipMemo::new();

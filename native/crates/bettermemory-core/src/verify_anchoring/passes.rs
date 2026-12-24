@@ -8,7 +8,7 @@
 //! Effects are arguments. The host ([`Host`]) answers `os.name`,
 //! `os.path.expanduser` and the `os.lstat` of `attestation_paths`; the
 //! module functions `_claim_key`, `_path_exists`, `_absent_by_sparsity`,
-//! `_resolves_under` and `os.path.isdir` are the methods of
+//! `_once_here` and `_resolves_under` are the methods of
 //! [`ClaimReads`]; the anchor is a [`ReadAnchor`]. `_RELATIVE_CITATION_RE`
 //! waits for the regular expression engine: its `finditer` over the
 //! bounded text is a closure answering the span of group 1 of each match,
@@ -18,7 +18,6 @@ use std::collections::HashSet;
 
 use crate::attestation_paths::{interpret_path, joined_path, path_mode, Host, Mode, Paths, Raised};
 use crate::fsdata::Flavour;
-use crate::gitfile_rule::hostpath::text::dirname;
 use crate::pyvalue::PyStr;
 use crate::unicode;
 use crate::verify_anchoring::anchor::{CONVICTING_ANCHORS, SPARSE_CHECKOUT};
@@ -45,12 +44,10 @@ pub trait ClaimReads {
     fn path_exists(&mut self, path: &[u32]) -> bool;
     /// `_absent_by_sparsity(path)`.
     fn absent_by_sparsity(&mut self, path: &[u32]) -> bool;
-    /// `_once_tracked(path)`.
-    fn once_tracked(&mut self, path: &[u32]) -> bool;
+    /// `_once_here(path)`.
+    fn once_here(&mut self, path: &[u32]) -> bool;
     /// `_resolves_under(path, Path(root))`, `root` spelled as `str` of it.
     fn resolves_under(&mut self, path: &[u32], root: &[u32]) -> Result<bool, Raised>;
-    /// `os.path.isdir(path)`.
-    fn isdir(&mut self, path: &[u32]) -> bool;
 }
 
 /// `_RELATIVE_CITATION_RE.finditer(text)`: the span of group 1 of each
@@ -273,17 +270,6 @@ pub fn read_attestations(
     Ok(())
 }
 
-/// The parent rule of both citation passes: `os.path.isdir` of
-/// `os.path.expanduser(os.path.dirname(resolved))`.
-fn parent_is_dir(
-    host: &dyn Host,
-    reads: &mut dyn ClaimReads,
-    resolved: &[u32],
-) -> Result<bool, Raised> {
-    let parent = host.expanduser(&dirname(flavour_of(host), resolved))?;
-    Ok(reads.isdir(&parent))
-}
-
 /// `_read_citations(anchor, body, out)`. The anchor has a root (the
 /// reference asserts it); one without reads nothing here.
 pub fn read_citations(
@@ -321,7 +307,7 @@ pub fn read_citations(
             out.checked.push(resolved);
             continue;
         }
-        if !parent_is_dir(host, reads, &resolved)? && !reads.once_tracked(&resolved) {
+        if !reads.once_here(&resolved) {
             continue;
         }
         let (convicting, rule) = (anchor.convicting(), anchor.rule());
@@ -453,7 +439,7 @@ pub fn check_anchored_citations(
             out.checked.push(resolved);
             continue;
         }
-        if !parent_is_dir(host, reads, &resolved)? && !reads.once_tracked(&resolved) {
+        if !reads.once_here(&resolved) {
             continue;
         }
         out.checked.push(resolved.clone());

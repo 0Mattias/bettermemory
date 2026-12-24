@@ -8,8 +8,8 @@ Drift rows (``k`` ``d``) run `detect_path_drift` over the scripted host of
 `gen_attestation_paths` (``nt`` the row's) and the closure rules of
 `gen_verify_anchoring_passes`, each call logged (``c``) with its initial:
 `_path_exists` (``e``, also the one `path_drift_steps` imports),
-`_absent_by_sparsity` (``s``), `_once_tracked` (``h``), `_resolves_under`
-(``r``), `os.path.isdir` (``d``), and two more rules this file adds:
+`_absent_by_sparsity` (``s``), `_once_here` (``h``), `_resolves_under`
+(``r``), and two more rules this file adds:
 
 - `_is_multi_segment_routelike` (``t``): the path starts with ``/api/``;
 - `_worktree_root_is_live` (``l``): ``dead`` does not occur in the root.
@@ -58,7 +58,7 @@ from bettermemory import verify_anchoring as va
 from bettermemory.verify_candidates import _RELATIVE_CITATION_RE, _bounded_scan_text
 
 from ._common import jsonl
-from .gen_attestation_paths import _expanduser, _paths, scripted
+from .gen_attestation_paths import _paths, scripted
 from .gen_verify_anchoring_passes import ANCHORS, _anchor, _Reads
 
 BODIES = (
@@ -126,24 +126,17 @@ EXTENDED: tuple[tuple[str, tuple[str, ...], tuple[str, ...], Any], ...] = (
 
 @contextlib.contextmanager
 def _world(nt: bool, reads: _DReads) -> Iterator[None]:
-    flavour = __import__("ntpath" if nt else "posixpath")
-    fake_os = types.SimpleNamespace(
-        path=types.SimpleNamespace(
-            dirname=flavour.dirname, expanduser=_expanduser(nt), isdir=reads.isdir
-        )
-    )
     with (
         scripted(nt),
         mock.patch.dict(os.environ, {"HOME": "/h"}),
         mock.patch.object(va, "Path", PureWindowsPath if nt else PurePosixPath),
-        mock.patch.object(va, "os", fake_os),
         mock.patch.object(va, "_ClaimKeys", lambda: reads.key),
         mock.patch.object(va, "_path_exists", reads.exists),
         mock.patch.object(pds, "_path_exists", reads.exists),
         mock.patch.object(va, "_is_multi_segment_routelike", reads.routelike),
         mock.patch.object(pds, "_is_multi_segment_routelike", reads.routelike),
         mock.patch.object(va, "_absent_by_sparsity", reads.sparse),
-        mock.patch.object(va, "_once_tracked", reads.tracked),
+        mock.patch.object(va, "_once_here", reads.tracked),
         mock.patch.object(va, "_resolves_under", reads.under),
         mock.patch.object(va, "_worktree_root_is_live", reads.live),
     ):
