@@ -123,7 +123,13 @@ fn a_copy_settled_with_its_memory_counts_for_the_day() {
     let restore = |n: u64| m(7000 + n);
     let forgets: Vec<PyValue> = of
         .iter()
-        .map(|(n, copy)| Forget::signed(&h.key, &split_id(copy, &restore(*n)), &instant(AT)))
+        .map(|(n, copy)| {
+            Forget::signed(
+                &h.key,
+                &split_id(copy, &restore(*n), 2, &[m(*n)]),
+                &instant(AT),
+            )
+        })
         .map(|forget| forget.expect("signed").sent())
         .collect();
     let terms = Terms::of(LIMITS, Some("sync"));
@@ -358,7 +364,7 @@ fn a_small_message_settles_few_copies() {
     assert!(!matches!(took[0], Took::Refused(_)), "{took:?}");
     let kept = |copy: &String| {
         let of = Some((salt.as_str(), &said, 0));
-        let id = split_id(copy, &m(100));
+        let id = split_id(copy, &m(100), 0, &[m(1)]);
         let row = signed(&h.key, copy, &id, [&[], &[&m(1)]], of);
         json!({"memory_id": copy, "versions": [row], "content": said, "salt": salt})
     };
@@ -379,4 +385,325 @@ fn a_small_message_settles_few_copies() {
     assert!(!matches!(took[0], Took::Refused(_)), "{took:?}");
     let removed = a.texts("SELECT id FROM tombstones").len();
     assert!((1..=8).contains(&removed), "{removed} were");
+}
+
+/// What the memories say, and which are removed.
+fn bodies(d: &Paired) -> Vec<String> {
+    d.texts(
+        "SELECT body FROM memories WHERE body LIKE 'the kettle%' \
+             UNION ALL SELECT body || ' (removed)' FROM tombstones ORDER BY 1",
+    )
+}
+
+fn removed(body: &str) -> String {
+    format!("{body} (removed)")
+}
+
+fn removes(d: &mut Paired, id: &str) {
+    d.store
+        .tombstone(&mut provider(), id, "stale", None, None)
+        .expect("removed");
+    d.gives(&BTreeMap::new());
+}
+
+/// The first two devices settled two edits, and the attic is the copy. The
+/// others stand at the attic. None where the draw went the other way.
+fn with_copy(name: &str, run: usize, n: usize) -> Option<(Vec<Paired>, String)> {
+    let mut d = owner(&format!("{name}-{run}"), n);
+    d[0].write(1, HALL);
+    for o in 1..n {
+        sync(&mut d, 0, o);
+    }
+    d[0].write(1, ATTIC);
+    d[1].write(1, CELLAR);
+    for o in 2..n {
+        sync(&mut d, 0, o);
+    }
+    sync(&mut d, 0, 1);
+    let copy = copies(&d[0]).get(&m(1)).cloned()?;
+    (memory(&d[0], &copy)["content"]["body"] == json!(ATTIC)).then_some((d, copy))
+}
+
+/// A removal comes at the end of a message with `junk` small memories that
+/// have the store read much. What the two devices that go on then say.
+fn crowded(junk: usize) -> Vec<String> {
+    for run in 0..40 {
+        let Some((mut d, _)) = with_copy(&format!("crowd{junk}"), run, 3) else {
+            continue;
+        };
+        for n in 0..16 {
+            d[0].write(3000 + n, "x");
+        }
+        d[0].gives(&BTreeMap::new());
+        removes(&mut d[2], &m(1));
+        let m1 = memory(&d[2], &m(1));
+        let mut content = memory(&d[0], &m(3000))["content"].clone();
+        content["confidence"] = json!("low");
+        let from: Vec<String> = (0..16).map(|n| m(3000 + n)).collect();
+        let from: Vec<&str> = from.iter().map(String::as_str).collect();
+        let mut sent = Vec::new();
+        for k in 0..junk as u64 {
+            let s = salt();
+            let row = signed(
+                &d[2].key,
+                &m(4000 + k),
+                &m(9000 + k),
+                [&[], &from],
+                Some((&s, &content, 0)),
+            );
+            sent.push(
+                json!({"memory_id": m(4000 + k), "versions": [row], "content": content, "salt": s}),
+            );
+        }
+        sent.push(m1);
+        let took = takes(&mut d[0], &sent, 0);
+        if let Some(Took::Refused(why)) = took.last() {
+            assert!(why.contains("another exchange"), "{why}");
+            takes(&mut d[0], &sent[junk..], 0);
+        }
+        // The device that removed it is gone; the others go on.
+        for _ in 0..3 {
+            sync(&mut d, 0, 1);
+        }
+        assert_eq!(bodies(&d[0]), bodies(&d[1]));
+        return bodies(&d[0]);
+    }
+    panic!("draw");
+}
+
+#[test]
+fn a_removal_reaches_the_copy_from_a_full_message() {
+    for junk in [0, 62] {
+        assert_eq!(crowded(junk), [removed(ATTIC), CELLAR.to_owned()]);
+    }
+}
+
+/// H sends the memory with one more first version, which says that it was
+/// split off the memory that a copy of the edit would be.
+#[test]
+fn a_copy_that_cannot_be_made_holds_up_no_memory() {
+    let mut bad = Vec::new();
+    for run in 0..5 {
+        let mut d = owner(&format!("made-{run}"), 3);
+        d[0].write(1, HALL);
+        sync(&mut d, 0, 1);
+        sync(&mut d, 0, 2);
+        d[0].write(1, ATTIC);
+        d[1].write(1, CELLAR);
+        sync(&mut d, 0, 2);
+        d[1].gives(&BTreeMap::new());
+        let edits = [d[0].heads()[&m(1)].clone(), d[1].heads()[&m(1)].clone()];
+        let mut sent = memory(&d[2], &m(1));
+        let (head, root) = (text_id(&sent), m(6000));
+        let s = sent["salt"].as_str().expect("salt").to_owned();
+        let key = &d[2].key;
+        let first = signed(
+            key,
+            &m(1),
+            &root,
+            [&[], &[&edits[0], &edits[1]]],
+            Some((&s, &sent["content"], 0)),
+        );
+        let both = agree_id(&m(1), &head, &root);
+        let both = signed(key, &m(1), &both, [&[&head, &root], &[]], None);
+        rows(&mut sent).extend([first, both]);
+        let took = takes(&mut d[0], &[sent], 0);
+        assert_eq!(took, [Took::Stored], "H's");
+        let sent = memory(&d[1], &m(1));
+        let took = takes(&mut d[0], &[sent], 0);
+        for _ in 0..3 {
+            sync(&mut d, 0, 1);
+        }
+        if d[0].all() != d[1].all() {
+            bad.push((took, bodies(&d[0]), bodies(&d[1])));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// The count of the text is 2^24 by H's word. Then its owner removes it on a
+/// device that has not heard of the copy.
+fn removed_at(count: u32) -> Vec<String> {
+    for run in 0..40 {
+        let mut d = owner(&format!("cut{count}-{run}"), 4);
+        d[0].write(1, HALL);
+        for o in 1..4 {
+            sync(&mut d, 0, o);
+        }
+        d[0].write(1, ATTIC);
+        d[1].write(1, CELLAR);
+        sync(&mut d, 0, 2);
+        let mut sent = memory(&d[2], &m(1));
+        let (head, root) = (text_id(&sent), m(6000));
+        let s = sent["salt"].as_str().expect("salt").to_owned();
+        let key = &d[2].key;
+        let first = signed(
+            key,
+            &m(1),
+            &root,
+            [&[], &[&m(999)]],
+            Some((&s, &sent["content"], count)),
+        );
+        let both = agree_id(&m(1), &head, &root);
+        let both = signed(key, &m(1), &both, [&[&head, &root], &[]], None);
+        let agreed = agree_id(&m(1), &head, &root);
+        let again = signed(
+            key,
+            &m(1),
+            &m(6100),
+            [&[&agreed], &[]],
+            Some((&s, &sent["content"], count + 2)),
+        );
+        rows(&mut sent).extend([first, both, again]);
+        assert_eq!(takes(&mut d[0], &[sent], 0), [Took::Stored]);
+        sync(&mut d, 0, 3);
+        sync(&mut d, 0, 1);
+        let copy = copies(&d[0])
+            .into_values()
+            .find(|c| memory(&d[0], c)["content"]["body"] == json!(ATTIC));
+        let Some(copy) = copy else { continue };
+        if copy == m(1) || memory(&d[0], &m(1))["content"]["body"] == json!(ATTIC) {
+            continue;
+        }
+        // d3, the owner's, never met the copy.
+        removes(&mut d[3], &m(1));
+        for _ in 0..2 {
+            sync(&mut d, 0, 3);
+            sync(&mut d, 0, 1);
+            sync(&mut d, 1, 3);
+        }
+        assert_eq!(bodies(&d[0]), bodies(&d[3]));
+        return bodies(&d[0]);
+    }
+    panic!("draw");
+}
+#[test]
+fn a_removal_reaches_the_copy_at_the_highest_number() {
+    for number in [2, 1 << 24] {
+        assert_eq!(removed_at(number), [removed(ATTIC), CELLAR.to_owned()]);
+    }
+}
+
+/// Eight copies that are removed already need nothing, and one is in force.
+fn decoys(n: usize) -> bool {
+    let mut d = owner(&format!("decoys-{n}"), 2);
+    d[0].write(1, "the kettle");
+    sync(&mut d, 0, 1);
+    let (a, h) = two(&mut d, 0, 1);
+    let base = memory(h, &m(1));
+    let mut said = base["content"].clone();
+    said["body"] = json!("the text");
+    let (whole, mut names) = settled_apart(&h.key, &base, 9, &said);
+    names.sort();
+    let s = whole["salt"].as_str().expect("a salt").to_owned();
+    takes(a, std::slice::from_ref(&whole), 0);
+    let mut gone = said.clone();
+    gone["removed"] = json!({"at": "2001-02-03T04:00:00.500000Z", "reason": "stale"});
+    let real = names[8].clone();
+    let kept: Vec<Value> = names[8 - n..]
+        .iter()
+        .map(|copy| {
+            let (said, c) = if *copy == real {
+                (&said, 0)
+            } else {
+                (&gone, 1)
+            };
+            let row = signed(
+                &h.key,
+                copy,
+                &split_id(copy, &m(100), c, &[m(1)]),
+                [&[], &[&m(1)]],
+                Some((s.as_str(), said, c)),
+            );
+            json!({"memory_id": copy, "versions": [row], "content": said, "salt": s})
+        })
+        .collect();
+    let took = takes(a, &kept, 0);
+    assert!(
+        took.iter().all(|t| !matches!(t, Took::Refused(_))),
+        "{took:?}"
+    );
+    let mut sent = base.clone();
+    let edit = rows(&mut whole.clone())[rows(&mut base.clone()).len()].clone();
+    let removal = signed(
+        &h.key,
+        &m(1),
+        &m(900),
+        [&[&m(100)], &[]],
+        Some((s.as_str(), &gone, 1)),
+    );
+    rows(&mut sent).extend([edit, removal]);
+    sent["content"] = gone;
+    sent["salt"] = json!(s);
+    let took = takes(a, &[sent], 0);
+    assert!(!matches!(took[0], Took::Refused(_)), "{took:?}");
+    a.texts("SELECT id FROM tombstones").contains(&real)
+}
+#[test]
+fn a_removal_reaches_a_copy_beside_eight_that_need_nothing() {
+    assert!(decoys(7) && decoys(8));
+}
+
+/// A copy that is past the day holds its memory back; the owner is shown what
+/// it is and can allow it; nothing of it stays before.
+#[test]
+fn held_with_its_copy_is_shown_undone_and_can_be_allowed() {
+    for run in 0..40 {
+        let Some((mut d, copy)) = with_copy("held", run, 3) else {
+            continue;
+        };
+        for n in 50..52 {
+            d[0].write(n, "spare");
+        }
+        d[0].gives(&BTreeMap::new());
+        let of = |ids: &[String], d: &Paired| -> Vec<PyValue> {
+            ids.iter()
+                .map(|id| Forget::signed(&d.key, id, &instant(AT)).expect("s").sent())
+                .collect()
+        };
+        let limits = Limits {
+            max_forgotten: 1,
+            ..LIMITS
+        };
+        removes(&mut d[2], &m(1));
+        let r = d[2].heads()[&m(1)].clone();
+        let one = of(&[m(50), split_id(&copy, &r, 1, &[m(1)])], &d[2]);
+        d[0].store
+            .take_forgets(&mut provider(), &one, Terms::of(limits, None))
+            .expect("forgets");
+        let sent = memory(&d[2], &m(1));
+        let sent = [payload(&sent.to_string())];
+        let before = (
+            d[0].all(),
+            d[0].heads(),
+            d[0].texts("SELECT count(*) || max(mac) FROM log"),
+        );
+        let got = d[0]
+            .store
+            .take_memories(&mut provider(), &sent, Terms::of(limits, None))
+            .expect("t")
+            .0;
+        assert!(matches!(got.memories[0], Took::Refused(_)));
+        assert_eq!(
+            before,
+            (
+                d[0].all(),
+                d[0].heads(),
+                d[0].texts("SELECT count(*) || max(mac) FROM log")
+            )
+        );
+        assert!(got.held_back.memories().contains(&copy));
+        let terms = Terms {
+            allowed: Some(&got.held_back),
+            ..Terms::of(limits, None)
+        };
+        let again = d[0]
+            .store
+            .take_memories(&mut provider(), &sent, terms)
+            .expect("t")
+            .0;
+        assert!(!matches!(again.memories[0], Took::Refused(_)));
+        return;
+    }
+    panic!("draw");
 }

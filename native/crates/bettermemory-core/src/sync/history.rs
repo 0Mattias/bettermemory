@@ -41,7 +41,8 @@ pub(super) const MOST_ORIGINS: usize = 16;
 
 /// More removals and restores of one text than there are, before it is kept
 /// as a copy. What a device signs for could otherwise leave no number for a
-/// restore. Even, as that of a text in force.
+/// restore. Even, as that of a text in force: a copy that is removed can say
+/// one more.
 pub(super) const MOST_CHANGES: u32 = 1 << 24;
 
 /// Why a version or a history is refused.
@@ -142,10 +143,14 @@ pub fn agree_id(memory_id: &str, kept: &str, other: &str) -> String {
 }
 
 /// The id of the first version of `memory_id`, a memory split off another
-/// that stands at `version`. Two devices that split the text off where one
-/// had it removed and the other had not make two, which then merge.
-pub fn split_id(memory_id: &str, version: &str) -> String {
-    derived("bettermemory sync split 1", &[memory_id, version])
+/// that stands at `version`, with what else that first version says. Two
+/// devices that split the text off knowing different things of it make two,
+/// which then merge.
+pub fn split_id(memory_id: &str, version: &str, changes: u32, split_from: &[String]) -> String {
+    let changes = changes.to_string();
+    let mut parts = vec![memory_id, version, &changes];
+    parts.extend(split_from.iter().map(String::as_str));
+    derived("bettermemory sync split 1", &parts)
 }
 
 /// The id of the version of `memory_id` made at `parent` by taking the links
@@ -190,7 +195,7 @@ impl History {
         split_from: Vec<String>,
     ) -> Result<History, Fault> {
         let first = Version {
-            id: split_id(memory_id, version),
+            id: split_id(memory_id, version, changes, &split_from),
             parents: Vec::new(),
             split_from,
             restates: false,

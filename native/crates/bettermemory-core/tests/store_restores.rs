@@ -268,6 +268,32 @@ fn a_removal_stands_where_its_text_won() {
     });
 }
 
+/// C removes the text, restores it and removes it again, and the copy hears
+/// only of the first two. D removes it once. C's and D's meet before the
+/// copy hears of either, and whichever of them stands, the last removal is
+/// known.
+#[test]
+fn a_removal_reaches_the_copy_when_it_met_an_older_one() {
+    each("two-removals", (4, 10), |d| {
+        d[A].write(1, ATTIC);
+        d[B].write(1, CELLAR);
+        sync(d, A, C);
+        sync(d, A, D);
+        d[C].removes(&m(1));
+        d[C].restores(&m(1));
+        sync(d, A, C);
+        sync(d, A, B);
+        if d[A].stands_at(&m(1), ATTIC) {
+            return None;
+        }
+        assert_eq!(d[A].bodies(), bodies([ATTIC, CELLAR]));
+        d[C].removes(&m(1));
+        d[D].removes(&m(1));
+        sync(d, C, D);
+        Some((settled(d), vec![removed(ATTIC), CELLAR.to_owned()]))
+    });
+}
+
 /// A removed text never stands against one that is not, so there is one way.
 #[test]
 fn a_restore_reaches_the_removed_copy_of_its_text() {

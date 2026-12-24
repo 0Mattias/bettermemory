@@ -429,7 +429,7 @@ fn check_changes(held: &BTreeMap<String, Row>) -> Result<(), Fault> {
                 let before = said.get(parent.as_str()).and_then(|id| held.get(*id));
                 before.is_some_and(|before| before.version.changes <= changes) && changes <= most
             }
-            [] if !row.version.split_from.is_empty() => changes <= MOST_CHANGES,
+            [] if !row.version.split_from.is_empty() => changes <= MOST_CHANGES + 1,
             [_, _] => true,
             _ => changes <= 1,
         };

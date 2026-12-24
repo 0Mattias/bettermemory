@@ -1045,7 +1045,7 @@ fn take(
     let session = terms.session;
     let sent = match came {
         Came::Sent(sent) => sent,
-        Came::Copy(theirs) => return take_copy(tx, key, id, *theirs, session),
+        Came::Copy(theirs) => return take_copy(tx, key, id, *theirs, brake, session),
     };
     let Some(theirs) = read(tx, devices, id, sent, terms, brake, losses)? else {
         return Ok(Taken {
@@ -1066,7 +1066,7 @@ fn take(
         ours => (ours?, None),
     };
     if let Some(ours) = ours {
-        return join(tx, key, id, ours, theirs, session);
+        return join(tx, key, id, (ours, theirs), brake, session);
     }
     let new = history.versions().map(|v| v.id.clone()).collect();
     let (mut record, outside, old) = (theirs.record, theirs.outside, old.as_ref());
@@ -1094,16 +1094,15 @@ fn take_copy(
     key: &DeviceKey,
     id: &str,
     now: Theirs,
+    brake: &mut Brake,
     session: Option<&str>,
 ) -> Result<Taken, Stop> {
     let Some(ours) = ours(tx, key, id, session)? else {
         return Err(refused("no copy of it is held"));
     };
     let (history, made) = (ours.rows.history(), now.rows.history());
-    let is_later = made.changes() > history.changes()
-        || (now.outside.is_some() && ours.held.outside.is_none());
-    if history.text_id(history.head()) == id && !history.holds(made.head()) && is_later {
-        return join(tx, key, id, ours, now, session);
+    if is_later(id, (made, &now.outside), (history, &ours.held.outside)) {
+        return join(tx, key, id, (ours, now), brake, session);
     }
     // An edit made here got its version just now, so the copy moved on.
     let was = ours
@@ -1128,8 +1127,8 @@ fn join(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
     id: &str,
-    ours: Ours,
-    theirs: Theirs,
+    (ours, theirs): (Ours, Theirs),
+    brake: &mut Brake,
     session: Option<&str>,
 ) -> Result<Taken, Stop> {
     let history = theirs.rows.history();
@@ -1188,7 +1187,7 @@ fn join(
             let of = (split.text, &copy);
             copies.push(split_off(tx, key, of, &ours, &theirs, session)?);
         }
-        now = copies_now(tx, key, split, &copies, &ours, &theirs)?;
+        now = copies_now(tx, key, (split, &copies), (&ours, &theirs), brake)?;
         if copies.is_empty() {
             copies.extend(kept_now(tx.connection(), split)?);
         }
@@ -1290,17 +1289,27 @@ fn restate(
     Ok(made.map(|made| made.rows.history().head().to_owned()))
 }
 
+/// Does what the copy `id` would be, if it were `made` now, say more of its
+/// text than the one that is held? Not where that says another text by now.
+fn is_later(
+    id: &str,
+    (made, now): (&History, &Option<Outside>),
+    (history, outside): (&History, &Option<Outside>),
+) -> bool {
+    let is_more = made.changes() > history.changes() || (now.is_some() && outside.is_none());
+    is_more && history.text_id(history.head()) == id && !history.holds(made.head())
+}
+
 /// The memories that keep the text of `split` here, but not those just `made`,
-/// each as it would be made of that now. Such a copy was made of what the text
+/// each as it would be made of that now, where that says more. Such a copy was made of what the text
 /// was on some device: whoever removed it since, restored it or labelled it as
 /// outside input had not heard of the copy, and the copy not of that.
 fn copies_now(
     tx: &Transaction<'_>,
     key: &DeviceKey,
-    split: &Split,
-    made: &[String],
-    ours: &Ours,
-    theirs: &Theirs,
+    (split, made): (&Split, &[String]),
+    (ours, theirs): (&Ours, &Theirs),
+    brake: &mut Brake,
 ) -> Result<Vec<Theirs>, Stop> {
     let (record, outside, rows, salt, content) = match split.text {
         Whose::Ours => {
@@ -1325,15 +1334,24 @@ fn copies_now(
         if out.len() == MOST_COPIES {
             break;
         }
-        if id == rows.history().memory_id()
-            || made.iter().any(|made| made == id)
-            || !is_held(tx.connection(), id)?
-        {
+        let is_new = id == rows.history().memory_id() || made.iter().any(|made| made == id);
+        if is_new || !is_held(tx.connection(), id)? {
             continue;
         }
         // One that no device would make is no reason to refuse the memory.
         let copy = split.copy(id).and_then(|copy| rows.split_off(&copy, key));
         let Ok(rows) = copy else { continue };
+        if !brake.reads(A_MEMORY) {
+            return Err(refused(TOO_MUCH));
+        }
+        read_versions(tx.connection(), brake, id, 0)?;
+        if let Some(Ok(held)) = held(tx.connection(), id)? {
+            let now = (rows.history(), outside);
+            let kept = held.kept.as_ref().map(|kept| kept.rows.history());
+            if kept.is_some_and(|kept| !is_later(id, now, (kept, &held.outside))) {
+                continue;
+            }
+        }
         out.push(Theirs {
             record: renamed(record.clone(), id),
             outside: outside.clone(),
@@ -1511,7 +1529,8 @@ impl Seen {
 /// by the memory they are of, its own first.
 ///
 /// A copy that cannot be settled stays as it is, and holds up no memory. One
-/// that is past what may go today holds this up, or nothing asked again.
+/// that is past what may go today, or for which this message has no more
+/// room, holds this up: once the memory is taken nothing asks again.
 fn take_all(
     tx: &mut Transaction<'_>,
     devices: &Devices,
@@ -1532,7 +1551,7 @@ fn take_all(
         let made = copy.rows.history();
         let id = made.memory_id().to_owned();
         let is_named = |(_, new): &(String, BTreeSet<String>)| new.contains(made.head());
-        if news.iter().any(is_named) || !brake.reads(A_MEMORY) {
+        if news.iter().any(is_named) {
             continue;
         }
         let mut more = Losses::default();
@@ -1545,7 +1564,9 @@ fn take_all(
                 losses.extend(&more);
                 news.push((id, taken.new));
             }
-            Err(Stop::Refused(_)) => {}
+            // Where only this message has no more room, nothing would ask
+            // for the copy again.
+            Err(Stop::Refused(why)) if why != TOO_MUCH => {}
             Err(stop) => return Err(stop),
         }
     }

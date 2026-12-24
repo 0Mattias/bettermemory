@@ -96,7 +96,10 @@ impl Split {
     /// text since then, a removal or a restore, was done to what the copy
     /// keeps, and it has not heard of it.
     pub fn copy(&self, id: &str) -> Result<History, Fault> {
-        History::split(id, &self.said, self.changes, self.from.clone())
+        // Another device can have said that the memory came from there.
+        let mut from = self.from.clone();
+        from.retain(|origin| origin != id);
+        History::split(id, &self.said, self.changes, from)
     }
 
     /// The copies that may be held.
@@ -178,19 +181,26 @@ pub fn merge(
         if words.are_forgotten(head, forgotten) {
             return None;
         }
-        let lost = Words::of(&[history]).lost(head, made);
+        let of = Words::of(&[history]);
+        let lost = of.lost(head, made);
         let mut from = history.split_from().to_vec();
         from.push(history.memory_id().to_owned());
         // The nearest of them. Devices that knew other parts of a long line
         // of conflicts name others, and all of those have to fit.
         from.drain(..from.len().saturating_sub(MOST_ORIGINS / 2));
         let said = loser.history.said_by(head);
-        let changes = loser.history.version(said).map_or(0, |v| v.changes);
+        // The device that said it can have heard of less than is known now.
+        // Where the last that is known was not done to this side, the copy
+        // is not to say so.
+        let known = of.changes(head);
+        let is_known = (known % 2 == 1) == loser.removed;
+        let changes = known - u32::from(!is_known && known > 0);
+        let is_removed = u32::from(loser.removed);
         (!lost.is_empty()).then(|| Split {
             text,
             said: said.to_owned(),
             // A higher one is as good as the most, and must stop no split.
-            changes: changes.min(MOST_CHANGES - changes % 2),
+            changes: changes.clamp(is_removed, MOST_CHANGES + is_removed),
             from,
             lost,
         })

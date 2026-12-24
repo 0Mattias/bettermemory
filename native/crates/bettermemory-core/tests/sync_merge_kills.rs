@@ -922,5 +922,8 @@ fn the_derived_ids_are_these() {
         agree_id(&id(1), &id(2), &id(3)),
         "5M0SWH8A1RQF33TDJYMK7YZAN4"
     );
-    assert_eq!(split_id(&id(1), &id(2)), "6KZA6W7V7BCFXVVFCX6AGVJWJZ");
+    assert_eq!(
+        split_id(&id(1), &id(2), 1, &[id(3)]),
+        "1QD4GV0CWNJW712R0264992TCX"
+    );
 }

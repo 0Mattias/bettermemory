@@ -184,7 +184,7 @@ impl Device {
             let history = held.side().history;
             let copy = split.copy(id).expect("a copy");
             let of = from(split.text);
-            if history.text_id(history.head()) == id && split.changes() > history.changes() {
+            if history.text_id(history.head()) == id && copy.changes() > history.changes() {
                 let there = Held::new(Some(copy), &of.text, of.removed);
                 assert_eq!(held.text, there.text);
                 let merged = merge(&held.side(), &there.side(), &self.forgotten);
