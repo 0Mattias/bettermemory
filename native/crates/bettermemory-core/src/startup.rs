@@ -19,19 +19,22 @@
 //!   exit code 1;
 //! - a store the reference would serve for reading only (a later build's
 //!   writer revision, a key ring bound to another file) is refused;
-//! - `membership_migrate`'s run is not ported: a store holding records an
-//!   earlier build left without a home is served as it is, with a warning,
-//!   as the reference serves one it has no machine id for;
+//! - a migration to the membership model that meets a read this build does
+//!   not port is rolled back whole and the store served as it is, with a
+//!   warning, as the reference serves one it has no machine id for;
 //! - a path or a `BETTERMEMORY_DIR` that is not UTF-8 is refused.
 
 use std::ffi::OsStr;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::cli::common::read_only_path::resolved;
-use crate::cli::common::{exit_if_bundle_file, open_owner_store, OwnerError, OwnerOpenError};
+use crate::cli::common::{
+    exit_if_bundle_file, migration_line, open_owner_store, OwnerError, OwnerOpenError,
+};
 use crate::cli::Exit;
 use crate::config::create::{created_notice, load_config_creating, SystemCreate};
 use crate::config::posix::{self, expanded, user_config_dir, user_state_dir};
@@ -41,10 +44,13 @@ use crate::config::{
     OsFailure, Raised, World, ENV_DIR_OVERRIDE,
 };
 use crate::fsdata::StdFs;
+use crate::handler_host::NOT_PORTED;
 use crate::live::host::{open_error_text, Environment, Host};
+use crate::live::migrate::Switches;
 use crate::live::{LiveTools, LogLines, Setup};
 use crate::log::ring::KeyUnreadable;
-use crate::membership::{LivenessSeam, Membership, Options};
+use crate::membership::{Error as ModelRaised, LivenessSeam, Membership, Options};
+use crate::membership_migrate::RECORD_TABLES;
 use crate::pyvalue::PyStr;
 use crate::session::SessionSource;
 use crate::store::create::{self, CreateError, System, STORE_FILENAME};
@@ -52,6 +58,7 @@ use crate::store::key_directory::{os_path, resolve_keys_dir};
 use crate::store::membership_binding::MembershipBinding;
 use crate::store::open::{open_for_writing_mut, OpenError, WritableStore};
 use crate::store::schema::refuse_unmigrated_v8;
+use crate::store::write::WriteError;
 use crate::store::writers::Relink;
 use crate::store_refusal::{bundle_refusal, Failure as BundleFailure};
 use crate::unicode::cps;
@@ -312,15 +319,31 @@ fn open_or_create(
     })
 }
 
+/// Whether the migration stopped at something this build does not port.
+fn declined(e: &ModelRaised<WriteError>) -> bool {
+    match e {
+        ModelRaised::Store(e) => matches!(e, WriteError::NotPorted(_)),
+        ModelRaised::Raised(r) => r.class == NOT_PORTED,
+    }
+}
+
+/// What stopped the migration, in words.
+fn stopped(e: &ModelRaised<WriteError>) -> String {
+    match e {
+        ModelRaised::Raised(r) if r.message.is_empty() => r.class.to_owned(),
+        ModelRaised::Raised(r) => r.message.clone(),
+        ModelRaised::Store(e) => format!("{e:?}"),
+    }
+}
+
 /// `_common.run_migration_at_open(store, config, level=WARNING)` or
-/// `daemon._migrate_at_start(store, config)`, as far as they are ported:
-/// the backfill an earlier step owes, the settle pass over open legacy
-/// questions, and in place of the migration's run a warning where it would
-/// have had records to home.
+/// `daemon._migrate_at_start(store, config)`: the backfill an earlier step
+/// owes, the settle pass over open legacy questions, and the migration
+/// where a record has no home, its totals in one line.
 fn run_at_open(
     mut store: WritableStore,
     config: &Config,
-    host: &Host,
+    host: &Arc<Host>,
     version: &str,
     log: &Log,
     at: AtOpen,
@@ -402,7 +425,7 @@ fn run_at_open(
         }
     }
     let mut homeless = false;
-    for table in ["memories", "tombstones", "episodes"] {
+    for (table, _) in RECORD_TABLES {
         homeless = homeless
             || has(
                 &store,
@@ -412,16 +435,38 @@ fn run_at_open(
                 ),
             )?;
     }
-    if homeless {
-        log(
+    if !homeless {
+        return Ok(store);
+    }
+    let binding = MembershipBinding::new(store, Box::new(provider()));
+    let switches = Switches {
+        dry_run: false,
+        write_token: config.get("membership", "write_token").as_bool(),
+        strict: config.get("membership", "strict").as_bool(),
+        now: Rc::new(crate::live::host::now),
+    };
+    let ran = host.migrate(binding.clone(), &identity, switches);
+    let store = binding
+        .into_parts()
+        .map_err(|_| "the store is still held after the migration".to_owned())?
+        .store;
+    match ran {
+        Ok(report) if report.homed() != 0 => {
+            let line = migration_line(&report.totals);
+            log("INFO", at.logger(), &line);
+        }
+        Ok(_) => {}
+        // Rolled back whole: the reference would have run it.
+        Err(e) if declined(&e) => log(
             "WARNING",
             at.logger(),
             &cps(&format!(
-                "{not_run}this native build does not have it, and the store holds records an \
-                 earlier build left without a project; open the store once with the Python \
-                 build to migrate it"
+                "{not_run}it reads something this native build does not ({}); open the store \
+                 once with the Python build to migrate it",
+                stopped(&e)
             )),
-        );
+        ),
+        Err(e) => return Err(format!("the membership migration at open: {}", stopped(&e))),
     }
     Ok(store)
 }

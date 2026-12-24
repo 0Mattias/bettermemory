@@ -316,6 +316,16 @@ pub struct OwnedRun {
     scope: Scope,
 }
 
+impl OwnedRun {
+    /// The runner outside any request's budget.
+    pub(super) fn unbounded(host: &Arc<Host>) -> OwnedRun {
+        OwnedRun {
+            host: Arc::clone(host),
+            scope: Scope::default(),
+        }
+    }
+}
+
 impl GitRun for OwnedRun {
     fn run(
         &mut self,
@@ -482,7 +492,7 @@ impl Host {
 
     /// What the git on PATH reads of a repository's format; unread where
     /// the sources raise, as a format no release settles.
-    fn facts(&self, scope: &Scope, cwd: &[u8]) -> (GitFacts, Option<Sources>) {
+    pub(super) fn facts(&self, scope: &Scope, cwd: &[u8]) -> (GitFacts, Option<Sources>) {
         match self.sources(scope, cwd, true) {
             Ok(found) => (facts(&found), Some(found)),
             Err(_) => (
@@ -693,15 +703,50 @@ impl Host {
             .and_then(fsencode)
             .ok_or(Unresolved::NoCwd)?;
         let (git, _) = self.facts(scope, &cwd);
+        self.capturing(scope, &cwd, git, |capture| {
+            let parts = self.parts(scope, store, git, &cwd);
+            let pins = Pins::new(
+                Ctx {
+                    fs: &StdFs,
+                    flavour: FLAVOUR,
+                    cwd: &cwd,
+                },
+                self.state_bytes(),
+                pin_token as fn() -> [u8; 6],
+            );
+            let open = || self.identity();
+            resolve_caller_on(
+                &self.process,
+                req,
+                capture,
+                parts,
+                open,
+                Box::new(Tokens),
+                &pins,
+                &open_error_text,
+            )
+        })
+        .map_err(Unresolved::Stop)
+    }
+
+    /// `body` over what `location.capture` reads of this machine, git run
+    /// under `scope`.
+    pub(super) fn capturing<T>(
+        &self,
+        scope: &Scope,
+        cwd: &[u8],
+        git: GitFacts,
+        body: impl FnOnce(&mut CaptureHost<'_, StdFs, StdFs>) -> T,
+    ) -> T {
         let head_env = self.env.head();
         let state = self.state_bytes();
         let ctx = Ctx {
             fs: &StdFs,
             flavour: FLAVOUR,
-            cwd: &cwd,
+            cwd,
         };
         let mut read = |common: &[u32], git_dir: &[u32], base: &[u32]| {
-            self.given(&cwd, |given| {
+            self.given(cwd, |given| {
                 remotes_live(
                     &StdFs,
                     &githead::StdFs,
@@ -709,7 +754,7 @@ impl Host {
                     common,
                     git_dir,
                     base,
-                    || self.sources(scope, &cwd, true),
+                    || self.sources(scope, cwd, true),
                     |git_dir| with_run(self, scope, |run| asked_branch_live(run, git_dir)),
                 )
             })
@@ -719,16 +764,16 @@ impl Host {
             let named: Option<Vec<Vec<u8>>> =
                 cap.config_sources.iter().map(|s| fsencode(s)).collect();
             let named = named.ok_or(CacheDeclined::NotPorted)?;
-            self.given(&cwd, |given| {
+            self.given(cwd, |given| {
                 config_unchanged_live(&StdFs, given, &named, &cap.config_files, || {
-                    self.sources(scope, &cwd, false)
+                    self.sources(scope, cwd, false)
                 })
             })
             .map_err(|_: Declined| CacheDeclined::NotPorted)
         };
         let mut token = Tokens;
         let clocks = || (std_monotonic(), std_wall());
-        let mut capture = CaptureHost {
+        body(&mut CaptureHost {
             ctx: &ctx,
             answers: &StdFs,
             git: &git,
@@ -748,34 +793,12 @@ impl Host {
             mode_bits: MODE_T_BITS,
             above: &self.above,
             cache: cache(),
-        };
-        let parts = self.parts(scope, store, git, &cwd);
-        let pins = Pins::new(
-            Ctx {
-                fs: &StdFs,
-                flavour: FLAVOUR,
-                cwd: &cwd,
-            },
-            state.clone(),
-            pin_token as fn() -> [u8; 6],
-        );
-        let open = || self.identity();
-        resolve_caller_on(
-            &self.process,
-            req,
-            &mut capture,
-            parts,
-            open,
-            Box::new(Tokens),
-            &pins,
-            &open_error_text,
-        )
-        .map_err(Unresolved::Stop)
+        })
     }
 
     /// What a model of this machine over `store` is made of: the machine
     /// it reads, the liveness of its views, its clock.
-    fn parts(
+    pub(super) fn parts(
         self: &Arc<Self>,
         scope: &Scope,
         store: MembershipBinding,

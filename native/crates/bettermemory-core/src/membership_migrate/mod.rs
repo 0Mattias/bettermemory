@@ -9,18 +9,25 @@
 //! over the machine and the ladder taken as traits; unit 3a (`roots`):
 //! the gone roots, the mints, the legacy checkouts and the prior views
 //! (1121-1368); `apart`: the records of a repository whose path another
-//! one has now. The steps of `run`, the legacy questions and the entry
-//! points are left for later units.
+//! one has now; unit 3b (`rootless`, `questions`): the records with no
+//! root and the `legacy` questions; unit 2c (`steps`): `run`; unit 4
+//! (`entry`): `unhomed`, `migrate` and `ensure_migrated`. The machine and
+//! the ladder of a live process are `live::migrate`'s.
 
 pub mod apart;
+pub mod entry;
 pub mod helpers;
 pub mod leaves;
 pub mod probe;
+pub mod questions;
 pub mod reads;
 pub mod report;
+pub mod rootless;
 pub mod roots;
 pub mod run;
+pub mod steps;
 
+pub use entry::{ensure_migrated, migrate, unhomed, Asked};
 pub use helpers::{
     basename, basename_on, id_order, json_list, origin, repository_name, shas, text, HOST_NT,
 };
@@ -34,6 +41,7 @@ pub use probe::{
 };
 pub use reads::{Cell, RunReads};
 pub use report::{LegacyQuestion, MigrationReport, MigrationTotals, RootDecision, RootlessHome};
+pub use rootless::Ground;
 pub use roots::Gone;
 pub use run::{Counter, Now, Run};
 

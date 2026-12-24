@@ -31,6 +31,7 @@ pub mod fault;
 pub mod guard;
 pub mod health;
 pub mod host;
+pub mod migrate;
 pub mod search;
 pub mod show;
 pub mod standing;

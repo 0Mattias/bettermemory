@@ -37,6 +37,7 @@ use crate::location_reads::Board;
 use crate::location_view::project_file_path;
 use crate::membership_folder::{declared_batch, DeclaredBatch, ViewRead};
 use crate::membership_lines::Raised;
+use crate::membership_migrate::MigrationHistory;
 use crate::membership_records::records::{HistoryReader, IndependentReader, ReachRead};
 use crate::project_file::{self, Found};
 use crate::pyvalue::PyStr;
@@ -97,7 +98,7 @@ impl<G: GitRun> GitRun for Lent<'_, G> {
 
 /// The reader of a common directory no `str` of this build spells: each
 /// question declines.
-struct Unspelled;
+pub(crate) struct Unspelled;
 
 fn decline<T, E: From<ReaderDeclined>>() -> Result2<T, E> {
     Err(Error::Store(E::from(ReaderDeclined)))
@@ -126,6 +127,12 @@ impl<E: From<ReaderDeclined>> HistoryReader<E> for Unspelled {
 
 impl<E: From<ReaderDeclined>> IndependentReader<E> for Unspelled {
     fn independent(&self, _: &[PyStr]) -> Result2<Option<BTreeSet<PyStr>>, E> {
+        decline()
+    }
+}
+
+impl<E: From<ReaderDeclined>> MigrationHistory<E> for Unspelled {
+    fn expand(&self, _: &[PyStr]) -> Result2<Vec<(PyStr, PyStr)>, E> {
         decline()
     }
 }
