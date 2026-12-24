@@ -37,7 +37,7 @@ impl Paired {
     fn version(&mut self, n: u64, version: &str, parents: &[&str], from: &[&str], salted: bool) {
         // No two alike, so none restates another. A merge has none.
         let hex: String = version.bytes().map(|b| format!("{b:02x}")).collect();
-        let commitment = (parents.len() < 2).then(|| format!("{hex:0<128}"));
+        let commitment = (parents.len() < 2).then(|| format!("{hex:0<136}"));
         self.put(
             "version",
             &json!({"memory_id": m(n), "id": version, "parents_json": parents,
