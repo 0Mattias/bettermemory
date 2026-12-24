@@ -19,7 +19,9 @@ use bettermemory_core::daemon_hooks::hook_response;
 use bettermemory_core::json::loads;
 use bettermemory_core::unicode::{cps, to_string};
 use common::{assert_count, jsonl};
-use hook_brief_project_support::{conflict, last_seq, outside, rows_after, run_brief, seed, transcript};
+use hook_brief_project_support::{
+    conflict, last_seq, outside, rows_after, run_brief, seed, transcript,
+};
 use hook_prompt_support::{beta, Names};
 use hook_recall_support::{open, World};
 use serde_json::{json, Value};

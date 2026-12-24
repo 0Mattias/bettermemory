@@ -111,7 +111,10 @@ impl SelectReads for Reads {
             .iter()
             .map(|i| {
                 let n = n_of(i);
-                (i.clone(), (self.history.contains(&n), self.held.contains(&n)))
+                (
+                    i.clone(),
+                    (self.history.contains(&n), self.held.contains(&n)),
+                )
             })
             .collect())
     }
@@ -134,7 +137,8 @@ impl SelectReads for Reads {
         _: &[u32],
         limit: i64,
     ) -> Result<Vec<Memory>, PyException> {
-        self.asked.push(format!("ranked {} {limit}", memories.len()));
+        self.asked
+            .push(format!("ranked {} {limit}", memories.len()));
         Ok(memories.iter().take(limit as usize).cloned().collect())
     }
 }
@@ -157,7 +161,11 @@ fn standing_ids_leave_the_work_list_and_are_never_asked_of_the_admission() {
     assert_eq!(got.ranked_by, "recency");
     assert!(!reads.asked.contains(&"admits 1".to_owned()));
     // A blank probe's pool is the newest: one read.
-    let pools: Vec<_> = reads.asked.iter().filter(|a| a.starts_with("pool")).collect();
+    let pools: Vec<_> = reads
+        .asked
+        .iter()
+        .filter(|a| a.starts_with("pool"))
+        .collect();
     assert_eq!(pools, [&format!("pool \"\" {POOL_SIZE}")]);
     assert!(reads.asked.contains(&format!("ranked 1 {BRIEF_STANDING}")));
     assert!(reads.asked.contains(&format!("ranked 1 {BRIEF_WORK}")));
@@ -195,7 +203,10 @@ fn history_held_outside_and_open_contradictions_leave_the_work_list() {
         ..Reads::default()
     };
     let got = select_brief(&mut reads, &[]).unwrap();
-    assert!(got.standing.is_empty(), "an outside standing record is withheld");
+    assert!(
+        got.standing.is_empty(),
+        "an outside standing record is withheld"
+    );
     assert_eq!(ns(&got.work), [5, 6]);
 }
 
@@ -213,7 +224,12 @@ fn the_newest_are_read_four_times_wider_until_the_work_list_fills_or_runs_out() 
     };
     let got = select_brief(&mut reads, &[]).unwrap();
     assert_eq!(ns(&got.work), [5, 4, 3, 2, 1]);
-    let pools: Vec<_> = reads.asked.iter().filter(|a| a.starts_with("pool")).cloned().collect();
+    let pools: Vec<_> = reads
+        .asked
+        .iter()
+        .filter(|a| a.starts_with("pool"))
+        .cloned()
+        .collect();
     assert_eq!(
         pools,
         [
@@ -233,7 +249,12 @@ fn the_newest_are_read_four_times_wider_until_the_work_list_fills_or_runs_out() 
     let got = select_brief(&mut reads, &cps("make")).unwrap();
     assert_eq!(got.ranked_by, "probe");
     assert_eq!(ns(&got.work), (100_000..100_008).collect::<Vec<_>>());
-    let pools: Vec<_> = reads.asked.iter().filter(|a| a.starts_with("pool")).cloned().collect();
+    let pools: Vec<_> = reads
+        .asked
+        .iter()
+        .filter(|a| a.starts_with("pool"))
+        .cloned()
+        .collect();
     assert_eq!(
         pools,
         [
@@ -270,7 +291,11 @@ fn an_empty_selection_names_the_first_eight_withheld_and_counts_them_all() {
     assert_eq!(named.len(), SUPPRESSED_NAMED);
     assert_eq!(got.candidates, 19);
     assert_eq!(
-        reads.asked.iter().filter(|a| a.starts_with("reason")).count(),
+        reads
+            .asked
+            .iter()
+            .filter(|a| a.starts_with("reason"))
+            .count(),
         SUPPRESSED_NAMED
     );
     let resolution = resolution();
@@ -285,11 +310,23 @@ fn an_empty_selection_names_the_first_eight_withheld_and_counts_them_all() {
             _ => panic!(),
         })
         .collect();
-    assert_eq!(keys, ["surface", "checkout", "caller_rule", "suppressed", "candidates"]);
+    assert_eq!(
+        keys,
+        [
+            "surface",
+            "checkout",
+            "caller_rule",
+            "suppressed",
+            "candidates"
+        ]
+    );
     assert_eq!(items[0].1, PyValue::str("session_brief"));
     assert_eq!(items[4].1, PyValue::int(19));
     assert_eq!(suppressed_payload(None, &got), None);
-    assert_eq!(suppressed_payload(Some(&resolution), &BriefSelection::default()), None);
+    assert_eq!(
+        suppressed_payload(Some(&resolution), &BriefSelection::default()),
+        None
+    );
 }
 
 // -- the print over a scripted host -----------------------------------------
@@ -362,7 +399,12 @@ impl BriefHost for Host {
     fn ulid(&mut self) -> Result<PyStr, PyException> {
         Ok(cps("01KAAAAAAAAAAAAAAAAAAAAAAA"))
     }
-    fn record(&mut self, _: &RecorderSpec<'_>, kind: &str, fields: Fields) -> Result<(), PyException> {
+    fn record(
+        &mut self,
+        _: &RecorderSpec<'_>,
+        kind: &str,
+        fields: Fields,
+    ) -> Result<(), PyException> {
         self.asked.push(format!("record {kind}"));
         if self.raise_row {
             return Err(PyException {
@@ -381,15 +423,22 @@ impl BriefHost for Host {
         Ok(PyStr::new())
     }
     fn owner_words(&mut self, path: &[u32]) -> Result<PyStr, PyException> {
-        self.asked.push(format!("words {}", to_string(path).unwrap()));
+        self.asked
+            .push(format!("words {}", to_string(path).unwrap()));
         Ok(cps("tabs"))
     }
-    fn select_brief(&mut self, probe: &[u32], _: Option<&Resolution>) -> Result<BriefSelection, PyException> {
-        self.asked.push(format!("select {}", to_string(probe).unwrap()));
+    fn select_brief(
+        &mut self,
+        probe: &[u32],
+        _: Option<&Resolution>,
+    ) -> Result<BriefSelection, PyException> {
+        self.asked
+            .push(format!("select {}", to_string(probe).unwrap()));
         Ok(self.selection.clone())
     }
     fn record_suppressed(&mut self, session: &[u32], _: PyValue) -> Result<(), PyException> {
-        self.asked.push(format!("suppressed {}", to_string(session).unwrap()));
+        self.asked
+            .push(format!("suppressed {}", to_string(session).unwrap()));
         Ok(())
     }
     fn pending_conflict_pairs(&mut self) -> Result<Vec<(PyStr, PyStr, PyStr)>, PyException> {
@@ -417,7 +466,11 @@ impl BriefHost for Host {
         self.asked.push("forget".into());
     }
     fn rc3_admitted(&mut self, memories: &[Memory]) -> Result<Vec<PyStr>, PyException> {
-        Ok(memories.iter().take(1).map(|m| m.fields.id.clone()).collect())
+        Ok(memories
+            .iter()
+            .take(1)
+            .map(|m| m.fields.id.clone())
+            .collect())
     }
 }
 
@@ -442,7 +495,11 @@ fn keys(fields: &Fields) -> Vec<String> {
 }
 
 fn get<'a>(fields: &'a Fields, key: &str) -> &'a PyValue {
-    &fields.iter().find(|(k, _)| *k == PyValue::str(key)).unwrap().1
+    &fields
+        .iter()
+        .find(|(k, _)| *k == PyValue::str(key))
+        .unwrap()
+        .1
 }
 
 fn list(ns: &[u32]) -> PyValue {
@@ -505,28 +562,55 @@ fn the_brief_prints_records_and_omits_what_the_segment_showed() {
     let text = to_string(&got.stdout).unwrap();
     assert!(text.contains("In force:\n"), "{text}");
     assert!(!text.contains("record 2"), "{text}");
-    assert!(text.ends_with("record 3 [disputed: cf-0123456789ab]"), "{text}");
+    assert!(
+        text.ends_with("record 3 [disputed: cf-0123456789ab]"),
+        "{text}"
+    );
     assert_eq!(got.ids, [id(1), id(3)]);
     assert_eq!(got.chars, text.chars().count());
     assert_eq!(got.event_id, Some(cps("01KAAAAAAAAAAAAAAAAAAAAAAA")));
-    assert_eq!(host.asked[2..], ["pairs", "claim", "bind", "record session_brief"]);
+    assert_eq!(
+        host.asked[2..],
+        ["pairs", "claim", "bind", "record session_brief"]
+    );
     let (kind, fields) = &host.rows[0];
     assert_eq!(kind, "session_brief");
     assert_eq!(
         keys(fields),
         [
-            "event_id", "session_id", "harness", "source", "segment", "ids", "chars", "standing",
-            "work", "omitted", "probe_query", "ranked_by", "rc3_admitted", "checkout",
-            "membership_rule", "rule", "transcript_path",
+            "event_id",
+            "session_id",
+            "harness",
+            "source",
+            "segment",
+            "ids",
+            "chars",
+            "standing",
+            "work",
+            "omitted",
+            "probe_query",
+            "ranked_by",
+            "rc3_admitted",
+            "checkout",
+            "membership_rule",
+            "rule",
+            "transcript_path",
         ]
     );
-    assert_eq!(*get(fields, "segment"), PyValue::int(7), "the claim's segment");
+    assert_eq!(
+        *get(fields, "segment"),
+        PyValue::int(7),
+        "the claim's segment"
+    );
     assert_eq!(*get(fields, "omitted"), list(&[2]));
     assert_eq!(*get(fields, "standing"), list(&[1]));
     assert_eq!(*get(fields, "work"), list(&[3]));
     assert_eq!(*get(fields, "rc3_admitted"), list(&[1]));
     assert_eq!(*get(fields, "ranked_by"), PyValue::str("probe"));
-    assert_eq!(*get(fields, "chars"), PyValue::int(text.chars().count() as i128));
+    assert_eq!(
+        *get(fields, "chars"),
+        PyValue::int(text.chars().count() as i128)
+    );
     let PyValue::Dict(probe) = get(fields, "probe_query") else {
         panic!("redacted")
     };

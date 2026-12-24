@@ -162,7 +162,11 @@ pub fn select_brief<R: SelectReads + ?Sized>(
         work = not_outside(reads, found)?;
         let mut forced = HashMap::new();
         if !standing.is_empty() || !work.is_empty() {
-            let both: Vec<PyStr> = standing.iter().chain(&work).map(|m| m.fields.id.clone()).collect();
+            let both: Vec<PyStr> = standing
+                .iter()
+                .chain(&work)
+                .map(|m| m.fields.id.clone())
+                .collect();
             forced = reads.in_force(&both)?;
         }
         if !work.is_empty() {
@@ -230,7 +234,10 @@ pub fn suppressed_payload(
         (s("surface"), s(Surface::SessionBrief.name())),
         (
             s("checkout"),
-            resolution.checkout.clone().map_or(PyValue::None, PyValue::Str),
+            resolution
+                .checkout
+                .clone()
+                .map_or(PyValue::None, PyValue::Str),
         ),
         (s("caller_rule"), PyValue::Str(resolution.rule.clone())),
         (s("suppressed"), PyValue::List(entries)),
@@ -259,7 +266,9 @@ impl TrustRead for Trust<'_> {
     fn trust_rows(&mut self, ids: &[&str]) -> Result<Option<Vec<(String, TrustRow)>>, PyException> {
         match &self.0 {
             None => Ok(None),
-            Some(p) => p.trust_rows(ids).map_err(|e| raised("OperationalError", &e)),
+            Some(p) => p
+                .trust_rows(ids)
+                .map_err(|e| raised("OperationalError", &e)),
         }
     }
 }
@@ -376,7 +385,10 @@ impl SelectReads for LiveSelect<'_> {
     }
 
     fn brief_rows(&mut self) -> Result<Vec<PyStr>, PyException> {
-        let labels: Vec<String> = DELIVERED_PROVENANCE.iter().map(|l| (*l).to_owned()).collect();
+        let labels: Vec<String> = DELIVERED_PROVENANCE
+            .iter()
+            .map(|l| (*l).to_owned())
+            .collect();
         crate::store::reads::brief_rows(self.conn, &labels, None, &mut |_, _| true)
             .map(|ids| ids.iter().map(|i| cps(i)).collect())
             .map_err(|e| raised("OperationalError", &e))

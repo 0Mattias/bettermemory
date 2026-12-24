@@ -146,7 +146,10 @@ mod live {
         let world = World::new("brief-project-robust");
         let opened = open(&world, &json!({}));
         let mut ids = Vec::new();
-        for content in ["Makefiles indent recipes with tabs.", "Deploys read hosts.txt."] {
+        for content in [
+            "Makefiles indent recipes with tabs.",
+            "Deploys read hosts.txt.",
+        ] {
             let given = json!({"at": "alpha", "content": content, "scopes": ["infra"]});
             ids.push(seed(&world, &opened.tools, &given, &ids));
         }

@@ -21,50 +21,50 @@ use std::rc::Rc;
 
 use crate::admission::admitted_nothing;
 use crate::brief_select::{select_brief, suppressed_payload, LiveSelect, Trust, BRIEF_PROBE_CHARS};
-use crate::event_redact::redact_query;
 use crate::datetime::DateTime;
+use crate::event_redact::redact_query;
 use crate::fsdata::{Flavour, StdFs};
 use crate::identity::Published;
 use crate::live::host::LiveModel;
 use crate::live::store::LiveRecorder;
 use crate::live::{Call, Deps, LiveTools};
 use crate::membership::caller::Machine;
+use crate::membership::MembershipStore;
 use crate::origin_capture::std_getcwd;
+use crate::origin_model::CapturedOrigin;
+use crate::owner_probe::probe;
+use crate::owner_prompt::Reference;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::recall::choose::HookResult;
 use crate::recall::compact::TranscriptLeaves;
 use crate::recall::compact::{confirm_compaction, CompactError, Compaction, Effects};
-use crate::recall::turn::{Admitted, BRIEF_SURFACE};
-use crate::origin_model::CapturedOrigin;
 use crate::recall::render::disputed_marks;
+use crate::recall::turn::{Admitted, BRIEF_SURFACE};
 use crate::recall_brief::orphan::{orphan_notice, NoticeHost};
-use crate::recall_brief::{render_brief, BriefSelection, Marks};
-use crate::records::Memory;
 use crate::recall_brief::transcript_reads::TranscriptReads;
+use crate::recall_brief::{render_brief, BriefSelection, Marks};
+use crate::recall_hook::prompt::{rc3_admitted, search_settings};
 use crate::recall_hook::{admission_for, not_bound};
 use crate::recall_prompt::PyException;
+use crate::recall_settle::interrupted::host_bytes;
 use crate::recall_settle::{
     settle_unused, Key, LoadFailure, Recorder, RecorderSpec, SegmentView, Sessions, SettleError,
     SettleState, SettleStore, RULE,
 };
 use crate::recall_state::{RebuildError, RecallState, SessionEvents, Subagent, SURFACE_BRIEF};
 use crate::recall_state::{STATE_IDLE_SECONDS, STATE_MAX_SESSIONS};
+use crate::records::Memory;
 use crate::standing::{self, backlog_line, held_line as held_text, StandingStore};
+use crate::store::caller;
 use crate::store::caller::{Resolution, Surface, NO_RESOLUTION};
 use crate::store::event_reads::{self, EventReadError, Read};
-use crate::unicode::cps;
-use crate::verify_candidates::scan::UserHome;
-use crate::membership::MembershipStore;
-use crate::owner_prompt::Reference;
-use crate::owner_probe::probe;
-use crate::recall_hook::prompt::{rc3_admitted, search_settings};
-use crate::recall_settle::interrupted::host_bytes;
-use crate::store::caller;
 use crate::store::pool::PoolReader;
 use crate::store::provenance::Provenance;
 use crate::store_bind::{Marks as StandingMarks, StandingReads, StoreMarks};
 use crate::transcript::reverse::FsOpener;
 use crate::transcript::{owner_words, CHUNK_BYTES, WALK_BYTES};
+use crate::unicode::cps;
+use crate::verify_candidates::scan::UserHome;
 
 /// `_NO_BRIEF_SOURCES`: no brief after a resume or a compaction.
 pub const NO_BRIEF_SOURCES: [&str; 2] = ["resume", "compact"];
@@ -141,7 +141,11 @@ pub trait BriefHost {
     }
     /// `store.record_membership("recall_suppressed", payload,
     /// session=session)`.
-    fn record_suppressed(&mut self, _session: &[u32], _payload: PyValue) -> Result<(), PyException> {
+    fn record_suppressed(
+        &mut self,
+        _session: &[u32],
+        _payload: PyValue,
+    ) -> Result<(), PyException> {
         Err(not_bound(PROJECT_BRIEF))
     }
     /// `store.pending_conflict_pairs()`.
@@ -386,20 +390,22 @@ fn print_brief<H: BriefHost + ?Sized>(
     if ids.is_empty() && omitted.is_empty() {
         return Ok(empty());
     }
-    let recorded = host.rc3_admitted(&[standing.clone(), work.clone()].concat()).and_then(|rc3| {
-        let extra = vec![
-            (s("standing"), strs(&ids_of(&standing))),
-            (s("work"), strs(&ids_of(&work))),
-            (s("omitted"), strs(&omitted)),
-            (
-                s("probe_query"),
-                redact_query(probe, &mut crate::store::recorder::secret_spans),
-            ),
-            (s("ranked_by"), s(selection.ranked_by)),
-            (s("rc3_admitted"), strs(&rc3)),
-        ];
-        record_brief(host, row, segment, &ids, stdout.len(), extra)
-    });
+    let recorded = host
+        .rc3_admitted(&[standing.clone(), work.clone()].concat())
+        .and_then(|rc3| {
+            let extra = vec![
+                (s("standing"), strs(&ids_of(&standing))),
+                (s("work"), strs(&ids_of(&work))),
+                (s("omitted"), strs(&omitted)),
+                (
+                    s("probe_query"),
+                    redact_query(probe, &mut crate::store::recorder::secret_spans),
+                ),
+                (s("ranked_by"), s(selection.ranked_by)),
+                (s("rc3_admitted"), strs(&rc3)),
+            ];
+            record_brief(host, row, segment, &ids, stdout.len(), extra)
+        });
     if let Err(e) = recorded {
         host.forget(&start.key);
         return Err(e);

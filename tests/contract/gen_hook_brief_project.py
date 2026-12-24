@@ -85,7 +85,10 @@ _RECENT = [
     _s("The deploy script reads its host list from hosts.txt."),
     _s("CI caches the cargo registry between runs."),
 ]
-_MANY = [_s(f"Note {n:02d} on the build: step {n} runs after step {n - 1}.") for n in range(1, 13)]
+_MANY = [
+    _s(f"Note {n:02d} on the build: step {n} runs after step {n - 1}.")
+    for n in range(1, 13)
+]
 
 _CASES: list[dict[str, Any]] = [
     {
@@ -110,7 +113,10 @@ _CASES: list[dict[str, Any]] = [
     },
     {
         "case": "other_project",
-        "seeds": [_s("Beta ships on Fridays.", at="beta"), _s("Plain notes.", at="plain")],
+        "seeds": [
+            _s("Beta ships on Fridays.", at="beta"),
+            _s("Plain notes.", at="plain"),
+        ],
         "calls": [_c(), _c(cwd="beta")],
     },
     {
@@ -197,7 +203,9 @@ class _Names:
         return value
 
 
-def _seeded(w: Any, store: Store, cfg: Config, seed: dict[str, Any], ids: list[str]) -> str:
+def _seeded(
+    w: Any, store: Store, cfg: Config, seed: dict[str, Any], ids: list[str]
+) -> str:
     os.chdir(w.root / seed["at"])
     origin = _handlers.capture_origin()
     _, caller = caller_anchoring(store, cfg)
