@@ -138,7 +138,7 @@ fn sentences_split_after_a_mark_and_at_newlines() {
 fn a_long_line_is_cut_before_its_trailing_space() {
     let head = "Never notes in files ";
     let exact = format!("{head}{}", "x".repeat(400 - head.len()));
-    assert_eq!(lines(&exact), [exact.clone()]);
+    assert_eq!(lines(&exact), std::slice::from_ref(&exact));
     let over = format!("{exact}y");
     let want = format!("{}…", &exact[..399]);
     assert_eq!(lines(&over), [want]);
