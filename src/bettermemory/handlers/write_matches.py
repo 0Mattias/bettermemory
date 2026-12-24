@@ -2,12 +2,14 @@
 resembles.
 
 The duplicate gates score a write against every record of the store, by
-its words alone (`search_dedup`). Three kinds of match are no reason to
+its words alone (`search_dedup`). Four kinds of match are no reason to
 refuse it, or not the reason the refusal gave:
 
 - a memory another one replaced. It is not in force, so a write that says
   the same is news: a choice went from A to B and is A again
   (`Matches.counted`);
+- the memory the write itself replaces, named in ``supersedes``: the B of
+  that same choice, which A often differs from by one word;
 - a memory of another project. No session where the write is made is shown
   it, so refusing the write leaves the statement unknown there
   (`Sight`);
@@ -23,7 +25,7 @@ replaced.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .. import supersession as _supersession
@@ -135,12 +137,20 @@ def states_another_value(body: str, memory: Memory) -> bool:
 
 class Matches:
     """What the duplicate gates ask of the memories they found, for one
-    write. The caller is read when a match is found, not before."""
+    write that replaces the memories `replaces`. The caller is read when a
+    match is found, not before."""
 
-    def __init__(self, store: Store, body: str, caller: Callable[[], Caller]) -> None:
+    def __init__(
+        self,
+        store: Store,
+        body: str,
+        caller: Callable[[], Caller],
+        replaces: Collection[str] = (),
+    ) -> None:
         self._store = store
         self._body = body
         self._caller = caller
+        self._replaces = frozenset(replaces)
         self._view: RecordView | None = None
 
     def _sight(self) -> RecordView:
@@ -157,11 +167,11 @@ class Matches:
         return [hit for hit in hits if view.admits_id(hit.id)]
 
     def counted(self, hits: list[SimilarHit]) -> list[SimilarHit]:
-        """Those of the active `hits` the write can repeat: seen, and not
-        replaced by another memory the caller sees. A fact whose
-        replacement was removed counts; its refusal says how to put it
-        back."""
-        kept = self.seen(hits)
+        """Those of the active `hits` the write can repeat: seen, not
+        replaced by the write itself, and not replaced by another memory the
+        caller sees. A fact whose replacement was removed counts; its
+        refusal says how to put it back."""
+        kept = self.seen([hit for hit in hits if hit.id not in self._replaces])
         now = in_force_among(self._store, [hit.id for hit in kept], self._sight())
         return [hit for hit in kept if hit.id in now]
 

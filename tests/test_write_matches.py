@@ -125,6 +125,35 @@ async def test_restating_a_replaced_memory_alone_refuses_nothing(
     assert _count(h, dark) == 0
 
 
+@pytest.mark.parametrize("gone", [False, True])
+async def test_going_back_works_as_the_reply_of_an_update_says(
+    h: Harness, gone: bool
+) -> None:
+    """The text that comes back differs by one word from the memory it
+    replaces, which is no repeat of it. Named or not, another memory that
+    says the same still refuses the write."""
+    dark_text = "The dashboard of the shop admin opens with the dark theme for all."
+    light_text = dark_text.replace("dark", "light")
+    dark = _seed(h, dark_text)
+    light = _seed(h, light_text, replaces=dark)
+    assert (await h.write(dark_text))["status"] == "duplicate"
+    if gone:
+        h.store.tombstone(dark, reason="we moved on")
+        res = await h.write(dark_text, supersedes=[light])
+        assert res["status"] == "previously_removed"
+        return
+    page = await h.write(dark_text, supersedes=[light])
+    assert page["status"] == "review", page
+    res = await h.write(
+        dark_text, supersedes=[light], review=h.answers(page, label="update")
+    )
+    assert res["status"] == "committed", res
+    assert in_force(h.store, [dark, light], EVERY_RECORD)[light].id == res["id"]
+    again = await h.write(dark_text, supersedes=[light])
+    assert again["status"] == "duplicate"
+    assert again["matches"][0]["id"] == res["id"]
+
+
 async def test_the_memory_in_force_still_refuses_its_repeat(h: Harness) -> None:
     light = _seed(h, LIGHT, replaces=_seed(h, DARK))
     res = await h.write(LIGHT)

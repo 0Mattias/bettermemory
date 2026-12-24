@@ -629,7 +629,10 @@ async def memory_write(
         acknowledge_user_claim=acknowledge_user_claim,
         capture=captured.batch if captured is not None else None,
         matches=Matches(
-            deps.store, payload["content"], lambda: _payload_caller(deps, payload)
+            deps.store,
+            payload["content"],
+            lambda: _payload_caller(deps, payload),
+            replaces=[link["target_id"] for link in payload.get("links") or ()],
         ),
     )
 
