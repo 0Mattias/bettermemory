@@ -128,6 +128,7 @@ fn ssh_is_told_to_ask_nothing_and_forward_nothing() {
         "ControlPath=none",
         "ConnectTimeout=15",
         "ServerAliveInterval=15",
+        "ServerAliveCountMax=100",
     ] {
         assert!(options.contains(&option), "{option}");
     }

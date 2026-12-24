@@ -15172,8 +15172,13 @@ restrict,command="/usr/local/bin/bettermemory sync answer" ssh-ed25519 AAAA...
   up. The last 2 KiB are kept, of which 300 characters are shown on one
   line, with nothing in them that controls a terminal. They are used where
   the line failed and for nothing else.
-- `timed::Patience` limits how long no byte goes either way (2 minutes) and
-  the whole (1 hour), at both ends. The silence has to be longer than a
+- `timed::Patience` limits how long no byte goes either way (2 minutes, and a
+  second more for each 1,024 bytes that were sent since the last answer) and
+  the whole (1 hour), at both ends. So a device that sent a megabyte to one
+  that fell asleep waits 19 minutes, and does not hold its store meanwhile.
+  `ssh`'s own check gives up later than that (`ServerAliveCountMax`): it stands
+  in line behind what is being sent, and took a line of 1 KB a second for dead.
+  The silence has to be longer than a
   device takes for one message and for its wait for its own store. Two
   threads do the reading and the writing, since a pipe has no time limit on
   every system.

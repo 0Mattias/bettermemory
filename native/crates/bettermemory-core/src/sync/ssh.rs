@@ -54,11 +54,14 @@ pub const OPTIONS: [&str; 20] = [
     // this one, or end with another.
     "ControlMaster=no",
     "ControlPath=none",
-    // Notice a machine that is not there, or went away.
+    // Notice a machine that is not there. One that went away is noticed by
+    // [`super::timed::Patience`], which says so and knows what is still on
+    // its way: `ssh` asks behind that, and would take a slow line for dead.
+    // It asks to keep the line open, and gives up 25 minutes after it.
     "ConnectTimeout=15",
     "ConnectionAttempts=1",
     "ServerAliveInterval=15",
-    "ServerAliveCountMax=4",
+    "ServerAliveCountMax=100",
     "AddKeysToAgent=no",
     "LogLevel=ERROR",
 ];
