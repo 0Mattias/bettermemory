@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bettermemory": {
+      "type": "stdio",
+      "command": "/opt/bettermemory-trial/venv/bin/bettermemory"
+    }
+  }
+}

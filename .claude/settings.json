@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {"hooks": [{"type": "command", "command": "/opt/bettermemory-trial/venv/bin/python \"$CLAUDE_PROJECT_DIR/trial/start.py\"", "timeout": 60}]}
+    ],
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command", "command": "/opt/bettermemory-trial/venv/bin/bettermemory hook prompt || exit 1", "timeout": 10}]}
+    ],
+    "PreToolUse": [
+      {"matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash", "hooks": [{"type": "command", "command": "/opt/bettermemory-trial/venv/bin/bettermemory hook pre-tool || exit 1", "timeout": 10}]},
+      {"matcher": "WebFetch|WebSearch|ReadMcpResourceTool|ListMcpResourcesTool|mcp__(?!bettermemory__|plugin_bettermemory_).*", "hooks": [{"type": "command", "command": "/opt/bettermemory-trial/venv/bin/bettermemory hook pre-tool || exit 1", "timeout": 10}]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "/opt/bettermemory-trial/venv/bin/bettermemory hook stop --quiet || exit 1", "timeout": 30}]}
+    ]
+  }
+}
