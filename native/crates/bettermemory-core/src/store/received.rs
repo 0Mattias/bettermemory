@@ -1680,11 +1680,7 @@ impl WritableStore {
     /// last could have been stopped before it got here, or by a reader of
     /// the old pages.
     pub(super) fn clear_forgotten(&mut self) -> Result<bool, RecordWriteError> {
-        let any = self
-            .connection()
-            .prepare_cached("SELECT 1 FROM forgets LIMIT 1")?
-            .exists([])?;
-        Ok(!any || self.clear_residue().cleared())
+        Ok(!self.has_residue()? || self.clear_residue().cleared())
     }
 
     /// What to hold back of `ids`, which another device forgot, until the

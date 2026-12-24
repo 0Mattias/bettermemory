@@ -65,6 +65,9 @@ pub const RESIDUE_REWRITTEN_KEY: &str = "forgotten_rewritten";
 /// The same for the write-ahead log, which was cut after that.
 pub const RESIDUE_CUT_KEY: &str = "forgotten_cut";
 
+/// For how long a cut of the write-ahead log may keep other writers out.
+const A_CUT: Duration = Duration::from_millis(100);
+
 /// `FORGET_BATCH`: how many memories one pass over the log looks for.
 pub const FORGET_BATCH: usize = 100;
 
@@ -1287,22 +1290,24 @@ impl WritableStore {
         }
     }
 
+    /// Was something forgotten that the files were not cleared of since?
+    pub(super) fn has_residue(&self) -> rusqlite::Result<bool> {
+        let conn = self.connection();
+        Ok(last_erased(conn)? > seq_of(conn, RESIDUE_CUT_KEY)?)
+    }
+
     /// Clear the files where a stop, a busy store or a full disk kept a
     /// forget from it, or where the reference forgot. It waits for no other
     /// connection: the next open tries again.
     pub(super) fn clear_left_residue(&mut self) {
-        let conn = self.connection();
-        let is_left = last_erased(conn).and_then(|last| Ok(last > seq_of(conn, RESIDUE_CUT_KEY)?));
-        if !is_left.unwrap_or(false) || conn.busy_timeout(Duration::ZERO).is_err() {
+        let is_left = self.has_residue().unwrap_or(false);
+        if !is_left || self.connection().busy_timeout(Duration::ZERO).is_err() {
             return;
         }
-        let wait = std::mem::replace(&mut self.busy_timeout_seconds, 0.0);
         // Nothing is said of it, and the next open tries again.
         let _ = self.try_clear_residue(false);
-        self.busy_timeout_seconds = wait;
-        let _ = self
-            .connection()
-            .busy_timeout(Duration::from_secs_f64(wait));
+        let wait = Duration::from_secs_f64(self.busy_timeout_seconds);
+        let _ = self.connection().busy_timeout(wait);
     }
 
     /// `as_reference`: a store's first rewrite builds the search digest again
@@ -1378,26 +1383,35 @@ impl WritableStore {
     }
 
     /// Copy the write-ahead log into the file and cut it to nothing: false
-    /// where another connection keeps it.
+    /// where another connection keeps it for longer than this one waits.
     fn cut_log(&self) -> rusqlite::Result<bool> {
-        // SQLite waits for readers and writers by itself, but not for a
-        // checkpoint another connection is at, and a rewrite makes the log
-        // long enough that its next commit starts one. No frame was counted
-        // then.
+        let conn = self.connection();
+        let checkpoint = |how: &str| -> rusqlite::Result<(i64, i64, i64)> {
+            conn.query_row(&format!("PRAGMA wal_checkpoint({how})"), [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+        };
+        // The cut keeps every writer out for as long as SQLite waits for a
+        // reader in it. So that waits for a moment only, and this in between,
+        // when others can write.
+        let wait: u32 = conn.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?;
+        let wait = Duration::from_millis(wait.into());
         let started = Instant::now();
         loop {
-            let (busy, frames): (i64, i64) =
-                self.connection()
-                    .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
-                        Ok((r.get(0)?, r.get(1)?))
-                    })?;
-            if busy == 0 {
-                return Ok(true);
+            // It is busy where another connection is at its own.
+            let (busy, frames, copied) = checkpoint("PASSIVE")?;
+            if busy == 0 && copied == frames {
+                conn.busy_timeout(wait.min(A_CUT))?;
+                let cut = checkpoint("TRUNCATE");
+                conn.busy_timeout(wait)?;
+                if cut?.0 == 0 {
+                    return Ok(true);
+                }
             }
-            if frames >= 0 || started.elapsed().as_secs_f64() >= self.busy_timeout_seconds {
+            if started.elapsed() >= wait {
                 return Ok(false);
             }
-            std::thread::sleep(Duration::from_millis(10));
+            std::thread::sleep(A_CUT / 4);
         }
     }
 }

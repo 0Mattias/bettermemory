@@ -212,6 +212,60 @@ fn a_reader_that_ends_soon_is_waited_for() {
     assert_eq!(said(&p.c), (2..=8).collect());
 }
 
+/// One that stays keeps the words in the write-ahead log, but no writer waits
+/// for it with the forget.
+#[test]
+fn a_reader_that_stays_keeps_no_writer_out() {
+    let mut p = unpaired("residue-stays");
+    let mut random = Random(SEED);
+    for n in 1..=9 {
+        p.write(n, &body(n, &mut random));
+    }
+    forget(&mut p, 9, &mut |_| ());
+    let reader = Connection::open(&p.file).expect("open");
+    reader.execute_batch("BEGIN").expect("begun");
+    let count = "SELECT count(*) FROM memories";
+    reader.query_row(count, [], |_| Ok(())).expect("read");
+    let file = p.file.clone();
+    let writer = std::thread::spawn(move || {
+        let writer = Connection::open(&file).expect("open");
+        writer.busy_timeout(Duration::from_secs(1)).expect("set");
+        for _ in 0..20 {
+            std::thread::sleep(Duration::from_millis(100));
+            writer
+                .execute_batch("BEGIN IMMEDIATE; ROLLBACK")
+                .expect("lets it in");
+        }
+    });
+    assert_eq!(forget(&mut p, 1, &mut |_| ()).residue, Residue::Held);
+    writer.join().expect("it wrote");
+    drop(reader);
+    assert_eq!(p.store.clear_residue(), Residue::Cleared);
+    assert_eq!(said(&p.c), (2..=8).collect());
+}
+
+/// The first rewrite takes the digest's state away and builds it again. A
+/// stop between the two leaves what the digest held, under no state.
+#[test]
+fn a_digest_without_its_state_keeps_no_word() {
+    let mut p = unpaired("residue-digest");
+    let mut random = Random(SEED);
+    for n in 1..=9 {
+        p.write(n, &body(n, &mut random));
+    }
+    forget(&mut p, 9, &mut |_| ());
+    p.store.digest_mark(true).expect("built");
+    let other = Connection::open(&p.file).expect("open");
+    other
+        .execute_batch("DROP TABLE digest_state")
+        .expect("dropped");
+    drop(other);
+    assert_eq!(forget(&mut p, 1, &mut |_| ()).residue, Residue::Cleared);
+    assert_eq!(said(&p.c), (2..=8).collect());
+    p.store.digest_mark(true).expect("built again");
+    assert_eq!(said(&p.c), (2..=8).collect());
+}
+
 /// What the reference forgets, or this build did before it rewrote the file
 /// each time: only the log says so. The next open clears it.
 #[test]

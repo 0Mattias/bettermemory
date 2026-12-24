@@ -14481,7 +14481,9 @@ its MAC is the right one for it.
   `clear_residue` (a `VACUUM`, then the write-ahead log cut to nothing).
   `Residue::Held` is another connection still reading the old pages; the
   next forget or exchange cuts the log, or SQLite does when the last
-  connection closes.
+  connection closes. A cut waits for a reader inside SQLite with every
+  writer kept out, so it waits a tenth of a second at a time, and lets the
+  others write in between (`cut_log`).
 - The reference runs that `VACUUM` once in a store's life and trusts
   `PRAGMA secure_delete` after it. That is not enough: when SQLite moves
   rows between pages it leaves their old bytes in the unused part of a page
@@ -14556,7 +14558,7 @@ and one written again.
 | `golden_store_forget` | every case of `store_forget.jsonl`, its setup's mutations and raw log rows made natively too | ii (Unicode, pydantic-core), POSIX |
 | `store_forget_not_posix` | the fixture's gap elsewhere | os |
 | `store_forget_kills` | the forgotten words in no byte of the store's files, the log and the fold still `ok`, the count in the report, an old payload put back `tampered`, an unknown id among known ones writing nothing, the minimums raised by the first forget only, a connection reading the old pages, a forget between two batches of a verify, a copy of a forgotten memory refused by every writer, a memory never held forgotten before it arrives, a text that is no id | i |
-| `store_residue_kills` | random writes and forgets from a seed that leaves a word in the unused part of a page where the file is rewritten only once, the store kept busy at each forget and cleared by the next open, a checkpoint of another connection waited for, one rewrite for an exchange of many messages, the digest's row numbers after a rewrite | i |
+| `store_residue_kills` | random writes and forgets from a seed that leaves a word in the unused part of a page where the file is rewritten only once, the store kept busy at each forget and cleared by the next open, a checkpoint of another connection waited for, a reader that stays keeping no writer out, a digest without its state, one rewrite for an exchange of many messages, the digest's row numbers after a rewrite | i |
 
 ## Sync: versions and merging (`src/sync`)
 

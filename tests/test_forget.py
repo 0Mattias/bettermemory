@@ -628,6 +628,26 @@ def test_a_reader_holding_a_snapshot_delays_only_the_clearing(
     assert _bytes_with(memory_dir) == {}
 
 
+def test_a_digest_that_lost_its_state_keeps_no_word(
+    store: Store, memory_dir: Path
+) -> None:
+    """The first rewrite takes the state away and builds the digest again. A
+    stop between the two leaves what the digest held."""
+    word = "gnutwo2"  # A digest holds other words by their stems.
+    first = store.write(content="the kettle", scopes=["x"])
+    memory = store.write(content=f"{word} one", scopes=["x"])
+    store.write(content="the ladder", scopes=["x"])
+    store.digest_mark()
+    store.forget([first.id])
+    store.digest_mark()
+    held = "SELECT count(*) FROM digest_records WHERE instr(tokens, ?)"
+    assert store.conn.execute(held, (word,)).fetchone()[0] == 1
+    store.conn.execute("DROP TABLE digest_state")
+    assert store.forget([memory.id]).cleared is True
+    assert _bytes_with(memory_dir, word) == {}
+    assert store.digest_mark() is not None
+
+
 def test_a_backup_taken_before_keeps_it_and_one_after_does_not(
     store: Store, tmp_path: Path
 ) -> None:
