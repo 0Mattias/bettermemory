@@ -1,7 +1,6 @@
 //! `path_history.py`: whether a path was in a checkout's tree at HEAD or a
 //! commit it descends from, read from the object files. The drift read asks
-//! it of a body citation whose file and folder are both absent
-//! (`skip::once_tracked`).
+//! it of a body citation whose file is absent (`skip::once_here`).
 //!
 //! The folders read are kept in a [`FolderMemo`] the caller owns, by the
 //! commit HEAD names, as the reference keeps them registered with

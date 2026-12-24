@@ -278,6 +278,7 @@ def _record(spec: dict[str, Any]) -> Any:
         verified_absent_paths=spec["va"],
         verified_path_targets=targets(spec["vt"]),
         verified_absent_path_targets=targets(spec["vat"]),
+        claims=spec.get("cl", []),
     )
 
 
@@ -298,6 +299,21 @@ RECORDS: tuple[dict[str, Any], ...] = (
     {"vp": [], "va": ["z"], "vt": [["p", "/px"]], "vat": [["z", "/z"]]},
     {"vp": ["..", "", "/path/to/x"], "va": [], "vt": None, "vat": []},
     {"vp": ["\t"], "va": [], "vt": [], "vat": None},
+    {
+        "vp": [],
+        "va": ["c,", "..", " /b "],
+        "vt": None,
+        "vat": None,
+        "cl": ["!src/a.py", "src/b.py", " ! x y/", "!", "!a::b", "c.py::N=1"],
+    },
+    {
+        "vp": [],
+        "va": ["c,"],
+        "vt": None,
+        "vat": [["c,", "/r/c,"], ["m", None]],
+        "cl": ["!src/a.py,"],
+    },
+    {"vp": [], "va": ["c,"], "vt": None, "vat": None, "cl": ["src/b.py", "!a::b"]},
 )
 
 
@@ -309,6 +325,8 @@ def _record_rows() -> list[dict[str, Any]]:
         for absent in (False, True):
             got = ap.record_paths(record, absent=absent)
             out[f"rp{int(absent)}"] = [ap.path_mode(got), list(got)]
+        got = ap.absent_paths(record)
+        out["ab"] = [ap.path_mode(got), list(got)]
         try:
             got = ap.commit_paths(record)
             out["cp"] = [ap.path_mode(got), list(got)]

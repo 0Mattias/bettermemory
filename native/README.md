@@ -1631,7 +1631,7 @@ No regular expression is in it.
 | `_REFERENCE_ROOT`, `absolute_spelling`, `literal_path`, `reference_path` | 101-146 | nothing (`str.isalpha` and `str.strip` from the crate's Unicode tables) | built |
 | `placeholder_spelling` | 147-172 | as `interpret_path` | built |
 | `target_path` | 173-200 | `os.path.expanduser`, the host's `os.path.normpath`; `ntpath.normcase` on a Windows host | built |
-| `record_paths`, `commit_paths` | 201-233 | nothing | built |
+| `record_paths`, `_as_literal`, `absent_paths`, `commit_paths` | `record_paths` to `commit_paths` | nothing (`claims.load_claims`) | built |
 | `compile_targets` | 234-278 | as `interpret_path` | built |
 | `unverifiable_inputs` | 279-290 | the probe, a closure | built |
 
@@ -4429,7 +4429,7 @@ is unit verify_anchoring-1b (`verify_anchoring/skip.rs`). Unit verify_anchoring-
 report and the claim anchors; unit verify_anchoring-attest
 (`verify_anchoring/attest.rs`) holds the attestation write gate and its
 predicates; the drift readers are verify_anchoring-2. `path_history.py`,
-which `_once_tracked` asks whether HEAD or a commit behind it held a path, is
+which `_once_here` asks whether HEAD or a commit behind it held a path, is
 `verify_anchoring/history.rs`. Fixture: `path_history_posix.jsonl`
 (`tests/contract/gen_path_history.py`, POSIX only: a scratch checkout
 whose objects are written as stored blocks, so no git and no zlib level
@@ -4448,7 +4448,7 @@ decides its bytes). Tests: `golden_path_history_posix`, and
 | `_sparse_enabled` | 609-621 | files (the config and `config.worktree`) | built (1b) |
 | `_parts_below` | 624-651 | `realpath`, `normcase` (the flavour) | built (1b) |
 | `_SKIP_MEMO_CAP`, `_SKIP_MEMO`, `_clear_skip_memo`, `_skip_index` | 790-844 | files, `githead.stamp`, `gitfile_rule.object_format` | built (1b: a `SkipMemo` the caller owns, no lock) |
-| `_nearest_checkout`, `_place_below`, `_once_tracked`, `_SkipIndex.keeps`, `_SkipIndex.keeps_below_a_folder` | `_nearest_checkout` to `_once_tracked` | discovery (`githead.locate`), `expanduser`, `isdir` | built (`skip.rs`, `sparse.rs`) |
+| `_nearest_checkout`, `_place_below`, `_once_here`, `_SkipIndex.keeps`, `_SkipIndex.keeps_below_a_folder` | `_nearest_checkout` to `_once_here` | discovery (`githead.locate`), `githead.head_sha` and `head_unborn`, `expanduser`, `isdir` | built (`skip.rs`, `sparse.rs`) |
 | `path_history.py` (`in_past_head`, `_root_trees`, `_folder`) | whole | files, `githead.head_sha`, the object reader | built (`verify_anchoring/history.rs`; the memo is `SkipMemo::folders`, no lock) |
 | `_absent_by_sparsity` | 847-890 | discovery (`githead.locate`), `expanduser`, `isdir` | built (1b) |
 | `PathDriftReport` (`has_drift`, `has_claim_anchored_drift`, `should_report`, `to_dict`) | 68-296 | nothing | built (2a) |
@@ -4458,7 +4458,7 @@ decides its bytes). Tests: `golden_path_history_posix`, and
 | `holds_commit` | 574-595 | discovery and the object reader | built (detect) |
 | `_join_under`, `_resolves_under`, `_worktree_root_is_live` | 1510-1584 | `expanduser`, `isabs`, `realpath`, `isdir` (the host and the file system) | built (attest) |
 | `_is_absolute_attestation`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations` | 1721-1926 | the host of `attestation_paths`; `_normalize_for_compare`, `_path_exists`, `_absent_by_sparsity`, `_claim_key` (closures) | built (attest) |
-| `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations` | 1237-1384 | the host of `attestation_paths`; `_claim_key`, `_path_exists`, `_absent_by_sparsity`, `_resolves_under`, `os.path.isdir` (the trait `ClaimReads`); `_RELATIVE_CITATION_RE` (a closure) | built (passes) |
+| `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations` | 1237-1384 | the host of `attestation_paths`; `_claim_key`, `_path_exists`, `_absent_by_sparsity`, `_once_here`, `_resolves_under` (the trait `ClaimReads`); `_RELATIVE_CITATION_RE` (a closure) | built (passes) |
 | `_check_anchored_attestations` | 1387-1507 | as above | built (passes) |
 | `_is_checkable_citation`, `_check_anchored_citations` | 1587-1718 | as above | built (passes) |
 | `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead`, `_detect_anchored` | 893-1234 | the candidate scan (home and user lookup), the module functions (the trait `DriftReads`), the anchor (`ReadAnchor`), `_RELATIVE_CITATION_RE` (a closure) | built (detect) |
@@ -4740,8 +4740,8 @@ lines confirmed at 1e9a5ba4: `_relative_attestation_keys` 1237-1259,
   `is_checkable_citation`, join with `attest::join_under`, dedupe by claim
   key, and count the budget (`MAX_ANCHORED_CITATION_STATS`, 8) at the
   stat, so filtered or already-seen matches spend none. A missing file
-  whose parent (`os.path.dirname`, `expanduser` of the host, then
-  `isdir`) is not a directory is dropped, though its key stays seen.
+  for which `_once_here` answers False is dropped, though its key stays
+  seen.
   `read_citations` reads nothing for an anchor without a root (the
   reference asserts one).
 - `check_anchored_attestations` is inert without a root; an absolute
@@ -4752,7 +4752,7 @@ lines confirmed at 1e9a5ba4: `_relative_attestation_keys` 1237-1259,
   `CHECKABLE_CITATION_EXTENSIONS` (so `a/b.loc` with U+212A KELVIN SIGN is
   checkable), and no placeholder once a slash is put in front.
 - Effects: `ClaimReads` (`key`, `path_exists`, `absent_by_sparsity`,
-  `resolves_under`, `isdir`) stands for the module functions, bound to
+  `once_here`, `resolves_under`) stands for the module functions, bound to
   `attest::resolves_under`, the skip reader and `_claim_key` where
   `_detect_anchored` is wired. The anchor is the trait `ReadAnchor`
   (`root`, `rule`, `convicting`, `absolute`); `ClaimAnchor` implements it
@@ -4771,8 +4771,7 @@ gives.
 Fixtures: `tests/contract/gen_verify_anchoring_passes.py` writes
 `verify_anchoring_passes.jsonl` (not gated: the host of
 `gen_attestation_paths` is scripted for both flavours, `Path` is the
-flavour's pure class, `os.path` of the module is the flavour's
-`dirname` with the scripted `expanduser`, the closures answer by rule
+flavour's pure class, the closures answer by rule
 with each effect logged in order, and the bodies are ASCII) and
 `verify_anchoring_passes_unicode.jsonl` (gated on the Unicode release:
 `is_checkable_citation` around every code point, by count and SHA-256).
@@ -4782,7 +4781,7 @@ past the budget.
 
 Tests: `golden_verify_anchoring_passes`, `verify_anchoring_passes_kills`
 (the budget at the stat, the dedup by key, the miss rule's order, the
-parent rule, the filter, an unreadable absence that shares a key with a
+history rule, the filter, an unreadable absence that shares a key with a
 readable target), `verify_anchoring_passes_robustness` (megabyte
 spellings, 200,000 matches, spans past the text and reversed spans;
 linear time in the number of attestations). The refused-spelling and
@@ -6922,7 +6921,8 @@ No regular expression is involved.
   with `ClaimAnchor` its anchor; a test double answers any anchor type.
 - `detect_path_drift`'s module bindings wait for verify_candidates unit
   4, so the read is a closure of (body, verified paths, absent paths,
-  worktree root, anchor), the paths built by `record_paths`.
+  worktree root, anchor), the paths built by `record_paths` and
+  `absent_paths`.
   `unchecked_verdict` is a closure too. `compute_verification_status`,
   `commit_drift_status` and `staleness_verdict_from_report` are the
   crate's own.
@@ -10872,7 +10872,8 @@ past `_SNIPPET_SCAN_CHARS`).
   it is made only when `path_drift` holds, otherwise the hit carries the
   empty report and nothing is read. Its attestation legs are
   `record_paths` of the record (the literal targets where the record has
-  them, else the reference lists); the origin's `worktree_root` is passed
+  them, else the reference lists), the absent one with its ``!path``
+  claims (`absent_paths`); the origin's `worktree_root` is passed
   only when no anchor is given and the record has an origin (an empty root
   is passed as it is). The snippet is `_query_biased_snippet` at its
   default 200 characters over the caller's `SnippetMemo`; the score is

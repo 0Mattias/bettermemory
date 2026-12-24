@@ -299,6 +299,31 @@ default behaviour moves.
 
 #### Fixed
 
+- **A file that is not here is called missing only when it was here.** A
+  search hit said "path missing" for any cited file whose folder exists:
+  a file that is only on another branch, a generated one after a clean,
+  `docs/setup.md` of another project or package, a file still to be
+  written. Nothing was wrong with those memories, and an agent told to
+  check them could only make them worse. A cited file now counts as
+  missing when git knows it was here: the index holds it, or HEAD or one
+  of the 511 commits nearest behind it did. A deleted, renamed or moved
+  file is named as before. What this gives up, without a word on the hit:
+  a file made and deleted without ever being committed, one deleted
+  further back than those commits, and one deleted behind a shallow
+  clone's cut. A path that `memory_verify` attested is still named
+  whenever it is gone, and outside git, or where the repository's index
+  or HEAD cannot be read, an existing folder still decides. The first such
+  question after a commit reads the history, a third of a second in this
+  repository; the next ones reuse it.
+  (`verify_anchoring.py`; natively `verify_anchoring::skip`;
+  `tests/test_path_history.py`)
+- **A `!path` claim is taken at its word.** "We removed `src/fax.py`"
+  saved with `claims=["!src/fax.py"]` was flagged because the file is
+  gone, and read fresh once somebody brought the file back. The claim now
+  counts as `verified_absent_paths` does: absent is right, and present is
+  flagged, on a memory never verified too. (`attestation_paths.py`,
+  `verdict.py`, `search.py`; natively `attestation_paths`, `verdict`,
+  `search::hit`; `tests/test_path_history.py`)
 - **A memory another session changed comes up again.** The prompt recall
   points at a memory once in a session, and it went by the memory's id
   alone: when another session changed the text, an open session that had

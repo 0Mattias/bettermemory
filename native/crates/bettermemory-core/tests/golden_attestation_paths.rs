@@ -5,8 +5,8 @@
 mod common;
 
 use bettermemory_core::attestation_paths::{
-    commit_paths, compile_targets, path_mode, record_paths, unverifiable_inputs, Kind, Mode, Paths,
-    Record, Targets,
+    absent_paths, commit_paths, compile_targets, path_mode, record_paths, unverifiable_inputs,
+    Kind, Mode, Paths, Record, Targets,
 };
 use bettermemory_core::pyvalue::PyStr;
 use common::attestation_paths::{
@@ -116,6 +116,7 @@ fn check_record(r: &Value) {
     let out = json!({
         "rp0": paths_json(&record_paths(&record, false)),
         "rp1": paths_json(&record_paths(&record, true)),
+        "ab": paths_json(&absent_paths(&record, &spec.get("cl").map_or_else(Vec::new, texts))),
         "cp": match commit_paths(&record) {
             Ok(p) => paths_json(&p),
             Err(e) => json!(text(&raised(e))),

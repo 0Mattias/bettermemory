@@ -36,7 +36,7 @@ from .attestation_paths import (
 from . import _caches, gitconfig, gitfile_rule
 from .commit_anchors import expected_home, relative_under
 from ._paths import inside
-from .githead import GitDir, Stamp, locate, stamp
+from .githead import GitDir, Stamp, head_sha, head_unborn, locate, stamp
 from .gitobjects import ObjectReader, read_regular
 from .path_history import in_past_head
 from .path_drift_steps import _check_body_candidates
@@ -96,7 +96,10 @@ class PathDriftReport:
     signal — absence is the attested, expected state) but surfaced in
     their own bucket so the report stays honest about what it skipped.
     An attested-absent path that EXISTS again is treated as a normal
-    healthy candidate — presence never raises a flag.
+    healthy candidate — presence never raises a flag, but in a read
+    through a `ClaimAnchor` (`present_but_attested_absent`, below).
+    A record's ``!path`` claims count as attested absent here
+    (`attestation_paths.absent_paths`).
 
     `claim_anchored_missing` is the PROVENANCE split over `missing`: the
     subset whose absence is evidence about a claim the memory actually
@@ -921,38 +924,49 @@ def _place_below(place: tuple[GitDir, str, list[str]]) -> list[bytes] | None:
     return None if base is None else [os.fsencode(part) for part in (*base, *tail)]
 
 
-def _once_tracked(path: str) -> bool:
-    """Whether `path`, absent from the disk with its folder, is known to have
-    been a file of its checkout: the index still holds it (the folder was
-    deleted and nothing staged), or a commit HEAD descends from held it
-    (`path_history.in_past_head`: the deletion was committed, pulled or
-    merged).
+def _once_here(path: str) -> bool:
+    """Whether `path`, absent from the disk, is taken to have been a file of
+    its checkout, so that its absence says something: the index still holds
+    it (deleted, not staged), or a commit HEAD descends from held it
+    (`path_history.in_past_head`).
 
-    A path the sparse patterns leave out is not one: its absence is the
-    checkout's shape. Nor is one that a tracked file still ends in below some
-    folder (``pkg/src/run.py`` for ``src/run.py``): the citation may name
-    that file from its folder, whatever the root held once. Nor is one below
-    a folder that is still there under its name with its content elsewhere:
-    a link whose target does not answer (a disk not mounted), or a submodule
-    not checked out. Where the index cannot be read exactly (`_skip_index`)
-    nothing is known, and outside a repository nothing is recorded; both
-    answer False."""
+    Any other path was never here as far as the repository knows: a file of
+    another branch, one a build makes and git ignores, another project's,
+    one still to be written. So was one made and deleted without a commit,
+    which no record tells from those.
+
+    Where no repository answers, the folder does: `path` counts where its
+    folder is there. That holds outside a repository, where the index
+    cannot be read exactly (`_skip_index`) or the files do not say what
+    commit HEAD names (a reftable repository), and for a path the sparse
+    patterns leave out, which `_AnchoredRead.miss` reads unconfirmed.
+
+    Never one: a path below a submodule not checked out and, where the
+    folder is gone too, one that a tracked file still ends in below some
+    folder (``pkg/src/run.py`` for ``src/run.py``: the citation may name
+    that file from there) or one below a link whose target does not answer
+    (a disk not mounted)."""
     place = _nearest_checkout(path)
     if place is None:
-        return False
+        return os.path.isdir(os.path.dirname(os.path.expanduser(path)))
     found, start, tail = place
-    if not tail or os.path.islink(os.path.join(start, tail[0])):
+    if not tail:
+        return False
+    folder = len(tail) == 1
+    if not folder and os.path.islink(os.path.join(start, tail[0])):
         return False
     parts = _place_below(place)
     index = _skip_index(found) if parts else None
     if not parts or index is None or index.skips(parts):
-        return False
+        return folder
     if index.keeps(parts):
         return True
-    if index.keeps_below_a_folder(parts):
+    if not folder and index.keeps_below_a_folder(parts):
         return False
     if index.keeps_above(parts[: len(parts) - len(tail) + 1]):
         return False
+    if folder and head_sha(found) is None and head_unborn(found) is None:
+        return True
     return in_past_head(found, parts)
 
 
@@ -1011,6 +1025,8 @@ def detect_path_drift(
     *intentionally* not present on this machine. A candidate in that
     set that fails the disk check lands in `report.expected_absent`
     instead of `missing` — no drift signal, but the skip stays visible.
+    The verdict and the search pass a record's ``!path`` claims with them
+    (`attestation_paths.absent_paths`).
 
     Every miss lands in `report.missing`; the subset backed by an
     attestation or by an anchored citation ALSO lands in
@@ -1425,7 +1441,7 @@ def _attestation_read(
 
 def _read_citations(anchor: ClaimAnchor, body: str, out: _AnchoredRead) -> None:
     """The body's relative citations at the anchor's root, behind the
-    filter and the parent rule `_check_anchored_citations` applies at
+    filter and the history rule `_check_anchored_citations` applies at
     a recorded root, with its budget. A miss convicts only at the home
     checkout's live view; a stand-in leaves it unconfirmed."""
     assert anchor.root is not None
@@ -1444,8 +1460,7 @@ def _read_citations(anchor: ClaimAnchor, body: str, out: _AnchoredRead) -> None:
         if _path_exists(resolved):
             out.checked.append(resolved)
             continue
-        parent = os.path.expanduser(os.path.dirname(resolved))
-        if not os.path.isdir(parent) and not _once_tracked(resolved):
+        if not _once_here(resolved):
             continue
         out.miss(resolved, convicting=anchor.convicting, reason=anchor.rule, claim=True)
 
@@ -1727,18 +1742,10 @@ def _check_anchored_citations(
       `_check_anchored_attestations`) — it is itself the relative gate,
       so validating the bare form would drop everything.
 
-    * **A missing file is only reported when its immediate parent
-      directory exists, or the checkout is known to have held the file.**
-      An existing parent means the neighbourhood is real and the absence is
-      genuine drift. A missing parent alone means the citation was probably
-      never root-relative in the first place (prose noise, or a path
-      written relative to a subdirectory the author was standing in), so it
-      is dropped unless the repository answers for it: the index still
-      holds the path, or a commit HEAD descends from did (`_once_tracked`).
-      A whole-directory delete or rename therefore reads missing, as
-      deleting the files alone does. Outside a git repository there is no
-      such record and the citation is dropped: false negative over
-      fabricated drift, as everywhere else in this module.
+    * **A missing file is only reported when the checkout is known to have
+      held it** (`_once_here`), in its index or in a commit HEAD descends
+      from. An existing folder used to be enough, and convicted files of
+      another branch, generated ones, another project's and planned ones.
 
     Dropped citations leave no trace on the report, matching the
     ambiguous-truncation and spaced-prefix drops in `detect_path_drift`.
@@ -1754,7 +1761,7 @@ def _check_anchored_citations(
     that. A raw `_RELATIVE_CITATION_RE` match is prose noise and would
     belong on the advisory side; what reaches the stat has survived the
     directory-segment, host-shape, extension, placeholder and
-    live-parent rules AND resolves inside a worktree the memory itself
+    history rules AND resolves inside a worktree the memory itself
     recorded. That is a claim about one file in one tree, which is
     exactly the thing the verdict is allowed to escalate on. If the
     filter is ever loosened, this append is what has to be re-argued.
@@ -1777,8 +1784,7 @@ def _check_anchored_citations(
         if _path_exists(resolved):
             checked.append(resolved)
             continue
-        parent = os.path.expanduser(os.path.dirname(resolved))
-        if not os.path.isdir(parent) and not _once_tracked(resolved):
+        if not _once_here(resolved):
             continue
         checked.append(resolved)
         missing.append(resolved)
