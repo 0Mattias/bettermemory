@@ -366,6 +366,9 @@ impl<S: MembershipStore> Membership<S> {
     }
 }
 
+/// What [`Membership::joined`] answers.
+pub type Joined = (Option<ImportedProject>, Vec<PyStr>);
+
 /// What each project shows of an identity, the one it is, and why it is none.
 type Judged = (
     Vec<(PyStr, Vec<PyStr>)>,
@@ -523,12 +526,13 @@ impl<S: MembershipLog> Membership<S> {
     }
 
     /// The project that `identity` is of beyond doubt, if there is one: what
-    /// [`Self::import_identity`] joins with no question. Nothing is written.
+    /// [`Self::import_identity`] joins with no question. And every project
+    /// that shows something it shows. Nothing is written.
     pub fn joined(
         &mut self,
         identity: &PortableIdentity,
         parent: Option<&[u32]>,
-    ) -> Result2<Option<ImportedProject>, S::Error> {
+    ) -> Result2<Joined, S::Error> {
         self.call(|m| {
             let tenant = match parent {
                 Some(parent) => {
@@ -537,7 +541,8 @@ impl<S: MembershipLog> Membership<S> {
                 }
                 None => None,
             };
-            Ok(m.judged(identity, tenant.as_deref())?.1)
+            let (codes, found, _) = m.judged(identity, tenant.as_deref())?;
+            Ok((found, codes.into_iter().map(|(id, _)| id).collect()))
         })
     }
 

@@ -259,7 +259,132 @@ fn no_device_speaks_for_the_project_of_another() {
             d[1].is_in(9).0
         };
         assert_eq!(d[1].is_in(9).0, of);
-        assert_eq!(names(&d[1], "P001", &name), [name.clone()]);
+        assert_eq!(names(&d[1], "P001", &name), std::slice::from_ref(&name));
+    }
+}
+
+/// Two honest devices have the same two repositories, and a third says that a
+/// project of its own is both, by their names or by its own. No memory of the
+/// one repository comes to be in the other.
+#[test]
+fn no_device_mixes_the_projects_of_two_others() {
+    const BANK: &str = "example.test/a/bank";
+    for by_its_own_name in [false, true] {
+        for (spoke, remotes) in [(false, true), (true, true), (false, false)] {
+            let case = format!("{by_its_own_name}-{spoke}-{remotes}");
+            let mut d = owner(&format!("sp-mix-{case}"), 3);
+            for (n, one) in d.iter_mut().enumerate().take(2) {
+                for (id, name, commits, remote) in [
+                    ("P001", "work", [1, 2], REMOTE),
+                    ("P002", "bank", [7, 8], BANK),
+                ] {
+                    one.project(id, &format!("{name} {n}"), &json!({}));
+                    let remotes: &[&str] = if remotes { &[remote] } else { &[] };
+                    one.shows(id, &commits, remotes);
+                }
+            }
+            d[0].write(1, "a plan of work");
+            d[0].home(1, "P001");
+            if spoke {
+                sync(&mut d, 0, 1);
+            }
+            d[1].write(5, "of the bank");
+            d[1].home(5, "P002");
+            d[2].project("P001", "another", &json!({}));
+            d[2].write(9, "bait");
+            d[2].home(9, "P001");
+            let (work, bank) = (name_of(&d[0], 1), name_of(&d[1], 5));
+            let says = |d: &mut Paired, project: &str, name: &str| {
+                let row = json!({"file_id": name, "project": project, "evidence": "x"});
+                d.put("project_file", &row);
+            };
+            says(&mut d[2], "P001", &work);
+            if by_its_own_name {
+                sync(&mut d, 2, 0);
+                says(&mut d[2], "P00X", &work);
+            }
+            says(&mut d[2], "P001", &bank);
+            d[2].write(10, "more bait");
+            d[2].home(10, "P001");
+            sync(&mut d, 2, 1);
+            for n in [6, 7] {
+                sync(&mut d, 1, 0);
+                d[1].write(n, "more of the bank");
+                d[1].home(n, "P002");
+            }
+            sync(&mut d, 1, 0);
+            for n in 5..=7 {
+                // Commits alone make a second one, and a question.
+                let is_in = d[0].is_in(n);
+                let is_bank = is_in == pair("P002", "bank 0") || !remotes && is_in.1 == "bank 1";
+                assert!(is_bank, "{case}: {n} in {is_in:?}");
+            }
+            if by_its_own_name && !spoke {
+                // The third device brought this one, and says where it is.
+                continue;
+            }
+            let is_in = d[1].is_in(1);
+            let is_work = is_in == pair("P001", "work 1") || !remotes && is_in.1 == "work 0";
+            assert!(is_work, "{case}: {is_in:?}");
+        }
+    }
+}
+
+/// A device without the repository first hears its name from one that says it
+/// is a project of its own. What the repository shows, once its own device
+/// tells, makes it another one.
+#[test]
+fn who_speaks_first_of_a_project_does_not_get_its_memories() {
+    for remotes in [&[REMOTE][..], &[]] {
+        let mut d = owner(&format!("sp-first-{}", remotes.len()), 3);
+        d[0].project("P001", "work", &json!({}));
+        d[0].shows("P001", &[1, 2], remotes);
+        d[0].write(1, "a plan of work");
+        d[0].home(1, "P001");
+        d[2].project("P001", "another", &json!({}));
+        d[2].write(9, "bait");
+        d[2].home(9, "P001");
+        let name = name_of(&d[0], 1);
+        d[2].put(
+            "project_file",
+            &json!({"file_id": name, "project": "P001", "evidence": "x"}),
+        );
+        sync(&mut d, 2, 1);
+        sync(&mut d, 0, 1);
+        assert_eq!(d[1].is_in(1).1, "work");
+        assert_eq!(d[1].is_in(9).1, "another");
+    }
+}
+
+/// The name by which `d` tells of the project that memory `n` is in.
+fn name_of(d: &Paired, n: u64) -> String {
+    let said = describe(d.store.connection(), d.key.public(), &[m(n)], false);
+    let said = canonical_payload(&said.expect("said").projects).expect("json");
+    let said: Value = serde_json::from_str(&said).expect("json");
+    said[0]["known"][0].as_str().expect("a name").to_owned()
+}
+
+/// A folder with nothing to show is made a repository on the other device.
+/// What is written there comes back to the project it is of.
+#[test]
+fn a_folder_that_became_a_repository_is_the_same_project() {
+    let mut d = owner("sp-folder", 2);
+    d[0].project("P001", "notes", &json!({"folder": 1}));
+    d[0].write(1, "one");
+    d[0].home(1, "P001");
+    sync(&mut d, 0, 1);
+    let there = d[1].is_in(1).0;
+    d[1].shows(&there, &[1], &[REMOTE]);
+    d[1].write(2, "two");
+    d[1].home(2, &there);
+    sync(&mut d, 1, 0);
+    d[0].write(3, "three");
+    d[0].home(3, "P001");
+    sync(&mut d, 0, 1);
+    for (one, project) in [(&d[0], "P001"), (&d[1], there.as_str())] {
+        for n in 1..=3 {
+            assert_eq!(one.is_in(n), pair(project, "notes"));
+        }
     }
 }
 

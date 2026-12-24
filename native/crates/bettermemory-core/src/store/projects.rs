@@ -60,8 +60,10 @@ const HEARD: &str = "heard:";
 /// is looked for among all it has.
 const MOST_PROJECTS: usize = 100;
 
-/// The most of each thing a project shows, and the most characters of one.
+/// The most of each thing a project shows, the most names of it, and the most
+/// characters of one. Each name is looked for by itself.
 const MOST_SHOWN: usize = 64;
+const MOST_NAMES: usize = 32;
 const MOST_CHARS: usize = 1_000;
 
 /// This machine, as the store's checkouts name it, and which of them are
@@ -297,16 +299,15 @@ pub fn describe(
             .partition(|id| is_sync_name(id));
         known.extend(others.iter().map(|name| as_known(name)));
         identity.file_ids = files;
-        // What follows a `?` in an address can be a key to it.
-        identity
-            .remotes
-            .retain(|one| !one.contains(&u32::from('?')));
+        // The rest of an address can be a key to it, or a path here.
+        identity.remotes.retain(|one| is_plain(one));
         if names_only {
             known.truncate(1);
             identity.file_ids.clear();
             identity.remotes.clear();
             identity.witnesses.clear();
         }
+        known.truncate(MOST_NAMES);
         for list in [&mut known, &mut identity.file_ids, &mut identity.remotes] {
             list.retain(|one| one.len() <= MOST_CHARS);
             list.truncate(MOST_SHOWN);
@@ -335,6 +336,20 @@ pub fn describe(
 /// project.
 fn named_by(key: PublicKey) -> PyStr {
     cps(&format!("{KNOWN}{}:", key.to_hex()))
+}
+
+/// Is `remote` a host and a path and nothing else? Only a number can follow
+/// the host. What stands before an `@`, or after a `?`, a `#` or a `;`, can be
+/// a password or a token, and what has a `:` elsewhere can be a command.
+fn is_plain(remote: &[u32]) -> bool {
+    let remote = to_string(remote).unwrap_or_default();
+    let (host, path) = remote.split_once('/').unwrap_or((&remote, ""));
+    let (host, port) = host.split_once(':').unwrap_or((host, ""));
+    let is_fine = |c: char| c.is_alphanumeric() || "-._~%+/".contains(c);
+    !host.is_empty()
+        && !host.starts_with('.')
+        && port.chars().all(|c| c.is_ascii_digit())
+        && host.chars().chain(path.chars()).all(is_fine)
 }
 
 /// Is `file_id` no file's, but a name that came with a memory?
@@ -439,6 +454,9 @@ fn read(sent: &[PyValue], at: usize) -> Result<Read, String> {
     let known = strings(row.get("known")).ok_or("its project has no name to know it by")?;
     if known.is_empty() || !known.iter().all(|name| is_whole(name)) {
         return Err("its project has no name to know it by".to_owned());
+    }
+    if known.len() > MOST_NAMES {
+        return Err("its project shows too much".to_owned());
     }
     if identity.file_ids.iter().any(|one| is_sync_name(one)) {
         return Err("its project calls another store's name a file".to_owned());
@@ -601,21 +619,42 @@ struct Whose<'a> {
 }
 
 impl Whose<'_> {
-    /// `name` as it is kept. The device that sends may name its own projects,
-    /// and what it says of another's is hearsay.
+    /// Is `name` one that the device that sends gave a project of its own?
+    /// What it says that others call it is hearsay.
+    fn is_theirs(&self, name: &[u32]) -> bool {
+        let there = self.there.as_ref();
+        there.is_some_and(|there| name.starts_with(there))
+    }
+
+    /// `name` as it is kept.
     fn kept(&self, name: &[u32]) -> PyStr {
-        match &self.there {
-            Some(there) if !name.starts_with(there) => as_heard(name),
-            _ => name.to_vec(),
+        match self.is_theirs(name) {
+            true => name.to_vec(),
+            false => as_heard(name),
         }
     }
+
+    /// The project that was made here under `name`. A name of this device's
+    /// that no project has is from before a backup was put back, and is kept
+    /// as any other.
+    fn made(&self, name: &[u32]) -> Option<&PyStr> {
+        self.made?.get(name.strip_prefix(self.here.as_slice())?)
+    }
+}
+
+/// Does `identity` show nothing that another project could show as well?
+fn shows_nothing(identity: &PortableIdentity) -> bool {
+    identity.file_ids.is_empty() && identity.witnesses.is_empty() && identity.remotes.is_empty()
 }
 
 /// The project here that `one` is, which is known by all its names then:
 ///
-/// 1. one that was made here, or that the device whose name it is said it is;
+/// 1. the one that the device that sends said it is before;
 /// 2. one that shows the same beyond doubt;
-/// 3. one that any device said it is;
+/// 3. one that it says another device, or this one, calls so, or that another
+///    device said is one of its own. Where `one` shows anything, that project
+///    has to show some of it: whoever is on the list can say such a thing of
+///    any two projects.
 /// 4. what an import makes of it.
 fn find<S: MembershipLog>(
     model: &mut Membership<S>,
@@ -629,47 +668,57 @@ fn find<S: MembershipLog>(
         rule: cps("import:F"),
         ..ImportedProject::default()
     };
-    // This device's own name of a project it does not have is one from
-    // before a backup was put back. It is kept as any other.
-    let made = |name: &PyStr| {
-        let tag = name.strip_prefix(whose.here.as_slice())?;
-        whose.made?.get(tag)
-    };
-    let names: Vec<&PyStr> = one
-        .known
-        .iter()
-        .filter(|name| made(name).is_none())
-        .collect();
     let mut found = None;
-    for name in &one.known {
+    for name in one.known.iter().filter(|name| whose.is_theirs(name)) {
         if found.is_none() {
-            found = match made(name) {
-                Some(id) => Some(model.canon(id)?),
-                None => model.file_binding_read(name)?,
-            };
+            found = model.file_binding_read(name)?.map(named);
         }
     }
-    let mut found = found.map(named);
     if found.is_none() {
-        found = model.joined(&one.identity, parent)?;
-    }
-    for name in &names {
-        if found.is_none() {
-            found = model.file_binding_read(&as_heard(name))?.map(named);
+        let (joined, alike) = model.joined(&one.identity, parent)?;
+        found = joined;
+        let is_free = shows_nothing(&one.identity);
+        for name in &one.known {
+            if found.is_some() {
+                break;
+            }
+            let said = match whose.made(name) {
+                Some(id) => {
+                    // A folder here, and a repository since on the other.
+                    let id = model.canon(id)?;
+                    let here = model.portable_identity(&id, None)?;
+                    let files = here.file_ids.iter().all(|file| is_sync_name(file));
+                    if files && here.witnesses.is_empty() && here.remotes.is_empty() {
+                        found = Some(named(id));
+                        continue;
+                    }
+                    Some(id)
+                }
+                None => match model.file_binding_read(name)? {
+                    None => model.file_binding_read(&as_heard(name))?,
+                    said => said,
+                },
+            };
+            found = said.filter(|id| is_free || alike.contains(id)).map(named);
         }
     }
+    let names = one.known.iter().filter(|name| whose.made(name).is_none());
+    let names: Vec<PyStr> = names.map(|name| whose.kept(name)).collect();
     let found = match found {
         Some(found) => found,
         None => {
-            // With them no two projects look the same.
+            // With them no two projects look the same. A name that is bound
+            // already would say which one it is.
             let mut identity = one.identity.clone();
-            let names = names.iter().map(|name| whose.kept(name));
-            identity.file_ids.extend(names);
+            for name in &names {
+                if model.file_binding_read(name)?.is_none() {
+                    identity.file_ids.push(name.clone());
+                }
+            }
             model.import_identity(&identity, from, parent)?
         }
     };
     for name in names {
-        let name = whose.kept(name);
         if model.file_binding_read(&name)?.is_none() {
             let evidence = [&cps("import from "), from.source].concat();
             model.bind_file(&name, &found.project, &evidence, false, None, None)?;
