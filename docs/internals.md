@@ -236,8 +236,10 @@ read at every search and show:
   store's key.
 - `imported`: brought in by `bettermemory migrate v8`, this host's own
   record of an 8.x directory. Reads like `local`.
-- `synced`: reserved for the cross-host lane, which 9.0 does not ship.
-  A `synced` record whose stamp this host never made reads
+- `synced`: from another of the owner's own devices, which signed it.
+  The recall surfaces deliver it like `local`, with the label on its
+  line, so a rule written on one device holds on the others. A
+  `synced` record whose stamp this host never made reads
   `verification.status: "remote"` and `spot_check_required` until a
   local `memory_verify` re-stamps it.
 - `unaccounted`: the pointer fails. The log row is missing, is of

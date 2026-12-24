@@ -317,13 +317,13 @@ fn a_store_error_passes_through_unchanged() {
 }
 
 #[test]
-fn only_local_and_imported_labels_are_delivered_and_none_stays_none() {
+fn only_the_labels_of_the_owners_records_are_delivered_and_none_stays_none() {
     let mut store = Store {
         asked: Vec::new(),
         answer: Ok(Some(vec![
             label(id(0), "imported"),
             label(id(1), "foreign"),
-            label(id(2), "unverified"),
+            label(id(2), "synced"),
             label(id(3), "Local"),
             // A later row of an id stands, as a dict's assignment does.
             label(id(1), "local"),
@@ -333,7 +333,7 @@ fn only_local_and_imported_labels_are_delivered_and_none_stays_none() {
         .expect("read")
         .expect("verified");
     let ids: Vec<PyStr> = kept.iter().map(|m| m.fields.id.clone()).collect();
-    assert_eq!(ids, [cps(&id(0)), cps(&id(1))]);
+    assert_eq!(ids, [cps(&id(0)), cps(&id(1)), cps(&id(2))]);
     let mut unverified = Store {
         asked: Vec::new(),
         answer: Ok(None),

@@ -34,9 +34,11 @@
 //! [`Transaction::scope`].
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::ops::{Deref, DerefMut};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+use std::rc::Rc;
 
 use rusqlite::{Connection, OptionalExtension};
 
@@ -224,6 +226,15 @@ pub struct Transaction<'s> {
     refused: Option<WriteNotPorted>,
     /// The transaction is this one's to end (BEGIN taken, not ended).
     open: bool,
+    /// Whether the log held when that was asked first (`tracked::Said`). What
+    /// this transaction writes changes nothing about it.
+    holds: Rc<OnceCell<bool>>,
+}
+
+impl Transaction<'_> {
+    pub(super) fn holds(&self) -> Rc<OnceCell<bool>> {
+        Rc::clone(&self.holds)
+    }
 }
 
 impl std::fmt::Debug for Transaction<'_> {
@@ -492,6 +503,7 @@ impl<'s> Transaction<'s> {
             lost_first: None,
             refused: None,
             open: true,
+            holds: Rc::default(),
         }
     }
 }

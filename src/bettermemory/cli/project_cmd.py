@@ -498,6 +498,8 @@ def _list() -> None:
 
 
 def _show(project_id: str) -> None:
+    from ..membership_records import SYNC_NAMES
+
     ctx = context()
     model = read_model(ctx)
     try:
@@ -528,6 +530,7 @@ def _show(project_id: str) -> None:
             for r in ctx.store.membership_rows(
                 "project_files", column_in=("project", members)
             )
+            if not str(r["file_id"]).startswith(SYNC_NAMES)
         }
     )
     homes = ctx.store.membership_rows("homes", column_in=("project", members))

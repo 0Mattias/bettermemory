@@ -22,6 +22,7 @@ pub mod ladder;
 pub mod legacy;
 pub mod live;
 pub mod machines;
+pub mod portable;
 pub mod projects;
 pub mod proposals;
 pub mod queries;
