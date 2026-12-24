@@ -212,7 +212,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `membership_declare` | unit mdecl1 of `membership_declare.py`: `_merge`, `_merging_projects` and `Membership.merge` of `membership.py`, `_absorb`, `_unmerge`; in `membership_declare::moves`: `_rehome_checkout`, `_move_checkout`, `_join_checkout`, `_split`, `parts_in`, `_reparent_parts`, `_move_record`; unit mdecl2 in `membership_declare::unresolved`: `unresolved_home`, `_register_unresolved`, `_unresolved_at`, `_unresolved_of`, `session_resolution`, `_settle_unresolved`, `_unresolved_line`, `_answer_unresolved`, `_answer_import`; unit mdecl3 in `membership_declare::answers`: `_settle_part_questions`, `_declare_below_root`, `_declare_subproject`, `_answer_join`, `_answer_new`, `_COMMANDS` (`COMMANDS`); unit mdecl4 in `membership_declare::declare`: `declare`, `_declared`, `_join_question`, `_question_of`, `_declare` | `membership_declare_moves.jsonl`, `membership_declare_unresolved.jsonl`, `membership_declare_answers.jsonl`, `membership_declare_entry.jsonl` |
 | `location_continuity` | `location.continuity` (`location.py` 1040-1094) | `location_continuity.jsonl` |
 | `printable`, `membership_lines` | `_printable.printable`, `quoted`; `membership_lines`' `folder_said`, `run_in`, `_named`, `_answer`, L1 to L10, `line_unresolved`, `line_restated` with `REASON_SAID`, and the lines without a number (the whole module); a question's row as `_proposal_from` and `_restatement` read it for the restated line | `membership_lines.jsonl`, `membership_lines_python.jsonl`, `membership_lines_unicode.jsonl` |
-| `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report`; unit 2b (`probe`): `_Run.prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root`; unit 3a (`roots`): `_Run._gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl`, `membership_migrate_roots.jsonl`, `membership_migrate_probe.jsonl` |
+| `membership_migrate` | `membership_migrate.py`, unit 1: the constants (`LIVE`, `GONE`, `REPLACED`, `UNREACHABLE`, `RULE_PREFIX`, `LEGACY_REASON`, `MIGRATED`, `_RECORD_TABLES`, `_RECORD_KINDS`, `_SHA`, `_PROBE_BUDGET`, `_PROBE_WORKERS`), `RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals` (`to_dict`), `MigrationReport` (`homed`, `to_dict`, `lines`), `_basename`, `_origin`, `_text`, `_id_order`, `_repository_name`, `_shas`, `_json_list`; unit 1b (`leaves`): `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere`; unit 2a (`run`, `reads`): `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report`; unit 2b (`probe`): `_Run.prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root`; unit 3a (`roots`): `_Run._gone_root`, `_mint`, `_legacy_checkout`, `_prior_view`; unit 2c (`steps`): `_Run.run`; unit 3b (`questions`, `rootless`): `_legacy_questions` to `_resolved_at`; unit 4 (`entry`): `unhomed`, `migrate`, `ensure_migrated`; over a real machine, `live::host::Host::migrate` | `membership_migrate_report.jsonl`, `membership_migrate_report_python.jsonl`, `membership_migrate_leaves.jsonl`, `membership_migrate_leaves_posix.jsonl`, `membership_migrate_run.jsonl`, `membership_migrate_roots.jsonl`, `membership_migrate_probe.jsonl`, `membership_migrate_live_posix.jsonl` |
 | `store_refusal` | `_store_refusal.py` whole: `bundle_refusal`, `_may_be_bundle_manifest`, `restore_state`, `_record_lock_held`, `_restore_marker`, `_restore_marker_at`, `_describe_restore`, `restore_refusal`, `store_refusal` and the constants; `json::loads_bytes` (`json.loads` of bytes) | `store_refusal.jsonl`, `store_refusal_posix.jsonl` |
 | `cli::common::read_only_path` (POSIX) | `cli._common.read_only_store_path`, `Config.resolved_directory` with the physical filesystem | `cli_read_only_path.jsonl`, `cli_read_only_path_posix.jsonl` |
 | `store::key_directory` (POSIX) | `log.default_keys_dir`, `store_schema.resolve_keys_dir` and the explicit key-directory selection in `store_open._open_connected` | `key_directory_posix.jsonl` |
@@ -44272,10 +44272,13 @@ counting functions the run reads.
 | `_Record`, `_Decision`, `_Live`, `_Probe`, `_move_targets`, `_commit_sets`, `_remote_keys`, `_held_counts`, `_held_anywhere` | 518-619 | `_remote_keys`: the file system for a local key (`location::leaves::local_key`) | built (unit 1b, `leaves.rs`) |
 | `_Run.__init__`, `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`, `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`, `_remotes`, `_home`, `_totals`, `_root_report` | 622-802, 978-1004, 1817-1868 | the store (its connection, its membership rows and log), the clock as an argument | built (unit 2a, `run.rs`, `reads.rs`) |
 | `prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`, `_resolve`, `_live_set`, `_live_project`, `_live_root` | 804-976, 1088-1119 | the probes, the file system, git, the ladder, the histories | built (unit 2b, `probe.rs`) |
-| `run` | 1006-1086 | all of the above | unit 2c |
+| `run` | 1006-1086 | all of the above | built (unit 2c, `steps.rs`) |
 | `_gone_root`, `_mint`, `_legacy_checkout`, `_prior_view` | 1121-1368 | the store, the live set, the histories, the file system for a local key | built (unit 3a, `roots.rs`) |
-| `_legacy_questions` to `_resolved_at` | 1370-1815 | the store, the probes | unit 3b |
-| `unhomed`, `migrate`, `run_command`, `settle_at_open`, `ensure_migrated` | 317-461 | the store, the machine, the clock | unit 4 |
+| `_legacy_questions` to `_resolved_at` | 1370-1815 | the store, the probes | built (unit 3b, `questions.rs`, `rootless.rs`) |
+| `_split_live`, `_groups`, `_apart_root` (v9's `membership_migrate_leaves.py`) | | the store, the live set | built on v9 (`apart.rs`) |
+| `unhomed`, `migrate`, `ensure_migrated` | 317-461 | the store, the machine, the clock | built (unit 4, `entry.rs`; the machine in `live::migrate`) |
+| `settle_at_open` | 442-456 | the store | built in `startup` |
+| `run_command` (`bettermemory membership migrate`) | 404-440 | the command line | not built: the native command line has no store-writing command yet |
 
 What unit 1 reproduces, and how:
 
@@ -44946,6 +44949,48 @@ Left for later units: `run` (2c, which reads `prior` and `moves` once and
 hands `gone_root` the state kept under `(norm(r), True)` after
 `_live_root`), `_legacy_questions` to `_resolved_at` (3b), and the entry
 points with the machine binding (4).
+
+### The run over a real machine, as built (`membership_migrate::entry`, `live::migrate`)
+
+`startup` runs it as a store opens, for the stdio entry and the daemon
+alike, where a record has no home. `Host::migrate` binds the run to the
+machine: its probes (`Probed`), its histories through the object reader
+(`Reads`) and the ladder a session's caller resolves on (`Ladder`, over
+`membership::live::Live`), so a folder homes a record where a session
+there resolves.
+
+- One transaction holds the run, the probes made before it begins. A
+  process killed at any moment leaves the store as it was or migrated
+  whole, and the next start does what is left:
+  `startup::a_migration_killed_at_any_moment_is_done_whole_by_the_next_start`
+  kills it at 24 moments. A dry run is the run rolled back.
+- A read this build does not make (`NotPorted`) ends the run, rolled back
+  whole. The reference would have run it: the start says in a warning
+  what was not read and that one open with the Python build migrates the
+  store, and serves the store as it is. Any other error ends the start in
+  one line.
+- The working directory's text is leaked once a run, for the ladder's
+  borrow. A process runs one migration.
+
+Tests: `golden_membership_migrate_live_posix` over
+`membership_migrate_live_posix.jsonl` (`gen_membership_migrate_live.py`,
+POSIX only; `membership_migrate_live_not_posix` records the gap): eight
+stores over real folders and repositories, each run's report, lines, log
+rows and homes. They hold live, gone and replaced roots homed by lineage, citation,
+remote and view, an ambiguous one with its question, records with no
+root, a repository replaced by another at its path and records that
+came later, a sub-project and a linked worktree inside a root, folder
+projects inside one another, a copied project file, `strict`, a dry run
+and origins no build wrote. Units 2c, 3b and 4 have no cases over fakes.
+
+The differential, `tools/migrate_differential.py` with the example
+`bm-migrate`, runs both builds over copies of every store the Python
+migration tests make (its docstring has the command). On 2026-12-24 it
+compared 87 runs: 86 were equal in the report, its lines, every table and
+the log. The other,
+`test_a_worktree_made_again_keeps_its_records`, replaces the
+repository's birth time inside the reference, which native reads from the
+disk.
 
 ## Membership health on the command line
 
@@ -52727,8 +52772,9 @@ What is left:
 - A checkout's view that cannot be read is reported `unreachable`.
 - A claim on a source whose parse `pysyntax` declines is refused, with
   nothing written.
-- `membership_migrate`'s run is not ported: a store with records an
-  earlier build left without a home is served as it is, with a warning.
+- A store whose migration meets a read this build does not make is served
+  as it is, with a warning that names the read ("The run over a real
+  machine", below).
 - Windows.
 
 ## Signed-log verification output
@@ -52854,24 +52900,11 @@ What the reference has and this build does not, by area:
   `prefetch_declared` and `_declared_todo` (`_resolve_folder`,
   `_asked_folder`, `_declared_folder` and `_declared_dirs` are built in
   `membership_folder`).
-- `membership_migrate.py` past its constants, its report types
-  (`RootDecision`, `RootlessHome`, `LegacyQuestion`, `MigrationTotals`,
-  `MigrationReport` with `homed`, `to_dict` and `lines`) and its text
-  helpers (`_basename`, `_origin`, `_text`, `_id_order`,
-  `_repository_name`, `_shas`, `_json_list`) and the run's leaves
-  (`_Record` through `_held_anywhere`, membership_migrate-1b) and
-  `_Run`'s state, its store reads, its homes and its report (`__init__`,
-  `_put`, `_event`, `_count`, `_last_seq`, `_digest`, `_name`, `_canon`,
-  `_unhomed`, `_evidence`, `_moves`, `_prior`, `_known_view`,
-  `_remotes`, `_home`, `_totals` and `_root_report`,
-  membership_migrate-2a), and its probes, resolutions and live roots
-  (`prefetch`, `_probe_all`, `_probe`, `_read_probe`, `_location`,
-  `_resolve`, `_live_set`, `_live_project`, `_live_root`,
-  membership_migrate-2b), and its gone roots and mints (`_gone_root`,
-  `_mint`, `_legacy_checkout`, `_prior_view`, membership_migrate-3a),
-  which are built in `membership_migrate`: `unhomed`, `migrate` and the
-  rest of `_Run` (`run`, the legacy questions and rootless homes; units
-  2c, 3b and 4).
+- `membership_migrate.py`'s `run_command`, the command
+  `bettermemory membership migrate`. The rest is built in
+  `membership_migrate` and runs at a store's open.
+- `membership_portable.py`: not ported, and on no branch. The migration
+  does not use it.
 - Each hit's signals and drift report: `claims.py` past its leaves,
   its literal reader, its drift index, its module tokenizer (unit
   5a) and that tokenizer's f-string modes (unit 5b, first part) (the
