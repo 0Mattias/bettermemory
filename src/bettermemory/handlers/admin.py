@@ -1,7 +1,7 @@
 """The `memory_admin` MCP tool: curation, one action per call.
 
-Each action is a former tool of its own, folded here so the served
-surface stays at nine tools without losing the work: restore, tombstones,
+Each action is a former tool of its own, folded here when nine tools were
+served, and by no client since 9.0.0: restore, tombstones,
 health, rename_scope, conflicts, acknowledge_miss, disable_scope and
 enable_scope; answer_question,
 join_project and unjoin_project are the agent's membership declarations
