@@ -439,8 +439,7 @@ fn v8_memory_name(name: &[u8]) -> bool {
         return false;
     }
     let crockford = |b: &u8| {
-        b.is_ascii_alphanumeric()
-            && !matches!(b.to_ascii_uppercase(), b'I' | b'L' | b'O' | b'U')
+        b.is_ascii_alphanumeric() && !matches!(b.to_ascii_uppercase(), b'I' | b'L' | b'O' | b'U')
     };
     name[n - 29..n - 3].iter().all(crockford) && !name[..n - 30].contains(&b'\n')
 }
