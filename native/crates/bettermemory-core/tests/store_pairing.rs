@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use bettermemory_core::store::exchange::Allowed;
 use bettermemory_core::store::pairing::Names;
-use bettermemory_core::store::writers::Relink;
+use bettermemory_core::store::writers::{Put, Relink};
 use bettermemory_core::sync::device;
 use common::brake::{meet as meet_limited, set};
 use common::owner::{line, sync, sync_over, two};
@@ -31,6 +31,17 @@ fn meet(d: &mut [Paired], a: usize, b: usize) -> [Result<bool, String>; 2] {
 fn forget(p: &mut Paired, n: u64) {
     p.store
         .forget(&mut provider(), &[m(n)], Relink::default(), None)
+        .expect("forgotten");
+}
+
+/// The same as a store with no `strict_provenance` set does it.
+fn forget_loosely(p: &mut Paired, n: u64) {
+    let reads = Relink {
+        strict: false,
+        ..Relink::default()
+    };
+    p.store
+        .forget(&mut provider(), &[m(n)], reads, None)
         .expect("forgotten");
 }
 
@@ -498,6 +509,48 @@ fn a_no_leaves_them_as_they_are() {
     for p in &d[..2] {
         let has = bodies(p);
         assert_eq!(has, ["kettle 1", "kettle 2", "kettle 2, edited since"]);
+        folds(p);
+    }
+}
+
+/// Their owner said no, and forgets a memory that one of them links to. That
+/// the link goes is no yes to the rest of it.
+#[test]
+fn a_link_that_goes_is_no_yes() {
+    let mut d = three("pair-unlinked");
+    d[1].write(2, "goes");
+    d[1].write(3, "kettle 3");
+    let record = json!({"id": m(1), "body": "kettle 1", "scopes": ["global"],
+        "confidence": "high", "source": "explicit-statement", "created": AT, "updated": AT,
+        "links": [{"type": "extends", "target_id": m(2), "note": "goes too"},
+            {"type": "extends", "target_id": m(3), "note": "stays"}]});
+    d[1].store
+        .put_memory(
+            &mut provider(),
+            &common::bulk::memory(&record),
+            Put::default(),
+        )
+        .expect("put");
+    closed(&mut d[1], without_keys);
+    let mut no = Says {
+        vouch: false,
+        ..Says::yes()
+    };
+    let (mac, hub) = two(&mut d, 0, 1);
+    let ends = pair_over(mac, hub, "hub", (&mut Says::yes(), &mut no), usize::MAX);
+    assert!(ends.iter().all(Result::is_ok));
+    forget_loosely(&mut d[1], 2);
+    assert_eq!(d[1].holds("goes too"), 0);
+    folds(&d[1]);
+    let ends = sync(&mut d, 0, 1);
+    let kept: Vec<&String> = ends[1].kept_here.keys().collect();
+    assert_eq!(kept, [&m(1), &m(3)]);
+    assert_eq!(bodies(&d[0]), Vec::<String>::new());
+    assert_eq!(own_again(&mut d[1], &mut Says::yes()).expect("asked"), 2);
+    assert!(sync(&mut d, 0, 1).iter().all(|end| end.same));
+    for p in &d[..2] {
+        assert_eq!(bodies(p), ["kettle 1", "kettle 3"]);
+        assert_eq!(p.texts("SELECT target_id FROM memory_links"), [m(3)]);
         folds(p);
     }
 }
