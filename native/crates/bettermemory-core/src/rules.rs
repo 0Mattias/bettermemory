@@ -156,7 +156,12 @@ pub fn reads_as_rule(memory: &Memory) -> bool {
     if memory.fields.category == Some(Category::Hunch) {
         return false;
     }
-    let text = plain_quotes(&first_paragraph(&memory.fields.body));
-    let directing = found(&DIRECTS, &text);
-    opens(&LABEL, &text) || (directing && (said_by_user(memory) || opens(&LABELS, &text)))
+    let body = plain_quotes(&memory.fields.body);
+    let all = paragraphs(&body);
+    let first = &all[..statement(&all)];
+    let directing = first.iter().any(|part| found(&DIRECTS, part));
+    let named = first
+        .iter()
+        .any(|part| opens(&LABEL, part) || (directing && opens(&LABELS, part)));
+    named || (directing && said_by_user(memory))
 }

@@ -32,7 +32,7 @@ __all__ = ["opposing_clause"]
 _NEGATES = re.compile(
     r"\b(?:never|not|no|none|nobody|nothing|without|cannot|\w+n't|"
     r"stop(?:s|ped)?|avoid(?:s|ed)?|forbid(?:s|den)?|ban(?:s|ned)?|"
-    r"block(?:s|ed)?|refus(?:e|es|ed)|reject(?:s|ed)?|"
+    r"blocked|refus(?:e|es|ed)|reject(?:s|ed)?|"
     r"prohibited|disallowed|disabled?)\b",
     re.IGNORECASE,
 )
@@ -43,7 +43,7 @@ _NEUTRAL = re.compile(r"\b(?:not only|no matter|not just)\b", re.IGNORECASE)
 _FORCE = raw_content_tokens(
     "never always not no none without cannot must should shall may will only "
     "ever longer stop stops stopped avoid avoids avoided forbid forbids "
-    "forbidden ban bans banned block blocks blocked refuse refuses refused "
+    "forbidden ban bans banned blocked refuse refuses refused "
     "reject rejects rejected prohibited disallowed disable disabled allowed "
     "allow required require now again first rule ruling"
 )
@@ -64,10 +64,17 @@ _VALUE_WORDS = 3
 
 
 def _limits(clause: str, other: str) -> bool:
-    """Whether the two clauses state one exception in the two ways."""
+    """Whether the two clauses state one exception in the two ways. The one
+    with "unless" has to deny besides: "without a review" alone is what
+    "only after a review" rules out."""
+
+    def denied(text: str) -> bool:
+        words = [word.lower() for word in _NEGATES.findall(_NEUTRAL.sub(" ", text))]
+        return _UNLESS.search(text) is not None and words != ["without"] * len(words)
+
     return bool(
-        (_ONLY.search(clause) and _UNLESS.search(other))
-        or (_UNLESS.search(clause) and _ONLY.search(other))
+        (_ONLY.search(clause) and denied(other))
+        or (_ONLY.search(other) and denied(clause))
     )
 
 
@@ -113,8 +120,7 @@ def opposing_clause(text: str, stored: str) -> str | None:
                 opposed = None
                 break
             if denies != other_denies and _limits(clause, other_clause):
-                opposed = None
-                break
+                continue
             opposed = opposed or sentence
         if opposed is not None:
             return opposed

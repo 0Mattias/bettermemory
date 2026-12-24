@@ -83,6 +83,7 @@ pub struct Item {
     pub id: PyStr,
     pub text: PyStr,
     pub short: PyStr,
+    pub more: bool,
     pub name: PyStr,
     pub said: i64,
     pub disputed: bool,
@@ -290,7 +291,7 @@ fn blocks(items: &[Item], short: bool) -> Result<Vec<Block<'_>>, BriefTextError>
 /// the first sentence fits the share).
 fn printed(block: &Block<'_>, share: Option<usize>) -> Option<PyStr> {
     let mut kept: &[u32] = &block.text;
-    let mut cut = block.short;
+    let mut cut = block.short || block.item.more;
     if let Some(share) = share.filter(|&share| block.text.len() > share) {
         kept = &block.text[..block.ends.iter().copied().rfind(|&end| end <= share)?];
         cut = true;
@@ -328,6 +329,17 @@ fn all_printed(blocks: &[Block<'_>], share: Option<usize>) -> Printed {
     blocks
         .iter()
         .filter_map(|block| Some((block.item.id.clone(), printed(block, share)?)))
+        .collect()
+}
+
+/// `_rules_printed(blocks, share)`: a rule whose first sentence is longer
+/// than the share keeps that sentence whole.
+fn rules_printed<'a>(blocks: impl Iterator<Item = &'a Block<'a>>, share: usize) -> Printed {
+    blocks
+        .filter_map(|block| {
+            let share = share.max(*block.ends.first()?);
+            Some((block.item.id.clone(), printed(block, Some(share))?))
+        })
         .collect()
 }
 
@@ -376,14 +388,27 @@ fn fitting(
         return done(lists, shown, true);
     }
     let short = [blocks(rules[0], true)?, blocks(rules[1], true)?];
-    for share in [None].into_iter().chain(RULE_SHARES.map(Some)) {
-        lists = [all_printed(&short[0], share), all_printed(&short[1], share)];
-        // A share leaves out a rule whose first sentence is longer than it.
-        if lists[0].len() + lists[1].len() == asked && costs(&lists) <= room {
+    lists = [all_printed(&short[0], None), all_printed(&short[1], None)];
+    for share in RULE_SHARES {
+        if costs(&lists) <= room {
             return done(lists, shown, true);
         }
+        lists = [
+            rules_printed(short[0].iter(), share),
+            rules_printed(short[1].iter(), share),
+        ];
     }
-    done(lists, shown, false)
+    if costs(&lists) <= room {
+        return done(lists, shown, true);
+    }
+    // Some find no room, so the ones over their share come after the rest.
+    let least = RULE_SHARES[2];
+    let over = |block: &&Block<'_>| block.ends.first().is_some_and(|&end| end > least);
+    let last = |items: &[Block<'_>]| {
+        let rest = items.iter().filter(|block| !over(block));
+        rules_printed(rest.chain(items.iter().filter(over)), least)
+    };
+    done([last(&short[0]), last(&short[1])], shown, false)
 }
 
 /// `lay_out(rules, everywhere, values, recent)`: what of the four lists

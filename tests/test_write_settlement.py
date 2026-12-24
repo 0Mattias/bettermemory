@@ -16,7 +16,7 @@ from bettermemory.handlers import write as write_handler
 from bettermemory.handlers import standing_review, write_settle
 from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
-from bettermemory.models import LinkType
+from bettermemory.models import LinkType, MemoryLink
 from bettermemory.opposition import opposing_clause
 from bettermemory.store import StandingAnswer
 
@@ -219,6 +219,29 @@ async def test_an_update_cannot_take_a_held_slot(h: Harness) -> None:
         await call_tool(h.server, "memory_update", {"id": other, "scopes": KEY})
 
 
+async def test_a_confirmed_hunch_cannot_take_a_held_slot(h: Harness) -> None:
+    holder = await h.write(STEP_ONE, scopes=KEY)
+    hunch = await h.write(
+        "The ledger rewrite may stall on the importer.", scopes=KEY, category="hunch"
+    )
+    with pytest.raises(ToolError, match=holder["id"]):
+        await call_tool(
+            h.server, "memory_update", {"id": hunch["id"], "category": "fact"}
+        )
+
+
+@pytest.mark.parametrize("kind", ["hunch", "key"])
+async def test_a_key_is_not_sent_to_a_memory_that_cannot_take_it(
+    h: Harness, kind: str
+) -> None:
+    if kind == "hunch":
+        await h.write(STEP_ONE, category="hunch")
+    else:
+        await h.write(STEP_ONE, scopes=["key:other-rewrite"])
+    res = await h.write(STEP_ONE, scopes=KEY)
+    assert res["status"] == "committed", res
+
+
 async def test_a_slot_can_go_back_to_a_value_it_had(h: Harness) -> None:
     """Whatever else says it: a memory without the key, or one the slot's
     holder replaced."""
@@ -273,6 +296,11 @@ async def test_a_new_value_was_said_once(h: Harness) -> None:
             "The ledger app deploys from the infra folder.",
             "The ledger app deploys from the tools folder.",
         ),
+        ("Push to main without a review.", "Only push to main after a review."),
+        (
+            "Merge the release branch without tests.",
+            "Merge the release branch only with green tests.",
+        ),
     ],
 )
 def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -> None:
@@ -289,6 +317,10 @@ def test_two_clauses_that_cannot_both_hold_are_opposed(text: str, stored: str) -
         ("Do not use long dashes in replies.", "Replies use short sentences."),
         ("Pushes to main are blocked by the pipeline.", "Never push to main."),
         ("Refuse to push to main.", "Never push to main."),
+        (
+            "The readme file holds the install code.",
+            "Always put the code block in the readme file.",
+        ),
         (
             "Push to main only when Dana approves.",
             "Do not push to main unless Dana approves.",
@@ -430,6 +462,70 @@ async def test_a_rule_that_says_several_things_is_not_replaced_unread(
     assert done["status"] == "committed" and "standing" not in done
     push = await h.write("Push to main when tests pass.", review={"standing": 0.9})
     assert push["status"] == "refused_standing"
+
+
+@pytest.mark.parametrize(
+    ("rule", "body"),
+    [
+        (
+            "Ledger releases go out on Tuesday. Sign every tag. Ask Dana first.",
+            "Ledger releases go out on Thursday.",
+        ),
+        (
+            "The staging API listens on port 8443 behind the gateway. It stays "
+            "off the public internet.",
+            "The staging API now listens on port 9443 behind the gateway.",
+        ),
+    ],
+)
+async def test_plain_statements_count_as_more_too(
+    h: Harness, rule: str, body: str
+) -> None:
+    stored = h.seed_rule(rule)
+    said = {"standing": 0.9, "said": "change that one thing in the ledger"}
+    for review in (said, {**said, "relation": {stored: "update"}}):
+        res = await h.write(body, review=review)
+        assert res["status"] == "refused_standing", res
+        assert res["standing"][0]["more"] is True
+    assert standing.guarded_ids(h.store, [stored]) == [stored]
+
+
+async def test_a_rule_with_its_reason_is_one_statement(h: Harness) -> None:
+    rule = h.seed_rule(f"{SIGN} Because the auditors ask for it.")
+    done = await h.write(NEVER_SIGN, review={"standing": 0.9, "said": SAID})
+    assert done["status"] == "committed"
+    assert _links(h, done["id"]) == [(LinkType.SUPERSEDES, rule)]
+
+
+async def test_a_rule_that_says_more_keeps_its_slot(h: Harness) -> None:
+    key = ["key:ledger-release-day"]
+    body = "Ledger releases go out on Tuesday. Always tag the release."
+    rule = await h.write(body, scopes=key, review={"standing": 0.9})
+    new = "Ledger releases go out on Thursday."
+    said = {"standing": 0.9, "said": "move ledger releases to Thursday"}
+    res = await h.write(new, scopes=key, review=said)
+    assert res["status"] == "refused_standing" and res["standing"][0]["more"] is True
+    assert h.store.load_one(rule["id"]).body.strip() == body
+    done = await h.write(new, scopes=key, supersedes=[rule["id"]], review=said)
+    assert done["status"] == "committed" and done["id"] == rule["id"]
+
+
+async def test_a_rule_replaced_in_another_project_holds_here(
+    h: Harness, tmp_path: Path
+) -> None:
+    rule = h.seed_rule("Never push to the main branch.")
+    other = h.store.write(
+        content="Over there anything goes.",
+        scopes=["tools"],
+        links=[MemoryLink(type=LinkType.SUPERSEDES, target_id=rule)],
+        home=_elsewhere(h, tmp_path / "other"),
+    )
+    for body in ("Push to the main branch.", "Push to the main branch when green."):
+        res = await h.write(body)
+        assert res["status"] == "refused_standing", res
+        assert other.id not in str(res)
+    again = await h.write("Never push to the main branch.")
+    assert again["status"] == "duplicate" and other.id not in str(again)
 
 
 async def test_a_rule_named_in_supersedes_is_replaced_whole(h: Harness) -> None:
@@ -600,6 +696,17 @@ async def test_what_another_project_stores_is_no_repeat_here(
         assert done["status"] in ("committed", "duplicate")
         assert theirs.id not in str(done) and "related" not in done
     assert h.store.load_one(theirs.id).corroborations == 0
+
+
+async def test_what_was_removed_in_another_project_is_not_quoted_here(
+    h: Harness, tmp_path: Path
+) -> None:
+    text = "The staging API listens on port 8443 behind the gateway."
+    home = _elsewhere(h, tmp_path / "other")
+    theirs = h.store.write(content=text, scopes=["tools"], home=home)
+    h.store.tombstone(theirs.id, "their own reason")
+    done = await h.write(text)
+    assert done["status"] == "committed" and "their own reason" not in str(done)
 
 
 async def test_many_projects_do_not_hide_this_ones_rule(

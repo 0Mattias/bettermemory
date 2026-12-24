@@ -45,8 +45,8 @@ other line is one of:
 - ``{"k": "opening", "text": ..., "o": text}``;
 - ``{"k": "lay_out", "lists": [[item...] of the rules here, the rules
   everywhere, the values, the recent], "sections": [[label, [id...]]...],
-  "left_out": n, "o": text, "shown": null | [id...]}``: an item is ``{"id", "text", "short", "name",
-  "said", "disputed"}``, and ``o`` is the text of the ids of ``shown`` (every one
+  "left_out": n, "o": text, "shown": null | [id...]}``: an item is ``{"id", "text", "short", "more",
+  "name", "said", "disputed"}``, and ``o`` is the text of the ids of ``shown`` (every one
   when null).
 """
 
@@ -502,9 +502,16 @@ def _item(
     said: int = 1,
     disputed: bool = False,
     short: str = "",
+    more: bool = False,
 ) -> Item:
     return Item(
-        id=item_id, text=text, short=short, name=name, said=said, disputed=disputed
+        id=item_id,
+        text=text,
+        short=short,
+        more=more,
+        name=name,
+        said=said,
+        disputed=disputed,
     )
 
 
@@ -520,6 +527,7 @@ def _lay_out(*lists: list[Item], shown: list[str] | None = None) -> dict[str, An
                     **text_field("text", item.text),
                     **text_field("short", item.short),
                     **text_field("name", item.name),
+                    "more": item.more,
                     "said": item.said,
                     "disputed": item.disputed,
                 }
@@ -675,7 +683,12 @@ def _lay_out_rows() -> list[dict[str, Any]]:
             [],
             [],
         ),
-        # A share under a first sentence would leave the rule out.
+        # Another record says more of it.
+        _lay_out([_item("a", "One.", more=True), _item("b", "Two.")], [], value, []),
+        # A first sentence over the share stays whole, and comes last when
+        # not everything fits.
+        _lay_out([_item("a", "z" * 700 + "."), *ten[:9]], [], [], []),
+        _lay_out([_item("a", "z" * 700 + "."), *ten[:15]], [endless], value, note),
         _lay_out(
             [_item("a", "z" * 2_000 + ". " + sentence * 90), *ten[:4]], [], [], []
         ),

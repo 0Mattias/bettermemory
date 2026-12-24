@@ -160,11 +160,12 @@ _NEITHER = 0
 
 
 def _words(body: str) -> int:
-    """Whether the body's first paragraph names itself a rule, or else
-    directs later work, or neither."""
-    text = first_paragraph(body).replace("\u2019", "'")
-    directing = _DIRECTS.search(text) is not None
-    if _LABEL.match(text) or (directing and _LABELS.match(text)):
+    """Whether what the body says first, a title before it included, names
+    itself a rule, or else directs later work, or neither."""
+    paragraphs = _paragraphs(body.replace("\u2019", "'"))
+    first = paragraphs[: _statement(paragraphs)]
+    directing = any(_DIRECTS.search(part) for part in first)
+    if any(_LABEL.match(part) or (directing and _LABELS.match(part)) for part in first):
         return _NAMED
     return _DIRECTING if directing else _NEITHER
 

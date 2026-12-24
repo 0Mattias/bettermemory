@@ -137,6 +137,25 @@ def test_rules_lose_their_reasons_before_any_is_left_out() -> None:
     assert f"- Never do thing 39. {bt.CUT_MARK}" in many.text().splitlines()
 
 
+def test_a_long_first_sentence_takes_the_room_that_is_left() -> None:
+    long = "Never " + "so " * 230 + "long."
+    rules = [f"Rule {i} holds " + "because of this " * 70 + "." for i in range(6)]
+    layout = lay_out(_items("r", [long, *rules]), [], [], [])
+    assert long in layout.text()
+    layout = lay_out(
+        _items("r", [long, *(f"Rule {i}. " + "x" * 560 + "." for i in range(12))]),
+        [],
+        [],
+        [],
+    )
+    assert layout.left_out > 0 and "r0" not in layout.ids()[:3]
+
+
+def test_a_rule_with_other_reasons_elsewhere_is_marked() -> None:
+    layout = lay_out([Item("a", "Never push.", more=True)], [], [], [])
+    assert layout.text().splitlines()[-1] == f"- Never push. {bt.CUT_MARK}"
+
+
 def test_a_short_text_that_leaves_nothing_out_is_not_marked() -> None:
     items = [Item(f"r{i}", "x" * 400 + ".", short="x" * 400 + ".") for i in range(30)]
     layout = lay_out(items, [], [], [])
@@ -216,6 +235,7 @@ _ITEMS = st.lists(
         id=st.uuids().map(str),
         text=_TEXT,
         short=st.one_of(st.just(""), _TEXT),
+        more=st.booleans(),
         name=st.sampled_from(["", "release", "a\nb"]),
         said=st.integers(1, 40),
         disputed=st.booleans(),

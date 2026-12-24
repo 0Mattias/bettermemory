@@ -26,6 +26,7 @@ write.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field, replace
@@ -194,9 +195,17 @@ def slot_holder(
     nothing. A hunch that carries the key holds nothing either, nor does a
     memory another one replaced: a value written into that would be history
     from the start."""
+    if category == Category.HUNCH:
+        return None
+    return _holder(store, scopes, caller, caller.resolution.project)
+
+
+def _holder(
+    store: Store, scopes: Sequence[str], caller: Caller, project: str | None
+) -> Memory | None:
+    """`slot_holder` in `project`, for a memory that is no hunch."""
     key = _lifetimes.key_of(scopes)
-    project = caller.resolution.project
-    if key is None or project is None or category == Category.HUNCH:
+    if key is None or project is None:
         return None
     scope = _lifetimes.KEY_SCOPE + key
     found = [
@@ -219,14 +228,24 @@ def slot_holder(
 
 
 def check_slot_free(
-    store: Store, memory: Memory, scopes: Sequence[str], caller: Caller
+    store: Store,
+    memory: Memory,
+    scopes: Sequence[str],
+    caller: Caller,
+    *,
+    category: Category | None,
 ) -> None:
-    """Raise a teaching ValueError when `scopes`, new on `memory`, name a
-    slot another memory holds: a slot has one holder."""
+    """Raise a teaching ValueError when an update to `scopes` and `category`
+    would give `memory` a slot that another memory of its own project holds:
+    a slot has one holder."""
     key = _lifetimes.key_of(scopes)
-    if key is None or key == _lifetimes.key_of(memory.scopes):
+    takes = key != _lifetimes.key_of(memory.scopes) or (
+        memory.category == Category.HUNCH
+    )
+    if key is None or category == Category.HUNCH or not takes:
         return
-    holder = slot_holder(store, scopes, caller, category=memory.category)
+    home = caller.model.homes([memory.id]).get(memory.id)
+    holder = _holder(store, scopes, caller, home.project if home is not None else None)
     if holder is not None and holder.id != memory.id:
         raise ValueError(
             f"key:{key} is the slot of the memory {holder.id}. To change its "
@@ -289,7 +308,9 @@ def _unseen(store: Store, ids: Sequence[str], view: RecordView) -> list[str]:
         return []
     view.prime(ids)
     seen = [i for i in ids if view.admits_id(i)]
-    forced = in_force(store, seen, EVERY_RECORD) if seen else {}
+    # Read as the session's start reads it: a memory of another project
+    # takes nothing out of force here.
+    forced = in_force(store, seen, view) if seen else {}
     return [i for i in ids if i not in forced or forced[i].history]
 
 
@@ -330,9 +351,7 @@ def rules_against(
     candidates = [i for i in dict.fromkeys([*valued, *near]) if i not in excluded]
     if not candidates:
         return {}
-    rules = _standing.guarded_ids(deps.store, candidates)
-    view.prime(rules)
-    memories = deps.store.get_many([i for i in rules if view.admits_id(i)])
+    memories = deps.store.get_many(_in_force_here(deps.store, candidates, view))
     unshown = _unshown(deps.store, memories)
     out: dict[str, str] = {}
     for memory in memories:
@@ -343,6 +362,13 @@ def rules_against(
         elif (opposed := opposing_clause(body, memory.body)) is not None:
             out[memory.id] = opposed
     return out
+
+
+def _in_force_here(store: Store, ids: Sequence[str], view: RecordView) -> list[str]:
+    """Of `ids`, the rules in force where the caller stands, held ones too
+    (`standing.guarded_ids`, under `view`)."""
+    view.prime(ids)
+    return _standing.standing_ids(store, view, ids, held=True) if ids else []
 
 
 def _unshown(store: Store, memories: Sequence[Memory]) -> set[str]:
@@ -379,12 +405,14 @@ class Alike:
     """What the memories a body reads like are to it: `foreign`, the ones a
     search from here does not find; `replaced`, the ones a newer memory
     replaced, by that memory's id; `disputed`, the ones it contradicts; and
-    `rules`, the rules in force among those."""
+    `rules`, the rules in force among those; `takes_key`, the ones that a
+    ``key:`` scope would make the slot's holder."""
 
     foreign: AbstractSet[str] = frozenset()
     replaced: Mapping[str, str] = field(default_factory=dict)
     disputed: AbstractSet[str] = frozenset()
     rules: AbstractSet[str] = frozenset()
+    takes_key: AbstractSet[str] = frozenset()
 
 
 def read_alike(
@@ -401,22 +429,30 @@ def read_alike(
     ids = [hit.id for hit in hits]
     foreign = foreign_ids(ids, caller)
     near = [i for i in ids if i not in foreign]
-    forced = in_force(deps.store, near, EVERY_RECORD) if near else {}
+    view = in_sight(deps.store, caller)
+    forced = in_force(deps.store, near, view) if near else {}
     replaced = {i: forced[i].id for i in near if forced[i].history}
     live = [i for i in near if i not in replaced]
-    view = in_sight(deps.store, caller)
     report = _seen_report(deps, body, (), view)
     valued = {m.memory_id for m in (*report.conflicts, *report.supersedes)}
+    memories = deps.store.get_many(live)
+    homes = caller.model.homes(live) if live else {}
+    takes_key = [
+        memory.id
+        for memory in memories
+        if memory.category != Category.HUNCH
+        and _lifetimes.key_of(memory.scopes) is None
+        and (home := homes.get(memory.id)) is not None
+        and home.project == caller.resolution.project
+    ]
     disputed = [
         memory.id
-        for memory in deps.store.get_many(live)
+        for memory in memories
         if memory.id in valued or opposing_clause(body, memory.body) is not None
     ]
     rules: list[str] = []
     if disputed and _standing.asking():
-        view.prime(disputed)
-        seen = [i for i in disputed if view.admits_id(i)]
-        guarded = _standing.guarded_ids(deps.store, seen)
+        guarded = _in_force_here(deps.store, disputed, view)
         unshown = _unshown(deps.store, deps.store.get_many(guarded))
         rules = [i for i in guarded if i not in unshown]
     return Alike(
@@ -424,6 +460,7 @@ def read_alike(
         replaced=replaced,
         disputed=frozenset(disputed),
         rules=frozenset(rules),
+        takes_key=frozenset(takes_key),
     )
 
 
@@ -459,11 +496,14 @@ def settle(
     declared_ids: Sequence[str],
     holder: Memory | None,
     view: RecordView,
+    holder_named: bool = False,
     disabled: AbstractSet[str] = frozenset(),
     hunch: bool = False,
 ) -> Settlement:
     """Settle what `body` bears on. The memory whose slot the write takes
-    is an update of it; each rule it cannot hold beside (`rules_against`) is
+    is an update of it, or a conflict when it is a rule that says more than
+    one thing and the call did not name it in `supersedes` (`holder_named`);
+    each rule it cannot hold beside (`rules_against`) is
     a conflict, or an update when the call carries the user's words, unless
     the rule says more than the one thing (`says_more`), when replacing it
     would take the rest out of force too. The labels the call gives win, so
@@ -497,9 +537,16 @@ def settle(
             _review.LABEL_UPDATE if carried else _review.LABEL_CONFLICT
         )
     # The write goes into its slot whatever the call says of the holder, so
-    # the holder is replaced, and guarded as what is replaced is.
+    # the holder is replaced, and guarded as what is replaced is. A rule that
+    # says more gives way only where `supersedes` names it.
+    asked = {i for i in given if relation[i] == _review.LABEL_UPDATE and i in memories}
+    whole = {*held, *asked} if not holder_named else asked
+    guarded = _standing.guarded_ids(deps.store, list(whole)) if whole else []
+    kept = {i for i in guarded if says_more(memories[i])}
     for memory_id in held:
         relation[memory_id] = _review.LABEL_UPDATE
+    for memory_id in kept:
+        relation[memory_id] = _review.LABEL_CONFLICT
     related = _review.RelatedSet(
         entries=tuple(
             _review.related_entry(body, memories[i]) for i in wanted if i in memories
@@ -511,19 +558,25 @@ def settle(
     return Settlement(related=related, answers=settled, quotes=quotes)
 
 
+#: How a sentence opens that says why the one before it holds.
+_REASON = re.compile(r"\W*(?:because|since|so|why|reasons?|otherwise)\b", re.IGNORECASE)
+
+
 def says_more(memory: Memory) -> bool:
-    """Whether the rule `memory` directs more than one thing, or is longer
-    than one claim, so that a write that changes one sentence of it cannot
-    take the place of the whole."""
-    directing = sum(
-        _rules.directs(sentence) for sentence in _review.write_sentences(memory.body)
-    )
-    return directing > 1 or not _supersession.claim_sized(memory.body)
+    """Whether the rule `memory` holds more than one statement, so that a
+    write that changes one of them cannot take the place of the whole. A
+    sentence that only gives the reason is none."""
+    said = [
+        sentence
+        for sentence in _review.write_sentences(memory.body)
+        if not _REASON.match(sentence)
+    ]
+    return len(said) > 1 or not _supersession.claim_sized(memory.body)
 
 
 def rule_line(memory: Memory, text: str | None) -> dict[str, Any]:
     """One rule a refusal quotes: its sentence, how often it was said and
-    when it was last repeated, and ``more`` when it directs other things
+    when it was last repeated, and ``more`` when it says other things
     too. The id is there for a caller that has to say the rule is
     about something else, or to change that one sentence."""
     last = memory.last_corroborated

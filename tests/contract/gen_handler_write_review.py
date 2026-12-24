@@ -410,6 +410,12 @@ def _refusal(d: Any, dec: dict[str, Any], lines: list[Any]) -> Any:
         decision=_decision(dec),
         review_fields=fields,
         lines=list(lines),
+        hint=settle.refusal_hint(
+            lines,
+            standing_write=_decision(dec).standing_write,
+            holder_id=None,
+            declared_ids=(),
+        ),
     )
 
 

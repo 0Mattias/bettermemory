@@ -92,13 +92,15 @@ _SHORT_FORMS = frozenset(
 @dataclass(frozen=True)
 class Item:
     """One record to print: its text as stored, what of it is printed when
-    the brief is full (`short`, the text itself when it is empty), the name
-    before it (a current value's key), how often the user said it, and
-    whether an open conflict names it."""
+    the brief is full (`short`, the text itself when it is empty), whether
+    another record says more of it (`more`), the name before it (a current
+    value's key), how often the user said it, and whether an open conflict
+    names it."""
 
     id: str
     text: str
     short: str = ""
+    more: bool = False
     name: str = ""
     said: int = 1
     disputed: bool = False
@@ -218,7 +220,7 @@ class _Block:
 def _printed(block: _Block, share: int | None) -> str:
     """The item as printed, its text cut after the last whole sentence that
     fits `share` when it is longer; "" when not even its first fits."""
-    item, text, cut = block.item, block.text, block.short
+    item, text, cut = block.item, block.text, block.short or block.item.more
     if share is not None and len(text) > share:
         text = text[: max((end for end in block.ends if end <= share), default=0)]
         if not text:
@@ -255,6 +257,15 @@ def _all_printed(blocks: Sequence[_Block], share: int | None) -> list[tuple[str,
     return [(item_id, text) for item_id, text in printed if text]
 
 
+def _rules_printed(blocks: Sequence[_Block], share: int) -> list[tuple[str, str]]:
+    """The rules as printed at `share`. One whose first sentence is longer
+    than it keeps that sentence whole: a share shortens a rule and leaves
+    none out."""
+    return [
+        (block.item.id, _printed(block, max(share, block.ends[0]))) for block in blocks
+    ]
+
+
 def _cost(label: str, printed: Sequence[tuple[str, str]]) -> int:
     """The characters a list takes, each line with the break before it."""
     if not printed:
@@ -285,11 +296,19 @@ def _fitting(
     if _costs(lists) <= room:
         return [*lists, printed_values], asked, True
     blocks = [_blocks(items, short=True) for items in (rules, everywhere)]
-    for share in (None, *RULE_SHARES):
-        lists = [_all_printed(items, share) for items in blocks]
-        # A share leaves out a rule whose first sentence is longer than it.
-        if sum(len(items) for items in lists) == asked and _costs(lists) <= room:
+    lists = [_all_printed(items, None) for items in blocks]
+    for share in RULE_SHARES:
+        if _costs(lists) <= room:
             return [*lists, printed_values], asked, True
+        lists = [_rules_printed(items, share) for items in blocks]
+    if _costs(lists) <= room:
+        return [*lists, printed_values], asked, True
+    # Some find no room, so the ones over their share come after the rest.
+    least = RULE_SHARES[-1]
+    lists = [
+        _rules_printed(sorted(items, key=lambda b: b.ends[0] > least), least)
+        for items in blocks
+    ]
     return [*lists, printed_values], asked, False
 
 

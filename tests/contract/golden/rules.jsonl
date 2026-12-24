@@ -1,4 +1,4 @@
-{"cases":180,"closers":"\"'\u2019\u201d)]*_`","directs":"\\b(?:never|always|must(?:\\s+not|n't)?|do\\s+not|don't|not\\s+allowed|no\\s+(?:more\\s+)?\\w+(?:\\s+\\w+){0,3}\\s+(?:allowed|ever)|forbidden|from\\s+now\\s+on)\\b","k":"header","label":"^[\\s#>*_`-]*(?:owner(?:'s)?\\s+|user(?:'s)?\\s+|standing\\s+|house\\s+)?(?:rule|ruling|standing\\s+order|directive)\\b[^:.\\n]{0,60}:","labels":"^[\\s#>*_`-]*(?:the\\s+)?(?:(?:owner|user)(?:'s)?\\s+)?(?:standing\\s+|house\\s+)?(?:rules|rulings|standing\\s+orders|directives)\\b[^:.\\n]{0,60}:","listed":"(?:[-*+\\u2022]|[0-9]+[.)])\\s","paragraph":"\\n\\s*\\n","stops":".!?\u2026\u3002\uff01\uff1f","user":["explicit-statement","user-correction"]}
+{"cases":186,"closers":"\"'\u2019\u201d)]*_`","directs":"\\b(?:never|always|must(?:\\s+not|n't)?|do\\s+not|don't|not\\s+allowed|no\\s+(?:more\\s+)?\\w+(?:\\s+\\w+){0,3}\\s+(?:allowed|ever)|forbidden|from\\s+now\\s+on)\\b","k":"header","label":"^[\\s#>*_`-]*(?:owner(?:'s)?\\s+|user(?:'s)?\\s+|standing\\s+|house\\s+)?(?:rule|ruling|standing\\s+order|directive)\\b[^:.\\n]{0,60}:","labels":"^[\\s#>*_`-]*(?:the\\s+)?(?:(?:owner|user)(?:'s)?\\s+)?(?:standing\\s+|house\\s+)?(?:rules|rulings|standing\\s+orders|directives)\\b[^:.\\n]{0,60}:","listed":"(?:[-*+\\u2022]|[0-9]+[.)])\\s","paragraph":"\\n\\s*\\n","stops":".!?\u2026\u3002\uff01\uff1f","user":["explicit-statement","user-correction"]}
 {"b":"","k":"para","r":""}
 {"b":"   ","k":"para","r":""}
 {"b":"one line","k":"para","r":"one line"}
@@ -85,8 +85,14 @@
 {"b":"The house directives: x","c":null,"k":"rule","r":false,"src":"inferred"}
 {"b":"# Commits\n\nNever mention the vendor.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
 {"b":"# Commits\n\nNever mention the vendor.","c":null,"k":"rule","r":false,"src":"inferred"}
-{"b":"**Commits**\n\nRuling: x","c":null,"k":"rule","r":false,"src":"explicit-statement"}
-{"b":"**Commits**\n\nRuling: x","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"**Commits**\n\nRuling: x","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"**Commits**\n\nRuling: x","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"Commits\n\nThe owner's rules: always x","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Commits\n\nThe owner's rules: always x","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"Commits\n\nThe owner's rules: x","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Commits\n\nThe owner's rules: x","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Commits:\n\nNo.\n\nRuling: x","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Commits:\n\nNo.\n\nRuling: x","c":null,"k":"rule","r":false,"src":"inferred"}
 {"b":"Commits.\n\nNever mention the vendor.","c":null,"k":"rule","r":false,"src":"explicit-statement"}
 {"b":"Commits.\n\nNever mention the vendor.","c":null,"k":"rule","r":false,"src":"inferred"}
 {"b":"Ruler: x","c":null,"k":"rule","r":false,"src":"explicit-statement"}

@@ -158,6 +158,7 @@ def test_an_unanswered_record_is_a_rule_by_its_words(
         "# Commit messages\n\nNever mention the vendor in a commit.",
         "**Commits**\n\nAlways sign them.",
         "The user's standing rules:\n\n- Never push to main.",
+        "Commits\n\nRule: tag every release.",
     ],
 )
 def test_a_title_does_not_hide_a_rule(session: Session, body: str) -> None:
@@ -176,6 +177,27 @@ def test_two_rules_under_one_title_are_two(session: Session) -> None:
     session.put("**Commits**\n\nNever force push.", rule=0.9)
     text = session.start().stdout
     assert "Never amend." in text and "Never force push." in text
+
+
+def test_one_rule_with_two_reasons_says_there_is_more(session: Session) -> None:
+    rule = "Never push to main.\n\nThe {} branch is the one exception."
+    session.put(rule.format("hotfix"), rule=0.9)
+    session.put(rule.format("docs"), rule=0.9)
+    lines = session.start().stdout.splitlines()
+    assert lines.count("- Never push to main.") == 1
+    assert f"  The docs branch is the one exception. {bt.CUT_MARK}" in lines
+
+
+def test_a_copy_nobody_answered_for_does_not_hide_the_answered_rule(
+    session: Session,
+) -> None:
+    session.put("Reviews never go to Ana.", rule=0.9, days=3)
+    session.put("Reviews never go to Ana.", source=Source.EXPLICIT)
+    session.put("The importer never retries.", source=Source.EXPLICIT)
+    assert session.shown()[bt.RULES_LABEL] == [
+        "Reviews never go to Ana.",
+        "The importer never retries.",
+    ]
 
 
 def test_a_rule_that_names_another_project_stays_there(session: Session) -> None:

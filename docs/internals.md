@@ -60,7 +60,8 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
     not shown, nor is one written outside any whose scopes name only other
     projects. In each group the ones an agent answered for come first, then
     the ones the user repeated, which say how often
-    (`Memory.corroborations`), and one text prints once;
+    (`Memory.corroborations`), and one rule prints once, marked as cut
+    where another record holds it with other reasons;
   - the current values: the project's records in a `key:` slot, the newest
     of each slot and the caller's own project's before any other's, by
     their whole bodies under the slot's name;
@@ -80,10 +81,11 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   make them fit, the values give way first, each held to 1,200 characters;
   then the rules lose their reasons (`rules.rule_text`: what each says
   first and what directs later in it), then their length, to 2,400, 1,200
-  or 600 characters each, cut after a whole sentence. What is cut is
-  marked. When they do not fit even so, room is kept for the rules from
-  outside the project and for the values, and a line counts the rules left
-  out. The recent memories take what is left. No sentence is cut. On UserPromptSubmit the prompt
+  or 600 characters each, cut after a whole sentence, its first at the
+  least. What is cut is marked. When they do not fit even so, room is kept
+  for the rules from outside the project and for the values, a rule whose
+  first sentence is over 600 characters comes after the others, and a line
+  counts the rules left out. The recent memories take what is left. No sentence is cut. On UserPromptSubmit the prompt
   recall probes the owner's words as the one definition of an owner
   prompt reads them (`owner_prompt.py`: the app's envelope blocks
   removed, reminders, pastes and artifact views, then 2,000 characters)

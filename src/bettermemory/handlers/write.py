@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
@@ -543,6 +544,7 @@ class _Deciding:
 
     read_at: int = 0
     review_id: str | None = None
+    holder_named: bool = False
 
 
 async def memory_write(
@@ -665,6 +667,12 @@ def _decide_write(
 
         # The write goes into the slot, so a link from it to its holder is
         # one from a memory to itself. A capture writes beside the holder.
+        # Named there, the holder is replaced whole even as a rule that says
+        # more than one thing (`write_settle.settle`).
+        if holder is not None:
+            deciding.holder_named = any(
+                link["target_id"] == holder.id for link in payload.get("links") or []
+            )
         if holder is not None and captured is None:
             payload["links"] = [
                 link
@@ -691,6 +699,7 @@ def _decide_write(
         capture=captured.batch if captured is not None else None,
         holder_id=holder.id if holder is not None else None,
         alike=alike,
+        foreign=lambda ids: _settle.foreign_ids(ids, _payload_caller(deps, payload)),
     )
     decision = apply_write_gates(deps, gc)
     if decision is not None:
@@ -859,6 +868,7 @@ def _standing_guard(
     declared_ids: list[str],
     *,
     write_standing: bool,
+    quoted: Collection[str] = (),
 ) -> tuple[list[str], list[str], _guard.Words | None]:
     """Take the review's answers and ids; return the standing ids, those replaced, the words."""
     # The standing records the write could conflict with or replace, of
@@ -868,7 +878,10 @@ def _standing_guard(
     candidates = list(
         dict.fromkeys([*related.ids, *declared_ids, *related.cue_supersedes])
     )
-    standing_ids = _standing.guarded_ids(deps.store, candidates)
+    # And the ones `quoted` found in force where the caller stands: another
+    # project's memory may have replaced one there and not here.
+    guarded = _standing.guarded_ids(deps.store, candidates)
+    standing_ids = list(dict.fromkeys([*guarded, *quoted]))
     # The standing records the write replaces rest on the user's words
     # (`_guard.read_words`), and so does every record a standing write
     # replaces (rule S). A conflict with a standing record refuses whatever
@@ -1022,6 +1035,7 @@ def _settled_write(
         declared_ids=declared_ids,
         holder=holder,
         view=view,
+        holder_named=deciding.holder_named,
         disabled=frozenset(state.disabled_scopes),
         hunch=payload["category"] == Category.HUNCH,
     )
@@ -1030,7 +1044,13 @@ def _settled_write(
     # without the user's words (rule S, ENG-113).
     write_standing = _standing.is_standing(payload["category"], answers.standing)
     standing_ids, rests, words = _standing_guard(
-        deps, caller, answers, related, declared_ids, write_standing=write_standing
+        deps,
+        caller,
+        answers,
+        related,
+        declared_ids,
+        quoted=settled.quotes,
+        write_standing=write_standing,
     )
     decision = _review.apply_review(
         answers,

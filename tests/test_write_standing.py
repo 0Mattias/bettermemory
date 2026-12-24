@@ -232,7 +232,7 @@ async def test_a_long_ruling_is_quoted_by_the_sentence_that_disagrees(
     short = h.seed_rule(RULING)
     res = await _decide(h, "Release notes always name the ticket number.", {})
     assert [(line["id"], line["text"]) for line in res["standing"]] == [(short, RULING)]
-    assert "more" not in res["standing"][0]
+    assert res["standing"][0]["more"] is True
 
 
 async def test_an_ambient_write_is_read_against_the_rules(h: Harness) -> None:

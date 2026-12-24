@@ -71,6 +71,9 @@ class BriefSelection:
     everywhere: frozenset[str] = frozenset()
     #: How often the user said a rule, for the ones said more than once.
     said: Mapping[str, int] = field(default_factory=dict)
+    #: The rules another record holds with other reasons, which only a
+    #: search shows.
+    varied: frozenset[str] = frozenset()
     values: frozenset[str] = frozenset()
 
 
@@ -111,18 +114,20 @@ def _coming_up(store: Store, memories: list[Memory], now: datetime) -> list[Memo
 
 
 def _merged(
-    rules: Sequence[Memory], everywhere: Collection[str]
-) -> tuple[list[Memory], dict[str, int]]:
-    """`rules` with each text once, and how often the user said the ones
-    said more than once. Of two records that hold one rule the project's is
-    kept, then the one said more often, then the newer, whatever the
+    rules: Sequence[Memory], everywhere: Collection[str], guessed: Collection[str]
+) -> tuple[list[Memory], dict[str, int], frozenset[str]]:
+    """`rules` with each one once, how often the user said the ones said
+    more than once, and the ones another record holds with other reasons. Of
+    two records that hold one rule the project's is kept, then one an agent
+    answered for, then the one said more often, then the newer, whatever the
     conversation bears on, so that a second brief of the session does not
     print the other one."""
     kept: dict[str, Memory] = {}
     said: dict[str, int] = {}
+    varied: set[str] = set()
     for memory in sorted(
         sorted(rules, key=lambda m: (m.updated, m.id), reverse=True),
-        key=lambda m: (m.id in everywhere, -m.corroborations),
+        key=lambda m: (m.id in everywhere, m.id in guessed, -m.corroborations),
     ):
         first = kept.setdefault(
             " ".join(_rules.rule_text(memory.body).split()).casefold(), memory
@@ -130,8 +135,10 @@ def _merged(
         times = 1 + memory.corroborations
         if times > said.get(first.id, 1):
             said[first.id] = times
+        if memory.body.split() != first.body.split():
+            varied.add(first.id)
     chosen = {memory.id for memory in kept.values()}
-    return [memory for memory in rules if memory.id in chosen], said
+    return [m for m in rules if m.id in chosen], said, frozenset(varied)
 
 
 def _values(
@@ -295,9 +302,8 @@ def _select_brief(
         for memory in rules
         if view.admission.relation(view.admission.home(memory.id)) == GLOBAL_RELATION
     )
-    rules, said = _merged(rules, outside)
-
     guessed = frozenset(worded)
+    rules, said, varied = _merged(rules, outside, guessed)
 
     def repeated_first(memories: list[Memory]) -> list[Memory]:
         # What an agent answered for comes before what only reads as a rule:
@@ -319,6 +325,7 @@ def _select_brief(
         _ranked_by(probe),
         everywhere=frozenset(memory.id for memory in rest),
         said=said,
+        varied=varied,
         values=frozenset(memory.id for memory in values),
     )
 
@@ -339,6 +346,7 @@ def brief_layout(
             text=text,
             short=short,
             name=name,
+            more=memory.id in selection.varied,
             said=selection.said.get(memory.id, 1),
             disputed=memory.id in disputed,
         )

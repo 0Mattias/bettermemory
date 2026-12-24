@@ -53,7 +53,8 @@ with it.";
 pub const STANDING_WRITE_HINT: &str = "Not written. This write states a rule, and it would take \
 each memory under `standing` out of force. A rule takes stored memories out of force only on the \
 user's words: if the user gave it in this conversation, re-send this same call with review.said, \
-the user's words as they typed them; otherwise leave it unwritten.";
+the user's words as they typed them. If a memory is about something else, re-send it with \
+review.relation={\"<its id>\": \"unrelated\"}. Otherwise leave it unwritten.";
 
 /// `write_settle.QUESTIONS_HINT`: the reply to a write that lacks a score.
 pub const QUESTIONS_HINT: &str = "Not written. Answer the three questions below in `review` and \

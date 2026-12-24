@@ -281,11 +281,13 @@ def _decide_update(
         )
 
     new_scopes = _new_scopes(deps, existing, scopes)
-    if _lifetimes.key_of(new_scopes) != _lifetimes.key_of(existing.scopes):
-        _, caller = caller_anchoring(deps.store, deps.config)
-        _settle.check_slot_free(deps.store, existing, new_scopes, caller)
     new_confidence = _new_confidence(existing, confidence)
     new_category = _new_category(existing, category)
+    if _lifetimes.key_of(new_scopes) is not None:
+        _, caller = caller_anchoring(deps.store, deps.config)
+        _settle.check_slot_free(
+            deps.store, existing, new_scopes, caller, category=new_category
+        )
     body_edit = _gate_body_edit(
         deps,
         id,

@@ -42,6 +42,7 @@ from .write_settle import Alike
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from collections.abc import Set as AbstractSet
 
     from .._response import ResponseBuilder
     from ..config import Config
@@ -105,6 +106,9 @@ class GateContext:
     # What the memories the duplicate check found are to the body
     # (`write_settle.read_alike`). None for a caller that settles nothing.
     alike: Callable[[list[SimilarHit]], Alike] | None = None
+    # Of memory ids, the ones of a project the caller's search does not
+    # reach (`write_settle.foreign_ids`).
+    foreign: Callable[[list[str]], AbstractSet[str]] | None = None
     # Whether the duplicate gate's first match states another value or was
     # replaced: then the write is no recurrence of it.
     top_disputed: bool = False
@@ -614,11 +618,11 @@ class DedupActiveGate(WriteGate):
         keyed = _lifetimes.key_of(gc.payload["scopes"]) is not None
         if keyed:
             # The first value of a slot says what holds now, so only a memory
-            # in force that says the same can stand in for it.
+            # that says the same, and can take the key, stands in for it.
             high = [
                 h
                 for h in high
-                if h.id not in alike.disputed and h.id not in alike.replaced
+                if h.id in alike.takes_key and h.id not in alike.disputed
             ]
         if high:
             top = high[0].id
@@ -668,6 +672,9 @@ class DedupTombstoneGate(WriteGate):
         tombstone_similar = find_similar_tombstones_in(
             deps.store, gc.payload["content"]
         )
+        if gc.foreign is not None and tombstone_similar:
+            foreign = gc.foreign([h.id for h in tombstone_similar])
+            tombstone_similar = [h for h in tombstone_similar if h.id not in foreign]
         high_removed = [h for h in tombstone_similar if h.relevance == "high-removed"]
         if high_removed:
             response: dict[str, Any] = {"status": "previously_removed"}

@@ -374,6 +374,7 @@ fn items(row: &Value) -> Vec<Item> {
             id: cps(item["id"].as_str().expect("an id")),
             text: text_field(item, "text"),
             short: text_field(item, "short"),
+            more: item["more"].as_bool().expect("more"),
             name: text_field(item, "name"),
             said: item["said"].as_i64().expect("said"),
             disputed: item["disputed"].as_bool().expect("disputed"),
