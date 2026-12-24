@@ -11,24 +11,33 @@
 //! this device alone: a check of a memory against this device's files is no
 //! edit.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use super::brake::Losses;
 use super::create::Provider;
 use super::event_reads::all_of_kinds;
 use super::fold::unknown_record_fields;
 use super::forget::forget_left;
-use super::given::held_with;
+use super::given::{held_with, Held};
+use super::keys::load_key_ring;
 use super::open::WritableStore;
 use super::paired::{self, id_list, raised};
+use super::provenance::{ConnSource, Provenance, Source};
 use super::record_reads::{load_all, ReadError};
 use super::tombstone_reads::{iter_tombstones, tombstone_links};
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
-use super::writers::RecordWriteError;
+use super::writers::{provenance_failed, RecordWriteError};
+use super::SqlValue;
+use crate::json;
+use crate::log::erased::{erasures_from, row_stands};
+use crate::log::{chain_trust, verify_chain_from, KeyRing, LogRow, LogSource};
 use crate::pyvalue::{PyStr, PyValue};
+use crate::records::{Memory, MemoryLink, Tombstone};
 use crate::sync::content::{self, Outside, Record};
 use crate::sync::device::DeviceKey;
 use crate::sync::history::{edit_id, History};
@@ -218,6 +227,11 @@ fn records(conn: &Connection) -> Result<Vec<Record>, RecordWriteError> {
     Ok(out)
 }
 
+/// Is `content` what the last version of `held` was signed for?
+fn says(held: Option<&Kept>, content: &PyValue) -> bool {
+    held.is_some_and(|h| h.salt().is_some_and(|salt| h.rows.is_text(salt, content)))
+}
+
 /// The version `content` is to have after `held`, with its salt, signed
 /// here; None when `held` already stands at it.
 pub(super) fn next(
@@ -226,7 +240,7 @@ pub(super) fn next(
     held: Option<&Kept>,
     content: &PyValue,
 ) -> Result<Option<(Row, Salt)>, String> {
-    if held.is_some_and(|h| h.salt().is_some_and(|salt| h.rows.is_text(salt, content))) {
+    if says(held, content) {
         return Ok(None);
     }
     let mut random = [0; 16];
@@ -256,32 +270,439 @@ pub(super) fn next(
     Ok(Some((row, salt)))
 }
 
-/// The content of the memory `id` as it stands, and its versions; None
-/// while it has none, or where they make no history. `labels` as in
-/// [`held_with`].
+/// The memory `id` as it stands, and its versions; None while it has none, or
+/// where they make no history. `labels` as in [`held_with`].
 fn as_it_stands(
     tx: &Transaction<'_>,
     id: &str,
     labels: Option<&Labels>,
-) -> Result<Option<(PyValue, Kept)>, RecordWriteError> {
-    let Some(Ok(held)) = held_with(tx.connection(), id, labels)? else {
+) -> Result<Option<(Held, Kept)>, RecordWriteError> {
+    let Some(Ok(mut held)) = held_with(tx.connection(), id, labels)? else {
         return Ok(None);
     };
-    let content = content::of(&held.record, held.outside.as_ref());
-    Ok(held.kept.map(|kept| (content, kept)))
+    let kept = held.kept.take();
+    Ok(kept.map(|kept| (held, kept)))
 }
 
-/// Give the memory `id` a version if it changed since its last one.
+/// Why a memory that was changed around the store is not sent.
+const ALTERED: &str =
+    "it was changed in the store's file and not by bettermemory; an edit of it here makes it \
+     this device's own again";
+
+/// Why a memory is not sent that is from before the store got a new key.
+const UNCHECKED: &str =
+    "it is from before this store got a new key, so nothing shows that it was not changed; an \
+     edit of it here makes it this device's own again";
+
+/// Why nothing new is sent where the log cannot say what was changed.
+const BROKEN: &str = "the store's log was changed and not by bettermemory, so it cannot say who \
+     wrote this; `bettermemory log verify` says where";
+
+/// What the log says of the memories last, and the keys to check it with.
+pub(super) struct Said {
+    last: LastPuts,
+    ring: KeyRing,
+    /// Whether the whole log holds, once that was asked. A row that was
+    /// altered or taken out could have said that another is not the last.
+    holds: Rc<OnceCell<bool>>,
+    /// The versions that the log says it kept, by their ids.
+    versions: OnceCell<BTreeSet<String>>,
+}
+
+/// What a memory is put again as, once a link goes out of it.
+pub(super) enum Again {
+    /// As the row it stands on.
+    AsItStands,
+    /// As the log says instead.
+    Said(PyValue),
+    /// As the row it stands on, and by no version: the log does not hold, so
+    /// it cannot say that this row is the last.
+    Unsigned,
+    /// The log says so, under a key that is gone, and no version does. Put
+    /// again it would be this store's own, and nobody said yes to it.
+    Unchecked,
+    /// The log does not say that there is such a memory.
+    Unsaid,
+}
+
+impl Said {
+    /// Of every memory, or of `only`.
+    pub(super) fn of(
+        tx: &mut Transaction<'_>,
+        only: Option<&str>,
+    ) -> Result<Said, RecordWriteError> {
+        let keys_dir = tx.store_mut().keys_dir().to_owned();
+        let store_id = tx.store_mut().store_id().to_owned();
+        let ring = load_key_ring(&keys_dir, &store_id)
+            .map_err(|e| raised("ValueError", &format!("the key ring: {e:?}")))?;
+        let last = last_puts(tx.connection(), only)?;
+        Ok(Said {
+            last,
+            ring,
+            holds: tx.holds(),
+            versions: OnceCell::new(),
+        })
+    }
+
+    /// Does the log hold? Read whole for it, once.
+    fn holds(&self, conn: &Connection) -> Result<bool, RecordWriteError> {
+        match self.holds.get() {
+            Some(holds) => Ok(*holds),
+            None => {
+                let holds = holds(conn, &self.ring)?;
+                Ok(*self.holds.get_or_init(|| holds))
+            }
+        }
+    }
+
+    /// Does the log have every version that the store keeps of the memory
+    /// `id`? One that it lost was said after what it has.
+    fn has_versions(&self, conn: &Connection, id: &str) -> Result<bool, RecordWriteError> {
+        let logged = match self.versions.get() {
+            Some(logged) => logged,
+            None => {
+                let logged = logged_versions(conn)?;
+                self.versions.get_or_init(|| logged)
+            }
+        };
+        let mut read = conn.prepare_cached("SELECT id FROM versions WHERE memory_id = ?")?;
+        let mut rows = read.query([id])?;
+        while let Some(row) = rows.next()? {
+            if !logged.contains(&row.get::<_, String>(0)?) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Can the log say what the memory `id` is last? Not where it does not
+    /// hold, or lost a version of it.
+    fn vouches(&self, conn: &Connection, id: &str) -> Result<bool, RecordWriteError> {
+        Ok(self.holds(conn)? && self.has_versions(conn, id)?)
+    }
+
+    /// Those of `records` that do not say what the log says of them, each
+    /// with why. Whoever can write the file can change one so, also back to
+    /// what it said before. A version would sign that as an edit made here,
+    /// and every other device would take it.
+    fn altered(
+        &self,
+        conn: &Connection,
+        records: &[&Record],
+    ) -> Result<BTreeMap<String, &'static str>, RecordWriteError> {
+        let mut out = BTreeMap::new();
+        let source = ConnSource(conn);
+        let reader =
+            Provenance::new(&source, &self.ring, true, false).map_err(provenance_failed)?;
+        for record in records {
+            let id = unicode::to_string(&record.fields().id).unwrap_or_default();
+            let why = match logged(conn, &reader, &id, record.is_removed(), &self.last)? {
+                Logged::Unchecked => UNCHECKED,
+                Logged::As(row) if content::of(&row, None) == content::of(record, None) => {
+                    if self.vouches(conn, &id)? {
+                        continue;
+                    }
+                    BROKEN
+                }
+                _ => ALTERED,
+            };
+            out.insert(id, why);
+        }
+        Ok(out)
+    }
+
+    /// Why `record` is not what the log says, if it is not.
+    pub(super) fn is_altered(
+        &self,
+        conn: &Connection,
+        record: &Record,
+    ) -> Result<Option<&'static str>, RecordWriteError> {
+        Ok(self.altered(conn, &[record])?.into_values().next())
+    }
+
+    /// `record`, or what the log says instead. None where it says nothing
+    /// that can be checked.
+    fn or_logged(
+        &self,
+        conn: &Connection,
+        record: Record,
+    ) -> Result<Option<Record>, RecordWriteError> {
+        if self.is_altered(conn, &record)?.is_none() {
+            return Ok(Some(record));
+        }
+        let id = unicode::to_string(&record.fields().id).unwrap_or_default();
+        if !self.vouches(conn, &id)? {
+            return Ok(None);
+        }
+        let source = ConnSource(conn);
+        let reader =
+            Provenance::new(&source, &self.ring, true, false).map_err(provenance_failed)?;
+        Ok(
+            match logged(conn, &reader, &id, record.is_removed(), &self.last)? {
+                Logged::As(record) => Some(*record),
+                _ => None,
+            },
+        )
+    }
+
+    /// What the memory `id`, which stands or `is_removed`, is put again as.
+    pub(super) fn again(
+        &self,
+        conn: &Connection,
+        id: &str,
+        is_removed: bool,
+    ) -> Result<Again, RecordWriteError> {
+        let held = match held_with(conn, id, None)? {
+            Some(Ok(held)) if held.record.is_removed() == is_removed => held,
+            _ => return Ok(Again::AsItStands),
+        };
+        let stands = stands_on_its_row(conn, id, &held.record)?;
+        match self.is_altered(conn, &held.record)? {
+            None if stands => return Ok(Again::AsItStands),
+            None => {}
+            Some(BROKEN) if stands => return Ok(Again::Unsigned),
+            Some(UNCHECKED) => {
+                let content = content::of(&held.record, held.outside.as_ref());
+                return Ok(match stands && says(held.kept.as_ref(), &content) {
+                    true => Again::AsItStands,
+                    false => Again::Unchecked,
+                });
+            }
+            Some(_) if !self.vouches(conn, id)? => return Ok(Again::Unsaid),
+            Some(_) => {}
+        }
+        let source = ConnSource(conn);
+        let reader =
+            Provenance::new(&source, &self.ring, true, false).map_err(provenance_failed)?;
+        let last = self.last[usize::from(is_removed)].get(id);
+        Ok(
+            match (logged(conn, &reader, id, is_removed, &self.last)?, last) {
+                (Logged::As(_), Some((kind, mac))) => {
+                    payload_of(conn, mac, kind)?.map_or(Again::Unsaid, Again::Said)
+                }
+                _ => Again::Unsaid,
+            },
+        )
+    }
+}
+
+/// The versions that a row of the log puts, by their ids.
+pub(super) fn logged_versions(conn: &Connection) -> rusqlite::Result<BTreeSet<String>> {
+    let mut read = conn.prepare_cached(
+        "SELECT CASE WHEN json_valid(payload) THEN json_extract(payload, '$.version.id') END \
+         FROM log WHERE kind = 'version_put'",
+    )?;
+    let ids = read.query_map([], |row| row.get::<_, Option<String>>(0))?;
+    ids.filter_map(Result::transpose).collect()
+}
+
+/// Those of `rows` that do not stand under a key the store has: their text is
+/// not what was logged. Whoever erases in one must not sign for the rest.
+pub(super) fn broken_rows(
+    tx: &mut Transaction<'_>,
+    rows: &[LogRow],
+) -> Result<BTreeSet<i64>, RecordWriteError> {
+    let keys_dir = tx.store_mut().keys_dir().to_owned();
+    let store_id = tx.store_mut().store_id().to_owned();
+    let ring = load_key_ring(&keys_dir, &store_id)
+        .map_err(|e| raised("ValueError", &format!("the key ring: {e:?}")))?;
+    let source = ConnSource(tx.connection());
+    let trust = chain_trust(&source, &ring, &key_of(&source)?).map_err(log_failed)?;
+    let key = |row: &LogRow| {
+        let of = trust.segments.iter().rev();
+        let mut of = of.filter(|segment| segment.first_seq <= row.seq);
+        of.next().and_then(|segment| segment.key.clone())
+    };
+    let erasures = erasures_from(&source.erased().map_err(log_failed)?, key);
+    let broken = rows
+        .iter()
+        .filter(|row| key(row).is_some_and(|key| !row_stands(key.bytes(), row, &erasures)));
+    Ok(broken.map(|row| row.seq).collect())
+}
+
+fn log_failed(e: impl std::fmt::Debug) -> RecordWriteError {
+    raised("ValueError", &format!("the store's log: {e:?}"))
+}
+
+/// The fingerprint of the key that the store says its log ends under.
+fn key_of(source: &ConnSource<'_>) -> Result<String, RecordWriteError> {
+    let meta = source.meta().map_err(log_failed)?;
+    let fingerprint = meta.into_iter().find(|(key, _)| key == "key_fingerprint");
+    let (_, fingerprint) = fingerprint.ok_or_else(|| log_failed("it names no key"))?;
+    Ok(fingerprint)
+}
+
+/// Does the log hold under the store's key, as far back as it has one, and
+/// as far as the head kept beside the key says that it went?
+fn holds(conn: &Connection, ring: &KeyRing) -> Result<bool, RecordWriteError> {
+    let source = ConnSource(conn);
+    let fingerprint = key_of(&source)?;
+    let report = verify_chain_from(&source, ring, &fingerprint).map_err(log_failed)?;
+    Ok(report.problems.is_empty() && report.status != "tampered")
+}
+
+/// The kind and the MAC of the row that says what a memory is, by its id, for
+/// those that stand and those that were removed.
+type LastPuts = [BTreeMap<String, (String, String)>; 2];
+
+/// The last such rows of the log: of every memory, or of `only`.
+///
+/// A restore puts the memory before it deletes what stands in the bin, and a
+/// removal the other way round, so the delete of the one table says nothing
+/// of the other.
+fn last_puts(conn: &Connection, only: Option<&str>) -> Result<LastPuts, RecordWriteError> {
+    let mut out = LastPuts::default();
+    let sides = [
+        ["memory_put", "tombstone_put", "memory_delete"],
+        ["memory_put", "tombstone_put", "tombstone_delete"],
+    ];
+    let mut read = conn.prepare_cached(
+        "SELECT kind, mac, CASE WHEN json_valid(payload) THEN coalesce( \
+         json_extract(payload, '$.memory.id'), json_extract(payload, '$.tombstone.id'), \
+         json_extract(payload, '$.id')) END FROM log WHERE seq > 0 AND kind IN \
+         ('memory_put', 'tombstone_put', 'memory_delete', 'tombstone_delete') \
+         AND (?1 IS NULL OR instr(payload, ?1) > 0) ORDER BY seq",
+    )?;
+    let mut rows = read.query([only])?;
+    while let Some(row) = rows.next()? {
+        let Some(id) = row.get_ref(2)?.as_str_or_null().ok().flatten() else {
+            continue;
+        };
+        if only.is_some_and(|only| only != id) {
+            continue;
+        }
+        let kind: String = row.get(0)?;
+        for (side, out) in sides.iter().zip(&mut out) {
+            if side.contains(&kind.as_str()) {
+                out.insert(id.to_owned(), (kind.clone(), row.get(1)?));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// What the log says a memory is.
+enum Logged {
+    As(Box<Record>),
+    /// The row is from before a key this store no longer has.
+    Unchecked,
+    /// It has none that says so and is this store's.
+    Nothing,
+}
+
+/// What the log says last that the memory `id` is, which `is_removed` or not.
+fn logged(
+    conn: &Connection,
+    reader: &Provenance<'_>,
+    id: &str,
+    is_removed: bool,
+    last: &LastPuts,
+) -> Result<Logged, RecordWriteError> {
+    let kind = if is_removed {
+        "tombstone_put"
+    } else {
+        "memory_put"
+    };
+    let Some((_, mac)) = last[usize::from(is_removed)]
+        .get(id)
+        .filter(|(last, _)| last == kind)
+    else {
+        return Ok(Logged::Nothing);
+    };
+    let is_ours = reader.pointer_verified(id, kind, &SqlValue::Text(mac.clone()));
+    match is_ours.map_err(provenance_failed)? {
+        Some(true) => {}
+        None => return Ok(Logged::Unchecked),
+        Some(false) => return Ok(Logged::Nothing),
+    }
+    let Some(payload) = payload_of(conn, mac, kind)? else {
+        return Ok(Logged::Nothing);
+    };
+    let record = record_in(&payload, is_removed);
+    Ok(record.map_or(Logged::Nothing, |record| Logged::As(Box::new(record))))
+}
+
+/// The record that `payload` of a put holds.
+fn record_in(payload: &PyValue, is_removed: bool) -> Option<Record> {
+    if is_removed {
+        let links = match payload.get("links") {
+            Some(PyValue::List(links)) => links.as_slice(),
+            _ => &[],
+        };
+        let links: Option<Vec<MemoryLink>> = links
+            .iter()
+            .map(|link| MemoryLink::from_value(link).ok())
+            .collect();
+        payload
+            .get("tombstone")
+            .and_then(|dead| Tombstone::from_payload(dead).ok())
+            .zip(links)
+            .map(|(dead, links)| Record::Removed(dead, links))
+    } else {
+        payload
+            .get("memory")
+            .and_then(|memory| Memory::from_payload(memory).ok())
+            .map(Record::Active)
+    }
+}
+
+/// Does the row of the log that the memory `id` points to say `record`?
+fn stands_on_its_row(
+    conn: &Connection,
+    id: &str,
+    record: &Record,
+) -> Result<bool, RecordWriteError> {
+    let (table, kind) = match record.is_removed() {
+        true => ("tombstones", "tombstone_put"),
+        false => ("memories", "memory_put"),
+    };
+    let mac = conn
+        .prepare_cached(&format!("SELECT log_mac FROM {table} WHERE id = ?"))?
+        .query_row([id], text_or_none)?;
+    let Some(mac) = mac else { return Ok(false) };
+    let row = payload_of(conn, &mac, kind)?;
+    let row = row.and_then(|row| record_in(&row, record.is_removed()));
+    Ok(row.is_some_and(|row| content::of(&row, None) == content::of(record, None)))
+}
+
+/// What the log's row with `mac` says.
+pub(super) fn payload_of(
+    conn: &Connection,
+    mac: &str,
+    kind: &str,
+) -> rusqlite::Result<Option<PyValue>> {
+    let payload = conn
+        .prepare_cached("SELECT payload FROM log WHERE mac = ? AND kind = ?")?
+        .query_row([mac, kind], text_or_none)
+        .optional()?
+        .flatten();
+    Ok(payload.and_then(|text| json::loads(&unicode::cps(&text)).ok()))
+}
+
+/// The first column of `row`. What is no text there was changed around the
+/// store, and says nothing: a forget does not fail on it.
+fn text_or_none(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<String>> {
+    let text = row.get_ref(0)?.as_str_or_null().ok().flatten();
+    Ok(text.map(str::to_owned))
+}
+
+/// Give the memory `id` a version if it changed since its last one: as the
+/// log has it, where the file was changed around the store. Whoever takes a
+/// link out of it puts it again as it is there.
 pub(super) fn version_now(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
     id: &str,
-    labels: Option<&Labels>,
+    (labels, said): (&Labels, &Said),
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
-    let Some((content, kept)) = as_it_stands(tx, id, labels)? else {
+    let Some((held, kept)) = as_it_stands(tx, id, Some(labels))? else {
         return Ok(());
     };
+    let Some(record) = said.or_logged(tx.connection(), held.record)? else {
+        return Ok(());
+    };
+    let content = content::of(&record, held.outside.as_ref());
     let made = next(key, id, Some(&kept), &content).map_err(|e| raised("ValueError", &e))?;
     if let Some((row, salt)) = made {
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
@@ -298,9 +719,10 @@ pub(super) fn unlinked_version(
     labels: Option<&Labels>,
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
-    let Some((content, kept)) = as_it_stands(tx, id, labels)? else {
+    let Some((held, kept)) = as_it_stands(tx, id, labels)? else {
         return Ok(());
     };
+    let content = content::of(&held.record, held.outside.as_ref());
     let failed = |e: String| raised("ValueError", &e);
     let salt = Salt::draw().map_err(|e| failed(e.to_string()))?;
     let row = kept
@@ -344,9 +766,11 @@ pub(super) fn track(
     let key = paired::device_key(tx)?;
     let labels = outside_labels(tx.connection(), None)?;
     let held = version_rows(tx.connection(), None)?;
-    for record in records(tx.connection())? {
+    let records = records(tx.connection())?;
+    let mut new = Vec::new();
+    for record in &records {
         let id = unicode::to_string(&record.fields().id).unwrap_or_default();
-        let content = content::of(&record, labels.get(&id));
+        let content = content::of(record, labels.get(&id));
         let held = held.get(&id).map(|rows| kept(&id, rows)).transpose();
         if let Ok(Some(held)) = &held {
             let head = held.rows.history().head().to_owned();
@@ -365,6 +789,18 @@ pub(super) fn track(
         if !unknown.is_empty() {
             let why = "a newer bettermemory wrote it; update this device";
             done.kept_here.push((id, why.to_owned()));
+            continue;
+        }
+        new.push((id, record, row, salt));
+    }
+    let changed: Vec<&Record> = new.iter().map(|(_, record, _, _)| *record).collect();
+    let altered = match changed.is_empty() {
+        true => BTreeMap::new(),
+        false => Said::of(tx, None)?.altered(tx.connection(), &changed)?,
+    };
+    for (id, _, row, salt) in new {
+        if let Some(why) = altered.get(&id) {
+            done.kept_here.push((id, (*why).to_owned()));
             continue;
         }
         paired::put(tx, "version", &row.row(Some(salt)), session)?;

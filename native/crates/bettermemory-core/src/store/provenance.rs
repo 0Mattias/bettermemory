@@ -417,6 +417,16 @@ impl<'a> Provenance<'a> {
         Ok(Some(verdict))
     }
 
+    /// Did this store write `row` on its log? One from before the key it has
+    /// is taken for its own, as nobody can tell. Native only.
+    pub(super) fn wrote(&self, row: &LogRow) -> Result<bool, ProvenanceError> {
+        Ok(match self.segment_for(row.seq)? {
+            Some((Some(key), ..)) => log::row_verifies(key.bytes(), row),
+            Some((None, foreign, broken)) => !foreign && !broken,
+            None => false,
+        })
+    }
+
     /// Does `str(json.loads(payload)[kind's first word]["id"])` equal
     /// `record_id`? False for ValueError, KeyError and TypeError.
     fn names(

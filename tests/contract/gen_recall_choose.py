@@ -542,6 +542,7 @@ _CHOOSE_CASES: list[dict[str, Any]] = [
     _base("a", admit="!raise"),
     # provenance: missing row, a label outside the set, imported, no table
     _base("a", "b", "c", trust={"b": "remote", "c": "imported"}, deliver=True),
+    _base("a", "b", trust={"a": "synced", "b": "unaccounted"}, deliver=True),
     _base("a", "b", trust=None),
     # contradicted: open, answered by update, answered by verify, standing
     _base(

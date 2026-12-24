@@ -23,8 +23,9 @@ posted call:
    category, standing or not: ENG-430's rulings were stored as plain
    facts and were never in force as standing. History and held records
    are dropped (`in_force`), and only a record whose verified label is
-   local or imported may be quoted (`recall_brief._delivered`), as for
-   the brief: a pulled record is not read to the model at a tool call.
+   local or imported may be quoted (`QUOTED_PROVENANCE`): the brief reads
+   one from another of the owner's devices as well, but such a record
+   stops no tool call.
 3. Each body is read for RULE LINES (`rule_lines`): one sentence that
    carries a normative word, a planning or documentation subject and a
    place.
@@ -68,6 +69,9 @@ from .store import Store
 
 #: The surface name a pre-tool answer carries.
 SURFACE = "rule_check"
+
+#: The labels of the records whose rule lines may stop a tool call.
+QUOTED_PROVENANCE = frozenset({"local", "imported"})
 
 # A rule line needs all three in one sentence. Kept narrow on purpose:
 # a false match costs the session one round trip per target, a missed
@@ -279,6 +283,8 @@ def find_rules(
     for memory in memories:
         row = trust.get(memory.id)
         label = row.provenance if row is not None else "unclassified"
+        if label not in QUOTED_PROVENANCE:
+            continue
         waiting = outside.get(memory.id)
         for line in rule_lines(memory.body):
             if waiting is not None and line_sha(line) not in waiting.owner_lines:

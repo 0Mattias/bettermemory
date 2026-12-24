@@ -24,7 +24,7 @@ a tool call, on two hook moments.
   unscoped search's under ``"everywhere"``; without the audit's
   content-token floor from rs-v7),
   and up to three of those hits delivered as pointers when they are
-  relevant (medium or high), written or imported here, admitted for the
+  relevant (medium or high), of known provenance, admitted for the
   caller (under `prompt_recall = "project"` the PROMPT_RECALL surface of
   design 3.5, the caller's own project; under ``"everywhere"`` the
   unscoped search's admission, decision B21), not contradicted, and not
@@ -1320,10 +1320,10 @@ class RecallPointer:
     `provenance` is the verified label; it is named on the line only when
     it is not ``local``. `remote_stamp` and `trust_unavailable` keep the
     two annotations the one-hit block carried (a synced record's stamp
-    this host never made; a store opened without its key): the rule's
-    provenance gate admits local and imported records only, so neither is
-    reached by a delivery today, and the renderer keeps them so a widened
-    gate cannot deliver such a record unannounced.
+    this host never made; a store opened without its key). The rule's
+    provenance gate admits local, imported and synced records, so the first
+    can be reached by a delivery and the second cannot, and the renderer
+    keeps it so a widened gate cannot deliver such a record unannounced.
 
     `source` is the record's `source` when it is not the user's own
     statement (None for `explicit-statement`): the line names it, so a
@@ -1663,7 +1663,7 @@ def prompt_recall(
     ``other_project`` (the admission does not admit its home,
     `Membership.admit_recall`, which names the relation on the entry and
     writes `recall_suppressed` when it withholds every hit),
-    ``provenance`` (not local or imported, or unverifiable),
+    ``provenance`` (not local, imported or synced, or unverifiable),
     ``contradicted`` (an open contradiction) or ``seen_in_segment``
     (shown, retrieved, written or updated in this session segment, and its
     text not changed by another session since: `_seen_in_log`). A hit

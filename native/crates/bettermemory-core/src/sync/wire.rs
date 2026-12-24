@@ -30,6 +30,11 @@ pub const MOST_BYTES: usize = 16 * 1024 * 1024;
 /// versions have 120,000.
 pub const MOST_VALUES: usize = 300_000;
 
+/// How deep a message's lists and objects go into one another at most. None
+/// that is sent goes past 8. One that did could be too deep for the other
+/// build, which reads the same store.
+const MOST_DEPTH: usize = 32;
+
 /// The most bytes of a message from a device that has not yet shown who it
 /// is. A device list is the largest of them.
 pub const MOST_GREETING: usize = 256 * 1024;
@@ -47,6 +52,8 @@ pub enum WireError {
     TooLong(usize),
     /// A message has more than [`MOST_VALUES`].
     TooMany(usize),
+    /// A message is nested past [`MOST_DEPTH`].
+    TooDeep,
     /// A message is not JSON.
     NotJson,
     /// The stream ended, or failed.
@@ -70,6 +77,7 @@ impl fmt::Display for WireError {
             WireError::TooMany(values) => {
                 write!(f, "a message of {values} values is too much")
             }
+            WireError::TooDeep => f.write_str("a message is nested too deep"),
             WireError::NotJson => f.write_str("a message is not JSON"),
             WireError::Lost(e) => write!(f, "the connection was lost: {e}"),
         }
@@ -143,6 +151,28 @@ pub fn values(text: &str) -> usize {
     count
 }
 
+/// Do lists and objects of the JSON `text` go more than `most` into one
+/// another?
+fn is_deeper(text: &str, most: usize) -> bool {
+    let (mut depth, mut in_text, mut escaped) = (0_usize, false, false);
+    for byte in text.bytes() {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' if in_text => escaped = true,
+            b'"' => in_text = !in_text,
+            b'[' | b'{' if !in_text => {
+                depth += 1;
+                if depth > most {
+                    return true;
+                }
+            }
+            b']' | b'}' if !in_text => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    false
+}
+
 /// Read a message of at most `most` bytes.
 pub fn receive(from: &mut dyn Read, most: usize) -> Result<PyValue, WireError> {
     let mut length = [0; 4];
@@ -161,6 +191,9 @@ pub fn receive(from: &mut dyn Read, most: usize) -> Result<PyValue, WireError> {
     let values = values(&text);
     if values > MOST_VALUES {
         return Err(WireError::TooMany(values));
+    }
+    if is_deeper(&text, MOST_DEPTH) {
+        return Err(WireError::TooDeep);
     }
     json::loads(&crate::unicode::cps(&text)).map_err(|_| WireError::NotJson)
 }

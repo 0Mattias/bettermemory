@@ -390,6 +390,7 @@ def _delivered_rows() -> list[dict[str, Any]]:
         _delivered([], None, fail=True),
         _delivered([a, b], None),
         _delivered([a, b, c], {a: "local", c: "imported"}),
+        _delivered([a, b, c], {a: "synced", b: "unaccounted", c: "local"}),
         _delivered([a, b, c, d], {a: "foreign", b: "unverified", c: "LOCAL", d: ""}),
         _delivered(
             [d, c, b, a], {a: "local", b: "imported", c: "local", d: "imported"}

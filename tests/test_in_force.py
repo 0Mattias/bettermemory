@@ -162,10 +162,9 @@ def test_a_head_seen_in_the_segment_holds_the_history_slot(
 
 def test_a_head_is_decided_by_its_own_gates(world: PromptWorld) -> None:
     old = world.write()
-    world.write(
-        "the offsite copy job now runs nightly",
-        provenance="synced",
-        links=_sup(old),
+    new = world.write("the offsite copy job now runs nightly", links=_sup(old))
+    world.store.conn.execute(
+        "UPDATE memories SET log_mac = NULL WHERE id = ?", (new.id,)
     )
     assert world.recall().stdout == ""
 

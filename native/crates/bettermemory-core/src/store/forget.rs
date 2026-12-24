@@ -34,7 +34,7 @@ use super::digest::{self, DigestError};
 use super::open::WritableStore;
 use super::paired::{self, Sources};
 use super::provenance::{ConnSource, Provenance};
-use super::tracked::{outside_labels, version_now};
+use super::tracked::{broken_rows, outside_labels, version_now, Again, Said};
 use super::tx::Transaction;
 use super::versions::raise_minimums;
 use super::write::WriteError;
@@ -47,7 +47,7 @@ use crate::json;
 use crate::log::erased::{forgotten_ids, payload_sha256, ERASED};
 use crate::log::LogRow;
 use crate::pyvalue::{PyStr, PyValue};
-use crate::records::is_valid_ulid;
+use crate::records::{is_valid_ulid, json_text};
 use crate::unicode;
 
 /// `ERASE_REVISION`: the revision that reads and writes a store holding
@@ -193,7 +193,10 @@ fn forget_in(
     }
     let mut texts = BTreeMap::new();
     for batch in ids.chunks(FORGET_BATCH) {
-        let sources = Sources::of(tx.connection(), batch, ids, only, &mut texts)?;
+        let sources = paired::sources(tx.connection(), batch, ids, only)?;
+        // [`unlink`] takes the links out of these, with a version that says so.
+        paired::settle(tx, &sources, &BTreeSet::new(), session)?;
+        let sources = Sources::of(tx.connection(), sources, &mut texts)?;
         // `ids` are all that go, so what a memory loses is known the first time.
         let first = sources.kept().filter(|id| !losses.has(id)).cloned();
         let first: Vec<String> = first.collect();
@@ -331,14 +334,19 @@ fn forget_batch(
         }
         delete_rows(tx, id, &ids, session)?;
     }
-    sources.clear_tables(tx, session)?;
-    let unlinked = unlink(tx, &ids, reads, session)?;
-    sources.unlinked(tx, &unlinked, session)?;
+    let unnamed = sources.clear_tables(tx, session)?;
+    let Unlinked {
+        put: unlinked,
+        unsigned,
+        mut waiting,
+    } = unlink(tx, &ids, reads, session)?;
+    sources.unlinked(tx, &unlinked, &unsigned, session)?;
+    waiting.extend(unnamed);
     let searched: Vec<String> = batch.iter().chain(sources.ids()).cloned().collect();
     let mut named = naming_rows(tx.connection(), &searched)?;
     // Others had a link to these in a text before the one they stand at.
     let quoting = links_to(&named, &ids);
-    let more = sources.quoted(tx, &quoting, session)?;
+    let more = sources.quoted(tx, &quoting, &ids, session)?;
     if !more.is_empty() {
         named = naming_rows(tx.connection(), &[searched, more].concat())?;
     }
@@ -362,9 +370,14 @@ fn forget_batch(
             }
         }
     }
-    let mut entries = Vec::new();
+    let broken = match paired::devices(tx.connection())?.is_some() {
+        true => broken_rows(tx, &named)?,
+        false => BTreeSet::new(),
+    };
+    let (mut entries, mut count) = (Vec::new(), 0);
     for row in &named {
-        if is_live(tx.connection(), row)? {
+        let waits = waiting.contains(&row.mac);
+        if !waits && is_live(tx.connection(), row)? {
             continue;
         }
         let mut left = None;
@@ -372,10 +385,11 @@ fn forget_batch(
             left = erased_payload(&row.kind, &row.payload, &ids, &digests).map_err(py_failed)?;
         }
         let so_far = left.as_deref().unwrap_or(&row.payload);
-        if let Some(less) = sources
-            .cleared(&row.kind, so_far, &digests)
-            .map_err(py_failed)?
-        {
+        let less = match waits {
+            true => sources.unnamed(so_far),
+            false => sources.cleared(&row.kind, so_far, &digests),
+        };
+        if let Some(less) = less.map_err(py_failed)? {
             left = Some(less);
         }
         let Some(left) = left else { continue };
@@ -383,14 +397,18 @@ fn forget_batch(
             "UPDATE log SET payload = ? WHERE seq = ?",
             rusqlite::params![left, row.seq],
         )?;
-        entries.push(PyValue::List(vec![
-            PyValue::int(i128::from(row.seq)),
-            PyValue::str(&row.mac),
-            PyValue::str(&payload_sha256(&left)),
-        ]));
+        // One that was changed around the store stays one that does not
+        // stand: listed, it would, and the log would hold again.
+        if !broken.contains(&row.seq) {
+            entries.push(PyValue::List(vec![
+                PyValue::int(i128::from(row.seq)),
+                PyValue::str(&row.mac),
+                PyValue::str(&payload_sha256(&left)),
+            ]));
+        }
+        count += 1;
         replaced.push((row.seq, left));
     }
-    let count = entries.len();
     let payload = dict(vec![
         (
             "ids",
@@ -751,37 +769,79 @@ fn delete_import(
     Ok(())
 }
 
+/// What [`unlink`] did.
+#[derive(Default)]
+struct Unlinked {
+    /// Those put again, by their ids.
+    put: Vec<String>,
+    /// Those of them that get no version ([`Again::Unsigned`]).
+    unsigned: BTreeSet<String>,
+    /// The MACs of the rows that those stand on which are not put again
+    /// ([`Again::Unchecked`]). They lose the links there as in the file.
+    waiting: BTreeSet<String>,
+}
+
 /// `_unlink`: each other record whose stored links name one of `ids` put
 /// again without those links, everything else in it unchanged; the ids
 /// put, active records first. A record the log does not account for is
 /// left as it is, and so is one a later build wrote with fields this one
 /// does not know.
+///
+/// In a paired store one from before its new key ([`Again::Unchecked`]) is
+/// not put again. It loses the links where it is, and in the row of the log
+/// that it stands on.
 fn unlink(
     tx: &mut Transaction<'_>,
     ids: &BTreeSet<PyStr>,
     reads: Relink<'_>,
     session: Option<&str>,
-) -> Result<Vec<String>, RecordWriteError> {
-    let mut put = Vec::new();
+) -> Result<Unlinked, RecordWriteError> {
+    let mut out = Unlinked::default();
     let mut key = None;
+    // One from before a new key loses its links as well there, and is signed
+    // for by nobody.
+    let reads = Relink {
+        strict: reads.strict && paired::devices(tx.connection())?.is_none(),
+        ..reads
+    };
     for (table, kind) in [("memories", "memory_put"), ("tombstones", "tombstone_put")] {
-        for (id, payload) in linking(tx, table, kind, ids, reads)? {
+        for (id, mut payload) in linking(tx, table, kind, ids, reads)? {
             if key.is_none() && paired::devices(tx.connection())?.is_some() {
                 key = Some((
                     paired::device_key(tx)?,
                     outside_labels(tx.connection(), None)?,
+                    Said::of(tx, None)?,
                 ));
             }
             // What its owner changed is a version. That the link goes is
             // another, and no edit ([`Sources::unlinked`]).
-            if let Some((key, labels)) = &key {
-                version_now(tx, key, &id, Some(labels), session)?;
+            if let Some((key, labels, said)) = &key {
+                match said.again(tx.connection(), &id, kind == "tombstone_put")? {
+                    Again::AsItStands => {}
+                    Again::Said(said) => {
+                        payload = less_links(&said, ids).unwrap_or_else(|| without_marks(said))
+                    }
+                    Again::Unsigned => {
+                        out.unsigned.insert(id.clone());
+                    }
+                    Again::Unchecked => {
+                        out.waiting.extend(clear_links(tx, table, &id, ids)?);
+                        continue;
+                    }
+                    // It is not in the log, and does not come into it so.
+                    Again::Unsaid => {
+                        clear_links(tx, table, &id, ids)?;
+                        paired::unpoint(tx, table, &id)?;
+                        continue;
+                    }
+                }
+                version_now(tx, key, &id, (labels, said), session)?;
             }
             tx.mutate(kind, &payload, session)?;
-            put.push(id);
+            out.put.push(id);
         }
     }
-    Ok(put)
+    Ok(out)
 }
 
 /// The payload of a put, to put its record again: less [`PUT_MARKS`].
@@ -848,19 +908,56 @@ fn linking(
             .optional()?;
         let Some(signed) = signed else { continue };
         let payload = json::loads(&unicode::cps(&signed?.py_str())).map_err(py_failed)?;
-        let memory = (kind == "memory_put")
-            .then(|| payload.get("memory"))
-            .flatten();
-        let Some(kept) = without_links(memory.unwrap_or(&payload).get("links"), ids) else {
-            continue;
-        };
-        let payload = match memory {
-            Some(record) => with_field(&payload, "memory", with_field(record, "links", kept)),
-            None => with_field(&payload, "links", kept),
-        };
-        out.push((id, without_marks(payload)));
+        if let Some(payload) = less_links(&payload, ids) {
+            out.push((id, payload));
+        }
     }
     Ok(out)
+}
+
+/// The payload of a put without the links to `ids`, to put its record again;
+/// None where it has none.
+pub(super) fn less_links(payload: &PyValue, ids: &BTreeSet<PyStr>) -> Option<PyValue> {
+    let memory = payload.get("memory");
+    let kept = without_links(memory.unwrap_or(payload).get("links"), ids)?;
+    Some(without_marks(match memory {
+        Some(record) => with_field(payload, "memory", with_field(record, "links", kept)),
+        None => with_field(payload, "links", kept),
+    }))
+}
+
+/// Take the links to `ids` out of the memory `id` in the file alone. The MAC
+/// of the row of the log that it stands on.
+fn clear_links(
+    tx: &Transaction<'_>,
+    table: &str,
+    id: &str,
+    ids: &BTreeSet<PyStr>,
+) -> Result<Option<String>, RecordWriteError> {
+    let conn = tx.connection();
+    let (links, mac): (String, Option<String>) = conn
+        .prepare_cached(&format!(
+            "SELECT links_json, log_mac FROM {table} WHERE id = ?"
+        ))?
+        .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let links = json::loads(&unicode::cps(&links)).ok();
+    let kept = without_links(links.as_ref(), ids).or(links);
+    // Spelled as a put spells it.
+    let kept = json_text(&kept.unwrap_or(PyValue::List(Vec::new()))).map_err(py_failed)?;
+    let kept = json::utf8_text(&kept);
+    conn.prepare_cached(&format!("UPDATE {table} SET links_json = ? WHERE id = ?"))?
+        .execute([kept.as_str(), id])?;
+    if table == "memories" {
+        conn.prepare_cached("DELETE FROM memory_links WHERE source_id = ?")?
+            .execute([id])?;
+        conn.prepare_cached(
+            "INSERT OR IGNORE INTO memory_links (source_id, type, target_id, note) \
+             SELECT ?, json_extract(value, '$.type'), json_extract(value, '$.target_id'), \
+             json_extract(value, '$.note') FROM json_each(?)",
+        )?
+        .execute([id, kept.as_str()])?;
+    }
+    Ok(mac)
 }
 
 /// `_naming_rows`: every log row whose payload contains one of `ids`, in

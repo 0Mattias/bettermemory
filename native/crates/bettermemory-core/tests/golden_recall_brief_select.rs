@@ -402,7 +402,7 @@ fn header_holds(header: &Value, name: &str) -> (Vec<Memory>, DateTime) {
     assert_eq!(header["standing_label"], BRIEF_STANDING_LABEL);
     assert_eq!(header["work_label"], BRIEF_WORK_LABEL);
     assert_eq!(header["summary_chars"], BRIEF_SUMMARY_CHARS);
-    assert_eq!(header["delivered"], json!(["imported", "local"]));
+    assert_eq!(header["delivered"], json!(["imported", "local", "synced"]));
     let now = DateTime::from_isoformat(&cps(header["now"].as_str().expect("now"))).expect("now");
     (records(header), now)
 }

@@ -120,12 +120,12 @@ DEFAULT_CONFIG = """\
 # model before the turn starts: an id, a relevance label, an 80-character
 # summary and the matched snippet, never a body, so the read path's
 # verify-before-relying discipline still runs through memory_show. A
-# pointer is one of the probe's top three hits, written or imported here
-# (never a synced or unaccounted one), with no open contradiction, that
-# this session segment has not already been shown, retrieved, written or
-# updated; a superseded hit yields its slot to its head. No relevance
-# label and no count holds a delivery; a compact or a clear opens a new
-# segment. "project" (default) delivers only memories of the project the
+# pointer is one of the probe's top three hits, written here or on another
+# of your devices, or imported (never an unaccounted one), with no open
+# contradiction, that this session segment has not already been shown,
+# retrieved, written or updated; a superseded hit yields its slot to its
+# head. No relevance label and no count holds a delivery; a compact or a
+# clear opens a new segment. "project" (default) delivers only memories of the project the
 # prompt comes from (inside a project only); "everywhere" delivers as an
 # unscoped search reaches: every project's memories and the ones written
 # outside any project, inside a project or outside one, never a memory
