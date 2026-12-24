@@ -217,22 +217,22 @@ def _apply_show_trust_and_standing(
     # The standing question (unit RS-F7 part 1) rides the response of a
     # record with no answer for its current body while the question is
     # asked: the agent has it in hand, and memory_update(standing=...)
-    # takes the answer, through the standing roster when it makes the
-    # record standing (ENG-112).
+    # takes the answer, and reads the record against the rules in force
+    # when it makes the record one (ENG-112).
     if (
         _standing.asking()
         and _standing.answers(deps.store, [memory.id]).get(memory.id) is None
     ):
         response["standing_question"] = _standing.question(memory.id)
     # A standing record held out of force (ENG-200) says so, with the
-    # call that reads it against the standing roster.
+    # call that reads it against the rules in force.
     if _standing.held_ids(deps.store, [memory.id]):
         response["held"] = True
         response["held_hint"] = (
             "This standing memory came back into force and is held out of "
-            "force, not delivered and on no roster, until it is read against "
-            f'the standing roster: memory_update(id="{memory.id}", '
-            "standing=<0 to 1>) shows it the roster."
+            "force, and not delivered, until it is read against the rules in "
+            f'force: memory_update(id="{memory.id}", standing=<0 to 1>) does '
+            "that."
         )
 
 

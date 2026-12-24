@@ -118,8 +118,7 @@ impl ToolBodies<TestStore, TestRecorder, ()> for Measure {
         a: &AdminArgs,
         _: Option<&dyn Any>,
     ) -> Result<PyValue, Failure> {
-        let d = depth(a.relations.as_ref().unwrap()) + depth(a.standing.as_ref().unwrap());
-        assert_eq!(d, DEEP);
+        assert_eq!(depth(a.standing.as_ref().unwrap()), DEEP);
         Ok(nested(DEEP))
     }
 }
@@ -135,8 +134,8 @@ fn deep_objects_pass_without_a_copy() {
     u.review = Some(nested(DEEP));
     let got = deps.memory_update(&Measure, u, None, &retryable).unwrap();
     assert_eq!(got, PyValue::Int(DEEP.to_string()));
-    let mut a = AdminArgs::new(PyValue::str("relations"));
-    a.relations = Some(nested(DEEP));
+    let mut a = AdminArgs::new(PyValue::str("answer_standing"));
+    a.standing = Some(nested(DEEP));
     let got = deps.memory_admin(&Measure, a, None, &retryable).unwrap();
     assert_eq!(depth(&got), DEEP);
 }

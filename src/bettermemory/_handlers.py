@@ -426,9 +426,9 @@ class ToolHandlers:
         category: str = "fact",
         claims: list[str] | None = None,
         supersedes: list[str] | None = None,
-        # The write review's answers. An object defaulting to an empty
-        # dict, so it is served with no null branch; the answer format is
-        # in the review response's hint, not here.
+        # The three scores, and what else a write may answer (`relation`,
+        # `said`). An object defaulting to an empty dict, so it is served
+        # with no null branch; the description names the scores.
         review: dict[str, Any] = Field(default_factory=dict),
         ctx: Context | None = None,
     ) -> dict[str, Any]:
@@ -472,9 +472,8 @@ class ToolHandlers:
         acknowledge_truncation: bool = False,
         standing: float | None = None,
         said: str | None = None,
-        # The answers to an update's standing roster (ENG-112), served as
-        # memory_write's `review` is: an object with no null branch, its
-        # format in the roster page's hint.
+        # What the call says of a rule a refusal quoted (`relation`), served
+        # as memory_write's `review` is.
         review: dict[str, Any] = Field(default_factory=dict),
         ctx: Context | None = None,
     ) -> dict[str, Any]:
@@ -619,14 +618,12 @@ class ToolHandlers:
         note: str | None = None,
         reason: str | None = None,
         before: str | None = None,
-        # The capture's closing call: member id -> {related id: label}.
-        # Served as a plain object, as `review` is.
-        relations: dict[str, Any] = Field(default_factory=dict),
         # The membership declarations (`handlers/questions.py`).
         answer: str | None = None,
         target: str | None = None,
         said: str | None = None,
-        # answer_standing: record id -> probability. Served as `relations` is.
+        # answer_standing: record id -> probability. Served as a plain
+        # object, as `review` is.
         standing: dict[str, Any] = Field(default_factory=dict),
         # health: one section in full instead of the summary.
         section: str | None = None,
@@ -635,8 +632,6 @@ class ToolHandlers:
         ctx: Context | None = None,
     ) -> dict[str, Any]:
         deps = self.for_request(ctx)
-        if isinstance(relations, FieldInfo):
-            relations = {}
         if isinstance(standing, FieldInfo):
             standing = {}
         return await deps._run(
@@ -653,7 +648,6 @@ class ToolHandlers:
                 note=note,
                 reason=reason,
                 before=before,
-                relations=relations,
                 answer=answer,
                 target=target,
                 said=said,

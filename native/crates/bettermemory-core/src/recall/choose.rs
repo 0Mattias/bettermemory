@@ -70,6 +70,9 @@ pub trait ChooseStore: LinkReader {
     fn contradicted_at(&mut self, ids: &[PyStr]) -> Vec<(PyStr, DateTime)>;
     /// `standing.standing_ids(store, admission, ids)`.
     fn standing_ids<V: RecordView>(&mut self, admission: &mut V, ids: &[PyStr]) -> Vec<PyStr>;
+    /// `lifetimes.lapsed_ids(store, memories, now=now)` over the loaded
+    /// records of `ids`, asked in `ids`' order.
+    fn lapsed_ids(&mut self, ids: &[PyStr], now: &DateTime) -> HashSet<PyStr>;
     /// `store.pending_conflict_pairs()`.
     fn pending_conflict_pairs(&mut self) -> Vec<(PyStr, PyStr, PyStr)>;
 }
@@ -352,6 +355,7 @@ fn gate(
     outside: &HashSet<PyStr>,
     contradicted: &HashMap<PyStr, DateTime>,
     seen: &BTreeSet<PyStr>,
+    lapsed: &HashSet<PyStr>,
 ) -> Option<&'static str> {
     match row {
         Some(r) if DELIVERED_PROVENANCE.contains(&r.label.as_str()) => {}
@@ -365,6 +369,9 @@ fn gate(
     }
     if seen.contains(&memory.id) {
         return Some("seen_in_segment");
+    }
+    if lapsed.contains(&memory.id) {
+        return Some("lapsed");
     }
     None
 }
@@ -405,6 +412,7 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
         .map(|id| text(id))
         .collect::<Option<_>>()
         .ok_or(ChooseError::NotUnicode)?;
+    let now = *turn.now();
     let (store, admission) = turn.parts();
     let forced_list = in_force(store, &asked, admission);
     let forced: HashMap<PyStr, InForce> = forced_list
@@ -438,6 +446,14 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
     let contradicted: HashMap<PyStr, DateTime> = unless_standing(store, admission, marked)
         .into_iter()
         .collect();
+    // The probe ranked no lapsed memory; a head it did not rank may be one.
+    let heads: Vec<PyStr> = forced_list
+        .iter()
+        .filter(|e| e.history())
+        .map(|e| cps(&e.id))
+        .filter(|id| memories.contains_key(id) && !hit_ids.contains(id))
+        .collect();
+    let lapsed = store.lapsed_ids(&heads, &now);
     let trust_of = |id: &PyStr| trust.as_ref().and_then(|t| t.get(id));
 
     let mut choice = Choice {
@@ -450,7 +466,7 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
             continue;
         };
         let mut row = trust_of(&hit.id);
-        let mut held = gate(memory, row, &outside, &contradicted, &seen);
+        let mut held = gate(memory, row, &outside, &contradicted, &seen, &lapsed);
         if held.is_none() && choice.rc3_candidates.len() < RECALL_MAX_POINTERS {
             choice.rc3_candidates.push(memory.clone());
         }
@@ -467,7 +483,7 @@ pub fn choose_hits<T: PromptTurnView, J: Sessions>(
                             && !choice.chosen.iter().any(|c| c.1.id == head_id) =>
                     {
                         memory = head;
-                        held = gate(memory, row, &outside, &contradicted, &seen);
+                        held = gate(memory, row, &outside, &contradicted, &seen, &lapsed);
                     }
                     _ => held = Some("superseded"),
                 }

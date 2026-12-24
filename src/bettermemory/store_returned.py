@@ -12,17 +12,17 @@ last, after the transaction's record rows, so a record's own rows stay
 next to each other in the log, and each record is judged as the
 transaction leaves it. Every door goes through
 the store: memory_remove, memory_update's links, memory_admin restore,
-the CLI's restore, the capture's closing call, capture undo and
-rollback.
+the CLI's restore, capture undo and rollback.
 
-A mark says no standing roster has read the record since it came back.
+A mark says nothing has read the record against the rules since it came
+back.
 The store marks every record that comes back, standing or not; the
 standing layer reads the mark only for a standing record while the write
 review is in force (`standing.held_ids`), which holds it out of force
-until its own memory_update reads it against the roster. A mark on a
+until its own memory_update reads it against them. A mark on a
 record that is not standing holds nothing; the update that makes it
-standing reads the roster, as every such update does. Any memory_update
-that reads a marked record against the roster drops the mark in its
+standing reads it, as every such update does. Any memory_update that
+reads a marked record against the rules in force drops the mark in its
 commit (`handlers.standing_review.release`). Removing the record drops
 its mark, and so does a record that supersedes it again; a later return
 marks it again.
@@ -190,7 +190,7 @@ def settle(
     mark to delete when it is no longer active or an active record
     supersedes it again (a later return marks it again), the deletion
     saying which (``dropped``: ``removed`` or ``superseded``; a release by
-    a roster read says none, `Store.release_returned`). So a mark is only
+    a read against the rules says none, `Store.release_returned`). So a mark is only
     ever on an active record in force. A store whose file lacks the table
     (one step 2 could not write) gets none."""
     if not pending or not _has_table(conn):
@@ -392,7 +392,7 @@ def ensure_backfilled(store: Store) -> list[str]:
     if marked:
         log.info(
             "returned: %d records an earlier build brought back into force "
-            "marked for a standing roster read",
+            "marked to be read against the rules in force",
             len(marked),
         )
     return marked

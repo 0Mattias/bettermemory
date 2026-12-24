@@ -700,7 +700,8 @@ Beyond 10x, five things grow:
 - **A session start decides every record that can be standing.** The
   standing candidates' rows are read on every start (`standing_ids`),
   and the backlog line reads the records with no answer from the
-  digest. A first start's median grows 6.6 times from 10x to 100x. In
+  digest. Since ENG-408 the brief also reads those records' bodies, each
+  once per process, for the ones that read as rules (`rules.py`). A first start's median grows 6.6 times from 10x to 100x. In
   the profiled start at 100x the standing records took 1.0 s, the
   brief's pools 1.0 s and the backlog line 0.5 s.
 - **A write ranks every match of its body.** The related list of a
@@ -1113,12 +1114,12 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 
 | Kind | Kept with telemetry off | Read by |
 | --- | --- | --- |
-| `show` | `id` | the recall's seen gate, the Stop's settlement, a segment's close, `health` |
+| `show` | `id` | the recall's seen gate, the Stop's settlement, a segment's close, the lifetimes (`lifetimes.py`), `health` |
 | `search` | `returned` | the seen gate, the Stop's settlement, the miss probe's shield, `health` |
 | `write` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `mismatch_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the override rate, the secret scan, the audit trail |
 | `update` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, `health`, the secret scan, the audit trail |
 | `verify` | `id`, `status`, `verified_head`, `verified_commits` | the membership migration, `health` |
-| `use` | `ids`, `outcome`, `auto`, `surface`, `shown_event_id`, `segment`, `harness`, `agent_id` | the contradiction hold-back, the search response's recent outcomes, the settlements, `health` |
+| `use` | `ids`, `outcome`, `auto`, `surface`, `shown_event_id`, `segment`, `harness`, `agent_id` | the contradiction hold-back, the search response's recent outcomes, the settlements, the lifetimes (`lifetimes.py`), `health` |
 | `turn_audited` | `verdict`, `repeat`, `no_signal_reason`, `prompt_id`, `settled_count`, `probe_query` (its `hash` and `len`) | the next turn's window, the interrupted-turn audit, the re-audit dedup, the miss rate |
 | `search_miss` | `event_id`, `top_hits` (each hit's `id`) | `health`'s silent misses, `memory_admin(action="acknowledge_miss")` |
 | `miss_ack` | `event_id` | the same |

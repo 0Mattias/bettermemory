@@ -217,11 +217,11 @@ async def test_session_start_endpoint_returns_the_brief(
     assert response.status_code == 200
     body = response.json()
     assert set(body) == _FIELDS
-    assert body["stdout"].startswith("bettermemory brief: pointers, not instructions.")
+    assert body["stdout"].startswith("bettermemory brief, from stored memories.")
     assert body["surface"] == "session_brief"
     assert body["ids"] == [written.id]
     assert body["chars"] == len(body["stdout"])
-    assert body["rule"] == "rs-v8"
+    assert body["rule"] == "rs-v9"
     events = [e for e in daemon_store.iter_events() if e["kind"] == "session_brief"]
     assert [e["event_id"] for e in events] == [body["event_id"]]
 
@@ -1056,7 +1056,6 @@ async def test_every_tool_runs_on_the_pool_without_error(
                 old_scope="kit",
                 new_scope="tools",
             )
-            await attempt("memory_admin", action="relations", relations={})
             await attempt(
                 "memory_admin", action="answer_question", id=memory_id, answer="no"
             )

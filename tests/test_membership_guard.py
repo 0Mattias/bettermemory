@@ -62,11 +62,12 @@ def _rc3_function(function: str | None) -> bool:
 #: `_SITE_IMPORTS` names the import that carries the site's decision.
 _SITES = (
     "recall.py",
+    "brief_select.py",
     "search.py",
     "handlers/search.py",
     "hook.py",
     "review.py",
-    "handlers/write.py",
+    "handlers/write_settle.py",
     "audit.py",
     "recall_review.py",
     "_response.py",
@@ -82,6 +83,7 @@ _SITES = (
 #: site's evidence.
 _SITE_IMPORTS: dict[str, frozenset[tuple[str, str]]] = {
     "hook.py": frozenset({("recall", "caller_admission")}),
+    "recall.py": frozenset({("recall_admission", "admission_for")}),
 }
 
 
@@ -235,8 +237,15 @@ def test_what_is_in_force_is_decided_in_one_place() -> None:
     links is `in_force`'s, and the surfaces that deliver (the brief and
     the prompt recall, in recall.py; the rule lines restated at the tool
     call, in rule_check.py, ENG-430) and the standing set (standing.py,
-    part 1: a superseded record stands no more) call it."""
+    part 1: a superseded record stands no more) call it, as does the
+    settlement of a write, which disputes nothing already replaced."""
     assert _callers("inbound_links") == {"in_force.py"}
-    assert _callers("in_force") == {"recall.py", "rule_check.py", "standing.py"}
+    assert _callers("in_force") == {
+        "brief_select.py",
+        "handlers/write_settle.py",
+        "recall.py",
+        "rule_check.py",
+        "standing.py",
+    }
     assert ("in_force", "in_force") in _imports("recall.py")
     assert ("in_force", "in_force") in _imports("rule_check.py")

@@ -1,0 +1,187 @@
+{"cases":186,"closers":"\"'\u2019\u201d)]*_`","directs":"\\b(?:never|always|must(?:\\s+not|n't)?|do\\s+not|don't|not\\s+allowed|no\\s+(?:more\\s+)?\\w+(?:\\s+\\w+){0,3}\\s+(?:allowed|ever)|forbidden|from\\s+now\\s+on)\\b","k":"header","label":"^[\\s#>*_`-]*(?:owner(?:'s)?\\s+|user(?:'s)?\\s+|standing\\s+|house\\s+)?(?:rule|ruling|standing\\s+order|directive)\\b[^:.\\n]{0,60}:","labels":"^[\\s#>*_`-]*(?:the\\s+)?(?:(?:owner|user)(?:'s)?\\s+)?(?:standing\\s+|house\\s+)?(?:rules|rulings|standing\\s+orders|directives)\\b[^:.\\n]{0,60}:","listed":"(?:[-*+\\u2022]|[0-9]+[.)])\\s","paragraph":"\\n\\s*\\n","stops":".!?\u2026\u3002\uff01\uff1f","user":["explicit-statement","user-correction"]}
+{"b":"","k":"para","r":""}
+{"b":"   ","k":"para","r":""}
+{"b":"one line","k":"para","r":"one line"}
+{"b":"  one line  ","k":"para","r":"one line"}
+{"b":"one\ntwo","k":"para","r":"one\ntwo"}
+{"b":"one\n\ntwo","k":"para","r":"one\n\ntwo"}
+{"b":"one\n \t \ntwo\n\nthree","k":"para","r":"one\n\ntwo\n\nthree"}
+{"b":"\n\n  first\n\nsecond","k":"para","r":"first\n\nsecond"}
+{"b":"one\r\n\r\ntwo","k":"para","r":"one\n\ntwo"}
+{"b":"one  \n\n\n\ntwo","k":"para","r":"one\n\ntwo"}
+{"b":"one\u00a0\n\u00a0\ntwo","k":"para","r":"one\n\ntwo"}
+{"b":"one\u000b\ftwo","k":"para","r":"one\u000b\ftwo"}
+{"b":"# One\n\ntwo\n\nthree.","k":"para","r":"# One\n\ntwo\n\nthree."}
+{"b":"# One\ntwo\n\nthree.","k":"para","r":"# One\ntwo"}
+{"b":"one:\n\ntwo.\n\nthree.","k":"para","r":"one:\n\ntwo."}
+{"b":"one\ntwo:\n\nthree.\n\nfour.","k":"para","r":"one\ntwo:\n\nthree."}
+{"b":"**One**\n\ntwo.\n\nthree.","k":"para","r":"**One**\n\ntwo."}
+{"b":"**One.**\n\ntwo.","k":"para","r":"**One.**"}
+{"b":"\"One!\"\n\ntwo.","k":"para","r":"\"One!\""}
+{"b":"One\u2026\n\ntwo.","k":"para","r":"One\u2026"}
+{"b":"\u4e00\u3002\n\ntwo.","k":"para","r":"\u4e00\u3002"}
+{"b":"Never one\n\ntwo.","k":"para","r":"Never one"}
+{"b":"- one\n\n- two\n\nthree.","k":"para","r":"- one"}
+{"b":"# One\n\n## Two","k":"para","r":"# One\n\n## Two"}
+{"b":"One\n\n1. two\n\n2) three\n\nfour.\n\n- five","k":"para","r":"One\n\n1. two"}
+{"b":"One\n\n\u2022 two\n\n+ three\n\n* four\n\nWhy.","k":"para","r":"One\n\n\u2022 two"}
+{"b":"One.\n\nNever two.\n\nWhy.\n\nRule: three.\n\nDon\u2019t four.","k":"para","r":"One."}
+{"b":"One.\n\n- never two\n\n- three\n\nWhy.\n\n- four","k":"para","r":"One."}
+{"b":"1.two\n\nthree.","k":"para","r":"1.two\n\nthree."}
+{"b":"","k":"text","r":""}
+{"b":"   ","k":"text","r":""}
+{"b":"one line","k":"text","r":"one line"}
+{"b":"  one line  ","k":"text","r":"one line"}
+{"b":"one\ntwo","k":"text","r":"one\ntwo"}
+{"b":"one\n\ntwo","k":"text","r":"one\n\ntwo"}
+{"b":"one\n \t \ntwo\n\nthree","k":"text","r":"one\n\ntwo\n\nthree"}
+{"b":"\n\n  first\n\nsecond","k":"text","r":"first\n\nsecond"}
+{"b":"one\r\n\r\ntwo","k":"text","r":"one\n\ntwo"}
+{"b":"one  \n\n\n\ntwo","k":"text","r":"one\n\ntwo"}
+{"b":"one\u00a0\n\u00a0\ntwo","k":"text","r":"one\n\ntwo"}
+{"b":"one\u000b\ftwo","k":"text","r":"one\u000b\ftwo"}
+{"b":"# One\n\ntwo\n\nthree.","k":"text","r":"# One\n\ntwo\n\nthree."}
+{"b":"# One\ntwo\n\nthree.","k":"text","r":"# One\ntwo"}
+{"b":"one:\n\ntwo.\n\nthree.","k":"text","r":"one:\n\ntwo."}
+{"b":"one\ntwo:\n\nthree.\n\nfour.","k":"text","r":"one\ntwo:\n\nthree."}
+{"b":"**One**\n\ntwo.\n\nthree.","k":"text","r":"**One**\n\ntwo."}
+{"b":"**One.**\n\ntwo.","k":"text","r":"**One.**"}
+{"b":"\"One!\"\n\ntwo.","k":"text","r":"\"One!\""}
+{"b":"One\u2026\n\ntwo.","k":"text","r":"One\u2026"}
+{"b":"\u4e00\u3002\n\ntwo.","k":"text","r":"\u4e00\u3002"}
+{"b":"Never one\n\ntwo.","k":"text","r":"Never one"}
+{"b":"- one\n\n- two\n\nthree.","k":"text","r":"- one\n\n- two"}
+{"b":"# One\n\n## Two","k":"text","r":"# One\n\n## Two"}
+{"b":"One\n\n1. two\n\n2) three\n\nfour.\n\n- five","k":"text","r":"One\n\n1. two\n\n2) three"}
+{"b":"One\n\n\u2022 two\n\n+ three\n\n* four\n\nWhy.","k":"text","r":"One\n\n\u2022 two\n\n+ three\n\n* four"}
+{"b":"One.\n\nNever two.\n\nWhy.\n\nRule: three.\n\nDon\u2019t four.","k":"text","r":"One.\n\nNever two.\n\nRule: three.\n\nDon\u2019t four."}
+{"b":"One.\n\n- never two\n\n- three\n\nWhy.\n\n- four","k":"text","r":"One.\n\n- never two\n\n- three"}
+{"b":"1.two\n\nthree.","k":"text","r":"1.two\n\nthree."}
+{"b":"Rule: tests run before a push.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Rule: tests run before a push.","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"ruling, 2026-10-23: the tag waits for the owner.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"ruling, 2026-10-23: the tag waits for the owner.","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"**Owner's rule:** no push on a Friday.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"**Owner's rule:** no push on a Friday.","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"## Standing order: deploy from main.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"## Standing order: deploy from main.","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"> - User's directive (security): keys stay local.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"> - User's directive (security): keys stay local.","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"House rule: tabs.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"House rule: tabs.","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"standing\norder: x","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"standing\norder: x","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"The rule: x","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"The rule: x","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Rules: x","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Rules: x","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Rules: never x","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Rules: never x","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"The user's standing rules:\n\n- Never push to main.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"The user's standing rules:\n\n- Never push to main.","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"the owner's rulings, by topic: from now on, x","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"the owner's rulings, by topic: from now on, x","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"The house directives: x","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"The house directives: x","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"# Commits\n\nNever mention the vendor.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"# Commits\n\nNever mention the vendor.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"**Commits**\n\nRuling: x","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"**Commits**\n\nRuling: x","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"Commits\n\nThe owner's rules: always x","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Commits\n\nThe owner's rules: always x","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"Commits\n\nThe owner's rules: x","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Commits\n\nThe owner's rules: x","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Commits:\n\nNo.\n\nRuling: x","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Commits:\n\nNo.\n\nRuling: x","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Commits.\n\nNever mention the vendor.","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Commits.\n\nNever mention the vendor.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Ruler: x","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Ruler: x","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Rule of thumb. Keep it: short.","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Rule of thumb. Keep it: short.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Rule\nof: x","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Rule\nof: x","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Rule xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: y","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Rule xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: y","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"Rule xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: y","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Rule xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx: y","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Context first.\n\nRule: x","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Context first.\n\nRule: x","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Never push to main.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Never push to main.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"NEVER push to main.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"NEVER push to main.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Deploys always go through CI.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Deploys always go through CI.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"You must not merge on red.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"You must not merge on red.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"You mustn't merge on red.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"You mustn't merge on red.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"You must merge on green.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"You must merge on green.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Do  not\nmerge on red.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Do  not\nmerge on red.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Don't merge on red.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Don't merge on red.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Don\u2019t merge on red.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Don\u2019t merge on red.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Don\u2018t merge on red.","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Don\u2018t merge on red.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Merging on red is not allowed.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Merging on red is not allowed.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"No emojis allowed.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"No emojis allowed.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"No more emojis ever.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"No more emojis ever.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"No emojis in the commit messages allowed.","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"No emojis in the commit messages allowed.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"No emojis in any of the commit messages allowed.","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"No emojis in any of the commit messages allowed.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"No caf\u00e9 ever.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"No caf\u00e9 ever.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Force pushes are forbidden.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Force pushes are forbidden.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"From now on, tag from main.","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"From now on, tag from main.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"The job nevertheless runs.","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"The job nevertheless runs.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Mustard is yellow.","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Mustard is yellow.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Now on to the next.","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Now on to the next.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"The port is 6543.","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"The port is 6543.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"The port is 6543.\n\nNever change it.","c":null,"k":"rule","r":false,"src":"explicit-statement"}
+{"b":"The port is 6543.\n\nNever change it.","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Rule: x","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Rule: x","c":null,"k":"rule","r":true,"src":"inferred"}
+{"b":"Rule: x","c":null,"k":"rule","r":true,"src":"user-correction"}
+{"b":"Rule: x","c":"fact","k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Rule: x","c":"fact","k":"rule","r":true,"src":"inferred"}
+{"b":"Rule: x","c":"fact","k":"rule","r":true,"src":"user-correction"}
+{"b":"Rule: x","c":"user-inference","k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Rule: x","c":"user-inference","k":"rule","r":true,"src":"inferred"}
+{"b":"Rule: x","c":"user-inference","k":"rule","r":true,"src":"user-correction"}
+{"b":"Rule: x","c":"ambient","k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Rule: x","c":"ambient","k":"rule","r":true,"src":"inferred"}
+{"b":"Rule: x","c":"ambient","k":"rule","r":true,"src":"user-correction"}
+{"b":"Rule: x","c":"hunch","k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Rule: x","c":"hunch","k":"rule","r":false,"src":"inferred"}
+{"b":"Rule: x","c":"hunch","k":"rule","r":false,"src":"user-correction"}
+{"b":"Never x","c":null,"k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Never x","c":null,"k":"rule","r":false,"src":"inferred"}
+{"b":"Never x","c":null,"k":"rule","r":true,"src":"user-correction"}
+{"b":"Never x","c":"fact","k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Never x","c":"fact","k":"rule","r":false,"src":"inferred"}
+{"b":"Never x","c":"fact","k":"rule","r":true,"src":"user-correction"}
+{"b":"Never x","c":"user-inference","k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Never x","c":"user-inference","k":"rule","r":false,"src":"inferred"}
+{"b":"Never x","c":"user-inference","k":"rule","r":true,"src":"user-correction"}
+{"b":"Never x","c":"ambient","k":"rule","r":true,"src":"explicit-statement"}
+{"b":"Never x","c":"ambient","k":"rule","r":false,"src":"inferred"}
+{"b":"Never x","c":"ambient","k":"rule","r":true,"src":"user-correction"}
+{"b":"Never x","c":"hunch","k":"rule","r":false,"src":"explicit-statement"}
+{"b":"Never x","c":"hunch","k":"rule","r":false,"src":"inferred"}
+{"b":"Never x","c":"hunch","k":"rule","r":false,"src":"user-correction"}

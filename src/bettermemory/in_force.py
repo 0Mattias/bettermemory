@@ -16,7 +16,7 @@ names the newest in-force record extending it, so the newer detail is
 named wherever the older one is shown.
 
 A standing record held out of force (ENG-200, `standing.held_ids`: it
-came back into force and no standing roster has read it since) is not
+came back into force and nothing has read it against the rules since) is not
 delivered: its own slot is held (``held``), it takes a record's slot as
 its head only when no record that is not held supersedes that record,
 and then that slot is held too, and it is never named as an extender.

@@ -1,15 +1,14 @@
-"""`bench/daemon/latency.brief_shape` counts the lines under each label of
-the brief as `recall_brief.render_brief` prints it, after the lead lines."""
+"""`bench/daemon/latency.brief_shape` counts the items under the labels of
+the brief as `brief_text` prints it, after the lead lines."""
 
 from __future__ import annotations
 
 import importlib.util
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
-from bettermemory.recall_brief import render_brief
+from bettermemory.brief_text import Item, lay_out
 
 _RUNNER = Path(__file__).resolve().parents[1] / "bench" / "daemon" / "latency.py"
 
@@ -26,18 +25,18 @@ def _shape(stdout: str) -> dict[str, Any]:
     return shape
 
 
-def _memory(i: int) -> Any:
-    return SimpleNamespace(id=f"01ID{i:022d}", body=f"record {i} body")
+def _item(i: int) -> Item:
+    return Item(id=f"01ID{i:022d}", text=f"record {i} body\nand its second line")
 
 
-def test_the_counts_come_from_the_lines_under_each_label() -> None:
-    text, _ = render_brief([_memory(0), _memory(1)], [_memory(2)])
+def test_the_counts_come_from_the_items_under_each_label() -> None:
+    text = lay_out([_item(0)], [_item(1)], [_item(2)], [_item(3), _item(4)]).text()
     shape = _shape("bettermemory: a membership lead line\n" + text)
-    assert (shape["first_in_force"], shape["first_recent"]) == (2, 1)
+    assert (shape["first_in_force"], shape["first_recent"]) == (2, 3)
 
 
 def test_a_brief_with_one_list_counts_zero_for_the_other() -> None:
-    text, _ = render_brief([], [_memory(0), _memory(1), _memory(2)])
+    text = lay_out([], [], [], [_item(0), _item(1), _item(2)]).text()
     shape = _shape(text)
     assert (shape["first_in_force"], shape["first_recent"]) == (0, 3)
     assert _shape("")["first_in_force"] == 0

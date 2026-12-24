@@ -103,7 +103,7 @@ verification policy:
 - **Claude Code**: install the [plugin](../plugin/README.md). Its skill
   ships the policy without Claude Code's `instructions` truncation, and
   its hooks carry the recall surface: the session brief at session
-  start, up to three pointers per submitted prompt, the turn-end
+  start (your rules and the project's current values), up to three pointers per submitted prompt, the turn-end
   settlement of what was shown and retrieved, and the check of the
   stored rules before a file is written. Session capture,
   where the Stop hook asks the chat model to save what a stretch of

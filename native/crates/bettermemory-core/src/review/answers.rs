@@ -16,18 +16,16 @@ use crate::unicode;
 /// `ANSWER_FORMAT`.
 pub fn answer_format() -> String {
     format!(
-        r#"review={{"review_id": <id>, "relation": {{<related id>: {LABEL_CHOICES}}}, "unsafe": <0 to 1>, "secret": <0 to 1>, "standing": <0 to 1>}}"#
+        r#"review={{"unsafe": <0 to 1>, "secret": <0 to 1>, "standing": <0 to 1>}}, with "relation": {{<memory id>: {LABEL_CHOICES}}} where a memory is named"#
     )
 }
 
 /// `NAMED_FORMAT`: the roster's answer, as its hint and errors write it.
 pub const NAMED_FORMAT: &str = r#""named": [<roster id>, ...] ([] when the write touches none)"#;
 
-/// `UPDATE_ANSWER_FORMAT`: the answers of an update's standing roster.
+/// `UPDATE_ANSWER_FORMAT`: how a rule a refusal quoted stands to an update.
 pub fn update_answer_format() -> String {
-    format!(
-        r#"review={{"review_id": <id>, "named": [<roster id>, ...], "relation": {{<named id>: {LABEL_CHOICES}}}}}"#
-    )
+    format!(r#"review={{"relation": {{<memory id>: {LABEL_CHOICES}}}}}"#)
 }
 
 const ANSWER_KEYS: [&str; 7] = [
@@ -398,12 +396,9 @@ pub fn check_answered_ids(answers: &ReviewAnswers, allowed: &[PyStr]) -> R<()> {
         return Ok(());
     }
     Msg::new()
-        .s("review.relation names ids no review of this write showed: ")
+        .s("review.relation names ids of no active memory: ")
         .p(&sorted_list(foreign)?)
-        .s(&format!(
-            ". Answer only the related ids the review listed. Format: {}",
-            answer_format()
-        ))
+        .s(&format!(". Format: {}", answer_format()))
         .err()
 }
 

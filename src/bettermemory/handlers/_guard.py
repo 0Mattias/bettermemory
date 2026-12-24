@@ -4,12 +4,12 @@ A standing memory (`standing.guarded_ids`: standing and in force, in
 any project) is the user's rule. Through the tools it is replaced,
 edited, removed, demoted or taken out of force only with ``said``, the
 user's words for the change, and every door reads them here: memory_write
-replacing it (`write._reviewed_write`), memory_update, memory_remove,
+replacing it (`write._settled_write`), memory_update, memory_remove,
 memory_admin answer_standing and restore.
 
 A standing memory directs work once stored, so its taking any memory out
 of force rests on the words too (rule S, ENG-113): a standing write that
-replaces one (`write._reviewed_write`, `capture_relations`), an update
+replaces one (`write._settled_write`), an update
 that makes a standing statement and replaces one (`standing_review`), and
 a ``supersedes`` link memory_update adds from a record standing after the
 edit (`check`'s `rule_s`). Each such row names those memories too.
@@ -22,7 +22,7 @@ meaning of the words is not read: the agent chose the quote, and the
 quote is on the log. Every change the words carried is one
 ``standing_guard`` row with the door, the memories and the quote, so a
 wrong one can be found and reverted. A door whose call can still stop
-before its change (memory_update, whose standing question and roster
+before its change (memory_update, whose standing question and rule check
 come after the guard) reads the words with `check` and writes the row
 once the change commits (`Held`).
 

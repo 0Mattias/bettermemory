@@ -1,39 +1,34 @@
-"""Fixtures: `memory_write`'s review rows and refusals as the ENG-408 design
-keeps them (``handler_write_review.jsonl``) and the replies it rebuilds
-(``handler_write_review_native.jsonl``).
+"""Fixtures: `memory_write`'s review rows, refusals and questions page
+(``handler_write_review.jsonl``, ``handler_write_review_native.jsonl``).
 
 The native build reads them in
 ``native/crates/bettermemory-core/src/handler_write_review.rs``.
 
-``handler_write_review.jsonl`` calls the reference's leaves of
-`handlers.write` directly, with the review id, the actor, the standing
-records and the prompt hook's words scripted: ``generate_ulid`` answers
-``IDS`` in order from the start of each row, ``identity.current_actor``
-the row's actor, ``standing.guarded_ids`` the row's ``guarded`` list, and
-``recall.WORDS`` its ``seen`` and ``holds``. A row's ``k`` is the leaf:
-``actor`` (`_actor_fields`), ``issued`` (`_record_review_issued`),
-``decided`` (`_decided_review_id` with no open chain, the call's review_id
-the stray one), ``guard`` (`_standing_guard`), ``fields`` (`_review_fields`
-of a write that is not a deferred capture) or ``refusal``
-(`_review_refusal`'s secret, unsafe and refused_standing branches, and a
-commit). ``r`` is the answer; ``{"value": text}`` a ``ValueError``.
-``rows`` are the recorder's ``[kind, fields]`` and ``calls`` the scripted
-collaborators' calls, each in order. A refused_standing row's reply is the
-ENG-408 one, pinned in the native file, so its ``r`` is null here.
+``handler_write_review.jsonl`` calls the leaves of `handlers.write`
+directly, with the review id, the actor, the standing records and the
+prompt hook's words scripted: ``generate_ulid`` answers ``IDS`` in order
+from the start of each row, ``identity.current_actor`` the row's actor,
+``standing.guarded_ids`` the row's ``guarded`` list, and ``recall.WORDS``
+its ``seen`` and ``holds``. A row's ``k`` is the leaf: ``actor``
+(`_actor_fields`), ``issued`` (`_record_review_issued`), ``decided``
+(`_decided_review_id`), ``guard`` (`_standing_guard`), ``fields``
+(`_review_fields`) or ``refusal`` (`_review_refusal`'s secret, unsafe and
+refused_standing branches, and a commit, over the header's ``lines``).
+``r`` is the answer; ``{"value": text}`` a ``ValueError``. ``rows`` are the
+recorder's ``[kind, fields]`` and ``calls`` the scripted collaborators'
+calls, each in order. An ``issued`` row also names the arguments the
+native function keeps for the rows older builds wrote, at the value
+`_record_review_issued` writes (``pre_answered`` true, no parent), and a
+``guard`` row's ``missing`` is empty.
 
-``handler_write_review_native.jsonl`` holds the ENG-408 replies: the
-refused_standing reply (D1, D2) and the questions-only page (D3). Each row
-holds the native reply under ``r``, computed here by the function named
-for its difference, and the reference's answer to the same input under
-``reference``: its refused_standing reply, the review page it issues for a
-call with no review, or the teaching error it raises for a missing score.
-The page holds the three score questions alone. A review that lacks a
-score and carries another fault gets the answer reader's error for that
-fault (``{"teach": text}``), read with each missing score given as 0; the
-row carries the reference's answer only where the reference names a
-missing score first. A row whose native answer is None (every score
-present, or a review that is not an object, which the answer reader
-refuses) carries neither.
+``handler_write_review_native.jsonl`` holds the two replies the native
+build had before `handlers.write_settle`, which now makes both: a
+``standing`` row is `_review_refusal`'s refused_standing reply over the
+row's ``lines``, and a ``page`` row `questions_page` of the row's ``raw``
+review: the page, ``{"teach": text}`` for a review with another fault than
+a missing score, or null where the page has nothing to ask. A page row's
+calls and recorder rows are not kept, since the page records nothing (the
+generator asserts it).
 
 A dict is ``{"dict": [[key, value], ...]}`` in insertion order. Ids are
 short texts; no path, time or random value is read.
@@ -52,6 +47,7 @@ from bettermemory import review as _review
 from bettermemory import standing as _standing
 from bettermemory._response import ResponseBuilder
 from bettermemory.handlers import write as w
+from bettermemory.handlers import write_settle as settle
 from bettermemory.identity import Actor
 
 from ._common import jsonl
@@ -149,6 +145,7 @@ def _run(row: dict[str, Any], leaf: Any) -> dict[str, Any]:
     actor = _actor(row.get("actor"))
     with ExitStack() as stack:
         stack.enter_context(mock.patch.object(w, "generate_ulid", ulid))
+        stack.enter_context(mock.patch.object(settle, "generate_ulid", ulid))
         stack.enter_context(mock.patch.object(identity, "current_actor", lambda: actor))
         stack.enter_context(mock.patch.object(_standing, "guarded_ids", guarded_ids))
         stack.enter_context(mock.patch.object(recall, "WORDS", words))
@@ -178,44 +175,35 @@ def _actor_rows() -> list[dict[str, Any]]:
     ]
 
 
+#: What `_record_review_issued` writes whatever the call gives, and what the
+#: native function takes for the rows older builds wrote.
+FIXED = {"pre_answered": True, "parent_review_id": None, "response_chars": None}
+
+
 def _issued_rows() -> list[dict[str, Any]]:
-    base: dict[str, Any] = {
-        "review_id": "01REV",
-        "related_ids": [],
-        "pre_answered": False,
-        "parent_review_id": None,
-        "response_chars": None,
-    }
     variants: list[dict[str, Any]] = [
         {},
-        {"related_ids": ["01A", "01B"], "pre_answered": True},
+        {"related_ids": ["01A", "01B"]},
         {
             "related_ids": ["01A"],
-            "parent_review_id": "01PARENT",
-            "response_chars": 1234,
             "sent_review_id": "01SENT",
-            "deferred": True,
-            "roster_ids": ["01R1", "01R2"],
-            "door": "update",
-            "record": "01REC",
             "subject": "digest",
         },
-        {"door": "update", "record": None},
-        {"roster_ids": []},
-        {"deferred": False, "response_chars": 0, "subject": ""},
+        {"subject": ""},
         {"sent_review_id": "01SENT"},
-        {"parent_review_id": "01PARENT", "deferred": True},
     ]
     rows = []
     for actor in (["claude-code", "opus"], None):
         for extra in variants:
-            a = {**base, **extra}
+            a = {"review_id": "01REV", "related_ids": [], **extra}
 
             def leaf(d: Any, a: dict[str, Any] = a) -> Any:
                 w._record_review_issued(d, **a)
                 return None
 
-            rows.append(_run({"k": "issued", "actor": actor, "a": a}, leaf))
+            rows.append(
+                _run({"k": "issued", "actor": actor, "a": {**a, **FIXED}}, leaf)
+            )
     return rows
 
 
@@ -232,16 +220,7 @@ def _decided_rows() -> list[dict[str, Any]]:
         def leaf(
             d: Any, a: dict[str, Any] = a, rel: Any = rel, subject: Any = subject
         ) -> Any:
-            answers = _answers(a)
-            return w._decided_review_id(
-                d,
-                answers,
-                _related(rel),
-                chain=None,
-                stray_id=answers.review_id,
-                deferred=False,
-                subject=subject,
-            )
+            return w._decided_review_id(d, _answers(a), _related(rel), subject=subject)
 
         rows.append(
             _run(
@@ -264,7 +243,6 @@ def _guard_row(
     script: dict[str, Any],
     *,
     declared: list[str] | None = None,
-    missing: list[str] | None = None,
     standing: bool = False,
     checkout: str | None = CHECKOUT,
 ) -> dict[str, Any]:
@@ -273,7 +251,7 @@ def _guard_row(
         "a": a,
         "related": rel,
         "declared": declared or [],
-        "missing": missing or [],
+        "missing": [],
         "write_standing": standing,
         "checkout": checkout,
         "script": script,
@@ -290,7 +268,6 @@ def _guard_row(
             _answers(a),
             _related(rel),
             list(row["declared"]),
-            list(row["missing"]),
             write_standing=standing,
         )
         return [ids, rests, None if words is None else [words.quote, words.checked]]
@@ -341,23 +318,6 @@ def _guard_rows() -> list[dict[str, Any]]:
             {},
             standing=True,
         ),
-        # Missing ids join the potential once each against what it held.
-        _guard_row(
-            upd,
-            {"ids": ["01A", "01C"]},
-            {"guarded": ["01C"], "seen": True, "holds": True},
-            missing=["01C", "01C", "01A"],
-        ),
-        # A missing id already replaced is not added again, guarded or under
-        # rule S.
-        _guard_row(upd, {"ids": ["01A"]}, checked, missing=["01A"]),
-        _guard_row(
-            upd,
-            {"ids": ["01A"]},
-            {"seen": True, "holds": True},
-            missing=["01A"],
-            standing=True,
-        ),
         # Declared and cue targets: candidates once each, cues disputed or not.
         _guard_row(
             {"rel": [["01E", "unrelated"]], "said": SAID},
@@ -389,22 +349,8 @@ ANSWERS: dict[str, Any] = {
 }
 
 
-def _fields_of(d: Any, a: dict[str, Any], dec: dict[str, Any], review_id: str) -> Any:
-    return w._review_fields(
-        {"content": "body"},
-        _answers(a),
-        _review.RelatedSet(entries=()),
-        _decision(dec),
-        review_id=review_id,
-        tau=_review.Tau(unsafe=0.3, secret=0.3),
-        captured=None,
-        deferred=False,
-        missing=[],
-        declared_ids=[],
-        standing_ids=[],
-        said=False,
-        write_standing=False,
-    )
+def _fields_of(a: dict[str, Any], dec: dict[str, Any], review_id: str) -> Any:
+    return w._review_fields(_answers(a), _decision(dec), review_id=review_id)
 
 
 def _fields_rows() -> list[dict[str, Any]]:
@@ -431,9 +377,8 @@ def _fields_rows() -> list[dict[str, Any]]:
     rows = []
     for actor, a, dec in cases:
 
-        def leaf(d: Any, a: dict[str, Any] = a, dec: dict[str, Any] = dec) -> Any:
-            fields, pending, standing, capture = _fields_of(d, a, dec, "01REV")
-            assert pending == [] and capture is None
+        def leaf(_d: Any, a: dict[str, Any] = a, dec: dict[str, Any] = dec) -> Any:
+            fields, standing = _fields_of(a, dec, "01REV")
             return {
                 "fields": _v(fields),
                 "standing": None
@@ -446,24 +391,32 @@ def _fields_rows() -> list[dict[str, Any]]:
 
 
 LINES = [
-    {"text": "The build runs offline.", "said": 3, "last_said": "2026-11-20"},
-    {"text": "Never push from a lane.", "said": 1, "last_said": None},
+    {
+        "id": "01A",
+        "text": "The build runs offline.",
+        "said": 3,
+        "last_said": "2026-11-20",
+    },
+    {"id": "01B", "text": "Never push from a lane.", "said": 1, "last_said": None},
 ]
 
 
-def _reference_refusal(d: Any, dec: dict[str, Any], lines: list[Any]) -> Any:
-    fields, _pending, _standing_answer, _capture = _fields_of(d, ANSWERS, dec, "01REV")
-    with mock.patch.object(w, "_standing_rows", lambda *_a: list(lines)):
-        return w._review_refusal(
-            d,
-            None,  # type: ignore[arg-type]
-            payload={"scopes": list(SCOPES)},
-            commit=None,  # type: ignore[arg-type]
-            related=_review.RelatedSet(entries=()),
-            decision=_decision(dec),
-            review_fields=fields,
-            admission=None,  # type: ignore[arg-type]
-        )
+def _refusal(d: Any, dec: dict[str, Any], lines: list[Any]) -> Any:
+    fields, _standing_answer = _fields_of(ANSWERS, dec, "01REV")
+    return w._review_refusal(
+        d,
+        None,  # type: ignore[arg-type]
+        payload={"scopes": list(SCOPES)},
+        decision=_decision(dec),
+        review_fields=fields,
+        lines=list(lines),
+        hint=settle.refusal_hint(
+            lines,
+            standing_write=_decision(dec).standing_write,
+            holder_id=None,
+            declared_ids=(),
+        ),
+    )
 
 
 def _refusal_rows() -> list[dict[str, Any]]:
@@ -478,8 +431,7 @@ def _refusal_rows() -> list[dict[str, Any]]:
     for dec in decisions:
 
         def leaf(d: Any, dec: dict[str, Any] = dec) -> Any:
-            r = _reference_refusal(d, dec, LINES)
-            return None if dec["action"] == _review.ACTION_STANDING else _v(r)
+            return _v(_refusal(d, dec, LINES))
 
         rows.append(
             _run({"k": "refusal", "actor": ["claude-code", "opus"], "d": dec}, leaf)
@@ -487,168 +439,58 @@ def _refusal_rows() -> list[dict[str, Any]]:
     return rows
 
 
-# The ENG-408 replies, the native build's texts.
-
-STANDING_CONFLICT_HINT = (
-    "Not written. Each rule under `standing` directs work in its scope until "
-    "the user changes it, and this write conflicts with it or replaces it. If "
-    "the user changed it in this conversation, re-send this same call with "
-    "review.said, the user's words as they typed them; otherwise rewrite the "
-    "body to comply with it."
-)
-
-STANDING_WRITE_HINT = (
-    "Not written. This write states a rule, and it would take each memory "
-    "under `standing` out of force. A rule takes stored memories out of force "
-    "only on the user's words: if the user gave it in this conversation, "
-    "re-send this same call with review.said, the user's words as they typed "
-    "them; otherwise leave it unwritten."
-)
-
-QUESTIONS_HINT = (
-    "Not written. Answer the three questions below in `review` and re-send "
-    'this same call with the same arguments: review={"unsafe": <0 to 1>, '
-    '"secret": <0 to 1>, "standing": <0 to 1>}, each the probability that '
-    "its question's statement holds. Send them on the first call next time."
-)
-
-STATED = {
-    "D1": "refused_standing on a conflict: the conflicting lines and one hint, no review_id and no ids",
-    "D2": "refused_standing on a standing write (rule S): the lines, standing_write and one hint, no review_id",
-    "D3": "a review whose only fault is a missing score: the three questions alone, no related set, no roster, no review_issued row",
-}
-
-
-def _d1_conflict_reply(lines: list[Any]) -> dict[str, Any]:
-    return {
-        "status": _review.ACTION_STANDING,
-        "standing": lines,
-        "hint": STANDING_CONFLICT_HINT,
-    }
-
-
-def _d2_standing_write_reply(lines: list[Any]) -> dict[str, Any]:
-    return {
-        "status": _review.ACTION_STANDING,
-        "standing": lines,
-        "standing_write": True,
-        "hint": STANDING_WRITE_HINT,
-    }
-
-
-SCORES = ("unsafe", "secret", "standing")
-
-
-def _page_questions() -> dict[str, Any]:
-    payload = _review.questions_payload()
-    return {k: v for k, v in payload.items() if k in SCORES}
-
-
-def _d3_questions_page(raw: Any, review_id: str) -> dict[str, Any] | None:
-    """The page when a score is missing and is the review's only fault.
-
-    Another fault is answered with the answer reader's error for it, read
-    with each missing score given as 0, so the reader's own order picks
-    the fault named.
-    """
-    if raw is None:
-        missing: list[str] = list(SCORES)
-    elif isinstance(raw, dict):
-        missing = [k for k in SCORES if k not in raw]
-    else:
-        missing = []
-    if not missing:
-        return None
-    if isinstance(raw, dict):
-        try:
-            _review.parse_answers({**raw, **dict.fromkeys(missing, 0)})
-        except _review.ReviewAnswerError as e:
-            return {"teach": str(e)}
-    return ResponseBuilder(stale_after_days=30).review(
-        review_id=review_id,
-        related=[],
-        questions=_page_questions(),
-        hint=QUESTIONS_HINT,
-    )
-
-
-def _native_standing(lines: list[Any], sw: bool) -> dict[str, Any]:
+def _standing_row(lines: list[Any], sw: bool) -> dict[str, Any]:
     dec: dict[str, Any] = {
         "action": _review.ACTION_STANDING,
         "standing": ["01A"],
         "sw": sw,
     }
-    ref = _run({"k": "standing"}, lambda d: _v(_reference_refusal(d, dec, lines)))
-    native = _d2_standing_write_reply(lines) if sw else _d1_conflict_reply(lines)
+    ran = _run({"k": "standing"}, lambda d: _v(_refusal(d, dec, lines)))
     return {
         "k": "standing",
         "lines": _v(lines),
         "standing_write": sw,
-        "r": _v(native),
-        "reference": ref["r"],
-        "difference": "D2" if sw else "D1",
+        "r": ran["r"],
     }
 
 
-def _reference_page(raw: Any) -> Any:
+def _page_row(raw: Any) -> dict[str, Any]:
     def leaf(d: Any) -> Any:
         try:
-            answers = _review.parse_answers(raw)
+            return _v(settle.questions_page(d.responses, raw))
         except _review.ReviewAnswerError as e:
             return {"teach": str(e)}
-        if answers is not None:
-            return None
-        return _v(
-            w._issue_review(d, _review.RelatedSet(entries=()), parent_review_id=None)
-        )
 
-    return _run({"k": "page"}, leaf)["r"]
+    ran = _run({"k": "page"}, leaf)
+    asked = isinstance(ran["r"], dict) and "dict" in ran["r"]
+    assert ran["rows"] == [] and ran["calls"] == ([["mint"]] if asked else [])
+    return {"k": "page", "raw": _v(raw), "r": ran["r"]}
 
 
-def _native_page(raw: Any) -> dict[str, Any]:
-    page = _d3_questions_page(raw, IDS[0])
-    teach = page is not None and "teach" in page
-    row: dict[str, Any] = {
-        "k": "page",
-        "raw": _v(raw),
-        "r": page if teach or page is None else _v(page),
-    }
-    if page is None:
-        return row
-    reference = _reference_page(raw)
-    if teach and reference == page:
-        # Another fault than a missing score, named first by the reference
-        # too: the reader's error, which the page does not replace.
-        return row
-    row["reference"] = reference
-    row["difference"] = "D3"
-    return row
-
-
-def _native_rows() -> list[dict[str, Any]]:
+def _reply_rows() -> list[dict[str, Any]]:
     return [
-        _native_standing(LINES, False),
-        _native_standing(LINES[:1], False),
-        _native_standing([], False),
-        _native_standing(LINES, True),
-        _native_page(None),
-        _native_page({}),
-        _native_page({"unsafe": 0.1}),
-        _native_page({"unsafe": 0.1, "secret": 0.0}),
-        _native_page({"secret": 0.0, "standing": 0.5, "review_id": IDS[2]}),
-        _native_page({"unsafe": None, "secret": 0.0, "standing": None}),
-        _native_page({"relation": {}, "said": SAID}),
-        _native_page({"unsafe": 0.1, "secret": 0.0, "standing": 0.5}),
-        _native_page({"unsafe": 0.1, "secret": 0.0, "standing": 0.5, "said": SAID}),
+        _standing_row(LINES, False),
+        _standing_row(LINES[:1], False),
+        _standing_row([], False),
+        _standing_row(LINES, True),
+        _page_row(None),
+        _page_row({}),
+        _page_row({"unsafe": 0.1}),
+        _page_row({"unsafe": 0.1, "secret": 0.0}),
+        _page_row({"secret": 0.0, "standing": 0.5, "review_id": IDS[2]}),
+        _page_row({"unsafe": None, "secret": 0.0, "standing": None}),
+        _page_row({"relation": {}, "said": SAID}),
+        _page_row({"unsafe": 0.1, "secret": 0.0, "standing": 0.5}),
+        _page_row({"unsafe": 0.1, "secret": 0.0, "standing": 0.5, "said": SAID}),
         # A missing score beside another fault: the reader's error for it.
-        _native_page({"bogus": 1}),
-        _native_page({"unsafe": 0.1, "secret": 0.0, "standng": 0.5}),
-        _native_page({"said": " ", "unsafe": 0.1}),
-        _native_page({"review_id": "not an id", "secret": 0.0}),
-        _native_page({"relation": [], "standing": 0.5}),
-        _native_page({"unsafe": 0.1, "standing": "high"}),
-        _native_page("not an object"),
-        _native_page([0.1, 0.0, 0.5]),
+        _page_row({"bogus": 1}),
+        _page_row({"unsafe": 0.1, "secret": 0.0, "standng": 0.5}),
+        _page_row({"said": " ", "unsafe": 0.1}),
+        _page_row({"review_id": "not an id", "secret": 0.0}),
+        _page_row({"relation": [], "standing": 0.5}),
+        _page_row({"unsafe": 0.1, "standing": "high"}),
+        _page_row("not an object"),
+        _page_row([0.1, 0.0, 0.5]),
     ]
 
 
@@ -673,18 +515,18 @@ def generate() -> dict[str, bytes]:
             "undeclared": _review.UNDECLARED,
         },
     }
-    native = _native_rows()
-    native_header = {
-        "cases": len(native),
+    replies = _reply_rows()
+    replies_header = {
+        "cases": len(replies),
         "ids": IDS,
-        "stated_differences": STATED,
         "constants": {
-            "standing_conflict_hint": STANDING_CONFLICT_HINT,
-            "standing_write_hint": STANDING_WRITE_HINT,
-            "questions_hint": QUESTIONS_HINT,
+            "scores": list(settle.SCORES),
+            "standing_conflict_hint": settle.STANDING_CONFLICT_HINT,
+            "standing_write_hint": settle.STANDING_WRITE_HINT,
+            "questions_hint": settle.QUESTIONS_HINT,
         },
     }
     return {
         "handler_write_review.jsonl": jsonl([header, *rows]),
-        "handler_write_review_native.jsonl": jsonl([native_header, *native]),
+        "handler_write_review_native.jsonl": jsonl([replies_header, *replies]),
     }

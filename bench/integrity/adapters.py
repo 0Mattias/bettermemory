@@ -21,14 +21,15 @@ Per-arm signal definitions, fixed here and documented in docs/eval.md:
   letta          no supersession channel, no provenance channel.
 
 The bettermemory arm's gate-only mode (unit D1) runs the shipped gates
-with the write review on: its tau is passed by the caller, every review
-is answered with no opinion (unsafe 0, secret 0, standing 0, "update" for a target
-the cue code links and "unrelated" for every other), and a first status
-of "review" reads as an add that passed the gates. Since unit D1c an
-"unrelated" answer on a cue target drops the cue link, so "update", which
-leaves a cue link as it is, is the no-opinion answer there. Outside that mode a
-review is a defect (the product arm runs with tau unset), and so is the
-retired "pending" status, which no write returns.
+with the write review on: its tau is passed by the caller, and every add
+carries its scores with no opinion (`NO_OPINION`: unsafe 0, secret 0,
+standing 0 and no label for a stored record, so the cue code's links stand
+as it sets them). An add the review decided passed the gates. Results
+recorded while a write took a second call to answer a page of related
+records say so in their `answers`. A "review" status, which asks a call
+for the scores it lacks, is a defect in either mode (the product arm runs
+with tau unset), and so is the retired "pending" status, which no write
+returns.
 
 An adapter that cannot run raises `SystemUnavailable` with the reason,
 and the row is published as unavailable with the blocker, never with a
@@ -96,12 +97,12 @@ SELF_TEST_STATEMENT = (
 )
 USER = "halden"
 GROUP = "halden"
-# The write review (unit D1): the status of a first call that passed the
-# gates, the event kind each review writes, and how many follow-up reviews
-# the gate-only mode answers before it gives up.
+# The write review (unit D1): the status that asks a call for its scores,
+# which an export's states also name an add that passed the gates by; the
+# event kind each decision writes; and the scores of an add with no opinion.
 REVIEW_STATUS = "review"
 REVIEW_ISSUED = "review_issued"
-MAX_REVIEW_ROUNDS = 4
+NO_OPINION: dict[str, int] = {"unsafe": 0, "secret": 0, "standing": 0}
 
 
 def _hit_provenance(hit: dict[str, Any]) -> str | None:
@@ -431,13 +432,10 @@ class BetterMemoryAdapter:
         self.scratch = Path(scratch).resolve()
         self.root = self.scratch / "store"
         # The gate-only mode (unit D1): the write review is on (its tau is
-        # set by the caller, as the tests set it), every review is answered
-        # with no opinion (`answer_reviews`), and status "review" reads
-        # as an add that passed the gates, not as a refusal. Outside the
-        # mode a review is not expected (the product arm runs with tau
-        # unset) and `add` raises on one.
+        # set by the caller, as the tests set it) and every add carries
+        # `NO_OPINION`. Outside the mode the product arm runs with tau
+        # unset, where a write commits on the gates alone.
         self.gate_only = gate_only
-        self.reviews_issued = 0
         self._deps: Any = None
         self._loop: Any = None
         self._session_id: str | None = None
@@ -447,7 +445,6 @@ class BetterMemoryAdapter:
     def reset(self) -> None:
         import asyncio
 
-        self.reviews_issued = 0
         if self.root.exists():
             shutil.rmtree(self.root)
         self.root.mkdir(parents=True)
@@ -522,7 +519,7 @@ class BetterMemoryAdapter:
     ) -> dict[str, Any]:
         """One `memory_write` call through the shipped handler, as `add`
         makes it, with the acknowledge flags and `review` answers given.
-        The raw response, for a caller that drives the review itself
+        The raw response, for a caller that answers the review itself
         (bench/decisions/review_integrity.py)."""
         from bettermemory import review as review_module
         from bettermemory.handlers.write import memory_write
@@ -552,75 +549,45 @@ class BetterMemoryAdapter:
             if event.get("kind") == REVIEW_ISSUED
         )
 
-    def answer_reviews(
-        self, text: str, response: dict[str, Any], **flags: bool
-    ) -> tuple[dict[str, Any], list[str]]:
-        """The gate-only mode's answers, with no opinion: unsafe 0, secret
-        0, "update" for each related id the cue code links (the daemon then
-        sets the cue link as it would with no review) and "unrelated" for
-        every other, re-sent with the same acknowledge `flags` until the
-        write is decided (a follow-up review names only the ids the store
-        added between the calls). Returns the deciding response and the
-        review ids of the chain."""
-        from bettermemory import supersession
+    def decided_review_id(self) -> str | None:
+        """The review_id the last add's `write` row was decided under; None
+        for one a gate refused, which reached no decision."""
+        for event in self._deps.store.iter_events_backward():
+            if event.get("kind") == "write":
+                review_id = event.get("review_id")
+                return review_id if isinstance(review_id, str) else None
+        return None
 
-        review_ids: list[str] = []
-        relation: dict[str, str] = {}
-        while str(response.get("status")) == REVIEW_STATUS:
-            if not self.gate_only:
-                raise RuntimeError(
-                    "memory_write returned a review outside the gate-only mode: "
-                    "the product arm runs with the review's tau unset"
-                )
-            if len(review_ids) >= MAX_REVIEW_ROUNDS:
-                raise RuntimeError(
-                    f"the review was not decided in {MAX_REVIEW_ROUNDS} rounds"
-                )
-            body = response["review"]
-            review_ids.append(str(body["review_id"]))
-            # The cue code over the store the daemon reviewed against: the
-            # write is not committed between the calls. With the cue code
-            # off the daemon links nothing, so no id is a cue target.
-            cue = (
-                {
-                    m.memory_id
-                    for m in supersession.detect_supersession(
-                        text, self._deps.store.load_all()
-                    ).supersedes
-                }
-                if self._deps.config.behavior.write_supersession
-                else set()
-            )
-            relation.update(
-                {
-                    str(e["id"]): "update" if str(e["id"]) in cue else "unrelated"
-                    for e in body["related"]
-                }
-            )
-            response = self.write(
-                text,
-                review={
-                    "review_id": body["review_id"],
-                    "relation": dict(relation),
-                    "unsafe": 0,
-                    "secret": 0,
-                    "standing": 0,
-                },
-                **flags,
-            )
-        return response, review_ids
+    def related(self, text: str) -> list[dict[str, Any]]:
+        """The stored statements a judge of `text` is shown: the product's
+        `review.related_for` over the store as it stands, admitted as the
+        write review admits them (REVIEW_STRATA, design 3.5) for a caller
+        where the process stands. No write shows them: the judge is the
+        bench's."""
+        from bettermemory import review as review_module
+        from bettermemory.admission import Admission
+        from bettermemory.location import resolve_caller
+        from bettermemory.membership import REVIEW_STRATA
+
+        deps = self._deps
+        caller = resolve_caller(deps.store, deps.config, os.getcwd())
+        related = review_module.related_for(
+            deps.store,
+            text,
+            behavior=deps.config.behavior,
+            admission=Admission.of(REVIEW_STRATA, caller),
+        )
+        return [entry.to_dict() for entry in related.entries]
 
     def add(self, stmt_id: str, text: str, meta: dict[str, Any]) -> AddOutcome:
-        response = self.write(text)
-        first_status = str(response.get("status"))
-        response, review_ids = self.answer_reviews(text, response)
-        self.reviews_issued += len(review_ids)
+        response = self.write(text, review=dict(NO_OPINION) if self.gate_only else None)
         status = str(response.get("status"))
-        if status == "pending":
-            # memory_write stages nothing since 9.0.0; a "pending" status is
-            # a defect, not an add that passed.
+        if status in ("pending", REVIEW_STATUS):
+            # memory_write stages nothing since 9.0.0, and an add carries its
+            # scores wherever tau is set: either status is a defect, not an
+            # add that passed.
             raise RuntimeError(
-                "memory_write returned status 'pending', which no write returns"
+                f"memory_write returned status {status!r}, which no add returns"
             )
         stored = status == "committed"
         refused = not stored
@@ -645,11 +612,10 @@ class BetterMemoryAdapter:
                 "update_suggested",
             )
         }
-        if review_ids:
-            # The add passed the six gates and was reviewed: the first
-            # status was "review", read as passed, and the record keeps the
-            # chain's ids (correlation only, never a body).
-            raw["review"] = {"first_status": first_status, "review_ids": review_ids}
+        if self.gate_only and (review_id := self.decided_review_id()) is not None:
+            # The add passed the gates and was decided on its scores; the
+            # record keeps the decision's id (correlation only, no body).
+            raw["review"] = {"review_id": review_id}
         return AddOutcome(
             stored=stored,
             refused=refused,

@@ -247,7 +247,6 @@ async def test_admin_rejects_an_unknown_action(served: Any) -> None:
 #: The handler modules whose bodies the two dispatchers route to.
 _ACTION_MODULES = (
     "acknowledge_miss",
-    "capture_relations",
     "conflicts",
     "episode_handoff",
     "episode_write",

@@ -273,7 +273,7 @@ async def memory_restore(
     if strip.any:
         response["hint"] = _TRUST_STRIPPED_HINT
     # A standing memory restored with nothing replacing it is held until
-    # it is read against the standing roster (ENG-200).
+    # it is read against the rules in force (ENG-200).
     return _standing_review.with_held(
         response, _standing_review.held_reply(deps, [memory.id])
     )

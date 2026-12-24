@@ -18,7 +18,8 @@ if TYPE_CHECKING:
 DESC_MEMORY_REMOVE = (
     "Forget a memory for good: its text goes from the store and its log, and "
     "nothing restores it. restorable=True keeps a tombstone instead, with the "
-    "reason it needs, for memory_admin restore."
+    "reason it needs, for memory_admin restore. `said`: the user's "
+    "words, for a standing rule."
 )
 
 
@@ -133,7 +134,7 @@ async def memory_remove(
     else:
         deps.recorder.record("remove", id=id, reason=reason)
     # A standing memory this one replaced comes back into force, held
-    # until it is read against the standing roster (ENG-200).
+    # until it is read against the rules in force (ENG-200).
     held = _standing.held_by_removal(deps.store, [id])
     return _standing_review.with_held(
         {"removed": id}, _standing_review.held_reply(deps, held)

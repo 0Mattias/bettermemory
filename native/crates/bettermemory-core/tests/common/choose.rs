@@ -195,6 +195,21 @@ impl ChooseStore for Store {
             .collect()
     }
 
+    fn lapsed_ids(&mut self, asked: &[PyStr], now: &DateTime) -> HashSet<PyStr> {
+        if !asked.is_empty() {
+            push(
+                &self.log,
+                vec![PyValue::str("lapsed"), ids(asked), PyValue::DateTime(*now)],
+            );
+        }
+        let lapsed = strs(&self.case["lapsed"]);
+        asked
+            .iter()
+            .filter(|i| lapsed.contains(&text(i)))
+            .cloned()
+            .collect()
+    }
+
     fn pending_conflict_pairs(&mut self) -> Vec<(PyStr, PyStr, PyStr)> {
         push(&self.log, vec![PyValue::str("pairs")]);
         self.case["pairs"]

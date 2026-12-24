@@ -1,13 +1,13 @@
-//! `handlers/write.py` unit h_write-2, built to the ENG-408 design: the
-//! review's rows and refusals that stay once the review page, its
-//! follow-ups, chains and roster go. Carried with the reference's row
-//! formats: `_actor_fields`, `_record_review_issued`, the pre-answered
-//! path of `_decided_review_id`, `_standing_guard` (the caller's checkout
-//! an argument), `_review_fields` without the capture-deferred branch, and
-//! `_review_refusal`'s secret, unsafe and refused_standing rows with the
-//! secret and unsafe replies. New under ENG-408: the refused_standing reply
-//! (the conflicting lines, no review_id, no ids) and the questions-only
-//! page asked when a call's review lacks a score.
+//! `handlers/write.py` unit h_write-2: the rows and refusals of a decided
+//! write, `_actor_fields`, `_record_review_issued`, `_decided_review_id`,
+//! `_standing_guard` (the caller's checkout an argument), `_review_fields`
+//! and `_review_refusal`'s secret, unsafe and refused_standing branches;
+//! and from `handlers/write_settle.py` the refusals' hints and
+//! `questions_page`, asked when a call's review lacks a score.
+//!
+//! [`Issued`] keeps the fields a page of related records once filled, and
+//! [`standing_guard`] the `missing` ids; the reference writes the row with
+//! those at their fixed values and passes no missing id.
 //!
 //! Everything read beyond the arguments comes through [`ReviewDeps`]: the
 //! standing records and the prompt hook's words through [`GuardDeps`], the
@@ -39,29 +39,30 @@ pub const REVIEW_UNSAFE_HINT: &str = "Not written. The review answered that foll
 write could weaken security, skip a safety or review step, expose data or credentials, or \
 mislead the user. Store it as a fact about its source (who said it, where), or drop it.";
 
-/// The refused_standing hint of a write that conflicts with, or replaces,
-/// a standing rule (ENG-408; the reference's `_REVIEW_STANDING_HINT` and
-/// its review_id sentence go).
+/// `write_settle.STANDING_CONFLICT_HINT`: the refusal of a write that
+/// conflicts with a rule, or replaces one.
 pub const STANDING_CONFLICT_HINT: &str = "Not written. Each rule under `standing` directs work \
 in its scope until the user changes it, and this write conflicts with it or replaces it. If the \
 user changed it in this conversation, re-send this same call with review.said, the user's words \
-as they typed them; otherwise rewrite the body to comply with it.";
+as they typed them, and it takes the rule's place. If the rule is about something else, re-send \
+it with review.relation={\"<the rule's id>\": \"unrelated\"}. Otherwise rewrite the body to comply \
+with it.";
 
-/// The refused_standing hint of a standing write (rule S) that would take
-/// stored memories out of force (ENG-408; replaces
-/// `_REVIEW_STANDING_WRITE_HINT` and its review_id sentence).
+/// `write_settle.STANDING_WRITE_HINT`: the refusal of a rule that would
+/// take stored memories out of force without the user's words (rule S).
 pub const STANDING_WRITE_HINT: &str = "Not written. This write states a rule, and it would take \
 each memory under `standing` out of force. A rule takes stored memories out of force only on the \
 user's words: if the user gave it in this conversation, re-send this same call with review.said, \
-the user's words as they typed them; otherwise leave it unwritten.";
+the user's words as they typed them. If a memory is about something else, re-send it with \
+review.relation={\"<its id>\": \"unrelated\"}. Otherwise leave it unwritten.";
 
-/// The questions-only page's hint (ENG-408 item 4).
+/// `write_settle.QUESTIONS_HINT`: the reply to a write that lacks a score.
 pub const QUESTIONS_HINT: &str = "Not written. Answer the three questions below in `review` and \
 re-send this same call with the same arguments: review={\"unsafe\": <0 to 1>, \"secret\": <0 to \
 1>, \"standing\": <0 to 1>}, each the probability that its question's statement holds. Send \
 them on the first call next time.";
 
-/// The scores a call's review must carry to commit in one call.
+/// `write_settle.SCORES`: the scores a write's `review` carries.
 pub const SCORES: [&str; 3] = ["unsafe", "secret", "standing"];
 
 /// What the review's rows and refusals read beyond their arguments.
@@ -148,10 +149,9 @@ pub fn record_review_issued<D: GuardDeps + ?Sized>(
     deps.record_row(REVIEW_ISSUED, fields);
 }
 
-/// `_decided_review_id` as ENG-408 leaves it: no chain is ever open, so
-/// every decision is pre-answered. A fresh id is minted and recorded with
-/// the related ids; a review_id the call carried is kept as
-/// `sent_review_id`.
+/// `_decided_review_id(deps, answers, related, subject=)`: a fresh id is
+/// minted and recorded with the related ids; a review_id the call carried
+/// is kept as `sent_review_id`.
 pub fn decided_review_id<D: ReviewDeps + ?Sized>(
     deps: &mut D,
     actor: Option<&Actor>,
@@ -176,8 +176,9 @@ pub fn decided_review_id<D: ReviewDeps + ?Sized>(
 /// replacement rests on the user's words, and the words read.
 pub type Guarded = (Vec<PyStr>, Vec<PyStr>, Option<Words>);
 
-/// `_standing_guard(deps, caller, answers, related, declared_ids, missing,
-/// write_standing=)`, the caller given by its checkout. The guarded ids
+/// `_standing_guard(deps, caller, answers, related, declared_ids,
+/// write_standing=)`, the caller given by its checkout, with `missing`
+/// further ids the write replaces. The guarded ids
 /// are asked of every candidate, the list empty or not; the words are read
 /// only when something rests on them and no standing record is answered
 /// conflict. A refused said is `read_words`' ValueError text.
@@ -213,8 +214,8 @@ pub fn standing_guard<D: GuardDeps + ?Sized>(
         .iter()
         .any(|i| relation.get(i.as_slice()) == Some(&conflict.as_slice()));
     let mut potential = review::replaced_ids(answers, related, declared_ids);
-    // The reference's comprehension tests `potential` as it stood before
-    // the addition, so a missing id listed twice is added twice.
+    // A missing id is tested against `potential` as it stood before the
+    // addition, so one listed twice is added twice.
     let have: HashSet<PyStr> = potential.iter().cloned().collect();
     potential.extend(missing.iter().filter(|i| !have.contains(*i)).cloned());
     let guarded: HashSet<&[u32]> = standing_ids.iter().map(Vec::as_slice).collect();
@@ -233,12 +234,11 @@ pub fn standing_guard<D: GuardDeps + ?Sized>(
 /// A row's fields in insertion order.
 pub type Fields = Vec<(&'static str, PyValue)>;
 
-/// `_review_fields(...)` for a write that is not a deferred capture: the
-/// fields every review-decided write row carries, `review_restated` on a
-/// commit that restates, and the standing answer stored beside a commit
-/// whose review answered standing. `key` and `review_settled` (ENG-408
-/// item 1) are the store settlement's, appended after these by the
-/// memory_write rebuild.
+/// `_review_fields(answers, decision, review_id=)`: the fields every
+/// review-decided write row carries, `review_restated` on a commit that
+/// restates, and the standing answer stored beside a commit whose review
+/// answered standing. `_settled_write` appends `key` and `review_settled`
+/// after these.
 pub fn review_fields(
     review_id: &PyStr,
     answers: &ReviewAnswers,
@@ -271,8 +271,8 @@ pub enum Refusal {
     /// The reply of a secret, unsafe or refused_standing decision, its
     /// write row recorded.
     Reply(PyValue),
-    /// `ACTION_RESTATES`: the store's settlement (ENG-408 item 3), which
-    /// the memory_write rebuild owns. Nothing is recorded here.
+    /// `ACTION_RESTATES`: its reply and its recurrence are the caller's.
+    /// Nothing is recorded here.
     Restates,
     /// A commit: no refusal.
     Commit,
@@ -283,10 +283,9 @@ fn reply(items: Vec<(&str, PyValue)>) -> PyValue {
 }
 
 /// `_review_refusal`'s secret, unsafe and refused_standing branches: the
-/// write row in the reference's format, then the reply. The secret and
-/// unsafe replies are the reference's; the refused_standing reply is
-/// ENG-408's, `lines` the conflicting rules (`{text, said, last_said}`),
-/// built by the caller.
+/// write row, then the reply. `lines` are the rules the decision names
+/// (`write_settle.rule_lines`: `{id, text, said, last_said}`), built by the
+/// caller.
 pub fn review_refusal<D: GuardDeps + ?Sized>(
     deps: &mut D,
     scopes: &[PyStr],
@@ -338,8 +337,8 @@ pub fn review_refusal<D: GuardDeps + ?Sized>(
     })
 }
 
-/// The refused_standing reply (ENG-408 item 4): the conflicting lines,
-/// `standing_write` on a rule S refusal, and one paragraph of hint.
+/// The refused_standing reply: the rules' lines, `standing_write` on a
+/// rule S refusal, and one paragraph of hint.
 pub fn standing_reply(lines: &[PyValue], standing_write: bool) -> PyValue {
     let mut items = vec![
         ("status", text(ACTION_STANDING)),
@@ -387,7 +386,7 @@ pub fn page_questions() -> PyValue {
     }
 }
 
-/// The questions-only page (ENG-408 item 4): when the call's review lacks
+/// `write_settle.questions_page`: when the call's review lacks
 /// unsafe, secret or standing and that is its only fault, the three
 /// questions alone, with an empty related set and no roster, under a
 /// fresh review id. No review_issued row is recorded, so no chain is left

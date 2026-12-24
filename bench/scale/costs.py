@@ -1,5 +1,5 @@
 """Where one call's time goes on a built store: one session start (a first
-start), one prompt and one write with its review answered, each under
+start), one prompt and one write that carries its scores, each under
 cProfile, with the CPU time beside the wall time (the rest is waiting,
 mostly for the disk once the file outgrows the free memory), the event
 reads each call made and how many log rows those reads walked, and the
@@ -243,15 +243,11 @@ def profile(scratch: Path, *, seed: int) -> dict[str, Any]:
             else ["tools"],
         }
 
-        def write() -> Any:
-            first = asyncio.run(build._call(server, "memory_write", arguments))
-            if isinstance(first, dict) and first.get("status") == "review":
-                return asyncio.run(build.reviewed_write(server, arguments))
-            return (first.get("status") if isinstance(first, dict) else None), 1
+        def write() -> str:
+            return asyncio.run(build.scored_write(server, arguments))
 
-        out["reviewed_write"], (status, more) = _profiled(write, reads)
-        out["reviewed_write"]["status"] = status
-        out["reviewed_write"]["calls"] = 1 + more
+        out["memory_write"], status = _profiled(write, reads)
+        out["memory_write"]["status"] = status
     finally:
         for name in _EVENT_SQL:
             setattr(Store, name, real[name])
@@ -291,7 +287,7 @@ def main() -> None:
         }
     )
     world.write_json(args.out, {**world.stamp(), "profile": out})
-    calls = ("session_start", "prompt", "reviewed_write")
+    calls = ("session_start", "prompt", "memory_write")
     print(
         json.dumps(
             {k: {"wall_s": out[k]["wall_s"], "cpu_s": out[k]["cpu_s"]} for k in calls}

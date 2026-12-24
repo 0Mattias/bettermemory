@@ -96,8 +96,7 @@ fn signature_order() {
     let a = AdminArgs::new(s("health"));
     let n = names(a.fields());
     let at = |x: &str| n.iter().position(|y| *y == x).unwrap();
-    assert_eq!(at("relations"), at("before") + 1);
-    assert_eq!(at("answer"), at("relations") + 1);
+    assert_eq!(at("answer"), at("before") + 1);
     assert_eq!(at("standing"), at("said") + 1);
     assert_eq!(at("section"), at("standing") + 1);
     let w = WriteArgs::new(s("c"), s("x"));
@@ -114,8 +113,10 @@ fn set_by_name() {
     assert!(!a.set("Standing", PyValue::None));
     assert!(a.set("standing", PyValue::None));
     assert_eq!(a.standing, Some(PyValue::None));
-    assert!(a.set("action", s("relations")));
-    assert_eq!(a.action, s("relations"));
+    assert!(!a.set("relations", PyValue::None));
+    assert!(UpdateArgs::new(s("m")).set("review", PyValue::None));
+    assert!(a.set("action", s("restore")));
+    assert_eq!(a.action, s("restore"));
 }
 
 #[test]
@@ -129,24 +130,25 @@ fn omitted_objects_become_empty_and_given_ones_pass() {
     w.review = Some(PyValue::None);
     deps.memory_write(&keep, w, None, &retryable).unwrap();
     assert_eq!(keep.get("review"), Some(PyValue::None));
-    let mut u = UpdateArgs::new(s("m"));
-    u.review = Some(PyValue::List(vec![s("k")]));
-    deps.memory_update(&keep, u, None, &retryable).unwrap();
+    let mut w = WriteArgs::new(s("c"), s("x"));
+    w.review = Some(PyValue::List(vec![s("k")]));
+    deps.memory_write(&keep, w, None, &retryable).unwrap();
     assert_eq!(keep.get("review"), Some(PyValue::List(vec![s("k")])));
+    let mut u = UpdateArgs::new(s("m"));
+    u.review = Some(PyValue::List(vec![s("u")]));
+    deps.memory_update(&keep, u, None, &retryable).unwrap();
+    assert_eq!(keep.get("review"), Some(PyValue::List(vec![s("u")])));
     // memory_update's `standing` is a number: None stays None.
-    assert_eq!(keep.get("standing"), Some(PyValue::None));
     deps.memory_update(&keep, UpdateArgs::new(s("m")), None, &retryable)
         .unwrap();
     assert_eq!(keep.get("review"), empty());
-    let mut a = AdminArgs::new(s("relations"));
-    a.relations = Some(PyValue::Bool(true));
-    deps.memory_admin(&keep, a, None, &retryable).unwrap();
-    assert_eq!(keep.get("relations"), Some(PyValue::Bool(true)));
+    assert_eq!(keep.get("standing"), Some(PyValue::None));
+    deps.memory_admin(&keep, AdminArgs::new(s("health")), None, &retryable)
+        .unwrap();
     assert_eq!(keep.get("standing"), empty());
     let mut a = AdminArgs::new(s("answer_standing"));
     a.standing = Some(PyValue::None);
     deps.memory_admin(&keep, a, None, &retryable).unwrap();
-    assert_eq!(keep.get("relations"), empty());
     assert_eq!(keep.get("standing"), Some(PyValue::None));
 }
 
@@ -249,6 +251,6 @@ fn descriptions() {
         assert!(all[i + 1..].iter().all(|e| e != d));
     }
     assert!(DESC_MEMORY_ADMIN
-        .contains("`section` (names, comma-separated), return detail. relations: a capture's"));
+        .contains("`section` (names, comma-separated), return detail. answer_question"));
     assert!(DESC_MEMORY_SEARCH.starts_with("Rank stored memories for `query`. "));
 }
