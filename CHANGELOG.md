@@ -20,8 +20,8 @@ bettermemory migrate v8                    # without the plugin
 uvx bettermemory@latest migrate v8         # with the Claude Code plugin
 ```
 
-Your old files are only read, never changed, and version 9 won't start until
-the import is done. [Upgrade from 8 to 9](https://github.com/0Mattias/bettermemory/blob/main/docs/upgrading.md) has
+Your old memory files are only read, never changed, and version 9 won't start
+until the import is done. It needs git 2.34 or later. [Upgrade from 8 to 9](https://github.com/0Mattias/bettermemory/blob/main/docs/upgrading.md) has
 every step, and the way back.
 
 **What's new**
@@ -29,17 +29,20 @@ every step, and the way back.
 - **Forgetting is final.** `memory_remove` erases the text from the store and its
   history. In version 8 a copy stayed behind.
 - **Memories belong to a project,** and follow it into every clone and worktree.
-  <!-- reread: crowd fixes -->
-- **A guess is marked as a guess.** What the agent worked out itself no longer
-  reads as your own words.
-- **Hunches have a place.** The agent can keep an open question without storing it
-  as a fact. <!-- reread: one-call save -->
-- **Text from the web waits for you.** On Claude Code, a memory saved after the
-  agent read a web page isn't brought up by itself until you say it's fine.
-  `bettermemory outside list` shows what's waiting. A search still finds it.
-- **Rules about where plans go are shown in time.** Before Claude Code writes a
-  document, a stored rule that names plans or notes and a place for them is
-  shown to it once.
+- **A guess is marked as a guess.** In a search, what the agent worked out itself
+  no longer reads as your own words.
+- **Hunches have a place.** With the Claude Code plugin, the agent can keep an open
+  question without storing it as a fact. After 30 days a search stops finding
+  it. <!-- reread: one-call save -->
+- **What came from outside waits for you.** With the plugin, anything saved in a
+  session after the agent used the web or another MCP server isn't brought up by
+  itself, even something you said. `bettermemory outside list` shows what's
+  waiting, and `bettermemory outside confirm ID` clears it. A search still finds
+  it.
+- **Rules about where plans go are shown in time.** With the plugin, a rule like
+  "Plans live in Linear, never in a file" is shown to the agent once, before it
+  writes a document. It only knows rules that name plans or notes and a file,
+  folder or store.
 - **You can check the store.** Each change is signed with a key kept outside the
   file, and `bettermemory log verify` says when something else changed it.
 - **New commands:** `backup`, `project`, `stats`, `config`, `security` and
@@ -47,6 +50,11 @@ every step, and the way back.
 
 **What changed or went**
 
+- **What you saved in a project shows only there,** <!-- reread: crowd fixes -->
+  even a memory with the scope `global`. The upgrade guide says how to share one
+  with every project.
+- **Saving takes two calls.** <!-- reread: one-call save --> `memory_write` first
+  answers `status: "review"`, and saves once it's sent again with answers.
 - **Tools: nine instead of eighteen.** <!-- reread: five tools --> Twenty tool
   names are gone, and ten of their jobs moved into `memory_admin` and `episode`.
   [The table](https://github.com/0Mattias/bettermemory/blob/main/docs/upgrading.md#tools-that-moved) says
@@ -54,15 +62,15 @@ every step, and the way back.
 - **`bettermemory sync` is gone.** <!-- reread: sync --> If you share memories
   between computers through git, stay on version 8 for now. `ingest`,
   `consolidate`, `proposals` and `reindex` are gone too.
-- **Settings:** many lines in an old `config.toml` no longer do anything.
-  `bettermemory config check` names yours.
+- **Settings:** many lines in an old `config.toml` no longer do anything,
+  `require_write_confirmation` among them. `bettermemory config check` names yours.
 - **One small background process** now serves every session, on your computer
   only. `bettermemory status` shows it and `bettermemory down` stops it.
 - **`memory_write` stores `source="inferred"`** unless the call says otherwise.
 
 **Good to know**
 
-- If you installed the plugin at 8.0.0, or your config runs a bare
+- If you installed the plugin at 8.0.0 or earlier, or your config runs a bare
   `uvx bettermemory`, you can get version 9 without asking for it. It won't start
   on your old files, and it names the command to run. The plugin from 8.0.1 on
   stays on 8 until you update it.

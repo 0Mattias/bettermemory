@@ -1,13 +1,18 @@
 # Upgrade from 8 to 9
 
 Version 9 keeps your memories in a new place, so they need importing once.
-Your version 8 files are only read, never changed, and you can go back.
+Your version 8 memory files are only read, never changed, and you can go back.
+
+With the Claude Code plugin there is no `bettermemory` command. Wherever this
+page says `bettermemory`, type `uvx bettermemory@latest` instead.
 
 ## 1. Close every session
 
 Quit Claude Code and every other app that uses bettermemory. A version 8
 session left open keeps saving to the old files, where version 9 doesn't
 look.
+
+Version 9 needs git 2.34 or later (`git --version`).
 
 ## 2. Update and import
 
@@ -19,12 +24,18 @@ claude plugin update bettermemory@bettermemory
 uvx bettermemory@latest migrate v8
 ```
 
+If the second command says you're already on the latest version and names 8,
+your plugin is pinned. [Unpin it](#if-the-plugin-stays-on-8), then import.
+
 **Without the plugin:**
 
 ```sh
-uv tool install bettermemory@latest    # or: pipx upgrade bettermemory
+uv tool install bettermemory@latest
 bettermemory migrate v8
 ```
+
+If you installed it with pipx or pip, update it with `pipx upgrade bettermemory`
+or `pip install -U bettermemory`.
 
 The first lines of the report are the ones to read. This store had five
 memories, and all five came over:
@@ -34,15 +45,21 @@ memories, and all five came over:
   tombstones  0 found, 0 imported, 0 already present, 0 unparseable, 0 with the pre-2.6.4 name
 ```
 
-To see the report before anything is written, add `--dry-run`.
+`unparseable` counts files that were damaged. The report names each one, and the
+file stays where it is.
 
-If the import gets stopped, run it again. Until it has finished, version 9
-won't start, and it says which command to run.
+- **To look before you leap,** add `--dry-run`. It writes nothing.
+- **If the import gets stopped,** run it again. Until it has finished, version 9
+  won't start.
+- **If a project has its own `.claude-memory` folder,** run the import inside that
+  project too.
+- **If you import a second time later,** run `bettermemory down` first. Otherwise
+  the new ones don't show up in a search until version 9 restarts.
 
 ## 3. Check it
 
 ```sh
-bettermemory doctor                    # plugin: uvx bettermemory@latest doctor
+bettermemory doctor
 ```
 
 Fix anything marked `fail`. Then start your app and ask it about something
@@ -54,24 +71,36 @@ If the report named a problem, look its word up under
 
 ## What's different
 
+- **What you saved in a project now shows only there,** even a general preference
+  or a memory with the scope `global`. <!-- reread: crowd fixes --> To share one
+  with all your projects, find its id with `bettermemory export`, then run
+  `bettermemory memory move ID --project global`. The agent finds shared ones
+  when it searches. They aren't shown when a session opens.
 - **Removing is final.** "Forget that" now erases the text for good. If you
   may want it back, say so ("remove it, but keep it restorable").
   The old files still hold it: see [the last step](#4-put-the-old-files-away).
-- **Memories belong to a project.** The agent sees the ones from the project
-  it's in. <!-- reread: crowd fixes -->
 - **There are nine tools instead of eighteen.** Your agent learns them by
   itself. If you wrote tool names into a `CLAUDE.md`, a script or a
   permission list, look them up in [the table](#tools-that-moved).
   <!-- reread: five tools -->
-- **Version 8 didn't record who said a thing.** Imported memories count as
-  your own words. New ones are marked when the agent worked them out itself.
+- **Saving takes two calls.** The first answer to `memory_write` asks a few
+  questions, and nothing is saved until the agent sends it again with answers.
+  This matters if a script of yours calls it. <!-- reread: one-call save -->
 - **The first session may tidy up.** Your agent can be asked which old
   memories are standing rules. It answers by itself. <!-- reread: one-call save -->
-- **Some settings are gone.** `bettermemory config check` names each line in
-  your config file that no longer does anything.
+- **Version 8 took a memory for your own words** unless the agent said otherwise.
+  Imported ones keep that label. In version 9 it's the other way round.
+- **Some settings are gone,** the one that asked you before each save
+  (`require_write_confirmation`) among them. The import comments out the ones you
+  never changed in `config.toml`, and `bettermemory config check` names the rest.
 - **`bettermemory sync` is gone.** <!-- reread: sync --> If you share one set of
   memories between computers through git, stay on version 8 for now.
 - **So are `ingest`, `consolidate`, `proposals` and `reindex`.**
+- **Editing the old `.md` files does nothing any more.** Ask your agent to change
+  a memory instead.
+- **Each repository gets a small file,** `.git/info/bettermemory`, which says which
+  project it is. Git never tracks it. To stop that, set `write_token = false`
+  under `[membership]` in `config.toml`.
 
 ### Tools that moved
 
@@ -80,8 +109,14 @@ If the report named a problem, look its word up under
 | Version 8 | Version 9 |
 |---|---|
 | `memory_list`, `memory_scope_overview` | `bettermemory export` in a terminal |
-| `memory_health`, `memory_conflicts`, `memory_acknowledge_miss`, `memory_rename_scope`, `memory_restore`, `memory_list_tombstones`, `memory_scope_disable`, `memory_scope_enable` | `memory_admin`, with the job as its `action` |
-| `episode_write`, `episode_handoff` | `episode`, with `write` or `handoff` as its `action` |
+| `memory_health` | `memory_admin`, action `health` |
+| `memory_conflicts` | `memory_admin`, action `conflicts` |
+| `memory_acknowledge_miss` | `memory_admin`, action `acknowledge_miss` |
+| `memory_rename_scope` | `memory_admin`, action `rename_scope` |
+| `memory_restore` | `memory_admin`, action `restore` |
+| `memory_list_tombstones` | `memory_admin`, action `tombstones` |
+| `memory_scope_disable`, `memory_scope_enable` | `memory_admin`, action `disable_scope` or `enable_scope` |
+| `episode_write`, `episode_handoff` | `episode`, action `write` or `handoff` |
 | `memory_write_confirm`, `memory_write_cancel`, `memory_audit_turn`, `memory_curate`, `memory_proposals`, `episode_search`, `episode_promote`, `episode_patterns` | gone |
 
 ## 4. Put the old files away
@@ -91,19 +126,35 @@ memory, including anything you've since asked version 9 to forget. This
 moves them out of the store's folder and leaves version 9's own:
 
 ```sh
-bettermemory down                      # plugin: uvx bettermemory@latest down
+bettermemory down
 mkdir ~/bettermemory-8-files
 find ~/.claude-memory -mindepth 1 -maxdepth 1 ! -name 'memory.sqlite*' ! -name backups -exec mv {} ~/bettermemory-8-files/ \;
 ```
 
-Keep that folder as a copy, or delete it.
+If `bettermemory config path` prints another folder as your store, use that one.
+Keep `~/bettermemory-8-files` as a copy, or delete it.
 
 ## Going back to version 8
 
-Your version 8 files are as they were on the day you upgraded, so version 8
-picks up from there. Close every session first.
+Version 8 picks up where it was on the day you upgraded. Close every session
+first.
 
-**With the plugin**, in a terminal:
+**1. If you want to take along what you saved in version 9,** write it out while
+version 9 is still installed, and note where your `config.toml` is:
+
+```sh
+bettermemory export --mirror ~/memory-for-8
+bettermemory config path
+```
+
+**2. If you put the old files away,** move them back:
+
+```sh
+bettermemory down
+cp -a ~/bettermemory-8-files/. ~/.claude-memory/
+```
+
+**3. Install version 8.** With the plugin:
 
 ```sh
 uvx bettermemory@latest down
@@ -112,21 +163,26 @@ claude plugin marketplace add '0Mattias/bettermemory#v8.0.3'
 claude plugin install bettermemory@bettermemory
 ```
 
-**Without the plugin:**
+Without the plugin:
 
 ```sh
 bettermemory down
-uv tool install bettermemory==8.0.3
+uv tool install bettermemory==8.0.3    # or: pipx install --force bettermemory==8.0.3
 ```
 
-**To take along what you saved in version 9**, do this first, before the
-steps above:
+**4. If you did step 1,** set `~/memory-for-8` as `directory` under `[storage]` in
+that `config.toml`, spelled out in full, and let version 8 read it:
 
 ```sh
-bettermemory export --mirror ~/memory-for-8
-bettermemory config path
+bettermemory reindex                   # plugin: uvx bettermemory==8.0.3 reindex
 ```
 
-The second command prints where your `config.toml` is. Once you're back on
-version 8, set the new folder as `directory` under `[storage]` in that file and
-run `bettermemory reindex`.
+### If the plugin stays on 8
+
+A plugin added with `#v8.0.3` doesn't move by itself. To let it:
+
+```sh
+claude plugin marketplace remove bettermemory
+claude plugin marketplace add 0Mattias/bettermemory
+claude plugin install bettermemory@bettermemory
+```

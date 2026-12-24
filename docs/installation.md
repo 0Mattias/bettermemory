@@ -7,10 +7,11 @@ version 8, start with [Upgrade from 8 to 9](upgrading.md).
 ## 1. Install the package
 
 ```sh
-uv tool install bettermemory       # recommended
-pipx install bettermemory          # or pipx
-pip install bettermemory           # or pip, into a venv
+uv tool install bettermemory
 ```
+
+`pipx install bettermemory` works too, and so does `pip install bettermemory`
+inside a virtual environment.
 
 You need Python 3.11 to 3.14 (uv fetches one by itself) and git 2.34 or later
 ([why](operations.md#supported-git)). From a development clone:
@@ -19,14 +20,18 @@ You need Python 3.11 to 3.14 (uv fetches one by itself) and git 2.34 or later
 ## 2. Connect your app
 
 ```sh
-bettermemory init --client cursor    # or claude-desktop, cline, hermes, claude-code
+bettermemory init --client cursor    # or claude-desktop, cline, hermes
 ```
 
-It adds one entry to the app's config file and leaves the rest alone. Running
-it again is safe. Then restart the app.
+It adds one entry to the app's config file. The only other thing it touches is
+bettermemory's own entry from before 1.1, which it removes. Running it again is
+safe. Then restart the app.
 
-For any other app, `bettermemory init` prints the entry to paste and where it
-usually goes:
+`--client claude-code` works too, but adds the tools alone. The plugin also
+opens each session with your rules and recent memories.
+
+For any other app, `bettermemory init` prints the entry to add. The app's own
+docs say where it goes:
 
 ```json
 {

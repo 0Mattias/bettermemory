@@ -33,7 +33,7 @@ the plugin's marketplace reads from, and the plugin asks PyPI for its own exact
 version, so `main` moves last: after the version is on PyPI. 9.0.0 has a run
 sheet of its own, [release-9.0.0.md](release-9.0.0.md).
 
-A release version has to land in **every place this table lists**, eight files.
+A release version has to land in **every place this table lists**, ten files.
 The version-sync tests in step 5 (`tests/test_version.py`,
 `tests/test_plugin.py`) fail when a manifest, a command the plugin
 runs or the lock entry disagrees with `pyproject.toml`; nothing checks the CHANGELOG
@@ -49,6 +49,8 @@ heading, so check it by eye.
 | `server.json` | `.version` **and** `.packages[0].version` (two places) |
 | `uv.lock` | the `bettermemory` self-entry (`uv lock` rewrites it) |
 | `CHANGELOG.md` | the `## <X.Y.Z> - <date>` heading |
+| `tests/contract/golden/native_process_entry.jsonl` | what `--version` prints at several widths, so generate it again (step 5) |
+| `tests/contract/golden/native_process_menu_python.jsonl` | `bettermemory <X.Y.Z>`, on one line |
 
 ```sh
 # 1. Bump the version in pyproject.toml. Edit by hand. Do not invoke
@@ -95,8 +97,17 @@ uv lock
 #    `bettermemory/_version.py` is written by the build hook at install
 #    time, and a stale one fails test_version.py until the editable
 #    install is refreshed.
+#    Two golden files hold the output of `--version`. Set the version in
+#    native_process_menu_python.jsonl by hand, and generate the other.
 uv sync --locked --extra dev
-pytest tests/test_plugin.py tests/test_version.py -q
+uv run python - <<'EOF'
+from pathlib import Path
+from tests.contract.gen_native_process_entry import generate
+for name, data in generate().items():
+    Path("tests/contract/golden", name).write_bytes(data)
+EOF
+uv run pytest tests/test_plugin.py tests/test_version.py -q
+uv run pytest tests/test_contract_golden.py -k native_process -q
 
 # 5b. IF THIS RELEASE CHANGES THE STORE (`store_schema.SCHEMA_VERSION`,
 #     a table, a fold), it ships a `bettermemory migrate <subcommand>`
@@ -120,7 +131,9 @@ git push origin <branch>
 git tag -a v<X.Y.Z> -m "v<X.Y.Z>"
 git push origin v<X.Y.Z>
 
-# 7. Once `uvx bettermemory@<X.Y.Z> --version` answers, move `main`.
+# 7. Only for a stable release of the newest major: once
+#    `uvx bettermemory@<X.Y.Z> --version` answers, move `main`. A
+#    candidate stops here, and so does a fix on an older release branch.
 git push origin "v<X.Y.Z>^{}:refs/heads/main"
 ```
 

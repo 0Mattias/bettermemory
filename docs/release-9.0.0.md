@@ -11,7 +11,7 @@ Nothing was tagged, uploaded or announced.
 
 | Piece | Where | Why it can't follow later |
 |---|---|---|
-| Sync between devices | PR 52, `claude/sync-restores` | It's Rust only so far. No command pairs two devices, and `release.yml` builds only the Python package, so nothing ships the Rust program yet. |
+| Sync between devices | PR 52, then `claude/sync-restores`, which is built on it | It's Rust only so far. No command pairs two devices, and `release.yml` builds only the Python package, so nothing ships the Rust program yet. |
 | Five tools instead of nine | the Rust branch only, no pull request for Python | [The contract](../CONTRIBUTING.md#versioning-and-the-compatibility-contract) forbids removing a tool inside 9.x. After 9.0.0 the next chance is 10.0. |
 | One-call save, and unused facts that stop coming up | PR 54 | It changes answers of `memory_write` and an action of `memory_admin`, which 9.0.0 fixes in place. |
 | What's left of the upgrade fixes | the upgrade task | People upgrade once. |
@@ -34,7 +34,7 @@ grep -rn "reread:" README.md CHANGELOG.md docs plugin
 | `sync` | README, "It's yours": add "Pair your other computers and they share it." Upgrade guide and release notes: replace "`bettermemory sync` is gone" with what takes its place, and drop the advice to stay on 8. |
 | `five tools` | The tool names and counts everywhere, and the table in the upgrade guide. README, "It says when a note is out of date": still true if a hit keeps its one line about a missing file. |
 | `one-call save` | README, "It remembers": "each session opens with your rules, word for word, and a few recent memories". Release notes: add "**Saving takes one call,** and a fact nobody uses stops coming up after 90 days. Nothing is erased, a search still finds it, and your own words never expire." Upgrade guide: check whether the first session still tidies up. |
-| `crowd fixes` | Whether a preference said in one project now reaches the others. Today it doesn't. |
+| `crowd fixes` | Whether a preference said in one project now reaches the others. Today it doesn't, and neither does a version 8 memory with the scope `global`. |
 
 PR 54 also edits `README.md`, `docs/installation.md` and `plugin/README.md`, so
 expect a conflict there. For the README, keep this version and use the table.
@@ -62,7 +62,8 @@ and `.claude-plugin/marketplace.json`.
 2. **Cut a candidate, `9.0.0rc20`,** by the steps below. The last one is from
    November 15, and more than 700 commits came after it. It runs the real
    tag, upload and GitHub release, and nobody gets it without asking for it by
-   version. Leave out steps 5 and 6, which are for the stable release.
+   version. Leave out steps 5 and 6, and the README line of step 1, which are for
+   the stable release.
 
 3. **Use the candidate for real** on the Mac, upgrade included. The rehearsal
    had no Mac, no Windows and no live Claude Code session.
@@ -80,22 +81,33 @@ perl -pi -e "s/\Q$OLD\E/$NEW/g" plugin/.claude-plugin/plugin.json plugin/.mcp.js
 perl -pi -e "s/^version = \"\Q$OLD\E\"/version = \"$NEW\"/" pyproject.toml
 perl -pi -e "s/^## $NEW - Unreleased/## $NEW - $(date +%F)/" CHANGELOG.md
 perl -pi -e 's#/(blob|tree)/v9/#/$1/main/#' README.md
+perl -pi -e "s/bettermemory \Q$OLD\E/bettermemory $NEW/" \
+  tests/contract/golden/native_process_menu_python.jsonl
 uv lock
+uv sync --locked --extra dev
+uv run python - <<'EOF'
+from pathlib import Path
+from tests.contract.gen_native_process_entry import generate
+for name, data in generate().items():
+    Path("tests/contract/golden", name).write_bytes(data)
+EOF
 ```
 
-Check: nine files changed, no hidden notes left, and the tests agree.
+Check: eleven files changed (nine for the candidate), no hidden notes left, and
+the tests agree.
 
 ```sh
 git diff --stat
 grep -rn "reread:" README.md CHANGELOG.md docs plugin --exclude=release-9.0.0.md
-uv sync --locked --extra dev
 uv run pytest -q tests/test_version.py tests/test_plugin.py tests/test_changelog_section.py
+uv run pytest -q tests/test_contract_golden.py -k native_process
 python3 tools/changelog_section.py CHANGELOG.md 9.0.0     # read it: this is the GitHub release
 ```
 
 **2. Build it and try it here:**
 
 ```sh
+rm -r dist                             # if there is one from the candidate
 uv build
 uvx twine check dist/*
 uv tool run --from dist/bettermemory-9.0.0-py3-none-any.whl bettermemory --version
@@ -131,24 +143,30 @@ gh attestation verify "$(gh release download v9.0.0 -p '*.whl' -D /tmp/bm9 && ls
 ```
 
 **5. Look at the MCP registry.** "Publish to MCP Registry" starts by itself when
-the Release run is green. Check that its run is green too. If it isn't, run it
-again from the Actions tab. Nothing below waits for it.
+the Release run is green. Check that its run is green too. If it isn't, open that
+run and press "Re-run failed jobs". Don't start a new one with "Run workflow":
+until step 6 that would list 8.0.3. Nothing below waits for it.
 
 **6. Move `main`, only now.** The plugin asks PyPI for exactly 9.0.0, so if `main`
-moves first, the plugin starts nothing for everyone who updates.
+moves first, the plugin starts nothing for everyone who updates. Don't leave a gap
+either: until `main` moves, the front page and the release notes link to pages
+that aren't there yet.
 
 ```sh
 git push origin "v9.0.0^{}:refs/heads/main"
 ```
 
-Check, in a home folder that has never seen it:
+Check, in a home folder that has never seen it (the brackets keep your own as it
+is):
 
 ```sh
-export HOME="$(mktemp -d)"
-claude plugin marketplace add 0Mattias/bettermemory
-claude plugin install bettermemory@bettermemory
-claude plugin list                     # 9.0.0
-uvx bettermemory@latest doctor         # 0 fail
+(
+  export HOME="$(mktemp -d)"
+  claude plugin marketplace add 0Mattias/bettermemory
+  claude plugin install bettermemory@bettermemory
+  claude plugin list                   # 9.0.0
+  uvx bettermemory@latest doctor       # 0 fail
+)
 ```
 
 **7. Read the front page** on GitHub and on PyPI, and click every link.
@@ -170,6 +188,16 @@ git commit -m "revert: put the 8.0.3 plugin back"
 git push origin undo-9:main
 ```
 
+After either yank:
+
+- `@latest` means 8.0.3 again, which has no `migrate v8` and no `down`. Change
+  `uvx bettermemory@latest` to `uvx bettermemory==9.0.0` in the upgrade guide, for
+  the people who already moved.
+- The MCP registry still lists 9.0.0, and an exact version still installs. Mark the
+  GitHub release as a pre-release, so 8.0.3 is "latest" again.
+- Before 9.0.1, join `main` into `v9` once more (`git merge -s ours origin/main`), or
+  `main` can't move forward to it.
+
 Prefer a quick 9.0.1 when the bug can wait an hour or two. For someone who has
 already imported, going back is more work than going forward.
 
@@ -186,6 +214,8 @@ already imported, going back is more work than going forward.
 | Plugin 8.0.0, which doesn't pin its version, meeting 9.0.0 | refuses the same way, nothing lost |
 | 9.0.0 yanked | new installs get 8.0.3 |
 | `main` put back to version 8's plugin | `claude plugin update` goes from 9.0.0 to 8.0.3 |
+| All the tests with the version at 9.0.0 | one failed that passes at rc19: a stored copy of what `--version` prints. Step 1 now makes it again, and the Rust test that reads it passes too. |
+| Three fresh readers: a new user, someone on version 8, and one trying to disprove the docs | nothing lost in the upgrade. Their findings are fixed in the docs or passed on. |
 | `v9` with `main`'s history joined | same files, and `main` can move forward to it |
 
 Not rehearsed: GitHub Actions, the real PyPI and MCP registry, macOS, Windows, and

@@ -4,6 +4,30 @@
 remembers your rules, your decisions and how your project works, and brings them
 up when they matter.
 
+## Install
+
+```text
+/plugin marketplace add 0Mattias/bettermemory
+/plugin install bettermemory@bettermemory
+```
+
+Requires [`uv`](https://docs.astral.sh/uv/) on `$PATH`; `uvx` fetches
+bettermemory from PyPI on first run. To use an installed binary
+instead, run `uv tool install bettermemory` and set
+`"command": "bettermemory"` and `"args": []` in `.mcp.json`. The hooks
+in `hooks/hooks.json` still call `uvx`.
+
+Coming from version 8? Your memories need importing once:
+[Upgrade from 8 to 9](../docs/upgrading.md).
+
+## Verify
+
+Restart Claude Code and say "Remember that I like short answers with code I can
+run." It saves that with `memory_write`, without asking you to confirm. Start a
+new session in the same project, and it knows.
+
+## What it adds
+
 It adds the MCP server ([`.mcp.json`](.mcp.json)), the memory policy as
 a skill ([`skills/bettermemory/SKILL.md`](skills/bettermemory/SKILL.md)),
 and hooks on four events ([`hooks/hooks.json`](hooks/hooks.json)). The
@@ -29,40 +53,15 @@ and never blocks the turn.
   reads outside content (the web, another MCP server), it notes that the
   session has read some, which labels a memory written afterwards.
 
-## Install
-
-```text
-/plugin marketplace add 0Mattias/bettermemory
-/plugin install bettermemory@bettermemory
-```
-
-Requires [`uv`](https://docs.astral.sh/uv/) on `$PATH`; `uvx` fetches
-bettermemory from PyPI on first run. To use an installed binary
-instead, run `uv tool install bettermemory` and set
-`"command": "bettermemory"` and `"args": []` in `.mcp.json`. The hooks
-in `hooks/hooks.json` still call `uvx`.
-
-Coming from version 8? Your memories need importing once:
-[Upgrade from 8 to 9](../docs/upgrading.md).
-
-## Verify
-
-Restart Claude Code and say "Remember that I like short answers with code I can
-run." It saves that with `memory_write`, without asking you to confirm. Start a
-new session in the same project, and it knows.
-
 ## Troubleshooting
 
 ```sh
-uvx bettermemory@latest --version
-uvx bettermemory@latest status
+uvx bettermemory@latest doctor
 ```
 
-`--version` shows the package runs; `status` names the store and says
-whether its daemon is up. If the tools still do not appear, run
-`uvx bettermemory@latest` by hand and read what it prints.
-`uvx bettermemory@latest health` says whether the Stop hook's settlement
-telemetry is landing (`telemetry_coverage`).
+It checks the setup and gives a fix for anything that's wrong. If the tools
+still don't appear, `claude mcp list` says whether Claude Code can reach
+bettermemory.
 
 ## Uninstall
 
@@ -73,7 +72,9 @@ Run `uvx bettermemory@latest down` first to stop the daemon, then:
 ```
 
 This removes the server registration, the skill and the hooks.
-Memories on disk (`~/.claude-memory/`) are not touched.
+Your memories stay in `~/.claude-memory/`. Your settings and the key that signs
+the store stay in the folders that `uvx bettermemory@latest config path` prints.
+Delete them yourself if you want them gone.
 
 ## Other clients
 

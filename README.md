@@ -37,8 +37,9 @@ Your agent sets it up, then asks you to restart it.
 <details>
 <summary>Rather do it yourself?</summary>
 
-**Claude Code**, with [uv](https://docs.astral.sh/uv/) installed. Type
-these, then restart Claude Code:
+You need git and [uv](https://docs.astral.sh/uv/).
+
+**Claude Code.** Type these, then restart it:
 
 ```text
 /plugin marketplace add 0Mattias/bettermemory
@@ -53,8 +54,9 @@ uv tool install bettermemory
 bettermemory init --client cursor    # or claude-desktop, cline, hermes
 ```
 
-**Anything else.** `bettermemory init` prints the entry to paste into
-your app's MCP settings.
+**Any other app that takes MCP servers.** Run `uv tool install bettermemory`,
+then `bettermemory init`. It prints the entry to add; your app's docs say
+where it goes.
 
 </details>
 
@@ -64,29 +66,30 @@ your app's MCP settings.
 ## Why you'll want it
 
 - **It remembers.** Your preferences, your decisions, how your project
-  works. No more explaining it all again. On Claude Code, each session
-  opens with your rules and recent memories. <!-- reread: one-call save -->
-- **It says when a note is out of date.** If a memory names a file that's
-  gone from your project, the agent is told before it relies on it.
+  works. With the Claude Code plugin, a new session opens with your
+  project's rules and recent memories. Other apps look them up when they
+  need them. <!-- reread: one-call save -->
+- **It notices old notes.** When the agent looks up a memory that points to
+  a file like `src/login.py`, and the file is gone, it's told so.
   <!-- reread: five tools -->
-- **It knows who said it.** What you said and what the agent worked out
-  are kept apart, so a guess doesn't come back as your word.
+- **It knows a guess from a fact.** In a search, what the agent worked out
+  by itself is marked, so it doesn't pass for something you said.
 - **It forgets when you ask.** The text is erased from the store and its
   history, for good.
-- **It's yours.** One file on your own computer. No account, no cloud,
-  no subscription. Free and open source. <!-- reread: sync -->
+- **It's yours.** Everything stays on your own computer. No account, no
+  cloud. <!-- reread: sync -->
 
 ## Using it
 
-Just work. Your agent decides what's worth keeping and brings it back
-when it matters. A few things you can say if you like:
+Your agent decides what's worth keeping and brings it back when it
+matters. A few things you can say if you like:
 
-- *"Remember that we never deploy on Fridays."*
+- *"Remember that deploys go out on Tuesdays."*
 - *"What do you remember about this project?"*
 - *"Forget what you saved about the old login flow."*
 
-A memory belongs to the project you were in when it was saved, in every
-clone and worktree of it. <!-- reread: crowd fixes -->
+What you say in one project stays with that project, in every copy of it on
+your computer. <!-- reread: crowd fixes -->
 
 Want to see it catch an out-of-date note? Run `uvx bettermemory try`. It
 uses a throwaway store and needs no setup.
@@ -97,8 +100,8 @@ uses a throwaway store and needs no setup.
 bettermemory doctor
 ```
 
-It checks the whole setup and gives a fix for anything that's wrong. With
-the Claude Code plugin, that's `uvx bettermemory@latest doctor`.
+It checks the setup and gives a fix for anything that's wrong. With the
+Claude Code plugin, that's `uvx bettermemory@latest doctor`.
 
 ---
 
@@ -106,12 +109,13 @@ the Claude Code plugin, that's `uvx bettermemory@latest doctor`.
 
 The user asked you to set this up. Every step is safe to run again.
 
-1. **Look for version 8 first.** If `~/.claude-memory` holds `.md` files
-   and no `memory.sqlite`, follow [Upgrade from 8 to 9][upgrading]
+1. **Look for version 8 first.** If `~/.claude-memory`, or a `.claude-memory`
+   folder in the project, holds `.md` files and no `memory.sqlite`, follow [Upgrade from 8 to 9][upgrading]
    instead of these steps. The server won't start until the import is done.
 
 2. **Make sure [uv](https://docs.astral.sh/uv/) is installed**
-   (`uv --version`). If it isn't, show the user uv's own install page.
+   (`uv --version`), and git 2.34 or later (`git --version`). If one is
+   missing, show the user its own install page.
 
 3. **Claude Code:** install the plugin, then go to step 5.
 
@@ -131,12 +135,13 @@ The user asked you to set this up. Every step is safe to run again.
    ```
 
    `<client>` is `claude-desktop`, `cursor`, `cline` or `hermes`. For any
-   other, plain `bettermemory init` prints the entry and where it usually
-   goes. Continue needs an entry written by hand: [clients][clients-continue].
+   other, plain `bettermemory init` prints the entry, and the app's own docs
+   say where it goes. Continue needs an entry written by hand: [clients][clients-continue].
    `pipx install bettermemory` works too (Python 3.11 to 3.14).
 
 5. **Check it:** `bettermemory doctor`, or `uvx bettermemory@latest doctor`
-   with the plugin. Fix anything marked `fail`.
+   with the plugin. Fix anything marked `fail`. "No store yet" is normal: the
+   first session makes it.
 
 6. **Ask the user to restart the client.** You should then have tools
    named `memory_search`, `memory_write` and so on.
