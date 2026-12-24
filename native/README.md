@@ -15439,6 +15439,11 @@ makes one, by the rules of an import (`membership::portable`).
   commits and not its remotes, so the next device is not told that it is what it
   was forked from. A fork that was split off here is not taken for what comes
   from another device either.
+  The same goes for one that the owner told apart by an answer (at the first
+  sight of a checkout, or of a project that came from elsewhere) or by
+  `project unjoin`, once it shows a commit and a remote of the other one, as a
+  fork does that fetches from what it was forked from. While it does not, its
+  own clones are known by what it shows, and nobody is asked.
 - What a project shows changes with every commit, and a folder may show
   nothing. So a project also carries the names other devices know it by:
   `sync:`, a device's key, and a tag of its own there. The tag is a hash of

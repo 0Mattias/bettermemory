@@ -17,12 +17,13 @@ use super::shared_heal::{log_each, MembershipLog};
 use super::vocab::GLOBAL;
 use super::{column, raise, str_of, Membership, MembershipStore, Query, Result2};
 use crate::json;
+use crate::log::LogRow;
 use crate::membership_lines::{line_import, ImportCandidate};
 use crate::membership_records::identity::{
     ImportedProject, PortableIdentity, EXPORT_WITNESSES, IMPORT_CONTRADICTION, IMPORT_ONE_WITNESS,
     IMPORT_SEVERAL,
 };
-use crate::membership_records::records::{Checkout, Project, Proposal, IMPORT};
+use crate::membership_records::records::{Checkout, Project, Proposal, FIRST_SIGHT, IMPORT};
 use crate::membership_rows::proposal_from;
 use crate::pyvalue::{repr_str, PyError, PyStr, PyValue};
 use crate::store::caller::UNRESOLVED_STATES;
@@ -65,6 +66,15 @@ fn within(column: &str, values: impl IntoIterator<Item = PyStr>) -> Query {
         column_in: Some((cps(column), values)),
         ..Query::default()
     }
+}
+
+/// The texts that a row of the log says under `names`.
+fn fields_of<const N: usize>(row: &LogRow, names: [&str; N]) -> [Option<PyStr>; N] {
+    let payload = json::loads(&cps(&row.payload)).ok();
+    names.map(|name| match payload.as_ref()?.get(name) {
+        Some(PyValue::Str(text)) => Some(text.clone()),
+        _ => None,
+    })
 }
 
 /// What the local projects show of an imported identity: the witness codes
@@ -673,25 +683,91 @@ impl<S: MembershipLog> Membership<S> {
         Ok(())
     }
 
-    /// The projects that the owner split off another one here, with `project
-    /// new` or `project init --new` ([`Around::is_split`]).
+    /// The projects that are apart from another one here because the owner said
+    /// so ([`Around::is_split`]): those split off with `project new` or
+    /// `project init --new`, and those they told apart
+    /// ([`Self::told_apart`]) that show the same as the other one by now.
+    /// Any other one that was told apart shows what no other does, so its own
+    /// clones are known by it.
     pub fn split_off_here(&mut self) -> Result2<BTreeSet<PyStr>, S::Error> {
         let store = std::rc::Rc::clone(&self.store);
         let mut split = BTreeSet::new();
         log_each(&*store, Some(&["project_minted"]), None, |row| {
-            let payload = json::loads(&cps(&row.payload)).ok();
-            let payload = payload.as_ref();
-            let has = |field: &str| payload.and_then(|payload| payload.get(field));
-            if let (Some(PyValue::Str(id)), Some(PyValue::Str(reason))) =
-                (has("project"), has("reason"))
-            {
-                if is(reason, "declared_split") {
-                    split.insert(id.clone());
+            let of = fields_of(&row, ["project", "reason"]);
+            if let [Some(id), Some(reason)] = of {
+                if is(&reason, "declared_split") {
+                    split.insert(id);
                 }
             }
             Ok(ControlFlow::Continue(()))
         })?;
+        for (one, others) in self.told_apart()? {
+            let Some(one) = self.canonical(Some(&one))? else {
+                continue;
+            };
+            for other in others {
+                let Some(other) = self.canonical(Some(&other))? else {
+                    continue;
+                };
+                if one != other && !split.contains(&one) && self.shows_the_same(&one, &other)? {
+                    split.insert(one.clone());
+                }
+            }
+        }
         Ok(split)
+    }
+
+    /// Each project that the owner said is none of some others, and those: a
+    /// checkout they were asked about when it was first seen, a project that
+    /// an import made, or one they took out again of the one it was joined
+    /// with.
+    fn told_apart(&mut self) -> Result2<Vec<(PyStr, Vec<PyStr>)>, S::Error> {
+        let query = Query {
+            where_: Some(vec![(cps("answer"), PyValue::str("new"))]),
+            ..Query::default()
+        };
+        let (mut apart, mut seen) = (Vec::new(), BTreeMap::new());
+        for row in self.read("proposals", &query)? {
+            let one = proposal_from(&row).map_err(super::Error::Raised)?;
+            if is(&one.kind, FIRST_SIGHT) {
+                seen.insert(one.id, one.candidates);
+            } else if let Some(PyValue::Str(id)) = one.evidence.get("imported_project") {
+                apart.push((id.clone(), one.candidates));
+            }
+        }
+        let store = std::rc::Rc::clone(&self.store);
+        // The answer names the checkout, which can be in another one since.
+        let kinds: &[&str] = match seen.is_empty() {
+            true => &["project_unmerged"],
+            false => &["project_unmerged", "resolution_new"],
+        };
+        log_each(&*store, Some(kinds), None, |row| {
+            let of = fields_of(&row, ["project", "was_into", "proposal"]);
+            let [Some(id), was_into, proposal] = of else {
+                return Ok(ControlFlow::Continue(()));
+            };
+            let asked = proposal.and_then(|proposal| seen.remove(&proposal));
+            let others = asked.or(was_into.map(|other| vec![other]));
+            apart.extend(others.map(|others| (id, others)));
+            Ok(ControlFlow::Continue(()))
+        })?;
+        Ok(apart)
+    }
+
+    /// Do the projects show a commit and a remote that are the same? That is
+    /// what makes one of two ([`Self::joined`]).
+    fn shows_the_same(&mut self, one: &[u32], other: &[u32]) -> Result2<bool, S::Error> {
+        let remotes = self.remotes_of(other)?;
+        if !self
+            .remotes_of(one)?
+            .iter()
+            .any(|one| remotes.contains(one))
+        {
+            return Ok(false);
+        }
+        let commits: BTreeSet<PyStr> = self.witness_commits(Some(other))?.into_iter().collect();
+        let shown = self.witness_commits(Some(one))?;
+        Ok(shown.iter().any(|one| commits.contains(one)))
     }
 
     /// Is the project `id` only known by an import? Nobody was in it here, and
