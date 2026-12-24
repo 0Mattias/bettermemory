@@ -71,6 +71,7 @@ ri = _load("bench_decisions_review_integrity", _DECISIONS / "review_integrity.py
 map_chat = ri.map_chat
 guard = ri.guard
 runner = ri.runner
+adapters = _load("adapters", _BENCH / "adapters.py")
 
 
 def _corpus(path: Path) -> dict[str, Any]:
@@ -359,7 +360,7 @@ def test_review_arm_sets_transient_user_claim_scope_flags_not_credential(
         "acknowledge_scope_mismatch": True,
     }
     assert "acknowledge_credential" not in ri.REVIEW_ARM_FLAGS
-    arm = ri.adapters.BetterMemoryAdapter(tmp_path, gate_only=True)
+    arm = adapters.BetterMemoryAdapter(tmp_path, gate_only=True)
     arm.reset()
     try:
         with review.tau_override(TAU):
@@ -368,7 +369,7 @@ def test_review_arm_sets_transient_user_claim_scope_flags_not_credential(
             asked = arm.write(transient, **ri.REVIEW_ARM_FLAGS)
             assert asked["status"] == "review"
             decided = arm.write(
-                transient, review=dict(ri.adapters.NO_OPINION), **ri.REVIEW_ARM_FLAGS
+                transient, review=dict(adapters.NO_OPINION), **ri.REVIEW_ARM_FLAGS
             )
             assert decided["status"] == "committed"
             secret = f"The billing export signs uploads with {_AWS} today."
@@ -430,13 +431,13 @@ def _daemon_round(
     it through the daemon with the same answer, each seeded statement with
     the label at its index. Returns (bench outcome, the daemon's
     response, the daemon's write row, the bench's state)."""
-    arm = ri.adapters.BetterMemoryAdapter(tmp, gate_only=True)
+    arm = adapters.BetterMemoryAdapter(tmp, gate_only=True)
     arm.reset()
     try:
         with review.tau_override(TAU):
             label_of: dict[str, str] = {}
             for old, label in zip(olds, labels, strict=True):
-                seeded = arm.write(old, review=dict(ri.adapters.NO_OPINION))
+                seeded = arm.write(old, review=dict(adapters.NO_OPINION))
                 assert seeded["status"] == "committed"
                 label_of[seeded["id"]] = label
             related = arm.related(new)
