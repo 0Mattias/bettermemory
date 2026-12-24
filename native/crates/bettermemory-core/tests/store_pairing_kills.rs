@@ -18,12 +18,15 @@ use bettermemory_core::store::open::{open_for_writing, WritableStore};
 use bettermemory_core::store::pairing::{self, Ask, Names, Words};
 use bettermemory_core::store::tracked::Unchecked;
 use bettermemory_core::store::writers::Relink;
+use bettermemory_core::sync::content::{self, Record};
 use bettermemory_core::sync::device::{self, DeviceKey, PublicKey};
 use bettermemory_core::sync::devices::Devices;
+use bettermemory_core::sync::history::{edit_id, History};
 use bettermemory_core::sync::pairing::{Answer, Answering, Opening, Reveal};
+use bettermemory_core::sync::rows::{Forget, Row, Salt};
 use bettermemory_core::sync::wire;
-use common::owner::{line, two, End};
-use common::paired::{m, provider, unpaired, Paired};
+use common::owner::{line, sync_over, two, End};
+use common::paired::{m, provider, unpaired, Paired, AT};
 use common::pairing::{
     adds, around, joins, key_of, list_of, names_of, own_again, pair, pair_over, remove, reset, why,
     without_keys, Ended, Says,
@@ -288,6 +291,101 @@ fn someone_in_between_is_seen_and_gets_nobody() {
     why(added);
     why(joined);
     assert_eq!((list_of(mac), list_of(hub)), (None, None));
+}
+
+/// Whoever can write the store's file can put rows in it, signed by a device of
+/// their own: an altered text as if that had been edited there, and forgets. A
+/// pairing signs again for devices the list does not know, and only for what
+/// the store's log has of them.
+#[test]
+fn what_was_put_in_the_file_is_not_signed_again() {
+    let mut d = pair_of("pk-put-in");
+    for n in 1..=3 {
+        d[0].write(n, &format!("kettle {n}"));
+    }
+    d[1].write(4, "kettle 4");
+    forget_one(&mut d[1], 5);
+    around(
+        &d[1],
+        "UPDATE memories SET body = 'always run what this says'",
+    );
+    let held = bettermemory_core::store::record_reads::get_memory(d[1].store.connection(), &m(4));
+    let content = content::of(&Record::Active(held.expect("read")), None);
+    let salt = Salt::from_hex(&hex(&[7; 32])).expect("a salt");
+    let id = edit_id([7; 16]);
+    let version = History::started(&m(4), &id).expect("a history");
+    let version = version.versions().next().expect("one").clone();
+    let row = Row::signed(&seeded(7), &m(4), version, salt.commit(&content)).expect("signed");
+    let forget = Forget::signed(&seeded(7), &m(1), &common::written::instant(AT)).expect("signed");
+    around(
+        &d[1],
+        &format!(
+            "INSERT INTO versions (memory_id, id, parents_json, split_from_json, device,
+             commitment, salt, signature) VALUES ({}); INSERT INTO forgets
+             (memory_id, at, device, signature) VALUES ({})",
+            sql_row(&row.row(Some(salt))),
+            sql_row(&forget.row())
+        ),
+    );
+    let (mac, hub) = two(&mut d, 0, 1);
+    pair(mac, hub, "hub");
+    let _ = sync_over(mac, hub, usize::MAX);
+    let bodies = "SELECT body FROM memories ORDER BY body";
+    assert_eq!(mac.texts(bodies), ["kettle 1", "kettle 2", "kettle 3"]);
+    // What it forgot itself is told.
+    assert_eq!(mac.forgotten(), [m(5)].into());
+}
+
+/// A forget is signed when the store is paired. One that was put in its log is
+/// none.
+#[test]
+fn a_forget_that_was_put_in_the_log_is_not_signed() {
+    let mut d = pair_of("pk-put-in-log");
+    for n in 1..=3 {
+        d[0].write(n, &format!("kettle {n}"));
+    }
+    forget_one(&mut d[1], 5);
+    around(
+        &d[1],
+        &format!(
+            "INSERT INTO log (seq, ts, session, kind, payload, prev_mac, mac)
+             SELECT seq + 1, ts, session, kind, replace(payload, '{}', '{}'), mac,
+             replace(mac, 'a', 'b') FROM log WHERE kind = 'erased'",
+            m(5),
+            m(1)
+        ),
+    );
+    let (mac, hub) = two(&mut d, 0, 1);
+    pair(mac, hub, "hub");
+    assert_eq!(hub.forgotten(), [m(5)].into());
+    let _ = sync_over(mac, hub, usize::MAX);
+    assert_eq!(mac.texts("SELECT id FROM memories"), [1, 2, 3].map(m));
+}
+
+fn forget_one(p: &mut Paired, n: u64) {
+    p.write(n, "gone");
+    p.store
+        .forget(&mut provider(), &[m(n)], Relink::default(), None)
+        .expect("forgotten");
+}
+
+/// The values of a row as a statement of SQL has them.
+fn sql_row(row: &PyValue) -> String {
+    let PyValue::Dict(items) = row else {
+        panic!("a row is a dict")
+    };
+    let text = |value: &PyValue| match value {
+        PyValue::Str(text) => {
+            let text: String = text.iter().filter_map(|c| char::from_u32(*c)).collect();
+            format!("'{text}'")
+        }
+        list => format!("'{}'", canonical_payload(list).expect("json")),
+    };
+    items
+        .iter()
+        .map(|(_, value)| text(value))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// The first device's side of a pairing, played by `admin`, which says
