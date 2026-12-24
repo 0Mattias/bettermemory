@@ -84,8 +84,9 @@ pub enum Residue {
     Cleared,
     /// Inside a transaction, whose commit is still to come.
     Pending,
-    /// Another connection kept the write-ahead log from being cut; it goes
-    /// when the last connection closes.
+    /// Another connection kept the write-ahead log from being cut, for longer
+    /// than this waits. What is left goes at the next forget, exchange or
+    /// writing open.
     Held,
     /// SQLite refused, with its text: the next forget, exchange or writing
     /// open tries again.
@@ -1278,7 +1279,7 @@ impl WritableStore {
     /// already forgotten, and the next forget, exchange or writing open
     /// tries again ([`RESIDUE_REWRITTEN_KEY`], [`RESIDUE_CUT_KEY`]).
     pub fn clear_residue(&mut self) -> Residue {
-        match self.try_clear_residue() {
+        match self.try_clear_residue(true) {
             Ok(true) => Residue::Cleared,
             Ok(false) => Residue::Held,
             Err(rusqlite::Error::SqliteFailure(_, Some(message))) => Residue::Failed(message),
@@ -1296,14 +1297,17 @@ impl WritableStore {
             return;
         }
         let wait = std::mem::replace(&mut self.busy_timeout_seconds, 0.0);
-        self.clear_residue();
+        // Nothing is said of it, and the next open tries again.
+        let _ = self.try_clear_residue(false);
         self.busy_timeout_seconds = wait;
         let _ = self
             .connection()
             .busy_timeout(Duration::from_secs_f64(wait));
     }
 
-    fn try_clear_residue(&mut self) -> rusqlite::Result<bool> {
+    /// `as_reference`: a store's first rewrite builds the search digest again
+    /// in any case, which takes long in a large store.
+    fn try_clear_residue(&mut self, as_reference: bool) -> rusqlite::Result<bool> {
         // Read before the rewrite: what another connection forgets during it
         // is left for the next.
         let last = last_erased(self.connection())?;
@@ -1315,16 +1319,12 @@ impl WritableStore {
             // A rewrite goes through the write-ahead log, all of the file.
             // Where the disk has no room for that, this leaves the log what
             // it needs to be copied and cut. Where a reader of older pages
-            // keeps the log, each rewrite would stay in it.
-            let (frames, copied): (i64, i64) =
-                self.connection()
-                    .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |r| {
-                        Ok((r.get(1)?, r.get(2)?))
-                    })?;
-            if copied < frames {
+            // keeps the log for longer than this waits, each rewrite would
+            // stay in it.
+            if !self.cut_log()? {
                 return Ok(false);
             }
-            match self.rewrite(is_first, last) {
+            match self.rewrite(is_first && as_reference, last) {
                 // The write-ahead log waits for the same connection.
                 Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
                     return Err(e);
@@ -1345,7 +1345,7 @@ impl WritableStore {
 
     /// Rewrite the file from the rows it holds, for all that was forgotten up
     /// to the row `last` of the log.
-    fn rewrite(&self, is_first: bool, last: i64) -> rusqlite::Result<()> {
+    fn rewrite(&self, rebuild: bool, last: i64) -> rusqlite::Result<()> {
         let conn = self.connection();
         // A forget does this itself. The reference does not.
         if !is_merged(conn)? {
@@ -1361,7 +1361,7 @@ impl WritableStore {
         // VACUUM may change. This one does not, and to build the digest
         // again takes far longer than all of this, so past the first
         // time, where the reference does it, it is only looked for.
-        let rebuild = is_first || tombstone_rows(conn)? != named;
+        let rebuild = rebuild || tombstone_rows(conn)? != named;
         if rebuild {
             conn.execute_batch("DROP TABLE IF EXISTS digest_state")?;
         }
@@ -1420,12 +1420,17 @@ fn merge_index(conn: &Connection) -> rusqlite::Result<()> {
 
 /// Is the search index one part at its highest level, or empty? This reads the
 /// record in which FTS5 keeps the index's structure
-/// (`fts5StructureDecode` in its fts5_index.c). False where it is another.
+/// (`fts5StructureDecode` in its fts5_index.c). False where it is another, as
+/// that of a table with `contentless_delete` is.
 fn is_merged(conn: &Connection) -> rusqlite::Result<bool> {
     let record: Vec<u8> = conn
         .prepare("SELECT block FROM memories_fts_data WHERE id = 10")?
         .query_row([], |r| r.get(0))?;
-    let mut rest = record.get(4..).unwrap_or_default().iter();
+    let rest = record.get(4..).unwrap_or_default();
+    if rest.starts_with(&[0xff, 0, 0, 1]) {
+        return Ok(false);
+    }
+    let mut rest = rest.iter();
     // SQLite's numbers, of which these take a few bytes at most.
     let mut number = || {
         let mut out = 0_u64;

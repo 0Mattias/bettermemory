@@ -43,6 +43,7 @@ from bettermemory.store import (
     StandingAnswer,
     Store,
 )
+from bettermemory.store_forget import _is_merged
 from bettermemory.store_schema import PairedStoreError
 from bettermemory.store_versions import StoreVersionError
 
@@ -596,6 +597,14 @@ def test_the_search_index_keeps_no_word(store: Store, memory_dir: Path) -> None:
                 (kept.encode(),),
             ).fetchone()
             assert hits[0], other
+
+
+def test_an_index_of_another_kind_is_not_taken_for_a_merged_one() -> None:
+    merged = bytes([0, 0, 0, 7, 2, 1, 9, 0, 0, 0, 1, 3, 1, 1])
+    below = bytes([0, 0, 0, 7, 3, 1, 9, 0, 0, 0, 1, 3, 1, 1, 0, 0])
+    assert _is_merged(merged) and not _is_merged(below)
+    assert not _is_merged(merged[:4] + b"\xff\x00\x00\x01" + merged[4:])
+    assert not _is_merged(merged[:5])
 
 
 def test_a_reader_holding_a_snapshot_delays_only_the_clearing(

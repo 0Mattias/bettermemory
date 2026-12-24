@@ -131,7 +131,7 @@ fn what_a_busy_store_kept_goes_at_the_next_open() {
                 other.execute_batch("BEGIN IMMEDIATE").expect("the lock");
             }
         });
-        assert!(matches!(done.residue, Residue::Failed(_)), "{done:?}");
+        assert_eq!(done.residue, Residue::Held);
         other.execute_batch("ROLLBACK").expect("let go");
         set_busy_timeout(p.store.connection(), 5.0).expect("set");
     });
@@ -186,6 +186,30 @@ fn what_a_reader_kept_goes_while_it_is_connected() {
     open_for_writing(&p.file, &keys, &opened::engine_provider()).expect("open");
     assert_eq!(said(&p.c), (5..=8).collect());
     p.sound();
+}
+
+/// One that is done in a moment is waited for.
+#[test]
+fn a_reader_that_ends_soon_is_waited_for() {
+    let mut p = unpaired("residue-short-reader");
+    let mut random = Random(SEED);
+    for n in 1..=9 {
+        p.write(n, &body(n, &mut random));
+    }
+    forget(&mut p, 9, &mut |_| ());
+    let reader = Connection::open(&p.file).expect("open");
+    reader.execute_batch("BEGIN").expect("begun");
+    let count = "SELECT count(*) FROM memories";
+    reader.query_row(count, [], |_| Ok(())).expect("read");
+    std::thread::scope(|scope| {
+        let ends = scope.spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            reader.execute_batch("COMMIT")
+        });
+        assert_eq!(forget(&mut p, 1, &mut |_| ()).residue, Residue::Cleared);
+        ends.join().expect("it ends").expect("done");
+    });
+    assert_eq!(said(&p.c), (2..=8).collect());
 }
 
 /// What the reference forgets, or this build did before it rewrote the file

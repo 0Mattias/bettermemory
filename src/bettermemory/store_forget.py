@@ -151,7 +151,10 @@ def _merge_index(tx: sqlite3.Connection) -> None:
 def _is_merged(record: bytes) -> bool:
     """Is the search index one part at its highest level, or empty, by the
     record in which FTS5 keeps its structure (`fts5StructureDecode` in its
-    fts5_index.c)? False for a record that is another."""
+    fts5_index.c)? False for a record that is another, as that of a table
+    with `contentless_delete` is."""
+    if record[4:8] == b"\xff\x00\x00\x01":
+        return False
     numbers: list[int] = []
     number = 0
     for byte in record[4:]:
