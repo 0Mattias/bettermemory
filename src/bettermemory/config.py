@@ -105,11 +105,12 @@ DEFAULT_CONFIG = """\
 # subject, the new memory gets a `supersedes` link to the stored one,
 # which memory_search renders as `superseded_by` on the stale hit and
 # on nothing else. The same divergence with no cue files the pair for
-# memory_conflicts instead of guessing which side is current. Measured
-# on bench/integrity's sealed corpus: 27 of the 40 update statements
-# link to the statement they replace and nothing links a distractor,
-# a hard negative or a cross-topic pair (bench/integrity/results/). Set
-# false to leave links to the writer's explicit `supersedes=` list.
+# memory_admin(action="conflicts") instead of guessing which side is
+# current. Measured on bench/integrity's sealed corpus: 27 of the 40
+# update statements link to the statement they replace and nothing links
+# a distractor, a hard negative or a cross-topic pair
+# (bench/integrity/results/). Set false to leave links to the writer's
+# explicit `supersedes=` list.
 # write_supersession = true
 
 # Decide how much memory reaches the model unasked at each prompt.

@@ -288,6 +288,13 @@ default behaviour moves.
 
 #### Fixed
 
+- **No text names a tool that is not there.** The refusal of passing state
+  sent agents to `episode_write`, and the handoff's note, the config
+  template and three command texts named other tools 9.0 folded away. Each
+  now gives the call that works, such as `episode(action='write')`, and a
+  test reads every text of the package for the names of former tools and
+  for calls with an argument or action that does not exist.
+  (`tests/test_names_in_text.py`)
 - **A refused claim says what is wrong with it.** A name in a TypeScript,
   Go or Rust file (`cart.ts::TTL`, `cart.ts::TTL=48`) was refused with
   "does not parse as Python", and nothing said that names are read in

@@ -280,7 +280,7 @@ class TransientGate(WriteGate):
                     "durable level-up version (extract the architectural "
                     "decision, the why, what-was-built — discard the "
                     "timestamp/state); route genuine run-state to "
-                    "episode_write, the journal tier built for exactly "
+                    "episode(action='write'), the journal tier built for exactly "
                     "this content (no durability gate there); or pass "
                     "acknowledge_transient=True if the marker is "
                     "genuinely durable in context."

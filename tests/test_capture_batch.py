@@ -395,7 +395,7 @@ _CAPTURE_REFUSALS: list[tuple[str, str, str, str]] = [
         "transient_warning",
         "The bettermemory daemon is currently bound to port 7397.",
         "",
-        "c106ea3577745dba",
+        "871a574077e20553",
     ),
     (
         "user_claim_warning",
