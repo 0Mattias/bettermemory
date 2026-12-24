@@ -32,6 +32,7 @@ from bettermemory.identity import (
     HEADER_HARNESS_SESSION,
     HEADER_SESSION,
 )
+from bettermemory.models import Memory
 from bettermemory.recall import RecallState, session_brief
 from bettermemory.sessions import (
     bridged_session,
@@ -699,3 +700,104 @@ def test_an_update_by_another_session_elsewhere_does_not(world: PromptWorld) -> 
         worktree_root=str(world.tmp_path / "elsewhere"),
     ).record("update", id=memory.id)
     assert world.recall(state=RecallState()).ids == (memory.id,)
+
+
+# ---------------------------------------------------------------------------
+# A memory another session changed comes up again
+# ---------------------------------------------------------------------------
+
+
+def _shown_then(
+    world: PromptWorld, state: RecallState, sight: str
+) -> tuple[Memory, Callable[..., None]]:
+    """A memory ``transcript-recall`` has seen by `sight`, and its server's
+    recorder."""
+    memory = world.write()
+    own = _server(world, "sess_ours", "transcript-recall")
+    if sight == "recall":
+        assert world.recall(state=state).ids == (memory.id,)
+    elif sight == "brief":
+        Recorder(
+            store=world.store,
+            session_id="transcript-recall",
+            triggered_from="session_hook",
+        ).record("session_brief", ids=[memory.id], segment=0, event_id="b1")
+    else:
+        own("search", returned=[memory.id])
+    assert world.recall(state=state).ids == ()
+    return memory, own
+
+
+@pytest.mark.parametrize("telemetry", [True, False])
+@pytest.mark.parametrize("sight", ["recall", "brief", "search"])
+def test_a_text_another_session_changed_comes_up_once_more(
+    world: PromptWorld, sight: str, telemetry: bool
+) -> None:
+    """The agent holds the old text, so the memory is news again: once,
+    with the held state and with one rebuilt from the log alike."""
+    state = RecallState()
+    memory, _ = _shown_then(world, state, sight)
+    other = _server(world, "sess_other", "transcript-other", telemetry=telemetry)
+    other("update", id=memory.id, fields=["scopes"])
+    other("update", id=memory.id, fields=["content"], status="transient_warning")
+    assert world.recall(state=state).ids == ()
+    other("update", id=memory.id, fields=["content"])
+    shown = world.recall(state=state)
+    assert shown.ids == (memory.id,)
+    key = ("claude-code", "transcript-recall")
+    now = datetime.now(timezone.utc)
+    held = state.segment(world.store, key, now=now)
+    rebuilt = RecallState().segment(world.store, key, now=now)
+    assert held.shown_by == rebuilt.shown_by == {memory.id: ("recall", shown.event_id)}
+    assert (held.shown, held.deliveries) == (rebuilt.shown, rebuilt.deliveries)
+    assert world.recall(state=state).ids == ()
+    assert world.recall(state=RecallState()).ids == ()
+
+
+def test_a_sessions_own_change_does_not_bring_a_memory_back(
+    world: PromptWorld,
+) -> None:
+    """Its own update is a sight of the text it wrote, whoever changed it
+    before."""
+    state = RecallState()
+    memory, own = _shown_then(world, state, "recall")
+    own("update", id=memory.id, fields=["content"])
+    assert world.recall(state=state).ids == ()
+    _server(world, "sess_other", "transcript-other")(
+        "update", id=memory.id, fields=["content"]
+    )
+    own("update", id=memory.id, fields=["content"])
+    assert world.recall(state=state).ids == ()
+
+
+def test_two_prompts_at_once_bring_a_changed_memory_back_once(
+    world: PromptWorld,
+) -> None:
+    """Both read the segment before either shows the changed text: the
+    second finds a show the first one's view did not have."""
+    state = RecallState()
+    memory, _ = _shown_then(world, state, "recall")
+    key = ("claude-code", "transcript-recall")
+    now = datetime.now(timezone.utc)
+    view = state.segment(world.store, key, now=now)
+    for expected in ([memory.id], []):
+        state.show_again(key, view, [memory.id])
+        assert state.claim_delivery(key, [memory.id], now=now, event_id="r2") == (
+            expected,
+            0,
+        )
+
+
+def test_a_settled_pointer_shown_anew_is_settled_anew(world: PromptWorld) -> None:
+    """The second show has an event of its own, so what was settled of the
+    first does not answer for it."""
+    state = RecallState()
+    memory, _ = _shown_then(world, state, "recall")
+    key = ("claude-code", "transcript-recall")
+    now = datetime.now(timezone.utc)
+    state.note_settled(key, [memory.id], now=now)
+    _server(world, "sess_other", "transcript-other")(
+        "update", id=memory.id, fields=["content"]
+    )
+    assert world.recall(state=state).ids == (memory.id,)
+    assert state.segment(world.store, key, now=now).settled == frozenset()

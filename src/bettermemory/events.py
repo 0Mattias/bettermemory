@@ -272,8 +272,9 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   show also closes a segment's opened pointer
 #:   (`recall_settle.settle_unused`).
 #: - ``write`` and ``update``: ``id`` and ``status`` (the seen gate reads
-#:   a committed one's id), a write's ``review_id`` and an update's, when
-#:   its standing roster decided it (`review.find_chain`),
+#:   a committed one's id, and in an update's ``fields``, the names of what
+#:   it set, whether the text changed), a write's ``review_id`` and an
+#:   update's, when its standing roster decided it (`review.find_chain`),
 #:   the gates' detector kinds and markers (health's override rate,
 #:   `secret_scan`'s acknowledged credentials), ``forced`` and the policy
 #:   refusal's flags (the audit trail).
@@ -380,6 +381,7 @@ STATE_FIELDS: Mapping[str, KeptFields] = MappingProxyType(
         "update": _kept(
             "control_token_kinds",
             "credential_kinds",
+            "fields",
             "forced",
             "id",
             "markers",

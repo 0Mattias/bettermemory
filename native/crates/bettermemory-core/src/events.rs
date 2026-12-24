@@ -176,6 +176,7 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
         &[
             whole("control_token_kinds"),
             whole("credential_kinds"),
+            whole("fields"),
             whole("forced"),
             whole("id"),
             whole("markers"),

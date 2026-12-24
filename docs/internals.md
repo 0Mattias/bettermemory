@@ -111,7 +111,13 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   same definition, its marks first (`isMeta`, `isCompactSummary`, a
   `turnOrigin` other than `human`), so the recall and the Stop hash a
   prompt alike. A per-session cooldown shows no id twice in a segment,
-  by the brief or the recall.
+  by the brief or the recall, and the recall holds back what the
+  conversation searched, opened, wrote or updated in it. One thing lifts
+  the hold: another session's update of the memory's text after this one
+  last saw it (`recall._seen_in_log`, which reads the sights and the
+  changes in log order), so the new text can come up once. The session's
+  own update is a sight of the text, and a change of scopes, links or
+  standing alone is no change of it.
   A clear opens a new segment. A resume or a fork stays in its segment
   and leaves a `segment_opened` row that names it, which the join of the
   hooks to the server's rows reads. A compact opens one only on the

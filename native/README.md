@@ -136,7 +136,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `control_tokens` | `control_tokens.py`, the whole module: `find_control_tokens`, `control_token_offsets`, `defang_control_tokens`, `folded_quote`, `named_tokens`, `refuse_control_tokens` and its message, the token table, `BARE_NAME_REMEDY`, `_FIELD_WHY` | `control_tokens.jsonl`, `control_tokens_unicode.jsonl` |
 | `recall` | `recall.py`'s first unit: the constants, `WordsSeen` (`remember`, `seen`, `holds`, `clear`), `_fold`, `_bounded`, `RecallPointer`, `_annotation`, `_core`, `_one_excerpt`, `_recall_line`, `render_recall_block`; `recall_admission.summarize` and `disputed_marks`; `recall::choose`: `_seen_in_log`, `_seen_in_segment`, `_choose_hits`, `_deliver_recall`, `_unless_standing`, `_contradiction_open`, `HookResult`; `recall::compact`: `confirm_compaction`, `_attribute_compaction` (with `SUBAGENT_WAIT_SECONDS` re-exported from `recall_brief`) | `recall_render.jsonl`, `recall_render_unicode.jsonl`, `recall_choose.jsonl`, `recall_compact.jsonl` |
 | `recall_brief` | `recall_brief.py`'s first unit: `_BriefSelection`, `_suppressed_reason`, `_ranked_by`, `_delivered`, `_ranked`, `BRIEF_HEADER`, `BRIEF_STANDING_LABEL`, `BRIEF_WORK_LABEL`, `BRIEF_SUMMARY_CHARS`, `_brief_line`, `render_brief`; its second (`recall_brief::transcript_reads`, `TranscriptReads`): `COMPACT_MARKER_WINDOW_SECONDS`, `_marker_near`, `_CONVERSATION_TYPES`, `_EVER`, `HOOK_TIMEOUT_SECONDS`, `_session_went_on`, `_AGENT_ID`, `_subagents_folder`, `_subagent_transcript`, `SUBAGENT_WAIT_SECONDS`, `SUBAGENT_TRANSCRIPTS_READ`, `_HEAD_BYTES`, `_first_stamp`, `_agent_type`, `_subagent_marker_near`; its third (`recall_brief::orphan`): `_NOTICE_PATH_CHARS`, `_home_as_tilde`, `_notice_path`, `_down_command`, `orphan_notice` | `recall_brief_select.jsonl`, `recall_brief_select_ranked.jsonl`, `recall_brief_reads_posix.jsonl`, `recall_brief_reads_posix_python.jsonl`, `recall_brief_orphan_posix.jsonl` |
-| `recall_state` | `recall_state.py` whole; unit 1: `STATE_MAX_SESSIONS`, `_STATE_KINDS`, the surfaces, `is_settlement`, the subagent fields, `Subagent` (`from_payload`, `fields`), `agent_of`, `taken_back`, `_Signal`, `_SessionRecall`, `SegmentView` (taken over from `recall_settle`), `_view`, `_closing_view`, `_restart`, `_reopen`, `_hold_signal`, `_withdraw`, `_replay`, `rebuild_session` over the store's session read as a trait; unit 2 (`recall_state::held`): `RecallState` (`_sweep`, `_entry`, `_held`, `segment`, `open_segment`, `pending_compaction`, `resolve_compaction`, `attribute_compaction`, `take_closed`, `note_shown`, `claim_delivery`, `claim_brief`, `forget`, `note_settled`, `note_review_roots`) and `SettleState` and `ClaimState` on the state bound to a store (`Bound`, `take_error`) | `recall_state.jsonl`, `recall_state_held.jsonl` |
+| `recall_state` | `recall_state.py` whole; unit 1: `STATE_MAX_SESSIONS`, `_STATE_KINDS`, the surfaces, `is_settlement`, the subagent fields, `Subagent` (`from_payload`, `fields`), `agent_of`, `taken_back`, `_Signal`, `_SessionRecall`, `SegmentView` (taken over from `recall_settle`), `_view`, `_closing_view`, `_restart`, `_reopen`, `_hold_signal`, `_show_anew`, `_withdraw`, `_replay`, `rebuild_session` over the store's session read as a trait; unit 2 (`recall_state::held`): `RecallState` (`_sweep`, `_entry`, `_held`, `segment`, `open_segment`, `pending_compaction`, `resolve_compaction`, `attribute_compaction`, `take_closed`, `note_shown`, `show_again`, `claim_delivery`, `claim_brief`, `forget`, `note_settled`, `note_review_roots`) and `SettleState` and `ClaimState` on the state bound to a store (`Bound`, `take_error`) | `recall_state.jsonl`, `recall_state_held.jsonl` |
 | `gitconfig` | the text of one git config file as `gitconfig.py` reads it: `git_entries` and `_value` (the lexer and parser), `_spelled`, the NUL cut of `_parse_config`, `spaced` and the `KEEPS_SPACES_SINCE` rule, `git_int`, `git_bool` | `gitconfig.jsonl` |
 | `git_read_budget`, `git_calls` | `git_read_budget.py` whole (`ReadBudget`, the scopes as a `Scope` value, `_progress` as `Progresses`, `call_scope`, `call`, `health_call`, `async_call`, `reading`, `expired`, `wait_for`, `unread`, `hit`, `allowance`, `exhausted`, `for_resume`); `_git.py`'s tallies, `run_git`'s counts around one call, `printed_path`, `subcommand`, the `log_nonzero_exit` message | `git_read_budget.jsonl` |
 | `git_run` | `_git.py`'s `run_git` whole over a `GitProcess` (the command, `_environment`, stdin, the timeout given, both streams as text or bytes, the counts through `git_calls::run_git`, the logged lines as values) and `log_nonzero_exit` | `git_run.jsonl` |
@@ -23110,8 +23110,16 @@ it was the text's length).
 - `seen_in_segment` joins `{key[1]} | joined_sessions(...)` (the
   `recall_settle::Sessions` trait) and reads the log from
   `min(own_since, started_at)`, the first on a tie, as `min` keeps it.
-  The kinds passed are `SEEN_KINDS`; the reference passes a frozenset,
-  whose order no caller may read.
+  The kinds passed are `SEEN_KINDS` and the two of `SHOWN_FIELDS`; the
+  reference passes a frozenset, whose order no caller may read.
+- `seen_in_log` starts from the segment's `shown` and walks the rows in
+  log order. A `prompt_recall` or `session_brief` row under
+  `harness_session`, no subagent's, at or after `since` puts back those
+  of its ids that are in `shown`; the conversation's other sights put
+  theirs in. A committed update whose
+  `fields` is a list holding `content`, by a session that is not the
+  conversation's, takes its id out (`changed_text`), unless the row
+  counts for the checkout.
 - `choose_hits` takes the turn as the trait `PromptTurnView` (its store,
   its admission, surface, key, clock, worktree root and remint), the
   segment's `shown` and `started_at` with the own cut and the recent
@@ -23900,6 +23908,11 @@ What each piece reproduces:
 - `note_shown`: the surface is `surface or (recall if delivery else
   brief)`, so an empty surface falls through; `setdefault` keeps an id's
   first show; a delivery counts one, also when `ids` is empty.
+- `show_again` takes out of the segment (`show_anew`) the ids a given view
+  has shown and whose show is still the view's, so that the claim after
+  it takes them; nothing for a session not held or another segment's
+  view. `replay` does the same for a `prompt_recall` row naming an id the
+  segment has shown.
 - `claim_delivery` keeps the ids not in `shown`, in order, an id repeated
   in the list kept each time; nothing kept answers `([], segment)` and
   counts no delivery. `claim_brief` filters both lists against `shown`

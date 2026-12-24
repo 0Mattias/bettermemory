@@ -1116,7 +1116,7 @@ claim excerpt, note, reason or quoted word, and no transcript path.
 | `show` | `id` | the recall's seen gate, the Stop's settlement, a segment's close, `health` |
 | `search` | `returned` | the seen gate, the Stop's settlement, the miss probe's shield, `health` |
 | `write` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `mismatch_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, the override rate, the secret scan, the audit trail |
-| `update` | `id`, `status`, `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, `health`, the secret scan, the audit trail |
+| `update` | `id`, `status`, `fields` (the names of what it set), `review_id`, `forced`, `markers`, `credential_kinds`, `control_token_kinds`, `policy_flags`, `policy_keys`, `policy_managed`, every `*_acknowledged` | the seen gate, review chains, `health`, the secret scan, the audit trail |
 | `verify` | `id`, `status`, `verified_head`, `verified_commits` | the membership migration, `health` |
 | `use` | `ids`, `outcome`, `auto`, `surface`, `shown_event_id`, `segment`, `harness`, `agent_id` | the contradiction hold-back, the search response's recent outcomes, the settlements, `health` |
 | `turn_audited` | `verdict`, `repeat`, `no_signal_reason`, `prompt_id`, `settled_count`, `probe_query` (its `hash` and `len`) | the next turn's window, the interrupted-turn audit, the re-audit dedup, the miss rate |

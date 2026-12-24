@@ -33,7 +33,7 @@ fn seen_in_log_is_linear_in_the_events() {
     let large: Vec<PyValue> = (0..50_000).map(event).collect();
     let (t, s) = (dt(T), sessions());
     assert_eq!(
-        ch::seen_in_log(&large, &t, &t, &s, None, None, None)
+        ch::seen_in_log(&large, &t, &t, &s, None, None, None, &[])
             .unwrap()
             .len(),
         50_000
@@ -41,8 +41,8 @@ fn seen_in_log_is_linear_in_the_events() {
     timing::grows_within(
         "seen_in_log",
         timing::TENFOLD,
-        &mut || timing::once(|| ch::seen_in_log(&small, &t, &t, &s, None, None, None)),
-        &mut || timing::once(|| ch::seen_in_log(&large, &t, &t, &s, None, None, None)),
+        &mut || timing::once(|| ch::seen_in_log(&small, &t, &t, &s, None, None, None, &[])),
+        &mut || timing::once(|| ch::seen_in_log(&large, &t, &t, &s, None, None, None, &[])),
     );
 }
 
@@ -78,6 +78,7 @@ fn deep_values_and_extreme_stamps_answer() {
         None,
         None,
         None,
+        &[],
     );
     assert_eq!(seen.unwrap().len(), 0);
 }

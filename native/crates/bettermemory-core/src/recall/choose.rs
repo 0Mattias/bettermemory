@@ -13,7 +13,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::render::{disputed_marks, render_recall_block, summarize, RecallPointer};
-use super::{RECALL_MAX_POINTERS, SEEN_KINDS};
+use super::{RECALL_MAX_POINTERS, SEEN_KINDS, SHOWN_FIELDS};
 use crate::audit::report::{MissHit, MissReport};
 use crate::control_tokens::defang_control_tokens;
 use crate::datetime::{parse_event_ts, DateTime};
@@ -21,6 +21,7 @@ use crate::events::{str_ids, truthy, HARNESS_SESSION_FIELD};
 use crate::in_force::{in_force, InForce, LinkReader, RecordView};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::recall_settle::{Key, Sessions, RULE};
+use crate::recall_state::agent_of;
 use crate::records::Source;
 use crate::sessions::renames;
 use crate::store::provenance::TrustRow;
@@ -212,7 +213,22 @@ fn member(value: &PyValue, sessions: &BTreeSet<PyStr>) -> Result<bool, ChooseErr
     Ok(matches!(value, PyValue::Str(s) if sessions.contains(s)))
 }
 
-/// `_seen_in_log`: the ids retrieved, written or updated in the segment.
+/// `_changed_text`: the id of a committed update of a record's body.
+fn changed_text(event: &PyValue) -> Option<&PyStr> {
+    let is = |value: &PyValue, word: &str| matches!(value, PyValue::Str(s) if *s == cps(word));
+    let content = matches!(field(event, "fields"), PyValue::List(names)
+        if names.iter().any(|name| is(name, "content")));
+    let committed = event.get("status").is_none_or(|s| is(s, "committed"));
+    match field(event, "id") {
+        PyValue::Str(id) if content && committed && is(field(event, "kind"), "update") => Some(id),
+        _ => None,
+    }
+}
+
+/// `_seen_in_log`: the ids `shown` in the segment and the ones retrieved,
+/// written or updated in it, less those whose text another session changed
+/// after the conversation last saw them; the rows read in log order.
+#[allow(clippy::too_many_arguments)]
 pub fn seen_in_log(
     events: &[PyValue],
     since: &DateTime,
@@ -221,15 +237,18 @@ pub fn seen_in_log(
     worktree_root: Option<&[u32]>,
     harness_session: Option<&[u32]>,
     renamed_at: Option<&DateTime>,
+    shown: &[PyStr],
 ) -> Result<BTreeSet<PyStr>, ChooseError> {
-    let mut seen = BTreeSet::new();
+    let in_segment: BTreeSet<PyStr> = shown.iter().cloned().collect();
+    let mut seen = in_segment.clone();
     for event in events {
         let kind = field(event, "kind");
         if !hashable(kind) {
             return Err(ChooseError::TypeError);
         }
         let PyValue::Str(kind) = kind else { continue };
-        if !SEEN_KINDS.iter().any(|k| cps(k) == *kind) {
+        let shows = SHOWN_FIELDS.iter().find(|(k, _)| cps(k) == *kind);
+        if shows.is_none() && !SEEN_KINDS.iter().any(|k| cps(k) == *kind) {
             continue;
         }
         let stamp = match field(event, "ts") {
@@ -238,25 +257,35 @@ pub fn seen_in_log(
         };
         let Some(stamp) = stamp else { continue };
         let session = either(field(event, "session"), field(event, "session_id"));
-        match field(event, HARNESS_SESSION_FIELD) {
+        if let Some((_, ids)) = shows {
+            let own = matches!(session, PyValue::Str(s) if harness_session == Some(s.as_slice()));
+            if own && agent_of(event).is_none() && at(&stamp) >= at(since) {
+                let ids = str_ids(field(event, ids));
+                seen.extend(ids.into_iter().filter(|id| in_segment.contains(id)));
+            }
+            continue;
+        }
+        let (own, here) = match field(event, HARNESS_SESSION_FIELD) {
             PyValue::Str(stamped) if !stamped.is_empty() => {
                 let own = harness_session == Some(stamped.as_slice())
                     || (member(session, sessions)?
                         && renamed_at.is_none_or(|start| at(&stamp) >= at(start)));
-                if !own || at(&stamp) < at(own_since) {
-                    continue;
-                }
+                (own, false)
             }
             _ => {
-                let own = member(session, sessions)? && at(&stamp) >= at(own_since);
+                let own = member(session, sessions)?;
                 let here = worktree_root.is_some_and(|root| {
                     matches!(field(event, "worktree_root"), PyValue::Str(w) if w == root)
                         && at(&stamp) >= at(since)
                 });
-                if !(own || here) {
-                    continue;
-                }
+                (own, here)
             }
+        };
+        if !((own && at(&stamp) >= at(own_since)) || here) {
+            if let Some(id) = changed_text(event).filter(|_| !own) {
+                seen.remove(id);
+            }
+            continue;
         }
         let word: String = kind.iter().filter_map(|&c| char::from_u32(c)).collect();
         if matches!(word.as_str(), "show" | "write" | "update") {
@@ -300,8 +329,12 @@ pub fn seen_in_segment<T: PromptTurnView, J: Sessions>(
     } else {
         own_since
     };
-    let events = turn.parts().0.events_of_kinds(&SEEN_KINDS, since);
-    let mut seen = seen_in_log(
+    let kinds: Vec<&str> = SEEN_KINDS
+        .into_iter()
+        .chain(SHOWN_FIELDS.map(|(kind, _)| kind))
+        .collect();
+    let events = turn.parts().0.events_of_kinds(&kinds, since);
+    seen_in_log(
         &events,
         started_at,
         own_since,
@@ -309,9 +342,8 @@ pub fn seen_in_segment<T: PromptTurnView, J: Sessions>(
         root.as_deref(),
         Some(&key.1),
         renames(recent).get(&key.1).map(|start| &start.0),
-    )?;
-    seen.extend(shown.iter().cloned());
-    Ok(seen)
+        shown,
+    )
 }
 
 /// `_contradiction_open`.

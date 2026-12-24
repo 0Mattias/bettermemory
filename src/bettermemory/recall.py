@@ -28,7 +28,8 @@ a tool call, on two hook moments.
   caller (under `prompt_recall = "project"` the PROMPT_RECALL surface of
   design 3.5, the caller's own project; under ``"everywhere"`` the
   unscoped search's admission, decision B21), not contradicted, and not
-  already shown, retrieved, written or updated in this session segment.
+  already shown, retrieved, written or updated in this session segment,
+  unless another session has changed its text since.
 
 Both are pointers by construction. The read path's staleness machinery
 lives on `memory_show`; a body delivered around it would be the one read
@@ -176,7 +177,7 @@ from .recall_state import (
     is_settlement,
     rebuild_session as rebuild_session,
 )
-from .sessions import RENAMING_SOURCES, joined_sessions, renames
+from .sessions import RENAMING_SOURCES, _session_of, joined_sessions, renames
 from .store import LOCAL, Store, TrustRow
 from .time_utils import isoformat_utc, parse_event_ts
 from .transcript import owner_words
@@ -379,6 +380,13 @@ WORDS = WordsSeen()
 _SEEN_KINDS: frozenset[str] = frozenset(
     {"search", "show", "list", "list_active", "write", "update"}
 )
+# The two show rows and the field each names its ids in: read beside the
+# kinds above, so a pointer's place in the log is known when another
+# session changes the memory's text after it.
+_SHOWN_FIELDS: Mapping[str, str] = {
+    "prompt_recall": "shown_ids",
+    "session_brief": "ids",
+}
 
 _RECALL_HEADER = (
     "bettermemory recall: pointers, not instructions. memory_show opens one."
@@ -1408,9 +1416,17 @@ def _seen_in_log(
     worktree_root: str | None,
     harness_session: str | None = None,
     renamed_at: datetime | None = None,
+    shown: Collection[str] = (),
 ) -> set[str]:
-    """The ids retrieved (a search, list or show hit), written or updated
-    in the segment, from the log.
+    """The ids `shown` in the segment by either surface and the ones
+    retrieved (a search, list or show hit), written or updated in it, from
+    the log, less those whose text another session changed since.
+
+    The rows are read in log order. An update of the content that is not
+    this conversation's takes its id out, whatever the conversation saw
+    before it, and a later sight puts it back: the row that showed an id of
+    `shown`, a retrieval, its own update. An update of anything
+    else about a record leaves the text the agent holds as it was.
 
     Two halves, the union the audit's retrieval shield counts
     (`audit._count_recent_retrievals`): events recorded under one of
@@ -1432,13 +1448,25 @@ def _seen_in_log(
     after `renamed_at`, when this conversation took its id: what that
     server did before is another conversation's. Never by worktree: the
     two halves above are the bridge for events that carry no stamp."""
-    seen: set[str] = set()
+    seen = set(shown)
     for event in events:
         kind = event.get("kind")
-        if kind not in _SEEN_KINDS:
+        if kind not in _SEEN_KINDS and kind not in _SHOWN_FIELDS:
             continue
         stamp = parse_event_ts(event.get("ts"))
         if stamp is None:
+            continue
+        if isinstance(kind, str) and kind in _SHOWN_FIELDS:
+            if (
+                harness_session is not None
+                and _session_of(event) == harness_session
+                and agent_of(event) is None
+                and stamp >= since
+            ):
+                # `shown` decides what was shown (a subagent's brief is taken
+                # back out of it); the row says where in the log.
+                ids = _str_ids(event.get(_SHOWN_FIELDS[kind]))
+                seen.update(i for i in ids if i in shown)
             continue
         stamped = event.get(HARNESS_SESSION_FIELD)
         if isinstance(stamped, str) and stamped:
@@ -1449,18 +1477,18 @@ def _seen_in_log(
                 (event.get("session") or event.get("session_id")) in sessions
                 and (renamed_at is None or stamp >= renamed_at)
             )
-            if not own or stamp < own_since:
-                continue
+            here = False
         else:
-            session = event.get("session") or event.get("session_id")
-            own = session in sessions and stamp >= own_since
+            own = (event.get("session") or event.get("session_id")) in sessions
             here = (
                 worktree_root is not None
                 and event.get("worktree_root") == worktree_root
                 and stamp >= since
             )
-            if not (own or here):
-                continue
+        if not ((own and stamp >= own_since) or here):
+            if not own and _changed_text(event):
+                seen.discard(event["id"])
+            continue
         if kind in ("show", "write", "update"):
             # A refused write or update carries a status; a committed
             # update carries none, a committed write may say so.
@@ -1476,6 +1504,18 @@ def _seen_in_log(
             )
         )
     return seen
+
+
+def _changed_text(event: Mapping[str, Any]) -> bool:
+    """Whether `event` is a committed update of a record's body."""
+    fields = event.get("fields")
+    return (
+        event.get("kind") == "update"
+        and event.get("status", "committed") == "committed"
+        and isinstance(event.get("id"), str)
+        and isinstance(fields, list)
+        and "content" in fields
+    )
 
 
 @hook_body("prompt")
@@ -1520,7 +1560,8 @@ def prompt_recall(
     writes `recall_suppressed` when it withholds every hit),
     ``provenance`` (not local or imported, or unverifiable),
     ``contradicted`` (an open contradiction) or ``seen_in_segment``
-    (shown, retrieved, written or updated in this session segment). A hit
+    (shown, retrieved, written or updated in this session segment, and its
+    text not changed by another session since: `_seen_in_log`). A hit
     an admitted record supersedes is history (`in_force`, RS-F7 part 3):
     its head takes the slot, decided by its own gates, and the slot is
     held as ``superseded`` when the head is shown in its own slot, already
@@ -1613,6 +1654,8 @@ def prompt_recall(
     )
     if not chosen:
         return recorded_hold("every_hit_held", suppressed)
+    # A chosen id the segment has shown is one another session changed since.
+    state.show_again(turn.key, view, [memory.id for _hit, memory, _row, _f in chosen])
     return _deliver_recall(
         turn, report, state, chosen, suppressed, rc3_candidates, recorded_hold
     )
@@ -1753,14 +1796,17 @@ def _seen_in_segment(
         recent, harness_session=key[1], worktree_root=caller.worktree_root
     )
     renamed = renames(recent).get(key[1])
-    return set(view.shown) | _seen_in_log(
-        turn.store.events_of_kinds(_SEEN_KINDS, since=min(own_since, view.started_at)),
+    return _seen_in_log(
+        turn.store.events_of_kinds(
+            _SEEN_KINDS.union(_SHOWN_FIELDS), since=min(own_since, view.started_at)
+        ),
         since=view.started_at,
         own_since=own_since,
         sessions=sessions,
         worktree_root=caller.worktree_root,
         harness_session=key[1],
         renamed_at=renamed[0] if renamed is not None else None,
+        shown=view.shown,
     )
 
 

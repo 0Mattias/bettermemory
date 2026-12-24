@@ -288,6 +288,19 @@ default behaviour moves.
 
 #### Fixed
 
+- **A memory another session changed comes up again.** The prompt recall
+  points at a memory once in a session, and it went by the memory's id
+  alone: when another session changed the text, an open session that had
+  seen the old one was never told and went on answering with it. A change
+  of the text by another session, after this one last saw the memory, now
+  lets it come up once more. The session's own change does not, and
+  neither does a change of scopes, links or standing alone. The second
+  show has its own row in the log and is settled by itself. An `update`
+  row keeps the names of the fields it set with telemetry off too; a
+  change recorded with telemetry off by an earlier candidate names none
+  and is not noticed. (`recall.py`, `recall_state.py`; natively
+  `recall::choose`, `recall_state`, `events`;
+  `tests/test_harness_session.py`)
 - **A new session no longer starts with what the last one saw.** A
   session opened in a folder within an hour of another there was taken for
   that one going on after a `/clear`. The prompt recall then held back

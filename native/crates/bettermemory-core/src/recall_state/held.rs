@@ -16,9 +16,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::{
-    closing_view, hold_signal, rebuild_session, reopen, restart, view, withdraw, RebuildError,
-    SegmentView, SessionEvents, SessionRecall, STATE_IDLE_SECONDS, STATE_MAX_SESSIONS,
-    SURFACE_BRIEF, SURFACE_RECALL,
+    by_value, closing_view, hold_signal, rebuild_session, reopen, restart, show_anew, view,
+    withdraw, RebuildError, SegmentView, SessionEvents, SessionRecall, STATE_IDLE_SECONDS,
+    STATE_MAX_SESSIONS, SURFACE_BRIEF, SURFACE_RECALL,
 };
 use crate::datetime::DateTime;
 use crate::pyvalue::{integer, PyError, PyStr, PyValue};
@@ -394,6 +394,27 @@ impl RecallState {
         if delivery {
             entry.deliveries += 1;
         }
+    }
+
+    /// `show_again(key, view, ids)`: the next claim may take those of `ids`
+    /// `view` has shown and no other prompt has shown since.
+    pub fn show_again(&self, key: &Key, view: &SegmentView, ids: &[PyStr]) {
+        let mut table = self.lock();
+        let Some(entry) = table.get_mut(key) else {
+            return;
+        };
+        if entry.segment != view.segment {
+            return;
+        }
+        let again: Vec<PyStr> = ids
+            .iter()
+            .filter(|id| {
+                let held = entry.shown_by.get(*id).map(by_value);
+                view.shown.contains(*id) && held.as_ref() == view.shown_by.get(*id)
+            })
+            .cloned()
+            .collect();
+        show_anew(entry, &again);
     }
 
     /// `claim_delivery`, or with `in_i64` the segment answered as an

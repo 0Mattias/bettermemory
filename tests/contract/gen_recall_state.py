@@ -44,7 +44,8 @@ other line is one of:
   JSON text, a raise after ``fail[session]`` rows, and calls made on the
   state while a session's rows are first read), then the calls in order,
   each a step ``{"op", "key", "now", "at", "source", "marker", "ids",
-  "work", "ev", "surface", "delivery"}`` (what the op takes) with ``r``:
+  "work", "ev", "surface", "delivery", "seg", "by"}`` (what the op
+  takes; ``seg`` and ``by`` are the view `show_again` is given) with ``r``:
   ``{"o": answer, "keys": [...], "reads": n}``, the call's answer
   (`_held_call`), the keys held after it in order, and the store reads it
   made; ``end`` is every held entry as ``[key, form]`` (`_held_form`);
@@ -807,6 +808,16 @@ def _held_call(state: Any, store: Any, step: dict[str, Any]) -> Any:
             key, step["ids"], now=now, event_id=step.get("ev")
         )
         return [kept, str(segment)]
+    if op == "again":
+        view = rs.SegmentView(
+            segment=step["seg"],
+            started_at=datetime.fromisoformat(NOW),
+            shown=frozenset(name for name, _, _ in step["by"]),
+            deliveries=0,
+            shown_by={name: (surface, ev) for name, surface, ev in step["by"]},
+        )
+        state.show_again(key, view, step["ids"])
+        return None
     if op == "brief":
         ks, kw, segment = state.claim_brief(
             key, step["ids"], step["work"], now=now, event_id=step.get("ev")
@@ -1133,6 +1144,30 @@ _HELD_CASES: list[tuple[str, dict[str, Any], list[dict[str, Any]]]] = [
             _s("claim", ids=["a", "x"], now=_t(1), ev="E2"),
             _s("claim", ids=[], now=_t(2), ev="E3"),
             _s("seg", now=_t(3)),
+        ],
+    ),
+    (
+        "show_again lets a claim show what no one else has shown since",
+        {"rows": _STORE},
+        [
+            _s("claim", ids=["x", "y", "z"], now=_t(0), ev="E1"),
+            _s("settled", ids=["x", "y"], now=_t(1)),
+            # another segment's view, and a session the table does not hold
+            _s("again", ids=["x"], seg=9, by=[["x", "recall", "E1"]]),
+            _s("again", _K2, ids=["x"], seg=0, by=[["x", "recall", "E1"]]),
+            _s("claim", ids=["x"], now=_t(2), ev="E2"),
+            # y was shown by another event than the view's, z not in the
+            # view, q in neither
+            _s(
+                "again",
+                ids=["x", "y", "z", "q"],
+                seg=1,
+                by=[["x", "recall", "E1"], ["y", "recall", "E0"]],
+            ),
+            _s("claim", ids=["x", "y", "z"], now=_t(3), ev="E3"),
+            _s("again", ids=["x"], seg=1, by=[["x", "recall", "E1"]]),
+            _s("claim", ids=["x"], now=_t(4), ev="E4"),
+            _s("seg", now=_t(5)),
         ],
     ),
     (
