@@ -232,7 +232,7 @@ impl StopReads for Reads<'_> {
 }
 
 #[cfg(unix)]
-fn account_home(name: &[u32]) -> UserHome {
+pub(crate) fn account_home(name: &[u32]) -> UserHome {
     let Some(text) = bettermemory_core::unicode::to_string(name) else {
         return UserHome::Refused;
     };
@@ -244,7 +244,7 @@ fn account_home(name: &[u32]) -> UserHome {
 }
 
 #[cfg(not(unix))]
-fn account_home(_: &[u32]) -> UserHome {
+pub(crate) fn account_home(_: &[u32]) -> UserHome {
     UserHome::Unknown
 }
 

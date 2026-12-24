@@ -1124,6 +1124,7 @@ pub mod response_rows;
 pub mod response_trust;
 pub mod response_write;
 pub mod review;
+pub mod review_chain;
 pub mod review_counters;
 pub mod rule_targets;
 pub mod scope_match;
@@ -1135,6 +1136,7 @@ pub mod standing;
 pub mod standing_guard;
 #[cfg(unix)]
 pub mod startup;
+pub mod stop_live;
 pub mod store;
 pub mod store_bind;
 pub mod store_refusal;
