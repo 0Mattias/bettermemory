@@ -15,10 +15,13 @@
 //! `_select_brief`, `_print_brief`) and the orphan notice. The daemon's
 //! host is [`LiveBrief`], over the worker's store and the tools.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
+use std::num::NonZeroUsize;
 use std::rc::Rc;
 
 use crate::admission::admitted_nothing;
+use crate::brief_select::{select_brief, suppressed_payload, LiveSelect, Trust, BRIEF_PROBE_CHARS};
+use crate::event_redact::redact_query;
 use crate::datetime::DateTime;
 use crate::fsdata::{Flavour, StdFs};
 use crate::identity::Published;
@@ -32,7 +35,11 @@ use crate::recall::choose::HookResult;
 use crate::recall::compact::TranscriptLeaves;
 use crate::recall::compact::{confirm_compaction, CompactError, Compaction, Effects};
 use crate::recall::turn::{Admitted, BRIEF_SURFACE};
+use crate::origin_model::CapturedOrigin;
+use crate::recall::render::disputed_marks;
 use crate::recall_brief::orphan::{orphan_notice, NoticeHost};
+use crate::recall_brief::{render_brief, BriefSelection, Marks};
+use crate::records::Memory;
 use crate::recall_brief::transcript_reads::TranscriptReads;
 use crate::recall_hook::{admission_for, not_bound};
 use crate::recall_prompt::PyException;
@@ -47,6 +54,17 @@ use crate::store::caller::{Resolution, Surface, NO_RESOLUTION};
 use crate::store::event_reads::{self, EventReadError, Read};
 use crate::unicode::cps;
 use crate::verify_candidates::scan::UserHome;
+use crate::membership::MembershipStore;
+use crate::owner_prompt::Reference;
+use crate::owner_probe::probe;
+use crate::recall_hook::prompt::{rc3_admitted, search_settings};
+use crate::recall_settle::interrupted::host_bytes;
+use crate::store::caller;
+use crate::store::pool::PoolReader;
+use crate::store::provenance::Provenance;
+use crate::store_bind::{Marks as StandingMarks, StandingReads, StoreMarks};
+use crate::transcript::reverse::FsOpener;
+use crate::transcript::{owner_words, CHUNK_BYTES, WALK_BYTES};
 
 /// `_NO_BRIEF_SOURCES`: no brief after a resume or a compaction.
 pub const NO_BRIEF_SOURCES: [&str; 2] = ["resume", "compact"];
@@ -105,14 +123,50 @@ pub trait BriefHost {
     /// `state.note_shown(key, [], delivery=False, now=, surface="brief",
     /// event_id=)`.
     fn note_shown(&mut self, key: &Key, now: DateTime, event_id: &[u32]);
-    /// The brief of a caller in a project, from the probe on.
-    fn project_brief(
-        &mut self,
-        start: &Start<'_>,
-        resolution: Option<&Resolution>,
-    ) -> Result<HookResult, PyException>;
     /// `orphan_notice(store)`.
     fn orphan_notice(&mut self) -> Result<PyStr, PyException>;
+    /// `owner_words(Path(transcript_path).expanduser(),
+    /// chars=BRIEF_PROBE_CHARS)`.
+    fn owner_words(&mut self, _transcript_path: &[u32]) -> Result<PyStr, PyException> {
+        Err(not_bound(PROJECT_BRIEF))
+    }
+    /// `_select_brief(store, admission=, probe=, cfg=, now=)` under the
+    /// SESSION_BRIEF admission of `resolution`.
+    fn select_brief(
+        &mut self,
+        _probe: &[u32],
+        _resolution: Option<&Resolution>,
+    ) -> Result<BriefSelection, PyException> {
+        Err(not_bound(PROJECT_BRIEF))
+    }
+    /// `store.record_membership("recall_suppressed", payload,
+    /// session=session)`.
+    fn record_suppressed(&mut self, _session: &[u32], _payload: PyValue) -> Result<(), PyException> {
+        Err(not_bound(PROJECT_BRIEF))
+    }
+    /// `store.pending_conflict_pairs()`.
+    fn pending_conflict_pairs(&mut self) -> Result<Vec<(PyStr, PyStr, PyStr)>, PyException> {
+        Err(not_bound(PROJECT_BRIEF))
+    }
+    /// `state.claim_brief(key, standing, work, now=, event_id=)` on the
+    /// scope's state.
+    fn claim_brief(
+        &mut self,
+        _key: &Key,
+        _standing: &[PyStr],
+        _work: &[PyStr],
+        _now: DateTime,
+        _event_id: &[u32],
+    ) -> Result<(Vec<PyStr>, Vec<PyStr>, PyValue), PyException> {
+        Err(not_bound(PROJECT_BRIEF))
+    }
+    /// `state.forget(key)` on the scope's state.
+    fn forget(&mut self, _key: &Key) {}
+    /// `_rc3_admitted(memories, caller, project_only=True)` for the
+    /// caller `caller_root` captured.
+    fn rc3_admitted(&mut self, _memories: &[Memory]) -> Result<Vec<PyStr>, PyException> {
+        Err(not_bound(PROJECT_BRIEF))
+    }
 }
 
 fn s(text: &str) -> PyValue {
@@ -197,43 +251,28 @@ fn brief_in_segment<H: BriefHost + ?Sized>(
     let admitted = host.admission(resolution)?;
     let membership = delivery_membership(resolution, &admitted);
     let event_id = host.ulid()?;
+    let row = Row {
+        start,
+        event_id: &event_id,
+        membership,
+        compaction,
+        root: root.as_deref(),
+    };
     let Some(nothing) = &admitted.nothing else {
         if !admitted.in_project {
             return Ok(empty());
         }
-        return host.project_brief(start, resolution);
+        return project_brief(host, &row, resolution);
     };
-    let (harness, session) = &start.key;
-    let mut fields = vec![
-        (s("event_id"), text(&event_id)),
-        (s("session_id"), text(session)),
-        (s("harness"), text(harness)),
-        (s("source"), s(start.opened_by)),
-        (s("segment"), view.segment.clone()),
-        (s("ids"), PyValue::List(Vec::new())),
-        (s("chars"), PyValue::int(0)),
+    let membership = PyValue::Str(cps(&admitted_nothing(
+        &crate::unicode::to_string(nothing).unwrap_or_default(),
+    )));
+    let extra = vec![
         (s("omitted"), PyValue::List(Vec::new())),
-        (
-            s("membership"),
-            PyValue::Str(cps(&admitted_nothing(
-                &crate::unicode::to_string(nothing).unwrap_or_default(),
-            ))),
-        ),
+        (s("membership"), membership),
         (s("rc3_admitted"), PyValue::List(Vec::new())),
     ];
-    fields.extend(membership);
-    fields.push((s("rule"), s(RULE)));
-    fields.extend(compaction.iter().cloned());
-    if let Some(t) = start.transcript_path.filter(|t| !t.is_empty()) {
-        fields.push((s("transcript_path"), text(t)));
-    }
-    let telemetry = host.telemetry();
-    host.bind_transcript(&start.key);
-    host.record(
-        &spec(start, telemetry, root.as_deref()),
-        "session_brief",
-        fields,
-    )?;
+    record_brief(host, &row, view.segment.clone(), &[], 0, extra)?;
     host.note_shown(&start.key, start.now, &event_id);
     Ok(HookResult::new(
         Vec::new(),
@@ -243,6 +282,141 @@ fn brief_in_segment<H: BriefHost + ?Sized>(
         Some(event_id),
         None,
     ))
+}
+
+/// What `_record_brief`'s partial holds for the segment.
+struct Row<'r, 's> {
+    start: &'r Start<'s>,
+    event_id: &'r [u32],
+    membership: Fields,
+    compaction: &'r Fields,
+    root: Option<&'r [u32]>,
+}
+
+fn strs(ids: &[PyStr]) -> PyValue {
+    PyValue::List(ids.iter().map(|i| text(i)).collect())
+}
+
+/// `_record_brief(ids, chars=, extra=, event_id=, segment=, ...)`.
+fn record_brief<H: BriefHost + ?Sized>(
+    host: &mut H,
+    row: &Row<'_, '_>,
+    segment: PyValue,
+    ids: &[PyStr],
+    chars: usize,
+    extra: Fields,
+) -> Result<(), PyException> {
+    let start = row.start;
+    host.bind_transcript(&start.key);
+    let (harness, session) = &start.key;
+    let mut fields = vec![
+        (s("event_id"), text(row.event_id)),
+        (s("session_id"), text(session)),
+        (s("harness"), text(harness)),
+        (s("source"), s(start.opened_by)),
+        (s("segment"), segment),
+        (s("ids"), strs(ids)),
+        (s("chars"), PyValue::int(chars as i128)),
+    ];
+    fields.extend(extra);
+    fields.extend(row.membership.iter().cloned());
+    fields.push((s("rule"), s(RULE)));
+    fields.extend(row.compaction.iter().cloned());
+    if let Some(t) = start.transcript_path.filter(|t| !t.is_empty()) {
+        fields.push((s("transcript_path"), text(t)));
+    }
+    let telemetry = host.telemetry();
+    host.record(&spec(start, telemetry, row.root), "session_brief", fields)
+}
+
+/// `_brief_in_segment` from the probe on, with `_note_brief_suppressed`.
+fn project_brief<H: BriefHost + ?Sized>(
+    host: &mut H,
+    row: &Row<'_, '_>,
+    resolution: Option<&Resolution>,
+) -> Result<HookResult, PyException> {
+    let probe = match row.start.transcript_path.filter(|t| !t.is_empty()) {
+        Some(path) => host.owner_words(path)?,
+        None => PyStr::new(),
+    };
+    let selection = host.select_brief(&probe, resolution)?;
+    if selection.standing.is_empty() && selection.work.is_empty() {
+        if let Some(payload) = suppressed_payload(resolution, &selection) {
+            host.record_suppressed(&row.start.key.1, payload)?;
+        }
+        return Ok(empty());
+    }
+    print_brief(host, row, &selection, &probe)
+}
+
+/// `_print_brief(store, state, key, selection, ...)`.
+fn print_brief<H: BriefHost + ?Sized>(
+    host: &mut H,
+    row: &Row<'_, '_>,
+    selection: &BriefSelection,
+    probe: &[u32],
+) -> Result<HookResult, PyException> {
+    let start = row.start;
+    let marks: Marks = disputed_marks(&host.pending_conflict_pairs()?)
+        .into_iter()
+        .collect();
+    let (kept_standing, kept_work, segment) = host.claim_brief(
+        &start.key,
+        &ids_of(&selection.standing),
+        &ids_of(&selection.work),
+        start.now,
+        row.event_id,
+    )?;
+    let kept: HashSet<&PyStr> = kept_standing.iter().chain(&kept_work).collect();
+    let keep = |list: &[Memory]| -> Vec<Memory> {
+        list.iter()
+            .filter(|m| kept.contains(&m.fields.id))
+            .cloned()
+            .collect()
+    };
+    let (standing, work) = (keep(&selection.standing), keep(&selection.work));
+    let omitted: Vec<PyStr> = selection
+        .standing
+        .iter()
+        .chain(&selection.work)
+        .filter(|m| !kept.contains(&m.fields.id))
+        .map(|m| m.fields.id.clone())
+        .collect();
+    let (stdout, ids) = render_brief(&standing, &work, Some(&marks));
+    if ids.is_empty() && omitted.is_empty() {
+        return Ok(empty());
+    }
+    let recorded = host.rc3_admitted(&[standing.clone(), work.clone()].concat()).and_then(|rc3| {
+        let extra = vec![
+            (s("standing"), strs(&ids_of(&standing))),
+            (s("work"), strs(&ids_of(&work))),
+            (s("omitted"), strs(&omitted)),
+            (
+                s("probe_query"),
+                redact_query(probe, &mut crate::store::recorder::secret_spans),
+            ),
+            (s("ranked_by"), s(selection.ranked_by)),
+            (s("rc3_admitted"), strs(&rc3)),
+        ];
+        record_brief(host, row, segment, &ids, stdout.len(), extra)
+    });
+    if let Err(e) = recorded {
+        host.forget(&start.key);
+        return Err(e);
+    }
+    let chars = stdout.len();
+    Ok(HookResult::new(
+        stdout,
+        BRIEF_SURFACE,
+        ids,
+        chars,
+        Some(row.event_id.to_vec()),
+        None,
+    ))
+}
+
+fn ids_of(memories: &[Memory]) -> Vec<PyStr> {
+    memories.iter().map(|m| m.fields.id.clone()).collect()
 }
 
 /// `_lead_brief(result, lines, store, resolution)`.
@@ -494,9 +668,18 @@ pub struct LiveBrief<'a> {
     pub cwd: Option<&'a [u32]>,
     /// The caller published on the request, `bind_transcript`'s once bound.
     pub published: Rc<Published>,
+    /// A subagent's own state, which its SessionStart opens and reads.
+    pub scoped: Option<RecallState>,
+    /// The caller `caller_root` captured last.
+    pub caller: Option<CapturedOrigin>,
 }
 
 impl LiveBrief<'_> {
+    /// The scope's state: a subagent's own, else the daemon's.
+    fn scope(&self) -> &RecallState {
+        self.scoped.as_ref().unwrap_or(self.state)
+    }
+
     fn call(&self) -> Call<'_> {
         Call {
             deps: self.deps,
@@ -617,19 +800,18 @@ impl BriefHost for LiveBrief<'_> {
             home: home.as_deref(),
             lookup: &mut lookup,
         };
-        let scoped;
-        let (state, marker_path) = match &start.agent {
-            Some(agent) => {
-                scoped = RecallState::new(
-                    STATE_MAX_SESSIONS,
-                    STATE_IDLE_SECONDS,
-                    Some(agent.agent_id.clone()),
-                );
-                let path = leaves.subagent_transcript(start.transcript_path, &agent.agent_id)?;
-                (&scoped, path)
-            }
-            None => (self.state, start.transcript_path.map(<[u32]>::to_vec)),
+        self.scoped = start.agent.as_ref().map(|agent| {
+            RecallState::new(
+                STATE_MAX_SESSIONS,
+                STATE_IDLE_SECONDS,
+                Some(agent.agent_id.clone()),
+            )
+        });
+        let marker_path = match &start.agent {
+            Some(agent) => leaves.subagent_transcript(start.transcript_path, &agent.agent_id)?,
+            None => start.transcript_path.map(<[u32]>::to_vec),
         };
+        let state = self.scope();
         let telemetry = self.telemetry();
         let mut store = LogReads(self.deps);
         let triggered = cps(TRIGGERED_FROM);
@@ -696,7 +878,10 @@ impl BriefHost for LiveBrief<'_> {
     }
 
     fn caller_root(&mut self) -> Result<Option<PyStr>, PyException> {
-        self.capture_root(self.cwd)
+        let caller = self.tools.host.capture_caller(self.cwd, &self.published)?;
+        let root = caller.origin.worktree_root.clone();
+        self.caller = Some(caller);
+        Ok(root)
     }
 
     fn count_memories(&mut self) -> Result<i64, PyException> {
@@ -750,16 +935,8 @@ impl BriefHost for LiveBrief<'_> {
 
     fn note_shown(&mut self, key: &Key, now: DateTime, event_id: &[u32]) {
         let surface = cps(SURFACE_BRIEF);
-        self.state
+        self.scope()
             .note_shown(key, &[], false, now, Some(&surface), Some(event_id));
-    }
-
-    fn project_brief(
-        &mut self,
-        _: &Start<'_>,
-        _: Option<&Resolution>,
-    ) -> Result<HookResult, PyException> {
-        Err(not_bound(PROJECT_BRIEF))
     }
 
     fn orphan_notice(&mut self) -> Result<PyStr, PyException> {
@@ -786,5 +963,117 @@ impl BriefHost for LiveBrief<'_> {
                     raised("OperationalError", &format!("{e:?}"))
                 }
             })
+    }
+
+    fn owner_words(&mut self, transcript_path: &[u32]) -> Result<PyStr, PyException> {
+        let home = self.tools.host.home.clone();
+        let mut lookup = |name: &[u32]| account_home(name);
+        let mut leaves = TranscriptReads {
+            fs: &StdFs,
+            flavour: Flavour::host(),
+            home: home.as_deref(),
+            lookup: &mut lookup,
+        };
+        let expanded = leaves.path_of(transcript_path)?;
+        let Ok(Some(path)) = host_bytes::<()>(&expanded, false) else {
+            return Ok(PyStr::new());
+        };
+        owner_words(
+            &FsOpener(&StdFs),
+            &Reference { probe: &probe },
+            &path,
+            BRIEF_PROBE_CHARS,
+            NonZeroUsize::new(CHUNK_BYTES).expect("a chunk"),
+            WALK_BYTES,
+        )
+        .map_err(|e| raised("RecursionError", &format!("{e:?}")))
+    }
+
+    fn select_brief(
+        &mut self,
+        probe: &[u32],
+        resolution: Option<&Resolution>,
+    ) -> Result<BriefSelection, PyException> {
+        let (tools, store) = (self.tools, &self.deps.store);
+        let conn = store.reader.connection();
+        let ring = self.call().key_ring().map_err(failure)?;
+        let strict = tools.config.get("security", "strict_provenance").as_bool();
+        let trust = Provenance::new(&*store.reader, &ring, true, strict).ok();
+        let path = crate::json::utf8_text(&store.path);
+        let model = caller::Membership::read(conn);
+        let prefilter = caller::Admission::new(Surface::PoolPrefilter, resolution, &model)
+            .pool_admission(conn)
+            .map_err(|e| raised("OperationalError", &format!("{e:?}")))?;
+        let pools = PoolReader::new(&store.reader);
+        let settings = search_settings(self.telemetry());
+        let mut reads = LiveSelect {
+            conn,
+            store,
+            trust: Trust(trust),
+            links: StandingReads::new(
+                conn,
+                &path,
+                crate::live::standing::tau_set(),
+                StandingMarks::Store(StoreMarks::new(store)),
+            ),
+            admission: admission_for(tools, self.deps, Surface::SessionBrief, resolution),
+            pools: &pools,
+            prefilter: &prefilter,
+            settings: &settings,
+            now: crate::store::create::system_now(),
+            stats: None,
+        };
+        select_brief(&mut reads, probe)
+    }
+
+    fn record_suppressed(&mut self, session: &[u32], payload: PyValue) -> Result<(), PyException> {
+        self.deps
+            .store
+            .binding
+            .record_membership(&cps("recall_suppressed"), &payload, Some(session))
+            .map(|_| ())
+            .map_err(|e| raised("OperationalError", &format!("{e:?}")))
+    }
+
+    fn pending_conflict_pairs(&mut self) -> Result<Vec<(PyStr, PyStr, PyStr)>, PyException> {
+        let conn = self.deps.store.reader.connection();
+        crate::use_reads::pending_conflict_pairs(conn)
+            .map(|pairs| {
+                pairs
+                    .into_iter()
+                    .map(|(a, b, id)| (cps(&a), cps(&b), cps(&id)))
+                    .collect()
+            })
+            .map_err(|e| read_raised(&e))
+    }
+
+    fn claim_brief(
+        &mut self,
+        key: &Key,
+        standing: &[PyStr],
+        work: &[PyStr],
+        now: DateTime,
+        event_id: &[u32],
+    ) -> Result<(Vec<PyStr>, Vec<PyStr>, PyValue), PyException> {
+        Ok(self
+            .scope()
+            .claim_brief(key, standing, work, now, Some(event_id)))
+    }
+
+    fn forget(&mut self, key: &Key) {
+        self.scope().forget(key);
+    }
+
+    fn rc3_admitted(&mut self, memories: &[Memory]) -> Result<Vec<PyStr>, PyException> {
+        let Some(caller) = &self.caller else {
+            return Ok(Vec::new());
+        };
+        Ok(rc3_admitted(
+            memories
+                .iter()
+                .map(|m| (&m.fields.id, m.fields.origin.as_ref())),
+            caller,
+            true,
+        ))
     }
 }

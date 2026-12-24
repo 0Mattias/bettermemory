@@ -353,6 +353,7 @@ from . import (
     gen_rule_targets,
     gen_hook_recall,
     gen_hook_brief,
+    gen_hook_brief_project,
     gen_hook_prompt,
     gen_hook_rule_check,
     gen_daemon_watch,
@@ -768,6 +769,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "rule_targets_posix": gen_rule_targets.generate_posix,
     "hook_recall": gen_hook_recall.generate,
     "hook_brief": gen_hook_brief.generate,
+    "hook_brief_project": gen_hook_brief_project.generate,
     "hook_prompt": gen_hook_prompt.generate,
     "hook_rule_check": gen_hook_rule_check.generate,
     "hook_rule_check_posix": gen_hook_rule_check.generate_posix,
@@ -2293,6 +2295,9 @@ POSIX_ONLY = frozenset(
         # The session brief over real stores, a git checkout, a saved
         # orphan and POSIX `Path` spellings (`gen_hook_brief`).
         "hook_brief",
+        # The brief of a caller in a project over real stores, two
+        # checkouts and POSIX `Path` spellings (`gen_hook_brief_project`).
+        "hook_brief_project",
         # The prompt recall past its turn over real stores, two checkouts
         # and POSIX `Path` spellings (`gen_hook_prompt`).
         "hook_prompt",

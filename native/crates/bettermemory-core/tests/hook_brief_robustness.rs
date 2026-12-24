@@ -9,7 +9,6 @@ mod timing;
 use bettermemory_core::brief_hook::{brief_past_resolution, BriefHost, Fields, Start};
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
-use bettermemory_core::recall::choose::HookResult;
 use bettermemory_core::recall::turn::Admitted;
 use bettermemory_core::recall_prompt::PyException;
 use bettermemory_core::recall_settle::{Key, RecorderSpec, SegmentView};
@@ -70,13 +69,6 @@ impl BriefHost for Host {
     }
     fn bind_transcript(&mut self, _: &Key) {}
     fn note_shown(&mut self, _: &Key, _: DateTime, _: &[u32]) {}
-    fn project_brief(
-        &mut self,
-        _: &Start<'_>,
-        _: Option<&Resolution>,
-    ) -> Result<HookResult, PyException> {
-        unreachable!("admitted nothing")
-    }
     fn orphan_notice(&mut self) -> Result<PyStr, PyException> {
         Ok(self.notice.clone())
     }
