@@ -107,7 +107,7 @@ def check_rules(
         return None
     releases = bool(deps.store.returned_rows([memory.id]))
     _, caller = caller_anchoring(deps.store, deps.config)
-    view = _settle.in_sight(caller)
+    view = _settle.in_sight(deps.store, caller)
     excluded = [memory.id, *(link.target_id for link in links)]
     named: list[str] = []
     if answers is not None:

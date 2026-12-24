@@ -166,10 +166,13 @@ default behaviour moves.
   brief now prints every rule that applies where the session starts,
   whole, the project's first and then the ones written outside any
   project, which never reached a session start before; a record with no
-  standing answer counts as a rule when its words read as one. After them
+  standing answer counts as a rule when its words read as one, and comes
+  after the ones an agent answered for. After them
   come the project's current values (the newest memory in each `key:`
   scope), whole, and up to eight recent memories by their first sentences.
-  It takes 6,000 characters at most, cuts no sentence, prints no id, and
+  It takes 6,000 characters at most, cuts no sentence and prints no id.
+  When not everything fits, the values are shortened first, then the rules
+  lose their reasons and then their length, and what is cut is marked; it
   counts the rules that found no room. A lapsed memory gives its place to
   the next live one. The `session_brief` row gains `values` and
   `left_out`. On a store of 5,000 memories a session start takes about

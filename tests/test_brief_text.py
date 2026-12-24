@@ -110,7 +110,37 @@ def test_one_long_rule_does_not_push_out_the_rest() -> None:
     assert all(other in text for other in others)
     cut = next(line for line in text.splitlines() if bt.CUT_MARK in line)
     assert cut.startswith("- Sentence 0") and cut.endswith(f"here. {bt.CUT_MARK}")
-    assert len(cut) <= 2 + bt.RULE_SHARE + 1 + len(bt.CUT_MARK)
+    most = bt.RULE_SHARES[0]
+    assert most - 60 < len(cut) <= 2 + most + 1 + len(bt.CUT_MARK)
+
+
+def test_values_give_way_before_a_rule_is_cut() -> None:
+    rules = [f"Rule {i} holds. " + "It has its reasons. " * 38 for i in range(3)]
+    values = ["This is where the step stands. " * 38 for _ in range(4)]
+    layout = lay_out(_items("r", rules), [], _items("v", values), [])
+    text = layout.text()
+    assert all(rule.strip() in text for rule in rules)
+    assert bt.CUT_MARK not in text.split(bt.VALUES_LABEL)[0]
+    assert "v0" in layout.ids() and "v3" not in layout.ids()
+
+
+def test_rules_lose_their_reasons_before_any_is_left_out() -> None:
+    reason = "It broke the release once, and the user said so at length. " * 8
+    items = [
+        Item(f"r{i}", f"Never do thing {i}.\n\n{reason}", short=f"Never do thing {i}.")
+        for i in range(40)
+    ]
+    few = lay_out(items[:5], [], [], [])
+    assert few.text().count(reason.strip()) == 5 and bt.CUT_MARK not in few.text()
+    many = lay_out(items, [], [], [])
+    assert many.left_out == 0 and len(many.ids()) == 40
+    assert f"- Never do thing 39. {bt.CUT_MARK}" in many.text().splitlines()
+
+
+def test_a_short_text_that_leaves_nothing_out_is_not_marked() -> None:
+    items = [Item(f"r{i}", "x" * 400 + ".", short="x" * 400 + ".") for i in range(30)]
+    layout = lay_out(items, [], [], [])
+    assert layout.left_out > 0 and bt.CUT_MARK not in layout.text()
 
 
 def test_a_rule_without_a_stop_is_left_out_and_counted_when_full() -> None:
@@ -185,6 +215,7 @@ _ITEMS = st.lists(
         Item,
         id=st.uuids().map(str),
         text=_TEXT,
+        short=st.one_of(st.just(""), _TEXT),
         name=st.sampled_from(["", "release", "a\nb"]),
         said=st.integers(1, 40),
         disputed=st.booleans(),
@@ -209,8 +240,11 @@ def test_the_ceiling_and_whole_sentences_hold(
         assert line in LABELS or line[:2] in ("- ", "  ") or "did not fit" in line
     for _, items in layout.sections:
         for item_id, shown in items:
-            block, ends = bt._block(by_id[item_id].text)
-            assert any(shown.startswith(("- " + block[:end])) or
-                       f": {block[:end]}" in shown for end in ends)  # fmt: skip
+            item = by_id[item_id]
+            assert any(
+                shown.startswith("- " + block[:end]) or f": {block[:end]}" in shown
+                for block, ends in map(bt._block, filter(None, (item.text, item.short)))
+                for end in ends
+            )
     kept = set(layout.ids()[::2])
     assert len(layout.text(kept)) <= len(text)

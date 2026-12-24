@@ -18,7 +18,7 @@ use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::recall_brief::{
     delivered, lay_out, opening, ranked, ranked_by, suppressed_reason, BriefAdmission,
     DeliveredError, Item, TrustRead, CEILING, CUT_MARK, DISPUTED_MARK, HEADER, KEPT, LABELS,
-    OPENING_ONE, OPENING_TWO, RULE_SHARE, VALUE_SHARE,
+    OPENING_ONE, OPENING_TWO, RULE_SHARES, VALUE_SHARE,
 };
 use bettermemory_core::recall_settle::interrupted::Settings;
 use bettermemory_core::records::Memory;
@@ -373,6 +373,7 @@ fn items(row: &Value) -> Vec<Item> {
         .map(|item| Item {
             id: cps(item["id"].as_str().expect("an id")),
             text: text_field(item, "text"),
+            short: text_field(item, "short"),
             name: text_field(item, "name"),
             said: item["said"].as_i64().expect("said"),
             disputed: item["disputed"].as_bool().expect("disputed"),
@@ -436,7 +437,9 @@ fn header_holds(header: &Value, name: &str) -> (Vec<Memory>, DateTime) {
     assert_eq!(header["marks"], json!([CUT_MARK, DISPUTED_MARK]));
     let sizes = [
         CEILING,
-        RULE_SHARE,
+        RULE_SHARES[0],
+        RULE_SHARES[1],
+        RULE_SHARES[2],
         VALUE_SHARE,
         KEPT,
         OPENING_ONE,

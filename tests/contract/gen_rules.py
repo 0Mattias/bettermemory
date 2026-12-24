@@ -2,9 +2,10 @@
 
 The native build reads them in
 ``native/crates/bettermemory-core/tests/golden_rules.rs``. The header pins
-the three patterns' texts. A row is one of:
+the patterns' texts. A row is one of:
 
 - ``para``: ``first_paragraph(b)``;
+- ``text``: ``rule_text(b)``;
 - ``rule``: ``reads_as_rule`` of a record with the category ``c`` (null for
   none), the source ``src`` and the body ``b``.
 
@@ -37,6 +38,25 @@ _PARAGRAPHS = (
     "one  \n\n\n\ntwo",
     "one\u00a0\n\u00a0\ntwo",
     "one\x0b\x0ctwo",
+    # What only leads to the next: a heading, an introduction, a title.
+    "# One\n\ntwo\n\nthree.",
+    "# One\ntwo\n\nthree.",
+    "one:\n\ntwo.\n\nthree.",
+    "one\ntwo:\n\nthree.\n\nfour.",
+    "**One**\n\ntwo.\n\nthree.",
+    "**One.**\n\ntwo.",
+    '"One!"\n\ntwo.',
+    "One\u2026\n\ntwo.",
+    "\u4e00\u3002\n\ntwo.",
+    "Never one\n\ntwo.",
+    "- one\n\n- two\n\nthree.",
+    "# One\n\n## Two",
+    # Lists with empty lines between their items, and what directs later.
+    "One\n\n1. two\n\n2) three\n\nfour.\n\n- five",
+    "One\n\n\u2022 two\n\n+ three\n\n* four\n\nWhy.",
+    "One.\n\nNever two.\n\nWhy.\n\nRule: three.\n\nDon\u2019t four.",
+    "One.\n\n- never two\n\n- three\n\nWhy.\n\n- four",
+    "1.two\n\nthree.",
 )
 
 _BODIES = (
@@ -52,6 +72,13 @@ _BODIES = (
     # from it.
     "The rule: x",
     "Rules: x",
+    "Rules: never x",
+    "The user's standing rules:\n\n- Never push to main.",
+    "the owner's rulings, by topic: from now on, x",
+    "The house directives: x",
+    "# Commits\n\nNever mention the vendor.",
+    "**Commits**\n\nRuling: x",
+    "Commits.\n\nNever mention the vendor.",
     "Ruler: x",
     "Rule of thumb. Keep it: short.",
     "Rule\nof: x",
@@ -112,7 +139,9 @@ def _rule(c: Category | None, src: Source, b: str) -> dict[str, Any]:
 
 def _cases() -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = [
-        {"k": "para", "b": b, "r": rules.first_paragraph(b)} for b in _PARAGRAPHS
+        {"k": k, "b": b, "r": read(b)}
+        for k, read in (("para", rules.first_paragraph), ("text", rules.rule_text))
+        for b in _PARAGRAPHS
     ]
     for b in _BODIES:
         out.append(_rule(None, Source.EXPLICIT, b))
@@ -132,6 +161,10 @@ def generate() -> dict[str, bytes]:
         "cases": len(cases),
         "paragraph": rules._PARAGRAPH.pattern,
         "label": rules._LABEL.pattern,
+        "labels": rules._LABELS.pattern,
+        "listed": rules._LISTED.pattern,
+        "closers": rules._CLOSERS,
+        "stops": rules._STOPS,
         "directs": rules._DIRECTS.pattern,
         "user": sorted(source.value for source in rules.USER_SOURCES),
     }

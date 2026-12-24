@@ -45,8 +45,8 @@ other line is one of:
 - ``{"k": "opening", "text": ..., "o": text}``;
 - ``{"k": "lay_out", "lists": [[item...] of the rules here, the rules
   everywhere, the values, the recent], "sections": [[label, [id...]]...],
-  "left_out": n, "o": text, "shown": null | [id...]}``: an item is ``{"id", "text", "name", "said",
-  "disputed"}``, and ``o`` is the text of the ids of ``shown`` (every one
+  "left_out": n, "o": text, "shown": null | [id...]}``: an item is ``{"id", "text", "short", "name",
+  "said", "disputed"}``, and ``o`` is the text of the ids of ``shown`` (every one
   when null).
 """
 
@@ -496,9 +496,16 @@ def _opening(text: str) -> dict[str, Any]:
 
 
 def _item(
-    item_id: str, text: str, name: str = "", said: int = 1, disputed: bool = False
+    item_id: str,
+    text: str,
+    name: str = "",
+    said: int = 1,
+    disputed: bool = False,
+    short: str = "",
 ) -> Item:
-    return Item(id=item_id, text=text, name=name, said=said, disputed=disputed)
+    return Item(
+        id=item_id, text=text, short=short, name=name, said=said, disputed=disputed
+    )
 
 
 def _lay_out(*lists: list[Item], shown: list[str] | None = None) -> dict[str, Any]:
@@ -511,6 +518,7 @@ def _lay_out(*lists: list[Item], shown: list[str] | None = None) -> dict[str, An
                 {
                     "id": item.id,
                     **text_field("text", item.text),
+                    **text_field("short", item.short),
                     **text_field("name", item.name),
                     "said": item.said,
                     "disputed": item.disputed,
@@ -630,6 +638,50 @@ def _lay_out_rows() -> list[dict[str, Any]]:
         _lay_out(ten, [], value, note, shown=["v0"]),
         _lay_out([_item("a", "z" * 599 + ". " + sentence * 160)], [], [endless], []),
         _lay_out([_item("a", "z" * 600 + ". " + sentence * 160)], [], [endless], []),
+        # The values give way before a rule loses anything.
+        _lay_out([_item("a", sentence * 60)], short, [_item("v", sentence * 90)], note),
+        _lay_out(ten[:9], [], [_item(f"v{i}", sentence * 40) for i in range(4)], note),
+        # Then the rules lose their reasons, then their length.
+        *(
+            _lay_out(
+                [
+                    _item(
+                        f"r{i}", f"{i}: {rule}\n\n{sentence * 9}", short=f"{i}: {rule}"
+                    )
+                    for i in range(count)
+                ],
+                [_item("g", sentence * 200, said=3, short=sentence * 150)],
+                value,
+                note,
+            )
+            for count, rule in (
+                (2, sentence),
+                (12, sentence),
+                (4, sentence * 20),
+                (6, sentence * 30),
+                (30, sentence * 30),
+            )
+        ),
+        # A short text that is the text, none, or blank; and no text at all.
+        _lay_out(
+            [
+                _item("a", sentence * 100, short=sentence * 100),
+                _item("b", sentence * 100),
+                _item("c", sentence * 100, short=" \n"),
+                _item("d", " ", short="Never read."),
+                _item("e", "One.\n\nTwo.", short="One."),
+            ],
+            [],
+            [],
+            [],
+        ),
+        # A share under a first sentence would leave the rule out.
+        _lay_out(
+            [_item("a", "z" * 2_000 + ". " + sentence * 90), *ten[:4]], [], [], []
+        ),
+        _lay_out(
+            [_item("a", "z" * 1_000 + ". " + sentence * 90), *ten[:7]], [], [], []
+        ),
         _lay_out(
             [_item(f"u{i}", "\U0001f600\u00e9\ud800. " * 40) for i in range(60)],
             [],
@@ -656,7 +708,7 @@ def _header(name: str, cases: int) -> dict[str, Any]:
         "marks": [brief_text.CUT_MARK, brief_text.DISPUTED_MARK],
         "sizes": [
             brief_text.CEILING,
-            brief_text.RULE_SHARE,
+            *brief_text.RULE_SHARES,
             brief_text.VALUE_SHARE,
             brief_text.KEPT,
             brief_text.OPENING_ONE,

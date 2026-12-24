@@ -30,7 +30,7 @@ pub use orphan::{
 };
 pub use render::{
     lay_out, opening, BriefTextError, Item, Layout, CEILING, CUT_MARK, DISPUTED_MARK, HEADER, KEPT,
-    LABELS, OPENING_ONE, OPENING_TWO, RULE_SHARE, VALUE_SHARE,
+    LABELS, OPENING_ONE, OPENING_TWO, RULE_SHARES, VALUE_SHARE,
 };
 pub use select::{
     delivered, ranked, ranked_by, suppressed_reason, BriefAdmission, DeliveredError, TrustRead,

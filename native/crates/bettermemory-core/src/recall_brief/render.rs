@@ -25,9 +25,9 @@ pub const LABELS: [&str; 4] = [
 ];
 /// `CEILING`: the most code points the brief takes, header included.
 pub const CEILING: usize = 6_000;
-/// `RULE_SHARE` and `VALUE_SHARE`: what one item takes once the brief is
+/// `RULE_SHARES` and `VALUE_SHARE`: what one item takes once the brief is
 /// full.
-pub const RULE_SHARE: usize = 600;
+pub const RULE_SHARES: [usize; 3] = [2_400, 1_200, 600];
 pub const VALUE_SHARE: usize = 1_200;
 /// `KEPT`: what the lists before leave for the second and the third.
 pub const KEPT: usize = 1_500;
@@ -44,13 +44,8 @@ pub const CUT_MARK: &str = "(cut here; memory_search finds the rest)";
 const INDENT: &str = "\n  ";
 /// `_RULE_LISTS`: the first two lists hold rules.
 const RULE_LISTS: usize = 2;
-/// Each list's share and what is kept for it (`lay_out`'s table).
-const SHARES: [(usize, usize); 4] = [
-    (RULE_SHARE, 0),
-    (RULE_SHARE, KEPT),
-    (VALUE_SHARE, KEPT),
-    (VALUE_SHARE, 0),
-];
+/// What is kept for each list (`lay_out`'s table).
+const KEPT_FOR: [usize; 4] = [0, KEPT, KEPT, 0];
 
 /// `_STARTS_ITEM.pattern`, flags 0.
 pub const STARTS_ITEM_PATTERN: &str = r"[-*+•] |#+ |[|>]|[0-9]+[.)] ";
@@ -87,6 +82,7 @@ fn built(re: &'static Built) -> Result<&'static Regex, BriefTextError> {
 pub struct Item {
     pub id: PyStr,
     pub text: PyStr,
+    pub short: PyStr,
     pub name: PyStr,
     pub said: i64,
     pub disputed: bool,
@@ -257,28 +253,51 @@ pub fn opening(text: &[u32]) -> Result<PyStr, BriefTextError> {
     Ok(block)
 }
 
-/// An item with its block and the ends of the block's sentences.
-type Block<'a> = (&'a Item, PyStr, Vec<usize>);
+/// `_Block`: an item with its text as printed, the ends of the text's
+/// sentences, and whether the text is the short one.
+struct Block<'a> {
+    item: &'a Item,
+    text: PyStr,
+    ends: Vec<usize>,
+    short: bool,
+}
 
-/// `_blocks(items)`: the items that hold any text.
-fn blocks(items: &[Item]) -> Result<Vec<Block<'_>>, BriefTextError> {
+/// `_blocks(items, short=...)`: the items that hold any text.
+fn blocks(items: &[Item], short: bool) -> Result<Vec<Block<'_>>, BriefTextError> {
     let mut out = Vec::with_capacity(items.len());
     for item in items {
-        let (block, ends) = block_of(&item.text)?;
-        if !block.is_empty() {
-            out.push((item, block, ends));
+        let (mut text, mut ends) = block_of(&item.text)?;
+        let mut cut = false;
+        if short && !text.is_empty() && !item.short.is_empty() {
+            let (less, less_ends) = block_of(&item.short)?;
+            if !less.is_empty() && less != text {
+                (text, ends, cut) = (less, less_ends, true);
+            }
+        }
+        if !text.is_empty() {
+            out.push(Block {
+                item,
+                text,
+                ends,
+                short: cut,
+            });
         }
     }
     Ok(out)
 }
 
-/// `_printed(item, block, ends, share)`: None where the reference answers
-/// "" (not even the first sentence fits the share).
-fn printed((item, block, ends): &Block<'_>, share: Option<usize>) -> Option<PyStr> {
-    let mut kept: &[u32] = block;
+/// `_printed(block, share)`: None where the reference answers "" (not even
+/// the first sentence fits the share).
+fn printed(block: &Block<'_>, share: Option<usize>) -> Option<PyStr> {
+    let mut kept: &[u32] = &block.text;
+    let mut cut = block.short;
+    if let Some(share) = share.filter(|&share| block.text.len() > share) {
+        kept = &block.text[..block.ends.iter().copied().rfind(|&end| end <= share)?];
+        cut = true;
+    }
+    let item = block.item;
     let mut marks: Vec<String> = Vec::new();
-    if let Some(share) = share.filter(|&share| block.len() > share) {
-        kept = &block[..ends.iter().copied().rfind(|&end| end <= share)?];
+    if cut {
         marks.push(CUT_MARK.to_owned());
     }
     if item.said > 1 {
@@ -301,11 +320,14 @@ fn printed((item, block, ends): &Block<'_>, share: Option<usize>) -> Option<PySt
     Some(out)
 }
 
+/// A list as printed: each item's id and its text.
+type Printed = Vec<(PyStr, PyStr)>;
+
 /// `_all_printed(blocks, share)`.
-fn all_printed(blocks: &[Block<'_>], share: Option<usize>) -> Vec<(PyStr, PyStr)> {
+fn all_printed(blocks: &[Block<'_>], share: Option<usize>) -> Printed {
     blocks
         .iter()
-        .filter_map(|entry| Some((entry.0.id.clone(), printed(entry, share)?)))
+        .filter_map(|block| Some((block.item.id.clone(), printed(block, share)?)))
         .collect()
 }
 
@@ -323,38 +345,67 @@ fn cost(label: &str, printed: &[(PyStr, PyStr)]) -> usize {
             .sum::<usize>()
 }
 
+/// `_costs(rule_lists)`.
+fn costs(rules: &[Printed; RULE_LISTS]) -> usize {
+    cost(LABELS[0], &rules[0]) + cost(LABELS[1], &rules[1])
+}
+
+/// `_fitting(rules, everywhere, values, room)`: the first three lists as
+/// printed, how many rules they were to hold, and whether all of those fit.
+fn fitting(
+    rules: [&[Item]; RULE_LISTS],
+    values: &[Item],
+    room: usize,
+) -> Result<([Printed; 3], usize, bool), BriefTextError> {
+    let whole = [blocks(rules[0], false)?, blocks(rules[1], false)?];
+    let asked = whole[0].len() + whole[1].len();
+    let [here, everywhere] = &whole;
+    let mut lists = [all_printed(here, None), all_printed(everywhere, None)];
+    let value_blocks = blocks(values, false)?;
+    let mut shown = all_printed(&value_blocks, None);
+    let done = |lists: [Printed; RULE_LISTS], shown: Printed, fit: bool| {
+        let [here, everywhere] = lists;
+        Ok(([here, everywhere, shown], asked, fit))
+    };
+    if costs(&lists) + cost(LABELS[2], &shown) <= room {
+        return done(lists, shown, true);
+    }
+    shown = all_printed(&value_blocks, Some(VALUE_SHARE));
+    let room = room - cost(LABELS[2], &shown).min(KEPT);
+    if costs(&lists) <= room {
+        return done(lists, shown, true);
+    }
+    let short = [blocks(rules[0], true)?, blocks(rules[1], true)?];
+    for share in [None].into_iter().chain(RULE_SHARES.map(Some)) {
+        lists = [all_printed(&short[0], share), all_printed(&short[1], share)];
+        // A share leaves out a rule whose first sentence is longer than it.
+        if lists[0].len() + lists[1].len() == asked && costs(&lists) <= room {
+            return done(lists, shown, true);
+        }
+    }
+    done(lists, shown, false)
+}
+
 /// `lay_out(rules, everywhere, values, recent)`: what of the four lists
 /// fits `CEILING`, in their order.
 pub fn lay_out(lists: [&[Item]; 4]) -> Result<Layout, BriefTextError> {
-    let lists = [
-        blocks(lists[0])?,
-        blocks(lists[1])?,
-        blocks(lists[2])?,
-        blocks(lists[3])?,
-    ];
+    let [rules, everywhere, values, recent] = lists;
     let mut room = CEILING - HEADER.len();
-    let mut texts: Vec<Vec<(PyStr, PyStr)>> = lists.iter().map(|l| all_printed(l, None)).collect();
-    let costs = |texts: &[Vec<(PyStr, PyStr)>]| -> Vec<usize> {
-        LABELS
-            .iter()
-            .zip(texts)
-            .map(|(label, list)| cost(label, list))
-            .collect()
-    };
-    let mut takes = costs(&texts);
-    if takes[..3].iter().sum::<usize>() > room {
+    let ([rules, everywhere, values], asked, fit) = fitting([rules, everywhere], values, room)?;
+    if !fit {
         room -= COUNT_ROOM;
-        texts = lists
-            .iter()
-            .zip(SHARES)
-            .map(|(list, (share, _))| all_printed(list, Some(share)))
-            .collect();
-        takes = costs(&texts);
     }
+    let recent = all_printed(&blocks(recent, false)?, Some(VALUE_SHARE));
+    let texts = [rules, everywhere, values, recent];
+    let takes: Vec<usize> = LABELS
+        .iter()
+        .zip(&texts)
+        .map(|(label, list)| cost(label, list))
+        .collect();
     let mut sections = Vec::with_capacity(LABELS.len());
     for (at, list) in texts.into_iter().enumerate() {
         let later: usize = (at + 1..LABELS.len())
-            .map(|after| takes[after].min(SHARES[after].1))
+            .map(|after| takes[after].min(KEPT_FOR[after]))
             .sum();
         let mut left = room.saturating_sub(later + LABELS[at].len() + 1);
         let mut fits = Vec::new();
@@ -367,7 +418,6 @@ pub fn lay_out(lists: [&[Item]; 4]) -> Result<Layout, BriefTextError> {
         room -= cost(LABELS[at], &fits);
         sections.push((LABELS[at], fits));
     }
-    let asked: usize = lists[..RULE_LISTS].iter().map(Vec::len).sum();
     let shown: usize = sections[..RULE_LISTS].iter().map(|(_, i)| i.len()).sum();
     Ok(Layout {
         sections,

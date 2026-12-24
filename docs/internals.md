@@ -56,12 +56,14 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   - the rules (`rules.rule_ids`: the standing records in force, and the
     records with no standing answer whose words read as a rule), first the
     ones of the caller's project, then the ones written outside any
-    project, each by its first paragraph; a sub-project's, another
-    project's and another tenant's are not shown. One the user repeated
-    comes first in its group and says how often it was said
+    project; a sub-project's, another project's and another tenant's are
+    not shown, nor is one written outside any whose scopes name only other
+    projects. In each group the ones an agent answered for come first, then
+    the ones the user repeated, which say how often
     (`Memory.corroborations`), and one text prints once;
   - the current values: the project's records in a `key:` slot, the newest
-    of each slot, by their whole bodies under the slot's name;
+    of each slot and the caller's own project's before any other's, by
+    their whole bodies under the slot's name;
   - up to eight recent memories: the project's other records the
     conversation so far bears on, drawn from the hooks' pool over a probe
     of the newest 12,000 characters of owner words in the session's
@@ -74,11 +76,14 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   one with an open contradiction are not in the last two. The rules and
   the recent memories rank by the probe through the search ranker, and by
   recency when it is empty. The brief takes 6,000 characters at most
-  (`brief_text.lay_out`). When the rules and the values do not fit whole,
-  each rule is held to 600 characters and each value to 1,200, cut after a
-  whole sentence and marked, room is kept for the rules from outside the
-  project and for the values, and a line counts the rules left out; the
-  recent memories take what is left. No sentence is cut. On UserPromptSubmit the prompt
+  (`brief_text.lay_out`). The rules are printed whole while they fit. To
+  make them fit, the values give way first, each held to 1,200 characters;
+  then the rules lose their reasons (`rules.rule_text`: what each says
+  first and what directs later in it), then their length, to 2,400, 1,200
+  or 600 characters each, cut after a whole sentence. What is cut is
+  marked. When they do not fit even so, room is kept for the rules from
+  outside the project and for the values, and a line counts the rules left
+  out. The recent memories take what is left. No sentence is cut. On UserPromptSubmit the prompt
   recall probes the owner's words as the one definition of an owner
   prompt reads them (`owner_prompt.py`: the app's envelope blocks
   removed, reminders, pastes and artifact views, then 2,000 characters)
@@ -196,8 +201,8 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   no conflict pair. `memory_update(category="fact")` confirms it.
 - A memory comes up by itself for a lifetime and is kept for good
   (`lifetimes.py`). A rule, which is a record answered standing, an
-  ambient one, or one with no answer whose first paragraph reads as a
-  rule (`rules.py`), comes up until it is replaced; so does anything
+  ambient one, or one with no answer that, past a title, starts as a rule
+  reads (`rules.py`), comes up until it is replaced; so does anything
   stored as the user's own words (`source` `explicit-statement` or
   `user-correction`). A fact comes up for 90 days, a hunch's lifetime is
   30, and the value of a `key:` scope's slot is 14. The clock runs from
@@ -1176,8 +1181,9 @@ else decides delivery (`admission.py` caches its answers for a request):
 | `search_unscoped` (`memory_search` with `auto_scope` off) | `same_project`, `sub_project`, `global`, `other_project` | `global`, `other_project` |
 
 The session brief reads its rules through `search_auto_scope` less
-`sub_project` (`brief_select._RuleView`), so a rule written outside any
-project reaches a session in one; its other lists keep to its own row.
+`sub_project` (`rules.RuleView`), so a rule written outside any project
+reaches a session in one, unless its `projects:` scopes name only other
+projects; its other lists keep to its own row.
 
 `unknown` and `other_tenant` are admitted nowhere. A record with no home
 row is admitted nowhere. A record written where nothing could be read

@@ -16,8 +16,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from bettermemory import brief_text as bt
-from bettermemory import outside_input
-from bettermemory.brief_select import rule_text
+from bettermemory import outside_input, rules
 from bettermemory.models import Category, LinkType, Memory, MemoryLink, Source
 from bettermemory.recall import HookResult, RecallState, session_brief
 from bettermemory.recall_settle import settle_shown
@@ -151,6 +150,61 @@ def test_an_unanswered_record_is_a_rule_by_its_words(
 ) -> None:
     session.put(body, source=source)
     assert session.shown() == {bt.RULES_LABEL if rule else bt.RECENT_LABEL: [body]}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "# Commit messages\n\nNever mention the vendor in a commit.",
+        "**Commits**\n\nAlways sign them.",
+        "The user's standing rules:\n\n- Never push to main.",
+    ],
+)
+def test_a_title_does_not_hide_a_rule(session: Session, body: str) -> None:
+    session.put(body, source=Source.EXPLICIT)
+    assert list(session.shown()) == [bt.RULES_LABEL]
+
+
+def test_a_rule_is_printed_with_its_reasons(session: Session) -> None:
+    body = "Never push to main.\n\nIt broke the July release."
+    session.put(body, rule=0.9)
+    assert "  It broke the July release." in session.start().stdout.splitlines()
+
+
+def test_two_rules_under_one_title_are_two(session: Session) -> None:
+    session.put("**Commits**\n\nNever amend.", rule=0.9)
+    session.put("**Commits**\n\nNever force push.", rule=0.9)
+    text = session.start().stdout
+    assert "Never amend." in text and "Never force push." in text
+
+
+def test_a_rule_that_names_another_project_stays_there(session: Session) -> None:
+    """One written outside any project, for a project its scopes name."""
+    session.put(
+        "Never deploy it on Friday.",
+        at="plain",
+        rule=0.9,
+        scopes=("projects:elsewhere",),
+    )
+    session.put("Ask before a force push.", at="plain", rule=0.9)
+    assert session.shown() == {bt.EVERYWHERE_LABEL: ["Ask before a force push."]}
+
+
+def test_answered_rules_come_before_the_ones_that_only_read_as_one(
+    session: Session,
+) -> None:
+    """A store from before 9 labels what agents wrote as the user's words,
+    so many of its facts read as rules. They must not take a rule's room."""
+    session.put("Reviews go to Ana.", rule=0.9, days=30)
+    for n in range(90):
+        session.put(
+            f"The importer {n} never retries a file that it could not read, and "
+            "it always writes the reason to the shared log.",
+            source=Source.EXPLICIT,
+        )
+    printed = session.shown()[bt.RULES_LABEL]
+    assert printed[0] == "Reviews go to Ana."
+    assert session.row()["left_out"] > 0
 
 
 def test_an_answer_wins_over_the_words(session: Session) -> None:
@@ -316,18 +370,44 @@ def test_sixty_long_rules(session: Session) -> None:
         ("Never push.\n\nBecause of July.", "Never push."),
         ("# Pushing\n\nNever push.\n\nBecause.", "# Pushing\n\nNever push."),
         ("Always:\n\n- test\n- lint\n\nWhy", "Always:\n\n- test\n- lint"),
-        ("# A\n\nB:\n\nC\n\nD", "# A\n\nB:\n\nC"),
+        ("# A\n\nB:\n\nC.\n\nD", "# A\n\nB:\n\nC."),
         ("# Only a title", "# Only a title"),
         ("", ""),
+        # Items with an empty line between them, under a title or not.
+        (
+            "Release rules\n\n- Never push to main.\n\n- Tag by hand.\n\nWhy.",
+            "Release rules\n\n- Never push to main.\n\n- Tag by hand.",
+        ),
+        ("## Deploys\n\n1. Ask first.\n\n2. Not on Friday.",) * 2,
+        (
+            "**Rule**\n\nDo not touch infra/.\n\nIt broke.",
+            "**Rule**\n\nDo not touch infra/.",
+        ),
+        # What directs is printed wherever it stands.
+        (
+            "The user gave these.\n\nNever write to prod.\n\nIt broke.\n\nAlways ask.",
+            "The user gave these.\n\nNever write to prod.\n\nAlways ask.",
+        ),
     ],
 )
 def test_what_a_rule_prints(body: str, printed: str) -> None:
-    assert rule_text(body) == printed
+    assert rules.rule_text(body) == printed
 
 
 # ---------------------------------------------------------------------------
 # Current values and recent memories
 # ---------------------------------------------------------------------------
+
+
+def test_the_value_of_a_key_is_the_projects_own(session: Session) -> None:
+    """A key is a slot of its project: what the project around it holds
+    under the same key, however new, is another value."""
+    session.put("The part is at step two.", at="part", scopes=("key:release",), days=2)
+    session.put("The whole is at step nine.", scopes=("key:release",), days=1)
+    assert session.shown("part")[bt.VALUES_LABEL] == [
+        "release: The part is at step two."
+    ]
+    assert session.shown()[bt.VALUES_LABEL] == ["release: The whole is at step nine."]
 
 
 def test_the_newest_holder_of_a_key_is_its_value(session: Session) -> None:

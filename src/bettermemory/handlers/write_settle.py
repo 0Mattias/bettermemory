@@ -239,14 +239,14 @@ def check_slot_free(
 # ---------------------------------------------------------------------------
 
 
-def in_sight(caller: Caller) -> RecordView:
+def in_sight(store: Store, caller: Caller) -> RecordView:
     """The memories that apply where `caller` stands: the ones a session
     there opens with (`rules.RuleView`), its own project's and the ones
     written outside any project."""
     from ..admission import Admission
     from ..membership import REVIEW_STRATA
 
-    return _rules.RuleView(Admission.of(REVIEW_STRATA, caller))
+    return _rules.RuleView(Admission.of(REVIEW_STRATA, caller), store)
 
 
 def cue_report(
@@ -404,7 +404,7 @@ def read_alike(
     forced = in_force(deps.store, near, EVERY_RECORD) if near else {}
     replaced = {i: forced[i].id for i in near if forced[i].history}
     live = [i for i in near if i not in replaced]
-    view = in_sight(caller)
+    view = in_sight(deps.store, caller)
     report = _seen_report(deps, body, (), view)
     valued = {m.memory_id for m in (*report.conflicts, *report.supersedes)}
     disputed = [

@@ -309,16 +309,29 @@ class Admission:
         `recorded` is admitted: `admits_project`, except that a record
         written outside any project is decided with the projects its
         scopes name (`membership_records.relation`'s ``global_named``)."""
-        if recorded != GLOBAL or self.model is None:
+        named = self._names(scopes) if recorded == GLOBAL else frozenset()
+        if not named:
             return self.admits_project(recorded)
+        return self.admits(dataclasses.replace(self.project_home(GLOBAL), named=named))
+
+    def _names(self, scopes: Sequence[str]) -> frozenset[str]:
+        """The projects `scopes` name (`Membership.named`), read once."""
+        if self.model is None:
+            return frozenset()
         key = tuple(scopes)
         named = self._named.get(key)
         if named is None:
             named = self.model.named(scopes)
             self._named[key] = named
-        if not named:
-            return self.admits_project(recorded)
-        return self.admits(dataclasses.replace(self.project_home(GLOBAL), named=named))
+        return named
+
+    def row_relation(self, scopes: Sequence[str], recorded: str) -> str:
+        """`relation` for a record with `scopes` whose ``homes`` row names
+        `recorded`, read as `admits_row` reads it."""
+        home = self.project_home(recorded)
+        if recorded == GLOBAL:
+            home = dataclasses.replace(home, named=self._names(scopes))
+        return self.relation(home)
 
     def admits_id(self, record_id: str) -> bool:
         """Whether the record is admitted, read from its home row (a global

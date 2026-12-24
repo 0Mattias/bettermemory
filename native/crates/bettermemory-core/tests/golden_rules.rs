@@ -1,12 +1,13 @@
 //! Every case of `rules.jsonl` against the native `rules`: the patterns'
-//! texts, `first_paragraph` and `reads_as_rule`
+//! texts, `first_paragraph`, `rule_text` and `reads_as_rule`
 //! (`tests/contract/gen_rules.py`).
 
 mod common;
 
 use bettermemory_core::records::{Memory, Source};
 use bettermemory_core::rules::{
-    first_paragraph, reads_as_rule, said_by_user, DIRECTS_RE, LABEL_RE, PARAGRAPH_RE,
+    first_paragraph, reads_as_rule, rule_text, said_by_user, CLOSERS, DIRECTS_RE, LABELS_RE,
+    LABEL_RE, LISTED_RE, PARAGRAPH_RE, STOPS,
 };
 use bettermemory_core::unicode::{cps, to_string};
 use common::jsonl;
@@ -28,7 +29,11 @@ fn answer(case: &Value) -> Value {
     match case["k"].as_str().expect("k") {
         "para" => {
             let body = cps(case["b"].as_str().expect("b"));
-            json!(to_string(first_paragraph(&body)).expect("text"))
+            json!(to_string(&first_paragraph(&body)).expect("text"))
+        }
+        "text" => {
+            let body = cps(case["b"].as_str().expect("b"));
+            json!(to_string(&rule_text(&body)).expect("text"))
         }
         "rule" => json!(reads_as_rule(&record(case))),
         other => panic!("unknown kind {other}"),
@@ -42,6 +47,10 @@ fn rules_every_case() {
     let header = &lines[0];
     assert_eq!(header["paragraph"], PARAGRAPH_RE);
     assert_eq!(header["label"], LABEL_RE);
+    assert_eq!(header["labels"], LABELS_RE);
+    assert_eq!(header["listed"], LISTED_RE);
+    assert_eq!(header["closers"], CLOSERS);
+    assert_eq!(header["stops"], STOPS);
     assert_eq!(header["directs"], DIRECTS_RE);
     let mut user: Vec<&str> = Source::MEMBERS
         .iter()

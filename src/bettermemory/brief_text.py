@@ -45,12 +45,14 @@ RECENT_LABEL = "Recent:"
 
 #: The most characters the brief takes, header included.
 CEILING = 6_000
-#: The most characters one rule and one value take once the brief is full.
+#: The most characters one rule takes when they do not all fit without their
+#: reasons: the first of these at which all of them do, else the last.
+#: And the most one value takes when the rules need its room.
 #: A rule that says one thing takes 100 to 400, so 600 holds one with its
 #: exceptions, and at least four of the longest fit beside what is kept for
 #: the other lists. A value is a whole body (a status, a list of steps),
 #: about twice that.
-RULE_SHARE = 600
+RULE_SHARES = (2_400, 1_200, 600)
 VALUE_SHARE = 1_200
 #: What the lists before it leave for the rules that apply everywhere, and
 #: for the current values, when there is that much to print: one value at
@@ -89,12 +91,14 @@ _SHORT_FORMS = frozenset(
 
 @dataclass(frozen=True)
 class Item:
-    """One record to print: its text as stored, the name before it (a
-    current value's key), how often the user said it, and whether an open
-    conflict names it."""
+    """One record to print: its text as stored, what of it is printed when
+    the brief is full (`short`, the text itself when it is empty), the name
+    before it (a current value's key), how often the user said it, and
+    whether an open conflict names it."""
 
     id: str
     text: str
+    short: str = ""
     name: str = ""
     said: int = 1
     disputed: bool = False
@@ -200,38 +204,54 @@ def opening(text: str) -> str:
     return block[: ends[0]]
 
 
-def _printed(item: Item, block: str, ends: Sequence[int], share: int | None) -> str:
-    """The item as printed, its `block` cut after the last whole sentence
-    that fits `share` when it is longer; "" when not even its first fits."""
-    marks: list[str] = []
-    if share is not None and len(block) > share:
-        block = block[: max((end for end in ends if end <= share), default=0)]
-        if not block:
+@dataclass(frozen=True)
+class _Block:
+    """An item with its text as printed, the ends of the text's sentences,
+    and whether the text is the short one."""
+
+    item: Item
+    text: str
+    ends: list[int]
+    short: bool = False
+
+
+def _printed(block: _Block, share: int | None) -> str:
+    """The item as printed, its text cut after the last whole sentence that
+    fits `share` when it is longer; "" when not even its first fits."""
+    item, text, cut = block.item, block.text, block.short
+    if share is not None and len(text) > share:
+        text = text[: max((end for end in block.ends if end <= share), default=0)]
+        if not text:
             return ""
-        marks.append(CUT_MARK)
+        cut = True
+    marks = [CUT_MARK] if cut else []
     if item.said > 1:
         marks.append(f"(said {item.said} times)")
     if item.disputed:
         marks.append(DISPUTED_MARK)
     name = " ".join(item.name.split())
     lead = f"{name}: " if name else ""
-    return " ".join([f"{_BULLET}{lead}{block}", *marks])
+    return " ".join([f"{_BULLET}{lead}{text}", *marks])
 
 
-#: An item with its block and the ends of the block's sentences.
-_Blocks = list[tuple[Item, str, list[int]]]
+def _blocks(items: Sequence[Item], *, short: bool = False) -> list[_Block]:
+    """The items that hold any text, each with its block; with `short`, the
+    block of what is printed of it when the brief is full."""
+    out = []
+    for item in items:
+        text, ends = _block(item.text)
+        cut = False
+        if short and text and item.short:
+            less, less_ends = _block(item.short)
+            if less and less != text:
+                text, ends, cut = less, less_ends, True
+        if text:
+            out.append(_Block(item, text, ends, cut))
+    return out
 
 
-def _blocks(items: Sequence[Item]) -> _Blocks:
-    """The items that hold any text, each with its block."""
-    split = [(item, *_block(item.text)) for item in items]
-    return [entry for entry in split if entry[1]]
-
-
-def _all_printed(blocks: _Blocks, share: int | None) -> list[tuple[str, str]]:
-    printed = [
-        (item.id, _printed(item, text, ends, share)) for item, text, ends in blocks
-    ]
+def _all_printed(blocks: Sequence[_Block], share: int | None) -> list[tuple[str, str]]:
+    printed = [(block.item.id, _printed(block, share)) for block in blocks]
     return [(item_id, text) for item_id, text in printed if text]
 
 
@@ -240,6 +260,42 @@ def _cost(label: str, printed: Sequence[tuple[str, str]]) -> int:
     if not printed:
         return 0
     return len(label) + 1 + sum(len(text) + 1 for _, text in printed)
+
+
+def _fitting(
+    rules: Sequence[Item],
+    everywhere: Sequence[Item],
+    values: Sequence[Item],
+    room: int,
+) -> tuple[list[list[tuple[str, str]]], int, bool]:
+    """The first three lists as printed, how many rules they were to hold,
+    and whether all of those fit `room`: the first of these where they do,
+    else the last. Everything whole; the rules whole and the values at their
+    share; the rules without their reasons; the same, each at no more than a
+    share (`RULE_SHARES`)."""
+    blocks = [_blocks(items) for items in (rules, everywhere)]
+    asked = sum(len(items) for items in blocks)
+    lists = [_all_printed(items, None) for items in blocks]
+    value_blocks = _blocks(values)
+    printed_values = _all_printed(value_blocks, None)
+    if _costs(lists) + _cost(VALUES_LABEL, printed_values) <= room:
+        return [*lists, printed_values], asked, True
+    printed_values = _all_printed(value_blocks, VALUE_SHARE)
+    room -= min(_cost(VALUES_LABEL, printed_values), KEPT)
+    if _costs(lists) <= room:
+        return [*lists, printed_values], asked, True
+    blocks = [_blocks(items, short=True) for items in (rules, everywhere)]
+    for share in (None, *RULE_SHARES):
+        lists = [_all_printed(items, share) for items in blocks]
+        # A share leaves out a rule whose first sentence is longer than it.
+        if sum(len(items) for items in lists) == asked and _costs(lists) <= room:
+            return [*lists, printed_values], asked, True
+    return [*lists, printed_values], asked, False
+
+
+def _costs(rule_lists: Sequence[Sequence[tuple[str, str]]]) -> int:
+    here, everywhere = rule_lists
+    return _cost(RULES_LABEL, here) + _cost(EVERYWHERE_LABEL, everywhere)
 
 
 def lay_out(
@@ -251,26 +307,26 @@ def lay_out(
     """What of the four lists fits `CEILING`, in their order.
 
     When the rules and the values fit whole they are printed whole. When
-    they do not, each is held to its share, a list leaves the ones after it
-    what they are kept (`KEPT`), and an item that finds no room is left out
-    while a shorter one after it may still fit. The recent memories take
-    what is left either way."""
-    lists = (
-        (RULES_LABEL, _blocks(rules), RULE_SHARE, 0),
-        (EVERYWHERE_LABEL, _blocks(everywhere), RULE_SHARE, KEPT),
-        (VALUES_LABEL, _blocks(values), VALUE_SHARE, KEPT),
-        (RECENT_LABEL, _blocks(recent), VALUE_SHARE, 0),
-    )
+    they do not, the values give way first, then the rules lose their
+    reasons, then their length (`_fitting`). When the rules do not fit even
+    so, a list leaves the ones after it what they are kept (`KEPT`), and an
+    item that finds no room is left out while a shorter one after it may
+    still fit. The recent memories take what is left either way."""
     room = CEILING - len(HEADER)
-    texts = [_all_printed(blocks, None) for _, blocks, _, _ in lists]
-    whole = [_cost(label, text) for (label, *_), text in zip(lists, texts)]
-    if sum(whole[:-1]) > room:
+    texts, asked, fit = _fitting(rules, everywhere, values, room)
+    if not fit:
         room -= _COUNT_ROOM
-        texts = [_all_printed(blocks, share) for _, blocks, share, _ in lists]
+    texts.append(_all_printed(_blocks(recent), VALUE_SHARE))
+    lists = (
+        (RULES_LABEL, 0),
+        (EVERYWHERE_LABEL, KEPT),
+        (VALUES_LABEL, KEPT),
+        (RECENT_LABEL, 0),
+    )
     sections: list[tuple[str, tuple[tuple[str, str], ...]]] = []
-    for at, (label, _, _, _) in enumerate(lists):
+    for at, (label, _) in enumerate(lists):
         later = sum(
-            min(_cost(lists[after][0], texts[after]), lists[after][3])
+            min(_cost(lists[after][0], texts[after]), lists[after][1])
             for after in range(at + 1, len(lists))
         )
         left = room - later - len(label) - 1
@@ -281,7 +337,6 @@ def lay_out(
                 left -= len(text) + 1
         room -= _cost(label, fits)
         sections.append((label, tuple(fits)))
-    asked = sum(len(blocks) for _, blocks, _, _ in lists[:_RULE_LISTS])
     return Layout(
         sections=tuple(sections),
         left_out=asked - sum(len(items) for _, items in sections[:_RULE_LISTS]),

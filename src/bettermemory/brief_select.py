@@ -3,8 +3,10 @@ recent memories, in which order. `brief_text` prints them.
 
 - Rules: every record `rules.rule_ids` names that applies where the
   session starts, the ones of the caller's project first, then the ones
-  written outside any project. A rule the user repeated comes first in its
-  group, and a rule two records hold prints once.
+  written outside any project. In each group the ones an agent answered
+  for come before the ones that only read as rules, then the ones the user
+  repeated, and a rule two records hold prints once. One is printed whole,
+  or without its reasons (`rules.rule_text`) when there is no room.
 - Current values: the project's records in a ``key:`` slot, the newest
   record of each.
 - Recent: the project's other records, eight at most, the ones the
@@ -39,7 +41,7 @@ from .store import Store
 if TYPE_CHECKING:
     from .admission import RecordView
 
-__all__ = ["BRIEF_WORK", "BriefSelection", "brief_layout", "rule_text"]
+__all__ = ["BRIEF_WORK", "BriefSelection", "brief_layout"]
 
 #: How many recent memories the brief shows. Stage C (2026-10-24, 41
 #: session starts replayed, the replies judged blind) scored eight standing
@@ -70,22 +72,6 @@ class BriefSelection:
     #: How often the user said a rule, for the ones said more than once.
     said: Mapping[str, int] = field(default_factory=dict)
     values: frozenset[str] = frozenset()
-
-
-def rule_text(body: str) -> str:
-    """What the brief prints of a rule: its first paragraph, with the next
-    one where that is only a heading or ends with the colon that introduces
-    it."""
-    shown: list[str] = []
-    rest = body.strip()
-    while rest:
-        paragraph = _rules.first_paragraph(rest)
-        shown.append(paragraph)
-        heading = paragraph.startswith("#") and "\n" not in paragraph
-        if not heading and not paragraph.endswith(":"):
-            break
-        rest = rest[len(paragraph) :].strip()
-    return "\n\n".join(shown)
 
 
 def _live(
@@ -139,7 +125,7 @@ def _merged(
         key=lambda m: (m.id in everywhere, -m.corroborations),
     ):
         first = kept.setdefault(
-            " ".join(rule_text(memory.body).split()).casefold(), memory
+            " ".join(_rules.rule_text(memory.body).split()).casefold(), memory
         )
         times = 1 + memory.corroborations
         if times > said.get(first.id, 1):
@@ -153,7 +139,7 @@ def _values(
 ) -> list[Memory] | None:
     """The current values, newest first: of the records the brief is
     admitted to that hold a ``key:`` slot and are no rule, the newest of
-    each slot. None when the store verifies no label."""
+    each slot, the caller's own project before any other. None when the store verifies no label."""
     ids = store.ids_scoped(_lifetimes.KEY_SCOPE)
     admission.prime(ids)
     held = _live(
@@ -169,12 +155,22 @@ def _values(
     )
     if held is None:
         return None
+    # A key is a slot of its project, so the caller's own is its value here,
+    # whatever a project around it or a record outside any holds under it.
+    own = {
+        memory.id
+        for memory in held
+        if (home := admission.home(memory.id)) is not None
+        and admission.caller is not None
+        and home.project == admission.caller.project
+    }
     newest: dict[str, Memory] = {}
-    for memory in held:
+    for memory in sorted(held, key=lambda memory: memory.id not in own):
         key = _lifetimes.key_of(memory.scopes)
         if key is not None:
             newest.setdefault(key, memory)
-    return _coming_up(store, list(newest.values()), now)
+    shown = sorted(newest.values(), key=lambda m: (m.updated, m.id), reverse=True)
+    return _coming_up(store, shown, now)
 
 
 def _enough(memories: Iterable[Memory]) -> bool:
@@ -215,8 +211,9 @@ def _select_brief(
     from .handlers.search import POOL_SIZE, resolve_search_pool
 
     nothing = BriefSelection([], [], _ranked_by(probe))
-    view = _rules.RuleView(admission)
-    known = _rules.rule_ids(store, view)
+    view = _rules.RuleView(admission, store)
+    answered, worded = _rules.rule_ids(store, view)
+    known = [*answered, *worded]
     seeded = store.index_spelled_here() if known else False
     rules = _live(store, store.light_by_ids(known, seed_tokens=seeded), view)
     excluded = set(known)
@@ -300,8 +297,16 @@ def _select_brief(
     )
     rules, said = _merged(rules, outside)
 
+    guessed = frozenset(worded)
+
     def repeated_first(memories: list[Memory]) -> list[Memory]:
-        return sorted(memories, key=lambda memory: -said.get(memory.id, 1))
+        # What an agent answered for comes before what only reads as a rule:
+        # a store from before the question holds many of those, and they
+        # must not take a rule's room.
+        return sorted(
+            memories,
+            key=lambda memory: (memory.id in guessed, -said.get(memory.id, 1)),
+        )
 
     here = rank([m for m in rules if m.id not in outside], len(rules), view.admission)
     rest = rank([m for m in rules if m.id in outside], len(rules), view.admission)
@@ -328,10 +333,11 @@ def brief_layout(
     the records of `shown`, which the segment has seen: the room they
     would take goes to the ones that found none before."""
 
-    def item(memory: Memory, text: str, name: str = "") -> Item:
+    def item(memory: Memory, text: str, name: str = "", short: str = "") -> Item:
         return Item(
             id=memory.id,
             text=text,
+            short=short,
             name=name,
             said=selection.said.get(memory.id, 1),
             disputed=memory.id in disputed,
@@ -344,7 +350,8 @@ def brief_layout(
     for memory in selection.standing:
         if memory.id not in shown:
             group = everywhere if memory.id in selection.everywhere else rules
-            group.append(item(memory, rule_text(memory.body)))
+            short = _rules.rule_text(memory.body)
+            group.append(item(memory, memory.body, short=short))
     for memory in selection.work:
         if memory.id in shown:
             continue

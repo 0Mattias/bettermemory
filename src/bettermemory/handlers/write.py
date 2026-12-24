@@ -1014,7 +1014,7 @@ def _settled_write(
     assert answers is not None
     declared_ids = [str(link["target_id"]) for link in payload.get("links") or []]
     caller = _payload_caller(deps, payload)
-    view = _settle.in_sight(caller)
+    view = _settle.in_sight(deps.store, caller)
     settled = _settle.settle(
         deps,
         payload["content"],
@@ -1339,7 +1339,7 @@ def _persist(
             )
             if caller is None
             else _settle.cue_report(
-                deps, payload["content"], excluded, _settle.in_sight(caller)
+                deps, payload["content"], excluded, _settle.in_sight(deps.store, caller)
             )
         )
     if report is not None:
