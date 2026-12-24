@@ -6,8 +6,8 @@
 //! bytes, the transcript read through the file system, the caller's
 //! worktree root by `origin.capture_caller` over the tools' host, and the
 //! project roots by `scope_match.project_scopes_and_roots` over the
-//! store's active records. The rule check's targets and the Stop audit's
-//! front are bound here too, ahead of the bodies they lead to.
+//! store's active records. The Stop audit's front is bound here too,
+//! ahead of the body it leads to.
 
 use std::rc::Rc;
 
@@ -20,9 +20,7 @@ use bettermemory_core::capture_hook::{
     self as hook, BatchedCaptures, CaptureSettings, Sides, StopReads,
 };
 use bettermemory_core::config::{Config, Setting};
-use bettermemory_core::daemon_hooks::{
-    not_ported, rule_answer, AuditArgs, PyException, RuleArgs, StopStep,
-};
+use bettermemory_core::daemon_hooks::{not_ported, AuditArgs, PyException, StopStep};
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::fsdata::StdFs;
 use bettermemory_core::hook_audit::{audit_front, Front};
@@ -35,7 +33,6 @@ use bettermemory_core::membership_lines::Raised;
 use bettermemory_core::owner_probe::probe;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::records::Memory;
-use bettermemory_core::rule_targets::{checked_targets, Host as TargetHost};
 use bettermemory_core::scope_match::detect::{
     project_scopes_and_roots, ComputedScopes, ScopeGroup, ScopeMemoKey, ScopeStore,
 };
@@ -313,22 +310,6 @@ pub fn audit_transcript(
         None => Ok(None),
         Some(_) => Err(not_ported("hook.run_audit")),
     }
-}
-
-/// `rule_check.pre_tool_check` from `checked_targets` on: a call that
-/// authors no planning or documentation file is answered empty; the
-/// rules of one that does (`find_rules`) are not bound yet.
-pub fn rule_check(tools: &LiveTools, args: &RuleArgs) -> Result<PyValue, PyException> {
-    let home = tools.host.home.clone();
-    let host = TargetHost {
-        fs: &StdFs,
-        home: home.as_deref(),
-        lookup: &account_home,
-    };
-    if checked_targets(&host, &args.payload)?.is_empty() {
-        return Ok(rule_answer());
-    }
-    Err(not_ported("rule_check.find_rules"))
 }
 
 /// `capture_hook.close_failed(store, batch_id)`.

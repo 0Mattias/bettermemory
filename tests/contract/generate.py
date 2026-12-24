@@ -353,6 +353,7 @@ from . import (
     gen_hook_recall,
     gen_hook_brief,
     gen_hook_prompt,
+    gen_hook_rule_check,
     gen_daemon_watch,
     gen_daemon_workers,
     gen_daemon_serve,
@@ -766,6 +767,8 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "hook_recall": gen_hook_recall.generate,
     "hook_brief": gen_hook_brief.generate,
     "hook_prompt": gen_hook_prompt.generate,
+    "hook_rule_check": gen_hook_rule_check.generate,
+    "hook_rule_check_posix": gen_hook_rule_check.generate_posix,
     "daemon_watch": gen_daemon_watch.generate,
     "daemon_watch_posix": gen_daemon_watch.generate_posix,
     "daemon_workers": gen_daemon_workers.generate,
@@ -2288,6 +2291,9 @@ POSIX_ONLY = frozenset(
         # The prompt recall past its turn over real stores, two checkouts
         # and POSIX `Path` spellings (`gen_hook_prompt`).
         "hook_prompt",
+        # The rule check over real stores, a git checkout and a ledger folder
+        # judged by its POSIX owner and mode bits (`gen_hook_rule_check`).
+        "hook_rule_check_posix",
         # Store, key and head paths in the host's spelling
         # (`gen_doctor_store`).
         "doctor_store",

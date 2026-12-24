@@ -64,6 +64,8 @@ use bettermemory_core::pyvalue::{PyStr, PyValue};
 use bettermemory_core::recall::choose::HookResult;
 use bettermemory_core::recall_hook;
 use bettermemory_core::recall_hook::prompt::PromptLive;
+use bettermemory_core::rule_check::StdLedger;
+use bettermemory_core::rule_check_hook;
 use bettermemory_core::session::SessionRegistry;
 use bettermemory_core::startup::{open_store, AtOpen, Log, OpenedStore, Started};
 use bettermemory_core::store::create::{store_orphans, System};
@@ -119,8 +121,15 @@ impl HookBodies for DaemonBodies {
     ) -> Result<Option<StopStep>, PyException> {
         lent(conn.lend(|| crate::hook_capture::on_stop(&self.tools, payload)))
     }
-    fn rule_check(&self, _: &mut WorkerConn, args: RuleArgs) -> Result<PyValue, PyException> {
-        crate::hook_capture::rule_check(&self.tools, &args)
+    fn rule_check(&self, conn: &mut WorkerConn, args: RuleArgs) -> Result<PyValue, PyException> {
+        let log = |logger: &str, line: &[u32]| (self.log)("WARNING", logger, line);
+        let sides = rule_check_hook::Sides {
+            lookup: &crate::hook_capture::account_home,
+            ledger: &StdLedger::default(),
+        };
+        lent(conn.lend(|| {
+            rule_check_hook::pre_tool_check(&self.tools, &self.heard, &log, &args, &sides)
+        }))
     }
     fn audit_transcript(
         &self,
