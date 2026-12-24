@@ -34,7 +34,7 @@ from bettermemory.session import (
     get_default_registry,
 )
 from bettermemory.store import Store
-from ._mcp import fake_ctx as _mcp_fake_ctx
+from ._mcp import fake_ctx as _mcp_fake_ctx, tool_fn
 
 
 def _fake_ctx(*, session_id: str | None = None) -> Any:
@@ -175,8 +175,7 @@ async def _call(server: Any, name: str, **kwargs: Any) -> Any:
     surface. The SDK itself injects ctx the same way at runtime, just
     through its own request-context lookup rather than a test kwarg.
     """
-    fn = server._tool_manager.get_tool(name).fn
-    return await fn(**kwargs)
+    return await tool_fn(server, name)(**kwargs)
 
 
 @pytest.fixture

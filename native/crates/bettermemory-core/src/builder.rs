@@ -8,7 +8,7 @@
 //! answer.
 //!
 //! [`surface`] holds the served surface `build_server` assembles: the
-//! instructions, the nine tools with their scrubbed schemas, the
+//! instructions, the five tools with their scrubbed schemas, the
 //! `initialize` result and its protocol version negotiation, and the
 //! empty prompt and resource lists.
 

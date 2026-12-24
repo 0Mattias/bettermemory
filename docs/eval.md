@@ -8,8 +8,8 @@ relevant stored fact? That leaves two questions unanswered:
    in and ignored?
 2. When the model didn't retrieve, should it have?
 
-bettermemory's telemetry (`memory_record_use`, the Stop hook's turn
-audit, the auto/explicit `applied` split, `claim_excerpts`) exists to make both
+bettermemory's telemetry (the Stop hook's settlement and turn audit, the
+auto/explicit `applied` split, `claim_excerpts`) exists to make both
 answerable. This document defines the three metrics it computes.
 
 ## The three rates
@@ -24,10 +24,14 @@ Of all retrievals, what fraction were attested as load-bearing?
   `memory_show` in the window, counted by memory id. A
   memory surfaced N times counts N; there is no per-turn dedup.
 
-Two attestation tiers feed the numerator:
+Two attestation tiers feed the numerator, and 9.0 writes only the
+second:
 
-- `attribution="model"`: the model called `memory_record_use` with the
-  load-bearing excerpt.
+- `attribution="model"`: the model named the load-bearing excerpt itself,
+  with `memory_record_use`, a tool 8.x and the release candidates through
+  9.0.0rc19 served. Rows on a log from one of them still count. On a log
+  without them the rate is the Stop hook's alone, so do not compare it
+  across that line where the model did call the tool.
 - `attribution="hook"`: the Stop hook matched a body sentence of a
   retrieved memory (≥6 tokens, ≥30 chars, stopword-filtered) against
   the reply: verbatim (case/whitespace-normalised), or by
@@ -140,7 +144,7 @@ trends toward zero for reasons unrelated to model behaviour; read
 `prompt_recall` events as the delivery lane beside it. The two series
 are not comparable across the 3.41.0 line, the same way the audited
 denominators are not comparable across a `silent_miss_cutoff`
-(`memory_admin(action="acknowledge_miss", before=...)`).
+(`bettermemory review misses --before`).
 
 **And again with the recall surface (9.0).** The prompt recall no longer
 has a miss lane: under the default `project` mode it delivers memories
@@ -191,11 +195,11 @@ independence can rank candidates but never confirm one.
 All rate surfaces (the health report and `bettermemory eval`) apply
 identical invalidation semantics:
 
-- **Bulk cutoff**: `memory_admin(action="acknowledge_miss",
-  before=<ISO_TS>)` writes a `silent_miss_cutoff` event; `turn_audited` and `search_miss` events before the cutoff drop
+- **Bulk cutoff**: `bettermemory review misses --before <ISO_TS>`
+  writes a `silent_miss_cutoff` event; `turn_audited` and `search_miss` events before the cutoff drop
   from both numerator and denominator. Latest cutoff wins.
-- **Per-event ack**: `memory_admin(action="acknowledge_miss",
-  id=<event_id>, reason=...)`
+- **Per-event ack**: `bettermemory review misses --acknowledge
+  <event_id> --reason <text>`
   retracts one false-positive miss from the numerator; the audited
   denominator keeps its turn (the audit wasn't wrong, the verdict was).
 - **Tombstoned top-hit**: a miss pointing at a since-removed memory is
@@ -211,8 +215,9 @@ when it *rises*, not when it sits near zero. Common failure signatures:
 
 - High retrieval count, low `memory_helped_rate`: ranker over-firing;
   prune the store or tune thresholds.
-- Many applies, low `endorsement_rate`: the model treats retrieval as a
-  no-op; revisit the system-prompt policy on explicit `record_use`.
+- Many applies, low `endorsement_rate`: replies seldom use the words of
+  what was retrieved, or the Stop hook is not wired, since only the hook
+  attests a use.
 - High `silent_miss_rate`: the threshold rule over-triggers, or the
   model genuinely misses memory. Spot-check ~10 flagged turns.
 
@@ -683,8 +688,10 @@ carries the rot benchmark's pooled rows with that artifact's sha256.
 - The `v1_top1_high` rule is calibrated against the author's own usage.
   Whether it under- or over-fires on other distributions is the open
   question the eval measures first.
-- Models that never call `record_use` show artificially low
-  `endorsement_rate` regardless of retrieval quality; the metric
-  measures the retrieval-recording loop, not raw memory quality.
+- Only the Stop hook attests a use, by the words a reply shares with a
+  memory. A client without the hook shows an `endorsement_rate` of zero
+  and a reply that rewords a memory altogether is not counted, whatever
+  the quality of the retrieval: the metric measures the settlement, not
+  raw memory quality.
 - Bursty deployments have wide confidence intervals. Aim for 100+
   audited turns before drawing conclusions.

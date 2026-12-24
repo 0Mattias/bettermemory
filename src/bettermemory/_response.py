@@ -2135,8 +2135,8 @@ def check_reason(
     if contradicted_by:
         parts.append(
             f"A recorded link says it contradicts {_named(contradicted_by)}: read "
-            "it, then fix whichever is wrong or remove the link; memory_verify "
-            "does not clear it."
+            "it, then fix whichever is wrong or remove the link; "
+            "memory_update(id, verified=True) does not clear it."
         )
     if rejections:
         parts.append(_rejection_note(rejections))
@@ -2148,13 +2148,14 @@ def check_reason(
 _UNTRUSTED_PROVENANCE = {
     "unaccounted": (
         "It entered the store without a log record on this host, so nothing "
-        "says who wrote it; memory_verify does not clear that. Remove it, or "
-        "restore it after a memory_remove with restorable=True if you "
-        "recognise it."
+        "says who wrote it; memory_update(id, verified=True) does not clear "
+        "that. Remove it; one you recognise comes back with "
+        "`bettermemory tombstones restore <id>` after a memory_remove with "
+        "restorable=True."
     ),
     "synced": (
         "It arrived by sync and has not been verified on this host; "
-        "memory_verify here clears that."
+        "memory_update(id, verified=True) here clears that."
     ),
 }
 

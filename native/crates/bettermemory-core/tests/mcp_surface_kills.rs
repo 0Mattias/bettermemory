@@ -95,7 +95,7 @@ fn the_port_passes() {
 
 #[test]
 fn a_tool_out_of_order_fails() {
-    for (a, b) in [(0, 1), (7, 8), (2, 3)] {
+    for (a, b) in [(0, 1), (3, 4), (2, 3)] {
         let t = mutated(|tools| tools.swap(a, b));
         assert!(!passes(&t, &port_init), "swap {a} {b}");
     }

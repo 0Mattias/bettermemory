@@ -176,7 +176,7 @@ def test_an_alias_clone_and_its_full_url_clone_resolve_to_one_project(
     assert (seen.outcome, seen.project) == (SILENT, first.project)
     (line,) = [x for x in seen.lines if "joined it" in x]
     assert str(second.project) in line
-    assert f'memory_admin(action="unjoin_project", id="{second.project}")' in line
+    assert f"bettermemory project unjoin {second.project};" in line
     merged = _merges(world)
     assert len(merged) == 1 and str(second.project) in merged[0]
     assert ALIAS in merged[0]
@@ -787,7 +787,7 @@ def test_a_question_holding_the_join_is_shown_at_the_alias_clone(
         assert f"question {qid} is open on checkout {other.checkout}" in held
         assert ('on machine "M2"' in held) == box
         assert 'last seen at "/w/alias-twin"' in held
-        assert f'action="answer_question", id="{qid}"' in held
+        assert f"bettermemory project answer {qid} " in held
         assert held.count("bettermemory: ") == 1
     q = world.model.proposal(qid)
     assert (q.state, q.checkout) == ("open", other.checkout)
@@ -873,7 +873,7 @@ def test_a_held_line_runs_no_command_in_the_alias_clone(
         "subproject_contradiction": 1,
         "first_sight": 1,
     }.get(kind, 0)
-    assert f'action="answer_question", id="{qid}"' in shown
+    assert f"bettermemory project answer {qid} " in shown
     assert " here " not in shown and " here." not in shown
 
 

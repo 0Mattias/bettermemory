@@ -1,13 +1,10 @@
-"""The health report behind `memory_admin(action="health")`.
+"""The health report as a tool call answered it, served to no client since
+9.0.0: `bettermemory health` prints it.
 
 The answer is the summary (`health_summary.health_summary`) unless the
 call names a `section`, which is then returned in full
-(`health_summary.health_section`). The tool's description is
-`DESC_MEMORY_ADMIN`'s `health` clause; the
-fields are documented in docs/api.md, where
+(`health_summary.health_section`). The fields are documented in docs/api.md, where
 `tests/test_health_description.py` holds the list to the report's keys.
-The standalone `memory_health` description went with the nine-tool
-surface in 9.0 and is not kept here.
 """
 
 from __future__ import annotations

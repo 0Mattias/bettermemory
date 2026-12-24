@@ -582,7 +582,7 @@ pub const REMOVED_BEHAVIOR_KEYS: [(&str, &str, &str); 11] = [
     (
         "full_tool_surface",
         NINE,
-        "the surface is nine tools, always",
+        "the surface is five tools, always",
     ),
     ("curation_hint_threshold", NINE, HINT_GONE),
     ("curation_hint_enabled", NINE, HINT_GONE),

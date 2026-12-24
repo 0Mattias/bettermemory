@@ -102,18 +102,25 @@ impl Out {
         target: Option<&[u32]>,
         said: bool,
     ) -> &mut Out {
-        self.s("memory_admin(action=\"answer_question\"");
-        if let Some(q) = truthy(question) {
-            self.s(", id=").q(q);
-        }
-        self.s(", answer=").q(answer);
-        if let Some(t) = truthy(target) {
-            self.s(", target=").q(t);
+        let (question, target) = (truthy(question), truthy(target));
+        let Some(q) = question.filter(|q| is_reference(q) && target.is_none_or(is_reference))
+        else {
+            return self
+                .s("answer ")
+                .raw(answer)
+                .s(" the question `bettermemory project pending` shows");
+        };
+        self.s("bettermemory project answer ")
+            .raw(q)
+            .s(" ")
+            .raw(answer);
+        if let Some(t) = target {
+            self.s(" ").raw(t);
         }
         if said {
-            self.s(", said=\"<the user's words>\"");
+            self.s(" --said '<their words, quoted for your shell>'");
         }
-        self.s(")")
+        self
     }
     fn folder_said(&mut self, folder: Option<&[u32]>, reference: Option<&[u32]>) -> &mut Out {
         self.s("the stored folder (");
@@ -332,10 +339,10 @@ pub fn line_alias_joined(
         .named(merged, merged_id)
         .s(
             ", the same repository under a remote alias, joined it with what was written \
-            there. Undo, when the user says so: memory_admin(action=\"unjoin_project\", id=",
+            there. Undo, when the user says so: bettermemory project unjoin ",
         )
-        .q(merged_id)
-        .s("); what is written here until then stays with ")
+        .p(merged_id)
+        .s("; what is written here until then stays with ")
         .named(name, project_id)
         .done()
 }

@@ -27,16 +27,12 @@ from bettermemory.store import Store
 
 TOKEN = "test-token-0123456789abcdef"
 BASE = "http://127.0.0.1:7397"
-NINE = {
+TOOLS = {
     "memory_search",
     "memory_show",
     "memory_write",
     "memory_update",
     "memory_remove",
-    "memory_verify",
-    "memory_record_use",
-    "episode",
-    "memory_admin",
 }
 
 
@@ -129,13 +125,13 @@ async def test_every_other_route_needs_the_token(
         assert mcp.status_code == 401
 
 
-async def test_tools_list_through_mcp_is_the_nine(
+async def test_tools_list_through_mcp_is_the_five(
     daemon_config: Config, daemon_store: Store
 ) -> None:
     async with running_app(daemon_config, daemon_store) as client:
         async with mcp_session(client, headers=_auth()) as session:
             listed = await session.list_tools()
-    assert {tool.name for tool in listed.tools} == NINE
+    assert {tool.name for tool in listed.tools} == TOOLS
 
 
 async def test_write_then_search_round_trip(
@@ -159,31 +155,28 @@ async def test_write_then_search_round_trip(
     assert "streamable http" in text
 
 
-async def test_two_sessions_keep_separate_disabled_scopes(
+async def test_two_sessions_against_one_daemon_stay_two(
     daemon_config: Config, daemon_store: Store
 ) -> None:
     """The shim sets x-bettermemory-session per process; two of them
-    against one daemon must not share session state."""
-    daemon_store.write(content="a fact filed under tools", scopes=["tools"])
+    against one daemon write one store, each write under the session that
+    made it. The state behind each is `test_session_registry.py`'s."""
     async with running_app(daemon_config, daemon_store) as client:
-        async with mcp_session(
-            client, headers=_auth(**{HEADER_SESSION: "sess_a"})
-        ) as a:
-            disabled = await a.call_tool(
-                "memory_admin", {"action": "disable_scope", "scope": "tools"}
-            )
-            assert not disabled.is_error
-            hidden = await a.call_tool("memory_search", {"query": "fact filed tools"})
-            assert "a fact filed under tools" not in "".join(
-                getattr(block, "text", "") for block in hidden.content
-            )
-        async with mcp_session(
-            client, headers=_auth(**{HEADER_SESSION: "sess_b"})
-        ) as b:
-            visible = await b.call_tool("memory_search", {"query": "fact filed tools"})
-    assert "a fact filed under tools" in "".join(
-        getattr(block, "text", "") for block in visible.content
-    )
+        for name in ("sess_a", "sess_b"):
+            headers = _auth(**{HEADER_SESSION: name})
+            async with mcp_session(client, headers=headers) as session:
+                written = await session.call_tool(
+                    "memory_write",
+                    {"content": f"a fact {name} wrote down", "scopes": ["tools"]},
+                )
+                assert not written.is_error
+    written_by = {
+        m.body.strip(): m.actor and m.actor.session for m in daemon_store.iter_active()
+    }
+    assert written_by == {
+        "a fact sess_a wrote down": "sess_a",
+        "a fact sess_b wrote down": "sess_b",
+    }
 
 
 _FIELDS = {"stdout", "surface", "ids", "chars", "rule", "event_id"}
@@ -1033,47 +1026,13 @@ async def test_every_tool_runs_on_the_pool_without_error(
             await call("memory_show", id=memory_id)
             await call("memory_search", query="tool pool serves every tool")
             await call("memory_update", id=memory_id, confidence="high")
-            await call("memory_verify", id=memory_id, note="checked by the test")
-            await call("memory_record_use", memory_ids=[memory_id], outcome="applied")
-            # `health` swallows a sqlite error in its membership section
-            # (`handlers/health.py::_membership`): the section itself is
-            # the assertion.
-            health = await call("memory_admin", action="health", section="membership")
-            assert health["membership"] is not None
-            await call("memory_admin", action="tombstones")
-            await call("memory_admin", action="conflicts")
-            await call("memory_admin", action="disable_scope", scope="tools")
-            await call("memory_admin", action="enable_scope", scope="tools")
-            await attempt(
-                "memory_admin",
-                action="rename_scope",
-                old_scope="tools",
-                new_scope="kit",
-            )
-            await attempt(
-                "memory_admin",
-                action="rename_scope",
-                old_scope="kit",
-                new_scope="tools",
-            )
-            await attempt(
-                "memory_admin", action="answer_question", id=memory_id, answer="no"
-            )
-            await attempt("memory_admin", action="join_project", id=memory_id)
-            await attempt("memory_admin", action="unjoin_project", id=memory_id)
-            await attempt(
-                "memory_admin", action="acknowledge_miss", id=memory_id, reason="t"
-            )
-            await attempt("memory_admin", action="answer_standing", standing={})
-            await call("episode", action="write", body="the pool served an episode")
-            await call("episode", action="handoff")
+            await call("memory_update", id=memory_id, verified=True)
             await call(
                 "memory_remove",
                 id=memory_id,
                 reason="the test is done",
                 restorable=True,
             )
-            await call("memory_admin", action="restore", id=memory_id)
 
 
 async def test_parallel_calls_of_one_session_run_at_once_without_error(

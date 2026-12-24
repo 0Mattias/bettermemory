@@ -44,7 +44,7 @@ bettermemory init --client claude-desktop   # or cursor / cline / claude-code / 
 For any other client (Codex, Gemini CLI, Copilot), `bettermemory init`
 prints the entry to add to its configuration by hand.
 
-Restart the client and ask the model what memory tools it has; nine
+Restart the client and ask the model what memory tools it has; five
 tools, `memory_search` among them, mean the server is wired.
 
 Coming from 8.x: update bettermemory first, close every session that
@@ -107,8 +107,11 @@ instead: [installation][installation-8x] has the commands.
   batches and `capture undo` takes one back.
 - Search ranks by keyword and BM25, fused, with no embedding model and
   nothing to download; the same query gets the same ranking.
-- `episode` keeps per-session run-state out of durable search.
-  `bettermemory health` reports what drifted, what went cold and what
+- The agent has five tools: search, show, write, update and remove. The
+  `bettermemory` command does the upkeep. Work in progress goes in one
+  memory with a `key:<name>` scope, and the next write with that key
+  replaces it.
+- `bettermemory health` reports what drifted, what went cold and what
   contradicts what.
 - One local daemon per store, on 127.0.0.1, serves every session and
   hook; `bettermemory up`, `down` and `status` manage it.
@@ -131,7 +134,7 @@ step 3. Everywhere else, every step is idempotent:
    plus known config locations. (Continue needs a hand-written YAML
    entry; see [docs/clients.md][clients-continue].)
 3. Have the user restart the client so the server loads, then confirm
-   by asking the model "what memory tools do you have?": nine tools,
+   by asking the model "what memory tools do you have?": five tools,
    `memory_search` among them (under the `mcp__bettermemory__` prefix
    on Claude Code).
 

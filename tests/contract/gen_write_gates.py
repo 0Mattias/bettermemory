@@ -13,7 +13,7 @@ A row runs one gate's ``evaluate`` over a fresh `GateContext`:
 - ``g``: the gate (``credential``, ``control``, ``transient``,
   ``scope``);
 - ``body``, ``scopes``: the payload's ``content`` and ``scopes`` (the
-  category is ``"fact"``);
+  category is ``"fact"``, or the row's ``cat``);
 - ``on``: the flags set True (``force`` and the four acknowledge flags);
 - ``pre``: lists set on the context before the gate runs, by field:
   ``credential_hits`` ``[[kind, snippet], ...]``, ``transient_hits``
@@ -194,16 +194,20 @@ def _body_row(
     scopes: list[str] | None = None,
     on: list[str] | None = None,
     pre: dict[str, Any] | None = None,
+    category: str = "fact",
 ) -> dict[str, Any]:
     scopes = ["projects:demo"] if scopes is None else scopes
     on = on or []
     pre = pre or {}
-    gc = _context(body, scopes, on, pre)
+    gc = _context(body, scopes, on, pre, category)
     deps = SimpleNamespace(
         store=None, config=None, responses=ResponseBuilder(stale_after_days=90)
     )
     got = GATES[g]().evaluate(deps, gc)
-    return {**_head(g, body, scopes, on, pre), "r": _result(got), "ctx": _ctx(gc)}
+    head = _head(g, body, scopes, on, pre)
+    if category != "fact":
+        head["cat"] = category
+    return {**head, "r": _result(got), "ctx": _ctx(gc)}
 
 
 def _scope_row(
@@ -328,6 +332,15 @@ def _transient_rows() -> list[dict[str, Any]]:
         _body_row(t, "Currently Smith wrote it"),
         _body_row(t, "the new parser replaces the old one"),
         _body_row(t, "temporarily disabled yesterday", scopes=[]),
+        # A key:<name> slot is where work in progress goes.
+        _body_row(t, "the build is currently red", scopes=["tools", "key:build"]),
+        _body_row(t, "the build is currently red", scopes=["monkey:x", "keys"]),
+        _body_row(
+            t, "the build is currently red", scopes=["key:build"], category="hunch"
+        ),
+        _body_row(
+            t, "the build is currently red", scopes=["key:build"], category="ambient"
+        ),
         _body_row(t, "the build is currently red", on=["acknowledge_transient"]),
         _body_row(
             t,

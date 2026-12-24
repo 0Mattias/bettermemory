@@ -33,14 +33,6 @@ if TYPE_CHECKING:
     from .._handlers import ToolHandlers
 
 
-DESC_MEMORY_RECORD_USE = (
-    "Override a retrieval's automatic applied outcome: ignored (off-topic), "
-    "contradicted (wrong and not fixed; flags it until an update or verify) "
-    "or corrected (fixed this turn). `claim_excerpts`: per id, the sentence "
-    "it shaped."
-)
-
-
 async def memory_record_use(
     deps: ToolHandlers,
     memory_ids: list[str],
@@ -158,4 +150,4 @@ async def memory_record_use(
     return result
 
 
-__all__ = ["DESC_MEMORY_RECORD_USE", "memory_record_use"]
+__all__ = ["memory_record_use"]

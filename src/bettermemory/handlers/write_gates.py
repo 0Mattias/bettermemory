@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from ..control_tokens import find_control_tokens
@@ -270,6 +271,16 @@ class ControlTokenGate(WriteGate):
         )
 
 
+def slot_lifts(scopes: Sequence[str], category: Any) -> bool:
+    """Whether a ``key:`` scope lets work in progress through the durability
+    check. A hunch takes no slot (`write_settle`), and an ambient memory is
+    a rule with no end, so the key lifts nothing for either."""
+    return _lifetimes.key_of(scopes) is not None and category not in (
+        Category.HUNCH,
+        Category.AMBIENT,
+    )
+
+
 class TransientGate(WriteGate):
     """Durability check — reject bodies with transient-state markers
     unless `acknowledge_transient`.
@@ -279,9 +290,15 @@ class TransientGate(WriteGate):
     body rather than route to memory_update on an unsalvageable
     parent. Catch transience before dedup so the rejection happens
     on the most actionable axis.
+
+    A body filed under a ``key:<name>`` scope passes: a slot is where work
+    in progress goes, and a stale value cannot stay beside the next one. Not
+    for every category (`slot_lifts`).
     """
 
     def evaluate(self, deps: GateDeps, gc: GateContext) -> GateResult:
+        if slot_lifts(gc.payload["scopes"], gc.payload["category"]):
+            return Continue()
         gc.transient_hits = find_transient_markers(gc.payload["content"])
         if not gc.transient_hits or gc.acknowledge_transient:
             return Continue()
@@ -296,9 +313,9 @@ class TransientGate(WriteGate):
                     "be true in a week. Three remedies: rephrase to the "
                     "durable level-up version (extract the architectural "
                     "decision, the why, what-was-built — discard the "
-                    "timestamp/state); route genuine run-state to "
-                    "episode_write, the journal tier built for exactly "
-                    "this content (no durability gate there); or pass "
+                    "timestamp/state); file work in progress under a "
+                    "key:<name> scope, which this check lets through and "
+                    "the next write with the key replaces; or pass "
                     "acknowledge_transient=True if the marker is "
                     "genuinely durable in context."
                 ),
@@ -686,9 +703,8 @@ class DedupTombstoneGate(WriteGate):
                         "A previously-removed memory has high content overlap "
                         "with this write. Inspect each `removed_reason` — if "
                         "the rejection still applies, drop the write; if the "
-                        'fact is now correct, call memory_admin(action="restore", '
-                        "id=...) on the tombstone instead of writing a parallel "
-                        "entry. Pass "
+                        "fact is now correct, `bettermemory tombstones restore <id>` "
+                        "brings the memory back instead of a parallel entry. Pass "
                         "force=True to bypass when the new memory is "
                         "meaningfully different from the removed one."
                     ),

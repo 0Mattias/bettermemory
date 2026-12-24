@@ -56,17 +56,13 @@ def test_addendum_matches_docs() -> None:
     )
 
 
-def test_addendum_names_the_nine_tools() -> None:
+def test_addendum_names_the_five_tools() -> None:
     for name in (
         "memory_search",
         "memory_show",
         "memory_write",
         "memory_update",
         "memory_remove",
-        "memory_verify",
-        "memory_record_use",
-        "episode",
-        "memory_admin",
     ):
         assert name in SYSTEM_PROMPT_ADDENDUM, name
 

@@ -7,9 +7,10 @@ decision D6's terminal: nothing in the product waits on a human).
 declarations: each prints what it is about to do and calls
 `Membership.declare` with the OS user as the principal, from any stdin
 (an agent's shell included); a refusal exits 2 with one line and changes
-nothing. The agent's own path is `memory_admin` (`handlers/questions.py`:
-``answer_question``, ``join_project``, ``unjoin_project``), which the
-question lines name. `init` is the one caller of `project_file.write`, the only file
+nothing. `answer`, `merge` and `unjoin` (`_curate`, over
+`handlers/questions.py`) are the declarations a session's agent makes: a
+question is answered by its id from any folder, and an agent's join quotes
+the user in ``--said``, which the row keeps. `init` is the one caller of `project_file.write`, the only file
 bettermemory writes into a working tree (design 1.1). Where it writes
 decides what the file names (design 2.1, decision D13): at a repository's
 root, the repository's project; below the root, a new sub-project of the
@@ -126,6 +127,50 @@ def add_subparser(
     project_sub.add_parser("new", help=text, description=text)
 
     text = (
+        "Answer an open question by its id, from any folder: `separate` keeps the "
+        "two projects apart, `join` makes them one. `project pending` lists the "
+        "questions. An agent joins only when the user said so, and quotes them "
+        "with --said."
+    )
+    answer = project_sub.add_parser("answer", help=text, description=text)
+    answer.add_argument("question", metavar="QUESTION_ID", help="The question (Q12).")
+    answer.add_argument("answer", choices=["separate", "join"], help="The answer.")
+    answer.add_argument(
+        "project",
+        nargs="?",
+        metavar="ID",
+        help="The project to join (P001), where the question names several.",
+    )
+    answer.add_argument(
+        "--said",
+        metavar="WORDS",
+        help="The user's words the join rests on, kept on its log row.",
+    )
+    answer.add_argument("--json", action="store_true", help="Emit JSON.")
+
+    text = (
+        "Merge project ID into this checkout's project: its memories come up here "
+        "from now on. `project unjoin ID` undoes it. (`project join ID` moves this "
+        "checkout to that project instead.)"
+    )
+    merge = project_sub.add_parser("merge", help=text, description=text)
+    merge.add_argument("id", metavar="ID", help="The project to merge in (P001).")
+    merge.add_argument(
+        "--said",
+        metavar="WORDS",
+        help="The user's words the merge rests on, kept on its log row.",
+    )
+    merge.add_argument("--json", action="store_true", help="Emit JSON.")
+
+    text = (
+        "Undo a merge: project ID is a project of its own again. What was written "
+        "since stays with the project it was merged into."
+    )
+    unjoin = project_sub.add_parser("unjoin", help=text, description=text)
+    unjoin.add_argument("id", metavar="ID", help="The merged project's id (P001).")
+    unjoin.add_argument("--json", action="store_true", help="Emit JSON.")
+
+    text = (
         "Write bettermemory.toml in this directory (the only file bettermemory "
         "writes into a working tree; commit it). At a repository's root it is "
         "bound to the repository's project; below the root it names a new "
@@ -187,6 +232,24 @@ def run(args: argparse.Namespace, *, sub_parser: argparse.ArgumentParser) -> Non
         _join(args.id)
     elif command == "new":
         _new()
+    elif command == "answer":
+        from ._curate import answer_question
+
+        answer_question(
+            question=args.question,
+            answer=args.answer,
+            project=args.project,
+            said=args.said,
+            json_out=args.json,
+        )
+    elif command == "merge":
+        from ._curate import merge
+
+        merge(args.id, said=args.said, json_out=args.json)
+    elif command == "unjoin":
+        from ._curate import unjoin
+
+        unjoin(args.id, json_out=args.json)
     elif command == "init":
         _init(new=args.new, rebind=args.rebind, name=args.name, boundary=args.boundary)
     else:

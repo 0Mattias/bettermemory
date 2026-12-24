@@ -157,8 +157,8 @@ async def memory_acknowledge_miss(
                 "Either the id is mistyped or stale (check the health "
                 "report's recent_silent_misses for live ids) or the event "
                 "predates per-event ids and cannot be acknowledged "
-                'individually — use memory_admin(action="acknowledge_miss", '
-                "before=<ts>) for those."
+                "individually — use `bettermemory review misses --before "
+                "<ts>` for those."
             ),
         }
 

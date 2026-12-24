@@ -148,9 +148,9 @@ bettermemory try
 
 The offline demo writes a memory citing a file into a throwaway store, deletes the file, and shows the next search flagging it; it needs no client and touches no real store.
 
-In the host itself, ask the model *"what memory tools do you have?"*. If the nine tools are not listed, the server failed to start. `bettermemory doctor` checks the install, the config, the store, the daemon and the client registrations `init` writes, and names a fix for each failure; `bettermemory status` names the store, and `bettermemory up --foreground` logs the store it opens and any config problem.
+In the host itself, ask the model *"what memory tools do you have?"*. If the five tools are not listed, the server failed to start. `bettermemory doctor` checks the install, the config, the store, the daemon and the client registrations `init` writes, and names a fix for each failure; `bettermemory status` names the store, and `bettermemory up --foreground` logs the store it opens and any config problem.
 
-After a few sessions, the health report (`bettermemory health`, or `memory_admin(action="health")`) says whether the Stop hook is wired: `telemetry_coverage.covered` is true when Stop-hook settlement telemetry is landing, and the dead-weight and cold-endorsement verdicts are suppressed, with the reason, when it is not.
+After a few sessions, the health report (`bettermemory health`) says whether the Stop hook is wired: `telemetry_coverage.covered` is true when Stop-hook settlement telemetry is landing, and the dead-weight and cold-endorsement verdicts are suppressed, with the reason, when it is not.
 
 ## Snippet shape
 

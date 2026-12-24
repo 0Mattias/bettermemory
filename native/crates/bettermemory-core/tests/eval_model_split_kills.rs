@@ -394,6 +394,7 @@ fn the_tool_map_keeps_its_order() {
     let map = em::TOOL_EVENT_KIND_TO_TOOL;
     assert_eq!(map.len(), 18);
     assert_eq!(map[0], ("search", "memory_search"));
+    assert_eq!(map[5], ("verify", "memory_update"));
     assert_eq!(map[6], ("use", "memory_record_use"));
     assert_eq!(map[7], ("episode_write", "episode"));
     assert_eq!(map[8], ("episode_handoff", "episode"));

@@ -169,7 +169,7 @@ DEFAULT_CONFIG = """\
 # Singleton scopes the `fix_typo_scopes` health check must stop flagging.
 # That check looks for a one-memory scope that resembles a more common one
 # ("projct:foo" against "projects:foo") and recommends folding it with
-# memory_admin's rename_scope action. When two projects legitimately share
+# `bettermemory rename-scope`. When two projects legitimately share
 # a name stem it
 # is a FALSE POSITIVE, and it had no off switch: the recommendation
 # re-fired on every curation pass, so every pass had to re-adjudicate the
@@ -1123,7 +1123,7 @@ _REMOVED_BEHAVIOR_KEYS: dict[str, tuple[str, str]] = {
     ),
     "full_tool_surface": (
         "9.0.0",
-        "the surface is nine tools, always",
+        "the surface is five tools, always",
     ),
     "curation_hint_threshold": (
         "9.0.0",

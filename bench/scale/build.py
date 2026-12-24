@@ -7,9 +7,10 @@ own write paths, so its log is signed, hash-chained and verifies:
    start (`recall.session_brief`), turns of the prompt hook
    (`recall.prompt_recall`) and the Stop audit (`hook.audit_transcript`),
    and the tools (`build_server(...).call_tool`: memory_search,
-   memory_show, memory_record_use, memory_write with its scores,
-   memory_update, memory_verify, memory_remove, episode) in the
-   session's checkout. The rows each session appends are kept as its
+   memory_show, memory_write with its scores, memory_update with a new
+   body or `verified=True`, memory_remove) in the session's checkout.
+   Since 9.0.0 no session writes an episode, so a scale store's all come
+   from the imported journal. The rows each session appends are kept as its
    template. `calibrate` runs them on a template store whose records are
    back-dated (written over the span before the sessions), so the hooks
    deliver as on a store in use, and times them: the public API's
@@ -265,13 +266,10 @@ class SessionPlan:
     mean_turns: float = 7.0
     search: float = 0.30
     show: float = 0.35
-    use: float = 0.30
     write: float = 0.22
     update: float = 0.03
     verify: float = 0.04
     remove: float = 0.035
-    handoff: float = 0.15
-    episode: float = 0.18
 
 
 async def _call(server: Any, name: str, arguments: dict[str, Any]) -> Any:
@@ -374,9 +372,6 @@ async def api_session(
         state=w.recall_state,
     )
     w.timed("session_start", time.perf_counter() - t0)
-    if rng.random() < plan.handoff:
-        await _call(server, "episode", {"action": "handoff"})
-        statuses["handoff"] += 1
     turns = max(1, min(30, round(rng.expovariate(1.0 / plan.mean_turns))))
     known = _project_ids(w.store, checkout)
     for turn in range(turns):
@@ -414,17 +409,6 @@ async def api_session(
         )
         w.timed("stop", time.perf_counter() - t0)
     marks.append((turns, _last_seq(w.store)))
-    if rng.random() < plan.episode:
-        await _call(
-            server,
-            "episode",
-            {
-                "action": "write",
-                "body": world.body(rng, checkout.words),
-                "takeaway": world.sentence(rng, checkout.words, 10),
-            },
-        )
-        statuses["episode"] += 1
     return {
         "turns": turns,
         "seconds": time.perf_counter() - started,
@@ -456,11 +440,6 @@ async def _tools(
         known.extend(i for i in ids if i not in known)
         if ids and rng.random() < plan.show:
             await _call(server, "memory_show", {"id": ids[0]})
-        if ids and rng.random() < plan.use:
-            outcome = rng.choice(["applied", "applied", "ignored"])
-            await _call(
-                server, "memory_record_use", {"memory_ids": ids[:2], "outcome": outcome}
-            )
     if rng.random() < plan.write:
         t0 = time.perf_counter()
         status = await scored_write(
@@ -485,7 +464,7 @@ async def _tools(
         statuses[f"update:{status}"] += 1
     if known and rng.random() < plan.verify:
         result = await _call(
-            server, "memory_verify", {"id": rng.choice(known), "note": "still holds"}
+            server, "memory_update", {"id": rng.choice(known), "verified": True}
         )
         statuses[f"verify:{_status(result)}"] += 1
     if known and rng.random() < plan.remove:

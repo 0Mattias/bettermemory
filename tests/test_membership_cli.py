@@ -470,13 +470,11 @@ def test_project_pending_prints_each_question_its_line_and_where(
     )
     assert out[1].startswith(f"  bettermemory: {quoted(str(fork.path))} may be project")
     assert (
-        f'Same project, when the user says so: memory_admin(action="answer_question", '
-        f'id="{asked.proposal}", answer="join", target="{up.project}", '
-        'said="<the user\'s words>")' in out[1]
+        f"Same project, when the user says so: bettermemory project answer {asked.proposal} join "
+        f"{up.project} --said '<their words, quoted for your shell>'" in out[1]
     )
     assert out[1].endswith(
-        f'separate: memory_admin(action="answer_question", id="{asked.proposal}", '
-        'answer="separate")'
+        f"separate: bettermemory project answer {asked.proposal} separate"
     )
 
 
@@ -1407,7 +1405,7 @@ def test_b10_a_part_first_bound_in_another_clone_asks_once_after_new(
     asked = scene.see(b)
     assert (asked.outcome, asked.project) == (ASK, mine.project)
     line = asked.lines[-1]
-    assert f'id="{asked.proposal}", answer="join", target="{part.project}"' in line
+    assert f"answer {asked.proposal} join {part.project} " in line
     in_part = membership_lines.run_in(str(b.at), asked.proposal)
     assert f"bettermemory project init --new ({in_part})" in line
     again = scene.see(b)

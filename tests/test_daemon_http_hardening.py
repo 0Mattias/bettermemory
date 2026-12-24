@@ -35,7 +35,7 @@ from bettermemory.daemon import (
 )
 from bettermemory.store import Store
 
-from .test_daemon import NINE, TOKEN, _auth, mcp_session, running_app
+from .test_daemon import TOOLS, TOKEN, _auth, mcp_session, running_app
 
 PORT = 7397
 NONCE = "0123456789abcdef" * 2
@@ -143,7 +143,7 @@ async def test_an_mcp_session_runs_through_the_checks(
     async with bound_app(daemon_config, daemon_store) as client:
         async with mcp_session(client, headers=_auth()) as session:
             listed = await session.list_tools()
-    assert {tool.name for tool in listed.tools} == NINE
+    assert {tool.name for tool in listed.tools} == TOOLS
 
 
 async def test_mcp_refuses_a_rebinding_host_as_before(

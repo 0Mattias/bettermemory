@@ -27,16 +27,11 @@ consuming model sees an identical list):
 - Retrieval: memory_search, memory_show
 - Writing:   memory_write, memory_update
 - Lifecycle: memory_remove
-- Verification: memory_verify
-- Curation:  memory_record_use
-- Episodes:  episode (action: write, handoff)
-- Admin:     memory_admin (action: restore, tombstones, health,
-             rename_scope, conflicts, acknowledge_miss, disable_scope,
-             enable_scope, answer_question, join_project, unjoin_project)
 
-That is nine tools, all registered: seven ``memory_*``, ``episode`` and
-``memory_admin``. ``tests/contract/golden/tool_surface.json`` pins the
-list as the server serves it.
+That is five tools, all registered. Curation is the command line's
+(``bettermemory review``, ``memory``, ``project``, ``tombstones``,
+``health``, ``rename-scope``). ``tests/contract/golden/tool_surface.json``
+pins the list as the server serves it.
 """
 
 from __future__ import annotations

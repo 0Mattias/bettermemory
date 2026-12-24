@@ -116,7 +116,7 @@ pub fn recommend_from_buckets(report: &HealthReport) -> Vec<Recommendation> {
 keeps surfacing them but they don't shape replies."
             )),
             "memory_remove(id) the unhelpful ones; \
-memory_record_use(applied) clears the rest.",
+a reply that uses one clears it.",
             dead,
             capped(&report.dead_weight, |s| &s.id),
         ));
@@ -129,8 +129,8 @@ memory_record_use(applied) clears the rest.",
                 "{n} memories carry an unresolved contradiction \u{2014} recorded as \
 `contradicted` and not since updated or re-verified."
             )),
-            "memory_update(id, content=...) the fact, then memory_verify(id) clears \
-the flag.",
+            "memory_update(id, content=...) the fact, or memory_update(id, verified=True) \
+if it holds after all, clears the flag.",
             n,
             capped(&report.contradicted, |s| &s.id),
         ));
@@ -145,7 +145,7 @@ never explicitly endorsed \u{2014} the auto-applied pass has been closing the lo
 without the model deliberately reaching for them.",
                 cold.total, cold.min_retrievals
             )),
-            "memory_record_use(applied) the useful ones; memory_remove the rest.",
+            "memory_remove the ones that never help; keeping the rest needs nothing.",
             cold.total,
             capped(&cold.rows, |s| &s.id),
         ));
@@ -173,8 +173,8 @@ pub fn recommend_from_drift_and_scopes(
 before recent commits landed.",
                 debt.total_drifted
             )),
-            "memory_verify(id, verified_paths=[...]) where the claims hold; \
-memory_update where the body must track the code.",
+            "memory_update(id, verified=True) where the claims hold; \
+memory_update(id, content=...) where the body must track the code.",
             debt.total_drifted,
             capped(&debt.rows, |r| &r.id),
         ));
@@ -194,7 +194,7 @@ event log covers their creation, nothing wrote them, nothing pulled them.",
             )),
             "memory_show(id) each. Keep one you recognise with \
 memory_remove(id, restorable=True, reason=...) then \
-memory_admin(action=\"restore\", id=...); remove the rest.",
+`bettermemory tombstones restore <id>`; remove the rest.",
             p.unaccounted_total,
             capped(&p.unaccounted, |r| &r.id),
         ));
@@ -206,7 +206,7 @@ memory_admin(action=\"restore\", id=...); remove the rest.",
             unicode::cps(&format!(
                 "{n} singleton scopes look like typos of more common scopes."
             )),
-            "memory_admin(action=\"rename_scope\", old_scope=..., new_scope=...) \
+            "`bettermemory rename-scope OLD NEW` \
 folds each into the intended scope.",
             n,
             Vec::new(),
@@ -279,8 +279,7 @@ pub fn recommend_unread(report: &HealthReport) -> Result<Option<Recommendation>,
         "), so the commits since their verify are unknown and none reads as caught up.",
     ));
     let mut action =
-        "Spot-check a claim of each, then memory_verify(id, verified_paths=[...]) stamps HEAD"
-            .to_owned();
+        "Spot-check a claim of each, then memory_update(id, verified=True) stamps HEAD".to_owned();
     if !remedies.is_empty() {
         action.push_str("; ");
         action.push_str(&remedies.join("; "));

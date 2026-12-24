@@ -189,7 +189,7 @@ def generate() -> dict[str, bytes]:
         "sources": list(standing.SOURCES),
         "batch": standing.BATCH,
         "call": standing._CALL,
-        "format": standing._ANSWER_FORMAT,
+        "format": standing._ANSWER_CALL,
         "related_cap": review.RELATED_CAP,
         "related_text_chars": review.RELATED_TEXT_CHARS,
         "statement": review.STANDING_STATEMENT,

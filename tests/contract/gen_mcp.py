@@ -36,6 +36,7 @@ from bettermemory.server import build_server
 from bettermemory.session import SessionState
 from bettermemory.store import Store
 
+from .._unserved import UNSERVED, server_of
 from ._common import json_doc, jsonl
 from ._sandbox import PLACEHOLDERS, Scrubber, World, world
 
@@ -120,6 +121,9 @@ class _Run:
     ) -> Any:
         target = server if server is not None else self.server
         record: dict[str, Any] = {"case": case, "tool": tool, "request": args}
+        if tool in UNSERVED:
+            # The body, which the command line runs; no client is served it.
+            target = server_of(target)
         try:
             result = await target.call_tool(tool, args)
         except ToolError as exc:  # a refusal the server reports as a tool error

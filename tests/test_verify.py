@@ -1303,7 +1303,7 @@ def test_verification_never_when_last_verified_is_none() -> None:
     assert status.age_days is None
     assert status.recommendation is not None
     assert "spot-check" in status.recommendation.lower()
-    assert "memory_verify" in status.recommendation
+    assert "memory_update(id, verified=True)" in status.recommendation
 
 
 def test_verification_fresh_within_window() -> None:
@@ -1327,7 +1327,7 @@ def test_verification_stale_past_default_window() -> None:
     assert status.age_days == 45
     assert status.recommendation is not None
     assert "45" in status.recommendation
-    assert "memory_verify" in status.recommendation
+    assert "memory_update(id, verified=True)" in status.recommendation
 
 
 def test_verification_boundary_at_threshold_is_fresh() -> None:
@@ -1749,7 +1749,7 @@ def test_commit_drift_status_drift_when_commits_after_verify(
     landed since the last verify, so the calendar may say 'fresh' but the
     claims' ground truth has moved. Status is 'drift', count matches,
     recommendation includes the count and actionable next steps
-    (memory_verify / memory_update)."""
+    (memory_update, verified=True or its content)."""
     _init_repo_with_remote(tmp_path, remote=_REMOTE)
     _commit_at(tmp_path, "anchor", when=datetime(2026, 1, 1, tzinfo=timezone.utc))
     _commit_touching(
@@ -1773,7 +1773,7 @@ def test_commit_drift_status_drift_when_commits_after_verify(
     assert result.commits_since_verify == 3
     assert result.recommendation is not None
     assert "3 commits" in result.recommendation
-    assert "memory_verify" in result.recommendation
+    assert "memory_update(id, verified=True)" in result.recommendation
     assert "memory_update" in result.recommendation
 
 
@@ -4501,7 +4501,7 @@ def test_remote_verification_status_carries_the_stamp_and_no_local_age() -> None
     assert status.recommendation is not None
     assert "another host" in status.recommendation
     assert "2026-09-01T00:00:00Z" in status.recommendation
-    assert "memory_verify" in status.recommendation
+    assert "memory_update(id, verified=True)" in status.recommendation
     payload = status.to_dict()
     assert payload["status"] == "remote"
     assert payload["last_verified_at"] == "2026-09-01T00:00:00Z"

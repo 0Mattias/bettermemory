@@ -48,7 +48,7 @@ from bettermemory.recall import WORDS
 from bettermemory.session import SessionRegistry
 from bettermemory.store import StandingAnswer, Store
 
-from ._mcp import call_tool, fake_ctx
+from ._mcp import call_tool, fake_ctx, tool_fn
 from ._older_review_rows import answer, filed_under, page
 from ._review_rows import FACTS, NO_SCORES, ORIGIN, Harness, set_tau
 from ._review_rows import fix_origin_and_identity
@@ -562,9 +562,8 @@ async def test_m6_reads_a_standing_write_whose_caller_is_not_recorded(
 async def _call_as(h: Harness, client: str, name: str, **kwargs: Any) -> Any:
     """`name` called by a client that declares itself by header, no session
     declared: its own SessionState, the process's log session."""
-    tool = h.server._tool_manager.get_tool(name)
-    assert tool is not None, name
-    return await tool.fn(**kwargs, ctx=fake_ctx(headers={HEADER_CLIENT: client}))
+    fn = tool_fn(h.server, name)
+    return await fn(**kwargs, ctx=fake_ctx(headers={HEADER_CLIENT: client}))
 
 
 async def test_only_the_writers_own_session_state_disables_its_scopes(
