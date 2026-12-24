@@ -33,8 +33,10 @@ use crate::machine::CROCKFORD;
 use crate::records::is_valid_ulid;
 use crate::unicode;
 
-/// More memories than a chain of conflicts ever splits one text through.
-const MOST_SPLIT: usize = 256;
+/// More memories than a chain of conflicts ever splits one text through, of
+/// all versions of one. A forget of a copy takes the earlier texts of all of
+/// them, on the word of whoever made the copy, so they are few.
+pub(super) const MOST_ORIGINS: usize = 16;
 
 /// Why a version or a history is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +56,8 @@ pub enum Fault {
     Heads(usize),
     /// Two devices hold one version with different texts.
     TwoTexts(String),
+    /// It says it was split off this many memories, too many for a copy.
+    Origins(usize),
 }
 
 impl fmt::Display for Fault {
@@ -66,6 +70,7 @@ impl fmt::Display for Fault {
             Fault::Circular => write!(f, "the versions descend from each other"),
             Fault::Heads(n) => write!(f, "a history has one head, not {n}"),
             Fault::TwoTexts(id) => write!(f, "version {id} has two texts"),
+            Fault::Origins(n) => write!(f, "a copy of {n} memories is none a device makes"),
         }
     }
 }
@@ -207,7 +212,7 @@ impl History {
         for id in version.parents.iter().chain(&version.split_from) {
             check_id(id)?;
         }
-        if version.split_from.len() > MOST_SPLIT {
+        if version.split_from.len() > MOST_ORIGINS {
             return Err(Fault::Misshapen(version.id));
         }
         let as_made = match version.parents.as_slice() {
@@ -233,8 +238,12 @@ impl History {
     }
 
     /// Every parent is there, and an order exists in which each version
-    /// follows its parents.
+    /// follows its parents. A copy has no more origins than one has.
     fn check_whole(&self) -> Result<(), Fault> {
+        let origins = self.origins().collect::<BTreeSet<_>>().len();
+        if origins > MOST_ORIGINS {
+            return Err(Fault::Origins(origins));
+        }
         let mut waiting: BTreeMap<&str, usize> = BTreeMap::new();
         let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for version in self.versions.values() {
@@ -286,6 +295,13 @@ impl History {
             .map(|version| version.split_from.as_slice())
             .find(|from| !from.is_empty())
             .unwrap_or_default()
+    }
+
+    /// Every memory a text of this one was split off. One device makes one
+    /// split, and a history that says more is taken at its word.
+    pub fn origins(&self) -> impl Iterator<Item = &str> {
+        let all = self.versions.values().flat_map(|v| &v.split_from);
+        all.map(String::as_str)
     }
 
     fn heads(&self) -> Vec<&str> {

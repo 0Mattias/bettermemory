@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use bettermemory_core::json::canonical_payload;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::create::Provider;
-use bettermemory_core::store::exchange::{answer, call, Lend};
+use bettermemory_core::store::exchange::{answer, call, Allowed, Lend};
 use bettermemory_core::store::given;
 use bettermemory_core::store::open::WritableStore;
 use bettermemory_core::store::received::{Limits, Terms, Took};
@@ -37,19 +37,6 @@ impl Paired {
     }
     fn bodies(&self) -> Vec<String> {
         self.texts("SELECT body FROM memories ORDER BY body")
-    }
-    fn newer(&mut self, like: &str, body: Option<&str>) {
-        let last = format!(
-            "SELECT payload FROM log WHERE kind = 'memory_put' \
-             AND payload LIKE '%{like}%' ORDER BY seq DESC"
-        );
-        let mut row: Value = serde_json::from_str(&self.texts(&last)[0]).expect("json");
-        row["memory"]["mood"] = json!("keepsake");
-        if let Some(body) = body {
-            row["memory"]["body"] = json!(body);
-        }
-        let items = json!({"edit": "mutate", "items": [["memory_put", row]]});
-        common::bulk::setup(&items, &mut self.store, instant(AT));
     }
     fn devices(&self) -> Devices {
         bettermemory_core::store::paired::devices(self.store.connection())
@@ -379,7 +366,7 @@ fn asked_of(
         };
         let mut clock = provider();
         let lent = &mut (&mut d[0].store, &mut clock as &mut dyn Provider);
-        call(lent, &mut stream, LIMITS)
+        call(lent, &mut stream, LIMITS, &Allowed::default())
     };
     (n, ended)
 }
@@ -391,7 +378,7 @@ fn a_row_that_names_nothing_ends() {
         "forgets" => json!({"ids": [m(9)]}),
         "forget" => json!({"looked": 1, "refused": [], "rows": [null]}),
         "heads" => json!({"heads": null}),
-        _ => json!({"same": true}),
+        _ => json!({"held_back": [], "same": true}),
     });
     let report = ended.expect("well");
     assert!(n < 50 && !report.same, "{n} {report:?}");
@@ -729,7 +716,7 @@ fn nothing_is_taken_after_the_removal() {
             scope.spawn(move || {
                 let mut clock = provider();
                 let lent = &mut (&mut b.store, &mut clock as &mut dyn Provider);
-                drop(call(lent, &mut one, LIMITS));
+                drop(call(lent, &mut one, LIMITS, &Allowed::default()));
             });
             let mut lent = Removing {
                 store: &mut a.store,

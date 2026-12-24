@@ -741,7 +741,7 @@ fn a_copy_of_too_many_memories_is_refused() {
     let mut d = owner("long", 2);
     d[0].write(1, "the kettle");
     let content = content(&mut d[0]);
-    let sent = [257, 256].map(|many: u64| {
+    let sent = [17, 16].map(|many: u64| {
         let from = (0..many).map(|n| m(1000 + n)).collect();
         made_up(&d[0], &m(many), from, &content)
     });
@@ -751,7 +751,7 @@ fn a_copy_of_too_many_memories_is_refused() {
         .expect("taken");
     assert!(matches!(took.memories[0], Took::Refused(_)), "{took:?}");
     assert_eq!(took.memories[1], Took::Stored);
-    assert_eq!(d[1].forgets(&m(256)), [m(256)]);
+    assert_eq!(d[1].forgets(&m(16)), [m(16)]);
     d[1].sound();
 }
 

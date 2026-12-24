@@ -19,17 +19,20 @@
 //! device's files, which are dropped only when the text they were made for
 //! is.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
+use super::brake::{stands, Brake, HeldBack, Losses, Past, Shown};
 use super::create::Provider;
-use super::forget::{forget_again, is_forgotten, is_held};
+use super::forget::{forget_again, is_forgotten, is_held, reached, FORGET_BATCH};
 use super::given::{held, Held};
 use super::open::WritableStore;
 use super::paired::{self, forgotten_of};
-use super::tracked::{erase, is_newer, moved_on, next, outside_labels, unlinked_version};
+use super::tracked::{
+    erase, forgotten_at, is_newer, moved_on, next, outside_labels, unlinked_version,
+};
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
 use super::writers::{relink, Put, PutTombstone, RecordWriteError, Relink};
@@ -68,11 +71,14 @@ pub const MOST_VERSIONS: usize = 10_000;
 const METHOD: &str = "sync";
 
 /// What a memory that arrives may be, as `[behavior]` sets it for one that
-/// is written here. Zero is no limit.
+/// is written here, and how much the other devices may take. Zero is no
+/// limit.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     pub max_content_bytes: i64,
     pub max_scopes: i64,
+    /// [`super::brake::MOST_FORGOTTEN`], but in a test.
+    pub max_forgotten: i64,
 }
 
 /// How what another device sends is taken.
@@ -83,6 +89,10 @@ pub struct Terms<'a> {
     /// has none to name.
     pub from: Option<PublicKey>,
     pub limits: Limits,
+    /// What the owner said the memories here may lose, each as long as it
+    /// stands as it was shown them. That is asked whenever something is
+    /// taken.
+    pub allowed: Option<&'a Shown>,
     /// What the log calls it.
     pub session: Option<&'a str>,
 }
@@ -92,6 +102,7 @@ impl<'a> Terms<'a> {
         Terms {
             from: None,
             limits,
+            allowed: None,
             session,
         }
     }
@@ -122,6 +133,11 @@ pub struct Forgotten {
     pub ids: Vec<String>,
     /// Why each of the rest was not taken.
     pub refused: Vec<String>,
+    /// What is held back for the owner to allow ([`super::brake`]).
+    pub held_back: HeldBack,
+    /// What the owner allowed and still covers, each memory as it stands now
+    /// that these are taken.
+    pub allowed: Shown,
     /// Is nothing left in the store's files of what was erased? False while
     /// another connection keeps the freed pages; the next forget clears
     /// them. A memory nobody forgot can still stand at a forgotten text:
@@ -134,6 +150,9 @@ pub struct Forgotten {
 pub struct Received {
     /// What became of each memory, in the order they were sent.
     pub memories: Vec<Took>,
+    /// What the refused ones would have taken from the memories here, for the
+    /// owner to allow.
+    pub held_back: Shown,
     /// As [`Forgotten::cleared`], of what was erased with them.
     pub cleared: bool,
 }
@@ -141,6 +160,8 @@ pub struct Received {
 /// Why one memory was not taken, or why nothing more can be.
 enum Stop {
     Refused(String),
+    /// More would go than other devices may take.
+    Held(Past),
     Failed(RecordWriteError),
 }
 
@@ -162,14 +183,34 @@ impl From<Fault> for Stop {
     }
 }
 
+/// Is `class` what SQLite raises where the disk or the file is at fault, or
+/// SQLite is? A constraint that a record breaks is about the record.
+fn is_of_the_store(class: &str) -> bool {
+    [
+        "DatabaseError",
+        "InterfaceError",
+        "InternalError",
+        "MemoryError",
+        "OperationalError",
+    ]
+    .contains(&class)
+}
+
 impl From<RecordWriteError> for Stop {
     /// A record this store's writers refuse is refused. The disk and the
     /// store failing are not about the record.
     fn from(e: RecordWriteError) -> Self {
         match e {
             e if is_newer(&e) => refused(NEWER),
-            RecordWriteError::Raised { class, message } if class != "RuntimeError" => {
+            RecordWriteError::Raised { class, message }
+                if class != "RuntimeError" && !is_of_the_store(class) =>
+            {
                 Stop::Refused(unicode::to_string(&message).unwrap_or_else(|| class.to_owned()))
+            }
+            RecordWriteError::Write(WriteError::Refused { class, text })
+                if !is_of_the_store(class) =>
+            {
+                Stop::Refused(text.unwrap_or_else(|| class.to_owned()))
             }
             other => Stop::Failed(other),
         }
@@ -288,12 +329,29 @@ enum Own {
     Nothing,
 }
 
+/// What it costs to read a memory, as that many versions.
+const A_MEMORY: usize = 20;
+
 /// Does one of the memories `from`, which a copy with `content` was split
 /// off, stand at that text here? Then it is this store's own, whatever the
 /// limits are now: refused, it would be gone when the memory moves on.
-fn stands_here(conn: &Connection, from: &[String], content: &PyValue) -> Result<Own, Stop> {
+fn stands_here(
+    conn: &Connection,
+    brake: &mut Brake,
+    from: &[String],
+    content: &PyValue,
+) -> Result<Own, Stop> {
     let mut found = Own::Nothing;
+    let body = text(content.get("body"));
     for origin in from {
+        // Few say the same, and all versions of those that do are read.
+        if paired::body_of(conn, origin)? != body {
+            continue;
+        }
+        if !brake.reads(A_MEMORY) {
+            return Err(refused(TOO_MUCH));
+        }
+        read_versions(conn, brake, origin, 0)?;
         let Some(Ok(held)) = held(conn, origin)? else {
             continue;
         };
@@ -310,6 +368,144 @@ fn stands_here(conn: &Connection, from: &[String], content: &PyValue) -> Result<
     Ok(found)
 }
 
+/// Why a memory that would erase something here is not taken today.
+const PAST_THE_DAY: &str = "with it something here would be erased, and other devices took as \
+                            much today as they may; its owner can allow it";
+
+/// Why it is not taken on any day.
+const WAITS: &str = "with it something here would be erased that waits for its owner's word";
+
+fn brake_of(tx: &mut Transaction<'_>, terms: Terms<'_>) -> Result<Brake, RecordWriteError> {
+    let now = tx.log_now()?;
+    Brake::read(
+        tx.connection(),
+        &now,
+        terms.limits.max_forgotten,
+        terms.allowed,
+    )
+}
+
+/// Why it is not taken with this message.
+const TOO_MUCH: &str = "too much goes with the memories that came with it; another exchange \
+                        can take it";
+
+/// The same of a forget.
+const TOO_MUCH_FORGOTTEN: &str = "too much goes with the forgets that came with it; another \
+                                  exchange can take it";
+
+/// One more look for what goes with the forgotten `ids`, or a device could
+/// have as many as the memories it sends made and undone. All versions are
+/// read of each memory that they were split off.
+fn look(conn: &Connection, brake: &mut Brake, ids: &[String]) -> Result<(), Stop> {
+    if !brake.pass() {
+        return Err(refused(TOO_MUCH));
+    }
+    for memory in paired::sources_of(conn, &paired::copies_of(conn, ids)?)? {
+        read_versions(conn, brake, &memory, 0)?;
+    }
+    Ok(())
+}
+
+fn count_versions(conn: &Connection, id: &str) -> rusqlite::Result<usize> {
+    let held: i64 = conn
+        .prepare_cached("SELECT count(*) FROM versions WHERE memory_id = ?")?
+        .query_row([id], |row| row.get(0))?;
+    Ok(usize::try_from(held).unwrap_or(usize::MAX))
+}
+
+/// Before all versions of the memory `id` are read, of which `came` are in the
+/// message. A few bytes for each of many long ones, or many times for one,
+/// would hold the store up for minutes.
+fn read_versions(conn: &Connection, brake: &mut Brake, id: &str, came: usize) -> Result<(), Stop> {
+    let held = count_versions(conn, id)?;
+    if brake.reads(held.saturating_sub(came)) {
+        Ok(())
+    } else {
+        Err(refused(TOO_MUCH))
+    }
+}
+
+/// The losses that `gone`, the forgotten texts that the memories `ids` stand
+/// at, make when they move on from them. Whoever edits one, and also its
+/// owner, does that.
+fn pending(
+    conn: &Connection,
+    brake: &mut Brake,
+    ids: &[&String],
+    gone: &[String],
+) -> Result<Losses, Stop> {
+    if gone.is_empty() {
+        return Ok(Losses::default());
+    }
+    look(conn, brake, gone)?;
+    let mut losses = reached(conn, gone, None)?;
+    for id in ids {
+        losses.raise(id);
+    }
+    Ok(losses)
+}
+
+/// Erase the texts `gone` that the memory `id` moved on from, and what goes
+/// with them, where it may. What the store lost, and that counts.
+///
+/// `stood` are the forgotten texts it stood at when the message came. Whoever
+/// forgot one, that the memory loses it was counted, or was its owner's doing
+/// here, when it came to be so, and what goes with it went then. Nothing
+/// counts of a memory that is new with the message either (`had`).
+fn erase_moved(
+    tx: &mut Transaction<'_>,
+    brake: &mut Brake,
+    id: &str,
+    gone: &[String],
+    (had, stood): (bool, &[String]),
+    terms: Terms<'_>,
+) -> Result<Losses, Stop> {
+    if gone.is_empty() {
+        return Ok(Losses::default());
+    }
+    look(tx.connection(), brake, gone)?;
+    if gone.iter().all(|text| stood.contains(text)) {
+        let from = BTreeSet::from([id.to_owned()]);
+        let mut losses = reached(tx.connection(), gone, Some(&from))?;
+        losses.remove(id);
+        brake.may(&losses).map_err(Stop::Held)?;
+        let mut losses = erase(tx, gone, &from, terms.session)?.1;
+        losses.remove(id);
+        return Ok(losses);
+    }
+    let own = |losses: &mut Losses| {
+        if had {
+            losses.raise(id);
+        } else {
+            losses.remove(id);
+        }
+    };
+    // Before the pass over the log, which would be undone.
+    let mut losses = reached(tx.connection(), gone, None)?;
+    own(&mut losses);
+    brake.may(&losses).map_err(Stop::Held)?;
+    let mut losses = erase_all(tx, gone, None, terms.session)?;
+    own(&mut losses);
+    Ok(losses)
+}
+
+/// Erase what goes with the forgotten texts `gone`, which the store learns
+/// now, or with those of its memories that are among `only`. A memory that
+/// brings one waits where something of a newer build would go with it: once it
+/// is taken, nothing asks for that again.
+fn erase_all(
+    tx: &mut Transaction<'_>,
+    gone: &[String],
+    only: Option<&BTreeSet<String>>,
+    session: Option<&str>,
+) -> Result<Losses, Stop> {
+    match tx.scope(|tx| forget_again(tx, gone, only, session)) {
+        Ok(done) => Ok(done.losses),
+        Err(e) if is_newer(&e) => Err(refused(NEWER)),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// Read `sent`, down to what a forget leaves of it: None when that is
 /// nothing.
 fn read(
@@ -318,6 +514,8 @@ fn read(
     id: &str,
     sent: &PyValue,
     terms: Terms<'_>,
+    brake: &mut Brake,
+    losses: &mut Losses,
 ) -> Result<Option<Theirs>, Stop> {
     let Some(PyValue::List(versions)) = sent.get("versions") else {
         return Err(refused("it came without its versions"));
@@ -332,13 +530,16 @@ fn read(
         .map_err(refused)?;
     let rows = Rows::of(id, rows).map_err(refused)?;
     let history = rows.history();
-    let from = history.split_from().iter().map(String::as_str);
-    let forgotten = forgotten_of(tx.connection(), from.chain([id]))?;
+    let forgotten = forgotten_of(tx.connection(), history.origins().chain([id]))?;
     if is_taken(history, &forgotten) {
         // A copy this store had not heard of goes with its memory, and the
         // other devices hear of it from here.
         if !forgotten.contains(id) {
-            forget_again(tx, &[id.to_owned()], terms.session)?;
+            let ids = [id.to_owned()];
+            look(tx.connection(), brake, &ids)?;
+            let would = reached(tx.connection(), &ids, None)?;
+            brake.may(&would).map_err(Stop::Held)?;
+            losses.extend(&forget_again(tx, &ids, None, terms.session)?.losses);
         }
         return Ok(None);
     }
@@ -352,7 +553,7 @@ fn read(
         return Err(refused("its text is not the one that was signed"));
     }
     let (record, outside) = content::read(id, content).map_err(refused)?;
-    let own = stands_here(tx.connection(), history.split_from(), content)?;
+    let own = stands_here(tx.connection(), brake, history.split_from(), content)?;
     check_arrival(&record, outside.as_ref(), terms.limits, own)?;
     Ok(Some(Theirs {
         record,
@@ -468,8 +669,9 @@ fn with_local(mut new: Record, old: &Record) -> Record {
 
 /// Write `record` under its id in place of `old`, and its outside-input
 /// label with it. A link to a forgotten memory is left out: its note could
-/// quote it. Whether the text is written as it was signed: when it is not,
-/// the memory gets a version that says so ([`unlinked_version`]).
+/// quote it. So is one to itself, which no record may have. Whether the text
+/// is written as it was signed: when it is not, the memory gets a version
+/// that says so ([`unlinked_version`]).
 fn write(
     tx: &mut Transaction<'_>,
     id: &str,
@@ -489,7 +691,10 @@ fn write(
         .collect();
     let gone = forgotten_of(tx.connection(), targets.iter().map(String::as_str))?;
     let sent = links.len();
-    links.retain(|l| unicode::to_string(&l.target_id).is_some_and(|t| !gone.contains(&t)));
+    // A copy has the id of an edit, which the text could name.
+    links.retain(|l| {
+        unicode::to_string(&l.target_id).is_some_and(|t| t != id && !gone.contains(&t))
+    });
     let as_signed = links.len() == sent;
 
     let label = PyValue::str(label);
@@ -667,17 +872,26 @@ fn list_pair(
 }
 
 /// List `id`, new to the store, with the memory it was split off and with
-/// the copies split off it. Either may have come first.
-fn list_pairs(tx: &mut Transaction<'_>, rows: &Rows, session: Option<&str>) -> Result<(), Stop> {
-    let id = rows.history().memory_id().to_owned();
-    if let Some(memory) = rows.history().split_from().last() {
-        home_with(tx, &id, memory, session)?;
-        list_pair(tx, memory, &id, session)?;
+/// the `copies` split off it. Either may have come first.
+fn list_pairs(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    copies: &[String],
+    session: Option<&str>,
+) -> Result<(), Stop> {
+    if let Some(memory) = paired::split_from(tx.connection(), id)?.last() {
+        home_with(tx, id, memory, session)?;
+        list_pair(tx, memory, id, session)?;
     }
-    for copy in paired::copies_of(tx.connection(), std::slice::from_ref(&id))? {
-        if copy != id && paired::split_from(tx.connection(), &copy)?.last() == Some(&id) {
-            home_with(tx, &copy, &id, session)?;
-            list_pair(tx, &id, &copy, session)?;
+    for copy in copies {
+        if copy != id
+            && paired::split_from(tx.connection(), copy)?
+                .last()
+                .map(String::as_str)
+                == Some(id)
+        {
+            home_with(tx, copy, id, session)?;
+            list_pair(tx, id, copy, session)?;
         }
     }
     Ok(())
@@ -742,7 +956,7 @@ fn split_off(
         .collect();
     keep_rows(tx, &rows, &salts, None, session)?;
     if !as_signed {
-        unlinked_version(tx, key, id, session)?;
+        unlinked_version(tx, key, id, None, session)?;
     }
     Ok(id.to_owned())
 }
@@ -767,10 +981,12 @@ fn take(
     key: &DeviceKey,
     sent: &PyValue,
     terms: Terms<'_>,
+    brake: &mut Brake,
+    losses: &mut Losses,
 ) -> Result<(Took, BTreeSet<String>), Stop> {
     let session = terms.session;
     let id = text(sent.get("memory_id")).ok_or_else(|| refused("it came without its id"))?;
-    let Some(theirs) = read(tx, devices, &id, sent, terms)? else {
+    let Some(theirs) = read(tx, devices, &id, sent, terms, brake, losses)? else {
         return Ok((Took::Forgotten, BTreeSet::new()));
     };
     let history = theirs.rows.history();
@@ -782,9 +998,8 @@ fn take(
         let salt = as_signed.then_some((their_said, theirs.salt));
         keep_rows(tx, &theirs.rows, &salt.into_iter().collect(), None, session)?;
         if !as_signed {
-            unlinked_version(tx, key, &id, session)?;
+            unlinked_version(tx, key, &id, None, session)?;
         }
-        list_pairs(tx, &theirs.rows, session)?;
         return Ok((Took::Stored, new));
     };
     new.retain(|version| !ours.rows.history().holds(version));
@@ -866,7 +1081,7 @@ fn take(
     }
     keep_rows(tx, &rows, &salts, Some((&ours.rows, &ours.salts)), session)?;
     if !as_signed {
-        unlinked_version(tx, key, &id, session)?;
+        unlinked_version(tx, key, &id, None, session)?;
     }
     for copy in &copies {
         home_with(tx, copy, &id, session)?;
@@ -884,46 +1099,256 @@ fn take(
     Ok((took, new))
 }
 
-/// Forget `new`, each with its row as it was signed: all in one pass over
-/// the log, or one by one when one of them cannot be. A memory with a field
-/// of a newer build is named in `refused` and left as it was, its forget
-/// not kept either, so it is asked for again. It holds up no other.
+/// Those of `new` that one message may have taken. A forget has all versions
+/// read of each memory that what it names was split off or is a version of,
+/// once for the [`FORGET_BATCH`] that are taken together. Past what may be
+/// read it is `refused`, and the next exchange brings it again. The first that
+/// needs any is taken whatever it needs.
+fn few_reads(
+    conn: &Connection,
+    brake: &mut Brake,
+    new: &[Forget],
+    refused: &mut Vec<String>,
+) -> rusqlite::Result<Vec<Forget>> {
+    let ids: Vec<&str> = new.iter().map(Forget::memory_id).collect();
+    let mut reads = paired::read_for(conn, &ids)?;
+    let mut long: BTreeMap<String, usize> = BTreeMap::new();
+    let mut together = BTreeSet::new();
+    let mut out = Vec::with_capacity(new.len());
+    for forget in new {
+        if out.len() % FORGET_BATCH == 0 {
+            together.clear();
+        }
+        let mut more = reads.remove(forget.memory_id()).unwrap_or_default();
+        more.retain(|memory| !together.contains(memory));
+        let mut versions = 0;
+        for memory in &more {
+            if !long.contains_key(memory) {
+                long.insert(memory.clone(), count_versions(conn, memory)?);
+            }
+            versions += long[memory];
+        }
+        if brake.reads_all(versions) {
+            together.extend(more);
+            out.push(forget.clone());
+        } else {
+            refused.push(format!("{}: {TOO_MUCH_FORGOTTEN}", forget.memory_id()));
+        }
+    }
+    Ok(out)
+}
+
+/// Forget `new`, each with its row as it was signed, in one pass over the
+/// log, or in halves when one of them cannot be. A memory with a field of a
+/// newer build is named in `refused` and left as it was, its forget not kept
+/// either, so it is asked for again. It holds up no other.
 fn forget_each(
     tx: &mut Transaction<'_>,
     new: &[Forget],
     refused: &mut Vec<String>,
     session: Option<&str>,
-) -> Result<Vec<String>, RecordWriteError> {
+) -> Result<(Vec<String>, Losses), RecordWriteError> {
     if new.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     }
     let ids: Vec<String> = new.iter().map(|f| f.memory_id().to_owned()).collect();
     let done = tx.scope(|tx| {
         for forget in new {
             paired::put(tx, "forget", &forget.row(), session)?;
         }
-        forget_again(tx, &ids, session)
+        forget_again(tx, &ids, None, session)
     });
     match done {
-        Ok(done) => Ok(done.ids),
+        Ok(done) => Ok((done.ids, done.losses)),
         Err(e) if !is_newer(&e) => Err(e),
         Err(_) if new.len() == 1 => {
             refused.push(format!("{}: {NEWER}", ids[0]));
-            Ok(Vec::new())
+            Ok(Default::default())
         }
         Err(_) => {
-            let mut done = Vec::new();
-            for one in new {
-                done.extend(forget_each(
-                    tx,
-                    std::slice::from_ref(one),
-                    refused,
-                    session,
-                )?);
-            }
-            Ok(done)
+            let (some, others) = new.split_at(new.len() / 2);
+            let (mut done, mut losses) = forget_each(tx, some, refused, session)?;
+            let (more, theirs) = forget_each(tx, others, refused, session)?;
+            done.extend(more);
+            losses.extend(&theirs);
+            Ok((done, losses))
         }
     }
+}
+
+/// Take the forgets `new` where no more goes than may, and otherwise those
+/// of them that can be taken without the others. What the rest would take.
+fn try_forgets(
+    tx: &mut Transaction<'_>,
+    new: &[Forget],
+    brake: &mut Brake,
+    terms: Terms<'_>,
+    done: &mut Forgotten,
+) -> Result<Losses, RecordWriteError> {
+    let tried = tx.scope(|tx| {
+        let mut refused = Vec::new();
+        let (ids, losses) = forget_each(tx, new, &mut refused, terms.session)?;
+        let charged = brake.charge(&losses);
+        charged.map_err(Stop::Held)?;
+        Ok((ids, refused))
+    });
+    match tried {
+        Ok((ids, refused)) => {
+            done.ids.extend(ids);
+            done.refused.extend(refused);
+            Ok(Losses::default())
+        }
+        // What they reach was not to be seen before they were tried.
+        Err(Stop::Held(past)) if new.len() == 1 || !brake.pass() => {
+            let ids = new.iter().map(|forget| forget.memory_id().to_owned());
+            done.held_back.forgets.extend(ids);
+            Ok(past.losses)
+        }
+        Err(Stop::Held(_)) => {
+            let (some, others) = new.split_at(new.len() / 2);
+            let mut losses = try_forgets(tx, some, brake, terms, done)?;
+            losses.extend(&try_forgets(tx, others, brake, terms, done)?);
+            Ok(losses)
+        }
+        Err(Stop::Failed(e)) => Err(e),
+        Err(Stop::Refused(why)) => Err(paired::raised("RuntimeError", &why)),
+    }
+}
+
+/// What the versions of all memories say, read once for each message: a
+/// large store has too many to read them again for every memory in it.
+struct Seen {
+    /// Which memory each version is one of.
+    memory_of: HashMap<String, String>,
+    /// The copies split off each memory. One may be gone by now.
+    copies: BTreeMap<String, Vec<String>>,
+}
+
+impl Seen {
+    fn of(conn: &Connection) -> rusqlite::Result<Seen> {
+        let mut all = conn.prepare_cached("SELECT id, memory_id FROM versions")?;
+        let rows = all.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(Seen {
+            memory_of: rows.collect::<rusqlite::Result<_>>()?,
+            copies: paired::copies(conn)?,
+        })
+    }
+
+    /// `id` was taken with the versions `new`, and `copies` were made.
+    fn add(
+        &mut self,
+        conn: &Connection,
+        id: &str,
+        new: BTreeSet<String>,
+        copies: &[String],
+    ) -> rusqlite::Result<()> {
+        let of = new.into_iter().map(|version| (version, id.to_owned()));
+        self.memory_of.extend(of);
+        for copy in copies.iter().map(String::as_str).chain([id]) {
+            for origin in paired::origins_of(conn, copy)? {
+                let known = self.copies.entry(origin).or_default();
+                if !known.iter().any(|one| one == copy) {
+                    known.push(copy.to_owned());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn copies_of(&self, id: &str) -> &[String] {
+        self.copies.get(id).map_or(&[], Vec::as_slice)
+    }
+}
+
+/// Take one memory in a scope of its own ([`take`]), with what goes when it
+/// is, and what will.
+fn take_one(
+    tx: &mut Transaction<'_>,
+    devices: &Devices,
+    key: &DeviceKey,
+    sent: &PyValue,
+    terms: Terms<'_>,
+    brake: &mut Brake,
+    seen: &Seen,
+) -> Result<(Took, BTreeSet<String>), Stop> {
+    let id = text(sent.get("memory_id")).unwrap_or_default();
+    // What came of it is read as well, and that is as long as the message.
+    let came = match sent.get("versions") {
+        Some(PyValue::List(versions)) => versions.len(),
+        _ => 0,
+    };
+    read_versions(tx.connection(), brake, &id, came)?;
+    let had = is_held(tx.connection(), &id)?;
+    let stood = forgotten_at(tx.connection(), &id)?;
+    let before = pending(tx.connection(), brake, &[&id], &stood)?;
+    let row = stands(tx.connection(), &id)?;
+    let mut losses = Losses::default();
+    let (done, new) = take(tx, devices, key, sent, terms, brake, &mut losses)?;
+    // What it said when the message came is an earlier text by now.
+    let is_written = had && stands(tx.connection(), &id)? != row;
+    if !had && done == Took::Stored {
+        list_pairs(tx, &id, seen.copies_of(&id), terms.session)?;
+    }
+    // What names a text names one memory's, or a forget of it reaches both.
+    let others = new.iter().filter_map(|v| seen.memory_of.get(v));
+    if let Some(other) = others.into_iter().find(|of| **of != id) {
+        let why = format!("one of its versions is one of the memory {other}");
+        return Err(refused(why));
+    }
+    let gone = moved_on(tx.connection(), &id, &new)?;
+    let was = (had, stood.as_slice());
+    losses.extend(&erase_moved(tx, brake, &id, &gone, was, terms)?);
+
+    // A memory that came to stand at a forgotten text counts now: when it
+    // moves on nobody is asked. What goes with that text goes now, as when it
+    // was forgotten: what is written later is not asked about.
+    let mut around = BTreeSet::from([id.clone()]);
+    let mut made = BTreeSet::new();
+    if let Took::Settled { copies } = &done {
+        made.extend(copies.iter().cloned());
+        around.extend(copies.iter().cloned());
+    }
+    if !had {
+        made.insert(id.clone());
+    }
+    if !had && done == Took::Stored {
+        around.extend(seen.copies_of(&id).iter().cloned());
+    }
+    let (mut moves, mut texts) = (Vec::new(), BTreeSet::new());
+    for one in &around {
+        if *one != id && !made.contains(one) {
+            read_versions(tx.connection(), brake, one, 0)?;
+        }
+        let stands = forgotten_at(tx.connection(), one)?;
+        if !stands.is_empty() {
+            moves.push(one);
+        }
+        texts.extend(stands);
+    }
+    // All of them at once: a memory can have many copies.
+    let texts: Vec<String> = texts.into_iter().collect();
+    let after = pending(tx.connection(), brake, &moves, &texts)?;
+    let fresh = after.beyond(&before);
+    losses.extend(&fresh);
+    if is_written {
+        losses.raise(&id);
+    }
+    // Nothing earlier is in one that is new.
+    let of: BTreeSet<String> = fresh
+        .ids()
+        .filter(|id| !made.contains(*id))
+        .cloned()
+        .collect();
+    if !of.is_empty() {
+        brake.may(&losses).map_err(Stop::Held)?;
+        look(tx.connection(), brake, &texts)?;
+        losses.extend(&erase_all(tx, &texts, Some(&of), terms.session)?);
+        if is_written {
+            losses.raise(&id);
+        }
+    }
+    brake.charge(&losses).map_err(Stop::Held)?;
+    Ok((done, new))
 }
 
 impl WritableStore {
@@ -939,9 +1364,49 @@ impl WritableStore {
         Ok(!any || self.clear_residue().cleared())
     }
 
+    /// What to hold back of `ids`, which another device forgot, until the
+    /// owner allows it ([`super::brake`]). Asked of all at once, before any
+    /// is sent.
+    pub fn hold_back(
+        &mut self,
+        provider: &mut dyn Provider,
+        ids: &[String],
+        terms: Terms<'_>,
+    ) -> Result<(HeldBack, Committed), RecordWriteError> {
+        let mut tx = self.begin(provider)?;
+        paired_with(&tx, terms.from)?;
+        let mut brake = brake_of(&mut tx, terms)?;
+        let (forgets, losses) = brake.hold(tx.connection(), ids)?;
+        let losses = losses.shown(tx.connection())?;
+        brake.keep(tx.connection())?;
+        Ok((HeldBack { forgets, losses }, tx.commit()?))
+    }
+
+    /// The owner said yes to `shown`. Those of its memories that stand as they
+    /// did then wait for them no more.
+    pub fn allow(
+        &mut self,
+        provider: &mut dyn Provider,
+        shown: &Shown,
+        terms: Terms<'_>,
+    ) -> Result<((), Committed), RecordWriteError> {
+        let terms = Terms {
+            allowed: Some(shown),
+            ..terms
+        };
+        let mut tx = self.begin(provider)?;
+        paired_with(&tx, terms.from)?;
+        let mut brake = brake_of(&mut tx, terms)?;
+        brake.allow(tx.connection())?;
+        brake.keep(tx.connection())?;
+        Ok(((), tx.commit()?))
+    }
+
     /// Forget what another device forgot, each `sent` as
     /// [`super::given::forgets`] gives it. The store erases what it has of
     /// each, records one it never had, and keeps the row as it was signed.
+    /// Where they take more than other devices may, those that take anything
+    /// are held back.
     pub fn take_forgets(
         &mut self,
         provider: &mut dyn Provider,
@@ -956,15 +1421,26 @@ impl WritableStore {
             match Forget::read(&devices, row) {
                 Ok(forget) => {
                     let id = forget.memory_id();
-                    if !is_forgotten(tx.connection(), id)? {
+                    if forgotten_of(tx.connection(), [id])?.is_empty() {
                         new.entry(id.to_owned()).or_insert(forget);
                     }
                 }
                 Err(why) => done.refused.push(why.to_string()),
             }
         }
+        let mut brake = brake_of(&mut tx, terms)?;
+        let ids: Vec<String> = new.keys().cloned().collect();
+        let (held, mut losses) = brake.hold(tx.connection(), &ids)?;
+        new.retain(|id, _| !held.contains(id));
+        done.held_back.forgets = held;
         let new: Vec<Forget> = new.into_values().collect();
-        done.ids = forget_each(&mut tx, &new, &mut done.refused, terms.session)?;
+        let new = few_reads(tx.connection(), &mut brake, &new, &mut done.refused)?;
+        let unseen = try_forgets(&mut tx, &new, &mut brake, terms, &mut done)?;
+        brake.wait(&unseen);
+        losses.extend(&unseen);
+        done.held_back.losses = losses.shown(tx.connection())?;
+        done.allowed = brake.allowed(tx.connection())?;
+        brake.keep(tx.connection())?;
         let committed = tx.commit()?;
         done.cleared = self.clear_forgotten()?;
         Ok((done, committed))
@@ -983,25 +1459,47 @@ impl WritableStore {
         let devices = paired_with(&tx, terms.from)?;
         let key = paired::device_key(&mut tx)?;
         let mut memories = Vec::with_capacity(sent.len());
-        let mut gone = Vec::new();
+        let mut brake = brake_of(&mut tx, terms)?;
+        let mut held_back = Losses::default();
+        let mut seen = Seen::of(tx.connection())?;
+        let mut came = BTreeSet::new();
         for one in sent {
-            let done = tx.scope(|tx| take(tx, &devices, &key, one, terms));
-            let (done, versions) = match done {
-                Ok(done) => done,
-                Err(Stop::Refused(why)) => (Took::Refused(why), BTreeSet::new()),
-                Err(Stop::Failed(e)) => return Err(e),
-            };
-            if !versions.is_empty() || matches!(done, Took::Stored | Took::Settled { .. }) {
-                let id = text(one.get("memory_id")).unwrap_or_default();
-                gone.extend(moved_on(tx.connection(), &id, &versions)?);
+            brake.next();
+            if !came.insert(text(one.get("memory_id"))) {
+                let why = "it is in the message twice".to_owned();
+                memories.push(Took::Refused(why));
+                continue;
             }
-            memories.push(done);
+            let done = tx.scope(|tx| take_one(tx, &devices, &key, one, terms, &mut brake, &seen));
+            memories.push(match done {
+                Ok((done, new)) => {
+                    let id = text(one.get("memory_id")).unwrap_or_default();
+                    let copies = match &done {
+                        Took::Settled { copies } => copies.as_slice(),
+                        _ => &[],
+                    };
+                    seen.add(tx.connection(), &id, new, copies)?;
+                    brake.wrote(tx.connection())?;
+                    done
+                }
+                Err(Stop::Refused(why)) => Took::Refused(why),
+                Err(Stop::Held(past)) => {
+                    held_back.extend(&past.losses);
+                    let why = if past.waits { WAITS } else { PAST_THE_DAY };
+                    Took::Refused(why.to_owned())
+                }
+                Err(Stop::Failed(e)) => return Err(e),
+            });
         }
-        gone.sort();
-        gone.dedup();
-        erase(&mut tx, &gone, terms.session)?;
+        brake.keep(tx.connection())?;
+        let held_back = held_back.shown(tx.connection())?;
         let committed = tx.commit()?;
         let cleared = self.clear_forgotten()?;
-        Ok((Received { memories, cleared }, committed))
+        let done = Received {
+            memories,
+            held_back,
+            cleared,
+        };
+        Ok((done, committed))
     }
 }

@@ -236,6 +236,11 @@ default behaviour moves.
   can break off at any point and go on later. Nothing starts one yet: the
   commands and SSH come with the native daemon. (`store::exchange`,
   `sync::wire`)
+- **A mistake on one device does not empty the others.** In a day your
+  other devices can erase 20 memories of a store at most, or what those said
+  before. Where they forgot more at once, it holds back all those forgets,
+  keeps the memories and names them until you allow it.
+  (`store::brake`, `store::exchange`'s `Allowed`)
 - **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted
   to `"explicit-statement"`, so a write that named no source was stored
   as the user's own words, a guess included, and nothing on the record

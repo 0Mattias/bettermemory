@@ -10,7 +10,7 @@ use std::sync::Arc;
 use bettermemory_core::json::{canonical_payload, loads};
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::create::Provider;
-use bettermemory_core::store::exchange::{run, Broken, Part, Report};
+use bettermemory_core::store::exchange::{run, Allowed, Broken, Part, Report};
 use bettermemory_core::store::given;
 use bettermemory_core::store::received::{Limits, Terms, Took};
 use bettermemory_core::sync::devices::Devices;
@@ -21,6 +21,8 @@ use super::paired::{provider, unpaired, Paired};
 pub const LIMITS: Limits = Limits {
     max_content_bytes: 2000,
     max_scopes: 8,
+    // The clock of these stores stands still, so a day has no end.
+    max_forgotten: 0,
 };
 
 /// What one device sends another.
@@ -273,12 +275,15 @@ pub fn under(
         let answers = scope.spawn(move || {
             let mut clock = provider();
             let store = &mut (&mut b.store, &mut clock as &mut dyn Provider);
-            let ended = run(store, &mut other, limits[1], Part::Answerer, batch);
+            let nobody = Allowed::default();
+            let part = Part::Answerer;
+            let ended = run(store, &mut other, limits[1], part, &nobody, batch);
             (ended, std::mem::take(&mut other.wrote))
         });
         let mut clock = provider();
         let store = &mut (&mut a.store, &mut clock as &mut dyn Provider);
-        let ended = run(store, &mut one, limits[0], Part::Caller, batch);
+        let nobody = Allowed::default();
+        let ended = run(store, &mut one, limits[0], Part::Caller, &nobody, batch);
         let wrote = std::mem::take(&mut one.wrote);
         // The other end hears that this one is gone.
         drop(one);
