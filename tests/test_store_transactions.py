@@ -49,6 +49,7 @@ import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
 import bettermemory.handlers as handlers_pkg
+import bettermemory.handlers.update as update_handler
 import bettermemory.store as store_module
 import bettermemory.store_records as store_records
 import bettermemory.store_rows as store_rows
@@ -1071,19 +1072,19 @@ async def test_an_update_that_loses_to_a_removal_is_a_refusal(
     store: Store, memory_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """memory_update reads its snapshot, then another writer removes the
-    record before the update's transaction: the store answers
-    TombstonedError under its lock, and the tool answers a refusal with
+    record before the update's transaction: the update is decided again,
+    its read answers TombstonedError, and the tool answers a refusal with
     its words, not a crash, and leaves the record removed."""
     server = _server(store)
     memory = store.write(content="the release runs from the tag", scopes=["global"])
-    real_update = Store.update
+    real_fields = update_handler._update_fields
 
-    def removed_first(self: Store, edited: Memory, **kwargs: Any) -> Memory:
+    def removed_first(*args: Any, **kwargs: Any) -> dict[str, Any]:
         with Store(memory_dir) as other:
-            other.tombstone(edited.id, "removed by the other writer")
-        return real_update(self, edited, **kwargs)
+            other.tombstone(memory.id, "removed by the other writer")
+        return real_fields(*args, **kwargs)
 
-    monkeypatch.setattr(Store, "update", removed_first)
+    monkeypatch.setattr(update_handler, "_update_fields", removed_first)
     with pytest.raises(ToolError, match="was removed") as caught:
         await call_tool(
             server,
