@@ -72,7 +72,7 @@ def add_subparser(
             "silently. Under --no-tombstones the tombstone half is never "
             "read, so --strict cannot fire on it — the export records null "
             "there rather than a zero nobody checked. The store loads every "
-            "row it holds, so this fires only when a `memory_restore` lands "
+            "row it holds, so this fires only when a restore lands "
             "between the export's count of the tombstones and its read of "
             "them; run the export again."
         ),

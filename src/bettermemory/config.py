@@ -335,10 +335,10 @@ class BehaviorConfig:
     # claim-sized write that carries a change cue and diverges on a value
     # from a stored claim about the same subject gets a `supersedes` link
     # to it; the same divergence without a cue files the pair for
-    # memory_conflicts. Default ON — the link is annotation only (never
-    # reorders a hit) and the rule set nothing false on the benchmark
-    # corpus or the maintainer's store. False leaves links to the
-    # writer's explicit `supersedes=` parameter.
+    # `bettermemory review conflicts`. Default ON — the link is annotation
+    # only (never reorders a hit) and the rule set nothing false on the
+    # benchmark corpus or the maintainer's store. False leaves links to
+    # the writer's explicit `supersedes=` parameter.
     write_supersession: bool = True
     # Recall at prompt time (`recall.prompt_recall`, wired to the plugin's
     # UserPromptSubmit hook): "project" (default) delivers pointers to
