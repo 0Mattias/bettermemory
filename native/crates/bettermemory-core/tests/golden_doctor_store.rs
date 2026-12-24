@@ -316,6 +316,7 @@ fn store_row(case: &Value, version: &str) -> Value {
         },
         |_| panic!("a store file is there"),
         |_| bundle,
+        |_| spec.get("unfinished").is_some(),
         |p| match spec.get("opened") {
             Some(o) => Ok(o),
             None => Err(open_failure(spec, p, version)),
@@ -475,6 +476,7 @@ fn doctor_store_sqlite_every_case() {
             |_| Found::File,
             |_| panic!("a store file is there"),
             |_| None,
+            |_| false,
             |p| -> Result<(), OpenFailure> {
                 let mut conn = Connection::open(p).expect("open");
                 let refusal = admitted_on(&mut conn);

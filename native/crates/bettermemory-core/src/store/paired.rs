@@ -37,7 +37,9 @@ use super::create::Provider;
 use super::forget::{delete_checks, delete_imports, without_marks};
 use super::given::held;
 use super::open::WritableStore;
-use super::tracked::{kept, moved_on, read_failed, unlinked_version, version_rows, Kept};
+use super::tracked::{
+    kept, moved_on, outside_labels, read_failed, unlinked_version, version_rows, Kept,
+};
 use super::tx::{Committed, Transaction};
 use super::versions::raise_minimums;
 use super::writers::RecordWriteError;
@@ -53,6 +55,7 @@ use crate::sync::content;
 use crate::sync::device::{self, DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
 use crate::sync::rows::{Forget, Row};
+use crate::sync::words::Words;
 use crate::unicode;
 
 /// The revision that reads and writes a paired store (schema step 8).
@@ -234,40 +237,151 @@ fn sign_versions(
     Ok(())
 }
 
-/// The memories `id` was split off, by its own versions, and by theirs: a
-/// device the split has not reached knows it as a version of the memory.
-fn sources_of(conn: &Connection, id: &str) -> rusqlite::Result<BTreeSet<String>> {
-    let mut found: BTreeSet<String> = split_from(conn, id)?.into_iter().collect();
-    let mut version = conn.prepare_cached("SELECT memory_id FROM versions WHERE id = ?")?;
-    for memory in version.query_map([id], |r| r.get::<_, String>(0))? {
-        let memory = memory?;
-        found.extend(split_from(conn, &memory)?);
-        found.insert(memory);
+/// The memories that `ids` were split off, by their own versions, and by
+/// those of the memories they are versions of: a device the split has not
+/// reached knows a copy as a version of the memory. Those with them.
+pub(super) fn sources_of(conn: &Connection, ids: &[String]) -> rusqlite::Result<BTreeSet<String>> {
+    let mut of: BTreeSet<String> = ids.iter().cloned().collect();
+    if ids.len() > FEW {
+        let mut all = conn.prepare_cached("SELECT memory_id, id FROM versions")?;
+        let mut rows = all.query([])?;
+        let mut more = Vec::new();
+        while let Some(row) = rows.next()? {
+            if of.contains(row.get_ref(1)?.as_str()?) {
+                more.push(row.get(0)?);
+            }
+        }
+        of.extend(more);
+    } else {
+        let mut version = conn.prepare_cached("SELECT memory_id FROM versions WHERE id = ?")?;
+        for id in ids {
+            for memory in version.query_map([id], |r| r.get(0))? {
+                of.insert(memory?);
+            }
+        }
     }
+    let mut found = BTreeSet::new();
+    for memory in &of {
+        found.extend(origins_of(conn, memory)?);
+    }
+    // One of `ids` that is no version is none of its own sources.
+    let ids: BTreeSet<&String> = ids.iter().collect();
+    found.extend(of.iter().filter(|id| !ids.contains(id)).cloned());
     Ok(found)
 }
 
-/// `ids`, and after them every copy of theirs: a memory whose text was
-/// split off one of them.
-pub(super) fn copies_of(
+/// For each of `ids` the memories that a forget of it has read whole, the
+/// [`sources_of`] it and its [`copies_of`]. All of them in two passes over the
+/// versions, however many they are.
+pub(super) fn read_for<'a>(
     conn: &Connection,
-    ids: &[String],
-) -> Result<Vec<String>, RecordWriteError> {
-    let mut out = ids.to_vec();
-    let mut copies = conn.prepare_cached(
-        "SELECT memory_id FROM versions WHERE split_from_json != '[]' \
-         AND instr(split_from_json, ?) > 0 ORDER BY memory_id",
-    )?;
+    ids: &[&'a str],
+) -> rusqlite::Result<BTreeMap<&'a str, BTreeSet<String>>> {
+    let copies = copies(conn)?;
+    let mut origins: BTreeMap<&str, Vec<&String>> = BTreeMap::new();
+    for (origin, copies) in &copies {
+        for copy in copies {
+            origins.entry(copy).or_default().push(origin);
+        }
+    }
+    // Whose text each name is, and the memories that have it as a version.
+    let mut whose: BTreeMap<&str, Vec<&'a str>> = BTreeMap::new();
     for id in ids {
-        for copy in copies.query_map([format!("\"{id}\"")], |r| r.get::<_, String>(0))? {
-            let copy = copy?;
-            if !out.contains(&copy) {
-                out.push(copy);
+        whose.entry(id).or_default().push(id);
+        for copy in copies.get(*id).into_iter().flatten() {
+            whose.entry(copy).or_default().push(id);
+        }
+    }
+    let mut of: BTreeMap<&'a str, BTreeSet<String>> = BTreeMap::new();
+    let mut all = conn.prepare_cached("SELECT memory_id, id FROM versions")?;
+    let mut rows = all.query([])?;
+    while let Some(row) = rows.next()? {
+        for id in whose.get(row.get_ref(1)?.as_str()?).into_iter().flatten() {
+            of.entry(id).or_default().insert(row.get(0)?);
+        }
+    }
+    let mut out = BTreeMap::new();
+    for id in ids {
+        let of = of.remove(id).unwrap_or_default();
+        let copies = copies.get(*id).map_or(&[][..], Vec::as_slice);
+        let names = of.iter().chain(copies).map(String::as_str).chain([*id]);
+        let mut found: BTreeSet<String> = names
+            .filter_map(|name| origins.get(name))
+            .flatten()
+            .map(|origin| (*origin).clone())
+            .collect();
+        found.extend(
+            of.into_iter()
+                .filter(|one| one != id && copies.binary_search(one).is_err()),
+        );
+        out.insert(*id, found);
+    }
+    Ok(out)
+}
+
+/// Every memory that a version of `copy` says it was split off.
+pub(super) fn origins_of(conn: &Connection, copy: &str) -> rusqlite::Result<BTreeSet<String>> {
+    let mut from = conn.prepare_cached(
+        "SELECT split_from_json FROM versions \
+         WHERE memory_id = ? AND split_from_json != '[]'",
+    )?;
+    let mut out = BTreeSet::new();
+    for from in from.query_map([copy], |r| r.get::<_, String>(0))? {
+        out.extend(id_list(&from?));
+    }
+    Ok(out)
+}
+
+/// Each memory with the copies split off it, in the order of their ids.
+pub(super) fn copies(conn: &Connection) -> rusqlite::Result<BTreeMap<String, Vec<String>>> {
+    let mut all = conn.prepare_cached(
+        "SELECT memory_id, split_from_json FROM versions \
+         WHERE split_from_json != '[]' ORDER BY memory_id",
+    )?;
+    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut rows = all.query([])?;
+    while let Some(row) = rows.next()? {
+        let copy: String = row.get(0)?;
+        for origin in id_list(&row.get::<_, String>(1)?) {
+            let copies = out.entry(origin).or_default();
+            if copies.last() != Some(&copy) {
+                copies.push(copy.clone());
             }
         }
     }
     Ok(out)
 }
+
+/// `ids`, and after them every copy of theirs: a memory whose text was
+/// split off one of them.
+pub(super) fn copies_of(conn: &Connection, ids: &[String]) -> rusqlite::Result<Vec<String>> {
+    let mut found = Vec::new();
+    if ids.len() > FEW {
+        let copies = copies(conn)?;
+        found.extend(
+            ids.iter()
+                .filter_map(|id| copies.get(id))
+                .flatten()
+                .cloned(),
+        );
+    } else {
+        let mut copies = conn.prepare_cached(
+            "SELECT memory_id FROM versions WHERE split_from_json != '[]' \
+             AND instr(split_from_json, ?) > 0 ORDER BY memory_id",
+        )?;
+        for id in ids {
+            for copy in copies.query_map([format!("\"{id}\"")], |r| r.get(0))? {
+                found.push(copy?);
+            }
+        }
+    }
+    let mut seen: BTreeSet<String> = ids.iter().cloned().collect();
+    found.retain(|copy| seen.insert(copy.clone()));
+    Ok(ids.iter().cloned().chain(found).collect())
+}
+
+/// Up to how many ids the store looks for one after another.
+const FEW: usize = 8;
 
 /// The memories `copy` was split off, the last one last; none for a memory
 /// that is no copy.
@@ -293,8 +407,11 @@ pub(super) struct Sources {
     /// The forgotten texts these had moved on from and that were not erased
     /// yet. The salts that mark them go now, so they are erased with this.
     left: BTreeSet<String>,
-    /// The versions whose text the store has no more, or is to lose.
-    earlier: BTreeSet<String>,
+    /// Those that did.
+    moved: BTreeSet<String>,
+    /// The versions whose text the store has no more, or is to lose, each
+    /// with its memory: two memories can have one version id.
+    earlier: BTreeSet<(String, String)>,
     /// The open conflicts of the kept ones. Each quotes both sides, so it
     /// is written again from the texts that stand.
     conflicts: Vec<PyValue>,
@@ -348,9 +465,10 @@ fn earlier_texts(conn: &Connection, id: &str) -> Result<BTreeSet<String>, Record
     let history = kept.rows.history();
     let stands = as_said.then(|| history.text_of(history.head()));
     Ok(history
-        .versions()
-        .filter(|v| Some(history.text_of(&v.id)) != stands)
-        .map(|v| v.id.clone())
+        .texts()
+        .into_iter()
+        .filter(|(_, text)| Some(*text) != stands)
+        .map(|(version, _)| version.to_owned())
         .collect())
 }
 
@@ -371,6 +489,20 @@ pub(super) fn id_list(text: &str) -> Vec<String> {
     }
 }
 
+/// What names the text the memory `id` stands at, by its versions: each that
+/// says it, and for the text it was split off with, the memory.
+pub(super) fn stands_at(conn: &Connection, id: &str) -> rusqlite::Result<BTreeSet<String>> {
+    let Some(kept) = versions_kept(conn, id)? else {
+        return Ok(BTreeSet::new());
+    };
+    let history = kept.rows.history();
+    let head = history.head();
+    let words = Words::of(&[history]);
+    let names = words.all_alike([head]);
+    let names = names.into_iter().chain([history.text_id(head)]);
+    Ok(names.map(str::to_owned).collect())
+}
+
 /// The versions of a memory the store keeps. None as well where they make
 /// no history: a forget is not held up by it.
 pub(super) fn versions_kept(conn: &Connection, id: &str) -> rusqlite::Result<Option<Kept>> {
@@ -379,20 +511,30 @@ pub(super) fn versions_kept(conn: &Connection, id: &str) -> rusqlite::Result<Opt
 }
 
 impl Sources {
-    /// Those of `batch`, of a forget that takes `all`. Asked before a row
-    /// of either is deleted.
+    /// Those of `batch`, of a forget that takes `all`, that are among `only`
+    /// where there is one. Asked before a row of either is deleted. `texts` are
+    /// the earlier texts that were asked for already: a memory can be a source
+    /// of every batch, and all its versions are read for them.
     pub(super) fn of(
         conn: &Connection,
         batch: &[String],
         all: &[String],
+        only: Option<&BTreeSet<String>>,
+        texts: &mut BTreeMap<String, BTreeSet<String>>,
     ) -> Result<Sources, RecordWriteError> {
-        let mut out = Sources::default();
-        for id in batch {
-            out.kept.extend(sources_of(conn, id)?);
-        }
-        out.kept.retain(|id| !all.contains(id));
+        let mut out = Sources {
+            kept: sources_of(conn, batch)?,
+            ..Sources::default()
+        };
+        out.kept
+            .retain(|id| !all.contains(id) && only.is_none_or(|only| only.contains(id)));
         for id in &out.kept {
-            out.earlier.extend(earlier_texts(conn, id)?);
+            if !texts.contains_key(id) {
+                texts.insert(id.clone(), earlier_texts(conn, id)?);
+            }
+            let earlier = texts[id].iter();
+            out.earlier
+                .extend(earlier.map(|version| (id.clone(), version.clone())));
         }
         Ok(out)
     }
@@ -417,10 +559,13 @@ impl Sources {
             }
             if let Some(kept) = versions_kept(tx.connection(), id)? {
                 let marked = earlier.iter().filter(|v| kept.salts.contains_key(*v));
-                let texts = marked.map(|v| kept.rows.history().text_of(v));
-                self.left.extend(forgotten_of(tx.connection(), texts)?);
+                let words = Words::of(&[kept.rows.history()]);
+                let texts = words.all_alike(marked.map(String::as_str));
+                let left = forgotten_of(tx.connection(), texts)?;
+                self.has_left(id, left.into_iter().collect());
             }
-            self.earlier.extend(earlier);
+            self.earlier
+                .extend(earlier.into_iter().map(|version| (id.clone(), version)));
             self.unlinked.insert(id.clone());
             let of = versions_of(tx.connection(), id)?;
             self.unsalt(tx, &of, session)?;
@@ -438,22 +583,27 @@ impl Sources {
         ids: &[String],
         session: Option<&str>,
     ) -> Result<(), RecordWriteError> {
+        if ids.is_empty() || devices(tx.connection())?.is_none() {
+            return Ok(());
+        }
+        let key = device_key(tx)?;
+        let labels = outside_labels(tx.connection(), None)?;
         for id in ids {
             let of = versions_of(tx.connection(), id)?;
-            if of.is_empty() || devices(tx.connection())?.is_none() {
+            if of.is_empty() {
                 continue;
             }
             let named = of.iter().filter_map(|row| match row.get("id") {
                 Some(PyValue::Str(version)) => unicode::to_string(version),
                 _ => None,
             });
-            self.earlier.extend(named);
-            self.left
-                .extend(moved_on(tx.connection(), id, &BTreeSet::new())?);
+            self.earlier
+                .extend(named.map(|version| (id.clone(), version)));
+            let left = moved_on(tx.connection(), id, &BTreeSet::new())?;
+            self.has_left(id, left);
             self.unlinked.insert(id.clone());
             self.unsalt(tx, &of, session)?;
-            let key = device_key(tx)?;
-            unlinked_version(tx, &key, id, session)?;
+            unlinked_version(tx, &key, id, Some(&labels), session)?;
         }
         Ok(())
     }
@@ -473,13 +623,28 @@ impl Sources {
         Ok(())
     }
 
-    /// The forgotten texts still to erase, once these are.
-    pub(super) fn left(&mut self) -> BTreeSet<String> {
-        std::mem::take(&mut self.left)
+    /// The memory `id` moved on from the forgotten texts `left`.
+    fn has_left(&mut self, id: &str, left: Vec<String>) {
+        if !left.is_empty() {
+            self.moved.insert(id.to_owned());
+            self.left.extend(left);
+        }
+    }
+
+    /// The forgotten texts still to erase, once these are, and the memories
+    /// that moved on from them.
+    pub(super) fn left(&mut self) -> (BTreeSet<String>, BTreeSet<String>) {
+        let moved = std::mem::take(&mut self.moved);
+        (std::mem::take(&mut self.left), moved)
     }
 
     pub(super) fn is_empty(&self) -> bool {
         self.kept.is_empty()
+    }
+
+    /// Those that lose their earlier texts.
+    pub(super) fn kept(&self) -> impl Iterator<Item = &String> {
+        self.kept.iter()
     }
 
     pub(super) fn ids(&self) -> impl Iterator<Item = &String> {
@@ -567,9 +732,11 @@ impl Sources {
 
     /// Is `version` a row with a salt it is to lose?
     fn is_earlier(&self, version: &PyValue) -> bool {
+        let of = |name| text(version.get(name));
         version.get("salt") != Some(&PyValue::None)
-            && matches!(version.get("id"), Some(PyValue::Str(id))
-                if unicode::to_string(id).is_some_and(|id| self.earlier.contains(&id)))
+            && of("memory_id")
+                .zip(of("id"))
+                .is_some_and(|version| self.earlier.contains(&version))
     }
 
     /// What a log row of `payload` holds once these are cleared, or None

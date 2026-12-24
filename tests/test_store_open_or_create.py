@@ -113,6 +113,9 @@ def test_owners_that_open_a_fresh_store_at_once_open_one_store(
     if sys.platform == "win32" and lock.exists():
         assert lock.read_bytes() == b""
         lock.unlink()
+    # Connections that close at the same moment each leave the write-ahead log
+    # to the other: SQLite removes it when one closes alone.
+    Store.open_or_create(path).close()
     assert [p.name for p in path.parent.iterdir()] == [STORE_FILENAME]
 
 

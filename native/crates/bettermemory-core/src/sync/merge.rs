@@ -4,17 +4,20 @@
 //! [`merge`] answers for one memory, from each side's history and what its
 //! head's text is known by:
 //!
-//! - one side already knew the other's version: the newer one stands;
+//! - one side already knew the other's version: the newer one stands. The
+//!   older text is kept beside it where it lost to another on some device
+//!   ([`Words::lost`]): that device keeps it so too, but this one may not
+//!   have heard of that, or not be able to take it;
 //! - neither did: a merge version is made, whose text is one side's, and
 //!   both go on from it. The side that knew the other's text wins. Of one
 //!   text, removed on one side, the removal stands, since nothing else was
-//!   done to it, and labelled on one side as outside input, the label. Of two texts, one that was forgotten loses
-//!   ([`merge`]'s `forgotten`), then one that is removed; otherwise a hash
-//!   of the versions' ids decides, never a clock. The other side's text is
-//!   kept beside it as a memory of its own ([`Split`]), unless it is the
-//!   same text, the winner was made knowing it, or that memory is
-//!   forgotten. A removal is no text: an edit made knowing what was removed
-//!   leaves nothing to keep.
+//!   done to it, and labelled on one side as outside input, the label. Of two
+//!   texts, one that was forgotten loses ([`merge`]'s `forgotten`), then one
+//!   that is removed; otherwise a hash of the versions' ids decides, never a
+//!   clock. The other side's text is kept beside it as a memory of its own
+//!   ([`Split`]), unless it is the same text, the winner was made by going
+//!   on from it, or that memory is forgotten. A removal is no text: an edit
+//!   made knowing what was removed leaves nothing to keep.
 //!
 //! The answer is the same whichever device asks, so the two hold the same
 //! history and text afterwards. Recording the outcome as a version is what
@@ -28,7 +31,8 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 
-use super::history::{merge_id, Fault, History, Version};
+use super::history::{agree_id, merge_id, Fault, History, Version, MOST_ORIGINS};
+use super::words::{Lost, Words};
 
 /// One device's side: its history, and its head's text by a hash of all of
 /// the memory that travels but its state. The hash stays on the two
@@ -50,11 +54,39 @@ pub enum Whose {
     Theirs,
 }
 
-/// The text that did not win, as a memory of its own.
+/// The text that did not win, where it lost to one made without it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Split {
-    pub history: History,
     pub text: Whose,
+    /// The version that said it.
+    said: String,
+    /// The memories a copy of it came from.
+    from: Vec<String>,
+    /// The edits that said it, one at least.
+    pub lost: Vec<Lost>,
+}
+
+impl Split {
+    /// The histories of the memories to keep the text as: one for all the
+    /// edits that said it, or more where these lost apart. None for an edit
+    /// that is kept already, by what `is_kept` answers of an id: a memory
+    /// that is held, or was forgotten.
+    pub fn copies<E: From<Fault>>(
+        &self,
+        mut is_kept: impl FnMut(&str) -> Result<bool, E>,
+    ) -> Result<Vec<History>, E> {
+        let mut copies: Vec<History> = Vec::new();
+        for lost in &self.lost {
+            let mut kept = false;
+            for id in &lost.kept_in {
+                kept = kept || copies.iter().any(|copy| copy.memory_id() == id) || is_kept(id)?;
+            }
+            if !kept {
+                copies.push(History::split(&lost.id, &self.said, self.from.clone())?);
+            }
+        }
+        Ok(copies)
+    }
 }
 
 /// What both devices hold afterwards.
@@ -65,10 +97,19 @@ pub struct Merged {
     pub split: Option<Split>,
 }
 
+/// The ids to look for among the forgotten ones before `ours` and `theirs`
+/// are settled: of every version that says the words either stands at.
+pub fn asked(ours: &History, theirs: &History) -> BTreeSet<String> {
+    let words = Words::of(&[ours, theirs]);
+    let alike = words.all_alike([ours.head(), theirs.head()]);
+    let texts = [ours, theirs].map(|one| one.text_id(one.head()));
+    alike.into_iter().chain(texts).map(str::to_owned).collect()
+}
+
 /// Settle `ours` against `theirs`, two histories of one memory. A side's
 /// unsent edits are versions before this is asked. `forgotten` are the
-/// memories both have forgotten: a text that was split off under one of
-/// those ids is no text to keep.
+/// memories both have forgotten, or those of them that are [`asked`] for: a
+/// text that was split off under one of those ids is no text to keep.
 pub fn merge(
     ours: &Side<'_>,
     theirs: &Side<'_>,
@@ -78,31 +119,72 @@ pub fn merge(
         return Err(Fault::Misshapen(theirs.history.head().to_owned()));
     }
     let (us, them) = (ours.history.head(), theirs.history.head());
-    let stands = |history: &History, text| Merged {
-        history: history.clone(),
-        text,
-        split: None,
-    };
     if us == them && (ours.text, ours.removed) != (theirs.text, theirs.removed) {
         return Err(Fault::TwoTexts(us.to_owned()));
     }
+    let our_text = ours.history.text_id(us);
+    let their_text = theirs.history.text_id(them);
+    let words = Words::of(&[ours.history, theirs.history]);
+    let kept_beside = |history: &History, text: Whose, made: Option<&str>| {
+        let loser = match text {
+            Whose::Ours => ours,
+            Whose::Theirs => theirs,
+        };
+        let head = loser.history.head();
+        if words.are_forgotten(head, forgotten) {
+            return None;
+        }
+        let lost = Words::of(&[history]).lost(head, made);
+        let mut from = history.split_from().to_vec();
+        from.push(history.memory_id().to_owned());
+        // The nearest of them. Devices that knew other parts of a long line
+        // of conflicts name others, and all of those have to fit.
+        from.drain(..from.len().saturating_sub(MOST_ORIGINS / 2));
+        (!lost.is_empty()).then(|| Split {
+            text,
+            said: loser.history.said_by(head).to_owned(),
+            from,
+            lost,
+        })
+    };
+
     if ours.history.holds(them) {
         let history = ours.history.with(theirs.history.versions().cloned())?;
-        return Ok(stands(&history, Whose::Ours));
+        let split = kept_beside(&history, Whose::Theirs, None);
+        return Ok(Merged {
+            history,
+            text: Whose::Ours,
+            split,
+        });
     }
     if theirs.history.holds(us) {
         let history = theirs.history.with(ours.history.versions().cloned())?;
-        return Ok(stands(&history, Whose::Theirs));
+        let split = kept_beside(&history, Whose::Ours, None);
+        return Ok(Merged {
+            history,
+            text: Whose::Theirs,
+            split,
+        });
     }
 
-    let our_text = ours.history.text_id(us);
-    let their_text = theirs.history.text_id(them);
     // Each side may have been made knowing the other's text: then it was
     // edited since, or already kept beside this memory.
     let they_knew = theirs.history.knows(our_text);
     let we_knew = ours.history.knows(their_text);
     let same = ours.text == theirs.text || our_text == their_text;
-    let (we_forgot, they_forgot) = (forgotten.contains(our_text), forgotten.contains(their_text));
+    let (we_forgot, they_forgot) = if same {
+        // Of one text said twice, the id that was forgotten stands: by it
+        // the text is erased once the memory moves on.
+        (
+            !forgotten.contains(our_text),
+            !forgotten.contains(their_text),
+        )
+    } else {
+        (
+            words.are_forgotten(us, forgotten),
+            words.are_forgotten(them, forgotten),
+        )
+    };
     let we_win = if they_knew != we_knew {
         we_knew
     } else if same && ours.removed != theirs.removed {
@@ -110,9 +192,7 @@ pub fn merge(
     } else if same && ours.outside != theirs.outside {
         ours.outside
     } else if we_forgot != they_forgot {
-        // Of one text said twice, the id that was forgotten stands: by it
-        // the text is erased once the memory moves on.
-        we_forgot == same
+        they_forgot
     } else if ours.removed != theirs.removed {
         theirs.removed
     } else {
@@ -124,28 +204,21 @@ pub fn merge(
         (Whose::Theirs, them, us)
     };
     let memory_id = ours.history.memory_id();
+    let made = if same { agree_id } else { merge_id };
     let settled = Version {
-        id: merge_id(memory_id, kept, other),
+        id: made(memory_id, kept, other),
         parents: vec![kept.to_owned(), other.to_owned()],
         split_from: Vec::new(),
         restates: false,
     };
+    let made = settled.id.clone();
     let more = theirs.history.versions().cloned().chain([settled]);
     let history = ours.history.with(more)?;
-    let (lost, said, whose) = if we_win {
-        (their_text, theirs.history.said_by(them), Whose::Theirs)
-    } else {
-        (our_text, ours.history.said_by(us), Whose::Ours)
-    };
-    let split = if same || they_knew || we_knew || forgotten.contains(lost) {
+    let split = if same {
         None
     } else {
-        let mut from = history.split_from().to_vec();
-        from.push(memory_id.to_owned());
-        Some(Split {
-            history: History::split(lost, said, from)?,
-            text: whose,
-        })
+        let whose = if we_win { Whose::Theirs } else { Whose::Ours };
+        kept_beside(&history, whose, Some(&made))
     };
     Ok(Merged {
         history,
@@ -164,7 +237,7 @@ fn rank(version: &str) -> [u8; 32] {
 /// No text is a reason. A memory that stands at the text of a forgotten copy
 /// was not forgotten.
 pub fn is_taken(history: &History, forgotten: &BTreeSet<String>) -> bool {
-    let from = history.split_from().iter().map(String::as_str);
+    let from = history.origins();
     from.chain([history.memory_id()])
         .any(|id| forgotten.contains(id))
 }

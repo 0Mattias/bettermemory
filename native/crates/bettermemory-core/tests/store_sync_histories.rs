@@ -1,6 +1,7 @@
 //! Random histories of one owner's devices, each a real store. They write,
 //! edit, link, label, check, remove, restore, prune and forget apart, and
-//! exchange two at a time. An exchange can break off, bring only a part,
+//! exchange two at a time, most of them through `store::exchange`, some over
+//! a line that breaks first. An exchange can break off, bring only a part,
 //! arrive late, or have writes in the middle of it, a device can be put back
 //! to a backup, the devices can start a new list, and some held the same
 //! memories before they were paired.
@@ -10,7 +11,8 @@
 //! what is forgotten only where a memory that was not still stands at it; at
 //! the end no device holds any, and another exchange writes nothing. No
 //! memory is gone that nobody forgot, and no text that nobody replaced or
-//! forgot, unless a backup from before it was put back everywhere.
+//! forgot, unless a backup from before it was put back everywhere. Nor does
+//! a device lose such a text to another: whoever else has it may never come.
 //!
 //! Each text, link's note and reason has a word of its own, which the test
 //! looks for in every file of a store, with the hash of its line.
@@ -27,7 +29,7 @@ use bettermemory_core::store::open::open_for_writing;
 use bettermemory_core::store::writers::{Put, Relink, Verify};
 use bettermemory_core::sync::content::line_hashes;
 use bettermemory_core::unicode::cps;
-use common::owner::{owner, two, Sent};
+use common::owner::{exchange, in_batches, owner, sync, two, Sent};
 use common::paired::{m, provider, unpaired, Paired};
 use serde_json::{json, Value};
 
@@ -157,6 +159,20 @@ impl Owner {
                 .get(id)
                 .is_some_and(|f| f.iter().any(|id| self.meant(id)))
     }
+    /// Nothing `device` said `before` it took something is gone from it but
+    /// what an edit replaced or what is forgotten.
+    fn check_kept(&self, device: &Paired, before: &BTreeSet<String>, what: &str) {
+        let ids = device.forgotten();
+        let seen = ids.iter().filter_map(|id| self.seen.get(id)).flatten();
+        let gone: BTreeSet<String> = seen.cloned().collect();
+        for word in before.difference(&bodies(device)) {
+            let is_meant = [&self.replaced, &gone];
+            assert!(
+                is_meant.iter().any(|of| of.contains(word)),
+                "{what}: {word} is lost on one device"
+            );
+        }
+    }
     /// No file of `device` has a word of what it forgot, but where a memory
     /// it kept stands at it.
     fn check_words(&self, device: &mut Paired, what: &str) {
@@ -165,6 +181,12 @@ impl Owner {
         let left = &left_in(&device.c, &gone) - &standing;
         assert!(left.is_empty(), "{what}: {left:?} of what is forgotten");
     }
+}
+
+/// The words of every text `device` has a memory of.
+fn bodies(device: &Paired) -> BTreeSet<String> {
+    let all = device.texts("SELECT body FROM memories UNION ALL SELECT body FROM tombstones");
+    all.iter().flat_map(|body| words(body)).collect()
 }
 
 /// Those of `words` that stand in a file of `c`, or the hash of whose line
@@ -477,22 +499,54 @@ fn log_len(d: &Paired) -> Vec<String> {
     d.texts("SELECT CAST(COUNT(*) AS TEXT) FROM log")
 }
 
-fn meet(d: &mut [Paired], owner: &mut Owner, a: usize, b: usize, what: &str) {
-    for at in [a, b] {
-        d[at].gives(&BTreeMap::new());
-        owner.look(&mut d[at]);
+/// `a` and `b` hold the same afterwards. `how` says by which way: with
+/// nothing between them, over a line that breaks first, or over a whole one.
+fn meet(d: &mut [Paired], owner: &mut Owner, (a, b): (usize, usize), how: usize, what: &str) {
+    // As the exchange itself does it, half the time: nothing tracked before.
+    if how % 4 < 2 || how < 10 {
+        for at in [a, b] {
+            d[at].gives(&BTreeMap::new());
+            owner.look(&mut d[at]);
+        }
     }
-    say!("{what}: {a} and {b} meet");
-    {
-        let (x, y) = two(d, a, b);
-        let (from_x, from_y) = (x.gives(&y.heads()), y.gives(&x.heads()));
-        x.takes(&only_forgets(&from_y));
-        y.takes(&only_forgets(&from_x));
-        let (from_x, from_y) = (x.gives(&y.heads()), y.gives(&x.heads()));
-        let took = x.takes(&from_y);
-        say!("    {a}: {took:?}");
-        let took = y.takes(&from_x);
-        say!("    {b}: {took:?}");
+    say!("{what}: {a} and {b} meet, {how}");
+    let before = [a, b].map(|at| bodies(&d[at]));
+    match how {
+        0..=9 => exchange(d, a, b),
+        10..=19 => {
+            // Broken several times, either calling, with small messages.
+            for i in 0..3 {
+                let (left, right) = two(d, a, b);
+                let (x, y) = if (how + i).is_multiple_of(2) {
+                    (left, right)
+                } else {
+                    (right, left)
+                };
+                let _ = in_batches(x, y, (how - 9) * 700 + i * 1900, 300 << (how % 4));
+                for at in [a, b] {
+                    owner.look(&mut d[at]);
+                }
+            }
+            sync(d, b, a);
+        }
+        _ => {
+            let (caller, other) = if how.is_multiple_of(2) {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            let (left, right) = two(d, a, b);
+            let (x, y) = if caller == a {
+                (left, right)
+            } else {
+                (right, left)
+            };
+            let _ = other;
+            let size = [1, 400, 3000, 1 << 20][how % 4];
+            let ends = in_batches(x, y, usize::MAX, size).map(|(e, _)| e.expect("well"));
+            assert!(ends[0].same && ends[1].same, "{what}: {ends:?}");
+            assert!(ends[0].cleared && ends[1].cleared, "{what}: {ends:?}");
+        }
     }
     for at in [a, b] {
         owner.look(&mut d[at]);
@@ -502,8 +556,9 @@ fn meet(d: &mut [Paired], owner: &mut Owner, a: usize, b: usize, what: &str) {
     let (x, y) = (d[a].all(), d[b].all());
     assert_eq!(x, y, "{what}: memories");
     assert_eq!(d[a].heads(), d[b].heads(), "{what}: versions");
-    for at in [a, b] {
+    for (at, before) in [a, b].into_iter().zip(&before) {
         owner.check_words(&mut d[at], what);
+        owner.check_kept(&d[at], before, what);
     }
 }
 
@@ -565,7 +620,7 @@ fn history(seed: u64) {
         }
     }
     for b in 1..DEVICES {
-        meet(&mut d, &mut owner, 0, b, &format!("{seed} start"));
+        meet(&mut d, &mut owner, (0, b), 20, &format!("{seed} start"));
     }
     let backs = unpaired(&format!("backups-{seed}"));
     let mut backups: Vec<(usize, PathBuf)> = Vec::new();
@@ -577,13 +632,15 @@ fn history(seed: u64) {
             0..=5 => {
                 let a = dice.roll(DEVICES - 1);
                 let b = a + 1 + dice.roll(DEVICES - 1 - a);
-                meet(&mut d, &mut owner, a, b, &what);
+                let how = dice.roll(40);
+                meet(&mut d, &mut owner, (a, b), how, &what);
             }
             6..=7 => {
                 // An exchange with things happening in the middle of it.
                 let a = dice.roll(DEVICES - 1);
                 let b = a + 1 + dice.roll(DEVICES - 1 - a);
                 say!("{what}: {a} and {b} meet, busy");
+                let before = [a, b].map(|at| bodies(&d[at]));
                 macro_rules! busy {
                     () => {
                         for at in [a, b] {
@@ -615,10 +672,11 @@ fn history(seed: u64) {
                 d[a].takes(&from_b);
                 busy!();
                 d[b].takes(&from_a);
-                for at in [a, b] {
+                for (at, before) in [a, b].into_iter().zip(&before) {
                     d[at].gives(&BTreeMap::new());
                     owner.look(&mut d[at]);
                     owner.check_words(&mut d[at], &what);
+                    owner.check_kept(&d[at], before, &what);
                 }
             }
             8..=10 => {
@@ -637,21 +695,25 @@ fn history(seed: u64) {
                     late.push((to, sent));
                 } else {
                     say!("{what}: {from} sends to {to}: {}", sent.memories.len());
+                    let before = bodies(&d[to]);
                     d[to].takes(&sent);
                     d[to].gives(&BTreeMap::new());
                     owner.look(&mut d[to]);
                     show(&mut d[to]);
                     owner.check_words(&mut d[to], &what);
+                    owner.check_kept(&d[to], &before, &what);
                 }
             }
             11 if !late.is_empty() => {
                 let (to, sent) = late.remove(0);
                 say!("{what}: a late one reaches {to}");
+                let before = bodies(&d[to]);
                 d[to].takes(&sent);
                 d[to].gives(&BTreeMap::new());
                 owner.look(&mut d[to]);
                 show(&mut d[to]);
                 owner.check_words(&mut d[to], &what);
+                owner.check_kept(&d[to], &before, &what);
             }
             12 => {
                 let at = dice.roll(DEVICES);
@@ -731,13 +793,22 @@ fn history(seed: u64) {
         }
     }
     for (to, sent) in late {
+        let before = bodies(&d[to]);
         d[to].takes(&sent);
         d[to].gives(&BTreeMap::new());
         owner.look(&mut d[to]);
+        owner.check_kept(&d[to], &before, &format!("{seed}: a late one"));
     }
     for round in 0..3 {
         for b in 1..DEVICES {
-            meet(&mut d, &mut owner, 0, b, &format!("{seed} round {round}"));
+            let how = dice.roll(40);
+            meet(
+                &mut d,
+                &mut owner,
+                (0, b),
+                how,
+                &format!("{seed} round {round}"),
+            );
         }
     }
     let before: Vec<_> = d.iter().map(log_len).collect();

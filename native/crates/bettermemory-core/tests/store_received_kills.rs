@@ -9,7 +9,7 @@ use bettermemory_core::datetime::DateTime;
 use bettermemory_core::json::loads;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::given;
-use bettermemory_core::store::received::Took;
+use bettermemory_core::store::received::{Terms, Took};
 use bettermemory_core::store::writers::Relink;
 use bettermemory_core::sync::device::DeviceKey;
 use bettermemory_core::sync::rows::Forget;
@@ -173,9 +173,10 @@ fn an_edit_nobody_was_told_of_is_not_lost() {
     a.write(1, "the kettle is in the attic");
     let sent = a.gives(&b.heads());
     b.write(1, "the kettle is in the cellar");
-    let Took::Settled { copy: Some(copy) } = only(&b.takes(&sent)) else {
+    let Took::Settled { copies } = only(&b.takes(&sent)) else {
         panic!("settled with a copy")
     };
+    let [copy] = copies.try_into().expect("one copy");
     assert_eq!(b.bodies().len(), 2);
     assert_ne!(b.body(&m(1)), b.body(&copy));
     b.sound();
@@ -617,6 +618,10 @@ fn a_text_with_no_version_yet_is_not_sent() {
     );
 }
 
+fn wired(sent: &Sent) -> Vec<PyValue> {
+    sent.memories.iter().map(|one| read(&wire(one))).collect()
+}
+
 fn wire(value: &PyValue) -> Value {
     let text = bettermemory_core::json::canonical_payload(value).expect("json");
     serde_json::from_str(&text).expect("json")
@@ -670,7 +675,7 @@ fn what_is_wrong_is_refused_and_holds_up_nothing() {
         let sent = [read(case)];
         let (took, _) = b
             .store
-            .take_memories(&mut provider(), &sent, LIMITS, None)
+            .take_memories(&mut provider(), &sent, Terms::of(LIMITS, None))
             .expect("taken");
         let Took::Refused(said) = &took.memories[0] else {
             panic!("{why}: {took:?}")
@@ -685,7 +690,7 @@ fn what_is_wrong_is_refused_and_holds_up_nothing() {
     sent.push(read(&ladder));
     let (took, _) = b
         .store
-        .take_memories(&mut provider(), &sent, LIMITS, None)
+        .take_memories(&mut provider(), &sent, Terms::of(LIMITS, None))
         .expect("taken");
     assert_eq!(took.memories.last(), Some(&Took::Stored));
     assert_eq!(b.bodies(), ["the kettle is in the hall", "the ladder"]);
@@ -746,7 +751,7 @@ fn a_forged_forget_is_refused() {
     let sent = [read(&other), stranger.sent(), read(&json!("x")), good];
     let (done, _) = b
         .store
-        .take_forgets(&mut provider(), &sent, None)
+        .take_forgets(&mut provider(), &sent, Terms::of(LIMITS, None))
         .expect("taken");
     assert_eq!(done.ids, [m(1)]);
     assert_eq!(done.refused.len(), 3);
@@ -808,6 +813,31 @@ fn a_link_to_a_forgotten_memory_does_not_arrive() {
     assert!(d[0].texts("SELECT id FROM conflicts").is_empty());
 }
 
+/// A damaged file is no fault of the memory that met it: nothing of the
+/// message is taken, and it is not answered as if it had been read.
+#[test]
+fn a_damaged_store_refuses_no_memory() {
+    let index = "UPDATE memories_fts_data SET block = x'ffffffffffffffffffff'";
+    let text = "UPDATE memories SET confidence = CAST(x'ff' AS TEXT)";
+    for (n, damage) in [index, text].into_iter().enumerate() {
+        let mut d = owner(&format!("rk-damaged-{n}"), 2);
+        d[0].write(1, "a kettle");
+        exchange(&mut d, 0, 1);
+        d[0].write(1, "a ladder");
+        d[0].write(2, "a lamp");
+        let sent = d[0].gives(&BTreeMap::new());
+        let conn = rusqlite::Connection::open(&d[1].file).expect("open");
+        conn.execute(damage, []).expect("damaged");
+        let log = d[1].log();
+        let came =
+            d[1].store
+                .take_memories(&mut provider(), &wired(&sent), Terms::of(LIMITS, None));
+        came.map(|(done, _)| done.memories).expect_err("an error");
+        assert_eq!(d[1].log(), log);
+        assert_eq!(d[1].bodies(), ["a kettle"]);
+    }
+}
+
 /// A store that is not paired takes nothing.
 #[test]
 fn an_unpaired_store_takes_nothing() {
@@ -819,11 +849,11 @@ fn an_unpaired_store_takes_nothing() {
     let mut alone = unpaired("alone");
     let took = alone
         .store
-        .take_memories(&mut provider(), &sent.memories, LIMITS, None);
+        .take_memories(&mut provider(), &sent.memories, Terms::of(LIMITS, None));
     assert!(took.is_err());
     let took = alone
         .store
-        .take_forgets(&mut provider(), &sent.forgets, None);
+        .take_forgets(&mut provider(), &sent.forgets, Terms::of(LIMITS, None));
     assert!(took.is_err());
     assert!(alone.log().iter().all(|row| !row.contains("kettle")));
 }

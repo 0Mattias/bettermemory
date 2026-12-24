@@ -32,7 +32,7 @@
 //! device is not spoken to, so what it signed can only come from one that
 //! is listed, which vouches that it had it already.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io;
 
@@ -40,7 +40,7 @@ use subtle::ConstantTimeEq;
 
 use super::device::{unhex, DeviceKey, PublicKey, FORMAT};
 use super::devices::{field, text, Devices};
-use super::history::{unlink_id, Fault, History, Version};
+use super::history::{ends, unlink_id, Fault, History, Version};
 use crate::datetime::DateTime;
 use crate::erasure::with_field;
 use crate::json;
@@ -364,18 +364,12 @@ pub struct Rows {
 }
 
 /// Is the text of `row` the one its parent stands at, or that less a link?
-fn restates(held: &BTreeMap<String, Row>, row: &Row) -> bool {
+/// `said` names for each row the one that says what it stands at.
+fn restates(held: &BTreeMap<String, Row>, said: &BTreeMap<&str, &str>, row: &Row) -> bool {
     let [parent] = row.version.parents.as_slice() else {
         return false;
     };
-    // As many steps as there are rows: a circle is refused later.
-    let mut at = held.get(parent);
-    for _ in held {
-        match at.map(|r| r.version.parents.as_slice()) {
-            Some([kept, _]) => at = held.get(kept),
-            _ => break,
-        }
-    }
+    let at = said.get(parent.as_str()).and_then(|id| held.get(*id));
     let commitment = row.commitment.map(Commitment::to_hex).unwrap_or_default();
     if row.version.id == unlink_id(&row.memory_id, parent, &commitment) {
         return true;
@@ -400,9 +394,15 @@ impl Rows {
                 }
             }
         }
-        let restating: Vec<String> = held
+        let said = ends(held.keys().map(String::as_str), |id| {
+            match held.get(id)?.version.parents.as_slice() {
+                [kept, _] => Some(kept.as_str()),
+                _ => None,
+            }
+        });
+        let restating: BTreeSet<String> = held
             .values()
-            .filter(|row| restates(&held, row))
+            .filter(|row| restates(&held, &said, row))
             .map(|row| row.version.id.clone())
             .collect();
         for row in held.values_mut() {

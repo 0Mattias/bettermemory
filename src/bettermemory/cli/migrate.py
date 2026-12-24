@@ -22,8 +22,9 @@ def add_subparser(
         "Read a v8 store directory (memories, tombstones, episodes, every "
         "event shard and archive, conflicts, the ingest watermark) into a "
         "bettermemory 9 store, one SQLite file. The directory is never "
-        "written. Idempotent: a re-run imports what is new and reports the "
-        "rest as present. Pending writes and proposals are dropped with a "
+        "written. Close every version 8 session first. A run that was stopped "
+        "is finished by running it again; a re-run imports what is new and "
+        "names what 8.x changed since. Pending writes and proposals are dropped with a "
         "count; sidecars with no place in the store are left with a count; "
         "unknown files are named."
     )
@@ -114,7 +115,7 @@ def _cli_migrate_v8(
     from ..history import printable
     from ..log import KeyUnreadableError
     from ..migrate_v8 import migrate
-    from ..store import STORE_FILENAME
+    from ..store import STORE_FILENAME, store_path as store_file_path
 
     upgrade = None if source else plan(default_config_path())
     if upgrade is not None:
@@ -122,7 +123,11 @@ def _cli_migrate_v8(
     root = Path(source).expanduser() if source else load_config().resolved_directory()
     if not root.is_dir():
         parser.error(f"--from: no v8 store directory at {root}")
-    store_path = Path(target).expanduser() if target else root / STORE_FILENAME
+    # As the store reads the path: a name that is not a store file's is a
+    # folder that holds one.
+    store_path = (
+        store_file_path(Path(target).expanduser()) if target else root / STORE_FILENAME
+    )
     refusal = bundle_refusal(store_path, named=target is not None)
     if refusal is not None:
         sys.stderr.write(f"migrate v8: {refusal}\n")
@@ -139,7 +144,16 @@ def _cli_migrate_v8(
         sys.stderr.write(printable(f"migrate v8: {exc}") + "\n")
         raise SystemExit(1) from None
     except (OSError, ValueError, sqlite3.Error) as exc:
-        sys.stderr.write(f"migrate v8: {exc}\n")
+        # A disk's error says nothing of what it left: nothing, where there
+        # was no store.
+        left = (
+            "; no store was made, run it again when that is mended"
+            if isinstance(exc, (OSError, sqlite3.Error))
+            and not dry_run
+            and not store_path.exists()
+            else ""
+        )
+        sys.stderr.write(f"migrate v8: {exc}{left}\n")
         raise SystemExit(1) from None
     if upgrade is not None:
         if not dry_run:

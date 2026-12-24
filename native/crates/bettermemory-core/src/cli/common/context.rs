@@ -34,7 +34,8 @@ const PREFIX: &str = "bettermemory";
 pub enum OwnerOpenError<E> {
     /// `log.KeyUnreadableError`: the key file is there and cannot be read.
     KeyUnreadable(KeyUnreadable),
-    /// `store_schema.StoreRefusedError`, with its `str(exc)`.
+    /// `store_schema.StoreRefusedError` or
+    /// `store_schema.UnmigratedV8DirectoryError`, with its `str(exc)`.
     Refused(PyStr),
     /// Anything else, passed out unchanged.
     Other(E),

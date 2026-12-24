@@ -27,7 +27,12 @@ from typing import TYPE_CHECKING, NoReturn
 
 from ..config import Config, load_config
 from ..log import KeyUnreadableError
-from ..store import STORE_FILENAME, Store, StoreRefusedError
+from ..store import (
+    STORE_FILENAME,
+    Store,
+    StoreRefusedError,
+    UnmigratedV8DirectoryError,
+)
 
 if TYPE_CHECKING:
     from ..events import Recorder
@@ -186,13 +191,15 @@ def open_owner_store(path: Path) -> Store:
     line and exit 1 (`exit_if_key_unreadable`) rather than a traceback,
     and so does a store file every opener refuses
     (`store_schema.StoreRefusedError`: one this build did not write, such as a
-    repository's ``.claude-memory`` store whose ``meta`` is a view). The
-    opener `cli_context` and `serve` share, and so the daemon's own: its
-    line is the last of its log, which `up` and the hooks quote."""
+    repository's ``.claude-memory`` store whose ``meta`` is a view), and a
+    directory whose bettermemory 8 store has not been imported, or whose
+    import did not finish (`store_schema.UnmigratedV8DirectoryError`). The
+    opener `cli_context` and `serve` share, and so the daemon's own: its line
+    is the last of its log, which `up` and the hooks quote."""
     with exit_if_key_unreadable():
         try:
             return Store.open_or_create(path)
-        except StoreRefusedError as exc:
+        except (StoreRefusedError, UnmigratedV8DirectoryError) as exc:
             sys.stderr.write(f"bettermemory: {exc}\n")
             raise SystemExit(1) from None
 

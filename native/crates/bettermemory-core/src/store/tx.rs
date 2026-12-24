@@ -196,6 +196,7 @@ pub struct Entry {
     last: Option<LogRow>,
     returns: Pending,
     kept: usize,
+    replaced: usize,
 }
 
 /// A write transaction on a [`WritableStore`] (`Store._transaction`'s
@@ -213,6 +214,8 @@ pub struct Transaction<'s> {
     returns: Pending,
     /// The rows written so far that a rollback has not taken back.
     rows: Vec<LogRow>,
+    /// How many times [`Transaction::payloads_replaced`] was told of any.
+    replaced: usize,
     /// `_tx_first_seq` as it stood when a failed `ROLLBACK TO` took the
     /// whole transaction away: the reference puts it back and keeps it.
     lost_first: Option<i64>,
@@ -485,6 +488,7 @@ impl<'s> Transaction<'s> {
             last: None,
             returns: Pending::new(),
             rows: Vec::new(),
+            replaced: 0,
             lost_first: None,
             refused: None,
             open: true,
@@ -544,6 +548,11 @@ impl Transaction<'_> {
         self.provider.wall_now().map_err(WriteError::Clock)
     }
 
+    /// The log's clock, which gives each row its time.
+    pub(super) fn log_now(&mut self) -> Result<DateTime, WriteError> {
+        self.provider.log_now()
+    }
+
     /// `time.monotonic()` as `_in_chunks` reads it.
     pub fn monotonic(&mut self) -> Result<f64, WriteError> {
         self.provider.monotonic().map_err(WriteError::Clock)
@@ -591,6 +600,7 @@ impl Transaction<'_> {
     /// A forget replaced the payloads of these log rows (seq, payload): the
     /// ones this transaction wrote itself are kept as the log holds them.
     pub(super) fn payloads_replaced(&mut self, replaced: &[(i64, String)]) {
+        self.replaced += usize::from(!replaced.is_empty());
         for (seq, payload) in replaced {
             for row in self.rows.iter_mut().chain(&mut self.last) {
                 if row.seq == *seq {
@@ -598,6 +608,30 @@ impl Transaction<'_> {
                 }
             }
         }
+    }
+
+    /// The log is as it was when so many payloads were `replaced`, so the
+    /// rows this transaction wrote before then have what the log says again.
+    /// Could it be read?
+    fn payloads_put_back(&mut self, replaced: usize) -> bool {
+        if self.replaced == replaced {
+            return true;
+        }
+        self.replaced = replaced;
+        let Ok(mut said) = self
+            .store
+            .conn
+            .prepare_cached("SELECT payload FROM log WHERE seq = ?")
+        else {
+            return false;
+        };
+        for row in self.rows.iter_mut().chain(&mut self.last) {
+            match said.query_row([row.seq], |r| r.get(0)) {
+                Ok(payload) => row.payload = payload,
+                Err(_) => return false,
+            }
+        }
+        true
     }
 
     /// `_require_open`: SQLite may have ended the transaction (a full disk,
@@ -928,6 +962,7 @@ impl Transaction<'_> {
             last: self.last.clone(),
             returns: self.returns.clone(),
             kept: self.rows.len(),
+            replaced: self.replaced,
         };
         self.store
             .conn
@@ -956,7 +991,7 @@ impl Transaction<'_> {
                     .store
                     .conn
                     .execute_batch(&format!("ROLLBACK TO {name}; RELEASE {name}"));
-                if back.is_err() {
+                if back.is_err() || !self.payloads_put_back(entry.replaced) {
                     // The owner's transaction is rolled back with it; the
                     // owner's commit then finds it ended (`_require_open`).
                     let _ = self.store.conn.execute_batch("ROLLBACK");

@@ -1,8 +1,10 @@
 //! The merge rules over random histories of several devices that write,
 //! edit, remove, restore and forget apart from each other and sync in any
 //! order, two at a time. After every sync the two hold the same; once
-//! everyone has synced, all do; no text is lost that nobody replaced; and
-//! nothing forgotten is anywhere, its other versions included.
+//! everyone has synced, all do; no text is lost that nobody replaced, on any
+//! one device either; and nothing forgotten is anywhere, its other versions
+//! included. Some of what one device sends another never arrives, or is not
+//! taken there.
 //!
 //! `BM_SYNC_HISTORIES` sets how many histories each test runs.
 
@@ -82,6 +84,13 @@ impl PartialEq for Device {
 }
 
 impl Device {
+    fn texts(&self) -> BTreeSet<String> {
+        self.memories
+            .values()
+            .map(|held| held.text.clone())
+            .collect()
+    }
+
     /// Versions are made when devices sync, not when a memory is edited.
     fn stamp(&mut self, rng: &mut Rng) {
         for (id, held) in &mut self.memories {
@@ -126,12 +135,19 @@ impl Device {
             Held::new(Some(merged.history.clone()), &stands.text, stands.removed),
         );
         let Some(split) = &merged.split else { return };
-        assert!(!is_taken(&split.history, &self.forgotten));
-        let kept = from(split.text);
-        let key = split.history.memory_id().to_owned();
-        self.memories
-            .entry(key)
-            .or_insert_with(|| Held::new(Some(split.history.clone()), &kept.text, kept.removed));
+        let kept = |id: &str| {
+            Ok::<_, Fault>(self.memories.contains_key(id) || self.forgotten.contains(id))
+        };
+        // None where it is kept already.
+        for copy in split.copies(kept).expect("the copies") {
+            assert!(!is_taken(&copy, &self.forgotten));
+            let kept = from(split.text);
+            let key = copy.memory_id().to_owned();
+            let old = self
+                .memories
+                .insert(key, Held::new(Some(copy), &kept.text, kept.removed));
+            assert!(old.is_none());
+        }
     }
 }
 
@@ -172,6 +188,27 @@ fn sync(a: &mut Device, b: &mut Device, rng: &mut Rng) -> Result<(), Fault> {
     Ok(())
 }
 
+/// `to` hears of everything `from` forgot, and takes some of its memories.
+fn part(from: &mut Device, to: &mut Device, rng: &mut Rng) -> Result<(), Fault> {
+    from.stamp(rng);
+    to.stamp(rng);
+    to.forgotten.extend(from.forgotten.iter().cloned());
+    to.erase();
+    for (id, theirs) in &from.memories {
+        if rng.below(2) == 0 || is_taken(theirs.side().history, &to.forgotten) {
+            continue;
+        }
+        match to.memories.get(id).cloned() {
+            Some(ours) => {
+                let merged = merge(&ours.side(), &theirs.side(), &to.forgotten)?;
+                to.take(id, &merged, &ours, theirs);
+            }
+            None => drop(to.memories.insert(id.clone(), theirs.clone())),
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Meet {
     /// Everyone syncs with device 1 alone, as the lab's boards do.
@@ -191,7 +228,7 @@ struct Told {
     splits: usize,
 }
 
-/// One random history, then everybody through device 1 twice.
+/// One random history, then everybody through device 1 until all agree.
 fn tell(seed: u64, meet: Meet, restores: bool, steps: usize) -> Result<Told, Fault> {
     let rng = &mut Rng(seed);
     let mut devices = vec![Device::default(); 4];
@@ -262,14 +299,34 @@ fn tell(seed: u64, meet: Meet, restores: bool, steps: usize) -> Result<Told, Fau
             _ => {
                 let with = if meet == Meet::Hub { 1 } else { rng.below(4) };
                 if with != at {
-                    let (low, high) = (at.min(with), at.max(with));
-                    let (left, right) = devices.split_at_mut(high);
-                    sync(&mut left[low], &mut right[0], rng)?;
+                    let had = [at, with].map(|one| (one, devices[one].texts()));
+                    if rng.below(3) == 0 {
+                        let mut from = devices[at].clone();
+                        part(&mut from, &mut devices[with], rng)?;
+                        devices[at] = from;
+                    } else {
+                        let (low, high) = (at.min(with), at.max(with));
+                        let (left, right) = devices.split_at_mut(high);
+                        sync(&mut left[low], &mut right[0], rng)?;
+                    }
+                    for (one, had) in had {
+                        for text in had.difference(&devices[one].texts()) {
+                            assert!(
+                                told.replaced.contains(text)
+                                    || devices.iter().any(|d| d.erased.contains(text)),
+                                "seed {seed}: {one} lost {text}"
+                            );
+                        }
+                    }
                 }
             }
         }
     }
-    for _ in 0..2 {
+    // Twice, and once more where the last of them told something new.
+    for round in 0..3 {
+        if round == 2 && devices[1..].iter().all(|device| *device == devices[0]) {
+            break;
+        }
         for other in [0, 2, 3] {
             let (low, high) = (other.min(1), other.max(1));
             let (left, right) = devices.split_at_mut(high);

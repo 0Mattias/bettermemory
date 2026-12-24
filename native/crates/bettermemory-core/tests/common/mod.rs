@@ -11,6 +11,7 @@ pub mod anchor_host;
 pub mod argparse;
 pub mod attestation_paths;
 pub mod audit_probe;
+pub mod brake;
 pub mod bulk;
 pub mod capture_hook;
 pub mod choose;

@@ -11,7 +11,9 @@
 //! - **a merge** has two, the heads two devices held, and is the version
 //!   both go on from. Its first parent is the one whose text it carries.
 //!   Its id is derived from them ([`merge_id`]), so two devices that settle
-//!   the same pair apart from each other make the same version;
+//!   the same pair apart from each other make the same version. Where both
+//!   said the same it is derived another way ([`agree_id`]): then no text
+//!   was lost, and every device that hears of it later can tell;
 //! - **a split** starts the history of a second version kept beside the
 //!   first as a memory of its own. That memory's id is the id of the edit
 //!   that made the text, its first version's id is derived from that and
@@ -31,8 +33,10 @@ use crate::machine::CROCKFORD;
 use crate::records::is_valid_ulid;
 use crate::unicode;
 
-/// More memories than a chain of conflicts ever splits one text through.
-const MOST_SPLIT: usize = 256;
+/// More memories than a chain of conflicts ever splits one text through, of
+/// all versions of one. A forget of a copy takes the earlier texts of all of
+/// them, on the word of whoever made the copy, so they are few.
+pub(super) const MOST_ORIGINS: usize = 16;
 
 /// Why a version or a history is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,6 +56,8 @@ pub enum Fault {
     Heads(usize),
     /// Two devices hold one version with different texts.
     TwoTexts(String),
+    /// It says it was split off this many memories, too many for a copy.
+    Origins(usize),
 }
 
 impl fmt::Display for Fault {
@@ -64,6 +70,7 @@ impl fmt::Display for Fault {
             Fault::Circular => write!(f, "the versions descend from each other"),
             Fault::Heads(n) => write!(f, "a history has one head, not {n}"),
             Fault::TwoTexts(id) => write!(f, "version {id} has two texts"),
+            Fault::Origins(n) => write!(f, "a copy of {n} memories is none a device makes"),
         }
     }
 }
@@ -115,6 +122,13 @@ fn derived(what: &str, parts: &[&str]) -> String {
 /// that carries the text of `kept`.
 pub fn merge_id(memory_id: &str, kept: &str, other: &str) -> String {
     derived("bettermemory sync merge 1", &[memory_id, kept, other])
+}
+
+/// The id of such a merge where the two said the same. The device that says
+/// so is believed. One that says it of two texts makes one of them go, as it
+/// can with an edit.
+pub fn agree_id(memory_id: &str, kept: &str, other: &str) -> String {
+    derived("bettermemory sync agree 1", &[memory_id, kept, other])
 }
 
 /// The id of the first version of `memory_id`, a memory split off another
@@ -198,15 +212,15 @@ impl History {
         for id in version.parents.iter().chain(&version.split_from) {
             check_id(id)?;
         }
-        if version.split_from.len() > MOST_SPLIT {
+        if version.split_from.len() > MOST_ORIGINS {
             return Err(Fault::Misshapen(version.id));
         }
         let as_made = match version.parents.as_slice() {
             [] => !version.split_from.contains(&self.memory_id),
             [_] => version.split_from.is_empty(),
             [kept, other] => {
-                version.split_from.is_empty()
-                    && version.id == merge_id(&self.memory_id, kept, other)
+                let as_made = [merge_id, agree_id].map(|id| id(&self.memory_id, kept, other));
+                version.split_from.is_empty() && as_made.contains(&version.id)
             }
             _ => false,
         };
@@ -224,8 +238,12 @@ impl History {
     }
 
     /// Every parent is there, and an order exists in which each version
-    /// follows its parents.
+    /// follows its parents. A copy has no more origins than one has.
     fn check_whole(&self) -> Result<(), Fault> {
+        let origins = self.origins().collect::<BTreeSet<_>>().len();
+        if origins > MOST_ORIGINS {
+            return Err(Fault::Origins(origins));
+        }
         let mut waiting: BTreeMap<&str, usize> = BTreeMap::new();
         let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for version in self.versions.values() {
@@ -279,6 +297,13 @@ impl History {
             .unwrap_or_default()
     }
 
+    /// Every memory a text of this one was split off. One device makes one
+    /// split, and a history that says more is taken at its word.
+    pub fn origins(&self) -> impl Iterator<Item = &str> {
+        let all = self.versions.values().flat_map(|v| &v.split_from);
+        all.map(String::as_str)
+    }
+
     fn heads(&self) -> Vec<&str> {
         let parents: BTreeSet<&str> = self
             .versions
@@ -308,16 +333,33 @@ impl History {
         at
     }
 
+    /// The version whose text `version` says again: what a merge kept, or
+    /// what a removal, a restore or a link less was made of.
+    fn says_again(&self, version: &str) -> Option<&str> {
+        let version = self.versions.get(version)?;
+        let again = version.restates || version.parents.len() == 2;
+        version
+            .parents
+            .first()
+            .filter(|_| again)
+            .map(String::as_str)
+    }
+
     /// The edit that made the text `version` stands at.
     pub fn text_of<'a>(&'a self, version: &'a str) -> &'a str {
-        let mut at = self.said_by(version);
-        while let Some(restated) = self.versions.get(at).filter(|v| v.restates) {
-            let Some(parent) = restated.parents.first() else {
-                break;
-            };
-            at = self.said_by(parent);
+        let mut at = version;
+        while let Some(before) = self.says_again(at) {
+            at = before;
         }
         at
+    }
+
+    /// [`History::text_of`] every version, in one pass: one at a time, a
+    /// long history takes a walk of its length for each.
+    pub fn texts(&self) -> BTreeMap<&str, &str> {
+        ends(self.versions.keys().map(String::as_str), |id| {
+            self.says_again(id)
+        })
     }
 
     /// What names the text `version` stands at: the edit that made it, or
@@ -369,6 +411,32 @@ impl History {
     pub(super) fn with(&self, more: impl IntoIterator<Item = Version>) -> Result<History, Fault> {
         History::of(&self.memory_id, self.versions.values().cloned().chain(more))
     }
+}
+
+/// Where following `next` from each of `ids` ends, each step taken once. In
+/// a circle it ends somewhere.
+pub(super) fn ends<'a>(
+    ids: impl Iterator<Item = &'a str>,
+    next: impl Fn(&str) -> Option<&'a str>,
+) -> BTreeMap<&'a str, &'a str> {
+    let mut ends: BTreeMap<&str, &str> = BTreeMap::new();
+    for id in ids {
+        let (mut at, mut path) = (id, BTreeSet::new());
+        let end = loop {
+            if let Some(end) = ends.get(at) {
+                break *end;
+            }
+            if !path.insert(at) {
+                break at;
+            }
+            match next(at) {
+                Some(before) => at = before,
+                None => break at,
+            }
+        };
+        ends.extend(path.into_iter().map(|one| (one, end)));
+    }
+    ends
 }
 
 fn check_id(id: &str) -> Result<(), Fault> {
