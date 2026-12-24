@@ -47,7 +47,7 @@ from .attestation_paths import record_paths
 from . import _caches
 from . import search_lexicon as _lexicon
 from .expansion import expansion_terms as _expansion_terms_impl
-from .models import Memory, MemoryHit, hunch_faded, snippet_for, snippet_window
+from .models import Memory, MemoryHit, snippet_for, snippet_window
 from .identity import Actor, actor_matches
 from .search_bm25 import (
     _EXPANSION_TABLES as _EXPANSION_TABLES,
@@ -1876,9 +1876,6 @@ def search(
         client_filter=client_filter,
         model_filter=model_filter,
     )
-    # A hunch past its horizon is not ranked, so it takes no place a
-    # returned hit would have had (`models.hunch_faded`).
-    candidates = [m for m in candidates if not hunch_faded(m.category, m.updated, now)]
     if not query_tokens:
         return _browse_hits(candidates, max_results, anchoring, path_drift, hydrate)
     if not candidates:

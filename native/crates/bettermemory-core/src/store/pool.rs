@@ -78,7 +78,6 @@ use crate::datetime::DateTime;
 use crate::pyvalue::{PyError, PyValue};
 use crate::records::rows;
 use crate::records::{Category, Memory, RecordError};
-use crate::search::outer::hunch_faded;
 use crate::search::{Corpus, CorpusStats, Hit, Mode, Options, Record, SearchError};
 use crate::{json, unicode};
 
@@ -848,8 +847,7 @@ impl SearchPool<'_, '_> {
     /// browse. The request's filters are not applied again: the pool holds
     /// only rows they admit, and the reference's second pass runs the same
     /// predicate. `stats_seen` is given each statistics call's terms and
-    /// answer, in order. A hunch past its horizon at `now` is not ranked
-    /// (`models.hunch_faded`), as `search.search` drops it.
+    /// answer, in order.
     pub fn rank(
         &self,
         query: &str,
@@ -858,13 +856,7 @@ impl SearchPool<'_, '_> {
         max_results: i64,
         stats_seen: StatsSeen<'_>,
     ) -> Result<Vec<Hit>, PoolError> {
-        let mut unfaded = Vec::with_capacity(self.records.len());
-        for (memory, record) in self.memories.iter().zip(&self.records) {
-            if !hunch_faded(memory, now).map_err(PoolError::Search)? {
-                unfaded.push(record.clone());
-            }
-        }
-        let corpus = Corpus::new(&unfaded).map_err(PoolError::Search)?;
+        let corpus = Corpus::new(&self.records).map_err(PoolError::Search)?;
         let failed: RefCell<Option<PoolError>> = RefCell::new(None);
         let seen: RefCell<StatsSeen<'_>> = RefCell::new(stats_seen);
         let provider = |terms: &[String]| -> Option<CorpusStats> {

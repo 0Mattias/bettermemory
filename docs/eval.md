@@ -232,32 +232,25 @@ ISO-8601 UTC timestamp (`2026-10-01T00:00:00Z`); `--until` closes the
 window (exclusive) in the same forms and applies to the default mode
 only. A timestamp without a UTC offset is refused.
 
-The default report carries a `review` section: the write review's
-chains issued in the window (a root `review_issued` row with its
-follow-ups), answered, unanswered and pending, by client (with `none`)
-and by model; the pre-answered share and `pre_answered_zero`; the p50
-of review response sizes; calls per committed write (refused and
-unanswered chains reported apart); filings per 100 committed writes and
-per ISO week, by detector (`review`, `review-disagrees`); and the
-owner's grades from `review_grade` events. A chain is unanswered when no
-write carrying one of its review_ids arrives within 30 minutes of its
-latest review and no closing call arrives (a call from the same session
-and client without a review_id that commits within 30 minutes and names
-every related id of the open review). A chain whose latest page is a
+The default report carries a `review` section: the reviews issued in
+the window (a root `review_issued` row with its follow-ups), answered,
+unanswered and pending, by client (with `none`) and by model; the
+pre-answered share and `pre_answered_zero`; the p50 of review response
+sizes; calls per committed write (refused and unanswered chains reported
+apart); filings per 100 committed writes and per ISO week, by detector
+(`review`, `review-disagrees`); and the owner's grades from
+`review_grade` events. A write is decided by the call that sends it, so
+each is a pre-answered chain of one row with its decision in the write
+row that shares its `review_id`. Builds through 9.0.0rc19 asked over
+several calls, and their rows are still read as they were: a chain is
+unanswered when no write carrying one of its review_ids arrives within 30
+minutes of its latest review and no closing call arrives (a call from the
+same session and client without a review_id that commits within 30 minutes
+and names every related id of the open review); one whose latest page is a
 standing roster page is answered only by a write carrying one of its
-review_ids. A call carrying a review_id the
-log holds no open chain for (one no review returned, or one a write
-already answered) is recorded as pre-answered, with the sent id kept on
-its `review_issued` row as `sent_review_id`, so every reviewed write is
-in some chain; when such a call is a standing write with a roster due,
-the roster page follows that pre-answered row in its chain. A call
-whose subject (content, scopes, category, worktree, declared targets)
-differs from its chain's is recorded the same way. A write refused for a
-standing record leaves its chain open for the retry with the user's
-words: the chain is decided by its last write row, each refused call
-counts as a call of the chain, and a chain refused that way and dropped
-counts as refused, not unanswered. A gate refusal records no review, so
-its retry is a pre-answered chain of one call. The p50 of
+review_ids; and one refused for a standing record is decided by its last
+write row. A write refused for a rule, and re-sent with the user's words,
+is two chains now, each of one call. The p50 of
 review response sizes leaves roster pages out: a roster page's size
 follows the count of standing memories in force, and stays on its own
 row's `response_chars`. The rows of an update's standing roster
@@ -267,13 +260,15 @@ to 30 minutes after `--until`. `--scope` does not filter the section.
 `review_counters.py` holds the computation.
 
 `bettermemory review samples [--since] [--until] [--n 40] [--seed 0]`
-draws reviewed writes to grade (every refusal, link and filing up to
+draws decided writes to grade (every refusal, link and filing up to
 half the sample, then pre-answered writes up to 10, then random draws)
 and shows each one's related set, answers and action. A committed write
 shows its body from the store; a secret refusal shows its kinds only; any
 other refusal shows the body from the transcripts under
-`~/.claude/projects` (`--transcripts DIR`), found by review_id, and a
-refusal from any other host shows none. `bettermemory review grade
+`~/.claude/projects` (`--transcripts DIR`), found by the review_id
+its call carried. A refusal from any other host shows none, and so does one
+of a write that was decided in one call, since such a call carries no
+review_id. `bettermemory review grade
 <review_id> --answers right|wrong --action right|wrong` records a grade
 as a `review_grade` event; the latest grade of a write counts.
 
@@ -547,6 +542,19 @@ from +0.38 at the first turn to -0.38 at the third, and it fell in both
 strata
 (`bench/recall/results/eng115-stage2-brief-turns-2026-11-01.json`). The
 prompt recall is unchanged.
+
+### Rule `rs-v9`: the rules whole, and lifetimes
+
+From rule `rs-v9` (ENG-408) the session brief prints the rules and the
+current values as whole text, and up to eight recent memories by their
+first sentences, where it printed an id and a summary of each
+(`brief_select`). The ids a `session_brief` row delivered are the records
+whose text it printed. The prompt recall leaves out a memory whose
+lifetime has run out (`lifetimes`). `bettermemory eval` counts the
+`rs-v9` rows as the current rule's and every older row, `rs-v8`'s
+included, in the `earlier` group. A memory whose text was printed needs
+no opening, so the brief's `shown_opened_rate` does not compare across
+the two groups.
 
 ## Integrity benchmark
 

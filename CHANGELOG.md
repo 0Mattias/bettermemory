@@ -34,6 +34,24 @@ default behaviour moves.
 
 #### Added
 
+- **Lifetimes: a memory nobody uses stops coming up by itself.** The
+  hooks showed a fact for as long as it was stored, so in an old store
+  the prompt recall filled its three places with records no session had
+  used for months, and the Stop's audit counted them as missed. A
+  memory now comes up for a lifetime: a rule until it is replaced, a
+  fact 90 days, a hunch 30, the value of a `key:` scope 14. Opening it,
+  a reply that uses it, an update, a verification and a write that
+  repeats it each start the lifetime again; being shown by a hook,
+  being returned by a search and the automatic `applied` of an
+  unsettled hit do not. Past its lifetime the prompt recall and the
+  audit leave a memory out before they rank, so it takes no other
+  memory's place. Age erases nothing: no row is written or changed, a
+  search returns the memory as before, and `memory_show` brings it
+  back. Nothing stored as the user's own words expires. A record
+  written through 9.0.0rc19 or 8.x with no `source` named carries that
+  label too, so it does not lapse either. (`lifetimes.py`, `rules.py`,
+  `recall_settle.py`, `recall.py`, `store_index.py`; natively `lifetimes`, `rules` and
+  `recall::choose`. `tests/test_lifetimes.py`.)
 - **A category for a hunch (`memory_write(category="hunch")`).** A
   half-formed thought or an open question had nowhere to go: a memory
   is a claim the store vouches for and an episode is a session's
@@ -42,10 +60,8 @@ default behaviour moves.
   it, and its hit carries `category: "hunch"`, the one category a hit
   names; the pool the session brief, the recall pointers, the
   silent-miss probe, the pre-tool rule check and the write review's
-  related statements draw from is read without hunches. A hunch is
-  returned for 30 days after its last change and is then dropped before
-  the ranking, so it takes no hit's place; `memory_show` still reads it
-  and any `memory_update` brings it back. It is standing under no
+  related statements draw from is read without hunches. A search
+  returns a hunch at any age. It is standing under no
   answer, a `supersedes` or `contradicts` link on it is refused,
   write-time supersession is not run for it, and no conflict pair names
   it, from a write or a scan. `memory_update(id, category="fact")`
@@ -122,6 +138,49 @@ default behaviour moves.
 
 #### Changed
 
+- **Saving a memory takes one call (ENG-408).** A write answered with a
+  page: up to eleven stored statements to label, then, for a rule, every
+  other rule in force on a page of its own, then the ones named in full.
+  A rule cost three or four calls, and an agent that stopped half way had
+  saved nothing. `memory_write` now decides on the call that sends it.
+  The caller gives its three scores; the store finds by itself what the
+  text replaces and what it disagrees with, among the memories that apply
+  where the caller stands. A rule the text cannot hold beside refuses it
+  and is quoted; `review.said`, the user's words, puts the write in the
+  rule's place; `review.relation` says a rule is about something else. A
+  disagreement with anything but a rule is filed and stops nothing. A
+  `key:<name>` scope is a slot: the next write with the key replaces what
+  it holds, id kept. `memory_update` and captures work the same way. A
+  rule the text breaks in other words altogether is not found by a write
+  any more, as its writer is no longer shown every rule; the session brief
+  prints them all before the work starts. (`handlers/write.py`,
+  `handlers/write_settle.py`, `handlers/standing_review.py`,
+  `opposition.py`, `review.py`; the native build carries the new teaching
+  texts, and its live write path follows. `tests/test_write_settlement.py`,
+  `tests/test_write_review.py`)
+- **A session opens with the rules, not with pointers to them (ENG-408).**
+  The session brief printed an id and 80 characters for each of eight
+  rules and eight memories. On 2026-11-26 a session that had been given
+  such a list planned in a file the owner had ruled out: the ruling sat
+  behind an id, and in a busier store it was not on the list at all. The
+  brief now prints every rule that applies where the session starts,
+  whole, the project's first and then the ones written outside any
+  project, which never reached a session start before; a record with no
+  standing answer counts as a rule when its words read as one, and comes
+  after the ones an agent answered for. After them
+  come the project's current values (the newest memory in each `key:`
+  scope), whole, and up to eight recent memories by their first sentences.
+  It takes 6,000 characters at most, cuts no sentence and prints no id.
+  When not everything fits, the values are shortened first, then the rules
+  lose their reasons and then their length, and what is cut is marked; it
+  counts the rules that found no room. A lapsed memory gives its place to
+  the next live one. The `session_brief` row gains `values` and
+  `left_out`. On a store of 5,000 memories a session start takes about
+  40 ms longer than before. `tests/test_rule_reaches_session.py` replays
+  the miss in 32 set-ups, of which 8 passed before and all pass now; the
+  rule check before file writes stays. (`brief_select.py`,
+  `brief_text.py`, `rules.py`, `recall.py`, `recall_brief.py`; natively
+  `recall_brief::render`)
 - **A forget says it is final.** `memory_remove`'s reply carries a `note`:
   the text is gone, nothing restores it, and `restorable=True` with a
   reason is how to ask for a removal that can be taken back. The README
@@ -245,6 +304,10 @@ default behaviour moves.
 
 #### Removed
 
+- **`memory_admin(action="relations")`.** It was a capture's closing call,
+  which labelled the statements related to each captured memory. A capture
+  commits in one call now and leaves nothing to label. The standing roster
+  and the `named` answer went with it. (`handlers/capture_relations.py`)
 - **Eleven `[behavior]` keys are fixed values, not settings.**
   `default_max_results` (5), `recency_boost_half_life_days` (30.0),
   `conversational` (true), `search_mode` (`"hybrid"`),
@@ -326,6 +389,20 @@ default behaviour moves.
   deleted. No search found them, but they were in the file. The next forget
   takes out what earlier ones left. (`store_forget`; natively
   `store::forget`)
+- **Agents that save at the same moment store one copy.** The checks for a
+  duplicate, a slot and a conflict read the store before the write took
+  its lock, so callers that arrived together each found nothing. Six
+  agents sending one memory stored it six times, and a `key:` slot got six
+  holders, on threads of one daemon and across processes on one store. A
+  write now makes sure under the lock that no memory changed since it was
+  decided, and is decided again when one did. Two edits of one memory were
+  safe before: the second is told it is stale. (`handlers/write_settle.py`;
+  `tests/test_write_concurrency.py`)
+- **A repeat that says something else is no longer counted as one.** A body
+  that shared every word but the value with a stored memory was refused as
+  a duplicate and counted as one more time the old value was said. The
+  reply now says that the stored memory states another value, and counts
+  nothing. (`handlers/write_gates.py`)
 - **A forgotten memory's log rows are no events to any reader.** Forgetting
   a memory blanks the log rows about it and leaves them in the log.
   `Store.iter_events` still returned them as events, alone among the event

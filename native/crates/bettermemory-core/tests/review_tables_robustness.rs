@@ -1,4 +1,4 @@
-//! Hostile input for `related_text` and `_write_sentences`: very long
+//! Hostile input for `related_text` and `write_sentences`: very long
 //! bodies, runs of breaks with nothing between them, a shared token only
 //! at the end, and a growth claim at ten times the input.
 

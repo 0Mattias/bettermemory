@@ -315,7 +315,7 @@ def test_the_notice_leads_a_brief_that_shows_memories(
     assert first == orphan_notice(world.store)
     assert orphan.name in first
     assert len(shown.ids) == 1
-    assert shown.ids[0] in rest
+    assert "- the deploy runs from the release branch" in rest
     world.store.close()
 
 

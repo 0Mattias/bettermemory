@@ -24,7 +24,7 @@ use crate::records::is_valid_ulid;
 use crate::unicode::cps;
 
 /// `recall_state.RULE` (`recall_state.py`).
-pub const RULE: &str = "rs-v8";
+pub const RULE: &str = "rs-v9";
 /// `recall_state.DEFAULT_HARNESS` (`recall_state.py`).
 pub const DEFAULT_HARNESS: &str = "claude-code";
 /// `recall_state.STATE_IDLE_SECONDS` (`recall_state.py`).

@@ -260,8 +260,8 @@ def _cli_tombstones_restore(
     sys.stdout.write(f"Restored {memory.id} [{','.join(memory.scopes)}]\n")
     if held:
         sys.stdout.write(
-            "  held out of force until an agent reads it against the standing "
-            f'roster: memory_update(id="{memory.id}", standing=<0 to 1>)\n'
+            "  held out of force until an agent reads it against the rules in "
+            f'force: memory_update(id="{memory.id}", standing=<0 to 1>)\n'
         )
     if strip.any:
         sys.stdout.write(

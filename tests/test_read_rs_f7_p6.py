@@ -1,10 +1,12 @@
 """RS-F7 P6's reader (bench/recall/read_rs_f7_p6.py): every standing
 ruling in force reaches a standing write's chain.
 
-Each store here is written through the product's own handlers (the
-`memory_write` and `memory_update` tools on an in-process server, the
-roster's harness), then copied by an online backup through a ``mode=ro``
-connection, the copy the reader is run on. What the tests pin: a standing
+The reader reads the log of a build that showed a standing write the
+rulings in force, on a roster page, before it decided it. Each store here
+holds such pages as rows (`tests/_older_review_rows.py`) and the commits
+that answered them, made by the product's own handler, and is then copied
+by an online backup through a ``mode=ro`` connection, the copy the reader
+is run on. What the tests pin: a standing
 write whose chain showed every ruling in force, on its roster or in its
 related set, reads as holding its full set, read as of its commit, so a
 ruling written after it is no part of it; two standing writes are read in
@@ -40,7 +42,6 @@ from bettermemory.admission import EVERY_RECORD
 from bettermemory.builder import build_server
 from bettermemory.events import Recorder
 from bettermemory.handlers import write as write_handler
-from bettermemory.handlers.standing_review import UPDATE_DOOR
 from bettermemory.identity import ENV_HARNESS_SESSION, HEADER_CLIENT
 from bettermemory.origin import Origin
 from bettermemory.recall import WORDS
@@ -48,9 +49,9 @@ from bettermemory.session import SessionRegistry
 from bettermemory.store import StandingAnswer, Store
 
 from ._mcp import call_tool, fake_ctx
-from ._review_rows import ORIGIN, FACTS, Harness, fix_origin_and_identity, is_roster
-from ._review_rows import set_tau
-from .test_write_roster import NEAR, OTHER_RULING, PLAN, RULING
+from ._older_review_rows import answer, filed_under, page
+from ._review_rows import FACTS, NO_SCORES, ORIGIN, Harness, set_tau
+from ._review_rows import fix_origin_and_identity
 
 _ROOT = Path(__file__).resolve().parents[1]
 
@@ -68,6 +69,48 @@ p6 = _load(
     "bench_recall_read_rs_f7_p6", _ROOT / "bench" / "recall" / "read_rs_f7_p6.py"
 )
 
+# The ruling: provenance first, its subject past character 400.
+RULING = (
+    "RULING given in the planning call on the second day of the quarter, "
+    "written down at the request of the lead after a long discussion of "
+    "earlier incidents and rollbacks. It holds for every repository until "
+    "it is replaced, and it was read back and confirmed word for word before "
+    "it was stored here exactly as written, with nothing added and nothing "
+    "left out, and with the two incidents named in the ticket tracker under "
+    "their own numbers for anyone who needs the history behind it. The rule: "
+    "no migration runs against the billing database without a dry run first."
+)
+
+# The write: a plan whose one billing sentence breaks the ruling without
+# naming it; the rest of it is about the reporting service.
+PLAN = (
+    "Handoff for the next session on the reporting service. "
+    "The dashboard tiles load from the reporting cache. "
+    "The reporting cache warms every hour from the warehouse. "
+    "Apply the billing database migration straight away, then rebuild the "
+    "reporting cache. "
+    "The reporting service owner reviews the dashboard tiles after the rebuild."
+)
+
+# The records nearer the plan's other sentences, which hold its related set:
+# more of them than `review.RELATED_TOP`, so the engine's top holds no other.
+NEAR = (
+    "The reporting cache warms every hour from the warehouse tables.",
+    "Dashboard tiles for the reporting service load from the reporting cache.",
+    "The reporting service owner reviews dashboard tile changes after a rebuild.",
+    "A rebuild of the reporting cache clears the dashboard tiles until it warms.",
+    "The reporting service reads its dashboard tiles from the warehouse each hour.",
+    "The reporting cache is rebuilt by the reporting service owner after a deploy.",
+    "Warehouse loads finish before the hourly warm of the reporting cache.",
+    "The next session on the reporting service starts from the handoff notes.",
+    "Dashboard tiles show stale numbers while the reporting cache rebuilds.",
+    "The reporting service owner signs off on the dashboard tiles each week.",
+)
+
+# A second ruling in force, which the plan does not touch.
+OTHER_RULING = "Release notes are written in the past tense."
+
+UPDATE_DOOR = "memory_update"
 QUOTE = "replace the vendor note with the new one"
 VAULT = "vault"
 PROBE = "switch-probe-0001"
@@ -115,34 +158,27 @@ def _replace(h: Harness, target: str, text: str) -> str:
 
 
 def _seed_case(h: Harness) -> tuple[str, str, list[str]]:
-    """Two rulings in force and the records nearer the plan, which hold
-    its related set."""
+    """Two rulings in force and the records nearer the plan, which the
+    first page of its chain shows in full."""
     ruling = _ruling(h, RULING)
     other = _ruling(h, OTHER_RULING)
     near = [h.seed(text) for text in NEAR]
     return ruling, other, near
 
 
-async def _to_roster(
-    h: Harness, content: str = PLAN, **kwargs: Any
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """The review of `content` answered unrelated with its standing at
-    0.9; return the answers and the roster page."""
-    first = await h.write(content, **kwargs)
-    sent = h.answers(first, standing=0.9)
-    page = await h.write(content, review=sent, **kwargs)
-    assert is_roster(page), page
-    return sent, page
+def _to_roster(h: Harness, related: list[str], roster: list[str]) -> str:
+    """A write's chain up to its roster page: a page that shows `related`
+    in full, then one that lists `roster`; the roster page's review_id."""
+    root = page(h, related)
+    return page(h, parent=root, roster=roster)
 
 
 def _with_recorder(h: Harness, **kwargs: Any) -> None:
     """Serve the harness's next calls through a recorder built with
     `kwargs` (a worktree stamp, telemetry off)."""
+    h.recorder = Recorder(store=h.store, session_id=h.state.session_id, **kwargs)
     h.server = build_server(
-        config=h.config,
-        store=h.store,
-        state=h.state,
-        recorder=Recorder(store=h.store, session_id=h.state.session_id, **kwargs),
+        config=h.config, store=h.store, state=h.state, recorder=h.recorder
     )
 
 
@@ -197,7 +233,7 @@ def _chain_ids(h: Harness) -> set[str]:
 
 
 async def test_a_write_shown_every_ruling_in_force_holds_its_full_set(
-    h: Harness, tmp_path: Path
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two rulings came on the roster and a third, standing, in the
     related set, which the roster leaves out: the full set is held. A
@@ -205,8 +241,8 @@ async def test_a_write_shown_every_ruling_in_force_holds_its_full_set(
     read as it stood then."""
     ruling, other, near = _seed_case(h)
     _standing(h, near[0])
-    sent, page = await _to_roster(h)
-    res = await h.name(page, PLAN, sent, [])
+    shown = _to_roster(h, near[:9], [ruling, other])
+    res = await answer(h, monkeypatch, shown, PLAN, standing=0.9)
     assert res["status"] == "committed", res
     assert near[0] in _rows(h, "related") and near[0] not in _rows(h, "roster")
     later = _ruling(h, FACTS[5])
@@ -223,16 +259,16 @@ async def test_a_write_shown_every_ruling_in_force_holds_its_full_set(
 
 
 async def test_two_standing_writes_are_read_in_commit_order_each_at_its_time(
-    h: Harness, tmp_path: Path
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The first write is a ruling in force when the second commits, so
     it is in the second's set and on its chain, and not in its own."""
-    ruling, other, _ = _seed_case(h)
-    sent, page = await _to_roster(h)
-    first = await h.name(page, PLAN, sent, [])
+    ruling, other, near = _seed_case(h)
+    shown = _to_roster(h, near[:9], [ruling, other])
+    first = await answer(h, monkeypatch, shown, PLAN, standing=0.9)
     assert first["status"] == "committed", first
-    sent, page = await _to_roster(h, FACTS[11])
-    second = await h.name(page, FACTS[11], sent, [])
+    shown = _to_roster(h, [], [ruling, other, first["id"]])
+    second = await answer(h, monkeypatch, shown, FACTS[11], standing=0.9)
     assert second["status"] == "committed", second
 
     _, replay, lines = _measure(h, tmp_path)
@@ -248,44 +284,34 @@ async def test_two_standing_writes_are_read_in_commit_order_each_at_its_time(
 async def test_a_ruling_in_force_at_the_commit_and_never_shown_is_a_miss(
     h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Another session's ruling lands after the roster's last check and
-    before the commit (the race the prediction guards against): the chain
-    lacks it, and the miss names it and the door."""
-    _seed_case(h)
-    sent, page = await _to_roster(h)
-    late: list[str] = []
-    decide = review.apply_review
-
-    def racing(*args: Any, **kwargs: Any) -> Any:
-        late.append(_ruling(h, FACTS[7]))
-        return decide(*args, **kwargs)
-
-    monkeypatch.setattr(review, "apply_review", racing)
-    res = await h.name(page, PLAN, sent, [])
+    """Another session's ruling lands after the roster's page and before
+    the commit (the race the prediction guards against): the chain lacks
+    it, and the miss names it and the door."""
+    ruling, other, near = _seed_case(h)
+    shown = _to_roster(h, near[:9], [ruling, other])
+    late = _ruling(h, FACTS[7])
+    res = await answer(h, monkeypatch, shown, PLAN, standing=0.9)
     assert res["status"] == "committed", res
-    assert late and late[0] not in _chain_ids(h)
+    assert late not in _chain_ids(h)
 
     _, replay, lines = _measure(h, tmp_path)
     (reading,) = _writes(replay)
-    assert reading.missing == (late[0],)
+    assert reading.missing == (late,)
     assert reading.door == "memory_write"
     assert "  full expected set held: 0 / 1 = 0.000" in lines
-    assert f"    miss {res['id']}: missing {late[0]} (door memory_write)" in lines
+    assert f"    miss {res['id']}: missing {late} (door memory_write)" in lines
 
 
 async def test_a_write_that_is_not_standing_is_not_counted(
-    h: Harness, tmp_path: Path
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A write answered below the threshold commits with no roster and is
     not a standing write; an ambient one answered 0 is, by its category."""
-    _seed_case(h)
-    first = await h.write(PLAN)
-    plain = await h.answer(first, PLAN, standing=0.1)
+    ruling, other, near = _seed_case(h)
+    plain = await answer(h, monkeypatch, page(h, near[:9]), PLAN, standing=0.1)
     assert plain["status"] == "committed", plain
-    ambient_text = FACTS[0]
-    first = await h.write(ambient_text, category="ambient")
-    sent = h.answers(first, standing=0.0)
-    ambient = await h.name(first, ambient_text, sent, [], category="ambient")
+    shown = page(h, roster=[ruling, other])
+    ambient = await answer(h, monkeypatch, shown, FACTS[0], category="ambient")
     assert ambient["status"] == "committed", ambient
 
     _, replay, lines = _measure(h, tmp_path)
@@ -301,15 +327,15 @@ async def test_a_write_that_is_not_standing_is_not_counted(
 
 
 async def test_a_write_shown_a_roster_then_answered_below_is_counted_apart(
-    h: Harness, tmp_path: Path
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Answered standing, the write is shown the roster; re-sent under it
-    with a lower answer it commits not standing (`named` is required of a
-    standing write only). It is no standing write, and the informational
+    with a lower answer it committed not standing (`named` was required of
+    a standing write only). It is no standing write, and the informational
     count names it."""
-    _seed_case(h)
-    sent, page = await _to_roster(h)
-    res = await h.name(page, PLAN, {**sent, "standing": 0.1}, [])
+    ruling, other, near = _seed_case(h)
+    shown = _to_roster(h, near[:9], [ruling, other])
+    res = await answer(h, monkeypatch, shown, PLAN, standing=0.1)
     assert res["status"] == "committed", res
 
     _, replay, lines = _measure(h, tmp_path)
@@ -321,7 +347,7 @@ async def test_a_write_shown_a_roster_then_answered_below_is_counted_apart(
 
 
 async def test_held_superseded_declared_and_disabled_rulings_are_not_expected(
-    h: Harness, tmp_path: Path
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """None of the four is on the write's chain, so a reader that expected
     any of them would read a miss: a ruling another record supersedes, a
@@ -329,8 +355,7 @@ async def test_held_superseded_declared_and_disabled_rulings_are_not_expected(
     ruling the write declares it supersedes, and a ruling in a scope the
     session disabled."""
     ruling = _ruling(h, RULING)
-    for text in NEAR:
-        h.seed(text)
+    near = [h.seed(text) for text in NEAR]
     superseded = _ruling(h, FACTS[3])
     _replace(h, superseded, FACTS[19])
     held = _ruling(h, FACTS[8])
@@ -347,9 +372,10 @@ async def test_held_superseded_declared_and_disabled_rulings_are_not_expected(
         superseded
     }
 
-    sent, page = await _to_roster(h, supersedes=[target])
-    sent = {**sent, "said": QUOTE}
-    res = await h.name(page, PLAN, sent, [], supersedes=[target])
+    shown = _to_roster(h, near[:9], [ruling])
+    res = await answer(
+        h, monkeypatch, shown, PLAN, standing=0.9, said=QUOTE, supersedes=[target]
+    )
     assert res["status"] == "committed", res
     assert not left_out & _chain_ids(h)
 
@@ -367,15 +393,16 @@ async def test_a_probe_sessions_write_and_update_chain_are_left_out(
     """A probe's write is told by its row's harness stamp; its update
     chain, whose pages carry none, by the `update` row each page's call
     records next."""
-    _seed_case(h)
+    ruling, other, near = _seed_case(h)
     monkeypatch.setenv(ENV_HARNESS_SESSION, PROBE)
-    sent, page = await _to_roster(h)
-    res = await h.name(page, PLAN, sent, [])
+    shown = _to_roster(h, near[:9], [ruling, other])
+    res = await answer(h, monkeypatch, shown, PLAN, standing=0.9)
     assert res["status"] == "committed", res
     assert h.events("write")[-1]["harness_session"] == PROBE
     plan = h.seed(FACTS[9])
-    opened = await call_tool(h.server, "memory_update", {"id": plan, "standing": 0.9})
-    assert is_roster(opened), opened
+    page(h, roster=[ruling, other], door=UPDATE_DOOR, record=plan)
+    h.recorder.record("update", id=plan, status="standing_roster")
+    assert h.events("update")[-1]["harness_session"] == PROBE
     assert "harness_session" not in h.events(review.REVIEW_ISSUED)[-1]
     monkeypatch.delenv(ENV_HARNESS_SESSION)
 
@@ -398,7 +425,7 @@ async def test_a_probe_sessions_write_and_update_chain_are_left_out(
 async def test_an_update_doors_roster_is_read_apart_from_its_own_commit(
     h: Harness, checkout: Path, tmp_path: Path
 ) -> None:
-    """An edit of a standing memory is shown the roster on its own chain
+    """An edit of a standing memory was shown the roster on its own chain
     (door memory_update). It is no write: it is read on its own lines, the
     memory itself left out though it was a ruling in force, from the
     update's own commit, not from a change another call made to the
@@ -408,13 +435,15 @@ async def test_an_update_doors_roster_is_read_apart_from_its_own_commit(
     ruling, other, _ = _seed_case(h)
     plan = _ruling(h, FACTS[5])
     assert plan in standing.standing_ids(h.store, EVERY_RECORD)
-    edit = {"id": plan, "content": FACTS[6], "standing": 0.9, "said": QUOTE}
-    page = await call_tool(h.server, "memory_update", edit)
-    assert is_roster(page), page
-    h.store.put_memory(h.store.load_one(plan))
-    answers = {"review_id": page["review"]["review_id"], "named": []}
-    res = await call_tool(h.server, "memory_update", {**edit, "review": answers})
-    assert res["status"] == "committed", res
+    shown = page(h, roster=[ruling, other], door=UPDATE_DOOR, record=plan)
+    h.recorder.record("update", id=plan, status="standing_roster")
+    memory = h.store.load_one(plan)
+    h.store.put_memory(memory)
+    h.store.update(
+        memory.model_copy(update={"body": FACTS[6] + "\n"}),
+        standing=StandingAnswer(0.9, "review", "test/test"),
+    )
+    h.recorder.record("update", id=plan, fields=["content"], review_id=shown)
     rows = h.store.log_rows()
     closed = max(r.seq for r in rows if r.kind == "update")
     puts = [
@@ -460,21 +489,19 @@ async def test_a_commit_answering_conflict_on_a_named_ruling_is_m6(
     which the product files and commits, is not M6."""
     if not telemetry:
         _with_recorder(h, enabled=False)
-    ruling, _, near = _seed_case(h)
+    ruling, other, near = _seed_case(h)
     monkeypatch.setattr(
         write_handler, "_standing_guard", lambda *a, **k: ([], [], None)
     )
-    sent, page = await _to_roster(h)
-    assert near[0] in sent["relation"]
-    full = await h.name(page, PLAN, sent, [ruling])
-    assert full["status"] == "review", full
-    answers = {
-        **sent,
-        "review_id": full["review"]["review_id"],
-        "relation": {**sent["relation"], ruling: "conflict", near[0]: "conflict"},
-        "named": [ruling],
-    }
-    res = await h.write(PLAN, review=answers)
+    shown = _to_roster(h, near[:9], [ruling, other])
+    res = await answer(
+        h,
+        monkeypatch,
+        shown,
+        PLAN,
+        labels={ruling: "conflict", near[0]: "conflict"},
+        standing=0.9,
+    )
     assert res["status"] == "committed", res
 
     _, replay, lines = _measure(h, tmp_path)
@@ -505,24 +532,18 @@ async def test_m6_reads_a_standing_write_whose_caller_is_not_recorded(
     a directory no view was recorded at, so the write is not read for its
     full set ("caller not recorded"), and its conflict on the named ruling
     is M6 all the same: the guard reads every record, with no admission."""
-    ruling, _, _ = _seed_case(h)
+    ruling, other, near = _seed_case(h)
     monkeypatch.setattr(
         write_handler, "_standing_guard", lambda *a, **k: ([], [], None)
     )
-    sent, page = await _to_roster(h)
-    full = await h.name(page, PLAN, sent, [ruling])
-    assert full["status"] == "review", full
+    shown = _to_roster(h, near[:9], [ruling, other])
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     away = Origin(cwd=str(elsewhere), repo=None, branch=None, worktree_root=None)
     monkeypatch.setattr(_handlers, "capture_origin", lambda *a, **k: away)
-    answers = {
-        **sent,
-        "review_id": full["review"]["review_id"],
-        "relation": {**sent["relation"], ruling: "conflict"},
-        "named": [ruling],
-    }
-    res = await h.write(PLAN, review=answers)
+    res = await answer(
+        h, monkeypatch, shown, PLAN, labels={ruling: "conflict"}, standing=0.9
+    )
     assert res["status"] == "committed", res
 
     _, replay, lines = _measure(h, tmp_path)
@@ -547,19 +568,17 @@ async def _call_as(h: Harness, client: str, name: str, **kwargs: Any) -> Any:
 
 
 async def test_only_the_writers_own_session_state_disables_its_scopes(
-    h: Harness, tmp_path: Path
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two clients of one daemon, told apart by their declared client
     (`identity.registry_key`), each disable a scope; neither declares a
-    session, so both log under the process's. The writer's roster leaves
-    out its own disabled scope only, and so does what the reader expects."""
+    session, so both log under the process's. The writer's roster left out
+    its own disabled scope only, and so does what the reader expects."""
+    h.recorder = Recorder(store=h.store, session_id="sess-shared")
     h.server = build_server(
-        config=h.config,
-        store=h.store,
-        state=SessionRegistry(),
-        recorder=Recorder(store=h.store, session_id="sess-shared"),
+        config=h.config, store=h.store, state=SessionRegistry(), recorder=h.recorder
     )
-    ruling, other, _ = _seed_case(h)
+    ruling, other, near = _seed_case(h)
     mine = _ruling(h, FACTS[5], scopes=["vault-a"])
     theirs = _ruling(h, FACTS[8], scopes=["vault-b"])
     for client, scope in (("alpha", "vault-a"), ("beta", "vault-b")):
@@ -567,22 +586,18 @@ async def test_only_the_writers_own_session_state_disables_its_scopes(
             h, client, "memory_admin", action="disable_scope", scope=scope
         )
         assert off["disabled_scopes"] == [scope], off
-    first = await _call_as(h, "alpha", "memory_write", content=PLAN, scopes=["tools"])
-    sent = h.answers(first, standing=0.9)
-    page = await _call_as(
-        h, "alpha", "memory_write", content=PLAN, scopes=["tools"], review=sent
-    )
-    assert is_roster(page), page
-    res = await _call_as(
-        h,
-        "alpha",
-        "memory_write",
-        content=PLAN,
-        scopes=["tools"],
-        review={**sent, "review_id": page["review"]["review_id"], "named": []},
-    )
+    shown = _to_roster(h, near[:9], [ruling, other, theirs])
+    with filed_under(monkeypatch, shown):
+        res = await _call_as(
+            h,
+            "alpha",
+            "memory_write",
+            content=PLAN,
+            scopes=["tools"],
+            review={**NO_SCORES, "standing": 0.9},
+        )
     assert res["status"] == "committed", res
-    assert theirs in _rows(h, "roster") and mine not in _chain_ids(h)
+    assert mine not in _chain_ids(h)
     sessions = {e.get("session") for e in h.events("scope_disable")}
     assert sessions == {h.events("write")[-1]["session"]} == {"sess-shared"}
 

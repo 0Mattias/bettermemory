@@ -29,8 +29,9 @@ Rows by ``k``:
   ``o`` is ``[out, rule_s]``.
 - ``dropped``: `_dropped_supersedes(ex, up)`.
 - ``words``: `_words_written`; ``held`` is ``[door, records, quote,
-  checked]`` or None, ``roster`` is ``{"words": [quote, checked] or None,
-  "rests": bool}`` or None.
+  checked]`` or None, ``roster`` the rule check (`standing_review.RuleCheck`)
+  as ``{"words": [quote, checked] or None, "rests": true}`` or None: a
+  check that holds words always rests on them.
 - ``answer_for``: `_answer_for`, with ``p`` and ``a`` as above; ``o`` is
   the ``repr`` or None.
 - ``policy``: `_check_update_policy` with ``ff``, ``fa``, ``mk`` (the
@@ -72,7 +73,7 @@ from typing import Any
 from unittest import mock
 
 from bettermemory import identity, standing
-from bettermemory.handlers import _guard
+from bettermemory.handlers import _guard, standing_review
 from bettermemory.handlers import update as U
 from bettermemory.models import Category, LinkType, Memory, MemoryLink
 from bettermemory.store_schema import StandingAnswer
@@ -312,7 +313,6 @@ def _words_rows() -> Iterator[dict[str, Any]]:
         {"words": None, "rests": True},
         {"words": ["as said", True], "rests": True},
         {"words": ["as said", False], "rests": True},
-        {"words": ["as said", False], "rests": False},
     ]
     for held in helds:
         for roster in rosters:
@@ -324,18 +324,16 @@ def _words_rows() -> Iterator[dict[str, Any]]:
                     held[0], tuple(held[1]), _guard.Words(held[2], held[3])
                 )
             )
-            # Duck-typed: `_words_written` reads only `words` and `rests`.
-            r: Any = (
+            check = (
                 None
                 if roster is None
-                else types.SimpleNamespace(
+                else standing_review.RuleCheck(
                     words=None
                     if roster["words"] is None
-                    else _guard.Words(*roster["words"]),
-                    rests=roster["rests"],
+                    else _guard.Words(*roster["words"])
                 )
             )
-            out = U._words_written(_deps(log), h, r)
+            out = U._words_written(_deps(log), h, check)
             yield {
                 "k": "words",
                 "held": V(held),

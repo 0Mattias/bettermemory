@@ -1557,7 +1557,7 @@ class Store:
 
     def release_returned(self, record_id: str, *, session: str | None = None) -> bool:
         """Drop the record's ``returned`` mark (`store_returned`): a
-        standing roster read it. Joins the caller's transaction, so the
+        memory_update read it against the rules. Joins the caller's transaction, so the
         release commits with the change that read it. Returns whether a
         mark was there."""
         with self._transaction() as tx:
@@ -1649,6 +1649,8 @@ class Store:
     load_many = _records.load_many
     light_many = _records.light_many
     light_by_ids = _records.light_by_ids
+    texts_of = _records.texts_of
+    ids_scoped = _records.ids_scoped
     records_linking_to = _records.records_linking_to
     standing_candidate_ids = _records.standing_candidate_ids
     load_all = _records.load_all
@@ -1677,6 +1679,7 @@ class Store:
     digest_admission_rows = _digest.digest_admission_rows
     digest_ambient_ids = _digest.digest_ambient_ids
     digest_unanswered_ids = _digest.digest_unanswered_ids
+    digest_unanswered_shas = _digest.digest_unanswered_shas
     light_records = _digest.light_records
     bodies_of = _digest.bodies_of
 
@@ -1783,6 +1786,7 @@ class Store:
     declared_scopes = _index.declared_scopes
     pending_conflict_pairs = _index.pending_conflict_pairs
     contradicted_at = _index.contradicted_at
+    renewed_at = _index.renewed_at
     negative_uses = _index.negative_uses
 
     # Provenance and trust (store_provenance.py).

@@ -29,7 +29,7 @@ use bettermemory_core::attestation_paths::Paths;
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::pyvalue::PyStr;
 use bettermemory_core::records::summaries::MemoryHit;
-use bettermemory_core::records::Memory;
+use bettermemory_core::records::{Category, Memory};
 use bettermemory_core::search::hit::{Drift, RecordAnchors};
 use bettermemory_core::search::outer::{
     self, candidate_admitted, Admission, EffectError, Effects, LegsOut, OuterError, Selection,
@@ -687,5 +687,22 @@ fn the_anchor_reaches_the_drift_read_with_its_translation_and_code_points() {
         assert_eq!(asks.0[..3], want[..], "translate {translate}");
         assert_eq!(asks.0[3], (Some(cps("/live")), rule("home_checkout")));
         assert_eq!(asks.0[4], (None, rule("true")), "home_checkout convicts");
+    }
+}
+
+#[test]
+fn a_hunch_is_returned_at_any_age() {
+    let (mut ms, _) = memories();
+    ms[0].fields.category = Some(Category::Hunch);
+    let late = DateTime::from_isoformat(&cps("2046-01-02T03:04:05+00:00")).unwrap();
+    for (query, browse) in [("old cache removal", false), ("", true)] {
+        let o = Options {
+            allow_empty_query: browse,
+            max_results: 50,
+            ..opts(Mode::Hybrid)
+        };
+        let mut sel = Selection::default();
+        let hits = run(&ms, query, &late, &o, &mut sel, None, None).unwrap();
+        assert!(hits.iter().any(|h| h.id == cps(&id(106))), "{query:?}");
     }
 }

@@ -1200,8 +1200,8 @@ TOOLS_WITHOUT_TELEMETRY: tuple[str, ...] = ()
 # what the recall path did.
 #
 # ``session_brief`` is the SessionStart hook's record that it put the
-# session brief (`recall.session_brief`) in front of the model: pointers
-# to the repository's newest fresh memories. A hook record, not a tool
+# session brief (`recall.session_brief`) in front of the model: the
+# rules, current values and recent memories it printed. A hook record, not a tool
 # call, so it stays off the usage rollup like ``prompt_recall``; and,
 # unlike ``prompt_recall``, it is not a retrieval kind for the audit.
 #

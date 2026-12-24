@@ -129,7 +129,7 @@ class RollbackReport:
     actions_taken: list[RollbackAction] = field(default_factory=list)
     failures: list[RollbackFailure] = field(default_factory=list)
     # The standing memories the removed records replaced, back in force
-    # and held until a standing roster reads them (ENG-200).
+    # and held until a memory_update reads each (ENG-200).
     held: list[str] = field(default_factory=list)
 
     def assert_reconciles(self) -> None:

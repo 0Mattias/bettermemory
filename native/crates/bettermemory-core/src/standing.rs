@@ -199,7 +199,7 @@ pub fn held_lines(ids: &[PyStr]) -> Vec<PyStr> {
         return Vec::new();
     }
     let mut out = vec![unicode::cps(&format!(
-        "Held out of force until an agent reads it against the standing roster ({}):",
+        "Held out of force until an agent reads it against the rules in force ({}):",
         ids.len()
     ))];
     for id in ids {

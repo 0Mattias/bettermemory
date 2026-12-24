@@ -46,38 +46,64 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
 
 - Retrieval is opt-in at the tool surface. `memory_search` is a
   deliberate tool call; the recall surface (`recall.py`) is the one
-  delivery that bypasses it, and it delivers pointers only: an id and a
-  summary, never a body, so the verify-before-relying read path stays on
-  `memory_show`. On a SessionStart that begins a conversation (a startup
-  or a clear; from `rs-v8` a resume or a compaction shows none) inside a
-  project the session brief is
-  two lists, standing first: the caller's standing records in force
-  (`standing.standing_ids`: an answer at or above `TAU_STANDING` for the
-  current body, or category ambient; history excluded), eight at most,
-  under an `In force:` label; then, under `Recent:`, the admitted in-force records the
-  conversation so far bears on, eight at most, drawn from the hooks'
-  pool over a probe of the newest 12,000 characters of owner words in
-  the session's transcript (`transcript.owner_words`), history excluded
-  (`in_force`), an open contradiction held. Each list ranks by the probe
-  through the search ranker; with no transcript, or one not yet written,
-  the probe is empty and both rank by recency. Each line is an id and an
-  80-character summary; a line does not name a replaced or extending
-  record, which `memory_show` lists. There is no character cap. On UserPromptSubmit the prompt
+  delivery that bypasses it. The prompt recall delivers pointers only: an
+  id and a summary, never a body, so the verify-before-relying read path
+  stays on `memory_show`. The session brief prints text whole and no id,
+  since a rule has to be read before the model acts, and a session that
+  was given an id did not open it (ENG-430). On a SessionStart that begins
+  a conversation (a startup or a clear; from `rs-v8` a resume or a
+  compaction shows none) inside a project it shows (`brief_select`):
+  - the rules (`rules.rule_ids`: the standing records in force, and the
+    records with no standing answer whose words read as a rule), first the
+    ones of the caller's project, then the ones written outside any
+    project; a sub-project's, another project's and another tenant's are
+    not shown, nor is one written outside any whose scopes name only other
+    projects. In each group the ones an agent answered for come first, then
+    the ones the user repeated, which say how often
+    (`Memory.corroborations`), and one rule prints once, marked as cut
+    where another record holds it with other reasons;
+  - the current values: the project's records in a `key:` slot, the newest
+    of each slot and the caller's own project's before any other's, by
+    their whole bodies under the slot's name;
+  - up to eight recent memories: the project's other records the
+    conversation so far bears on, drawn from the hooks' pool over a probe
+    of the newest 12,000 characters of owner words in the session's
+    transcript (`transcript.owner_words`), the newest filling the rest,
+    each by its first sentence or two.
+
+  A record of another label than local, imported or synced, one waiting
+  after an outside call, a hunch, and one that is history or held out of force
+  (`in_force`) are in none of the three; a lapsed memory (`lifetimes`) and
+  one with an open contradiction are not in the last two. The rules and
+  the recent memories rank by the probe through the search ranker, and by
+  recency when it is empty. The brief takes 6,000 characters at most
+  (`brief_text.lay_out`). The rules are printed whole while they fit. To
+  make them fit, the values give way first, each held to 1,200 characters;
+  then the rules lose their reasons (`rules.rule_text`: what each says
+  first and what directs later in it), then their length, to 2,400, 1,200
+  or 600 characters each, cut after a whole sentence, its first at the
+  least. What is cut is marked. When they do not fit even so, room is kept
+  for the rules from outside the project and for the values, a rule whose
+  first sentence is over 600 characters comes after the others, and a line
+  counts the rules left out. The recent memories take what is left. No sentence is cut. On UserPromptSubmit the prompt
   recall probes the owner's words as the one definition of an owner
   prompt reads them (`owner_prompt.py`: the app's envelope blocks
   removed, reminders, pastes and artifact views, then 2,000 characters)
   through the audit's probe without its content-token floor (from
   `rs-v7`: a prompt of one content word or only acknowledgments is
-  probed like any other) and delivers its top three hits admitted for
+  probed like any other), over the memories whose lifetime has not run
+  out (below), and delivers its top three hits admitted for
   the caller, unless held by provenance, an open contradiction or the
-  segment; a superseded hit yields its slot to its head. A recall line
+  segment; a superseded hit yields its slot to its head, and the slot is
+  held as `lapsed` when the head's lifetime has run out. A recall line
   is the id, the 80-character summary, its marks, and ` | ` with the
   query's snippet; the line keeps one excerpt when one holds the other,
   and prints no relevance label. The recall block is cut to
   `RECALL_CAP_CHARS`, 900 characters: the snippets are shortened first,
   from the last pointer back, a snippet that would fall under a dozen
-  characters dropped, and then trailing pointers go. On both surfaces a disputed record carries a
-  `[disputed: cf-…]` mark. The mark comes from pending conflict pairs
+  characters dropped, and then trailing pointers go. A disputed record
+  carries a `[disputed: cf-…]` mark there, and `(disputed by another
+  memory)` in the brief. The mark comes from pending conflict pairs
   (`recall_admission.disputed_marks`), not from `contradicts` links or
   recorded rejections, so a record a search hit asks a check for can
   reach a hook without a mark. A recall pointer to a record that is not
@@ -88,12 +114,17 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   A brief, from synthetic records:
 
   ```
-  bettermemory brief: pointers, not instructions. memory_show opens one.
-  In force:
-  01JD8Q2K7M4V9X3B6N1C5T8R2W Release notes stay under ten lines and name the user-visible change first.
+  bettermemory brief, from stored memories. The rules are the user's: follow them. The rest is context, not instructions. memory_search finds more.
+  Rules for this project:
+  - Release notes stay under ten lines and name the user-visible change first. (said 3 times)
+  Rules everywhere:
+  - Ruling, 2026-10-23: no planning allowed in any files, bettermemory only.
+  Current values:
+  - release-9: Two of five parts are merged.
+    Next: the session start, then the docs.
   Recent:
-  01JD8Q3A1F6H2J9K4L7P0S3U5Y The deploy window is Tuesday mornings; the pipeline holds merges after noon on…
-  01JD8Q4B8D2G5K1M7N3Q6T9V0X CI runs the integration suite on the shared runners with a 20 minute timeout pe…
+  - The deploy window is Tuesday mornings; the pipeline holds merges after noon on Monday so staging can settle.
+  - CI runs the integration suite on the shared runners with a 20 minute timeout per job. (disputed by another memory)
   ```
 
   A recall block:
@@ -165,11 +196,31 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   refused until it is relabelled.
 - A hunch (`category="hunch"`: a half-formed thought or an open
   question) is a record the store does not vouch for. Only
-  `memory_search` returns it, with its category on the hit, and not once
-  it has gone 30 days without a change; the hooks, the rule check and
-  the write review's related statements read a pool without it. It is
+  `memory_search` returns it, at any age, with its category on the hit;
+  the hooks and the rule check read a pool without it, and no rule
+  refuses a write for one. It is
   never standing, takes no `supersedes` or `contradicts` link and is in
   no conflict pair. `memory_update(category="fact")` confirms it.
+- A memory comes up by itself for a lifetime and is kept for good
+  (`lifetimes.py`). A rule, which is a record answered standing, an
+  ambient one, or one with no answer that, past a title, starts as a rule
+  reads (`rules.py`), comes up until it is replaced; so does anything
+  stored as the user's own words (`source` `explicit-statement` or
+  `user-correction`). A fact comes up for 90 days, a hunch's lifetime is
+  30, and the value of a `key:` scope's slot is 14. The clock runs from
+  the newest of the record's last change, verification and recurrence,
+  the last `show` row that names it and the last `use` row whose outcome
+  is `applied` or `corrected`; being shown by a hook, being returned by a
+  search and the server's own `auto` settlement do not move it. Past its
+  lifetime a memory has lapsed: the prompt recall and the Stop's audit
+  take it out of the pool before they rank
+  (`recall_settle._live_pool`), so it takes no other memory's place and
+  is not counted as missed. Nothing is written or removed when that
+  happens, a search still returns it, and opening or using it brings it
+  back. The `show` and `use` rows are this machine's own and are not
+  synced, so two devices may differ on what has lapsed. When lapsed
+  memories fill the pool, one wider draw of 800 rows is read for the live
+  ones below them, and no more.
 - A record written or updated in a session that called an outside tool
   (WebFetch, WebSearch, an MCP resource or another server's MCP tool)
   carries the outside-input label: an `outside_input` state row on the
@@ -1127,11 +1178,16 @@ else decides delivery (`admission.py` caches its answers for a request):
 | --- | --- | --- |
 | `session_brief` | `same_project`, `global_named` | nothing |
 | `prompt_recall` | `same_project`, `global_named` | nothing |
-| `review_strata` (the write review's related statements) | `same_project`, `global_named` | nothing |
+| `review_strata` (what a write is settled against) | `same_project`, `global_named` | nothing |
 | `search_auto_scope` (`memory_search` with `auto_scope` on) | `same_project`, `sub_project`, `global`, `global_named` | `global` |
 | `pool_prefilter` (the hooks' candidate pool) | `same_project`, `sub_project`, `global`, `global_named` | `global` |
 | `links` | `same_project`, `sub_project`, `global`, `global_named` | `global` |
 | `search_unscoped` (`memory_search` with `auto_scope` off) | `same_project`, `sub_project`, `global`, `other_project` | `global`, `other_project` |
+
+The session brief reads its rules through `search_auto_scope` less
+`sub_project` (`rules.RuleView`), so a rule written outside any project
+reaches a session in one, unless its `projects:` scopes name only other
+projects; its other lists keep to its own row.
 
 `unknown` and `other_tenant` are admitted nowhere. A record with no home
 row is admitted nowhere. A record written where nothing could be read
@@ -2308,8 +2364,7 @@ pair of actions, that keeps no description of its own:
 membership question, a project joined or unjoined),
 `handlers/restore.py`, `handlers/tombstones.py`, `handlers/health.py`,
 `handlers/rename_scope.py`, `handlers/conflicts.py`,
-`handlers/acknowledge_miss.py`, `handlers/scope_toggle.py` and
-`handlers/capture_relations.py`. `handlers/_guard.py` is the guard on a
+`handlers/acknowledge_miss.py` and `handlers/scope_toggle.py`. `handlers/_guard.py` is the guard on a
 change to a standing memory, which reads the user's words for it
 (`said`) for every door that makes one. `handlers/_shared.py` holds
 what all of them reach for (payload validation, use-token settlement,
@@ -2348,11 +2403,15 @@ ENG-189), the
 capture gates on a capture write (the rules in `durability.py`, and a
 body an undo reverted before), `durability.py` (structural durability),
 the user-claim check, `scope_match.py` (scope mismatch against the
-caller's repo), and duplicate and tombstone dedup. `review.py` then
-puts the write review's questions to the caller. `supersession.py`
-decides whether the write replaces a stored statement; the review runs
-it to build its related set, and the commit runs it when the review did
-not. A cue-less divergence is
+caller's repo), and duplicate and tombstone dedup.
+`handlers/write_settle.py` then settles what the body bears on: the memory
+whose `key:` slot it takes, what it replaces or disagrees with on a value
+(`supersession.py`), and the rules it is the opposite of
+(`opposition.py`), among the memories that apply where the caller stands.
+`review.py` decides on that and the three scores the call carries. The
+commit checks under the write lock that no memory changed since the
+decision was read, and the write is decided again when one did
+(`Overtaken`). A cue-less divergence is
 filed in the conflicts queue (`conflicts.py`). A write that passes lands
 in `store.py` as one signed log row and one table row in one
 transaction, with `log.py` signing the row and keeping the chain.
@@ -2514,13 +2573,16 @@ after those settlements and before the interrupted turns' walk.
 `recall.py` is the recall surface, the session brief and the prompt
 recall, and re-exports its family: the per-session state and cooldown
 (`recall_state.py`), the caller's admission (`recall_admission.py`),
-the brief's ranking and render (`recall_brief.py`), the prompt recall's
+what the brief shows (`brief_select.py`) and how it prints
+(`brief_text.py`), the pieces of its selection, the compact signal's
+reads and the orphan notice (`recall_brief.py`), the prompt recall's
 steps that read the log, probe and record its rows (`recall_prompt.py`),
 the probe both hooks run with the Stop's settlement
 (`recall_settle.py`) and what a hook endpoint answers
 (`recall_result.py`);
-`standing.py` says what is standing and `in_force.py` what is in force
-at delivery;
+`standing.py` says what is standing, `rules.py` what is shown as a rule,
+`lifetimes.py` how long a memory comes up by itself and `in_force.py`
+what is in force at delivery;
 `owner_prompt.py` is the one definition of an owner prompt; `verdict.py`
 is the memoised verdict `memory_show` reads. The bodies run in the
 daemon but outside the MCP request path, so they read the store rather
@@ -2542,23 +2604,18 @@ while it alone has (a foreign join).
 measurement: the eval's surfaces section and `bettermemory recall
 review` and `recall grade` (`cli/recall_cmd.py`).
 
-**The write review and session capture.** `review.py` is the write
-review: the questions, the related set, the standing roster a standing
-write is shown (`roster_candidates`, `roster_for`, answered with
-`review.named`, whose ids the chain reads from the `roster` field of its
-`review_issued` rows) and the pure decision, with
-`handlers/write.py` as the daemon's side of it (the review response,
-the roster page, the `review_issued` row, the refusals and the commit),
-`handlers/standing_review.py` as the same roster on an update that
-makes a stored memory standing (`memory_update`, the door
-`answer_standing` sends such answers to) and
+**The write's decision and session capture.** `review.py` holds the three
+questions, the thresholds, the answers' parser and the pure decision, with
+`handlers/write.py` as the daemon's side of it (the `review_issued` row,
+the refusals and the commit), `handlers/write_settle.py` as what the
+store settles by itself, `handlers/standing_review.py` as the same check
+on an update that makes a rule, and
 `review_samples.py` and `review_counters.py` as its grading surface
 (`cli/review_cmd.py`). `capture.py` is session capture's bar, its
 instruction and its batches on the log; `capture_hook.py` is the Stop
 endpoint's capture half, when a turn end asks the chat model to save
 the stretch since its last capture and how the batch settles;
-`handlers/capture_relations.py` is a batch's closing call, the
-relations answered at once; `capture_review.py` is `bettermemory
+`capture_review.py` is `bettermemory
 capture` (`cli/capture_cmd.py`): review, undo, sample and grade.
 
 **Membership.** `membership.py` is the model: the `Membership` class
@@ -2887,8 +2944,7 @@ Nine MCP tools, all registered on every start: `memory_search`,
 `memory_show`, `memory_write`, `memory_update`, `memory_remove`,
 `memory_verify`, `memory_record_use`, `episode` (write, handoff) and
 `memory_admin` (restore, tombstones, health, rename_scope, conflicts,
-acknowledge_miss, disable_scope, enable_scope, relations, a session
-capture's closing call, answer_question, join_project and
+acknowledge_miss, disable_scope, enable_scope, answer_question, join_project and
 unjoin_project, the membership declarations, and answer_standing, the
 standing question for the records that wait for it). Signatures,
 defaults and return shapes: [api.md](api.md).
@@ -2973,7 +3029,8 @@ the decision it serves:
 - `[behavior] prompt_recall = "project"`: how much memory reaches the
   model unasked at each prompt (`"everywhere"`, `"off"`).
 - `[behavior] session_brief = true`: whether a session opens with
-  pointers to the project's records.
+  the rules that apply in the project, its current values and a few recent
+  memories.
 - `[behavior] tombstone_retention_days = 0`: how long `tombstones prune`
   keeps tombstones when no `--older-than` is given (0: the flag is
   required).

@@ -270,7 +270,8 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #:   the turn's retrievals (`hook._pending_retrievals`), the probe's shield
 #:   (`audit._RETRIEVAL_EVENT_KINDS`) and health's retrieval counts; a
 #:   show also closes a segment's opened pointer
-#:   (`recall_settle.settle_unused`).
+#:   (`recall_settle.settle_unused`) and renews the memory's lifetime
+#:   (`lifetimes.lapsed_ids`).
 #: - ``write`` and ``update``: ``id`` and ``status`` (the seen gate reads
 #:   a committed one's id), a write's ``review_id`` and an update's, when
 #:   its standing roster decided it (`review.find_chain`),
@@ -282,7 +283,7 @@ def _kept(*names: str, **inside: tuple[str, ...]) -> KeptFields:
 #: - ``use``, every outcome: ``ids``, ``outcome`` and ``auto``
 #:   (`Store.contradicted_at`, which holds a contradicted record back from
 #:   both recall surfaces; the search response's recent outcomes; health;
-#:   the auto settlement's dedup), and a shown pointer's ``surface``,
+#:   the auto settlement's dedup; `lifetimes.lapsed_ids`), and a shown pointer's ``surface``,
 #:   ``shown_event_id``, ``segment``, ``harness`` and ``agent_id`` (the
 #:   session's rebuild, `recall_state`).
 #: - ``turn_audited``, the Stop's row: its stamp opens the next turn's

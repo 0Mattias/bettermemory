@@ -1,4 +1,4 @@
-{"agent_field":"agent_id","brief":"brief","from_payload":"payload","from_transcript":"transcript","harness":"claude-code","idle":86400,"k":"consts","key":["claude-code","S1"],"kinds":["session_brief","prompt_recall","turn_audited","use","review_unanswered","segment_opened"],"max":1000,"n":133,"now":"2026-03-01T09:30:00+00:00","recall":"recall","review":"review_unanswered","rule":"rs-v8","settlement":["brief","recall"],"surfaces":[["session_brief","brief"],["prompt_recall","recall"]],"withdrawn":"withdrawn"}
+{"agent_field":"agent_id","brief":"brief","from_payload":"payload","from_transcript":"transcript","harness":"claude-code","idle":86400,"k":"consts","key":["claude-code","S1"],"kinds":["session_brief","prompt_recall","turn_audited","use","review_unanswered","segment_opened"],"max":1000,"n":133,"now":"2026-03-01T09:30:00+00:00","recall":"recall","review":"review_unanswered","rule":"rs-v9","settlement":["brief","recall"],"surfaces":[["session_brief","brief"],["prompt_recall","recall"]],"withdrawn":"withdrawn"}
 {"e":"{}","k":"settle","o":false}
 {"e":"{}","k":"agent","o":null}
 {"e":"{}","k":"back","o":false}

@@ -84,11 +84,11 @@ instead: [installation][installation-8x] has the commands.
   outside the tool reads `unaccounted` on the next search, short of the
   cases [SECURITY][security] lists under "When a planted row is
   detected"; `bettermemory log verify` audits the whole chain.
-- Memory reaches the model through tool calls. On Claude Code the hooks
-  add pointers, never bodies: when a session opens, the project's
-  standing memories in force and the memories the conversation so far
-  bears on, eight of each at most, and up to three matching memories
-  from the project on each prompt.
+- Memory reaches the model through tool calls. On Claude Code two hooks
+  add to that. A session opens with your rules, whole, then the project's
+  current values and a few recent memories, in at most 6,000 characters.
+  Each prompt brings up to three pointers to matching memories from the
+  project.
 - Writes pass gates for transient state, secret-shaped tokens, a
   model's chat-template control tokens and near-duplicates, then a
   review: the model sees the stored statements the write resembles and

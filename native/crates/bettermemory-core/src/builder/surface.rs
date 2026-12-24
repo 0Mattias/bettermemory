@@ -165,7 +165,7 @@ const EPISODE_INPUT: &str = concat!(
 const ADMIN_INPUT: &str = concat!(
     r#"{"properties":{"action":{"enum":["restore","tombstones","health","#,
     r#""rename_scope","conflicts","acknowledge_miss","disable_scope","enable_scope","#,
-    r#""relations","answer_question","join_project","unjoin_project","#,
+    r#""answer_question","join_project","unjoin_project","#,
     r#""answer_standing"],"type":"string"},"#,
     r#""id":{"type":["string","null"]},"scope":{"type":["string","null"]},"#,
     r#""scopes":{"items":{"type":"string"},"type":["array","null"]},"#,
@@ -173,7 +173,6 @@ const ADMIN_INPUT: &str = concat!(
     r#""scan":{"default":false,"type":"boolean"},"verdict":{"type":["string","null"]},"#,
     r#""note":{"type":["string","null"]},"reason":{"type":["string","null"]},"#,
     r#""before":{"type":["string","null"]},"#,
-    r#""relations":{"additionalProperties":true,"type":"object"},"#,
     r#""answer":{"type":["string","null"]},"target":{"type":["string","null"]},"#,
     r#""said":{"type":["string","null"]},"#,
     r#""standing":{"additionalProperties":true,"type":"object"},"#,

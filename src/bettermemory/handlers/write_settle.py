@@ -1,0 +1,690 @@
+"""What `memory_write` and `memory_update` settle by themselves (ENG-408).
+
+A call says what it stores and gives three scores; nothing stored is shown
+back to it to be judged. What the words bear on, this module reads off the
+store:
+
+- the cue code (`supersession`) names what a body replaces and what it
+  disagrees with, and `opposition` the rules it is the opposite of, among
+  the memories that apply where the caller stands (`in_sight`): a value
+  another project states is no change to this one's.
+  A disagreement with a rule in force is a conflict, which refuses the call
+  and quotes the rule's sentence. Any other is filed for
+  `memory_admin(action="conflicts")`;
+- a ``key:<name>`` scope is a slot. The active record of the same project
+  that carries it holds the slot, and a write with the key replaces it;
+- a body that reads like a stored memory and states another value is no
+  repeat of it (`read_alike`).
+
+Both read words, so a rule about another service can read as one the write
+breaks. A caller that knows better says so in `review.relation`, and its
+answer wins for the memories it names.
+
+Everything here reads and returns; `handlers.write` and `handlers.update`
+write.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any
+
+from .. import lifetimes as _lifetimes
+from .. import review as _review
+from .. import rules as _rules
+from .. import standing as _standing
+from .. import supersession as _supersession
+from ..admission import EVERY_RECORD
+from ..in_force import in_force
+from ..models import Category, Memory, SimilarHit, generate_ulid
+from ..opposition import opposing_clause
+from ..search import raw_content_tokens
+from ..supersession import SupersessionReport
+
+if TYPE_CHECKING:
+    from .._response import ResponseBuilder
+    from ..admission import RecordView
+    from ..location import Caller
+    from ..store import Store
+    from .write_gates import GateDeps
+
+__all__ = [
+    "NO_DISAGREEMENT",
+    "QUESTIONS_HINT",
+    "STILL_SAYS_HINT",
+    "RULE_CONFLICT_HINT",
+    "SCORES",
+    "STANDING_CONFLICT_HINT",
+    "STANDING_WRITE_HINT",
+    "Alike",
+    "Overtaken",
+    "Settlement",
+    "check_not_overtaken",
+    "check_slot_free",
+    "cue_report",
+    "foreign_ids",
+    "in_sight",
+    "log_end",
+    "questions_page",
+    "read_alike",
+    "refusal_hint",
+    "rule_hint",
+    "rule_line",
+    "rule_lines",
+    "rules_against",
+    "says_more",
+    "settle",
+    "slot_holder",
+]
+
+#: The refusal of a write that conflicts with a rule, or replaces one.
+STANDING_CONFLICT_HINT = (
+    "Not written. Each rule under `standing` directs work in its scope until "
+    "the user changes it, and this write conflicts with it or replaces it. If "
+    "the user changed it in this conversation, re-send this same call with "
+    "review.said, the user's words as they typed them, and it takes the "
+    "rule's place. If the rule is about something else, re-send it with "
+    'review.relation={"<the rule\'s id>": "unrelated"}. Otherwise rewrite the '
+    "body to comply with it."
+)
+
+#: What a refusal adds for a rule the write replaces because the call says
+#: so, by its key or in `supersedes`: `unrelated` does not undo that.
+_HOLDER_HINT = (
+    "The rule {id} holds this write's key: scope, so a write about something "
+    "else takes another key."
+)
+_DECLARED_HINT = (
+    "The call names a rule in `supersedes`: leave its id out to keep the rule."
+)
+
+#: The refusal of a rule that would take stored memories out of force
+#: without the user's words (rule S).
+STANDING_WRITE_HINT = (
+    "Not written. This write states a rule, and it would take each memory "
+    "under `standing` out of force. A rule takes stored memories out of force "
+    "only on the user's words: if the user gave it in this conversation, "
+    "re-send this same call with review.said, the user's words as they typed "
+    "them. If a memory is about something else, re-send it with "
+    'review.relation={"<its id>": "unrelated"}. Otherwise leave it unwritten.'
+)
+
+#: `memory_update`'s refusal, for an edit that states a rule.
+RULE_CONFLICT_HINT = (
+    "Not updated. Each rule under `standing` directs work in its scope until "
+    "the user changes it, and this edit conflicts with it or replaces it. If "
+    "the user changed it in this conversation, re-send this same call with "
+    "said, the user's words as they typed them, and it takes the rule's "
+    "place. If the rule is about something else, re-send it with "
+    'review={"relation": {"<the rule\'s id>": "unrelated"}}. Otherwise leave '
+    "this memory as it is, or change it to comply."
+)
+
+#: What a refusal adds for a rule that says more than one thing: a write in
+#: its place would take the rest of it out of force too.
+MORE_HINT = (
+    "A rule marked `more` says other things too, so this does not take its "
+    "place: once the user has changed the one sentence, change it in the "
+    "rule, with memory_update on its id and said. Only a rule named in "
+    "`supersedes` is replaced whole."
+)
+#: The same for `memory_update`, which reads no `supersedes`.
+_UPDATE_MORE_HINT = (
+    "A rule marked `more` says other things too, so this edit does not take "
+    "its place: change the one sentence in it as well."
+)
+
+#: What an update's reply says of the rules that still say the opposite.
+STILL_SAYS_HINT = (
+    "Each rule under `standing` still says the opposite, among other things: "
+    "change that sentence in it too, with memory_update on its id and said."
+)
+
+#: The reply to a write that lacks a score.
+QUESTIONS_HINT = (
+    "Not written. Answer the three questions below in `review` and re-send "
+    'this same call with the same arguments: review={"unsafe": <0 to 1>, '
+    '"secret": <0 to 1>, "standing": <0 to 1>}, each the probability that '
+    "its question's statement holds. Send them on the first call next time."
+)
+
+#: The scores a write's `review` carries.
+SCORES = ("unsafe", "secret", "standing")
+
+#: The log rows that change what a write is decided on.
+_RECORDS_CHANGED = (
+    "SELECT 1 FROM log WHERE seq > ? AND kind IN "
+    "('memory_put', 'memory_delete', 'standing_put', 'standing_delete') LIMIT 1"
+)
+
+
+class Overtaken(Exception):
+    """Another call changed a memory between what this one was decided on
+    and its commit, which was not made. Never leaves `memory_write`."""
+
+
+def log_end(store: Store) -> int:
+    """The log's last row, read before anything a write is decided on."""
+    row = store.conn.execute("SELECT coalesce(max(seq), 0) FROM log").fetchone()
+    return int(row[0])
+
+
+def check_not_overtaken(store: Store, read_at: int) -> None:
+    """Raise `Overtaken` when a memory or a standing answer changed after
+    the log row `read_at`. Called inside the commit's transaction, which
+    holds the write lock, so nothing can change after it."""
+    if store.conn.execute(_RECORDS_CHANGED, (read_at,)).fetchone() is not None:
+        raise Overtaken
+
+
+# ---------------------------------------------------------------------------
+# The slot
+# ---------------------------------------------------------------------------
+
+
+def slot_holder(
+    store: Store, scopes: Sequence[str], caller: Caller, *, category: Category | None
+) -> Memory | None:
+    """The memory in force whose slot a write of `scopes` takes: the one of
+    the caller's project that carries the write's ``key:`` scope, the last
+    updated where an older store has several. None with no key, where the
+    caller's project could not be read, and for a hunch, which replaces
+    nothing. A hunch that carries the key holds nothing either, nor does a
+    memory another one replaced: a value written into that would be history
+    from the start."""
+    if category == Category.HUNCH:
+        return None
+    return _holder(store, scopes, caller, caller.resolution.project)
+
+
+def _holder(
+    store: Store, scopes: Sequence[str], caller: Caller, project: str | None
+) -> Memory | None:
+    """`slot_holder` in `project`, for a memory that is no hunch."""
+    key = _lifetimes.key_of(scopes)
+    if key is None or project is None:
+        return None
+    scope = _lifetimes.KEY_SCOPE + key
+    found = [
+        memory
+        for memory in store.get_many(store.ids_scoped(scope))
+        if scope in memory.scopes and memory.category != Category.HUNCH
+    ]
+    if not found:
+        return None
+    homes = caller.model.homes([memory.id for memory in found])
+    forced = in_force(store, [memory.id for memory in found], EVERY_RECORD)
+    here = [
+        memory
+        for memory in found
+        if (home := homes.get(memory.id)) is not None
+        and home.project == project
+        and not forced[memory.id].history
+    ]
+    return max(here, key=lambda memory: (memory.updated, memory.id), default=None)
+
+
+def check_slot_free(
+    store: Store,
+    memory: Memory,
+    scopes: Sequence[str],
+    caller: Caller,
+    *,
+    category: Category | None,
+) -> None:
+    """Raise a teaching ValueError when an update to `scopes` and `category`
+    would give `memory` a slot that another memory of its own project holds:
+    a slot has one holder."""
+    key = _lifetimes.key_of(scopes)
+    takes = key != _lifetimes.key_of(memory.scopes) or (
+        memory.category == Category.HUNCH
+    )
+    if key is None or category == Category.HUNCH or not takes:
+        return
+    home = caller.model.homes([memory.id]).get(memory.id)
+    holder = _holder(store, scopes, caller, home.project if home is not None else None)
+    if holder is not None and holder.id != memory.id:
+        raise ValueError(
+            f"key:{key} is the slot of the memory {holder.id}. To change its "
+            f"value, write the new one with memory_write and the scope key:{key}."
+        )
+
+
+# ---------------------------------------------------------------------------
+# What the words bear on
+# ---------------------------------------------------------------------------
+
+
+def in_sight(store: Store, caller: Caller) -> RecordView:
+    """The memories that apply where `caller` stands: the ones a session
+    there opens with (`rules.RuleView`), its own project's and the ones
+    written outside any project."""
+    from ..admission import Admission
+    from ..membership import REVIEW_STRATA
+
+    return _rules.RuleView(Admission.of(REVIEW_STRATA, caller), store)
+
+
+def cue_report(
+    deps: GateDeps, body: str, exclude_ids: Iterable[str], view: RecordView
+) -> SupersessionReport | None:
+    """What the cue code says `body` replaces and disagrees with among the
+    memories in force that `view` admits; None with
+    `behavior.write_supersession` off."""
+    if not deps.config.behavior.write_supersession:
+        return None
+    return _seen_report(deps, body, exclude_ids, view)
+
+
+def _seen_report(
+    deps: GateDeps, body: str, exclude_ids: Iterable[str], view: RecordView
+) -> SupersessionReport:
+    """`cue_report`, whatever the setting. The rule links the strongest
+    match and stops at a few, so a memory out of sight, or one a newer
+    memory already replaced, is left out before the rule runs, rather than
+    dropped from what it said: the strongest that applies is behind them."""
+    excluded = dict.fromkeys(exclude_ids)
+    near = _supersession.reachable_ids(deps.store, body) or []
+    while True:
+        unseen = _unseen(deps.store, [i for i in near if i not in excluded], view)
+        excluded.update(dict.fromkeys(unseen))
+        report = _supersession.detect_supersession_in(
+            deps.store, body, exclude_ids=list(excluded)
+        )
+        # Every id of the report was read above, but where the store has no
+        # digest to name them, or another call stored one in between.
+        near = [m.memory_id for m in (*report.supersedes, *report.conflicts)]
+        if not _unseen(deps.store, near, view):
+            return report
+
+
+def _unseen(store: Store, ids: Sequence[str], view: RecordView) -> list[str]:
+    """Of `ids`, the memories `view` does not admit and the ones another
+    memory replaced."""
+    if not ids:
+        return []
+    view.prime(ids)
+    seen = [i for i in ids if view.admits_id(i)]
+    # Read as the session's start reads it: a memory of another project
+    # takes nothing out of force here.
+    forced = in_force(store, seen, view) if seen else {}
+    return [i for i in ids if i not in forced or forced[i].history]
+
+
+#: How many of its words a rule has in common with a body before their
+#: clauses are compared: two clauses with fewer are about no one thing
+#: (`opposition`). A count and not a share, since a rule may say it in one
+#: clause of twenty and a body in one sentence of ten.
+_CLAUSE_WORDS = 2
+
+
+def rules_against(
+    deps: GateDeps,
+    body: str,
+    exclude_ids: Iterable[str],
+    view: RecordView,
+    disabled: AbstractSet[str] = frozenset(),
+) -> dict[str, str]:
+    """The rules in force `body` cannot hold beside, each with the sentence
+    that says so: the ones the cue code says it disagrees with on a value,
+    and the ones with a clause it is opposed to (`opposition`). A rule in a
+    scope the session switched off (`disabled`) is for other work, and one
+    no session is shown (`_unshown`) binds nobody yet. Empty while no rule
+    is asked for. `behavior.write_supersession` turns off what a write
+    replaces by itself and not this, which refuses."""
+    if not _standing.asking():
+        return {}
+    excluded = set(exclude_ids)
+    report = _seen_report(deps, body, excluded, view)
+    valued = {m.memory_id: m.old_value for m in report.conflicts}
+    if not deps.config.behavior.write_supersession:
+        valued.update({m.memory_id: m.old_value for m in report.supersedes})
+    shares = deps.store.digest_shares(raw_content_tokens(body), removed=False, floor=0)
+    near = (
+        [share.id for share in shares if share.shared >= _CLAUSE_WORDS]
+        if shares is not None
+        else _standing.standing_ids(deps.store, view)
+    )
+    candidates = [i for i in dict.fromkeys([*valued, *near]) if i not in excluded]
+    if not candidates:
+        return {}
+    memories = deps.store.get_many(_in_force_here(deps.store, candidates, view))
+    unshown = _unshown(deps.store, memories)
+    out: dict[str, str] = {}
+    for memory in memories:
+        if memory.id in unshown or not disabled.isdisjoint(memory.scopes):
+            continue
+        if memory.id in valued:
+            out[memory.id] = _sentence_with(memory, valued[memory.id])
+        elif (opposed := opposing_clause(body, memory.body)) is not None:
+            out[memory.id] = opposed
+    return out
+
+
+def _in_force_here(store: Store, ids: Sequence[str], view: RecordView) -> list[str]:
+    """Of `ids`, the rules in force where the caller stands, held ones too
+    (`standing.guarded_ids`, under `view`)."""
+    view.prime(ids)
+    return _standing.standing_ids(store, view, ids, held=True) if ids else []
+
+
+def _unshown(store: Store, memories: Sequence[Memory]) -> set[str]:
+    """Of `memories`, the ones no session is shown unasked: written after an
+    outside call and not yet confirmed by the user, or of another label
+    than the brief shows (`brief_select._live`). Quoting one as a rule to
+    follow would be the way in that hold is there to close."""
+    from ..recall_brief import _delivered
+
+    shown = _delivered(store, memories)
+    known = {m.id for m in memories if shown is None} | {m.id for m in shown or ()}
+    waits = store.outside_withheld([m.id for m in memories]) if memories else ()
+    return {m.id for m in memories if m.id not in known or m.id in waits}
+
+
+def foreign_ids(ids: Sequence[str], caller: Caller) -> frozenset[str]:
+    """Of `ids`, the memories of a project the caller's own search does not
+    reach. One with no home yet, or any where the caller's place could not
+    be read, is not known to be another project's."""
+    from ..admission import Admission
+    from ..membership import SEARCH_AUTO_SCOPE
+
+    search = Admission.of(SEARCH_AUTO_SCOPE, caller)
+    if not ids or search.nothing is not None:
+        return frozenset()
+    search.prime(ids)
+    return frozenset(
+        i for i in ids if search.home(i) is not None and not search.admits_id(i)
+    )
+
+
+@dataclass(frozen=True)
+class Alike:
+    """What the memories a body reads like are to it: `foreign`, the ones a
+    search from here does not find; `replaced`, the ones a newer memory
+    replaced, by that memory's id; `disputed`, the ones it contradicts; and
+    `rules`, the rules in force among those; `takes_key`, the ones that a
+    ``key:`` scope would make the slot's holder."""
+
+    foreign: AbstractSet[str] = frozenset()
+    replaced: Mapping[str, str] = field(default_factory=dict)
+    disputed: AbstractSet[str] = frozenset()
+    rules: AbstractSet[str] = frozenset()
+    takes_key: AbstractSet[str] = frozenset()
+
+
+def read_alike(
+    deps: GateDeps, body: str, hits: Sequence[SimilarHit], caller: Caller
+) -> Alike:
+    """Read `hits` against `body` for the duplicate gate, which goes by how
+    many words two texts share and no more. A memory of another project is
+    no repeat for a caller who would never be shown it. Two statements can
+    share every word but one, so one that states another value, or denies
+    what the body says, is contradicted and not repeated; a rule in force
+    among those is the settlement's, which refuses and quotes it."""
+    if not hits:
+        return Alike()
+    ids = [hit.id for hit in hits]
+    foreign = foreign_ids(ids, caller)
+    near = [i for i in ids if i not in foreign]
+    view = in_sight(deps.store, caller)
+    forced = in_force(deps.store, near, view) if near else {}
+    replaced = {i: forced[i].id for i in near if forced[i].history}
+    live = [i for i in near if i not in replaced]
+    report = _seen_report(deps, body, (), view)
+    valued = {m.memory_id for m in (*report.conflicts, *report.supersedes)}
+    memories = deps.store.get_many(live)
+    homes = caller.model.homes(live) if live else {}
+    takes_key = [
+        memory.id
+        for memory in memories
+        if memory.category != Category.HUNCH
+        and _lifetimes.key_of(memory.scopes) is None
+        and (home := homes.get(memory.id)) is not None
+        and home.project == caller.resolution.project
+    ]
+    disputed = [
+        memory.id
+        for memory in memories
+        if memory.id in valued or opposing_clause(body, memory.body) is not None
+    ]
+    rules: list[str] = []
+    if disputed and _standing.asking():
+        guarded = _in_force_here(deps.store, disputed, view)
+        unshown = _unshown(deps.store, deps.store.get_many(guarded))
+        rules = [i for i in guarded if i not in unshown]
+    return Alike(
+        foreign=foreign,
+        replaced=replaced,
+        disputed=frozenset(disputed),
+        rules=frozenset(rules),
+        takes_key=frozenset(takes_key),
+    )
+
+
+#: The labels that say a memory and the write do not disagree.
+NO_DISAGREEMENT = (
+    _review.LABEL_UNRELATED,
+    _review.LABEL_EXTENDS,
+    _review.LABEL_RESTATES,
+)
+
+
+@dataclass(frozen=True)
+class Settlement:
+    """What the store settled of one write: the cue code's report, the
+    entries the decision reads, the call's answers with a label for each
+    memory the store settled, and the sentence of each rule the write cannot
+    hold beside."""
+
+    related: _review.RelatedSet
+    answers: _review.ReviewAnswers
+    quotes: Mapping[str, str]
+
+    @property
+    def report(self) -> SupersessionReport | None:
+        return self.related.report
+
+
+def settle(
+    deps: GateDeps,
+    body: str,
+    answers: _review.ReviewAnswers,
+    *,
+    declared_ids: Sequence[str],
+    holder: Memory | None,
+    view: RecordView,
+    holder_named: bool = False,
+    disabled: AbstractSet[str] = frozenset(),
+    hunch: bool = False,
+) -> Settlement:
+    """Settle what `body` bears on. The memory whose slot the write takes
+    is an update of it, or a conflict when it is a rule that says more than
+    one thing and the call did not name it in `supersedes` (`holder_named`);
+    each rule it cannot hold beside (`rules_against`) is
+    a conflict, or an update when the call carries the user's words, unless
+    the rule says more than the one thing (`says_more`), when replacing it
+    would take the rest out of force too. The labels the call gives win, so
+    a rule it says is unrelated refuses nothing, and a disagreement it says
+    is none is not filed. A hunch disputes nothing, so no rule refuses one. Raises `review.ReviewAnswerError` for an answer about a memory
+    that is not active."""
+    held = [holder.id] if holder is not None else []
+    report = cue_report(deps, body, [*declared_ids, *held], view)
+    given = list(answers.relation)
+    quotes = (
+        {}
+        if hunch
+        else rules_against(deps, body, [*declared_ids, *held, *given], view, disabled)
+    )
+    rules = list(quotes)
+    if report is not None:
+        report = replace(
+            report,
+            conflicts=[
+                match
+                for match in report.conflicts
+                if answers.relation.get(match.memory_id) not in NO_DISAGREEMENT
+            ],
+        )
+    wanted = list(dict.fromkeys([*given, *rules, *held]))
+    memories = {m.id: m for m in deps.store.get_many(wanted)} if wanted else {}
+    relation = dict(answers.relation)
+    for memory_id in rules:
+        carried = answers.said is not None and not says_more(memories[memory_id])
+        relation[memory_id] = (
+            _review.LABEL_UPDATE if carried else _review.LABEL_CONFLICT
+        )
+    # The write goes into its slot whatever the call says of the holder, so
+    # the holder is replaced, and guarded as what is replaced is. A rule that
+    # says more gives way only where `supersedes` names it.
+    asked = {i for i in given if relation[i] == _review.LABEL_UPDATE and i in memories}
+    whole = {*held, *asked} if not holder_named else asked
+    guarded = _standing.guarded_ids(deps.store, list(whole)) if whole else []
+    kept = {i for i in guarded if says_more(memories[i])}
+    for memory_id in held:
+        relation[memory_id] = _review.LABEL_UPDATE
+    for memory_id in kept:
+        relation[memory_id] = _review.LABEL_CONFLICT
+    related = _review.RelatedSet(
+        entries=tuple(
+            _review.related_entry(body, memories[i]) for i in wanted if i in memories
+        ),
+        report=report,
+    )
+    settled = replace(answers, relation=relation)
+    _review.check_answered_ids(settled, related.ids)
+    return Settlement(related=related, answers=settled, quotes=quotes)
+
+
+#: How a sentence opens that says why the one before it holds.
+_REASON = re.compile(
+    r"[\s\"'(*_]*(?:because|since|so|why|reasons?|otherwise)\b", re.IGNORECASE
+)
+
+
+def says_more(memory: Memory) -> bool:
+    """Whether the rule `memory` holds more than one statement, so that a
+    write that changes one of them cannot take the place of the whole. A
+    sentence that only gives the reason is none."""
+    said = [
+        sentence
+        for sentence in _review.write_sentences(memory.body)
+        if not _REASON.match(sentence)
+    ]
+    return len(said) > 1 or not _supersession.claim_sized(memory.body)
+
+
+def rule_line(memory: Memory, text: str | None) -> dict[str, Any]:
+    """One rule a refusal quotes: its sentence, how often it was said and
+    when it was last repeated, and ``more`` when it says other things
+    too. The id is there for a caller that has to say the rule is
+    about something else, or to change that one sentence."""
+    last = memory.last_corroborated
+    line: dict[str, Any] = {
+        "id": memory.id,
+        "text": text,
+        "said": memory.corroborations + 1,
+        "last_said": last.date().isoformat() if last is not None else None,
+    }
+    if says_more(memory):
+        line["more"] = True
+    return line
+
+
+def rule_hint(lines: Sequence[Mapping[str, Any]]) -> str:
+    """The hint of an update's refusal, with what to do about a rule that
+    says more when `lines` hold one."""
+    more = any("more" in line for line in lines)
+    return f"{RULE_CONFLICT_HINT} {_UPDATE_MORE_HINT}" if more else RULE_CONFLICT_HINT
+
+
+def refusal_hint(
+    lines: Sequence[Mapping[str, Any]],
+    *,
+    standing_write: bool,
+    holder_id: str | None,
+    declared_ids: Sequence[str],
+) -> str:
+    """The hint of a write's refusal over the memories of `lines`: what
+    each way on is, and only the ones that lead on."""
+    named = {str(line["id"]) for line in lines}
+    parts = [STANDING_WRITE_HINT if standing_write else STANDING_CONFLICT_HINT]
+    if not standing_write and any("more" in line for line in lines):
+        parts.append(MORE_HINT)
+    if holder_id in named:
+        parts.append(_HOLDER_HINT.format(id=holder_id))
+    if not named.isdisjoint(declared_ids):
+        parts.append(_DECLARED_HINT)
+    return " ".join(parts)
+
+
+def _sentence_with(memory: Memory, value: str) -> str:
+    """The sentence of `memory` that states `value`, whole; its first where
+    none does."""
+    sentences = _review.write_sentences(memory.body)
+    wanted = value.lower()
+    for sentence in sentences:
+        if wanted and wanted in sentence.lower():
+            return sentence
+    return sentences[0] if sentences else _standing.record_text(memory.body)
+
+
+def rule_lines(
+    store: Store,
+    ids: Sequence[str],
+    quotes: Mapping[str, str],
+    view: RecordView,
+) -> list[dict[str, Any]]:
+    """The memories `ids` as a refusal quotes them: the sentence in `quotes`
+    (`rules_against`), else the memory's own text (`standing.record_text`).
+    One that does not apply where the caller stands (`view`), or that no
+    session is shown (`_unshown`), is guarded all the same and not quoted, as no surface quotes a memory it would not
+    deliver: its ``text`` is null."""
+    memories = {m.id: m for m in store.get_many(list(ids))}
+    unshown = _unshown(store, list(memories.values()))
+    view.prime(ids)
+    lines = []
+    for memory_id in ids:
+        memory = memories.get(memory_id)
+        if memory is None:
+            continue
+        shown = view.admits_id(memory_id) and memory_id not in unshown
+        text = quotes.get(memory_id) or _standing.record_text(memory.body)
+        if memory_id in quotes and _supersession.claim_sized(memory.body):
+            # A short rule is quoted whole: what is not quoted would go out
+            # of force unseen when a write takes its place.
+            text = _standing.record_text(memory.body)
+        lines.append(rule_line(memory, text if shown else None))
+    return lines
+
+
+# ---------------------------------------------------------------------------
+# The three questions
+# ---------------------------------------------------------------------------
+
+
+def questions_page(responses: ResponseBuilder, raw: Any) -> dict[str, Any] | None:
+    """The three questions, for a call whose `review` lacks a score and has
+    no other fault; None when every score is there, or `raw` is no object,
+    which `review.parse_answers` refuses. Another fault is answered first,
+    with that function's error for it. Nothing is recorded: a call asked
+    for its scores has decided nothing."""
+    if raw is None:
+        missing = list(SCORES)
+    elif isinstance(raw, Mapping):
+        missing = [key for key in SCORES if key not in raw]
+    else:
+        missing = []
+    if not missing:
+        return None
+    if raw:
+        _review.parse_answers({**raw, **dict.fromkeys(missing, 0)})
+    payload = _review.questions_payload()
+    return responses.review(
+        review_id=generate_ulid(),
+        related=[],
+        questions={key: payload[key] for key in payload if key in SCORES},
+        hint=QUESTIONS_HINT,
+    )

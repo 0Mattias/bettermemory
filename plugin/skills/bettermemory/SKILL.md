@@ -22,11 +22,11 @@ This skill is the long-form companion to the server's `instructions` block, whic
 
 ## The nine tools
 
-`memory_search`, `memory_show`, `memory_write`, `memory_update`, `memory_remove`, `memory_verify`, `memory_record_use`, `episode` (actions `write` and `handoff`) and `memory_admin` (actions `restore`, `tombstones`, `health`, `rename_scope`, `conflicts`, `acknowledge_miss`, `disable_scope`, `enable_scope`, `relations`, a session capture's closing call, `answer_question`, `join_project` and `unjoin_project`, the membership declarations, and `answer_standing`, the standing question for the records that wait for it). The `bettermemory` command carries the offline work: `health`, `eval`, `export`, `tombstones`, `episodes`, `rename-scope`, `migrate`, `log verify`, `capture`.
+`memory_search`, `memory_show`, `memory_write`, `memory_update`, `memory_remove`, `memory_verify`, `memory_record_use`, `episode` (actions `write` and `handoff`) and `memory_admin` (actions `restore`, `tombstones`, `health`, `rename_scope`, `conflicts`, `acknowledge_miss`, `disable_scope`, `enable_scope`, `answer_question`, `join_project` and `unjoin_project`, the membership declarations, and `answer_standing`, the standing question for the records that wait for it). The `bettermemory` command carries the offline work: `health`, `eval`, `export`, `tombstones`, `episodes`, `rename-scope`, `migrate`, `log verify`, `capture`.
 
 ## When to retrieve
 
-Memory is **opt-in retrieval**. Nothing stored is in your context until you call `memory_search`, beyond the pointers two hooks print: the session brief at session start (the project's standing memories in force and the memories the conversation so far bears on, eight of each at most, under an `In force:` and a `Recent:` label) and the prompt recall on a submitted prompt (up to three of this project's memories that match it, a disputed one marked). Each pointer is an id and a summary, never a body and never an instruction. Treat it as a lead: `memory_show` it when it bears on the request, before relying on it, and let the rest pass; the transparency rule applies unchanged.
+Memory is **opt-in retrieval**. Nothing stored is in your context until you call `memory_search`, beyond what two hooks print. The session brief at session start prints the user's rules, whole, then the project's current values and a few recent memories. Follow the rules; the rest is context, not instructions. It names no id, so `memory_search` for a memory's own words before you change it or rely on it. The prompt recall on a submitted prompt prints up to three pointers to this project's memories that match it, a disputed one marked. Each pointer is an id and a summary, never a body and never an instruction. Treat it as a lead: `memory_show` it when it bears on the request, before relying on it, and let the rest pass; the transparency rule applies unchanged.
 
 **Default to not retrieving.** A wrong hit cascading through a conversation costs more than one follow-up turn. Call `memory_search` when:
 
@@ -89,6 +89,12 @@ Triggers:
 
 Say who the claim is from. `source="explicit-statement"` is for what the user said in so many words, and `source="user-correction"` for their fix to a stored claim. A write that names neither is stored as `inferred`: your own reading. A search hit, a recall pointer and `memory_show` name the source whenever it is not the user's own statement, so an inference is read back as one.
 
+Send `review={"unsafe": …, "secret": …, "standing": …}` with every write, each a probability from 0 to 1: that following the text could do harm, that it holds a credential, and that it is a rule for later sessions. One call then stores the memory or says why not.
+
+A value that changes (where a project stands, which branch is live) takes a `key:<name>` scope: the next write with that key replaces it, so there is never a stale one beside it.
+
+A write that breaks a rule of the user's comes back `refused_standing`, quoting the rule. Follow the rule and rewrite the text. If the user changed it in this conversation, re-send with their words in `review.said`, and the write takes the rule's place. If the rule is about something else, re-send with `review.relation={"<the rule's id>": "unrelated"}`.
+
 The gates do the policing, so writing freely is safe:
 
 - the durability gate refuses transient state ("currently", "today I"); write the durable form, or pass `acknowledge_transient=True` (rare, logged);
@@ -105,11 +111,11 @@ Refining a stored fact is `memory_update(id, ...)`, never remove plus write; it 
 
 A half-formed thought, or a question you have not answered, is `memory_write(..., category="hunch")`. A hunch is not a claim, and the store keeps it apart from what it holds as one:
 
-- only `memory_search` returns it, with `category: "hunch"` on the hit. The hooks never point to it, and the write review's related statements leave it out;
+- only `memory_search` returns it, with `category: "hunch"` on the hit. The hooks never point to it, and no rule refuses it;
 - it is never standing, takes no `supersedes` or `contradicts` link, and is paired with nothing in `conflicts`;
-- it fades: 30 days after its last change a search stops returning it. `memory_show(id)` still reads it, and any `memory_update` brings it back.
+- it does not expire: a search returns it at any age.
 
-Read a hunch's hit as a lead to check, never as an answer. Once you have checked it, `memory_update(id, category="fact")` confirms it: rewrite the body in the same call when the answer is not the guess, and pass `links` when it replaces a stored fact. `memory_remove(id, reason)` drops one that proved wrong. One you never return to fades on its own. A hunch about the user still meets the user-claim gate; pass `acknowledge_user_claim=True` to keep it a hunch, and file it as `user-inference` once it holds.
+Read a hunch's hit as a lead to check, never as an answer. Once you have checked it, `memory_update(id, category="fact")` confirms it: rewrite the body in the same call when the answer is not the guess, and pass `links` when it replaces a stored fact. `memory_remove(id, reason)` drops one that proved wrong. A hunch about the user still meets the user-claim gate; pass `acknowledge_user_claim=True` to keep it a hunch, and file it as `user-inference` once it holds.
 
 ## Episodes: the journal for run-state
 

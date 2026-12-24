@@ -518,7 +518,7 @@ def _eval_cases() -> None:
                 "kind": "prompt_recall",
                 "session": "c1",
                 "shown_ids": ["a"],
-                "rule": "rs-v8",
+                "rule": "rs-v9",
                 "rc3_admitted": ["a", "d"],
                 "triggered_from": "prompt_hook",
                 "ts": T(6),
@@ -536,7 +536,7 @@ def _eval_cases() -> None:
                 "kind": "prompt_recall",
                 "session": "c1",
                 "shown_ids": ["a"],
-                "rule": "rs-v8",
+                "rule": "rs-v9",
                 "ts": T(1),
             },
         ],
@@ -982,7 +982,7 @@ def draw_event(d: _Draw, miss: bool = False) -> Any:
     elif kind == "prompt_recall":
         ev_["session"] = "c1"
         ev_["shown_ids"] = [D_IDS[d.pick(5)] for _ in range(d.pick(3))]
-        ev_["rule"] = ["rs-v8", "rs-v4"][d.pick(2)]
+        ev_["rule"] = ["rs-v9", "rs-v4"][d.pick(2)]
     return ev_
 
 

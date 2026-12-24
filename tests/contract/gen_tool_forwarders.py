@@ -107,7 +107,6 @@ _VALUES: dict[str, Any] = {
     "scan": True,
     "verdict": "compatible",
     "before": "2026-01-01T00:00:00Z",
-    "relations": {"m-1": {"m-2": "extends"}},
     "answer": "join",
     "target": "projects:t",
     "section": "names",

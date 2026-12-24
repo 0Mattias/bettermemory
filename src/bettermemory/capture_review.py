@@ -178,7 +178,7 @@ class UndoReport:
     refusal_reason: str | None = None
     committed: bool = False
     # The standing memories the undone members replaced, back in force
-    # and held until a standing roster reads them (ENG-200).
+    # and held until a memory_update reads each (ENG-200).
     held: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:

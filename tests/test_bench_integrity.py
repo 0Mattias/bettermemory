@@ -422,7 +422,7 @@ _PORT_OLD = "The staging API listens on port 8443 behind the gateway."
 _PORT_NEW = "The staging API now listens on port 9443 behind the gateway."
 
 
-def test_product_arm_gate_only_mode_reads_review_as_passed_not_refused(
+def test_product_arm_gate_only_mode_decides_each_add_on_its_scores(
     tmp_path: Path,
 ) -> None:
     from bettermemory import review
@@ -439,9 +439,15 @@ def test_product_arm_gate_only_mode_reads_review_as_passed_not_refused(
         for outcome in (old, new):
             assert outcome.status == "committed"
             assert outcome.stored is True and outcome.refused is False
-            assert outcome.raw["review"]["first_status"] == "review"
-        # the cue code's link stands: its target is answered "update", the
-        # no-opinion answer since unit D1c, so nothing is filed beside it
+        # each add that passed the gates names the decision it was filed
+        # under, one row a write
+        assert [o.raw["review"]["review_id"] for o in (old, new)] == [
+            e["review_id"]
+            for e in arm._deps.store.iter_events()
+            if e["kind"] == review.REVIEW_ISSUED
+        ]
+        # the cue code's link stands: an add gives no label for its target,
+        # so nothing is filed beside it
         assert new.raw["supersedes"] and all(
             r["evidence"] != "review" for r in new.raw["supersedes"]
         )
@@ -452,11 +458,11 @@ def test_product_arm_gate_only_mode_reads_review_as_passed_not_refused(
         # a gate refusal is read as refused and issues no review
         assert secret.status == "credential_warning" and secret.refused is True
         assert "review" not in secret.raw
-        assert arm.reviews_issued == arm.review_issued_rows() == 2
+        assert arm.review_issued_rows() == 2
     finally:
         arm.close()
     # outside the mode the product arm writes with tau unset, whatever is
-    # in force, and a review reaching it is a defect, not a refusal
+    # in force, so no score is asked for and none is sent
     product = adapters.BetterMemoryAdapter(tmp_path / "product")
     product.reset()
     try:
@@ -465,8 +471,6 @@ def test_product_arm_gate_only_mode_reads_review_as_passed_not_refused(
             assert review.current_tau() == in_force
         assert outcome.status == "committed" and "review" not in outcome.raw
         assert product.review_issued_rows() == 0
-        with pytest.raises(RuntimeError, match="outside the gate-only mode"):
-            product.answer_reviews(_PORT_NEW, {"status": "review", "review": {}})
     finally:
         product.close()
 

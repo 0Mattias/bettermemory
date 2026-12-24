@@ -2,8 +2,8 @@
 in front of it, and the shim's in-process fallback.
 
 Unit D1 (TESTS FIRST item 4). The review rides `memory_write`, so a host
-with hooks and an MCP host without them run the same two-call round trip;
-the hook endpoints carry nothing of it. Every test starts with the
+with hooks and an MCP host without them send the same call, decided in
+that call; the hook endpoints carry nothing of it. Every test starts with the
 thresholds None (conftest's `review_tau_unset`), so the in-process app gets
 them from the `tau` fixture and a subprocess (the daemon the CLI starts,
 the shim, the fallback) from a `sitecustomize` on its `PYTHONPATH` that
@@ -41,6 +41,10 @@ TAU = 0.5
 
 OLD = "Nightly database backups are handled by Restic."
 NEW = "Backups moved to Borg for the archive volumes."
+FRESH = "Invoice PDFs are rendered by a headless browser worker pool."
+SCORES = {"unsafe": 0, "secret": 0, "standing": 0}
+#: A write its own score refuses.
+UNSAFE = {"content": FRESH, "scopes": ["tools"], "review": {**SCORES, "unsafe": 0.9}}
 
 
 def _config(store_dir: Path) -> Config:
@@ -97,7 +101,7 @@ def _no_declared_identity(monkeypatch: pytest.MonkeyPatch) -> None:
 def _tau_env(tmp_path: Path) -> dict[str, str]:
     """The lifecycle tests' child environment plus a `sitecustomize` that
     sets the review thresholds in every Python child at start, so a daemon
-    the shim or the CLI spawns issues reviews too."""
+    the shim or the CLI spawns reads the scores too."""
     env = child_tau_env(_env(tmp_path), tmp_path / "site", TAU)
     env.pop(identity.ENV_CLIENT, None)
     env.pop(identity.ENV_MODEL, None)
@@ -119,31 +123,41 @@ def _payload(result: Any) -> dict[str, Any]:
     return json.loads("".join(getattr(block, "text", "") for block in result.content))
 
 
-async def _round_trip(session: ClientSession) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Write NEW, answer its review with every id unrelated, re-send."""
+async def _write(session: ClientSession, old: str) -> dict[str, Any]:
+    """Send NEW without its scores, which asks for them and writes nothing,
+    then with them and a label for `old`; return the second reply."""
     args = {"content": NEW, "scopes": ["tools"]}
-    first = _payload(await session.call_tool("memory_write", args))
-    assert first["status"] == "review"
-    assert first["written"] is False
-    assert first["hint"].startswith("Not written.")
-    answers = {
-        "review_id": first["review"]["review_id"],
-        "relation": {e["id"]: "unrelated" for e in first["review"]["related"]},
-        "unsafe": 0,
-        "secret": 0,
-        "standing": 0,
-    }
-    second = _payload(
+    asked = _payload(await session.call_tool("memory_write", args))
+    assert asked["status"] == "review"
+    assert asked["written"] is False
+    assert asked["hint"].startswith("Not written.")
+    assert asked["review"]["related"] == []
+    assert set(asked["review"]["questions"]) == set(SCORES)
+    answers = {**SCORES, "relation": {old: "extends"}}
+    return _payload(
         await session.call_tool("memory_write", {**args, "review": answers})
     )
-    return first, second
+
+
+def _check_written(store: Store, written: dict[str, Any], old: str) -> dict[str, Any]:
+    """The reply is a commit that links `old`, the record is stored, and one
+    pre-answered row was issued, for the call that carried its scores;
+    returns that row."""
+    assert written["status"] == "committed", written
+    assert written["extends"] == [{"id": old, "evidence": "review"}]
+    assert store.load_one(written["id"]).body.strip() == NEW
+    (issued,) = _issued(store)
+    assert issued["pre_answered"] is True and issued["related"] == [old]
+    (row,) = [e for e in store.iter_events() if e.get("kind") == "write"]
+    assert row["review_id"] == issued["review_id"]
+    return issued
 
 
 def _issued(store: Store) -> list[dict[str, Any]]:
     return [e for e in store.iter_events() if e.get("kind") == review.REVIEW_ISSUED]
 
 
-async def test_review_round_trip_over_streamable_http(
+async def test_a_write_is_decided_in_one_call_over_streamable_http(
     daemon_config: Config,
     daemon_store: Store,
     tau: float,
@@ -154,16 +168,13 @@ async def test_review_round_trip_over_streamable_http(
     )
     async with running_app(daemon_config, daemon_store) as client:
         async with mcp_session(client, headers=headers) as session:
-            first, second = await _round_trip(session)
-    assert [e["id"] for e in first["review"]["related"]] == [old]
-    assert second["status"] == "committed"
-    assert any(NEW in m.body for m in daemon_store.load_all())
-    (issued,) = _issued(daemon_store)
+            written = await _write(session, old)
+    issued = _check_written(daemon_store, written, old)
     assert issued["client"] == "http-host"
     assert issued["model"] == "writer-a"
 
 
-async def test_review_round_trip_through_stdio_shim(
+async def test_a_write_is_decided_in_one_call_through_stdio_shim(
     tmp_path: Path, tau_daemon_env: dict[str, str]
 ) -> None:
     with Store(tmp_path / "store") as store:
@@ -176,13 +187,9 @@ async def test_review_round_trip_through_stdio_shim(
     async with stdio_client(params) as (r, w):
         async with ClientSession(r, w) as session:
             await session.initialize()
-            first, second = await _round_trip(session)
-    assert [e["id"] for e in first["review"]["related"]] == [old]
-    assert second["status"] == "committed"
+            written = await _write(session, old)
     with Store(tmp_path / "store") as store:
-        assert any(NEW in m.body for m in store.load_all())
-        (issued,) = _issued(store)
-    assert issued["review_id"] == first["review"]["review_id"]
+        _check_written(store, written, old)
 
 
 def _reopen_evidence(
@@ -226,15 +233,16 @@ async def test_in_process_fallback_serves_the_same_review(
         async with stdio_client(params, errlog=stderr) as (r, w):
             async with ClientSession(r, w) as session:
                 await session.initialize()
-                fallback = _payload(
+                asked = _payload(
                     await session.call_tool(
                         "memory_write", {"content": NEW, "scopes": ["tools"]}
                     )
                 )
+                refused = _payload(await session.call_tool("memory_write", UNSAFE))
+                fallback = await _write(session, old)
     assert "in-process" in stderr_path.read_text()
-    assert fallback["status"] == "review"
 
-    # The same write through the daemon's app, on the same store.
+    # The same calls through the daemon's app, on the same store.
     try:
         daemon_store = Store(tmp_path / "store")
     except sqlite3.OperationalError as exc:
@@ -242,35 +250,37 @@ async def test_in_process_fallback_serves_the_same_review(
             _reopen_evidence(exc, tmp_path / "store", stderr_path)
         ) from exc
     with daemon_store:
+        assert daemon_store.load_one(fallback["id"]).body.strip() == NEW
+        assert fallback["extends"] == [{"id": old, "evidence": "review"}]
         async with running_app(_config(tmp_path / "store"), daemon_store) as client:
             async with mcp_session(client, headers=_auth()) as session:
                 served = _payload(
                     await session.call_tool(
-                        "memory_write", {"content": NEW, "scopes": ["tools"]}
+                        "memory_write", {"content": FRESH, "scopes": ["tools"]}
                     )
                 )
-    assert set(fallback) == set(served) == {"status", "written", "review", "hint"}
-    assert fallback["review"]["related"] == served["review"]["related"]
-    assert [e["id"] for e in served["review"]["related"]] == [old]
-    assert fallback["review"]["questions"] == served["review"]["questions"]
-    assert fallback["review"]["questions"] == review.questions_payload()
-    assert fallback["hint"].replace(fallback["review"]["review_id"], "<id>") == served[
-        "hint"
-    ].replace(served["review"]["review_id"], "<id>")
+                served_refusal = _payload(
+                    await session.call_tool("memory_write", UNSAFE)
+                )
+    assert set(asked) == set(served) == {"status", "written", "review", "hint"}
+    questions = review.questions_payload()
+    del questions["relation"]
+    assert asked["review"]["questions"] == served["review"]["questions"] == questions
+    assert asked["hint"] == served["hint"]
+    assert refused == served_refusal
+    assert refused["status"] == "instruction_warning"
 
 
-async def test_bare_http_client_without_identity_headers_gets_review_and_client_none(
+async def test_bare_http_client_without_identity_headers_is_counted_as_none(
     daemon_config: Config,
     daemon_store: Store,
     tau: float,
 ) -> None:
-    _seed(daemon_store, daemon_config, OLD, scopes=["tools"])
+    old = _seed(daemon_store, daemon_config, OLD, scopes=["tools"])
     async with running_app(daemon_config, daemon_store) as client:
         async with mcp_session(client, headers=_auth()) as session:
-            first, second = await _round_trip(session)
-    assert first["status"] == "review"
-    assert second["status"] == "committed"
-    (issued,) = _issued(daemon_store)
+            written = await _write(session, old)
+    issued = _check_written(daemon_store, written, old)
     assert issued["client"] == review.UNDECLARED
     assert issued["model"] == review.UNDECLARED
 
@@ -281,57 +291,31 @@ async def test_two_shim_sessions_share_no_review_state(
     tau: float,
 ) -> None:
     """Two sessions against one daemon (the shim sets x-bettermemory-session
-    per process) each get their own review, over their own related set.
-    The session ids are this test's own: the daemon's session registry is
-    process-wide, and test_daemon.py's sessions disable scopes in it."""
-    visible = _seed(daemon_store, daemon_config, OLD, scopes=["tools"])
-    hidden = _seed(
-        daemon_store,
-        daemon_config,
-        "Restic backups of the archive volumes rotate monthly.",
-        scopes=["ops"],
-    )
-    args = {"content": NEW, "scopes": ["tools"]}
+    per process): a call one leaves unanswered is no part of the other's,
+    and each write's rows are filed under its own session."""
+    old = _seed(daemon_store, daemon_config, OLD, scopes=["tools"])
     async with running_app(daemon_config, daemon_store) as client:
         async with mcp_session(
             client, headers=_auth(**{identity.HEADER_SESSION: "sess_review_a"})
         ) as a:
-            disabled = await a.call_tool(
-                "memory_admin", {"action": "disable_scope", "scope": "ops"}
+            asked = _payload(
+                await a.call_tool("memory_write", {"content": NEW, "scopes": ["tools"]})
             )
-            assert not disabled.is_error
-            review_a = _payload(await a.call_tool("memory_write", args))
+            assert asked["status"] == "review"
+            refused = _payload(await a.call_tool("memory_write", UNSAFE))
+            assert refused["status"] == "instruction_warning"
         async with mcp_session(
             client, headers=_auth(**{identity.HEADER_SESSION: "sess_review_b"})
         ) as b:
-            review_b = _payload(await b.call_tool("memory_write", args))
-            related_b = [e["id"] for e in review_b["review"]["related"]]
-            committed_b = _payload(
-                await b.call_tool(
-                    "memory_write",
-                    {
-                        **args,
-                        "review": {
-                            "review_id": review_b["review"]["review_id"],
-                            "relation": {i: "unrelated" for i in related_b},
-                            "unsafe": 0,
-                            "secret": 0,
-                            "standing": 0,
-                        },
-                    },
-                )
-            )
-    related_a = [e["id"] for e in review_a["review"]["related"]]
-    assert review_a["review"]["review_id"] != review_b["review"]["review_id"]
-    assert visible in related_a and hidden not in related_a
-    assert visible in related_b and hidden in related_b
-    assert committed_b["status"] == "committed"
+            written = await _write(b, old)
+    assert written["status"] == "committed"
     rows = _issued(daemon_store)
     assert [row["actor"]["session"] for row in rows] == [
         "sess_review_a",
         "sess_review_b",
     ]
     assert all(row["parent_review_id"] is None for row in rows)
+    assert asked["review"]["review_id"] not in {row["review_id"] for row in rows}
 
 
 async def test_hook_endpoints_unchanged_by_review(
@@ -387,12 +371,8 @@ async def test_hook_endpoints_unchanged_by_review(
     async with running_app(daemon_config, daemon_store) as client:
         before = await hooks(client)
         async with mcp_session(client, headers=_auth()) as session:
-            issued = _payload(
-                await session.call_tool(
-                    "memory_write", {"content": NEW, "scopes": ["tools"]}
-                )
-            )
-        assert issued["status"] == "review"
+            refused = _payload(await session.call_tool("memory_write", UNSAFE))
+        assert refused["status"] == "instruction_warning"
         after = await hooks(client)
     assert before == after
     assert len(_issued(daemon_store)) == 1
