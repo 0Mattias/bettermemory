@@ -9499,10 +9499,10 @@ reference's key order). Nothing in it asks the machine: the rows and the
 window are arguments.
 
 - The group. `group_of(show)` is `RULE` exactly when `show.get("rule")
-  == RULE` holds, which only the `str` `"rs-v8"` (`recall_state::RULE`,
+  == RULE` holds, which only the `str` `"rs-v9"` (`recall_state::RULE`,
   which `recall.RULE` re-exports) satisfies; a missing key, None, an
   `int`, a `bool`, a float, a list holding the rule, a dict keyed by it,
-  or a near spelling (`"rs-v8 "`, `"RS-V8"`, `"rs-v"`) is
+  or a near spelling (`"rs-v9 "`, `"RS-V9"`, `"rs-v"`) is
   `EARLIER_RULES`. A show falls in exactly one group, so the groups add
   up to the section (the ledger's hazard). The docstring's "rs-v5" is
   history: the rule is whatever `RULE` holds.
@@ -9560,7 +9560,7 @@ Fixtures and tests: `gen_eval_model.generate_split` writes
 `eval_model_split.jsonl` (not gated: ASCII ids and rules, stamps with
 offsets, the reports' floats and orders the same under every release;
 36 rows and a sweep, 51 KB). It holds `surface_rule_split` over 25 logs
-(shows under rs-v8, under earlier rules, without a rule, with non-`str`
+(shows under rs-v9, under earlier rules, without a rule, with non-`str`
 rules on briefs and on prompt rows, with an empty rule and near
 spellings; `rc3_admitted` a list with non-`str` items, with the empty
 `str`, a dict, a tuple, a `str`, None, empty and missing; delivered equal
@@ -9855,7 +9855,7 @@ with it), reads a window group that is absent, or a window `by_rule`
 that is not a dict, as the empty rate, writes a group key through
 `str()` after its rates are read, and writes a membership delta line
 only for a column whose `membership_delta` is a dict. The current
-rule's name is `recall_settle::RULE` (`rs-v8`).
+rule's name is `recall_settle::RULE` (`rs-v9`).
 
 Fixtures: `gen_eval_render.generate_markdown` writes
 `eval_render_markdown.jsonl` (not gated: its texts are ASCII but for

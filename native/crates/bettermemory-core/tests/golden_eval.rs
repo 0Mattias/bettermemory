@@ -624,7 +624,7 @@ fn draw_event(d: &mut Draw, miss: bool) -> PyValue {
             ev.set("session", PyValue::str("c1"));
             let v = ids(d, 3);
             ev.set("shown_ids", v);
-            ev.set("rule", PyValue::str(["rs-v8", "rs-v4"][d.pick(2)]));
+            ev.set("rule", PyValue::str(["rs-v9", "rs-v4"][d.pick(2)]));
         }
         _ => {}
     }

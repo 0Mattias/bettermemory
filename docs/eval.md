@@ -548,6 +548,19 @@ strata
 (`bench/recall/results/eng115-stage2-brief-turns-2026-11-01.json`). The
 prompt recall is unchanged.
 
+### Rule `rs-v9`: the rules whole, and lifetimes
+
+From rule `rs-v9` (ENG-408) the session brief prints the rules and the
+current values as whole text, and up to eight recent memories by their
+first sentences, where it printed an id and a summary of each
+(`brief_select`). The ids a `session_brief` row delivered are the records
+whose text it printed. The prompt recall leaves out a memory whose
+lifetime has run out (`lifetimes`). `bettermemory eval` counts the
+`rs-v9` rows as the current rule's and every older row, `rs-v8`'s
+included, in the `earlier` group. A memory whose text was printed needs
+no opening, so the brief's `shown_opened_rate` does not compare across
+the two groups.
+
 ## Integrity benchmark
 
 `bench/integrity/` measures two things the rates above do

@@ -232,7 +232,7 @@ def test_the_brief_shape_and_its_event(world: _World) -> None:
     assert result.surface == "session_brief"
     assert result.ids == (rule.id, note.id)
     assert result.chars == len(result.stdout)
-    assert result.rule == "rs-v8"
+    assert result.rule == "rs-v9"
     (event,) = world.briefs()
     assert event["event_id"] == result.event_id
     assert event["ids"] == [rule.id, note.id]
@@ -245,7 +245,7 @@ def test_the_brief_shape_and_its_event(world: _World) -> None:
     assert event["source"] == "startup"
     assert event["segment"] == 0
     assert event["chars"] == len(result.stdout)
-    assert event["rule"] == "rs-v8"
+    assert event["rule"] == "rs-v9"
     assert event["checkout"] == world.home.checkout
     assert event["rc3_admitted"] == [rule.id, note.id]
     assert event["triggered_from"] == "session_hook"
@@ -753,12 +753,12 @@ def test_a_startup_with_every_candidate_shown_prints_nothing_and_records_the_row
 
     assert (again.stdout, again.ids, again.chars) == ("", (), 0)
     assert again.surface == "session_brief"
-    assert again.rule == "rs-v8"
+    assert again.rule == "rs-v9"
     assert again.event_id is not None and again.event_id != startup.event_id
     _, row = world.briefs()
     assert row["event_id"] == again.event_id
     assert (row["ids"], row["chars"], row["omitted"]) == ([], 0, [second.id, first.id])
-    assert (row["source"], row["segment"], row["rule"]) == ("startup", 0, "rs-v8")
+    assert (row["source"], row["segment"], row["rule"]) == ("startup", 0, "rs-v9")
     assert (row["standing"], row["work"]) == ([], [])
     assert row["session"] == "transcript-brief"
     assert row["transcript_path"] == unwritten
