@@ -120,7 +120,7 @@ mod posix {
     use bettermemory_core::store::open::WritableStore;
     use bettermemory_core::store::over_ssh::{call, limits, Failed, Why};
     use bettermemory_core::store::received::Took;
-    use bettermemory_core::sync::ssh::{authorized_key, Target};
+    use bettermemory_core::sync::ssh::{authorized_key, Target, COMMAND};
     use bettermemory_core::sync::timed::TimeUp;
     use rusqlite::Connection;
 
@@ -206,7 +206,7 @@ mod posix {
         assert!(report.same && report.cleared);
         let args = fs::read_to_string(args.0.join("args")).expect("the arguments");
         assert!(args.starts_with("-T\n-o\nBatchMode=yes\n"));
-        assert!(args.ends_with("--\nhub\nbettermemory\nsync\nanswer\n"));
+        assert!(args.ends_with(&format!("--\nhub\n{COMMAND}\n")));
         for one in &mut d {
             assert_eq!(one.all().len(), 2);
             one.sound();
@@ -277,9 +277,7 @@ mod posix {
             ),
             (
                 "echo 'bash: line 1: bettermemory: command not found' >&2; exit 127".to_owned(),
-                "the other device did not answer. ssh said: bash: line 1: bettermemory: command \
-                 not found"
-                    .to_owned(),
+                Why::NoProgram.to_string(),
             ),
             (
                 "kill -9 $$".to_owned(),
@@ -656,6 +654,34 @@ mod posix {
             let report = caller.join().expect("joined").expect("it ends well");
             assert!(report.same);
         });
+    }
+
+    /// `ssh` runs the command in a shell that knows few places. The program is
+    /// found where uv and pip put it all the same, and where it is nowhere
+    /// the owner is told what to do.
+    #[test]
+    fn the_program_is_found_where_a_login_would_find_it() {
+        let mut d = owner("over-found", 2);
+        d[0].write(1, "the kettle");
+        let home = scratch("over-found-home");
+        // As `sshd` runs it: the last argument, by the owner's shell.
+        let there = format!(
+            "for asked; do :; done; HOME={} PATH=/usr/bin:/bin exec sh -c \"$asked\"",
+            quoted(&home.0)
+        );
+        let failed = fails(&mut d[0].store, &there);
+        assert!(matches!(&failed.why, Why::NoProgram), "{failed}");
+        assert!(
+            failed.to_string().contains("found no bettermemory"),
+            "{failed}"
+        );
+        let bin = home.0.join(".local/bin");
+        fs::create_dir_all(&bin).expect("made");
+        let words = format!("#!/bin/sh\n{} \"$@\"\n", answers(&d[1].c));
+        program(&bin.join("bettermemory"), &words);
+        let report = calls(&mut d[0].store, &plays(&there)).expect("it ends well");
+        assert!(report.same);
+        assert_eq!(d[0].all(), d[1].all());
     }
 
     /// Where the command cannot answer, it says so as an error, in words

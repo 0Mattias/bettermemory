@@ -1146,8 +1146,8 @@ class NotFoundError(KeyError):
 
 class PairedStoreError(ValueError):
     """This build was asked to forget in a store that syncs with the owner's
-    other devices. A forget there is signed for them, and only the native
-    build holds the key it is signed with."""
+    other devices, and could not have the native program do it
+    (`native_program`), which signs a forget for them."""
 
 
 def absent_text(exc: KeyError) -> str:

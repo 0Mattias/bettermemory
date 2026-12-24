@@ -34,6 +34,7 @@ use std::io::{Read, Write};
 
 use super::create::Provider;
 use super::exchange::{astray, refused, text, Answer, Lend, Line, Stopped, A_COPY};
+use super::met;
 use super::open::WritableStore;
 use super::paired::{self, device_key, dict, drop_lists, keep};
 use super::tracked::Unchecked;
@@ -500,6 +501,7 @@ pub fn reset(store: &mut impl Lend) -> Result<(), Stopped> {
         device::renew(of.keys_dir(), of.store_id())
             .map_err(|e| refused(format!("the store's device key: {e}")))?;
         drop_lists(&mut tx, None, None)?;
+        met::drop_all(tx.connection())?;
         commit(tx)
     })
 }

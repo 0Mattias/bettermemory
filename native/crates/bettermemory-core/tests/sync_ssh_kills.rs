@@ -13,7 +13,7 @@ use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::create::Provider;
 use bettermemory_core::store::exchange::{self, Allowed, Stopped};
 use bettermemory_core::store::over_ssh::{answer, call, Why};
-use bettermemory_core::sync::ssh::{authorized_key, NoLine, Ssh, Target};
+use bettermemory_core::sync::ssh::{authorized_key, NoLine, Ssh, Target, COMMAND};
 use bettermemory_core::sync::timed::{Patience, TimeUp, Timed};
 use bettermemory_core::sync::wire::{self, WireError};
 use common::owner::{owner, LIMITS};
@@ -107,7 +107,8 @@ fn ssh_is_told_to_ask_nothing_and_forward_nothing() {
         .collect();
     assert_eq!(all[..4], ["ssh", "-F", "a file", "-T"]);
     let end = all.iter().position(|w| w == "--").expect("an end");
-    assert_eq!(all[end + 1..], ["me@hub", "bettermemory", "sync", "answer"]);
+    assert_eq!(all[end + 1..], ["me@hub", COMMAND]);
+    assert!(COMMAND.ends_with("; exec bettermemory sync answer'"));
     let options: Vec<&str> = all[4..end]
         .chunks(2)
         .map(|pair| {

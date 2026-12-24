@@ -10,155 +10,11 @@ mod common;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
 
-use common::paired::{m, unpaired, Paired};
+use common::devices::{said, waits, Two};
+use common::paired::{m, Paired};
 use common::pairing::{closed, without_keys};
-use common::stores::{scratch, Scratch};
-
-const BIN: &str = env!("CARGO_BIN_EXE_bettermemory");
-
-/// Runs a command on a terminal and answers each question it asks there: with
-/// the next of the answers between `|`, and with the last from then on. `~` is
-/// a line end. `INT` is Ctrl-C while it waits.
-const TERMINAL: &str = r#"
-import os, pty, signal, sys
-answer, command = sys.argv[1], sys.argv[2:]
-pid, fd = pty.fork()
-if pid == 0:
-    # A program that was started in the background ignores it.
-    signal.signal(signal.SIGINT, signal.SIG_DFL)
-    os.execv(command[0], command)
-said = b""
-answers = answer.split("|")
-while True:
-    try:
-        read = os.read(fd, 4096)
-    except OSError:
-        break
-    if not read:
-        break
-    said += read
-    sys.stdout.buffer.write(read)
-    sys.stdout.buffer.flush()
-    if answer == "INT" and b"Ctrl-C stops this" in said:
-        said = b""
-        os.write(fd, b"\x03")
-    if said.endswith(b"Type yes: "):
-        said = b""
-        os.write(fd, answers[0].replace("~", "\n").encode() + b"\n")
-        answers = answers[1:] or answers
-_, status = os.waitpid(pid, 0)
-sys.exit(os.waitstatus_to_exitcode(status) & 0xff)
-"#;
-
-/// A home whose `ssh` reaches `other`'s store.
-struct Home(Scratch);
-
-impl Home {
-    fn new(name: &str, other: &Path) -> Home {
-        let home = scratch(name);
-        let ssh = home.0.join("ssh");
-        let script = format!(
-            "#!/bin/sh\nBETTERMEMORY_DIR='{0}' BETTERMEMORY_KEYS_DIR='{0}/keys' exec '{BIN}' \
-             sync answer\n",
-            other.display()
-        );
-        fs::write(&ssh, script).expect("written");
-        fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).expect("set");
-        Home(home)
-    }
-
-    fn command(&self, store: &Path, program: &[&str], words: &[&str]) -> Command {
-        let home = &self.0 .0;
-        let path = std::env::var("PATH").unwrap_or_default();
-        let mut command = Command::new(program[0]);
-        command
-            .args(&program[1..])
-            .args(words)
-            .current_dir(home)
-            .env("HOME", home)
-            .env("XDG_CONFIG_HOME", home)
-            .env("PATH", format!("{}:{path}", home.display()))
-            .env("BETTERMEMORY_STATE_DIR", home.join("state"))
-            .env("BETTERMEMORY_DIR", store)
-            .env("BETTERMEMORY_KEYS_DIR", store.join("keys"))
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        command
-    }
-
-    /// Without a terminal: the status, and all it said.
-    fn runs(&self, store: &Path, words: &[&str]) -> (Option<i32>, String) {
-        said(self.command(store, &[BIN], words).spawn().expect("run"))
-    }
-
-    /// On one, where every question gets `answer`.
-    fn sits(&self, store: &Path, answer: &str, words: &[&str]) -> Child {
-        let program = ["python3", "-c", TERMINAL, answer, BIN];
-        self.command(store, &program, words).spawn().expect("run")
-    }
-}
-
-fn said(child: Child) -> (Option<i32>, String) {
-    let output = child.wait_with_output().expect("it ends");
-    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).replace("\r\n", "\n");
-    (
-        output.status.code(),
-        text(&output.stdout) + &text(&output.stderr),
-    )
-}
-
-/// Does somebody wait to be added there?
-fn waits(store: &Path) -> bool {
-    let keys = fs::read_dir(store.join("keys")).expect("the keys");
-    keys.flatten().any(|file| {
-        let is_note = file.path().extension().is_some_and(|of| of == "join");
-        is_note && file.metadata().is_ok_and(|note| note.len() > 0)
-    })
-}
-
-struct Two {
-    d: [Paired; 2],
-    homes: [Home; 2],
-}
-
-impl Two {
-    fn new(name: &str) -> Two {
-        let d = ["a", "b"].map(|one| unpaired(&format!("{name}-{one}")));
-        let homes = [1, 0].map(|other| Home::new(&format!("{name}-home"), &d[other].c));
-        Two { d, homes }
-    }
-
-    fn runs(&self, at: usize, words: &[&str]) -> (Option<i32>, String) {
-        self.homes[at].runs(&self.d[at].c, words)
-    }
-
-    fn sits(&self, at: usize, answer: &str, words: &[&str]) -> Child {
-        self.homes[at].sits(&self.d[at].c, answer, words)
-    }
-
-    /// The second device waits.
-    fn joins(&self, answer: &str) -> Child {
-        let joins = self.sits(1, answer, &["device", "join"]);
-        let until = Instant::now() + Duration::from_secs(20);
-        while !waits(&self.d[1].c) {
-            assert!(Instant::now() < until, "nobody waits");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        joins
-    }
-
-    /// The second device waits, and the first adds it.
-    fn pairs(&self, answers: [&str; 2]) -> [(Option<i32>, String); 2] {
-        let joins = self.joins(answers[1]);
-        let words = ["device", "add", "hub", "hub.local", "--as", "mac"];
-        let added = said(self.sits(0, answers[0], &words));
-        [added, said(joins)]
-    }
-}
+use common::stores::scratch;
 
 fn six(said: &str) -> Vec<&str> {
     let line = said
@@ -202,14 +58,14 @@ fn two_people_pair_their_devices() {
         list(0),
         (
             Some(0),
-            "mac (this device, keeps the list)\nhub\n".to_owned()
+            "mac (this device, keeps the list)\nhub: never synced with this device\n".to_owned()
         )
     );
     assert_eq!(
         list(1),
         (
             Some(0),
-            "mac (keeps the list)\nhub (this device)\n".to_owned()
+            "mac (keeps the list): never synced with this device\nhub (this device)\n".to_owned()
         )
     );
     let (code, synced) = two.runs(0, &["sync", "now", "hub.local"]);
@@ -434,4 +290,70 @@ fn a_yes_lets_a_mass_forget_go() {
     let asked = why.split("Type yes").next().expect("the question");
     assert!(ids.iter().all(|id| asked.contains(id.as_str())), "{asked}");
     assert!(asked.contains("Forget these 30 memories"), "{asked}");
+}
+
+/// When each last synced, and why the last try was none, on both ends of it.
+#[test]
+fn a_list_says_when_each_last_synced_and_what_went_wrong() {
+    let mut two = Two::new("device-when");
+    two.d[0].write(1, "the kettle");
+    let [added, _] = two.pairs(["yes", "yes"]);
+    assert_eq!(added.0, Some(0), "{added:?}");
+    let now = ["sync", "now", "hub.local"];
+    let list = |two: &Two, at: usize| -> Vec<serde_json::Value> {
+        let (code, said) = two.runs(at, &["device", "list", "--json"]);
+        assert_eq!(code, Some(0), "{said}");
+        let known: serde_json::Value = serde_json::from_str(&said).expect("json");
+        known["devices"].as_array().expect("devices").clone()
+    };
+    // The one that added it knows where, so a first sync that fails is told.
+    let away = two.homes[0].0 .0.join("ssh");
+    let back = two.homes[0].0 .0.join("ssh-away");
+    fs::rename(&away, &back).expect("moved");
+    fs::write(&away, "#!/bin/sh\necho 'no route' >&2\nexit 255\n").expect("written");
+    fs::set_permissions(&away, fs::Permissions::from_mode(0o755)).expect("set");
+    assert_eq!(two.runs(0, &now).0, Some(1));
+    let hub = &list(&two, 0)[1];
+    assert_eq!(hub["synced_at"], serde_json::Value::Null);
+    assert_eq!(hub["target"], "hub.local");
+    let told = two.runs(0, &["device", "list"]).1;
+    assert!(
+        told.contains("hub: never synced with this device. The last try, 2"),
+        "{told}"
+    );
+    assert!(
+        told.contains("failed: the other device was not reached. ssh said: no route\n"),
+        "{told}"
+    );
+    // One that works takes the failure away, and both say when it was.
+    fs::rename(&back, &away).expect("moved");
+    assert_eq!(two.runs(0, &now).0, Some(0));
+    let (mac, hub) = (&list(&two, 1)[0], &list(&two, 0)[1]);
+    for met in [mac, hub] {
+        assert_eq!(met["same"], true, "{met}");
+        assert_eq!(met["failed_at"], serde_json::Value::Null, "{met}");
+        assert!(met["synced_at"].is_string(), "{met}");
+    }
+    let told = two.runs(0, &["device", "list"]).1;
+    assert!(
+        told.contains("\nhub: synced 2") && told.contains(" UTC\n"),
+        "{told}"
+    );
+    // A word that is no device is not kept.
+    assert_eq!(two.runs(0, &["sync", "now", "elsewhere.local"]).0, Some(0));
+    let ids: Vec<String> = (2..=31).map(m).collect();
+    for (n, id) in (2..=31).zip(&ids) {
+        two.d[1].write(n, &format!("kettle {id}"));
+    }
+    assert_eq!(two.runs(0, &now).0, Some(0));
+    two.d[1].forget_ids(&ids);
+    assert_eq!(two.runs(0, &now).0, Some(0));
+    let told = two.runs(0, &["device", "list"]).1;
+    assert!(told.contains("hold the same then"), "{told}");
+    assert!(
+        told.contains("30 memories forgotten elsewhere are kept on this device until you say yes"),
+        "{told}"
+    );
+    let told = two.runs(1, &["device", "list"]).1;
+    assert!(told.contains("are kept on mac until you say yes"), "{told}");
 }

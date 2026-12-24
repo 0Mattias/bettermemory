@@ -7,21 +7,27 @@
 //! person at a terminal. So does what cannot be taken back.
 
 use std::io::{self, IsTerminal, Write};
+#[cfg(unix)]
+use std::path::Path;
 
 use super::sync_cmd::{counted, ended, failed, memories, open, words, BROKE_OFF, DONE, NOT_SO};
 use crate::argparse::Outcome;
-use crate::pyvalue::PyStr;
+use crate::json;
+use crate::pyvalue::{PyStr, PyValue};
+use crate::store::met::Met;
 use crate::store::over_ssh::Opened;
 use crate::store::pair_over_ssh;
 use crate::store::pairing::{self, Added, Ask, Names, Words};
 use crate::store::tracked::Unchecked;
-use crate::sync::devices::{Devices, Refused, MOST_NAME};
+use crate::sync::devices::{Refused, MOST_NAME};
+#[cfg(unix)]
+use crate::sync::ssh::held_to;
 use crate::sync::ssh::{Ssh, Target};
 
 const USAGE: &str = "\
 usage: bettermemory device add NAME TARGET [--as OWN]
        bettermemory device join
-       bettermemory device list
+       bettermemory device list [--json]
        bettermemory device remove NAME
        bettermemory device reset
 
@@ -31,7 +37,8 @@ add          Add the device that waits at TARGET, and call it NAME. TARGET is
              what you would give ssh. The first device that adds another one
              keeps the list from then on. It is called OWN there, or else
              after this machine.
-list         Show the devices this one syncs with.
+list         Show the devices this one syncs with, when each last did, and
+             what waits or went wrong.
 remove NAME  Take a device off the list, for good. It keeps the memories it
              has, and gets no new ones.
 reset        Take this device off every list, to pair it anew. Its memories
@@ -61,7 +68,8 @@ pub fn run(argv: &[PyStr], version: &str) -> Outcome {
             add(name, target, Some(own), version)
         }
         ["join"] => join(version),
-        ["list"] => with_store(version, list),
+        ["list"] => with_store(version, |store| list(store).map(|known| told(&known))),
+        ["list", "--json"] => with_store(version, |store| list(store).map(|known| in_json(&known))),
         ["remove", _] | ["reset"] if !is_person() => failed(NOT_SO, NO_PERSON),
         ["remove", name] => with_store(version, |store| remove(store, name)),
         ["reset"] => with_store(version, reset),
@@ -230,6 +238,29 @@ fn join(_: &str) -> Outcome {
     failed(NOT_SO, "sync is unavailable in this native build")
 }
 
+/// What to do where the device that calls does not find `program`, this one.
+#[cfg(unix)]
+fn where_it_is(program: &Path) -> String {
+    // What `uvx` runs is in uv's cache, and goes when that is cleared.
+    let is_cached = program
+        .components()
+        .zip(program.components().skip(1))
+        .any(|(of, at)| {
+            of.as_os_str() == "uv" && at.as_os_str().to_string_lossy().starts_with("archive-v")
+        });
+    let missing = "\nIf that device then says that it found no bettermemory on this one, ";
+    if is_cached {
+        return format!("{missing}install it here for good:\n\n    uv tool install bettermemory\n");
+    }
+    match held_to(&program.to_string_lossy()) {
+        Ok(held) => format!(
+            "{missing}write this and a space\nbefore that device's key in ~/.ssh/authorized_keys \
+             here:\n\n    {held}\n\nIt also lets that key do nothing else here.\n"
+        ),
+        Err(_) => String::new(),
+    }
+}
+
 /// How many calls that came to nothing are told of, with the line that says
 /// so. One that the owner was asked about always is.
 #[cfg(unix)]
@@ -254,6 +285,10 @@ fn join(version: &str) -> Outcome {
              takes there. Ctrl-C stops this.",
             name_from(&host),
             Target::parse(&host).map_or("TARGET".to_owned(), |host| host.to_string())
+        );
+        print!(
+            "{}",
+            where_it_is(&std::env::current_exe().unwrap_or_default())
         );
         if matches!(store.devices(), Ok((None, _))) {
             print!("\n{FOR_GOOD}");
@@ -363,51 +398,197 @@ fn reset(store: &mut Opened) -> Result<String, String> {
     Ok(done.to_owned())
 }
 
-fn list(store: &mut Opened) -> Result<String, String> {
-    let (devices, own) = store.devices()?;
-    let Some(devices) = devices else {
-        return Ok("This device is not paired with another.\n".to_owned());
-    };
-    Ok(listed(&devices, own))
+/// A device on the list, and when this one last synced with it.
+struct Known {
+    name: String,
+    is_this: bool,
+    is_admin: bool,
+    met: Met,
 }
 
-fn listed(devices: &Devices, own: Option<crate::sync::device::PublicKey>) -> String {
-    let mut out = String::new();
+/// What `device list` shows. No devices for a store that is not paired.
+struct Standing {
+    devices: Option<Vec<Known>>,
+    removed: usize,
+    has_key: bool,
+    /// Is nothing forgotten left in the store's files?
+    is_cleared: bool,
+}
+
+fn list(store: &mut Opened) -> Result<Standing, String> {
+    let (devices, own) = store.devices()?;
+    let mut out = Standing {
+        devices: None,
+        removed: 0,
+        has_key: own.is_some(),
+        is_cleared: store.is_cleared(),
+    };
+    let Some(devices) = devices else {
+        return Ok(out);
+    };
+    let mut known = Vec::new();
     for device in devices.listed() {
+        known.push(Known {
+            name: device.name.clone(),
+            is_this: Some(device.key) == own,
+            is_admin: device.key == devices.admin(),
+            met: store.met(device.key)?,
+        });
+    }
+    out.devices = Some(known);
+    out.removed = devices.removed().len();
+    Ok(out)
+}
+
+/// `2026-12-24T19:40:12.345678+00:00` as `2026-12-24 19:40 UTC`.
+fn short(when: &str) -> String {
+    match when.get(..16) {
+        Some(start) => format!("{} UTC", start.replace('T', " ")),
+        None => when.to_owned(),
+    }
+}
+
+/// When it last synced, and what went wrong since.
+fn when(met: &Met) -> String {
+    let mut out = match &met.at {
+        Some(at) => format!("synced {}", short(at)),
+        None => "never synced with this device".to_owned(),
+    };
+    if met.at.is_some() && !met.same {
+        out.push_str(", and the two did not hold the same then");
+    }
+    if let Some((failed, why)) = &met.failed {
+        out.push_str(&format!(
+            ". The last try, {}, failed: {}",
+            short(failed),
+            why.trim_end()
+        ));
+    }
+    out
+}
+
+fn told(known: &Standing) -> String {
+    let Some(devices) = &known.devices else {
+        return "This device is not paired with another.\n".to_owned();
+    };
+    let mut out = String::new();
+    for device in devices {
         let mut marks = Vec::new();
-        if Some(device.key) == own {
+        if device.is_this {
             marks.push("this device");
         }
-        if device.key == devices.admin() {
+        if device.is_admin {
             marks.push("keeps the list");
         }
         let marks = match marks.as_slice() {
             [] => String::new(),
             marks => format!(" ({})", marks.join(", ")),
         };
-        out.push_str(&format!("{}{marks}\n", device.name));
+        out.push_str(&format!("{}{marks}", device.name));
+        if !device.is_this {
+            out.push_str(&format!(": {}", when(&device.met)));
+        }
+        out.push('\n');
     }
-    if own.is_none() {
+    if !known.has_key {
         out.push_str(
             "This device's key is gone, so it syncs with none of them. `bettermemory device \
              reset` makes a new one.\n",
         );
-    } else if own.is_none_or(|own| devices.named(own).is_none()) {
+    } else if !devices.iter().any(|device| device.is_this) {
         out.push_str("This device is not on the list any more, so it syncs with none of them.\n");
     }
-    let removed = devices.removed().len();
-    if removed > 0 {
+    if known.removed > 0 {
         out.push_str(&format!(
             "{} removed.\n",
-            counted(removed, "device was", "devices were")
+            counted(known.removed, "device was", "devices were")
         ));
     }
+    for device in devices {
+        let met = &device.met;
+        for (n, on) in [
+            (met.held_back, "this device"),
+            (met.held_back_there, device.name.as_str()),
+        ] {
+            if let Ok(n @ 1..) = usize::try_from(n) {
+                out.push_str(&format!(
+                    "{} forgotten elsewhere {} kept on {on} until you say yes: run `bettermemory \
+                     sync now` in a terminal.\n",
+                    memories(n),
+                    if n == 1 { "is" } else { "are" }
+                ));
+            }
+        }
+    }
+    if !known.is_cleared {
+        out.push_str(
+            "Some of what was forgotten is still in this store's files. The next sync or forget \
+             clears it.\n",
+        );
+    }
     out
+}
+
+fn in_json(known: &Standing) -> String {
+    let text = |of: Option<&String>| of.map_or(PyValue::None, |of| PyValue::str(of));
+    let one = |device: &Known| {
+        let (met, failed) = (&device.met, device.met.failed.as_ref());
+        let fields = [
+            ("admin", PyValue::Bool(device.is_admin)),
+            ("failed_at", text(failed.map(|(when, _)| when))),
+            ("held_back", PyValue::int(met.held_back.into())),
+            ("held_back_there", PyValue::int(met.held_back_there.into())),
+            ("name", PyValue::str(&device.name)),
+            ("same", PyValue::Bool(met.same)),
+            ("synced_at", text(met.at.as_ref())),
+            ("target", text(met.target.as_ref())),
+            ("this", PyValue::Bool(device.is_this)),
+            ("why", text(failed.map(|(_, why)| why))),
+        ];
+        dict(fields.into())
+    };
+    let devices = known.devices.as_ref().map_or(PyValue::None, |devices| {
+        PyValue::List(devices.iter().map(one).collect())
+    });
+    let all = dict(vec![
+        ("cleared", PyValue::Bool(known.is_cleared)),
+        ("devices", devices),
+        ("has_key", PyValue::Bool(known.has_key)),
+        ("removed", PyValue::int(known.removed as i128)),
+    ]);
+    json::canonical_payload(&all).unwrap_or_default() + "\n"
+}
+
+fn dict(fields: Vec<(&'static str, PyValue)>) -> PyValue {
+    let fields = fields.into_iter().map(|(name, v)| (PyValue::str(name), v));
+    PyValue::Dict(fields.collect())
 }
 
 #[cfg(test)]
 mod tests {
     use super::name_from;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_says_where_it_is() {
+        use super::where_it_is;
+
+        let said = where_it_is("/home/a b/.local/bin/bettermemory".as_ref());
+        assert!(
+            said.contains(
+                "    restrict,command=\"'/home/a b/.local/bin/bettermemory' sync answer\"\n"
+            ),
+            "{said}"
+        );
+        let cached = "/home/a/.cache/uv/archive-v0/x1/bin/bettermemory";
+        let said = where_it_is(cached.as_ref());
+        assert!(
+            said.contains("uv tool install") && !said.contains("restrict"),
+            "{said}"
+        );
+        assert_eq!(where_it_is("".as_ref()), "");
+        assert_eq!(where_it_is("/a\"b".as_ref()), "");
+    }
 
     #[test]
     fn a_machine_gives_a_name() {

@@ -1,0 +1,193 @@
+//! The prune of a paired store: forget the memories removed long ago, on
+//! every device. Native only.
+//!
+//! A forget is for every device, and wins over what another one did to the
+//! memory. So a prune takes only a removal that each of them has heard of:
+//! after it, the device and this one held the same at the end of an exchange
+//! of the two ([`super::met`]). A device that never synced with this one
+//! keeps every removal, and so does one that is only reached through a third.
+//! The owner prunes where all of them sync.
+//!
+//! What a device did since that exchange is not known here. A memory that was
+//! restored there in that time goes there too, by the limit on what others
+//! may forget ([`super::brake`]).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use rusqlite::{Connection, OptionalExtension};
+
+use super::bulk::{removed_before, still_due};
+use super::create::Provider;
+use super::forget::{is_held, Residue};
+use super::met;
+use super::open::WritableStore;
+use super::paired;
+use super::write::WriteError;
+use super::writers::{RecordWriteError, Relink};
+use crate::datetime::DateTime;
+
+/// How many memories go in one transaction, each with its copies.
+const AT_ONCE: usize = 100;
+
+/// What a prune did, or would do.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pruned {
+    /// The memories forgotten, copies of theirs among them.
+    pub ids: Vec<String>,
+    /// Those that stay since some device may not have heard of the removal,
+    /// and those devices.
+    pub unheard: Vec<String>,
+    pub waits_for: BTreeSet<String>,
+    /// Those that stay for a copy of theirs that is not to go.
+    pub beside: Vec<String>,
+    /// Is nothing of what was forgotten left in the store's files?
+    pub cleared: bool,
+}
+
+/// Up to which row of the log each other device has heard of everything.
+fn heard(conn: &Connection, own: &str) -> Result<BTreeMap<String, i64>, RecordWriteError> {
+    let mut out = BTreeMap::new();
+    let devices = paired::devices(conn)?;
+    for device in devices.iter().flat_map(|devices| devices.listed()) {
+        if device.key.to_hex() != own {
+            out.insert(device.name.clone(), met::with(conn, device.key)?.has_to);
+        }
+    }
+    Ok(out)
+}
+
+/// The row of the log that removed `id`, and none for a memory that is not
+/// removed.
+fn removed_at(conn: &Connection, id: &str) -> rusqlite::Result<Option<i64>> {
+    conn.prepare_cached(
+        "SELECT log.seq FROM tombstones JOIN log ON log.mac = tombstones.log_mac \
+         WHERE tombstones.id = ? AND log.kind = 'tombstone_put'",
+    )?
+    .query_row([id], |r| r.get(0))
+    .optional()
+}
+
+/// What keeps a memory from the prune.
+enum Kept {
+    /// These devices may not have heard of the removal.
+    Unheard(Vec<String>),
+    Beside,
+    /// It is not due any more.
+    NotDue,
+}
+
+/// `id` with the copies of it, which go with it, if all of them may go.
+fn with_copies(
+    conn: &Connection,
+    id: &str,
+    cutoff: &DateTime,
+    heard: &BTreeMap<String, i64>,
+) -> Result<Result<Vec<String>, Kept>, RecordWriteError> {
+    let mut all = vec![id.to_owned()];
+    loop {
+        let more = paired::copies_of(conn, &all)?;
+        if more.len() == all.len() {
+            break;
+        }
+        all = more;
+    }
+    let mut unheard = BTreeSet::new();
+    for one in &all {
+        let is_first = one == id;
+        if !is_first && !is_held(conn, one)? {
+            continue;
+        }
+        let at = match still_due(conn, one, cutoff)? {
+            true => removed_at(conn, one)?,
+            false => None,
+        };
+        let Some(at) = at else {
+            return Ok(Err(if is_first { Kept::NotDue } else { Kept::Beside }));
+        };
+        let of = heard.iter().filter(|(_, has_to)| **has_to < at);
+        unheard.extend(of.map(|(name, _)| name.clone()));
+    }
+    if !unheard.is_empty() {
+        return Ok(Err(Kept::Unheard(unheard.into_iter().collect())));
+    }
+    Ok(Ok(all))
+}
+
+/// Which of `ids` go now, added to `out` with those that stay.
+fn sorted(
+    conn: &Connection,
+    own: &str,
+    ids: &[String],
+    cutoff: &DateTime,
+    out: &mut Pruned,
+) -> Result<Vec<String>, RecordWriteError> {
+    let heard = heard(conn, own)?;
+    let mut go: Vec<String> = Vec::new();
+    for id in ids {
+        if go.contains(id) || out.ids.contains(id) {
+            continue;
+        }
+        match with_copies(conn, id, cutoff, &heard)? {
+            Ok(all) => {
+                for one in all {
+                    if !go.contains(&one) {
+                        go.push(one);
+                    }
+                }
+            }
+            Err(Kept::Unheard(devices)) => {
+                out.unheard.push(id.clone());
+                out.waits_for.extend(devices);
+            }
+            Err(Kept::Beside) => out.beside.push(id.clone()),
+            Err(Kept::NotDue) => {}
+        }
+    }
+    Ok(go)
+}
+
+impl WritableStore {
+    /// Forget on every device the memories removed longer than
+    /// `older_than_us` ago, or only say which (`is_only_asked`). They go in
+    /// transactions of their own, each looked at again in the one that takes
+    /// it, so what a stop leaves is for the next prune.
+    pub fn prune_everywhere(
+        &mut self,
+        provider: &mut dyn Provider,
+        older_than_us: i128,
+        is_only_asked: bool,
+        session: Option<&str>,
+    ) -> Result<Pruned, RecordWriteError> {
+        let now = provider.wall_now().map_err(WriteError::Clock)?;
+        let cutoff = now.minus_micros(older_than_us).map_err(|e| {
+            RecordWriteError::Write(WriteError::Refused {
+                class: e.name(),
+                text: None,
+            })
+        })?;
+        let own = crate::sync::device::load(self.keys_dir(), self.store_id())
+            .ok()
+            .flatten()
+            .map(|key| key.public().to_hex())
+            .unwrap_or_default();
+        let mut out = Pruned::default();
+        let ids = removed_before(self.connection(), &cutoff)?;
+        for some in ids.chunks(AT_ONCE) {
+            if is_only_asked {
+                let go = sorted(self.connection(), &own, some, &cutoff, &mut out)?;
+                out.ids.extend(go);
+                continue;
+            }
+            let mut tx = self.begin(provider)?;
+            let go = sorted(tx.connection(), &own, some, &cutoff, &mut out)?;
+            if !go.is_empty() {
+                let done = tx.forget(&go, Relink::default(), session)?;
+                out.ids.extend(done.ids);
+                tx.commit()?;
+            }
+        }
+        out.cleared =
+            is_only_asked || out.ids.is_empty() || matches!(self.clear_residue(), Residue::Cleared);
+        Ok(out)
+    }
+}

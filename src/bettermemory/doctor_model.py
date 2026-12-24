@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from .config import Config
+    from .doctor_sync import Sync
     from .doctor_upgrade import Upgrade
     from .store_index import IndexReport
 
@@ -81,6 +82,7 @@ class _Context:
     directory: Path | None = None
     index: IndexReport | None = None
     upgrade: Upgrade | None = None
+    sync: Sync | None = None
 
 
 def _not_checked(check_id: str, why: str, remedy: str) -> Check:

@@ -40,6 +40,7 @@ use sha2::{Digest, Sha256};
 use super::brake::{HeldBack, Loss, Shown};
 use super::create::Provider;
 use super::given;
+use super::met;
 use super::open::WritableStore;
 use super::paired::{self, dict};
 use super::projects::{self, Here, Sent};
@@ -500,6 +501,8 @@ struct Side<'a, L, S> {
     batch: usize,
     key: DeviceKey,
     devices: Devices,
+    /// The last row of the store's log before the heads were last read.
+    seen: i64,
     /// What this exchange is called on the store's log.
     session: String,
     /// The other device's key, once it stands on the list.
@@ -544,6 +547,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
             batch,
             key,
             devices,
+            seen: 0,
             session: String::new(),
             other: None,
             asked: 0,
@@ -831,9 +835,11 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
         if let Some(e) = self.untracked.take() {
             return Err(e.into());
         }
-        let heads = self
-            .store
-            .lend(|store, _| given::heads(store.connection()))?;
+        let (seen, heads) = self.store.lend(|store, _| -> rusqlite::Result<_> {
+            let conn = store.connection();
+            Ok((met::last_row(conn)?, given::heads(conn)?))
+        })?;
+        self.seen = seen;
         Ok(self.but_waiting(heads))
     }
 
@@ -1278,6 +1284,28 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
     }
 }
 
+impl<L: Lend, S: Read + Write> Side<'_, L, S> {
+    /// Keep when this exchange was. It is done without that too.
+    fn note(&mut self) {
+        let Some(other) = self.other else {
+            return;
+        };
+        let (own, report, seen) = (self.key.public(), &self.report, self.seen);
+        self.store.lend(|store, provider| {
+            if let Ok(now) = provider.wall_now() {
+                let _ = met::ended(
+                    store.connection(),
+                    own,
+                    other,
+                    report,
+                    seen,
+                    now.isoformat_utc(),
+                );
+            }
+        });
+    }
+}
+
 /// Can a message hold `said`, and an answer or a question beside it?
 fn fits(said: &[(&'static str, PyValue)]) -> bool {
     let (mut bytes, mut values) = (0, 0);
@@ -1356,7 +1384,10 @@ pub fn run(
             .map_err(Stopped::from),
     );
     match done {
-        Ok(()) => Ok(side.report),
+        Ok(()) => {
+            side.note();
+            Ok(side.report)
+        }
         Err(why) => ended(why, side.report),
     }
 }

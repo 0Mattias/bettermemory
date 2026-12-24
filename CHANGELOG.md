@@ -171,12 +171,13 @@ default behaviour moves.
   forgetting a copy takes its text from the history of the memory it was
   split from, and leaves that memory. Which of the two edits keeps the
   id is drawn, so a forget that would take the other one too is refused
-  until it names both. A paired store prunes nothing for
-  now: a removal that is old on one device can have been undone on
-  another. This is the native build's; the Python build refuses to forget
-  or prune in a paired store, since it cannot tell the other devices.
-  (`store_forget.py`, `cli/tombstones.py`; natively
-  `store::paired`, `store::forget`)
+  until that one is forgotten or named as well. `memory_remove` and
+  `bettermemory tombstones prune` have the package's native program sign
+  it, and `bettermemory sync forget ID...` does it by hand. A prune takes
+  only a removal that every device has heard of, and names those it waits
+  for. (`store_forget.py`, `native_program.py`, `cli/tombstones.py`;
+  natively `store::paired`, `store::forget`, `store::prune`,
+  `cli::forget_cmd`)
 - **An edit loses its links to what was forgotten.** One made from a
   record read before the forget brought the link back, and the note on it
   can quote the forgotten memory. (`store_records.py`; natively
@@ -208,7 +209,8 @@ default behaviour moves.
   in plain words what came, what went, what was refused and why, and what
   waits for your yes. The other device runs `bettermemory sync answer`,
   which one line in its `authorized_keys` can make the only thing a key may
-  do. A device that stops answering ends the sync, and neither holds its
+  do. It is found in `~/.local/bin` and in Homebrew's folders too, where
+  `ssh` does not look by itself. A device that stops answering ends the sync, and neither holds its
   store meanwhile. At a terminal it asks whether forgets that a limit holds
   back may go. This is the native build's alone, on macOS and Linux for
   now. (`sync::ssh`, `sync::timed`, `store::over_ssh`, `cli::sync_cmd`)
@@ -223,8 +225,9 @@ default behaviour moves.
   not signed for your other devices. No earlier version can open a store that
   was paired, and both screens say so first. Run `bettermemory device join` on the
   new device and `bettermemory device add NAME TARGET` on the one that keeps
-  the list; `device list`, `device remove NAME` and `device reset` do the
-  rest. (`store::pairing`, `store::tracked`, `store::pair_over_ssh`,
+  the list; `device list` says when each last synced, what waits for your
+  yes and why the last try failed, and `device remove NAME` and `device
+  reset` do the rest. (`store::met`, `store::pairing`, `store::tracked`, `store::pair_over_ssh`,
   `cli::device_cmd`)
 - **A mistake on one device does not empty the others.** In a day your
   other devices can erase 20 memories of a store at most, or what those said

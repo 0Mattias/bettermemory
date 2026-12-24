@@ -25,7 +25,18 @@ use super::timed::{Patience, Timed, Waits};
 
 /// What runs on the other device. A key that may run one command only runs
 /// that one, whatever is asked for here.
-pub const COMMAND: [&str; 3] = ["bettermemory", "sync", "answer"];
+///
+/// `ssh` runs it in no login shell, and one of those often knows less places
+/// for programs than the owner's terminal: on a Mac neither `~/.local/bin`,
+/// where uv, pipx and pip put them, nor Homebrew's. So those are looked in
+/// after the ones it knows. `sh` runs it since the owner's own shell can be
+/// one with another language.
+pub const COMMAND: &str =
+    "sh -c 'PATH=\"$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin\"; \
+     export PATH; exec bettermemory sync answer'";
+
+/// What a shell ends with that does not find the program it is to run.
+pub const NOT_FOUND: i32 = 127;
 
 /// What `ssh` is told before the owner's configuration is read. The first
 /// value it finds for an option stands, so none of these can be changed
@@ -165,7 +176,7 @@ impl Ssh {
         }
         // What follows is no option.
         all.extend(["--".into(), OsString::from(&target.0)]);
-        all.extend(COMMAND.map(OsString::from));
+        all.push(COMMAND.into());
         all
     }
 
@@ -418,6 +429,12 @@ pub fn authorized_key(key: &str, program: &str) -> Result<String, NoLine> {
     if key.trim_end_matches(['\r', '\n']).contains(['\r', '\n']) || !is_blob(blob, kind) {
         return Err(NoLine::Key);
     }
+    Ok(format!("{} {kind} {blob}", held_to(program)?))
+}
+
+/// What stands before a key in `authorized_keys` to hold it to the one
+/// command, `program` being the whole path of bettermemory there.
+pub fn held_to(program: &str) -> Result<String, NoLine> {
     let odd = |c: char| unseen(c) || matches!(c, '"' | '\'' | '\\');
     if !program.starts_with('/') || program.contains(odd) {
         return Err(NoLine::Program);
@@ -429,9 +446,7 @@ pub fn authorized_key(key: &str, program: &str) -> Result<String, NoLine> {
     } else {
         format!("'{program}'")
     };
-    Ok(format!(
-        "restrict,command=\"{program} sync answer\" {kind} {blob}"
-    ))
+    Ok(format!("restrict,command=\"{program} sync answer\""))
 }
 
 /// Is `blob` base64 of a key that names `kind`?

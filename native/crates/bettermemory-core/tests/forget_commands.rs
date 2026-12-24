@@ -1,0 +1,379 @@
+//! `bettermemory sync forget` and `sync prune`: a forget and a prune that
+//! every paired device hears of, by hand and as the Python build asks for
+//! them.
+#![cfg(unix)]
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use bettermemory_core::store::writers::Relink;
+use common::created::{reference_command, reference_python};
+use common::devices::{said, Two, BIN};
+use common::paired::{m, provider, Paired};
+use common::parity::record;
+use serde_json::{json, Value};
+
+const NOW: [&str; 3] = ["sync", "now", "hub.local"];
+const WORD: &str = "quaggazephyr";
+
+impl Paired {
+    fn removes(&mut self, id: &str) {
+        self.store
+            .tombstone(&mut provider(), id, "stale", None, None)
+            .expect("removed");
+    }
+
+    fn restores(&mut self, id: &str) {
+        self.store
+            .restore(&mut provider(), id, None, Relink::default())
+            .expect("restored");
+    }
+
+    /// The files that have `word` in them. Another process reads them: this
+    /// one has the store open, and would drop its locks with a file it closes.
+    fn files_with(&self, word: &str) -> String {
+        let output = Command::new("grep")
+            .args(["-rlF", word])
+            .arg(&self.c)
+            .output()
+            .expect("run");
+        String::from_utf8(output.stdout).expect("names")
+    }
+}
+
+/// A pair that synced `memories` of the first device.
+fn synced(name: &str, memories: u64) -> Two {
+    let mut two = Two::new(name);
+    for n in 1..=memories {
+        two.d[0].write(n, &format!("{WORD} {n}"));
+    }
+    let [added, joined] = two.pairs(["yes", "yes"]);
+    assert_eq!((added.0, joined.0), (Some(0), Some(0)), "{added:?}");
+    syncs(&two);
+    two
+}
+
+fn syncs(two: &Two) -> String {
+    let (code, said) = two.runs(0, &NOW);
+    assert_eq!(code, Some(0), "{said}");
+    said
+}
+
+/// What the Python build reads: one line, and nothing beside it.
+fn answered(two: &Two, at: usize, code: i32, words: &[&str]) -> Value {
+    let store = two.d[at].file.display().to_string();
+    let keys = two.d[at].c.join("keys").display().to_string();
+    let place = ["--json", "--store", &store, "--keys", &keys];
+    // The settings name another store: the one that is asked for counts.
+    let nowhere = Path::new("/nonexistent");
+    let words = [words, &place].concat();
+    let (got, said) = two.homes[at].runs(nowhere, &words);
+    assert_eq!(got, Some(code), "{said}");
+    assert_eq!(said.matches('\n').count(), 1, "{said}");
+    serde_json::from_str(&said).expect("json")
+}
+
+#[test]
+fn a_forget_on_one_device_is_one_on_the_other() {
+    let mut two = synced("forget-one", 4);
+    assert!(!two.d[0].files_with(&format!("{WORD} 1")).is_empty());
+    let (code, told) = two.runs(1, &["sync", "forget", &m(1)]);
+    assert_eq!(code, Some(0), "{told}");
+    assert_eq!(
+        told,
+        "1 memory forgotten for good.\nYour other devices forget it when they sync next.\n"
+    );
+    let done = answered(
+        &two,
+        1,
+        0,
+        &["sync", "forget", &m(2), &m(3), "--session", "s9"],
+    );
+    assert_eq!(done["forgotten"], json!([m(2), m(3)]));
+    assert_eq!(done["cleared"], json!(true));
+    let of_session = "SELECT DISTINCT session FROM log WHERE kind = 'forget_put' \
+                      AND session IS NOT NULL";
+    assert_eq!(two.d[1].texts(of_session), ["s9"]);
+    let told = syncs(&two);
+    assert!(told.contains("3 memories forgotten elsewhere"), "{told}");
+    for d in &mut two.d {
+        assert_eq!(d.all().keys().collect::<Vec<_>>(), [&m(4)]);
+        for n in 1..=3 {
+            assert_eq!(d.files_with(&format!("{WORD} {n}")), "");
+        }
+        d.sound();
+    }
+}
+
+/// All of them or none, and why is told to a person and to the Python build.
+#[test]
+fn a_forget_that_cannot_be_changes_nothing() {
+    let mut two = synced("forget-none", 1);
+    let (code, why) = two.runs(0, &["sync", "forget", &m(1), &m(9)]);
+    assert_eq!(code, Some(1));
+    assert_eq!(why, format!("bettermemory: there is no memory {}\n", m(9)));
+    let no = answered(&two, 0, 1, &["sync", "forget", &m(9)]);
+    assert_eq!(no["refused"], json!("NotFoundError"));
+    assert_eq!(two.d[0].all().len(), 1);
+    // One it never held is kept out from then on, where that is asked.
+    let done = answered(&two, 0, 0, &["sync", "forget", "--missing-ok", &m(9)]);
+    assert_eq!(done["forgotten"], json!([m(9)]));
+    syncs(&two);
+    assert!(two.d[1].forgotten().contains(&m(9)));
+    for words in [
+        &["sync", "forget"][..],
+        &["sync", "forget", "--all"],
+        &["sync", "forget", &m(1), "--dry-run"],
+        &["sync", "prune"],
+        &["sync", "prune", "--older-than", "0"],
+        &["sync", "prune", "--older-than", "1", &m(1)],
+    ] {
+        assert_eq!(two.runs(0, words).0, Some(2), "{words:?}");
+    }
+    assert_eq!(two.d[0].all().len(), 1);
+    let (code, why) = two.homes[0].runs(Path::new("/nonexistent"), &["sync", "forget", &m(1)]);
+    assert_eq!(code, Some(3), "{why}");
+}
+
+/// A prune takes what every device has heard was removed, and says what it
+/// leaves and for whom.
+#[test]
+fn a_prune_waits_until_every_device_has_heard() {
+    let mut two = synced("forget-prune", 5);
+    let prune = ["sync", "prune", "--older-than", "30"];
+    let none = "No memory was removed more than 30 days ago.\n";
+    assert_eq!(two.runs(0, &prune), (Some(0), none.to_owned()));
+    for n in [1, 2] {
+        two.d[0].removes(&m(n));
+    }
+    let (code, told) = two.runs(0, &prune);
+    assert_eq!(code, Some(0), "{told}");
+    assert!(
+        told.starts_with("2 memories removed more than 30 days ago stay"),
+        "{told}"
+    );
+    assert!(told.contains("from this one: hub."), "{told}");
+    let kept = answered(&two, 0, 0, &prune);
+    assert_eq!(kept["unheard"], json!([m(1), m(2)]));
+    assert_eq!(kept["waits_for"], json!(["hub"]));
+    syncs(&two);
+    // One is removed after that, and one is there again.
+    two.d[0].removes(&m(3));
+    two.d[0].restores(&m(2));
+    let would = answered(&two, 0, 0, &[&prune[..], &["--dry-run"]].concat());
+    assert_eq!(would["forgotten"], json!([m(1)]));
+    let tombstones = "SELECT id FROM tombstones ORDER BY id";
+    assert_eq!(two.d[0].texts(tombstones), [m(1), m(3)]);
+    let did = answered(&two, 0, 0, &prune);
+    assert_eq!(did, would);
+    assert_eq!(did["unheard"], json!([m(3)]));
+    assert_eq!(two.d[0].texts(tombstones), [m(3)]);
+    assert_eq!(two.d[0].files_with(&format!("{WORD} 1")), "");
+    syncs(&two);
+    assert_eq!(two.d[1].texts(tombstones), [m(3)]);
+    assert_eq!(two.d[1].files_with(&format!("{WORD} 1")), "");
+    // The other end of that sync has heard as much of this one.
+    assert_eq!(answered(&two, 1, 0, &prune)["forgotten"], json!([m(3)]));
+    assert_eq!(two.d[1].all().len(), 3);
+    // A new device has heard of nothing.
+    two.d[0].removes(&m(4));
+    syncs(&two);
+    for (at, words) in [
+        (0, &["device", "remove", "hub"][..]),
+        (1, &["device", "reset"]),
+    ] {
+        let done = said(two.sits(at, "yes", words));
+        assert_eq!(done.0, Some(0), "{done:?}");
+    }
+    let again = two.pairs(["yes", "yes"]);
+    assert_eq!(again[0].0, Some(0), "{again:?}");
+    let kept = answered(&two, 0, 0, &prune);
+    assert_eq!(kept["forgotten"], json!([]));
+    assert_eq!(kept["unheard"], json!([m(4)]));
+    two.d.iter().for_each(Paired::sound);
+}
+
+/// A removed memory whose copy of the other side of a conflict was not
+/// removed stays, since the copy would go with it.
+#[test]
+fn a_prune_takes_no_side_of_a_conflict_that_was_not_removed() {
+    let mut two = synced("forget-beside", 1);
+    two.d[0].write(1, "the kettle is in the attic");
+    two.d[1].write(1, "the kettle is in the cellar");
+    let told = syncs(&two);
+    assert!(told.contains("the other is kept"), "{told}");
+    let both: Vec<String> = two.d[0].all().into_keys().collect();
+    let [one, copy] = both.as_slice() else {
+        panic!("{both:?}")
+    };
+    assert_eq!(*one, m(1));
+    let no = answered(&two, 0, 1, &["sync", "forget", one]);
+    assert_eq!(no["refused"], json!("CopiesHeldError"));
+    let why = no["why"].as_str().expect("why");
+    assert!(
+        why.contains(copy.as_str()) && why.contains("forget that one first"),
+        "{why}"
+    );
+    two.d[0].removes(one);
+    syncs(&two);
+    let prune = ["sync", "prune", "--older-than", "30"];
+    let kept = answered(&two, 0, 0, &prune);
+    assert_eq!(kept["beside"], json!([one]));
+    assert_eq!(kept["forgotten"], json!([]));
+    assert_eq!(two.d[0].all().len(), 2);
+    // Once both are removed, both go, whichever is met first.
+    two.d[0].removes(copy);
+    assert_eq!(answered(&two, 0, 0, &prune)["unheard"], json!(both));
+    syncs(&two);
+    let gone = answered(&two, 0, 0, &prune);
+    assert_eq!(
+        gone["forgotten"].as_array().expect("ids").len(),
+        2,
+        "{gone}"
+    );
+    assert_eq!(gone["beside"], json!([]));
+    syncs(&two);
+    assert!(two.d[1].all().is_empty());
+}
+
+/// The Python build has no key to sign with, and hands the forget over.
+const REMOVES: &str = r#"
+import asyncio, sys
+from datetime import timedelta
+from pathlib import Path
+from bettermemory import native_program
+from bettermemory.doctor_sync import read_sync
+from bettermemory.config import BehaviorConfig, Config, StorageConfig
+from bettermemory.server import build_server
+from bettermemory.store import Store
+
+native_program.PROGRAM = Path(sys.argv[1])
+store = Store.open(Path(sys.argv[2]), keys_dir=Path(sys.argv[2]) / "keys")
+others = read_sync(store).devices
+assert [device.name for device in others] == ["hub"] and others[0].synced_at, others
+config = Config(storage=StorageConfig(directory=sys.argv[2]), behavior=BehaviorConfig())
+server = build_server(config=config, store=store)
+said = asyncio.run(server.call_tool("memory_remove", {"id": sys.argv[3]}))
+assert "forgotten" in str(said), said
+assert not store.has_memory(sys.argv[3])
+kept = store.write(content="written after it", scopes=["global"])
+assert store.log_verify()["status"] == "ok", store.log_verify()
+store.close()
+print(kept.id)
+"#;
+
+/// The reference, or None with `test` recorded as not run.
+fn python(test: &str) -> Option<PathBuf> {
+    match reference_python() {
+        Ok(python) => Some(python),
+        Err(why) => {
+            eprintln!("NOT RUN {test}: {why}");
+            record(test, "reference Python", "i", 0, &[test.to_owned()], &[why]);
+            None
+        }
+    }
+}
+
+#[test]
+fn the_python_build_forgets_on_every_device() {
+    let Some(python) = python("the_python_build_forgets_on_every_device") else {
+        return;
+    };
+    let mut two = synced("forget-python", 2);
+    let home = two.d[0].c.join("home");
+    let output = reference_command(&python, &home)
+        .args(["-c", REMOVES, BIN])
+        .arg(&two.d[0].c)
+        .arg(m(1))
+        .output()
+        .expect("run");
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{err}");
+    let after = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    syncs(&two);
+    for d in &mut two.d {
+        let mut left = vec![m(2), after.clone()];
+        left.sort();
+        assert_eq!(d.all().into_keys().collect::<Vec<_>>(), left);
+        assert!(d.forgotten().contains(&m(1)));
+        assert_eq!(d.files_with(&format!("{WORD} 1")), "");
+        d.sound();
+    }
+}
+
+/// Of the 8.x directory: a plain memory, and the only one claude-code wrote.
+const OF_8: [&str; 2] = ["01M3DKQK58CTHCC16KV6S5W7AE", "01M3DKQQ2858CTP6XV72WCCECM"];
+
+/// Both devices took the same 8.x directory in, and one of them forgot a
+/// memory of it. An import that runs again leaves it out on both, and a
+/// rollback on one is a removal on the other, which can still be forgotten.
+#[test]
+fn no_import_and_no_rollback_brings_a_forgotten_memory_back() {
+    let Some(python) = python("no_import_and_no_rollback_brings_a_forgotten_memory_back") else {
+        return;
+    };
+    let mut two = Two::new("forget-import");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/v8/store");
+    let runs = |two: &Two, at: usize, words: &[&str]| -> String {
+        let d = &two.d[at];
+        let output = reference_command(&python, &d.c.join("home"))
+            .env("BETTERMEMORY_DIR", &d.c)
+            .env("BETTERMEMORY_KEYS_DIR", d.c.join("keys"))
+            .args(["-m", "bettermemory"])
+            .args(words)
+            .output()
+            .expect("run");
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{words:?}: {err}");
+        String::from_utf8(output.stdout).expect("text")
+    };
+    let migrate = |two: &Two, at: usize| {
+        let from = fixture.display().to_string();
+        let to = two.d[at].file.display().to_string();
+        runs(two, at, &["migrate", "v8", "--from", &from, "--to", &to]);
+    };
+    for at in [0, 1] {
+        migrate(&two, at);
+    }
+    let paired = two.pairs(["yes", "yes"]);
+    assert_eq!(paired[0].0, Some(0), "{paired:?}");
+    let told = syncs(&two);
+    assert!(told.contains("Both devices hold the same now."), "{told}");
+    let all: Vec<String> = two.d[0].all().into_keys().collect();
+    let [gone, rolled] = OF_8.map(str::to_owned);
+    assert!(all.contains(&gone) && all.contains(&rolled), "{all:?}");
+    let (code, why) = two.runs(1, &["sync", "forget", &gone]);
+    assert_eq!(code, Some(0), "{why}");
+    // On the one that forgot it, before the other has heard, and then there.
+    migrate(&two, 1);
+    assert!(!two.d[1].all().contains_key(&gone));
+    syncs(&two);
+    migrate(&two, 0);
+    for d in &mut two.d {
+        let left: Vec<String> = d.all().into_keys().collect();
+        assert_eq!(left.len(), all.len() - 1, "{left:?}");
+        assert!(!left.contains(&gone));
+    }
+    // A rollback is a removal, which an import leaves as it is.
+    let rollback = ["rollback", "--by-actor", "claude-code", "--apply", "--yes"];
+    runs(&two, 0, &rollback);
+    syncs(&two);
+    migrate(&two, 1);
+    let removed = "SELECT id FROM tombstones";
+    for d in &two.d {
+        assert!(d.texts(removed).contains(&rolled));
+    }
+    let (code, why) = two.runs(1, &["sync", "forget", &rolled]);
+    assert_eq!(code, Some(0), "{why}");
+    syncs(&two);
+    for at in [0, 1] {
+        migrate(&two, at);
+        assert!(!two.d[at].texts(removed).contains(&rolled));
+        assert!(two.d[at].forgotten().contains(&rolled));
+    }
+    let told = syncs(&two);
+    assert!(told.contains("Both devices hold the same now."), "{told}");
+    two.d.iter().for_each(Paired::sound);
+}

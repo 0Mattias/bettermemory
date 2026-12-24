@@ -10,6 +10,7 @@ use crate::pyvalue::PyStr;
 pub mod common;
 pub mod device_cmd;
 pub mod eval;
+mod forget_cmd;
 pub mod index_cmd;
 pub mod log_args;
 pub mod log_cmd;

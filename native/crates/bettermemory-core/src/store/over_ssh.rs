@@ -14,14 +14,18 @@ use std::path::{Path, PathBuf};
 use super::brake::MOST_FORGOTTEN;
 use super::create::{Provider, System};
 use super::exchange::{self, Allowed, Broken, Lend, Report, Stopped};
+use super::forget::Forgotten;
+use super::met;
 use super::open::{open_for_writing, OpenError, WritableStore};
 use super::paired;
+use super::prune::Pruned;
 use super::reads;
 use super::received::Limits;
+use super::writers::{RecordWriteError, Relink};
 use crate::config::{fixed_of, Fixed};
 use crate::sync::device::{self, PublicKey};
 use crate::sync::devices::Devices;
-use crate::sync::ssh::{Closed, Ssh, Target};
+use crate::sync::ssh::{Closed, Ssh, Target, NOT_FOUND};
 use crate::sync::timed::{Patience, TimeUp, Timed};
 use crate::sync::wire::WireError;
 
@@ -82,6 +86,48 @@ impl Opened {
     }
 }
 
+impl Opened {
+    /// What is known of the last sync with the device `key`.
+    pub fn met(&self, key: PublicKey) -> Result<met::Met, String> {
+        met::with(self.store.connection(), key).map_err(|e| e.to_string())
+    }
+
+    /// Is nothing that was forgotten left in the store's files?
+    pub fn is_cleared(&self) -> bool {
+        !self.store.has_residue().unwrap_or(true)
+    }
+
+    /// Forget `ids` here and on every other device
+    /// ([`WritableStore::forget`]), or with `missing_ok` also those the store
+    /// never held.
+    pub fn forget(
+        &mut self,
+        ids: &[String],
+        missing_ok: bool,
+        session: Option<&str>,
+    ) -> Result<Forgotten, RecordWriteError> {
+        let (store, provider, reads) = (&mut self.store, &mut self.provider, Relink::default());
+        let done = match missing_ok {
+            true => store.forget_missing_ok(provider, ids, reads, session),
+            false => store.forget(provider, ids, reads, session),
+        };
+        done.map(|(forgotten, _)| forgotten)
+    }
+
+    /// [`WritableStore::prune_everywhere`] of what was removed more than
+    /// `days` ago.
+    pub fn prune(
+        &mut self,
+        days: u32,
+        is_only_asked: bool,
+        session: Option<&str>,
+    ) -> Result<Pruned, RecordWriteError> {
+        let older_than_us = i128::from(days) * 86_400_000_000;
+        self.store
+            .prune_everywhere(&mut self.provider, older_than_us, is_only_asked, session)
+    }
+}
+
 impl Lend for Opened {
     fn lend<T>(&mut self, work: impl FnOnce(&mut WritableStore, &mut dyn Provider) -> T) -> T {
         work(&mut self.store, &mut self.provider)
@@ -98,6 +144,8 @@ pub enum Why {
     /// It got through, or ended for a reason of its own, and nothing that
     /// answers a sync was there. What was said instead.
     NoAnswer(String),
+    /// It got through, and no bettermemory was found there.
+    NoProgram,
     /// The other device was waited for as long as it may be, and what `ssh`
     /// said meanwhile.
     TimeUp(TimeUp, String),
@@ -119,6 +167,14 @@ impl fmt::Display for Why {
             Why::NoAnswer(said) => {
                 f.write_str("the other device did not answer")?;
                 said
+            }
+            Why::NoProgram => {
+                return f.write_str(
+                    "ssh got through, but found no bettermemory on the other device. Install it \
+                     there for good, for example with `uv tool install bettermemory`. If it is \
+                     installed, `bettermemory device join` there shows the line for \
+                     ~/.ssh/authorized_keys that says where it is",
+                );
             }
             Why::TimeUp(limit, said) => {
                 write!(f, "{limit}")?;
@@ -183,11 +239,40 @@ pub fn call(
     let mut link = ssh.call(target).map_err(Why::NoSsh)?;
     let ended = exchange::call(store, &mut link, limits, allowed);
     let closed = link.end();
-    ended.map_err(|broken| {
+    let done = ended.map_err(|broken| {
         let Broken { why, report } = *broken;
         let why = why_of(why, closed);
         Box::new(Failed { why, report })
-    })
+    });
+    let _ = store.lend(|store, provider| note(store, provider, target, &done));
+    done
+}
+
+/// Keep where the other device was found, and why it was not. What became of
+/// the exchange does not hang on it.
+fn note(
+    store: &WritableStore,
+    provider: &mut dyn Provider,
+    target: &Target,
+    done: &Result<Report, Box<Failed>>,
+) -> Result<(), RecordWriteError> {
+    let conn = store.connection();
+    let Some(devices) = paired::devices(conn)? else {
+        return Ok(());
+    };
+    let target = target.to_string();
+    let with = match done {
+        Ok(report) => &report.with,
+        Err(failed) => &failed.report.with,
+    };
+    if let Some(device) = devices.listed().find(|device| device.name == *with) {
+        met::found(conn, device.key, &target)?;
+    }
+    if let (Err(failed), Ok(now)) = (done, provider.wall_now()) {
+        let why = failed.why.to_string();
+        met::failed(conn, &devices, &target, &now.isoformat_utc(), &why)?;
+    }
+    Ok(())
 }
 
 /// What `stopped` comes from, going by how `ssh` ended.
@@ -200,6 +285,7 @@ pub(super) fn why_of(stopped: Stopped, closed: Closed) -> Why {
         Some(limit) => Why::TimeUp(limit, closed.said),
         None if closed.heard => Why::Ended(stopped, closed.said),
         None if closed.code == Some(255) => Why::Unreached(closed.said),
+        None if closed.code == Some(NOT_FOUND) => Why::NoProgram,
         None => Why::NoAnswer(closed.said),
     }
 }

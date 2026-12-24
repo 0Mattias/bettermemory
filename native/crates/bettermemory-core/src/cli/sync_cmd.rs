@@ -1,5 +1,6 @@
 //! `bettermemory sync now TARGET` and `bettermemory sync answer`: one sync
-//! with another device, by hand, and the other end of it.
+//! with another device, by hand, and the other end of it. `sync forget` and
+//! `sync prune` are in [`super::forget_cmd`].
 //!
 //! The reference has no such command, so its parser does not know it: the
 //! binary hands it here before that parser sees the arguments.
@@ -9,7 +10,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, IsTerminal};
+use std::path::Path;
 
+use super::forget_cmd;
 use crate::argparse::Outcome;
 use crate::pyvalue::PyStr;
 use crate::store::brake::{Loss, Shown, MOST_FORGOTTEN};
@@ -31,12 +34,18 @@ pub const NO_STORE: i32 = 3;
 
 const USAGE: &str = "\
 usage: bettermemory sync now TARGET
+       bettermemory sync forget ID...
+       bettermemory sync prune --older-than DAYS [--dry-run]
        bettermemory sync answer
 
 now TARGET  Sync this device's memories with those of a device it is paired
             with. TARGET is what you would give ssh: a host, user@host, or a
             name from your ssh configuration.
-answer      The other end of it. ssh starts this for a paired device; it is
+forget ID   Forget these memories for good, here and on every device this one
+            is paired with. Nothing brings them back.
+prune       Forget for good the memories removed more than DAYS days ago, as
+            far as every device has heard of the removal.
+answer      The other end of `now`. ssh starts this for a paired device; it is
             not for use by hand.
 ";
 
@@ -63,6 +72,11 @@ pub(super) fn words(argv: &[PyStr]) -> Vec<String> {
 
 /// `bettermemory sync` with `argv` after it, for the build `version`.
 pub fn run(argv: &[PyStr], version: &str) -> Outcome {
+    match argv.split_first() {
+        Some((word, rest)) if *word == cps("forget") => return forget_cmd::forget(rest, version),
+        Some((word, rest)) if *word == cps("prune") => return forget_cmd::prune(rest, version),
+        _ => {}
+    }
     let words = words(argv);
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     match words.as_slice() {
@@ -92,12 +106,11 @@ pub(super) fn open(version: &str, logged: &mut String) -> Result<Opened, Unopene
     use super::common::read_only_store_path;
     use crate::json::utf8_text;
     use crate::store::key_directory;
-    use crate::store::open::{NotPorted, OpenError};
 
     let no = |why: String| Unopened {
         code: NO_STORE,
         why,
-        there: "its store could not be opened; `bettermemory sync now` on that device says why",
+        there: UNOPENED_THERE,
     };
     let mut warn = |warning: PathWarning<'_>| -> Result<(), WarningError<()>> {
         match warning {
@@ -124,7 +137,20 @@ pub(super) fn open(version: &str, logged: &mut String) -> Result<Opened, Unopene
     let keys = key_directory::resolve_keys_dir(None).map_err(|e| no(utf8_text(&e.message)))?;
     let keys = key_directory::os_path(&keys)
         .map_err(|_| no("the keys directory has no name on this system".to_owned()))?;
-    Opened::at(&path, &keys, version).map_err(|e| match e {
+    open_at(&path, &keys, version)
+}
+
+/// The store at `path`, its keys in `keys`.
+#[cfg(unix)]
+pub(super) fn open_at(path: &Path, keys: &Path, version: &str) -> Result<Opened, Unopened> {
+    use crate::store::open::{NotPorted, OpenError};
+
+    let no = |why: String| Unopened {
+        code: NO_STORE,
+        why,
+        there: UNOPENED_THERE,
+    };
+    Opened::at(path, keys, version).map_err(|e| match e {
         OpenError::NotFound(_) => Unopened {
             there: "there is no store on that device where its settings say",
             ..no(format!("there is no store at {}", path.display()))
@@ -137,6 +163,16 @@ pub(super) fn open(version: &str, logged: &mut String) -> Result<Opened, Unopene
         )),
         e => no(e.to_string()),
     })
+}
+
+/// What another device is told of a store that does not open.
+#[cfg(unix)]
+const UNOPENED_THERE: &str =
+    "its store could not be opened; `bettermemory sync now` on that device says why";
+
+#[cfg(not(unix))]
+pub(super) fn open_at(_: &Path, _: &Path, version: &str) -> Result<Opened, Unopened> {
+    open(version, &mut String::new())
 }
 
 /// Which store a setting chooses is not read on this system yet.

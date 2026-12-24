@@ -257,7 +257,8 @@ fn refuse_copies(named: &[String], copies: &[String]) -> Result<(), RecordWriteE
         class: COPIES_HELD,
         message: unicode::cps(&format!(
             "forgetting {} also forgets the other side of a conflict between your devices, {}. \
-             To forget both, name both. To keep its text, write it as a new memory first.",
+             To forget both, forget that one first, or name both in one call. To keep its text, \
+             write it as a new memory first.",
             named.join(", "),
             copies.join(", "),
         )),

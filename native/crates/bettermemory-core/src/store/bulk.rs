@@ -361,9 +361,9 @@ impl WritableStore {
     /// does not define is left for that build. Returns the ids pruned,
     /// oldest removal first.
     ///
-    /// A paired store prunes nothing. A forget there is for every device,
-    /// and one that was away may have restored or edited the memory: that
-    /// its time is up here is nobody's word that it should go there.
+    /// A paired store prunes nothing here. A forget there is for every
+    /// device, and one that was away may have restored or edited the memory
+    /// ([`WritableStore::prune_everywhere`]).
     pub fn prune_tombstones(
         &mut self,
         provider: &mut dyn Provider,
@@ -396,20 +396,7 @@ impl WritableStore {
                 text: None,
             })
         })?;
-        let mut doomed: Vec<(i128, String)> = Vec::new();
-        for row in rows_of(
-            self.connection(),
-            &format!("{TOMBSTONE_SELECT} ORDER BY removed, rowid"),
-            None,
-        )? {
-            let dead = rows::tombstone(&row).map_err(RecordWriteError::Record)?;
-            let removed = earlier(&dead.removed, &cutoff)?;
-            if removed.1 {
-                doomed.push((removed.0, text(&dead.fields.id)?));
-            }
-        }
-        doomed.sort();
-        let ids: Vec<String> = doomed.into_iter().map(|(_, id)| id).collect();
+        let ids = removed_before(self.connection(), &cutoff)?;
         let batches: Vec<&[String]> = ids.chunks(FORGET_BATCH).collect();
         let mut pruned: Vec<PyStr> = Vec::new();
         let chunks = self.in_chunks(provider, hook, &batches, |tx, batch: &&[String]| {
@@ -438,9 +425,34 @@ impl WritableStore {
     }
 }
 
+/// The memories removed before `cutoff`, the oldest removal first.
+pub(super) fn removed_before(
+    conn: &Connection,
+    cutoff: &DateTime,
+) -> Result<Vec<String>, RecordWriteError> {
+    let mut doomed: Vec<(i128, String)> = Vec::new();
+    for row in rows_of(
+        conn,
+        &format!("{TOMBSTONE_SELECT} ORDER BY removed, rowid"),
+        None,
+    )? {
+        let dead = rows::tombstone(&row).map_err(RecordWriteError::Record)?;
+        let removed = earlier(&dead.removed, cutoff)?;
+        if removed.1 {
+            doomed.push((removed.0, text(&dead.fields.id)?));
+        }
+    }
+    doomed.sort();
+    Ok(doomed.into_iter().map(|(_, id)| id).collect())
+}
+
 /// Is the tombstone `id` still there, removed before `cutoff`, and one
 /// this build knows every field of?
-fn still_due(conn: &Connection, id: &str, cutoff: &DateTime) -> Result<bool, RecordWriteError> {
+pub(super) fn still_due(
+    conn: &Connection,
+    id: &str,
+    cutoff: &DateTime,
+) -> Result<bool, RecordWriteError> {
     let Some(raw) = one(conn, &format!("{TOMBSTONE_SELECT} WHERE id = ?"), id)? else {
         return Ok(false);
     };

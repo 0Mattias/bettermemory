@@ -46,6 +46,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from . import native_program
 from .erasure import erased_payload, without_links
 from .log import ERASED, LogRow, forgotten_ids, is_forgotten, payload_sha256
 from .models import is_valid_ulid
@@ -102,8 +103,8 @@ def forget(
     nothing is written: the log is searched for what is asked here, and a
     shorter text would match rows that name no memory.
 
-    PairedStoreError in a store paired with the owner's other devices
-    (`_refuse_paired`), and nothing is written."""
+    In a store paired with the owner's other devices the native program
+    does it (`_forget_everywhere`), and signs it for them."""
     ids = tuple(dict.fromkeys(str(i) for i in memory_ids))
     if not ids:
         return Forgotten((), 0, (), True)
@@ -111,10 +112,17 @@ def forget(
         for memory_id in ids:
             if not is_valid_ulid(memory_id):
                 raise ValueError(f"not a memory's id: {memory_id}")
+    if is_paired(self._conn):
+        return _forget_everywhere(self, ids, session=session, missing_ok=missing_ok)
     rows = 0
     unlinked: list[str] = []
     with self._transaction() as tx:
-        _refuse_paired(tx)
+        if is_paired(tx):
+            # Since it was asked, a moment ago.
+            raise PairedStoreError(
+                "this store was just paired with another of your devices, and "
+                "nothing was forgotten. Forget it again."
+            )
         if missing_ok:
             ids = tuple(i for i in ids if _is_held(tx, i) or not is_forgotten(tx, i))
         for start in range(0, len(ids), FORGET_BATCH):
@@ -172,19 +180,33 @@ def _is_merged(record: bytes) -> bool:
     return parts == 1 and len(below) == 2 * (levels - 1) and not any(below[1::2])
 
 
-def _refuse_paired(tx: sqlite3.Connection) -> None:
-    """Raise when the store holds a device list. The other devices take a
-    forget only when this device has signed it, and hold copies of the text
-    that this build would not look for (native `store::paired`), so one made
-    here would be undone by the next sync."""
-    if (
-        _holds(tx, "sqlite_master", "name", "device_list")
-        and tx.execute("SELECT 1 FROM device_list").fetchone()
-    ):
+def is_paired(conn: sqlite3.Connection) -> bool:
+    """Does the store hold a device list? The other devices take a forget
+    only when this device has signed it, and hold copies of the text that
+    this build would not look for (native `store::paired`), so one made by
+    this build alone would be undone by the next sync."""
+    return (
+        _holds(conn, "sqlite_master", "name", "device_list")
+        and conn.execute("SELECT 1 FROM device_list").fetchone() is not None
+    )
+
+
+def _forget_everywhere(
+    self: Store, ids: tuple[str, ...], *, session: str | None, missing_ok: bool
+) -> Forgotten:
+    """`forget` in a paired store, by the native program. It writes on a
+    connection of its own, so it cannot join a transaction of this one."""
+    if self._tx_depth:
         raise PairedStoreError(
-            "this store syncs with your other devices, and this build cannot tell "
-            "them to forget. Use the native build of bettermemory to forget or prune."
+            "a store that syncs with your other devices forgets nothing inside a batch"
         )
+    done = native_program.forget(self, ids, session=session, missing_ok=missing_ok)
+    return Forgotten(
+        tuple(done["forgotten"]),
+        int(done["rows"]),
+        tuple(done["unlinked"]),
+        bool(done["cleared"]),
+    )
 
 
 def _forget(
@@ -454,7 +476,10 @@ def leftover_ids(conn: sqlite3.Connection) -> list[str]:
 
 def forget_pruned(self: Store, *, session: str | None = None) -> list[str]:
     """Forget what `leftover_ids` finds, a batch to a transaction, and
-    return the ids."""
+    return the ids. In a paired store nothing: that its time was up here says
+    nothing of the memory on another device, where a forget would go too."""
+    if is_paired(self._conn):
+        return []
     done: list[str] = []
     found = leftover_ids(self._conn)
     for start in range(0, len(found), FORGET_BATCH):

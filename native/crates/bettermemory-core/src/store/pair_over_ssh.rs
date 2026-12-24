@@ -11,6 +11,7 @@
 use std::time::Duration;
 
 use super::exchange::Lend;
+use super::met;
 use super::over_ssh::{why_of, Why};
 use super::pairing::{self, Added, Ask, Names, Words};
 use super::tracked::Unchecked;
@@ -87,6 +88,13 @@ pub fn add(
     };
     let ended = pairing::add(store, &mut link, names, &mut ask);
     let closed = link.end();
+    if let Ok(added) = &ended {
+        if let Some(device) = added.devices.listed().find(|d| d.name == names.other) {
+            let of = target.to_string();
+            // The next sync there finds it out as well.
+            let _ = store.lend(|store, _| met::found(store.connection(), device.key, &of));
+        }
+    }
     ended.map_err(|why| Box::new(why_of(why, closed)))
 }
 

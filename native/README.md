@@ -14540,8 +14540,8 @@ its MAC is the right one for it.
   and `forget_pruned` sweeps what an earlier build's prune left on the
   log. In a paired store both do nothing: a removal that is old on this
   device can be undone or edited on another, and a forget would win there
-  too. A prune has to know first that every device has the removal, which
-  the exchange will be able to say.
+  too. `sync prune` forgets there, once every device has heard of the
+  removal ("Sync: forgetting and pruning by command").
 - Not here: `memory_remove`'s body, the audit export, the migration's
   skip of forgotten ids and the CLI's prune. They stay the reference's.
 
@@ -15169,7 +15169,13 @@ restrict,command="/usr/local/bin/bettermemory sync answer" ssh-ed25519 AAAA...
   from the owner's ssh configuration, where a port goes too. It has only
   letters, digits, `.`, `_`, `-` (and `+` in a user), or is an IPv6 address,
   and starts with no `-`. It comes after the end of the options, and then
-  one fixed command. The configuration can put it into a command a shell
+  one fixed command (`ssh::COMMAND`), which looks for `bettermemory` on the
+  `PATH` that `ssh` has there, and then in `~/.local/bin` and Homebrew's two
+  folders: `ssh` starts no login shell, and on a Mac neither is on that
+  `PATH`. Where it is in none of them, the owner is told (`Why::NoProgram`),
+  and `device join` shows what goes before the key in `authorized_keys`, with
+  the whole path of the program (`ssh::held_to`), or to install it for good
+  where `uvx` ran it from its cache. The configuration can put it into a command a shell
   runs (`ProxyCommand`), which is why no other character gets through.
 - The owner's configuration holds but for `ssh::OPTIONS`, which are given
   first and so stand. `ssh` asks nothing (`BatchMode`), forwards nothing,
@@ -15504,6 +15510,59 @@ those that show nothing are made a second time on the others.
 | test | what | class |
 | --- | --- | --- |
 | `store_projects` | the same repository on two devices, whoever calls; a memory for every project, and one that comes with none; a project made once, with its parent and its boundary, and found again when it shows other commits; two of one name that show nothing; one project by way of three devices; merged ones; a home that stands; a copy; a repository in a boundary, beside the same one outside of it, on both devices or made there; a boundary that is declared later; a fork kept apart, whichever of the two comes first, with a file of its own or by way of a third device; a boundary around what others have as well, or that came by another device, or that is none here, with a third device that hears of it, and what the owner says to that, beside another boundary, in another one, or as one here later; a clone that comes into the boundary, and then has another remote; two that share their first commit and go into one together; a boundary that a hub tells of as well; what is written outside, which no name brings in; what a folder has that somebody is in, when that becomes a boundary; a clone that has not got the file yet that makes the repository a boundary, before and after it comes, with what the owner says to it, by way of a third device, a folder with a clone in it, on two devices too, a part, and one that is a boundary itself, a fork, a copy of the file elsewhere, and what the owner took apart; a project that goes from one boundary to another and back; the project a fork was split off from, which comes later; rows that name a project which is gone; a folder of this device, or of a third one, that another says is a repository; a repository that shows nothing until its first commit; the question where only the commits say it, asked in the checkout that is there; a device that speaks for another's project, that says two of others are one, or that speaks first of one; an id given twice; what is in no project by way of a third device; more than a message holds; and 27 descriptions that cannot be read | i |
+
+## Sync: forgetting and pruning by command (`src/cli/forget_cmd.rs`, `src/store/prune.rs`, `src/store/met.rs`)
+
+`bettermemory sync forget ID...` and `bettermemory sync prune --older-than
+DAYS`, for the owner and for the Python build, which has no key to sign a
+forget with. In a paired store its `Store.forget` (`memory_remove`) and
+`tombstones prune` run this program (`src/bettermemory/native_program.py`)
+with `--json`, the store file they have open (`--store`), its keys directory
+(`--keys`) and the session. The answer is one line on stdout. A refusal has
+the class the reference raises (`refused`) and why. The Python store writes
+nothing itself and holds no transaction meanwhile.
+
+- A forget takes all the ids or none, as in "Forgetting a record". One that
+  takes the other side of a conflict is refused with that one's id
+  (`CopiesHeldError`). `memory_remove` takes one id, so the refusal says to
+  forget that one first.
+- A prune takes a removal only once every other device on the list has heard
+  of it from this one. An exchange notes in `meta` the last row of the log
+  that both held everything of (`has_to`, read before the heads are), and
+  the row that removed the memory has to be at or before it, for each
+  device. So no clock is compared but the age of the removal.
+- What stays is said with the devices it waits for. Where all devices sync
+  through one, only that one prunes, since the others never sync with each
+  other.
+- A removed memory with a copy that is not to go stays too.
+- What the other devices take of a prune is under the limit on forgets
+  (below), so they ask their owner past 20 memories a day.
+- `sync_with:<key>` in `meta` says of each device when an exchange with it
+  last came to its end, whether both held the same, what the limit kept on
+  either side, where `ssh` found it, and when the last call failed and why.
+  Both ends note it. `device list` shows it, and `device list --json` gives
+  it to other programs. `sync_own` is this device's own key, for the reference's
+  `doctor`, whose `sync` check warns of all this (`doctor_sync.py`). A call that failed is noted only for a device that
+  was found at that target before, by `device add` or by a sync.
+
+Left as it is:
+
+- A memory restored on another device after the last exchange with it goes
+  there with the prune. Neither device can know of the other's act, and the
+  forget wins.
+- `meta` is not signed. Who can write the store's file can have a prune
+  believe that a device has heard of a removal. They could as well delete
+  the memory.
+- What a prune of a build before 9.0.0 left on the log is not swept in a
+  paired store (`forget_pruned`): another device may hold the memory still.
+  `sync forget` takes it by its id.
+- An import that runs again, or `rollback`, brings no forgotten memory back:
+  the first asks `is_forgotten`, which knows the forgets of all devices, and
+  the second only removes.
+
+| test | what | class |
+| --- | --- | --- |
+| `forget_commands` | two paired stores, each with a program in the place of `ssh`: a forget by hand and by `--json` gone from both stores' files after one sync, all or none, a prune before and after the other device has heard, after a removal that is newer, a restore and a new pairing, a conflict with one side removed and with both; with `BM_REFERENCE_PYTHON`, `memory_remove` of the Python build, and an 8.x directory imported on both and again after a forget, with a rollback | i |
 
 ## Sync: the limit on forgets (`src/store/brake.rs`)
 
