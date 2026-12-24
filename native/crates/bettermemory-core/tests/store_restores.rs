@@ -523,48 +523,114 @@ fn a_removed_copy_stays_removed_where_two_wrote_its_text() {
     });
 }
 
-/// D has the copy of the attic, on which more was done than D's memory 1 says,
-/// and stands at the attic there itself. What its owner does to memory 1 is
-/// done after that.
-fn the_memory_after_its_copy(name: &str, is_restore: bool) {
+/// D has the copy of the attic, removed and restored since, and stands at the
+/// attic in memory 1 as well, which lost to the cellar elsewhere. Its owner
+/// does `acts` to memory 1 and the copy, some with no exchange between them.
+/// Is the attic in force on all of them in the end?
+fn one_text_twice(name: &str, acts: impl Fn(&mut Paired, &str), in_force: bool) {
     each(name, (4, FEW), |d| {
-        d[A].write(1, ATTIC);
+        d[A].write(9, "a room");
+        let link = json!([{"type": "extends", "target_id": m(9), "note": "n"}]);
+        d[A].says(&m(1), ATTIC, &link);
         sync(d, A, D);
-        if is_restore {
-            d[D].removes(&m(1));
-        }
         d[B].write(1, CELLAR);
         sync(d, A, B);
         let copy = copy_at(&d[A])?;
         d[A].removes(&copy);
         d[A].restores(&copy);
-        if is_restore {
-            d[A].removes(&copy);
-        }
         only(d, A, &copy);
-        let meant = if is_restore {
-            d[D].restores(&m(1));
-            ATTIC.to_owned()
-        } else {
-            d[D].removes(&m(1));
-            removed(ATTIC)
+        acts(&mut d[D], &copy);
+        let is = |d: &Paired| d.bodies().contains(&ATTIC.to_owned());
+        sync(d, A, D);
+        assert_eq!(is(&d[D]), in_force);
+        settled(d);
+        let ends = d.iter().map(|one| is(one).to_string()).collect();
+        Some((ends, vec![in_force.to_string(); 4]))
+    });
+}
+
+/// Before the next version is made.
+fn removes_only(d: &mut Paired, id: &str) {
+    d.store
+        .tombstone(&mut provider(), id, "stale", None, None)
+        .expect("removed");
+}
+
+fn restores_only(d: &mut Paired, id: &str) {
+    d.store
+        .restore(&mut provider(), id, None, Relink::default())
+        .expect("restored");
+}
+
+/// They are one text, and it was removed.
+#[test]
+fn a_text_that_stands_twice_is_removed_once() {
+    one_text_twice("once-memory", |d, _| d.removes(&m(1)), false);
+    one_text_twice("once-copy", Paired::removes, false);
+}
+
+#[test]
+fn a_text_that_stands_twice_goes_when_both_are_removed() {
+    let one_by_one = |d: &mut Paired, copy: &str| {
+        d.removes(&m(1));
+        d.removes(copy);
+    };
+    one_text_twice("both", one_by_one, false);
+    let at_once = |d: &mut Paired, copy: &str| {
+        removes_only(d, copy);
+        removes_only(d, &m(1));
+        d.tracks();
+    };
+    one_text_twice("both-at-once", at_once, false);
+}
+
+#[test]
+fn a_text_that_was_restored_in_one_place_stands() {
+    // The next exchange gives them their versions, or a forget before it.
+    for way in ["next", "forget"] {
+        let versions = |d: &mut Paired| match way {
+            "forget" => d.forgets(&m(9)),
+            _ => d.tracks(),
         };
+        let the_copy = |d: &mut Paired, copy: &str| {
+            d.removes(copy);
+            removes_only(d, &m(1));
+            restores_only(d, copy);
+            versions(d);
+        };
+        one_text_twice(&format!("swap-copy-{way}"), the_copy, true);
+        let the_memory = |d: &mut Paired, copy: &str| {
+            d.removes(&m(1));
+            restores_only(d, &m(1));
+            removes_only(d, copy);
+            versions(d);
+        };
+        one_text_twice(&format!("swap-memory-{way}"), the_memory, true);
+    }
+}
+
+/// The copy came to D removed, and a line that broke left memory 1 as it was.
+/// Its owner restores that after the copy was heard of.
+#[test]
+fn a_restore_is_done_after_all_that_was_done_to_the_copy() {
+    each("after-restore", (4, FEW), |d| {
+        d[A].write(1, ATTIC);
+        sync(d, A, D);
+        d[D].removes(&m(1));
+        d[B].write(1, CELLAR);
+        sync(d, A, B);
+        let copy = copy_at(&d[A])?;
+        d[A].removes(&copy);
+        d[A].restores(&copy);
+        d[A].removes(&copy);
+        only(d, A, &copy);
+        d[D].restores(&m(1));
         sync(d, A, D);
         let mut is = settled(d);
         is.retain(|body| body.starts_with(ATTIC));
         is.dedup();
-        Some((is, vec![meant]))
+        Some((is, vec![ATTIC.to_owned()]))
     });
-}
-
-#[test]
-fn a_restore_is_done_after_all_that_was_done_to_the_copy() {
-    the_memory_after_its_copy("after-restore", true);
-}
-
-#[test]
-fn a_removal_is_done_after_all_that_was_done_to_the_copy() {
-    the_memory_after_its_copy("after-removal", false);
 }
 
 /// D and E stand alike, and read one message in two orders.
@@ -709,4 +775,56 @@ fn an_edit_arrives_when_a_device_with_a_lower_limit_calls() {
 #[test]
 fn an_edit_arrives_when_a_device_with_a_lower_limit_is_called() {
     edit_of_a_low_limit("low-called", false);
+}
+
+/// The label says where the text came from, and a rule is only enforced where
+/// it was not another device. Who removes or restores a memory wrote nothing.
+#[test]
+fn a_restore_elsewhere_leaves_the_label_of_its_writer() {
+    let mut d = owner("label", 3);
+    let label = |d: &Paired| {
+        d.texts("SELECT provenance FROM memories UNION ALL SELECT provenance FROM tombstones")
+    };
+    d[A].write(1, ATTIC);
+    sync(&mut d, A, B);
+    d[B].removes(&m(1));
+    sync(&mut d, A, B);
+    assert_eq!([label(&d[A]), label(&d[B])], [["local"], ["synced"]]);
+    // A restore is this store's own word, as in a store that is not paired.
+    d[B].restores(&m(1));
+    sync(&mut d, B, C);
+    sync(&mut d, C, A);
+    assert_eq!(
+        [A, B, C].map(|n| label(&d[n]).concat()),
+        ["local", "local", "synced"]
+    );
+    d[B].write(1, CELLAR);
+    sync(&mut d, A, B);
+    assert_eq!([label(&d[A]), label(&d[B])], [["synced"], ["local"]]);
+}
+
+/// The device that restores a copy lists it beside its memory, as those do
+/// that hear of it.
+#[test]
+fn a_restored_copy_is_listed_where_it_was_restored() {
+    let mut d = owner("listed", 2);
+    d[A].write(1, ATTIC);
+    sync(&mut d, A, B);
+    d[A].write(1, SHELF);
+    d[B].write(1, CELLAR);
+    sync(&mut d, A, B);
+    let ids = d[A].texts("SELECT id FROM memories");
+    let copy = ids.into_iter().find(|id| *id != m(1)).expect("a copy");
+    for (at, id) in [(A, copy.clone()), (B, m(1))] {
+        for one in &mut d {
+            one.store
+                .connection()
+                .execute("DELETE FROM conflicts", [])
+                .expect("none");
+        }
+        d[at].removes(&id);
+        assert_eq!(d[at].conflicts(), Vec::<String>::new());
+        d[at].restores(&id);
+        assert_eq!(d[at].conflicts().len(), 1, "{id}");
+    }
 }

@@ -35,7 +35,7 @@ use super::digest::{self, DigestError};
 use super::open::WritableStore;
 use super::paired::{self, Sources};
 use super::provenance::{ConnSource, Provenance};
-use super::tracked::{broken_rows, outside_labels, version_now, Again, Said};
+use super::tracked::{broken_rows, list_restored, outside_labels, version_now, Again, Said};
 use super::tx::Transaction;
 use super::versions::raise_minimums;
 use super::write::WriteError;
@@ -789,14 +789,33 @@ fn unlink(
         strict: reads.strict && paired::devices(tx.connection())?.is_none(),
         ..reads
     };
-    for (table, kind) in [("memories", "memory_put"), ("tombstones", "tombstone_put")] {
+    let kinds = [("memories", "memory_put"), ("tombstones", "tombstone_put")];
+    let mut restored = Vec::new();
+    for (table, kind) in kinds {
         for (id, mut payload) in linking(tx, table, kind, ids, reads)? {
             if key.is_none() && paired::devices(tx.connection())?.is_some() {
-                key = Some((
+                let mut one = (
                     paired::device_key(tx)?,
                     outside_labels(tx.connection(), None)?,
                     Said::of(tx, None)?,
-                ));
+                );
+                // What was removed gets its version first, as in `track`.
+                let (dead, kind) = kinds[1];
+                let removed = linking(tx, dead, kind, ids, reads)?;
+                for (id, _) in &removed {
+                    let is_logged = !matches!(
+                        one.2.again(tx.connection(), id, true)?,
+                        Again::Unchecked | Again::Unsaid
+                    );
+                    if is_logged {
+                        version_now(tx, &one.0, id, (&one.1, &one.2), session)?;
+                    }
+                }
+                if !removed.is_empty() {
+                    // The log says more by now.
+                    one.2 = Said::of(tx, None)?;
+                }
+                key = Some(one);
             }
             // What its owner changed is a version. That the link goes is
             // another, and no edit ([`Sources::unlinked`]).
@@ -820,12 +839,15 @@ fn unlink(
                         continue;
                     }
                 }
-                version_now(tx, key, &id, (labels, said), session)?;
+                if version_now(tx, key, &id, (labels, said), session)? {
+                    restored.push(id.clone());
+                }
             }
             tx.mutate(kind, &payload, session)?;
             out.put.push(id);
         }
     }
+    list_restored(tx, &restored, session)?;
     Ok(out)
 }
 

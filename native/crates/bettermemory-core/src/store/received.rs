@@ -32,7 +32,8 @@ use super::open::WritableStore;
 use super::paired::{self, forgotten_of};
 use super::projects::{Arriving, Sent};
 use super::tracked::{
-    erase, forgotten_at, is_newer, moved_on, next, outside_labels, unlinked_version, Said,
+    erase, forgotten_at, is_newer, list_restored, moved_on, next, outside_labels, unlinked_version,
+    Said,
 };
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
@@ -54,7 +55,8 @@ use crate::sync::merge::{asked, is_taken, merge, Restate, Side, Split, Whose};
 use crate::sync::rows::{apart, Forget, Row, Rows, Salt};
 use crate::unicode;
 
-/// `SYNCED`: a memory's label when its text came from another device.
+/// `SYNCED`: a memory's label when its text came from another device. One that
+/// was only removed there, or restored, keeps the label it has here.
 const SYNCED: &str = "synced";
 
 /// Why a memory a later build wrote here is not changed by this one.
@@ -644,6 +646,12 @@ fn ours_knowing(
             return Err(refused(why));
         }
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
+        // One that its owner restored since the last exchange. What a sync
+        // restores is listed by whoever does it.
+        let was = held.kept.as_ref().map(|kept| kept.rows.history().changes());
+        if known.is_none() && was.is_some_and(|was| was % 2 == 1) && !held.record.is_removed() {
+            list_restored(tx, &[id.to_owned()], session)?;
+        }
         salts.insert(row.version().id.clone(), salt);
         let earlier: Vec<Row> = rows.iter().flat_map(Rows::rows).cloned().collect();
         rows = Some(Rows::of(id, earlier.into_iter().chain([row])).map_err(refused)?);
@@ -937,6 +945,20 @@ fn list_pair(
     Ok(())
 }
 
+/// List the memory `id` with the one it was split off, if it was and both
+/// are in force.
+pub(super) fn list_with_source(
+    tx: &mut Transaction<'_>,
+    id: &str,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    match list_pairs(tx, id, &[], session) {
+        Err(Stop::Failed(e)) => Err(e),
+        // A pair that cannot be listed is no reason to stop.
+        _ => Ok(()),
+    }
+}
+
 /// List `id`, new to the store, with the memory it was split off and with
 /// the `copies` split off it. Either may have come first.
 fn list_pairs(
@@ -1008,7 +1030,7 @@ fn split_off(
         )
     };
     let label = if mine {
-        label_of(tx, ours)?
+        label_of(tx, ours.rows.history().memory_id(), &ours.held.record)?
     } else {
         SYNCED.to_owned()
     };
@@ -1027,16 +1049,18 @@ fn split_off(
     Ok(id.to_owned())
 }
 
-/// The provenance label the store has for its own side.
-fn label_of(tx: &Transaction<'_>, ours: &Ours) -> Result<String, Stop> {
-    let table = if ours.held.record.is_removed() {
-        "tombstones"
-    } else {
-        "memories"
-    };
-    let id = ours.rows.history().memory_id();
+/// The provenance label of the memory `id`, which `is` as it stands. Another
+/// one in the file than in the log is nobody's word, and is not signed for.
+fn label_of(tx: &mut Transaction<'_>, id: &str, is: &Record) -> Result<String, Stop> {
+    let is_removed = is.is_removed();
+    let table = if is_removed { "tombstones" } else { "memories" };
     let sql = format!("SELECT provenance FROM {table} WHERE id = ?");
-    Ok(tx.connection().query_row(&sql, [id], |r| r.get(0))?)
+    let label: String = tx.connection().query_row(&sql, [id], |r| r.get(0))?;
+    let logged = Said::of(tx, Some(id))?.label(tx.connection(), id, is_removed)?;
+    Ok(match logged {
+        Some(logged) if logged == label => label,
+        _ => SYNCED.to_owned(),
+    })
 }
 
 /// A memory to take.
@@ -1236,13 +1260,27 @@ fn join(
     if merged.text == Whose::Theirs && !same {
         let old = &ours.held.record;
         let taken = with_local(theirs.record.clone(), old);
+        // Who removed or restored it did not write it. The words show that,
+        // and the ids do not: a device can sign others under one that is
+        // known. Nor is it this device's word where another one confirmed what
+        // came from outside, or some lines of it.
+        let is_confirmed = match (&ours.held.outside, &theirs.outside) {
+            (None, _) => false,
+            (Some(own), Some(other)) => !other.owner_lines.is_subset(&own.owner_lines),
+            // It had not heard of that where the label is put back.
+            (Some(_), None) => !merged.restate.outside,
+        };
+        let label = match read[0].text == read[1].text && !is_confirmed {
+            true => label_of(tx, id, old)?,
+            false => SYNCED.to_owned(),
+        };
         as_signed = write(
             tx,
             id,
             taken,
             theirs.outside.as_ref(),
             Some(old),
-            SYNCED,
+            &label,
             session,
         )?;
     }
@@ -1313,7 +1351,8 @@ fn do_last(
         }),
     };
     let (outside, was) = (old.outside.as_ref(), Some(&old.record));
-    write(tx, id, record, outside, was, SYNCED, session)?;
+    let label = label_of(tx, id, &old.record)?;
+    write(tx, id, record, outside, was, &label, session)?;
     let made = ours_knowing(tx, key, id, Some(last), session)?;
     Ok(made.map(|made| made.rows.history().head().to_owned()))
 }
@@ -1351,14 +1390,14 @@ fn restate(
         true => outside,
         false => old.outside.clone(),
     };
-    let label = SYNCED;
+    let label = label_of(tx, id, &old.record)?;
     write(
         tx,
         id,
         record,
         outside.as_ref(),
         Some(&old.record),
-        label,
+        &label,
         session,
     )?;
     let made = ours_knowing(tx, key, id, Some(0), session)?;

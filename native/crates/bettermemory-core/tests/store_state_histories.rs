@@ -167,8 +167,14 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
             if account.labelled[at].contains(&one.text) {
                 account.outside.remove(&one.text);
             }
+            // One that has not heard of it all can have its copy by then, and
+            // this edit replaces what they would have told it.
             let own = account.heard[at].get(&one.text);
-            if account.heard.iter().any(|heard| heard.get(&one.text) > own) {
+            if account
+                .heard
+                .iter()
+                .any(|heard| heard.get(&one.text) != own)
+            {
                 account.left_out.insert(one.text.clone());
             }
             account.replaced[at].insert(one.text.clone());
@@ -253,9 +259,14 @@ fn meet(d: &mut [Paired], (a, b): (usize, usize), how: usize, account: &mut Acco
     // Those of the texts that are left out which stand as they are to.
     let mut stood = Vec::new();
     for at in [a, b] {
-        stood.extend(all(&mut d[at]).into_iter().filter(|one| {
+        let device = &mut d[at];
+        let all = all(device);
+        stood.extend(all.into_iter().filter(|one| {
             let heard = heard.get(&one.text).copied().unwrap_or(0);
-            one.removed == (heard % 2 == 1) && !account.twice.contains(&one.text)
+            // What was done to the text in the memory that a copy was split
+            // off is not known of the copy.
+            let is_it = number(device, &one.id).is_none_or(|own| own == heard);
+            is_it && one.removed == (heard % 2 == 1) && !account.twice.contains(&one.text)
         }));
     }
     let (caller, other) = if how.is_multiple_of(2) {
@@ -338,7 +349,9 @@ fn history(seed: u64) -> (usize, usize) {
         check(device, at, &account);
         device.sound();
         for one in all(device) {
-            let labelled = account.outside.contains(&one.text);
+            // Of two memories that have the text only one was labelled.
+            let labelled =
+                account.outside.contains(&one.text) && !account.twice.contains(&one.text);
             assert!(one.outside || !labelled, "{seed}: {one:?} lost its label");
         }
     }

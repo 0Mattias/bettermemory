@@ -27,6 +27,7 @@ use super::keys::load_key_ring;
 use super::open::WritableStore;
 use super::paired::{self, id_list, raised};
 use super::provenance::{ConnSource, Provenance, Source};
+use super::received;
 use super::record_reads::{load_all, ReadError};
 use super::tombstone_reads::{iter_tombstones, tombstone_links};
 use super::tx::{Committed, Transaction};
@@ -465,6 +466,32 @@ impl Said {
         Ok(self.altered(conn, &[record])?.into_values().next())
     }
 
+    /// The provenance label of the memory `id`, which stands or `is_removed`,
+    /// as this store's log says it. None where nothing vouches for it.
+    pub(super) fn label(
+        &self,
+        conn: &Connection,
+        id: &str,
+        is_removed: bool,
+    ) -> Result<Option<String>, RecordWriteError> {
+        let Some((kind, mac)) = self.last[usize::from(is_removed)].get(id) else {
+            return Ok(None);
+        };
+        let source = ConnSource(conn);
+        let reader =
+            Provenance::new(&source, &self.ring, true, false).map_err(provenance_failed)?;
+        let is_ours = reader.pointer_verified(id, kind, &SqlValue::Text(mac.clone()));
+        if is_ours.map_err(provenance_failed)? != Some(true) {
+            return Ok(None);
+        }
+        let payload = payload_of(conn, mac, kind)?;
+        let label = payload.as_ref().and_then(|put| put.get("provenance"));
+        Ok(match label {
+            Some(PyValue::Str(label)) => unicode::to_string(label),
+            _ => None,
+        })
+    }
+
     /// `record`, or what the log says instead. None where it says nothing
     /// that can be checked.
     fn or_logged(
@@ -733,25 +760,44 @@ fn text_or_none(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<String>> {
 
 /// Give the memory `id` a version if it changed since its last one: as the
 /// log has it, where the file was changed around the store. Whoever takes a
-/// link out of it puts it again as it is there.
+/// link out of it puts it again as it is there. Was it restored since, so that
+/// it is to be listed ([`list_restored`])?
 pub(super) fn version_now(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
     id: &str,
     (labels, said): (&Labels, &Said),
     session: Option<&str>,
-) -> Result<(), RecordWriteError> {
+) -> Result<bool, RecordWriteError> {
     let Some((held, kept)) = as_it_stands(tx, id, Some(labels))? else {
-        return Ok(());
+        return Ok(false);
     };
     let Some(record) = said.or_logged(tx.connection(), held.record)? else {
-        return Ok(());
+        return Ok(false);
     };
     let content = content::of(&record, held.outside.as_ref());
     let made = next(tx.connection(), key, id, Some(&kept), &content, None)
         .map_err(|e| raised("ValueError", &e))?;
     if let Some((row, salt)) = made {
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
+        let was = kept.rows.history().changes();
+        return Ok(was % 2 == 1 && !record.is_removed());
+    }
+    Ok(false)
+}
+
+/// List those of the `restored` that are copies, or have some, with their
+/// memory. The other devices do so when they hear that one is in force again.
+pub(super) fn list_restored(
+    tx: &mut Transaction<'_>,
+    restored: &[String],
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    if restored.is_empty() {
+        return Ok(());
+    }
+    for id in paired::copies_of(tx.connection(), restored)? {
+        received::list_with_source(tx, &id, session)?;
     }
     Ok(())
 }
@@ -813,47 +859,68 @@ pub(super) fn track(
     let labels = outside_labels(tx.connection(), None)?;
     let held = version_rows(tx.connection(), None)?;
     let records = records(tx.connection())?;
-    let mut new = Vec::new();
+    let mut changed = Vec::new();
     for record in &records {
         let id = unicode::to_string(&record.fields().id).unwrap_or_default();
         let content = content::of(record, labels.get(&id));
-        let held = held.get(&id).map(|rows| kept(&id, rows)).transpose();
-        if let Ok(Some(held)) = &held {
-            let head = held.rows.history().head().to_owned();
-            done.heads.insert(id.clone(), head);
-        }
-        let made =
-            held.and_then(|held| next(tx.connection(), &key, &id, held.as_ref(), &content, None));
-        let (row, salt) = match made {
-            Ok(None) => continue,
-            Ok(Some(made)) => made,
+        let held = match held.get(&id).map(|rows| kept(&id, rows)).transpose() {
+            Ok(held) => held,
             Err(why) => {
                 done.kept_here.push((id, why));
                 continue;
             }
         };
+        if let Some(held) = &held {
+            let head = held.rows.history().head().to_owned();
+            done.heads.insert(id.clone(), head);
+        }
+        if says(held.as_ref(), &content) {
+            continue;
+        }
         let unknown = unknown_record_fields(tx.connection(), &PyValue::str(&id))?;
         if !unknown.is_empty() {
             let why = "a newer bettermemory wrote it; update this device";
             done.kept_here.push((id, why.to_owned()));
             continue;
         }
-        new.push((id, record, row, salt));
+        changed.push((id, record, held, content));
     }
-    let changed: Vec<&Record> = new.iter().map(|(_, record, _, _)| *record).collect();
     let altered = match changed.is_empty() {
         true => BTreeMap::new(),
-        false => Said::of(tx, None)?.altered(tx.connection(), &changed)?,
+        false => {
+            let records: Vec<&Record> = changed.iter().map(|(_, record, ..)| *record).collect();
+            Said::of(tx, None)?.altered(tx.connection(), &records)?
+        }
     };
-    for (id, _, row, salt) in new {
+    // Those that are removed first, each with its version before the next is
+    // made: where one text was removed in one memory and restored in another,
+    // it is in force, and the one that is has to count on from the other.
+    changed.sort_by_key(|(_, record, ..)| !record.is_removed());
+    let mut restored = Vec::new();
+    for (id, record, held, content) in changed {
         if let Some(why) = altered.get(&id) {
             done.kept_here.push((id, (*why).to_owned()));
             continue;
         }
+        let made = next(tx.connection(), &key, &id, held.as_ref(), &content, None);
+        let (row, salt) = match made {
+            Ok(Some(made)) => made,
+            Ok(None) => continue,
+            Err(why) => {
+                done.kept_here.push((id, why));
+                continue;
+            }
+        };
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
         done.heads.insert(id.clone(), row.version().id.clone());
+        let was = held.map_or(0, |held| held.rows.history().changes());
+        if was % 2 == 1 && !record.is_removed() {
+            restored.push(id.clone());
+        }
         done.versioned.push(id);
     }
+    list_restored(tx, &restored, session)?;
+    done.versioned.sort_unstable();
     let none = BTreeSet::new();
     let (mut gone, mut from) = (Vec::new(), BTreeSet::new());
     for id in &done.versioned {
