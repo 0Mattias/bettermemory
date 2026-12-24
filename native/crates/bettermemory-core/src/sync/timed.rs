@@ -14,9 +14,12 @@ use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// The most bytes that go over in one read or write. A long message goes in
-/// many, so a slow line is not a silent one.
+/// The most bytes that go over in one read, and in one write. A long message
+/// goes in many, so a slow line is not a silent one. A write is over when all
+/// of it was taken, so it is the smaller: with 4 KiB, a line that carries 35
+/// bytes a second is not given up in the 2 minutes of [`Patience`].
 const PIECE: usize = 64 * 1024;
+const WRITTEN: usize = 4 * 1024;
 
 /// How many pieces wait to be read. Past it the other side has to wait.
 const WAITING: usize = 4;
@@ -194,7 +197,7 @@ impl Read for Timed {
 
 impl Write for Timed {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let piece = &bytes[..bytes.len().min(PIECE)];
+        let piece = &bytes[..bytes.len().min(WRITTEN)];
         let gone = || io::Error::from(io::ErrorKind::BrokenPipe);
         let to = self.to.as_ref().ok_or_else(gone)?;
         // The writer holds none: each write waits until it is done, and one

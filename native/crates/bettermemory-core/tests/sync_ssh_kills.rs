@@ -234,6 +234,28 @@ fn a_silent_line_is_given_up() {
     assert_eq!(limit, TimeUp::Whole(ms(100)));
 }
 
+/// A line that takes a little at a time is slow and not silent, however long
+/// the message is that goes over it.
+#[test]
+fn a_slow_line_is_not_a_silent_one() {
+    let (from, _there) = pipe().expect("a pipe");
+    let (mut back, to) = pipe().expect("a pipe");
+    let slow = thread::spawn(move || {
+        let (mut some, mut all) = ([0; 4096], 0);
+        loop {
+            match back.read(&mut some).expect("read") {
+                0 => return all,
+                n => all += n,
+            }
+            thread::sleep(ms(50));
+        }
+    });
+    let mut line = Timed::over(from, to, patience(500, 60_000)).expect("a line");
+    line.write_all(&[7; 200_000]).expect("it is taken in time");
+    line.hang_up();
+    assert_eq!(slow.join().expect("it ends"), 200_000);
+}
+
 /// What goes over arrives as it was, in pieces or not, and the end of the
 /// other side is the end of what is read.
 #[test]
