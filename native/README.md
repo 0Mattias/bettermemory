@@ -193,6 +193,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `doctor_model`, `index_check` | doctor's model (`doctor_model.py` whole: `Status` with the rank and exit codes, `Finding`, `Check`, `Context`, `not_checked`, `worst`, `from_findings`) and the integrity and optimize half of `store_index.py` (`quick_check`, `fts_integrity`, `tokenizer_drift`, `index_report`, `_more`, `doctor_check`, `index_problems`, `optimize`, `optimize_apart`) | `index_check.jsonl`, `index_check_sqlite.jsonl`, `index_check_plain.jsonl` |
 | `doctor_store` | doctor's store, key, restore and index checks (`doctor_store.py` whole: `check_store` with `OpenFailure` and `open_remedy`, `head_finding`, `ROLLBACK_REMEDY`, `check_restore`, `check_index`), every effect a closure | `doctor_store.jsonl`, `doctor_store_posix.jsonl`, `doctor_store_sqlite.jsonl`, `doctor_store_plain.jsonl` |
 | `membership_records` | unit 1 of `membership_records.py`: `legacy_asks`, `_same_number`, and in `paths` `_same_path`, `_flavour`, `_path_under`, `_rebase`, `_basename`, `_common_by_pointer`, `_dir_key`, `_dir_below`; `gitfile_rule::hostpath::text`, `os.path` of both flavours over a `str` (`join`, `normpath`, `normcase`, `split`, `abspath`, `relpath`); units 2 and 3 in `records`: `Manifest.to_json`, `Manifest.from_json`, `manifest_match`, `HistoryReader` and `IndependentReader` (traits), `NeedIndependent`, `Specific`, `Machine`, `View`, `Checkout` (`token_superseded`, `lineage`, `token_refutes`, `views_on`, `newest_view`), `_live_key`, `Project`, `ProjectFile`, `Proposal`, `_found_token`; unit 4 in `identity`: `_strings`, `_flag`, `_FULL_SHA`, `PortableIdentity` (`to_json`, `from_json`, `digest`), `ImportedProject` and the bounds and import words, and in `outcomes`: `Declaration`, `Declared`, `Why`, `UnresolvedProject`, `Health`, `EpisodeRef`, `Handoff`, `RecallAdmission` | `membership_records_paths.jsonl`, `membership_records_paths_python.jsonl`, `membership_records_paths_platform.jsonl`, `membership_records_records.jsonl`, `membership_records_identity.jsonl`, `membership_records_identity_python.jsonl` |
+| `membership::portable` | `membership_portable.py` whole: `portable_identity`, `export_document`, `_imported_before`, `_evidence_checkout`, `import_identity`, `_import_line`, `import_home` | `membership_portable.jsonl` |
 | `membership_shared` | unit 1 of `membership_shared.py`: its constants, `_shared_remint` and `_view_made` over carriers given as a closure, `_continues`, `_in_ticks`, `_carried_in_ticks`, `_ticked`, `_read_here`, `_moved_under`, `_read_as_now`, `_loose`, `_exact`, `_made_by`, `_same_files`, `_same_file`, `_asked_where`, `_decides`, `_declared_answer`, `_joined_silently_by_token`, `_by_declaration`, `_asks`; unit 2a in `membership::shared_heal`: `_carriers`, `_restamped`, `_healed`, `_chosen`, `retired_into`, `_folded`, and the `MembershipLog` trait; unit 2b in `membership::shared_ask`: `_ask_which`, `_retire_into`, `_asked_at`, `_asked_here`, `_unseen`, `_asked_plan` | `membership_shared.jsonl`, `membership_shared_python.jsonl`, `membership_shared_heal.jsonl`, `membership_shared_ask.jsonl` |
 | `membership_alias` | units malias1 and malias2 of `membership_alias.py`: `_KEPT`, `_MARKS`, `_DECLARING`, the memos `_PASSED`, `_HOLDS`, `_DECLARED`, `_SCANNED` and `_FIRST` with `_kept`, `_keep` and `_clear`, `rejoin`, `_held`, `_keys`, `planned`, `_target`, `_alias_clones`, `_settled`, `_minted_on`, `_first_remotes`, `_committed`, `_loads`, `_declared`, `_says`, `_moved_into`, `_values`, over the `AliasLog` trait; unit storebatch: `AliasLog` over the bound writing store (`store::membership_binding`) with the open store's memo identity (`WritableStore::memo_id`, forgotten when the store drops) | `membership_alias_rules.jsonl`, `membership_alias_rejoin.jsonl`, `membership_alias_store.jsonl` (POSIX only) |
 | `membership_rows` | `membership_rows.py` whole: `_key_columns`, `_key_from`, `TICKS_KEY`, `_stamps_from`, `_ticks_from`, `_stamps_json`, `_view_from`, `_checkout_from`, `_checkout_row`, `_project_from`, `_project_row`, `_proposal_from`, `_proposal_row`, `_jsonable`, `_signature` (with `Location.root_file`), `_unwritten`, `_Tally`; `dict()` of a value in `membership_lines` (`dict_of`) | `membership_rows.jsonl`, `membership_rows_python.jsonl` |
@@ -14763,6 +14764,44 @@ on the other side.
   before they were paired each start a history, and the merge joins them.
 - A memory whose versions make no history, or that a later build wrote, is
   named in `Tracked::kept_here` with the reason. The others go on.
+- So is one that was changed in the store's file and not by bettermemory
+  (ENG-318). Before a memory gets a version, it is held against the last row
+  of the log that says what it is, whose MAC has to verify: a version would
+  sign the change as an edit made here, and every other device would take it.
+  What it said before has a MAC as well, so an earlier row does not count, nor
+  one from before it was removed. Until it is edited here, what another device
+  sends of it is refused as well, and a restore of what it links to does not
+  put it again. So after a lost key, a memory that such a one replaced counts
+  as current once it is removed and restored. A forget that takes a link out of it gives the version to what
+  the log says, and puts that. Any other write that
+  puts the whole memory again counts as an edit, one that only marks it as
+  checked too. The other build's trust label still says `local` of such a
+  memory, and its outside-input label is not held against the log.
+- A row that is damaged or gone from the log can be the one that said more
+  than the last. So the whole chain has to hold, up to the head kept outside
+  the file, and the log has to have each version that the store keeps of the
+  memory, before anything new is signed. Where that fails, every edit stays on
+  this device and the reason names `bettermemory log verify`. There is no way
+  yet to accept such a log and go on. So it is as well with a store put back
+  by hand from an older copy, until it has more rows than it had, and one that
+  rotated its key and later lost the new one.
+- A forget rewrites rows of the log. Before it does, a memory it touches that
+  was changed around the store is put back to what the log says last
+  (`paired::settle`). A row that does not stand is cleared and not signed for
+  (`tracked::broken_rows`), so a forget never makes a damaged log hold. In
+  such a log a memory that nobody touched is put again without its link or
+  file name, and gets no version. One from before a new key is not put again:
+  it loses them where it is, and in the row that it stands on.
+- Pairing under another admin signs again only for rows that this store's own
+  log says (`Provenance::wrote`). One that was put in the file is left out.
+- Not caught: the head outside the file moves on once the log is longer than
+  it was. Who cuts the end of the log off, takes the later versions out of
+  their table and waits for that can have an earlier text of the owner signed
+  that never was sent.
+- So is one from before the store got a new key, as it does when it is moved
+  without the old one: nothing shows what was changed since. Where another
+  device sends the same text signed, that is taken. The rest wait for an edit,
+  one by one, until pairing can ask about them all at once.
 - Pairing under another admin signs again for each version of a device the
   new list does not know (`Row::signed_again`), under this device's name
   and with the salt and commitment it had. `Rows::of` takes one version
@@ -14778,11 +14817,13 @@ Assumed, for the audit:
   itself. One that removed and restored it, or took a link out of it, before
   it heard of that brings the label back, and it has to be confirmed again.
 - The project a memory belongs to is not part of its content, since each
-  device knows a project by what it has seen of it.
+  device knows a project by what it has seen of it. It is said beside the
+  memory, unsigned (`src/store/projects.rs`).
 
 | test | what | class |
 | --- | --- | --- |
-| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused | i |
+| `store_altered_kills` | an earlier text put back in the file, with its row, and then a copy forgotten, a link of before forgotten, a later row damaged, or the log cut off and grown again: the other device keeps the later text; what nobody touched stays in a damaged log; what is from before a new key keeps its row, and gets no version when a link or a file name goes; edits beside a forget in several parts travel; a version that was changed is not signed again | i |
+| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused; a memory whose text, scopes or log row was changed in the file, or that was put back to what it said before, which gets no version and takes none, also when a link goes out of it; a log with a row damaged or gone; one from before a new key, which takes what another device says too | i |
 
 ## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
 
@@ -14913,8 +14954,9 @@ one yet: the commands, the timer and SSH need the daemon.
   speaks another number, and a shell that prints a greeting, are each told
   apart by it. Then come messages: four bytes of length and one JSON object
   of at most 16 MiB, or 256 KiB until the other side has shown its key. A
-  message has at most 300,000 values, which are counted before it is read,
-  and at most 500 memories or 1,000 forgets. More is refused as a whole.
+  message has at most 300,000 values, nested 32 deep, which is looked at
+  before it is read, and at most 500 memories or 1,000 forgets. More is
+  refused as a whole.
 - The caller asks and the other answers, one message at a time.
 - Each side signs the two numbers just drawn, the two device keys and which
   side it is, so a signature from another exchange or from the other side is
@@ -14987,6 +15029,111 @@ and no exchange with it goes on.
 | `store_exchange_kills` | what a review broke: a refused forget and an edit that cannot be sent are not the same, a word that a reader kept is cleared by an idle exchange, a device that asks never lacks its own text and neither does one that holds the copy of a copy, a device removed while it is connected, answers without an end, a long greeting, the longest history, what a broken exchange had done | i |
 | `store_exchange_memory` | the largest message of each shape, from a listed device to the one that answers and the one that calls: what this process holds at its peak, on Linux | i |
 | `store_relay_kills` | an edit whose text lost on another device, heard of through a third one that refused the copy, or got the memory and not the copy: kept, also where it was removed since, and as the same memory the others have; not kept where it was forgotten. Words that two devices typed, or held from before they were paired: one copy where they lost together and one each where they lost apart, none where somebody went on from them, forgotten for both, and no trace of them once they are replaced. Words that a copy says no more, or that were forgotten, and are then written again or were typed on another device: kept. The first text of a copy, made apart on two devices, that was replaced: not kept again | i |
+
+## Sync: which project a memory is in (`src/store/projects.rs`)
+
+A project has another id in every store. So a message of memories describes
+the projects they are in, parents first (`projects`), and says of each
+memory which of those is its own, or that it is for every project
+(`homes`). The store that takes them finds each project among its own or
+makes one, by the rules of an import (`membership::portable`).
+
+- The same file id, or the same commits with the same remote, make two
+  projects one, silently. One of these alone does not: the memory goes to a
+  project of its own, and its owner is asked in a checkout that is there on
+  this machine (`Lend::here`). What has nothing in common is a new project,
+  which a checkout made later joins by the same rules.
+- Each project says which boundary it is in (`wall`), and that goes before it.
+  A repository in a workspace has no parent, so nothing else would say it:
+  what is in a boundary is only ever taken for a project in the same one, and
+  is made in it. A name joins nothing across it either: what is outside stays
+  outside, also where the two were one before. Where the folder that is the
+  boundary there is none here, only the id in a file makes two projects one, or
+  the owner, who is asked once. What is made for it does not show its remote.
+  The names it comes under are kept apart from the others (`INSIDE`), so it is
+  that project by whatever way it comes, and they are not sent on. Two devices
+  that have the boundary and never spoke to each other tell of two projects.
+- One that comes to be in a boundary later comes into it here only where no
+  other device spoke of it, nobody was in it and nobody wrote in it
+  (`is_theirs_alone`). Else it is a project of its own from then on, and what
+  was there stays where it is. The same holds for each project in a folder that
+  becomes a boundary. One that is in the boundary already is it before one that
+  would come in, and is known by the name from then on. Where a clone here could
+  be it, and the other device does not tell the two apart, the owner is asked.
+- A device says of a project whether the owner split it off another one
+  (`split`), as they do with `project new` for a fork that is to be apart. It
+  can show the commits and the remote of what it was forked from. So only the
+  id in a file makes it one with a project of another device, and the owner is
+  asked otherwise, in a checkout that is there. What is made for it keeps its
+  commits and not its remotes, so the next device is not told that it is what it
+  was forked from. A fork that was split off here is not taken for what comes
+  from another device either.
+- What a project shows changes with every commit, and a folder may show
+  nothing. So a project also carries the names other devices know it by:
+  `sync:`, a device's key, and a tag of its own there. The tag is a hash of
+  its id and of when it was made, since a store put back from a backup gives
+  an id again. The names are kept as the id in a project's file is
+  (`project_files`), and go on to the next device.
+- A name counts by who brought it. What a device calls its own project, and
+  called so before, comes first. Then comes what the project shows. A name
+  that a device says another one uses is kept apart (`heard:`), as is one of
+  this store's own that it says. That comes last, and where the project shows
+  something it counts only for one here that shows some of the same, or that
+  shows nothing, as a folder does that became a repository on the other
+  device. So no device can take over a repository that this one has, or make
+  two of its own into one.
+- A repository from before its first commit shows nothing, so it is made on the
+  other device as such. When its own device tells of it later, that project
+  shows what it does by then, as long as no other device spoke of it and
+  nobody was in it there (`keep_up`). Where a clone was made there meanwhile, it is a
+  project of its own already, and `bettermemory project join` with the first
+  one makes them one.
+- A project is made once on each device, whichever way it is heard of. One
+  that showed nothing when it was made, and commits when a second device tells
+  of it, is made there again. What is one project here and two on another
+  device can be a question there.
+- A message describes 100 projects at most, and what it says of them has to
+  fit in it: a device sends fewer memories at a time then, and at the last one
+  memory with no more than the names of its projects.
+- A remote is sent only where it is a host and a path (`host/path` or
+  `host:22/path`): what else an address holds can be a password, a key or a
+  path of this machine.
+- A project that others were merged into is known by their names too.
+- A home is written once. Where two devices put a memory in different
+  projects before they met, each keeps its own.
+- The copy that keeps a losing edit is where its memory is.
+- A new memory that comes with no project, or with one that cannot be read,
+  goes to a project named after the device it is from. With no home at all
+  the next migration would file it as one for every project.
+  `Report::no_project` has what could not be read.
+
+Assumed, for the audit: none of this is signed by the device that wrote the
+memory. A listed device can say of any memory it brings that it is in
+another project, or in all of them. It can also say that two projects of
+others are one: where they show no commits, remotes or files, and have not
+been heard of from their own device, the memories of the two are shown
+together. Where this device has none of the repositories, one that speaks
+first can show the commits and remotes of two as one project, and both then
+come to it. All this decides where a memory is shown, and not what it says.
+
+Not covered: a project that is renamed or merged later is not changed on the
+other devices, and neither is a home that is written later. One that becomes a
+boundary itself does so on the others only where no other device spoke of it
+and nobody was in it. Elsewhere its file says it, once that is there, and until
+then its memories are shown outside. A boundary that is taken away stays on the
+others. The same
+repository in a boundary on one device and outside of it on the other is two
+projects, and nobody is asked. A device that has the folder and no boundary
+cannot tell a third one of the boundary, so what comes by way of it is outside
+there. A folder that shows nothing and goes out of a boundary and in again is
+made there again. A project has 64 file ids, 64 remotes and 32 names at most in a
+message. A
+device that is paired again under a new key has new names for its projects, so
+those that show nothing are made a second time on the others.
+
+| test | what | class |
+| --- | --- | --- |
+| `store_projects` | the same repository on two devices, whoever calls; a memory for every project, and one that comes with none; a project made once, with its parent and its boundary, and found again when it shows other commits; two of one name that show nothing; one project by way of three devices; merged ones; a home that stands; a copy; a repository in a boundary, beside the same one outside of it, on both devices or made there; a boundary that is declared later; a fork kept apart, whichever of the two comes first, with a file of its own or by way of a third device; a boundary around what others have as well, or that came by another device, or that is none here, with a third device that hears of it, and what the owner says to that, beside another boundary, in another one, or as one here later; a clone that comes into the boundary, and then has another remote; two that share their first commit and go into one together; a boundary that a hub tells of as well; what is written outside, which no name brings in; what a folder has that somebody is in, when that becomes a boundary; a project that goes from one boundary to another and back; the project a fork was split off from, which comes later; rows that name a project which is gone; a folder of this device, or of a third one, that another says is a repository; a repository that shows nothing until its first commit; the question where only the commits say it, asked in the checkout that is there; a device that speaks for another's project, that says two of others are one, or that speaks first of one; an id given twice; what is in no project by way of a third device; more than a message holds; and 27 descriptions that cannot be read | i |
 
 ## Sync: the limit on forgets (`src/store/brake.rs`)
 
@@ -15548,9 +15695,35 @@ ids within the tenfold growth bound, a witness of a million U+0130 named
 in 72, values nested 100,000 deep in every field, a parent of 100,000
 digits).
 
-Left for later units: `export_document`, `import_identity` and the rest
-of `membership_portable.py`. Every function of `membership_records.py`
-is now ported.
+Every function of `membership_records.py` is now ported.
+
+## A project's identity from one store to another (`membership_portable.py`)
+
+`membership_portable.py` (design 8.7, E27) describes a store's projects as
+another store can recognise them, and maps a described project to a local
+one: the one place an import decides membership. `src/membership/portable.rs`,
+one `impl Membership<S>` block and one more bound on `MembershipLog`, for
+`_imported_before`.
+
+- `Store.membership_store_id` is not on `MembershipStore`, so
+  `export_document` is given it.
+- `import_identity` takes the import's name and the store it came from as
+  one `Source`.
+- `place`, the function inside `export_document`, is the reference's
+  recursion written out, so a chain of any length needs no stack. A circle
+  of parents ends where the reference ends it, also a project that is its
+  own parent, which is in the document twice.
+- The candidates are kept in the order they were found, so of two projects
+  the store has no row for the same one is named in the KeyError.
+- `_import_line` is `line_import` with the candidate's name read before the
+  question's id is drawn. Nothing between the two writes a project.
+
+Fixture: `gen_membership_portable.py` writes `membership_portable.jsonl` (not
+gated, 146 cases): every rule of T16 by hand, over one store, and 60 small
+stores drawn by the LCG of unit 1, each with the answer and every store call
+in order. 3,000 more drawn stores were compared once and agree. Test:
+`golden_membership_portable`. No robustness file: an identity's lists are cut
+by `PortableIdentity.from_json`, and the rest are store rows.
 
 ## One git directory several machines see (`membership_shared.py`)
 
@@ -16163,7 +16336,7 @@ further `impl<S: MembershipStore> Membership<S>` blocks over the
 | `_record_counts`, `_records_by_project` | 1675-1697 | the store | built (mlegacy) |
 | `why` | 1743-1814 | `Store.membership_log` (`MembershipLog`), `declared_scopes` (`ScopeReader`) | built (membership-4, membershipwhy) |
 | `_home_from` | 1700-1729 | nothing beyond the above | built (mqueries) |
-| `portable_export` | 1827-1834 | `membership_portable.export_document` | membership_portable's unit |
+| `portable_export` | 1827-1834 | `membership_portable.export_document` | built (`membership::portable`) |
 | `_decides` | 1846-1889 | nothing | built (membership-4, membershipwhy) |
 | `__all__` | 1892-1996 | nothing: the module's export list | nothing to port |
 | `_foreign` | 1835-1844 | nothing (`checkout_token.succeeds`) | built (membership-4a, mtoken) |
@@ -16175,8 +16348,7 @@ the proposals; membership-3 (membview) the views, liveness, history and
 tokens; membership-4 (membershipwhy) `why` and `_decides`, over
 `MembershipLog`, the trait unit 2a of `membership_shared.py` put beside
 the store trait for `Store.membership_log`. `merge` and the
-`membership_declare` bindings wait for that module's units, and
-`portable_export` for `membership_portable`'s.
+`membership_declare` bindings wait for that module's units.
 
 ### Unit membership-1
 
@@ -16939,9 +17111,8 @@ raising RecursionError in the log and in the folded checkouts' read,
 100,000 keys in one payload, integers past i64 and sequence numbers at
 i64's bounds). A payload nested to the decoder's limit is left out of the
 fixtures: where `json.loads` stops recursing follows the release and the
-system. Left for later units: `portable_export` (`membership_portable`'s
-unit), the `membership_declare` bindings and `merge` (that module's
-units), and the `project why` command (a CLI unit).
+system. Left for later units: the `membership_declare` bindings and `merge`
+(that module's units), and the `project why` command (a CLI unit).
 
 ## The resolution ladder (`membership_resolve.py`)
 

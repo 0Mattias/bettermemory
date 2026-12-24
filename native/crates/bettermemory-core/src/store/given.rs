@@ -19,9 +19,17 @@ use crate::sync::rows::Forget;
 
 /// Every forget the store has a signature for, by memory, as it is sent.
 pub fn forgets(conn: &Connection) -> rusqlite::Result<BTreeMap<String, PyValue>> {
-    let mut statement = conn.prepare("SELECT memory_id, at, device, signature FROM forgets")?;
+    let kept = forgets_kept(conn)?.into_iter();
+    let sent = kept.map(|forget| (forget.memory_id().to_owned(), forget.sent()));
+    Ok(sent.collect())
+}
+
+/// The forgets as the store keeps them.
+pub(super) fn forgets_kept(conn: &Connection) -> rusqlite::Result<Vec<Forget>> {
+    let mut statement =
+        conn.prepare("SELECT memory_id, at, device, signature FROM forgets ORDER BY memory_id")?;
     let mut rows = statement.query([])?;
-    let mut out = BTreeMap::new();
+    let mut out = Vec::new();
     while let Some(row) = rows.next()? {
         let text = |i: usize| row.get::<_, String>(i).map(|v| PyValue::str(&v));
         let kept = paired::dict(vec![
@@ -30,9 +38,7 @@ pub fn forgets(conn: &Connection) -> rusqlite::Result<BTreeMap<String, PyValue>>
             ("device", text(2)?),
             ("signature", text(3)?),
         ]);
-        if let Some(forget) = Forget::stored(&kept) {
-            out.insert(forget.memory_id().to_owned(), forget.sent());
-        }
+        out.extend(Forget::stored(&kept));
     }
     Ok(out)
 }

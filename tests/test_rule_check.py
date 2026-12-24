@@ -269,6 +269,24 @@ def test_rc19_bound_nothing_at_the_tool_call() -> None:
     assert set(hooks) - {"PreToolUse"} == {"SessionStart", "UserPromptSubmit", "Stop"}
 
 
+def test_a_rule_from_another_device_stops_no_tool_call(
+    tmp_path: Path, home_dir: Path
+) -> None:
+    """The brief delivers a synced record. A tool call it would deny is
+    this device's own records' alone."""
+    world = World(tmp_path)
+    rule = world.write(
+        "Plans and program prose live only in this store.",
+        home=world.home,
+        scopes=["projects:foo"],
+    )
+    asked = world.payload("Bash", {"command": HEREDOC_PLAN})
+    world.store.put_memory(world.store.load_one(rule.id), provenance="synced")
+    assert world.hook(asked) is None
+    world.store.put_memory(world.store.load_one(rule.id), provenance="local")
+    assert world.hook(asked) is not None
+
+
 def test_no_rules_in_store_stays_silent(tmp_path: Path, home_dir: Path) -> None:
     world = World(tmp_path)
     world.write(
