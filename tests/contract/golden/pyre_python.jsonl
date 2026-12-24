@@ -1,5 +1,5 @@
 {"fixture":"pyre_python","part":"header","rows":{"pyre-1":9,"pyre-2":11,"pyre-3":193,"pyre-4a":9,"pyre-5a":92,"pyre-6a":64}}
-{"part":"python","unit":"pyre-1","value":"3.13.18"}
+{"part":"python","unit":"pyre-1","value":"3.13.13"}
 {"part":"unicode","unit":"pyre-1","value":"15.1.0"}
 {"part":"sre_magic","unit":"pyre-1","value":20230612}
 {"part":"sre_codesize","unit":"pyre-1","value":4}
