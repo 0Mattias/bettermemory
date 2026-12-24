@@ -48,6 +48,7 @@ __all__ = [
     "Matches",
     "Sight",
     "in_force_among",
+    "replaces_memory",
     "states_another_value",
     "still_replaced",
 ]
@@ -177,18 +178,27 @@ def _digit_tokens(body: str) -> frozenset[str]:
 
 def states_another_value(body: str, memory: Memory) -> bool:
     """Whether `body`, which reads like `memory`, states another value:
-    each holds a number the other lacks (a number only one of them has is
-    detail), or the cue code finds two values in one place. A value
-    spelled another way is the same one (`_one_spelling`)."""
+    each holds a number or a name the other lacks (one that only one of them
+    has is detail), or the cue code finds two values in one place. The cue
+    code alone would not do: it reports nothing for two facts about two
+    subjects, and those repeat each other least. A value spelled another way
+    is the same one (`_one_spelling`)."""
     body = _one_spelling(body)
     held = _one_spelling(_supersession._strip_provenance(memory.body))
     new, old = _digit_tokens(body), _digit_tokens(held)
     if new - old and old - new:
         return True
+    if _supersession.hold_other_values(body, held):
+        return True
     report = _supersession.detect_supersession(
         body, [memory.model_copy(update={"body": held})]
     )
     return bool(report.supersedes or report.conflicts)
+
+
+def replaces_memory(body: str, memory: Memory) -> bool:
+    """Whether `body` says that what `memory` states has changed."""
+    return bool(_supersession.detect_supersession(body, [memory]).supersedes)
 
 
 class Matches:

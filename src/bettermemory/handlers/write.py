@@ -700,6 +700,7 @@ def _decide_write(
             hits,
             _payload_caller(deps, payload),
             replaces=[link["target_id"] for link in payload.get("links") or ()],
+            may_replace=payload["category"] != Category.HUNCH,
         )
         # A hunch is refused by no rule, so the gate keeps the rule's hit.
         if payload["category"] == Category.HUNCH:
@@ -1190,8 +1191,10 @@ MAX_LINKS = 64
 
 _CONFLICTS_FILED_HINT = (
     "Each pair under `conflicts_filed` disagrees with this write on a value "
-    "and nothing in the body says which side is current. "
-    'memory_admin(action="conflicts") lists them; confirm or dismiss there.'
+    "and nothing in the body says which side is current. If this write is the "
+    "newer value, say so and the old one stops coming up: memory_update(id=<this "
+    'write>, links=[{"type": "supersedes", "target_id": <the other>}]). If both '
+    'hold, dismiss the pair with memory_admin(action="conflicts").'
 )
 
 

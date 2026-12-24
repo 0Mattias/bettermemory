@@ -590,6 +590,7 @@ GENERATORS: dict[str, Callable[[], dict[str, bytes]]] = {
     "supersession_features": gen_supersession_features.generate,
     "supersession_features_unicode": gen_supersession_features.generate_unicode,
     "supersession_detect": gen_supersession_detect.generate,
+    "supersession_detect_pairs": gen_supersession_detect.generate_pairs,
     "supersession_detect_unicode": gen_supersession_detect.generate_unicode,
     "conflicts": gen_conflicts.generate,
     "conflicts_unicode": gen_conflicts.generate_unicode,

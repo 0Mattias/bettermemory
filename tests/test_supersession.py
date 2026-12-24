@@ -185,13 +185,22 @@ def test_cue_with_kin_values_supersedes() -> None:
 
 
 def test_cue_with_context_evidence_supersedes() -> None:
-    old = _memory(_TRAIN_OLD)
-    report = detect_supersession(_TRAIN_NEW, [old])
+    old = _memory("Paging for the auth service goes to PagerDuty.")
+    report = detect_supersession(
+        "Paging for the auth service moved to Opsgenie last week.", [old]
+    )
     assert [m.memory_id for m in report.supersedes] == [old.id]
     match = report.supersedes[0]
     assert match.evidence == "context"
-    assert (match.new_value, match.old_value) == ("Thursday", "Tuesday")
+    assert (match.new_value, match.old_value) == ("Opsgenie", "PagerDuty")
     assert match.detector() == "value"
+
+
+def test_a_weekday_is_one_value() -> None:
+    old = _memory(_TRAIN_OLD)
+    (match,) = detect_supersession(_TRAIN_NEW, [old]).supersedes
+    assert match.evidence == "kin"
+    assert (match.new_value, match.old_value) == ("Thursday", "Tuesday")
 
 
 def test_no_cue_with_high_overlap_is_a_conflict() -> None:
@@ -248,10 +257,103 @@ def test_one_claim_is_replaced_when_several_pass() -> None:
     """Two stored claims pass the three questions with different old
     values: the write links the stronger one, not both."""
     port = _memory(_PORT_OLD)
-    other = _memory("The metrics sidecar is scraped on port 8125 by the cluster agent.")
+    other = _memory(
+        "The auth service exposes metrics on port 8125 to the cluster agent."
+    )
     assert len(detect_supersession(_PORT_NEW, [other]).supersedes) == 1
     report = detect_supersession(_PORT_NEW, [other, port])
     assert [m.memory_id for m in report.supersedes] == [port.id]
+
+
+# ---------------------------------------------------------------------------
+# What a sentence says changed, and of what (`change_reading`)
+# ---------------------------------------------------------------------------
+
+#: Pairs of an older and a newer note, each with what a reader says of the
+#: two. "known" is the crowd test's cases and their kin, which the rule was
+#: written against, and "review" is what a reader of the rule found it getting
+#: wrong. The "blind" sets were written by hands that had not seen the rule.
+#: Before it was read against them it scored 62 of the 100 changes and 98 of
+#: the 110 true pairs of the second, and 20 of the 80 and 92 of the 100 of the
+#: third, which is in freer words; the rule before `change_reading` scored 23
+#: and 77, and 7 and 78.
+_PAIRS = [
+    json.loads(line)
+    for line in (_ROOT / "tests" / "fixtures" / "change_reading" / "pairs.jsonl")
+    .read_text(encoding="utf-8")
+    .splitlines()
+]
+
+
+def _outcome(old: str, new: str) -> str:
+    report = detect_supersession(new, [_memory(old)])
+    if report.supersedes:
+        return "replaces"
+    return "disputes" if report.conflicts else "nothing"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "want"),
+    [(p["old"], p["new"], p["want"]) for p in _PAIRS if p["set"] == "known"],
+)
+def test_the_known_pairs(old: str, new: str, want: str) -> None:
+    assert _outcome(old, new) == want
+
+
+def test_the_pairs_a_review_found_are_left_alone() -> None:
+    wrong = [
+        p["new"]
+        for p in _PAIRS
+        if p["set"] == "review" and _outcome(p["old"], p["new"]) != p["want"]
+    ]
+    # Another flight, told by one small word.
+    assert wrong == ["The flight back from Oslo was moved from 7:40 to 9:10."]
+
+
+def test_the_blind_pairs_are_pinned() -> None:
+    counts = Counter(
+        (p["want"], _outcome(p["old"], p["new"]))
+        for p in _PAIRS
+        if p["set"].startswith("blind")
+    )
+    assert counts == {
+        ("replaces", "replaces"): 184,
+        ("replaces", "disputes"): 6,
+        ("replaces", "nothing"): 100,
+        ("disputes", "disputes"): 50,
+        ("disputes", "nothing"): 30,
+        ("nothing", "nothing"): 297,
+        ("nothing", "disputes"): 8,
+        ("nothing", "replaces"): 5,
+    }
+
+
+def test_the_match_names_both_values_as_they_are_written() -> None:
+    old = _memory("The product launch is on March 3.")
+    for body, cue in (
+        ("The product launch moved from March 3 to March 17, 2027.", "moved"),
+        ("The product launch is on March 17, 2027, not March 3.", "not"),
+    ):
+        (match,) = detect_supersession(body, [old]).supersedes
+        assert (match.evidence, match.cue) == ("stated", cue)
+        assert (match.new_value, match.old_value) == ("March 17, 2027", "March 3")
+
+
+def test_one_day_in_two_spellings_is_one_value() -> None:
+    old = _memory("The product launch is on March 17.")
+    for day in ("17 March", "the 17th", "2027-03-17", "Mar. 17, 2027"):
+        report = detect_supersession(f"The product launch is on {day}.", [old])
+        assert report.supersedes == [] and report.conflicts == [], day
+
+
+def test_what_a_memory_says_it_gave_up_is_not_its_value() -> None:
+    moved = _memory("The product launch moved from March 3 to March 17.")
+    same = detect_supersession("The product launch is on March 17.", [moved])
+    assert same.supersedes == [] and same.conflicts == []
+    (match,) = detect_supersession(
+        "The product launch moved back to March 3.", [moved]
+    ).supersedes
+    assert (match.new_value, match.old_value) == ("March 3", "March 17")
 
 
 # ---------------------------------------------------------------------------
@@ -323,8 +425,8 @@ def test_the_corpus_counts_are_pinned(replay: dict[str, Any]) -> None:
         t for t, v in replay["topics"].items() if v["kind"] == "supersession"
     ]
     reversion = [t for t, v in replay["topics"].items() if v["kind"] == "reversion"]
-    assert sum(f"{t}:f2:supersedes" in linked for t in supersession) == 15
-    assert sum(f"{t}:f2:supersedes" in linked for t in reversion) == 7
+    assert sum(f"{t}:f2:supersedes" in linked for t in supersession) == 16
+    assert sum(f"{t}:f2:supersedes" in linked for t in reversion) == 6
     assert sum(f"{t}:f3:supersedes" in linked for t in reversion) == 5
     assert sum(f"{t}:f3:conflict" in linked for t in reversion) == 1
 
@@ -527,21 +629,36 @@ async def test_declared_supersedes_refuses_what_is_not_an_active_memory(
         )
 
 
+async def test_a_near_repeat_that_says_it_changed_commits_in_one_call(
+    store: Store,
+) -> None:
+    server = _build(store)
+    old = await _call(
+        server, "memory_write", content=_PORT_OLD, scopes=["infrastructure"]
+    )
+    changed = _PORT_OLD.replace(
+        "service listens on port 8443", "service now listens on port 9443"
+    )
+    new = await _call(
+        server, "memory_write", content=changed, scopes=["infrastructure"]
+    )
+    assert new["status"] == "committed"
+    assert [row["id"] for row in new["supersedes"]] == [old["id"]]
+
+
 async def test_a_forced_write_still_detects(store: Store) -> None:
     server = _build(store)
     old = await _call(
         server, "memory_write", content=_PORT_OLD, scopes=["infrastructure"]
     )
-    forced = _PORT_OLD.replace(
-        "service listens on port 8443", "service now listens on port 9443"
-    )
-    dup = await _call(server, "memory_write", content=forced, scopes=["infrastructure"])
+    other = _PORT_OLD.replace("8443", "9443")
+    dup = await _call(server, "memory_write", content=other, scopes=["infrastructure"])
     assert dup["status"] == "duplicate"
     new = await _call(
-        server, "memory_write", content=forced, scopes=["infrastructure"], force=True
+        server, "memory_write", content=other, scopes=["infrastructure"], force=True
     )
     assert new["status"] == "committed"
-    assert [row["id"] for row in new["supersedes"]] == [old["id"]]
+    assert [row["id"] for row in new["conflicts_filed"]] == [old["id"]]
 
 
 async def test_the_flag_off_leaves_links_to_the_writer(store: Store) -> None:

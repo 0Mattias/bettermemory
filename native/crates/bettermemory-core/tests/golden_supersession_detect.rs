@@ -1,4 +1,5 @@
-//! Every case of `supersession_detect.jsonl` and
+//! Every case of `supersession_detect.jsonl`,
+//! `supersession_detect_pairs.jsonl` and
 //! `supersession_detect_unicode.jsonl` against `supersession`'s detector:
 //! each report whole, the scripted store's call log, the token cache's
 //! keys after, `_one_claim_replaced`, and the seeded sweep of stores by
@@ -64,6 +65,14 @@ fn supersession_detect_every_case() {
     every_case(
         "supersession_detect.jsonl",
         "supersession_detect_every_case",
+    );
+}
+
+#[test]
+fn supersession_detect_pairs_every_case() {
+    every_case(
+        "supersession_detect_pairs.jsonl",
+        "supersession_detect_pairs_every_case",
     );
 }
 

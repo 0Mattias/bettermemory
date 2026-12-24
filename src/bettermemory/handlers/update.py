@@ -29,6 +29,8 @@ Description-edit history:
 
 from __future__ import annotations
 
+import logging
+import sqlite3
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -39,6 +41,7 @@ from .. import policy as _policy
 from .. import review as _review
 from .. import standing as _standing
 from .._response import isoformat
+from ..conflicts import ConflictQueue, _pair_id
 from ..control_tokens import find_control_tokens, refuse_control_tokens
 from ..credentials import find_credential_markers
 from ..durability import find_transient_markers
@@ -54,7 +57,7 @@ from ..models import (
     validate_scope,
 )
 from ..recall import CHANGE_KINDS, changed_since_seen, written_by_another
-from ..store import ConcurrentUpdateError, StandingAnswer
+from ..store import ConcurrentUpdateError, StandingAnswer, error_code_name
 from ._shared import (
     Context,
     _advance_turn,
@@ -107,6 +110,8 @@ _CONTROL_TOKEN_HINT = (
     "after a blank line: quote the line (`> Human: ...`) or name the "
     "speaker another way. Then send the update again."
 )
+
+log = logging.getLogger("bettermemory.handlers.update")
 
 #: What a stale reply says beside the memory's text.
 _STALE_HINT = (
@@ -397,6 +402,7 @@ def _decide_update(
         rule_linked=settled_links != list(new_links),
     )
     _label_outside(deps, updated)
+    _settle_disputes(deps, existing, updated)
     response = deps.responses.committed(updated)
     response.update(extras)
     response.update(_words_written(deps, held, check))
@@ -465,6 +471,28 @@ def _label_outside(deps: ToolHandlers, updated: Memory) -> None:
         checkout=caller.resolution.checkout,
         session=session,
     )
+
+
+def _settle_disputes(deps: ToolHandlers, existing: Memory, updated: Memory) -> None:
+    """Close the filed pair of `updated` with each memory this edit says it
+    replaces: which of the two holds is what the pair asked. Best-effort, as
+    the filing is: the edit is committed already."""
+    queue = ConflictQueue(deps.store)
+    for target in _dropped_supersedes(updated, existing):
+        try:
+            queue.resolve(
+                _pair_id(updated.id, target),
+                status="dismissed",
+                note="one of the two replaced the other",
+            )
+        except (OSError, sqlite3.Error) as exc:
+            log.warning(
+                "the pair of %s and %s stays filed (%s: %s)",
+                updated.id,
+                target,
+                error_code_name(exc),
+                exc,
+            )
 
 
 def _dropped_supersedes(existing: Memory, updated: Memory) -> list[str]:
