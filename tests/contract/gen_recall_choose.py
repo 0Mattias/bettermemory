@@ -27,7 +27,7 @@ A case's fakes: ``hits`` (``[id, snippet]`` in rank order), ``admit``
 ``at`` (the segment's view), ``own`` (the own cut), ``joined`` (what
 `joined_sessions` answers), ``ev`` (what `events_of_kinds` answers),
 ``wt`` (the caller's worktree root), ``links`` (``{target: [[type,
-source, updated]]}``), ``held`` (what `held_ids` finds held), ``deny``
+source, updated]]}``), ``held`` (what `out_of_force` finds), ``deny``
 (ids the admission refuses), ``mem`` (``{id: [body, updated,
 verified]}``), ``trust`` (``{id: provenance}``, or ``null`` for a store
 that answers None), ``contra`` (``[[id, stamp]]``), ``standing``, ``pairs``
@@ -160,7 +160,7 @@ class _Fakes:
         return (list(ids) if keep is None else [i for i in ids if i in keep]), 4
 
     # the patched functions
-    def held_ids(self, store: Any, ids: Any) -> set[str]:
+    def out_of_force(self, store: Any, ids: Any) -> set[str]:
         self.log.append(["held", list(ids)])
         return {i for i in ids if i in self.case.get("held", [])}
 
@@ -216,7 +216,7 @@ def _choose(case: dict[str, Any]) -> dict[str, Any]:
     )
     out: Any
     with (
-        mock.patch.object(standing, "held_ids", f.held_ids),
+        mock.patch.object(standing, "out_of_force", f.out_of_force),
         mock.patch.object(standing, "standing_ids", f.standing_ids),
         mock.patch.object(recall, "joined_sessions", f.joined),
         mock.patch.object(recall, "generate_ulid", f.mint),

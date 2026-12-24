@@ -169,7 +169,8 @@ class _Store:
 
     def returned_rows(self, ids: Any = None) -> Any:
         self.reads.append(["returned_rows", list(ids)])
-        return {i: {"at": "x"} for i in self.script.get("returned", []) if i in ids}
+        marked = self.script.get("returned", [])
+        return {i: {"via": "v", "returned": "x"} for i in marked if i in ids}
 
     def standing_rows(self, ids: Any = None) -> Any:
         self.reads.append(["standing_rows", list(ids)])

@@ -337,7 +337,8 @@ def review_change(
     standing record is in force to list and the memory carries no
     ``returned`` mark; else the page it is shown, or the decision on its
     answers, which releases the memory once it commits: held, or marked
-    while it was not standing and made standing here. Raises
+    while it was not standing and made standing here. A marked memory the
+    change leaves not standing is released with no page. Raises
     `review.ReviewAnswerError`, a teaching error, for answers it cannot
     read."""
     from ..admission import Admission
@@ -352,7 +353,12 @@ def review_change(
         probability=probability,
         body_changed=body != memory.body,
     ):
-        return None
+        # A fact that came back into force and stays a plain one has no
+        # roster to be read against: the change itself settles its mark
+        # (`standing.out_of_force`).
+        plain = not _standing.is_standing(category, probability)
+        marked = plain and bool(deps.store.returned_rows([memory.id]))
+        return StandingReview(releases=True) if marked else None
     held = memory.id in _standing.held_ids(deps.store, [memory.id])
     marked = bool(deps.store.returned_rows([memory.id]))
     _, caller = caller_anchoring(deps.store, deps.config)

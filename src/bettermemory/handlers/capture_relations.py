@@ -343,6 +343,8 @@ async def capture_relations(
         response["hint"] += _STANDING_HINT
     if any(r.get("standing_write") for r in refused):
         response["hint"] += _STANDING_WRITE_HINT
+    # A plain fact is in force again: the capture's own write is taken back.
+    _standing.bring_back(store, unlinked)
     return _standing_review.with_held(
         response, _standing_review.held_reply(deps, unlinked)
     )

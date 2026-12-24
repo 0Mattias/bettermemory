@@ -288,6 +288,24 @@ default behaviour moves.
 
 #### Fixed
 
+- **Forgetting a memory no longer brings back what it had replaced.**
+  "Dmitri owns billing" was replaced by "Elena owns billing". Asked to
+  forget who owns billing, an agent removed the second memory, and the
+  next session's brief gave the first as current, with no word about it in
+  the reply. Two testers met this on their own. A removal says that a
+  value is gone, not that the one before it holds again, so the older fact
+  now stays out of force: no brief or prompt recall delivers it, and a
+  search marks it `held`. `memory_remove` lists it under `uncovered` with
+  its text and the two calls that settle it: forget it too, or put it back
+  with a `memory_update`. The same holds for the middle of a chain, whose
+  oldest value used to stand beside the newest. Restoring the removed
+  memory puts everything back, and a dropped link, `capture undo` and
+  `rollback` still bring the older fact back in force. Nothing new is
+  stored: the store already marked every memory that comes back. A
+  standing memory was held in this place but, when the newer one was
+  forgotten and not kept restorable, not named in the reply; it is now.
+  (`standing.py`, `in_force.py`, `handlers/remove.py`; natively
+  `standing::reads`. `tests/test_uncovered_facts.py`.)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
   records, made at the store's own name: a run killed or out of disk

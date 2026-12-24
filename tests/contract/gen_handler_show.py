@@ -135,7 +135,8 @@ class _Store:
     def returned_rows(self, ids: Any) -> dict[str, Any]:
         ids = list(ids)
         self.log.append(["returned_rows", ids])
-        return {i: {} for i in self.case.get("returned", []) if i in ids}
+        via = self.case.get("via", "v")
+        return {i: {"via": via} for i in self.case.get("returned", []) if i in ids}
 
 
 def _record(m: dict[str, Any]) -> dict[str, Any]:
@@ -378,7 +379,19 @@ def _plain_cases() -> list[dict[str, Any]]:
             standing=[_srow(category="ambient")],
             m=_m(category="ambient"),
         ),
-        _c("returned but not standing", tau=True, returned=[ID], standing=[_srow()]),
+        _c(
+            "held: a fact whose replacement was removed",
+            tau=True,
+            returned=[ID],
+            standing=[_srow()],
+        ),
+        _c(
+            "a fact brought back by its own restore",
+            tau=True,
+            returned=[ID],
+            via=ID,
+            standing=[_srow()],
+        ),
         _c(
             "held, review off: not held",
             returned=[ID],

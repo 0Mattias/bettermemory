@@ -261,6 +261,18 @@ fn held_only_while_the_review_is_in_force() {
 }
 
 #[test]
+fn a_fact_whose_replacement_was_removed_is_held() {
+    let b = "01J00000000000000000000001";
+    let script = json!({"returned": [b], "standing": [{
+        "id": b, "category": "fact", "updated": "2026-05-28T12:00:00+00:00",
+        "scopes": ["tools"], "recorded": null, "log_mac": null,
+        "probability": null, "body_sha256": null}]});
+    let mut out = vec![row(b)];
+    relations(&mut out, script, &[], &[], true);
+    assert_eq!(get(&out[0], "held"), Some(&PyValue::Bool(true)));
+}
+
+#[test]
 fn the_passes_run_in_the_reference_order() {
     let rows = jsonl(FILE);
     let header = &rows[0];

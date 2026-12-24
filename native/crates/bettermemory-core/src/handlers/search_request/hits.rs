@@ -45,7 +45,7 @@ use crate::response_render::{render_hit, Fault as RenderFault};
 use crate::response_trust::{attach_provenance, get, hashable, set, AttachError, Row, TrustRows};
 use crate::search::hit::{Drift, RecordAnchors};
 use crate::search::outer::{self, LegsOut};
-use crate::standing::{held_ids, ReadError as HeldError, StandingStore};
+use crate::standing::{out_of_force, ReadError as HeldError, StandingStore};
 use crate::store::pool::Admission as PoolAdmission;
 use crate::store::record_reads::ReadError;
 use crate::unicode::{self, cps, to_string};
@@ -301,8 +301,8 @@ pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
         set(row, "_contradicted_by", PyValue::List(by));
     }
     let texts: Vec<String> = ids.iter().map(|i| id_text(i)).collect();
-    let held: HashSet<String> =
-        held_ids(&mut *reads.standing, Some(&texts), reads.tau_set).map_err(SearchError::Held)?;
+    let held: HashSet<String> = out_of_force(&mut *reads.standing, Some(&texts), reads.tau_set)
+        .map_err(SearchError::Held)?;
     for row in out.iter_mut() {
         if row_key(row).is_some_and(|id| held.contains(&id_text(id))) {
             set(row, "held", PyValue::Bool(true));

@@ -6669,7 +6669,7 @@ brief's prediction of about 320 is missed; the cap of 600 holds.
 | `Store.returned_rows` | `store.py` 1458-1462, `store_returned.py` 270-298 | the connection | built, `StandingReads` over `store::returned` |
 | `Store.digest_unanswered_ids` | `store_digest.py` 824-842 | the connection, the mark | built, `StandingReads` over `digest_reads` |
 | `Store.inbound_links` | `store_index.py` 339-366 | the connection | built, `StandingReads` over `store::index_reads` |
-| `standing.held_ids` | `standing.py` 297-313 | the reads above, `tau_set` | built, `StandingReads` over `standing::reads::held_ids` |
+| `standing.held_ids`, `out_of_force` | `standing.py` 297-313, `_marks` and `out_of_force` | the reads above, `tau_set` | built, `StandingReads` over `standing::reads::out_of_force` |
 | `Store.digest_mark` | `store_digest.py` 476 | the writing store | built, `StoreMarks` over `WritableStore::digest_mark` |
 
 Outputs and their tiers:
