@@ -165,9 +165,8 @@ fn line_builders_count_and_cap() {
     assert!(one.contains("1 standing memory is held"));
     assert_eq!(held_lines(&ids).len(), 13);
     assert!(held_lines(&[]).is_empty());
-    assert!(batch_hint(1).contains(
-        "`bettermemory review standing --answer <id>=<0 to 1> --answer <id>=<0 to 1> ...`"
-    ));
+    assert!(batch_hint(1)
+        .contains("`bettermemory review standing --answer <id>=<0 to 1> --answer ...`"));
     assert_eq!(batch_hint(0), "No memory here waits for a standing answer.");
 }
 

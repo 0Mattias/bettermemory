@@ -1,4 +1,4 @@
-{"batch":11,"call":"`bettermemory review standing`","cases":224,"format":"`bettermemory review standing --answer <id>=<0 to 1> --answer <id>=<0 to 1> ...`","k":"header","related_cap":11,"related_text_chars":600,"sources":["review","update","asked"],"statement":"The statement directs future work in its scope until it is replaced: a ruling, rule or standing preference the user gave.","tau":0.3}
+{"batch":11,"call":"`bettermemory review standing`","cases":224,"format":"`bettermemory review standing --answer <id>=<0 to 1> --answer ...`","k":"header","related_cap":11,"related_text_chars":600,"sources":["review","update","asked"],"statement":"The statement directs future work in its scope until it is replaced: a ruling, rule or standing preference the user gave.","tau":0.3}
 {"k":"asking","r":false,"tau":false}
 {"k":"asking","r":true,"tau":true}
 {"c":null,"k":"is","p":null,"r":false}
@@ -220,6 +220,6 @@
 {"id":"\u00e9","k":"q","r":[["type","probability"],["instructions","The statement directs future work in its scope until it is replaced: a ruling, rule or standing preference the user gave."],["hint","This memory has no standing answer. Give the probability that the statement holds of it: memory_update(id=\"\u00e9\", standing=<0 to 1>)."]]}
 {"k":"bh","n":-1,"r":"No memory here waits for a standing answer."}
 {"k":"bh","n":0,"r":"No memory here waits for a standing answer."}
-{"k":"bh","n":1,"r":"Give each record the probability that the statement holds of its text, in one call: `bettermemory review standing --answer <id>=<0 to 1> --answer <id>=<0 to 1> ...`. The next records come back with the reply."}
-{"k":"bh","n":11,"r":"Give each record the probability that the statement holds of its text, in one call: `bettermemory review standing --answer <id>=<0 to 1> --answer <id>=<0 to 1> ...`. The next records come back with the reply."}
-{"k":"bh","n":12,"r":"Give each record the probability that the statement holds of its text, in one call: `bettermemory review standing --answer <id>=<0 to 1> --answer <id>=<0 to 1> ...`. The next records come back with the reply."}
+{"k":"bh","n":1,"r":"Give each record the probability that the statement holds of its text, in one call: `bettermemory review standing --answer <id>=<0 to 1> --answer ...`. The next records come back with the reply."}
+{"k":"bh","n":11,"r":"Give each record the probability that the statement holds of its text, in one call: `bettermemory review standing --answer <id>=<0 to 1> --answer ...`. The next records come back with the reply."}
+{"k":"bh","n":12,"r":"Give each record the probability that the statement holds of its text, in one call: `bettermemory review standing --answer <id>=<0 to 1> --answer ...`. The next records come back with the reply."}

@@ -216,10 +216,7 @@ async def test_answer_standing_shows_the_newest_waiting_records_in_batches(
     shown = [r["id"] for r in first["records"]]
     assert shown == list(reversed(ids))[: standing.BATCH]
     assert first["records"][0]["text"] == FACTS[count - 1]
-    assert (
-        "review standing --answer <id>=<0 to 1> --answer <id>=<0 to 1> ...`"
-        in first["hint"]
-    )
+    assert "review standing --answer <id>=<0 to 1> --answer ...`" in first["hint"]
 
     second = await _answer_standing(h, {i: 0.1 for i in shown})
     assert second["status"] == "answered"
