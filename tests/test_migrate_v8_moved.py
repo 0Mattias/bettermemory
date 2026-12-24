@@ -66,6 +66,7 @@ class Upgrade:
         attests: tuple[str, ...] = (),
         claims: tuple[str, ...] = (),
         cites: str = "",
+        commits: tuple[str, ...] = (),
         verified: bool = False,
     ) -> Memory:
         self._day += 1
@@ -83,6 +84,7 @@ class Upgrade:
             verified_head=head,
             verified_paths=list(attests),
             claims=list(claims),
+            verified_commits=list(commits),
             last_verified_at=when if verified else None,
         )
         (self.root / memory_filename(memory)).write_bytes(render_memory(memory))
@@ -204,6 +206,90 @@ def test_a_removed_worktree_goes_with_the_repository_that_has_its_remote(
     v8.open()
     assert v8.left() == []
     assert _seen_from(v8, v8.work) == ids
+
+
+def test_a_worktree_whose_branch_is_gone_goes_with_its_remote(v8: Upgrade) -> None:
+    """A branch squashed on merge and deleted takes the commit its worktree's
+    memories were checked at along, in time. 8.x found them by the remote."""
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    ids = {
+        v8.wrote(_REMOTE).id,
+        v8.wrote(
+            _REMOTE, at=v8.work.with_name("gone"), head="d" * 40, verified=True
+        ).id,
+    }
+    assert v8.migrate().unfollowed == []
+    v8.open()
+    assert v8.left() == []
+    assert _seen_from(v8, v8.work) == ids
+
+
+def test_a_commit_another_repository_holds_counts_against_a_remote(
+    v8: Upgrade,
+) -> None:
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    other = v8.work.with_name("other")
+    [sha, *_] = make_repo(other, commits=2, remote=None)
+    v8.wrote(_REMOTE)
+    v8.wrote(at=other)
+    gone = v8.wrote(_REMOTE, at=v8.work.with_name("gone"), commits=(sha,))
+    v8.migrate()
+    v8.open()
+    assert gone.id not in _seen_from(v8, v8.work) | _seen_from(v8, other)
+    assert [item.memories for item in v8.left()] == [1]
+
+
+def test_a_later_import_knows_the_repositories_the_store_has(v8: Upgrade) -> None:
+    """The live repository's own memories have their project by then, and are
+    not among the ones the report reads for the first time."""
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    ids = {v8.wrote(_REMOTE).id}
+    v8.migrate()
+    v8.open()
+    ids.add(v8.wrote(_REMOTE, at=v8.work.with_name("gone")).id)
+    assert v8.migrate().unfollowed == []
+    assert v8.check().details["unfollowed"] == []
+    v8.open()
+    assert v8.left() == [] and _seen_from(v8, v8.work) == ids
+
+
+@pytest.mark.parametrize("now", [None, "https://example.invalid/new/kiln.git"])
+def test_the_remote_a_repository_has_now_is_the_one_that_counts(
+    v8: Upgrade, now: str | None
+) -> None:
+    """Not the one its memories were written under."""
+    make_repo(v8.work, commits=1, remote=now)
+    v8.wrote(_REMOTE)
+    gone = v8.work.with_name("gone")
+    v8.wrote(_REMOTE, at=gone)
+    assert [item.folder for item in v8.migrate().unfollowed] == [str(gone)]
+    v8.open()
+    assert [item.folder for item in v8.left()] == [str(gone)]
+
+
+def test_a_remote_a_repository_was_given_later_counts(v8: Upgrade) -> None:
+    make_repo(v8.work, commits=1, remote=_REMOTE)
+    ids = {v8.wrote().id, v8.wrote(_REMOTE, at=v8.work.with_name("gone")).id}
+    assert v8.migrate().unfollowed == []
+    v8.open()
+    assert v8.left() == [] and _seen_from(v8, v8.work) == ids
+
+
+def test_a_commit_the_open_repository_does_not_hold_leads_nowhere(
+    v8: Upgrade,
+) -> None:
+    """A store an earlier candidate gave its projects kept such a worktree
+    apart by its commit, which no session will ever hold."""
+    make_repo(v8.work, commits=1, remote=None)
+    v8.wrote()
+    gone = v8.work.with_name("gone")
+    v8.wrote(_REMOTE, at=gone, head="d" * 40, verified=True)
+    v8.migrate()
+    v8.open()
+    assert v8.left() == []
+    git(v8.work, "remote", "add", "origin", _REMOTE)
+    _seen_from(v8, v8.work)
+    assert [item.folder for item in v8.left()] == [str(gone)]
 
 
 def test_doctor_names_a_folder_before_any_session_has_run(v8: Upgrade) -> None:

@@ -26,7 +26,7 @@ import contextlib
 import json
 import os
 import stat
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -104,10 +104,33 @@ def _full(commit: str | None) -> bool:
     return commit is not None and bool(_FULL_SHA.fullmatch(commit.strip().lower()))
 
 
-def from_records(records: Iterable[Written]) -> list[Unfollowed]:
+def _remotes_at(folder: str) -> frozenset[str]:
+    """The remotes the repository at `folder` has now, as the first session
+    reads them, whatever its records say."""
+    found = location.capture(
+        folder, write_token=False, manifest=False, record_tree=False
+    )
+    return frozenset(found.remote_keys)
+
+
+def carried(store: Store) -> frozenset[str]:
+    """The remotes of the projects a session has opened a checkout of."""
+    return frozenset(
+        str(r[0])
+        for r in store.conn.execute(
+            "SELECT remote_key FROM project_remotes WHERE project IN "
+            "(SELECT project FROM checkouts WHERE NOT legacy)"
+        )
+    )
+
+
+def from_records(
+    records: Iterable[Written], carried: Collection[str] = ()
+) -> list[Unfollowed]:
     """The folders no longer there whose records name no commit, and no
-    remote that a repository still at its own folder is among the records
-    with; the most memories first."""
+    remote that a repository still at its own folder has, or one of the
+    store's (`carried`); the most memories first. The first session places the
+    records by more than this reads, so `from_store` has the last word."""
     memories: dict[str, int] = {}
     led_away: set[str] = set()
     remotes: dict[str, set[str]] = {}
@@ -122,7 +145,10 @@ def from_records(records: Iterable[Written]) -> list[Unfollowed]:
             remotes.setdefault(folder, set()).add(remote)
         memories[folder] = memories.get(folder, 0) + record.counts
     gone = {folder for folder in memories if no_repository(folder)}
-    there = {r for folder, keys in remotes.items() if folder not in gone for r in keys}
+    there = set(carried)
+    if any(remotes.get(folder) for folder in gone):
+        for folder in memories.keys() - gone:
+            there |= _remotes_at(folder)
     return _sorted(
         Unfollowed(folder, count)
         for folder, count in memories.items()
@@ -147,6 +173,36 @@ def _joined(store: Store) -> Iterator[tuple[str, str]]:
             yield str(row["checkout"]), str(row["project"])
 
 
+def _has_homes(store: Store) -> bool:
+    """Whether the store has the tables an owner's open adds."""
+    return bool(
+        store.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'homes'"
+        ).fetchone()
+    )
+
+
+def _lost_commits(store: Store, open_here: Collection[str]) -> set[str]:
+    """The projects known by a commit alone whose memories name a remote
+    `open_here`."""
+    from .origin_model import Origin
+
+    out: set[str] = set()
+    for project, text in store.conn.execute(
+        "SELECT DISTINCT h.project, m.origin_json FROM homes h JOIN memories m ON "
+        "m.id = h.record_id WHERE m.origin_json IS NOT NULL AND h.project IN "
+        "(SELECT project FROM project_witnesses) AND h.project NOT IN "
+        "(SELECT project FROM checkouts WHERE NOT legacy) AND h.project NOT IN "
+        "(SELECT project FROM project_files UNION SELECT project FROM "
+        "declared_remotes)"
+    ):
+        with contextlib.suppress(ValueError):
+            origin = Origin.model_validate_json(text)
+            if location.remote_key(origin.repo, origin.worktree_root) in open_here:
+                out.add(str(project))
+    return out
+
+
 def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
     """The projects the upgrade left with active memories and no folder: every
     checkout of one is a folder 8.x wrote in and no session has opened since,
@@ -154,12 +210,7 @@ def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
     another checkout by; at a remote it only asks. With `empty`, the ones no
     active memory is left in too."""
     conn = store.conn
-    tables = {
-        str(r[0])
-        for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-    }
-    if "homes" not in tables:
-        # Read without the tables an owner's open adds.
+    if not _has_homes(store):
         return []
     merged: Mapping[str, str | None] = {
         str(r[0]): r[1] for r in conn.execute("SELECT id, merged_into FROM projects")
@@ -184,6 +235,9 @@ def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
         for r in conn.execute("SELECT project, file_id FROM project_files")
         if not str(r[1]).startswith(_FROM_SYNC)
     }
+    # Nor does a commit of a repository that is open here by its remote, and
+    # does not hold it: the branch it was on is gone.
+    known -= _lost_commits(store, carried(store))
     # Nor does what a checkout left with a project that it has left since: it
     # leads to the checkout, which is another project's now.
     now_in = {
@@ -231,6 +285,8 @@ def unplaced(store: Store) -> list[Unfollowed]:
     do."""
     from .origin_model import Origin
 
+    if not _has_homes(store):
+        return []
     known = seen_at(store)
     records: list[Written] = []
     for table, head, counts in (
@@ -245,7 +301,11 @@ def unplaced(store: Store) -> list[Unfollowed]:
             with contextlib.suppress(ValueError):
                 written = Origin.model_validate_json(origin)
                 records.append(Written(str(record), written, commit, counts))
-    return [item for item in from_records(records) if item.folder not in known]
+    return [
+        item
+        for item in from_records(records, carried(store))
+        if item.folder not in known
+    ]
 
 
 def _sorted(items: Iterable[Unfollowed]) -> list[Unfollowed]:
@@ -281,6 +341,7 @@ def way_back(items: Sequence[Unfollowed]) -> str:
 __all__ = [
     "Unfollowed",
     "Written",
+    "carried",
     "from_records",
     "from_store",
     "no_repository",

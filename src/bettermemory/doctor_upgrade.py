@@ -178,8 +178,8 @@ def check_upgrade(ctx: _Context) -> Check:
         )
     if found.unfollowed:
         told.append(
-            "8.x wrote memories that no session finds until it is told they are "
-            "its own: "
+            "8.x wrote memories in a folder with no repository known to be theirs "
+            "now, so a session can miss them: "
             + _some([item.line() for item in found.unfollowed])
             + f"; {way_back(found.unfollowed)}"
         )

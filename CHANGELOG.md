@@ -354,18 +354,26 @@ default behaviour moves.
   `membership_migrate_leaves.py`, natively `membership_migrate::apart`;
   `tests/test_membership_migrate_apart.py`)
 - **What an upgrade cannot follow is said.** 8.x found a memory by its
-  folder or its remote. A session here knows a repository that moved by a
-  commit and asks at a remote, so one that moved before the upgrade could
-  lose sight of its memories without a word. The report of `migrate v8` now
-  names each folder that is gone and that no commit, and no other
-  repository with its remote, leads away from; `bettermemory doctor` goes on
-  naming it. Both say what brings them back: the agent's `join_project`,
-  which merges the old project into the one of the session there. A linked
-  worktree whose repository was moved away is named too. The report also
-  counts the memories 8.x verified against files without keeping the
-  commit, which a search asks to check once more, and how many of them are
-  from a folder that is no repository now, which goes on asking.
-  (`migrate_v8_moved.py`; `tests/test_migrate_v8_moved.py`)
+  folder or its remote. A session here knows a repository that moved by
+  a commit and asks at a remote, so one that moved before the upgrade
+  could lose sight of its memories without a word. The report of
+  `migrate v8` now names each folder that is gone and that no commit,
+  and no repository still in its place with that remote, leads away
+  from; `bettermemory doctor` goes on naming it. Both say what brings
+  them back: the agent's `join_project`, which merges the old project
+  into the one of the session there. A linked worktree whose repository
+  was moved away is named too. The report also counts the memories 8.x
+  verified against files without keeping the commit, which a search asks
+  to check once more, and how many of them are from a folder that is no
+  repository now, which goes on asking. (`migrate_v8_moved.py`;
+  `tests/test_migrate_v8_moved.py`)
+- **A removed worktree's memories go with its repository when its branch
+  is gone.** Squashed on merge and deleted, the branch takes the commit
+  those memories were checked at along, and the membership migration
+  kept them apart for a commit no repository held, where 8.x found them
+  by the remote. A commit nobody holds no longer counts against the
+  remote; one another live repository holds does.
+  (`membership_migrate.py`, natively `membership_migrate::roots`)
 - **Memories left in the 8.x files are named.** An empty store that a
   stopped import of an earlier candidate left was refused only until
   something was written to it, and what a version 8 session wrote after

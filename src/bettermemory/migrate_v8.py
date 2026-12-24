@@ -87,6 +87,7 @@ from .migrate_v8_compare import (
 from .migrate_v8_moved import (
     Unfollowed,
     Written,
+    carried,
     from_records,
     from_store,
     no_repository,
@@ -667,8 +668,8 @@ class MigrationReport:
                 "confirmed again in 8.x after they were imported"
             )
         listed(
-            f"  no folder   {len(self.unfollowed)} where 8.x wrote memories that no "
-            "session finds until it is told they are its own:",
+            f"  no folder   {len(self.unfollowed)} where 8.x wrote memories, with no "
+            "repository known to be theirs now, so a session can miss them:",
             [item.line() for item in self.unfollowed],
         )
         if self.unfollowed:
@@ -992,11 +993,13 @@ def _unfollowed(
     placed: set[str] = set()
     active: set[str] = set()
     known: frozenset[str] = frozenset()
+    remotes: frozenset[str] = frozenset()
     if store is not None:
         rows = store.conn.execute
         placed = {str(r[0]) for r in rows("SELECT record_id FROM homes")}
         active = {str(r[0]) for r in rows("SELECT id FROM memories")}
         known = seen_at(store)
+        remotes = carried(store)
         found = from_store(store, empty=True)
     gone = placed | present.forgotten | set(left_out)
     records = [
@@ -1017,7 +1020,7 @@ def _unfollowed(
     ]
     fresh = {
         item.folder: item.memories
-        for item in from_records(r for r in records if r.id not in gone)
+        for item in from_records((r for r in records if r.id not in gone), remotes)
     }
     counted = [
         replace(item, memories=item.memories + fresh.pop(norm(item.folder), 0))
