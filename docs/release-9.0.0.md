@@ -11,7 +11,8 @@ Nothing was tagged, uploaded or announced.
 
 | Piece | Where | Why it can't follow later |
 |---|---|---|
-| Sync between devices | PR 52, then `claude/sync-restores`, which is built on it | It's Rust only so far. No command pairs two devices, and `release.yml` builds only the Python package, so nothing ships the Rust program yet. |
+| Sync between devices | PR 52, then the restores (`claude/sync-restores`), SSH, and pairing with its commands, each its own pull request | Decided for 9.0.0. The commands exist and work, over a stand-in for `ssh`. What's missing is below. |
+| The Rust program in the package | a patch on `release.yml`, not up yet | `sync` and `device` are Rust, and today's package is Python alone. Goes in after the sync commands. |
 | Five tools instead of nine | PR 58, into PR 54's branch, for both Python and Rust | [The contract](../CONTRIBUTING.md#versioning-and-the-compatibility-contract) forbids removing a tool inside 9.x. After 9.0.0 the next chance is 10.0. |
 | One-call save, and unused facts that stop coming up | PR 54 | It changes answers of `memory_write` and an action of `memory_admin`, which 9.0.0 fixes in place. |
 | What's left of the upgrade fixes | PR 56 | People upgrade once. |
@@ -20,6 +21,25 @@ Nothing was tagged, uploaded or announced.
 | The security audit | last, once sync is in | |
 
 Then `main` has to join `v9`: see step 1.
+
+### What sync still lacks
+
+Tried on December 24 with the pairing branch, through the package's own command and
+with both background processes running. Pairing, syncing, editing, removing for
+now, rotating the key and taking a device off all worked. In order:
+
+1. **Forgetting.** In a paired store `memory_remove` and `tombstones prune` refuse,
+   and no command does it instead.
+2. **Finding bettermemory on the other computer.** `ssh` doesn't look in
+   `~/.local/bin`, where `uv` puts it, and the error doesn't say what to do.
+3. **Saying how it stands.** `sync now` tells you what it did and what waits for a
+   yes, once. Afterwards nothing shows when a device last synced, so a scheduled
+   sync that keeps failing goes unnoticed.
+4. **Proof.** GitHub's full tests on those branches, and one pairing between two real
+   computers, one of them a Mac.
+
+Not in 9.0.0, and said so in the notes: a timer, Windows, Intel Macs, Linux on ARM.
+
 
 ## What to re-read as each piece lands
 
@@ -31,7 +51,7 @@ grep -rn "reread:" README.md CHANGELOG.md docs plugin
 
 | Note | Change it to |
 |---|---|
-| `sync` | README, "It's yours": add "Pair your other computers and they share it." Upgrade guide and release notes: replace "`bettermemory sync` is gone" with what takes its place, and drop the advice to stay on 8. |
+| `sync` | Nothing if the four points above are done: [sync.md](sync.md), the README, the upgrade guide and the release notes already describe it. Check that forgetting reaches the other device, and what `device join` says about `ssh`. If sync doesn't make it, take these sentences out and put back "`bettermemory sync` is gone". |
 | `five tools` | Nothing: these sentences already say five, and are true once PR 58 is in. Then delete the notes. |
 | `one-call save` | README, "It remembers": "each session opens with your rules, word for word, and a few recent memories". Release notes: add "**Saving takes one call,** and a fact nobody uses stops coming up after 90 days. Nothing is erased, a search still finds it, and your own words never expire." Upgrade guide: check whether the first session still tidies up. |
 | `crowd fixes` | Whether a preference said in one project now reaches the others. Today it doesn't, and neither does a version 8 memory with the scope `global`. |

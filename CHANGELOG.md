@@ -39,6 +39,17 @@ every step, and the way back.
   itself, even something you said. `bettermemory outside list` shows what's
   waiting, and `bettermemory outside confirm ID` clears it. A search still finds
   it.
+- **Your computers can share their memories,** <!-- reread: sync --> over `ssh`,
+  with no cloud in between. Pair them once with `bettermemory device`, then run
+  `bettermemory sync now`. In this release:
+  - It works on Macs with Apple silicon and on Linux on x86-64. Windows is planned
+    for 9.1. Everywhere else the rest of bettermemory works as usual.
+  - Nothing syncs by itself: you run the command, or have a scheduler run it.
+  - Once a store is paired, no earlier version can open it again.
+  - On a Mac, a sync started by an app or a background job needs the "Local
+    Network" permission. From Terminal it needs none.
+
+  [How to pair](https://github.com/0Mattias/bettermemory/blob/main/docs/sync.md).
 - **Rules about where plans go are shown in time.** With the plugin, a rule like
   "Plans live in Linear, never in a file" is shown to the agent once, before it
   writes a document. It only knows rules that name plans or notes and a file,
@@ -60,9 +71,10 @@ every step, and the way back.
   `memory_remove` stay. Upkeep, like restoring a memory, is now a command.
   [The table](https://github.com/0Mattias/bettermemory/blob/main/docs/upgrading.md#tools-that-moved) says
   where each one went.
-- **`bettermemory sync` is gone.** <!-- reread: sync --> If you share memories
-  between computers through git, stay on version 8 for now. `ingest`,
-  `consolidate`, `proposals` and `reindex` are gone too.
+- **Sharing through git is gone.** <!-- reread: sync --> `bettermemory sync` now
+  goes from computer to computer over `ssh` (see above), so pair them anew. On
+  Windows or an Intel Mac, stay on version 8 if you need to share.
+- **`ingest`, `consolidate`, `proposals` and `reindex` are gone.**
 - **Settings:** many lines in an old `config.toml` no longer do anything,
   `require_write_confirmation` among them. `bettermemory config check` names yours.
 - **One small background process** now serves every session, on your computer

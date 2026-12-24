@@ -95,9 +95,11 @@ If the report named a problem, look its word up under
 - **Some settings are gone,** the one that asked you before each save
   (`require_write_confirmation`) among them. The import comments out the ones you
   never changed in `config.toml`, and `bettermemory config check` names the rest.
-- **`bettermemory sync` is gone.** <!-- reread: sync --> If you share one set of
-  memories between computers through git, stay on version 8 for now.
-- **So are `ingest`, `consolidate`, `proposals` and `reindex`.**
+- **Sharing through git is gone.** <!-- reread: sync --> `bettermemory sync` now goes
+  from computer to computer over `ssh`. Import on one computer, then
+  [pair the others](sync.md). If one of them runs Windows or has an Intel Mac chip,
+  stay on version 8 for now.
+- **`ingest`, `consolidate`, `proposals` and `reindex` are gone.**
 - **Editing the old `.md` files does nothing any more.** Ask your agent to change
   a memory instead.
 - **Each repository gets a small file,** `.git/info/bettermemory`, which says which
