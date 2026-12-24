@@ -19,10 +19,15 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp.client._memory import InMemoryTransport
+from mcp.shared.message import SessionMessage
+from mcp_types import JSONRPCNotification, JSONRPCRequest, JSONRPCResponse
+from mcp_types.version import LATEST_HANDSHAKE_VERSION
 
 from bettermemory import identity
 from bettermemory._response import ResponseBuilder
@@ -364,6 +369,139 @@ async def test_g3_a_client_without_roots_or_too_slow_offers_none(
     assert (
         await identity.prime_roots(_ctx_with_session(no_file).request_context) is None
     )
+
+
+async def _wire(
+    server: Any, script: Callable[[_Wire], Awaitable[None]], *, roots: list[str] | None
+) -> None:
+    """Runs `script` against `server` over the SDK's own in-memory transport,
+    as a client that declares roots and answers `roots/list` with `roots`
+    (None: it never answers)."""
+    async with InMemoryTransport(server) as (read, write):
+        wire = _Wire(read, write, roots)
+        await wire.ask(
+            "initialize",
+            {
+                "protocolVersion": LATEST_HANDSHAKE_VERSION,
+                "capabilities": {"roots": {"listChanged": True}},
+                "clientInfo": {"name": "test", "version": "0"},
+            },
+        )
+        await wire.tell("notifications/initialized")
+        await script(wire)
+
+
+class _Wire:
+    def __init__(self, read: Any, write: Any, roots: list[str] | None) -> None:
+        self.read, self.write, self.roots = read, write, roots
+        self.asked = 0
+        self.last = 0
+
+    async def tell(self, method: str) -> None:
+        note = JSONRPCNotification(jsonrpc="2.0", method=method)
+        await self.write.send(SessionMessage(note))
+
+    async def ask(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+        """The result of one request; a `roots/list` the server sends
+        meanwhile is counted, and answered when this client answers."""
+        self.last += 1
+        request = JSONRPCRequest(
+            jsonrpc="2.0", id=self.last, method=method, params=params
+        )
+        await self.write.send(SessionMessage(request))
+        while True:
+            got = await self.read.receive()
+            message = got.message.model_dump(by_alias=True, exclude_unset=True)
+            if message.get("method") == "roots/list":
+                self.asked += 1
+                if self.roots is not None:
+                    answer = {"roots": [{"uri": uri} for uri in self.roots]}
+                    reply = JSONRPCResponse(
+                        jsonrpc="2.0", id=message["id"], result=answer
+                    )
+                    await self.write.send(SessionMessage(reply))
+            elif message.get("id") == self.last and "method" not in message:
+                assert "error" not in message, message
+                result: dict[str, Any] = message["result"]
+                assert not result.get("isError"), result
+                return result
+
+    async def search(self) -> None:
+        await self.ask(
+            "tools/call", {"name": "memory_search", "arguments": {"query": "x"}}
+        )
+
+
+def _seen_workspaces(monkeypatch: pytest.MonkeyPatch) -> list[identity.Workspace]:
+    """The workspace each request that reaches the server resolves to."""
+    seen: list[identity.Workspace] = []
+    publish = identity.publish
+
+    def spy(caller: Caller) -> Any:
+        seen.append(caller.workspace)
+        return publish(caller)
+
+    monkeypatch.setattr(identity, "publish", spy)
+    return seen
+
+
+async def test_g3_a_real_connection_is_asked_for_its_roots_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The SDK builds a new `ServerSession` for every request, so an answer
+    kept under the session was asked for again on every call."""
+    seen = _seen_workspaces(monkeypatch)
+    server, _store = _server(tmp_path / "store")
+
+    async def script(wire: _Wire) -> None:
+        for _ in range(3):
+            await wire.search()
+            assert seen[-1].path == "/work/one"
+            assert seen[-1].source == SOURCE_ROOTS
+        assert wire.asked == 1
+
+    await _wire(server, script, roots=["file:///work/one"])
+
+    async def another_client(wire: _Wire) -> None:
+        await wire.search()
+        assert wire.asked == 1
+        assert seen[-1].path == "/work/two"
+
+    await _wire(server, another_client, roots=["file:///work/two"])
+
+
+async def test_g3_a_client_that_never_answers_is_waited_for_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(identity, "ROOTS_TIMEOUT_SECONDS", 0.05)
+    seen = _seen_workspaces(monkeypatch)
+    server, _store = _server(tmp_path / "store")
+
+    async def script(wire: _Wire) -> None:
+        for _ in range(3):
+            await wire.search()
+            assert seen[-1].source == SOURCE_PROCESS_CWD
+        assert wire.asked == 1
+
+    await _wire(server, script, roots=None)
+
+
+async def test_g3_a_client_that_moved_is_asked_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = _seen_workspaces(monkeypatch)
+    server, _store = _server(tmp_path / "store")
+
+    async def script(wire: _Wire) -> None:
+        await wire.search()
+        wire.roots = ["file:///work/two"]
+        await wire.tell("notifications/roots/list_changed")
+        await wire.search()
+        assert seen[-1].path == "/work/two"
+        await wire.search()
+        assert wire.asked == 2
+
+    await _wire(server, script, roots=["file:///work/one"])
 
 
 def test_first_file_root_handles_drive_letters_and_unc_hosts() -> None:

@@ -90,7 +90,8 @@ SOURCE_CLIENT_INFO = "client-info"
 #: HTTP). `None` on stdio and stateless HTTP.
 SOURCE_TRANSPORT = "transport"
 #: The first `file://` root the client offered on `roots/list`. Workspace
-#: only; primed once per connection by `middleware`.
+#: only; primed once per connection by `middleware`, and again after the
+#: client says its roots changed.
 SOURCE_ROOTS = "roots"
 #: The server process's working directory — the labeled fallback.
 SOURCE_PROCESS_CWD = "process-cwd"
@@ -147,8 +148,8 @@ MAX_DECLARED_LEN = 256
 _MAX_FORMAT_WALK_LEN = 4 * MAX_DECLARED_LEN
 
 #: How long `middleware` waits for a client to answer `roots/list` before
-#: recording "no roots" for the connection. One round-trip per connection,
-#: never per request.
+#: recording "no roots" for the connection. One round-trip per connection
+#: (and per change the client announces), never per request.
 ROOTS_TIMEOUT_SECONDS = 2.0
 
 
@@ -426,23 +427,46 @@ def _first_file_root(roots: Any) -> str | None:
     return None
 
 
-# Roots primed per connection by `middleware`, keyed weakly by the SDK
-# session object so a closed connection takes its entry with it. `None`
-# means the client was asked (or could not be asked) and offered no
-# `file://` root; absence means nobody has asked yet.
+# Roots primed per connection by `middleware`, keyed weakly by the SDK's
+# connection object (`_connection_of`) so a closed connection takes its
+# entry with it. `None` means the client was asked (or could not be asked)
+# and offered no `file://` root; absence means nobody has asked yet, or
+# not since the client said its roots changed.
 _ROOTS: weakref.WeakKeyDictionary[Any, str | None] = weakref.WeakKeyDictionary()
 
 
-def _roots_of(request_context: Any) -> str | None:
+def _connection_of(request_context: Any) -> Any | None:
+    """What lives as long as the client's connection: the SDK's `Connection`
+    behind the request's session, or None for a context with no session.
+
+    `mcp` 2.x builds a `ServerSession` per request, and the session names
+    its connection only as `_connection`. A session without one (a
+    stand-in) is its own connection."""
     session = getattr(request_context, "session", None)
     if session is None:
         return None
+    connection = getattr(session, "_connection", None)
+    return session if connection is None else connection
+
+
+def _roots_of(request_context: Any) -> str | None:
+    connection = _connection_of(request_context)
+    if connection is None:
+        return None
     try:
-        return _ROOTS.get(session)
+        return _ROOTS.get(connection)
     except TypeError:
         # A stand-in session that is not weak-referenceable was never
         # primed either.
         return None
+
+
+def _forget_roots(request_context: Any) -> None:
+    """Drop the connection's entry, so its next tool call asks again."""
+    try:
+        _ROOTS.pop(_connection_of(request_context), None)
+    except TypeError:
+        pass
 
 
 def resolve(
@@ -690,7 +714,7 @@ def registry_key(actor: Actor) -> str | None:
 
 async def prime_roots(request_context: Any) -> str | None:
     """Ask the client for its roots once per connection and cache the
-    first `file://` path (or None) under the session object.
+    first `file://` path (or None) under the connection object.
 
     Only a client that declared the `roots` capability is asked; the
     request is bounded by `ROOTS_TIMEOUT_SECONDS`; any failure records
@@ -701,11 +725,12 @@ async def prime_roots(request_context: Any) -> str | None:
     one round-trip.
     """
     session = getattr(request_context, "session", None)
-    if session is None:
+    connection = _connection_of(request_context)
+    if session is None or connection is None:
         return None
     try:
-        if session in _ROOTS:
-            return _ROOTS[session]
+        if connection in _ROOTS:
+            return _ROOTS[connection]
     except TypeError:
         return None
 
@@ -728,7 +753,7 @@ async def prime_roots(request_context: Any) -> str | None:
         log.debug("roots/list did not answer: %r", exc)
         path = None
     try:
-        _ROOTS[session] = path
+        _ROOTS[connection] = path
     except TypeError:
         pass
     return path
@@ -742,11 +767,15 @@ async def middleware(ctx: Any, call_next: Any) -> Any:
     path only — in-process callers (tests, the CLI) reach `bind` through
     `for_request` instead, which is why the handler entry resolves again:
     the two agree on everything but roots, which only this path can ask
-    for. The publication is reset when the request ends so a task reused
-    by the runtime starts clean.
+    for. A client that says its roots changed is asked again at its next
+    tool call. The publication is reset when the request ends so a task
+    reused by the runtime starts clean.
     """
-    if getattr(ctx, "method", None) == "tools/call":
+    method = getattr(ctx, "method", None)
+    if method == "tools/call":
         await prime_roots(ctx)
+    elif method == "notifications/roots/list_changed":
+        _forget_roots(ctx)
     token = publish(resolve(ctx))
     try:
         return await call_next(ctx)
