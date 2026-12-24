@@ -305,7 +305,8 @@ default behaviour moves.
   to another folder and says so is still followed. A client that does not
   declare `listChanged` cannot say so and is asked before each tool call, as
   before. An ask that ends in an error, or takes over two seconds, is the
-  last one until the client sends that: its last answer, or none, stands.
+  last one until the client sends that: what it answered since it last did,
+  or none, stands.
   (`identity.py`; `tests/test_identity.py`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the

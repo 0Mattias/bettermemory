@@ -148,9 +148,9 @@ MAX_DECLARED_LEN = 256
 #: dropped unread, as every over-long value was before the walk existed.
 _MAX_FORMAT_WALK_LEN = 4 * MAX_DECLARED_LEN
 
-#: How long `middleware` waits for a client to answer `roots/list` before
-#: recording "no roots" for the connection. Waited for in vain once per
-#: connection (and per change the client announces), never per request.
+#: How long `middleware` waits for a client to answer `roots/list`. Waited
+#: for in vain once per connection (and per change the client announces),
+#: never per request.
 ROOTS_TIMEOUT_SECONDS = 2.0
 
 
@@ -751,11 +751,12 @@ async def prime_roots(request_context: Any) -> str | None:
     declares roots without `listChanged` is asked at every call instead,
     until an ask fails: it then keeps the last answer it gave.
 
-    Only a client that declared the `roots` capability is asked; the
-    request is bounded by `ROOTS_TIMEOUT_SECONDS`; any failure records
-    "no roots" rather than raising into the tool call, unless a call made
-    at the same time got an answer. An error, or an answer later than the
-    timeout, counts as none until the client says its roots changed.
+    Only a client that declared the `roots` capability is asked, and the
+    ask is bounded by `ROOTS_TIMEOUT_SECONDS`. One that fails (an error, or
+    no answer in time) never raises into the tool call: the call gets the
+    answer the connection holds, from before or from a call made at the same
+    time, or "no roots", and the client is not asked again until it says its
+    roots changed.
     `roots/list` is deprecated by the 2026-07-28 protocol revision, so the
     SDK's deprecation warning is expected and silenced here — a client that
     still offers roots is telling us where it works, and that is worth
