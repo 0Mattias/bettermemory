@@ -492,3 +492,93 @@ fn no_import_and_no_rollback_brings_a_forgotten_memory_back() {
     assert!(told.contains("Both devices hold the same now."), "{told}");
     two.d.iter().for_each(Paired::sound);
 }
+
+/// A prune takes no memory that stands on another device: one that was
+/// restored there after both heard of the removal, that was put back with a
+/// backup, or that a device brings which came later. It waits for a yes there
+/// alone, and holds up no other. A forget by the memory's id takes it.
+#[test]
+fn a_prune_takes_nothing_that_stands_elsewhere() {
+    let mut two = synced("forget-prune-stands", 3);
+    for n in [1, 2] {
+        two.d[0].removes(&m(n));
+    }
+    syncs(&two);
+    two.d[1].restores(&m(1));
+    let prune = ["sync", "prune", "--older-than", "30"];
+    let did = answered(&two, 0, 0, &prune);
+    assert_eq!(did["forgotten"], json!([m(1), m(2)]));
+    // One that takes nothing there goes as well.
+    let missing = ["sync", "forget", "--missing-ok", &m(9)];
+    answered(&two, 0, 0, &missing);
+    for _ in 0..2 {
+        let (code, told) = two.runs(0, &NOW);
+        assert_eq!(code, Some(0), "{told}");
+        assert!(told.contains("Kept on hub"), "{told}");
+        assert!(told.contains("do not hold the same yet"), "{told}");
+        let ids = [m(2), m(9)].into_iter().collect();
+        assert_eq!(two.d[1].forgotten(), ids, "{told}");
+        assert_eq!(two.d[1].texts("SELECT id FROM memories"), [m(1), m(3)]);
+    }
+    assert_eq!(two.d[0].texts("SELECT id FROM memories"), [m(3)]);
+    let (code, told) = said(two.sits(0, "yes", &NOW));
+    assert_eq!(code, Some(0), "{told}");
+    assert_eq!(two.d[1].texts("SELECT id FROM memories"), [m(3)]);
+    assert_eq!(two.d[0].all(), two.d[1].all());
+    // By its id one goes everywhere, whatever was done to it there.
+    two.d[0].removes(&m(3));
+    syncs(&two);
+    two.d[1].restores(&m(3));
+    answered(&two, 0, 0, &["sync", "forget", &m(3)]);
+    syncs(&two);
+    assert_eq!(two.d[1].texts("SELECT id FROM memories").len(), 0);
+}
+
+/// One memory that the other device refuses keeps the two apart, and no prune
+/// can take that the rest was heard. It says so. Without this device's key it
+/// says that.
+#[test]
+fn a_prune_says_what_holds_it_up() {
+    let mut two = synced("forget-prune-apart", 3);
+    let secret = format!(
+        "the token is ghp_{}",
+        "aB3dE5fG7hI9jK1lM3nO5pQ7rS9tU1vW3xY5"
+    );
+    two.d[0].write(3, &secret);
+    two.d[0].removes(&m(1));
+    syncs(&two);
+    assert_eq!(two.d[1].texts("SELECT id FROM tombstones"), [m(1)]);
+    let prune = ["sync", "prune", "--older-than", "30"];
+    let kept = answered(&two, 0, 0, &prune);
+    assert_eq!(
+        (&kept["unheard"], &kept["apart"]),
+        (&json!([m(1)]), &json!(["hub"]))
+    );
+    let (code, told) = two.runs(0, &prune);
+    assert_eq!(code, Some(0), "{told}");
+    assert!(
+        told.contains("The last sync with hub left the two apart"),
+        "{told}"
+    );
+    two.d[0].write(3, "the token is gone");
+    syncs(&two);
+    let did = answered(&two, 0, 0, &prune);
+    assert_eq!(
+        (&did["forgotten"], &did["apart"]),
+        (&json!([m(1)]), &json!([]))
+    );
+    let (code, why) = two.runs(0, &["sync", "prune", "--older-than", "99999999"]);
+    assert_eq!(code, Some(1), "{why}");
+    assert!(why.contains("no memory is that old"), "{why}");
+    let keys = two.d[0].c.join("keys");
+    let of_a_device = |name: &str| name.contains("device");
+    for entry in std::fs::read_dir(keys).expect("the keys") {
+        let path = entry.expect("an entry").path();
+        if of_a_device(&path.file_name().expect("a name").to_string_lossy()) {
+            std::fs::remove_file(path).expect("gone");
+        }
+    }
+    let (code, why) = two.runs(0, &prune);
+    assert_eq!(code, Some(1), "{why}");
+    assert!(why.contains("its device key is gone"), "{why}");
+}

@@ -146,6 +146,8 @@ fn digest_failed(e: DigestError) -> RecordWriteError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Missing {
     Refused,
+    /// Refused, and signed as what a prune takes ([`Transaction::forget_as_old`]).
+    Pruned,
     Recorded,
     /// Recorded, and one already forgotten is forgotten once more
     /// ([`forget_again`]).
@@ -333,7 +335,7 @@ fn forget_batch(
     } = of;
     let ids: BTreeSet<PyStr> = batch.iter().map(|id| unicode::cps(id)).collect();
     for id in batch {
-        if missing == Missing::Refused
+        if matches!(missing, Missing::Refused | Missing::Pruned)
             && !is_held(tx.connection(), id)?
             && !leftover_ids(tx.connection())?.iter().any(|left| left == id)
         {
@@ -428,7 +430,7 @@ fn forget_batch(
     ]);
     let logged = session.map(unicode::cps);
     let erased = tx.append_at(&unicode::cps(ERASED), &payload, logged.as_deref(), None)?;
-    paired::sign_forgets(tx, batch, &erased.ts, session)?;
+    paired::sign_forgets(tx, batch, &erased.ts, missing == Missing::Pruned, session)?;
     sources.list_again(tx, session)?;
     // Read again, so the search digest has no word of an earlier text.
     let gone: Vec<String> = batch.iter().chain(sources.ids()).cloned().collect();
@@ -1106,6 +1108,17 @@ impl Transaction<'_> {
             return Ok(nothing_forgotten());
         }
         self.scope(|tx| forget_in(tx, &ids, None, Missing::Refused, reads, session))
+    }
+
+    /// [`Transaction::forget`] of memories that were removed long ago, which
+    /// a prune takes. It says so to the other devices ([`super::prune`]).
+    pub(super) fn forget_as_old(
+        &mut self,
+        ids: &[String],
+        session: Option<&str>,
+    ) -> Result<Forgotten, RecordWriteError> {
+        let (how, reads) = (Missing::Pruned, Relink::default());
+        self.scope(|tx| forget_in(tx, ids, None, how, reads, session))
     }
 
     /// [`WritableStore::forget_missing_ok`] joining this transaction, as

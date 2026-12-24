@@ -153,7 +153,7 @@ pub enum Why {
     /// answers a sync was there. What was said instead.
     NoAnswer(String),
     /// It got through, and no bettermemory was found there.
-    NoProgram,
+    NoProgram(String),
     /// The other device was waited for as long as it may be, and what `ssh`
     /// said meanwhile.
     TimeUp(TimeUp, String),
@@ -176,13 +176,14 @@ impl fmt::Display for Why {
                 f.write_str("the other device did not answer")?;
                 said
             }
-            Why::NoProgram => {
-                return f.write_str(
+            Why::NoProgram(said) => {
+                f.write_str(
                     "ssh got through, but found no bettermemory on the other device. Install it \
                      there for good, for example with `uv tool install bettermemory`. If it is \
                      installed, `bettermemory device join` there shows the line for \
                      ~/.ssh/authorized_keys that says where it is",
-                );
+                )?;
+                said
             }
             Why::TimeUp(limit, said) => {
                 write!(f, "{limit}")?;
@@ -293,7 +294,7 @@ pub(super) fn why_of(stopped: Stopped, closed: Closed) -> Why {
         Some(limit) => Why::TimeUp(limit, closed.said),
         None if closed.heard => Why::Ended(stopped, closed.said),
         None if closed.code == Some(255) => Why::Unreached(closed.said),
-        None if closed.code == Some(NOT_FOUND) => Why::NoProgram,
+        None if closed.code == Some(NOT_FOUND) => Why::NoProgram(closed.said),
         None => Why::NoAnswer(closed.said),
     }
 }

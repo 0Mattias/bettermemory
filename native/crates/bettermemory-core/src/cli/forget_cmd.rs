@@ -198,6 +198,7 @@ pub(super) fn prune(argv: &[PyStr], version: &str) -> Outcome {
                         .map_or(PyValue::None, |why| PyValue::str(why)),
                 ),
                 ("unheard", strings(&done.unheard)),
+                ("apart", strings(&done.apart)),
                 ("waits_for", strings(&done.waits_for)),
             ]
         },
@@ -235,6 +236,13 @@ fn told_of_prune(done: &Pruned, days: u32, dry_run: bool) -> String {
             },
             devices.join(", ")
         ));
+        for name in &done.apart {
+            out.push_str(&format!(
+                "The last sync with {name} left the two apart, and until one does not, nothing \
+                 removed since counts as heard there. A sync with it says which memories it \
+                 could not bring over, and why.\n"
+            ));
+        }
     }
     if !done.beside.is_empty() {
         out.push_str(&format!(

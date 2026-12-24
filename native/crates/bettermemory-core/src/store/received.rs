@@ -1809,17 +1809,18 @@ impl WritableStore {
 
     /// What to hold back of `ids`, which another device forgot, until the
     /// owner allows it ([`super::brake`]). Asked of all at once, before any
-    /// is sent.
+    /// is sent. A prune made those that are among `pruned`.
     pub fn hold_back(
         &mut self,
         provider: &mut dyn Provider,
         ids: &[String],
+        pruned: &BTreeSet<String>,
         terms: Terms<'_>,
     ) -> Result<(HeldBack, Committed), RecordWriteError> {
         let mut tx = self.begin(provider)?;
         paired_with(&tx, terms.from)?;
         let mut brake = brake_of(&mut tx, terms)?;
-        let (forgets, losses) = brake.hold(tx.connection(), ids)?;
+        let (forgets, losses) = brake.hold(tx.connection(), ids, pruned)?;
         let losses = losses.shown(tx.connection())?;
         brake.keep(tx.connection())?;
         Ok((HeldBack { forgets, losses }, tx.commit()?))
@@ -1873,7 +1874,9 @@ impl WritableStore {
         }
         let mut brake = brake_of(&mut tx, terms)?;
         let ids: Vec<String> = new.keys().cloned().collect();
-        let (held, mut losses) = brake.hold(tx.connection(), &ids)?;
+        let pruned = new.values().filter(|forget| forget.is_pruned());
+        let pruned = pruned.map(|forget| forget.memory_id().to_owned()).collect();
+        let (held, mut losses) = brake.hold(tx.connection(), &ids, &pruned)?;
         new.retain(|id, _| !held.contains(id));
         done.held_back.forgets = held;
         let new: Vec<Forget> = new.into_values().collect();

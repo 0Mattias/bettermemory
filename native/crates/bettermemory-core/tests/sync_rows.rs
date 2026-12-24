@@ -101,6 +101,28 @@ fn an_altered_row_is_refused() {
     }
 }
 
+/// A forget says whether a prune made it, and nobody can take that out or put
+/// it in.
+#[test]
+fn a_forget_of_a_prune_says_so() {
+    let at = DateTime::from_isoformat(&unicode::cps("2026-12-22T01:02:03+00:00")).expect("time");
+    let [asked, pruned] = [false, true].map(|is_pruned| {
+        let signed = Forget::signed_as(&key(2), &id(100), &at, is_pruned).expect("signed");
+        let read = Forget::read(&lab(), &passed(&signed.sent())).expect("read");
+        assert_eq!(read, signed);
+        assert_eq!(Forget::stored(&signed.row()), Some(signed.clone()));
+        assert_eq!(
+            (read.at(), read.is_pruned()),
+            ("2026-12-22T01:02:03Z", is_pruned)
+        );
+        signed.sent()
+    });
+    for (sent, from, to) in [(asked, "03Z", "03Z prune"), (pruned, "03Z prune", "03Z")] {
+        let read = Forget::read(&lab(), &altered(&sent, from, to));
+        assert_eq!(read, Err(Unread::NotSigned));
+    }
+}
+
 /// A forget is not made out of a version's signature, nor the other way.
 #[test]
 fn a_signature_counts_for_its_own_kind_of_row() {

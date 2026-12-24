@@ -14805,7 +14805,8 @@ as it did in every store that is not.
   nobody's in it, and signed here it would be taken everywhere. One of those
   is left as it is, and the others refuse it. A row from before the store got
   a new key cannot be told from one, and is taken for the store's own.
-- A prune does nothing (see Forgetting).
+- A prune takes what every device has heard of ("Sync: forgetting and pruning
+  by command"). The reference's own, `prune_tombstones`, prunes nothing here.
 - Forgetting a memory takes the copies conflicts left of it, which it has
   to name (see above). Forgetting a copy leaves the memory as it stands and
   takes the rest of what the store has of its text: the memory's earlier
@@ -14831,8 +14832,9 @@ as it did in every store that is not.
   removal made elsewhere still stands. An edit no version said yet gets its
   version first. A record that had such a link in an earlier text only loses
   the salts of its earlier texts.
-- The reference has no device key, so `Store.forget` raises
-  PairedStoreError in a paired store. Its other writes are taken: they
+- The reference has no device key, so its `Store.forget` has the native
+  program sign it in a paired store, and is refused without one
+  (PairedStoreError). Its other writes are taken: they
   become versions at the next exchange.
 
 Assumed, for the audit: a store is paired when its `device_list` holds a
@@ -15549,6 +15551,15 @@ nothing itself and holds no transaction meanwhile.
 - A removed memory with a copy that is not to go stays too.
 - What the other devices take of a prune is under the limit on forgets
   (below), so they ask their owner past 20 memories a day.
+- The forget of a prune says that one made it, behind its time (`Forget`,
+  signed with it). A device where the memory stands leaves it and asks its
+  owner, whatever the number: it was restored there since, or edited after
+  the device was put back to a backup, or the device came later and has the
+  memory from before. The other forgets go on. A forget that the owner asked
+  for by the memory's id takes it there too.
+- An exchange that leaves the two apart moves no `has_to`: one memory that
+  the other device refuses, or a limit that waits for its owner, holds up all
+  prunes until it is settled. The prune names the devices (`apart`).
 - `sync_with:<key>` in `meta` says of each device when an exchange with it
   last came to its end, whether both held the same, what the limit kept on
   either side, where `ssh` found it, and when the last call failed and why.
@@ -15559,9 +15570,6 @@ nothing itself and holds no transaction meanwhile.
 
 Left as it is:
 
-- A memory restored on another device after the last exchange with it goes
-  there with the prune. Neither device can know of the other's act, and the
-  forget wins.
 - `meta` is not signed. Who can write the store's file can have a prune
   believe that a device has heard of a removal. They could as well delete
   the memory.

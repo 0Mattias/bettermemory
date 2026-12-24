@@ -220,10 +220,13 @@ def test_a_prune_says_what_it_leaves(
         "stopped": None,
         "unheard": ["U", "V"],
         "waits_for": ["hub", "laptop"],
+        "apart": ["laptop"],
     }
     program.answer = (0, json.dumps(said).encode())
     _prunes(store, monkeypatch, dry_run=False, json_out=False)
     out = capsys.readouterr().out
+    assert "last sync with laptop left the two apart" in out
+    assert "last sync with hub" not in out
     assert "Deleted 1 tombstone(s) older than 7 days, on your other devices too" in out
     assert f"  {kept}\n" in out
     assert "Kept 2 until every device has heard" in out and "hub, laptop." in out
@@ -240,10 +243,29 @@ def test_a_prune_says_what_it_leaves(
     told = capsys.readouterr()
     assert "Deleted 1 tombstone" in told.out
     assert "stopped part way (it is locked)" in told.err
-    none = {**said, "beside": [], "cleared": True, "forgotten": [], "unheard": []}
+    none = {
+        **dict.fromkeys(["beside", "forgotten", "unheard", "waits_for", "apart"], []),
+        "cleared": True,
+        "stopped": None,
+    }
     program.answer = (0, json.dumps(none).encode())
     _prunes(store, monkeypatch, dry_run=False, json_out=False)
     assert capsys.readouterr().out == "No tombstones older than 7 days.\n"
+
+
+def test_a_store_paired_during_a_prune_is_told_plainly(
+    store: Store,
+    program: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def paired_since(*_args: object) -> None:
+        raise PairedStoreError("this store syncs")
+
+    monkeypatch.setattr(store, "prune_tombstones", paired_since)
+    with pytest.raises(SystemExit):
+        _prunes(store, monkeypatch, dry_run=False, json_out=False)
+    assert "prune: this store syncs. Run it again" in capsys.readouterr().err
 
 
 def test_what_an_earlier_prune_left_stays_in_a_store_that_syncs(

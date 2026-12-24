@@ -437,7 +437,7 @@ fn held(out: &mut String, report: &Report) {
     let limit = memories(MOST_FORGOTTEN as usize);
     let head = format!(
         "Kept on this device, though forgotten elsewhere. Other devices can take from no more \
-         than {limit} a day without your yes:"
+         than {limit} a day without your yes, and a prune there takes none that you have here:"
     );
     listed(out, &head, waiting(&report.held_back));
     if report.held_back.is_empty() && !report.forgets_held_back.is_empty() {

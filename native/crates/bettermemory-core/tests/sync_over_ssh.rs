@@ -277,7 +277,8 @@ mod posix {
             ),
             (
                 "echo 'bash: line 1: bettermemory: command not found' >&2; exit 127".to_owned(),
-                Why::NoProgram.to_string(),
+                Why::NoProgram("bash: line 1: bettermemory: command not found".to_owned())
+                    .to_string(),
             ),
             (
                 "kill -9 $$".to_owned(),
@@ -670,7 +671,7 @@ mod posix {
             quoted(&home.0)
         );
         let failed = fails(&mut d[0].store, &there);
-        assert!(matches!(&failed.why, Why::NoProgram), "{failed}");
+        assert!(matches!(&failed.why, Why::NoProgram(_)), "{failed}");
         assert!(
             failed.to_string().contains("found no bettermemory"),
             "{failed}"
@@ -828,7 +829,8 @@ mod posix {
         let (code, out, _) = now(&home.0, &d[0].c, &home.0);
         assert_eq!(code, Some(0));
         let head = "Synced with d1.\nKept on this device, though forgotten elsewhere. Other \
-                    devices can take from no more than 20 memories a day without your yes:\n";
+                    devices can take from no more than 20 memories a day without your yes, \
+                    and a prune there takes none that you have here:\n";
         assert!(out.starts_with(head), "{out}");
         assert!(out.contains(&format!("  {}: all of it would go\n", m(10))));
         assert!(out.ends_with("  and 10 more\nThe two devices do not hold the same yet.\n"));

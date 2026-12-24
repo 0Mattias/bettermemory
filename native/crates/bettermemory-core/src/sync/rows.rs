@@ -562,7 +562,14 @@ impl Rows {
     }
 }
 
+/// What follows the time of a forget that a prune made.
+const PRUNED: &str = " prune";
+
 /// A forget as a device signed it.
+///
+/// One that a prune made says so behind its time. The memory had been removed
+/// for long where it was made, and nobody named it: a device where it stands
+/// asks its owner first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Forget {
     memory_id: String,
@@ -573,13 +580,24 @@ pub struct Forget {
 
 impl Forget {
     pub fn signed(key: &DeviceKey, memory_id: &str, at: &DateTime) -> Result<Forget, Fault> {
+        Forget::signed_as(key, memory_id, at, false)
+    }
+
+    /// [`Forget::signed`], for a prune where `is_pruned`.
+    pub fn signed_as(
+        key: &DeviceKey,
+        memory_id: &str,
+        at: &DateTime,
+        is_pruned: bool,
+    ) -> Result<Forget, Fault> {
         let fault = || Fault::NotAnId(memory_id.to_owned());
         if !is_valid_ulid(&unicode::cps(memory_id)) {
             return Err(fault());
         }
+        let how = if is_pruned { PRUNED } else { "" };
         let mut forget = Forget {
             memory_id: memory_id.to_owned(),
-            at: at.isoformat_utc(),
+            at: format!("{}{how}", at.isoformat_utc()),
             device: key.public(),
             signature: String::new(),
         };
@@ -626,7 +644,8 @@ impl Forget {
             let forget = Forget {
                 memory_id: text(body.get("memory_id"))
                     .filter(|id| is_valid_ulid(&unicode::cps(id)))?,
-                at: text(body.get("at")).filter(|at| is_time(at))?,
+                at: text(body.get("at"))
+                    .filter(|at| is_time(at.strip_suffix(PRUNED).unwrap_or(at)))?,
                 device,
                 signature,
             };
@@ -639,8 +658,13 @@ impl Forget {
         &self.memory_id
     }
 
+    /// When it was made.
     pub fn at(&self) -> &str {
-        &self.at
+        self.at.strip_suffix(PRUNED).unwrap_or(&self.at)
+    }
+
+    pub fn is_pruned(&self) -> bool {
+        self.at.ends_with(PRUNED)
     }
 
     pub fn device(&self) -> PublicKey {

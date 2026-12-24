@@ -56,8 +56,9 @@ def prune(
 ) -> dict[str, Any]:
     """Have it forget what was removed more than `days` ago and every device
     has heard of: `forgotten`, `cleared`, why it `stopped` early where it did,
-    and what stays: `unheard`, for the devices of `waits_for`, and `beside`,
-    for the other side of a conflict."""
+    and what stays: `unheard`, for the devices of `waits_for`, of which the
+    last sync left those of `apart` with something else than this one, and
+    `beside`, for the other side of a conflict."""
     words = ["--dry-run"] if dry_run else []
     return _run(store, "prune", ["--older-than", str(days), *words], session=session)
 

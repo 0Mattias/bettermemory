@@ -129,7 +129,11 @@ pub fn devices(conn: &Connection) -> Result<Option<Devices>, RecordWriteError> {
 
 /// This store's device key, which a paired store cannot do without.
 pub(super) fn device_key(tx: &mut Transaction<'_>) -> Result<DeviceKey, RecordWriteError> {
-    let store = tx.store_mut();
+    device_key_of(tx.store_mut())
+}
+
+/// The same outside of a transaction.
+pub(super) fn device_key_of(store: &WritableStore) -> Result<DeviceKey, RecordWriteError> {
     let found = device::load(store.keys_dir(), store.store_id());
     match found {
         Ok(Some(key)) => Ok(key),
@@ -168,12 +172,13 @@ fn time(at: &str) -> Result<DateTime, RecordWriteError> {
 }
 
 /// Sign the forget of each of `ids`, made at `at`, the stamp of the
-/// `erased` row that names it. Nothing in a store that is not paired, and
-/// nothing for an id a forget is signed for already.
+/// `erased` row that names it, by a prune where `is_pruned`. Nothing in a store
+/// that is not paired, and nothing for an id a forget is signed for already.
 pub(super) fn sign_forgets(
     tx: &mut Transaction<'_>,
     ids: &[String],
     at: &str,
+    is_pruned: bool,
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
     if devices(tx.connection())?.is_none() {
@@ -185,7 +190,7 @@ pub(super) fn sign_forgets(
         if !forgotten_of(tx.connection(), [id.as_str()])?.is_empty() {
             continue;
         }
-        let forget = Forget::signed(&key, id, &at)
+        let forget = Forget::signed_as(&key, id, &at, is_pruned)
             .map_err(|e| raised("ValueError", &format!("a forget to sign: {e}")))?;
         put(tx, "forget", &forget.row(), session)?;
     }
@@ -261,7 +266,8 @@ fn sign_forgets_again(
         if !is_among(&on_the_log, &forget.sent()) {
             continue;
         }
-        let forget = Forget::signed(&key, forget.memory_id(), &time(forget.at())?)
+        let (at, is_pruned) = (time(forget.at())?, forget.is_pruned());
+        let forget = Forget::signed_as(&key, forget.memory_id(), &at, is_pruned)
             .map_err(|e| raised("ValueError", &format!("a forget to sign: {e}")))?;
         put(tx, "forget", &forget.row(), session)?;
     }
@@ -1097,7 +1103,7 @@ pub(super) fn keep(
     if before == 0 {
         raise_minimums(tx.connection(), SYNC_REVISION)?;
         for (ids, at) in forgotten_before(tx)? {
-            sign_forgets(tx, &ids, &at, session)?;
+            sign_forgets(tx, &ids, &at, false, session)?;
         }
     }
     // A device can also be off a list that never said it was removed:

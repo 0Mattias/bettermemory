@@ -175,7 +175,8 @@ default behaviour moves.
   `bettermemory tombstones prune` have the package's native program sign
   it, and `bettermemory sync forget ID...` does it by hand. A prune takes
   only a removal that every device has heard of, and names those it waits
-  for. (`store_forget.py`, `native_program.py`, `cli/tombstones.py`;
+  for. Where the memory stands on another device all the same, that device
+  keeps it and asks you. (`store_forget.py`, `native_program.py`, `cli/tombstones.py`;
   natively `store::paired`, `store::forget`, `store::prune`,
   `cli::forget_cmd`)
 - **An edit loses its links to what was forgotten.** One made from a

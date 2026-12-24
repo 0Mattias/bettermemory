@@ -286,6 +286,7 @@ def _cli_tombstones_prune(
     from datetime import timedelta
 
     from ..store_forget import is_paired, leftover_ids
+    from ..store_schema import PairedStoreError
 
     ctx = cli_context()
     days = (
@@ -351,6 +352,13 @@ def _cli_tombstones_prune(
     try:
         pruned_ids = store.prune_tombstones(cutoff)
         swept = store.forget_pruned()
+    except PairedStoreError as exc:
+        # It was paired since it was looked at above.
+        sys.stderr.write(
+            f"bettermemory tombstones prune: {exc}. Run it again to prune with "
+            f"your other devices.\n"
+        )
+        raise SystemExit(1) from exc
     except sqlite3.Error as exc:
         sys.stderr.write(
             f"bettermemory tombstones prune: stopped part way ({exc}). The "
@@ -420,6 +428,7 @@ def _prune_everywhere(
             "cutoff_days": days,
             "kept_unheard": unheard,
             "waits_for": done["waits_for"],
+            "apart": done["apart"],
             "kept_beside_a_conflict": beside,
             "left_on_log": left,
             "stopped": stopped,
@@ -444,6 +453,12 @@ def _prune_everywhere(
             f"from this one: {waits_for}. Sync with each of them from here, or "
             f"prune on a device that syncs with all of them.\n"
         )
+        for name in done["apart"]:
+            sys.stdout.write(
+                f"The last sync with {name} left the two apart, and until one does "
+                f"not, nothing removed since counts as heard there. A sync with it "
+                f"says which memories it could not bring over, and why.\n"
+            )
     if beside:
         sys.stdout.write(
             f"Kept {len(beside)}, since forgetting them also takes the other "

@@ -53,6 +53,7 @@ use crate::pyvalue::PyValue;
 use crate::records::is_valid_ulid;
 use crate::sync::device::{DeviceKey, PublicKey};
 use crate::sync::devices::Devices;
+use crate::sync::rows::Forget;
 use crate::sync::ssh::unseen;
 use crate::sync::timed::TimeUp;
 use crate::sync::wire::{self, WireError, PROTOCOL};
@@ -277,6 +278,18 @@ fn shown_as(of: &Shown, most: usize) -> PyValue {
         PyValue::List(row.into())
     };
     PyValue::List(of.iter().take(most).map(one).collect())
+}
+
+/// Those of `ids` that a prune forgot, by their rows in `forgets`.
+fn pruned_of<'a>(
+    ids: impl Iterator<Item = &'a String>,
+    forgets: &BTreeMap<String, PyValue>,
+) -> PyValue {
+    let is_pruned = |id: &&String| {
+        let forget = forgets.get(*id).and_then(Forget::stored);
+        forget.is_some_and(|forget| forget.is_pruned())
+    };
+    strings(ids.filter(is_pruned))
 }
 
 fn too_long() -> Stopped {
@@ -804,9 +817,18 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     }
 
     /// Of the memories the other device forgot, those this one holds back.
-    fn hold_back(&mut self, forgotten: &[String]) -> Answer<BTreeSet<String>> {
-        let held =
-            self.take(|store, provider, terms| store.hold_back(provider, forgotten, terms))?;
+    /// It says that a prune made some of them, `pruned`.
+    fn hold_back(
+        &mut self,
+        forgotten: &[String],
+        pruned: Option<&PyValue>,
+    ) -> Answer<BTreeSet<String>> {
+        let pruned = match pruned {
+            Some(pruned) => ids(list(Some(pruned))?)?.into_iter().collect(),
+            None => BTreeSet::new(),
+        };
+        let held = self
+            .take(|store, provider, terms| store.hold_back(provider, forgotten, &pruned, terms))?;
         let forgets = held.forgets.clone();
         self.held_back(held);
         Ok(forgets)
@@ -1026,7 +1048,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 .collect();
             // All of them at once, so that it can tell a few from many.
             if lacking.iter().any(|id| !done.forgets_told.contains(*id)) {
-                let held = self.tell_forgets(&lacking)?;
+                let held = self.tell_forgets(&lacking, &mine)?;
                 lacking.retain(|id| !held.contains(*id));
                 done.forgets_told.extend(lacking.iter().copied().cloned());
                 done.forgets_sent.extend(held);
@@ -1038,7 +1060,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 .collect();
             // Here as well: all of them, before it asks for the first.
             if want.iter().any(|id| !done.forgets_looked.contains(id)) {
-                let held = self.hold_back(&want)?;
+                let held = self.hold_back(&want, answer.get("pruned"))?;
                 want.retain(|id| !held.contains(id));
                 done.forgets_looked.extend(want.iter().cloned());
                 done.forgets_asked.extend(held);
@@ -1063,11 +1085,16 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
     }
 
     /// Name to the other device the forgets it lacks. Those it holds back.
-    fn tell_forgets(&mut self, lacking: &[&String]) -> Answer<BTreeSet<String>> {
+    fn tell_forgets(
+        &mut self,
+        lacking: &[&String],
+        mine: &BTreeMap<String, PyValue>,
+    ) -> Answer<BTreeSet<String>> {
         let mut held = BTreeSet::new();
         for some in lacking.chunks(MOST_NAMED) {
             let ids_of = strings(some.iter().copied());
-            let answer = self.ask("forgotten", vec![("ids", ids_of)])?;
+            let pruned = pruned_of(some.iter().copied(), mine);
+            let answer = self.ask("forgotten", vec![("ids", ids_of), ("pruned", pruned)])?;
             held.extend(ids(list(answer.get("held_back"))?)?);
         }
         let lacking: BTreeSet<&String> = lacking.iter().copied().collect();
@@ -1212,12 +1239,13 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                     let mine = self.forgets()?;
                     let same =
                         asked.get("digest") == Some(&digest(mine.keys().map(String::as_str)));
-                    let ids = if same {
-                        PyValue::None
-                    } else {
-                        strings(mine.keys())
-                    };
-                    vec![("ids", ids)]
+                    match same {
+                        true => vec![("ids", PyValue::None)],
+                        false => vec![
+                            ("ids", strings(mine.keys())),
+                            ("pruned", pruned_of(mine.keys(), &mine)),
+                        ],
+                    }
                 }
                 "allowed" => {
                     let yes = shown_of(asked.get("shown"))?;
@@ -1229,7 +1257,7 @@ impl<L: Lend, S: Read + Write> Side<'_, L, S> {
                 }
                 "forgotten" => {
                     let forgotten = ids(few(list(asked.get("ids"))?, MOST_NAMED)?)?;
-                    let held = self.hold_back(&forgotten)?;
+                    let held = self.hold_back(&forgotten, asked.get("pruned"))?;
                     vec![("held_back", strings(&held))]
                 }
                 "forget" => {

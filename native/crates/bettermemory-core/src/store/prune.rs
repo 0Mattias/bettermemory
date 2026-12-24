@@ -8,9 +8,10 @@
 //! keeps every removal, and so does one that is only reached through a third.
 //! The owner prunes where all of them sync.
 //!
-//! What a device did since that exchange is not known here. A memory that was
-//! restored there in that time goes there too, by the limit on what others
-//! may forget ([`super::brake`]).
+//! What a device did since that exchange is not known here, nor that it was
+//! put back to a backup from before the removal, nor what a device has that
+//! came later. So the forget says that a prune made it, and a device where the
+//! memory stands leaves it, and asks its owner ([`super::brake`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,7 +24,7 @@ use super::met;
 use super::open::WritableStore;
 use super::paired;
 use super::write::WriteError;
-use super::writers::{RecordWriteError, Relink};
+use super::writers::RecordWriteError;
 use crate::datetime::DateTime;
 
 /// How many memories go in one transaction, each with its copies.
@@ -38,6 +39,9 @@ pub struct Pruned {
     /// and those devices.
     pub unheard: Vec<String>,
     pub waits_for: BTreeSet<String>,
+    /// Those of these devices whose last sync with this one left them apart,
+    /// so that another sync alone may not do.
+    pub apart: BTreeSet<String>,
     /// Those that stay for a copy of theirs that is not to go.
     pub beside: Vec<String>,
     /// Is nothing of what was forgotten left in the store's files?
@@ -46,13 +50,16 @@ pub struct Pruned {
     pub stopped: Option<String>,
 }
 
-/// Up to which row of the log each other device has heard of everything.
-fn heard(conn: &Connection, own: &str) -> Result<BTreeMap<String, i64>, RecordWriteError> {
+/// Up to which row of the log each other device has heard of everything, and
+/// whether the last exchange with it left the two apart.
+fn heard(conn: &Connection, own: &str) -> Result<BTreeMap<String, (i64, bool)>, RecordWriteError> {
     let mut out = BTreeMap::new();
     let devices = paired::devices(conn)?;
     for device in devices.iter().flat_map(|devices| devices.listed()) {
         if device.key.to_hex() != own {
-            out.insert(device.name.clone(), met::with(conn, device.key)?.has_to);
+            let met = met::with(conn, device.key)?;
+            let is_apart = met.at.is_some() && !met.same;
+            out.insert(device.name.clone(), (met.has_to, is_apart));
         }
     }
     Ok(out)
@@ -83,7 +90,7 @@ fn with_copies(
     conn: &Connection,
     id: &str,
     cutoff: &DateTime,
-    heard: &BTreeMap<String, i64>,
+    heard: &BTreeMap<String, (i64, bool)>,
 ) -> Result<Result<Vec<String>, Kept>, RecordWriteError> {
     let mut all = vec![id.to_owned()];
     loop {
@@ -106,7 +113,7 @@ fn with_copies(
         let Some(at) = at else {
             return Ok(Err(if is_first { Kept::NotDue } else { Kept::Beside }));
         };
-        let of = heard.iter().filter(|(_, has_to)| **has_to < at);
+        let of = heard.iter().filter(|(_, (has_to, _))| *has_to < at);
         unheard.extend(of.map(|(name, _)| name.clone()));
     }
     if !unheard.is_empty() {
@@ -139,6 +146,8 @@ fn sorted(
             }
             Err(Kept::Unheard(devices)) => {
                 out.unheard.push(id.clone());
+                let apart = devices.iter().filter(|name| heard[*name].1);
+                out.apart.extend(apart.cloned());
                 out.waits_for.extend(devices);
             }
             Err(Kept::Beside) => out.beside.push(id.clone()),
@@ -166,14 +175,14 @@ impl WritableStore {
         let cutoff = now.minus_micros(older_than_us).map_err(|e| {
             RecordWriteError::Write(WriteError::Refused {
                 class: e.name(),
-                text: None,
+                text: Some("no memory is that old".to_owned()),
             })
         })?;
-        let own = crate::sync::device::load(self.keys_dir(), self.store_id())
-            .ok()
-            .flatten()
-            .map(|key| key.public().to_hex())
-            .unwrap_or_default();
+        // Without its key it is not told from the others on the list.
+        let own = match paired::devices(self.connection())? {
+            Some(_) => paired::device_key_of(self)?.public().to_hex(),
+            None => String::new(),
+        };
         let mut out = Pruned::default();
         let ids = removed_before(self.connection(), &cutoff)?;
         for some in ids.chunks(AT_ONCE) {
@@ -209,7 +218,7 @@ impl WritableStore {
         let mut next = out.clone();
         let go = sorted(tx.connection(), own, some, cutoff, &mut next)?;
         if !go.is_empty() {
-            let done = tx.forget(&go, Relink::default(), session)?;
+            let done = tx.forget_as_old(&go, session)?;
             next.ids.extend(done.ids);
             tx.commit()?;
         }
