@@ -725,7 +725,8 @@ async def _tool_loop(
     place: Place,
 ) -> None:
     """One tool worker: writes that carry their scores, searches,
-    uses and episodes, back to back, on its own connection and server."""
+    verifications and state writes, back to back, on its own connection
+    and server."""
     from bettermemory.builder import build_server
     from bettermemory.session import SessionState
 
@@ -758,27 +759,23 @@ async def _tool_loop(
                     h["id"] for h in hits if isinstance(h, dict) and "id" in h
                 ) if isinstance(hits, list) else None
             elif roll < 0.9 and known:
-                name = "memory_record_use"
+                name = "memory_update"
                 result = await build._call(
-                    server,
-                    "memory_record_use",
-                    {"memory_ids": known[-2:], "outcome": "applied"},
+                    server, "memory_update", {"id": known[-1], "verified": True}
                 )
                 if isinstance(result, dict) and result.get("status") == "error":
                     raise RuntimeError(str(result.get("error")))
             else:
-                name = "episode"
-                result = await build._call(
+                name = "state"
+                status = await build.scored_write(
                     server,
-                    "episode",
                     {
-                        "action": "write",
-                        "body": world.body(rng, place.words),
-                        "takeaway": "noted",
+                        "content": world.body(rng, place.words),
+                        "scopes": [f"projects:{place.name}", f"key:{place.name}"],
                     },
                 )
-                if isinstance(result, dict) and result.get("status") == "error":
-                    raise RuntimeError(str(result.get("error")))
+                if status in ("error", "None"):
+                    raise RuntimeError(f"write ended {status}")
             note(name, time.perf_counter() - t0)
         except Exception as exc:  # noqa: BLE001
             fail(name, exc)
