@@ -284,7 +284,7 @@ _CASES: list[dict[str, Any]] = [
         "seeds": [
             _s("One of five.", scopes=["key:release"], days=2),
             _s("Two of five.\n\nNext: docs.", scopes=["key:release"], days=1),
-            _s("The runner is down.", scopes=["infra", "key:ci"]),
+            _s("The build server is down.", scopes=["infra", "key:ci"]),
             _s("Global slot.", at="plain", scopes=["key:life"]),
             _s("Maybe red.", scopes=["key:ci"], category="hunch"),
             _s("Rule: the freeze is on.", scopes=["key:freeze"]),
