@@ -104,8 +104,7 @@ _CONTROL_TOKEN_HINT = (
 DESC_MEMORY_UPDATE = (
     "Edit a memory; pass what changes. `content` needs `standing`, resets "
     "verification. `links` replaces all edges (supersedes, contradicts, "
-    "extends, depends_on). `said`: the user's own words, needed for a "
-    "standing rule."
+    "extends, depends_on). `said`: the user's words, for a standing rule."
 )
 
 
@@ -177,6 +176,7 @@ async def memory_update(
     acknowledge_truncation: bool = False,
     standing: float | None = None,
     said: str | None = None,
+    review: dict[str, Any] | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
     state = deps.sessions.for_request(ctx)
@@ -204,7 +204,9 @@ async def memory_update(
     existing = deps.store.load_one(id)
 
     if metadata_only and standing_answer is not None:
-        return _answer_standing_only(deps, id, existing, standing_answer, said=said)
+        return _answer_standing_only(
+            deps, id, existing, standing_answer, said=said, review=review
+        )
 
     new_scopes = _new_scopes(deps, existing, scopes)
     new_confidence = _new_confidence(existing, confidence)
@@ -260,6 +262,7 @@ async def memory_update(
         probability=_answer_for(deps, existing, standing_answer),
         links=new_links,
         said=said,
+        review=review,
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))
@@ -521,6 +524,7 @@ def _answer_standing_only(
     standing_answer: StandingAnswer,
     *,
     said: str | None,
+    review: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """Take an answer-only call; store the answer and return the response."""
     # Only the answer: its row, for the current body, and no edit. A
@@ -547,6 +551,7 @@ def _answer_standing_only(
         probability=standing_answer.probability,
         links=existing.links,
         said=said,
+        review=review,
     )
     if check is not None and check.refusal is not None:
         refusals.append(_rule_refusal(check.refusal))

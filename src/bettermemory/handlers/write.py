@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from ..conflicts import ConflictCandidate, ConflictQueue, _pair_id
@@ -144,11 +144,11 @@ HUNCH_REPLACES_NOTHING = (
 DESC_MEMORY_WRITE = (
     "Store a durable memory. `scopes`: narrow tags (projects:<name>, "
     "tools), never general; key:<name> for a value that changes: the next "
-    "write with it replaces it. `category`: fact, user-inference "
+    "write replaces it. `category`: fact, user-inference "
     "(about the user) or ambient (context, never cited). `source`: "
     "explicit-statement for the user's own words, user-correction for their "
     "fix, else inferred (the default). Refuses control tokens (content, "
-    "claims), among others; each refusal names its fix. `claims`: path or "
+    "claims); each refusal names its fix. `claims`: path or "
     "path::symbol, watched for drift. `supersedes`: ids this replaces. Send "
     "review={unsafe, secret, standing} with every write, each 0 to "
     "1; a rule for later sessions has a high standing."
@@ -1033,6 +1033,16 @@ def _settled_write(
         said=words is not None,
         write_standing=write_standing,
     )
+    # A pair the call says is about two things has nothing to settle, so the
+    # cue code's link is dropped and no disagreement is filed for it.
+    decision = replace(
+        decision,
+        filings=tuple(
+            (target, detector)
+            for target, detector in decision.filings
+            if answers.relation.get(target) != _review.LABEL_UNRELATED
+        ),
+    )
     if deciding.review_id is None:
         origin = payload.get("origin")
         deciding.review_id = _decided_review_id(
@@ -1062,7 +1072,7 @@ def _settled_write(
         payload=payload,
         decision=decision,
         review_fields=review_fields,
-        lines=_settle.rule_lines(deps.store, decision.standing, settled.report, view),
+        lines=_settle.rule_lines(deps.store, decision.standing, settled.quotes, view),
     )
     if refusal is not None:
         return refusal

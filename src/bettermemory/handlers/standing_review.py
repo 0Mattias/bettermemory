@@ -9,11 +9,10 @@ category made ambient. `memory_admin(action="answer_standing")` sends an
 answer that would make a memory in force standing here, one memory at a
 time (`handlers.standing`).
 
-The check is the write's (`write_settle.cue_report`): the cue code names
-the rules in force the new text disagrees with or replaces, and one of
-those refuses the edit, quoted, unless the call carries the user's words.
-With them the edit takes the rule's place. Nothing is listed for the caller
-to judge.
+The check is the write's (`write_settle.rules_against`): a rule in force the
+new text cannot hold beside, or replaces, refuses the edit, quoted, unless
+the call carries the user's words, and then the edit takes the rule's
+place, or says in `review.relation` that the rule is about something else.
 
 A memory out of force is not read here. One that comes back into force
 standing (the memory replacing it removed or unlinked, or itself restored,
@@ -27,7 +26,7 @@ the mark that would hold it. Each door that holds one names it in its reply
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -84,12 +83,16 @@ def check_rules(
     probability: float | None,
     links: Sequence[MemoryLink],
     said: str | None,
+    review: Mapping[str, Any] | None = None,
 ) -> RuleCheck | None:
     """Take an update of `memory` that leaves `body`, `category` and the
     standing answer `probability`; return None when it makes no standing
     statement (`standing.makes_standing`) or the write's questions are off,
     else what the rules in force say of it. The memories `links` already
-    names are not read again."""
+    names are not read again, nor the ones `review.relation` says it does
+    not disagree with. Raises `review.ReviewAnswerError` for a `review` it
+    cannot read."""
+    answers = _review.parse_update_answers(review)
     if _review.current_tau() is None or not _standing.makes_standing(
         deps.store,
         memory.id,
@@ -101,15 +104,17 @@ def check_rules(
     releases = bool(deps.store.returned_rows([memory.id]))
     _, caller = caller_anchoring(deps.store, deps.config)
     view = _settle.in_sight(caller)
-    report = _settle.cue_report(
-        deps, body, [memory.id, *(link.target_id for link in links)], view
-    )
-    found = (
-        [m.memory_id for m in (*report.supersedes, *report.conflicts)]
-        if report is not None
-        else []
-    )
-    rules = _standing.guarded_ids(deps.store, found) if found else []
+    excluded = [memory.id, *(link.target_id for link in links)]
+    if answers is not None:
+        excluded += [
+            target
+            for target, label in answers.relation.items()
+            if label in _settle.NO_DISAGREEMENT
+        ]
+    report = _settle.cue_report(deps, body, excluded, view)
+    quotes = _settle.rules_against(deps, body, report, excluded, view)
+    replaced = [m.memory_id for m in report.supersedes] if report is not None else []
+    rules = list(dict.fromkeys([*_standing.guarded_ids(deps.store, replaced), *quotes]))
     if not rules:
         return RuleCheck(releases=releases)
     words = _guard.read_words(deps, caller, said)
@@ -118,7 +123,7 @@ def check_rules(
     return RuleCheck(
         refusal={
             "status": _review.ACTION_STANDING,
-            "standing": _settle.rule_lines(deps.store, rules, report, view),
+            "standing": _settle.rule_lines(deps.store, rules, quotes, view),
             "hint": _settle.RULE_CONFLICT_HINT,
         },
         releases=releases,

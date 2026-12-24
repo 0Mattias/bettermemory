@@ -18,8 +18,8 @@ if TYPE_CHECKING:
 DESC_MEMORY_REMOVE = (
     "Forget a memory for good: its text goes from the store and its log, and "
     "nothing restores it. restorable=True keeps a tombstone instead, with the "
-    "reason it needs, for memory_admin restore. `said`: the user's own "
-    "words, needed for a standing rule."
+    "reason it needs, for memory_admin restore. `said`: the user's "
+    "words, for a standing rule."
 )
 
 

@@ -5,7 +5,7 @@ back to it to be judged. What the words bear on, this module reads off the
 store:
 
 - the cue code (`supersession`) names what a body replaces and what it
-  disagrees with, among the memories that apply where the caller stands
+  disagrees with, and `opposition` the rules it is the opposite of, among the memories that apply where the caller stands
   (`in_sight`): a value another project states is no change to this one's.
   A disagreement with a rule in force is a conflict, which refuses the call
   and quotes the rule's sentence. Any other is filed for
@@ -15,8 +15,9 @@ store:
 - a body that reads like a stored memory and states another value is no
   repeat of it (`disputed_ids`).
 
-A caller that knows better says so in `review.relation`, and its answer
-wins for the memories it names.
+Both read words, so a rule about another service can read as one the write
+breaks. A caller that knows better says so in `review.relation`, and its
+answer wins for the memories it names.
 
 Everything here reads and returns; `handlers.write` and `handlers.update`
 write.
@@ -34,7 +35,9 @@ from .. import rules as _rules
 from .. import standing as _standing
 from .. import supersession as _supersession
 from ..models import Category, Memory, SimilarHit, generate_ulid
-from ..supersession import SupersessionMatch, SupersessionReport
+from ..opposition import opposing_clause
+from ..search import raw_content_tokens
+from ..supersession import SupersessionReport
 
 if TYPE_CHECKING:
     from .._response import ResponseBuilder
@@ -44,6 +47,7 @@ if TYPE_CHECKING:
     from .write_gates import GateDeps
 
 __all__ = [
+    "NO_DISAGREEMENT",
     "QUESTIONS_HINT",
     "RULE_CONFLICT_HINT",
     "SCORES",
@@ -59,6 +63,7 @@ __all__ = [
     "questions_page",
     "rule_line",
     "rule_lines",
+    "rules_against",
     "settle",
     "slot_holder",
 ]
@@ -69,7 +74,9 @@ STANDING_CONFLICT_HINT = (
     "the user changes it, and this write conflicts with it or replaces it. If "
     "the user changed it in this conversation, re-send this same call with "
     "review.said, the user's words as they typed them, and it takes the "
-    "rule's place; otherwise rewrite the body to comply with it."
+    "rule's place. If the rule is about something else, re-send it with "
+    'review.relation={"<the rule\'s id>": "unrelated"}. Otherwise rewrite the '
+    "body to comply with it."
 )
 
 #: The refusal of a rule that would take stored memories out of force
@@ -88,7 +95,9 @@ RULE_CONFLICT_HINT = (
     "the user changes it, and this edit conflicts with it or replaces it. If "
     "the user changed it in this conversation, re-send this same call with "
     "said, the user's words as they typed them, and it takes the rule's "
-    "place; otherwise leave this memory as it is, or change it to comply."
+    "place. If the rule is about something else, re-send it with "
+    'review={"relation": {"<the rule\'s id>": "unrelated"}}. Otherwise leave '
+    "this memory as it is, or change it to comply."
 )
 
 #: The reply to a write that lacks a score.
@@ -211,38 +220,92 @@ def cue_report(
     )
 
 
+#: The least share of its words a rule has with a body for its clauses to
+#: be compared with the body's (`Store.digest_shares`, which also admits a
+#: long rule that holds enough of a short body's).
+_CLAUSE_FLOOR = 0.2
+
+
+def rules_against(
+    deps: GateDeps,
+    body: str,
+    report: SupersessionReport | None,
+    exclude_ids: Iterable[str],
+    view: RecordView,
+) -> dict[str, str]:
+    """The rules in force `body` cannot hold beside, each with the sentence
+    that says so: the ones `report` says it disagrees with on a value, and
+    the ones with a clause it is the opposite of (`opposition`). Empty while
+    no rule is asked for, or with `behavior.write_supersession` off."""
+    if report is None or not _standing.asking():
+        return {}
+    valued = {m.memory_id: m.old_value for m in report.conflicts}
+    excluded = set(exclude_ids)
+    shares = deps.store.digest_shares(
+        raw_content_tokens(body), removed=False, floor=_CLAUSE_FLOOR
+    )
+    near = (
+        [share.id for share in shares]
+        if shares is not None
+        else _standing.standing_ids(deps.store, view)
+    )
+    candidates = [i for i in dict.fromkeys([*valued, *near]) if i not in excluded]
+    if not candidates:
+        return {}
+    rules = _standing.guarded_ids(deps.store, candidates)
+    view.prime(rules)
+    out: dict[str, str] = {}
+    for memory in deps.store.get_many([i for i in rules if view.admits_id(i)]):
+        if memory.id in valued:
+            out[memory.id] = _sentence_with(memory, valued[memory.id])
+        elif (opposed := opposing_clause(body, memory.body)) is not None:
+            out[memory.id] = opposed
+    return out
+
+
 def disputed_ids(
     deps: GateDeps, body: str, hits: Sequence[SimilarHit], view: RecordView
 ) -> tuple[list[str], list[str]]:
-    """Of `hits`, the memories `body` reads like: those it replaces or
-    disagrees with by the cue code, since two statements can share every
-    word but the value; and those among them that are rules in force, which
-    the settlement refuses and quotes, so the duplicate gate leaves them to
-    it. Both empty with `behavior.write_supersession` off."""
-    if not hits:
-        return [], []
-    report = cue_report(deps, body, (), view)
+    """Of `hits`, the memories `body` reads like: those it contradicts, on a
+    value or outright, since two statements can share every word but one;
+    and those among them that are rules in force, which the settlement
+    refuses and quotes, so the duplicate gate leaves them to it. Both empty
+    with `behavior.write_supersession` off."""
+    report = cue_report(deps, body, (), view) if hits else None
     if report is None:
         return [], []
-    alike = {hit.id for hit in hits}
+    alike = [hit.id for hit in hits]
+    valued = {m.memory_id for m in (*report.conflicts, *report.supersedes)}
     disputed = [
-        match.memory_id
-        for match in (*report.conflicts, *report.supersedes)
-        if match.memory_id in alike
+        memory.id
+        for memory in deps.store.get_many(alike)
+        if memory.id in valued or opposing_clause(body, memory.body) is not None
     ]
     if not disputed or not _standing.asking():
         return disputed, []
-    return disputed, _standing.guarded_ids(deps.store, disputed)
+    view.prime(disputed)
+    seen = [i for i in disputed if view.admits_id(i)]
+    return disputed, _standing.guarded_ids(deps.store, seen)
+
+
+#: The labels that say a memory and the write do not disagree.
+NO_DISAGREEMENT = (
+    _review.LABEL_UNRELATED,
+    _review.LABEL_EXTENDS,
+    _review.LABEL_RESTATES,
+)
 
 
 @dataclass(frozen=True)
 class Settlement:
     """What the store settled of one write: the cue code's report, the
-    entries the decision reads, and the call's answers with a label for
-    each memory the store settled."""
+    entries the decision reads, the call's answers with a label for each
+    memory the store settled, and the sentence of each rule the write cannot
+    hold beside."""
 
     related: _review.RelatedSet
     answers: _review.ReviewAnswers
+    quotes: Mapping[str, str]
 
     @property
     def report(self) -> SupersessionReport | None:
@@ -260,20 +323,30 @@ def settle(
     hunch: bool = False,
 ) -> Settlement:
     """Settle what `body` bears on. The memory whose slot the write takes
-    is an update of it; each rule the cue code says it disagrees with is a
-    conflict, or an update when the call carries the user's words; the
-    labels the call gives win. A hunch disputes nothing, so no rule refuses
+    is an update of it; each rule it cannot hold beside (`rules_against`) is
+    a conflict, or an update when the call carries the user's words; the
+    labels the call gives win, so a rule it says is unrelated refuses
+    nothing, and a disagreement it says is none is not filed. A hunch disputes nothing, so no rule refuses
     one. Raises `review.ReviewAnswerError` for an answer about a memory
     that is not active."""
     held = [holder.id] if holder is not None else []
     report = cue_report(deps, body, [*declared_ids, *held], view)
     given = list(answers.relation)
-    disputed = (
-        [m.memory_id for m in report.conflicts if m.memory_id not in answers.relation]
-        if report is not None and not hunch
-        else []
+    quotes = (
+        {}
+        if hunch
+        else rules_against(deps, body, report, [*declared_ids, *held, *given], view)
     )
-    rules = _standing.guarded_ids(deps.store, disputed) if disputed else []
+    rules = list(quotes)
+    if report is not None:
+        report = replace(
+            report,
+            conflicts=[
+                match
+                for match in report.conflicts
+                if answers.relation.get(match.memory_id) not in NO_DISAGREEMENT
+            ],
+        )
     label = _review.LABEL_UPDATE if answers.said is not None else _review.LABEL_CONFLICT
     relation = dict(answers.relation)
     relation.update(dict.fromkeys(rules, label))
@@ -289,15 +362,16 @@ def settle(
     )
     settled = replace(answers, relation=relation)
     _review.check_answered_ids(settled, related.ids)
-    return Settlement(related=related, answers=settled)
+    return Settlement(related=related, answers=settled, quotes=quotes)
 
 
 def rule_line(memory: Memory, text: str | None) -> dict[str, Any]:
     """One rule a refusal quotes: its sentence, how often it was said and
-    when it was last repeated. No id: the user's words change it, not a
-    call that names it."""
+    when it was last repeated. The id is there for a caller that has to say
+    the rule is about something else."""
     last = memory.last_corroborated
     return {
+        "id": memory.id,
         "text": text,
         "said": memory.corroborations + 1,
         "last_said": last.date().isoformat() if last is not None else None,
@@ -318,18 +392,13 @@ def _sentence_with(memory: Memory, value: str) -> str:
 def rule_lines(
     store: Store,
     ids: Sequence[str],
-    report: SupersessionReport | None,
+    quotes: Mapping[str, str],
     view: RecordView,
 ) -> list[dict[str, Any]]:
-    """The memories `ids` as a refusal quotes them: for one the cue code
-    names, the sentence that states the other value; else the memory's own
-    text (`standing.record_text`). One that does not apply where the caller
+    """The memories `ids` as a refusal quotes them: the sentence in `quotes`
+    (`rules_against`), else the memory's own text (`standing.record_text`). One that does not apply where the caller
     stands (`view`) is guarded all the same and not quoted, as no surface
     quotes a memory it would not deliver: its ``text`` is null."""
-    found: dict[str, SupersessionMatch] = {}
-    if report is not None:
-        for match in (*report.supersedes, *report.conflicts):
-            found.setdefault(match.memory_id, match)
     memories = {m.id: m for m in store.get_many(list(ids))}
     view.prime(ids)
     lines = []
@@ -337,14 +406,8 @@ def rule_lines(
         memory = memories.get(memory_id)
         if memory is None:
             continue
-        text: str | None
-        if not view.admits_id(memory_id):
-            text = None
-        elif memory_id in found:
-            text = _sentence_with(memory, found[memory_id].old_value)
-        else:
-            text = _standing.record_text(memory.body)
-        lines.append(rule_line(memory, text))
+        text = quotes.get(memory_id) or _standing.record_text(memory.body)
+        lines.append(rule_line(memory, text if view.admits_id(memory_id) else None))
     return lines
 
 
