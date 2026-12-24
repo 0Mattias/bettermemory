@@ -559,7 +559,9 @@ def settle(
 
 
 #: How a sentence opens that says why the one before it holds.
-_REASON = re.compile(r"\W*(?:because|since|so|why|reasons?|otherwise)\b", re.IGNORECASE)
+_REASON = re.compile(
+    r"[\s\"'(*_]*(?:because|since|so|why|reasons?|otherwise)\b", re.IGNORECASE
+)
 
 
 def says_more(memory: Memory) -> bool:
