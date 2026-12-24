@@ -1,34 +1,32 @@
 # Installation
 
+On Claude Code, use the [plugin](../plugin/README.md): it needs only
+[uv](https://docs.astral.sh/uv/), and you can skip this page. Coming from
+version 8, start with [Upgrade from 8 to 9](upgrading.md).
+
 ## 1. Install the package
 
 ```sh
-uv tool install bettermemory       # recommended: isolated tool install
+uv tool install bettermemory       # recommended
 pipx install bettermemory          # or pipx
-pip install bettermemory           # or plain pip into a venv
+pip install bettermemory           # or pip, into a venv
 ```
 
-There are no runtime extras and no models to download: every ranker is
-deterministic lexical code. Python 3.11 to 3.14. From a development
-clone: `uv tool install .` (or `uv pip install -e .` for editable).
-Either path puts a `bettermemory` script on `$PATH`.
+You need Python 3.11 to 3.14 (uv fetches one by itself) and git 2.34 or later
+([why](operations.md#supported-git)). From a development clone:
+`uv tool install .`.
 
-Repositories are read through the `git` first on `$PATH`, which must be
-git 2.34 or later (Ubuntu 22.04 LTS ships 2.34.1); `bettermemory doctor`
-fails its `git` check, naming both versions, on an older one. What
-changes with the release, and how 2.34 was chosen:
-[operations.md](operations.md#supported-git).
-
-## 2. Register with your MCP client
+## 2. Connect your app
 
 ```sh
-bettermemory init --client claude-code      # or claude-desktop / cursor / continue / cline / hermes
+bettermemory init --client cursor    # or claude-desktop, cline, hermes, claude-code
 ```
 
-Idempotently merges the bettermemory entry into the right config file,
-creating it if needed. Re-running is safe; a stale binary path is
-updated. With no flags, `init` prints the canonical JSON snippet plus
-known config locations:
+It adds one entry to the app's config file and leaves the rest alone. Running
+it again is safe. Then restart the app.
+
+For any other app, `bettermemory init` prints the entry to paste and where it
+usually goes:
 
 ```json
 {
@@ -43,55 +41,38 @@ known config locations:
 }
 ```
 
-`init` writes the absolute path of the `bettermemory` it finds on your
-`$PATH`, so GUI clients launched from Finder find it too. It falls back
-to the bare name shown above only when it finds none. `--print-only`
-previews the patch without writing.
+`init` writes the full path of `bettermemory`, so apps that don't read your
+`$PATH` find it too. `--print-only` shows the change without making it. Paths
+and quirks for each app are in [clients.md](clients.md).
 
-The server key under `mcpServers` becomes the tool-name prefix
-(`mcp__bettermemory__memory_search`). `init` detects and removes legacy
-`memory` entries (the pre-1.1 default key) pointing at the same binary.
-
-Per-client paths and quirks: [clients.md](clients.md).
-
-## 3. Verify
+## 3. Check it
 
 ```sh
-bettermemory try     # offline demo in a temp store, no client needed
+bettermemory doctor
 ```
 
-Then, in a session, ask the model *"what memory tools do you have?"*.
-You should see the nine tools: `memory_search`, `memory_show`,
-`memory_write`, `memory_update`, `memory_remove`, `memory_verify`,
-`memory_record_use`, `episode` and `memory_admin`. If not, the server
-failed to start: run `bettermemory doctor`, then
-`bettermemory up --foreground`, which logs the store it opens and
-prints any start error.
+It looks at the install, the store and your apps, changes nothing, and gives a
+fix for anything that's wrong. It exits 0 when all is well, 1 when something
+fails and 2 when there are only warnings.
 
-```sh
-bettermemory doctor        # the install, git, config, store, key, daemon, client wiring and disk
-bettermemory config path   # which config, store, keys and state directories are in use
-```
+Then ask your agent *"What memory tools do you have?"* It should name nine,
+`memory_search` among them. <!-- reread: five tools --> If it has none, run
+`bettermemory up --foreground`, which prints what stops the server.
 
-`doctor` is read-only and grades each check ok, warn or fail with a
-one-line fix; it exits 0 when every check is ok, 1 on any failure and 2
-on warnings only. Its one write is `--clear-orphan-keys --yes`, which
-moves the key rings whose store is shown gone to the keys directory's
-`quarantine/` and deletes nothing (without `--yes`, the plan). `config path` prints the config file, the
-organisation's managed file, the store directory with the rule that
-chose it, and the keys and state directories.
+`bettermemory try` shows it catching an out-of-date memory, in a throwaway
+store. `bettermemory config path` prints where your config, store and keys are.
 
-The `bettermemory` command your client spawns is a stdio shim in front
-of one local daemon per store, started on first use and shared by every
-session and hook on the machine. `bettermemory status` says whether it
-is running and prints its port, and `bettermemory up` and `down` start
-and stop it. The daemon keeps its state file, `daemon-<hash>.json`,
-and its log, `daemon-<hash>.log`, under the user state directory (or
-under `BETTERMEMORY_STATE_DIR` when that is set). A client that speaks
-streamable HTTP can point at `http://127.0.0.1:<port>/mcp` directly,
-with the bearer token from the state file. When no daemon can be
-started the shim serves the store in-process and says so on stderr,
-so memory keeps working either way.
+### The background process
+
+Your app starts `bettermemory`, which passes everything on to one small process
+per store. That process starts on first use, listens only on this computer
+(`127.0.0.1`), and serves every app and hook. `bettermemory status` shows it, and
+`up` and `down` start and stop it. If it can't start, memory still works: the
+command serves the store by itself and says so on stderr.
+
+Its state file and log, `daemon-<hash>.json` and `daemon-<hash>.log`, are in the
+state directory that `config path` prints. An app that speaks streamable HTTP
+can connect to `http://127.0.0.1:<port>/mcp` with the token from the state file.
 
 ## 4. Optional: long-form policy
 
@@ -264,31 +245,8 @@ has the rollout, and SECURITY.md what the file does and does not bind.
 
 ## 6. Coming from 8.x
 
-The 9.0 store is one SQLite file, `memory.sqlite`, in the store
-directory, and it is not created from an 8.x directory automatically.
-Update bettermemory first, since 8.x has no `migrate v8`. Then close
-every session that uses bettermemory, in every client, and run the
-migration once: a version 8 session left open goes on writing to the 8.x
-files, where version 9 does not read.
-
-```sh
-uv tool upgrade bettermemory        # or pipx upgrade / pip install -U
-bettermemory migrate v8 --dry-run   # the report, nothing written
-bettermemory migrate v8             # the store beside the 8.x files
-```
-
-An 8.x that was installed by its exact version (`bettermemory==8.0.3`)
-stays there on `uv tool upgrade`: run `uv tool install
-bettermemory@latest` instead.
-
-With the Claude Code plugin, update the plugin and let `uvx` run the
-new package (a plain `uvx bettermemory` can run the 8.x it kept):
-
-```sh
-claude plugin marketplace update bettermemory
-claude plugin update bettermemory@bettermemory
-uvx bettermemory@latest migrate v8
-```
+[Upgrade from 8 to 9](upgrading.md) has the steps. This section says what the
+import's report means, and what to do about it.
 
 A release candidate is never what `upgrade` or `@latest` picks. Name its
 version: `uv tool install bettermemory==9.0.0rcN`, or `uvx
@@ -413,10 +371,10 @@ its fix.
 - **The server refuses to start, naming `bettermemory migrate v8`**: the
   store directory holds an 8.x store (memory files, event shards or a
   tombstone directory) and no `memory.sqlite`, or one whose import did not
-  finish. Run the migration (section 6), again if it was stopped; the 8.x
+  finish. Run the migration ([steps](upgrading.md)), again if it was stopped; the 8.x
   files are left as they are.
 - **`invalid choice: 'v8'`**: the bettermemory that ran is an 8.x one.
-  Update it first (section 6).
+  Update it first ([Upgrade from 8 to 9](upgrading.md)).
 - **The daemon's log says the store was opened without its key**: this
   machine did not hold the store's key, which lives under the user
   config directory (`keys/<store_id>.key`, or under

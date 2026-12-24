@@ -9,22 +9,68 @@ spells out exactly what's stable.
 
 ## 9.0.0 - Unreleased
 
-A major by the [compatibility contract](CONTRIBUTING.md#versioning-and-the-compatibility-contract),
-and the first one to change the store. The markdown directory with a
-derived index becomes one SQLite file whose tables are the fold of a
-hash-chained log; the twenty-seven tools, eighteen of them registered
-by default, become nine; ten off-by-default flags leave with their
-code; and the modules that served the removed surfaces leave with
-them. An 8.x directory is imported once by
-`bettermemory migrate v8` and never written again; `bettermemory export
---mirror` writes the store back out as that directory, byte for byte.
+Version 9 is a rebuild. Your memories move from a folder of notes into one
+signed file, the agent gets half as many tools, and forgetting is real.
 
-A 9.0.0 release candidate (`9.0.0rc1` and later) is a PEP 440
-pre-release, so `pip install bettermemory`, `uv tool install
-bettermemory` and `uvx bettermemory` keep resolving 8.0.x until the
-stable `9.0.0` is tagged. Ask for a candidate by version
-(`uvx bettermemory==9.0.0rc1`) to run it; the plugin of a candidate
-names its own version.
+**Coming from 8? Your memories need importing once.** Close every session that
+uses bettermemory, update it, then run:
+
+```sh
+bettermemory migrate v8                    # without the plugin
+uvx bettermemory@latest migrate v8         # with the Claude Code plugin
+```
+
+Your old files are only read, never changed, and version 9 won't start until
+the import is done. [Upgrade from 8 to 9](https://github.com/0Mattias/bettermemory/blob/main/docs/upgrading.md) has
+every step, and the way back.
+
+**What's new**
+
+- **Forgetting is final.** `memory_remove` erases the text from the store and its
+  history. In version 8 a copy stayed behind.
+- **Memories belong to a project,** and follow it into every clone and worktree.
+  <!-- reread: crowd fixes -->
+- **A guess is marked as a guess.** What the agent worked out itself no longer
+  reads as your own words.
+- **Hunches have a place.** The agent can keep an open question without storing it
+  as a fact. <!-- reread: one-call save -->
+- **Text from the web waits for you.** On Claude Code, a memory saved after the
+  agent read a web page isn't brought up by itself until you say it's fine.
+  `bettermemory outside list` shows what's waiting. A search still finds it.
+- **Rules about where plans go are shown in time.** Before Claude Code writes a
+  document, a stored rule that names plans or notes and a place for them is
+  shown to it once.
+- **You can check the store.** Each change is signed with a key kept outside the
+  file, and `bettermemory log verify` says when something else changed it.
+- **New commands:** `backup`, `project`, `stats`, `config`, `security` and
+  `service`.
+
+**What changed or went**
+
+- **Tools: nine instead of eighteen.** <!-- reread: five tools --> Twenty tool
+  names are gone, and ten of their jobs moved into `memory_admin` and `episode`.
+  [The table](https://github.com/0Mattias/bettermemory/blob/main/docs/upgrading.md#tools-that-moved) says
+  where each one went.
+- **`bettermemory sync` is gone.** <!-- reread: sync --> If you share memories
+  between computers through git, stay on version 8 for now. `ingest`,
+  `consolidate`, `proposals` and `reindex` are gone too.
+- **Settings:** many lines in an old `config.toml` no longer do anything.
+  `bettermemory config check` names yours.
+- **One small background process** now serves every session, on your computer
+  only. `bettermemory status` shows it and `bettermemory down` stops it.
+- **`memory_write` stores `source="inferred"`** unless the call says otherwise.
+
+**Good to know**
+
+- If you installed the plugin at 8.0.0, or your config runs a bare
+  `uvx bettermemory`, you can get version 9 without asking for it. It won't start
+  on your old files, and it names the command to run. The plugin from 8.0.1 on
+  stays on 8 until you update it.
+- Old files keep the text of everything you had, also what you later ask
+  version 9 to forget. The upgrade guide has the step that puts them away.
+
+Everything that changed, one release candidate at a time, is in
+[CHANGELOG.md](https://github.com/0Mattias/bettermemory/blob/main/CHANGELOG.md).
 
 ### 9.0.0rc20
 
@@ -10056,6 +10102,97 @@ store back out as an 8.x directory at any time. A `config.toml` that
 sets a removed key keeps loading, with a warning naming it. Client
 registrations do not change: the server key, the binary and the
 `instructions` block are served as before.
+
+## 8.0.3 - 2026-12-09
+
+### Fixed
+
+- A write with a change cue ("now", "instead", "switched to") links as
+  superseded only the stored claim it replaces, not every stored claim
+  that loosely resembles it. Two values of the same shape (two version
+  numbers, two port numbers) also need shared surrounding words to count
+  as the same claim. Before, unrelated memories could show
+  `superseded_by` in search results. Links written before this release
+  are unchanged. (`90dddeba`, `f366930c`)
+- `memory_write` responses list at most five similar memories in
+  `related`, `removed_related`, `matches` and `removed_matches`, most
+  similar first, with a `<list>_more` count of the rest. On a large store
+  a response could exceed the client's tool-output limit. The event log
+  still records every id. (`4ef8fe2b`)
+- `bettermemory init` writes the `bettermemory` path found on PATH, not
+  the file a symbolic link there points to. A Homebrew or Nix upgrade
+  replaces the versioned folder that link points into, which left the
+  client unable to start the server. Run `bettermemory init --client`
+  again to rewrite an existing config. (`db9ae6d0`)
+- Path extraction no longer slows down on a memory holding a long
+  hyphenated token (`a-b-c-…`). One such 32 KB body took seconds on every
+  search or session start that read it. (`c16b6a9b`)
+
+## 8.0.2 - 2026-12-03
+
+### Changed
+
+- The README leads with "Memory for your coding agent" and the agents
+  bettermemory works with: Claude Code, Codex, Cursor, Gemini, Copilot
+  and Cline.
+
+### Fixed
+
+- `bettermemory init` now updates a client config that is a symbolic
+  link (for example a dotfiles-managed `~/.claude.json` or
+  `claude_desktop_config.json`) where the link points, instead of
+  replacing the link with a separate file. The file keeps its
+  permissions. A link into a read-only location, or to a folder that
+  doesn't exist, is refused with a clear message and nothing changes.
+- `bettermemory init` and `bettermemory doctor` respect
+  `CLAUDE_CONFIG_DIR`. With it set, init registers the server in
+  `$CLAUDE_CONFIG_DIR/.claude.json`, the file Claude Code reads, and
+  doctor checks hooks, plugins and the registration in that folder.
+
+### Security
+
+- Search queries written to the event log have every credential shape
+  the write gate recognises redacted, not only the five token patterns
+  redacted before.
+- `memory_remove` refuses a removal reason that contains a
+  credential-shaped value with `credential_warning`, as `memory_write`
+  does for bodies; tombstone reasons are stored and synced. Pass
+  `acknowledge_credential=True` to keep a documented example; the event
+  log then records the reason with the value redacted.
+- `bettermemory health` and `bettermemory eval` escape control
+  characters in text from the store or the event log, so a stored value
+  cannot send escape sequences to your terminal. The `eval --report`
+  markdown also escapes the model name inside its table cell. `--json`
+  output is unchanged.
+- The development lockfile moves anyio, certifi, cryptography,
+  opentelemetry-api, pyjwt, python-multipart and starlette past their
+  open security advisories.
+
+## 8.0.1 - 2026-12-02
+
+### Changed
+
+- The README is rewritten for people new to bettermemory: what it is,
+  why to install it, and a one-line install that the agent carries out.
+
+### Fixed
+
+- MCP clients receive the reason a tool refused a request on MCP SDK
+  2.3.0. This restores the instructions a caller needs to correct its input.
+- Claim freshness now accounts for file creation, deletion and renames
+  when a commit also touches other claimed files. Git history checks use
+  literal paths and skip external diff drivers and signature display.
+- The Claude Code plugin requests an 8.x wheel for its server and all
+  three hooks. Hook commands also parse under Windows PowerShell 5.1.
+
+### Security
+
+- Credential scanning handles long inputs with repeated token prefixes
+  without repeatedly scanning the same text. Episode writes check both
+  the body and takeaway for credentials before saving either field.
+- Path verification and worktree checks skip network paths in stored
+  records before probing the filesystem, including mixed separators on
+  Windows.
 
 ## 8.0.0 - 2026-09-24
 

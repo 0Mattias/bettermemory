@@ -28,7 +28,10 @@ The `pypi` and `testpypi` environment names match the `environment:` blocks in `
 
 ## Cutting a release
 
-Working tree clean, on the branch the tag will point at (normally `main`), all CI green.
+Working tree clean, all CI green, on a branch that isn't `main`. `main` is where
+the plugin's marketplace reads from, and the plugin asks PyPI for its own exact
+version, so `main` moves last: after the version is on PyPI. 9.0.0 has a run
+sheet of its own, [release-9.0.0.md](release-9.0.0.md).
 
 A release version has to land in **every place this table lists**, eight files.
 The version-sync tests in step 5 (`tests/test_version.py`,
@@ -111,11 +114,14 @@ pytest tests/test_plugin.py tests/test_version.py -q
 #     hook replaces a running daemon of an older version (a newer one
 #     is kept, so an older client never restarts it).
 
-# 6. Commit, tag, push the branch, then the tag.
+# 6. Commit, push the branch (never `main`), then the tag.
 git commit -am "release: <X.Y.Z>"
-git tag -a v<X.Y.Z> -m "v<X.Y.Z>"
 git push origin <branch>
+git tag -a v<X.Y.Z> -m "v<X.Y.Z>"
 git push origin v<X.Y.Z>
+
+# 7. Once `uvx bettermemory@<X.Y.Z> --version` answers, move `main`.
+git push origin "v<X.Y.Z>^{}:refs/heads/main"
 ```
 
 The tag push triggers the `Release` workflow. Watch it from the Actions tab. On success:

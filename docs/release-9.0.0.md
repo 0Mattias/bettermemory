@@ -1,0 +1,192 @@
+# Releasing 9.0.0
+
+The run sheet for this one release. Delete it afterwards.
+[release.md](release.md) explains the machinery.
+
+**Rehearsed on December 24, 2026** from v9 at `d3afe54b`, with the version set to
+9.0.0 on a private copy and a stand-in for PyPI and GitHub on one Linux machine.
+Nothing was tagged, uploaded or announced.
+
+## What has to land first
+
+| Piece | Where | Why it can't follow later |
+|---|---|---|
+| Sync between devices | PR 52, `claude/sync-restores` | It's Rust only so far. No command pairs two devices, and `release.yml` builds only the Python package, so nothing ships the Rust program yet. |
+| Five tools instead of nine | the Rust branch only, no pull request for Python | [The contract](../CONTRIBUTING.md#versioning-and-the-compatibility-contract) forbids removing a tool inside 9.x. After 9.0.0 the next chance is 10.0. |
+| One-call save, and unused facts that stop coming up | PR 54 | It changes answers of `memory_write` and an action of `memory_admin`, which 9.0.0 fixes in place. |
+| What's left of the upgrade fixes | the upgrade task | People upgrade once. |
+| Folder changes in `bettermemory serve` | PR 55 | It could follow in 9.0.1. |
+| The crowd test's fixes | `claude/v9-crowd-test-eearfi` | Most could follow. "A new session isn't mistaken for the last one" shouldn't. |
+| The security audit | last, once sync is in | |
+
+Then `main` has to join `v9`: see step 1.
+
+## What to re-read as each piece lands
+
+Every sentence that depends on unfinished work ends in a hidden note. List them:
+
+```sh
+grep -rn "reread:" README.md CHANGELOG.md docs plugin
+```
+
+| Note | Change it to |
+|---|---|
+| `sync` | README, "It's yours": add "Pair your other computers and they share it." Upgrade guide and release notes: replace "`bettermemory sync` is gone" with what takes its place, and drop the advice to stay on 8. |
+| `five tools` | The tool names and counts everywhere, and the table in the upgrade guide. README, "It says when a note is out of date": still true if a hit keeps its one line about a missing file. |
+| `one-call save` | README, "It remembers": "each session opens with your rules, word for word, and a few recent memories". Release notes: add "**Saving takes one call,** and a fact nobody uses stops coming up after 90 days. Nothing is erased, a search still finds it, and your own words never expire." Upgrade guide: check whether the first session still tidies up. |
+| `crowd fixes` | Whether a preference said in one project now reaches the others. Today it doesn't. |
+
+PR 54 also edits `README.md`, `docs/installation.md` and `plugin/README.md`, so
+expect a conflict there. For the README, keep this version and use the table.
+
+Other places that say "nine tools": `SECURITY.md`, `CONTRIBUTING.md`,
+`docs/api.md`, `docs/internals.md`, `docs/clients.md`, the plugin's `SKILL.md`
+and `.claude-plugin/marketplace.json`.
+
+## Before the day
+
+1. **Bring `main`'s history into `v9`, keeping `v9`'s files.** An ordinary merge
+   stops on conflicts, and `main` can't be force-pushed. This lets it move
+   forward to the release:
+
+   ```sh
+   git switch v9 && git pull
+   git merge -s ours origin/main -m "Merge main into v9, keeping v9's files"
+   git diff --quiet HEAD^1 HEAD && echo same files
+   ```
+
+   First copy over what only `main` has and `v9` should keep. On December 24
+   that was `bench/convmem` and `bench/dolphinbench`. Close PR 32 or point it at
+   `release/8.0.x`, which is where any later fix for version 8 goes.
+
+2. **Cut a candidate, `9.0.0rc20`,** by the steps below. The last one is from
+   November 15, and more than 700 commits came after it. It runs the real
+   tag, upload and GitHub release, and nobody gets it without asking for it by
+   version. Leave out steps 5 and 6, which are for the stable release.
+
+3. **Use the candidate for real** on the Mac, upgrade included. The rehearsal
+   had no Mac, no Windows and no live Claude Code session.
+
+## The day
+
+Run each step, then its check. Don't go on past a failed check.
+
+**1. Set the version** on a clean `v9`:
+
+```sh
+OLD=9.0.0rc20 NEW=9.0.0
+perl -pi -e "s/\Q$OLD\E/$NEW/g" plugin/.claude-plugin/plugin.json plugin/.mcp.json \
+  plugin/hooks/hooks.json .claude-plugin/marketplace.json server.json
+perl -pi -e "s/^version = \"\Q$OLD\E\"/version = \"$NEW\"/" pyproject.toml
+perl -pi -e "s/^## $NEW - Unreleased/## $NEW - $(date +%F)/" CHANGELOG.md
+perl -pi -e 's#/(blob|tree)/v9/#/$1/main/#' README.md
+uv lock
+```
+
+Check: nine files changed, no hidden notes left, and the tests agree.
+
+```sh
+git diff --stat
+grep -rn "reread:" README.md CHANGELOG.md docs plugin --exclude=release-9.0.0.md
+uv sync --locked --extra dev
+uv run pytest -q tests/test_version.py tests/test_plugin.py tests/test_changelog_section.py
+python3 tools/changelog_section.py CHANGELOG.md 9.0.0     # read it: this is the GitHub release
+```
+
+**2. Build it and try it here:**
+
+```sh
+uv build
+uvx twine check dist/*
+uv tool run --from dist/bettermemory-9.0.0-py3-none-any.whl bettermemory --version
+uv tool run --from dist/bettermemory-9.0.0-py3-none-any.whl bettermemory try
+```
+
+Check: `bettermemory 9.0.0`, both files `PASSED`, and the demo ends without an
+error.
+
+**3. Push `v9`, not `main`:**
+
+```sh
+git commit -am "release: 9.0.0"
+git push origin v9
+```
+
+Check: every job of CI on that commit is green.
+
+**4. Tag it. From here on it's public:**
+
+```sh
+git tag -a v9.0.0 -m "v9.0.0"
+git push origin v9.0.0
+```
+
+The Release run tests everything again, uploads to PyPI and makes the GitHub
+release. The last candidate took about two hours. Check:
+
+```sh
+uvx --refresh bettermemory@9.0.0 --version
+gh release view v9.0.0
+gh attestation verify "$(gh release download v9.0.0 -p '*.whl' -D /tmp/bm9 && ls /tmp/bm9/*.whl)" -R 0Mattias/bettermemory
+```
+
+**5. Look at the MCP registry.** "Publish to MCP Registry" starts by itself when
+the Release run is green. Check that its run is green too. If it isn't, run it
+again from the Actions tab. Nothing below waits for it.
+
+**6. Move `main`, only now.** The plugin asks PyPI for exactly 9.0.0, so if `main`
+moves first, the plugin starts nothing for everyone who updates.
+
+```sh
+git push origin "v9.0.0^{}:refs/heads/main"
+```
+
+Check, in a home folder that has never seen it:
+
+```sh
+export HOME="$(mktemp -d)"
+claude plugin marketplace add 0Mattias/bettermemory
+claude plugin install bettermemory@bettermemory
+claude plugin list                     # 9.0.0
+uvx bettermemory@latest doctor         # 0 fail
+```
+
+**7. Read the front page** on GitHub and on PyPI, and click every link.
+
+## Backing out
+
+| When | Do this | What it leaves |
+|---|---|---|
+| Before the tag | Undo the commit with a new one. | Nothing is public. |
+| The tag is up, the run failed before PyPI | Fix, commit, then move the tag. [release.md](release.md#troubleshooting) has the commands. | Nothing on PyPI. |
+| On PyPI, `main` not moved | Yank 9.0.0 on PyPI's page. | New installs get 8.0.3 again. Anyone who has 9.0.0 keeps it. The number can't be used again, so the fix is 9.0.1. |
+| `main` moved | Yank it, then put version 8's plugin back on `main` (below). | People who update the plugin go back to 8.0.3. Their old files are as they were. What they saved in 9 stays in `memory.sqlite`. |
+
+```sh
+git switch -c undo-9 origin/main
+git rm -rq plugin .claude-plugin
+git checkout v8.0.3 -- plugin .claude-plugin
+git commit -m "revert: put the 8.0.3 plugin back"
+git push origin undo-9:main
+```
+
+Prefer a quick 9.0.1 when the bug can wait an hour or two. For someone who has
+already imported, going back is more work than going forward.
+
+## What the rehearsal showed
+
+| Tried | Result |
+|---|---|
+| Version set in all eight files, version and plugin tests | pass |
+| Built twice | the same bytes both times |
+| `twine check`, and the README through PyPI's renderer | pass |
+| Clean install of the wheel on Python 3.11, 3.13 and 3.14, and of the sdist | runs |
+| `uv tool`, `pipx` and the plugin, from 8.0.3 to 9.0.0 | five of five memories came over |
+| 9.0.0 started before the import | refuses, and names the command |
+| Plugin 8.0.0, which doesn't pin its version, meeting 9.0.0 | refuses the same way, nothing lost |
+| 9.0.0 yanked | new installs get 8.0.3 |
+| `main` put back to version 8's plugin | `claude plugin update` goes from 9.0.0 to 8.0.3 |
+| `v9` with `main`'s history joined | same files, and `main` can move forward to it |
+
+Not rehearsed: GitHub Actions, the real PyPI and MCP registry, macOS, Windows, and
+a live Claude Code session.
