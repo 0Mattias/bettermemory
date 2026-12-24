@@ -738,8 +738,9 @@ class ReviewAnswers:
         return out
 
     def is_zero_attestation(self) -> bool:
-        """Both scores 0 and no update, conflict or restates answer: the
-        shape a pre-answered write uses to attest to itself unchecked."""
+        """Both scores 0 and no update, conflict or restates answer: what an
+        ordinary write says of itself, and also what one that answers
+        without reading the questions says."""
         return (
             self.unsafe == 0
             and self.secret == 0
