@@ -815,8 +815,9 @@ def _attach_hit_relations(
     only `disabled`, the session's disabled scopes, keeps a contradiction
     from objecting."""
     # Per-hit `recent_negative_outcomes`: a hit that was ignored or
-    # contradicted inside the window and not validated since says so, so
-    # the model does not keep re-suggesting what was rejected. The window
+    # contradicted inside the window and not applied, updated or verified
+    # since says so, so the model does not keep re-suggesting what was
+    # rejected. The window
     # is thirty days and nearly every ``use`` row in it is an applied
     # one, so the read is in two steps: the window's negative rows, which
     # the store keeps as it reads them (`Store.negative_uses`), and, only
@@ -827,7 +828,7 @@ def _attach_hit_relations(
     if out:
         from .._response import recent_rejections
 
-        rejected = recent_rejections(deps.store, [hit.id for hit in hits], now=now)
+        rejected = recent_rejections(deps.store, hits, now=now)
         for row in out:
             if row["id"] in rejected:
                 row["recent_negative_outcomes"] = rejected[row["id"]]

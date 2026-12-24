@@ -71,10 +71,10 @@ When the verdict is not `fresh`, `reason` names each failed check or objection a
 
 - A failed check: `memory_verify(id, verified_paths=[...])` if the claim holds, `memory_update` if it drifted, then verify again (`memory_update` resets `last_verified_at`). Attesting is what anchors a path; a path absent on purpose (another host, another platform) goes in `verified_absent_paths`.
 - A contradiction: read the other record, then fix whichever is wrong or remove the link.
-- A rejection: it clears once a later use applies the record.
+- A rejection: `memory_update` if the user was right, `memory_verify` if the record holds; either clears it, as does a later use that applies the record.
 - Provenance: a hit shows `provenance` only when the record was not written on this host. `unaccounted` is cleared by removing the record, or restoring it after `memory_remove(id, restorable=True, reason=...)` if you recognise it; `synced` by verifying it here. `trust_unavailable: true` means the store's key is missing here; nothing in these tools clears it.
 
-`memory_verify` clears only failed checks, not objections.
+`memory_verify` clears failed checks and a rejection, not a contradiction.
 
 ## Writing is proactive
 

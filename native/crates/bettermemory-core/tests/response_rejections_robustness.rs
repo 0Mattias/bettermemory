@@ -6,10 +6,12 @@ mod common;
 mod timing;
 
 use bettermemory_core::pyvalue::{PyStr, PyValue};
-use bettermemory_core::response_rejections::{attach_recent_negative_outcomes, recent_rejections};
+use bettermemory_core::response_rejections::{
+    attach_recent_negative_outcomes, recent_rejections, Settled,
+};
 use bettermemory_core::response_trust::{get, Row};
 use common::response_objections::cps;
-use common::response_rejections::{now_of, rows, store_of, NOW};
+use common::response_rejections::{now_of, rows, store_of, unsettled, NOW};
 use serde_json::{json, Value};
 
 const OUTCOMES: [&str; 4] = ["ignored", "contradicted", "applied", "corrected"];
@@ -49,8 +51,15 @@ fn hit_ids(n: usize) -> Vec<PyStr> {
 
 fn attach(events: &[Row], hits: &[PyStr]) -> Vec<Row> {
     let mut out = rows(hits, hits.len());
-    attach_recent_negative_outcomes(&mut out, hits, events, &now_of(&json!(NOW)), 30)
-        .expect("an aware now");
+    attach_recent_negative_outcomes(
+        &mut out,
+        hits,
+        events,
+        &now_of(&json!(NOW)),
+        30,
+        &Settled::new(),
+    )
+    .expect("an aware now");
     out
 }
 
@@ -120,7 +129,8 @@ fn windows_and_nows_at_the_edges_do_not_panic() {
         let now = now_of(&json!(now));
         for w in [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX] {
             let mut out = rows(&hits, 1);
-            let got = attach_recent_negative_outcomes(&mut out, &hits, &evs, &now, w);
+            let got =
+                attach_recent_negative_outcomes(&mut out, &hits, &evs, &now, w, &Settled::new());
             // Only the naive `now` is declined, whatever the window.
             assert_eq!(got.is_err(), now.instant_us().is_none());
         }
@@ -128,16 +138,37 @@ fn windows_and_nows_at_the_edges_do_not_panic() {
     // The widest window keeps every rejection since the last clear: here
     // the same entries as the 30 days that already hold every event.
     let mut out = rows(&hits, 1);
-    attach_recent_negative_outcomes(&mut out, &hits, &evs, &now_of(&json!(NOW)), i64::MAX)
-        .expect("an aware now");
+    attach_recent_negative_outcomes(
+        &mut out,
+        &hits,
+        &evs,
+        &now_of(&json!(NOW)),
+        i64::MAX,
+        &Settled::new(),
+    )
+    .expect("an aware now");
     let mut month = rows(&hits, 1);
-    attach_recent_negative_outcomes(&mut month, &hits, &evs, &now_of(&json!(NOW)), 30)
-        .expect("an aware now");
+    attach_recent_negative_outcomes(
+        &mut month,
+        &hits,
+        &evs,
+        &now_of(&json!(NOW)),
+        30,
+        &Settled::new(),
+    )
+    .expect("an aware now");
     assert!(get(&out[0], "recent_negative_outcomes").is_some());
     assert_eq!(out, month);
     let mut none = rows(&hits, 1);
-    attach_recent_negative_outcomes(&mut none, &hits, &evs, &now_of(&json!(NOW)), i64::MIN)
-        .expect("an aware now");
+    attach_recent_negative_outcomes(
+        &mut none,
+        &hits,
+        &evs,
+        &now_of(&json!(NOW)),
+        i64::MIN,
+        &Settled::new(),
+    )
+    .expect("an aware now");
     assert!(get(&none[0], "recent_negative_outcomes").is_none());
 }
 
@@ -148,7 +179,8 @@ fn recent_rejections_over_a_hundred_thousand_negative_uses() {
         .collect();
     let (log, mut store) = store_of(json!({"neg": ["ok", negs], "uses": ["ok", []]}));
     let wanted = hit_ids(1_000);
-    let got = recent_rejections(&mut store, &wanted, &now_of(&json!(NOW))).expect("an answer");
+    let got = recent_rejections(&mut store, &unsettled(&wanted), &now_of(&json!(NOW)))
+        .expect("an answer");
     assert!(got.is_empty());
     let log = log.borrow();
     let naming = log[1][3].as_array().expect("naming");

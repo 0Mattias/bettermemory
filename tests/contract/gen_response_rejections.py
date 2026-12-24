@@ -14,9 +14,12 @@ header ``{"k": "header", "count": n, "errors": {...},
 - ``"neg"``: `attach_recent_negative_outcomes`. ``hits`` the hit ids;
   ``nout`` how many rows ``out`` holds (row ``i`` is ``{"id": hits[i]}``,
   or ``{"id": "x<i>"}`` past the hits); ``ev`` the events; ``now`` its
-  isoformat; ``w`` the window in days (absent: the default). The answer
+  isoformat; ``w`` the window in days (absent: the default); ``set``
+  the moment each id was settled (absent: none was). The answer
   ``o``: ``rows``, each row `neutral`.
-- ``"rej"``: `recent_rejections`. ``ids``, ``st`` the store's script and
+- ``"rej"``: `recent_rejections`. ``ids`` of the records, ``rec`` by id
+  the ``updated`` and ``last_verified_at`` of a record (absent: last
+  updated before any use, `_NEVER`), ``st`` the store's script and
   ``now``. ``o``: ``r`` (``[[id, entries `neutral`], ...]``) or ``raise``
   the error's key, and ``log`` the calls.
 - ``"sweep_neg"``: ``n`` cases from the rule `_neg_case` (a 64-bit LCG
@@ -98,7 +101,11 @@ def _rows(hits: list[str], nout: int) -> list[dict[str, Any]]:
 
 def _run_neg(case: dict[str, Any]) -> dict[str, Any]:
     out = _rows(case["hits"], case["nout"])
-    kwargs = {"window_days": case["w"]} if "w" in case else {}
+    kwargs: dict[str, Any] = {"window_days": case["w"]} if "w" in case else {}
+    if "set" in case:
+        kwargs["settled"] = {
+            k: datetime.fromisoformat(v) for k, v in case["set"].items()
+        }
     now = datetime.fromisoformat(case["now"])
     _response.ResponseBuilder(stale_after_days=0).attach_recent_negative_outcomes(
         out,
@@ -110,13 +117,26 @@ def _run_neg(case: dict[str, Any]) -> dict[str, Any]:
     return {"rows": [neutral(r) for r in out]}
 
 
+_NEVER = "0001-01-01T00:00:00+00:00"
+
+
+def _record(case: dict[str, Any], record_id: str) -> Any:
+    updated, verified = case.get("rec", {}).get(record_id, [_NEVER, None])
+    return SimpleNamespace(
+        id=record_id,
+        updated=datetime.fromisoformat(updated),
+        last_verified_at=verified and datetime.fromisoformat(verified),
+    )
+
+
 def _run_rej(case: dict[str, Any]) -> dict[str, Any]:
     log: list[Any] = []
     now = datetime.fromisoformat(case["now"])
     store = _Store(case.get("st", {}), log)
     answer: dict[str, Any] = {"log": log}
     try:
-        got = _response.recent_rejections(store, case["ids"], now=now)
+        records = [_record(case, record_id) for record_id in case["ids"]]
+        got = _response.recent_rejections(store, records, now=now)
         answer["r"] = [[k, neutral(v)] for k, v in got.items()]
     except Exception as exc:  # noqa: BLE001 - the class is the answer
         answer["raise"] = _key_of(exc)
@@ -398,6 +418,23 @@ def _neg_cases() -> list[dict[str, Any]]:
                 _use(["F"], "applied", "2026-06-20T11:00:00Z", auto=None),
             ],
         },
+        # Settled at a moment: what is at or before it is gone, in any
+        # zone, for that id alone; what follows it stands, an applied use
+        # before it clears nothing after it.
+        {
+            "hits": ["A", "B", "C"],
+            "nout": 3,
+            "now": NOW,
+            "set": {
+                "A": "2026-06-20T12:00:00+02:00",
+                "C": "2026-06-20T09:59:59.999999+00:00",
+            },
+            "ev": [
+                _use(["A", "B"], "ignored", "2026-06-19T10:00:00Z"),
+                _use(["A", "B", "C"], "contradicted", "2026-06-20T10:00:00Z"),
+                _use(["A", "B"], "contradicted", "2026-06-20T10:00:00.000001Z"),
+            ],
+        },
         # A naive now before the window is computed (no events): the
         # reference answers the same on every host.
         {"hits": ["A"], "nout": 1, "now": "2026-06-30T12:00:00", "ev": []},
@@ -451,6 +488,28 @@ def _rej_cases() -> list[dict[str, Any]]:
             "ids": ["A"],
             "now": "0001-01-31T00:00:00+00:00",
             "st": {"neg": ["ok", neg], "uses": ["ok", uses]},
+        },
+        # Updated after the rejection; verified after it; updated and
+        # verified before it.
+        {
+            "ids": ["A", "B", "C"],
+            "now": NOW,
+            "rec": {
+                "A": ["2026-06-29T10:00:00.123000+00:00", None],
+                "B": [_NEVER, "2026-06-29T12:00:00+02:00"],
+                "C": ["2026-06-30T10:00:00+00:00", "2026-06-30T10:59:59+00:00"],
+            },
+            "st": {
+                "neg": ["ok", neg],
+                "uses": [
+                    "ok",
+                    [
+                        _use(["A"], "contradicted", t[1]),
+                        _use(["B"], "ignored", t[2]),
+                        _use(["C"], "contradicted", t[0]),
+                    ],
+                ],
+            },
         },
         # A naive now where it never reaches the window: the store is
         # handed the naive since, and the answer is the same on every host

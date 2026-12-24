@@ -299,6 +299,19 @@ default behaviour moves.
 
 #### Fixed
 
+- **A corrected memory no longer reads as contradicted.** A memory that a
+  use had marked `contradicted` and that was then corrected with
+  `memory_update`, or attested with `memory_verify`, went on showing "A use
+  marked it contradicted" on every search for thirty days, or until a later
+  use applied it. The skill and `memory_admin(action="health")` say that an
+  update or a verify clears the mark, and now the search and `memory_show`
+  do as they say: a use that rejected the memory at or before its last
+  update or verify objects to nothing. The same goes for `ignored`, and for
+  a mark that came over from an 8.x store. A rejection after the update or
+  the verify counts as before, and the reason names what clears it.
+  (`_response.py`, `handlers/search.py`, `handlers/show.py`; natively
+  `response_rejections`, `response_reason`, `handlers::show`,
+  `handlers::search_request`; `tests/test_server_negative_outcomes.py`)
 - **A memory another session changed comes up again.** The prompt recall
   points at a memory once in a session, and it went by the memory's id
   alone: when another session changed the text, an open session that had

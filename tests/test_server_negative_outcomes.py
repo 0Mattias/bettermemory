@@ -3,15 +3,16 @@ memory_search hits (T2.3 of the 1.6 plan).
 
 The wire contract: a hit gets a `recent_negative_outcomes` list when
 the memory has been `ignored` or `contradicted` within the window
-AND not since been `applied`. Negatives superseded by a later applied
-event are filtered out — the user already validated the memory after
-the rejection, so surfacing the rejection would be misleading.
+AND not since been `applied`, updated or verified. Negatives superseded
+by a later applied event are filtered out — the user already validated
+the memory after the rejection, so surfacing the rejection would be
+misleading.
 """
 
 from __future__ import annotations
 from ._mcp import call_tool as _mcp_call
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -194,6 +195,45 @@ async def test_genuine_applied_still_supersedes_contradiction(
     await _call(server, "memory_record_use", memory_ids=[mid], outcome="applied")
     hits = _unwrap(await _call(server, "memory_search", query="python"))
     assert "recent_negative_outcomes" not in hits[0]
+
+
+@pytest.mark.parametrize("outcome", ["contradicted", "ignored"])
+@pytest.mark.parametrize("fix", ["memory_update", "memory_verify"])
+async def test_an_update_or_a_verify_settles_an_earlier_rejection(
+    server_with_rec: tuple[Any, Recorder],
+    monkeypatch: pytest.MonkeyPatch,
+    fix: str,
+    outcome: str,
+) -> None:
+    """The skill says an update or a verify clears the mark, and health
+    reads it so. The search and the show do too: the text the user rejected
+    is corrected or attested since. A use that rejects it again after that
+    is a mark of its own."""
+    monkeypatch.setattr(ResponseBuilder, "render_hit", _RENDER)
+    server, rec = server_with_rec
+    mid = await _seed(server, "The python api listens on port 8080.")
+    await _call(server, "memory_record_use", memory_ids=[mid], outcome=outcome)
+    [hit] = _unwrap(await _call(server, "memory_search", query="python api port"))
+    assert hit["staleness_verdict"] == "spot_check_recommended"
+    assert "updated or verified" in hit["reason"]
+
+    if fix == "memory_update":
+        await _call(server, fix, id=mid, content="The python api listens on port 9090.")
+    else:
+        await _call(server, fix, id=mid, note="read the config")
+
+    [hit] = _unwrap(await _call(server, "memory_search", query="python api port"))
+    shown = await _call(server, "memory_show", id=mid)
+    for read in (hit, shown):
+        assert read["staleness_verdict"] == "fresh"
+        assert "reason" not in read
+
+    rec.record("use", ids=[mid], outcome=outcome)
+    [hit] = _unwrap(await _call(server, "memory_search", query="python api port"))
+    shown = await _call(server, "memory_show", id=mid)
+    for read in (hit, shown):
+        assert read["staleness_verdict"] == "spot_check_recommended"
+        assert f"marked it {outcome} on" in read["reason"]
 
 
 async def test_ignored_after_applied_does_surface(
@@ -396,7 +436,8 @@ async def test_offsetless_negative_outcome_ts_does_not_crash_search(
     mid = await _seed(server, "python list comprehension notes")
 
     store = server_with_rec[1].store
-    now = datetime.now(timezone.utc)
+    # Past the write, whose text the uses reject.
+    now = datetime.now(timezone.utc) + timedelta(seconds=2)
     # Canonical `…Z` ts (tz-aware once parsed) — the shape the recorder
     # always writes.
     canonical_ts = (now.replace(microsecond=0)).isoformat().replace("+00:00", "Z")
@@ -523,7 +564,8 @@ async def test_poison_id_shapes_do_not_crash_search_and_claims_stay_aligned(
     server, _ = server_with_rec
     mid = await _seed(server, "python list comprehension notes")
     store = server_with_rec[1].store
-    now = datetime.now(timezone.utc)
+    # Past the write, whose text the uses reject.
+    now = datetime.now(timezone.utc) + timedelta(seconds=2)
     ts = now.replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
     for poison_ids in (42, [["m-nested"]], {"d": 1}):

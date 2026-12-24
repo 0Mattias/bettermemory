@@ -209,10 +209,10 @@ def _run(case: dict[str, Any]) -> dict[str, Any]:
         log.append(["contradicting", ids, sorted(kw["excluded_scopes"])])
         return {ids[0]: list(case["contra"])} if case.get("contra") else {}
 
-    def rejections(_store: Any, ids: Any, *, now: dt.datetime) -> dict[str, Any]:
-        ids = list(ids)
-        log.append(["rejections", ids, now.isoformat()])
-        return {ids[0]: case["rej"]} if case.get("rej") else {}
+    def rejections(_store: Any, records: Any, *, now: dt.datetime) -> dict[str, Any]:
+        read = [[r.id, _response.settled_at(r).isoformat()] for r in records]
+        log.append(["rejections", read, now.isoformat()])
+        return {read[0][0]: case["rej"]} if case.get("rej") else {}
 
     env = dict(os.environ)
     env["HOME"] = HOME
