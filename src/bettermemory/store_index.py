@@ -939,9 +939,9 @@ def _newest_stamps(
     memo: str,
     kinds: str,
     where: str,
-    named: Callable[[dict[str, Any]], Any],
+    read_ids: Callable[[dict[str, Any]], Any],
 ) -> dict[str, datetime]:
-    """Every id `named` reads off the payload of a log row that is of
+    """Every id `read_ids` reads off the payload of a log row that is of
     `kinds` and passes `where`, with the newest stamp of such a row. The
     store object keeps the answer under `memo` with the sequence number and
     MAC of the last row it covers. A call reads the rows after that one; a
@@ -972,7 +972,7 @@ def _newest_stamps(
             fields = json.loads(row["payload"])
         except ValueError:
             continue
-        ids = named(fields) if isinstance(fields, dict) else None
+        ids = read_ids(fields) if isinstance(fields, dict) else None
         if not isinstance(ids, list):
             continue
         try:
