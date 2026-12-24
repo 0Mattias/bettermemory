@@ -218,7 +218,8 @@ fn join(_: &str) -> Outcome {
     failed(NOT_SO, "sync is unavailable in this native build")
 }
 
-/// How many calls that came to nothing are told of.
+/// How many calls that came to nothing are told of, with the line that says
+/// so. One that the owner was asked about always is.
 #[cfg(unix)]
 const MOST_MISSED: usize = 20;
 
@@ -243,9 +244,10 @@ fn join(version: &str) -> Outcome {
         );
         let mut missed = 0;
         let added = waiting
-            .join(store, A_CALLER, &mut Owner, |why: &Stopped| {
+            .join(store, A_CALLER, &mut Owner, |why: &Stopped, asked| {
                 missed += 1;
                 match why {
+                    why if asked => println!("This device was not added: {why}. Still waiting."),
                     _ if missed > MOST_MISSED => {}
                     _ if missed == MOST_MISSED => {
                         println!("More calls that come to nothing are not shown.");
@@ -270,9 +272,8 @@ fn join(version: &str) -> Outcome {
 }
 
 fn remove(store: &mut Opened, name: &str) -> Result<String, String> {
-    let (devices, own) = store.devices().map_err(|e| e.to_string())?;
+    let (devices, own) = store.devices()?;
     if let Some(devices) = devices {
-        // One that lost its key hears that below.
         if own.is_some_and(|own| devices.admin() != own) {
             let admin = devices.named(devices.admin());
             return Err(format!(
@@ -293,7 +294,8 @@ fn remove(store: &mut Opened, name: &str) -> Result<String, String> {
             "{name} will get nothing new from your devices, and can only come back as a new one. \
              Remove it?"
         );
-        if !says_yes(&what) {
+        // One that lost its key hears that below, and is asked nothing.
+        if own.is_some() && !says_yes(&what) {
             return Err("nothing was changed".to_owned());
         }
     }
@@ -304,14 +306,25 @@ fn remove(store: &mut Opened, name: &str) -> Result<String, String> {
 }
 
 fn reset(store: &mut Opened) -> Result<String, String> {
-    let (devices, own) = store.devices().map_err(|e| e.to_string())?;
-    let (what, done) = if devices.is_none() {
+    let is = store.devices();
+    if let Err(why) = &is {
+        // That can be what a reset is for, or a reason not to do it.
+        println!("{why}. Where that can be put right, no reset is needed.");
+    }
+    let is_alone = matches!(is, Ok((None, _)));
+    let keeps_the_list = match is {
+        Ok((Some(devices), own)) => Some(devices.admin()) == own,
+        Ok((None, _)) => false,
+        // It could be the one that does, and that is the more to lose.
+        Err(_) => true,
+    };
+    let (what, done) = if is_alone {
         (
             "This device is not paired with another. A reset gives it a new key, and its \
              memories stay. Reset it?",
             "This device has a new key.\n",
         )
-    } else if devices.is_some_and(|devices| Some(devices.admin()) == own) {
+    } else if keeps_the_list {
         (
             "This device keeps the list. Once it is reset, no device can be added to that list or \
              taken off it, and this one syncs with none of them until all are paired anew. Its \
@@ -335,7 +348,7 @@ fn reset(store: &mut Opened) -> Result<String, String> {
 }
 
 fn list(store: &mut Opened) -> Result<String, String> {
-    let (devices, own) = store.devices().map_err(|e| e.to_string())?;
+    let (devices, own) = store.devices()?;
     let Some(devices) = devices else {
         return Ok("This device is not paired with another.\n".to_owned());
     };

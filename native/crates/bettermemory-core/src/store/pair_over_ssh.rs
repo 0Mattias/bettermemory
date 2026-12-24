@@ -164,6 +164,9 @@ mod socket {
     const IN_LINE: usize = 8;
     const FULL: &str = "too many are calling it; try again in a minute";
 
+    /// How many are told so at one time.
+    const LEAVING: usize = 32;
+
     /// How long one that is turned away has to hear it.
     const A_MOMENT: Duration = Duration::from_millis(500);
 
@@ -175,6 +178,8 @@ mod socket {
         /// at once, and not when that is over.
         asking: bool,
         closed: bool,
+        /// How many are turned away right now.
+        leaving: usize,
     }
 
     /// The door, which somebody minds while the owner is busy.
@@ -196,17 +201,38 @@ mod socket {
             }
         }
 
-        fn asks(&self, asking: bool) {
+        fn asks(self: &Arc<Self>, asking: bool) {
             let mut line = self.line();
             line.asking = asking;
             if asking {
                 let others = std::mem::take(&mut line.callers);
                 drop(line);
-                others.into_iter().for_each(|one| turn_away(one, BUSY));
+                for one in others {
+                    self.turn_away(one, BUSY);
+                }
             }
         }
 
-        fn mind(&self, listener: &UnixListener) {
+        /// Say `why` to `caller`. Nobody waits for that: a thread does it,
+        /// and where many are at it already the line is only closed.
+        fn turn_away(self: &Arc<Self>, caller: UnixStream, why: &'static str) {
+            let mut line = self.line();
+            if line.leaving == LEAVING {
+                return;
+            }
+            line.leaving += 1;
+            drop(line);
+            let door = Arc::clone(self);
+            let says = thread::Builder::new().spawn(move || {
+                said_to(caller, why);
+                door.line().leaving -= 1;
+            });
+            if says.is_err() {
+                self.line().leaving -= 1;
+            }
+        }
+
+        fn mind(self: &Arc<Self>, listener: &UnixListener) {
             loop {
                 let came = listener.accept();
                 let mut line = self.line();
@@ -217,7 +243,7 @@ mod socket {
                     Ok((caller, _)) if line.asking || line.callers.len() == IN_LINE => {
                         let why = if line.asking { BUSY } else { FULL };
                         drop(line);
-                        turn_away(caller, why);
+                        self.turn_away(caller, why);
                     }
                     Ok((caller, _)) => {
                         line.callers.push_back(caller);
@@ -233,12 +259,7 @@ mod socket {
         }
     }
 
-    /// Say `why` to `caller`, who gets a moment to hear it. Nobody waits for
-    /// that: a thread does, and there are as many as call in a moment.
-    fn turn_away(caller: UnixStream, why: &'static str) {
-        let _ = thread::Builder::new().spawn(move || said_to(caller, why));
-    }
-
+    /// Say `why` to `caller`, who gets a moment to hear it.
     fn said_to(mut caller: UnixStream, why: &str) {
         let until = Instant::now() + A_MOMENT;
         let _ = caller.set_write_timeout(Some(A_MOMENT));
@@ -328,14 +349,14 @@ mod socket {
 
         /// Be added by the device that calls ([`pairing::join`]). A call that
         /// ends before the owner answered is not the last, and `missed` is
-        /// told why it ended. It has all of `patience` until there are words
-        /// to compare.
+        /// told why it ended, and whether the owner was asked. It has all of
+        /// `patience` until there are words to compare.
         pub fn join(
             self,
             store: &mut impl Lend,
             patience: Patience,
             ask: &mut impl Ask,
-            mut missed: impl FnMut(&Stopped),
+            mut missed: impl FnMut(&Stopped, bool),
         ) -> Result<Added, Stopped> {
             let door = Arc::clone(&self.door);
             let mut waiting = Some(self);
@@ -354,18 +375,26 @@ mod socket {
                 let line = |stream: &UnixStream| {
                     Timed::over(stream.try_clone()?, stream.try_clone()?, patience)
                 };
-                let mut line = line(&stream).map_err(lost)?;
+                let mut line = match line(&stream) {
+                    Ok(line) => line,
+                    Err(e) => {
+                        missed(&lost(e), false);
+                        continue;
+                    }
+                };
                 ask.waits = Some(line.waits());
                 ask.shown = false;
                 let joined = pairing::join(store, &mut line, &mut ask);
                 // The threads of the line have it open too.
                 let _ = stream.shutdown(Shutdown::Both);
                 match joined {
-                    // Nothing was kept of it: the list comes last.
+                    // Nothing was kept of it, as the list comes last. A store
+                    // that fails once it has the list says so to the next one
+                    // as well.
                     Err(why)
                         if !ask.shown || matches!(why, Stopped::Wire(_) | Stopped::Store(_)) =>
                     {
-                        missed(&why);
+                        missed(&why, ask.shown);
                     }
                     joined => return joined,
                 }

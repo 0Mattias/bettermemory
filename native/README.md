@@ -15285,8 +15285,9 @@ and the questions go to the caller (`Ask`).
   more, and the next one clears its directory away. The file stays, empty. A
   directory that others get into is not taken for this owner's.
 - It waits on after every call that did not add it: a sync, which is told so,
-  one that says nothing, one that is gone when the owner has answered, or a
-  store that another program holds. A no ends it.
+  one that says nothing, one that is gone when the owner has answered, or
+  another program that has this device's store. A no on either side ends it,
+  and so does whatever else the other device stops for after the words.
 - Who calls has 30 s until there are words to compare, and is heard in the
   order they came, eight at most. While the owner is asked about one, the
   others are told that. A person has 15 minutes for the words.

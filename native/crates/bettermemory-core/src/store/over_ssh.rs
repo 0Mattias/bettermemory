@@ -18,7 +18,6 @@ use super::open::{open_for_writing, OpenError, WritableStore};
 use super::paired;
 use super::reads;
 use super::received::Limits;
-use super::writers::RecordWriteError;
 use crate::config::{fixed_of, Fixed};
 use crate::sync::device::{self, PublicKey};
 use crate::sync::devices::Devices;
@@ -74,10 +73,11 @@ impl Opened {
     }
 
     /// The devices it is paired with, and its own key where it has one.
-    pub fn devices(&self) -> Result<(Option<Devices>, Option<PublicKey>), RecordWriteError> {
+    pub fn devices(&self) -> Result<(Option<Devices>, Option<PublicKey>), String> {
         let (keys, id) = self.place();
-        let own = device::load(&keys, &id).ok().flatten();
-        let devices = paired::devices(self.store.connection())?;
+        let own = device::load(&keys, &id)
+            .map_err(|e| format!("the store's device key cannot be read: {e}"))?;
+        let devices = paired::devices(self.store.connection()).map_err(|e| e.to_string())?;
         Ok((devices, own.map(|key| key.public())))
     }
 }

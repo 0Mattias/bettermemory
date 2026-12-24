@@ -867,7 +867,7 @@ mod waits {
                 let joined = scope.spawn(move || {
                     let mut clock = provider();
                     let store = &mut (&mut hub.store, &mut clock as &mut dyn Provider);
-                    let missed = |why: &_| missed.push(format!("{why}"));
+                    let missed = |why: &_, _| missed.push(format!("{why}"));
                     waits.join(store, patience, &mut Slow(slow), missed)
                 });
                 let call = || waiting(&keys, &id).expect("somebody waits");
@@ -981,7 +981,11 @@ mod waits {
             let ended = adds(&mut mac, &mut call(), NAMES, &mut Holds(&other));
             assert!(why(ended).contains("add it again under the same name"));
             other.execute_batch("COMMIT").expect("let go");
-            adds(&mut mac, &mut call(), NAMES, &mut Slow(0)).expect("added");
+            // For a moment more it is busy with the one that failed.
+            while let Err(why) = adds(&mut mac, &mut call(), NAMES, &mut Slow(0)) {
+                assert!(why.to_string().contains("it is busy"), "{why}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
         });
         joined.expect("added");
         assert_eq!(missed.len(), 1, "{missed:?}");
