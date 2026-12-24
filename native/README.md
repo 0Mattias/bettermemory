@@ -14204,6 +14204,7 @@ earlier build made, and four leaves of `store_schema.py`. Read from
 | `orphan_names` | 1135-1150 | the host's path flavour (a parameter, `IS_WINDOWS` for the host) | built |
 | `refuse_unmigrated_v8` | 1169-1179 | `Fs::stat`, `Fs::listdir` | built for POSIX (`#[cfg(unix)]`) |
 | `holds_v8_files`, `is_v8_name` | 1183-1201 | `Fs::listdir` | built |
+| `store_unfinished.py` but `unfinished_at` | whole file | the files, SQLite | built for POSIX as `store::unfinished` |
 
 What each reproduces:
 
@@ -25515,7 +25516,9 @@ The outputs and their tiers:
   transport gives it and never respelled here.
 - The roots entry primed per connection: T1 where it becomes the
   workspace later units record; the decisions around it (ask only on a
-  `tools/call`, only a client that declares roots, once per connection,
+  `tools/call`, only a client that declares roots, once per connection
+  and again after `initialize` or `notifications/roots/list_changed`
+  (`Roots::changed`: an answer asked for before it is not kept),
   bounded by two seconds, every failure recorded as no roots) are T3.
 - The caller published around a request (published before the handler,
   reset after it however it ends): T3 as a decision, its value T1
@@ -53226,7 +53229,11 @@ Differences by design (ENG-408, one call per write):
   commit looks, under the store's write lock, for a record changed since
   the write read them, and a write so overtaken is decided again
   (`live::write::decide`; its `review_issued` row is then written once a
-  decision). So a body sent by many callers at once is kept once, a slot
+  decision). One overtaken three times is decided under the write lock,
+  where none can be: a rename commits once for each record, faster than a
+  write beside it is decided. Its caller is resolved before the lock is
+  taken, since resolving one holds the process's lock on the checkout
+  while it waits for the store's. So a body sent by many callers at once is kept once, a slot
   has one holder, and of two rules at odds one is refused. In the
   reference six such writes left six records.
   `live_tools_robustness.rs` pins it, with hostile input to every tool.
@@ -53276,6 +53283,13 @@ Details a reader would not guess:
 - The binding's borrow is never held across a call into the binding.
 - The caller of a request is set for the thread by `live::publish`, where
   the reference sets a context variable.
+- A server whose starting folder was deleted goes on with no place, as the
+  reference does: `memory_show` answers, and a search finds no record of a
+  project. The path rules then read from the root
+  (`live::host::standing_folder`).
+- An empty store beside 8.x records that no import of its log names is
+  refused at the start (`store::unfinished`, `store_unfinished.py`), and so
+  is a file a stopped import left half made.
 
 What is left:
 

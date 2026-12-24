@@ -235,6 +235,133 @@ fn an_unmigrated_v8_directory_is_refused_and_left_alone() {
     assert_eq!(fs::read_dir(home.at("v8")).unwrap().count(), 1);
 }
 
+const V8_NAME: &str = "2026-01-01-odd-01m3dkqk58cthcc16kv6s5w7ag.md";
+
+fn unfinished(store: &str) -> String {
+    format!(
+        "bettermemory: @/{store} holds a bettermemory 8 store, and memory.sqlite beside it holds \
+         none of it: its import did not finish; run `bettermemory migrate v8` to finish it (with \
+         the Claude Code plugin, `uvx bettermemory@latest migrate v8`, or `uvx bettermemory==X \
+         migrate v8` for a release candidate X); the 8.x files are left as they are"
+    )
+}
+
+/// What a stopped import left beside 8.x memories reads as a store that
+/// lost them all, so none is served: a whole store with no record, a file
+/// with a store's tables and no row, and an empty one.
+#[test]
+fn a_store_whose_import_did_not_finish_is_refused() {
+    let home = Home::new();
+    let store = &[("BETTERMEMORY_DIR", "@/v8")];
+    home.served(store, "v8");
+    home.write(&format!("v8/{V8_NAME}"), "\u{feff}not frontmatter");
+    assert_eq!(home.refused(store), unfinished("v8"));
+
+    let file = home.at("v8/memory.sqlite");
+    let whole = rusqlite::Connection::open(&file).unwrap();
+    let texts: Vec<String> = whole
+        .prepare(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name IN \
+             ('meta', 'log', 'memories', 'tombstones', 'episodes')",
+        )
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    drop(whole);
+    for tables in [texts, Vec::new()] {
+        for name in ["memory.sqlite", "memory.sqlite-wal", "memory.sqlite-shm"] {
+            let _ = fs::remove_file(home.at("v8").join(name));
+        }
+        let made = rusqlite::Connection::open(&file).unwrap();
+        for text in &tables {
+            made.execute_batch(text).unwrap();
+        }
+        drop(made);
+        if tables.is_empty() {
+            fs::write(&file, "").unwrap();
+        }
+        assert_eq!(home.refused(store), unfinished("v8"), "{tables:?}");
+    }
+}
+
+/// Each record 8.x keeps is one that waits; an event log, another
+/// program's page and a damaged name are none.
+#[test]
+fn only_an_8x_record_keeps_an_empty_store_from_being_served() {
+    let id = "01M3DKQK58CTHCC16KV6S5W7AG";
+    let page = |id: &str| format!("---\r\nscopes: [a]\r\nid: '{id}' \r\n---\r\nWords.\n");
+    let waits = vec![
+        (V8_NAME.to_owned(), String::new()),
+        ("renamed.md".to_owned(), page(id)),
+        (".tombstones/x.tombstone.md".to_owned(), String::new()),
+        ("episodes/2026-01/x.md".to_owned(), String::new()),
+    ];
+    let none = vec![
+        ("notes.md".to_owned(), page("42")),
+        ("late.md".to_owned(), format!("---\n---\nid: {id}\n")),
+        ("plain.md".to_owned(), format!("id: {id}\n")),
+        (".md".to_owned(), page(id)),
+        (".tombstones/x.md".to_owned(), String::new()),
+        ("episodes/x.md".to_owned(), String::new()),
+    ];
+    let store = &[("BETTERMEMORY_DIR", "@/v8")];
+    for (waiting, files) in [(true, waits), (false, none)]
+        .into_iter()
+        .flat_map(|(w, files)| files.into_iter().map(move |f| (w, f)))
+    {
+        let home = Home::new();
+        home.served(store, "v8");
+        // What marks the directory as one 8.x kept.
+        home.write("v8/.events.jsonl", "");
+        home.write(&format!("v8/{}", files.0), &files.1);
+        if waiting {
+            assert_eq!(home.refused(store), unfinished("v8"), "{}", files.0);
+        } else {
+            home.served(store, "v8");
+        }
+    }
+}
+
+#[test]
+fn a_store_that_holds_a_record_is_served_beside_8x_files() {
+    let home = Home::new();
+    let store = &[("BETTERMEMORY_DIR", "@/v8")];
+    let written = json!({"content": "The queue drains at night.", "scopes": ["ops"],
+                         "review": {"unsafe": 0, "secret": 0, "standing": 0}});
+    home.run(store, &[("memory_write", written)]);
+    home.write(&format!("v8/{V8_NAME}"), "");
+    home.served(store, "v8");
+}
+
+/// A store whose log names the directory took its import: it is empty
+/// because the files were.
+#[test]
+fn an_empty_store_that_took_its_import_waits_for_nothing() {
+    use bettermemory_core::store::unfinished::never_imported;
+    let home = Home::new();
+    home.write(&format!("v8/{V8_NAME}"), "");
+    let conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE memories (id); CREATE TABLE tombstones (id); CREATE TABLE episodes (id);
+         CREATE TABLE log (kind TEXT, payload TEXT)",
+    )
+    .unwrap();
+    let file = home.at("v8/memory.sqlite");
+    let waits = |kind: &str, payload: &str| {
+        conn.execute("INSERT INTO log VALUES (?, ?)", [kind, payload])
+            .unwrap();
+        never_imported(&conn, &file).unwrap()
+    };
+    let named = json!({"source": home.at("v8")}).to_string();
+    assert!(waits("migrate_v8", "not json"));
+    assert!(waits("migrate_v8", "[]"));
+    assert!(waits("migrate_v8", "{\"source\": \"/elsewhere\"}"));
+    assert!(waits("rekey", &named));
+    assert!(!waits("migrate_v8", &named));
+}
+
 #[test]
 fn a_bundle_and_a_file_that_is_no_store_are_refused_unchanged() {
     let home = Home::new();

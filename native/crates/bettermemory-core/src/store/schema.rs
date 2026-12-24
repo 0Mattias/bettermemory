@@ -433,7 +433,7 @@ pub fn orphan_names(value: Option<&[u32]>, windows: bool) -> Vec<PyStr> {
 /// the pattern decision): `.*-` then 26 Crockford characters, in either
 /// case, then `.md`.
 /// `.*` stops at a newline, so the part before the dash holds none.
-fn v8_memory_name(name: &[u8]) -> bool {
+pub fn v8_memory_name(name: &[u8]) -> bool {
     let n = name.len();
     if n < 30 || !name.ends_with(b".md") || name[n - 30] != b'-' {
         return false;
