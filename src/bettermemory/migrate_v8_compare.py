@@ -16,6 +16,10 @@ state it has had since, all of them in the log. If it does, the record is
 present, however it was edited here. If it does not, 8.x changed it after the
 import. The run reports that and changes nothing: the two copies have both
 been in use, and only the person who wrote them knows which one is right.
+A record in no file any more was removed there and then pruned, and one
+restored and removed again may have another reason. The order of a record's
+scopes says nothing, here or in 8.x, and is no change; nor is a source 8.x
+ingested again, whose memory says what changed.
 """
 
 from __future__ import annotations
@@ -35,10 +39,25 @@ if TYPE_CHECKING:
 
 ACTIVE = "active"
 REMOVED = "removed"
+#: The status of a conflict nobody has answered, in 8.x and here.
+_PENDING = "pending"
 
 #: What a record says, and what was only checked or counted about it. A
 #: change to the second is reported apart: nothing it says went missing.
-_SAYS = ("body", "scopes", "confidence", "source", "category", "links", "claims")
+_SAYS = (
+    "body",
+    "scopes",
+    "confidence",
+    "source",
+    "category",
+    "links",
+    "claims",
+    "origin",
+    "removed_reason",
+)
+#: The fields of an origin that say where a record belongs. A build that adds
+#: one to the model changes no record.
+_ORIGIN = ("cwd", "repo", "worktree_root")
 _CHECKED = (
     "last_verified_at",
     "verified_head",
@@ -55,6 +74,16 @@ _TIMES = frozenset({"last_verified_at", "last_corroborated"})
 EDITED = "edited"
 RESTORED = "restored"
 CHECKED = "checked"
+#: Restored, then removed for another reason.
+REMOVED_AGAIN = "removed again"
+#: In no file any more, active or removed: 8.x removed it and then pruned it.
+GONE = "gone"
+#: A conflict somebody answered.
+ANSWERED = "answered"
+
+# What changed (`Changed.kind`).
+MEMORY = "memory"
+CONFLICT = "conflict"
 
 
 class DeadSource(Protocol):
@@ -100,17 +129,20 @@ class Settled:
 @dataclass(frozen=True)
 class Changed:
     """A record 8.x changed after its import: how (``edited``, ``removed``,
-    ``restored`` or, for its checks and counts alone, ``checked``), in which
-    fields, and whether this store changed it too."""
+    ``restored``, ``removed again``, ``gone`` or, for its checks and counts
+    alone, ``checked``), in which fields, and whether this store changed it
+    too. `kind` tells a memory from a conflict 8.x ``answered``."""
 
     id: str
     file: str
     change: str
     fields: tuple[str, ...]
     changed_here: bool
+    kind: str = MEMORY
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "kind": self.kind,
             "id": self.id,
             "file": self.file,
             "change": self.change,
@@ -259,6 +291,11 @@ def _version(
             return got.strip()
         if name == "scopes" and isinstance(got, list):
             return sorted(got, key=str)
+        if name == "origin":
+            where = got if isinstance(got, dict) else {}
+            return {k: where[k] for k in _ORIGIN if where.get(k)} or None
+        if name == "removed_reason" and state != REMOVED:
+            return None
         # An empty list and a field an older build did not write say the same.
         return got or None
 
@@ -343,10 +380,17 @@ class Held:
             v.same(now) and not (v.at and now.at and now.at > v.at) for v in versions
         ):
             return None
-        says = tuple(n for n in _SAYS if now.says[n] != first.says[n])
+        says = tuple(
+            n
+            for n in _SAYS
+            if now.says[n] != first.says[n]
+            and (n != "removed_reason" or now.state == first.state)
+        )
         checked = tuple(n for n in _CHECKED if now.checked[n] != first.checked[n])
         if now.state != first.state:
             change = REMOVED if now.state == REMOVED else RESTORED
+        elif says == ("removed_reason",):
+            change = REMOVED_AGAIN
         elif says:
             change = EDITED
         elif checked:
@@ -362,17 +406,44 @@ class Held:
             record, file, change, says + checked, changed_here=not last.same(first)
         )
 
+    def gone(self, record: str, file: str) -> Changed:
+        """A record this store has as active and 8.x in no file."""
+        versions = self.versions.get(record) or []
+        here = bool(versions) and not versions[-1].same(versions[0])
+        return Changed(record, file, GONE, (), changed_here=here)
+
+
+def answered(
+    theirs: Iterable[Mapping[str, Any]],
+    ours: Iterable[Mapping[str, Any]],
+    file: str,
+) -> list[Changed]:
+    """The conflicts 8.x answered after their import that wait for an answer
+    here. One answered here too is settled, whichever way."""
+    waiting = {str(c["id"]) for c in ours if c["status"] == _PENDING}
+    return [
+        Changed(str(c["id"]), file, ANSWERED, ("status",), False, CONFLICT)
+        for c in theirs
+        if str(c["id"]) in waiting and c["status"] != _PENDING
+    ]
+
 
 __all__ = [
     "ACTIVE",
+    "ANSWERED",
     "CHECKED",
+    "CONFLICT",
     "EDITED",
+    "GONE",
+    "MEMORY",
     "REMOVED",
+    "REMOVED_AGAIN",
     "RESTORED",
     "Changed",
     "Held",
     "Settled",
     "active_version",
+    "answered",
     "removed_version",
     "settle",
 ]

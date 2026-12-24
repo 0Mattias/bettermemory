@@ -1,0 +1,188 @@
+"""The repositories an upgrade from 8.x cannot follow to where they are now.
+
+8.x found a memory by the folder it was written in, or by the remote its
+repository named. Version 9 knows a repository by its remote and by the
+commits its memories were checked at (`membership_migrate`), so one that was
+moved or renamed is found again as soon as a session opens in it. A
+repository with no remote gave 8.x neither: once its folder is gone, nothing
+in the store says where it went. Its memories are kept, as a project of their
+own with no folder, and no search from the repository's new place finds them
+until ``bettermemory project join`` says the two are one.
+
+Only the person who moved it knows, so both readers here only name the
+folders: `from_records` before the store has given the records their projects,
+for the migration's report, and `from_store` after, for a later run's report
+and for `doctor`.
+"""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from . import location
+from ._location_probe import path_gone
+from ._paths import norm
+from .membership_records import _FULL_SHA
+
+if TYPE_CHECKING:
+    from .origin_model import Origin
+    from .store import Store
+
+
+@dataclass(frozen=True)
+class Unfollowed:
+    """A folder 8.x wrote `memories` memories in that is no repository now,
+    and that nothing on record leads away from. `project` is the project the
+    store keeps them in, None before it has given them one."""
+
+    folder: str
+    memories: int
+    project: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "folder": self.folder,
+            "memories": self.memories,
+            "project": self.project,
+        }
+
+    def line(self) -> str:
+        count = f"{self.memories} memor{'y' if self.memories == 1 else 'ies'}"
+        kept = "" if self.project is None else f", kept as project {self.project}"
+        return f"{self.folder}: {count}{kept}"
+
+
+@dataclass(frozen=True)
+class Written:
+    """What a record says of the repository it was written in; `counts` for
+    an active memory, which a search would look for."""
+
+    id: str
+    origin: Origin | None
+    verified_head: str | None = None
+    counts: bool = False
+
+
+def _no_repository(folder: str) -> bool:
+    """Whether the disk answers that `folder` is no repository's top level.
+    A folder that cannot be read may be one."""
+    for path in (folder, os.path.join(folder, ".git")):
+        try:
+            os.stat(path)
+        except (OSError, ValueError) as exc:
+            return path_gone(exc)
+    return False
+
+
+def _full(commit: str | None) -> bool:
+    """Whether `commit` is one the store keeps as a witness of a project."""
+    return commit is not None and bool(_FULL_SHA.fullmatch(commit.strip().lower()))
+
+
+def from_records(records: Iterable[Written]) -> list[Unfollowed]:
+    """The folders no longer there whose records name no remote and no
+    commit, the most memories first."""
+    memories: dict[str, int] = {}
+    led_away: set[str] = set()
+    for record in records:
+        root = None if record.origin is None else record.origin.worktree_root
+        if record.origin is None or not root:
+            continue
+        folder = norm(root)
+        if _full(record.verified_head) or location.remote_key(
+            record.origin.repo, folder
+        ):
+            led_away.add(folder)
+        memories[folder] = memories.get(folder, 0) + record.counts
+    return _sorted(
+        Unfollowed(folder, count)
+        for folder, count in memories.items()
+        if count and folder not in led_away and _no_repository(folder)
+    )
+
+
+def _pairs(store: Store, table: str, column: str) -> set[str]:
+    return {str(r[0]) for r in store.conn.execute(f"SELECT {column} FROM {table}")}
+
+
+def from_store(store: Store) -> list[Unfollowed]:
+    """The projects the upgrade left with active memories and no folder: every
+    checkout of one is a folder 8.x wrote in and no session has opened since,
+    and it has no remote, commit or project file another checkout could be
+    known by."""
+    conn = store.conn
+    tables = {
+        str(r[0])
+        for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
+    if "homes" not in tables:
+        # Read without the tables an owner's open adds.
+        return []
+    merged: Mapping[str, str | None] = {
+        str(r[0]): r[1] for r in conn.execute("SELECT id, merged_into FROM projects")
+    }
+
+    def standing(project: str) -> str:
+        seen = {project}
+        while (after := merged.get(project)) is not None and after not in seen:
+            seen.add(after)
+            project = after
+        return project
+
+    known = {
+        standing(project)
+        for table in (
+            "project_witnesses",
+            "project_remotes",
+            "project_files",
+            "declared_remotes",
+        )
+        for project in _pairs(store, table, "project")
+    }
+    folders: dict[str, str] = {}
+    for project, legacy, path in conn.execute(
+        "SELECT c.project, c.legacy, (SELECT v.path FROM checkout_views v WHERE "
+        "v.checkout = c.id ORDER BY v.seen_order DESC LIMIT 1) FROM checkouts c"
+    ):
+        now = standing(str(project))
+        if not legacy or path is None:
+            known.add(now)
+        else:
+            folders[now] = str(path)
+    memories: dict[str, int] = {}
+    for project, count in conn.execute(
+        "SELECT h.project, COUNT(*) FROM homes h JOIN memories m ON m.id = "
+        "h.record_id GROUP BY h.project"
+    ):
+        now = standing(str(project))
+        memories[now] = memories.get(now, 0) + int(count)
+    return _sorted(
+        Unfollowed(folder, memories[project], project)
+        for project, folder in folders.items()
+        if project not in known and memories.get(project)
+    )
+
+
+def _sorted(items: Iterable[Unfollowed]) -> list[Unfollowed]:
+    return sorted(items, key=lambda item: (-item.memories, item.folder))
+
+
+def way_back(items: Iterable[Unfollowed]) -> str:
+    """What to do about `items`, as one sentence."""
+    projects = [item.project for item in items]
+    if len(projects) == 1 and projects[0] is not None:
+        join = f"run `bettermemory project join {projects[0]}` in its folder"
+    else:
+        join = (
+            "run `bettermemory project list` in its folder, then `bettermemory "
+            "project join ID` with the project last seen at the old one"
+        )
+    return (
+        f"if you moved a repository, {join}; if you deleted it, there is nothing to do"
+    )
+
+
+__all__ = ["Unfollowed", "Written", "from_records", "from_store", "way_back"]
