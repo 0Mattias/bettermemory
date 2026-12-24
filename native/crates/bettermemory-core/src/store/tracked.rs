@@ -27,6 +27,7 @@ use super::keys::load_key_ring;
 use super::open::WritableStore;
 use super::paired::{self, id_list, raised};
 use super::provenance::{ConnSource, Provenance, Source};
+use super::received;
 use super::record_reads::{load_all, ReadError};
 use super::tombstone_reads::{iter_tombstones, tombstone_links};
 use super::tx::{Committed, Transaction};
@@ -232,13 +233,50 @@ fn says(held: Option<&Kept>, content: &PyValue) -> bool {
     held.is_some_and(|h| h.salt().is_some_and(|salt| h.rows.is_text(salt, content)))
 }
 
+/// How often the text that `history` stands at was removed or restored, by
+/// the other memories that say it: for a copy the one it was split off, and
+/// for any other its copies that say it still.
+fn known_elsewhere(conn: &Connection, history: &History) -> rusqlite::Result<u32> {
+    let text = history.text_id(history.head());
+    if text != history.memory_id() {
+        let mut known = 0;
+        for id in Words::of(&[history]).all_alike([text]) {
+            if let Some(kept) = paired::versions_kept(conn, id)? {
+                let copy = kept.rows.history();
+                if copy.text_id(copy.head()) == id {
+                    known = known.max(copy.changes());
+                }
+            }
+        }
+        return Ok(known);
+    }
+    // The copy has the id of the edit that said its text there, and one
+    // memory alone has a version of that id.
+    let mut said =
+        conn.prepare_cached("SELECT 1 FROM versions WHERE memory_id = ?1 AND id = ?2")?;
+    for origin in history.origins().collect::<BTreeSet<_>>() {
+        if said.exists([origin, text])? {
+            let kept = paired::versions_kept(conn, origin)?;
+            return Ok(kept.map_or(0, |kept| {
+                let origin = kept.rows.history();
+                Words::of(&[origin]).changes_alike(text)
+            }));
+        }
+    }
+    Ok(0)
+}
+
 /// The version `content` is to have after `held`, with its salt, signed
-/// here; None when `held` already stands at it.
+/// here; None when `held` already stands at it. `known` is how often its text
+/// was removed or restored by all that is known here, where the caller has
+/// found that out; otherwise this does.
 pub(super) fn next(
+    conn: &Connection,
     key: &DeviceKey,
     memory_id: &str,
     held: Option<&Kept>,
     content: &PyValue,
+    known: Option<u32>,
 ) -> Result<Option<(Row, Salt)>, String> {
     if says(held, content) {
         return Ok(None);
@@ -263,9 +301,17 @@ pub(super) fn next(
         Some(salt) => salt,
         None => Salt::draw().map_err(|e| e.to_string())?,
     };
-    let commitment = salt
-        .commit(content)
-        .ok_or("its text is not valid Unicode")?;
+    let commitment = match held.filter(|_| restated.is_some()) {
+        Some(held) => {
+            let known = match known {
+                Some(known) => known,
+                None => known_elsewhere(conn, held.rows.history()).map_err(|e| e.to_string())?,
+            };
+            salt.commit_as(content, held.rows.changes_to(content, known))
+        }
+        None => salt.commit(content),
+    };
+    let commitment = commitment.ok_or("its text is not valid Unicode")?;
     let row = Row::signed(key, memory_id, version, Some(commitment)).map_err(|e| e.to_string())?;
     Ok(Some((row, salt)))
 }
@@ -418,6 +464,32 @@ impl Said {
         record: &Record,
     ) -> Result<Option<&'static str>, RecordWriteError> {
         Ok(self.altered(conn, &[record])?.into_values().next())
+    }
+
+    /// The provenance label of the memory `id`, which stands or `is_removed`,
+    /// as this store's log says it. None where nothing vouches for it.
+    pub(super) fn label(
+        &self,
+        conn: &Connection,
+        id: &str,
+        is_removed: bool,
+    ) -> Result<Option<String>, RecordWriteError> {
+        let Some((kind, mac)) = self.last[usize::from(is_removed)].get(id) else {
+            return Ok(None);
+        };
+        let source = ConnSource(conn);
+        let reader =
+            Provenance::new(&source, &self.ring, true, false).map_err(provenance_failed)?;
+        let is_ours = reader.pointer_verified(id, kind, &SqlValue::Text(mac.clone()));
+        if is_ours.map_err(provenance_failed)? != Some(true) {
+            return Ok(None);
+        }
+        let payload = payload_of(conn, mac, kind)?;
+        let label = payload.as_ref().and_then(|put| put.get("provenance"));
+        Ok(match label {
+            Some(PyValue::Str(label)) => unicode::to_string(label),
+            _ => None,
+        })
     }
 
     /// `record`, or what the log says instead. None where it says nothing
@@ -688,24 +760,44 @@ fn text_or_none(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<String>> {
 
 /// Give the memory `id` a version if it changed since its last one: as the
 /// log has it, where the file was changed around the store. Whoever takes a
-/// link out of it puts it again as it is there.
+/// link out of it puts it again as it is there. Was it restored since, so that
+/// it is to be listed ([`list_restored`])?
 pub(super) fn version_now(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
     id: &str,
     (labels, said): (&Labels, &Said),
     session: Option<&str>,
-) -> Result<(), RecordWriteError> {
+) -> Result<bool, RecordWriteError> {
     let Some((held, kept)) = as_it_stands(tx, id, Some(labels))? else {
-        return Ok(());
+        return Ok(false);
     };
     let Some(record) = said.or_logged(tx.connection(), held.record)? else {
-        return Ok(());
+        return Ok(false);
     };
     let content = content::of(&record, held.outside.as_ref());
-    let made = next(key, id, Some(&kept), &content).map_err(|e| raised("ValueError", &e))?;
+    let made = next(tx.connection(), key, id, Some(&kept), &content, None)
+        .map_err(|e| raised("ValueError", &e))?;
     if let Some((row, salt)) = made {
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
+        let was = kept.rows.history().changes();
+        return Ok(was % 2 == 1 && !record.is_removed());
+    }
+    Ok(false)
+}
+
+/// List those of the `restored` that are copies, or have some, with their
+/// memory. The other devices do so when they hear that one is in force again.
+pub(super) fn list_restored(
+    tx: &mut Transaction<'_>,
+    restored: &[String],
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    if restored.is_empty() {
+        return Ok(());
+    }
+    for id in paired::copies_of(tx.connection(), restored)? {
+        received::list_with_source(tx, &id, session)?;
     }
     Ok(())
 }
@@ -767,46 +859,68 @@ pub(super) fn track(
     let labels = outside_labels(tx.connection(), None)?;
     let held = version_rows(tx.connection(), None)?;
     let records = records(tx.connection())?;
-    let mut new = Vec::new();
+    let mut changed = Vec::new();
     for record in &records {
         let id = unicode::to_string(&record.fields().id).unwrap_or_default();
         let content = content::of(record, labels.get(&id));
-        let held = held.get(&id).map(|rows| kept(&id, rows)).transpose();
-        if let Ok(Some(held)) = &held {
-            let head = held.rows.history().head().to_owned();
-            done.heads.insert(id.clone(), head);
-        }
-        let made = held.and_then(|held| next(&key, &id, held.as_ref(), &content));
-        let (row, salt) = match made {
-            Ok(None) => continue,
-            Ok(Some(made)) => made,
+        let held = match held.get(&id).map(|rows| kept(&id, rows)).transpose() {
+            Ok(held) => held,
             Err(why) => {
                 done.kept_here.push((id, why));
                 continue;
             }
         };
+        if let Some(held) = &held {
+            let head = held.rows.history().head().to_owned();
+            done.heads.insert(id.clone(), head);
+        }
+        if says(held.as_ref(), &content) {
+            continue;
+        }
         let unknown = unknown_record_fields(tx.connection(), &PyValue::str(&id))?;
         if !unknown.is_empty() {
             let why = "a newer bettermemory wrote it; update this device";
             done.kept_here.push((id, why.to_owned()));
             continue;
         }
-        new.push((id, record, row, salt));
+        changed.push((id, record, held, content));
     }
-    let changed: Vec<&Record> = new.iter().map(|(_, record, _, _)| *record).collect();
     let altered = match changed.is_empty() {
         true => BTreeMap::new(),
-        false => Said::of(tx, None)?.altered(tx.connection(), &changed)?,
+        false => {
+            let records: Vec<&Record> = changed.iter().map(|(_, record, ..)| *record).collect();
+            Said::of(tx, None)?.altered(tx.connection(), &records)?
+        }
     };
-    for (id, _, row, salt) in new {
+    // Those that are removed first, each with its version before the next is
+    // made: where one text was removed in one memory and restored in another,
+    // it is in force, and the one that is has to count on from the other.
+    changed.sort_by_key(|(_, record, ..)| !record.is_removed());
+    let mut restored = Vec::new();
+    for (id, record, held, content) in changed {
         if let Some(why) = altered.get(&id) {
             done.kept_here.push((id, (*why).to_owned()));
             continue;
         }
+        let made = next(tx.connection(), &key, &id, held.as_ref(), &content, None);
+        let (row, salt) = match made {
+            Ok(Some(made)) => made,
+            Ok(None) => continue,
+            Err(why) => {
+                done.kept_here.push((id, why));
+                continue;
+            }
+        };
         paired::put(tx, "version", &row.row(Some(salt)), session)?;
         done.heads.insert(id.clone(), row.version().id.clone());
+        let was = held.map_or(0, |held| held.rows.history().changes());
+        if was % 2 == 1 && !record.is_removed() {
+            restored.push(id.clone());
+        }
         done.versioned.push(id);
     }
+    list_restored(tx, &restored, session)?;
+    done.versioned.sort_unstable();
     let none = BTreeSet::new();
     let (mut gone, mut from) = (Vec::new(), BTreeSet::new());
     for id in &done.versioned {

@@ -311,7 +311,10 @@ fn a_yes_to_earlier_texts_lets_no_edit_take_the_last() {
     assert_eq!(shown.memories().len(), 30);
     assert!(shown.iter().all(|(_, loss, _)| loss == Loss::Earlier));
     // The ids that the copies of what stands will have.
-    let copies: Vec<String> = stands.iter().map(|text| split_id(text, text)).collect();
+    let copies = (1..)
+        .zip(&stands)
+        .map(|(n, text)| split_id(text, text, 0, &[m(n)]));
+    let copies: Vec<String> = copies.collect();
     assert!(take(&mut d, &copies, &shown).is_empty());
     let mut took = Vec::new();
     for ((n, content), stands) in edits.iter().zip(&stands) {

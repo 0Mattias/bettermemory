@@ -37,7 +37,7 @@ impl Paired {
     fn version(&mut self, n: u64, version: &str, parents: &[&str], from: &[&str], salted: bool) {
         // No two alike, so none restates another. A merge has none.
         let hex: String = version.bytes().map(|b| format!("{b:02x}")).collect();
-        let commitment = (parents.len() < 2).then(|| format!("{hex:0<128}"));
+        let commitment = (parents.len() < 2).then(|| format!("{hex:0<136}"));
         self.put(
             "version",
             &json!({"memory_id": m(n), "id": version, "parents_json": parents,
@@ -88,7 +88,7 @@ impl Paired {
         self.version(1, &kept, &[&first], &[], false);
         self.version(1, &lost, &[&first], &[], true);
         self.version(1, &merged, &[&kept, &lost], &[], false);
-        self.version(21, &split_id(&lost, &lost), &[], &[&m(1)], true);
+        self.version(21, &split_id(&lost, &lost, 0, &[m(1)]), &[], &[&m(1)], true);
     }
 
     /// Forget `ids` and what a conflict split off them.
@@ -332,7 +332,7 @@ fn a_forgotten_copy_of_a_copy_leaves_no_word_under_either() {
     let mut p = paired("nested");
     p.settled();
     p.write(21, "the kettle is in the cellar");
-    let first = split_id(&m(21), &m(21));
+    let first = split_id(&m(21), &m(21), 0, &[m(1)]);
     let (kept, lost) = (m(22), m(23));
     p.version(21, &kept, &[&first], &[], false);
     p.version(21, &lost, &[&first], &[], true);
@@ -344,7 +344,13 @@ fn a_forgotten_copy_of_a_copy_leaves_no_word_under_either() {
         false,
     );
     p.write(23, &format!("the {WORD} is in the kitchen, I think"));
-    p.version(23, &split_id(&lost, &lost), &[], &[&m(1), &m(21)], true);
+    p.version(
+        23,
+        &split_id(&lost, &lost, 0, &[m(1), m(21)]),
+        &[],
+        &[&m(1), &m(21)],
+        true,
+    );
     assert_eq!(p.forget(&[m(23)]), [m(23)]);
     assert_eq!(p.words(), 0);
     let left = [
@@ -396,6 +402,7 @@ fn a_signed_version_fits_the_table() {
         parents: vec![],
         split_from: vec![],
         restates: false,
+        changes: 0,
     };
     let commitment = salt.commit(&PyValue::str("text"));
     let row = Row::signed(&p.key, &m(1), first, commitment).expect("signed");

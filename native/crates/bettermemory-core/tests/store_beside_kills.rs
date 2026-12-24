@@ -837,6 +837,7 @@ fn half_a_character_is_refused_without_a_limit_too() {
         parents: vec![],
         split_from: vec![],
         restates: false,
+        changes: 0,
     };
     let row = Row::signed(&d[0].key, &m(9), version, Some(commitment)).expect("signed");
     let field = |name: &str, value| (PyValue::str(name), value);
