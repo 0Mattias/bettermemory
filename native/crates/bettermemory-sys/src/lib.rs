@@ -736,6 +736,18 @@ pub fn getuid() -> u32 {
     unsafe { libc::getuid() }
 }
 
+/// `termios.tcflush(terminal, TCIFLUSH)`: drop what was typed there and not
+/// read yet.
+#[cfg(unix)]
+pub fn drop_typed(terminal: &impl std::os::fd::AsRawFd) -> io::Result<()> {
+    // SAFETY: `tcflush` takes a descriptor, which the borrow keeps open, and
+    // a number, and touches no memory of this process.
+    match unsafe { libc::tcflush(terminal.as_raw_fd(), libc::TCIFLUSH) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
 /// `subprocess.Popen(..., start_new_session=True)`: the child calls
 /// `setsid()` between fork and exec, so it leads a session (and a process
 /// group) of its own; a failing `setsid` is the error the spawn reports.

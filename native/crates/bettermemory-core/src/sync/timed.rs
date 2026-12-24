@@ -10,7 +10,9 @@
 
 use std::fmt;
 use std::io::{self, Read, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -87,6 +89,28 @@ fn spelled(time: Duration) -> String {
     }
 }
 
+/// How long the other device may be silent now, which can change while the
+/// line is in use: a person takes longer to answer than a program.
+#[derive(Clone, Debug)]
+pub struct Silence(Arc<AtomicU64>);
+
+impl Silence {
+    fn of(time: Duration) -> Silence {
+        let silence = Silence(Arc::default());
+        silence.set(time);
+        silence
+    }
+
+    pub fn set(&self, time: Duration) {
+        let ms = u64::try_from(time.as_millis()).unwrap_or(u64::MAX);
+        self.0.store(ms, Ordering::Relaxed);
+    }
+
+    fn get(&self) -> Duration {
+        Duration::from_millis(self.0.load(Ordering::Relaxed))
+    }
+}
+
 /// The two ends of a line to another device, as one stream.
 pub struct Timed {
     from: Receiver<io::Result<Vec<u8>>>,
@@ -96,7 +120,8 @@ pub struct Timed {
     to: Option<SyncSender<Vec<u8>>>,
     /// Says of each piece whether it was written.
     written: Receiver<io::Result<()>>,
-    patience: Patience,
+    silence: Silence,
+    whole: Duration,
     started: Instant,
     heard: bool,
     /// How many bytes were written since something came.
@@ -122,11 +147,17 @@ impl Timed {
             at: 0,
             to: Some(to_there),
             written,
-            patience,
+            silence: Silence::of(patience.silence),
+            whole: patience.whole,
             started: Instant::now(),
             heard: false,
             unanswered: 0,
         })
+    }
+
+    /// What says how long it waits from now on.
+    pub fn silence(&self) -> Silence {
+        self.silence.clone()
     }
 
     /// Did anything at all come?
@@ -142,7 +173,7 @@ impl Timed {
 
     /// How long to wait now, for no longer than `silence`, and what it means when that is over.
     fn left(&self, silence: Duration) -> io::Result<(Duration, TimeUp)> {
-        let whole = self.patience.whole;
+        let whole = self.whole;
         let left = whole.saturating_sub(self.started.elapsed());
         if left.is_zero() {
             // Also where there is something to read: a device that never
@@ -191,7 +222,7 @@ impl Read for Timed {
     fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
         if self.at == self.waiting.len() {
             let under_way = Duration::from_secs((self.unanswered / SLOWEST) as u64);
-            let (wait, limit) = self.left(self.patience.silence + under_way)?;
+            let (wait, limit) = self.left(self.silence.get() + under_way)?;
             self.waiting = match self.from.recv_timeout(wait) {
                 Ok(piece) => piece?,
                 Err(RecvTimeoutError::Disconnected) => return Ok(0),
@@ -216,7 +247,7 @@ impl Write for Timed {
         // The writer holds none: each write waits until it is done, and one
         // that failed or was given up on is the last.
         to.try_send(piece.to_vec()).map_err(|_| gone())?;
-        let (wait, limit) = self.left(self.patience.silence)?;
+        let (wait, limit) = self.left(self.silence.get())?;
         let wrote = match self.written.recv_timeout(wait) {
             Ok(wrote) => wrote,
             Err(RecvTimeoutError::Disconnected) => Err(gone()),

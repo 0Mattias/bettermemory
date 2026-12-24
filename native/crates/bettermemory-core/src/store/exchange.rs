@@ -525,8 +525,12 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     fn new(store: &'a mut L, stream: &'a mut S, limits: Limits, batch: usize) -> Answer<Self> {
         let own = store.lend(|store, provider| -> Answer<_> {
             let mut tx = store.begin(provider).map_err(RecordWriteError::from)?;
-            let devices = paired::devices(tx.connection())?
-                .ok_or_else(|| refused("this device is not paired with another"))?;
+            let devices = paired::devices(tx.connection())?.ok_or_else(|| {
+                refused(
+                    "this device is not paired with another; to add it, run `bettermemory \
+                         device join` on it first",
+                )
+            })?;
             Ok((devices, paired::device_key(&mut tx)?))
         });
         let (devices, key) = own?;
@@ -680,7 +684,16 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     fn greet_as_answerer(&mut self) -> Answer<()> {
         self.line.open()?;
         let own = self.key.public();
-        let hello = self.line.hear_a("hello")?;
+        let (kind, hello) = self.line.hear()?;
+        match kind.as_str() {
+            "hello" => {}
+            "pair" => {
+                return Err(refused(
+                    "it does not wait to be added; run `bettermemory device join` on it first",
+                ))
+            }
+            _ => return Err(astray()),
+        }
         let (caller, caller_nonce) = introduced(&hello, own)?;
         let greeting = Greeting {
             caller,

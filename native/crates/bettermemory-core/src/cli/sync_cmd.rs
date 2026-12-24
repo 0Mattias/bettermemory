@@ -7,7 +7,7 @@
 //! Neither command pairs a store. One that is not paired is told so, and
 //! nobody is called for it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, IsTerminal};
 
 use crate::argparse::Outcome;
@@ -245,9 +245,23 @@ fn allows(report: &Report) -> Option<Allowed> {
         return None;
     }
     print!("{}", told(report));
-    let what = "\nWhat other devices forgot stays until you allow it. Forget all of the above for \
-                good, and sync again?";
-    super::device_cmd::says_yes(what).then(|| Allowed {
+    // A yes covers all of them, so the owner sees all of them.
+    let lines = waiting(here).chain(waiting(there));
+    let some = here.iter().count().max(there.iter().count()) > MOST_LINES;
+    if some {
+        println!("All that waits:");
+        lines.for_each(|line| println!("  {line}"));
+    }
+    let all: BTreeSet<_> = here.iter().chain(there.iter()).map(|(id, ..)| id).collect();
+    let what = format!(
+        "\nWhat other devices forgot stays until you allow it. Forget {} for good, and sync \
+         again?",
+        match all.len() {
+            1 => "this memory".to_owned(),
+            n => format!("these {n} memories"),
+        }
+    );
+    super::device_cmd::says_yes(&what).then(|| Allowed {
         here: here.clone(),
         there: there.clone(),
     })

@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::timed::{Patience, Timed};
+use super::timed::{Patience, Silence, Timed};
 
 /// What runs on the other device. A key that may run one command only runs
 /// that one, whatever is asked for here.
@@ -275,6 +275,11 @@ impl Link {
     fn line(&mut self) -> io::Result<&mut Timed> {
         let gone = || io::Error::from(io::ErrorKind::BrokenPipe);
         self.line.as_mut().ok_or_else(gone)
+    }
+
+    /// What says how long the other device may be silent.
+    pub fn silence(&self) -> Option<Silence> {
+        self.line.as_ref().map(Timed::silence)
     }
 
     /// Close the line and see how `ssh` ends. It is given a moment to.

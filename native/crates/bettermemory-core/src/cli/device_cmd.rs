@@ -11,8 +11,9 @@ use std::io::{self, IsTerminal, Write};
 use super::sync_cmd::{counted, ended, failed, memories, open, words, BROKE_OFF, DONE, NOT_SO};
 use crate::argparse::Outcome;
 use crate::pyvalue::PyStr;
+use crate::store::exchange::Stopped;
 use crate::store::over_ssh::Opened;
-use crate::store::pair_over_ssh::{self, patience};
+use crate::store::pair_over_ssh::{self, A_CALLER};
 use crate::store::pairing::{self, Added, Ask, Names, Words};
 use crate::store::tracked::Unchecked;
 use crate::sync::devices::{Devices, MOST_NAME};
@@ -67,18 +68,10 @@ pub fn run(argv: &[PyStr], version: &str) -> Outcome {
             })
         }
         ["reset"] => {
-            let what = "This device will sync with none of the others until it is added again. \
-                        Its memories stay. Reset it?";
-            certain(what, || {
-                with_store(version, |store| {
-                    let done = pairing::reset(store).map_err(|e| e.to_string());
-                    done.map(|()| {
-                        "This device is on its own again. On the device that keeps the list, \
-                         remove its old name.\n"
-                            .to_owned()
-                    })
-                })
-            })
+            if !is_person() {
+                return failed(NOT_SO, NO_PERSON);
+            }
+            with_store(version, reset)
         }
         _ => ended(NOT_SO, "", USAGE),
     }
@@ -116,9 +109,12 @@ fn certain(what: &str, work: impl FnOnce() -> Outcome) -> Outcome {
     }
 }
 
-/// Ask `what` on the terminal. Only the whole word is a yes.
+/// Ask `what` on the terminal. Only the whole word is a yes, and only one
+/// that was typed after the question.
 pub(super) fn says_yes(what: &str) -> bool {
     let mut out = io::stdout().lock();
+    #[cfg(unix)]
+    let _ = bettermemory_sys::drop_typed(&io::stdin());
     let asked = write!(out, "{what} Type yes: ").and_then(|()| out.flush());
     drop(out);
     let mut line = String::new();
@@ -132,11 +128,15 @@ struct Owner;
 
 impl Ask for Owner {
     fn same(&mut self, words: &Words) -> bool {
-        says_yes(&format!(
+        let is_same = says_yes(&format!(
             "\nBoth screens have to show the same six words:\n\n    {}\n\nDoes the other one \
              show these?",
             words.join(" ")
-        ))
+        ));
+        if is_same {
+            println!("Waiting for a yes on the other device.");
+        }
+        is_same
     }
 
     fn vouch(&mut self, unchecked: &Unchecked) -> bool {
@@ -144,6 +144,9 @@ impl Ask for Owner {
             unchecked.len(),
             if unchecked.len() == 1 { "it" } else { "them" },
         );
+        for id in unchecked.ids() {
+            println!("  {id}");
+        }
         says_yes(&format!(
             "\n{} written before this store got a new key, so nothing shows whether somebody \
              else changed {it}. Do you trust {it}, so that your other devices get {it} too?",
@@ -188,42 +191,21 @@ fn add(name: &str, target: &str, own: Option<&str>, version: &str) -> Outcome {
         own: &own,
         other: name,
     };
-    let ssh = Ssh {
-        patience: patience(),
-        ..Ssh::default()
-    };
+    let ssh = Ssh::default();
     with_store(version, |store| {
-        let mut owner = Asked::default();
-        let added = pair_over_ssh::add(store, &ssh, &target, names, &mut owner);
-        let added = added.map_err(|why| match owner.shown {
-            true => why.to_string(),
-            false => format!(
-                "{why}\nThe new device has to wait for this: run `bettermemory device join` on \
-                 it first."
-            ),
-        })?;
+        let is_first = matches!(store.devices(), Ok((None, _)));
+        if is_first && own == name {
+            return Err(format!(
+                "this device would be called {name} as well; give it another name with --as"
+            ));
+        }
+        let added = pair_over_ssh::add(store, &ssh, &target, names, &mut Owner);
+        let added = added.map_err(|why| why.to_string())?;
         Ok(format!(
             "{}{name} is added. `bettermemory sync now {target}` syncs with it.\n",
             told_of_old(&added)
         ))
     })
-}
-
-/// The owner, and whether they were shown any words.
-#[derive(Default)]
-struct Asked {
-    shown: bool,
-}
-
-impl Ask for Asked {
-    fn same(&mut self, words: &Words) -> bool {
-        self.shown = true;
-        Owner.same(words)
-    }
-
-    fn vouch(&mut self, unchecked: &Unchecked) -> bool {
-        Owner.vouch(unchecked)
-    }
 }
 
 /// What became of the memories from before a new key.
@@ -260,7 +242,9 @@ fn join(version: &str) -> Outcome {
             Target::parse(&host).map_or("TARGET".to_owned(), |host| host.to_string())
         );
         let added = waiting
-            .join(store, patience(), &mut Owner)
+            .join(store, A_CALLER, &mut Owner, |why: &Stopped| {
+                println!("A device called and did not add this one: {why}. Still waiting.");
+            })
             .map_err(|e| e.to_string())?;
         let admin = added.devices.named(added.devices.admin());
         let admin = admin.map_or("the other device", |admin| admin.name.as_str());
@@ -269,6 +253,32 @@ fn join(version: &str) -> Outcome {
             told_of_old(&added)
         ))
     })
+}
+
+fn reset(store: &mut Opened) -> Result<String, String> {
+    let (devices, own) = store.devices().map_err(|e| e.to_string())?;
+    let keeps_the_list = devices.is_some_and(|devices| Some(devices.admin()) == own);
+    let (what, done) = if keeps_the_list {
+        (
+            "This device keeps the list. Once it is reset, no device can be added to that list or \
+             taken off it, and this one syncs with none of them until all are paired anew. Its \
+             memories stay. Reset it?",
+            "This device is on its own again. To pair another one with it, run `bettermemory \
+             device reset` there first.\n",
+        )
+    } else {
+        (
+            "This device will sync with none of the others until it is added again. Its memories \
+             stay. Reset it?",
+            "This device is on its own again. On the device that keeps the list, remove its old \
+             name.\n",
+        )
+    };
+    if !says_yes(what) {
+        return Err("nothing was changed".to_owned());
+    }
+    pairing::reset(store).map_err(|e| e.to_string())?;
+    Ok(done.to_owned())
 }
 
 fn list(store: &mut Opened) -> Result<String, String> {

@@ -802,3 +802,61 @@ fn how_long_a_yes_takes() {
     assert_eq!(done.expect("written").0.len(), 5000);
     println!("written: {:?}", from.elapsed());
 }
+
+/// Somebody who calls and says nothing, or hangs up, keeps the owner from
+/// nothing: the next one is heard.
+#[cfg(unix)]
+#[test]
+fn a_silent_caller_is_not_waited_for() {
+    use bettermemory_core::store::create::Provider;
+    use bettermemory_core::store::pair_over_ssh::{waiting, Waiting};
+    use bettermemory_core::store::pairing::{Ask, Words};
+    use bettermemory_core::store::tracked::Unchecked;
+    use bettermemory_core::sync::timed::Patience;
+    use std::time::Duration;
+
+    let mut mac = unpaired("silent-mac");
+    let mut hub = unpaired("silent-hub");
+    let (keys, id) = (hub.c.join("keys"), hub.store.store_id().to_owned());
+    let waits = Waiting::at(&keys, &id).expect("it waits");
+    let calls = || waiting(&keys, &id).expect("somebody waits");
+    let (_silent, gone, mut line) = (calls(), calls(), calls());
+    drop(gone);
+    let patience = Patience {
+        silence: Duration::from_millis(300),
+        whole: Duration::from_secs(60),
+    };
+    let mut missed = Vec::new();
+    std::thread::scope(|scope| {
+        let missed = &mut missed;
+        let hub = &mut hub;
+        let joined = scope.spawn(move || {
+            let mut clock = provider();
+            let store = &mut (&mut hub.store, &mut clock as &mut dyn Provider);
+            let mut owner = Says::yes();
+            waits.join(store, patience, &mut owner, |why| {
+                missed.push(why.to_string())
+            })
+        });
+        let names = Names {
+            own: "mac",
+            other: "hub",
+        };
+        // A person takes longer over the words than a program may.
+        struct Slow(Says);
+        impl Ask for Slow {
+            fn same(&mut self, words: &Words) -> bool {
+                std::thread::sleep(Duration::from_millis(900));
+                self.0.same(words)
+            }
+            fn vouch(&mut self, unchecked: &Unchecked) -> bool {
+                self.0.vouch(unchecked)
+            }
+        }
+        adds(&mut mac, &mut line, names, &mut Slow(Says::yes())).expect("added");
+        joined.join().expect("it joins").expect("added");
+    });
+    assert_eq!(missed.len(), 2, "{missed:?}");
+    assert!(missed[0].contains("silent"), "{missed:?}");
+    assert!(waiting(&keys, &id).is_none());
+}

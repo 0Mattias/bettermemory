@@ -14,11 +14,14 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use common::paired::{m, unpaired, Paired};
+use common::pairing::{closed, without_keys};
 use common::stores::{scratch, Scratch};
 
 const BIN: &str = env!("CARGO_BIN_EXE_bettermemory");
 
-/// Runs a command on a terminal and answers each question it asks there.
+/// Runs a command on a terminal and answers each question it asks there: with
+/// the next of the answers between `|`, and with the last from then on. `~` is
+/// a line end. `INT` is Ctrl-C while it waits.
 const TERMINAL: &str = r#"
 import os, pty, sys
 answer, command = sys.argv[1], sys.argv[2:]
@@ -26,6 +29,7 @@ pid, fd = pty.fork()
 if pid == 0:
     os.execv(command[0], command)
 said = b""
+answers = answer.split("|")
 while True:
     try:
         read = os.read(fd, 4096)
@@ -36,9 +40,13 @@ while True:
     said += read
     sys.stdout.buffer.write(read)
     sys.stdout.buffer.flush()
+    if answer == "INT" and b"Ctrl-C stops this" in said:
+        said = b""
+        os.write(fd, b"\x03")
     if said.endswith(b"Type yes: "):
         said = b""
-        os.write(fd, answer.encode() + b"\n")
+        os.write(fd, answers[0].replace("~", "\n").encode() + b"\n")
+        answers = answers[1:] or answers
 _, status = os.waitpid(pid, 0)
 sys.exit(os.waitstatus_to_exitcode(status) & 0xff)
 "#;
@@ -104,8 +112,10 @@ fn said(child: Child) -> (Option<i32>, String) {
 /// Does somebody wait to be added there?
 fn waits(store: &Path) -> bool {
     let keys = fs::read_dir(store.join("keys")).expect("the keys");
-    keys.flatten()
-        .any(|file| file.path().extension().is_some_and(|of| of == "join"))
+    keys.flatten().any(|file| {
+        let is_note = file.path().extension().is_some_and(|of| of == "join");
+        is_note && file.metadata().is_ok_and(|note| note.len() > 0)
+    })
 }
 
 struct Two {
@@ -128,14 +138,20 @@ impl Two {
         self.homes[at].sits(&self.d[at].c, answer, words)
     }
 
-    /// The second device waits, and the first adds it.
-    fn pairs(&self, answers: [&str; 2]) -> [(Option<i32>, String); 2] {
-        let joins = self.sits(1, answers[1], &["device", "join"]);
+    /// The second device waits.
+    fn joins(&self, answer: &str) -> Child {
+        let joins = self.sits(1, answer, &["device", "join"]);
         let until = Instant::now() + Duration::from_secs(20);
         while !waits(&self.d[1].c) {
             assert!(Instant::now() < until, "nobody waits");
             std::thread::sleep(Duration::from_millis(20));
         }
+        joins
+    }
+
+    /// The second device waits, and the first adds it.
+    fn pairs(&self, answers: [&str; 2]) -> [(Option<i32>, String); 2] {
+        let joins = self.joins(answers[1]);
         let words = ["device", "add", "hub", "hub.local", "--as", "mac"];
         let added = said(self.sits(0, answers[0], &words));
         [added, said(joins)]
@@ -247,7 +263,7 @@ fn what_is_missing_is_said() {
     let (code, why) = said(two.sits(0, "yes", &add));
     assert_eq!(code, Some(1));
     assert!(
-        why.contains("run `bettermemory device join` on it first"),
+        why.contains("to add it, run `bettermemory device join` on it first"),
         "{why}"
     );
     for words in [&add[..], &["device", "join"], &["device", "reset"]] {
@@ -268,13 +284,111 @@ fn what_is_missing_is_said() {
     let (code, why) = two.runs(0, &["device", "add", "hub", "hub;id"]);
     assert_eq!(code, Some(2));
     assert!(why.contains("not a device to call"), "{why}");
-    // One that was killed while it waited leaves its place to the next, and
-    // a sync goes on without it.
+    // Both would have one name.
+    let same = ["device", "add", "mac", "hub.local", "--as", "mac"];
+    let (code, why) = said(two.sits(0, "yes", &same));
+    assert_eq!(code, Some(1));
+    assert!(why.contains("give it another name with --as"), "{why}");
+    // One that is no name is said to be before anybody is called.
+    let (code, why) = said(two.sits(0, "yes", &["device", "add", "My_Hub", "hub.local"]));
+    assert_eq!(code, Some(1));
+    assert!(why.contains("a device's name is 1 to 32"), "{why}");
+    assert!(!why.contains("device join"), "{why}");
+}
+
+/// The new device waits on, whoever else calls it: a sync is told so, and it
+/// can still be added.
+#[test]
+fn a_sync_does_not_end_the_wait() {
+    let two = Two::new("device-waits");
+    assert_eq!(two.pairs(["yes", "yes"])[0].0, Some(0));
+    let joins = two.joins("yes");
+    // A second window cannot wait as well.
+    let (code, why) = said(two.sits(1, "yes", &["device", "join"]));
+    assert_eq!(code, Some(1));
+    assert!(why.contains("it waits already"), "{why}");
+    let (code, why) = two.runs(0, &["sync", "now", "hub.local"]);
+    assert_eq!(code, Some(1));
+    assert!(
+        why.contains("this device waits to be added, and does not sync now"),
+        "{why}"
+    );
+    let words = ["device", "add", "hub", "hub.local"];
+    let added = said(two.sits(0, "yes", &words));
+    assert_eq!(added.0, Some(0), "{added:?}");
+    let joined = said(joins);
+    assert_eq!(joined.0, Some(0), "{joined:?}");
+    assert!(joined.1.contains("Still waiting."), "{joined:?}");
+}
+
+/// One that was stopped while it waited holds up nobody after it, also where
+/// another user has taken the place that it had.
+#[test]
+fn a_wait_that_was_stopped_leaves_nothing_behind() {
+    use std::os::unix::net::UnixListener;
+
+    let two = Two::new("device-stopped");
+    assert_eq!(two.pairs(["yes", "yes"])[0].0, Some(0));
+    let sync = ["sync", "now", "hub.local"];
+    let stopped = two.sits(1, "INT", &["device", "join"]);
+    assert_ne!(said(stopped).0, Some(0));
     let keys = two.d[1].c.join("keys");
-    let id = two.d[1].store.store_id().to_owned();
-    fs::write(keys.join(format!("{id}.join")), "/tmp/none/s").expect("left");
-    assert_eq!(two.runs(0, &["sync", "now", "hub.local"]).0, Some(1));
-    fs::remove_file(keys.join(format!("{id}.join"))).expect("left");
+    let note = keys.join(format!("{}.join", two.d[1].store.store_id()));
+    let socket = fs::read_to_string(&note).expect("what it left");
+    assert_eq!(two.runs(0, &sync).0, Some(0));
+    // The next one clears its place away, and leaves none.
+    let added = two.pairs(["yes", "yes"]);
+    assert!(!Path::new(&socket).exists());
+    assert!(added[1].1.contains("This device is added."), "{added:?}");
+    assert_eq!(fs::read(&note).expect("the note"), b"");
+
+    // A place that others get into is none of this owner's.
+    let place = scratch("device-place");
+    let taken = place.0.join("s");
+    let _listens = UnixListener::bind(&taken).expect("bound");
+    fs::set_permissions(&place.0, fs::Permissions::from_mode(0o755)).expect("set");
+    fs::write(&note, taken.display().to_string()).expect("written");
+    let held = fs::File::open(&note).expect("the note");
+    held.lock().expect("locked");
+    assert_eq!(two.runs(0, &sync).0, Some(0));
+}
+
+/// Memories from before a new key are asked about on their own, after the
+/// pairing: a yes that was typed before is not one to that, and the device
+/// does not wait to be added any more.
+#[test]
+fn what_is_from_before_a_key_needs_a_yes_of_its_own() {
+    let mut two = Two::new("device-before");
+    two.d[1].write(2, "the ladder");
+    closed(&mut two.d[1], without_keys);
+    let [added, joined] = two.pairs(["yes", "yes~yes|no"]);
+    assert_eq!(added.0, Some(0), "{added:?}");
+    assert_eq!(joined.0, Some(0), "{joined:?}");
+    assert!(joined.1.contains(&format!("  {}\n", m(2))), "{joined:?}");
+    assert!(!joined.1.contains("will sync too"), "{joined:?}");
+}
+
+/// The one that keeps the list is told what a reset of it means.
+#[test]
+fn a_reset_says_what_it_does() {
+    let two = Two::new("device-reset");
+    assert_eq!(two.pairs(["yes", "yes"])[0].0, Some(0));
+    let reset = ["device", "reset"];
+    let (code, no) = said(two.sits(0, "no", &reset));
+    assert_eq!(code, Some(1));
+    assert!(no.contains("nothing was changed"), "{no}");
+    let (code, hub) = said(two.sits(1, "yes", &reset));
+    assert_eq!(code, Some(0));
+    assert!(
+        hub.contains("On the device that keeps the list, remove"),
+        "{hub}"
+    );
+    let (code, mac) = said(two.sits(0, "yes", &reset));
+    assert_eq!(code, Some(0));
+    assert!(mac.contains("This device keeps the list."), "{mac}");
+    assert!(!mac.contains("remove its old name"), "{mac}");
+    let paired = two.pairs(["yes", "yes"]);
+    assert_eq!((paired[0].0, paired[1].0), (Some(0), Some(0)), "{paired:?}");
 }
 
 /// More was forgotten elsewhere than goes in a day. The owner is asked, and a
@@ -300,4 +414,8 @@ fn a_yes_lets_a_mass_forget_go() {
     let (code, why) = said(two.sits(0, "yes", &now));
     assert_eq!(code, Some(0), "{why}");
     assert_eq!(two.d[1].all().len(), 0, "{why}");
+    // What the yes was asked for: each of them, and how many.
+    let asked = why.split("Type yes").next().expect("the question");
+    assert!(ids.iter().all(|id| asked.contains(id.as_str())), "{asked}");
+    assert!(asked.contains("Forget these 30 memories"), "{asked}");
 }

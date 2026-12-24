@@ -258,6 +258,11 @@ pub fn add<S: Read + Write>(
     })
 }
 
+/// Could a device be added under `names`? Asked before anybody is called.
+pub fn can_add(store: &mut impl Lend, names: Names<'_>) -> Result<(), Stopped> {
+    list_to_add_to(store, names).map(|_| ())
+}
+
 /// The list to add to, once it is clear that `names` can be on it. Nothing
 /// is said to the other device before that.
 fn list_to_add_to(store: &mut impl Lend, names: Names<'_>) -> Answer<(DeviceKey, Devices)> {
@@ -380,7 +385,16 @@ fn join_over<S: Read + Write>(
     ask: &mut impl Ask,
 ) -> Answer<Devices> {
     line.open()?;
-    let first = line.hear_a("pair")?;
+    let (kind, first) = line.hear()?;
+    match kind.as_str() {
+        "pair" => {}
+        "hello" => {
+            return Err(refused(
+                "this device waits to be added, and does not sync now",
+            ))
+        }
+        _ => return Err(astray()),
+    }
     let answering =
         Answering::new(own.public(), bytes(first.get("commitment"))?).map_err(no_random)?;
     let answer = answering.answer();
