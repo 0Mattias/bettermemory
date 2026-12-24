@@ -58,6 +58,7 @@ use crate::store::membership_binding::MembershipBinding;
 use crate::store::open::{open_as_owner, OpenError, WritableStore};
 use crate::store::respell::Respell;
 use crate::store::schema::refuse_unmigrated_v8;
+use crate::store::unfinished::{left_half_made, never_imported, unfinished_error};
 use crate::store::write::WriteError;
 use crate::store::writers::Relink;
 use crate::store_refusal::{bundle_refusal, Failure as BundleFailure};
@@ -290,7 +291,8 @@ fn configured(log: &Log, print: &mut dyn FnMut(&str)) -> Result<(Config, String)
 
 /// `Store.open_or_create(path)`. A creator here links the finished file
 /// into place, so an opener never meets a store half made; one that made
-/// it first has it opened.
+/// it first has it opened. A file a stopped 8.x import left, half made or
+/// empty, is refused (`_open_imported`).
 fn open_or_create(
     file: &Path,
     keys_dir: &Path,
@@ -304,7 +306,17 @@ fn open_or_create(
             Err(e) => return Err(OwnerOpenError::Other(cps(&e.to_string()))),
         }
     }
-    open_as_owner(file, keys_dir, provider, logged).map_err(|e| match e {
+    let refused = || OwnerOpenError::Refused(cps(&unfinished_error(file)));
+    let store = open_as_owner(file, keys_dir, provider, logged).map_err(|e| match e {
+        // The reference's ValueError and DatabaseError.
+        OpenError::Sqlite(_)
+        | OpenError::Refused(_)
+        | OpenError::Version(_)
+        | OpenError::Admission(_)
+            if left_half_made(file) =>
+        {
+            refused()
+        }
         OpenError::KeyUnreadable { path, error } => OwnerOpenError::KeyUnreadable(KeyUnreadable {
             path,
             errno: error.raw_os_error(),
@@ -317,7 +329,12 @@ fn open_or_create(
             OwnerOpenError::Refused(cps(&format!("{} is not opened: {}", file.display(), r.why)))
         }
         e => OwnerOpenError::Other(cps(&e.to_string())),
-    })
+    })?;
+    match never_imported(store.connection(), file) {
+        Ok(false) => Ok(store),
+        Ok(true) => Err(refused()),
+        Err(e) => Err(OwnerOpenError::Other(cps(&e.to_string()))),
+    }
 }
 
 /// Whether the migration stopped at something this build does not port.

@@ -10,7 +10,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use super::host::{Host, OwnedRun, FLAVOUR};
+use super::host::{standing_folder, Host, OwnedRun, FLAVOUR};
 use crate::capture::location::Location;
 use crate::capture::Capture;
 use crate::fsdata::realpath::{realpath, Unresolved};
@@ -41,7 +41,7 @@ use crate::membership_records::records::{Checkout, HistoryReader, IndependentRea
 use crate::membership_resolve::resolve::{ResolveError, Resolver};
 use crate::membership_resolve::wired;
 use crate::membership_resolve::HistoryOrder;
-use crate::origin_capture::{std_getcwd, std_monotonic};
+use crate::origin_capture::std_monotonic;
 use crate::pyvalue::PyStr;
 use crate::repository_history::RepositoryHistory;
 use crate::store::caller::Resolution;
@@ -257,11 +257,7 @@ impl Host {
         identity: &MachineIdentity,
         switches: Switches,
     ) -> Result2<MigrationReport, WriteError> {
-        let cwd = std_getcwd()
-            .as_deref()
-            .and_then(fsencode)
-            .ok_or_else(|| Error::Raised(not_ported("no working directory")))?;
-        let cwd: &'static [u8] = Vec::leak(cwd);
+        let cwd: &'static [u8] = Vec::leak(standing_folder());
         let scope = Scope::default();
         let (git, _) = self.facts(&scope, cwd);
         let parts = self.parts(&scope, store, git, cwd);

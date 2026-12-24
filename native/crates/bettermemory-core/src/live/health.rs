@@ -142,7 +142,6 @@ fn membership(call: Call<'_>) -> Result<PyValue, Failure> {
     let binding = call.deps.store.binding.clone();
     let read = call.tools.host.reading_model(binding);
     let live = read.map_err(|e| match e {
-        Undeclared::NoCwd => failure::raised("FileNotFoundError", &[]),
         Undeclared::Machine(text) => failure::raised("OSError", &text),
         Undeclared::Model(e) => model_failure(e),
     })?;

@@ -241,7 +241,8 @@ def _scope_counts(conn: sqlite3.Connection) -> dict[str, int]:
 def _log_class(kind: str) -> str:
     """Which of the log's four classes a kind is: a table ``mutation``, a
     ``control`` row, a ``membership`` row of design 8.10, or
-    ``telemetry`` (every other kind, as `Store.iter_events` reads them)."""
+    ``telemetry`` (every other kind, the rows a forget erased among them,
+    which `Store.iter_events` skips)."""
     from ..log import CONTROL_KINDS
     from ..store import MEMBERSHIP_EVENT_KINDS, MUTATION_KINDS
 

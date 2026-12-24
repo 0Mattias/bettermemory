@@ -84,6 +84,8 @@ pub mod tables;
 pub mod tombstone_reads;
 pub mod tracked;
 pub mod tx;
+#[cfg(unix)]
+pub mod unfinished;
 pub mod upgrade;
 pub mod versions;
 pub use versions::{

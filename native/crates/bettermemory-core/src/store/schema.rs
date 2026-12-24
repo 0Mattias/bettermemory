@@ -430,15 +430,16 @@ pub fn orphan_names(value: Option<&[u32]>, windows: bool) -> Vec<PyStr> {
 }
 
 /// `_V8_MEMORY_NAME.match(name)` for a name that ends in `.md` (rule 3 of
-/// the pattern decision): `.*-` then 26 Crockford characters then `.md`.
+/// the pattern decision): `.*-` then 26 Crockford characters, in either
+/// case, then `.md`.
 /// `.*` stops at a newline, so the part before the dash holds none.
-fn v8_memory_name(name: &[u8]) -> bool {
+pub fn v8_memory_name(name: &[u8]) -> bool {
     let n = name.len();
     if n < 30 || !name.ends_with(b".md") || name[n - 30] != b'-' {
         return false;
     }
     let crockford = |b: &u8| {
-        b.is_ascii_digit() || (b.is_ascii_uppercase() && !matches!(b, b'I' | b'L' | b'O' | b'U'))
+        b.is_ascii_alphanumeric() && !matches!(b.to_ascii_uppercase(), b'I' | b'L' | b'O' | b'U')
     };
     name[n - 29..n - 3].iter().all(crockford) && !name[..n - 30].contains(&b'\n')
 }

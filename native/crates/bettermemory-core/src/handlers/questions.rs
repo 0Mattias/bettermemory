@@ -123,7 +123,6 @@ impl<'a> Declaring<'a> {
             .host
             .declaring(binding, policy, session)
             .map_err(|e| match e {
-                Undeclared::NoCwd => failure::raised("FileNotFoundError", &[]),
                 Undeclared::Machine(text) => failure::raised("OSError", &text),
                 Undeclared::Model(e) => model_failure(e),
             })?;

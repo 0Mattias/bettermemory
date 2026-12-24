@@ -43,7 +43,8 @@ pub fn raised(class: &str, message: &[u32]) -> Failure {
     }
 }
 
-fn sqlite(e: &rusqlite::Error) -> Failure {
+/// What a read over the store's own connection raised.
+pub fn sqlite(e: &rusqlite::Error) -> Failure {
     match failure_of(e) {
         Some(("OperationalError", _)) => Failure::Sqlite(sqlite_failure(e)),
         Some((class, _)) => Failure::Other(cps(class)),

@@ -318,7 +318,6 @@ impl TurnHost for HookCall<'_> {
             Err(HookError::Raised(e)) => exception(e.name(), ""),
             Err(HookError::Model(HookFault::NotBound(what))) => return Err(not_bound(what)),
             Err(HookError::Model(HookFault::Unresolved(u))) => match u {
-                Unresolved::NoCwd => exception("FileNotFoundError", ""),
                 Unresolved::Stop(Stop::Resolve(e)) => resolve_raised(&e),
                 Unresolved::Stop(Stop::Capture(_) | Stop::NotPorted) => {
                     return Err(not_bound("a read of this caller's location"))

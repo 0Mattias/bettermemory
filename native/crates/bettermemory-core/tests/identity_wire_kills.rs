@@ -526,6 +526,58 @@ fn a_call_on_a_forgotten_connection_never_publishes_the_next_ones_workspace() {
     assert_eq!((a.asks.get(), b.asks.get()), (1, 1));
 }
 
+#[test]
+fn an_answer_asked_for_before_a_change_is_the_calls_own_and_not_kept() {
+    let roots = Roots::default();
+    let old = Fake::call(7, Ask::Answer("file:///old"));
+    let new = Fake::call(7, Ask::Answer("file:///new"));
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut first = pin!(tool_call(&old, &roots));
+    assert!(first.as_mut().poll(&mut cx).is_pending());
+    roots.changed(&7);
+    assert_eq!(drive(first), Some(Some(cps("/old"))));
+    assert_eq!(roots.get(&7), None);
+    assert_eq!(workspace_seen(&new, &roots), Some(cps("/new")));
+    assert_eq!(roots.get(&7), Some(Some(cps("/new"))));
+}
+
+#[test]
+fn a_failed_ask_from_before_a_change_gives_way_to_the_answer_after_it() {
+    // The reference reads the connection's entry whatever change it is of.
+    let roots = Roots::default();
+    let failing = Fake::call(7, Ask::Fail);
+    let new = Fake::call(7, Ask::Answer("file:///new"));
+    let mut cx = Context::from_waker(Waker::noop());
+    let mut first = pin!(tool_call(&failing, &roots));
+    assert!(first.as_mut().poll(&mut cx).is_pending());
+    roots.changed(&7);
+    assert_eq!(workspace_seen(&new, &roots), Some(cps("/new")));
+    assert_eq!(drive(first), Some(Some(cps("/new"))));
+    assert_eq!(roots.get(&7), Some(Some(cps("/new"))));
+}
+
+#[test]
+fn of_two_first_asks_the_failed_one_keeps_the_others_answer() {
+    for failed_ends_last in [true, false] {
+        let roots = Roots::default();
+        let failing = Fake::call(7, Ask::Fail);
+        let one = Fake::call(7, Ask::Answer("file:///one"));
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut fa = pin!(tool_call(&failing, &roots));
+        let mut fb = pin!(tool_call(&one, &roots));
+        assert!(fa.as_mut().poll(&mut cx).is_pending());
+        assert!(fb.as_mut().poll(&mut cx).is_pending());
+        if failed_ends_last {
+            assert_eq!(drive(fb), Some(Some(cps("/one"))));
+            assert_eq!(drive(fa), Some(Some(cps("/one"))));
+        } else {
+            assert_eq!(drive(fa), Some(Some(cps("/cwd"))));
+            assert_eq!(drive(fb), Some(Some(cps("/one"))));
+        }
+        assert_eq!(roots.get(&7), Some(Some(cps("/one"))));
+    }
+}
+
 /// A session key whose hash panics for 13: a lookup of it poisons the
 /// table's lock.
 #[derive(Clone, Debug, PartialEq, Eq)]
