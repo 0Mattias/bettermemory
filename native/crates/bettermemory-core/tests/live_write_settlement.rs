@@ -313,3 +313,39 @@ fn a_capture_refused_by_a_rule_writes_nothing() {
     assert_eq!(served.rows("memory_put").len(), 1);
     assert!(served.rows("capture_member").is_empty());
 }
+
+/// A slot's holder is found by the scope itself, never by one that reads
+/// like it.
+#[test]
+fn a_slot_is_held_by_its_own_key_alone() {
+    let served = Served::new();
+    let keys = [
+        "key:port",
+        "key:port-two",
+        "key:ports",
+        "key:my-port",
+        "key:port:a",
+    ];
+    let bodies = [
+        "Grafana dashboards live beside the terraform modules.",
+        "Weekly backups rotate through three glacier vaults.",
+        "Onboarding emails use the marigold template.",
+        "Feature flags expire after ninety quiet days.",
+        "Search synonyms come from the curated thesaurus.",
+    ];
+    let ids: Vec<String> = keys
+        .iter()
+        .zip(bodies)
+        .map(|(k, body)| id(&served.write(body, &["infra", k], plain())))
+        .collect();
+    let distinct: std::collections::BTreeSet<_> = ids.iter().collect();
+    assert_eq!(distinct.len(), keys.len());
+    for ((k, body), held) in keys.iter().zip(bodies).zip(&ids) {
+        let body = format!("{body} Checked again in March.");
+        assert_eq!(
+            id(&served.write(&body, &["infra", k], plain())),
+            *held,
+            "{k}"
+        );
+    }
+}

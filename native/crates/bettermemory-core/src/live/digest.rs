@@ -39,6 +39,10 @@ use crate::unicode::{cps, to_string};
 #[derive(Clone)]
 pub struct Actives<'a>(Rc<Held<'a>>);
 
+/// The digest's rows whose scopes hold a JSON text.
+const CARRY: &str =
+    "SELECT id FROM digest_records WHERE removed = 0 AND instr(scopes, ?) > 0 ORDER BY rid";
+
 struct Held<'a> {
     call: Call<'a>,
     named: RefCell<HashMap<PyStr, Option<Rc<Memory>>>>,
@@ -80,6 +84,34 @@ impl<'a> Actives<'a> {
             let _ = self.0.all.set(all);
         }
         Ok(self.0.all.get().expect("just read"))
+    }
+
+    /// The active records that carry `scope`, in `load_all`'s order. A
+    /// valid scope is spelled in the digest's JSON column as it is.
+    pub fn scoped(&self, scope: &PyStr) -> Result<Vec<Rc<Memory>>, Failure> {
+        let mark = self.mark();
+        self.settled(())?;
+        if mark.is_none() {
+            let all = self.all()?.iter();
+            let with = all.filter(|m| m.fields.scopes.contains(scope));
+            return Ok(with.map(|m| Rc::new(m.clone())).collect());
+        }
+        let quoted = format!("\"{}\"", super::spelled(scope));
+        let ids: Vec<String> = self
+            .read(|c| {
+                c.prepare_cached(CARRY)?
+                    .query_map([&quoted], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()
+            })
+            .map_err(|e| Failure::Other(cps(&e.to_string())))?;
+        let mut found = Vec::new();
+        for id in ids {
+            found.extend(
+                self.get(&cps(&id))?
+                    .filter(|m| m.fields.scopes.contains(scope)),
+            );
+        }
+        Ok(found)
     }
 
     /// `find_similar_in(store, body)`.

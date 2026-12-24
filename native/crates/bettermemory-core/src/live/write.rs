@@ -560,20 +560,21 @@ fn slot(scopes: &[PyStr]) -> Option<&PyStr> {
 /// The active record that holds `key` for the caller's project: the last
 /// one updated, where an older store has several.
 fn slot_holder(
-    active: &[Memory],
+    active: &Actives<'_>,
     key: &PyStr,
     caller: &SharedCaller,
 ) -> Result<Option<PyStr>, Failure> {
     let caller = caller.borrow();
     let project = caller.resolution().project.clone();
     let mut model = caller.caller.model.model.borrow_mut();
-    let mut found: Option<&Memory> = None;
-    for memory in active.iter().filter(|m| m.fields.scopes.contains(key)) {
+    let mut found: Option<Rc<Memory>> = None;
+    for memory in active.scoped(key)? {
         let home = model.home(&memory.fields.id).map_err(model_failure)?;
         let same =
             home.is_some_and(|h| project.as_ref().is_some_and(|p| h.home.project.is_text(p)));
         if same
             && found
+                .as_ref()
                 .is_none_or(|f| f.fields.updated.instant_us() < memory.fields.updated.instant_us())
         {
             found = Some(memory);
@@ -666,7 +667,7 @@ fn decide(
             .caller
             .clone()
             .expect("the caller was just resolved");
-        writing.holder = slot_holder(writing.active.all()?, key, &caller)?;
+        writing.holder = slot_holder(&writing.active, key, &caller)?;
     }
 
     let mut gc = GateContext::new(

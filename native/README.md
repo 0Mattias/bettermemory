@@ -52453,10 +52453,6 @@ What is left:
   nothing written.
 - `membership_migrate`'s run is not ported: a store with records an
   earlier build left without a home is served as it is, with a warning.
-- A write that names a `key:` scope reads every record to find the slot's
-  holder. The duplicate checks, the scope checks and the cue code read the
-  store's digest (`live::digest::Actives`), and every record only where
-  the digest is not available.
 - Windows.
 
 ## Signed-log verification output
