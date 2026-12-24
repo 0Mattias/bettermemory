@@ -531,7 +531,7 @@ _CALLS: list[tuple[str, str, Any, Any, str | None]] = [
     (
         "arguments_extra",
         "memory_remove",
-        {**_ARGS["memory_remove"], "extra": 1},
+        {"id": "x", "reason": "r", "extra": 1},
         ("return", _OK),
         "mcp_args",
     ),
