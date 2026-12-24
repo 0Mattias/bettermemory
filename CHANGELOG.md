@@ -406,6 +406,18 @@ default behaviour moves.
   rebase") are refused as before. What this gives up: "we prefer tea" said
   by two people is stored without the label. (`handlers/write_gates.py`;
   natively `user_claims`; `tests/test_server_user_claims.py`)
+- **"Not in the repository" stops a plan written there, and an allowed file
+  goes through.** Before an agent writes a prose file, a hook shows it the
+  stored rules on where plans and documentation go. A rule had to name
+  files, a folder or a store to be one, so "Never write planning documents
+  into the repository" and "Docs only go in docs/, never in the root" never
+  came up. A folder written with its slash, and the repository in a rule
+  that forbids it, count as places now. The file was never compared with
+  the rule either: "Docs only in docs/, except README.md" stopped
+  `docs/import.md`, `README.md`, `requirements.txt` and a test fixture,
+  each once in a session. A file the rule allows goes through now, and a
+  `.txt` that a program reads is no longer taken for prose.
+  (`rule_check.py`, `_rule_targets.py`; `tests/test_rule_check.py`)
 - **A `!path` claim is taken at its word.** "We removed `src/fax.py`"
   saved with `claims=["!src/fax.py"]` was flagged because the file is
   gone, and read fresh once somebody brought the file back. The claim now
