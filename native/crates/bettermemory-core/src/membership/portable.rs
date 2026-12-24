@@ -767,9 +767,13 @@ impl<S: MembershipLog> Membership<S> {
     /// Whether what an earlier import made `id` for can be found by what it
     /// shows now (`_has_waited`): it showed nothing then, or it is a boundary
     /// whose file came to another one here since. Not where somebody was in
-    /// `id`, or the owner said that it is none of those here.
+    /// `id`, or the owner said that it is none of those here, and not while
+    /// others wait inside it: they would be made a second time.
     fn has_waited(&mut self, id: &PyStr, file_ids: &[PyStr]) -> Result2<bool, S::Error> {
-        if !self.checkouts_of(id)?.is_empty() {
+        let is_in = |q: &Project| {
+            q.merged_into.is_none() && q.id != *id && q.tenant.as_deref() == Some(&id[..])
+        };
+        if !self.checkouts_of(id)?.is_empty() || self.all_projects()?.values().any(is_in) {
             return Ok(false);
         }
         let shown = self.portable_identity(id, None)?;

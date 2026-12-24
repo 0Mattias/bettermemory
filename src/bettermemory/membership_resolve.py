@@ -768,19 +768,7 @@ def _enclosing(
                 directory=f.dir,
             )
             pid = p.id
-            if f.object_key is not None:
-                # The folder is that project's checkout from here on, so
-                # a session in the folder resolves by its object.
-                folder = Location(
-                    machine=loc.machine,
-                    cwd=f.dir,
-                    state=OUTSIDE,
-                    root=f.dir,
-                    kind=FOLDER,
-                    object_key=f.object_key,
-                    files=(f, *reversed(outer[:depth])),
-                )
-                self._register(folder, p.id, "folder_file_first_sight")
+            _keep_folder(self, loc, outer[: depth + 1], pid)
             lines.append(line_folder_project(f.dir, p.name, boundary=f.boundary))
         else:
             if imported and f.boundary and self.project(pid).boundary:
@@ -791,12 +779,35 @@ def _enclosing(
                 self._bind_file(
                     f.id, pid, evidence=f"first sight of {f.path}", directory=f.dir
                 )
+                if not self._checkouts_of(pid):
+                    _keep_folder(self, loc, outer[: depth + 1], pid)
             lines.extend(self._file_flag(f, pid))
         pid = self._canon(pid)
         chain.append(pid)
         if self.project(pid).boundary:
             tenant = pid
     return list(reversed(chain)), tenant, lines
+
+
+def _keep_folder(
+    self: Membership, loc: Location, files: Sequence[ProjectFileRef], project_id: str
+) -> None:
+    """The folder of the last of `files`, an enclosing one of `loc` with
+    those further out before it, is the project's checkout from here on, so
+    a session in the folder resolves by its object."""
+    f = files[-1]
+    if f.object_key is None:
+        return
+    folder = Location(
+        machine=loc.machine,
+        cwd=f.dir,
+        state=OUTSIDE,
+        root=f.dir,
+        kind=FOLDER,
+        object_key=f.object_key,
+        files=tuple(reversed(files)),
+    )
+    self._register(folder, project_id, "folder_file_first_sight")
 
 
 def _filed_tenant(self: Membership, loc: Location, tenant: str | None) -> str | None:

@@ -84,9 +84,14 @@ def _merge(self: Membership, source: str, target: str, *, evidence: str) -> None
     moving = _merging_projects(self, project)
     self._put_project(dataclasses.replace(project, merged_into=dst, provisional=None))
     self._event("project_merged", project=src, into=dst, evidence=evidence)
-    if project.boundary:
-        # The file that made it a tenant names the merged project now.
+    joined = self.project(dst)
+    if project.boundary and not joined.boundary:
+        # The file that made it a tenant names the merged project now. What
+        # was used in its folders here goes inside, as where that file says so.
         self._make_boundary(dst)
+        for k in self._checkouts_of(dst):
+            if not k.retired and (views := k.views_on(self.machine)):
+                self._take_inside(dst, around=views[-1].path, outer=joined.tenant)
     tenant = self.project(dst).tenant
     for pid in moving:
         current = self.project(pid)

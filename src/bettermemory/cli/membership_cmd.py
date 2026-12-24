@@ -206,18 +206,17 @@ def _described(raw: Any) -> _Described:
     return _Described(identity, wall, split, tuple(tags))
 
 
-def _depth(described: list[_Described], at: int) -> int:
-    """How many projects are around the one at `at`, up to one more than
-    may be."""
-    seen: set[int] = set()
+def _around(described: list[_Described], at: int) -> set[int]:
+    """The projects around the one at `at`, up to one more than may be."""
+    found: set[int] = set()
     todo = [at]
-    while todo and len(seen) <= _MOST_AROUND + 1:
-        one = todo.pop()
-        if one not in seen:
-            seen.add(one)
-            around = (described[one].identity.parent, described[one].wall)
-            todo.extend(where for where in around if where is not None)
-    return len(seen) - 1
+    while todo and len(found) <= _MOST_AROUND:
+        one = described[todo.pop()]
+        for where in (one.identity.parent, one.wall):
+            if where is not None and where not in found:
+                found.add(where)
+                todo.append(where)
+    return found
 
 
 def _is_text(record_id: str) -> bool:
@@ -268,8 +267,12 @@ def _read_document(
                 )
             if where == at:
                 _fail(f"{named}: project {at} names itself as its {what}")
-    if any(_depth(described, at) > _MOST_AROUND for at in range(len(described))):
-        _fail(f"{named}: a project is in more than {_MOST_AROUND} others")
+        if one.wall is not None and not described[one.wall].identity.boundary:
+            _fail(f"{named}: project {at} names a wall that is no boundary")
+        if one.wall is not None and at in _around(described, one.wall):
+            _fail(f"{named}: project {at} is around its own wall")
+        if len(_around(described, at)) > _MOST_AROUND:
+            _fail(f"{named}: a project is in more than {_MOST_AROUND} others")
     out: dict[str, tuple[str, int | None]] = {}
     for record_id, raw in homes.items():
         if (

@@ -462,8 +462,12 @@ def _has_waited(self: Membership, project_id: str, file_ids: Sequence[str]) -> b
     """Whether what an earlier import made the project for can be found by
     what it shows now: the project showed nothing then, or it is a boundary
     whose file came to another one here since. Not where somebody was in the
-    project here, or the owner said that it is none of those here."""
-    if self._checkouts_of(project_id):
+    project here, or the owner said that it is none of those here, and not
+    while others wait inside it: they would be made a second time."""
+    if self._checkouts_of(project_id) or any(
+        q.merged_into is None and q.id != project_id and q.tenant == project_id
+        for q in self._all_projects().values()
+    ):
         return False
     shown = self.portable_identity(project_id)
     named = map(self._file_binding, file_ids) if shown.boundary else ()

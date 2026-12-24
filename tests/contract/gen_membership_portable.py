@@ -367,6 +367,22 @@ def _import_cases() -> list[dict[str, Any]]:
             for ids in (["F4"], ["F0", "F4"], ["F1"], [])
             for answer in (None, "new", "join:P4")
         ),
+        # Not while others wait inside it.
+        *(
+            _import(
+                _i(file_ids=["F4"], boundary=True),
+                tags=["a1"],
+                log=[_minted("import:S9:a1", "P8")],
+                x={
+                    "projects": [
+                        *_WORLD["projects"],
+                        _p("P8", boundary=1, tenant="P8"),
+                        _p("P9", tenant="P8", merged_into=merged),
+                    ]
+                },
+            )
+            for merged in (None, "P1")
+        ),
         # Made when it showed nothing yet: found, asked about, filled.
         _import(both, tags=["a1"], log=[_minted("import:S9:a1", "P8")], x=empty),
         _import(asked, tags=["a1"], log=[_minted("import:S9:a1", "P8")], x=empty),

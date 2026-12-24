@@ -535,7 +535,72 @@ def test_what_is_here_goes_behind_a_wall_that_an_import_brought(
         for one in (own, second, record):
             assert _reaches(scene, one, other) == (False, False)
         assert _reaches(scene, apart, other) == (True, True)
+    # The folder is the one the import told of, with no question.
+    assert scene.see(Repo(here, repo.history)).project == mine.tenant
+    assert scene.model.pending() == []
     assert _reaches(scene, second, _see(scene, beside, here)) == (True, True)
+
+
+@pytest.mark.parametrize("seen", [True, False])
+def test_what_is_here_goes_inside_when_the_owner_says_it_is_that_wall(
+    scene: Scene, teammate: Side, monkeypatch: pytest.MonkeyPatch, seen: bool
+) -> None:
+    """Answered before the folder's file says so, or after."""
+    there = _workspace(scene.root / "a" / "work")
+    here = _workspace(scene.root / "b" / "work", like=there)
+    file = here / project_file.PROJECT_FILE_NAME
+    file.write_text(file.read_text().replace("boundary = true", "boundary = false"))
+    theirs = make_repo(there / "kettle", remote=URL1)
+    repo = clone_of(theirs, here / "kettle", remote=URL1)
+    beside = make_repo(here / "beside")
+    own = [
+        put_record(scene.store, None, _see(scene, r, here).home) for r in (repo, beside)
+    ]
+    scene.see(Repo(here, repo.history))
+    outside = scene.repo("unrelated", remote=URL4)
+    apart = put_record(scene.store, None, scene.see(outside).home)
+    record = _sent(scene, teammate, _see(teammate, theirs, there))
+    _imported(scene, monkeypatch, portable_export(teammate.store))
+    if seen:
+        shutil.copy(there / project_file.PROJECT_FILE_NAME, here)
+        _see(scene, repo, here)
+    (asked,) = scene.model.pending()
+    _answer(scene, asked, "join")
+    if not seen:
+        shutil.copy(there / project_file.PROJECT_FILE_NAME, here)
+    for one, r in zip(own, (repo, beside), strict=True):
+        assert _reaches(scene, one, _see(scene, r, here)) == (True, True)
+    assert _reaches(scene, record, _see(scene, repo, here))[1] is True
+    other = scene.see(outside)
+    for one in (*own, record):
+        assert _reaches(scene, one, other) == (False, False)
+    assert _reaches(scene, apart, other) == (True, True)
+
+
+def test_what_waits_behind_a_wall_is_made_once(
+    scene: Scene, teammate: Side, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also where the folder's file comes and nobody answers yet."""
+    there = _workspace(scene.root / "a" / "work")
+    here = _workspace(scene.root / "b" / "work", like=there)
+    file = here / project_file.PROJECT_FILE_NAME
+    file.write_text(file.read_text().replace("boundary = true", "boundary = false"))
+    theirs = make_repo(there / "kettle", remote=URL1)
+    scene.see(Repo(here, theirs.history))
+    repo = make_repo(here / "mine")
+    homes = []
+    for at in range(3):
+        record = _sent(scene, teammate, _see(teammate, theirs, there))
+        _imported(scene, monkeypatch, portable_export(teammate.store))
+        homes.append(_home(scene, record))
+        if at == 0:
+            shutil.copy(there / project_file.PROJECT_FILE_NAME, here)
+            _see(scene, repo, here)
+        if at == 1:
+            (asked,) = scene.model.pending()
+            _answer(scene, asked, "join")
+    assert len(set(homes)) == 1
+    assert _reaches(scene, record, _see(scene, repo, here)) == (False, True)
 
 
 def test_a_boundary_is_not_another_that_shows_the_same(
@@ -675,8 +740,17 @@ def test_what_a_malformed_document_says_of_a_project_is_refused(
             ),
             "a project is in more than 200 others",
         ),
+        (
+            '{"projects": [{"name": "a"}, {"name": "b", "wall": 0}], "homes": {}}',
+            "names a wall that is no boundary",
+        ),
+        (
+            '{"projects": [{"name": "a", "wall": 1}, '
+            '{"name": "b", "parent": 0, "boundary": true}], "homes": {}}',
+            "is around its own wall",
+        ),
     ],
-    ids=["home", "id", "deep", "chain"],
+    ids=["home", "id", "deep", "chain", "open", "circle"],
 )
 def test_a_malformed_document_is_refused(
     scene: Scene,

@@ -15775,7 +15775,7 @@ one `impl Membership<S>` block and one more bound on `MembershipLog`, for
   question's id is drawn. Nothing between the two writes a project.
 
 Fixture: `gen_membership_portable.py` writes `membership_portable.jsonl` (not
-gated, 216 cases): every rule of T16 by hand, over one store, and 60 small
+gated, 218 cases): every rule of T16 by hand, over one store, and 60 small
 stores drawn by the LCG of unit 1, each with the answer and every store call
 in order. 8,000 more drawn stores were compared once and agree. Test:
 `golden_membership_portable`. No robustness file: an identity's lists are cut

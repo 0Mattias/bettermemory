@@ -437,10 +437,13 @@ default behaviour moves.
   it once and not after every commit. And a folder's file that comes after an
   import made its boundary now puts the repositories you used in that folder
   inside, as it does without an import: they stayed outside, and their own
-  sessions no longer found what was written in them. A document whose home
-  names no project was read as shown everywhere, and is refused.
-  (`membership_portable.py`, `membership_resolve.py`; natively
-  `membership::portable`, `membership::ladder`;
+  sessions no longer found what was written in them. So does your answer that
+  an imported boundary is a folder of yours, before that file is there. A
+  document whose home names no project was read as shown everywhere, and is
+  refused.
+  (`membership_portable.py`, `membership_resolve.py`,
+  `membership_declare.py`; natively `membership::portable`,
+  `membership::ladder`, `membership_declare`;
   `tests/test_membership_walls_portable.py`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
