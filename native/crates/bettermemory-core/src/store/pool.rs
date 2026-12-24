@@ -49,22 +49,21 @@
 //!   id) under the fingerprint this build computes
 //!   ([`digest::fingerprint`]); under any other, or none, the key carries
 //!   it, so inputs read under one are never handed to another.
-//! - The reference reads a pool's records with `seed_tokens` set to
-//!   `index_spelled_here()`: where the tokenizer stamp the log names is
-//!   this build's, each record's token streams are split from its row's
-//!   `body_fts` instead of tokenizing its body. This port reads the stamp
-//!   where the reference does (its statements, and what they raise) and
-//!   tokenizes the body always. The two agree wherever `body_fts` is
-//!   `fts_index_text(body)` under the stamped tokenizer, which every row
-//!   the reference writes is; a row whose `body_fts` was spelled otherwise
-//!   under a matching stamp would rank differently. Where the stamp names
-//!   another tokenizer the reference tokenizes the body too, as here.
+//! - A pool's records are read with `seed_tokens` set to
+//!   `index_spelled_here()`, as the reference reads them: where the
+//!   tokenizer stamp the log names is this build's, a ranking over the pool
+//!   takes each record's token stream from its row's `body_fts`
+//!   ([`SearchPool::seeds`]), so a body edited by hand is found by the words
+//!   its index holds. The reference keeps a stream by body and scopes for
+//!   the process, so a body it tokenized before, in another record, stands
+//!   there; here each pool reads its own rows.
 //! - A row whose scope list holds anything but strings is refused
 //!   (TypeError) where the reference's predicate may answer or raise
 //!   another exception; a store the reference writes holds strings only.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use rusqlite::types::ValueRef;
 use rusqlite::Statement;
@@ -75,12 +74,12 @@ use super::docfreq::{AdmissionRow, Head, Mask};
 use super::docfreq_store::{self, DigestRow, Home, StoreDocFreq};
 use super::{index_reads, record_reads, sql_value, SqlValue, StoreError, StoreFile};
 use crate::datetime::DateTime;
-use crate::pyvalue::{PyError, PyValue};
+use crate::pyvalue::{PyError, PyStr, PyValue};
 use crate::records::rows;
 use crate::records::{Category, Memory, RecordError};
 use crate::search::outer::hunch_faded;
-use crate::search::{Corpus, CorpusStats, Hit, Mode, Options, Record, SearchError};
-use crate::{json, unicode};
+use crate::search::{Corpus, CorpusStats, Hit, Mode, Options, Record, SearchError, Seeds};
+use crate::{json, lexicon, unicode};
 
 /// `handlers.search.POOL_SIZE`: how many admitted candidates one search
 /// ranks.
@@ -569,7 +568,9 @@ impl<'s> PoolReader<'s> {
     /// into the ranker's record, in the order asked; unknown row numbers
     /// skipped. The models are kept beside the records, as the reference
     /// keeps the models it read.
-    fn light_many(&self, rowids: &[i64]) -> Result<(Vec<Memory>, Vec<Record>), PoolError> {
+    /// Where the index is `spelled` here, each row's `body_fts` too.
+    fn light_many(&self, rowids: &[i64], spelled: bool) -> Result<Light, PoolError> {
+        let mut seeds = Seeds::new();
         let pairs = super::record_reads::light_many_with::<_, PoolError>(
             self.store.connection(),
             rowids,
@@ -580,10 +581,16 @@ impl<'s> PoolReader<'s> {
                     .ok_or(PoolError::Store(StoreError::Py(
                         PyError::UnicodeEncodeError,
                     )))?;
+                // `str(row["body_fts"])`.
+                if spelled {
+                    let text = record_reads::col(row, "body_fts").py_str();
+                    seeds.insert(record.id.clone(), text);
+                }
                 Ok((memory, record))
             },
         )?;
-        Ok(pairs.into_iter().unzip())
+        let (memories, records) = pairs.into_iter().unzip();
+        Ok((memories, records, seeds))
     }
 
     /// `resolve_search_pool(store, query, ...)` with the pool size `size`
@@ -664,17 +671,16 @@ impl<'s> PoolReader<'s> {
             }
         }
         rows.truncate(size);
-        // `index_spelled_here()`, which the reference asks before it reads
-        // a pool's records, an empty pool's too: the tokenizer the log
-        // names. Its answer is not used here (the module's notes).
-        super::fold::stored_fingerprint(conn)?;
-        let (memories, records) = self.light_many(&rows)?;
+        // Asked before a pool's records are read, an empty pool's too.
+        let spelled = index_spelled_here(conn)?;
+        let (memories, records, seeds) = self.light_many(&rows, spelled)?;
         Ok(SearchPool {
             source: Some(source),
             filters: *filters,
             rowids: rows,
             memories,
             records,
+            seeds,
         })
     }
 
@@ -685,16 +691,29 @@ impl<'s> PoolReader<'s> {
     /// The pool carries no statistics: a ranking over it prices it with
     /// its own ([`SearchPool::priced`] is false).
     pub fn since_pool<'r>(&'r self, rowids: &[i64]) -> Result<SearchPool<'r, 's>, PoolError> {
-        super::fold::stored_fingerprint(self.store.connection())?;
-        let (memories, records) = self.light_many(rowids)?;
+        let spelled = index_spelled_here(self.store.connection())?;
+        let (memories, records, seeds) = self.light_many(rowids, spelled)?;
         Ok(SearchPool {
             source: None,
             filters: Filters::default(),
             rowids: rowids.to_vec(),
             memories,
             records,
+            seeds,
         })
     }
+}
+
+/// What one light read of a pool gives: the models, the ranker's records
+/// and their index text.
+type Light = (Vec<Memory>, Vec<Record>, Seeds);
+
+/// `Store.index_spelled_here()`: whether the tokenizer the log names is
+/// this build's.
+fn index_spelled_here(conn: &rusqlite::Connection) -> Result<bool, PoolError> {
+    static LIVE: OnceLock<PyStr> = OnceLock::new();
+    let live = LIVE.get_or_init(|| unicode::cps(&lexicon::python_tokenizer_fingerprint()));
+    Ok(super::fold::stored_fingerprint(conn)?.as_ref() == Some(live))
 }
 
 /// The memo's source for a pool: the store's own ([`StoreDocFreq`]) for
@@ -770,6 +789,7 @@ pub struct SearchPool<'r, 's> {
     memories: Vec<Memory>,
     /// The pool's records as a ranking reads them, in pool order.
     pub records: Vec<Record>,
+    seeds: Seeds,
 }
 
 impl SearchPool<'_, '_> {
@@ -827,6 +847,12 @@ impl SearchPool<'_, '_> {
         self.records.iter().map(|r| r.id.as_str()).collect()
     }
 
+    /// The index text of the pool's records, by id, as `seed_memory_tokens`
+    /// is given it; none where another tokenizer spelled the index.
+    pub fn seeds(&self) -> &Seeds {
+        &self.seeds
+    }
+
     /// Whether a ranking prices this pool with its statistics (the
     /// reference's `corpus_stats_provider` is not None).
     pub fn priced(&self) -> bool {
@@ -864,7 +890,7 @@ impl SearchPool<'_, '_> {
                 unfaded.push(record.clone());
             }
         }
-        let corpus = Corpus::new(&unfaded).map_err(PoolError::Search)?;
+        let corpus = Corpus::seeded(&unfaded, Some(&self.seeds)).map_err(PoolError::Search)?;
         let failed: RefCell<Option<PoolError>> = RefCell::new(None);
         let seen: RefCell<StatsSeen<'_>> = RefCell::new(stats_seen);
         let provider = |terms: &[String]| -> Option<CorpusStats> {

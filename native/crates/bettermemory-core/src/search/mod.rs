@@ -128,7 +128,15 @@ pub struct Options<'a> {
     pub scopes: Option<&'a [String]>,
     pub excluded_scopes: Option<&'a [String]>,
     pub corpus_stats_provider: Option<Provider<'a>>,
+    /// The index text of the records read from the store, where a ranking
+    /// may read it in place of their bodies.
+    pub seeds: Option<&'a Seeds>,
 }
+
+/// A record's body stream as the store's index keeps it (`body_fts`: the
+/// tokens joined by spaces), by the record's id: what
+/// `search.seed_memory_tokens` is given.
+pub type Seeds = HashMap<String, String>;
 
 impl Default for Options<'_> {
     /// The reference's defaults with `config.FIXED_SETTINGS`.
@@ -144,6 +152,7 @@ impl Default for Options<'_> {
             scopes: None,
             excluded_scopes: None,
             corpus_stats_provider: None,
+            seeds: None,
         }
     }
 }
@@ -301,6 +310,12 @@ impl Corpus {
     /// Tokenize and index `records`. InvalidInput for a timestamp whose
     /// fields name no datetime.
     pub fn new(records: &[Record]) -> Result<Corpus, SearchError> {
+        Corpus::seeded(records, None)
+    }
+
+    /// [`Corpus::new`] with the body stream of each record `seeds` holds
+    /// split from its index text; any other's is tokenized.
+    pub fn seeded(records: &[Record], seeds: Option<&Seeds>) -> Result<Corpus, SearchError> {
         let mut terms: HashMap<String, u32> = HashMap::new();
         let mut stop: Vec<bool> = Vec::new();
         let mut body_post: Vec<Vec<u32>> = Vec::new();
@@ -328,7 +343,11 @@ impl Corpus {
                 return Err(SearchError::InvalidInput);
             }
             let ri = u32::try_from(ri).map_err(|_| SearchError::InvalidInput)?;
-            let body = body_stream(&r.body);
+            let body = match seeds.and_then(|s| s.get(&r.id)) {
+                Some(text) if text.is_empty() => Vec::new(),
+                Some(text) => text.split(' ').map(str::to_owned).collect(),
+                None => body_stream(&r.body),
+            };
             let mut ids: Vec<u32> = Vec::with_capacity(body.len());
             let mut content_len = 0u64;
             for t in &body {

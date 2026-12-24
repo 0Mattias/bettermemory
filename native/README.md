@@ -130,6 +130,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `daemon_serve` | `daemon.py` 1408-1440 and 1596-1692 (unit d_serve-1): `bind` and `_listen_socket` (`bind`, `bind_over`, `listen_socket`, `address_of`) over a `Listen` trait, `StdListen` (a nonblocking `TcpListener`, `SO_EXCLUSIVEADDRUSE` on Windows through `bettermemory-sys`), `_write_daemon_state` (`write_daemon_state` over `daemon_state::write_state`), `_stop_serving`'s order over `Stopping`, `_uvicorn_config`'s values (`uvicorn_config`) | `daemon_serve.jsonl`, `daemon_serve_posix.jsonl` |
 | `daemon_loop` | `daemon.py` 1443-1504, 1563-1593 and 1695-1803 (unit d_serve-2): `serve`'s lock and its held status (`serve`, `Served`, `held_line`), the holder's closures over `Orphaning` (`Holder`: `orphaned`, `settle`, `lifespan_end`), the optimizer's run (`run_optimizer`, `optimize_failed`), the token (`token_hex`, `system_token`), `VERSION` | `daemon_serve_loop.jsonl` |
 | `daemon_hooks`, `outside_input` | `daemon.py` 368-398 and 701-936 (unit d_hookroutes): `_json_body`, `_cwd_of`, `_posted`, `_text`, `_failed`, the four hook routes (`HookRoutes`: `session_start`, `prompt`, `pre_tool`, `stop`) over a `HookPool` and a `HookBodies` trait, `HookResult.to_response`, `rule_check._answer` with nothing to say, `capture_hook.hook_output` and `StopStep`; `outside_input.py` 69-191: `is_outside_tool`, `OutsideSeen`, `note_pre_tool`; the process's notes as `Heard` read through `HeardReads`; in `bettermemory-serve`, the route set `hooks::hooks` over `hooks::WorkerPool` | `daemon_hooks.jsonl` |
+| `rule_line`, `outside_input` (`owner_lines`) | `rule_check.rule_lines` with its patterns; `outside_input.line_sha`, `_spellings`, `owner_lines` | `rule_line.jsonl` |
 | `capture_hook`, `hook_audit`, `owner_probe`, `rule_targets`, `bettermemory-serve` (`hook_capture`) | unit hb_stop: `capture_hook.py` whole (`read_stretch`, `unflushed_reply`, `_session_transcript`, `_close_expired`, `_project_scopes`, `on_stop`, `close_failed`) over `BatchedCaptures`, `TranscriptFiles` (`files::OnFs`) and `StopReads`; the front of `hook.audit_transcript` (`audit_front`); `owner_prompt._ENVELOPES` and `probe_text` (`owner_probe`); `_rule_targets.py` whole (`tokens`, a port of `shlex` as it is set up there, `strip_heredoc_bodies`, `bash_authored_targets`, `write_targets`, `needs_check`, `worktree_of`, `checked_targets`); in `bettermemory-serve`, `DaemonBodies`' `on_stop`, `close_failed`, `audit_transcript` and `rule_check` over the worker's lent store (`hook_capture`), and `live::Host::capture_caller` | `capture_hook.jsonl`, `capture_hook_posix.jsonl`, `rule_targets.jsonl`, `rule_targets_posix.jsonl` |
 | `recall_hook`, `recall::turn` | `recall.py`'s `prompt_recall` through `_prompt_turn` and `session_brief` through `_caller_resolution` (unit hb_recall-1): `prompt_turn`, `brief_head`, `caller_where`, the `TurnHost` trait, and `HookCall` over the live tools with `location.resolve_hook`'s own-namespace branches, `capture_caller`, the admission and `WORDS.remember` into `Heard` | `hook_recall.jsonl` |
 | `mcp_http`, `bettermemory-serve` (`mcp`) | the daemon's `/mcp` route as mcp 2.3.0's stateless streamable HTTP app answers it (`RequestBodyLimitMiddleware`, the era routing of `_handle_request`, `_handle_stateless_request`'s born-ready connection, `TransportSecurityMiddleware.validate_request` with `streamable_http_app`'s settings, `check_accept_headers`, `_check_content_type`, `_handle_post_request`'s JSON branch, the GET 406, DELETE and other methods, `_create_error_response`, `_create_json_response`) and its service on the wire; `content::to_json_compact` (unit mcp_http) | `mcp_http.jsonl`; the `mcp.*` rows of `daemon_http.jsonl` (read) |
@@ -3837,17 +3838,12 @@ handlers-2b).
 - The pool keeps the models its one light read made beside the ranker's
   records (`SearchPool::memories`), as the reference keeps the models it
   read: the ranking and the side map see the same read.
-- The since path inherits the pool's reading of a record's tokens
-  (`store::pool`, `resolve_search_pool`): the reference reads the slice
-  with `light_many(..., seed_tokens=index_spelled_here())`, so under a
-  matching tokenizer stamp, and only when the process-wide token cache
-  holds no entry for the record, it ranks the record from its row's
-  `body_fts`; this build tokenizes the body. The two agree on every row
-  the reference writes (`body_fts` is the tokenizer's output of the
-  body); they differ only on a row whose `body_fts` was spelled otherwise
-  under a matching stamp, which takes a hand-edited store. Then the hits
-  (T2) and the event (T1) differ, on the default path as on the since
-  path. Recorded for the pool's owner, not changed here.
+- Both paths rank a record on its row's `body_fts` under a matching
+  tokenizer stamp, as the reference's `seed_tokens` has it
+  (`SearchPool::seeds`, passed as `Options::seeds`), so a body edited by
+  hand is found by the words the index holds. The reference first asks its
+  process-wide token cache, by body and scopes; a pool here does not, which
+  shows only where a hand-edited body equals one tokenized before.
 - A scope in the excluded set or the scope filter that holds a lone
   surrogate is dropped before the pool and the ranking compare: no
   validated record scope can equal it.
@@ -13102,8 +13098,7 @@ Decisions:
   reference's provider does, not from inputs the pool held when drawn.
 
 Left for later units: the error surface of a refused prepare (set-aside
-item 1), the hydrator and `seed_tokens` (the pool still tokenizes
-bodies), and a writable open's pool, whose digest the memo's source
+item 1), the hydrator, and a writable open's pool, whose digest the memo's source
 would bring current by writing it.
 
 Tests: `store_provenance_cache.rs`' pool cases, each against the
@@ -20360,10 +20355,8 @@ process's document frequency memo's (`store::docfreq`), keyed by the
 store's path as opened and its id, at the memory head, with the
 fingerprint in the key where it is not the one this build computes. The reference reads pool records with
 `seed_tokens=index_spelled_here()` (token streams split from `body_fts`
-where the log's tokenizer stamp is this build's); this port reads the
-stamp as the reference does and tokenizes the body, which agrees wherever
-`body_fts` is the stamped tokenizer's spelling of the body, as on every
-row the reference writes. `rank`'s
+where the log's tokenizer stamp is this build's), and so does this port
+(`SearchPool::seeds`, `Corpus::seeded`). `rank`'s
 half-life (30 days) and lane (on) are constants because
 `config.FIXED_SETTINGS` fixes both. A scope list holding anything but
 strings is refused (TypeError); `int()` of a digest row's number or
@@ -39707,8 +39700,9 @@ git. Every git process is the caller's `OriginGit` (`git` is
 the caller's `DateFiles`. `RefLeaves` answers `head_unborn` and
 `packed_names` through `githead::head_unborn` and `githead::packed_names`
 over a `RefFs`, and takes `gitdir_at`, `locate`, `discovery_refusal` and
-`entry_above` as closures (`githead::discovery::{gitdir_at, locate,
-any_entry_above}`, `gitfile_rule::discovery::discovery_refusal`), which
+`entry_above` as closures (`githead::discovery::{gitdir_at, locate}`,
+`githead::signature::entry_above`,
+`gitfile_rule::discovery::discovery_refusal`), which
 the caller builds over its rule and environment.
 
 | function | reference lines | needs from the machine | status |
@@ -51257,8 +51251,7 @@ where the reference reads it, before a pool's records and for an empty
 pool too (`index_spelled_here`, `handlers/search.py:321`,
 `store_index.py:301-306`): it is `fold::stored_fingerprint`, whose
 statements are cached for the fold as well, and what it raises a pool
-raises, before anything a record raises; its answer is still not used
-(the pool's notes). And a pool's records are read by `record_reads`'
+raises, before anything a record raises. And a pool's records are read by `record_reads`'
 batch statement in place of one statement per row. Each row is decoded
 and converted before the next one is decoded, as a loop over a `sqlite3`
 cursor does, so a pool (and `light_many`) raises for the first row that
@@ -52971,8 +52964,11 @@ What is left:
   `said_checked` and `tethered` read the prompts the prompt hook saw
   (`HeardReads::words_seen`, `words_hold`); over stdio, and in the daemon
   until the prompt recall's body is bound, no prompt is seen and both
-  answer false. The label for text from an outside tool is not given (a
-  later unit reads `HeardReads::outside_tools`).
+  answer false. A write or an update in a session whose hooks saw an
+  outside tool is given its `outside_input` row (`live::guard`,
+  `label_outside`), with the rule lines the user typed
+  (`outside_input::owner_lines`, `rule_line`); confirming one is the
+  command line's.
 - A checkout's view that cannot be read is reported `unreachable`.
 - A claim on a source whose parse `pysyntax` declines is refused, with
   nothing written.
@@ -52980,6 +52976,17 @@ What is left:
   as it is, with a warning that names the read ("The run over a real
   machine", below).
 - Windows.
+
+A search checks its request and moves the session's turn before it asks
+who is calling (`handlers::search_request::front::begin`), as the
+reference does: resolving the caller writes to the log, so a refused
+search leaves none and the rows of a day-old session keep their order.
+`live_tools.jsonl` holds the first refused call of a new store and the
+first call after a day for every tool (`refused_first_*`, `next_day_*`), a
+checkout whose HEAD does not read (`broken_head_*`) and records edited in
+SQL (`edited_by_hand_*`). A start says on stderr what the store's open
+logged (`startup::open_store`): a key it replaced, a tail it closed, an
+anchor it could not write.
 
 `tools/daemon_session.py` plays one Claude Code session against the
 daemon on a home of its own, through the reference's stdio shim and hook

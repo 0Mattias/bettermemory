@@ -226,6 +226,25 @@ fn log_rows(tools: &LiveTools) -> Vec<(i64, String, String)> {
         .unwrap()
 }
 
+/// `_aged`: that many hours pass for the use tokens and for the last
+/// sighting of each checkout.
+fn aged(tools: &LiveTools, session: &SessionState, hours: i64) {
+    for token in session.lock().pending_use_tokens.values_mut() {
+        token.issued_at -= (hours * 3600) as f64;
+    }
+    let stamp = "strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now', ?)";
+    let sql = format!("UPDATE checkout_views SET last_seen = {stamp}");
+    tools
+        .with_deps(|deps, _| {
+            Ok(deps
+                .store
+                .binding
+                .with_connection(|c| c.execute(&sql, [format!("-{hours} hours")])))
+        })
+        .unwrap()
+        .expect("the sightings are aged");
+}
+
 /// Where two texts part, with some of what precedes and follows.
 fn apart(got: &str, want: &str) -> String {
     let (got, want): (Vec<char>, Vec<char>) = (got.chars().collect(), want.chars().collect());
@@ -258,12 +277,13 @@ fn run(case: &Value) -> Vec<String> {
         kept.lock().unwrap().push(line);
     });
     let state = root.join("state");
+    let session = Arc::new(SessionState::new(&mut SystemEffects));
     let tools = LiveTools::open(Setup {
         config,
         store_path,
         keys_dir,
         version: VERSION.to_owned(),
-        sessions: Arc::new(Arc::new(SessionState::new(&mut SystemEffects))),
+        sessions: Arc::new(Arc::clone(&session)),
         host: Host::new(
             environment(root),
             Some(cps(state.to_str().unwrap())),
@@ -353,6 +373,25 @@ fn run(case: &Value) -> Vec<String> {
         if let Some(path) = step.get("delete") {
             let here = std::env::current_dir().unwrap();
             std::fs::remove_file(here.join(path.as_str().unwrap())).unwrap();
+            continue;
+        }
+        if let Some(sql) = step.get("sql") {
+            tools
+                .with_deps(|deps, _| {
+                    let sql = sql.as_str().unwrap();
+                    Ok(deps.store.binding.with_connection(|c| c.execute(sql, [])))
+                })
+                .unwrap()
+                .expect("the statement runs");
+            continue;
+        }
+        if let Some(given) = step.get("put") {
+            let text = given["text"].as_str().unwrap();
+            std::fs::write(given["path"].as_str().unwrap(), text).unwrap();
+            continue;
+        }
+        if let Some(hours) = step.get("aged") {
+            aged(&tools, &session, hours.as_i64().unwrap());
             continue;
         }
         if let Some(to) = step.get("stand") {

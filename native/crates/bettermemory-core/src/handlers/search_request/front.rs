@@ -33,7 +33,9 @@ use crate::search::{CorpusStats, Mode, Options};
 use crate::session::{self, SessionSource, SessionState};
 use crate::store::event_reads::{visit_events, EventReadError};
 use crate::store::index_reads::rows_updated_since;
-use crate::store::pool::{Admission as PoolAdmission, Filters, PoolError, PoolReader, POOL_SIZE};
+use crate::store::pool::{
+    Admission as PoolAdmission, Filters, PoolError, PoolReader, SearchPool, POOL_SIZE,
+};
 use crate::store::record_reads::ReadError;
 use crate::store::{digest, StoreFile};
 use crate::unicode::{self, cps};
@@ -202,20 +204,28 @@ pub fn prior_session_boundary(
     )
 }
 
-/// The front: lines 405-466 of `memory_search` but 427-428, through the
-/// response dicts.
-pub fn front<A: outer::Admission>(
-    deps: &mut Deps<'_>,
+/// What a search settles before it asks who is calling: the session's
+/// turn, and the request's checked arguments. Resolving the caller writes
+/// to the log, so a refused request must end here and a retired token's
+/// row must already stand.
+pub struct Begun {
+    state: Arc<SessionState>,
+    max_results: i64,
+    mode: Mode,
+    scopes: Option<Vec<PyStr>>,
+    exclude_scopes: Option<Vec<PyStr>>,
+    excluded: BTreeSet<PyStr>,
+}
+
+/// Lines 418-429 of `memory_search`: `_advance_turn` and the checks.
+pub fn begin(
+    state: Arc<SessionState>,
+    recorder: &mut dyn UseLog,
+    fx: &mut dyn session::Effects,
+    behavior: Behavior<'_>,
     req: &Request<'_>,
-    admission: &mut A,
-    table: &PoolAdmission,
-    host: Host<'_>,
-) -> Result<Front, FrontError> {
-    let state = deps
-        .sessions
-        .for_request(deps.session_key.clone(), deps.session_fx);
-    advance_turn(&state, deps.recorder, None, deps.session_fx)?;
-    let behavior = deps.behavior;
+) -> Result<Begun, FrontError> {
+    advance_turn(&state, recorder, None, fx)?;
     let (max_results, mode) = request_width_and_mode(
         req.max_results,
         req.mode,
@@ -231,6 +241,43 @@ pub fn front<A: outer::Admission>(
     let exclude_scopes = validated(req.exclude_scopes)?;
     let mut excluded: BTreeSet<PyStr> = state.lock().disabled_scopes.clone();
     excluded.extend(exclude_scopes.iter().flatten().cloned());
+    Ok(Begun {
+        state,
+        max_results,
+        mode,
+        scopes,
+        exclude_scopes,
+        excluded,
+    })
+}
+
+/// [`begin`] over `deps`.
+pub fn begin_with(deps: &mut Deps<'_>, req: &Request<'_>) -> Result<Begun, FrontError> {
+    let state = deps
+        .sessions
+        .for_request(deps.session_key.clone(), deps.session_fx);
+    begin(state, deps.recorder, deps.session_fx, deps.behavior, req)
+}
+
+/// The front: lines 405-466 of `memory_search` but 427-428, through the
+/// response dicts, for a request that has [`begun`](begin).
+pub fn front<A: outer::Admission>(
+    deps: &mut Deps<'_>,
+    req: &Request<'_>,
+    begun: Begun,
+    admission: &mut A,
+    table: &PoolAdmission,
+    host: Host<'_>,
+) -> Result<Front, FrontError> {
+    let Begun {
+        state,
+        max_results,
+        mode,
+        scopes,
+        exclude_scopes,
+        excluded,
+    } = begun;
+    let behavior = deps.behavior;
     let surface = surface(req.auto_scope);
     let prior_boundary = prior_session_boundary(deps, req.since_prior_session)?;
 
@@ -308,6 +355,7 @@ pub fn front<A: outer::Admission>(
         scopes: scope_texts.as_deref(),
         excluded_scopes: Some(&excluded_texts),
         corpus_stats_provider: if priced { Some(&provider) } else { None },
+        seeds: pool.as_ref().map(SearchPool::seeds),
         ..Options::default()
     };
     let client = req.client.map(cps);

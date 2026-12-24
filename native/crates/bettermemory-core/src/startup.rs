@@ -55,8 +55,10 @@ use crate::pyvalue::PyStr;
 use crate::session::SessionSource;
 use crate::store::create::{self, CreateError, System, STORE_FILENAME};
 use crate::store::key_directory::{os_path, resolve_keys_dir};
+use crate::store::key_read::KeyLog;
 use crate::store::membership_binding::MembershipBinding;
 use crate::store::open::{open_for_writing_mut, OpenError, WritableStore};
+use crate::store::respell::Respell;
 use crate::store::schema::refuse_unmigrated_v8;
 use crate::store::write::WriteError;
 use crate::store::writers::Relink;
@@ -369,7 +371,7 @@ fn run_at_open(
         "membership migration not run for {}: ",
         store.path().display()
     );
-    let identity = match host.identity() {
+    let identity = match host.process_identity() {
         Ok(identity) => identity,
         Err(e) => {
             let mut line = cps(&format!("{not_run}no machine id ("));
@@ -505,6 +507,19 @@ pub fn open_store(
             OwnerError::Exit(exit) => exit,
             OwnerError::Raised(why) => ended(&crate::json::utf8_text(&why)),
         })?;
+    for line in store.schema_logged() {
+        log("INFO", "bettermemory.store", &cps(line));
+    }
+    for warning in store.upkeep() {
+        log("WARNING", warning.logger(), &warning.message(&file));
+    }
+    let told = match store.respell() {
+        Respell::NotRespelled { told, .. } | Respell::Failed { told, .. } => told.as_ref(),
+        Respell::Settled | Respell::Rebuilt(_) => None,
+    };
+    if let Some(line) = told {
+        log("WARNING", KeyLog::LOGGER, &line.message());
+    }
     let warned = Arc::clone(log);
     let lines: LogLines = Arc::new(move |logger, line| warned("WARNING", logger, line));
     let host = Host::new(

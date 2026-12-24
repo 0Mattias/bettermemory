@@ -14,7 +14,7 @@ use std::sync::Arc;
 use bettermemory_core::attestation_paths::Paths;
 use bettermemory_core::datetime::DateTime;
 use bettermemory_core::handlers::search_request::front::{
-    front, Behavior, Deps, Front, FrontError, Host, Request,
+    begin_with, front, Behavior, Deps, Front, FrontError, Host, Request,
 };
 use bettermemory_core::handlers::search_request::width::Width;
 use bettermemory_core::pyvalue::{PyStr, PyValue};
@@ -497,7 +497,8 @@ pub fn run_with(
             paths: &NoPaths,
             drift: &mut drift,
         };
-        front(&mut deps, &request, &mut adm, table, host)
+        begin_with(&mut deps, &request)
+            .and_then(|begun| front(&mut deps, &request, begun, &mut adm, table, host))
     };
     let drift_calls = *drift.calls.borrow();
     Ran {

@@ -15,7 +15,7 @@ by section and key.
 ``$N`` in every later argument, the N-th seed's id. ``here`` gives it the
 origin and the home of the caller in the working directory. ``commit`` writes the text to
 the path in the working directory and commits it, dated 2099-01-01, so it is
-later than any time the run mints. ``delete``
+later than any time the run mints. ``put`` writes one there uncommitted, and ``delete``
 removes a file there, uncommitted. ``stand`` moves the server's working
 directory to ``at`` under the sandbox, first cloned from the checkout
 ``alpha`` under the remote ``url`` where one is given. ``event`` records a row of ``kind`` with
@@ -24,7 +24,10 @@ kind, as ``Store.record_membership`` does; ``capture`` records a capture
 row, as ``Store.record_capture`` does, at ``ts`` where one is given.
 ``journal`` writes an episode of another ``session`` homed to the caller's
 checkout, a floor where it has no ``body``, at ``now`` where one is given,
-and ``gone`` removes a checkout. ``$P`` in an argument is the id of the
+and ``gone`` removes a checkout. ``sql`` runs a statement on the store's file, as an editor would by hand,
+and ``aged`` lets that many hours pass for the
+session's use tokens and for the last sighting of each checkout, with the
+server running. ``$P`` in an argument is the id of the
 first pending pair the last reply listed, ``$W`` the id of the last record
 a call wrote. ``call`` sends
 ``tools/call`` for ``tool`` with ``arguments`` and pins ``reply``: the
@@ -38,7 +41,7 @@ own making before the first step.
 Every value a run mints is written as a placeholder, the same one for the
 same value through the case: ``<ulid:N>`` a record id in order of first
 appearance, ``<session:N>`` a session id, ``<pair:N>`` a pair's id, ``<use>`` a use token, ``<digest>`` a SHA-256,
-``<stamp>`` a time, ``<day>`` a date, ``<chars>`` the size of a section of the health report that names a directory, ``<root>`` the sandbox's directory, ``<key>`` a text shaped as an AWS
+``<stamp>`` a time, ``<day>`` a date, ``<age>`` the age of a retired token, ``<chars>`` the size of a section of the health report that names a directory, ``<root>`` the sandbox's directory, ``<key>`` a text shaped as an AWS
 key, in a step's texts too. A backslash of a reply or of a payload is
 written ``^``, which none of them holds: JSON inside JSON would spell the
 two backslashes that ``gen_store_files.host_fact`` takes for a share's.
@@ -54,7 +57,7 @@ import re
 import shutil
 import subprocess
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -64,7 +67,7 @@ from bettermemory.capture import body_hash
 from bettermemory.config import Config, StorageConfig
 from bettermemory.events import Recorder
 from bettermemory.handlers._shared import caller_anchoring
-from bettermemory.models import Category
+from bettermemory.models import Category, utcnow
 from bettermemory.session import SessionState
 from bettermemory.store import Store
 from mcp.client._memory import InMemoryTransport
@@ -120,6 +123,7 @@ _SHAPES = [
             + r")\d+"
         ),
     ),
+    ("age", re.compile(r'(?<="age_seconds":)\d+')),
     ("day", re.compile(r"(?<![\d-])\d{4}-\d{2}-\d{2}(?![\d-])")),
 ]
 
@@ -162,6 +166,14 @@ def commit(path: str, text: str) -> dict[str, Any]:
     return {"commit": {"path": path, "text": text}}
 
 
+def put(path: str, text: str) -> dict[str, Any]:
+    return {"put": {"path": path, "text": text}}
+
+
+def sql(statement: str) -> dict[str, Any]:
+    return {"sql": statement}
+
+
 def stand(at: str, url: str | None = None) -> dict[str, Any]:
     return {"stand": {"at": at, "url": url}}
 
@@ -176,6 +188,10 @@ def control(kind: str, **fields: Any) -> dict[str, Any]:
 
 def capture(kind: str, ts: str | None = None, **fields: Any) -> dict[str, Any]:
     return {"capture": {"kind": kind, "ts": ts, "fields": fields}}
+
+
+def aged(hours: int) -> dict[str, Any]:
+    return {"aged": hours}
 
 
 def journal(session: str, body: str | None = None, **more: Any) -> dict[str, Any]:
@@ -1368,6 +1384,128 @@ _CASES: list[dict[str, Any]] = [
 ]
 
 
+#: The first call of a new store, refused: what its log holds then.
+_REFUSED = [
+    call("memory_search", query="deploy", mode="lexical"),
+    call("memory_search", query="deploy", max_results=0),
+    call("memory_search", query="deploy", scopes=["Not A Scope"]),
+    call("memory_search", query="deploy", exclude_scopes=["Not A Scope"]),
+    call("memory_search", query=""),
+    call("memory_show", id="nope"),
+    call("memory_show", id=_NOBODY),
+    call("memory_remove", id="nope", reason="gone"),
+    call("memory_remove", id=_NOBODY, reason="gone"),
+    call("memory_record_use", memory_ids=[_NOBODY], outcome="applied"),
+    call("memory_record_use", memory_ids=[], outcome="applied"),
+    write("The deploy is manual.", ["Not A Scope"]),
+    write("", ["tools"]),
+    write("The key was <key> until June.", ["tools"]),
+    update("nope", content="Moved.", reason="moved"),
+    update(_NOBODY, content="Moved.", reason="moved"),
+    verify("nope"),
+    verify(_NOBODY),
+    episode("nope"),
+    episode("write", body=""),
+    admin("nope"),
+    admin("health", section="nope"),
+    admin("restore", id=_NOBODY),
+    admin("tombstones", scopes=["Not A Scope"]),
+    admin("disable_scope", scope="Not A Scope"),
+    admin("conflicts"),
+    admin("answer_question"),
+    admin("answer_standing"),
+]
+#: The first call after a day, each of a store with a token and a view.
+_NEXT_DAY = [
+    call("memory_search", query="deploy script"),
+    call("memory_search", query="deploy", mode="lexical"),
+    call("memory_show", id="$1"),
+    call("memory_show", id=_NOBODY),
+    call("memory_record_use", memory_ids=["$1"], outcome="applied"),
+    call("memory_remove", id="$1", restorable=True, reason="moved"),
+    write("Invoices are sent on the first of the month.", ["billing"]),
+    verify("$1", verified_paths=["README.md"]),
+    episode("write", body="A day later."),
+    episode("handoff"),
+    admin("health", section="orphan_use_events"),
+    admin("tombstones"),
+    admin("conflicts"),
+    admin("answer_question"),
+    admin("answer_standing"),
+]
+_CASES += [
+    {"case": f"refused_first_{n:02}", "where": "alpha", "steps": [step]}
+    for n, step in enumerate(_REFUSED, 1)
+]
+_CASES += [
+    {
+        "case": f"next_day_{n:02}",
+        "where": "alpha",
+        "steps": [
+            seed("README.md names the deploy script.", ["tools"], here=True),
+            call("memory_show", id="$1"),
+            aged(25),
+            step,
+        ],
+    }
+    for n, step in enumerate(_NEXT_DAY, 1)
+]
+
+#: A checkout whose HEAD git can no longer read.
+_CASES += [
+    {
+        "case": f"broken_head_{n}",
+        "where": "alpha",
+        "steps": [
+            seed("README.md names the deploy script.", ["tools"], here=True),
+            verify("$1", verified_paths=["README.md"]),
+            commit("README.md", "changed\n"),
+            put(".git/HEAD", text),
+            call("memory_show", id="$1"),
+            call("memory_search", query="deploy script"),
+            verify("$1", verified_paths=["README.md"]),
+            admin("health", section="verification_debt"),
+        ],
+    }
+    for n, text in enumerate(
+        ("junk\n", "", "ref: refs/heads/none\n", "0" * 40 + "\n"), 1
+    )
+]
+
+#: Records edited by hand: no trigger tells the index.
+_CASES += [
+    {
+        "case": f"edited_by_hand_{n}",
+        "where": "alpha",
+        "steps": [
+            seed("The deploy script lives in ops.", ["tools"], here=True),
+            seed("Retries of the gateway are capped at five.", ["infra"], here=True),
+            *before,
+            sql(edit),
+            call("memory_search", query="deploy script"),
+            call("memory_search", query="release checklist"),
+            call("memory_search", query="deploy script", mode="bm25"),
+            call("memory_search", query="deploy script", scopes=["tools"]),
+            call("memory_show", id="$1"),
+            seed("The nightly build runs at two.", ["tools"], here=True),
+            call("memory_search", query="deploy script"),
+            call("memory_search", query="release checklist"),
+        ],
+    }
+    for n, (before, edit) in enumerate(
+        [
+            (before, f"UPDATE memories SET {change} WHERE body LIKE 'The deploy%'")
+            for before in ([], [call("memory_search", query="deploy script")])
+            for change in (
+                "body = 'The release checklist is in the wiki.'",
+                "body = 'The script is in the wiki.'",
+                "scopes_json = json_array('gone'), scopes_text = 'gone'",
+            )
+        ],
+        1,
+    )
+]
+
 #: What a reply leaves for the arguments after it.
 _LAST = {
     "$P": r'"pending": \[\{"id": "([^"]+)"',
@@ -1425,6 +1563,13 @@ def _journaled(store: Store, cfg: Config, given: dict[str, Any]) -> None:
         store.write_episode(session_id=session, body=body, **more)
 
 
+def _aged(store: Store, state: SessionState, hours: int) -> None:
+    for token in state.pending_use_tokens.values():
+        token.issued_at -= hours * 3600
+    past = (utcnow() - timedelta(hours=hours)).isoformat()
+    store._conn.execute("UPDATE checkout_views SET last_seen = ?", (past,))
+
+
 def _log_rows(store: Store) -> list[tuple[int, str, str]]:
     rows = store._conn.execute("SELECT seq, kind, payload FROM log ORDER BY seq")
     return [(int(s), str(k), str(p)) for s, k, p in rows]
@@ -1462,6 +1607,7 @@ async def _drive(
     case: dict[str, Any],
     names: Names,
     recorder: Recorder,
+    state: SessionState,
 ) -> Any:
     ids: list[str] = []
     steps = []
@@ -1493,6 +1639,19 @@ async def _drive(
                 continue
             if "journal" in step:
                 _journaled(store, cfg, step["journal"])
+                steps.append(step)
+                continue
+            if "sql" in step:
+                store._conn.execute(step["sql"])
+                steps.append(step)
+                continue
+            if "put" in step:
+                given = step["put"]
+                Path(given["path"]).write_bytes(given["text"].encode("ascii"))
+                steps.append(step)
+                continue
+            if "aged" in step:
+                _aged(store, state, step["aged"])
                 steps.append(step)
                 continue
             if "gone" in step:
@@ -1545,7 +1704,9 @@ def _case(case: dict[str, Any]) -> dict[str, Any]:
                 worktree_root=_handlers.capture_origin().worktree_root,
             )
             first = max((seq for seq, _, _ in _log_rows(store)), default=0)
-            steps = asyncio.run(_drive(server, store, cfg, case, names, recorder))
+            steps = asyncio.run(
+                _drive(server, store, cfg, case, names, recorder, state)
+            )
             log = [
                 [kind, names(payload)]
                 for seq, kind, payload in _log_rows(store)

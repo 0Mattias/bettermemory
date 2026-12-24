@@ -923,9 +923,7 @@ impl Host {
             .and_then(fsencode)
             .ok_or(Undeclared::NoCwd)?;
         let identity = self
-            .process
-            .machine
-            .process_machine(|| self.identity())
+            .process_identity()
             .map_err(|e| Undeclared::Machine(open_error_text(&e)))?;
         let scope = Scope::default();
         let (git, _) = self.facts(&scope, &cwd);
@@ -977,9 +975,16 @@ impl Host {
         })
     }
 
-    /// `location.process_machine()`: this machine's identity, from its
-    /// record in the state directory (written when there is none).
-    pub fn identity(&self) -> Result<MachineIdentity, OpenError> {
+    /// `location.process_machine()`: this machine's identity as the process
+    /// first opened it. Opening it again would read back the record the
+    /// first open wrote, as if it had stood before.
+    pub fn process_identity(&self) -> Result<MachineIdentity, OpenError> {
+        self.process.machine.process_machine(|| self.identity())
+    }
+
+    /// `machine.open_machine()`: the identity from the record in the state
+    /// directory (written when there is none).
+    fn identity(&self) -> Result<MachineIdentity, OpenError> {
         match self.state_bytes() {
             Some(dir) => self.machine.open(&os(&dir), &now(), || {
                 let mut raw = [0; crate::machine::ID_RANDOM_BYTES];

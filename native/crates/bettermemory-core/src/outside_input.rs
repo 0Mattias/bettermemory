@@ -1,14 +1,16 @@
-//! The outside-input label's notes in this process (`outside_input.py`
-//! 69-191): which calls read text from outside the user and the machine
+//! The outside-input label at the tools' door (`outside_input.py`): which
+//! calls read text from outside the user and the machine
 //! (`is_outside_tool`), the table of the outside tools each harness
-//! session called (`OutsideSeen`) and the PreToolUse note
-//! (`note_pre_tool`). The label's rows, its owner lines and its
-//! confirmation (`label_committed`, `owner_lines`, `withheld`, `confirm`,
-//! `pending`) are later units.
+//! session called (`OutsideSeen`), the PreToolUse note (`note_pre_tool`)
+//! and the lines of a body the user typed (`owner_lines`). The label's row
+//! is written by the live tools (`live::guard`, `label_committed`); its
+//! confirmation (`confirm`, `pending`) belongs to the command line.
 
 use std::sync::{Mutex, MutexGuard};
 
+use crate::daemon_hooks::HeardReads;
 use crate::pyvalue::{PyStr, PyValue};
+use crate::rule_line::{line_sha, rule_lines, spellings};
 
 /// `LABEL_KIND`, the state row a labeled commit writes.
 pub const LABEL_KIND: &str = "outside_input";
@@ -146,4 +148,28 @@ pub fn note_pre_tool(seen: &OutsideSeen, store_path: &[u32], payload: &PyValue) 
         }
     }
     true
+}
+
+/// `owner_lines(store_path, checkout, body)`: the hashes of the rule lines
+/// of `body` the prompt hook saw the user type in `checkout`, in body
+/// order. A line no hook saw is not taken as the user's.
+pub fn owner_lines(
+    heard: &dyn HeardReads,
+    store_path: &[u32],
+    checkout: Option<&[u32]>,
+    body: &[u32],
+) -> Vec<PyStr> {
+    let Some(checkout) = checkout.filter(|c| heard.words_seen(store_path, c)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for line in rule_lines(body) {
+        let typed = spellings(&line)
+            .iter()
+            .any(|s| heard.words_hold(store_path, checkout, s));
+        if let Some(sha) = line_sha(&line).filter(|sha| typed && !out.contains(sha)) {
+            out.push(sha);
+        }
+    }
+    out
 }

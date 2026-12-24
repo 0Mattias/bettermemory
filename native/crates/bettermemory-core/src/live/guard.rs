@@ -7,8 +7,9 @@ use std::rc::Rc;
 
 use super::caller::{model_failure, Resolved};
 use super::standing::tau_set;
-use super::{failure, spelled, Call};
+use super::{failure, spelled, texts, Call};
 use crate::handler_update::UpdateReads;
+use crate::outside_input::{owner_lines, LABEL_KIND};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::Memory;
 use crate::standing::{self, ReadError};
@@ -227,4 +228,34 @@ pub fn rule_line(memory: &Memory, text: PyStr) -> PyValue {
         ("said", PyValue::Int(said.to_string())),
         ("last_said", last.unwrap_or(PyValue::None)),
     ])
+}
+
+/// `outside_input.label_committed` for a record this call committed: the
+/// row that holds the record back until its owner confirms it, written
+/// when the call's session called an outside tool. `checkout` is asked for
+/// such a session alone.
+pub fn label_outside(
+    call: Call<'_>,
+    memory: &Memory,
+    door: &str,
+    checkout: impl FnOnce() -> Result<Option<PyStr>, Failure>,
+) -> Result<(), Failure> {
+    let Some(heard) = call.tools.heard.as_ref() else {
+        return Ok(());
+    };
+    let store = &call.deps.store.path;
+    let tools = heard.outside_tools(store, call.published.current_harness_session());
+    if tools.is_empty() {
+        return Ok(());
+    }
+    let typed = owner_lines(&**heard, store, checkout()?.as_deref(), &memory.fields.body);
+    call.record(
+        LABEL_KIND,
+        vec![
+            ("id", PyValue::Str(memory.fields.id.clone())),
+            ("door", PyValue::str(door)),
+            ("tools", texts(&tools)),
+            ("owner_lines", texts(&typed)),
+        ],
+    )
 }

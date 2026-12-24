@@ -30,7 +30,7 @@ pub const KEY: &str = concat!("AKIA", "IOSFODNN7EXAMPLQ");
 /// The generator's `Names`.
 pub struct Names {
     root: String,
-    shapes: [(&'static str, Regex); 9],
+    shapes: [(&'static str, Regex); 10],
     seen: HashMap<&'static str, Vec<PyStr>>,
 }
 
@@ -67,6 +67,7 @@ impl Names {
                     shape(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})"),
                 ),
                 ("chars", shape(&chars)),
+                ("age", shape(r#"(?<="age_seconds":)\d+"#)),
                 ("day", shape(r"(?<![\d-])\d{4}-\d{2}-\d{2}(?![\d-])")),
             ],
             seen: HashMap::new(),

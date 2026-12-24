@@ -735,6 +735,8 @@
 //!   project roots as traits;
 //! - [`hook_audit`]: the front of `hook.audit_transcript` (unit hb_stop):
 //!   the transcript path, its Stop turn and the reply it audits;
+//! - [`rule_line`]: `rule_check.rule_lines` and the hash and the spellings
+//!   of one line that `outside_input` reads;
 //! - [`rule_targets`]: `_rule_targets.py` whole (unit hb_stop): the paths
 //!   a tool call writes, a Bash command's redirections and `tee`
 //!   arguments through a port of `shlex`, heredoc bodies cut by `pyre`,
@@ -1125,6 +1127,7 @@ pub mod response_trust;
 pub mod response_write;
 pub mod review;
 pub mod review_counters;
+pub mod rule_line;
 pub mod rule_targets;
 pub mod scope_match;
 pub mod search;

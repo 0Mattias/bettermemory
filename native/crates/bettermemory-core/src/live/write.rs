@@ -27,8 +27,7 @@
 //!   (`review_settled`), after the reference's review fields.
 //!
 //! The commit itself (`_persist`, `_file_conflicts`, `_commit_write`, unit
-//! h_write-4) is the reference's. The outside-input label is not built: only
-//! the hooks' process knows its tools.
+//! h_write-4) is the reference's.
 //!
 //! A capture write (`source="capture:<token>"`) is admitted, gated and
 //! recorded as the reference's is. The store settles its related records
@@ -47,7 +46,7 @@ use super::caller::model_failure;
 use super::capture::clock;
 use super::digest::Actives;
 use super::fault::Fault;
-use super::guard::{rule_line, sentence_with, Guard, SharedCaller};
+use super::guard::{label_outside, rule_line, sentence_with, Guard, SharedCaller};
 use super::{dict, failure, flag, not_ported, spelled, text, text_list, texts, Call};
 use crate::capture_batch::rows::Batch;
 use crate::capture_batch::store as batch;
@@ -1159,6 +1158,9 @@ fn persist(
     }
     row.extend(settled.fields);
     writing.call().record("write", row)?;
+    label_outside(writing.call(), &memory, "write", || {
+        Ok(caller.borrow().resolution().checkout.clone())
+    })?;
 
     let evidence = |ids: &[PyStr], said: &str| -> Vec<PyValue> {
         ids.iter()

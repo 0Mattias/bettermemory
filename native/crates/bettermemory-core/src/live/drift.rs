@@ -26,8 +26,8 @@ use crate::gitfile_rule::bounded::Answers;
 use crate::gitfile_rule::discovery::{discovery_refusal, Rule};
 use crate::gitfile_rule::follow::{fsencode, Records};
 use crate::githead::discovery::Host as Owner;
-use crate::githead::discovery::{any_entry_above, gitdir_at, locate, Env as HeadEnv, Owners};
-use crate::githead::signature::{CtxRefs, Signature};
+use crate::githead::discovery::{gitdir_at, locate, Env as HeadEnv, Owners};
+use crate::githead::signature::{entry_above, CtxRefs, Signature};
 use crate::githead::RefFs;
 use crate::gitsystem::record::surrogateescape;
 use crate::membership::anchoring::AnchorHost;
@@ -571,7 +571,7 @@ impl Host {
                 discovery_refusal: Box::new(|cwd| {
                     discovery_refusal(rule, cwd).is_ok_and(|why| why.is_some())
                 }),
-                entry_above: Box::new(|cwd| any_entry_above(rule.ctx, cwd).unwrap_or(true)),
+                entry_above: Box::new(|cwd| entry_above(rule.ctx, head_env, cwd).unwrap_or(true)),
             };
             let mut dates = |scope: &mut Scope, cwd: &[u8], located: Option<Key>| {
                 git.begin(scope);

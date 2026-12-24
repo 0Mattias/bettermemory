@@ -297,6 +297,55 @@ fn a_key_that_cannot_be_read_is_not_replaced() {
 }
 
 #[test]
+fn a_lost_key_is_replaced_and_said_so_once() {
+    let home = Home::new();
+    let said = home.served(&[], "home/.claude-memory");
+    assert!(!said.contains("WARNING"), "{said}");
+    let keys = home.config_dir().join("keys");
+    for entry in fs::read_dir(&keys).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|e| e == "key") {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    let said = home.served(&[], "home/.claude-memory");
+    let warned: Vec<&str> = said.lines().filter(|l| l.contains("[WARNING]")).collect();
+    let [line] = warned[..] else {
+        panic!("{said}");
+    };
+    let start = "bettermemory.store: store @/home/.claude-memory/memory.sqlite was opened \
+                 without its key (fingerprint ";
+    assert!(line.contains(start), "{line}");
+    assert!(line.contains("); a new key ") && line.ends_with(" was written and the log rekeyed"));
+    let said = home.served(&[], "home/.claude-memory");
+    assert!(!said.contains("WARNING"), "{said}");
+}
+
+/// The facts file gone and the id file kept: a new id naming the old one,
+/// with no facts to say what it was.
+#[test]
+fn a_machine_whose_facts_are_lost_is_recorded_without_them() {
+    let home = Home::new();
+    let state = [("BETTERMEMORY_STATE_DIR", "@/state")];
+    let search = [("memory_search", json!({"query": "queue"}))];
+    home.run(&state, &search);
+    fs::remove_file(home.at("state/machine.json")).unwrap();
+    home.run(&state, &search);
+    let file = home.at("home/.claude-memory/memory.sqlite");
+    let cloned: String = rusqlite::Connection::open(file)
+        .unwrap()
+        .query_row(
+            "SELECT payload FROM log WHERE kind = 'machine_cloned'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let cloned: Value = serde_json::from_str(&cloned).unwrap();
+    assert!(cloned["old"].is_string() && cloned["seen"].is_object());
+    assert_eq!(cloned["recorded"], Value::Null, "{cloned}");
+}
+
+#[test]
 fn a_directory_that_is_not_utf8_is_refused_not_ignored() {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
