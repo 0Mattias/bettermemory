@@ -37,6 +37,8 @@ Skip it for generic factual questions, self-contained technical questions and fu
 
 `memory_search` auto-scopes to the caller's current repo and worktree; memories from another repo are filtered out and legacy memories with no origin pass as global. Pass `auto_scope=False` for a cross-project query. `scopes` keeps only those tags, `exclude_scopes` drops them for one call, and `memory_admin(action="disable_scope", scope=...)` drops one for the rest of the session. `since_prior_session=True` lists what this session changed since the last other-session activity.
 
+A search lists five hits. When more matched, the last one carries `more_matches_not_listed` with how many; `max_results` (50 at most) lists them.
+
 A session that sees no brief has no standing memory in force and nothing the conversation so far bears on stored for the repository, or stands outside one; `memory_search` still reaches what is stored.
 
 ## Transparency
@@ -99,7 +101,7 @@ The gates do the policing, so writing freely is safe:
 
 Declare `claims` (`path`, `path::symbol`, `path::NAME=literal`, `!path` for absent) when the body cites code; a path names one file, not a folder, and `::` names work in Python files only, so elsewhere claim the path alone: they are checked at write time and watched for drift afterwards. `supersedes` links this write to the ids it replaces; the stale hit then carries `superseded_by`. A write that diverges from a stored claim without a change cue is filed as a conflict for `memory_admin(action="conflicts")`.
 
-Refining a stored fact is `memory_update(id, ...)`, never remove plus write; it keeps `created`. `memory_remove(id)` forgets for good, the log's copies included; pass `restorable=True` and a reason when you are not sure. `links` replaces the typed edges (`supersedes`, `contradicts`, `extends`, `depends_on`) and shows both ways on `memory_show`.
+Refining a stored fact is `memory_update(id, ...)`, never remove plus write; it keeps `created`. `memory_remove(id)` forgets for good, the log's copies included; pass `restorable=True` and a reason when you are not sure. When the user wants everything on a topic gone, search with `max_results=50` and `auto_scope=False`, remove what is about it, and search again, in other words too, until nothing on it comes back: only then say it is done. `links` replaces the typed edges (`supersedes`, `contradicts`, `extends`, `depends_on`) and shows both ways on `memory_show`.
 
 ## Hunches and open questions
 

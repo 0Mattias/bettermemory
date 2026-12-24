@@ -299,6 +299,15 @@ default behaviour moves.
 
 #### Fixed
 
+- **A search says when it left matches out.** `memory_search` returns five
+  hits unless asked for more and gave no sign of the rest, so an agent asked
+  to "delete everything about my old job" removed the five it saw of eleven
+  and reported it done. When `max_results` cuts the list, the last hit now
+  carries `more_matches_not_listed` with the number left out; a search that
+  returned everything is unchanged. The skill and the system prompt say how
+  to clear a whole topic. (`search.py`, `handlers/search.py`; natively
+  `search::outer`, `handlers::search_request`;
+  `tests/test_server_search_unlisted.py`)
 - **An agent keeps its rules after a compaction.** The session brief, which
   lists the project's standing memories, was printed when a session began
   and never again, so once a long session was compacted the agent no longer

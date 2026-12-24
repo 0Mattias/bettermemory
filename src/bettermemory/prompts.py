@@ -35,7 +35,10 @@ one when it bears on the request. Search when the user refers to shared
 context you lack ("the script we wrote", "do you remember") or a stored
 preference could settle an ambiguity. Do not search for generic or
 fully specified requests. memory_search is scoped to the caller's
-project; auto_scope=False searches every project.
+project; auto_scope=False searches every project. It lists five hits;
+more_matches_not_listed on the last one counts the rest, and max_results
+(50 at most) lists them. Before you say everything on a topic is removed,
+search it that way until nothing on it comes back.
 
 When a stored memory shapes your reply, say so briefly.
 

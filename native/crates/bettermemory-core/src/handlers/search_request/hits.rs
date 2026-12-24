@@ -499,8 +499,17 @@ where
             prior_boundary: f.prior_boundary.as_ref(),
         };
         record_search(deps.recorder, &served, &f.hits, &event).map_err(SearchError::Event)?;
-        out.iter()
+        let mut rendered = out
+            .iter()
             .map(|row| render_hit(row).map_err(SearchError::Render))
-            .collect()
+            .collect::<Result<Vec<Row>, _>>()?;
+        if let Some(last) = rendered.last_mut().filter(|_| f.unlisted > 0) {
+            set(
+                last,
+                "more_matches_not_listed",
+                PyValue::int(f.unlisted as i128),
+            );
+        }
+        Ok(rendered)
     })
 }

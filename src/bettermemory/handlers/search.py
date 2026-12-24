@@ -457,7 +457,7 @@ async def memory_search(
         client=client,
         model=model,
     )
-    hits, matched_leg = _rank_pool(
+    hits, matched_leg, unlisted = _rank_pool(
         deps,
         pool,
         query,
@@ -540,7 +540,13 @@ async def memory_search(
     )
     # The rows above are the search's working state, which the event
     # reads; the caller gets each hit's wire shape (`render_hit`).
-    return [deps.responses.render_hit(row) for row in out]
+    rendered = [deps.responses.render_hit(row) for row in out]
+    if unlisted and rendered:
+        # Only when the width cut the list: a caller about to act on every
+        # match ("forget everything about my old job") has to know that
+        # these are not all of them.
+        rendered[-1]["more_matches_not_listed"] = unlisted
+    return rendered
 
 
 class _TopExpansion(NamedTuple):
@@ -682,13 +688,15 @@ def _rank_pool(
     resolved_mode: str,
     since_prior_session: bool,
     anchoring: Anchoring,
-) -> tuple[list[MemoryHit], dict[str, str]]:
-    """Take the pool and the request; return the ranked hits and each hit's leg."""
+) -> tuple[list[MemoryHit], dict[str, str], int]:
+    """Take the pool and the request; return the ranked hits, each hit's leg
+    and how many more records of the pool matched."""
     # Filled by `run_search` with `{memory_id: lexical|expansion}` for
     # the returned hits — see the note in `search_steps._record_matched_legs`
     # for why the leg travels as an out-parameter rather than a `MemoryHit`
     # field.
     matched_leg: dict[str, str] = {}
+    unlisted: list[int] = []
     hits = run_search(
         pool.memories,
         query,
@@ -717,8 +725,9 @@ def _rank_pool(
         # The hits are built from the whole record; the pool's records
         # carry what the ranking read.
         hydrate=pool.hydrate,
+        unlisted_out=unlisted,
     )
-    return hits, matched_leg
+    return hits, matched_leg, sum(unlisted)
 
 
 def _attach_hit_signals(
