@@ -14,7 +14,7 @@ Nothing was tagged, uploaded or announced.
 | Sync between devices | PR 52, then `claude/sync-restores`, which is built on it | It's Rust only so far. No command pairs two devices, and `release.yml` builds only the Python package, so nothing ships the Rust program yet. |
 | Five tools instead of nine | the Rust branch only, no pull request for Python | [The contract](../CONTRIBUTING.md#versioning-and-the-compatibility-contract) forbids removing a tool inside 9.x. After 9.0.0 the next chance is 10.0. |
 | One-call save, and unused facts that stop coming up | PR 54 | It changes answers of `memory_write` and an action of `memory_admin`, which 9.0.0 fixes in place. |
-| What's left of the upgrade fixes | the upgrade task | People upgrade once. |
+| What's left of the upgrade fixes | PR 56 | People upgrade once. |
 | Folder changes in `bettermemory serve` | PR 55 | It could follow in 9.0.1. |
 | The crowd test's fixes | `claude/v9-crowd-test-eearfi` | Most could follow. "A new session isn't mistaken for the last one" shouldn't. |
 | The security audit | last, once sync is in | |
@@ -214,7 +214,7 @@ already imported, going back is more work than going forward.
 | Plugin 8.0.0, which doesn't pin its version, meeting 9.0.0 | refuses the same way, nothing lost |
 | 9.0.0 yanked | new installs get 8.0.3 |
 | `main` put back to version 8's plugin | `claude plugin update` goes from 9.0.0 to 8.0.3 |
-| All the tests with the version at 9.0.0 | one failed that passes at rc19: a stored copy of what `--version` prints. Step 1 now makes it again, and the Rust test that reads it passes too. |
+| All the Python tests with the version at 9.0.0 | one failure comes from the version: a stored copy of what `--version` prints. Step 1 now makes it again, and the Rust test that reads it passes too. About 120 others fail on that machine with either version, many because it runs them as root. CI's run is the one that counts. |
 | Three fresh readers: a new user, someone on version 8, and one trying to disprove the docs | nothing lost in the upgrade. Their findings are fixed in the docs or passed on. |
 | `v9` with `main`'s history joined | same files, and `main` can move forward to it |
 
