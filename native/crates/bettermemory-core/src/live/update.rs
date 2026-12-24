@@ -18,8 +18,9 @@
 
 use std::cell::Cell;
 
+use super::digest::Actives;
 use super::fault::Fault;
-use super::guard::{active, guard_failure, rule_line, sentence_with, settled_by_cues, Guard};
+use super::guard::{guard_failure, rule_line, sentence_with, Guard};
 use super::write::{clear_verification, link, HUNCH_REPLACES_NOTHING};
 use super::{dict, failure, flag, spelled, text, text_list, texts, value_error, Call};
 use crate::handler_update::{
@@ -59,7 +60,7 @@ const STANDING_QUESTION: &str = "standing_question";
 pub const RULE_CONFLICT_HINT: &str = "Not updated. Each rule under `standing` directs work in its \
 scope until the user changes it, and this edit conflicts with it or replaces it. If the user \
 changed it in this conversation, re-send this same call with said, the user's words as they typed \
-them; otherwise leave this memory as it is, or change it to comply.";
+them, and it takes the rule's place; otherwise leave this memory as it is, or change it to comply.";
 /// The stale reply's hint.
 const STALE_HINT: &str = "Memory was updated concurrently. Re-fetch with memory_show and retry \
 your edit on top of the current snapshot.";
@@ -133,8 +134,8 @@ fn check_rules(
     })?;
     let mut exclude: Vec<PyStr> = edit.links.iter().map(|l| l.target_id.clone()).collect();
     exclude.push(existing.fields.id.clone());
-    let records = active(call)?;
-    let report = settled_by_cues(&edit.body, &records, &exclude)?;
+    let records = Actives::new(call);
+    let report = records.settled_by_cues(&edit.body, &exclude)?;
     let found: Vec<_> = report.supersedes.iter().chain(&report.conflicts).collect();
     let ids: Vec<PyStr> = found.iter().map(|m| m.memory_id.clone()).collect();
     let rules = GuardDeps::guarded_ids(guard, &ids);
@@ -150,14 +151,12 @@ fn check_rules(
         check.replaces = rules;
         return Ok((None, check));
     }
-    let lines = found
-        .iter()
-        .filter(|m| rules.contains(&m.memory_id))
-        .filter_map(|m| {
-            let memory = records.iter().find(|r| r.fields.id == m.memory_id)?;
-            Some(rule_line(memory, sentence_with(memory, &m.old_value)))
-        })
-        .collect();
+    let mut lines = Vec::new();
+    for m in found.iter().filter(|m| rules.contains(&m.memory_id)) {
+        if let Some(memory) = records.get(&m.memory_id)? {
+            lines.push(rule_line(&memory, sentence_with(&memory, &m.old_value)));
+        }
+    }
     let refusal = dict(vec![
         (
             ROW,

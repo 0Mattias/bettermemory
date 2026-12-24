@@ -493,8 +493,8 @@ STANDING_CONFLICT_HINT = (
     "Not written. Each rule under `standing` directs work in its scope until "
     "the user changes it, and this write conflicts with it or replaces it. If "
     "the user changed it in this conversation, re-send this same call with "
-    "review.said, the user's words as they typed them; otherwise rewrite the "
-    "body to comply with it."
+    "review.said, the user's words as they typed them, and it takes the "
+    "rule's place; otherwise rewrite the body to comply with it."
 )
 
 STANDING_WRITE_HINT = (

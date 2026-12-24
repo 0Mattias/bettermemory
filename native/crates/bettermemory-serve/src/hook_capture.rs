@@ -28,7 +28,7 @@ use bettermemory_core::fsdata::StdFs;
 use bettermemory_core::hook_audit::{audit_front, Front};
 use bettermemory_core::identity::Published;
 use bettermemory_core::live::capture::Captures;
-use bettermemory_core::live::guard::active;
+use bettermemory_core::live::digest::Actives;
 use bettermemory_core::live::{host::now, Call, LiveTools};
 use bettermemory_core::log::LogRow;
 use bettermemory_core::membership_lines::Raised;
@@ -221,7 +221,8 @@ impl StopReads for Reads<'_> {
     }
 
     fn project_roots(&mut self) -> Result<Vec<(PyStr, PyStr)>, PyException> {
-        let records = active(self.call).map_err(|f| failed(&f))?;
+        let actives = Actives::new(self.call);
+        let records = actives.all().map_err(|f| failed(&f))?.to_vec();
         let home = self.call.tools.host.home.clone();
         let mut probe = volume_probe(&StdFs);
         let mut store = Active(Rc::new(records));

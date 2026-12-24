@@ -52744,8 +52744,55 @@ Differences by design (ENG-408, one call per write):
 - A write whose `key:<name>` scope an active record of the project holds
   replaces that record in place, its id kept. A capture's write supersedes
   it by a new record, so that undoing the batch leaves the old value.
+- A body that reads like a stored memory and states another value (the cue
+  code's word) is no repeat of it. A rule so contradicted refuses the write
+  and is quoted, as any other rule is; for another memory the reply stays
+  `duplicate`, counts no recurrence and names `memory_update` and `force`.
+  The reference counts both as repeats of the memory they contradict.
+- A write is decided on the records as they stand when it commits. The
+  commit looks, under the store's write lock, for a record changed since
+  the write read them, and a write so overtaken is decided again
+  (`live::write::decide`; its `review_issued` row is then written once a
+  decision). So a body sent by many callers at once is kept once, a slot
+  has one holder, and of two rules at odds one is refused. In the
+  reference six such writes left six records.
+  `live_tools_robustness.rs` pins it, with hostile input to every tool.
 - A capture's write leaves no relation pending. The `relations` action
   answers those of an open batch the reference wrote.
+
+Open for the Python side of ENG-408 (seen in a real Claude Code session on
+this build, 2026-12-23; its report is `trial/report.md` on
+`claude/v9-trial`):
+
+- A contradiction answered as `duplicate`. `DedupActiveGate` runs before
+  the relation is settled, so a body that differs from a stored one in the
+  value alone is refused as its repeat, and `_corroborate_duplicate` counts
+  it as support. Two examples, both run against `memory_write` in Python,
+  each second write answered `duplicate`, `corroborations: 1`:
+  - "Lanternfish release notes are always written in British English.", then
+    the same with "American";
+  - "The Lanternfish gateway listens on port 8443 behind the proxy.", then
+    the same with "9443".
+
+  Here `live::write::Writing::find_similar` asks the cue code which hits
+  the body replaces or disagrees with. A standing one is no hit, so the
+  settlement refuses the write (`refused_standing`) and quotes it. Another
+  one stays a hit, with no corroboration and a hint of its own. Pinned by
+  `a_write_that_reads_like_the_rule_it_changes_is_refused_as_any_other` and
+  `a_repeat_with_another_value_is_not_counted_as_a_repeat`.
+- The same memory sent by several callers at once (six threads, each with
+  its own store object over one directory) is stored once for each. Reads,
+  gates and commit are not one transaction in `memory_write`. The rule
+  check has the same gap.
+- Two descriptions. The session spent its one needless call because
+  `memory_write` says the scores "may go with the first call", and neither
+  where they go nor their range. Proposed, in place of its last sentence:
+  "Send review={unsafe, secret, standing} with every write, each a
+  probability from 0 to 1; a rule for later sessions has a high standing."
+  `memory_update` does not mention `said`. Proposed, added at its end:
+  "`said`: the user's own words, needed to change a standing rule." The
+  fixtures pin this build's descriptions to Python's, so Python's change
+  first.
 
 Details a reader would not guess:
 
@@ -52771,7 +52818,6 @@ What is left:
   nothing written.
 - `membership_migrate`'s run is not ported: a store with records an
   earlier build left without a home is served as it is, with a warning.
-- Duplicate checks and the cue code read every record of the store.
 - Windows.
 
 ## Signed-log verification output

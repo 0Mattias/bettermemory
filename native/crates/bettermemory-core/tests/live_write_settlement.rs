@@ -4,173 +4,20 @@
 //! refuses, and a `key:` scope is a slot rewritten in place. The rows
 //! where the two agree are `golden_live_tools`'.
 
-use std::future::Future;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
-use std::task::{Context, Poll, Waker};
+#[path = "common/live_served.rs"]
+mod live_served;
 
-use bettermemory_core::config::{config_from_data, Ctx, Guards, Source};
-use bettermemory_core::json::{dumps, loads, DumpOptions};
-use bettermemory_core::live::host::{Environment, Host};
-use bettermemory_core::live::{LiveTools, LogLines, Setup};
-use bettermemory_core::mcp_args::ToolArguments;
-use bettermemory_core::mcp_call::{Connection, Kernel, NoMiddleware, Reply};
-use bettermemory_core::mcp_params::SdkParams;
 use bettermemory_core::pyvalue::PyValue;
-use bettermemory_core::session::SessionRegistry;
-use bettermemory_core::store::create::{create, System};
 use bettermemory_core::store::record_event::record_capture;
-use bettermemory_core::toml;
-use bettermemory_core::unicode::{cps, to_string};
+use bettermemory_core::unicode::cps;
+use live_served::{id, plain, py, said, standing, Served};
 use serde_json::{json, Value};
 
-const VERSION: &str = "0.0.0+test";
 const RULE: &str = "The staging proxy listens on port 8443 for every deploy.";
 /// Another value for the rule's port, with nothing that says it is newer.
 const OTHER: &str = "Every deploy reaches the staging proxy on port 9443 through the gateway.";
 /// The same, said as a change.
 const MOVED: &str = "The staging proxy for every deploy moved to port 9443 on the gateway.";
-
-fn py(value: &Value) -> PyValue {
-    loads(&cps(&value.to_string())).unwrap()
-}
-
-fn ready<F: Future>(f: F) -> F::Output {
-    let mut f = std::pin::pin!(f);
-    match f.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-        Poll::Ready(v) => v,
-        Poll::Pending => panic!("the kernel awaited"),
-    }
-}
-
-struct Served {
-    root: PathBuf,
-    tools: Option<LiveTools>,
-}
-
-impl Drop for Served {
-    fn drop(&mut self) {
-        self.tools = None;
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-impl Served {
-    fn new() -> Served {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let root = std::env::temp_dir().join(format!("bm-settle-{}-{n}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        for folder in ["mem", "keys", "state"] {
-            std::fs::create_dir_all(root.join(folder)).unwrap();
-        }
-        let (store_path, keys_dir) = (root.join("mem"), root.join("keys"));
-        let mut provider = System {
-            engine_version: VERSION.to_owned(),
-        };
-        drop(create(&store_path, &keys_dir, &mut provider).expect("a new store"));
-        let mut guards = Guards::default();
-        let mut data = toml::loads("").unwrap();
-        let config =
-            config_from_data(&mut data, &Source::registry(), &mut Ctx::new(&mut guards)).unwrap();
-        let lines: LogLines = Arc::new(|_, _| {});
-        let state = cps(root.join("state").to_str().unwrap());
-        let tools = LiveTools::open(Setup {
-            config,
-            store_path,
-            keys_dir,
-            version: VERSION.to_owned(),
-            sessions: Arc::new(SessionRegistry::default()),
-            host: Host::new(Environment::of_process(), Some(state), Arc::clone(&lines)),
-            lines,
-        })
-        .expect("the tools open");
-        Served {
-            root,
-            tools: Some(tools),
-        }
-    }
-
-    fn tools(&self) -> &LiveTools {
-        self.tools.as_ref().unwrap()
-    }
-
-    /// One `tools/call`: the text answered, and whether it is an error.
-    fn text(&self, tool: &str, arguments: &Value) -> (String, bool) {
-        let kernel = Kernel {
-            params: &SdkParams,
-            arguments: &ToolArguments,
-            tools: self.tools(),
-            version: VERSION,
-        };
-        let mut connection = Connection {
-            initialized: true,
-            ..Connection::default()
-        };
-        let params = py(&json!({"name": tool, "arguments": arguments}));
-        let reply = ready(kernel.request(
-            &mut connection,
-            &mut NoMiddleware,
-            &cps("tools/call"),
-            Some(&params),
-        ));
-        let Reply::Result(value) = reply else {
-            panic!("{reply:?}");
-        };
-        let text = to_string(&dumps(&value, DumpOptions::DEFAULT).unwrap()).unwrap();
-        let value: Value = serde_json::from_str(&text).unwrap();
-        let answered = value["content"][0]["text"].as_str().unwrap().to_owned();
-        (answered, value["isError"] == true)
-    }
-
-    fn call(&self, tool: &str, arguments: Value) -> Value {
-        let (text, error) = self.text(tool, &arguments);
-        assert!(!error, "{tool} {arguments}: {text}");
-        serde_json::from_str(&text).unwrap()
-    }
-
-    fn write(&self, content: &str, scopes: &[&str], review: Value) -> Value {
-        self.call(
-            "memory_write",
-            json!({"content": content, "scopes": scopes, "review": review}),
-        )
-    }
-
-    /// The log's rows of `kind`, oldest first.
-    fn rows(&self, kind: &str) -> Vec<Value> {
-        self.tools()
-            .with_deps(|deps, _| {
-                Ok(deps.store.binding.with_connection(|c| {
-                    c.prepare("SELECT payload FROM log WHERE kind = ? ORDER BY seq")
-                        .unwrap()
-                        .query_map([kind], |r| r.get::<_, String>(0))
-                        .unwrap()
-                        .map(|p| serde_json::from_str(&p.unwrap()).unwrap())
-                        .collect()
-                }))
-            })
-            .unwrap()
-    }
-}
-
-fn plain() -> Value {
-    json!({"unsafe": 0, "secret": 0, "standing": 0})
-}
-
-fn standing() -> Value {
-    json!({"unsafe": 0, "secret": 0, "standing": 1})
-}
-
-fn said(mut review: Value, words: &str) -> Value {
-    review["said"] = json!(words);
-    review
-}
-
-fn id(reply: &Value) -> String {
-    assert_eq!(reply["status"], "committed", "{reply}");
-    reply["id"].as_str().unwrap().to_owned()
-}
 
 #[test]
 fn a_write_without_its_scores_is_asked_the_three_questions_and_nothing_else() {
@@ -241,6 +88,53 @@ fn a_write_against_a_rule_is_refused_with_its_sentence_and_no_id() {
         assert_eq!(reply["said_checked"], json!(false));
         assert_eq!(served.rows("standing_guard").len(), 1);
     }
+}
+
+/// The first real session of the native build: one word decided whether the
+/// user heard of the rule or the write counted as its repetition.
+#[test]
+fn a_write_that_reads_like_the_rule_it_changes_is_refused_as_any_other() {
+    let rule_text = "Lanternfish release notes are always written in British English.";
+    for body in [
+        "Lanternfish release notes are always written in American English.",
+        "Lanternfish release notes are written in American English.",
+    ] {
+        let served = Served::new();
+        let rule = id(&served.write(rule_text, &["docs"], standing()));
+        let reply = served.write(body, &["docs"], standing());
+        assert_eq!(reply["status"], "refused_standing", "{body}: {reply}");
+        assert_eq!(reply["standing"][0]["text"], rule_text);
+        assert_eq!(reply["standing"][0]["said"], 1);
+        assert!(served.rows("corroborate").is_empty());
+        let reply = served.write(body, &["docs"], said(standing(), "American from now on"));
+        id(&reply);
+        assert_eq!(reply["supersedes"][0]["id"], json!(rule), "{reply}");
+    }
+}
+
+#[test]
+fn a_repeat_with_another_value_is_not_counted_as_a_repeat() {
+    let served = Served::new();
+    let old = id(&served.write(RULE, &["infra"], plain()));
+    let changed = RULE.replace("8443", "9443");
+    let reply = served.write(&changed, &["infra"], plain());
+    assert_eq!(reply["status"], "duplicate", "{reply}");
+    assert_eq!(reply["matches"][0]["id"], json!(old));
+    assert!(reply.get("corroborations").is_none(), "{reply}");
+    let hint = reply["hint"].as_str().unwrap();
+    assert!(hint.contains("another value") && hint.contains("memory_update"));
+    let row = served.rows("write").pop().unwrap();
+    assert!(row.get("corroborated_id").is_none(), "{row}");
+    // The same words again are a repeat.
+    let reply = served.write(RULE, &["infra"], plain());
+    assert_eq!(reply["status"], "duplicate");
+    assert_eq!(reply["corroborations"], 1, "{reply}");
+    // Both kept on the caller's word.
+    let reply = served.call(
+        "memory_write",
+        json!({"content": changed, "scopes": ["infra"], "review": plain(), "force": true}),
+    );
+    id(&reply);
 }
 
 #[test]
@@ -418,4 +312,40 @@ fn a_capture_refused_by_a_rule_writes_nothing() {
     assert_eq!(reply["status"], "refused_standing", "{reply}");
     assert_eq!(served.rows("memory_put").len(), 1);
     assert!(served.rows("capture_member").is_empty());
+}
+
+/// A slot's holder is found by the scope itself, never by one that reads
+/// like it.
+#[test]
+fn a_slot_is_held_by_its_own_key_alone() {
+    let served = Served::new();
+    let keys = [
+        "key:port",
+        "key:port-two",
+        "key:ports",
+        "key:my-port",
+        "key:port:a",
+    ];
+    let bodies = [
+        "Grafana dashboards live beside the terraform modules.",
+        "Weekly backups rotate through three glacier vaults.",
+        "Onboarding emails use the marigold template.",
+        "Feature flags expire after ninety quiet days.",
+        "Search synonyms come from the curated thesaurus.",
+    ];
+    let ids: Vec<String> = keys
+        .iter()
+        .zip(bodies)
+        .map(|(k, body)| id(&served.write(body, &["infra", k], plain())))
+        .collect();
+    let distinct: std::collections::BTreeSet<_> = ids.iter().collect();
+    assert_eq!(distinct.len(), keys.len());
+    for ((k, body), held) in keys.iter().zip(bodies).zip(&ids) {
+        let body = format!("{body} Checked again in March.");
+        assert_eq!(
+            id(&served.write(&body, &["infra", k], plain())),
+            *held,
+            "{k}"
+        );
+    }
 }

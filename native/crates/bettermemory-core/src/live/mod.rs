@@ -24,6 +24,7 @@
 pub mod caller;
 pub mod capture;
 #[cfg(unix)]
+pub mod digest;
 pub mod drift;
 pub mod failure;
 pub mod fault;
