@@ -136,12 +136,22 @@ _CASES: list[dict[str, Any]] = [
         ],
         "calls": [_PROSE],
     },
-    {"case": "many_lines", "seeds": [_here(_MANY, category="ambient")], "calls": [_PROSE]},
-    {"case": "long_line", "seeds": [_here(_LONG, category="ambient")], "calls": [_PROSE]},
+    {
+        "case": "many_lines",
+        "seeds": [_here(_MANY, category="ambient")],
+        "calls": [_PROSE],
+    },
+    {
+        "case": "long_line",
+        "seeds": [_here(_LONG, category="ambient")],
+        "calls": [_PROSE],
+    },
     {
         "case": "outside_label",
         "seeds": [_here(_RULE, category="ambient"), _here("Keep the docs in memory.")],
-        "outside": [[0, "outside_input", ["WebFetch"], ["keep plans in   BETTERMEMORY only."]]],
+        "outside": [
+            [0, "outside_input", ["WebFetch"], ["keep plans in   BETTERMEMORY only."]]
+        ],
         "calls": [_PROSE],
     },
     {
@@ -269,7 +279,9 @@ def _case(case: dict[str, Any]) -> dict[str, Any]:
                 fields: dict[str, Any] = {"id": ids[n]}
                 if kind == "outside_input":
                     fields.update(
-                        door="write", tools=tools, owner_lines=[line_sha(t) for t in typed]
+                        door="write",
+                        tools=tools,
+                        owner_lines=[line_sha(t) for t in typed],
                     )
                 store.record_event(kind, **fields)
             folder = temp / rule_check._ledger_path(Path("/"), "s").parent.name
@@ -333,12 +345,17 @@ _BODIES = [
 def _pure_rows() -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for body in _BODIES:
-        rows.append({"kind": "lines", "body": body, "lines": rule_check.rule_lines(body)})
+        rows.append(
+            {"kind": "lines", "body": body, "lines": rule_check.rule_lines(body)}
+        )
     rules = [
         RuleLine("01K0000000000000000000000A", "Never notes in files.", "local"),
         RuleLine("01K0000000000000000000000B", "Keep plans in the store.", "imported"),
     ]
-    many = [RuleLine(f"01K00000000000000000000{n:03d}", f"Rule {n} files.") for n in range(8)]
+    many = [
+        RuleLine(f"01K00000000000000000000{n:03d}", f"Rule {n} files.")
+        for n in range(8)
+    ]
     for given, targets in [
         (rules[:1], ["/a/notes.md"]),
         (rules, ["/a/notes.md", "/b/plan.txt"]),
@@ -355,11 +372,21 @@ def _pure_rows() -> list[dict[str, Any]]:
                 "reason": rule_check.render_reason(given, targets),
             }
         )
-    for line in ["Never  notes\tin FILES.", "STRASSE stra\u00dfe", " a ", "", "\u0130 \u1e9e"]:
+    for line in [
+        "Never  notes\tin FILES.",
+        "STRASSE stra\u00dfe",
+        " a ",
+        "",
+        "\u0130 \u1e9e",
+    ]:
         rows.append({"kind": "sha", "line": line, "sha": line_sha(line)})
     for root, session, ledger in [
         ("/scratch/store", "s1", {"/a/notes.md": ["b", "a"]}),
-        ("/scratch/st\u00f6re", "7", {"/z": [], "/a": ["\u00e9", "x"], "/\u00e9": ["y"]}),
+        (
+            "/scratch/st\u00f6re",
+            "7",
+            {"/z": [], "/a": ["\u00e9", "x"], "/\u00e9": ["y"]},
+        ),
         (".", "", {}),
     ]:
         rows.append(
