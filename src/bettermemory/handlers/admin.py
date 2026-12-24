@@ -32,6 +32,7 @@ from .restore import memory_restore
 from .scope_toggle import memory_scope_disable, memory_scope_enable
 from .standing import answer_standing
 from .tombstones import memory_list_tombstones
+from .uncovered import uncovered_facts
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -192,7 +193,7 @@ async def memory_admin(
             return {"tombstones": _matching(rows, query)}
         if scopes:
             return {"tombstones": rows}
-        return _tombstone_counts(rows)
+        return {**_tombstone_counts(rows), **uncovered_facts(deps)}
     if action == "health":
         return await memory_health(deps, section=section, ctx=ctx)
     if action == "rename_scope":

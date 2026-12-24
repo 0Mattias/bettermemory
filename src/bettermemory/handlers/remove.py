@@ -9,7 +9,8 @@ from ..control_tokens import refuse_control_tokens
 from ..credentials import find_credential_markers, secret_spans
 from . import _guard
 from . import standing_review as _standing_review
-from ._shared import Context, _advance_turn, caller_anchoring
+from . import uncovered as _uncovered
+from ._shared import Context, _advance_turn
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -74,6 +75,7 @@ async def memory_remove(
     if refusal is not None:
         deps.recorder.record("remove", id=id, status="refused_standing")
         return refusal
+    removal = _uncovered.before_removal(deps, id)
     # An id already removed (TombstonedError) or one the store does not
     # hold (NotFoundError) goes to the tool boundary as the store raised
     # it, which refuses with its words (`_refusals_as_tool_errors`).
@@ -132,7 +134,7 @@ async def memory_remove(
         )
     else:
         deps.recorder.record("remove", id=id, reason=reason)
-    return _with_brought_back(deps, id, {"removed": id})
+    return _with_brought_back(deps, removal, {"removed": id})
 
 
 def _forget(
@@ -145,6 +147,7 @@ def _forget(
     if refusal is not None:
         deps.recorder.record("remove", id=id, status="refused_standing")
         return refusal
+    removal = _uncovered.before_removal(deps, id)
     try:
         done = deps.store.forget([id], session=session)
     except OSError as exc:
@@ -153,38 +156,20 @@ def _forget(
     reply: dict[str, Any] = {"removed": id, "forgotten": True, "note": FOR_GOOD}
     if not done.cleared:
         reply["pending"] = PENDING_CLEAR
-    return _with_brought_back(deps, id, reply)
+    return _with_brought_back(deps, removal, reply)
 
 
 def _with_brought_back(
-    deps: ToolHandlers, id: str, reply: dict[str, Any]
+    deps: ToolHandlers, removal: _uncovered.Removal, reply: dict[str, Any]
 ) -> dict[str, Any]:
-    """`reply` with the memories the removed one had replaced, none of which
-    is in force again by the removal alone: ``held``, the standing ones,
-    until each is read against the standing roster (ENG-200), and
-    ``uncovered``, the plain facts, until the user says one holds again."""
-    from ..admission import Admission
-    from ..membership import REVIEW_STRATA
-
-    back = _standing.brought_back(deps.store, [id])
+    """`reply` with the memories the removed one had replaced: ``held``, the
+    standing ones, until each is read against the standing roster (ENG-200),
+    and ``uncovered``, the plain facts, held until the user says one holds
+    again or in force where the removed one did not cover them
+    (`uncovered.after_removal`)."""
+    back = _standing.brought_back(deps.store, [removal.id])
     out = _standing_review.with_held(reply, _standing_review.held_reply(deps, back))
-    found = _standing.uncovered_ids(deps.store, back)
-    if not found:
-        return out
-    ids = [i for i in back if i in found]
-    _, caller = caller_anchoring(deps.store, deps.config)
-    out["uncovered"] = _standing.refusal_rows(
-        deps.store, ids, Admission.of(REVIEW_STRATA, caller)
-    )
-    hint = _UNCOVERED_LEAD + _standing.UNCOVERED_HINT + _standing.settling_calls(ids)
-    out["hint"] = f"{out['hint']} {hint}" if out.get("hint") else hint
-    return out
-
-
-#: What leads the hint on the memories under ``uncovered``.
-_UNCOVERED_LEAD = (
-    "Each memory under `uncovered` was replaced by the one this call removed. "
-)
+    return _uncovered.after_removal(deps, removal, out)
 
 
 #: What every reply to a forget says: the call that sets a memory aside

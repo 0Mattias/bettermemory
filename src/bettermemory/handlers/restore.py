@@ -1,4 +1,5 @@
-"""`memory_admin(action="restore")`: bring a tombstoned memory back to active."""
+"""`memory_admin(action="restore")`: bring a tombstoned memory back to active,
+or a fact whose replacement was removed back in force."""
 
 from __future__ import annotations
 
@@ -6,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .. import standing as _standing
 from ..attestation_paths import unverifiable_inputs
 from ..claims import check_claim, claim_reason_is_indeterminate, load_claims
 from ..models import LinkType, Memory, TombstonedMemory
@@ -19,6 +21,7 @@ from ..verify import (
 )
 from . import _guard
 from . import standing_review as _standing_review
+from . import uncovered as _uncovered
 from ._shared import Context, _advance_turn, caller_anchoring, has_home
 from .write_matches import still_replaced
 
@@ -256,8 +259,15 @@ async def memory_restore(
     # An active id (NotTombstonedError) or one with no tombstone
     # (MemoryNotFoundError) goes to the tool boundary as the store raised
     # it, which refuses with its words (`_refusals_as_tool_errors`).
+    was_out = _uncovered.is_out(deps, id)
     try:
-        memory, strip = restore_with_trust_check(deps.store, id, anchoring)
+        if was_out:
+            # Active, and held because its replacement was removed: nothing
+            # to restore but its place in force (`uncovered`).
+            _standing.bring_back(deps.store, [id])
+            memory, strip = deps.store.load_one(id), TrustStrip()
+        else:
+            memory, strip = restore_with_trust_check(deps.store, id, anchoring)
     except OSError as exc:
         raise ValueError(f"failed to restore memory {id}: {exc}") from exc
     except ValueError:
@@ -273,7 +283,7 @@ async def memory_restore(
         response["trust_stripped"] = strip.to_dict()
     if strip.any:
         response["hint"] = _TRUST_STRIPPED_HINT
-    response = still_replaced(deps, response)
+    response = _uncovered.settled(deps, still_replaced(deps, response), was_out)
     # A standing memory restored with nothing replacing it is held until
     # it is read against the standing roster (ENG-200).
     return _standing_review.with_held(

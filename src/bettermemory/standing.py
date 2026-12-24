@@ -49,10 +49,13 @@ A plain fact that came back because the memory that replaced it was
 removed is uncovered, and out of force too (`out_of_force`): the store
 was told that its value no longer held, and the removal does not say that
 it holds again. The marks and the switch are the same; the guard has no
-part in it. `memory_remove` names it, and any `memory_update` of
-it puts it back in force. A door that means the older value back (a
-dropped link, a capture undo, a rollback) puts it back itself
-(`bring_back`, `bring_back_undone`).
+part in it. `memory_remove` names it. It is held only where the removed
+memory had replaced it for everyone it is shown to
+(`handlers.uncovered`), and it is back in force by its own restore or an
+edit of its text, not by a change of its scopes or its standing answer
+alone. A door that means the older value back (a dropped link, a capture
+undo, a rollback) puts it back itself (`bring_back`,
+`bring_back_undone`).
 
 `TAU_STANDING` is the tau round's (RS-F7 phase 2): the ENG-7 judges
 answered the question blind on a stratified seeded draw of stored
@@ -380,7 +383,7 @@ UNCOVERED_HINT = (
 def settling_calls(ids: Sequence[str]) -> str:
     """The calls that settle each uncovered fact of `ids`."""
     drop = ", ".join(f'memory_remove(id="{i}")' for i in ids)
-    keep = ", ".join(f'memory_update(id="{i}", standing=<0 to 1>)' for i in ids)
+    keep = ", ".join(f'memory_admin(action="restore", id="{i}")' for i in ids)
     return (
         f"If the user wants it forgotten too: {drop}. "
         f"If the user says it holds again: {keep}."

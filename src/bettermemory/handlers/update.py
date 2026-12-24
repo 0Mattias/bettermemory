@@ -62,6 +62,7 @@ from ._shared import (
 )
 from . import _guard
 from . import standing_review as _standing_review
+from . import uncovered as _uncovered
 from .write import HUNCH_REPLACES_NOTHING, _find_user_claims
 from .write_matches import still_replaced
 
@@ -280,6 +281,7 @@ async def memory_update(
         said=said,
         scopes=new_scopes,
         links=new_links,
+        holds=_uncovered.says_it_holds(existing, content, new_links),
     )
     if refusals or asks_standing:
         return _owed_reply(deps, id, refusals, asks_standing, roster)
@@ -297,6 +299,7 @@ async def memory_update(
         new_links=reviewed_links,
     )
     merged = existing.model_copy(update=update_fields)
+    was_out = _uncovered.is_out(deps, id)
     # A held memory the roster read is released with the commit (ENG-200).
     with _standing_review.releasing(deps, roster):
         commit = _commit_update(deps, id, merged, content, standing_answer)
@@ -328,7 +331,7 @@ async def memory_update(
     # again at once: dropping the link says that it holds.
     dropped = _dropped_supersedes(existing, updated)
     _standing.bring_back(deps.store, dropped)
-    response = still_replaced(deps, response)
+    response = _uncovered.settled(deps, still_replaced(deps, response), was_out)
     return _standing_review.with_held(
         response, _standing_review.held_reply(deps, dropped)
     )
@@ -611,6 +614,7 @@ def _answer_standing_only(
         return early
     links = _standing_review.review_links(list(existing.links), roster)
     updated = existing
+    was_out = _uncovered.is_out(deps, id)
     # A held memory the roster read is released with the answer (ENG-200).
     with _standing_review.releasing(deps, roster):
         if links != list(existing.links):
@@ -632,7 +636,7 @@ def _answer_standing_only(
     )
     response = deps.responses.committed(updated, **extras)
     response.update(_words_written(deps, held, roster))
-    return still_replaced(deps, response)
+    return _uncovered.settled(deps, still_replaced(deps, response), was_out)
 
 
 def _new_scopes(

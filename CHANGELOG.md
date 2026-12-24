@@ -475,14 +475,27 @@ default behaviour moves.
   now stays out of force: no brief or prompt recall delivers it, and a
   search marks it `held`. `memory_remove` lists it under `uncovered` with
   its text and the two calls that settle it: forget it too, or put it back
-  with a `memory_update`. The same holds for the middle of a chain, whose
-  oldest value used to stand beside the newest. Restoring the removed
-  memory puts everything back, and a dropped link, `capture undo` and
-  `rollback` still bring the older fact back in force. Nothing new is
-  stored: the store already marked every memory that comes back. A
-  standing memory was held in this place but, when the newer one was
-  forgotten and not kept restorable, not named in the reply; it is now.
-  (`standing.py`, `in_force.py`, `handlers/remove.py`; natively
+  with `memory_admin(action="restore")`. Sending its text again with
+  `memory_update` puts it back as well; a change of its scopes or its
+  standing answer alone does not, and the reply says which it was. A held
+  memory refuses no save as a duplicate, so what should stay of a forgotten
+  memory can be written anew at once.
+  A fact another project sees is not held because of a memory only this
+  one saw: it stays in force, and the reply names it with `in_force`. When
+  the middle of a chain is removed, its newest memory takes over the link to
+  the oldest, which used to stand beside it as current. Restoring the
+  removed memory puts everything back, and a dropped link, `capture undo`
+  and `rollback` still bring the older fact back in force. Nothing new is
+  stored: the store already marked every memory that comes back. A standing
+  memory was held in this place but, when the newer one was forgotten and
+  not kept restorable, not named in the reply; it is now.
+  If you used an earlier 9.0 candidate: a fact it put back in force after a
+  removal cannot be told from one that should be held, so it is held from
+  this version on. `memory_admin(action="tombstones")` lists them all under
+  `uncovered`; restore the ones that hold. One it put back because a link
+  was dropped stays in force.
+  (`standing.py`, `in_force.py`, `store_returned.py`,
+  `handlers/uncovered.py`, `handlers/remove.py`; natively
   `standing::reads`. `tests/test_uncovered_facts.py`.)
 - **A save is refused as a duplicate only by a memory that holds here.**
   The check compared a new text with every stored memory by its words
@@ -493,8 +506,8 @@ default behaviour moves.
   holds in two repositories was refused in the second because of a memory
   no session there is shown, with the first project's text in the reply.
   And "run 18" was refused as a repeat of "run 17" and counted as proof of
-  it. Now a memory that another one replaced, or that belongs to another
-  project, refuses nothing; one written outside any project still does. A
+  it. Now a memory that another one replaced, one held out of force, or one
+  that belongs to another project refuses nothing; one written outside any project still does. A
   match with another number, date or version is not counted as a repeat,
   and the reply says to update it if the new text replaces it, or to send
   the same call with `force=True` if both hold. An answer to the write

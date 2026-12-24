@@ -5,9 +5,9 @@ The duplicate gates score a write against every record of the store, by
 its words alone (`search_dedup`). Three kinds of match are no reason to
 refuse it, or not the reason the refusal gave:
 
-- a memory another one replaced. It is not in force, so a write that says
-  the same is news: a choice went from A to B and is A again
-  (`Matches.counted`);
+- a memory another one replaced, or one held out of force
+  (`standing.out_of_force`). A write that says the same is news: a choice
+  went from A to B and is A again (`Matches.counted`);
 - a memory of another project. No session where the write is made is shown
   it, so refusing the write leaves the statement unknown there
   (`Sight`);
@@ -157,10 +157,9 @@ class Matches:
         return [hit for hit in hits if view.admits_id(hit.id)]
 
     def counted(self, hits: list[SimilarHit]) -> list[SimilarHit]:
-        """Those of the active `hits` the write can repeat: seen, and not
-        replaced by another memory the caller sees. A fact whose
-        replacement was removed counts; its refusal says how to put it
-        back."""
+        """Those of the active `hits` the write can repeat: seen, not
+        replaced by another memory the caller sees, and not held out of
+        force."""
         kept = self.seen(hits)
         now = in_force_among(self._store, [hit.id for hit in kept], self._sight())
         return [hit for hit in kept if hit.id in now]
@@ -181,11 +180,12 @@ class Matches:
 
 
 def in_force_among(store: Store, ids: Sequence[str], view: RecordView) -> list[str]:
-    """Those of `ids` no other memory `view` admits replaced."""
+    """Those of `ids` no other memory `view` admits replaced, and that are
+    not held out of force."""
     if not ids:
         return []
     forced = in_force(store, ids, view)
-    return [i for i in ids if not forced[i].history]
+    return [i for i in ids if not forced[i].history and not forced[i].held]
 
 
 def _head(store: Store, memory_id: str, view: RecordView) -> str | None:

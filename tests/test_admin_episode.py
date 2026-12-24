@@ -258,6 +258,7 @@ _ACTION_MODULES = (
     "scope_toggle",
     "standing",
     "tombstones",
+    "uncovered",
 )
 
 

@@ -55,8 +55,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from .models import LinkType
-from .store_schema import RETURNED_BACKFILL_KEY
+from .models import LinkType, MemoryLink
+from .store_rows import _unknown_record_fields
+from .store_schema import RETURNED_BACKFILL_KEY, UNACCOUNTED
 from .time_utils import isoformat_utc
 
 if TYPE_CHECKING:
@@ -71,6 +72,7 @@ __all__ = [
     "before",
     "candidates",
     "ensure_backfilled",
+    "link_past",
     "linking_sources",
     "missing_links",
     "replaced_by",
@@ -81,6 +83,12 @@ __all__ = [
 #: The payload field of a put that only puts a record's link rows back
 #: after a restore (`relink`). The fold reads only the record.
 RELINK_MARK = "relink"
+
+#: The links one record holds at most (`models.Memory._check_links`).
+LINK_CAP = 64
+
+#: The note of a link `link_past` adds.
+PAST_NOTE = "replaced through a memory since removed"
 
 _SUPERSEDES = LinkType.SUPERSEDES.value
 
@@ -243,6 +251,35 @@ def replaced_by(store: Store, record_id: str) -> list[str]:
     """The active records whose stored links supersede `record_id`, active
     or removed: the index holds no row into a removed one."""
     return linking_sources(store._conn, record_id, _SUPERSEDES)
+
+
+def link_past(store: Store, source_id: str, targets: Iterable[str]) -> bool:
+    """Give the active record `source_id` its own ``supersedes`` link to
+    each of `targets` it has none to: they were replaced by a record it
+    replaced, which is about to be removed. Nothing else in it changes, its
+    ``updated`` included. Returns whether it was put. A record the log does
+    not account for, or one a later build wrote, is left as it is, as
+    `Store._put_relinked` leaves them; so is one with no room for the links
+    (`LINK_CAP`)."""
+    with store.batch():
+        if not store.has_memory(source_id):
+            return False
+        source = store.load_one(source_id)
+        linked = {link.target_id for link in source.links if link.type == _SUPERSEDES}
+        added = [
+            MemoryLink(type=LinkType.SUPERSEDES, target_id=i, note=PAST_NOTE)
+            for i in dict.fromkeys(targets)
+            if i not in linked and i != source_id
+        ]
+        if (
+            not added
+            or len(source.links) + len(added) > LINK_CAP
+            or store.provenance_for([source_id]).get(source_id) == UNACCOUNTED
+            or _unknown_record_fields(store._conn, source_id)
+        ):
+            return False
+        store.put_memory(source.model_copy(update={"links": [*source.links, *added]}))
+    return True
 
 
 def missing_links(conn: sqlite3.Connection) -> dict[str, str]:

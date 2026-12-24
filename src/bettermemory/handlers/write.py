@@ -160,25 +160,6 @@ DESC_MEMORY_WRITE = (
 # ---------------------------------------------------------------------------
 
 
-#: What a duplicate's hint adds when the match is an uncovered fact.
-_MATCH_UNCOVERED = (
-    " The first match is out of force, because the memory that replaced it was "
-    'removed: if what it says holds again, memory_update(id="{id}", '
-    "standing=<0 to 1>) puts it back."
-)
-
-
-def _name_uncovered_match(deps: ToolHandlers, response: dict[str, Any]) -> None:
-    """Add to a duplicate's hint, when its first match is out of force
-    because its replacement was removed (`standing.uncovered_ids`), the
-    update that puts it back: the refused write is otherwise taken for a
-    statement now in force. The write itself puts nothing back, since
-    overlap reads the words and it may state another value."""
-    top_id = response["matches"][0]["id"]
-    if _standing.uncovered_ids(deps.store, [top_id]):
-        response["hint"] += _MATCH_UNCOVERED.format(id=top_id)
-
-
 def _corroborate_duplicate(
     deps: ToolHandlers, state: SessionState, result: Reject
 ) -> None:
@@ -482,8 +463,6 @@ def _refuse_gated_write(
     another_value: bool,
 ) -> dict[str, Any]:
     """Take a gate's refusal, amending its event and response in place; return the response."""
-    if decision.response.get("status") == "duplicate":
-        _name_uncovered_match(deps, decision.response)
     # Recurrence-as-evidence: a duplicate rejection IS the stored
     # claim re-entering a conversation. Record the corroboration
     # on the matched memory (once per session per memory) before
@@ -1324,7 +1303,6 @@ def _review_refusal(
                 **review_fields,
             },
         )
-        _name_uncovered_match(deps, reject.response)
         # The dedup gate's recurrence-as-evidence, recorded the same way,
         # and skipped for a capture the same way.
         if payload.get("capture") is None:
@@ -1696,8 +1674,8 @@ def _reviewed_write(
         missing,
         write_standing=write_standing,
     )
-    # "restates" is the honest answer for a replaced memory that said the
-    # same, and only one in force makes the write a repeat.
+    # "restates" is the honest answer for a replaced or held memory that
+    # said the same, and only one in force makes the write a repeat.
     restated = in_force_among(
         deps.store,
         [i for i in related.ids if answers.relation.get(i) == _review.LABEL_RESTATES],
@@ -2044,6 +2022,13 @@ def _persist(
             if target not in suggested:
                 suggested.append(target)
         reviewed, filings = [], ()
+    # A fact held because its replacement was removed claims nothing now, and
+    # a pair with it would keep this record out of the brief.
+    silent = _standing.uncovered_ids(
+        deps.store, [*(m.memory_id for m in disagreements), *(t for t, _ in filings)]
+    )
+    disagreements = [m for m in disagreements if m.memory_id not in silent]
+    filings = tuple((t, detector) for t, detector in filings if t not in silent)
     links = (
         declared_links
         + [
