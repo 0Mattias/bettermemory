@@ -295,9 +295,9 @@ version: `uv tool install bettermemory==9.0.0rcN`, or `uvx
 bettermemory==9.0.0rcN migrate v8`.
 
 8.x wrote `config.toml` with every setting spelled out, some of which
-9.0 no longer reads and warns about. The migration comments out the
+9.0 no longer reads. The migration comments out the
 lines that still hold the value 8.x wrote and leaves a line you changed,
-which keeps its warning. `--from DIR` imports a directory and leaves
+which gets a warning on each command until you delete it. `--from DIR` imports a directory and leaves
 `config.toml` alone.
 
 What the report can say beyond its counts:
@@ -314,29 +314,56 @@ What the report can say beyond its counts:
   line names and make the change in version 9 if you want it. A memory
   that is `gone` was removed and pruned in 8.x and is still found here; a
   conflict that was `answered` there still waits for its answer here.
-- **`no folder`**: 8.x wrote memories in a folder that is gone, and its
-  repository had no remote, so nothing says where it is now. If the
-  repository, or the one the folder was a worktree of, is somewhere else,
-  run `bettermemory project list` there, then `bettermemory project join
-  P001` with the project last seen at the old folder. A folder is in one
-  project at a time: if several of the ones named were one repository, join
-  the first and move the others' memories with `bettermemory memory move`.
-  If the repository is gone for good, there is nothing to do.
+- **`global`**: memories you scoped `global`. That scope did nothing in
+  8.x and does nothing now: a memory written in a repository belongs to
+  it, and a search in another repository does not show it, as in 8.x
+  between two repositories that each have a remote. One thing is new: a
+  session outside any repository, or in one with no remote, saw every
+  memory in 8.x, and now sees its own and the ones written outside any
+  repository. The agent can still search all of them
+  (`auto_scope=False`), and `bettermemory memory move ID --project
+  global` lets a search anywhere find one. It leaves its repository's
+  session brief then, and changes to the files it cites are no longer
+  counted, so move what holds everywhere, such as how you like to work.
+- **`settings`**: settings you gave a value of your own that 9.0 no longer
+  uses, most of them because the value is fixed now. `bettermemory config
+  check` says why for each.
+- **The store is in a git repository**: 8.x's `sync` made one of it, and
+  that command is gone. `memory.sqlite` holds every memory whole, so add
+  `memory.sqlite*` to that repository's `.gitignore` before you push it
+  again.
+- **`no folder`**: 8.x wrote memories in a folder that is gone, and no
+  repository is known to be theirs now: they name no commit, no
+  repository still in its place has their remote, and a remote alone
+  could be a fork's. If the repository, or the one the folder was a
+  worktree of, is still somewhere, open a session there and ask the
+  agent to merge the old project into this one: "merge project P001 into
+  this one, it is the same repository". The report names the project,
+  and so does `bettermemory project list`, as the one last seen at the
+  old folder. `bettermemory doctor` goes on naming what is left. Merge as many as were that one repository. If it is gone
+  for good, there is nothing to do. A linked worktree whose repository
+  was renamed is named as well: `git worktree repair` in the repository
+  mends the worktree, and its memories want the merge all the same.
 - **`recheck`**: memories 8.x verified against files in a repository with
   no remote. It did not keep the commit it checked them at, so each asks
-  for one more check before version 9 calls it current.
+  for one more check before version 9 calls it current. One whose folder is
+  no repository now goes on asking: version 9 finds it, but takes a check of
+  it only in the folder it was written in.
 
 A migration that was stopped (a closed terminal, a full disk) leaves no
 store behind and the 8.x files as they were: run it again. A dry run makes
 the same report as the run.
 
-If you deleted or moved a repository and put another one at the same path,
-the first one's memories do not go to the second: they stay a project of
-their own, which the old repository joins again when you open it where it
-is now. The memories are told apart by the remote and the commits they
-recorded, and by whether the repository there now is older than they are:
-one renamed since keeps its memories. A memory that recorded neither goes
-with its neighbours in time.
+If you deleted or moved a repository and put another one at the same
+path, the first one's memories do not go to the second where they
+recorded a remote or a commit: they stay a project of their own. The old
+repository joins it again when you open it where it is now, by a commit;
+by a remote alone, the session asks you first. The memories are told
+apart by those, and by whether the repository there now is older than
+they are: one renamed since keeps its memories. A memory that recorded
+neither goes with its neighbours in time. Where none of them did, as in
+a repository with no remote, all of them are found in the repository at
+that path now, as in 8.x.
 
 Two cases the records cannot tell, each with its way back:
 

@@ -834,10 +834,12 @@ def _removed_key_warnings(caplog: pytest.LogCaptureFixture, key: str) -> list[st
 @pytest.mark.parametrize(
     "line",
     [
+        # Plain `false` is what an earlier release wrote itself, and gets
+        # no warning (`config.WRITTEN_BY_8X`; tests/test_config_upgrade.py).
         "corroboration_boost = true",
-        "corroboration_boost = false",
-        # Quoted and junk spellings: the value is never read, so no
-        # spelling of it can fail the load either.
+        "corroboration_boost = 0",
+        # Quoted and junk spellings: no spelling of the value can fail the
+        # load either.
         'corroboration_boost = "yes"',
         "corroboration_boost = 3",
     ],

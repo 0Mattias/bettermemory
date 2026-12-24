@@ -486,7 +486,9 @@ def test_a_memory_8x_removed_and_pruned_is_named(v8: Path) -> None:
     # there: it is named as skipped.
     assert _changes(report) == {PLAIN["id"]: (GONE, False)}
     assert f"{PLAIN['id']} gone: was {PLAIN['filename']}" in report.render_text()
-    assert report.memories["present"] == report.memories["found"]
+    # The damaged one is among the found.
+    assert report.memories["unparseable"] == 1
+    assert report.memories["present"] == report.memories["found"] - 1
 
 
 def test_a_memory_from_another_directory_is_not_called_pruned(
@@ -576,6 +578,37 @@ def test_an_origin_8x_filled_in_is_named(v8: Path) -> None:
     report = _dry_and_real(v8)
     assert _changes(report) == {PLAIN["id"]: (EDITED, False)}
     assert f"{PLAIN['id']} edited (origin)" in report.render_text()
+    # A check made here answers nothing 8.x says.
+    with Store.open(store_file) as store:
+        store.mark_verified(PLAIN["id"])
+    assert _changes(_dry_and_real(v8)) == {PLAIN["id"]: (EDITED, True)}
+
+
+def test_a_filled_in_origin_is_named_after_what_8x_changed_in_words(
+    v8: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`migrate origin` fills in one for every old memory at once, and the
+    text report names so many and no more."""
+    store_file = v8 / STORE_FILENAME
+    other = MANIFEST["memories"]["verified"]
+    paths = [v8 / PLAIN["filename"], v8 / other["filename"]]
+    for path in paths:
+        bare = parse_memory_file(path).model_copy(update={"origin": None})
+        path.write_bytes(render_memory(bare))
+    migrate(v8, store_file)
+    filled = Origin(cwd="/work/app", repo="https://example.invalid/acme/app.git")
+    first, second = sorted(paths, key=lambda path: parse_memory_file(path).id)
+    for path, update in (
+        (first, {"origin": filled}),
+        (second, {"body": "Edited in version 8.\n"}),
+    ):
+        said = parse_memory_file(path)
+        path.write_bytes(render_memory(said.model_copy(update=update)))
+    monkeypatch.setattr("bettermemory.migrate_v8._NAMED", 1)
+    report = _dry_and_real(v8)
+    assert len(report.changed) == 2
+    text = report.render_text()
+    assert second.name in text and first.name not in text
 
 
 def test_a_conflict_8x_answered_is_named_until_it_is_answered_here(v8: Path) -> None:
@@ -661,6 +694,33 @@ def test_a_forgotten_memory_is_never_brought_back_or_named(v8: Path) -> None:
     report = _dry_and_real(v8)
     assert not report.changed
     assert PLAIN["id"] not in _ids(v8)["memories"]
+
+
+def test_a_memory_an_earlier_candidate_pruned_is_not_brought_back(v8: Path) -> None:
+    """Before pruning erased anything it left the record on the log and in no
+    table, so nothing but the log says the store ever held it."""
+    store_file = v8 / STORE_FILENAME
+    before = migrate(v8, store_file)
+    with Store.open(store_file) as store:
+        store.tombstone(PLAIN["id"], reason="wrong")
+        store.delete_tombstone(PLAIN["id"])
+        assert store.log_verify()["status"] == "ok"
+    report = _dry_and_real(v8)
+    assert PLAIN["id"] not in _ids(v8)["memories"]
+    assert not report.changed
+    assert report.memories["imported"] == 0
+    assert report.memories["present"] == before.memories["imported"]
+    # Its events are on the log as they came, and are present by their rows.
+    assert report.events["imported"] == 0
+    # One 8.x wrote since is as new as any other: only an erased record's
+    # rows no longer read as 8.x's do.
+    with (v8 / ".events.jsonl").open("a", encoding="utf-8") as handle:
+        row = {"ts": "2026-12-01T00:00:00Z", "kind": "show", "id": PLAIN["id"]}
+        handle.write(json.dumps(row) + "\n")
+    _edit_in_v8(v8, PLAIN, body="Edited in version 8.")
+    report = _dry_and_real(v8)
+    assert not report.changed
+    assert report.events["imported"] == 1
 
 
 # ---------------------------------------------------------------------------

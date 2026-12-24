@@ -1446,6 +1446,45 @@ def test_a_project_settings_file_over_the_cap_is_refused_unread(env: Env) -> Non
     assert check.details["plugin_source"] == str(env.home / ".claude" / "settings.json")
 
 
+@pytest.mark.parametrize(
+    ("record", "behind"),
+    [
+        ([{"scope": "user", "version": "8.0.3"}], ["8.0.3"]),
+        ({"version": "8.0.3"}, ["8.0.3"]),
+        ([{"scope": "user", "version": "99.0.0"}], []),
+        ([{"scope": "user", "version": "unknown"}, "odd"], []),
+        ([{"scope": "user", "version": "8" * 5000}], []),
+        ([{"scope": "local", "projectPath": "/elsewhere", "version": "8.0.3"}], []),
+    ],
+)
+def test_a_plugin_of_an_earlier_major_release_is_named(
+    env: Env, record: Any, behind: list[str]
+) -> None:
+    """It reads and writes the 8.x files beside this store."""
+    env.put_on_path("uvx")
+    claude = env.home / ".claude"
+    env.write_json(
+        claude / "settings.json",
+        {"enabledPlugins": {"bettermemory@bettermemory": True}},
+    )
+    env.write_json(
+        claude / "plugins" / "installed_plugins.json",
+        {
+            "version": 2,
+            "plugins": {
+                "bettermemory@bettermemory": record,
+                "other@x": [{"version": "1.0.0"}],
+            },
+        },
+    )
+    check = doctor.check_claude_code(doctor._Context(cwd=env.tmp, directory=None))
+    assert check.details["plugins_behind"] == behind
+    assert ("the plugin is version 8.0.3" in check.summary) == bool(behind)
+    if behind:
+        assert check.status == "warn"
+        assert "claude plugin update" in (check.remedy or "")
+
+
 def test_a_project_mcp_json_over_the_cap_is_refused_unread(
     env: Env, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -719,6 +719,25 @@ def test_a_daemon_that_exits_at_start_fails_the_hook_at_once_with_its_error(
     assert elapsed < _daemon_client.START_TIMEOUT_SECONDS, elapsed
 
 
+def test_a_session_beside_an_8x_store_is_told_of_the_import(
+    tmp_path: Path, daemon_env: dict[str, str]
+) -> None:
+    """What a hook that ends with 0 writes to stderr reaches nobody, so a
+    session after the upgrade had no memory and no word of why."""
+    store = tmp_path / "eight"
+    store.mkdir()
+    (store / f"2026-01-01-a-note-{'0' * 25}1.md").write_text("x")
+    env = {**daemon_env, "BETTERMEMORY_DIR": str(store)}
+    result = _hook(["hook", "session-start"], env, {"cwd": str(tmp_path)})
+    assert result.returncode == 0
+    [said] = result.stdout.splitlines()
+    assert "No memory is available in this session" in said
+    assert "`bettermemory migrate v8`" in said
+    assert "`bettermemory migrate v8`" in result.stderr
+    for args in (["hook", "prompt", "--prompt", "x"], ["session-start", "--quiet"]):
+        assert _hook(args, env, {"cwd": str(tmp_path)}).stdout == ""
+
+
 @pytest.mark.skipif(
     os.name != "posix", reason="the child's config directory follows HOME on POSIX"
 )

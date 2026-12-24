@@ -6,6 +6,10 @@ import argparse
 import sqlite3
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from ..migrate_v8 import MigrationReport
 
 
 def add_subparser(
@@ -112,15 +116,14 @@ def _cli_migrate_v8(
 
     from ..backup import bundle_refusal
     from ..config import default_config_path, load_config
-    from ..config_upgrade import plan
+    from ..config_upgrade import plan, unused
     from ..history import printable
     from ..log import KeyUnreadableError
     from ..migrate_v8 import migrate
     from ..store import STORE_FILENAME, store_path as store_file_path
 
     upgrade = None if source else plan(default_config_path())
-    if upgrade is not None:
-        upgrade.quiet()
+    idle = [] if source else unused(default_config_path())
     root = Path(source).expanduser() if source else load_config().resolved_directory()
     if not root.is_dir():
         parser.error(f"--from: no v8 store directory at {root}")
@@ -160,7 +163,39 @@ def _cli_migrate_v8(
         if not dry_run:
             upgrade.write()
         report.config = upgrade
+    report.unused = idle
+    if not dry_run:
+        _give_projects(store_path, report)
     if json_out:
         sys.stdout.write(_json.dumps(report.to_dict(), indent=2) + "\n")
     else:
         sys.stdout.write(report.render_text())
+
+
+def _give_projects(store_path: Path, report: MigrationReport) -> None:
+    """Give the records brought in their projects now, as the next session
+    that opens the store would (`_common.run_migration_at_open`): a daemon
+    that has the store open runs that at its start alone, and no search shows
+    a record without one. What fails here is left to that session, and said
+    in one line: the import itself is through."""
+    from .. import location
+    from ..config import load_config
+    from ..migrate_v8 import placed
+    from ..store import Store
+    from ..membership_migrate import unhomed
+    from ._common import run_migration_at_open
+
+    try:
+        with Store.open(store_path) as store:
+            run_migration_at_open(store, load_config())
+            if unhomed(store):
+                # Left without a word: no machine id, or no key.
+                location.process_machine()
+                raise ValueError("this machine cannot write to the store's log")
+            placed(store, report)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        sys.stderr.write(
+            f"migrate v8: the memories are imported, but not yet given their "
+            f"projects: {exc}; the next session does it, and `bettermemory down` "
+            "first where the background process runs\n"
+        )
