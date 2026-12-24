@@ -215,7 +215,9 @@ Over HTTP the same declarations travel as request headers
 `x-bettermemory-model`, `x-bettermemory-workspace`) and take precedence
 over the environment. Under `bettermemory serve`, a client that offers
 `roots` is asked once per connection where it works, and again after it
-says its roots changed, ranking below both; through the shim, the
+says its roots changed (a client that does not declare `listChanged` is
+asked before every tool call until it fails to answer), ranking below
+both; through the shim, the
 client's working directory is forwarded as the workspace header instead. An OAuth token verifier on the transport
 fills `actor.principal`, the only attested field.
 Everything declared is client input and is stored as such; `SECURITY.md`

@@ -91,7 +91,8 @@ SOURCE_CLIENT_INFO = "client-info"
 SOURCE_TRANSPORT = "transport"
 #: The first `file://` root the client offered on `roots/list`. Workspace
 #: only; primed once per connection by `middleware`, and again after the
-#: client says its roots changed.
+#: client says its roots changed. A client that does not declare that it
+#: will say so is asked before each tool call.
 SOURCE_ROOTS = "roots"
 #: The server process's working directory — the labeled fallback.
 SOURCE_PROCESS_CWD = "process-cwd"
@@ -147,9 +148,9 @@ MAX_DECLARED_LEN = 256
 #: dropped unread, as every over-long value was before the walk existed.
 _MAX_FORMAT_WALK_LEN = 4 * MAX_DECLARED_LEN
 
-#: How long `middleware` waits for a client to answer `roots/list` before
-#: recording "no roots" for the connection. One round-trip per connection
-#: (and per change the client announces), never per request.
+#: How long `middleware` waits for a client to answer `roots/list`. Waited
+#: for in vain once per connection (and per change the client announces),
+#: never per request.
 ROOTS_TIMEOUT_SECONDS = 2.0
 
 
@@ -440,6 +441,10 @@ _ROOTS: weakref.WeakKeyDictionary[Any, str | None] = weakref.WeakKeyDictionary()
 # asked before the last change is not kept for the connection.
 _ROOTS_CHANGES: weakref.WeakKeyDictionary[Any, int] = weakref.WeakKeyDictionary()
 
+# The connections on which an ask failed since the last change: they are not
+# asked again, so a client that does not answer costs one wait.
+_ROOTS_SETTLED: weakref.WeakSet[Any] = weakref.WeakSet()
+
 
 def _connection_of(request_context: Any) -> Any | None:
     """What lives as long as the client's connection: the SDK's `Connection`
@@ -476,6 +481,14 @@ def _roots_changes(connection: Any) -> int:
         return 0
 
 
+def _announces_roots(session: Any) -> bool:
+    """Whether what the client answered stands until it says otherwise: it
+    declared `listChanged` (or no roots at all). One that declares roots
+    alone can move without a word."""
+    declared = getattr(getattr(session, "client_capabilities", None), "roots", None)
+    return declared is None or bool(declared.list_changed)
+
+
 def _forget_roots(request_context: Any) -> None:
     """Drop the connection's entry, so its next tool call asks again, and
     have an answer still on its way not kept."""
@@ -483,6 +496,7 @@ def _forget_roots(request_context: Any) -> None:
     try:
         _ROOTS_CHANGES[connection] = _roots_changes(connection) + 1
         _ROOTS.pop(connection, None)
+        _ROOTS_SETTLED.discard(connection)
     except TypeError:
         pass
 
@@ -733,24 +747,29 @@ def registry_key(actor: Actor) -> str | None:
 async def prime_roots(request_context: Any) -> str | None:
     """Ask the client for its roots once per connection and cache the
     first `file://` path (or None) under the connection object, and under
-    the request's own session for the rest of the request.
+    the request's own session for the rest of the request. A client that
+    declares roots without `listChanged` is asked at every call instead,
+    until an ask fails: it then keeps the last answer it gave.
 
-    Only a client that declared the `roots` capability is asked; the
-    request is bounded by `ROOTS_TIMEOUT_SECONDS`; any failure records
-    "no roots" rather than raising into the tool call, unless a call made
-    at the same time got an answer. An error, or an answer later than the
-    timeout, counts as none until the client says its roots changed.
+    Only a client that declared the `roots` capability is asked, and the
+    ask is bounded by `ROOTS_TIMEOUT_SECONDS`. One that fails (an error, or
+    no answer in time) never raises into the tool call: the call gets the
+    answer the connection holds, from before or from a call made at the same
+    time, or "no roots", and the client is not asked again until it says its
+    roots changed.
     `roots/list` is deprecated by the 2026-07-28 protocol revision, so the
     SDK's deprecation warning is expected and silenced here — a client that
     still offers roots is telling us where it works, and that is worth
-    one round-trip.
+    a round-trip.
     """
     session = getattr(request_context, "session", None)
     connection = _connection_of(request_context)
     if session is None or connection is None:
         return None
     try:
-        if connection in _ROOTS:
+        if connection in _ROOTS and (
+            _announces_roots(session) or connection in _ROOTS_SETTLED
+        ):
             path = _ROOTS[session] = _ROOTS[connection]
             return path
     except TypeError:
@@ -778,9 +797,12 @@ async def prime_roots(request_context: Any) -> str | None:
         log.debug("roots/list did not answer: %r", exc)
         path = None
     try:
+        current = _roots_changes(connection) == changes
+        if current and not answered:
+            _ROOTS_SETTLED.add(connection)
         if not answered and connection in _ROOTS:
             path = _ROOTS[connection]
-        elif _roots_changes(connection) == changes:
+        elif current:
             _ROOTS[connection] = path
         _ROOTS[session] = path
     except TypeError:

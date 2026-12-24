@@ -377,16 +377,23 @@ async def _wire(
     *,
     roots: list[str] | None,
     initialize: bool = True,
+    capability: dict[str, Any] | None = None,
 ) -> None:
     """Runs `script` against `server` over the SDK's own in-memory transport,
     as a client that declares roots and answers `roots/list` with `roots`
-    (None: it never answers)."""
+    (None: it never answers). `capability` is its roots capability, by
+    default one with `listChanged`."""
     async with InMemoryTransport(server) as (read, write):
         wire = _Wire(read, write, roots)
+        if capability is not None:
+            wire.capability = capability
         if initialize:
             await wire.initialize()
         await script(wire)
 
+
+#: The roots capability of a client that cannot say its roots changed.
+_SILENT: list[dict[str, Any]] = [{}, {"listChanged": False}]
 
 _SEARCH = {"name": "memory_search", "arguments": {"query": "x"}}
 
@@ -394,6 +401,7 @@ _SEARCH = {"name": "memory_search", "arguments": {"query": "x"}}
 class _Wire:
     def __init__(self, read: Any, write: Any, roots: list[str] | None) -> None:
         self.read, self.write, self.roots = read, write, roots
+        self.capability: dict[str, Any] = {"listChanged": True}
         self.asked = 0
         self.last = 0
 
@@ -402,7 +410,7 @@ class _Wire:
             "initialize",
             {
                 "protocolVersion": LATEST_HANDSHAKE_VERSION,
-                "capabilities": {"roots": {"listChanged": True}},
+                "capabilities": {"roots": self.capability},
                 "clientInfo": {"name": "test", "version": "0"},
             },
         )
@@ -497,8 +505,9 @@ async def test_g3_a_real_connection_is_asked_for_its_roots_once(
     await _wire(server, another_client, roots=["file:///work/two"])
 
 
+@pytest.mark.parametrize("capability", [{"listChanged": True}, *_SILENT])
 async def test_g3_a_client_that_never_answers_is_waited_for_once(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capability: dict[str, Any]
 ) -> None:
     monkeypatch.setattr(identity, "ROOTS_TIMEOUT_SECONDS", 0.05)
     seen = _seen_workspaces(monkeypatch)
@@ -510,7 +519,38 @@ async def test_g3_a_client_that_never_answers_is_waited_for_once(
             assert seen[-1].source == SOURCE_PROCESS_CWD
         assert wire.asked == 1
 
-    await _wire(server, script, roots=None)
+    await _wire(server, script, roots=None, capability=capability)
+
+
+@pytest.mark.parametrize("capability", _SILENT)
+async def test_g3_a_client_that_cannot_say_it_moved_is_followed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capability: dict[str, Any]
+) -> None:
+    """It declares roots without `listChanged`. When it stops answering, it
+    is waited for once and its last folder stands."""
+    seen = _seen_workspaces(monkeypatch)
+    server, _store = _server(tmp_path / "store")
+
+    async def script(wire: _Wire) -> None:
+        async def follows(*folders: str) -> None:
+            monkeypatch.setattr(identity, "ROOTS_TIMEOUT_SECONDS", 30.0)
+            for folder in folders:
+                wire.roots = [f"file:///work/{folder}"]
+                await wire.search()
+                assert seen[-1].path == f"/work/{folder}"
+
+        await follows("one", "two", "three")
+        monkeypatch.setattr(identity, "ROOTS_TIMEOUT_SECONDS", 0.05)
+        wire.roots, asked = None, wire.asked
+        for _ in range(3):
+            await wire.search()
+            assert seen[-1].path == "/work/three"
+        assert wire.asked == asked + 1
+        # Should it say that it moved after all, it is followed as before.
+        await wire.tell("notifications/roots/list_changed")
+        await follows("four", "five")
+
+    await _wire(server, script, roots=None, capability=capability)
 
 
 async def test_g3_a_client_that_moved_is_asked_again(
@@ -555,8 +595,9 @@ async def test_g3_an_answer_from_before_a_move_is_not_kept(
     await _wire(server, script, roots=["file:///work/new"])
 
 
+@pytest.mark.parametrize("capability", [{"listChanged": True}, *_SILENT])
 async def test_g3_an_ask_from_before_a_move_that_fails_is_not_kept(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capability: dict[str, Any]
 ) -> None:
     seen = _seen_workspaces(monkeypatch)
     server, _store = _server(tmp_path / "store")
@@ -573,8 +614,13 @@ async def test_g3_an_ask_from_before_a_move_that_fails_is_not_kept(
         assert seen[-1].source == SOURCE_PROCESS_CWD
         await wire.search()
         assert seen[-1].path == "/work/new"
+        # Nor does it stop a client that cannot say it moved being asked.
+        wire.roots = ["file:///work/newer"]
+        await wire.search()
+        followed = "/work/newer" if capability in _SILENT else "/work/new"
+        assert seen[-1].path == followed
 
-    await _wire(server, script, roots=["file:///work/new"])
+    await _wire(server, script, roots=["file:///work/new"], capability=capability)
 
 
 async def test_g3_a_call_before_the_handshake_does_not_settle_the_roots(
