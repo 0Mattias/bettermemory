@@ -15,19 +15,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::Connection;
 
+use super::brake::Losses;
 use super::create::Provider;
-use super::event_reads::events_of_kinds;
+use super::event_reads::all_of_kinds;
 use super::fold::unknown_record_fields;
-use super::forget::forget_again;
-use super::given::held;
+use super::forget::forget_left;
+use super::given::held_with;
 use super::open::WritableStore;
 use super::paired::{self, id_list, raised};
-use super::record_reads::load_all;
+use super::record_reads::{load_all, ReadError};
 use super::tombstone_reads::{iter_tombstones, tombstone_links};
 use super::tx::{Committed, Transaction};
 use super::write::WriteError;
 use super::writers::RecordWriteError;
-use crate::datetime::DateTime;
 use crate::pyvalue::{PyStr, PyValue};
 use crate::sync::content::{self, Outside, Record};
 use crate::sync::device::DeviceKey;
@@ -74,11 +74,18 @@ pub(super) fn version_rows(
     conn: &Connection,
     only: Option<&str>,
 ) -> rusqlite::Result<BTreeMap<String, Vec<PyValue>>> {
-    let mut statement = conn.prepare_cached(
+    // Two statements: SQLite reads every version for a condition that may
+    // name no memory, even when it names one.
+    let named = if only.is_some() {
+        "WHERE memory_id = ? "
+    } else {
+        ""
+    };
+    let mut statement = conn.prepare_cached(&format!(
         "SELECT memory_id, id, parents_json, split_from_json, device, commitment, salt, \
-         signature FROM versions WHERE ?1 IS NULL OR memory_id = ?1 ORDER BY memory_id, id",
-    )?;
-    let mut rows = statement.query([only])?;
+         signature FROM versions {named}ORDER BY memory_id, id"
+    ))?;
+    let mut rows = statement.query(rusqlite::params_from_iter(only))?;
     let mut out: BTreeMap<String, Vec<PyValue>> = BTreeMap::new();
     while let Some(row) = rows.next()? {
         let text = |i: usize| row.get::<_, String>(i);
@@ -120,21 +127,20 @@ pub(super) fn kept(memory_id: &str, rows: &[PyValue]) -> Result<Kept, String> {
     Ok(Kept { rows, salts })
 }
 
+/// By memory.
+pub(super) type Labels = BTreeMap<String, Outside>;
+
 /// The outside-input labels that stand (`outside_input.fold`): of `only`,
 /// or of every memory that has one.
 pub(super) fn outside_labels(
     conn: &Connection,
     only: Option<&str>,
-) -> Result<BTreeMap<String, Outside>, RecordWriteError> {
-    let epoch = DateTime::from_isoformat(&unicode::cps("1970-01-01T00:00:00+00:00"))
-        .map_err(|_| raised("ValueError", "the epoch"))?;
-    let naming = only.map(|id| [unicode::cps(id)]);
-    let read = events_of_kinds(
+) -> Result<Labels, RecordWriteError> {
+    let naming = only.map(unicode::cps);
+    let read = all_of_kinds(
         conn,
         &[unicode::cps(LABEL), unicode::cps(CONFIRMED)],
-        &epoch,
-        naming.as_ref().map(<[PyStr; 1]>::as_slice),
-        &|_| Some(0),
+        naming.as_deref(),
     );
     if let Some(e) = read.error {
         return Err(raised(
@@ -185,8 +191,16 @@ pub(super) fn is_newer(e: &RecordWriteError) -> bool {
     )
 }
 
-pub(super) fn read_failed(e: &super::record_reads::ReadError) -> RecordWriteError {
-    raised("ValueError", &format!("a memory to sync: {}", e.class()))
+/// A row that cannot be read as a memory is one memory's fault. That SQLite
+/// cannot read it is the store's.
+pub(super) fn read_failed(e: &ReadError) -> RecordWriteError {
+    let class = match e {
+        ReadError::Sqlite(_) | ReadError::Undecodable | ReadError::Bind { .. } => {
+            "OperationalError"
+        }
+        _ => "ValueError",
+    };
+    raised(class, &format!("a memory to sync: {}", e.class()))
 }
 
 /// Every memory of the store, active and removed.
@@ -243,12 +257,14 @@ pub(super) fn next(
 }
 
 /// The content of the memory `id` as it stands, and its versions; None
-/// while it has none, or where they make no history.
+/// while it has none, or where they make no history. `labels` as in
+/// [`held_with`].
 fn as_it_stands(
     tx: &Transaction<'_>,
     id: &str,
+    labels: Option<&Labels>,
 ) -> Result<Option<(PyValue, Kept)>, RecordWriteError> {
-    let Some(Ok(held)) = held(tx.connection(), id)? else {
+    let Some(Ok(held)) = held_with(tx.connection(), id, labels)? else {
         return Ok(None);
     };
     let content = content::of(&held.record, held.outside.as_ref());
@@ -260,9 +276,10 @@ pub(super) fn version_now(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
     id: &str,
+    labels: Option<&Labels>,
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
-    let Some((content, kept)) = as_it_stands(tx, id)? else {
+    let Some((content, kept)) = as_it_stands(tx, id, labels)? else {
         return Ok(());
     };
     let made = next(key, id, Some(&kept), &content).map_err(|e| raised("ValueError", &e))?;
@@ -278,9 +295,10 @@ pub(super) fn unlinked_version(
     tx: &mut Transaction<'_>,
     key: &DeviceKey,
     id: &str,
+    labels: Option<&Labels>,
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
-    let Some((content, kept)) = as_it_stands(tx, id)? else {
+    let Some((content, kept)) = as_it_stands(tx, id, labels)? else {
         return Ok(());
     };
     let failed = |e: String| raised("ValueError", &e);
@@ -354,37 +372,65 @@ pub(super) fn track(
         done.versioned.push(id);
     }
     let none = BTreeSet::new();
-    let mut gone = Vec::new();
+    let (mut gone, mut from) = (Vec::new(), BTreeSet::new());
     for id in &done.versioned {
-        gone.extend(moved_on(tx.connection(), id, &none)?);
+        let texts = moved_on(tx.connection(), id, &none)?;
+        if !texts.is_empty() {
+            from.insert(id.clone());
+            gone.extend(texts);
+        }
     }
-    done.erased = !erase(tx, &gone, session)?.is_empty();
+    done.erased = !erase(tx, &gone, &from, session)?.0.is_empty();
     Ok(done)
 }
 
-/// Erase what is left of the forgotten `ids` ([`moved_on`]), each on its
-/// own when one is a build's that this one may not change. Those done.
+/// Erase what is left of the forgotten `ids` in the memories `from`, which
+/// moved on from them ([`moved_on`]), or of all but those that are a build's
+/// which this one may not change. Those done, and what the store lost with
+/// them.
+///
+/// Another memory that one of `from` was split off lost its earlier texts
+/// when that came to stand at the forgotten one.
 pub(super) fn erase(
     tx: &mut Transaction<'_>,
     ids: &[String],
+    from: &BTreeSet<String>,
     session: Option<&str>,
-) -> Result<Vec<String>, RecordWriteError> {
+) -> Result<(Vec<String>, Losses), RecordWriteError> {
     if ids.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     }
-    match (forget_again(tx, ids, session), ids) {
-        (Ok(_), _) => Ok(ids.to_vec()),
-        (Err(e), _) if !is_newer(&e) => Err(e),
+    match forget_left(tx, ids, from, session) {
+        Ok(forgotten) => Ok((ids.to_vec(), forgotten.losses)),
+        Err(e) if !is_newer(&e) => Err(e),
         // It is still marked, and is asked for again.
-        (Err(_), [_]) => Ok(Vec::new()),
-        (Err(_), _) => {
-            let mut done = Vec::new();
-            for id in ids {
-                done.extend(erase(tx, std::slice::from_ref(id), session)?);
-            }
-            Ok(done)
+        Err(_) if ids.len() == 1 => Ok(Default::default()),
+        Err(_) => {
+            let (some, others) = ids.split_at(ids.len() / 2);
+            let (mut done, mut losses) = erase(tx, some, from, session)?;
+            let (more, theirs) = erase(tx, others, from, session)?;
+            done.extend(more);
+            losses.extend(&theirs);
+            Ok((done, losses))
         }
     }
+}
+
+/// The forgotten texts that the memory `id` stands at.
+pub(super) fn forgotten_at(conn: &Connection, id: &str) -> rusqlite::Result<Vec<String>> {
+    let any = conn
+        .prepare_cached(
+            "SELECT 1 FROM versions JOIN forgets \
+             ON forgets.memory_id IN (versions.id, versions.memory_id) \
+             WHERE versions.memory_id = ? LIMIT 1",
+        )?
+        .exists([id])?;
+    if !any {
+        return Ok(Vec::new());
+    }
+    let texts = paired::stands_at(conn, id)?;
+    let gone = paired::forgotten_of(conn, texts.iter().map(String::as_str))?;
+    Ok(gone.into_iter().collect())
 }
 
 impl WritableStore {

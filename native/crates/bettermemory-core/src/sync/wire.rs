@@ -19,14 +19,16 @@ pub const PROTOCOL: u32 = 1;
 
 const NAME: &str = "bettermemory sync ";
 
-/// The most bytes of one message.
-pub const MOST_BYTES: usize = 32 * 1024 * 1024;
+/// The most bytes of one message. A memory has to fit in half of it with
+/// its versions, 10,000 of which take 5 MiB.
+pub const MOST_BYTES: usize = 16 * 1024 * 1024;
 
 /// The most values of one message. Each takes many times the memory of the
 /// few bytes that can stand for it, so [`MOST_BYTES`] alone is no limit on
-/// what a message costs to read. A list of ids has the most of what a device
-/// sends, about one million at the most bytes.
-pub const MOST_VALUES: usize = 2_000_000;
+/// what a message costs to read: with both it is about 300 MiB. The list of
+/// what a device holds has the most, one for each memory, and 10,000
+/// versions have 120,000.
+pub const MOST_VALUES: usize = 300_000;
 
 /// The most bytes of a message from a device that has not yet shown who it
 /// is. A device list is the largest of them.

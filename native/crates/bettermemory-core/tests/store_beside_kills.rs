@@ -10,19 +10,25 @@ use std::collections::{BTreeMap, BTreeSet};
 use bettermemory_core::capture_batch::body_hash;
 use bettermemory_core::json::{canonical_payload, loads};
 use bettermemory_core::pyvalue::{PyStr, PyValue};
+use bettermemory_core::store::exchange::Allowed;
 use bettermemory_core::store::forget::COPIES_HELD;
+use bettermemory_core::store::given;
+use bettermemory_core::store::paired::devices;
 use bettermemory_core::store::received::{Limits, Terms, Took, MOST_VERSIONS};
 use bettermemory_core::store::record_event::{record_capture, EventTransaction};
 use bettermemory_core::store::record_reads::get_memory;
 use bettermemory_core::store::writers::{Put, RecordWriteError, Relink, Update};
 use bettermemory_core::sync::content::line_hashes;
+use bettermemory_core::sync::device::DeviceKey;
 use bettermemory_core::sync::history::Version;
 use bettermemory_core::sync::rows::{Row, Salt};
 use bettermemory_core::unicode::cps;
+use common::brake::{changed, meet, value, BRAKE};
 use common::owner::{exchange, owner, send, two, Sent};
 use common::paired::{m, provider, unpaired, Paired, AT};
 use common::written::instant;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 const WORD: &str = "quaggazephyr";
 const HALL: &str = "the kettle is in the hall";
@@ -202,6 +208,61 @@ fn links_to_a_removed_memory_whose_copy_is_forgotten_verify() {
     d[0].forgets(&[copy]).expect("forgotten");
     d[0].sound();
     assert!(d[0].texts(LINKS).is_empty());
+}
+
+/// A device sends an edit whose text links to the id of that very edit, and
+/// is taken off the list. Its text loses to an edit made apart, so a copy keeps
+/// it, by that id. A record has no link to itself: the copy comes without it,
+/// and the two devices that are left go on.
+#[test]
+fn a_text_that_links_to_its_own_edit_stops_nothing() {
+    let key = DeviceKey::from_seed(&[7; 32]);
+    let mut d = owner("sb-own-link", 2);
+    let two = devices(d[0].store.connection())
+        .expect("read")
+        .expect("paired");
+    let list = two.with(&d[0].key, "me", key.public()).expect("one more");
+    for one in &mut d {
+        one.store
+            .keep_devices(&mut provider(), &list, None)
+            .expect("kept");
+    }
+    d[0].write(1, "kettle");
+    assert!(meet(&mut d, 0, 1, AT, &Allowed::default())[0].same);
+    // An id that loses to almost any other.
+    let rank = |id: &str| Sha256::digest(id.as_bytes());
+    let id = (3_000_000..).map(m).find(|id| rank(id)[..2] == [0, 0]);
+    let id = id.expect("one");
+    let one = given::memory(d[0].store.connection(), &m(1)).expect("read");
+    let edit = changed(&key, 1, value(&one.expect("held")), id.clone(), |content| {
+        content["body"] = json!("a kettle of theirs");
+        content["links"] = json!([{"type": "extends", "target_id": id, "note": "see"}]);
+    });
+    let edit = common::written::payload(&edit.to_string());
+    let took = d[0]
+        .store
+        .take_memories(&mut provider(), &[edit], Terms::of(BRAKE, None));
+    assert_eq!(took.expect("taken").0.memories, [Took::Stored]);
+    let list = list.without(&d[0].key, "me").expect("one less");
+    d[0].store
+        .keep_devices(&mut provider(), &list, None)
+        .expect("kept");
+    d[1].write(1, "a kettle of mine");
+    d[1].write(50, "a ladder");
+    for (a, b) in [(0, 1), (1, 0)] {
+        meet(&mut d, a, b, AT, &Allowed::default());
+    }
+    for one in &d {
+        assert_eq!(
+            one.that_say("a kettle of theirs"),
+            std::slice::from_ref(&id)
+        );
+        assert_eq!(one.that_say("a kettle of mine"), [m(1)]);
+        assert_eq!(one.count(), 3);
+        assert_eq!(one.texts(LINKS), Vec::<String>::new());
+        one.sound();
+    }
+    assert!(meet(&mut d, 0, 1, AT, &Allowed::default())[0].same);
 }
 
 /// Removed and restored on one device, a memory is on the other as it is
@@ -707,6 +768,7 @@ fn half_a_character_is_refused_without_a_limit_too() {
     let limits = Limits {
         max_content_bytes: 0,
         max_scopes: 0,
+        max_forgotten: 0,
     };
     let (took, _) = d[1]
         .store

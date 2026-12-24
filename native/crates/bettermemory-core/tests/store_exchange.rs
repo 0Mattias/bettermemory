@@ -11,7 +11,7 @@ use std::path::Path;
 use bettermemory_core::json::canonical_payload;
 use bettermemory_core::pyvalue::PyValue;
 use bettermemory_core::store::create::Provider;
-use bettermemory_core::store::exchange::{answer, call, Report, Stopped};
+use bettermemory_core::store::exchange::{answer, call, Allowed, Report, Stopped};
 use bettermemory_core::store::open::open_for_writing;
 use bettermemory_core::store::received::Took;
 use bettermemory_core::store::writers::Relink;
@@ -614,7 +614,7 @@ fn a_key_that_is_only_named_is_refused() {
         });
         let mut clock = provider();
         let lent = &mut (&mut d[0].store, &mut clock as &mut dyn Provider);
-        call(lent, &mut one, LIMITS)
+        call(lent, &mut one, LIMITS, &Allowed::default())
     });
     assert_eq!(
         why(&ended),
@@ -634,6 +634,7 @@ fn what_is_no_message_stops_it() {
         .with(&d[0].key, "me", key.public())
         .expect("added");
     d[0].list_is(&list);
+    d[0].gives(&BTreeMap::new());
     let log = d[0].log();
     let wrong = [
         json!({"kind": "nothing"}),
@@ -666,7 +667,11 @@ fn what_is_no_message_stops_it() {
             "memories": [7, {"memory_id": "x"}, {"memory_id": m(5)}]});
         wire::send(end, &message(&memories)).expect("sent");
         let second = wire::receive(end, wire::MOST_BYTES).expect("heard");
-        wire::send(end, &message(&json!({"kind": "done", "same": false}))).expect("sent");
+        wire::send(
+            end,
+            &message(&json!({"kind": "done", "held_back": [], "same": false})),
+        )
+        .expect("sent");
         let last = wire::receive(end, wire::MOST_BYTES).expect("heard");
         [first, second, last].map(|m| canonical_payload(&m).expect("json"))
     });
@@ -709,6 +714,8 @@ fn a_message_of_too_many_is_refused() {
         .with(&d[0].key, "me", key.public())
         .expect("added");
     d[0].list_is(&list);
+    // What it is asked for has its versions first.
+    d[0].gives(&BTreeMap::new());
     let log = d[0].log();
     let kinds = [
         ("forget", "rows", 1000),

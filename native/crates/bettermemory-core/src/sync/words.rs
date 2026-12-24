@@ -15,14 +15,19 @@
 //!   that somebody writes again are new.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use super::history::{ends, merge_id, History, Version};
 
 /// How many edits that said the same words, and how many merges they lost in,
-/// are looked at. An owner has fewer devices than that. A merge past it is
-/// taken to be a conflict that no copy was made of, and a copy too many is
-/// the worst of that.
+/// are looked at closely. An owner has fewer devices than that. A merge past
+/// it is taken to be a conflict that no copy was made of, and a copy too many
+/// is the worst of that.
 const MOST_SAID: usize = 64;
+
+/// How many versions it is asked of who said their words, to name copies.
+/// Past it a merge names itself, which again is a copy too many at worst.
+const MOST_NAMED: usize = 128;
 
 /// An edit whose words lost.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,11 +50,23 @@ struct Loss<'a> {
     other: &'a str,
 }
 
-/// The losses in which some words lost, and for the edits that name them the
-/// versions that a copy of that name was made of.
-struct Losses<'a> {
-    all: Vec<Loss<'a>>,
-    made_of: BTreeMap<&'a str, Vec<&'a str>>,
+/// What was found out while copies were named.
+#[derive(Default)]
+struct Known<'a> {
+    names: BTreeMap<&'a str, &'a str>,
+    /// The edits that each version stands at the words of
+    /// ([`Words::last_said`]), of [`MOST_NAMED`] versions.
+    said: BTreeMap<&'a str, Rc<BTreeSet<&'a str>>>,
+}
+
+impl<'a> Known<'a> {
+    fn said(&mut self, words: &Words<'a>, version: &'a str) -> Option<Rc<BTreeSet<&'a str>>> {
+        if self.said.len() >= MOST_NAMED && !self.said.contains_key(version) {
+            return None;
+        }
+        let said = || Rc::new(words.last_said(version));
+        Some(self.said.entry(version).or_insert_with(said).clone())
+    }
 }
 
 /// The versions of one memory, from one history of it or from two.
@@ -219,30 +236,63 @@ impl<'a> Words<'a> {
         })
     }
 
-    /// The losses of what was `passed_on`, but for those by which somebody
-    /// replaced it.
-    fn losses(&self, passed_on: &BTreeSet<&str>) -> Losses<'a> {
-        let settled: Vec<Loss> = self.settled().collect();
-        let of = |loss: &Loss<'a>| self.texts.get(loss.other).copied();
-        let mut made_of: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        let mut looked = 0;
-        let mut all = Vec::new();
-        for loss in settled.iter().filter(|loss| passed_on.contains(loss.other)) {
-            looked += 1;
-            if looked <= MOST_SAID && self.is_replaced(loss) {
-                continue;
+    /// The losses of what was `passed_on`, each with the name of the copy
+    /// made of it. Not those by which somebody replaced it.
+    fn losses(&self, passed_on: &BTreeSet<&str>) -> Vec<(Loss<'a>, &'a str)> {
+        let mut known = Known::default();
+        self.settled()
+            .filter(|loss| passed_on.contains(loss.other))
+            .enumerate()
+            .filter(|(at, loss)| *at >= MOST_SAID || !self.is_replaced(loss))
+            .map(|(_, loss)| {
+                let name = self.name(loss.other, &mut known);
+                (loss, name)
+            })
+            .collect()
+    }
+
+    /// The id of the copy that keeps the words `version` stands at. For the
+    /// words of one edit it is that edit. For those of more it is the first
+    /// merge that found all of them the same: a copy of one of them alone is
+    /// another memory, and may say something else by now. Both are versions
+    /// of this memory, so a forget of the copy finds it.
+    fn name(&self, version: &'a str, known: &mut Known<'a>) -> &'a str {
+        let mut on_the_way = Vec::new();
+        let mut at = version;
+        let name = loop {
+            if let Some(name) = known.names.get(at) {
+                break *name;
             }
-            let name = of(loss).filter(|name| looked <= MOST_SAID && self.is_edit(name));
-            if let Some(name) = name.filter(|name| !made_of.contains_key(name)) {
-                let after = self.after(name);
-                let same = settled
-                    .iter()
-                    .filter(|one| of(one) == Some(name) && !after.contains(one.kept));
-                made_of.insert(name, same.map(|one| one.other).collect());
+            on_the_way.push(at);
+            let again = self
+                .versions
+                .get(at)
+                .map_or(&[][..], |made| self.again(made));
+            let from = match again {
+                [] => break at,
+                [from] => Some(from),
+                _ => {
+                    let all = known.said(self, at);
+                    match all.as_deref() {
+                        None => break at,
+                        Some(all) if all.len() == 1 => break all.first().unwrap_or(&at),
+                        Some(all) => again
+                            .iter()
+                            .find(|one| known.said(self, one).as_deref() == Some(all)),
+                    }
+                }
+            };
+            match from {
+                Some(from) => at = from,
+                None => break at,
             }
-            all.push(Loss { ..*loss });
-        }
-        Losses { all, made_of }
+        };
+        // Each on the way has the same name: a history can have thousands of
+        // losses, each with as long a way.
+        known
+            .names
+            .extend(on_the_way.into_iter().map(|at| (at, name)));
+        name
     }
 
     /// The edits whose words `version` stands at and that lost to a text
@@ -254,56 +304,56 @@ impl<'a> Words<'a> {
     /// were found to be the same words, going on from one is going on from
     /// both.
     pub fn lost(&self, version: &'a str, made: Option<&str>) -> Vec<Lost> {
-        let text = self.texts.get(version).copied().unwrap_or(version);
         let said = self.last_said(version);
         let losses = self.losses(&self.passed_on(said.iter().copied()));
-        if losses.all.is_empty() {
+        if losses.is_empty() {
             return Vec::new();
         }
-        // The one that names the text first, so that most of them need no
-        // other id.
-        let first = said.get(text).copied();
-        let rest = said.iter().copied().filter(|edit| Some(*edit) != first);
-        let all = first.into_iter().chain(rest).take(MOST_SAID);
-        all.filter_map(|edit| self.lost_edit(edit, &losses, made))
-            .collect()
+        let mut out = Vec::new();
+        for edit in said.iter().take(MOST_SAID) {
+            out.extend(self.lost_edit(edit, &losses, made));
+        }
+        // Of the rest it is only asked which copies were made of them.
+        let mut rest: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        if said.len() > MOST_SAID {
+            for (loss, name) in losses.iter().take(MOST_NAMED) {
+                let of = self.last_said(loss.other);
+                for edit in said.iter().skip(MOST_SAID).filter(|one| of.contains(*one)) {
+                    rest.entry(edit).or_default().insert(name);
+                }
+            }
+        }
+        out.extend(rest.into_iter().map(|(edit, names)| Lost {
+            id: names.first().unwrap_or(&edit).to_string(),
+            kept_in: names.into_iter().chain([edit]).map(str::to_owned).collect(),
+            before: false,
+        }));
+        out
     }
 
-    fn lost_edit(&self, edit: &'a str, losses: &Losses<'a>, made: Option<&str>) -> Option<Lost> {
+    fn lost_edit(
+        &self,
+        edit: &'a str,
+        losses: &[(Loss<'a>, &'a str)],
+        made: Option<&str>,
+    ) -> Option<Lost> {
         let (passed_on, after) = (self.passed_on([edit]), self.after(edit));
-        // By the name of each copy that has the words, whether only `made`
-        // makes it. A copy of that name can have been made of other words
-        // alone as well, and have been changed since: then it is none.
+        // The name of each copy that was made of it, by whether only `made`
+        // makes that one.
         let mut names: BTreeMap<&str, bool> = BTreeMap::new();
-        let (mut is_lost, mut before) = (false, false);
-        for loss in &losses.all {
-            if !passed_on.contains(loss.other) || after.contains(loss.kept) {
-                continue;
+        for (loss, name) in losses {
+            if passed_on.contains(loss.other) && !after.contains(loss.kept) {
+                *names.entry(name).or_insert(true) &= made == Some(loss.merge);
             }
-            let is_made = made == Some(loss.merge);
-            is_lost = true;
-            before |= !is_made;
-            let name = self.texts.get(loss.other).copied().unwrap_or(loss.other);
-            let made_of = losses.made_of.get(name);
-            let has_them =
-                || made_of.is_some_and(|all| all.iter().all(|one| passed_on.contains(one)));
-            if name == edit || names.contains_key(name) || has_them() {
-                let only = names.entry(name).or_insert(is_made);
-                *only &= is_made;
-            }
-        }
-        if !is_lost {
-            return None;
         }
         // An earlier one first: others have that.
-        let name = names.iter().min_by_key(|(name, only)| (**only, **name));
-        let id = name.map_or(edit, |(name, _)| *name).to_owned();
+        let (id, _) = names.iter().min_by_key(|(name, only)| (**only, **name))?;
         let mut kept_in = BTreeSet::from([edit.to_owned()]);
-        kept_in.extend(names.into_keys().map(str::to_owned));
+        kept_in.extend(names.keys().map(|name| (*name).to_owned()));
         Some(Lost {
-            id,
+            id: (*id).to_owned(),
             kept_in,
-            before,
+            before: names.values().any(|only| !only),
         })
     }
 
@@ -327,15 +377,14 @@ impl<'a> Words<'a> {
         })
     }
 
-    /// Every edit that said the words of one of `versions`.
+    /// Every version that says the words of one of `versions`. The words
+    /// were forgotten where a memory was that has the id of one of them.
     pub fn all_alike(&self, versions: impl IntoIterator<Item = &'a str>) -> BTreeSet<&'a str> {
-        let mut alike = self.alike(versions, &BTreeSet::new());
-        alike.retain(|version| self.texts.get(version).is_none_or(|text| text == version));
-        alike
+        self.alike(versions, &BTreeSet::new())
     }
 
-    /// Were the words `version` stands at `forgotten`? They were where an
-    /// edit that said them was, unless they were written again after that
+    /// Were the words `version` stands at `forgotten`? They were where a copy
+    /// was of an edit that said them, or of several, unless they were written again after that
     /// one.
     pub fn are_forgotten(&self, version: &'a str, forgotten: &BTreeSet<String>) -> bool {
         let said = self.said(version);

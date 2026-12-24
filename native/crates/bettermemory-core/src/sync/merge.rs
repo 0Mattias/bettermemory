@@ -31,7 +31,7 @@ use std::collections::BTreeSet;
 
 use sha2::{Digest, Sha256};
 
-use super::history::{agree_id, merge_id, Fault, History, Version};
+use super::history::{agree_id, merge_id, Fault, History, Version, MOST_ORIGINS};
 use super::words::{Lost, Words};
 
 /// One device's side: its history, and its head's text by a hash of all of
@@ -98,13 +98,12 @@ pub struct Merged {
 }
 
 /// The ids to look for among the forgotten ones before `ours` and `theirs`
-/// are settled: of every edit that said the words either stands at.
+/// are settled: of every version that says the words either stands at.
 pub fn asked(ours: &History, theirs: &History) -> BTreeSet<String> {
-    let mut asked = BTreeSet::from([ours, theirs].map(|one| one.text_id(one.head()).to_owned()));
     let words = Words::of(&[ours, theirs]);
     let alike = words.all_alike([ours.head(), theirs.head()]);
-    asked.extend(alike.into_iter().map(str::to_owned));
-    asked
+    let texts = [ours, theirs].map(|one| one.text_id(one.head()));
+    alike.into_iter().chain(texts).map(str::to_owned).collect()
 }
 
 /// Settle `ours` against `theirs`, two histories of one memory. A side's
@@ -138,6 +137,9 @@ pub fn merge(
         let lost = Words::of(&[history]).lost(head, made);
         let mut from = history.split_from().to_vec();
         from.push(history.memory_id().to_owned());
+        // The nearest of them. Devices that knew other parts of a long line
+        // of conflicts name others, and all of those have to fit.
+        from.drain(..from.len().saturating_sub(MOST_ORIGINS / 2));
         (!lost.is_empty()).then(|| Split {
             text,
             said: loser.history.said_by(head).to_owned(),
@@ -235,7 +237,7 @@ fn rank(version: &str) -> [u8; 32] {
 /// No text is a reason. A memory that stands at the text of a forgotten copy
 /// was not forgotten.
 pub fn is_taken(history: &History, forgotten: &BTreeSet<String>) -> bool {
-    let from = history.split_from().iter().map(String::as_str);
+    let from = history.origins();
     from.chain([history.memory_id()])
         .any(|id| forgotten.contains(id))
 }

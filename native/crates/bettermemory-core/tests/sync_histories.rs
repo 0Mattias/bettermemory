@@ -228,7 +228,7 @@ struct Told {
     splits: usize,
 }
 
-/// One random history, then everybody through device 1 twice.
+/// One random history, then everybody through device 1 until all agree.
 fn tell(seed: u64, meet: Meet, restores: bool, steps: usize) -> Result<Told, Fault> {
     let rng = &mut Rng(seed);
     let mut devices = vec![Device::default(); 4];
@@ -322,7 +322,11 @@ fn tell(seed: u64, meet: Meet, restores: bool, steps: usize) -> Result<Told, Fau
             }
         }
     }
-    for _ in 0..2 {
+    // Twice, and once more where the last of them told something new.
+    for round in 0..3 {
+        if round == 2 && devices[1..].iter().all(|device| *device == devices[0]) {
+            break;
+        }
         for other in [0, 2, 3] {
             let (low, high) = (other.min(1), other.max(1));
             let (left, right) = devices.split_at_mut(high);

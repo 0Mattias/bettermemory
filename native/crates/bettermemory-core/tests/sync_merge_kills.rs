@@ -251,6 +251,7 @@ fn words_typed_twice_that_lost_are_kept_once() {
 #[test]
 fn words_typed_twice_that_were_gone_on_from_are_not_kept() {
     let old = started(10);
+    let mut won = 0;
     for n in 20..30 {
         let a = old.edited(&id(n)).expect("edited");
         let b = old.edited(&id(n + 100)).expect("edited");
@@ -258,12 +259,51 @@ fn words_typed_twice_that_were_gone_on_from_are_not_kept() {
         for (typed, other) in [(&a, &b), (&b, &a)] {
             let on = typed.edited(&id(n + 200)).expect("edited");
             let settled = both(&side(&same, 1), &side(&on, 2));
-            if settled.split.is_none() {
+            if settled.text == Whose::Theirs {
+                won += 1;
+                assert_eq!(settled.split, None);
                 let heard = both(&side(other, 1), &side(&settled.history, 2));
                 assert_eq!(heard.split, None);
             }
         }
     }
+    assert!(won > 10, "{won}");
+}
+
+/// One of two edits that said the same lost, and a device that knew only
+/// that they were the same hears of it. The one that lost first has a copy
+/// of its own already, which the copy made now does not stand for.
+#[test]
+fn words_that_lost_before_they_were_found_again_keep_their_copy() {
+    let old = started(10);
+    let mut lost = 0;
+    for n in 20..60 {
+        let [a, b, c] = [n, n + 100, n + 200].map(|n| old.edited(&id(n)).expect("edited"));
+        let first = both(&side(&a, 1), &side(&c, 2));
+        if first.text == Whose::Ours {
+            continue;
+        }
+        let same = both(&side(&a, 1), &side(&b, 1)).history;
+        let next = both(&side(&first.history, 2), &side(&same, 1));
+        if next.text == Whose::Theirs {
+            continue;
+        }
+        lost += 1;
+        let split = next.split.expect("they lost");
+        let of = |edit: u128| {
+            split
+                .lost
+                .iter()
+                .find(|lost| lost.kept_in.contains(&id(edit)))
+        };
+        let (a, b) = (of(n).expect("a"), of(n + 100).expect("b"));
+        assert_eq!(
+            (a.id.as_str(), a.before, b.before),
+            (id(n).as_str(), true, false)
+        );
+        assert_eq!(a.kept_in, BTreeSet::from([id(n)]));
+    }
+    assert!(lost > 0);
 }
 
 /// Any number of devices held the memory from before they were paired. The
@@ -285,7 +325,7 @@ fn a_text_that_many_devices_held_is_replaced_once() {
             merged.split.filter(|_| merged.text == Whose::Theirs)
         });
         let lost = splits.next().expect("it lost to none").lost;
-        assert_eq!(lost.len(), count.min(64) as usize);
+        assert_eq!(lost.len(), count as usize);
         assert!(lost.iter().all(|one| one.id == lost[0].id));
     }
 }
@@ -295,7 +335,12 @@ fn a_text_that_many_devices_held_is_replaced_once() {
 #[test]
 fn of_many_edits_the_last_is_asked_for_too() {
     let old = started(10);
-    let count = 12;
+    for count in [12, 70] {
+        all_but_one(&old, count);
+    }
+}
+
+fn all_but_one(old: &History, count: u128) {
     let edits: Vec<History> = (0..count)
         .map(|n| old.edited(&id(100 + n)).expect("edited"))
         .collect();
@@ -314,18 +359,20 @@ fn of_many_edits_the_last_is_asked_for_too() {
         let split = merged.split.expect("they lost");
         let ids: BTreeSet<&str> = split.lost.iter().map(|lost| lost.id.as_str()).collect();
         assert_eq!((split.lost.len(), ids.len()), (count as usize, 1));
-        // One copy has them all. The copy of any other edit has only its
-        // own.
+        // One copy has them all, and is no copy of one of them.
         let name = copy_of(&split).memory_id().to_owned();
         assert_eq!(copies_beside(&split, &[&name]), []);
+        // The copy of each of the others has only its own.
         let others: Vec<String> = (0..count).map(|n| id(100 + n)).collect();
         let others: Vec<&str> = others.iter().map(String::as_str).collect();
-        let others: Vec<&str> = others.into_iter().filter(|id| *id != name).collect();
-        let made = copies_beside(&split, &others);
-        assert_eq!(
-            made.iter().map(History::memory_id).collect::<Vec<_>>(),
-            [name]
-        );
+        assert_eq!(copies_beside(&split, &others), []);
+        for left in 0..others.len() {
+            let mut held = others.clone();
+            held.remove(left);
+            let made = copies_beside(&split, &held);
+            let made: Vec<_> = made.iter().map(History::memory_id).collect();
+            assert_eq!(made, [&name]);
+        }
     }
     assert!(tried > 0);
 }
@@ -449,6 +496,47 @@ fn a_history_made_to_take_long_does_not() {
     assert!(started.elapsed().as_secs() < 15, "{:?}", started.elapsed());
 }
 
+/// Nor one in which many edits said the same, and then many merges that found
+/// nothing new, and all of them lost to each of a line of others.
+#[test]
+fn many_losses_of_many_edits_do_not_take_long() {
+    let started = std::time::Instant::now();
+    let mut next = 1000;
+    let mut fresh = || {
+        next += 1;
+        id(next)
+    };
+    let mut head = fresh();
+    let mut all = vec![version(&head, &[])];
+    for n in 0..800 {
+        // An edit, and later a version that says one of them again.
+        let mut other = version(&fresh(), &[]);
+        if n >= 600 {
+            other = Version {
+                restates: true,
+                ..version(&other.id, &[&head])
+            };
+        }
+        let made = agree_id(&id(MEMORY), &head, &other.id);
+        all.push(other.clone());
+        all.push(version(&made, &[&head, &other.id]));
+        head = made;
+    }
+    let ours = History::of(&id(MEMORY), all.clone()).expect("a history");
+    let mut at = fresh();
+    all.push(version(&at, &[]));
+    for _ in 0..1000 {
+        let made = merge_id(&id(MEMORY), &at, &head);
+        all.push(version(&made, &[&at, &head]));
+        at = made;
+    }
+    let theirs = History::of(&id(MEMORY), all).expect("a history");
+    let merged = both(&side(&ours, 1), &side(&theirs, 2));
+    assert_eq!(merged.split.expect("they lost").lost.len(), 601);
+    // It took six times as long when each loss was named by itself.
+    assert!(started.elapsed().as_secs() < 60, "{:?}", started.elapsed());
+}
+
 /// The winner's memory says the lost words again by now. That is another
 /// edit, and the copy is made here as it was there.
 #[test]
@@ -474,28 +562,78 @@ fn a_loss_is_seen_where_the_same_words_stand_again() {
     assert!(tried > 0);
 }
 
-/// A merge of merges carries one edit's text, and a text that loses to
-/// another device's edit is kept under that edit's id.
+/// Words that one edit said are kept under its id, however many merges
+/// passed them on. Those of several are kept under the first merge that
+/// found all of them the same, also where it was found again since. No copy
+/// of one of them alone has that id.
 #[test]
-fn a_merge_of_merges_still_names_the_edit_it_carries() {
+fn a_copy_is_named_after_what_it_keeps() {
     let old = started(10);
     let texts = [20, 21, 22].map(|n| old.edited(&id(n)).expect("edited"));
-    let mut lost = 0;
-    let first = both(&side(&texts[0], 7), &side(&texts[1], 7)).history;
-    let twice = both(&side(&first, 7), &side(&texts[2], 7)).history;
-    let carried = twice.text_of(twice.head()).to_owned();
-    assert!([20, 21, 22].map(id).contains(&carried), "{carried}");
-    for n in 50..70 {
-        let other = old.edited(&id(n)).expect("edited");
-        let split = both(&side(&twice, 7), &side(&other, 8))
-            .split
-            .expect("kept");
-        if split.text == Whose::Ours {
-            assert_eq!(copy_of(&split).memory_id(), carried);
-            lost += 1;
+    let same = |a: &History, b: &History| both(&side(a, 7), &side(b, 7)).history;
+    let first = same(&texts[0], &texts[1]);
+    let three = same(&first, &texts[2]);
+    let labelled = texts[0].restated(&id(40)).expect("restated");
+    let later = first.restated(&id(41)).expect("restated");
+    for (words, name) in [
+        (&texts[0], id(20)),
+        (&labelled, id(20)),
+        (&first, first.head().to_owned()),
+        (&same(&first, &labelled), first.head().to_owned()),
+        (&same(&later, &labelled), first.head().to_owned()),
+        (&three, three.head().to_owned()),
+        (&same(&three, &later), three.head().to_owned()),
+    ] {
+        let mut lost = 0;
+        for n in 50..70 {
+            let other = old.edited(&id(n)).expect("edited");
+            let split = both(&side(words, 7), &side(&other, 8)).split;
+            let split = split.expect("kept");
+            if split.text == Whose::Ours {
+                assert_eq!(copy_of(&split).memory_id(), name);
+                lost += 1;
+            }
+        }
+        assert!(lost > 0, "it never lost");
+    }
+}
+
+/// One of two edits that said the same lost by itself, and its copy was
+/// changed. Where the two lose together, the words are kept as another
+/// memory, which that change does not reach.
+#[test]
+fn words_that_lost_together_are_no_copy_of_one_of_them() {
+    let old = started(10);
+    let (a, b) = (old.edited(&id(20)), old.edited(&id(21)));
+    let (a, b) = (a.expect("edited"), b.expect("edited"));
+    let known = both(&side(&a, 1), &side(&b, 1)).history;
+    let mut tried = 0;
+    for n in 30..60 {
+        let c = old.edited(&id(n)).expect("edited");
+        let [alone, joint] = [&a, &known].map(|words| both(&side(words, 1), &side(&c, 2)));
+        if alone.text == Whose::Ours || joint.text == Whose::Ours {
+            continue;
+        }
+        tried += 1;
+        let copy = copy_of(&alone.split.expect("a copy"));
+        assert_eq!(copy.memory_id(), id(20));
+        let split = joint.split.expect("a copy");
+        assert_eq!(copies_beside(&split, &[&id(20)]).len(), 1);
+        assert_ne!(copy_of(&split).memory_id(), id(20));
+        // Whoever heard of only one of the two hears of that copy as well.
+        for one in [&a, &b] {
+            let heard = both(&side(one, 1), &side(&joint.history, 2));
+            let copy = copy_of(&heard.split.expect("a copy"));
+            assert_eq!(copy.memory_id(), copy_of(&split).memory_id());
+        }
+        // And a forget of it is one of the words, unless said again since.
+        let gone = [copy_of(&split).memory_id().to_owned()];
+        for one in [&a, &b, &known] {
+            let heard = both_after(&side(one, 1), &side(&joint.history, 2), &gone);
+            assert_eq!(heard.split, None);
         }
     }
-    assert!(lost > 0, "the merge of merges never lost");
+    assert!(tried > 0);
 }
 
 #[test]
@@ -711,6 +849,24 @@ fn versions_no_device_makes_are_refused() {
     assert!(History::of(memory, [claims.clone()]).is_ok());
     claims.split_from = vec![memory.clone()];
     assert_eq!(of(vec![claims]), Fault::Misshapen(a.clone()));
+    // A copy of more memories than one is split through, by one version or
+    // by all of them.
+    let from = |ns: std::ops::Range<u128>| ns.map(id).collect::<Vec<_>>();
+    let copies = |one, other| {
+        let mut all = roots();
+        (all[0].split_from, all[1].split_from) = (one, other);
+        all.push(version(&merge_id(memory, &a, &b), &[&a, &b]));
+        History::of(memory, all)
+    };
+    assert!(copies(from(100..116), from(100..116)).is_ok());
+    assert_eq!(
+        copies(from(100..116), from(116..117)),
+        Err(Fault::Origins(17))
+    );
+    assert_eq!(
+        copies(from(100..117), vec![]),
+        Err(Fault::Misshapen(a.clone()))
+    );
     let mut claims = version(&a, &[]);
     claims.restates = true;
     assert_eq!(of(vec![claims]), Fault::Misshapen(a.clone()));
@@ -728,6 +884,22 @@ fn versions_no_device_makes_are_refused() {
             Fault::NotAnId(text.to_owned())
         );
         assert!(History::started(text, &a).is_err());
+    }
+}
+
+/// Two devices edit the newest copy each time, for longer than anybody does:
+/// it is settled all the same, and the copy names the nearest it came of.
+#[test]
+fn conflicts_of_conflicts_have_no_end() {
+    let mut at = started(10);
+    let mut line = vec![at.memory_id().to_owned()];
+    for n in 0..40 {
+        let [a, b] = [100, 101].map(|k| at.edited(&id(k + 2 * n)).expect("edited"));
+        let split = both(&side(&a, 1), &side(&b, 2)).split;
+        at = copy_of(&split.expect("one of them"));
+        let nearest = &line[line.len().saturating_sub(8)..];
+        assert_eq!(at.split_from(), nearest);
+        line.push(at.memory_id().to_owned());
     }
 }
 

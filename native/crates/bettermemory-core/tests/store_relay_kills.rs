@@ -7,7 +7,7 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bettermemory_core::store::create::Provider;
-use bettermemory_core::store::exchange::{answer, call, Report};
+use bettermemory_core::store::exchange::{answer, call, Allowed, Report};
 use bettermemory_core::store::received::{Limits, Took};
 use bettermemory_core::store::writers::{Put, Relink};
 use common::owner::{line, owner, two, Ended, LIMITS};
@@ -29,7 +29,7 @@ fn meet(d: &mut [Paired], a: usize, b: usize, bytes: usize, limits: [Limits; 2])
         });
         let mut clock = provider();
         let lent = &mut (&mut x.store, &mut clock as &mut dyn Provider);
-        let said = call(lent, &mut one, limits[0]);
+        let said = call(lent, &mut one, limits[0], &Allowed::default());
         drop(one);
         [said, heard.join().expect("answers")]
     })
@@ -589,4 +589,54 @@ fn words_written_after_a_forget_are_kept() {
             assert!(one.says(WORDS), "{away:?} {:?}", one.bodies());
         }
     }
+}
+
+/// A copy of one of the two edits was changed, by a device that never heard
+/// of the other. The two lose together: their words are still there on every
+/// device, whichever memory of the two arrives first.
+#[test]
+fn words_that_lost_together_outlive_the_copy_of_one() {
+    let mut told = 0;
+    for n in 0..20 {
+        let mut d = owner(&format!("rl-joint-{n}"), 5);
+        d[0].write(1, "the kettle is in the hall");
+        for b in 1..5 {
+            both(&mut d, 0, b);
+        }
+        d[0].write(1, WORDS);
+        d[1].write(1, WORDS);
+        d[3].write(1, THIRD);
+        // The third finds the two the same, and the fourth has only one.
+        both(&mut d, 0, 2);
+        both(&mut d, 0, 3);
+        both(&mut d, 1, 2);
+        both(&mut d, 1, 0);
+        d[4].write(1, "a text made without them");
+        if d[0].stands(1) != THIRD || d[2].stands(1) != WORDS {
+            continue;
+        }
+        let copy = d[3].texts(&format!("SELECT id FROM memories WHERE body = '{WORDS}'"));
+        d[3].write_id(&copy.concat(), "the copy says this now");
+        both(&mut d, 2, 4);
+        told += 1;
+        for (a, b) in [
+            (3, 4),
+            (0, 3),
+            (0, 1),
+            (0, 2),
+            (0, 4),
+            (0, 3),
+            (0, 1),
+            (0, 2),
+        ] {
+            both(&mut d, a, b);
+        }
+        for one in &d {
+            assert!(one.says(WORDS), "{:?}", one.bodies());
+        }
+        if told == 3 {
+            return;
+        }
+    }
+    assert!(told > 0);
 }

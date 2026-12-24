@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension};
 use super::paired;
 use super::record_reads::{get_memory, ReadError};
 use super::tombstone_reads::{get_tombstone, tombstone_links};
-use super::tracked::{kept, outside_labels, read_failed, version_rows, Kept};
+use super::tracked::{kept, outside_labels, read_failed, version_rows, Kept, Labels};
 use super::writers::RecordWriteError;
 use crate::pyvalue::PyValue;
 use crate::sync::content::{self, Outside, Record};
@@ -71,6 +71,16 @@ pub(super) fn held(
     conn: &Connection,
     id: &str,
 ) -> Result<Option<Result<Held, String>>, RecordWriteError> {
+    held_with(conn, id, None)
+}
+
+/// The same, with the `labels` of all memories where they were read before:
+/// each time that is a pass over all there are.
+pub(super) fn held_with(
+    conn: &Connection,
+    id: &str,
+    labels: Option<&Labels>,
+) -> Result<Option<Result<Held, String>>, RecordWriteError> {
     let is_in = |table: &str| {
         conn.prepare_cached(&format!("SELECT 1 FROM {table} WHERE id = ?"))?
             .query_row([id], |_| Ok(()))
@@ -86,7 +96,10 @@ pub(super) fn held(
     } else {
         return Ok(None);
     };
-    let outside = outside_labels(conn, Some(id))?.remove(id);
+    let outside = match labels {
+        Some(labels) => labels.get(id).cloned(),
+        None => outside_labels(conn, Some(id))?.remove(id),
+    };
     let outside = outside.map(|label| label.of_body(&record.fields().body));
     let kept = match version_rows(conn, Some(id))?.get(id) {
         Some(rows) => match kept(id, rows) {
