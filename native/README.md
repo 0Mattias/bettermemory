@@ -14776,6 +14776,20 @@ on the other side.
   puts the whole memory again counts as an edit, one that only marks it as
   checked too. The other build's trust label still says `local` of such a
   memory, and its outside-input label is not held against the log.
+- A row that is damaged or gone from the log can be the one that said more
+  than the last. So the whole chain has to hold, up to the head kept outside
+  the file, and the log has to have each version that the store keeps of the
+  memory, before anything new is signed. Where that fails, every edit stays on
+  this device and the reason names `bettermemory log verify`. There is no way
+  yet to accept such a log and go on. So it is as well with a store put back
+  by hand from an older copy, until it has more rows than it had, and one that
+  rotated its key and later lost the new one.
+- A forget rewrites rows of the log. Before it does, a memory it touches that
+  was changed around the store is put back to what the log says last
+  (`paired::settle`). A row that does not stand is cleared and not signed for
+  (`tracked::broken_rows`), so a forget never makes a damaged log hold. In
+  such a log a memory that nobody touched is put again without its link or
+  file name, and gets no version.
 - So is one from before the store got a new key, as it does when it is moved
   without the old one: nothing shows what was changed since. Where another
   device sends the same text signed, that is taken. The rest wait for an edit,
@@ -14800,7 +14814,8 @@ Assumed, for the audit:
 
 | test | what | class |
 | --- | --- | --- |
-| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused; a memory whose text, scopes or log row was changed in the file, or that was put back to what it said before, which gets no version and takes none; one from before a new key, which takes what another device says too | i |
+| `store_altered_kills` | an earlier text put back in the file, with its row, and then a copy forgotten, a link of before forgotten, a later row damaged, or the log cut off and grown again: the other device keeps the later text; what nobody touched stays in a damaged log; edits beside a forget in several parts travel | i |
+| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused; a memory whose text, scopes or log row was changed in the file, or that was put back to what it said before, which gets no version and takes none, also when a link goes out of it; a log with a row damaged or gone; one from before a new key, which takes what another device says too | i |
 
 ## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
 
@@ -15026,16 +15041,24 @@ makes one, by the rules of an import (`membership::portable`).
   its id and of when it was made, since a store put back from a backup gives
   an id again. The names are kept as the id in a project's file is
   (`project_files`), and go on to the next device.
-- A name counts by who brought it. What a device calls its own project comes
-  before every other rule. What it says that a third device calls it is kept
-  apart (`heard:`) and comes after what the project shows, so no device can
-  take over the repository of another. So a project is made once on each
-  device, whichever way it is heard of.
+- A name counts by who brought it. What a device calls its own project, and
+  called so before, comes first. Then comes what the project shows. A name
+  that a device says another one uses is kept apart (`heard:`), as is one of
+  this store's own that it says. That comes last, and where the project shows
+  something it counts only for one here that shows some of the same, or that
+  shows nothing, as a folder does that became a repository on the other
+  device. So no device can take over a repository that this one has, or make
+  two of its own into one.
+- A project is made once on each device, whichever way it is heard of. One
+  that showed nothing when it was made, and commits when a second device tells
+  of it, is made there again. What is one project here and two on another
+  device can be a question there.
 - A message describes 100 projects at most, and what it says of them has to
   fit in it: a device sends fewer memories at a time then, and at the last one
   memory with no more than the names of its projects.
-- An address with a `?` in it is not sent as a remote: what follows can be a
-  key.
+- A remote is sent only where it is a host and a path (`host/path` or
+  `host:22/path`): what else an address holds can be a password, a key or a
+  path of this machine.
 - A project that others were merged into is known by their names too.
 - A home is written once. Where two devices put a memory in different
   projects before they met, each keeps its own.
@@ -15047,20 +15070,23 @@ makes one, by the rules of an import (`membership::portable`).
 
 Assumed, for the audit: none of this is signed by the device that wrote the
 memory. A listed device can say of any memory it brings that it is in
-another project, or in all of them. It can also say that a project of another
-device is one of its own: where that shows no commits or files, and has not
-been heard of from its own device, the memories of the two are shown together.
-It decides where a memory is shown, and not what it says.
+another project, or in all of them. It can also say that two projects of
+others are one: where they show no commits, remotes or files, and have not
+been heard of from their own device, the memories of the two are shown
+together. Where this device has none of the repositories, one that speaks
+first can show the commits and remotes of two as one project, and both then
+come to it. All this decides where a memory is shown, and not what it says.
 
 Not covered: a project that is renamed, merged or given a boundary later is
 not changed on the other devices, and neither is a home that is written
-later. A project has 64 file ids, remotes and names at most in a message. A
+later. A project has 64 file ids, 64 remotes and 32 names at most in a
+message. A
 device that is paired again under a new key has new names for its projects, so
 those that show nothing are made a second time on the others.
 
 | test | what | class |
 | --- | --- | --- |
-| `store_projects` | the same repository on two devices, whoever calls; a memory for every project, and one that comes with none; a project made once, with its parent and its boundary, and found again when it shows other commits; two of one name that show nothing; one project by way of three devices; merged ones; a home that stands; a copy; the question where only the commits say it, asked in the checkout that is there; a device that speaks for another's project; an id given twice; what is in no project by way of a third device; more than a message holds; and 23 descriptions that cannot be read | i |
+| `store_projects` | the same repository on two devices, whoever calls; a memory for every project, and one that comes with none; a project made once, with its parent and its boundary, and found again when it shows other commits; two of one name that show nothing; one project by way of three devices; merged ones; a home that stands; a copy; the question where only the commits say it, asked in the checkout that is there; a device that speaks for another's project, that says two of others are one, or that speaks first of one; an id given twice; what is in no project by way of a third device; more than a message holds; and 23 descriptions that cannot be read | i |
 
 ## Sync: the limit on forgets (`src/store/brake.rs`)
 

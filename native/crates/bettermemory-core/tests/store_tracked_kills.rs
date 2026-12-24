@@ -12,7 +12,7 @@ use bettermemory_core::json::{canonical_payload, loads};
 use bettermemory_core::store::paired::devices;
 use bettermemory_core::store::received::Took;
 use bettermemory_core::store::tracked::Tracked;
-use bettermemory_core::store::writers::Relink;
+use bettermemory_core::store::writers::{Put, Relink};
 use bettermemory_core::sync::content::{self, Outside, Record};
 use bettermemory_core::sync::device::{key_path, load_or_create, DeviceKey};
 use bettermemory_core::sync::devices::Devices;
@@ -461,6 +461,144 @@ fn what_was_said_before_put_back_in_the_file_does_not_travel() {
     assert_eq!(d[1].texts("SELECT body FROM memories"), ["pay account TWO"]);
 }
 
+/// An earlier text put back in the file, or a memory put back that was removed,
+/// is not signed either when a memory it links to is forgotten.
+#[test]
+fn what_was_put_back_does_not_travel_when_a_link_goes() {
+    for removed in [false, true] {
+        let mut d = common::owner::owner(&format!("tk-unlink-{removed}"), 2);
+        let link = json!([{"type": "extends", "target_id": m(2), "note": "n"},
+            {"type": "extends", "target_id": m(3), "note": "n"}]);
+        d[0].write(2, "goes");
+        d[0].write(3, "stays");
+        links(&mut d[0], "pay account ONE", &link);
+        common::owner::sync(&mut d, 0, 1);
+        let columns = d[0].texts("SELECT group_concat(name) FROM pragma_table_info('memories')");
+        let columns = columns.concat();
+        sql(&d[0], "CREATE TABLE kept AS SELECT * FROM memories");
+        if removed {
+            d[0].store
+                .tombstone(&mut provider(), &m(1), "wrong", None, None)
+                .expect("removed");
+        } else {
+            links(&mut d[0], "pay account TWO", &link);
+        }
+        common::owner::sync(&mut d, 0, 1);
+        sql(
+            &d[0],
+            &format!(
+                "DELETE FROM memories WHERE id = '{0}'; DELETE FROM tombstones; \
+                 INSERT INTO memories ({columns}) SELECT {columns} FROM kept WHERE id = '{0}'; \
+                 DROP TABLE kept;",
+                m(1)
+            ),
+        );
+        d[0].store
+            .forget_missing_ok(&mut provider(), &[m(2)], Relink::default(), None)
+            .expect("forgotten");
+        let names_it = format!("SELECT kind FROM log WHERE payload LIKE '%{}%'", m(2));
+        let mut names_it = d[0].texts(&names_it);
+        names_it.retain(|kind| kind != "forget_put" && kind.ends_with("_put"));
+        assert_eq!(names_it, Vec::<String>::new());
+        let targets = "SELECT target_id FROM memory_links";
+        assert_eq!(d[0].texts(targets), [m(3)]);
+        common::owner::sync(&mut d, 0, 1);
+        let bodies = "SELECT 'stands: ' || body FROM memories WHERE body LIKE 'pay%' \
+                      UNION ALL SELECT 'removed: ' || body FROM tombstones";
+        // Here the log's own word stands again, where it has one that does.
+        let (here, there) = if removed {
+            ("stands: pay account ONE", "removed: pay account ONE")
+        } else {
+            ("stands: pay account TWO", "stands: pay account TWO")
+        };
+        assert_eq!(d[0].texts(bodies), [here]);
+        assert_eq!(d[1].texts(bodies), [there]);
+    }
+}
+
+/// The log's later row about a memory damaged or taken out, its earlier text
+/// passes for the last one. A log that does not hold vouches for nothing.
+#[test]
+fn a_log_that_was_changed_vouches_for_nothing() {
+    for (how, change) in [
+        (
+            "payload",
+            "UPDATE log SET payload = 'x' WHERE payload LIKE '%account TWO%';",
+        ),
+        (
+            "kind",
+            "UPDATE log SET kind = 'note' WHERE payload LIKE '%account TWO%';",
+        ),
+        (
+            "gone",
+            "DELETE FROM log WHERE payload LIKE '%account TWO%';",
+        ),
+    ] {
+        let mut d = common::owner::owner(&format!("tk-broken-{how}"), 2);
+        d[0].write(1, "pay account ONE");
+        common::owner::sync(&mut d, 0, 1);
+        d[0].write(1, "pay account TWO");
+        common::owner::sync(&mut d, 0, 1);
+        d[0].write(2, "written after");
+        sql(
+            &d[0],
+            &format!(
+                "UPDATE memories SET body = 'pay account ONE', log_mac = (SELECT mac FROM log \
+                 WHERE payload LIKE '%account ONE%' ORDER BY seq LIMIT 1) WHERE id = '{}'; {change}",
+                m(1)
+            ),
+        );
+        let (done, _) = d[0]
+            .store
+            .track_versions(&mut provider(), None)
+            .expect("tracked");
+        assert_eq!(done.versioned, Vec::<String>::new(), "{how}");
+        let kept: Vec<&String> = done.kept_here.iter().map(|(id, _)| id).collect();
+        assert_eq!(kept, [&m(1), &m(2)], "{how}");
+        for (_, why) in &done.kept_here {
+            assert!(why.contains("log verify"), "{why}");
+        }
+        let heads = d[1].heads();
+        let sent = d[0].gives(&heads);
+        d[1].takes(&sent);
+        assert_eq!(d[1].texts("SELECT body FROM memories"), ["pay account TWO"]);
+    }
+}
+
+/// The same with the end of the log cut off, which leaves a chain that holds.
+/// The head that is kept beside the keys says that there was more.
+#[test]
+fn a_log_that_lost_its_end_vouches_for_nothing() {
+    let mut d = common::owner::owner("tk-cut", 2);
+    d[0].write(1, "pay account ONE");
+    common::owner::sync(&mut d, 0, 1);
+    sql(&d[0], "CREATE TABLE kept AS SELECT log_mac FROM memories");
+    d[0].write(1, "pay account TWO");
+    common::owner::sync(&mut d, 0, 1);
+    sql(
+        &d[0],
+        "DELETE FROM log WHERE seq >= (SELECT min(seq) FROM log WHERE payload LIKE '%account TWO%');
+         UPDATE memories SET body = 'pay account ONE', log_mac = (SELECT log_mac FROM kept)",
+    );
+    let ends = common::owner::sync(&mut d, 0, 1);
+    assert!(ends[0].kept_here[&m(1)].contains("log verify"));
+    assert_eq!(d[1].texts("SELECT body FROM memories"), ["pay account TWO"]);
+}
+
+fn sql(d: &Paired, sql: &str) {
+    let conn = rusqlite::Connection::open(&d.file).expect("open");
+    conn.execute_batch(sql).expect("changed");
+}
+
+/// Write memory 1 with `links`.
+fn links(d: &mut Paired, body: &str, links: &Value) {
+    let record = json!({"id": m(1), "body": body, "scopes": ["global"], "confidence": "high",
+        "source": "explicit-statement", "links": links, "created": AT, "updated": AT});
+    d.store
+        .put_memory(&mut provider(), &bulk::memory(&record), Put::default())
+        .expect("put");
+}
+
 /// A store that lost its key, as one moved without it, cannot tell what was
 /// changed in it. What it says stays here, with that reason, and what another
 /// device signed is taken where both say the same.
@@ -518,6 +656,12 @@ fn from_before_a_new_key_only_what_another_device_says_too_is_taken() {
     assert_eq!(kept, [m(2), m(3)]);
     d[1].write(3, "kettle 3, again");
     assert_eq!(tracked(&mut d[1]).len(), 1);
+
+    // What an exchange brings is no longer among what it reports as kept.
+    d[0].write(4, "kettle 4");
+    let ends = common::owner::sync(&mut d, 0, 1);
+    let kept: Vec<&String> = ends[1].kept_here.keys().collect();
+    assert_eq!(kept, [&m(2)]);
 }
 
 /// How long an exchange with nothing new spends here. Run by hand:

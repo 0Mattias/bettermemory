@@ -11,6 +11,7 @@
 //! this device alone: a check of a memory against this device's files is no
 //! edit.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{Connection, OptionalExtension};
@@ -24,7 +25,7 @@ use super::given::{held_with, Held};
 use super::keys::load_key_ring;
 use super::open::WritableStore;
 use super::paired::{self, id_list, raised};
-use super::provenance::{ConnSource, Provenance};
+use super::provenance::{ConnSource, Provenance, Source};
 use super::record_reads::{load_all, ReadError};
 use super::tombstone_reads::{iter_tombstones, tombstone_links};
 use super::tx::{Committed, Transaction};
@@ -32,7 +33,8 @@ use super::write::WriteError;
 use super::writers::{provenance_failed, RecordWriteError};
 use super::SqlValue;
 use crate::json;
-use crate::log::KeyRing;
+use crate::log::erased::{erasures_from, row_stands};
+use crate::log::{chain_trust, verify_chain_from, KeyRing, LogRow, LogSource};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{Memory, MemoryLink, Tombstone};
 use crate::sync::content::{self, Outside, Record};
@@ -224,6 +226,11 @@ fn records(conn: &Connection) -> Result<Vec<Record>, RecordWriteError> {
     Ok(out)
 }
 
+/// Is `content` what the last version of `held` was signed for?
+fn says(held: Option<&Kept>, content: &PyValue) -> bool {
+    held.is_some_and(|h| h.salt().is_some_and(|salt| h.rows.is_text(salt, content)))
+}
+
 /// The version `content` is to have after `held`, with its salt, signed
 /// here; None when `held` already stands at it.
 pub(super) fn next(
@@ -232,7 +239,7 @@ pub(super) fn next(
     held: Option<&Kept>,
     content: &PyValue,
 ) -> Result<Option<(Row, Salt)>, String> {
-    if held.is_some_and(|h| h.salt().is_some_and(|salt| h.rows.is_text(salt, content))) {
+    if says(held, content) {
         return Ok(None);
     }
     let mut random = [0; 16];
@@ -286,10 +293,35 @@ const UNCHECKED: &str =
     "it is from before this store got a new key, so nothing shows that it was not changed; an \
      edit of it here makes it this device's own again";
 
+/// Why nothing new is sent where the log cannot say what was changed.
+const BROKEN: &str = "the store's log was changed and not by bettermemory, so it cannot say who \
+     wrote this; `bettermemory log verify` says where";
+
 /// What the log says of the memories last, and the keys to check it with.
 pub(super) struct Said {
     last: LastPuts,
     ring: KeyRing,
+    /// Whether the whole log holds, once that was asked. A row that was
+    /// altered or taken out could have said that another is not the last.
+    holds: OnceCell<bool>,
+    /// The versions that the log says it kept, by their ids.
+    versions: OnceCell<BTreeSet<String>>,
+}
+
+/// What a memory is put again as, once a link goes out of it.
+pub(super) enum Again {
+    /// As the row it stands on.
+    AsItStands,
+    /// As the log says instead.
+    Said(PyValue),
+    /// As the row it stands on, and by no version: the log does not hold, so
+    /// it cannot say that this row is the last.
+    Unsigned,
+    /// The log says so, under a key that is gone, and no version does. Put
+    /// again it would be this store's own, and nobody said yes to it.
+    Unchecked,
+    /// The log does not say that there is such a memory.
+    Unsaid,
 }
 
 impl Said {
@@ -303,7 +335,43 @@ impl Said {
         let ring = load_key_ring(&keys_dir, &store_id)
             .map_err(|e| raised("ValueError", &format!("the key ring: {e:?}")))?;
         let last = last_puts(tx.connection(), only)?;
-        Ok(Said { last, ring })
+        Ok(Said {
+            last,
+            ring,
+            holds: OnceCell::new(),
+            versions: OnceCell::new(),
+        })
+    }
+
+    /// Does the log hold? Read whole for it, once.
+    fn holds(&self, conn: &Connection) -> Result<bool, RecordWriteError> {
+        match self.holds.get() {
+            Some(holds) => Ok(*holds),
+            None => {
+                let holds = holds(conn, &self.ring)?;
+                Ok(*self.holds.get_or_init(|| holds))
+            }
+        }
+    }
+
+    /// Does the log have every version that the store keeps of the memory
+    /// `id`? One that it lost was said after what it has.
+    fn has_versions(&self, conn: &Connection, id: &str) -> Result<bool, RecordWriteError> {
+        let logged = match self.versions.get() {
+            Some(logged) => logged,
+            None => {
+                let logged = logged_versions(conn)?;
+                self.versions.get_or_init(|| logged)
+            }
+        };
+        let mut read = conn.prepare_cached("SELECT id FROM versions WHERE memory_id = ?")?;
+        let mut rows = read.query([id])?;
+        while let Some(row) = rows.next()? {
+            if !logged.contains(&row.get::<_, String>(0)?) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Those of `records` that do not say what the log says of them, each
@@ -321,15 +389,17 @@ impl Said {
             Provenance::new(&source, &self.ring, true, false).map_err(provenance_failed)?;
         for record in records {
             let id = unicode::to_string(&record.fields().id).unwrap_or_default();
-            match logged(conn, &reader, &id, record.is_removed(), &self.last)? {
-                Logged::As(row) if content::of(&row, None) == content::of(record, None) => {}
-                Logged::Unchecked => {
-                    out.insert(id, UNCHECKED);
+            let why = match logged(conn, &reader, &id, record.is_removed(), &self.last)? {
+                Logged::Unchecked => UNCHECKED,
+                Logged::As(row) if content::of(&row, None) == content::of(record, None) => {
+                    if self.holds(conn)? && self.has_versions(conn, &id)? {
+                        continue;
+                    }
+                    BROKEN
                 }
-                _ => {
-                    out.insert(id, ALTERED);
-                }
-            }
+                _ => ALTERED,
+            };
+            out.insert(id, why);
         }
         Ok(out)
     }
@@ -353,6 +423,9 @@ impl Said {
         if self.is_altered(conn, &record)?.is_none() {
             return Ok(Some(record));
         }
+        if !self.holds(conn)? {
+            return Ok(None);
+        }
         let id = unicode::to_string(&record.fields().id).unwrap_or_default();
         let source = ConnSource(conn);
         let reader =
@@ -364,6 +437,99 @@ impl Said {
             },
         )
     }
+
+    /// What the memory `id`, which stands or `is_removed`, is put again as.
+    pub(super) fn again(
+        &self,
+        conn: &Connection,
+        id: &str,
+        is_removed: bool,
+    ) -> Result<Again, RecordWriteError> {
+        let held = match held_with(conn, id, None)? {
+            Some(Ok(held)) if held.record.is_removed() == is_removed => held,
+            _ => return Ok(Again::AsItStands),
+        };
+        match self.is_altered(conn, &held.record)? {
+            None => return Ok(Again::AsItStands),
+            Some(BROKEN) => return Ok(Again::Unsigned),
+            Some(UNCHECKED) => {
+                let content = content::of(&held.record, held.outside.as_ref());
+                return Ok(match says(held.kept.as_ref(), &content) {
+                    true => Again::AsItStands,
+                    false => Again::Unchecked,
+                });
+            }
+            Some(_) if !self.holds(conn)? => return Ok(Again::Unsaid),
+            Some(_) => {}
+        }
+        let source = ConnSource(conn);
+        let reader =
+            Provenance::new(&source, &self.ring, true, false).map_err(provenance_failed)?;
+        let last = self.last[usize::from(is_removed)].get(id);
+        Ok(
+            match (logged(conn, &reader, id, is_removed, &self.last)?, last) {
+                (Logged::As(_), Some((kind, mac))) => {
+                    payload_of(conn, mac, kind)?.map_or(Again::Unsaid, Again::Said)
+                }
+                _ => Again::Unsaid,
+            },
+        )
+    }
+}
+
+/// The versions that a row of the log puts, by their ids.
+fn logged_versions(conn: &Connection) -> rusqlite::Result<BTreeSet<String>> {
+    let mut read = conn.prepare_cached(
+        "SELECT CASE WHEN json_valid(payload) THEN json_extract(payload, '$.version.id') END \
+         FROM log WHERE kind = 'version_put'",
+    )?;
+    let ids = read.query_map([], |row| row.get::<_, Option<String>>(0))?;
+    ids.filter_map(Result::transpose).collect()
+}
+
+/// Those of `rows` that do not stand under a key the store has: their text is
+/// not what was logged. Whoever erases in one must not sign for the rest.
+pub(super) fn broken_rows(
+    tx: &mut Transaction<'_>,
+    rows: &[LogRow],
+) -> Result<BTreeSet<i64>, RecordWriteError> {
+    let keys_dir = tx.store_mut().keys_dir().to_owned();
+    let store_id = tx.store_mut().store_id().to_owned();
+    let ring = load_key_ring(&keys_dir, &store_id)
+        .map_err(|e| raised("ValueError", &format!("the key ring: {e:?}")))?;
+    let source = ConnSource(tx.connection());
+    let trust = chain_trust(&source, &ring, &key_of(&source)?).map_err(log_failed)?;
+    let key = |row: &LogRow| {
+        let of = trust.segments.iter().rev();
+        let mut of = of.filter(|segment| segment.first_seq <= row.seq);
+        of.next().and_then(|segment| segment.key.clone())
+    };
+    let erasures = erasures_from(&source.erased().map_err(log_failed)?, key);
+    let broken = rows
+        .iter()
+        .filter(|row| key(row).is_some_and(|key| !row_stands(key.bytes(), row, &erasures)));
+    Ok(broken.map(|row| row.seq).collect())
+}
+
+fn log_failed(e: impl std::fmt::Debug) -> RecordWriteError {
+    raised("ValueError", &format!("the store's log: {e:?}"))
+}
+
+/// The fingerprint of the key that the store says its log ends under.
+fn key_of(source: &ConnSource<'_>) -> Result<String, RecordWriteError> {
+    let meta = source.meta().map_err(log_failed)?;
+    let fingerprint = meta.into_iter().find(|(key, _)| key == "key_fingerprint");
+    let (_, fingerprint) = fingerprint.ok_or_else(|| log_failed("it names no key"))?;
+    Ok(fingerprint)
+}
+
+/// Does the log hold under the store's key, as far back as it has one, and
+/// as far as the head kept beside the key says that it went?
+fn holds(conn: &Connection, ring: &KeyRing) -> Result<bool, RecordWriteError> {
+    let source = ConnSource(conn);
+    let fingerprint = key_of(&source)?;
+    let report = verify_chain_from(&source, ring, &fingerprint).map_err(log_failed)?;
+    Ok(report.problems.is_empty() && report.status != "tampered")
 }
 
 /// The kind and the MAC of the row that says what a memory is, by its id, for
@@ -440,12 +606,7 @@ fn logged(
         None => return Ok(Logged::Unchecked),
         Some(false) => return Ok(Logged::Nothing),
     }
-    let payload: Option<String> = conn
-        .prepare_cached("SELECT payload FROM log WHERE mac = ? AND kind = ?")?
-        .query_row([mac.as_str(), kind], |row| row.get(0))
-        .optional()?;
-    let payload = payload.and_then(|text| json::loads(&unicode::cps(&text)).ok());
-    let Some(payload) = payload else {
+    let Some(payload) = payload_of(conn, mac, kind)? else {
         return Ok(Logged::Nothing);
     };
     let record = if is_removed {
@@ -469,6 +630,19 @@ fn logged(
             .map(Record::Active)
     };
     Ok(record.map_or(Logged::Nothing, |record| Logged::As(Box::new(record))))
+}
+
+/// What the log's row with `mac` says.
+pub(super) fn payload_of(
+    conn: &Connection,
+    mac: &str,
+    kind: &str,
+) -> rusqlite::Result<Option<PyValue>> {
+    let payload: Option<String> = conn
+        .prepare_cached("SELECT payload FROM log WHERE mac = ? AND kind = ?")?
+        .query_row([mac, kind], |row| row.get(0))
+        .optional()?;
+    Ok(payload.and_then(|text| json::loads(&unicode::cps(&text)).ok()))
 }
 
 /// Give the memory `id` a version if it changed since its last one: as the

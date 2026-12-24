@@ -222,7 +222,8 @@ default behaviour moves.
   travels it is held against the signed log. One that was changed around
   bettermemory, or put back to what it said before, is named and not sent
   until you edit, check or remove it. So is one from before the store got a
-  new key. (`store::tracked`)
+  new key. Where the log itself was changed, no edit leaves the device, and
+  `bettermemory log verify` says where it was. (`store::tracked`)
 - **`memory_write`'s `source` defaults to `"inferred"`.** It defaulted
   to `"explicit-statement"`, so a write that named no source was stored
   as the user's own words, a guess included, and nothing on the record

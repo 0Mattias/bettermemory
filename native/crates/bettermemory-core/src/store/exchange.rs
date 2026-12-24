@@ -500,6 +500,9 @@ struct Side<'a, L, S> {
     report: Report,
 }
 
+/// A memory to send: its place among those asked, its id and what is sent.
+type Sendable = (usize, String, PyValue);
+
 impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
     fn new(store: &'a mut L, stream: &'a mut S, limits: Limits, batch: usize) -> Answer<Self> {
         let own = store.lend(|store, provider| -> Answer<_> {
@@ -850,7 +853,7 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
 
     /// Of `ids` those that one message may carry, each with its place among
     /// them, and how many were looked at.
-    fn some_memories(&mut self, ids: &[String]) -> Answer<(Vec<(usize, String, PyValue)>, usize)> {
+    fn some_memories(&mut self, ids: &[String]) -> Answer<(Vec<Sendable>, usize)> {
         let (mut out, mut bytes) = (Vec::new(), 0);
         for (at, id) in ids.iter().enumerate() {
             let memory = self
@@ -907,6 +910,10 @@ impl<'a, L: Lend, S: Read + Write> Side<'a, L, S> {
             };
             if let Took::Refused(why) = &took {
                 said.push(PyValue::List(vec![PyValue::str(&id), PyValue::str(why)]));
+            }
+            // What the other device signed of it stands here now.
+            if took == Took::Stored {
+                self.report.kept_here.remove(&id);
             }
             if took != Took::Known {
                 self.report.took.insert(id, took);

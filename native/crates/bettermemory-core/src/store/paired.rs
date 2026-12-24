@@ -38,7 +38,8 @@ use super::forget::{delete_checks, delete_imports, without_marks};
 use super::given::held;
 use super::open::WritableStore;
 use super::tracked::{
-    kept, moved_on, outside_labels, read_failed, unlinked_version, version_rows, Kept,
+    kept, moved_on, outside_labels, payload_of, read_failed, unlinked_version, version_rows, Again,
+    Kept, Said,
 };
 use super::tx::{Committed, Transaction};
 use super::versions::raise_minimums;
@@ -510,24 +511,63 @@ pub(super) fn versions_kept(conn: &Connection, id: &str) -> rusqlite::Result<Opt
     Ok(rows.get(id).and_then(|rows| kept(id, rows).ok()))
 }
 
+/// The memories that one of `batch` came of, in a forget that takes `all`,
+/// and that are among `only` where there is one. Asked before a row of either
+/// is deleted.
+pub(super) fn sources(
+    conn: &Connection,
+    batch: &[String],
+    all: &[String],
+    only: Option<&BTreeSet<String>>,
+) -> Result<BTreeSet<String>, RecordWriteError> {
+    let mut out = sources_of(conn, batch)?;
+    out.retain(|id| !all.contains(id) && only.is_none_or(|only| only.contains(id)));
+    Ok(out)
+}
+
+/// Put each of `ids` that was changed around the store back to what the log
+/// says it is, before the log loses what it says of their earlier texts: an
+/// earlier one could be what is left then. One that the log has not stands on
+/// no row from then on.
+pub(super) fn settle(
+    tx: &mut Transaction<'_>,
+    ids: &BTreeSet<String>,
+    session: Option<&str>,
+) -> Result<(), RecordWriteError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let said = Said::of(tx, None)?;
+    for id in ids {
+        for (table, kind) in [("memories", "memory_put"), ("tombstones", "tombstone_put")] {
+            match said.again(tx.connection(), id, kind == "tombstone_put")? {
+                Again::Said(payload) => {
+                    tx.mutate(kind, &without_marks(payload), session)?;
+                }
+                Again::Unsaid => {
+                    let unpoint = format!("UPDATE {table} SET log_mac = NULL WHERE id = ?");
+                    tx.connection().execute(&unpoint, [id])?;
+                }
+                Again::AsItStands | Again::Unsigned | Again::Unchecked => {}
+            }
+        }
+    }
+    Ok(())
+}
+
 impl Sources {
-    /// Those of `batch`, of a forget that takes `all`, that are among `only`
-    /// where there is one. Asked before a row of either is deleted. `texts` are
-    /// the earlier texts that were asked for already: a memory can be a source
-    /// of every batch, and all its versions are read for them.
+    /// Of the memories `kept` ([`sources`]). `texts` are the earlier texts
+    /// that were asked for already: a memory can be a source of every batch,
+    /// and all its versions are read for them.
     pub(super) fn of(
         conn: &Connection,
-        batch: &[String],
-        all: &[String],
-        only: Option<&BTreeSet<String>>,
+        kept: BTreeSet<String>,
         texts: &mut BTreeMap<String, BTreeSet<String>>,
     ) -> Result<Sources, RecordWriteError> {
         let mut out = Sources {
-            kept: sources_of(conn, batch)?,
+            kept,
             ..Sources::default()
         };
-        out.kept
-            .retain(|id| !all.contains(id) && only.is_none_or(|only| only.contains(id)));
         for id in &out.kept {
             if !texts.contains_key(id) {
                 texts.insert(id.clone(), earlier_texts(conn, id)?);
@@ -549,10 +589,12 @@ impl Sources {
         session: Option<&str>,
     ) -> Result<Vec<String>, RecordWriteError> {
         let mut new = Vec::new();
-        for id in ids {
-            if self.kept.contains(id) || self.unlinked.contains(id) {
-                continue;
-            }
+        let mut ids = ids.clone();
+        ids.retain(|id| !self.kept.contains(id) && !self.unlinked.contains(id));
+        if devices(tx.connection())?.is_some() {
+            settle(tx, &ids, session)?;
+        }
+        for id in &ids {
             let earlier = earlier_texts(tx.connection(), id)?;
             if earlier.is_empty() {
                 continue;
@@ -576,11 +618,12 @@ impl Sources {
 
     /// `ids` were put again without a link: no salt of theirs may be left
     /// to test a guess at its note with, and the text without it is a
-    /// version of its own.
+    /// version of its own, but for those that are `unsigned`.
     pub(super) fn unlinked(
         &mut self,
         tx: &mut Transaction<'_>,
         ids: &[String],
+        unsigned: &BTreeSet<String>,
         session: Option<&str>,
     ) -> Result<(), RecordWriteError> {
         if ids.is_empty() || devices(tx.connection())?.is_none() {
@@ -603,7 +646,9 @@ impl Sources {
             self.has_left(id, left);
             self.unlinked.insert(id.clone());
             self.unsalt(tx, &of, session)?;
-            unlinked_version(tx, &key, id, Some(&labels), session)?;
+            if !unsigned.contains(id) {
+                unlinked_version(tx, &key, id, Some(&labels), session)?;
+            }
         }
         Ok(())
     }
@@ -893,21 +938,21 @@ fn forget_filename(
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
     for (table, kind) in [("memories", "memory_put"), ("tombstones", "tombstone_put")] {
-        let mac: Option<String> = tx
+        let mac: Option<Option<String>> = tx
             .connection()
             .prepare_cached(&format!(
                 "SELECT log_mac FROM {table} WHERE id = ? AND filename IS NOT NULL"
             ))?
             .query_row([id], |r| r.get(0))
-            .optional()?
-            .flatten();
-        let Some(mac) = mac else { continue };
-        let signed: Option<String> = tx
-            .connection()
-            .prepare_cached("SELECT payload FROM log WHERE mac = ? AND kind = ?")?
-            .query_row([mac.as_str(), kind], |r| r.get(0))
             .optional()?;
-        let Some(Ok(payload)) = signed.map(|p| json::loads(&unicode::cps(&p))) else {
+        let Some(mac) = mac else { continue };
+        let Some(mac) = mac else {
+            // It stands on no row ([`settle`]).
+            let clear = format!("UPDATE {table} SET filename = NULL WHERE id = ?");
+            tx.connection().execute(&clear, [id])?;
+            continue;
+        };
+        let Some(payload) = payload_of(tx.connection(), &mac, kind)? else {
             continue;
         };
         let unknown = super::fold::unknown_record_fields(tx.connection(), &PyValue::str(id))?;
