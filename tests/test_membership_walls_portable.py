@@ -536,7 +536,7 @@ def test_what_is_here_goes_behind_a_wall_that_an_import_brought(
             assert _reaches(scene, one, other) == (False, False)
         assert _reaches(scene, apart, other) == (True, True)
     # The folder is the one the import told of, with no question.
-    assert scene.see(here).project == mine.tenant
+    assert scene.see(here).project == _see(scene, repo, here).tenant
     assert scene.model.pending() == []
     assert _reaches(scene, second, _see(scene, beside, here)) == (True, True)
 
@@ -588,19 +588,20 @@ def test_what_waits_behind_a_wall_is_made_once(
     theirs = make_repo(there / "kettle", remote=URL1)
     scene.see(here)
     repo = make_repo(here / "mine")
-    homes = []
+    records = []
     for at in range(3):
-        record = _sent(scene, teammate, _see(teammate, theirs, there))
+        records.append(_sent(scene, teammate, _see(teammate, theirs, there)))
         _imported(scene, monkeypatch, portable_export(teammate.store))
-        homes.append(_home(scene, record))
         if at == 0:
             shutil.copy(there / project_file.PROJECT_FILE_NAME, here)
             _see(scene, repo, here)
         if at == 1:
             (asked,) = scene.model.pending()
             _answer(scene, asked, "join")
-    assert len(set(homes)) == 1
-    assert _reaches(scene, record, _see(scene, repo, here)) == (False, True)
+    assert len({_home(scene, record) for record in records}) == 1
+    mine = _see(scene, repo, here)
+    for record in records:
+        assert _reaches(scene, record, mine) == (False, True)
 
 
 def test_a_nested_repository_goes_behind_the_wall_of_the_one_around_it(
