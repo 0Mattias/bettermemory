@@ -194,7 +194,8 @@ fn forget_in(
     let mut texts = BTreeMap::new();
     for batch in ids.chunks(FORGET_BATCH) {
         let sources = paired::sources(tx.connection(), batch, ids, only)?;
-        paired::settle(tx, &sources, session)?;
+        // [`unlink`] takes the links out of these, with a version that says so.
+        paired::settle(tx, &sources, &BTreeSet::new(), session)?;
         let sources = Sources::of(tx.connection(), sources, &mut texts)?;
         // `ids` are all that go, so what a memory loses is known the first time.
         let first = sources.kept().filter(|id| !losses.has(id)).cloned();
@@ -345,7 +346,7 @@ fn forget_batch(
     let mut named = naming_rows(tx.connection(), &searched)?;
     // Others had a link to these in a text before the one they stand at.
     let quoting = links_to(&named, &ids);
-    let more = sources.quoted(tx, &quoting, session)?;
+    let more = sources.quoted(tx, &quoting, &ids, session)?;
     if !more.is_empty() {
         named = naming_rows(tx.connection(), &[searched, more].concat())?;
     }
@@ -892,7 +893,7 @@ fn linking(
 
 /// The payload of a put without the links to `ids`, to put its record again;
 /// None where it has none.
-fn less_links(payload: &PyValue, ids: &BTreeSet<PyStr>) -> Option<PyValue> {
+pub(super) fn less_links(payload: &PyValue, ids: &BTreeSet<PyStr>) -> Option<PyValue> {
     let memory = payload.get("memory");
     let kept = without_links(memory.unwrap_or(payload).get("links"), ids)?;
     Some(without_marks(match memory {

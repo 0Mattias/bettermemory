@@ -656,9 +656,9 @@ fn stands_on_its_row(
         true => ("tombstones", "tombstone_put"),
         false => ("memories", "memory_put"),
     };
-    let mac: Option<String> = conn
+    let mac = conn
         .prepare_cached(&format!("SELECT log_mac FROM {table} WHERE id = ?"))?
-        .query_row([id], |row| row.get(0))?;
+        .query_row([id], text_or_none)?;
     let Some(mac) = mac else { return Ok(false) };
     let row = payload_of(conn, &mac, kind)?;
     let row = row.and_then(|row| record_in(&row, record.is_removed()));
@@ -671,11 +671,19 @@ pub(super) fn payload_of(
     mac: &str,
     kind: &str,
 ) -> rusqlite::Result<Option<PyValue>> {
-    let payload: Option<String> = conn
+    let payload = conn
         .prepare_cached("SELECT payload FROM log WHERE mac = ? AND kind = ?")?
-        .query_row([mac, kind], |row| row.get(0))
-        .optional()?;
+        .query_row([mac, kind], text_or_none)
+        .optional()?
+        .flatten();
     Ok(payload.and_then(|text| json::loads(&unicode::cps(&text)).ok()))
+}
+
+/// The first column of `row`. What is no text there was changed around the
+/// store, and says nothing: a forget does not fail on it.
+fn text_or_none(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<String>> {
+    let text = row.get_ref(0)?.as_str_or_null().ok().flatten();
+    Ok(text.map(str::to_owned))
 }
 
 /// Give the memory `id` a version if it changed since its last one: as the

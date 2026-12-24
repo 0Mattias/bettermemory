@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{Connection, OptionalExtension};
 
 use super::create::Provider;
-use super::forget::{delete_checks, delete_imports, without_marks};
+use super::forget::{delete_checks, delete_imports, less_links, without_marks};
 use super::given::{forgets_kept, held};
 use super::keys::load_key_ring;
 use super::open::WritableStore;
@@ -586,10 +586,11 @@ pub(super) fn sources(
 /// Put each of `ids` that was changed around the store back to what the log
 /// says it is, before the log loses what it says of their earlier texts: an
 /// earlier one could be what is left then. One that the log has not stands on
-/// no row from then on.
+/// no row from then on. A link to one of `gone` is not put back.
 pub(super) fn settle(
     tx: &mut Transaction<'_>,
     ids: &BTreeSet<String>,
+    gone: &BTreeSet<PyStr>,
     session: Option<&str>,
 ) -> Result<(), RecordWriteError> {
     if ids.is_empty() {
@@ -600,7 +601,11 @@ pub(super) fn settle(
         for (table, kind) in [("memories", "memory_put"), ("tombstones", "tombstone_put")] {
             match said.again(tx.connection(), id, kind == "tombstone_put")? {
                 Again::Said(payload) => {
-                    tx.mutate(kind, &without_marks(payload), session)?;
+                    let payload = match less_links(&payload, gone) {
+                        Some(less) => less,
+                        None => without_marks(payload),
+                    };
+                    tx.mutate(kind, &payload, session)?;
                 }
                 Again::Unsaid => unpoint(tx, table, id)?,
                 Again::AsItStands | Again::Unsigned | Again::Unchecked => {}
@@ -647,13 +652,14 @@ impl Sources {
         &mut self,
         tx: &mut Transaction<'_>,
         ids: &BTreeSet<String>,
+        gone: &BTreeSet<PyStr>,
         session: Option<&str>,
     ) -> Result<Vec<String>, RecordWriteError> {
         let mut new = Vec::new();
         let mut ids = ids.clone();
         ids.retain(|id| !self.kept.contains(id) && !self.unlinked.contains(id));
         if devices(tx.connection())?.is_some() {
-            settle(tx, &ids, session)?;
+            settle(tx, &ids, gone, session)?;
         }
         let logged = match ids.is_empty() {
             true => BTreeSet::new(),

@@ -477,3 +477,68 @@ fn a_row_that_says_another_text_is_not_put_again() {
         }
     }
 }
+
+/// The link was taken out of the file alone, or the memory stands on the row
+/// of an earlier text without it. What the log said last still has it, and is
+/// not put again with it.
+#[test]
+fn a_forgotten_link_is_not_put_back_from_the_log() {
+    for is_cut in [true, false] {
+        let mut d = owner(&format!("al-link-{is_cut}"), 2);
+        d[0].write(2, "goes");
+        for (said, links) in [("before", json!([])), ("attic", link(2))] {
+            put(&mut d[0], 1, said, &links, None);
+            sync(&mut d, 0, 1);
+        }
+        let change = match is_cut {
+            true => "links_json = '[]'",
+            false => {
+                "log_mac = (SELECT mac FROM log WHERE kind = 'memory_put' \
+                 AND payload LIKE '%before%')"
+            }
+        };
+        sql(
+            &d[0],
+            &format!("UPDATE memories SET {change} WHERE body = 'attic'"),
+        );
+        forget(&mut d[0], &[m(2)]);
+        let links = "SELECT links_json FROM memories";
+        assert_eq!(d[0].texts(links), ["[]"], "{is_cut}");
+        sync(&mut d, 0, 1);
+        for one in &d {
+            assert_eq!(body(one, 1), ["attic"], "{is_cut}");
+            assert_eq!(one.texts(links), ["[]"], "{is_cut}");
+        }
+    }
+}
+
+/// A row that holds no text at all, or a memory that names none, does not
+/// keep another one from being forgotten.
+#[test]
+fn a_forget_does_not_fail_on_an_unreadable_row() {
+    let row = "mac = (SELECT log_mac FROM memories WHERE body = 'attic')";
+    for (n, change) in [
+        format!("UPDATE log SET payload = CAST(payload AS BLOB) WHERE {row}"),
+        "UPDATE memories SET log_mac = x'00' WHERE body = 'attic'".to_owned(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        for has_link in [true, false] {
+            let case = format!("al-unread-{n}-{has_link}");
+            let (mut d, goes) = if has_link {
+                let mut d = owner(&case, 2);
+                d[0].write(2, "goes");
+                put(&mut d[0], 1, "attic", &link(2), None);
+                sync(&mut d, 0, 1);
+                (d, m(2))
+            } else {
+                edited_apart(&case, None)
+            };
+            sql(&d[0], change);
+            forget(&mut d[0], std::slice::from_ref(&goes));
+            assert!(d[0].forgotten().contains(&goes), "{case}");
+            assert_eq!(body(&d[0], 1), ["attic"], "{case}");
+        }
+    }
+}
