@@ -22544,7 +22544,7 @@ int, big, negative, text and escaped ids, the three lists, the
 unhandled methods, an unknown tool, refused params). `x_parse` is the
 parser's text computed apart from the app; `x_valid` marks a body the
 union refuses. Rows of `owner: mcp_args` (a tool's arguments refused),
-`mcp_rest` (`prompts/get`), `mcp_modern` and `mcp_http_sse` belong to
+`mcp_modern` and `mcp_http_sse` belong to
 those units.
 
 Tests:
@@ -22555,7 +22555,7 @@ Tests:
   params models and the argument models (the row's validation text for
   `owner: mcp_args`): status, headers in order and body bytes whole; an
   `mcp_envelope_text` row is also declined without its text, and the
-  `mcp_rest`, `mcp_modern` and `mcp_http_sse` rows are declined.
+  `mcp_modern` and `mcp_http_sse` rows are declined.
 - `mcp_http_kills`: the checks reordered, the cap after a security
   check or read off the header only, `int`'s and `str.strip`'s
   whitespace confused, the daemon's Host rule taken for the SDK's, the
@@ -46655,11 +46655,10 @@ The kernel is an async fn with no runtime; the tests poll it with
 
 - mcp_args: the argument models and their `ValidationError` text (about
   450 lines).
-- mcp_rest: `prompts/get` and `resources/read`, the two served methods
-  past the gate, are declined (`Reply::NotPorted`), never answered
-  METHOD_NOT_FOUND. The reference answers `prompts/get` code 0 `Unknown
+- `prompts/get` and `resources/read` (built since): the server has no
+  prompt, resource or template, so `prompts/get` is code 0 `Unknown
   prompt: <name>` and `resources/read` -32602 `Unknown resource: <uri>`
-  with `{"uri": ...}` as `data` (rows marked `owner: mcp_rest`).
+  with `{"uri": ...}` as `data`, past the gate and the params check.
   `completion/complete`, `logging/setLevel` and the subscribe pair have no
   handler in the reference and are answered METHOD_NOT_FOUND here as
   there.
@@ -46701,8 +46700,7 @@ which the host-fact guard reads as a UNC path. No stub text holds a
 backslash for the same reason; `mcp_call_kills.rs` pins its escape. Rows whose params the
 models refuse carry `owner: mcp_params`, whose arguments the models
 refuse `owner: mcp_args` (the pydantic text is that unit's; the prefix
-and defang around it are pinned here), and the two `mcp_rest` steps
-`owner: mcp_rest`. The text pydantic-core writes does not follow the
+and defang around it are pinned here). The text pydantic-core writes does not follow the
 Python release (the lock pins one pydantic-core for every interpreter CI
 runs), so no row is gated.
 
@@ -52975,8 +52973,6 @@ What is left:
   until the prompt recall's body is bound, no prompt is seen and both
   answer false. The label for text from an outside tool is not given (a
   later unit reads `HeardReads::outside_tools`).
-- `prompts/get` and `resources/read` are not served.
-- The capture of an origin leaves `asked_branch` unset.
 - A checkout's view that cannot be read is reported `unreachable`.
 - A claim on a source whose parse `pysyntax` declines is refused, with
   nothing written.

@@ -9,7 +9,7 @@
 //! Rows of another unit: `mcp_envelope_text` is checked whole with the
 //! text passed in, and declined (`NotPorted`) without it; `mcp_args` is
 //! checked whole with the row's validation text passed in;
-//! `mcp_rest`, `mcp_modern` and `mcp_http_sse` are declined.
+//! `mcp_modern` and `mcp_http_sse` are declined.
 
 mod common;
 
@@ -33,7 +33,7 @@ fn every_row_of_mcp_http() {
         let mut d = doubles_of(row);
         let got = run(&request, &d);
         ledger.case(case, || match row.get("owner").and_then(|o| o.as_str()) {
-            Some("mcp_rest" | "mcp_modern" | "mcp_http_sse") => {
+            Some("mcp_modern" | "mcp_http_sse") => {
                 assert!(matches!(got, Answer::NotPorted(_)), "{case}: {got:?}");
                 declined += 1;
             }

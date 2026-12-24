@@ -561,6 +561,8 @@ impl Host {
                 .unwrap_or_default(),
             git,
             cwd: cwd.clone(),
+            // An origin's reads of the configuration are stamps, taken
+            // whatever the branch (`_stamped_read`): none asks for it.
             asked_branch: None,
         };
         let config_fs = SystemFs {

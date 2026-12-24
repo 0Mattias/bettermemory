@@ -161,7 +161,7 @@ async fn every_row_of_mcp_http_through_the_app() {
                 trimmed.push(case);
             }
             Ok(_) => match row.get("owner").and_then(Value::as_str) {
-                Some("mcp_rest" | "mcp_modern" | "mcp_http_sse") => {
+                Some("mcp_modern" | "mcp_http_sse") => {
                     assert_eq!(got.status, 501, "{case}: {got_json}");
                 }
                 _ => {

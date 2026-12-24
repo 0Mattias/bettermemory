@@ -32,7 +32,7 @@ which the reply's message holds after ``Validation error: ``.
 ``owner`` names the unit a row's answer belongs to where the native reply
 does not build it yet: ``mcp_envelope_text`` (the validation text, which
 the test still passes in from ``x_valid``), ``mcp_args`` (a ``tools/call``
-whose arguments the argument models judge), ``mcp_rest`` (``prompts/get``),
+whose arguments the argument models judge),
 ``mcp_modern`` (an ``mcp-protocol-version`` header outside the handshake
 versions) and ``mcp_http_sse`` (a GET that opens the event stream).
 """
@@ -494,7 +494,7 @@ def _cases() -> Iterator[Case]:
         h(),
         _req("prompts/get", 1, {"name": "x"}),
         None,
-        "mcp_rest",
+        None,
     )
     yield (
         "tools_call.unknown_tool",
