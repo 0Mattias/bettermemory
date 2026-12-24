@@ -710,7 +710,7 @@ type Light = (Vec<Memory>, Vec<Record>, Seeds);
 
 /// `Store.index_spelled_here()`: whether the tokenizer the log names is
 /// this build's.
-fn index_spelled_here(conn: &rusqlite::Connection) -> Result<bool, PoolError> {
+pub(crate) fn index_spelled_here(conn: &rusqlite::Connection) -> Result<bool, PoolError> {
     static LIVE: OnceLock<PyStr> = OnceLock::new();
     let live = LIVE.get_or_init(|| unicode::cps(&lexicon::python_tokenizer_fingerprint()));
     Ok(super::fold::stored_fingerprint(conn)?.as_ref() == Some(live))

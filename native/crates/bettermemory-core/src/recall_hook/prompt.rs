@@ -242,36 +242,11 @@ impl ChooseStore for Reads<'_> {
     /// `outside_input.withheld(store, ids)`: the records whose newest
     /// label row no confirmation follows.
     fn outside_withheld(&mut self, ids: &[PyStr]) -> HashSet<PyStr> {
-        let mut wanted: Vec<PyStr> = Vec::new();
-        for id in ids {
-            if !wanted.contains(id) {
-                wanted.push(id.clone());
-            }
+        let read = outside_withheld(self.conn, ids);
+        if let Some(e) = &read.1 {
+            self.slot.keep(read_error(e));
         }
-        if wanted.is_empty() {
-            return HashSet::new();
-        }
-        let kinds = names(&["outside_input", "outside_confirmed"]);
-        let read = event_reads::events_of_kinds(self.conn, &kinds, &epoch(), Some(&wanted), &naive);
-        let mut out = HashSet::new();
-        for row in self.items(read) {
-            let Some(PyValue::Str(rid)) = row.get("id") else {
-                continue;
-            };
-            if !wanted.contains(rid) {
-                continue;
-            }
-            match row.get("kind") {
-                Some(PyValue::Str(k)) if *k == cps("outside_input") => {
-                    out.insert(rid.clone());
-                }
-                Some(PyValue::Str(k)) if *k == cps("outside_confirmed") => {
-                    out.remove(rid);
-                }
-                _ => {}
-            }
-        }
-        out
+        read.0
     }
     fn contradicted_at(&mut self, ids: &[PyStr]) -> Vec<(PyStr, DateTime)> {
         let found = self.store.uses.borrow_mut().contradicted_at(self.conn, ids);
@@ -310,6 +285,44 @@ impl ChooseStore for Reads<'_> {
             },
         )
     }
+}
+
+/// `outside_input.withheld(store, ids)`: the records whose newest label
+/// row no confirmation follows, with the read's error where it met one.
+pub(crate) fn outside_withheld(
+    conn: &Connection,
+    ids: &[PyStr],
+) -> (HashSet<PyStr>, Option<EventReadError>) {
+    let mut wanted: Vec<PyStr> = Vec::new();
+    for id in ids {
+        if !wanted.contains(id) {
+            wanted.push(id.clone());
+        }
+    }
+    if wanted.is_empty() {
+        return (HashSet::new(), None);
+    }
+    let kinds = names(&["outside_input", "outside_confirmed"]);
+    let read = event_reads::events_of_kinds(conn, &kinds, &epoch(), Some(&wanted), &naive);
+    let mut out = HashSet::new();
+    for row in &read.items {
+        let Some(PyValue::Str(rid)) = row.get("id") else {
+            continue;
+        };
+        if !wanted.contains(rid) {
+            continue;
+        }
+        match row.get("kind") {
+            Some(PyValue::Str(k)) if *k == cps("outside_input") => {
+                out.insert(rid.clone());
+            }
+            Some(PyValue::Str(k)) if *k == cps("outside_confirmed") => {
+                out.remove(rid);
+            }
+            _ => {}
+        }
+    }
+    (out, read.error)
 }
 
 /// `sessions.bridged_session`, `joined_sessions` and
@@ -479,21 +492,33 @@ impl DeliveryGate<Resolution, AdmissionHandle, CapturedOrigin, ChoiceMemory> for
         caller: &CapturedOrigin,
         project_only: bool,
     ) -> Vec<PyStr> {
-        let at = &caller.origin;
-        if caller.git_indeterminate
-            || (project_only && at.repo.is_none() && at.worktree_root.is_none())
-        {
-            return Vec::new();
-        }
-        memories
-            .iter()
-            .filter(|m| {
-                let origin = self.origins.get(&m.id).and_then(Option::as_ref);
-                rc3_admits(origin, caller, project_only)
-            })
-            .map(|m| m.id.clone())
-            .collect()
+        let origins = self.origins;
+        rc3_admitted(
+            memories
+                .iter()
+                .map(|m| (&m.id, origins.get(&m.id).and_then(Option::as_ref))),
+            caller,
+            project_only,
+        )
     }
+}
+
+/// `_rc3_admitted(memories, caller, project_only=)` over each record's id
+/// and origin, in order.
+pub(crate) fn rc3_admitted<'m>(
+    memories: impl Iterator<Item = (&'m PyStr, Option<&'m Origin>)>,
+    caller: &CapturedOrigin,
+    project_only: bool,
+) -> Vec<PyStr> {
+    let at = &caller.origin;
+    if caller.git_indeterminate || (project_only && at.repo.is_none() && at.worktree_root.is_none())
+    {
+        return Vec::new();
+    }
+    memories
+        .filter(|(_, origin)| rc3_admits(*origin, caller, project_only))
+        .map(|(id, _)| id.clone())
+        .collect()
 }
 
 /// `_rc3_in_project` under `project_only`, else the auto-scope's
@@ -647,7 +672,7 @@ struct Ranker<'r, 'p> {
 }
 
 /// No hit of the probe is anchored or read for path drift.
-struct Unread;
+pub(crate) struct Unread;
 
 impl crate::verify_anchoring::anchor::AnchorPaths for Unread {
     fn expected_home(&self, _: &str, _: &[PyStr]) -> bool {
@@ -803,6 +828,27 @@ fn fixed_f64(key: &str) -> f64 {
     }
 }
 
+fn fixed_search_mode() -> Option<PyStr> {
+    match fixed_of("behavior", "search_mode") {
+        Some(Fixed::Str(s)) => Some(cps(s)),
+        _ => None,
+    }
+}
+
+/// The ranker's three settings from the configuration, as the probe and
+/// the brief read them.
+pub(crate) fn search_settings(telemetry: bool) -> Settings {
+    Settings {
+        search_mode: fixed_search_mode().unwrap_or_default(),
+        half_life_days: fixed_f64("recency_boost_half_life_days"),
+        conversational: matches!(
+            fixed_of("behavior", "conversational"),
+            Some(Fixed::Bool(true))
+        ),
+        telemetry_enabled: telemetry,
+    }
+}
+
 fn mint() -> String {
     crate::store::create::system_ulid().expect("the system's random bytes")
 }
@@ -840,19 +886,8 @@ pub fn rest(
     );
     let config = &tools.config;
     let telemetry = config.get("telemetry", "enabled").as_bool();
-    let search_mode = match fixed_of("behavior", "search_mode") {
-        Some(Fixed::Str(s)) => Some(cps(s)),
-        _ => None,
-    };
-    let settings = Settings {
-        search_mode: search_mode.clone().unwrap_or_default(),
-        half_life_days: fixed_f64("recency_boost_half_life_days"),
-        conversational: matches!(
-            fixed_of("behavior", "conversational"),
-            Some(Fixed::Bool(true))
-        ),
-        telemetry_enabled: telemetry,
-    };
+    let search_mode = fixed_search_mode();
+    let settings = search_settings(telemetry);
     let now = (live.now)();
     let slot = Slot::default();
     let store = &deps.store;

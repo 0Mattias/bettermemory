@@ -17,7 +17,7 @@ use crate::records::Memory;
 use crate::search::hit::Drift;
 use crate::search::outer::{self, Admission, Effects, OuterError, Selection};
 use crate::search::snippet::SnippetMemo;
-use crate::search::{slice_len, Mode, Options, Provider, SearchError};
+use crate::search::{slice_len, Mode, Options, Provider, SearchError, Seeds};
 use crate::store::caller::{Home, Relation};
 use crate::store::provenance::{Provenance, ProvenanceError, TrustRow};
 use crate::unicode::{self, py_strip};
@@ -160,7 +160,8 @@ fn mode(settings: &Settings) -> Result<Mode, SearchError> {
 /// configured mode and half-life, the pool's corpus statistics on the
 /// probe's search only), the browse order (newest `updated` first)
 /// filling the places the ranker leaves; every place when the probe is
-/// blank. No hit is anchored and no path claim is read (`anchoring`
+/// blank. `seeds` is the index text `seed_memory_tokens` was given for
+/// the records read with `seed_tokens`. No hit is anchored and no path claim is read (`anchoring`
 /// None, `path_drift` false), so `paths` and `drift` are never called.
 #[allow(clippy::too_many_arguments)]
 pub fn ranked(
@@ -169,6 +170,7 @@ pub fn ranked(
     limit: i64,
     admission: &mut dyn Admission,
     provider: Option<Provider<'_>>,
+    seeds: Option<&Seeds>,
     settings: &Settings,
     now: &DateTime,
     paths: &dyn AnchorPaths,
@@ -201,6 +203,7 @@ pub fn ranked(
         mode,
         half_life_days: settings.half_life_days,
         conversational: settings.conversational,
+        seeds,
         ..Options::default()
     };
     let mut picked: Vec<PyStr> = Vec::new();

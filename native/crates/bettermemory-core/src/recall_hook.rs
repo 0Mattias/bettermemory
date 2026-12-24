@@ -535,6 +535,8 @@ pub fn session_brief(
                 state: &heard.recall,
                 cwd: call.cwd.as_deref(),
                 published: std::rc::Rc::new(Published::default()),
+                scoped: None,
+                caller: None,
             };
             brief_past_resolution(&mut host, &start, resolution.as_ref())
         }))

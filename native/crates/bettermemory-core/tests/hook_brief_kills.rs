@@ -117,11 +117,11 @@ impl BriefHost for Host {
         self.asked
             .push(format!("note {}", to_string(event_id).unwrap()));
     }
-    fn project_brief(
+    fn select_brief(
         &mut self,
-        _: &Start<'_>,
+        _: &[u32],
         _: Option<&Resolution>,
-    ) -> Result<HookResult, PyException> {
+    ) -> Result<bettermemory_core::recall_brief::BriefSelection, PyException> {
         self.asked.push("project".into());
         Err(PyException {
             class: "NotImplementedError".into(),

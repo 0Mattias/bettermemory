@@ -365,6 +365,17 @@ where
 /// records named by id. A row is filed under its record's id, as the
 /// reference files it.
 pub fn light_by_ids(conn: &Connection, ids: &[String]) -> Result<Vec<Memory>, ReadError> {
+    light_by_ids_seeded(conn, ids, None)
+}
+
+/// `light_by_ids(ids, seed_tokens=True)` where `seeds` is given: each
+/// record row's `str(body_fts)` filed in it under the record's id, as
+/// `seed_memory_tokens` is given it (an entry already kept stands).
+pub fn light_by_ids_seeded(
+    conn: &Connection,
+    ids: &[String],
+    mut seeds: Option<&mut crate::search::Seeds>,
+) -> Result<Vec<Memory>, ReadError> {
     let wanted = dedup(ids);
     let mut found: std::collections::HashMap<PyStr, Memory> = std::collections::HashMap::new();
     for chunk in wanted.chunks(BATCH) {
@@ -375,6 +386,12 @@ pub fn light_by_ids(conn: &Connection, ids: &[String]) -> Result<Vec<Memory>, Re
         let params: Vec<&dyn ToSql> = chunk.iter().map(|r| r as &dyn ToSql).collect();
         for row in rows_of(conn, &sql, &params)? {
             let memory = to_memory(&row)?;
+            if let Some(seeds) = seeds.as_deref_mut() {
+                let text = col(&row, "body_fts").py_str();
+                seeds
+                    .entry(crate::json::utf8_text(&memory.fields.id))
+                    .or_insert(text);
+            }
             found.insert(memory.fields.id.clone(), memory);
         }
     }
