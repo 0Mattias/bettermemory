@@ -294,6 +294,54 @@ fn a_removal_reaches_the_copy_when_it_met_an_older_one() {
     });
 }
 
+/// D stands at A's text as it was long ago, while the text was removed or
+/// restored since and then replaced. What D says of it is old, and no copy
+/// that heard of more follows it.
+#[test]
+fn a_device_that_was_away_undoes_no_later_restore() {
+    each("away-restored", (4, 6), |d| {
+        d[A].write(1, ATTIC);
+        d[A].removes(&m(1));
+        sync(d, A, D);
+        d[A].restores(&m(1));
+        d[B].write(1, CELLAR);
+        sync(d, A, C);
+        sync(d, B, C);
+        if d[C].stands_at(&m(1), ATTIC) {
+            return None;
+        }
+        d[A].removes(&m(1));
+        d[A].restores(&m(1));
+        d[A].write(1, SHELF);
+        sync(d, A, C);
+        sync(d, C, D);
+        Some((settled(d), bodies([ATTIC, CELLAR, SHELF])))
+    });
+}
+
+#[test]
+fn a_device_that_was_away_undoes_no_later_removal() {
+    each("away-removed", (4, 6), |d| {
+        d[A].write(1, ATTIC);
+        sync(d, A, D);
+        d[A].removes(&m(1));
+        d[B].write(1, CELLAR);
+        sync(d, A, C);
+        sync(d, B, C);
+        d[A].restores(&m(1));
+        d[A].removes(&m(1));
+        // Without a version that says so.
+        d[A].store
+            .restore(&mut provider(), &m(1), None, Relink::default())
+            .expect("restored");
+        d[A].write(1, SHELF);
+        sync(d, A, C);
+        sync(d, C, D);
+        let is = vec![removed(ATTIC), CELLAR.to_owned(), SHELF.to_owned()];
+        Some((settled(d), is))
+    });
+}
+
 /// A removed text never stands against one that is not, so there is one way.
 #[test]
 fn a_restore_reaches_the_removed_copy_of_its_text() {

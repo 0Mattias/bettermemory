@@ -190,11 +190,15 @@ pub fn merge(
         from.drain(..from.len().saturating_sub(MOST_ORIGINS / 2));
         let said = loser.history.said_by(head);
         // The device that said it can have heard of less than is known now.
-        // Where the last that is known was not done to this side, the copy
-        // is not to say so.
+        // Where this side stands otherwise than after the last change that is
+        // known, what it says is as old as its own number: a copy that heard
+        // of more is not to follow it.
         let known = of.changes(head);
-        let is_known = (known % 2 == 1) == loser.removed;
-        let changes = known - u32::from(!is_known && known > 0);
+        let changes = if (known % 2 == 1) == loser.removed {
+            known
+        } else {
+            loser.history.version(said).map_or(0, |v| v.changes)
+        };
         let is_removed = u32::from(loser.removed);
         (!lost.is_empty()).then(|| Split {
             text,

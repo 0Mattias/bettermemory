@@ -15,8 +15,9 @@
 //! That is so too where a copy is removed or restored while the memory it was
 //! split off still stands at the text on another device. And one that a device
 //! removed or restored and then replaced, before any other had heard of the
-//! first: a copy of it elsewhere keeps what that was. A label is left out for
-//! that last reason alone.
+//! first: a copy of it elsewhere keeps what that was. The same goes for one
+//! that a device replaced while another, which did not know, removed or
+//! restored it. A label is left out for these last reasons alone.
 //!
 //! `BM_STATE_HISTORIES` sets how many histories, `BM_STATE_FROM` the first
 //! one, and `BM_STATE_HISTORY` the one to run alone, with its steps printed.
@@ -94,6 +95,8 @@ struct Account {
     labelled: Vec<BTreeSet<String>>,
     /// What each device had heard when it last met another.
     met: Vec<BTreeMap<String, u32>>,
+    /// The texts that each device has heard were replaced.
+    replaced: Vec<BTreeSet<String>>,
     /// The memory each text was written as.
     written: BTreeMap<String, String>,
     /// Texts to leave out.
@@ -145,6 +148,9 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
         one.text
     );
     let is_twice = one.id != *first && d.iter().any(|d| !d.texts(&elsewhere).is_empty());
+    // Another replaced it, and this one does not know.
+    let is_replaced = account.replaced.iter().any(|gone| gone.contains(&one.text));
+    let is_unknown = is_replaced && !account.replaced[at].contains(&one.text);
     let device = &mut d[at];
     match dice.roll(12) {
         0..=2 if !one.removed => {
@@ -156,6 +162,11 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
             if account.labelled[at].contains(&one.text) {
                 account.outside.remove(&one.text);
             }
+            let own = account.heard[at].get(&one.text);
+            if account.heard.iter().any(|heard| heard.get(&one.text) > own) {
+                account.left_out.insert(one.text.clone());
+            }
+            account.replaced[at].insert(one.text.clone());
             write(device, &one.id, &text, &link(dice));
             account.written.insert(text, one.id.clone());
         }
@@ -176,12 +187,12 @@ fn act(d: &mut [Paired], at: usize, account: &mut Account, dice: &mut Dice) {
             let door = json!({"id": one.id, "door": "memory_write", "tools": ["web"],
                 "owner_lines": []});
             device.event("outside_input", &door);
-            if account.outside.insert(one.text.clone()) {
+            if !is_unknown && account.outside.insert(one.text.clone()) {
                 account.labelled[at].insert(one.text.clone());
             }
         }
         _ => {
-            if is_twice {
+            if is_twice || is_unknown {
                 account.left_out.insert(one.text.clone());
             }
             let heard = account.heard[at].entry(one.text.clone()).or_default();
@@ -221,14 +232,16 @@ fn meet(d: &mut [Paired], (a, b): (usize, usize), how: usize, account: &mut Acco
         }
         _ => {}
     }
-    let (caller, other) = if how % 2 == 0 { (a, b) } else { (b, a) };
+    let (caller, other) = if how.is_multiple_of(2) { (a, b) } else { (b, a) };
     sync(d, caller, other);
     let mut heard = account.heard[a].clone();
     for (text, n) in &account.heard[b] {
         let own = heard.entry(text.clone()).or_default();
         *own = (*own).max(*n);
     }
+    let replaced = &account.replaced[a] | &account.replaced[b];
     for at in [a, b] {
+        account.replaced[at].clone_from(&replaced);
         account.heard[at].clone_from(&heard);
         account.met[at].clone_from(&heard);
         account.labelled[at].clear();
@@ -260,6 +273,7 @@ fn history(seed: u64) -> (usize, usize) {
         heard: vec![BTreeMap::new(); DEVICES],
         met: vec![BTreeMap::new(); DEVICES],
         labelled: vec![BTreeSet::new(); DEVICES],
+        replaced: vec![BTreeSet::new(); DEVICES],
         ..Account::default()
     };
     for n in MEMORIES + 1..=2 * MEMORIES {

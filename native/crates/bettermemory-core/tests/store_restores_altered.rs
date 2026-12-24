@@ -707,3 +707,68 @@ fn held_with_its_copy_is_shown_undone_and_can_be_allowed() {
     }
     panic!("draw");
 }
+
+/// Eight copies that nobody can settle, first by id, and one in force.
+#[test]
+fn a_removal_reaches_a_copy_beside_eight_that_cannot_be_settled() {
+    let mut d = owner("bad-decoys", 2);
+    d[0].write(1, "the kettle");
+    sync(&mut d, 0, 1);
+    let (a, h) = two(&mut d, 0, 1);
+    let base = memory(h, &m(1));
+    let mut said = base["content"].clone();
+    said["body"] = json!("the text");
+    let (whole, mut names) = settled_apart(&h.key, &base, 9, &said);
+    names.sort();
+    let s = whole["salt"].as_str().expect("a salt").to_owned();
+    takes(a, std::slice::from_ref(&whole), 0);
+    let real = names[8].clone();
+    let from: Vec<String> = (0..16).map(|n| m(5000 + n)).collect();
+    let from: Vec<&str> = from.iter().map(String::as_str).collect();
+    let kept: Vec<Value> = names
+        .iter()
+        .enumerate()
+        .map(|(n, copy)| {
+            let root = if *copy == real {
+                split_id(copy, &m(100), 0, &[m(1)])
+            } else {
+                m(6000 + n as u64)
+            };
+            let one = [m(1)];
+            let one: Vec<&str> = one.iter().map(String::as_str).collect();
+            let row = signed(
+                &h.key,
+                copy,
+                &root,
+                [&[], if *copy == real { &one } else { &from }],
+                Some((s.as_str(), &said, 0)),
+            );
+            json!({"memory_id": copy, "versions": [row], "content": said, "salt": s})
+        })
+        .collect();
+    let took = takes(a, &kept, 0);
+    assert!(
+        took.iter().all(|t| !matches!(t, Took::Refused(_))),
+        "{took:?}"
+    );
+    let mut gone = said.clone();
+    gone["removed"] = json!({"at": "2001-02-03T04:00:00.500000Z", "reason": "stale"});
+    let mut sent = base.clone();
+    let edit = rows(&mut whole.clone())[rows(&mut base.clone()).len()].clone();
+    let removal = signed(
+        &h.key,
+        &m(1),
+        &m(900),
+        [&[&m(100)], &[]],
+        Some((s.as_str(), &gone, 1)),
+    );
+    rows(&mut sent).extend([edit, removal]);
+    sent["content"] = gone;
+    sent["salt"] = json!(s);
+    let took = takes(a, &[sent], 0);
+    assert!(!matches!(took[0], Took::Refused(_)), "{took:?}");
+    assert!(
+        a.texts("SELECT id FROM tombstones").contains(&real),
+        "the removal is lost"
+    );
+}

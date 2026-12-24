@@ -14609,13 +14609,14 @@ store, no network and no clock.
   same rules. And where both texts were removed, each while it lost
   somewhere, the memory is removed (`Restate`).
 - A text that somebody replaced stays where it was kept as a copy before
-  that was known, as it was then. What was done to it just before it was
-  replaced, a removal, a restore or a label, does not reach that copy where
-  no device had heard of it. Two pairs of devices that settle the same two
-  edits apart can each keep another one at the memory, and one text is then
-  two memories. A removal is of the one it was asked for. Both are left for
-  the owner to clean up, because the copies are listed as conflicts, and to
-  take one away could lose an edit.
+  that was known, as it was then. A removal, a restore or a label does not
+  always reach that copy: not where the text was replaced before any device
+  had heard of it, nor from a device that did not know that the text was
+  replaced. Two pairs of devices that settle the same two edits apart can
+  each keep another one at the memory, and one text is then two memories. A
+  removal is of the one it was asked for. Both are left for the owner to
+  clean up, because the copies are listed as conflicts, and to take one
+  away could lose an edit.
 - A removal, a restore and a change of the outside-input label *restate*
   their parent: each is a version, and no text of its own. An edit made
   knowing what was removed therefore leaves no copy of it. That a version
@@ -14761,7 +14762,7 @@ Assumed, for the audit:
   that cannot be settled stays as it is and holds up no memory. One that
   would lose more than may go in a day, or for which the message has no more
   room, holds the memory back with it: once the memory is taken, nothing
-  asks for the copy again.
+  asks for the copy again. Of the copies of one text, 64 are looked at.
 
 | test | what | class |
 | --- | --- | --- |

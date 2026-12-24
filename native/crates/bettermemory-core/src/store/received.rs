@@ -354,6 +354,9 @@ const A_MEMORY: usize = 20;
 /// since. No more are made of one edit than where its devices settled apart.
 const MOST_COPIES: usize = 8;
 
+/// How many of them are looked at for those.
+const MOST_LOOKED_AT: usize = 64;
+
 /// Does one of the memories `from`, which a copy with `content` was split
 /// off, stand at that text here? Then it is this store's own, whatever the
 /// limits are now: refused, it would be gone when the memory moves on.
@@ -1334,29 +1337,32 @@ fn copies_now(
     let Some(salt) = salt else {
         return Ok(Vec::new());
     };
-    let mut out = Vec::new();
+    let (mut out, mut looked_at) = (Vec::new(), 0);
     for id in split.kept_in() {
-        if out.len() == MOST_COPIES {
-            break;
-        }
         let is_new = id == rows.history().memory_id() || made.iter().any(|made| made == id);
         if is_new || !is_held(tx.connection(), id)? {
             continue;
         }
+        looked_at += 1;
+        if looked_at > MOST_LOOKED_AT {
+            break;
+        }
         // One that no device would make is no reason to refuse the memory.
-        let copy = split.copy(id).and_then(|copy| rows.split_off(&copy, key));
-        let Ok(rows) = copy else { continue };
+        let Ok(copy) = split.copy(id) else { continue };
         if !brake.reads(A_MEMORY) {
             return Err(refused(TOO_MUCH));
         }
         read_versions(tx.connection(), brake, id, 0)?;
         if let Some(Ok(held)) = held(tx.connection(), id)? {
-            let now = (rows.history(), outside);
+            let now = (&copy, outside);
             let kept = held.kept.as_ref().map(|kept| kept.rows.history());
             if kept.is_some_and(|kept| !is_later(id, now, (kept, &held.outside))) {
                 continue;
             }
         }
+        let Ok(rows) = rows.split_off(&copy, key) else {
+            continue;
+        };
         out.push(Theirs {
             record: renamed(record.clone(), id),
             outside: outside.clone(),
@@ -1553,6 +1559,10 @@ fn take_all(
     let taken = take_one(tx, devices, key, came, terms, brake, (seen, &mut losses))?;
     let mut news = vec![(id.to_owned(), taken.new)];
     for copy in taken.copies {
+        // Its own is one of them. One that was not settled is not.
+        if news.len() > MOST_COPIES {
+            break;
+        }
         let made = copy.rows.history();
         let id = made.memory_id().to_owned();
         let is_named = |(_, new): &(String, BTreeSet<String>)| new.contains(made.head());
