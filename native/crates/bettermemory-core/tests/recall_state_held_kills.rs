@@ -64,6 +64,21 @@ fn marker(key: &str) -> CompactMarker {
 }
 
 #[test]
+fn show_again_yields_to_a_show_since_the_view() {
+    let state = RecallState::default();
+    let (key, m) = (k("S1"), ids(&["m"]));
+    state.claim_delivery(&key, &m, at(0), Some(&cps("E1")[..]));
+    let view = state.segment(&mut store(), &key, at(1)).unwrap();
+    state.show_again(&key, &view, &m);
+    let (kept, _) = state.claim_delivery(&key, &m, at(2), Some(&cps("E2")[..]));
+    assert_eq!(kept, m);
+    // A second prompt read the same view: E2 is not the show it saw.
+    state.show_again(&key, &view, &m);
+    let (kept, _) = state.claim_delivery(&key, &m, at(3), Some(&cps("E3")[..]));
+    assert!(kept.is_empty());
+}
+
+#[test]
 fn the_sweep_stops_at_the_first_live_entry() {
     // A clock that went back leaves S2 (seen at 0) behind S1 (seen at 100):
     // a sweep at 150 with an idle of 60 stops at S1 and keeps S2. A sweep

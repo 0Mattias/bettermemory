@@ -136,6 +136,7 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
             whole("marker_absent"),
             whole("opened_at"),
             whole("segment"),
+            whole("source"),
             whole("withdrawn"),
         ],
     ),
@@ -150,6 +151,7 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
             whole("marker"),
             whole("marker_absent"),
             whole("segment"),
+            whole("source"),
         ],
     ),
     ("show", &[whole("id")]),
@@ -174,6 +176,7 @@ pub const STATE_FIELDS: &[(&str, &[Kept])] = &[
         &[
             whole("control_token_kinds"),
             whole("credential_kinds"),
+            whole("fields"),
             whole("forced"),
             whole("id"),
             whole("markers"),

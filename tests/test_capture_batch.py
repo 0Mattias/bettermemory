@@ -218,6 +218,12 @@ async def test_a_clear_shaped_write_is_joined_by_the_bridge(
     with the old id in this worktree, are what the hooks' bridge joins."""
     monkeypatch.setenv(identity.ENV_HARNESS_SESSION, BEFORE_CLEAR)
     await call_tool(world.server, "memory_search", {"query": "daemon port"})
+    world.store.record_event(
+        "segment_opened",
+        session=STOP_SESSION,
+        source="clear",
+        triggered_from="session_hook",
+    )
     batch = world.open(session_id=STOP_SESSION)
     result = await world.capture_write(batch)
     assert result["status"] == "committed", result

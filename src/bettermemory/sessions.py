@@ -23,10 +23,13 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .events import HARNESS_SESSION_FIELD
 from .time_utils import parse_event_ts
+
+if TYPE_CHECKING:
+    from .store import Store
 
 # `triggered_from` values stamped by OUT-OF-PROCESS writers: the two
 # client-side hooks, which record under Claude Code's transcript session
@@ -198,29 +201,90 @@ def hook_spans(
     return spans
 
 
+#: The SessionStart sources under which Claude Code gives the running
+#: conversation another session id and keeps its server.
+RENAMING_SOURCES: frozenset[str] = frozenset({"clear", "fork", "resume"})
+#: The rows a SessionStart leaves, each naming its ``source``.
+_START_KINDS: tuple[str, ...] = ("segment_opened", "session_brief")
+
+
+def _names_rename(event: Mapping[str, Any]) -> bool:
+    """Whether `event` is the row of a SessionStart that may have renamed
+    a running conversation (`RENAMING_SOURCES`)."""
+    source = event.get("source")
+    return (
+        event.get("triggered_from") == "session_hook"
+        and event.get("kind") in _START_KINDS
+        and isinstance(source, str)
+        and source in RENAMING_SOURCES
+    )
+
+
+def renames(
+    events: Iterable[Mapping[str, Any]],
+) -> dict[str, tuple[datetime, str]]:
+    """Per harness session, when its newest renaming SessionStart came and
+    that start's source. A session with none in `events` began with a
+    server of its own."""
+    found: dict[str, tuple[datetime, str]] = {}
+    for event in events:
+        if not _names_rename(event):
+            continue
+        session = event.get("session") or event.get("session_id")
+        stamp = parse_event_ts(event.get("ts"))
+        if not isinstance(session, str) or not session or stamp is None:
+            continue
+        held = found.get(session)
+        if held is None or stamp >= held[0]:
+            found[session] = (stamp, str(event.get("source")))
+    return found
+
+
+def join_window(
+    store: Store, harness_session: str | None, *, since: datetime
+) -> list[dict[str, Any]]:
+    """The log rows from `since` on, as a hook joins them: led by the row
+    of `harness_session`'s newest renaming SessionStart when that is
+    older, since `bridged_session` takes a server under another id only
+    for a conversation that has one."""
+    recent = list(store.events_since(since))
+    if harness_session:
+        started = [
+            event
+            for event in store.session_events_of_kinds(harness_session, _START_KINDS)
+            if _names_rename(event)
+        ]
+        stamp = parse_event_ts(started[-1].get("ts")) if started else None
+        if stamp is not None and stamp < since:
+            recent.insert(0, started[-1])
+    return recent
+
+
 def runs_beside(
-    spans: Mapping[str, tuple[datetime, datetime]], other: str, conversation: str
+    spans: Mapping[str, tuple[datetime, datetime]],
+    other: str,
+    conversation: str,
+    renamed: Mapping[str, tuple[datetime, str]],
 ) -> bool:
-    """Whether harness session `other`'s hooks run beside `conversation`'s
-    (`spans` from `hook_spans`): it has a hook row of its own, and, once
-    `conversation` has one, a hook row at or after its first.
+    """Whether harness session `other` is another window's to
+    `conversation` (`spans` from `hook_spans`, `renamed` from `renames`).
 
     A server's stamp is fixed when it is spawned (the in-process server
     reads CLAUDE_CODE_SESSION_ID once, the shim forwards what it was
-    started with), while Claude Code issues a new session id on /clear
-    and /resume. A stamp whose conversation shows no hook row, or went
-    quiet before this one began, is this window's own server under its
-    old id, not another window's; a conversation whose hooks still run
-    is another window. Before `conversation` has a hook row of its own
-    any conversation with one counts as running beside it, so a /resume
-    whose brief showed nothing joins through the bridge from its second
-    hook call. The hooks' join (`bridged_session`) and the eval's
-    surfaces section (`recall_counters`) both read a stamp by this rule."""
+    started with), and a session that starts spawns a server under its
+    own id. Only a /clear, a /resume or a fork gives a running
+    conversation a new id over the server it has. So for a conversation
+    with no such start every other id is another session's, however
+    lately it ran. For one that has, an id whose hooks all came before
+    that start, or that shows none, may be this window's own under its
+    old name, and one with a hook row at or after it is another window.
+    The hooks' join (`bridged_session`) and the eval's surfaces section
+    (`recall_counters`) both read a stamp by this rule."""
+    start = renamed.get(conversation)
+    if start is None:
+        return True
     span = spans.get(other)
-    if span is None:
-        return False
-    own = spans.get(conversation)
-    return own is None or span[1] >= own[0]
+    return span is not None and span[1] >= start[0]
 
 
 def live_harness_sessions(
@@ -230,11 +294,12 @@ def live_harness_sessions(
     in `events` (`runs_beside`)."""
     if not harness_session:
         return set()
-    spans = hook_spans(events)
+    spans, renamed = hook_spans(events), renames(events)
     return {
         session
         for session in spans
-        if session != harness_session and runs_beside(spans, session, harness_session)
+        if session != harness_session
+        and runs_beside(spans, session, harness_session, renamed)
     }
 
 
@@ -251,32 +316,37 @@ def bridged_session(
     names the session (a restarted server stamps the same harness id, so
     the newest is the live one, the reset-on-restart the bridge keeps).
     With no such event, `_latest_in_process_session` answers, over the
-    events of every session NOT stamped with another live harness session
-    (`runs_beside`): a server that declared it serves another window's
-    conversation is never this one's bridge, while a server stamped with
-    this window's id from before a /clear or /resume is found by the
-    bridge as 9.0.0 found it.
+    events of every session NOT stamped with another window's harness
+    session (`runs_beside`). For a session that started fresh that is
+    every stamped one: its own server carries its own id, so an earlier
+    or a concurrent session in the same checkout is never its bridge.
+    After a /clear, a /resume or a fork, a server stamped with an id
+    whose hooks went quiet before it is found by the bridge: it may be
+    this window's under its old id. `events` must hold the row of that
+    start (`join_window`).
 
     The bridge never chooses between two such servers the log cannot
     tell apart: when servers stamped with two or more ids that do not
     run beside this conversation have written in this checkout since
-    its first hook row, every server stamped with another id is set
-    aside, as before the /clear repair. That is the case of a /clear in
-    one window while another window in the same checkout is in a turn
-    that began before the clear (its last hook row predates this
-    conversation's first): the other window's server looks exactly like
-    this window's own under its old id until that window's next hook
-    row, and the latest of the two would be a coin toss.
+    that start, every server stamped with another id is set aside. That
+    is the case of a /clear in one window while another window in the
+    same checkout is in a turn that began before the clear (its last
+    hook row predates this conversation's first): the other window's
+    server looks exactly like this window's own under its old id until
+    that window's next hook row, and the latest of the two would be a
+    coin toss. A /resume or a fork may also be a new process, whose
+    server has written nothing yet: until one has written since, none is
+    taken.
 
-    What remains: a /resume's conversation joins through the bridge only
-    from its second hook call (`runs_beside`); while another window's
-    turn that began before a /clear is still running, the clear loses
-    its join until that window's next hook row (a missed join, as before
-    the repair); and when this window's server has not written since the
-    clear while that turn's server has, that server is the only
-    candidate and the bridge takes it until that window's next hook row
-    (a foreign join: nothing on the log tells the two apart then; from
-    the first row this window's server writes, it is the missed join)."""
+    What remains: while another window's turn that began before a /clear
+    is still running, the clear loses its join until that window's next
+    hook row (a missed join); and when this window's server has not
+    written since the clear while that turn's server has, that server is
+    the only candidate and the bridge takes it until that window's next
+    hook row (a foreign join: nothing on the log tells the two apart
+    then; from the first row this window's server writes, it is the
+    missed join). A server that stamps no id at all is still bridged by
+    checkout."""
     if harness_session:
         stamped_by: dict[str, str] = {}
         for event in reversed(events):
@@ -292,14 +362,14 @@ def bridged_session(
                 return session
             stamped_by.setdefault(session, stamped)
         if stamped_by:
-            spans = hook_spans(events)
+            spans, renamed = hook_spans(events), renames(events)
             foreign = {
                 s
                 for s, stamped in stamped_by.items()
-                if runs_beside(spans, stamped, harness_session)
+                if runs_beside(spans, stamped, harness_session, renamed)
             }
-            own = spans.get(harness_session)
-            if own is not None:
+            start = renamed.get(harness_session)
+            if start is not None:
                 stamps: set[str] = set()
                 for event in events:
                     if event.get("triggered_from") in _OUT_OF_PROCESS_TRIGGERS:
@@ -314,9 +384,9 @@ def bridged_session(
                     ):
                         continue
                     stamp = parse_event_ts(event.get("ts"))
-                    if stamp is not None and stamp >= own[0]:
+                    if stamp is not None and stamp >= start[0]:
                         stamps.add(stamped_by[session])
-                if len(stamps) > 1:
+                if len(stamps) > 1 or (not stamps and start[1] != "clear"):
                     foreign = set(stamped_by)
             if foreign:
                 events = [e for e in events if _session_of(e) not in foreign]
@@ -347,7 +417,7 @@ def event_joined(
     harness stamp when it names this conversation, else by its session
     (one of `sessions`, the joined in-process sessions and the hook's own
     id). A stamp naming another id joins through its session: the bridge
-    puts a server in `sessions` only when its stamp is not another live
+    puts a server in `sessions` only when its stamp is not another
     window's (`bridged_session`), so a server stamped before a /clear
     stays joined."""
     if event.get(HARNESS_SESSION_FIELD) == harness_session and harness_session:
@@ -356,11 +426,14 @@ def event_joined(
 
 
 __all__ = [
+    "RENAMING_SOURCES",
     "bridged_session",
     "event_joined",
     "harness_joined_sessions",
     "hook_spans",
+    "join_window",
     "joined_sessions",
     "live_harness_sessions",
+    "renames",
     "runs_beside",
 ]

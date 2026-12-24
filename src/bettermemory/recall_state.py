@@ -74,7 +74,8 @@ STATE_MAX_SESSIONS = 1_000
 # unanswered-review count. A compact or clear whose brief showed nothing
 # leaves a `segment_opened` row, as does the later read that confirms a
 # compaction (with `opened_at`), so the segment, and a compact's pending
-# signal, are read back too.
+# signal, are read back too. A resume or a fork leaves one that names the
+# segment the session was in, and opens none.
 _STATE_KINDS: tuple[str, ...] = (
     "session_brief",
     "prompt_recall",
@@ -337,16 +338,22 @@ def _hold_signal(
     )
 
 
+def _show_anew(entry: _SessionRecall, ids: Iterable[str]) -> None:
+    """`ids` leave the segment's shown and settled sets: the show that
+    follows is a show of its own, settled against its own event."""
+    gone = set(ids)
+    entry.shown -= gone
+    entry.shown_by = {k: v for k, v in entry.shown_by.items() if k not in gone}
+    entry.settled -= gone
+
+
 def _withdraw(entry: _SessionRecall, ids: Iterable[str]) -> None:
     """The held compact signal was a subagent's (ENG-150): it ends, and
     `ids`, what that compact's brief printed into the subagent, leave the
     segment's shown and settled sets, as the session was never shown
     them."""
-    gone = set(ids)
     entry.signal = None
-    entry.shown -= gone
-    entry.shown_by = {k: v for k, v in entry.shown_by.items() if k not in gone}
-    entry.settled -= gone
+    _show_anew(entry, ids)
 
 
 def _replay(entry: _SessionRecall, event: Mapping[str, Any], stamp: datetime) -> None:
@@ -420,6 +427,9 @@ def _replay(entry: _SessionRecall, event: Mapping[str, Any], stamp: datetime) ->
             if isinstance(first, dict) and isinstance(first.get("id"), str)
             else []
         )
+    # A recall shows an id twice in a segment only when its text changed
+    # in between (`RecallState.show_again`).
+    _show_anew(entry, delivered)
     entry.shown.update(delivered)
     for memory_id in delivered:
         entry.shown_by.setdefault(memory_id, (surface, shown_event))
@@ -713,6 +723,27 @@ class RecallState:
                 entry.shown_by.setdefault(memory_id, (named, event_id))
             if delivery:
                 entry.deliveries += 1
+
+    def show_again(
+        self, key: tuple[str, str], view: SegmentView, ids: Iterable[str]
+    ) -> None:
+        """Let the next claim take those of `ids` that `view` has shown:
+        another session changed their text since (`recall._seen_in_log`).
+        One a concurrent prompt has shown since the view was read stays,
+        so the change still comes up once."""
+        with self._lock:
+            entry = self._sessions.get(key)
+            if entry is None or entry.segment != view.segment:
+                return
+            _show_anew(
+                entry,
+                [
+                    memory_id
+                    for memory_id in ids
+                    if memory_id in view.shown
+                    and entry.shown_by.get(memory_id) == view.shown_by.get(memory_id)
+                ],
+            )
 
     def claim_delivery(
         self,

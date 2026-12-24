@@ -111,8 +111,16 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   same definition, its marks first (`isMeta`, `isCompactSummary`, a
   `turnOrigin` other than `human`), so the recall and the Stop hash a
   prompt alike. A per-session cooldown shows no id twice in a segment,
-  by the brief or the recall.
-  A clear opens a new segment. A compact opens one only on the
+  by the brief or the recall, and the recall holds back what the
+  conversation searched, opened, wrote or updated in it. One thing lifts
+  the hold: another session's update of the memory's text after this one
+  last saw it (`recall._seen_in_log`, which reads the sights and the
+  changes in log order), so the new text can come up once. The session's
+  own update is a sight of the text, and a change of scopes, links or
+  standing alone is no change of it.
+  A clear opens a new segment. A resume or a fork stays in its segment
+  and leaves a `segment_opened` row that names it, which the join of the
+  hooks to the server's rows reads. A compact opens one only on the
   compaction marker its transcript holds, a `compact_boundary` row newer
   than the one the segments last opened on; without it the compact is a
   resume until a later hook, however late, finds a marker stamped within
@@ -2524,17 +2532,24 @@ daemon but outside the MCP request path, so they read the store rather
 than a session's state. They join the conversation's tool rows by the
 harness session stamp, the worktree bridge when nothing carries it
 (`sessions.py`, whose join anchors the disabled-scope replay too).
-Claude Code names the conversation anew on /clear and /resume while
-the server keeps the id it was spawned with, so a server stamped with
-another id is another window's only when that id's hooks run beside this
-conversation (a hook row at or after its first); otherwise the bridge
-may take it as this window's own (`sessions.runs_beside`, which the eval's
-surfaces section reads a stamp by too). Its costs: a /resume joins from
-its second hook call; and when another window in the same checkout is in
-a turn that began before a /clear, the two servers look alike until that
-window's next hook row, so the bridge sets both aside once both have
-written since the clear (a missed join) and takes the other window's
-while it alone has (a foreign join).
+A session that starts spawns a server stamped with its own id, so a
+server stamped with another id is another session's, whether that one is
+over or open beside it, and never joins. Claude Code names a running
+conversation anew on /clear, /resume and a fork while the server keeps
+the id it was spawned with, and only then may the bridge take such a
+server as this window's own: the SessionStart's `source` says so, on its
+`session_brief` row or, when it showed no brief, on a `segment_opened`
+row, which a resume and a fork leave for this alone. The other id's
+hooks must have gone quiet before that start (`sessions.runs_beside`,
+which the eval's surfaces section reads a stamp by too), and what the
+server did before it is the older conversation's and counts as nothing
+seen here. A hook's log window is led by that row when it is older
+(`sessions.join_window`). Its costs: when another window in the same
+checkout is in a turn that began before a /clear, the two servers look
+alike until that window's next hook row, so the bridge sets both aside
+once both have written since the clear (a missed join) and takes the
+other window's while it alone has (a foreign join); and a server that
+stamps no id is still joined by its checkout.
 `recall_counters.py` and `recall_review.py` are the surface's
 measurement: the eval's surfaces section and `bettermemory recall
 review` and `recall grade` (`cli/recall_cmd.py`).

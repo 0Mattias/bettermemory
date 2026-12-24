@@ -39,7 +39,7 @@ from .recall_state import (
     RecallState,
     _str_ids,
 )
-from .sessions import event_joined, joined_sessions
+from .sessions import event_joined, join_window, joined_sessions
 from .store import Store
 from .time_utils import parse_event_ts
 from .transcript import interrupted_turns
@@ -298,8 +298,8 @@ def settle_unused(
     ]
     if not pending:
         return []
-    recent = list(
-        store.events_since(now - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS))
+    recent = join_window(
+        store, key[1], since=now - timedelta(seconds=REAUDIT_DEDUP_WINDOW_SECONDS)
     )
     sessions = {key[1]} | joined_sessions(
         recent, harness_session=key[1], worktree_root=worktree_root

@@ -244,7 +244,9 @@ def test_a_later_read_confirms_a_marker_written_after_the_hook(
         session.stop()
     else:
         session.start("resume")
-    absent, confirmed = session.rows("segment_opened")
+    absent, confirmed = [
+        row for row in session.rows("segment_opened") if row["source"] != "resume"
+    ]
     assert absent["marker_absent"] is True
     assert (confirmed["source"], confirmed["segment"], confirmed["marker"]) == (
         "compact",

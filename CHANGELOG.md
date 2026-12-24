@@ -288,6 +288,38 @@ default behaviour moves.
 
 #### Fixed
 
+- **A memory another session changed comes up again.** The prompt recall
+  points at a memory once in a session, and it went by the memory's id
+  alone: when another session changed the text, an open session that had
+  seen the old one was never told and went on answering with it. A change
+  of the text by another session, after this one last saw the memory, now
+  lets it come up once more. The session's own change does not, and
+  neither does a change of scopes, links or standing alone. The second
+  show has its own row in the log and is settled by itself. An `update`
+  row keeps the names of the fields it set with telemetry off too; a
+  change recorded with telemetry off by an earlier candidate names none
+  and is not noticed. (`recall.py`, `recall_state.py`; natively
+  `recall::choose`, `recall_state`, `events`;
+  `tests/test_harness_session.py`)
+- **A new session no longer starts with what the last one saw.** A
+  session opened in a folder within an hour of another there was taken for
+  that one going on after a `/clear`. The prompt recall then held back
+  every memory the earlier session had searched, opened or saved, though
+  the new agent had seen none of them, until its first tool call; and what
+  one of two sessions side by side saved could count as seen in the other.
+  A server carries the id of the session that started it, and only a
+  `/clear`, a `/resume` or a fork gives a running conversation a new id
+  over the server it has. So only a conversation the log shows starting
+  that way is joined to a server under another id, and what that server did
+  before then stays the older conversation's. The hooks' settlements, the
+  scopes a session turned off, a capture's token and the eval's surfaces
+  section read the same join. A resume and a fork that show no brief now
+  leave a `segment_opened` row that says so, with telemetry off too; a
+  `/resume` made before this version joins again at the next one. What
+  stays: a client whose server names no session is still joined by its
+  checkout. (`sessions.py`, `recall.py`, `recall_counters.py`; natively
+  `sessions`, `recall::choose`, `recall_counters`, `events`;
+  `tests/test_harness_session.py`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
   records, made at the store's own name: a run killed or out of disk

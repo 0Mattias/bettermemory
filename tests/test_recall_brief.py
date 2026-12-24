@@ -624,8 +624,9 @@ def test_only_a_startup_or_a_clear_shows_the_brief(
     not shown, so the brief would select it at every source. The resume
     and both compacts print nothing and record no `session_brief` row:
     the resume keeps the segment, a compact on its marker opens the next
-    one and a compact without it holds its signal, each compact with its
-    `segment_opened` row. The clear prints the brief."""
+    one and a compact without it holds its signal, each with its
+    `segment_opened` row (the resume's for the hooks' join,
+    `sessions.renames`). The clear prints the brief."""
     first = world.fresh("prefer short release notes in this project")
     assert world.brief(source="startup").ids == (first.id,)
     second = world.fresh("the deploy window is tuesday mornings for this project")
@@ -650,7 +651,11 @@ def test_only_a_startup_or_a_clear_shows_the_brief(
         (r["source"], r["segment"], r.get("marker"), r.get("marker_absent"))
         for r in _segments_opened(world)
     ]
-    assert opened == [("compact", 1, "boundary-1", None), ("compact", 1, None, True)]
+    assert opened == [
+        ("resume", 0, None, None),
+        ("compact", 1, "boundary-1", None),
+        ("compact", 1, None, True),
+    ]
 
     cleared = world.brief(source="clear")
     assert cleared.ids == (second.id, first.id)
