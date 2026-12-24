@@ -14799,6 +14799,12 @@ as it did in every store that is not.
   version whose signer the list does not know: its own from before a reset,
   or another device's that the admin's list lost with a restored backup. The
   others would refuse the old signature, and the memory would come back.
+- It signs again only for what its log has a row of, with a MAC that
+  verifies (`Provenance::wrote`), and the first list signs only for `erased`
+  rows that do. Whoever can write the file can put a forget or a version of
+  nobody's in it, and signed here it would be taken everywhere. One of those
+  is left as it is, and the others refuse it. A row from before the store got
+  a new key cannot be told from one, and is taken for the store's own.
 - A prune does nothing (see Forgetting).
 - Forgetting a memory takes the copies conflicts left of it, which it has
   to name (see above). Forgetting a copy leaves the memory as it stands and
@@ -14902,7 +14908,10 @@ on the other side.
   (`WritableStore::own_again`). Each is then written again as the log has it,
   under the key the store has now. One that says something else than the
   log's old row does, or does not point to a row that says the same, was
-  changed around the store, and is not among them.
+  changed around the store, and is not among them. A forget that takes a
+  link out of one takes it out of the record and of that row, and puts
+  nothing: that is no yes. In a store that is not paired it puts the memory
+  again, as the reference does, and nobody is asked about it later.
 - Pairing under another admin signs again for each version of a device the
   new list does not know (`Row::signed_again`), under this device's name
   and with the salt and commitment it had. `Rows::of` takes one version
@@ -14924,7 +14933,7 @@ Assumed, for the audit:
 | test | what | class |
 | --- | --- | --- |
 | `store_altered_kills` | an earlier text put back in the file, with its row, and then a copy forgotten, a link of before forgotten, a later row damaged, or the log cut off and grown again: the other device keeps the later text; what nobody touched stays in a damaged log; what is from before a new key keeps its row, and gets no version when a link or a file name goes; edits beside a forget in several parts travel; a version that was changed is not signed again | i |
-| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused; a memory whose text, scopes or log row was changed in the file, or that was put back to what it said before, which gets no version and takes none, also when a link goes out of it; a log with a row damaged or gone; one from before a new key, which takes what another device says too | i |
+| `store_tracked_kills` | one version for each kind of change and none for what is no change, on the last version; the rest tracked beside a memory that cannot be sent; versions signed again after another pairing; the one spelling of what travels, nothing of this device in it, and every other spelling refused; a memory whose text, scopes or log row was changed in the file, or that was put back to what it said before, which gets no version and takes none, also when a link goes out of it; a log with a row damaged or gone, or its end cut off; one from before a new key, which takes what another device says too | i |
 
 ## Sync: applying what another device sends (`src/store/given.rs`, `src/store/received.rs`)
 
@@ -15301,7 +15310,8 @@ commands `bettermemory device add`, `remove` and `reset` come later.
   `pairing::own_again` asks again. Where rows were taken out of the log or
   changed under the key it has now, nobody is asked: the last word on a
   memory could be among them. That is an error of its own
-  (`Added::vouched`), and the pairing stands.
+  (`Added::vouched`), and the pairing stands. An exchange sends none of them
+  then, and gives the log as the reason.
 
 Assumed, for the audit:
 
@@ -15312,6 +15322,10 @@ Assumed, for the audit:
   store's file and its log together while it had another key or none. Nothing
   can show that. Their outside-input labels are not held against the log
   either, before the yes or after it.
+- Nobody is asked about a memory from before a new key that stands at a
+  version of its own. The next pairing signs that version again, whoever it
+  says made it: the list that knew the devices went with the reset. So it can
+  be one that was put in the file and its log together.
 - There is no time limit here. Whoever opens the stream gives it one.
 - A device that keeps silent about its removal can be added again by an admin
   that was put back to before it. The others refuse it, and the first of them
@@ -15329,11 +15343,15 @@ Not covered:
   `remove` of the old name frees it.
 - When the admin is reset, the others follow a list that nobody can change
   any more. Each has to be reset and added again.
+- An admin that was put back to an old backup and adds a new device signs a
+  list with a lower number than the others have. The first of them it meets
+  has the later list, which does not name the new device. That one is then on
+  no list, without a word, and has to be added again.
 
 | test | what | class |
 | --- | --- | --- |
-| `store_pairing` | devices added, removed, reset and added again; a no on either screen; what is refused before the words; a lost and a damaged device key; a removed device that comes back to an admin with an old backup, from before the removal and from before any list, whether it says that it was removed or not; a new list after the admin is lost; a reset that stops half way; two stores with the same memories, one of them edited, removed and forgotten in part; a copy without its key, with a yes and a no; memories altered under the old key, the new one, or between question and answer, those a newer build wrote or an exchange signed before, and a log that was cut; the limit on forgets and the projects in two stores paired by nothing else | i |
-| `store_pairing_kills` | every field of every message altered while both say yes; a yes forged, borrowed and replayed, on either side; someone in between with keys of their own; a list from another key, or without this device; a line that breaks at any byte (each third, or all with `BM_PAIRING_STEP=1`); either store failing at each row it writes; a process that dies at each message; a device removed, a store reset and one paired with another while the words are compared | i |
+| `store_pairing` | devices added, removed, reset and added again; a no on either screen; what is refused before the words; a lost and a damaged device key; a removed device that comes back to an admin with an old backup, from before the removal and from before any list, whether it says that it was removed or not; a new list after the admin is lost; a reset that stops half way; two stores with the same memories, one of them edited, removed and forgotten in part; a copy without its key, with a yes and a no; memories altered under the old key, the new one, or between question and answer, those a newer build wrote or an exchange signed before, one that loses a link after a no, and a log that was cut; the limit on forgets and the projects in two stores paired by nothing else | i |
+| `store_pairing_kills` | every field of every message altered while both say yes; a yes forged, borrowed and replayed, on either side; someone in between with keys of their own; a list from another key, or without this device; a version, a forget and an `erased` row put in the store's file; a line that breaks at any byte (each third, or all with `BM_PAIRING_STEP=1`); either store failing at each row it writes; a process that dies at each message; a device removed, a store reset and one paired with another while the words are compared | i |
 
 ## Sync: which project a memory is in (`src/store/projects.rs`)
 

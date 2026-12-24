@@ -218,8 +218,9 @@ default behaviour moves.
   back to an old backup. A device can be reset to start again with its
   memories, and what it forgot stays forgotten. Where a store was moved
   without its key, you are told once how many memories are from before and
-  can say yes to all of them. Nothing starts it yet: the commands come
-  later. (`store::pairing`, `store::tracked`)
+  can say yes to all of them. What somebody else put in a store's file is
+  not signed for your other devices. Nothing starts it yet: the commands
+  come later. (`store::pairing`, `store::tracked`)
 - **A mistake on one device does not empty the others.** In a day your
   other devices can erase 20 memories of a store at most, or what those said
   before. Where they forgot more at once, it holds back all those forgets,
