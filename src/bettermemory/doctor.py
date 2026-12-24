@@ -930,6 +930,24 @@ def launcher_problem(command: str, *, what: str, remedy: str) -> Finding | None:
     return None
 
 
+def _entry_remedy(command: str, binary: str, init_command: str) -> str:
+    """The remedy for a client's entry that runs `command`, where `init`
+    would write `binary` (`init.find_binary`). `init` leaves an entry that
+    already runs `binary` as it is, so naming it alone would change
+    nothing there."""
+    if not Path(binary).is_absolute():
+        return (
+            "put the folder that holds `bettermemory` on PATH, then "
+            f"{init_command} writes its full path"
+        )
+    if command == binary:
+        return (
+            "nothing to fix if that is the install you mean, the one PATH finds; "
+            f"else put this one first on PATH, then {init_command} rewrites it"
+        )
+    return f"{init_command} rewrites it"
+
+
 def _hooks_copy() -> str:
     """The remedy that copies the plugin's hooks by hand, naming the user
     settings file Claude Code reads here (`claude_paths.user_settings_path`)."""
@@ -1250,7 +1268,7 @@ def check_clients(ctx: _Context) -> Check:
                 problem = launcher_problem(
                     command,
                     what=f"{name}'s `{key}` entry in {path}",
-                    remedy=f"{init_command} rewrites it",
+                    remedy=_entry_remedy(command, binary, init_command),
                 )
                 if problem is not None:
                     findings.append(problem)

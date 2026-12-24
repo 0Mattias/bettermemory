@@ -299,6 +299,13 @@ default behaviour moves.
 
 #### Fixed
 
+- **`doctor` no longer advises a command that changes nothing.** `init`
+  run from a venv that is not on PATH, by a relative path or with
+  `python -m`, wrote the bare name `bettermemory`, which the client could
+  not start; `doctor` then named the same `init`, which answered "no
+  change". `init` now writes the script beside its interpreter, and where
+  it would still write what the entry already runs, `doctor` says what to
+  change on PATH first. (`init.py`, `doctor.py`)
 - **A project can be given by its name.** `bettermemory project show shop`
   answered "no project shop" and pointed to the list that shows "shop".
   `project show`, `project join` and `memory move --project` now take the
