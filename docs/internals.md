@@ -85,7 +85,14 @@ validated ships as declared claims on `memory_write` / `memory_verify`.
   the user's own statement ends its marks with `[source: inferred]` or
   `[source: user-correction]` (`RecallPointer.source`,
   `recall_brief._brief_line`), so the agent's own reading under
-  `In force:` does not pass for the user's rule. A prompt
+  `In force:` does not pass for the user's rule. Neither surface says
+  that a file a memory cites is gone, which a search hit does. To tell a
+  deleted file from one that never was here, the repository's index and
+  up to 512 commits are read (`path_history.py`), anew after every
+  commit, and by the first cited path that is not there, whether git knew
+  it or not. In a hook that read would take longer than everything else
+  the hook does, and a `stat` of a cited path on a mount that stopped
+  answering would hold it (`tests/test_recall_path_drift.py`). A prompt
 
   A brief, from synthetic records:
 
