@@ -14,7 +14,9 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::time::Duration;
 
-use bettermemory_core::store::forget::{Forgotten, Residue};
+use bettermemory_core::store::forget::{
+    Forgotten, Residue, RESIDUE_CUT_KEY, RESIDUE_REWRITTEN_KEY,
+};
 use bettermemory_core::store::open::open_for_writing;
 use bettermemory_core::store::reads::set_busy_timeout;
 use bettermemory_core::store::write::WriteBoundary;
@@ -155,6 +157,100 @@ fn what_a_busy_store_kept_goes_at_the_next_open() {
     let before = rewrites(&p);
     open();
     assert_eq!(rewrites(&p), before);
+}
+
+/// A reader keeps the pages from before a forget, so nothing is rewritten:
+/// that would stay in the write-ahead log, once for each forget. It goes
+/// while it is still connected, at the next open.
+#[test]
+fn what_a_reader_kept_goes_while_it_is_connected() {
+    let mut p = unpaired("residue-reader");
+    let mut random = Random(SEED);
+    for n in 1..=9 {
+        p.write(n, &body(n, &mut random));
+    }
+    forget(&mut p, 9, &mut |_| ());
+    let reader = Connection::open(&p.file).expect("open");
+    reader.execute_batch("BEGIN").expect("begun");
+    let count = "SELECT count(*) FROM memories";
+    reader.query_row(count, [], |_| Ok(())).expect("read");
+    set_busy_timeout(p.store.connection(), 0.0).expect("set");
+    let before = rewrites(&p);
+    for n in 1..=4 {
+        assert_eq!(forget(&mut p, n, &mut |_| ()).residue, Residue::Held);
+    }
+    assert_eq!(rewrites(&p), before);
+    reader.execute_batch("COMMIT").expect("done");
+    assert!(!said(&p.c).is_disjoint(&(1..=4).collect()));
+    let keys = p.c.join("keys");
+    open_for_writing(&p.file, &keys, &opened::engine_provider()).expect("open");
+    assert_eq!(said(&p.c), (5..=8).collect());
+    p.sound();
+}
+
+/// What the reference forgets, or this build did before it rewrote the file
+/// each time: only the log says so. The next open clears it.
+#[test]
+fn what_another_build_forgot_goes_at_the_next_open() {
+    let mut p = unpaired("residue-other");
+    let gone = rounds(&mut p, LEAVES, |p, n, gone| {
+        // As if the file were rewritten already.
+        if gone.len() > 1 {
+            let last = "SELECT max(seq) + 1000 FROM log";
+            let keys = [RESIDUE_REWRITTEN_KEY, RESIDUE_CUT_KEY].map(|key| format!("'{key}'"));
+            let keys = keys.join(", ");
+            let sql = format!("UPDATE meta SET value = ({last}) WHERE key IN ({keys})");
+            let conn = Connection::open(&p.file).expect("open");
+            conn.execute_batch(&sql).expect("set");
+        }
+        assert_eq!(forget(p, n, &mut |_| ()).residue, Residue::Cleared);
+    });
+    assert!(!said(&p.c).is_disjoint(&gone), "this seed leaves nothing");
+    Connection::open(&p.file)
+        .and_then(|conn| conn.execute("DELETE FROM meta WHERE key LIKE 'forgotten_%'", []))
+        .expect("as it leaves it");
+    let keys = p.c.join("keys");
+    open_for_writing(&p.file, &keys, &opened::engine_provider()).expect("open");
+    assert!(said(&p.c).is_disjoint(&gone));
+    p.sound();
+}
+
+/// The search index says of each word of a deleted row that it is gone. In a
+/// small store what is deleted is as large as what is left, and these marks
+/// stay when it is merged. The words are in the rows of a table then, and no
+/// rewrite of the file takes them out.
+#[test]
+fn the_search_index_keeps_no_word() {
+    let mut p = unpaired("residue-index");
+    let mut random = Random(SEED);
+    for n in 1..=9 {
+        p.write(n, &body(n, &mut random));
+    }
+    let mut held: BTreeSet<u64> = (1..=9).collect();
+    for n in [9, 1, 2, 3] {
+        forget(&mut p, n, &mut |_| ());
+        held.remove(&n);
+        assert_eq!(said(&p.c), held);
+    }
+    // As the reference deletes one and merges.
+    let conn = Connection::open(&p.file).expect("open");
+    let row = "(99, 'e8a11gnu99x b0b55gnu99x', 'global')";
+    conn.execute_batch(&format!(
+        "INSERT INTO memories_fts(rowid, body_fts, scopes_fts) VALUES {row};
+         INSERT INTO memories_fts(memories_fts, rowid, body_fts, scopes_fts)
+         SELECT 'delete', * FROM (VALUES {row});
+         INSERT INTO memories_fts(memories_fts) VALUES ('optimize');
+         DELETE FROM meta WHERE key LIKE 'forgotten_%';"
+    ))
+    .expect("deleted");
+    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .expect("cut");
+    drop(conn);
+    assert!(said(&p.c).contains(&99), "nothing is left of it");
+    let keys = p.c.join("keys");
+    open_for_writing(&p.file, &keys, &opened::engine_provider()).expect("open");
+    assert_eq!(said(&p.c), held);
+    p.sound();
 }
 
 /// The same with nobody in the way: after no forget is a word left.

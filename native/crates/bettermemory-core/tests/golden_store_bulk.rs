@@ -164,7 +164,7 @@ fn run(case: &Value, header: &Value) -> Result<usize, String> {
                 step["rows"]
             ));
         }
-        let full = state(&c, &root, store_id, pragmas);
+        let full = bulk::less_rewrites(&file, || state(&c, &root, store_id, pragmas));
         let full = bulk::rewritten_once(full, &kinds, &mut rewrites);
         let st = written::state_digest(&full);
         if st != step["state"] {

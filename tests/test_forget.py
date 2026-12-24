@@ -573,6 +573,31 @@ def test_pages_freed_before_the_first_forget_are_cleared(
     assert store.meta()["freed_pages_cleared"] == "1"
 
 
+def test_the_search_index_keeps_no_word(store: Store, memory_dir: Path) -> None:
+    """FTS5 deletes a row by adding its words again with a mark. In a small
+    store those stay when the index is merged, in the rows of a table."""
+    held = {
+        store.write(
+            content=" ".join(
+                f"{(n * 7919 + i * 104729) % 1048576:05x}gnu{n}x"
+                for i in range(9 + 9 * n)
+            ),
+            scopes=["x"],
+        ).id: f"gnu{n}x"
+        for n in range(1, 9)
+    }
+    for memory_id, word in list(held.items())[:6]:
+        store.forget([memory_id])
+        del held[memory_id]
+        assert _bytes_with(memory_dir, word) == {}
+        for other, kept in held.items():
+            hits = store.conn.execute(
+                "SELECT count(*) FROM memories_fts_data WHERE instr(block, ?)",
+                (kept.encode(),),
+            ).fetchone()
+            assert hits[0], other
+
+
 def test_a_reader_holding_a_snapshot_delays_only_the_clearing(
     store: Store, memory_dir: Path
 ) -> None:

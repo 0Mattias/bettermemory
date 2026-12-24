@@ -317,8 +317,14 @@ default behaviour moves.
   device. With 1,000 memories a forget takes 0.05 s, with 10,000 0.3 s and
   with 50,000 1.6 s. Where another process keeps the store busy or the
   process is stopped first, the next forget, exchange or open does it. The
-  Python build still rewrites it at the first forget only. (natively
+  Python build still rewrites it at the first forget only, and the native
+  one clears what that left when it opens the store. (natively
   `store::forget`, `store::received`, `store::open`)
+- **The search index keeps no word of a forgotten memory.** In a small
+  store the words of a forgotten memory stayed in the index, marked as
+  deleted. No search found them, but they were in the file. The next forget
+  takes out what earlier ones left. (`store_forget`; natively
+  `store::forget`)
 - **A stopped `migrate v8` leaves no store to be served empty.** The
   import into a new store is two commits, the store's creation and the
   records, made at the store's own name: a run killed or out of disk

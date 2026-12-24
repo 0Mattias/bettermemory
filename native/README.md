@@ -14488,11 +14488,19 @@ its MAC is the right one for it.
   (`rebuildPage` in its btree.c), and nothing clears a copy made before the
   forget. In a store of any size about a fifth of the pages hold such
   bytes, most of them of memories that stand, so looking for them would
-  not spare the rewrite. A forget writes `forgotten_not_cleared` into meta
-  with its last `erased` row's seq, and the rewrite takes it out again
-  unless another connection forgot something since. Where a stop, a busy
-  store or a full disk came first it stays, and the next forget, exchange
-  or writing open tries again; the open waits for no other connection.
+  not spare the rewrite. meta says after which `erased` row the file was
+  last rewritten (`forgotten_rewritten`) and the log cut
+  (`forgotten_cut`). Where the log has a later one, because a stop, a busy
+  store or a full disk came first or because the reference forgot, the next
+  forget, exchange or writing open does it; the open waits for no other
+  connection. While a reader of older pages keeps the write-ahead log,
+  nothing is rewritten: each rewrite would stay in it. On a disk with less
+  room than the file is long each of these tries again, and fails.
+- FTS5 deletes a row by adding its words again, each marked. `optimize`
+  does not always drop those marks: in an index where what is deleted is as
+  large as what is left, they stay, and the index is one part from then on,
+  which it merges no more. Both builds read how FTS5 says its index is made
+  up (`is_merged`, `_is_merged`) and build it again then.
 - The rewrite is made once for a call and once for an exchange, however
   many messages it had. One forget with it, in an optimized build with
   memories of about 60 words:

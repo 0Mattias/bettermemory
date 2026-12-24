@@ -57,9 +57,13 @@ pub const ERASE_REVISION: i64 = 7;
 /// store first forgot a memory have been cleared.
 pub const RESIDUE_CLEARED_KEY: &str = "freed_pages_cleared";
 
-/// meta's word that the file was not rewritten since a forget, as the seq of
-/// the last `erased` row. The reference knows no such key, and leaves it.
-pub const RESIDUE_LEFT_KEY: &str = "forgotten_not_cleared";
+/// The last `erased` row of the log that the file was rewritten after, by its
+/// seq in meta. The reference knows no such key and leaves it, so what it
+/// forgets is seen here too.
+pub const RESIDUE_REWRITTEN_KEY: &str = "forgotten_rewritten";
+
+/// The same for the write-ahead log, which was cut after that.
+pub const RESIDUE_CUT_KEY: &str = "forgotten_cut";
 
 /// `FORGET_BATCH`: how many memories one pass over the log looks for.
 pub const FORGET_BATCH: usize = 100;
@@ -219,15 +223,7 @@ fn forget_in(
         moved.extend(done.moved);
     }
     raise_minimums(tx.connection(), ERASE_REVISION)?;
-    tx.connection().execute(
-        "INSERT OR REPLACE INTO meta(key, value) \
-         SELECT ?, CAST(max(seq) AS TEXT) FROM log WHERE kind = ?",
-        [RESIDUE_LEFT_KEY, ERASED],
-    )?;
-    tx.connection().execute(
-        "INSERT INTO memories_fts(memories_fts) VALUES ('optimize')",
-        [],
-    )?;
+    merge_index(tx.connection())?;
     tx.payloads_replaced(&replaced);
     left.retain(|id| !ids.contains(id));
     if !left.is_empty() {
@@ -1280,24 +1276,23 @@ impl WritableStore {
     ///
     /// Another connection can keep either from finishing. The memory is
     /// already forgotten, and the next forget, exchange or writing open
-    /// tries again ([`RESIDUE_LEFT_KEY`]).
+    /// tries again ([`RESIDUE_REWRITTEN_KEY`], [`RESIDUE_CUT_KEY`]).
     pub fn clear_residue(&mut self) -> Residue {
         match self.try_clear_residue() {
             Ok(true) => Residue::Cleared,
             Ok(false) => Residue::Held,
-            Err(e) => Residue::Failed(match &e {
-                rusqlite::Error::SqlInputError { msg, .. } => msg.clone(),
-                other => other.to_string(),
-            }),
+            Err(rusqlite::Error::SqliteFailure(_, Some(message))) => Residue::Failed(message),
+            Err(e) => Residue::Failed(e.to_string()),
         }
     }
 
-    /// Rewrite the file where a stop, a busy store or a full disk kept a
-    /// forget from it. It waits for no other connection: the next open tries
-    /// again.
+    /// Clear the files where a stop, a busy store or a full disk kept a
+    /// forget from it, or where the reference forgot. It waits for no other
+    /// connection: the next open tries again.
     pub(super) fn clear_left_residue(&mut self) {
-        let left = left_by(self.connection());
-        if !matches!(left, Ok(Some(_))) || self.connection().busy_timeout(Duration::ZERO).is_err() {
+        let conn = self.connection();
+        let is_left = last_erased(conn).and_then(|last| Ok(last > seq_of(conn, RESIDUE_CUT_KEY)?));
+        if !is_left.unwrap_or(false) || conn.busy_timeout(Duration::ZERO).is_err() {
             return;
         }
         let wait = std::mem::replace(&mut self.busy_timeout_seconds, 0.0);
@@ -1309,26 +1304,52 @@ impl WritableStore {
     }
 
     fn try_clear_residue(&mut self) -> rusqlite::Result<bool> {
-        match self.rewrite() {
-            // The write-ahead log waits for the same connection.
-            Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => Err(e),
-            rewritten => {
-                let cut = self.cut_log()?;
-                rewritten.map(|()| cut)
-            }
-        }
-    }
-
-    /// Rewrite the file from the rows it holds, unless that was done since
-    /// the last forget.
-    fn rewrite(&self) -> rusqlite::Result<()> {
-        let conn = self.connection();
-        let first = !conn
+        // Read before the rewrite: what another connection forgets during it
+        // is left for the next.
+        let last = last_erased(self.connection())?;
+        let is_first = !self
+            .connection()
             .prepare("SELECT 1 FROM meta WHERE key = ?")?
             .exists([RESIDUE_CLEARED_KEY])?;
-        let left = left_by(conn)?;
-        if !first && left.is_none() {
-            return Ok(());
+        if is_first || last > seq_of(self.connection(), RESIDUE_REWRITTEN_KEY)? {
+            // A rewrite goes through the write-ahead log, all of the file.
+            // Where the disk has no room for that, this leaves the log what
+            // it needs to be copied and cut. Where a reader of older pages
+            // keeps the log, each rewrite would stay in it.
+            let (frames, copied): (i64, i64) =
+                self.connection()
+                    .query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |r| {
+                        Ok((r.get(1)?, r.get(2)?))
+                    })?;
+            if copied < frames {
+                return Ok(false);
+            }
+            match self.rewrite(is_first, last) {
+                // The write-ahead log waits for the same connection.
+                Err(e) if e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
+                    return Err(e);
+                }
+                Err(e) => {
+                    self.cut_log()?;
+                    return Err(e);
+                }
+                Ok(()) => {}
+            }
+        }
+        let is_cut = self.cut_log()?;
+        if is_cut && last > seq_of(self.connection(), RESIDUE_CUT_KEY)? {
+            put_seq(self.connection(), RESIDUE_CUT_KEY, last)?;
+        }
+        Ok(is_cut)
+    }
+
+    /// Rewrite the file from the rows it holds, for all that was forgotten up
+    /// to the row `last` of the log.
+    fn rewrite(&self, is_first: bool, last: i64) -> rusqlite::Result<()> {
+        let conn = self.connection();
+        // A forget does this itself. The reference does not.
+        if !is_merged(conn)? {
+            merge_index(conn)?;
         }
         let named = tombstone_rows(conn)?;
         // In memory: the rows would stand in a temporary file otherwise.
@@ -1340,27 +1361,20 @@ impl WritableStore {
         // VACUUM may change. This one does not, and to build the digest
         // again takes far longer than all of this, so past the first
         // time, where the reference does it, it is only looked for.
-        let rebuild = first || tombstone_rows(conn)? != named;
+        let rebuild = is_first || tombstone_rows(conn)? != named;
         if rebuild {
             conn.execute_batch("DROP TABLE IF EXISTS digest_state")?;
         }
-        let done = conn.unchecked_transaction()?;
-        // Not where another connection forgot something since.
-        done.execute(
-            "DELETE FROM meta WHERE key = ? AND value = ?",
-            params![RESIDUE_LEFT_KEY, left],
-        )?;
-        done.execute(
+        conn.execute(
             "INSERT OR IGNORE INTO meta(key, value) VALUES (?, '1')",
             [RESIDUE_CLEARED_KEY],
         )?;
-        done.commit()?;
         if rebuild {
             // What it raises past what it catches needs a `digest_state`
             // the drop above took away.
             let _ = self.digest_mark(true);
         }
-        Ok(())
+        put_seq(self.connection(), RESIDUE_REWRITTEN_KEY, last)
     }
 
     /// Copy the write-ahead log into the file and cut it to nothing: false
@@ -1388,12 +1402,77 @@ impl WritableStore {
     }
 }
 
-/// What [`RESIDUE_LEFT_KEY`] says, None where the file holds nothing of a
-/// forgotten memory.
-fn left_by(conn: &Connection) -> rusqlite::Result<Option<String>> {
-    conn.prepare("SELECT CAST(value AS TEXT) FROM meta WHERE key = ?")?
-        .query_row([RESIDUE_LEFT_KEY], |r| r.get(0))
-        .optional()
+/// Merge the search index, so that no word of a deleted row is left in it.
+///
+/// FTS5 deletes a row by adding marks: its words again, each to say that the
+/// row is gone. A merge of all of the index is to drop them, but does only
+/// where it writes the highest level there is. Where the old part is no larger
+/// than what is new, FTS5 merges below that, and the marks stay in what is one
+/// part from then on, which it merges no more. So then the index, a small one,
+/// is built again.
+fn merge_index(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("INSERT INTO memories_fts(memories_fts) VALUES ('optimize')")?;
+    if !is_merged(conn)? {
+        conn.execute_batch("INSERT INTO memories_fts(memories_fts) VALUES ('rebuild')")?;
+    }
+    Ok(())
+}
+
+/// Is the search index one part at its highest level, or empty? This reads the
+/// record in which FTS5 keeps the index's structure
+/// (`fts5StructureDecode` in its fts5_index.c). False where it is another.
+fn is_merged(conn: &Connection) -> rusqlite::Result<bool> {
+    let record: Vec<u8> = conn
+        .prepare("SELECT block FROM memories_fts_data WHERE id = 10")?
+        .query_row([], |r| r.get(0))?;
+    let mut rest = record.get(4..).unwrap_or_default().iter();
+    // SQLite's numbers, of which these take a few bytes at most.
+    let mut number = || {
+        let mut out = 0_u64;
+        for byte in rest.by_ref().take(8) {
+            out = out << 7 | u64::from(byte & 0x7f);
+            if byte & 0x80 == 0 {
+                return Some(out);
+            }
+        }
+        None
+    };
+    let mut one_at_the_top = || {
+        let (levels, parts, _) = (number()?, number()?, number()?);
+        if parts == 0 {
+            return Some(true);
+        }
+        for _ in 1..levels {
+            let (_, here) = (number()?, number()?);
+            if here > 0 {
+                return Some(false);
+            }
+        }
+        Some(parts == 1)
+    };
+    Ok(one_at_the_top().unwrap_or(false))
+}
+
+/// The seq of the last row that says something was forgotten, 0 for none.
+fn last_erased(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.prepare("SELECT coalesce(max(seq), 0) FROM log WHERE kind = ?")?
+        .query_row([ERASED], |r| r.get(0))
+}
+
+/// What meta says under `key`, 0 where that is no number.
+fn seq_of(conn: &Connection, key: &str) -> rusqlite::Result<i64> {
+    conn.prepare("SELECT coalesce(max(CAST(value AS INTEGER)), 0) FROM meta WHERE key = ?")?
+        .query_row([key], |r| r.get(0))
+}
+
+/// Say `seq` under `key`, unless another connection said more.
+fn put_seq(conn: &Connection, key: &str, seq: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO meta(key, value) VALUES (?, CAST(? AS TEXT)) ON CONFLICT(key) DO UPDATE \
+         SET value = excluded.value WHERE CAST(excluded.value AS INTEGER) > CAST(value AS INTEGER)",
+        params![key, seq],
+    )
+    .map(drop)
 }
 
 /// The row numbers of the tombstones, by which the digest names them.
