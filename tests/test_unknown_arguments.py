@@ -98,6 +98,47 @@ async def test_an_empty_value_sets_nothing(server: tuple[Any, Store]) -> None:
     assert out["pending"] == []
 
 
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("memory_admin", {"action": "conflicts"}),
+        ("memory_admin", {"action": "tombstones"}),
+        ("memory_admin", {"action": "health"}),
+        ("memory_admin", {"action": "disable_scope", "scope": "tools"}),
+        ("memory_admin", {"action": "acknowledge_miss"}),
+        ("memory_admin", {"action": "answer_question", "answer": "separate"}),
+        ("memory_admin", {"action": "join_project"}),
+        ("memory_admin", {"action": "unjoin_project"}),
+        ("episode", {"action": "handoff"}),
+    ],
+)
+async def test_every_other_argument_sent_empty_changes_nothing(
+    server: tuple[Any, Store], tool: str, arguments: dict[str, Any]
+) -> None:
+    """The answer or the refusal is the one of the call without them."""
+    served, _ = server
+    parameters = inspect.signature(getattr(ToolHandlers, tool)).parameters
+    blank = {
+        name: ""
+        for name, parameter in parameters.items()
+        if "str | None" in str(parameter.annotation)
+        and "list" not in str(parameter.annotation)
+    }
+
+    async def answer(given: dict[str, Any]) -> Any:
+        try:
+            out = await call_tool(served, tool, given)
+        except Exception as exc:  # noqa: BLE001 - the text is the answer
+            return str(exc)
+        if isinstance(out, dict):
+            out.pop("generated_at", None)
+        return out
+
+    plain = await answer(arguments)
+    assert len(blank) >= 3
+    assert await answer({**blank, **arguments}) == plain
+
+
 async def test_a_control_token_in_a_name_is_not_quoted_back(
     server: tuple[Any, Store],
 ) -> None:

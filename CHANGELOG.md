@@ -129,7 +129,8 @@ default behaviour moves.
   now covers the nine tools: a name the tool does not have, and on
   `memory_admin` and `episode` one the action does not take, is refused
   with the arguments the call takes, and nothing is done. A verdict or a
-  note with no `id` is refused too. An empty value still passes, since
+  note with no `id` is refused too. An empty value still passes, on
+  `memory_admin(action="conflicts", id="", verdict="")` as well, since
   some clients send every argument. (`handlers/_arguments.py`,
   `builder.py`; the native server does not validate calls yet.
   `tests/test_unknown_arguments.py`)

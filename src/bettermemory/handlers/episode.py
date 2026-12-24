@@ -85,7 +85,7 @@ async def episode(
     if action == "handoff":
         return await episode_handoff(
             deps,
-            prior_session_id=prior_session_id,
+            prior_session_id=prior_session_id or None,
             max_episodes=max_episodes,
             include_bodies=include_bodies,
             ctx=ctx,
