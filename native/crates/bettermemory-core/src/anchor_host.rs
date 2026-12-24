@@ -34,7 +34,7 @@ use crate::gitsystem::record::surrogateescape;
 use crate::pyvalue::PyStr;
 use crate::search::hit::Drift;
 use crate::unicode;
-use crate::verify::anchors::{relative_citations, AnchorError};
+use crate::verify::anchors::{cited_files, AnchorError};
 use crate::verify_anchoring::anchor::{AnchorPaths, ClaimAnchor, UNANCHORED};
 use crate::verify_anchoring::attest::{
     resolves_under, unverifiable_attestations, worktree_root_is_live, AnchorView, FlavouredFs,
@@ -44,7 +44,7 @@ use crate::verify_anchoring::detect::{detect_path_drift, DriftError, DriftReads,
 use crate::verify_anchoring::passes::{CitationMatches, ClaimReads, ReadAnchor};
 use crate::verify_anchoring::report::PathDriftReport;
 use crate::verify_anchoring::skip::{
-    absent_by_sparsity, once_here, parts_below, sparse_enabled, SkipMemo,
+    absent_by_sparsity, name_once_here, once_here, parts_below, sparse_enabled, SkipMemo,
 };
 use crate::verify_candidates::keys::{self, claim_key, is_multi_segment_routelike, path_exists};
 use crate::verify_candidates::scan::{normalize_for_compare, ScanError, UserHome, UserLookup};
@@ -323,6 +323,25 @@ impl<F: Fs, A: Answers + ?Sized, R: Records + ?Sized> ClaimReads for HostReads<'
         }
     }
 
+    /// `_name_once_here(path)`, reached as `once_here` is.
+    fn name_once_here(&mut self, path: &[u32]) -> bool {
+        if self.stopped() {
+            return false;
+        }
+        let Some(bytes) = fsencode(path) else {
+            return false;
+        };
+        let (home, lookup) = (self.home, self.lookup);
+        let expand = |p: &[u8]| expanduser_bytes(p, home, lookup);
+        match name_once_here(self.rule, self.env, &expand, self.memo, &bytes) {
+            Ok(b) => b,
+            Err(e) => {
+                self.kept.keep(sparsity_error(e));
+                false
+            }
+        }
+    }
+
     fn resolves_under(&mut self, path: &[u32], root: &[u32]) -> Result<bool, Raised> {
         if self.stopped() {
             return Ok(false);
@@ -370,11 +389,11 @@ fn host_of<'a, F: Fs + ?Sized>(
     }
 }
 
-/// `_RELATIVE_CITATION_RE.finditer` on the engine: the engine's
+/// `_CITED_FILE_RE.finditer` on the engine: the engine's
 /// `MemoryError` kept and no spans answered; nothing read once a raise is
 /// kept.
 pub fn citations(kept: &Kept) -> impl Fn(&[u32]) -> Vec<(usize, usize)> + '_ {
-    citations_with(kept, relative_citations)
+    citations_with(kept, cited_files)
 }
 
 /// [`citations`] over a given finder.

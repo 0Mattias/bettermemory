@@ -90,7 +90,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `handlers::verify` | unit h_verify-1 of `handlers/verify.py`: the caps, `_check_verify_args`, `_refuse_stale_stored_claims`, `_refuse_unverifiable_stored_attestations`, `_relative_to_root`, `_refuse_evidence_free_stamp`, `_record_root`, `_within`, `_is_callers_tree`; unit h_verify-2a (`handlers::verify::stamp`): `_stamp`, the stamp, the record's home and the caller's HEAD witness in one batch of the store, and `_stamp_or_stale`'s `try` around it; unit h_verify-2b (`handlers::verify::checks`): `_verify_read_site`, `_refuse_unseen_attestations`, `_verify_claims`, `_verified_head`; unit h_verify-2c (`handlers::verify::respond`): `_stamp_or_stale`'s `home_it`, stale answer and OSError words, `_verify_response`; unit h_verify-2d (`handlers::verify::handler`): `memory_verify`'s body over its steps; unit h_verify-2e (`handlers::verify::bound`): the handler's end over a real store, `_stamp_or_stale` whole and `_verify_response` with its event recorded; unit h_verify-2f (`bound::verify_claims`): `_verify_claims` over the tree; unit h_verify-2g (`bound::symbol_drift`): the handler's `check_symbol_citations` over the tree; unit h_verify-2h (`bound::refuse_evidence_free`): `_refuse_evidence_free_stamp` over the host; unit h_verify-2i (`bound::refuse_unseen`): `_refuse_unseen_attestations` over the host; unit h_verify-2j (`handlers::verify::steps`): every step bound, `memory_verify` whole over a store and a tree; unit h_verify-2k (`handlers::verify::tool`): the tool's arguments as JSON gave them | `handlers_verify_whole.jsonl` (POSIX only), `handlers_verify_handler.jsonl`, `handlers_verify_evidence.jsonl` and `handlers_verify_unseen.jsonl` (POSIX only), `handlers_verify_args.jsonl`, `handlers_verify_args_unicode.jsonl`, `handlers_verify_gates.jsonl`, `handlers_verify_gates_python.jsonl`, `handlers_verify_checks.jsonl` (POSIX only), `handlers_verify_claims.jsonl` (POSIX only), `handlers_verify_respond.jsonl`, `store_batch.jsonl`'s `stamp` and `stamp_or_stale` cases (POSIX only) |
 | `handlers::show`, `drift_host` | `handlers/show.py` whole (unit h_show-1): `DESC_MEMORY_SHOW`, `memory_show`, `_apply_objection`, `_show_verdict`, `_show_response`, `_apply_show_trust_and_standing`, `_links_payload`; and (POSIX) the legs' `DriftPasses` over the host, its walk bound to `commits_since_anchor` (`HostWalk`, `HostResolver`, `drift_passes`, `settle`); and (POSIX, unit countgit) the count leg's git over the host, `HostCountGit` (the eight reads `verify.py` binds by import under each hit's scope, the kept error put back by `settle`), with `origin_history::timestamps_memo` | `handler_show.jsonl`, `handler_show_posix.jsonl`, `drift_git_posix.jsonl` |
 | `verify_anchoring` | units 1a and 1b of `verify_anchoring.py`: `_config_switch`, the index constants, `_index_varint`, `_parse_skip_index`, `_SkipIndex` (`skips`, `_holds`, `_any_below`); `_sparse_enabled`, `_parts_below`, `_SKIP_MEMO_CAP`, `_SKIP_MEMO` (`SkipMemo`), `_clear_skip_memo`, `_skip_index`, `_absent_by_sparsity`; unit 2a: `PathDriftReport`, the anchoring vocabulary, `ClaimAnchor`, `Anchoring`; unit attest: `_is_absolute_attestation`, `_join_under`, `_resolves_under`, `_worktree_root_is_live`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations`; unit passes: `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations`, `_check_anchored_attestations`, `_is_checkable_citation`, `_check_anchored_citations`; unit detect: `holds_commit`, `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead` (`report`), `_detect_anchored` | `verify_anchoring_sparse.jsonl`, `verify_anchoring_skip.jsonl`, `verify_anchoring_anchor.jsonl`, `verify_anchoring_attest.jsonl`, `verify_anchoring_attest_unicode.jsonl`, `verify_anchoring_attest_posix.jsonl`, `verify_anchoring_passes.jsonl`, `verify_anchoring_passes_unicode.jsonl`, `verify_anchoring_detect.jsonl` |
-| `anchor_host` | `verify_anchoring.py`'s module functions bound to the host (unit anchorhost): `_claim_key`, `_path_exists`, `_absent_by_sparsity` (with the binder's `_SKIP_MEMO`), `_resolves_under`, `os.path.isdir`, `_is_multi_segment_routelike`, `_worktree_root_is_live` and `_RELATIVE_CITATION_RE` as `HostReads`; `detect_path_drift` over them as the search's `Drift` and the verdict's path-drift closure (`HostDrift`) | `anchor_host_posix.jsonl` |
+| `anchor_host` | `verify_anchoring.py`'s module functions bound to the host (unit anchorhost): `_claim_key`, `_path_exists`, `_absent_by_sparsity` (with the binder's `_SKIP_MEMO`), `_resolves_under`, `os.path.isdir`, `_is_multi_segment_routelike`, `_worktree_root_is_live` and `_CITED_FILE_RE` as `HostReads`; `detect_path_drift` over them as the search's `Drift` and the verdict's path-drift closure (`HostDrift`) | `anchor_host_posix.jsonl` |
 | `commit_anchors` | `commit_anchors.py` whole (unit commit_anchors-1): `UNMAPPED_ANCHOR`, `UNMAPPED_REASON`, `relative_under`, `expected_home`, `CommitAnchors`, `project_commit_anchors`, and `HostPaths` (`verify_anchoring`'s `AnchorPaths` over them) | `commit_anchors.jsonl`, `commit_anchors_posix.jsonl` |
 | `commit_legs` | `commit_legs.py` whole (unit commit_legs-1): `UNCONFIRMED`, `NO_HISTORY`, `NO_HOME`, the four recommendations (`RECOMMENDATIONS`, `unchecked_recommendations`), `CommitLegUnchecked`, `unchecked_recommendation`, `unchecked_verdict`, `names_a_repository`, `counted_at_caller`, `_AtHome`, and `CommitLegs` (`active`, `prime`, `lookup`, `read_root`, `store`) over the `Passes` and `LegAnchoring` traits, with `DriftPasses` (`Passes` over `DriftPass`) and `Bound` (the verdict's `CommitLegs`) | `commit_legs.jsonl`, `commit_legs_posix.jsonl` |
 | `response_links`, `response_memo`, `verdict_signals` | `_response_links.py` whole (`candidate_link_rows`), `_response.py`'s drift memo (`_clear_drift_memo`, `_recall_drift`, `_remember_drift`, as the generic `DriftMemo`) and `verify.py`'s verdict ladder (`_commit_leg_escalates`, `verdict_from_signals`, `compute_staleness_verdict`, the verdict strings) | `response_leaf.jsonl` |
@@ -294,7 +294,8 @@ hand, so it waits for pyre-6. Unit 3 is the
 candidate scan and the body parse memo, with the home directory an
 argument; unit 4 the reads of the home and the disk, through the
 file-system trait in `fsdata`. `_RELATIVE_CITATION_RE` and
-`_CHECKABLE_CITATION_EXTENSIONS` are read by `verify_anchoring.py`, not
+`_CITED_FILE_RE`, `_CHECKABLE_CITATION_EXTENSIONS` and
+`_EXTENSIONLESS_FILES` are read by `verify_anchoring.py`, not
 here.
 
 ### Unit 1, built (`verify_candidates::validate`)
@@ -4452,7 +4453,7 @@ decides its bytes). Tests: `golden_path_history_posix`, and
 | `_sparse_enabled` | 609-621 | files (the config and `config.worktree`) | built (1b) |
 | `_parts_below` | 624-651 | `realpath`, `normcase` (the flavour) | built (1b) |
 | `_SKIP_MEMO_CAP`, `_SKIP_MEMO`, `_clear_skip_memo`, `_skip_index` | 790-844 | files, `githead.stamp`, `gitfile_rule.object_format` | built (1b: a `SkipMemo` the caller owns, no lock) |
-| `_nearest_checkout`, `_place_below`, `_once_here`, `_SkipIndex.keeps`, `_SkipIndex.keeps_below_a_folder` | `_nearest_checkout` to `_once_here` | discovery (`githead.locate`), `githead.head_sha` and `head_unborn`, `expanduser`, `isdir` | built (`skip.rs`, `sparse.rs`) |
+| `_nearest_checkout`, `_place_below`, `_once_here`, `_name_once_here`, `_SkipIndex.keeps`, `_SkipIndex.keeps_below_a_folder`, `_SkipIndex.names_elsewhere` (no memo) | `_nearest_checkout` to `_name_once_here` | discovery (`githead.locate`), `githead.head_sha` and `head_unborn`, `expanduser`, `isdir` | built (`skip.rs`, `sparse.rs`) |
 | `path_history.py` (`in_past_head`, `_root_trees`, `_folder`) | whole | files, `githead.head_sha`, the object reader | built (`verify_anchoring/history.rs`; the memo is `SkipMemo::folders`, no lock) |
 | `_absent_by_sparsity` | 847-890 | discovery (`githead.locate`), `expanduser`, `isdir` | built (1b) |
 | `PathDriftReport` (`has_drift`, `has_claim_anchored_drift`, `should_report`, `to_dict`) | 68-296 | nothing | built (2a) |
@@ -4462,10 +4463,10 @@ decides its bytes). Tests: `golden_path_history_posix`, and
 | `holds_commit` | 574-595 | discovery and the object reader | built (detect) |
 | `_join_under`, `_resolves_under`, `_worktree_root_is_live` | 1510-1584 | `expanduser`, `isabs`, `realpath`, `isdir` (the host and the file system) | built (attest) |
 | `_is_absolute_attestation`, `unverifiable_attestations`, `_unverifiable_at`, `_normalize_attestations` | 1721-1926 | the host of `attestation_paths`; `_normalize_for_compare`, `_path_exists`, `_absent_by_sparsity`, `_claim_key` (closures) | built (attest) |
-| `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations` | 1237-1384 | the host of `attestation_paths`; `_claim_key`, `_path_exists`, `_absent_by_sparsity`, `_once_here`, `_resolves_under` (the trait `ClaimReads`); `_RELATIVE_CITATION_RE` (a closure) | built (passes) |
+| `_relative_attestation_keys`, `_read_attestations`, `_AttestationRead`, `_attestation_read`, `_read_citations` | 1237-1384 | the host of `attestation_paths`; `_claim_key`, `_path_exists`, `_absent_by_sparsity`, `_once_here`, `_name_once_here`, `_resolves_under` (the trait `ClaimReads`); `_CITED_FILE_RE` (a closure) | built (passes) |
 | `_check_anchored_attestations` | 1387-1507 | as above | built (passes) |
-| `_is_checkable_citation`, `_check_anchored_citations` | 1587-1718 | as above | built (passes) |
-| `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead`, `_detect_anchored` | 893-1234 | the candidate scan (home and user lookup), the module functions (the trait `DriftReads`), the anchor (`ReadAnchor`), `_RELATIVE_CITATION_RE` (a closure) | built (detect) |
+| `_cited_files`, `_is_checkable_citation`, `_check_anchored_citations` | 1587-1718 | as above | built (passes) |
+| `detect_path_drift`, `_detect_unanchored`, `_AnchoredRead`, `_detect_anchored` | 893-1234 | the candidate scan (home and user lookup), the module functions (the trait `DriftReads`), the anchor (`ReadAnchor`), `_CITED_FILE_RE` (a closure) | built (detect) |
 
 The cut: the whole of 598-890 with its fixture world (a MemFs `Rule`
 for discovery, stamps that move during a read) is past one unit's
@@ -4741,34 +4742,35 @@ lines confirmed at 1e9a5ba4: `_relative_attestation_keys` 1237-1259,
   `expected_absent`; else the miss rule, claim-anchored.
 - `read_citations` and `check_anchored_citations` take the citations of
   the bounded body (`_bounded_scan_text`) from a closure, filter them with
-  `is_checkable_citation`, join with `attest::join_under`, dedupe by claim
-  key, and count the budget (`MAX_ANCHORED_CITATION_STATS`, 8) at the
-  stat, so filtered or already-seen matches spend none. A missing file
+  `is_checkable_citation`, put the file names alone last (`cited_files`),
+  join with `attest::join_under`, dedupe by claim key, and count the
+  budget (`MAX_ANCHORED_CITATION_STATS`, 8) at the stat, so filtered or already-seen matches spend none. A missing file
   for which `_once_here` answers False is dropped, though its key stays
-  seen.
+  seen. A file name alone asks `_name_once_here` instead, and is in no
+  bucket when it exists.
   `read_citations` reads nothing for an anchor without a root (the
   reference asserts one).
 - `check_anchored_attestations` is inert without a root; an absolute
   attestation counts only where `_resolves_under` answers True, and is
   kept as spelled; every miss is claim-anchored.
-- `is_checkable_citation`: a slash, no dot in the first segment past its
-  first code point, the last dot's tail through `unicode::lower` in
+- `is_checkable_citation`: no dot in a first folder past its first code
+  point, the last dot's tail through `unicode::lower` in
   `CHECKABLE_CITATION_EXTENSIONS` (so `a/b.loc` with U+212A KELVIN SIGN is
-  checkable), and no placeholder once a slash is put in front.
+  checkable) or the name in `EXTENSIONLESS_FILES`, and no placeholder once
+  a slash is put in front.
 - Effects: `ClaimReads` (`key`, `path_exists`, `absent_by_sparsity`,
-  `once_here`, `resolves_under`) stands for the module functions, bound to
+  `once_here`, `name_once_here`, `resolves_under`) stands for the module
+  functions, bound to
   `attest::resolves_under`, the skip reader and `_claim_key` where
   `_detect_anchored` is wired. The anchor is the trait `ReadAnchor`
   (`root`, `rule`, `convicting`, `absolute`); `ClaimAnchor` implements it
   in that unit. Every raise of the host (`expanduser`, the path
   interpretation) is passed up, leaving the buckets as far as they got.
 
-Patterns: `_RELATIVE_CITATION_RE` (verify_candidates.py 238-243) is never
-matched by hand here. Its `finditer` over the bounded text is the closure
-`CitationMatches`, answering the span of group 1 of each match; the
-fixtures feed the spans Python's `re` found. It moves onto
-`pyre::Regex` with its first reader in `verify_candidates`, and is in
-the engine's inventory already (a literal pattern of the reference). A
+Patterns: `_CITED_FILE_RE` is never matched by hand here. Its `finditer`
+over the bounded text is the closure `CitationMatches`, answering the span
+of group 1 of each match (`verify::anchors::cited_files` on the engine);
+the fixtures feed the spans Python's `re` found. A
 span outside the text is passed over, which no match of the pattern
 gives.
 
@@ -4852,7 +4854,7 @@ declines (`Raised::NotPorted`) where the reference answers. The
 and its `absolute` takes `AnchorPaths`) is left to the unit that wires
 `Anchoring` into the verify handler.
 
-Patterns: `_RELATIVE_CITATION_RE` is the passes' closure
+Patterns: `_CITED_FILE_RE` is the passes' closure
 (`CitationMatches`), as there. No other pattern is used.
 
 The Windows gap: the candidate scan declines off Unix and `holds_commit`
@@ -4914,7 +4916,7 @@ unit callermodel: it comes in as the `ReadAnchor` a read is given.
 | `HostReads::isdir` | `os.path.isdir` | `stat` | built |
 | `HostReads::routelike` | `_is_multi_segment_routelike` | `stat`, the home | built |
 | `HostReads::root_is_live` | `_worktree_root_is_live` | `stat`, `expanduser` | built |
-| `citations` | `_RELATIVE_CITATION_RE.finditer` | nothing (the engine) | built |
+| `citations` | `_CITED_FILE_RE.finditer` | nothing (the engine) | built |
 | `effects`, `HostDrift` (`Drift`, `verdict_drift`, `take_error`) | `detect_path_drift` as search and verdict call it | all of the above | built |
 
 ### Outputs and their tiers
@@ -28284,14 +28286,14 @@ repeat and alternations decided by their first character; T1 variable
 repeats each decided where it stands; T2 choice points that do not nest;
 T3 choice points that nest. The census errs upward and reads every site
 as a scan (the methods are not read). Engine and builder sites only; the
-hand sites are pyre-8's. Counts: T0 31, T1 56, T2 33, T3 6.
+hand sites are pyre-8's. Counts: T0 31, T1 56, T2 33, T3 7.
 
 | tier | sites | the sites |
 | --- | --- | --- |
 | T0 | 31 | `anchor.py:_HEX64`, `backup.py:_HEX_DIGEST_RE`, `capture.py:_TOKEN_RE`, `cli/_common.py:parse_iso_cutoff.-`, `durability.py:_AS_OF_DATE_RE`, `durability.py:_ISO_DATE_RE`, `durability.py:_LEGACY_SHA_MARKER_RE`, `durability.py:_PATTERN_OVERRIDES`, `durability.py:_PATTERN_OVERRIDES#2`, `durability.py:_PHRASE_REGEXES`, `durability.py:_RELATIVE_DATE_PATTERNS#5`, `durability.py:_SENTENCE_END_RE`, `durability.py:_TODO_PATTERNS`, `durability.py:_TODO_PATTERNS#4`, `durability.py:_TODO_PATTERNS#6`, `durability.py:_USERS_OPENER_RE`, `events.py:_SECRET_PATTERNS#5`, `key_lifecycle.py:_HEX_KEY`, `location.py:_DRIVE`, `location_witness.py:_NONCE`, `machine.py:_ID_RE`, `managed.py:_parse_mounts.point`, `membership_records.py:_DRIVE_PATH`, `models.py:_SENTENCE_END_RE`, `project_file.py:_ID_RE`, `scope_match.py:_declared_root_spans.pattern`, `scope_match.py:_project_name_matches.pattern`, `search_lexicon.py:_ALIAS_ANCHOR_PATTERNS`, `store_schema.py:_add_membership_tables.lacking`, `store_schema.py:_add_membership_tables.wanted`, `supersession.py:_ASCII_DIGIT_RE` |
 | T1 | 56 | `_daemon_client.py:_NONCE`, `cli/completion_cmd.py:_OPTION`, `cli/completion_cmd.py:_WORD`, `cli/completion_cmd.py:_summary.text`, `conflicts.py:_CLAUSE_SPLIT_RE`, `conflicts.py:_NEGATION_TOKEN_RE`, `credentials.py:_URI_USERINFO_RE`, `credentials.py:_is_placeholder.tokens`, `credentials.py:_looks_like_secret.-`, `credentials.py:_looks_like_secret.-#2`, `credentials.py:_looks_like_secret.-#3`, `credentials.py:_looks_like_secret.-#5`, `credentials.py:_safe_snippet.window`, `durability.py:_NEXT_WORD_RE`, `durability.py:_PATTERN_OVERRIDES#3`, `durability.py:_QUOTED_SPAN_RE`, `durability.py:_SUITE_WORD_RE`, `durability.py:_TODO_HEADING_RE`, `durability.py:_TODO_PATTERNS#2`, `durability.py:_TODO_PATTERNS#3`, `durability.py:_TODO_PATTERNS#5`, `durability.py:_snippet_around.chunk`, `eval_model.py:_SINCE_PATTERN`, `events.py:_SECRET_PATTERNS#2`, `events.py:_SECRET_PATTERNS#3`, `events.py:_SECRET_PATTERNS#4`, `githead.py:_packed_shape.-`, `gitobjects.py:_HEX`, `handlers/write_gates.py:_HARD_WRAP_RE`, `handlers/write_gates.py:_LIST_PREFIX_RE`, `health_stats.py:_SIBLING_SUFFIX_RE`, `machine.py:_darwin_hardware.found`, `membership_migrate.py:_SHA`, `membership_records.py:_FULL_SHA`, `models.py:_LEADING_DATE_RE`, `models.py:_SLUG_RE`, `origin_gitfiles.py:_BARE_FALSE`, `posture_sandbox.py:_LEGACY_IPV4`, `recall_brief.py:_AGENT_ID`, `scope_match.py:_trim_evidence.chunk`, `secret_scan.py:_PATH_KEYS_RE`, `secret_scan.py:_PLAIN_KEY_RE`, `secret_scan.py:_PLAIN_TOKEN_RE`, `service_units.py:_UV_EPHEMERAL`, `store_index.py:_FTS_DEFINITION`, `store_schema.py:_PROPOSALS_INDEX_OBJECTS`, `store_schema.py:_SESSION_INDEX_OBJECTS`, `supersession.py:_CLAUSE_RE`, `supersession.py:_DOTTED_RE`, `supersession.py:_INTEGER_RE`, `supersession.py:_NUMERIC_TOKEN_RE`, `supersession.py:_WORD_RE`, `v8.py:_SHARD_TAG_RE`, `v8.py:_TRAILING_COUNTER_RE`, `verify_candidates.py:_BACKTICK_RE`, `verify_candidates.py:_DOMAIN_ROUTE_RE` |
 | T2 | 33 | `credentials.py:_DATETIME_SHAPE_RE`, `credentials.py:_NUMBER_SUFFIX_RE`, `credentials.py:_looks_like_secret.-#4`, `durability.py:_ASSISTANTS_ANSWER_RE`, `durability.py:_COMMIT_HASH_RE`, `durability.py:_DRIFTING_COUNT_RE`, `durability.py:_IMPERATIVE_OPENER_RE`, `durability.py:_PATTERN_OVERRIDES#4`, `durability.py:_PATTERN_OVERRIDES#5`, `durability.py:_PATTERN_OVERRIDES#6`, `durability.py:_RELATIVE_DATE_PATTERNS`, `durability.py:_RELATIVE_DATE_PATTERNS#2`, `durability.py:_RELATIVE_DATE_PATTERNS#3`, `durability.py:_RELATIVE_DATE_PATTERNS#4`, `durability.py:_TEST_TOTAL_RE`, `events.py:_SECRET_PATTERNS`, `githead.py:packed_names.line`, `handlers/write_gates.py:_SENTENCE_SPLIT_RE`, `key_lifecycle.py:_KEY_FILE_NAME`, `location_stamps.py:_DRVFS_ANAME`, `mirror_format.py:_ID_TOMBSTONE_RE`, `origin.py:_primary_root_of.m`, `owner_prompt.py:_ENVELOPES`, `review.py:_SENTENCE_BREAK_RE`, `search_lexicon.py:_spelling_tables.fts5`, `service_units.py:_LAUNCHCTL_FIELDS`, `service_units.py:_LAUNCHCTL_FIELDS#2`, `service_units.py:_LAUNCHCTL_FIELDS#3`, `store_schema.py:_V8_MEMORY_NAME`, `supersession.py:_CUE_RE`, `supersession.py:_PROPER_NOUN_RE`, `symbols.py:_SUPPRESSING_PROSE`, `verify_candidates.py:_BARE_RE` |
-| T3 | 6 | `credentials.py:_GENERIC_KEYWORD_RE`, `durability.py:_ASSISTANT_SAID_RE`, `handlers/write_gates.py:_PREFERENCE_RE`, `handlers/write_gates.py:_USER_CLAIM_RE`, `symbols.py:_SYMBOL_IN_MODULE`, `verify_candidates.py:_RELATIVE_CITATION_RE` |
+| T3 | 7 | `credentials.py:_GENERIC_KEYWORD_RE`, `durability.py:_ASSISTANT_SAID_RE`, `handlers/write_gates.py:_PREFERENCE_RE`, `handlers/write_gates.py:_USER_CLAIM_RE`, `symbols.py:_SYMBOL_IN_MODULE`, `verify_candidates.py:_CITED_FILE_RE`, `verify_candidates.py:_RELATIVE_CITATION_RE` |
 
 **Size.** The 150,000-byte cap of pyre-1 is on `pyre.jsonl` alone
 (`gen_pyre.py` and `golden_pyre_fold` assert it); this unit writes no

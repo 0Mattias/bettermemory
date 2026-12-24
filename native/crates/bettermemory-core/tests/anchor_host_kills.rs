@@ -134,6 +134,7 @@ fn nothing_is_read_after_a_kept_raise() {
     with_reads(r, Flavour::Posix, &kept, |reads| {
         assert!(!reads.path_exists(&at(r, "@/w/src/ok.py")));
         assert!(!reads.once_here(&at(r, "@/w/src/never.py")));
+        assert!(!reads.name_once_here(&at(r, "@/w/never.py")));
         assert_eq!(
             reads.key(&at(r, "@/link/src/ok.py")),
             at(r, "@/link/src/ok.py")

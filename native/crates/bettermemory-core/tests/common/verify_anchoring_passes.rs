@@ -55,6 +55,10 @@ impl ClaimReads for Logged {
         self.entry('h', p);
         has(p, "trk") || !has(p, "nod")
     }
+    fn name_once_here(&mut self, p: &[u32]) -> bool {
+        self.entry('n', p);
+        has(p, "trk")
+    }
     fn resolves_under(&mut self, p: &[u32], root: &[u32]) -> Result<bool, Raised> {
         self.entry('r', p);
         Ok(p.starts_with(root))

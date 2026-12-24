@@ -381,6 +381,21 @@ default behaviour moves.
   repository; the next ones reuse it.
   (`verify_anchoring.py`; natively `verify_anchoring::skip`;
   `tests/test_path_history.py`)
+- **A deleted file at the root is noticed when a memory gives only its
+  name.** A memory that named `motor.py` or `Makefile` read `fresh` after
+  the file was deleted, while `src/alpha.py` was called missing: a name
+  with no folder was never checked, because text names files that way all
+  the time. It is checked now, with git's word for it: the name counts as
+  missing when the checkout once held exactly that file at its root and
+  its index holds no other file of the name, whatever its case. So
+  `setup.py` in a repository that never had one, `Node.js` and a file that
+  moved into a folder say nothing, and neither does any name where git
+  does not answer. Of the files without an extension the check knows
+  `Makefile`, `Dockerfile` and a few more, with a folder before them too.
+  A memory that says such a file was removed is flagged as well, as it was
+  for a path; `claims=["!motor.py"]` settles it. (`verify_anchoring.py`,
+  `verify_candidates.py`; natively `verify_anchoring::skip`,
+  `verify_anchoring::passes`; `tests/test_path_history.py`)
 - **A `!path` claim is taken at its word.** "We removed `src/fax.py`"
   saved with `claims=["!src/fax.py"]` was flagged because the file is
   gone, and read fresh once somebody brought the file back. The claim now

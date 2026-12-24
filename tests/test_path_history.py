@@ -518,6 +518,80 @@ def test_a_file_the_sparse_patterns_leave_out_stays_unconfirmed(
     assert report.unconfirmed_reasons == ("sparse_checkout",)
 
 
+# A file name alone, with no folder.
+
+ALONE = "The ramp table is in motor.py, and `make` reads Makefile."
+
+
+def _with_root_files(root: Path) -> None:
+    (root / "motor.py").write_text("x\n")
+    (root / "Makefile").write_text("all:\n")
+    _commit(root)
+
+
+@pytest.mark.parametrize("read", [_missing, _missing_at_home])
+@pytest.mark.parametrize("step", ["delete", "stage", "commit"])
+def test_a_deleted_file_at_the_root_is_missing_by_its_name(
+    checkout: Path, step: str, read: Callable[[Path, str], list[str]]
+) -> None:
+    _with_root_files(checkout)
+    assert read(checkout, ALONE) == []
+    for name in ("motor.py", "Makefile"):
+        (checkout / name).unlink()
+    if step != "delete":
+        _git(checkout, "add", "-A")
+    if step == "commit":
+        _commit(checkout)
+    assert read(checkout, ALONE) == ["motor.py", "Makefile"]
+
+
+@pytest.mark.parametrize(
+    "move", [("motor.py", "src/motor.py"), ("motor.py", "Motor.py")]
+)
+def test_a_name_another_file_has_is_not_reported(
+    checkout: Path, move: tuple[str, str]
+) -> None:
+    """It moved there, or the text means that one."""
+    _with_root_files(checkout)
+    _git(checkout, "mv", *move)
+    _commit(checkout)
+    assert _missing(checkout, ALONE) == []
+
+
+def test_a_name_the_root_never_held_is_not_reported(checkout: Path) -> None:
+    """`settings.toml` was tracked, below a folder."""
+    _remove_and_commit(checkout)
+    body = (
+        "Node.js 20.11.x, e.g. v1.2.3 or pypi.org; setup.py, Dockerfile and "
+        "settings.toml are another project's."
+    )
+    assert _missing(checkout, body) == []
+
+
+def test_a_name_says_nothing_where_git_does_not_answer(
+    checkout: Path, tmp_path: Path
+) -> None:
+    assert _missing(tmp_path, ALONE) == []
+    _with_root_files(checkout)
+    _git(checkout, "rm", "-q", "motor.py")
+    assert _missing(checkout, ALONE) == ["motor.py"]
+    (checkout / ".git" / "index").write_text("not an index")
+    assert _missing(checkout, ALONE) == []
+
+
+def test_names_leave_the_budget_to_the_paths(checkout: Path) -> None:
+    _remove_and_commit(checkout)
+    names = " ".join(f"part{i}.py" for i in range(20))
+    assert _missing(checkout, f"{names} {HERE}") == ["src/settings.toml"]
+
+
+def test_a_name_that_is_there_is_no_path_to_attest(checkout: Path) -> None:
+    """A verify that attests nothing is refused for the paths a body cites
+    that resolve; a name in passing is not one."""
+    _with_root_files(checkout)
+    assert detect_path_drift(ALONE, worktree_root=checkout).checked == ()
+
+
 # A record whose own claim says the file is gone.
 
 GONE = "We removed src/settings.toml on purpose; the defaults are in code."
