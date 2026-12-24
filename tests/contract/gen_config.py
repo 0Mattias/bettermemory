@@ -540,6 +540,30 @@ _CASES: list[tuple[str, str | bytes | None, str | bytes | None]] = [
         "[proposals]\n",
         None,
     ),
+    # What 8.x wrote itself is nobody's choice and gets no notice; the same
+    # setting at another value, or of another type, gets its own.
+    (
+        "removed_lines_8x_wrote",
+        "".join(
+            f"[{section}]\n"
+            + "".join(
+                f"{key} = {str(value).lower()}\n"
+                for (at, key), value in bconfig.WRITTEN_BY_8X.items()
+                if at == section
+            )
+            for section in ("behavior", "telemetry", "consolidate", "proposals")
+        ),
+        None,
+    ),
+    (
+        "removed_lines_somebody_changed",
+        "[behavior]\nendorsement_boost = 0\ncuration_hint_threshold = 5.0\n"
+        "recall_in_project = false\nfull_tool_surface = true\n[telemetry]\n"
+        "max_bytes = 10000001\n[consolidate]\nauto_apply_interval_hours = 24\n"
+        "auto_apply_max_memories = true\n[proposals]\nmax_pending = 21\n"
+        'auto_propose = "false"\n',
+        None,
+    ),
     ("removed_section_as_scalar", "consolidate = 1\nproposals = [1]\n", None),
     (
         "removed_keys_managed",

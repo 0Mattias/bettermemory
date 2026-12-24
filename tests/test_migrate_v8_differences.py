@@ -486,7 +486,9 @@ def test_a_memory_8x_removed_and_pruned_is_named(v8: Path) -> None:
     # there: it is named as skipped.
     assert _changes(report) == {PLAIN["id"]: (GONE, False)}
     assert f"{PLAIN['id']} gone: was {PLAIN['filename']}" in report.render_text()
-    assert report.memories["present"] == report.memories["found"]
+    # The damaged one is among the found.
+    assert report.memories["unparseable"] == 1
+    assert report.memories["present"] == report.memories["found"] - 1
 
 
 def test_a_memory_from_another_directory_is_not_called_pruned(

@@ -70,13 +70,14 @@ class Upgrade:
 def _missing(store: Store, imported: bool) -> tuple[list[str], list[str]]:
     """The 8.x memory files beside `store` that hold a memory it has never
     had, active, removed or forgotten: the ones that wait for a migration, and
-    the ones it can only leave out. The id a file's name ends in answers for
-    nearly all of them; the others are read. One that is no memory to 8.x
-    itself is nobody's loss. Beside a store that has not been `imported` they
-    all wait, and what cannot be stored is the migration's to say."""
+    the ones it can only leave out, a damaged file among them. The id a file's
+    name ends in answers for nearly all of them; the others are read. Beside a
+    store that has not been `imported` they all wait, and what cannot be stored
+    is the migration's to say."""
     from .log import forgotten_ids
     from .migrate_v8 import refused
     from .store_forget import leftover_ids
+    from .store_schema import is_v8_memory_name
     from .v8 import PARSE_SKIP_EXCEPTIONS, iter_active_memory_paths, parse_memory_file
 
     known = {*forgotten_ids(store.conn), *leftover_ids(store.conn)}
@@ -92,7 +93,9 @@ def _missing(store: Store, imported: bool) -> tuple[list[str], list[str]]:
         except OSError:
             left_out.append(path.name)
         except PARSE_SKIP_EXCEPTIONS:
-            continue
+            # A page of somebody's is no memory; a file 8.x named was one.
+            if is_v8_memory_name(path.name):
+                left_out.append(path.name)
         else:
             if memory.id not in known:
                 waiting[path.name] = memory

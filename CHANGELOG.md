@@ -387,6 +387,34 @@ default behaviour moves.
   removed and then pruned, one removed again for another reason, an origin
   filled in by 8.x's `migrate origin`, and a conflict it answered. Each was
   "already present". (`migrate_v8_compare.py`)
+- **What `migrate v8` brings in is found when it returns.** The records got
+  their projects when the next process opened the store, and a background
+  process that had it open did that at its start alone, so a second
+  import showed in no search until `bettermemory down`. The command now
+  gives them itself, and its report names each moved folder's project.
+  (`cli/migrate.py`; `tests/test_migrate_v8_after.py`)
+- **The upgrade says what a search shows after it.** A memory 8.x scoped
+  `global` belongs to the repository it was written in, as it did there.
+  The report counts those and names the command that moves one to every
+  project, and the installation guide says what a session outside a
+  repository no longer sees by itself. (`migrate_v8.py`)
+- **The upgrade report says three things more:** the settings somebody
+  chose a value for that are no longer used, which only `config check`
+  named; that the store lies in a git repository, as 8.x's `sync` left it,
+  where one `git add` would take up `memory.sqlite`; and a damaged file
+  among the ones it found, where "32 found" of 33 files left it out.
+  Doctor's `upgrade` check names that file as well.
+- **A session before the import is told why it has no memory.** The hooks
+  said it on stderr alone, which nobody is shown when a hook ends with 0.
+  Session start now prints one line that names `bettermemory migrate v8`.
+  (`_daemon_client.py`)
+- **Doctor notices a plugin still on version 8.** It read only whether the
+  plugin is enabled, so one that was never updated, and went on writing
+  the 8.x files, was `ok`. (`doctor.py`)
+- **An imported rule is not doubted.** The check before a planning file is
+  written said of a rule that came over from 8.x that it was "not written
+  on this machine" and not to take it as the owner's words.
+  (`rule_check.py`)
 - **An 8.x folder copied without its hidden files is not taken for an empty
   one.** 8.x spells the id in a memory's file name in lower case and the
   check read upper case alone, so where only the memory files were copied a
@@ -423,12 +451,13 @@ default behaviour moves.
   ENG-185; `tests/test_plugin.py`)
 - **An upgraded machine is not warned about settings nobody chose.** 8.x
   wrote `config.toml` with every setting at its default, and 9.0 warned
-  about sixteen of those lines on each command. `bettermemory migrate v8`
-  now comments out the lines that still hold the value 8.x wrote, once
-  the import is through, and names them in its report (`config` in
-  `--json`); a line somebody changed stays and keeps its warning.
-  `--dry-run` says what it would do, and `--from` leaves the file alone.
-  (ENG-140; `config_upgrade.py`)
+  about sixteen of those lines on each command, ahead of the message that
+  names the import. A line that holds the value 8.x wrote gets no warning
+  now, `bettermemory migrate v8` comments it out once the import is
+  through, and the report names it (`config` in `--json`); a line
+  somebody changed stays and keeps its warning. `--dry-run` says what it
+  would do, and `--from` leaves the file alone. (ENG-140;
+  `config_upgrade.py`, natively `config`)
 - **The steps from 8.x start with the update.** The README, the plugin's
   README and the installation guide told an 8.x user to run `migrate v8`,
   which 8.x does not have, and the server's refusal told a plugin user

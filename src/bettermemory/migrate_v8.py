@@ -66,6 +66,7 @@ from typing import Any, TypeVar
 from pydantic import ValidationError
 
 from . import _frontmatter
+from ._git import run_git
 from ._paths import norm
 from ._printable import printable
 from .claims import load_claims
@@ -148,6 +149,11 @@ from .v8 import (
 from .verify import commit_drift_anchor_paths
 
 CAPTURES_DIR = "captures"
+#: The scope that says a memory is for every project. 8.x stored it and read
+#: nothing by it, and neither does an import: a record homed in no project is
+#: found by a search anywhere, but leaves its repository's session brief, and
+#: no commit is counted against the files it cites.
+EVERYWHERE = "global"
 _REDACTED_FIELDS = ("query", "probe_query")
 #: What a store writer raises over one record it cannot hold: a value of the
 #: wrong shape, a number SQLite has no room for, text that is not Unicode, a
@@ -569,6 +575,14 @@ class MigrationReport:
     #: The folders no longer there whose memories nothing leads to a
     #: repository somewhere else (`migrate_v8_moved`).
     unfollowed: list[Unfollowed] = field(default_factory=list)
+    #: How many of the memories brought in are scoped `EVERYWHERE` and belong
+    #: to the repository they were written in, as in 8.x.
+    scoped_global: int = 0
+    #: The settings of config.toml, as ``[section] key``, that somebody chose
+    #: a value for which 9.0 no longer uses (`config_upgrade.unused`).
+    unused: list[str] = field(default_factory=list)
+    #: Whether the store lies in a git repository that would take it up.
+    in_git: bool = False
     #: How many of the memories brought in 8.x verified against files without
     #: the commit they were checked at. A search asks for one more check of
     #: each: what came into the repository since cannot be counted
@@ -605,6 +619,9 @@ class MigrationReport:
             "settled": [item.to_dict() for item in self.settled],
             "changed": [item.to_dict() for item in self.changed],
             "unfollowed": [item.to_dict() for item in self.unfollowed],
+            "scoped_global": self.scoped_global,
+            "unused_settings": list(self.unused),
+            "in_git": self.in_git,
             "recheck": self.recheck,
             "recheck_moved": self.recheck_moved,
             "in_use": self.in_use,
@@ -674,6 +691,12 @@ class MigrationReport:
         )
         if self.unfollowed:
             lines.append(f"    {way_back(self.unfollowed)}")
+        if self.scoped_global:
+            lines.append(
+                f"  global      {self.scoped_global} scoped `{EVERYWHERE}`: a search in "
+                "another repository does not show them, as in 8.x; `bettermemory "
+                "memory move ID --project global` makes one found from everywhere"
+            )
         if self.recheck:
             lines.append(
                 f"  recheck     {self.recheck} verified against files by 8.x, which "
@@ -749,7 +772,20 @@ class MigrationReport:
             lines.append("  unknown     " + ", ".join(self.unknown))
         if self.config is not None:
             lines.append("  config      " + self.config.render_text())
+        if self.unused:
+            n = len(self.unused)
+            lines.append(
+                f"  settings    {n} you set to a value of your own {'is' if n == 1 else 'are'} "
+                "no longer used, and `bettermemory config check` says why: "
+                + printable(", ".join(self.unused))
+            )
         lines.extend(self._notes())
+        if self.in_git:
+            lines.append(
+                "The store is in a git repository. Version 9 has no `sync` command, and "
+                f"{STORE_FILENAME} holds every memory whole, removed ones too: put "
+                f"`{STORE_FILENAME}*` in `.gitignore` before you push it again."
+            )
         if self.in_use:
             lines.append(
                 "The 8.x files changed while this ran: a version 8 session is open. "
@@ -1077,14 +1113,25 @@ def _rechecked(memories: Iterable[Memory]) -> tuple[int, int]:
     return found, moved
 
 
+def _held_by_one(memory: Memory) -> bool:
+    """Whether a memory scoped `EVERYWHERE` goes to the repository it was
+    written in all the same: anything 8.x wrote in one."""
+    at = memory.origin
+    return (
+        EVERYWHERE in memory.scopes
+        and at is not None
+        and (at.worktree_root is not None or at.repo is not None)
+    )
+
+
 def _tell(plan: _Plan, store: Store | None, report: MigrationReport) -> None:
     """Fill in what the report says of the records a run brings in, once it
     is known which of them the store could not hold."""
     left_out = {item.id for item in report.skipped if item.id is not None}
     report.unfollowed = _unfollowed(plan, store, left_out)
-    report.recheck, report.recheck_moved = _rechecked(
-        memory for _path, memory in plan.memories if memory.id not in left_out
-    )
+    brought = [m for _path, m in plan.memories if m.id not in left_out]
+    report.scoped_global = sum(_held_by_one(m) for m in brought)
+    report.recheck, report.recheck_moved = _rechecked(brought)
 
 
 def _plan(
@@ -1134,13 +1181,13 @@ def _plan(
     }
     live = sum(1 for _path, m in memories if m.id in changed)
     report.memories = {
-        "found": len(inv.memories),
+        "found": len(inv.memories) + inv.unparseable_memories,
         "imported": len(plan.memories),
         "present": len(memories) - len(plan.memories) - live,
         "unparseable": inv.unparseable_memories,
     }
     report.tombstones = {
-        "found": len(inv.tombstones),
+        "found": len(inv.tombstones) + inv.unparseable_tombstones,
         "imported": len(plan.tombstones),
         "present": len(tombstones) - len(plan.tombstones) - (len(changed) - live),
         "unparseable": inv.unparseable_tombstones,
@@ -1403,6 +1450,24 @@ def _import_new_store(
     return report
 
 
+def _in_git(store_path: Path) -> bool:
+    """Whether a git repository around the store would take its files up: 8.x's
+    `sync` made the store's folder one."""
+    folder = store_path.parent
+    if not folder.is_dir():
+        return False
+    if not any(os.path.lexists(at / ".git") for at in (folder, *folder.parents)):
+        return False
+    # The write-ahead log holds what was written last.
+    names = [STORE_FILENAME, f"{STORE_FILENAME}-wal"]
+    done = run_git(["check-ignore", "--", *names], cwd=folder)
+    return (
+        done is not None
+        and done.returncode in (0, 1)
+        and len(done.stdout.splitlines()) < len(names)
+    )
+
+
 def _new_report(inv: Inventory, store: str | None, *, dry_run: bool) -> MigrationReport:
     return MigrationReport(
         source=str(inv.root),
@@ -1472,10 +1537,17 @@ def migrate(
         finally:
             if store is not None:
                 store.close()
+    report.in_git = _in_git(store_path)
     if not dry_run:
         report.size_bytes = int(store_path.stat().st_size)
     report.seconds = time.perf_counter() - started
     return report
+
+
+def placed(store: Store, report: MigrationReport) -> None:
+    """Say of the folders in `report` what the store knows, once its records
+    have their projects."""
+    report.unfollowed = from_store(store)
 
 
 __all__ = [
@@ -1486,4 +1558,5 @@ __all__ = [
     "TombstoneSource",
     "inventory",
     "migrate",
+    "placed",
 ]

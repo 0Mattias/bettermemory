@@ -388,6 +388,11 @@ def test_render_reason_marks_non_local_rules() -> None:
     mixed = rule_check.render_reason([local, pulled], ["/w/a.md"])
     assert "the owner's stored rules" not in mixed
     assert "[provenance: imported]" in mixed
+    # An upgrade is no reason to doubt who wrote it; another label is.
+    assert "bettermemory 8 store" in mixed and "not as the owner's" not in mixed
+    synced = rule_check.RuleLine(memory_id="C" * 26, text="x", provenance="synced")
+    doubted = rule_check.render_reason([synced], ["/w/a.md"])
+    assert "not as the owner's words" in doubted and "bettermemory 8" not in doubted
     assert f"Plans go in docs/plans. (memory {'A' * 26})\n" in mixed + "\n"
 
 

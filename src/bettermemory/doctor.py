@@ -64,6 +64,7 @@ import importlib.util
 import json
 import logging
 import os
+import re
 import shlex
 import shutil
 import sys
@@ -195,6 +196,10 @@ CLAUDE_HOOK_EVENTS: dict[str, str] = {
 PLUGIN_NAME = "bettermemory"
 
 _PLUGIN_INSTALL = "/plugin install bettermemory@bettermemory"
+_PLUGIN_UPDATE = (
+    "claude plugin marketplace update bettermemory && claude plugin update "
+    "bettermemory@bettermemory"
+)
 _BUG_REMEDY = (
     "this is a bug in doctor; report it with this output at "
     "https://github.com/0Mattias/bettermemory/issues"
@@ -1118,6 +1123,18 @@ def check_claude_code(ctx: _Context) -> Check:
                 "install uv (https://docs.astral.sh/uv/) so `uvx` is on PATH",
             )
         )
+    behind = _plugins_behind(claude_dir, ctx.cwd) if plugin else []
+    details["plugins_behind"] = behind
+    if behind:
+        findings.append(
+            Finding(
+                WARN,
+                f"the plugin is version {', '.join(behind)}: its hooks and MCP "
+                "server run that release, which reads and writes the bettermemory "
+                f"{behind[0].split('.', 1)[0]} files and not this store",
+                f"run `{_PLUGIN_UPDATE}` and restart Claude Code",
+            )
+        )
     for event, commands in hooks.items():
         for command in commands:
             words = _command_words(command)
@@ -1184,6 +1201,43 @@ def check_claude_code(ctx: _Context) -> Check:
     return _from_findings(
         "claude_code", findings, ok_summary=ok_summary, details=details
     )
+
+
+def _plugins_behind(claude_dir: Path, cwd: Path | None) -> list[str]:
+    """The versions of the plugin installed for this user or this project,
+    as Claude Code records them, that are of an earlier major release than
+    this build. A file of another shape says nothing."""
+    try:
+        data = _read_json_object(claude_dir / "plugins" / "installed_plugins.json")
+    except (OSError, ValueError, RecursionError):
+        return []
+    plugins = data.get("plugins")
+    if not isinstance(plugins, Mapping):
+        return []
+    from . import __version__
+    from .history import printable
+
+    here = set()
+    if cwd is not None:
+        for at in (cwd, *cwd.parents):
+            here |= {str(at), os.path.realpath(at)}
+    out: set[str] = set()
+    for key, records in plugins.items():
+        if not isinstance(key, str) or key.split("@", 1)[0] != PLUGIN_NAME:
+            continue
+        for record in records if isinstance(records, list) else [records]:
+            if not isinstance(record, Mapping):
+                continue
+            project = record.get("projectPath")
+            version = record.get("version")
+            major = version.split(".", 1)[0] if isinstance(version, str) else ""
+            if (
+                (project is None or str(project).rstrip("/\\") in here)
+                and re.fullmatch(r"[0-9]{1,6}", major)
+                and int(major) < int(__version__.split(".", 1)[0])
+            ):
+                out.add(printable(str(version)))
+    return sorted(out)
 
 
 def check_clients(ctx: _Context) -> Check:
