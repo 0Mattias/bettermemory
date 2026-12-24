@@ -11,6 +11,9 @@ use crate::tool_handlers::forwarders::RemoveArgs;
 use crate::tool_handlers::Failure;
 use crate::unicode::{cps, py_strip};
 
+/// `FOR_GOOD`: what every reply to a forget says.
+pub const FOR_GOOD: &str = "Permanent: its text is gone from the store and its log, and nothing \
+restores it. A removal memory_admin can restore takes restorable=True and a reason.";
 /// `PENDING_CLEAR`.
 pub const PENDING_CLEAR: &str = "Forgotten: nothing reads it any more. Another connection kept \
 the store from clearing the freed space on disk; the next memory_remove does it.";
@@ -195,6 +198,7 @@ fn forget(
     let mut reply = vec![
         ("removed", PyValue::Str(id.clone())),
         ("forgotten", PyValue::Bool(true)),
+        ("note", PyValue::str(FOR_GOOD)),
     ];
     if !done.residue.cleared() {
         reply.push(("pending", PyValue::str(PENDING_CLEAR)));
