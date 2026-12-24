@@ -1,14 +1,11 @@
-"""One daemon, many conversations in many projects: the episode handoff
-and the event log keep each conversation and each project apart.
+"""One daemon, many conversations in many projects: where the work stands
+(a ``key:`` memory) and the event log keep each project apart.
 
 The daemon serves every shim on the machine from one process, so the
-session an event or an episode belongs to is the request's (the shim's
+session an event belongs to is the request's (the shim's
 ``x-bettermemory-session``, one per conversation), and the worktree it
 was recorded in is the request's declared workspace, never the daemon's
-own working directory. Before this, every client shared the daemon's one
-session id: a new conversation's handoff saw nothing from the same
-daemon lifetime, and after a restart every project's takeaways came back
-in every project.
+own working directory.
 """
 
 from __future__ import annotations
@@ -47,22 +44,46 @@ def _checkout(path: Path) -> Path:
     return path.resolve()
 
 
-def _payload(result: Any) -> dict[str, Any]:
+def _payload(result: Any) -> Any:
     assert not result.is_error, result
-    text = "".join(getattr(block, "text", "") for block in result.content)
-    return json.loads(text)
+    # A list answers as one block a row.
+    blocks = [json.loads(getattr(block, "text", "")) for block in result.content]
+    return blocks[0] if len(blocks) == 1 else blocks
 
 
-async def _episode(
-    client: Any, session: str, workspace: Path, **args: Any
-) -> dict[str, Any]:
+_KEY = "key:loop"
+
+
+async def _call(
+    client: Any, session: str, workspace: Path, name: str, **args: Any
+) -> Any:
     headers = _auth(**{HEADER_SESSION: session, HEADER_WORKSPACE: str(workspace)})
     async with mcp_session(client, headers=headers) as s:
-        return _payload(await s.call_tool("episode", args))
+        return _payload(await s.call_tool(name, args))
 
 
-def _takeaways(handoff: dict[str, Any]) -> list[str]:
-    return [e["takeaway"] for e in handoff["episodes"]]
+async def _leave(client: Any, session: str, workspace: Path, state: str) -> str:
+    """One conversation writes where its loop stands; the memory's id."""
+    out = await _call(
+        client,
+        session,
+        workspace,
+        "memory_write",
+        content=state,
+        scopes=["loops", _KEY],
+        review={"unsafe": 0, "secret": 0, "standing": 0.1},
+    )
+    assert out["status"] == "committed", out
+    return str(out["id"])
+
+
+async def _found(client: Any, session: str, workspace: Path) -> list[str]:
+    """What the next conversation there is told of the loop."""
+    hits = await _call(
+        client, session, workspace, "memory_search", query="loop is at", scopes=[_KEY]
+    )
+    rows = hits if isinstance(hits, list) else [hits]
+    return [row["id"] for row in rows]
 
 
 @pytest.fixture
@@ -70,23 +91,16 @@ def projects(tmp_path: Path) -> tuple[Path, Path]:
     return _checkout(tmp_path / "proj-a"), _checkout(tmp_path / "proj-b")
 
 
-async def test_handoff_sees_the_last_conversation_in_its_own_project(
+async def test_the_next_conversation_finds_its_own_projects_state(
     daemon_config: Config, daemon_store: Store, projects: tuple[Path, Path]
 ) -> None:
     a, b = projects
     async with running_app(daemon_config, daemon_store) as client:
-        await _episode(
-            client, "sess_a1", a, action="write", body="a", takeaway="from a"
-        )
-        await _episode(
-            client, "sess_b1", b, action="write", body="b", takeaway="from b"
-        )
-        in_a = await _episode(client, "sess_a2", a, action="handoff")
-        in_b = await _episode(client, "sess_b2", b, action="handoff")
-    assert in_a["prior_session_id"] == "sess_a1"
-    assert _takeaways(in_a) == ["from a"]
-    assert in_b["prior_session_id"] == "sess_b1"
-    assert _takeaways(in_b) == ["from b"]
+        in_a = await _leave(client, "sess_a1", a, "The lexer loop is at step two.")
+        in_b = await _leave(client, "sess_b1", b, "The router loop is at step nine.")
+        assert in_a != in_b
+        assert await _found(client, "sess_a2", a) == [in_a]
+        assert await _found(client, "sess_b2", b) == [in_b]
 
 
 async def test_a_restart_does_not_merge_projects(
@@ -94,37 +108,30 @@ async def test_a_restart_does_not_merge_projects(
 ) -> None:
     a, b = projects
     async with running_app(daemon_config, daemon_store) as client:
-        await _episode(
-            client, "sess_a1", a, action="write", body="a", takeaway="from a"
-        )
-        await _episode(
-            client, "sess_b1", b, action="write", body="b", takeaway="from b"
-        )
+        in_a = await _leave(client, "sess_a1", a, "The lexer loop is at step two.")
+        in_b = await _leave(client, "sess_b1", b, "The router loop is at step nine.")
     async with running_app(daemon_config, daemon_store) as client:
-        in_a = await _episode(client, "sess_a2", a, action="handoff")
-        in_b = await _episode(client, "sess_b2", b, action="handoff")
-    assert _takeaways(in_a) == ["from a"]
-    assert _takeaways(in_b) == ["from b"]
+        assert await _found(client, "sess_a2", a) == [in_a]
+        assert await _found(client, "sess_b2", b) == [in_b]
+        # And the next value replaces its own project's, not the other's.
+        assert (
+            await _leave(client, "sess_a2", a, "The lexer loop is at step three.")
+            == in_a
+        )
+    assert "step nine" in daemon_store.load_one(in_b).body
 
 
-async def test_a_mixed_session_serves_only_the_callers_worktree(
+async def test_one_session_in_two_worktrees_keeps_two_states(
     daemon_config: Config, daemon_store: Store, projects: tuple[Path, Path]
 ) -> None:
-    """A session that wrote from two worktrees (every daemon lifetime in a
-    store written before the fix looks like this) hands each project only
-    its own episodes."""
+    """The request's workspace says which project a write is of, whatever
+    session it comes from."""
     a, b = projects
     async with running_app(daemon_config, daemon_store) as client:
-        await _episode(
-            client, "sess_mixed", a, action="write", body="a", takeaway="from a"
-        )
-        await _episode(
-            client, "sess_mixed", b, action="write", body="b", takeaway="from b"
-        )
-        in_a = await _episode(client, "sess_a2", a, action="handoff")
-        in_b = await _episode(client, "sess_b2", b, action="handoff")
-    assert _takeaways(in_a) == ["from a"]
-    assert _takeaways(in_b) == ["from b"]
+        in_a = await _leave(client, "sess_mixed", a, "The lexer loop is at step two.")
+        in_b = await _leave(client, "sess_mixed", b, "The router loop is at step nine.")
+        assert await _found(client, "sess_a2", a) == [in_a]
+        assert await _found(client, "sess_b2", b) == [in_b]
 
 
 async def test_events_carry_the_requests_session_and_worktree(
@@ -132,10 +139,8 @@ async def test_events_carry_the_requests_session_and_worktree(
 ) -> None:
     _, b = projects
     async with running_app(daemon_config, daemon_store) as client:
-        await _episode(
-            client, "sess_b1", b, action="write", body="b", takeaway="from b"
-        )
-    writes = [e for e in daemon_store.iter_events() if e.get("kind") == "episode_write"]
+        await _leave(client, "sess_b1", b, "The router loop is at step nine.")
+    writes = [e for e in daemon_store.iter_events() if e.get("kind") == "write"]
     assert [(e.get("session"), e.get("worktree_root")) for e in writes] == [
         ("sess_b1", str(b))
     ]

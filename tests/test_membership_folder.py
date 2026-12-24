@@ -104,7 +104,7 @@ def test_every_question_kind_keeps_hostile_folders_out_of_shell_text(
         assert "display only:" in line
         assert "bettermemory project folder Q001" in line
         assert "working directory, never paste the displayed name into a shell" in line
-    assert 'id="Q001"' in line
+    assert "bettermemory project answer Q001 " in line
 
 
 @pytest.mark.parametrize("ref", [None, "Q001;touch PWNED", "$(touch PWNED)", "-x"])

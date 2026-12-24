@@ -29,6 +29,7 @@ Description-edit history:
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -63,7 +64,9 @@ from ._shared import (
 from . import _guard
 from . import standing_review as _standing_review
 from . import write_settle as _settle
+from .verify import memory_confirm
 from .write import DECISIONS, HUNCH_REPLACES_NOTHING, _find_user_claims
+from .write_gates import slot_lifts
 
 if TYPE_CHECKING:
     from .._handlers import ToolHandlers
@@ -106,8 +109,9 @@ _CONTROL_TOKEN_HINT = (
 
 DESC_MEMORY_UPDATE = (
     "Edit a memory; pass what changes. `content` needs `standing`, resets "
-    "verification. `links` replaces all edges (supersedes, contradicts, "
-    "extends, depends_on). `said`: the user's words, for a standing rule."
+    "verification. verified=True, alone: you checked it and it still holds. "
+    "`links` replaces all edges (supersedes, contradicts, extends, "
+    "depends_on). `said`: the user's words, for a standing rule."
 )
 
 
@@ -179,9 +183,18 @@ async def memory_update(
     acknowledge_truncation: bool = False,
     standing: float | None = None,
     said: str | None = None,
+    verified: bool = False,
     review: dict[str, Any] | None = None,
     ctx: Context | None = None,
 ) -> dict[str, Any]:
+    if verified:
+        changes = (content, scopes, confidence, category, links, standing)
+        if any(change is not None for change in changes):
+            raise ValueError(
+                "verified=True says the memory holds as it stands, so it takes "
+                "no other change: send the change alone, or verified=True alone"
+            )
+        return await memory_confirm(deps, id, ctx=ctx)
     state = deps.sessions.for_request(ctx)
     _advance_turn(state, deps.recorder)
     disabled = frozenset(state.disabled_scopes)
@@ -293,6 +306,7 @@ def _decide_update(
         id,
         existing,
         content,
+        new_scopes,
         new_category,
         acknowledge_credential=acknowledge_credential,
         acknowledge_transient=acknowledge_transient,
@@ -579,7 +593,7 @@ def _check_update_request(
     if metadata_only and standing is None:
         raise ValueError(
             "memory_update needs at least one of content, scopes, "
-            "confidence, category, links, or standing"
+            "confidence, category, links, standing, or verified"
         )
     # The standing answer (unit RS-F7 part 1): for the body this call
     # leaves, read before anything else so a malformed one writes nothing.
@@ -764,6 +778,7 @@ def _gate_body_edit(
     id: str,
     existing: Memory,
     content: str | None,
+    new_scopes: Sequence[str],
     new_category: Category | None,
     *,
     acknowledge_credential: bool,
@@ -796,6 +811,7 @@ def _gate_body_edit(
     # already consumes — one grep covers both surfaces.
     markers_acknowledged: list[str] = []
     refusal: dict[str, Any] | None = None
+    category = new_category or existing.category
     if content is not None:
         new_body = content.strip() + "\n"
         refusal, credentials_acknowledged = _credential_gate(
@@ -805,7 +821,7 @@ def _gate_body_edit(
             refusal = _control_token_gate(deps, id, new_body)
         if refusal is None:
             refusal, markers_acknowledged = _transient_gate(
-                deps, id, new_body, acknowledge_transient
+                deps, id, new_body, new_scopes, category, acknowledge_transient
             )
         if refusal is None:
             refusal, user_claims_acknowledged = _user_claim_gate(
@@ -815,6 +831,14 @@ def _gate_body_edit(
             refusal, truncation_acknowledged = _truncation_gate(
                 deps, id, existing, new_body, acknowledge_truncation
             )
+    elif slot_lifts(existing.scopes, existing.category) and not slot_lifts(
+        new_scopes, category
+    ):
+        # The value leaves its slot, or becomes a rule, so it lasts from
+        # here on and meets the check its slot had lifted.
+        refusal, markers_acknowledged = _transient_gate(
+            deps, id, new_body, new_scopes, category, acknowledge_transient
+        )
     return _BodyEdit(
         body=new_body,
         refusal=refusal,
@@ -897,9 +921,17 @@ def _control_token_gate(
 
 
 def _transient_gate(
-    deps: ToolHandlers, id: str, new_body: str, acknowledge_transient: bool
+    deps: ToolHandlers,
+    id: str,
+    new_body: str,
+    new_scopes: Sequence[str],
+    category: Category | None,
+    acknowledge_transient: bool,
 ) -> tuple[dict[str, Any] | None, list[str]]:
-    """Take the edited body; return the gate's refusal, or None, and the markers waved through."""
+    """Take the edited body and the scopes the edit leaves; return the gate's refusal, or None, and the markers waved through."""
+    # A slot (a ``key:`` scope) holds work in progress, as at a write.
+    if slot_lifts(new_scopes, category):
+        return None, []
     # Transient-marker gate — mirror `TransientGate`: a body the write
     # path hard-refuses as transient state ("currently", "as of
     # <date>") could otherwise be committed by EDITING an existing
@@ -1276,8 +1308,8 @@ def _update_fields(
         # `claims` clear on the same trigger and for the same reason: a
         # claim declares what the BODY asserts, and this is a different
         # body. The declare-time oracle only ever checked them against
-        # the prose that existed then; re-declare via memory_verify
-        # (claims=[...]) once the new body's assertions are known.
+        # the prose that existed then; `bettermemory memory verify
+        # --claim` declares the new body's.
         update_fields["claims"] = []
     return update_fields
 

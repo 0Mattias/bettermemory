@@ -13,7 +13,7 @@ A major by the [compatibility contract](CONTRIBUTING.md#versioning-and-the-compa
 and the first one to change the store. The markdown directory with a
 derived index becomes one SQLite file whose tables are the fold of a
 hash-chained log; the twenty-seven tools, eighteen of them registered
-by default, become nine; ten off-by-default flags leave with their
+by default, become five; ten off-by-default flags leave with their
 code; and the modules that served the removed surfaces leave with
 them. An 8.x directory is imported once by
 `bettermemory migrate v8` and never written again; `bettermemory export
@@ -135,6 +135,15 @@ default behaviour moves.
   `plugin/hooks/hooks.json`; the native build's `recall::choose`,
   `events::STATE_FIELDS` and the CLI root follow, on the regenerated
   `recall_choose.jsonl` and the CLI and event goldens)
+- **A `key:<name>` memory takes work in progress.** The durability gate
+  refuses text that will not be true in a week, and its way out was an
+  episode. A body with a `key:` scope now passes it, at `memory_write` and
+  at `memory_update`: the next write with the key replaces it, so a stale
+  value cannot stay beside the new one. Every other gate still reads it,
+  the key lifts nothing for a hunch or an `ambient` memory, and a
+  `memory_update` that takes the key away, or makes the memory `ambient`,
+  reads the body it leaves behind.
+  (`handlers/write_gates.py`, `handlers/update.py`)
 
 #### Changed
 
@@ -282,6 +291,36 @@ default behaviour moves.
 
 #### Removed
 
+- **Breaking: the server has five tools, not nine.** `memory_verify`,
+  `memory_record_use`, `episode` and `memory_admin` are gone;
+  `memory_search`, `memory_show`, `memory_write`, `memory_update` and
+  `memory_remove` stay. In the one store measured the four took 59 of
+  1,136 calls together and `memory_record_use` none, and every turn paid
+  for their descriptions. What an agent does while it works stays a tool:
+  `memory_update(id, verified=True)` says that a memory still holds. It
+  goes alone, attests each path the memory names as it is found, present
+  or absent, and refuses where a declared claim is false. The upkeep is
+  the command line's: `bettermemory memory verify`, `review conflicts`,
+  `review misses`, `review standing`, `project answer`, `project merge`
+  and `project unjoin` are new, beside `health`, `rename-scope` and `tombstones
+  restore`. Three things ended. Nothing records a use as `ignored`,
+  `contradicted` or `corrected`: the Stop hook settles uses by itself, and
+  a wrong memory is corrected or removed. No scope is turned off for a
+  session: `exclude_scopes` leaves one out of a search, and nothing leaves
+  one out of the prompt recall. No tool writes or hands over an episode:
+  a `key:<name>` memory holds where the work stands, one current value and
+  not a history. Two things are weaker. The user's words that join two
+  projects or end a standing rule (`--said`) are kept but not checked
+  against what the prompt hook saw, as a command is another process than
+  the daemon; and a client with no shell,
+  or one whose sandbox keeps the store from its commands, cannot restore,
+  rule on a contradiction or declare a claim for a stored memory.
+  docs/api.md lists every parameter of the four with its place now. The
+  store is unchanged, and so are the rows the four wrote. The native build
+  serves the same five. (`builder.py`, `_handlers.py`,
+  `handlers/update.py`, `handlers/verify.py`, `cli/_curate.py`,
+  `cli/review_cmd.py`, `cli/memory_move_cmd.py`, `cli/project_cmd.py`,
+  `membership_lines.py`, `prompts.py`)
 - **`memory_admin(action="relations")`.** It was a capture's closing call,
   which labelled the statements related to each captured memory. A capture
   commits in one call now and leaves nothing to label. The standing roster
@@ -308,6 +347,12 @@ default behaviour moves.
 
 #### Upgrading
 
+- An agent, a prompt or a script that calls one of the four removed tools
+  gets an unknown-tool error. docs/api.md, "Where the four tools went", has
+  the replacement for each call. Restart the MCP client after the upgrade
+  so that it reads the new list.
+- Episodes are no longer pruned as new ones are written. An imported
+  journal stays until `bettermemory episodes prune` is run.
 - Coming from 8.x, close every version 8 session before `bettermemory
   migrate v8`: what one writes after the import stays in the 8.x files. The
   report says so, and a later run names what changed there. Run it again if

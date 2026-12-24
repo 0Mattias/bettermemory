@@ -221,8 +221,8 @@ _TRUST_STRIPPED_HINT = (
     "The record came back without the trust it could not prove: the "
     "listed claims the origin tree now contradicts and the attested paths "
     "that no longer exist were dropped, and the verification stamp cleared "
-    "with them. memory_update the body where it drifted, then memory_verify "
-    "with fresh claims and attestations."
+    "with them. memory_update the body where it drifted; where it holds, "
+    "memory_update(id, verified=True)."
 )
 
 

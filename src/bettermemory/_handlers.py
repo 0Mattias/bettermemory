@@ -30,13 +30,10 @@ from pydantic import Field
 from pydantic.fields import FieldInfo
 
 from . import handlers as _handlers_pkg
-from .attestation_paths import PathMode
 from ._response import ResponseBuilder
 from .config import Config
 from .control_tokens import defang_control_tokens, named_tokens
 from .events import Recorder
-from .handlers.admin import AdminAction
-from .handlers.episode import EpisodeAction
 from .handlers._shared import (
     Context,
     _advance_turn,
@@ -68,14 +65,10 @@ log = logging.getLogger("bettermemory._handlers")
 
 # The description constants `builder._register_tools` reaches for, one
 # per served tool, re-exported so the wiring layer has one import path.
-DESC_EPISODE = _handlers_pkg.DESC_EPISODE
-DESC_MEMORY_ADMIN = _handlers_pkg.DESC_MEMORY_ADMIN
-DESC_MEMORY_RECORD_USE = _handlers_pkg.DESC_MEMORY_RECORD_USE
 DESC_MEMORY_REMOVE = _handlers_pkg.DESC_MEMORY_REMOVE
 DESC_MEMORY_SEARCH = _handlers_pkg.DESC_MEMORY_SEARCH
 DESC_MEMORY_SHOW = _handlers_pkg.DESC_MEMORY_SHOW
 DESC_MEMORY_UPDATE = _handlers_pkg.DESC_MEMORY_UPDATE
-DESC_MEMORY_VERIFY = _handlers_pkg.DESC_MEMORY_VERIFY
 DESC_MEMORY_WRITE = _handlers_pkg.DESC_MEMORY_WRITE
 
 
@@ -472,6 +465,8 @@ class ToolHandlers:
         acknowledge_truncation: bool = False,
         standing: float | None = None,
         said: str | None = None,
+        # The memory still holds as it stands (`handlers.verify.memory_confirm`).
+        verified: bool = False,
         # What the call says of a rule a refusal quoted (`relation`), served
         # as memory_write's `review` is.
         review: dict[str, Any] = Field(default_factory=dict),
@@ -497,6 +492,7 @@ class ToolHandlers:
                 acknowledge_truncation=acknowledge_truncation,
                 standing=standing,
                 said=said,
+                verified=verified,
                 review=review,
                 ctx=ctx,
             )
@@ -525,150 +521,13 @@ class ToolHandlers:
             )
         )
 
-    @_refusals_as_tool_errors
-    async def memory_verify(
-        self,
-        id: str,
-        note: str | None = None,
-        verified_paths: list[str] | None = None,
-        verified_commits: list[str] | None = None,
-        verified_versions: list[str] | None = None,
-        verified_absent_paths: list[str] | None = None,
-        claims: list[str] | None = None,
-        ctx: Context | None = None,
-        path_mode: PathMode = "auto",
-    ) -> dict[str, Any]:
-        deps = self.for_request(ctx)
-        return await deps._run(
-            lambda d: _handlers_pkg.memory_verify(
-                d,
-                id,
-                note=note,
-                verified_paths=verified_paths,
-                verified_commits=verified_commits,
-                verified_versions=verified_versions,
-                verified_absent_paths=verified_absent_paths,
-                claims=claims,
-                path_mode=path_mode,
-                ctx=ctx,
-            )
-        )
-
-    @_refusals_as_tool_errors
-    async def memory_record_use(
-        self,
-        memory_ids: list[str],
-        outcome: str,
-        note: str | None = None,
-        claim_excerpts: list[str | None] | None = None,
-        ctx: Context | None = None,
-    ) -> dict[str, Any]:
-        deps = self.for_request(ctx)
-        return await deps._run(
-            lambda d: _handlers_pkg.memory_record_use(
-                d,
-                memory_ids,
-                outcome,
-                note=note,
-                claim_excerpts=claim_excerpts,
-                ctx=ctx,
-            )
-        )
-
-    @_refusals_as_tool_errors
-    async def episode(
-        self,
-        action: EpisodeAction,
-        body: str | None = None,
-        takeaway: str | None = None,
-        scopes: list[str] | None = None,
-        swarm_id: str | None = None,
-        prior_session_id: str | None = None,
-        max_episodes: int | None = None,
-        include_bodies: bool = False,
-        ctx: Context | None = None,
-    ) -> dict[str, Any]:
-        deps = self.for_request(ctx)
-        return await deps._run(
-            lambda d: _handlers_pkg.episode(
-                d,
-                action,
-                body=body,
-                takeaway=takeaway,
-                scopes=scopes,
-                swarm_id=swarm_id,
-                prior_session_id=prior_session_id,
-                max_episodes=max_episodes,
-                include_bodies=include_bodies,
-                ctx=ctx,
-            )
-        )
-
-    @_refusals_as_tool_errors
-    async def memory_admin(
-        self,
-        action: AdminAction,
-        id: str | None = None,
-        scope: str | None = None,
-        scopes: list[str] | None = None,
-        old_scope: str | None = None,
-        new_scope: str | None = None,
-        scan: bool = False,
-        verdict: str | None = None,
-        note: str | None = None,
-        reason: str | None = None,
-        before: str | None = None,
-        # The membership declarations (`handlers/questions.py`).
-        answer: str | None = None,
-        target: str | None = None,
-        said: str | None = None,
-        # answer_standing: record id -> probability. Served as a plain
-        # object, as `review` is.
-        standing: dict[str, Any] = Field(default_factory=dict),
-        # health: one section in full instead of the summary.
-        section: str | None = None,
-        # tombstones: the rows whose id or summary holds this text.
-        query: str | None = None,
-        ctx: Context | None = None,
-    ) -> dict[str, Any]:
-        deps = self.for_request(ctx)
-        if isinstance(standing, FieldInfo):
-            standing = {}
-        return await deps._run(
-            lambda d: _handlers_pkg.memory_admin(
-                d,
-                action,
-                id=id,
-                scope=scope,
-                scopes=scopes,
-                old_scope=old_scope,
-                new_scope=new_scope,
-                scan=scan,
-                verdict=verdict,
-                note=note,
-                reason=reason,
-                before=before,
-                answer=answer,
-                target=target,
-                said=said,
-                standing=standing,
-                section=section,
-                query=query,
-                ctx=ctx,
-            )
-        )
-
 
 __all__ = [
     "Context",
-    "DESC_EPISODE",
-    "DESC_MEMORY_ADMIN",
-    "DESC_MEMORY_RECORD_USE",
     "DESC_MEMORY_REMOVE",
     "DESC_MEMORY_SEARCH",
     "DESC_MEMORY_SHOW",
     "DESC_MEMORY_UPDATE",
-    "DESC_MEMORY_VERIFY",
     "DESC_MEMORY_WRITE",
     "ToolHandlers",
     "_advance_turn",

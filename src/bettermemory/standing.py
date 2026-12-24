@@ -110,7 +110,7 @@ __all__ = [
 TAU_STANDING: float | None = 0.3
 
 #: Where an answer came from: the write review's fourth question, the
-#: `standing` argument of memory_update, or memory_admin answer_standing.
+#: `standing` argument of memory_update, or `bettermemory review standing`.
 SOURCE_REVIEW = "review"
 SOURCE_UPDATE = "update"
 SOURCE_ASKED = "asked"
@@ -122,8 +122,8 @@ SOURCES = (SOURCE_REVIEW, SOURCE_UPDATE, SOURCE_ASKED)
 #: already answers per write.
 BATCH = RELATED_CAP
 
-_CALL = 'memory_admin(action="answer_standing")'
-_ANSWER_FORMAT = "standing={<id>: <0 to 1>, ...}"
+_CALL = "`bettermemory review standing`"
+_ANSWER_CALL = "`bettermemory review standing --answer <id>=<0 to 1> ...`"
 
 # The body sha of each record version read, keyed by the record's id and
 # its row's MAC (which every put changes). Exact: an entry is the sha of
@@ -471,6 +471,6 @@ def batch_hint(remaining: int) -> str:
         return "No memory here waits for a standing answer."
     return (
         "Give each record the probability that the statement holds of its "
-        f"text, in one call: {_CALL[:-1]}, {_ANSWER_FORMAT}). The next "
-        "records come back with the reply."
+        f"text, in one call: {_ANSWER_CALL}. The next records come back with "
+        "the reply."
     )

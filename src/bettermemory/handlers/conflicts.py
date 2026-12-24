@@ -122,7 +122,7 @@ _UNJUDGEABLE_ROWS = (
 )
 _COLLECT_BY_SCANNING = (
     "The rows sit in the queue until a full scan collects them: "
-    'memory_admin(action="conflicts", scan=True). A scan collects '
+    "`bettermemory review conflicts --scan`. A scan collects "
     "nothing and reports "
     "`gc_deferred=1` instead whenever it cannot prove its snapshot "
     "accounted for every `.md` file under the store root — a file it could "
@@ -144,8 +144,8 @@ _GC_RAN_ANYWAY = (
     "lists them again, depending on which it was."
 )
 _NOTHING_PENDING = (
-    'No pending conflict candidates. Run memory_admin(action="conflicts", '
-    "scan=True) after bulk writes."
+    "No pending conflict candidates. Run `bettermemory review conflicts "
+    "--scan` after bulk writes."
 )
 
 
@@ -309,7 +309,7 @@ def _load_active_member(deps: ToolHandlers, memory_id: str) -> Memory:
         raise ValueError(
             f"conflict member {memory_id} is no longer active "
             f"({absent_text(exc)}); "
-            're-scan (memory_admin(action="conflicts", scan=True)) to GC '
+            "re-scan (`bettermemory review conflicts --scan`) to GC "
             "the candidate"
         ) from exc
 
@@ -403,7 +403,7 @@ def _resolve_verdict(
         raise ValueError(
             f"no pending conflict candidate with id {candidate_id!r} "
             "(already resolved, or GC'd because a member was removed — "
-            'call memory_admin(action="conflicts") to list what\'s live)'
+            "`bettermemory review conflicts` lists what's live)"
         )
 
     if verdict == "compatible":
@@ -528,7 +528,7 @@ def _resolve_verdict(
         "hint": (
             "The pair is now linked contradicts-wise and both sides "
             "surface it at retrieval. Resolve the substance next: "
-            "memory_verify the side that matches reality, then "
-            "memory_update or memory_remove the other."
+            "memory_update(id, verified=True) the side that matches "
+            "reality, then memory_update or memory_remove the other."
         ),
     }

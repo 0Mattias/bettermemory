@@ -19,6 +19,7 @@ config when working *in* the bettermemory repo itself.
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -210,6 +211,10 @@ def test_every_command_runs_the_plugins_own_version() -> None:
     assert (entry["command"], entry["args"]) == ("uvx", [pin])
     for hook in _command_hooks():
         assert str(hook["command"]).split()[:3] == ["uvx", pin, "hook"], hook
+    # The skill names the command the way the plugin runs it, since the
+    # plugin puts no `bettermemory` on the PATH.
+    skill = PLUGIN_SKILL_PATH.read_text(encoding="utf-8")
+    assert re.findall(r"uvx (bettermemory\S*?)`", skill) == [pin]
 
 
 # ---------------------------------------------------------------------------
@@ -259,10 +264,8 @@ def test_skill_mentions_load_bearing_tools() -> None:
         "memory_search",
         "memory_write",
         "memory_show",
-        "memory_verify",
-        "memory_record_use",
-        "memory_admin",
-        "episode",
+        "memory_update",
+        "memory_remove",
     ):
         assert tool in body, (
             f"skill body should reference the {tool!r} tool — without it "

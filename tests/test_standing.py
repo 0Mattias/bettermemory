@@ -5,7 +5,7 @@ question is at or above `standing.TAU_STANDING`, and it is in force. The
 answer is asked of the agent: as the third score of a write, by
 memory_update on an edit of the body, and for a record with no answer for
 its current body in memory_show's response and through
-memory_admin(action="answer_standing"), which the session's first output
+`bettermemory review standing`, which the session's first output
 names while any such record is admitted for the caller. An answer is a
 ``standing`` row naming the body it was given for, folded from the log
 like a home.
@@ -216,7 +216,7 @@ async def test_answer_standing_shows_the_newest_waiting_records_in_batches(
     shown = [r["id"] for r in first["records"]]
     assert shown == list(reversed(ids))[: standing.BATCH]
     assert first["records"][0]["text"] == FACTS[count - 1]
-    assert "standing={<id>: <0 to 1>, ...}" in first["hint"]
+    assert "review standing --answer <id>=<0 to 1> ...`" in first["hint"]
 
     second = await _answer_standing(h, {i: 0.1 for i in shown})
     assert second["status"] == "answered"
@@ -296,7 +296,7 @@ def test_the_first_output_names_the_waiting_records(h: Harness) -> None:
     ids = [h.seed(fact) for fact in FACTS[:3]]
     line = standing.backlog_line(3)
     assert line.startswith("bettermemory: 3 memories have no standing answer.")
-    assert 'memory_admin(action="answer_standing")' in line
+    assert "`bettermemory review standing`" in line
     assert line in _first_output(h, "s-1")
     for record in ids:
         _answer(h, record, 0.5)

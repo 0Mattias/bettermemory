@@ -978,16 +978,18 @@ async def test_a_busy_store_after_the_write_was_kept_is_not_retryable(
     lock another process holds. The call answers that its write was kept
     and is not to be retried: a retry would land a second episode."""
 
-    async def kept_then_busy(deps: Any, action: str, **_: Any) -> dict[str, Any]:
+    async def kept_then_busy(deps: Any, *_: Any, **__: Any) -> dict[str, Any]:
         deps.store.write_episode(session_id="sess_kept", body="iteration 3: shipped")
         deps.store.set_busy_timeout(0.2)
         with _held(deps.store):
             deps.store.write_episode(session_id="sess_kept", body="a later step")
         return {"status": "committed"}
 
-    monkeypatch.setattr(handlers_pkg, "episode", kept_then_busy)
+    monkeypatch.setattr(handlers_pkg, "memory_write", kept_then_busy)
     with pytest.raises(ToolError) as caught:
-        await call_tool(episode_server, "episode", {"action": "write", "body": "x"})
+        await call_tool(
+            episode_server, "memory_write", {"content": "x", "scopes": ["tools"]}
+        )
     said = str(caught.value)
     assert "store_busy (not retryable): this call had committed its write" in said
     assert "Do not retry the call" in said
@@ -1004,15 +1006,17 @@ async def test_a_busy_store_before_any_write_is_retryable(
     """The same body meeting the lock at its first write kept nothing: the
     call is retryable, and the store holds no episode."""
 
-    async def busy_at_once(deps: Any, action: str, **_: Any) -> dict[str, Any]:
+    async def busy_at_once(deps: Any, *_: Any, **__: Any) -> dict[str, Any]:
         deps.store.set_busy_timeout(0.2)
         with _held(deps.store):
             deps.store.write_episode(session_id="sess_kept", body="iteration 3")
         return {"status": "committed"}
 
-    monkeypatch.setattr(handlers_pkg, "episode", busy_at_once)
+    monkeypatch.setattr(handlers_pkg, "memory_write", busy_at_once)
     with pytest.raises(ToolError) as caught:
-        await call_tool(episode_server, "episode", {"action": "write", "body": "x"})
+        await call_tool(
+            episode_server, "memory_write", {"content": "x", "scopes": ["tools"]}
+        )
     assert "store_busy (retryable): " in str(caught.value)
     assert _refusal(caught.value).retryable is True
     assert store.count_episodes() == 0

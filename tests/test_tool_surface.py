@@ -1,8 +1,7 @@
-"""The nine-tool surface and its per-session budget.
+"""The five-tool surface and its per-session budget.
 
-bettermemory 9 serves nine tools, always: seven single tools and two
-dispatch tools (`episode`, `memory_admin`). There is no gated surface and
-no configuration that changes the list. The budget test measures what a
+bettermemory 9 serves five tools, always. There is no gated surface and no
+configuration that changes the list. The budget test measures what a
 client pastes into context every turn: the descriptions, the input
 schemas as served (titles and `default: null` scrubbed) and the server
 instructions.
@@ -14,22 +13,25 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
 from bettermemory.builder import INSTRUCTIONS, build_server
 from bettermemory.config import Config, StorageConfig
 from bettermemory.session import SessionState
 from bettermemory.store import Store
 
-NINE = {
+TOOLS = {
     "memory_search",
     "memory_show",
     "memory_write",
     "memory_update",
     "memory_remove",
-    "memory_verify",
-    "memory_record_use",
-    "episode",
-    "memory_admin",
 }
+
+#: Served by 9.0.0's release candidates. No client is served one, and
+#: nothing a client reads may tell it to call one.
+CUT = ("memory_verify", "memory_record_use", "memory_admin", "episode")
 
 # The ceiling a regression trips. The bettermemory 9 declaration predicted
 # 7,400 characters and set 8,000 as its miss line; the surface measured
@@ -63,7 +65,10 @@ NINE = {
 # key:<name> slot in memory_write's description, since no first reply
 # teaches them any more; memory_update lost its `review` object and
 # memory_admin its closing call, which left the surface at 7,986.
-SESSION_BUDGET_CHARS = 8_000
+# 9.0.0 serves five tools: 1,636 characters of descriptions, 2,340 of
+# schemas and 767 of instructions, 4,743 in all, so the ceiling came down
+# with them. A tool no longer served cannot come back under it.
+SESSION_BUDGET_CHARS = 4_800
 
 # The parameters D1 removed with the groundedness gate. None may return.
 REMOVED_WRITE_PARAMETERS = {
@@ -78,11 +83,11 @@ async def _server(tmp_path: Path) -> Any:
     return build_server(config=cfg, store=Store(tmp_path), state=SessionState())
 
 
-async def test_nine_tools(tmp_path: Path) -> None:
-    """The U4 ruling: nine tools, always, with no gated surface."""
+async def test_five_tools(tmp_path: Path) -> None:
+    """Five tools, always, with no gated surface."""
     mcp = await _server(tmp_path)
     names = {tool.name for tool in await mcp.list_tools()}
-    assert names == NINE
+    assert names == TOOLS
 
 
 async def test_every_tool_has_a_description_and_a_schema(tmp_path: Path) -> None:
@@ -164,25 +169,30 @@ def test_instructions_fit_claude_code() -> None:
     assert len(INSTRUCTIONS.encode("utf-8")) <= 1_750
 
 
-async def test_dispatch_actions_are_enumerated(tmp_path: Path) -> None:
+async def test_update_describes_verified_and_serves_it_as_a_flag(
+    tmp_path: Path,
+) -> None:
     mcp = await _server(tmp_path)
-    by_name = {t.name: t for t in await mcp.list_tools()}
-    episode = by_name["episode"].input_schema["properties"]["action"]
-    assert episode["enum"] == ["write", "handoff"]
-    admin = by_name["memory_admin"].input_schema["properties"]["action"]
-    assert admin["enum"] == [
-        "restore",
-        "tombstones",
-        "health",
-        "rename_scope",
-        "conflicts",
-        "acknowledge_miss",
-        "disable_scope",
-        "enable_scope",
-        "answer_question",
-        "join_project",
-        "unjoin_project",
-        "answer_standing",
-    ]
-    assert by_name["episode"].input_schema["required"] == ["action"]
-    assert by_name["memory_admin"].input_schema["required"] == ["action"]
+    update = {t.name: t for t in await mcp.list_tools()}["memory_update"]
+    assert update.input_schema["properties"]["verified"] == {
+        "default": False,
+        "type": "boolean",
+    }
+    assert "verified=True" in (update.description or "")
+
+
+async def test_nothing_served_on_every_turn_names_a_cut_tool(tmp_path: Path) -> None:
+    mcp = await _server(tmp_path)
+    served = [INSTRUCTIONS]
+    for tool in await mcp.list_tools():
+        served += [tool.description or "", json.dumps(tool.input_schema)]
+    for text in served:
+        for name in CUT:
+            assert name not in text, (name, text)
+
+
+async def test_a_cut_tool_is_unknown_to_the_server(tmp_path: Path) -> None:
+    mcp = await _server(tmp_path)
+    for name in CUT:
+        with pytest.raises(ToolError, match=f"Unknown tool: {name}"):
+            await mcp.call_tool(name, {})

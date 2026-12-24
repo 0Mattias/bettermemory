@@ -1122,10 +1122,14 @@ class WideningRuleDetail:
 
 # Map from event `kind` to the MCP tool that emits it. Used by
 # `compute_tool_usage` so the rollup uses tool names rather than the
-# wire-format event kinds the recorder writes. The exact set is the
-# nine-tool surface `builder._register_tools` registers: the seven
-# memory_* record tools, `episode` and `memory_admin`. The last two
-# fan out over actions, so several kinds map to one tool.
+# wire-format event kinds the recorder writes. The served tools are the
+# five `builder._register_tools` registers; a verify row is
+# `memory_update(verified=True)`'s. `memory_record_use`, `episode` and
+# `memory_admin` (`RETIRED_TOOLS`) were served by 9.0.0's release
+# candidates: a log one of them wrote still holds their rows, counted by the
+# name they had. A `use` row the Stop hook or the automatic settle wrote is
+# no call (`is_model_use`).
+# The command line's own curation is admin-recorded and not counted here.
 #
 # Why an explicit map rather than counting raw `kind` values: some
 # event kinds (`search_miss`, `use_token_expired`) are side-effects of
@@ -1139,7 +1143,7 @@ _TOOL_EVENT_KIND_TO_TOOL: dict[str, str] = {
     "write": "memory_write",
     "update": "memory_update",
     "remove": "memory_remove",
-    "verify": "memory_verify",
+    "verify": "memory_update",
     "use": "memory_record_use",
     "episode_write": "episode",
     "episode_handoff": "episode",
@@ -1157,11 +1161,28 @@ _TOOL_EVENT_KIND_TO_TOOL: dict[str, str] = {
     "answer_standing": "memory_admin",
 }
 
+#: Tools version 9 no longer serves: the rollup gives one a row only where
+#: the log holds a call of it, never a zero row.
+RETIRED_TOOLS: frozenset[str] = frozenset(
+    {"memory_record_use", "episode", "memory_admin"}
+)
+
+
+def is_model_use(event: Mapping[str, Any]) -> bool:
+    """True for a `use` row a `memory_record_use` call wrote. The Stop hook
+    writes ``attribution="hook"`` and the automatic settle ``"auto"``; an
+    older row has no attribution, and is a call where it is not ``auto``."""
+    attribution = event.get("attribution")
+    if attribution is None:
+        return not event.get("auto")
+    return bool(attribution == "model")
+
+
 # Tools that don't emit a dedicated event of their own; the rollup
 # surfaces them with a 0 count and a note rather than silently dropping
 # them, so a reader inspecting the report can tell "this tool is not
-# counted" apart from "this tool was never called." Empty on the
-# nine-tool surface: every tool records at least one of its modes.
+# counted" apart from "this tool was never called." Empty: every served
+# tool records at least one of its modes.
 TOOLS_WITHOUT_TELEMETRY: tuple[str, ...] = ()
 
 # Event kinds the recorder emits as side-effects of other tools or
@@ -1171,7 +1192,7 @@ TOOLS_WITHOUT_TELEMETRY: tuple[str, ...] = ()
 # ``search_miss`` is its sub-event (the audit detected a high-relevance
 # hit the model would have missed). ``silent_miss_cutoff`` is the
 # additive marker the bulk acknowledge
-# (``memory_admin(action="acknowledge_miss", before=...)``) writes to
+# (``bettermemory review misses --before``) writes to
 # invalidate a batch of pre-fix miss telemetry. None of these belong in
 # the tool-usage rollup, where they would inflate a parent tool's count
 # or invent a tool.

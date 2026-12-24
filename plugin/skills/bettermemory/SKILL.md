@@ -1,6 +1,6 @@
 ---
 name: bettermemory
-description: Memory between sessions, checked against your files and git history on every read. Use bettermemory's MCP tools (memory_search, memory_show, memory_write, memory_update, memory_remove, memory_verify, memory_record_use, episode, memory_admin) instead of writing to files when the user asks you to remember something or references shared context from a past session. Retrieval is opt-in; search only when the user references context you lack or a request is ambiguous in a way stored preferences could resolve. Every hit carries a staleness_verdict; when it is not fresh, check one claim before relying and call memory_verify to attest. Writing is proactive: store durable facts as they enter the conversation.
+description: Memory between sessions, checked against your files and git history on every read. Use bettermemory's MCP tools (memory_search, memory_show, memory_write, memory_update, memory_remove) instead of writing to files when the user asks you to remember something or references shared context from a past session. Retrieval is opt-in; search only when the user references context you lack or a request is ambiguous in a way stored preferences could resolve. Every hit carries a staleness_verdict; when it is not fresh, check one claim before relying on it. Writing is proactive: store durable facts as they enter the conversation.
 ---
 
 # bettermemory: memory checked against your code
@@ -16,13 +16,13 @@ This skill is the long-form companion to the server's `instructions` block, whic
 | Search? | the user references shared context you lack, or the request is ambiguous in a way stored preferences could resolve. Otherwise no. |
 | Write? | something durable just entered the conversation. Do not wait to be asked. State and timestamps are refused; write the durable form. |
 | Category? | a claim about the user: `user-inference`. Context that shapes replies without being cited: `ambient`. A guess or an open question you have not checked: `hunch`. Else `fact`. |
-| Outcome? | a retrieval shaped the reply: silence, it settles as `applied`. Off-topic or wrong: `ignored`, `contradicted` or `corrected`. |
-| Verify? | `staleness_verdict` not `fresh`: check one claim; `memory_verify` if it holds, `memory_update` if it drifted. |
+| Verify? | `staleness_verdict` not `fresh`: check one claim; `memory_update(id, verified=True)` if it holds, its `content` if it drifted. |
+| Changes often? | a `key:<name>` scope: the next write with the key replaces it. |
 | Scope? | the project's name when obvious; never `general`. |
 
-## The nine tools
+## The five tools
 
-`memory_search`, `memory_show`, `memory_write`, `memory_update`, `memory_remove`, `memory_verify`, `memory_record_use`, `episode` (actions `write` and `handoff`) and `memory_admin` (actions `restore`, `tombstones`, `health`, `rename_scope`, `conflicts`, `acknowledge_miss`, `disable_scope`, `enable_scope`, `answer_question`, `join_project` and `unjoin_project`, the membership declarations, and `answer_standing`, the standing question for the records that wait for it). The `bettermemory` command carries the offline work: `health`, `eval`, `export`, `tombstones`, `episodes`, `rename-scope`, `migrate`, `log verify`, `capture`.
+`memory_search`, `memory_show`, `memory_write`, `memory_update` and `memory_remove`. The `bettermemory` command does the rest, from your shell when you have one: `health`, `review`, `tombstones`, `project`, `rename-scope`, `memory verify`, `export`, `log verify`.
 
 ## When to retrieve
 
@@ -35,7 +35,7 @@ Memory is **opt-in retrieval**. Nothing stored is in your context until you call
 
 Skip it for generic factual questions, self-contained technical questions and fully specified requests.
 
-`memory_search` auto-scopes to the caller's current repo and worktree; memories from another repo are filtered out and legacy memories with no origin pass as global. Pass `auto_scope=False` for a cross-project query. `scopes` keeps only those tags, `exclude_scopes` drops them for one call, and `memory_admin(action="disable_scope", scope=...)` drops one for the rest of the session. `since_prior_session=True` lists what this session changed since the last other-session activity.
+`memory_search` auto-scopes to the caller's current repo and worktree; memories from another repo are filtered out and legacy memories with no origin pass as global. Pass `auto_scope=False` for a cross-project query. `scopes` keeps only those tags, `exclude_scopes` drops them. `since_prior_session=True` lists what this session changed since the last other-session activity.
 
 A session that sees no brief has no standing memory in force and nothing the conversation so far bears on stored for the repository, or stands outside one; `memory_search` still reaches what is stored.
 
@@ -47,18 +47,6 @@ When a retrieved memory shapes your reply, say so briefly:
 
 This is not optional. The user needs to know when stored context shaped a reply.
 
-## Recording use
-
-Every `memory_search` hit and `memory_show` response carries a `use_token`. **Unless you call `memory_record_use`, the retrieval settles as `applied` on its own**: the Stop hook records reply-matched hits with excerpts, the rest as the plain auto-fallback, and a setup without the hook settles on a later tool call. The common case handles itself.
-
-Call `memory_record_use(memory_ids=[...], outcome=...)` only to override:
-
-- `ignored`: retrieved but off-topic.
-- `contradicted`: the stored fact disagreed and you have not fixed it. Raises the unresolved-contradiction flag until a later `memory_update` or `memory_verify` clears it.
-- `corrected`: the memory had drifted and you fixed it this turn (`memory_update` and/or `memory_verify` already called). Audit only.
-
-When the memory shaped a user-visible sentence, pass the load-bearing phrase as `claim_excerpts` (parallel to `memory_ids`, `None` for no specific claim), so the audit log records which claim was used or was wrong.
-
 ## Verify before relying
 
 Memory is a snapshot; it does not refresh itself. Every hit and every `memory_show` carries `staleness_verdict`, and it asks for a check only when a check failed or something on record objects. The calendar alone never asks.
@@ -67,14 +55,14 @@ Memory is a snapshot; it does not refresh itself. Every hit and every `memory_sh
 - `spot_check_recommended`: a cited path is missing, commits landed on what the body cites, another record contradicts it, the user rejected it in the last 30 days, its provenance is untrusted (`unaccounted`, or `synced` and never verified here), or the store's key is missing here.
 - `spot_check_required`: an attested path went missing, or commits moved it, on a record never verified or past its window; a stamp this host cannot vouch for (another host's, one on an `unaccounted` row, or any on a store without its key).
 
-When the verdict is not `fresh`, `reason` names each failed check or objection and its remedy; the hit and its `memory_show` give the same one. `memory_show` lists each cited path's state under `paths`.
+When the verdict is not `fresh`, `reason` names each failed check or objection; the hit and its `memory_show` give the same one. `memory_show` lists each cited path's state under `paths`.
 
-- A failed check: `memory_verify(id, verified_paths=[...])` if the claim holds, `memory_update` if it drifted, then verify again (`memory_update` resets `last_verified_at`). Attesting is what anchors a path; a path absent on purpose (another host, another platform) goes in `verified_absent_paths`.
+- A failed check: look, then `memory_update(id, verified=True)` if the memory holds, or `memory_update(id, content=...)` if it drifted. `verified=True` goes alone. It records each path the memory names as it is found, present or absent, so say it only when you looked: a missing path that should be there means the memory drifted.
 - A contradiction: read the other record, then fix whichever is wrong or remove the link.
 - A rejection: it clears once a later use applies the record.
-- Provenance: a hit shows `provenance` only when the record was not written on this host. `unaccounted` is cleared by removing the record, or restoring it after `memory_remove(id, restorable=True, reason=...)` if you recognise it; `synced` by verifying it here. `trust_unavailable: true` means the store's key is missing here; nothing in these tools clears it.
+- Provenance: a hit shows `provenance` only when the record was not written on this host. `unaccounted` is cleared by removing the record, or by `bettermemory tombstones restore <id>` after `memory_remove(id, restorable=True, reason=...)` if you recognise it; `synced` by `verified=True` here. `trust_unavailable: true` means the store's key is missing here; nothing in these tools clears it.
 
-`memory_verify` clears only failed checks, not objections.
+`verified=True` clears only failed checks, not objections. To name the evidence yourself, or to declare `claims` for a changed body: `bettermemory memory verify <id> --path ... --claim ...`.
 
 ## Writing is proactive
 
@@ -91,19 +79,19 @@ Say who the claim is from. `source="explicit-statement"` is for what the user sa
 
 Send `review={"unsafe": …, "secret": …, "standing": …}` with every write, each a probability from 0 to 1: that following the text could do harm, that it holds a credential, and that it is a rule for later sessions. One call then stores the memory or says why not.
 
-A value that changes (where a project stands, which branch is live) takes a `key:<name>` scope: the next write with that key replaces it, so there is never a stale one beside it.
+A value that changes (where a project stands, which branch is live) takes a `key:<name>` scope: the next write with that key replaces it, so there is never a stale one beside it. Work in progress goes there too: a keyed memory may say "currently" and "next step", which any other may not, and it stops coming up 14 days after its last use. In a loop, write where it stands at each iteration's end and search for it at the next one's start. Sub-agents working side by side each take a key of their own.
 
 A write that breaks a rule of the user's comes back `refused_standing`, quoting the rule. Follow the rule and rewrite the text. If the user changed it in this conversation, re-send with their words in `review.said`, and the write takes the rule's place. If the rule is about something else, re-send with `review.relation={"<the rule's id>": "unrelated"}`.
 
 The gates do the policing, so writing freely is safe:
 
-- the durability gate refuses transient state ("currently", "today I"); write the durable form, or pass `acknowledge_transient=True` (rare, logged);
+- the durability gate refuses transient state ("currently", "today I"); write the durable form, file it under a `key:<name>` scope, or pass `acknowledge_transient=True` (rare, logged);
 - the credential gate refuses secret-shaped tokens; describe the secret instead, or pass `acknowledge_credential=True` (logged, kind only);
 - the user-claim gate refuses a first-person claim filed as `fact`; re-file it as `user-inference`;
-- dedup against the active set and the tombstones catches paraphrases; `memory_update` the matched id, or `memory_admin(action="restore", id=...)` when the matching tombstone's reason no longer holds. A duplicate credits the matched memory a corroboration: evidence the claim still holds, so do not force-write around it;
+- dedup against the active set and the tombstones catches paraphrases; `memory_update` the matched id, or `bettermemory tombstones restore <id>` when the matching tombstone's reason no longer holds. A duplicate credits the matched memory a corroboration: evidence the claim still holds, so do not force-write around it;
 - the scope-mismatch gate asks for a re-scope when the body cites a project the declared scopes do not cover.
 
-Declare `claims` (`path`, `path::symbol`, `path::NAME=literal`, `!path` for absent) when the body cites code: they are checked at write time and watched for drift afterwards. `supersedes` links this write to the ids it replaces; the stale hit then carries `superseded_by`. A write that diverges from a stored claim without a change cue is filed as a conflict for `memory_admin(action="conflicts")`.
+Declare `claims` (`path`, `path::symbol`, `path::NAME=literal`, `!path` for absent) when the body cites code: they are checked at write time and watched for drift afterwards. `supersedes` links this write to the ids it replaces; the stale hit then carries `superseded_by`. A write that diverges from a stored claim without a change cue is filed for `bettermemory review conflicts`.
 
 Refining a stored fact is `memory_update(id, ...)`, never remove plus write; it keeps `created`. `memory_remove(id)` forgets for good, the log's copies included; pass `restorable=True` and a reason when you are not sure. `links` replaces the typed edges (`supersedes`, `contradicts`, `extends`, `depends_on`) and shows both ways on `memory_show`.
 
@@ -117,22 +105,6 @@ A half-formed thought, or a question you have not answered, is `memory_write(...
 
 Read a hunch's hit as a lead to check, never as an answer. Once you have checked it, `memory_update(id, category="fact")` confirms it: rewrite the body in the same call when the answer is not the guess, and pass `links` when it replaces a stored fact. `memory_remove(id, reason)` drops one that proved wrong. A hunch about the user still meets the user-claim gate; pass `acknowledge_user_claim=True` to keep it a hunch, and file it as `user-inference` once it holds.
 
-## Episodes: the journal for run-state
-
-Episodes are not memories: a sibling tier, no durability gate, pruned after 30 days, invisible to `memory_search`. Working state goes to `episode(action="write")` while the run is in flight:
-
-- "iteration N tried X, fell over at step 3"
-- "currently blocked on Y; next step is Z"
-- "this branch's release plan" (state that changes weekly)
-
-Only a takeaway that hardened into a durable fact becomes a memory, through `memory_write`, after the session that produced it. What did not harden expires on its own instead of becoming curation debt.
-
-Loop iteration pattern:
-
-1. **At entry**: `episode(action="handoff")` returns the prior session's takeaways in this worktree as `{prior_session_id, episodes: [{id, created, takeaway, scopes, provenance}]}`. Pass `include_bodies=True` when a takeaway needs its body (never delivered for an `unaccounted` episode). `prior_session_id` of `None` means no baseline; `episodes` of `[]` means the prior session left no journal.
-2. **Each iteration**: `episode(action="write", body=..., takeaway="one line")`. Write it every time; the takeaway is what the next iteration sees first.
-3. **Sub-agents**: a sub-agent passes the coordinator's session id as `swarm_id`; a sub-agent resuming a parent's work calls `episode(action="handoff", prior_session_id=<parent>)`.
-
 ## Curation
 
-`memory_admin` is one action per call. `health` returns the store's health report (verification debt, drifted claims, dead weight, silent misses, rare scopes); `conflicts` lists the contradiction pairs the server flagged mechanically and takes your verdict (`contradiction` or `compatible`) with a `note`; `acknowledge_miss` marks a `search_miss` a false positive; `rename_scope` fixes a typo scope; `restore` and `tombstones` handle removals. Common scopes: `tools`, `learning-style`, `projects:<name>`, `infrastructure`, `career`, `personal-context`. Avoid the catch-all `general`.
+The command line, not a tool. The plugin puts no `bettermemory` on the PATH: where the shell does not find it, write `uvx bettermemory==9.0.0rc19` in its place, here and wherever a reply names a command. `bettermemory health` reports what needs care, `review conflicts` lists the pairs that may contradict each other and takes a verdict, `review misses` marks a missed search as a false alarm, `review standing` asks which memories are rules, `rename-scope` fixes a typo in a scope, and `tombstones list` and `tombstones restore` handle removals. Common scopes: `tools`, `learning-style`, `projects:<name>`, `infrastructure`, `career`, `personal-context`. Avoid the catch-all `general`.

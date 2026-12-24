@@ -467,7 +467,7 @@ def render_widening_preview_text(report: WideningPreviewReport) -> str:
         lines.append(
             f"  (skipped {report.cutoff_retracted} audits retracted by a "
             "silent_miss_cutoff marker — miss telemetry acknowledged in bulk by "
-            '`memory_admin(action="acknowledge_miss", before=...)`, or in 8.x by '
+            "`bettermemory review misses --before <ts>`, or in 8.x by "
             "`consolidate --acknowledge-misses-before`)"
         )
     if report.audits_with_features == 0:

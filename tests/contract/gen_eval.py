@@ -1475,6 +1475,23 @@ def _usage_cases() -> None:
             {"kind": "show", "surface": "brief"},
         ],
     )
+    usage_case(
+        "only a use row a call wrote is a call",
+        [
+            {"kind": "use", "attribution": "model"},
+            {"kind": "use", "attribution": "hook", "auto": False},
+            {"kind": "use", "attribution": "auto", "auto": True},
+            {"kind": "use", "auto": True},
+            {"kind": "use", "auto": False},
+            {"kind": "use", "auto": "yes"},
+            {"kind": "use", "attribution": None, "auto": 0},
+            {"kind": "use", "attribution": 3},
+        ],
+    )
+    usage_case(
+        "a retired tool has a row where the log holds its call",
+        [{"kind": "episode_write"}, {"kind": "miss_ack"}, {"kind": "verify"}],
+    )
     usage_case("an unhashable surface on a use row", [{"kind": "use", "surface": []}])
     usage_case(
         "an unhashable surface on a show row",

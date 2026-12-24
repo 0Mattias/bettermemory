@@ -17,8 +17,8 @@ if TYPE_CHECKING:
 
 DESC_MEMORY_REMOVE = (
     "Forget a memory for good: its text goes from the store and its log, and "
-    "nothing restores it. restorable=True keeps a tombstone instead, with the "
-    "reason it needs, for memory_admin restore. `said`: the user's "
+    "nothing restores it. restorable=True, with a reason, keeps a tombstone "
+    "that `bettermemory tombstones restore` brings back. `said`: the user's "
     "words, for a standing rule."
 )
 
@@ -115,9 +115,8 @@ async def memory_remove(
             f"cannot tombstone memory {id}: even trimmed removal metadata does "
             f"not fit — the record sits within the removal-metadata headroom of "
             f"the frontmatter-YAML cap or the absolute file cap. Shrink it "
-            f"first — memory_verify with empty verified_* lists to shrink the "
-            f"frontmatter, or memory_update with a shorter body — then retry the "
-            f"removal. ({exc})"
+            f"first — memory_update with a new body, which drops the attestation "
+            f"lists too — then retry the removal. ({exc})"
         ) from exc
     if credential_hits:
         # Acknowledged: the tombstone keeps the reason as given; the event
@@ -168,8 +167,8 @@ def _forget(
 #: mean this one learns of it before it tells the user the memory was removed.
 FOR_GOOD = (
     "Permanent: its text is gone from the store and its log, and nothing "
-    "restores it. A removal memory_admin can restore takes restorable=True "
-    "and a reason."
+    "restores it. A removal `bettermemory tombstones restore` can undo takes "
+    "restorable=True and a reason."
 )
 
 

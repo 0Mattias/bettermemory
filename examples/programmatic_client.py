@@ -206,8 +206,8 @@ async def _walk_through_one_session(storage_dir: Path) -> None:
             # git commits since `last_verified_at`. Brand-new writes
             # surface as `spot_check_required` because the body has
             # never been spot-checked yet (`last_verified_at` is
-            # null); a subsequent `memory_verify(id, verified_paths=
-            # [...])` call drops the verdict to `fresh`. This is the
+            # null); a subsequent `memory_update(id, verified=True)`
+            # call drops the verdict to `fresh`. This is the
             # signal the model uses to decide whether to spot-check
             # before relying on the hit.
             print("# 4. memory_search: hits carry staleness_verdict")

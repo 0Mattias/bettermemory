@@ -39,14 +39,10 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from ._handlers import (
-    DESC_EPISODE,
-    DESC_MEMORY_ADMIN,
-    DESC_MEMORY_RECORD_USE,
     DESC_MEMORY_REMOVE,
     DESC_MEMORY_SEARCH,
     DESC_MEMORY_SHOW,
     DESC_MEMORY_UPDATE,
-    DESC_MEMORY_VERIFY,
     DESC_MEMORY_WRITE,
     Offload,
     ToolHandlers,
@@ -79,10 +75,13 @@ INSTRUCTIONS = (
     "Write unasked whenever something durable appears: a preference, a "
     "decision, a tool or config fact, finished work and its reason.\n"
     "A staleness_verdict other than fresh means a check failed or a record "
-    "objects; `reason` names it and its remedy. Act on it before relying "
-    "on the memory.\n"
-    "Say briefly when a memory shaped your reply. In a loop, call "
-    "episode(action='handoff') at each iteration's start."
+    "objects; `reason` names it. Check before relying on the memory: "
+    "memory_update(id, verified=True) if it holds, its new `content` if it "
+    "does not.\n"
+    "Say briefly when a memory shaped your reply. Keep work in progress in "
+    "one memory with a key:<name> scope: the next write replaces it.\n"
+    "`bettermemory ...` in a reply is a shell command; where it is not "
+    "installed, `uvx bettermemory@latest ...`."
 )
 
 
@@ -92,9 +91,8 @@ class _Served(MCPServer[Any]):
     arguments against the served schema before a tool runs, outside the
     refusal wrapper (`_handlers._refusals_as_tool_errors`), and its error
     quotes pydantic's ``input_value`` as sent: the round-2 review's probe
-    sent ``<|im_start|>`` as memory_write's `scopes`, memory_search's
-    `max_results` and memory_admin's and episode's `action`, and read it
-    back. The error keeps its type and cause, so the SDK still logs field
+    sent ``<|im_start|>`` as memory_write's `scopes` and memory_search's
+    `max_results`, and read it back. The error keeps its type and cause, so the SDK still logs field
     names alone for a rejected argument; only its text changes."""
 
     async def call_tool(self, *args: Any, **kwargs: Any) -> Any:
@@ -279,14 +277,6 @@ def _register_tools(
     mcp.tool(name="memory_remove", description=DESC_MEMORY_REMOVE)(
         handlers.memory_remove
     )
-    mcp.tool(name="memory_verify", description=DESC_MEMORY_VERIFY)(
-        handlers.memory_verify
-    )
-    mcp.tool(name="memory_record_use", description=DESC_MEMORY_RECORD_USE)(
-        handlers.memory_record_use
-    )
-    mcp.tool(name="episode", description=DESC_EPISODE)(handlers.episode)
-    mcp.tool(name="memory_admin", description=DESC_MEMORY_ADMIN)(handlers.memory_admin)
 
     _strip_schema_titles(mcp)
 

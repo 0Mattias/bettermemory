@@ -358,8 +358,10 @@ def test_a_log_without_the_surface_renders_every_body_as_before() -> None:
     """The text, JSON and markdown bodies of a log holding no row of the
     recall surface (the old one-hit `prompt_recall` rows included) are
     the files the code before the section wrote, plus the two keys the
-    cold-endorsement bucket's JSON took since (ENG-192): its
-    `ratio_threshold` and each row's `endorsement_ratio`."""
+    cold-endorsement bucket's JSON took since (ENG-192), its
+    `ratio_threshold` and each row's `endorsement_ratio`, and the tool
+    table of a server with five tools: a tool that is gone has a row where
+    the log holds its call, and a `use` the hook wrote is no call."""
     rendered = _render_all(legacy_memories(), legacy_log())
     for name, text in rendered.items():
         assert text == (FIXTURES / name).read_text(encoding="utf-8"), name
@@ -423,7 +425,7 @@ def test_the_surface_leaves_the_trio_as_it_was() -> None:
 def test_a_settlement_moves_no_rate_and_no_tool_call() -> None:
     """The slice 3 verifier's repro: one brief settlement used to move
     memory_helped_rate from 0/1 to 1/1, endorsement_rate from 0/1 to 1/2
-    and the tool-call count from 2 to 3."""
+    and the tool-call count by one. The base's `use` is the hook's, no call."""
     from bettermemory.eval import compute_report, compute_tool_usage
 
     base = [
@@ -442,7 +444,7 @@ def test_a_settlement_moves_no_rate_and_no_tool_call() -> None:
             alltime.endorsement_rate.denominator,
         ) == (0, 1)
         assert (alltime.applied_hook, alltime.applied_total) == (0, 1)
-        assert compute_tool_usage(events).total_tool_calls == 2
+        assert compute_tool_usage(events).total_tool_calls == 1
     report = compute_report([], with_settlement, version="t", now=NOW).alltime_eval
     assert report.surfaces is not None
     assert report.surfaces["settlements"] == {"brief": 1, "recall": 0}
@@ -450,9 +452,10 @@ def test_a_settlement_moves_no_rate_and_no_tool_call() -> None:
 
 def test_the_trio_drops_exactly_the_rows_the_section_counts() -> None:
     """One predicate names a settlement: a `use` whose `surface` is one
-    the recall surface settles under. The trio and the tool count used
-    to drop any `use` carrying a `surface` while the section counted only
-    the two names, so a row with another value was in neither."""
+    the recall surface settles under. The trio used to drop any `use`
+    carrying a `surface` while the section counted only the two names, so
+    a row with another value was in neither. The hook wrote the row either
+    way, so it is no tool call."""
     from bettermemory.eval import compute_report, compute_tool_usage
 
     base = [
@@ -466,7 +469,7 @@ def test_the_trio_drops_exactly_the_rows_the_section_counts() -> None:
         counted = sum(report.surfaces["settlements"].values())
         assert counted == settled, surface
         assert report.applied_total == 1 - settled, surface
-        assert compute_tool_usage(base + [row]).total_tool_calls == 2 - settled
+        assert compute_tool_usage(base + [row]).total_tool_calls == 1
 
 
 # ---------------------------------------------------------------------------

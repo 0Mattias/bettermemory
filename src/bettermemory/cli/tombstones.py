@@ -45,8 +45,7 @@ def add_subparser(
 
     trestore_help = (
         "Bring a tombstoned memory back to the active set by id. Strips "
-        "removal metadata and preserves original timestamps. The CLI "
-        "counterpart of memory_admin's restore action."
+        "removal metadata and preserves original timestamps."
     )
     trestore_parser = tombstones_sub.add_parser(
         "restore", help=trestore_help, description=trestore_help

@@ -1162,7 +1162,7 @@ MAX_LINKS = 64
 _CONFLICTS_FILED_HINT = (
     "Each pair under `conflicts_filed` disagrees with this write on a value "
     "and nothing in the body says which side is current. "
-    'memory_admin(action="conflicts") lists them; confirm or dismiss there.'
+    "`bettermemory review conflicts` lists them; confirm or dismiss there."
 )
 
 

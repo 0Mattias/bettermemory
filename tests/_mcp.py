@@ -162,7 +162,7 @@ async def call_tool(server: Any, name: str, arguments: dict[str, Any]) -> Any:
     bare `list[ContentBlock]` and a `(content, structured)` 2-tuple — are
     unreachable under the current floor and were dropped with it.
     """
-    result = await server.call_tool(name, arguments)
+    result = await _server_of(server, name).call_tool(name, arguments)
 
     structured = getattr(result, "structured_content", None)
     content = getattr(result, "content", None)
@@ -172,6 +172,20 @@ async def call_tool(server: Any, name: str, arguments: dict[str, Any]) -> Any:
     if content and hasattr(content[0], "text"):
         return json.loads(content[0].text)
     return None
+
+
+def _server_of(server: Any, name: str) -> Any:
+    """`server`, or for a tool version 9 does not serve a server of its
+    body, as the command line reaches it (`tests/_unserved.py`)."""
+    from ._unserved import UNSERVED, server_of
+
+    return server_of(server) if name in UNSERVED else server
+
+
+def tool_fn(server: Any, name: str) -> Any:
+    """A tool's unwrapped handler, for a test that forges `ctx`: the SDK's
+    dispatch strips `Context`-typed parameters."""
+    return _server_of(server, name)._tool_manager.get_tool(name).fn
 
 
 def input_schema(tool: Any) -> dict[str, Any]:
@@ -234,4 +248,5 @@ __all__ = [
     "input_schema",
     "output_schema",
     "probe_server",
+    "tool_fn",
 ]
