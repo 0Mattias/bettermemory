@@ -997,6 +997,21 @@ _HELD_CASES: list[tuple[str, dict[str, Any], list[dict[str, Any]]]] = [
         ],
     ),
     (
+        "a compact's brief is named on the signal held at its moment",
+        {"rows": _STORE},
+        [
+            _s("shown", ids=["a"], delivery=False, now=_t(0), ev="B0"),
+            _s("open", source="compact", now=_t(1)),
+            _s("brief", ids=["a", "s"], work=[], now=_t(1), ev="B1"),
+            _s("shown", ids=["x"], delivery=True, now=_t(2), ev="E1"),
+            _s("attr", at=_t(1)),
+            _s("open", source="compact", now=_t(3)),
+            _s("brief", ids=["t"], work=[], now=_t(4), ev="B2"),
+            _s("attr", at=_t(3)),
+            _s("seg", now=_t(5)),
+        ],
+    ),
+    (
         "an id another surface showed under the brief's event id stays",
         {"rows": _STORE},
         [

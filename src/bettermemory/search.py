@@ -1766,6 +1766,7 @@ def search(
     anchoring: Anchoring | None = None,
     path_drift: bool = True,
     hydrate: Callable[[Sequence[Memory]], list[Memory]] | None = None,
+    unlisted_out: list[int] | None = None,
 ) -> list[MemoryHit]:
     """Rank `memories` against `query` and return up to `max_results` hits.
 
@@ -1852,6 +1853,9 @@ def search(
       `handlers.search.resolve_search_pool`) passes the loader of the
       whole record here, so only the returned hits are read in full.
       None builds each hit from the record it was ranked as.
+    - `unlisted_out`: optional list the function appends one count to: how
+      many memories it would have returned besides these under a larger
+      `max_results`. None (the default) counts nothing.
 
     Score semantics vary by mode: keyword/BM25 scores live on
     different scales and are not comparable across modes. Hybrid scores
@@ -1880,6 +1884,8 @@ def search(
     # returned hit would have had (`models.hunch_faded`).
     candidates = [m for m in candidates if not hunch_faded(m.category, m.updated, now)]
     if not query_tokens:
+        if unlisted_out is not None:
+            unlisted_out.append(max(0, len(candidates) - max_results))
         return _browse_hits(candidates, max_results, anchoring, path_drift, hydrate)
     if not candidates:
         return []
@@ -1901,6 +1907,8 @@ def search(
         track_legs=matched_leg_out is not None,
     )
     trimmed = scored[:max_results]
+    if unlisted_out is not None:
+        unlisted_out.append(len(scored) - len(trimmed))
     if matched_leg_out is not None:
         _record_matched_legs(trimmed, lexical_ids, expansion_ids, matched_leg_out)
     if hydrate is not None and trimmed:

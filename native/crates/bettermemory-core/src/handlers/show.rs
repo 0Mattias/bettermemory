@@ -30,6 +30,7 @@ use crate::pyvalue::{PyStr, PyValue};
 use crate::records::{Memory, Origin};
 use crate::response_counts::{apply_commit_drift_unchecked, apply_commit_drift_unread};
 use crate::response_reason::{verdict_and_reason, Raised};
+use crate::response_rejections::settled_at;
 use crate::response_render::{render_show, ClaimRejected, Fault, PathDriftLists};
 use crate::response_trust::{
     apply_trust, apply_trust_unavailable, get, set, Row, TRUST_UNAVAILABLE_RECOMMENDATION,
@@ -88,11 +89,13 @@ pub trait ShowObjections<D> {
         admission: &mut D,
         excluded: &BTreeSet<PyStr>,
     ) -> Result<Vec<PyValue>, Self::Error>;
-    /// `recent_rejections(store, [id], now=)`: the entries of `id`, or
-    /// None where the dict is empty.
+    /// `recent_rejections(store, [memory], now=)`: the entries of `id`,
+    /// last updated or verified at `settled` (`settled_at`), or None where
+    /// the dict is empty.
     fn recent_rejections(
         &mut self,
         id: &str,
+        settled: &DateTime,
         now: &DateTime,
     ) -> Result<Option<PyValue>, Self::Error>;
 }
@@ -547,7 +550,11 @@ where
     set(&mut row, "_contradicted_by", PyValue::List(contradicted));
     let later = (now)();
     let rejections = objections
-        .recent_rejections(&record_id, &later)
+        .recent_rejections(
+            &record_id,
+            &settled_at(&f.updated, f.last_verified_at.as_ref()),
+            &later,
+        )
         .map_err(ShowError::Objections)?;
     if let Some(entries) = rejections {
         set(&mut row, "recent_negative_outcomes", entries);

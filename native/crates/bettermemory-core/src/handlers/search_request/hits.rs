@@ -40,7 +40,7 @@ use crate::response_objections::{
     ObjectionAdmission, ObjectionStore,
 };
 use crate::response_reason::Raised;
-use crate::response_rejections::{recent_rejections, RejectionFault};
+use crate::response_rejections::{recent_rejections, settled_at, RejectionFault, Settled};
 use crate::response_render::{render_hit, Fault as RenderFault};
 use crate::response_trust::{attach_provenance, get, hashable, set, AttachError, Row, TrustRows};
 use crate::search::hit::{Drift, RecordAnchors};
@@ -253,7 +253,16 @@ pub fn attach_hit_relations<S: StandingStore + ?Sized, P, T>(
         return Ok(());
     }
     let hit_ids: Vec<PyStr> = hits.iter().map(|h| h.id.clone()).collect();
-    let rejected = recent_rejections(&mut *reads.objections, &hit_ids, now)
+    let settled: Settled = hits
+        .iter()
+        .map(|h| {
+            (
+                h.id.clone(),
+                settled_at(&h.updated, h.last_verified_at.as_ref()),
+            )
+        })
+        .collect();
+    let rejected = recent_rejections(&mut *reads.objections, &settled, now)
         .map_err(SearchError::Rejections)?;
     let rejected: HashMap<&PyStr, &Vec<PyValue>> = rejected.iter().map(|(k, v)| (k, v)).collect();
     for row in out.iter_mut() {
@@ -490,8 +499,17 @@ where
             prior_boundary: f.prior_boundary.as_ref(),
         };
         record_search(deps.recorder, &served, &f.hits, &event).map_err(SearchError::Event)?;
-        out.iter()
+        let mut rendered = out
+            .iter()
             .map(|row| render_hit(row).map_err(SearchError::Render))
-            .collect()
+            .collect::<Result<Vec<Row>, _>>()?;
+        if let Some(last) = rendered.last_mut().filter(|_| f.unlisted > 0) {
+            set(
+                last,
+                "more_matches_not_listed",
+                PyValue::int(f.unlisted as i128),
+            );
+        }
+        Ok(rendered)
     })
 }

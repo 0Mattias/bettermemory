@@ -61,7 +61,7 @@ async def memory_show(
     _apply_show_trust_and_standing(
         deps, memory, shown_state, trust_unavailable, verified_locally_at
     )
-    _apply_objection(deps, shown_state, links, set(state.disabled_scopes))
+    _apply_objection(deps, memory, shown_state, links, set(state.disabled_scopes))
     deps.recorder.record(
         "show",
         id=memory.id,
@@ -79,12 +79,13 @@ async def memory_show(
 
 def _apply_objection(
     deps: ToolHandlers,
+    memory: Memory,
     shown_state: dict[str, Any],
     links: Admission,
     excluded: set[str],
 ) -> None:
-    """Take the show's state; keep on it what on record objects to the
-    record, as the search keeps it on a hit: the active, admitted records
+    """Take the record and the show's state; keep on the state what on
+    record objects to it, as the search keeps it on a hit: the active, admitted records
     a `contradicts` link names in either direction
     (`_response.contradicting_ids`) and the recent uses that rejected it
     (`_response.recent_rejections`). `_response.verdict_and_reason` reads
@@ -96,7 +97,7 @@ def _apply_objection(
         deps.store, [record_id], admission=links, excluded_scopes=excluded
     )
     shown_state["_contradicted_by"] = contradicted.get(record_id, [])
-    rejections = recent_rejections(deps.store, [record_id], now=utcnow())
+    rejections = recent_rejections(deps.store, [memory], now=utcnow())
     if rejections:
         shown_state["recent_negative_outcomes"] = rejections[record_id]
 

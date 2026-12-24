@@ -109,6 +109,10 @@ pub struct Effects<'a> {
     pub memo: &'a SnippetMemo,
     pub hydrate: Option<Hydrate<'a>>,
     pub path_drift: bool,
+    /// `unlisted_out`: how many more records matched than `max_results`
+    /// let through. [`search`] sets it when it is asked for the legs, and
+    /// on every browse.
+    pub unlisted: usize,
 }
 
 /// `matched_leg_out`: a dict in insertion order, id to leg.
@@ -339,6 +343,7 @@ fn browse_hits(
             .then_with(|| b.fields.id.cmp(&a.fields.id))
     });
     let n = slice_len(candidates.len(), max_results);
+    fx.unlisted = candidates.len() - n;
     let mut browsed: Vec<Memory> = candidates[..n].iter().map(|m| (*m).clone()).collect();
     if let Some(hydrate) = fx.hydrate.as_deref_mut() {
         if !browsed.is_empty() {
@@ -399,6 +404,7 @@ pub fn search(
     let mut legs = Legs::default();
     let tracked = legs_out.is_some().then_some(&mut legs);
     let ranked = corpus(&candidates)?.search_legs(query, now, &inner, tracked)?;
+    fx.unlisted = legs.unlisted;
     if let Some(out) = legs_out {
         let ids: Vec<&str> = ranked.iter().map(|h| h.id.as_str()).collect();
         record_matched_legs(&ids, &legs, out);

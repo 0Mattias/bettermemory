@@ -23921,7 +23921,9 @@ What each piece reproduces:
   in the list kept each time; nothing kept answers `([], segment)` and
   counts no delivery. `claim_brief` filters both lists against `shown`
   before noting either, so an id in both lists, or twice in one, is kept
-  each time, and counts no delivery.
+  each time, and counts no delivery. The brief a compact shows, claimed at
+  the moment its signal is held, is named on the signal, so
+  `attribute_compaction` takes back the ids it showed first.
 - `forget` pops; `note_settled` and `note_review_roots` add under
   `_held`.
 

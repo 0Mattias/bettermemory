@@ -22,7 +22,7 @@ from __future__ import annotations
 import threading
 from collections import OrderedDict
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -43,6 +43,8 @@ from .transcript import CompactMarker
 # rs-v6: RS-F7's delivery of what is in force; the brief is standing and work; every outcome a row
 # rs-v7: ENG-115's prompt recall probes the owner's words without the audit's content-token floor
 # rs-v8: ENG-115's brief is shown at a startup or a clear, never at a resume or a compaction
+#   (from 2026-12-24 a compaction shows its standing half; before that no rs-v8
+#   `session_brief` row names a compact, so those rows tell themselves apart)
 # Every row written after a landing carries its rule, so a read of the
 # log splits on the row's rule and never on a clock.
 RULE = "rs-v8"
@@ -191,10 +193,9 @@ class _Signal:
     yet: when it came, and what the segment had shown and delivered by
     then. When a later read finds the marker, the segment it opens holds
     what was shown and delivered since (`_reopen`). `event_id` is the
-    event of the brief a compact showed before rs-v8, read back from its
-    row (`_replay`); a compact shows no brief from rs-v8, so a signal
-    held live names none. When the compaction turns out to be a
-    subagent's, that brief's ids leave the segment (`_withdraw`)."""
+    event of the brief the compact showed, if any (`claim_brief`, or its
+    row, `_replay`). When the compaction turns out to be a subagent's, the
+    ids that brief showed first leave the segment (`_withdraw`)."""
 
     at: datetime
     shown: frozenset[str]
@@ -329,7 +330,8 @@ def _hold_signal(
     entry: _SessionRecall, *, at: datetime, event_id: str | None = None
 ) -> None:
     """Hold a compact SessionStart whose marker is not read yet, and the
-    event of the brief it showed before rs-v8 (`event_id`, from its row)."""
+    event of the brief it showed (`event_id`, from its row; a live one is
+    named when the brief claims its ids)."""
     entry.signal = _Signal(
         at=at,
         shown=frozenset(entry.shown),
@@ -660,9 +662,8 @@ class RecallState:
         """The compact signal held since `at` was a subagent's (ENG-150):
         end it and take the ids its SessionStart's brief printed out of
         the segment (`_withdraw`); those ids, sorted, and that brief's
-        event id. Only a signal read back from a row before rs-v8 names a
-        brief; one held since withdraws nothing. None when the signal was
-        resolved meanwhile."""
+        event id. A signal whose compact showed no brief withdraws nothing.
+        None when the signal was resolved meanwhile."""
         with self._lock:
             entry = self._sessions.get(key)
             if entry is None or entry.signal is None or entry.signal.at != at:
@@ -788,7 +789,8 @@ class RecallState:
         some of these ids since, or a compaction opened the next segment;
         this is the step that decides, so no id is shown twice in a
         segment by either surface and the row names the segment the ids
-        were claimed in. A brief counts as no delivery."""
+        were claimed in. A brief counts as no delivery. One that a compact
+        shows is named on the signal held at the same `now`."""
         with self._lock:
             entry = self._held(key, now)
             kept_standing = [m for m in standing if m not in entry.shown]
@@ -796,6 +798,8 @@ class RecallState:
             for memory_id in [*kept_standing, *kept_work]:
                 entry.shown.add(memory_id)
                 entry.shown_by.setdefault(memory_id, (SURFACE_BRIEF, event_id))
+            if entry.signal is not None and entry.signal.at == now:
+                entry.signal = replace(entry.signal, event_id=event_id)
             return kept_standing, kept_work, entry.segment
 
     def forget(self, key: tuple[str, str]) -> None:

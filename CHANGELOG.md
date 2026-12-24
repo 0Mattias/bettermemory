@@ -319,6 +319,50 @@ default behaviour moves.
   user asks for it. The store keeps nothing new for this.
   (`store_records.py`, `log.py`; natively `store::forget`;
   `tests/test_refusal_text.py`)
+- **"Keep this, but forget that part" now forgets it.** Asked to take one
+  private detail out of a memory and keep the rest, an agent reworded it
+  with `memory_update`, as the skill told it to, and said the detail was
+  gone. The earlier wording stayed in the store's log. An update still
+  keeps it there, which is what the log is for; the skill, the system
+  prompt and the API page now name the exception: when the user wants
+  something forgotten, remove the memory for good and write the rest anew.
+  (`prompts.py`, `docs/system_prompt.md`,
+  `plugin/skills/bettermemory/SKILL.md`; `tests/test_prompts.py`)
+- **A search says when it left matches out.** `memory_search` returns five
+  hits unless asked for more and gave no sign of the rest, so an agent asked
+  to "delete everything about my old job" removed the five it saw of eleven
+  and reported it done. When `max_results` cuts the list, the last hit now
+  carries `more_matches_not_listed` with the number left out; a search that
+  returned everything is unchanged. The skill and the system prompt say how
+  to clear a whole topic. (`search.py`, `handlers/search.py`; natively
+  `search::outer`, `handlers::search_request`;
+  `tests/test_server_search_unlisted.py`)
+- **An agent keeps its rules after a compaction.** The session brief, which
+  lists the project's standing memories, was printed when a session began
+  and never again, so once a long session was compacted the agent no longer
+  had them: the prompt recall brings a rule back only when the prompt shares
+  a word with it. After a compaction the hook now prints the `In force:`
+  list again. It leaves out the `Recent:` list, prints nothing where nothing
+  is standing, and a resumed session, which keeps its text, still gets
+  nothing. The whole brief was dropped there on November 1 because it did
+  not improve the replies that followed; that test did not ask whether the
+  rules were kept, and this is a decision, not a new measurement
+  ([docs/eval.md](docs/eval.md#rule-rs-v8-no-brief-at-a-resume-the-rules-alone-at-a-compaction)).
+  (`recall.py`, `recall_state.py`; natively `recall_state`;
+  `tests/test_recall_brief.py`, `tests/test_recall_subagent.py`)
+- **A corrected memory no longer reads as contradicted.** A memory that a
+  use had marked `contradicted` and that was then corrected with
+  `memory_update`, or attested with `memory_verify`, went on showing "A use
+  marked it contradicted" on every search for thirty days, or until a later
+  use applied it. The skill and `memory_admin(action="health")` say that an
+  update or a verify clears the mark, and now the search and `memory_show`
+  do as they say: a use that rejected the memory at or before its last
+  update or verify objects to nothing. The same goes for `ignored`, and for
+  a mark that came over from an 8.x store. A rejection after the update or
+  the verify counts as before, and the reason names what clears it.
+  (`_response.py`, `handlers/search.py`, `handlers/show.py`; natively
+  `response_rejections`, `response_reason`, `handlers::show`,
+  `handlers::search_request`; `tests/test_server_negative_outcomes.py`)
 - **A memory another session changed comes up again.** The prompt recall
   points at a memory once in a session, and it went by the memory's id
   alone: when another session changed the text, an open session that had

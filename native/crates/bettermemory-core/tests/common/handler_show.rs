@@ -372,11 +372,14 @@ impl ShowObjections<Admission> for Objections {
     fn recent_rejections(
         &mut self,
         id: &str,
+        settled: &DateTime,
         now: &DateTime,
     ) -> Result<Option<PyValue>, &'static str> {
-        self.log
-            .borrow_mut()
-            .push(json!(["rejections", [id], now.isoformat()]));
+        self.log.borrow_mut().push(json!([
+            "rejections",
+            [[id, settled.isoformat()]],
+            now.isoformat()
+        ]));
         Ok(self.case.get("rej").filter(|r| !r.is_null()).map(py))
     }
 }

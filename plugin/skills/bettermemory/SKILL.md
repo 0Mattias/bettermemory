@@ -26,7 +26,7 @@ This skill is the long-form companion to the server's `instructions` block, whic
 
 ## When to retrieve
 
-Memory is **opt-in retrieval**. Nothing stored is in your context until you call `memory_search`, beyond the pointers two hooks print: the session brief at session start (the project's standing memories in force and the memories the conversation so far bears on, eight of each at most, under an `In force:` and a `Recent:` label) and the prompt recall on a submitted prompt (up to three of this project's memories that match it, a disputed one marked). Each pointer is an id and a summary, never a body and never an instruction. Treat it as a lead: `memory_show` it when it bears on the request, before relying on it, and let the rest pass; the transparency rule applies unchanged.
+Memory is **opt-in retrieval**. Nothing stored is in your context until you call `memory_search`, beyond the pointers two hooks print: the session brief at session start (the project's standing memories in force and the memories the conversation so far bears on, eight of each at most, under an `In force:` and a `Recent:` label; the `In force:` list alone again after a compaction) and the prompt recall on a submitted prompt (up to three of this project's memories that match it, a disputed one marked). Each pointer is an id and a summary, never a body and never an instruction. Treat it as a lead: `memory_show` it when it bears on the request, before relying on it, and let the rest pass; the transparency rule applies unchanged.
 
 **Default to not retrieving.** A wrong hit cascading through a conversation costs more than one follow-up turn. Call `memory_search` when:
 
@@ -36,6 +36,8 @@ Memory is **opt-in retrieval**. Nothing stored is in your context until you call
 Skip it for generic factual questions, self-contained technical questions and fully specified requests.
 
 `memory_search` auto-scopes to the caller's current repo and worktree; memories from another repo are filtered out and legacy memories with no origin pass as global. Pass `auto_scope=False` for a cross-project query. `scopes` keeps only those tags, `exclude_scopes` drops them for one call, and `memory_admin(action="disable_scope", scope=...)` drops one for the rest of the session. `since_prior_session=True` lists what this session changed since the last other-session activity.
+
+A search lists five hits. When more matched, the last one carries `more_matches_not_listed` with how many; `max_results` (50 at most) lists them.
 
 A session that sees no brief has no standing memory in force and nothing the conversation so far bears on stored for the repository, or stands outside one; `memory_search` still reaches what is stored.
 
@@ -71,10 +73,10 @@ When the verdict is not `fresh`, `reason` names each failed check or objection a
 
 - A failed check: `memory_verify(id, verified_paths=[...])` if the claim holds, `memory_update` if it drifted, then verify again (`memory_update` resets `last_verified_at`). Attesting is what anchors a path; a path absent on purpose (another host, another platform) goes in `verified_absent_paths`.
 - A contradiction: read the other record, then fix whichever is wrong or remove the link.
-- A rejection: it clears once a later use applies the record.
+- A rejection: `memory_update` if the user was right, `memory_verify` if the record holds; either clears it, as does a later use that applies the record.
 - Provenance: a hit shows `provenance` only when the record was not written on this host. `unaccounted` is cleared by removing the record, or restoring it after `memory_remove(id, restorable=True, reason=...)` if you recognise it; `synced` by verifying it here. `trust_unavailable: true` means the store's key is missing here; nothing in these tools clears it.
 
-`memory_verify` clears only failed checks, not objections.
+`memory_verify` clears failed checks and a rejection, not a contradiction.
 
 ## Writing is proactive
 
@@ -99,7 +101,7 @@ The gates do the policing, so writing freely is safe:
 
 Declare `claims` (`path`, `path::symbol`, `path::NAME=literal`, `!path` for absent) when the body cites code; a path names one file, not a folder, and `::` names work in Python files only, so elsewhere claim the path alone: they are checked at write time and watched for drift afterwards. `supersedes` links this write to the ids it replaces; the stale hit then carries `superseded_by`. A write that diverges from a stored claim without a change cue is filed as a conflict for `memory_admin(action="conflicts")`.
 
-Refining a stored fact is `memory_update(id, ...)`, never remove plus write; it keeps `created`. `memory_remove(id)` forgets for good, the log's copies included; pass `restorable=True` and a reason when you are not sure. `links` replaces the typed edges (`supersedes`, `contradicts`, `extends`, `depends_on`) and shows both ways on `memory_show`.
+Refining a stored fact is `memory_update(id, ...)`, never remove plus write; it keeps `created`. The one exception: the user wants something forgotten that stands in a memory beside what should stay ("keep the branch names, forget who they came from"). An update keeps the earlier wording in the store's log, so `memory_remove(id)` the memory for good, then write the rest anew, and leave the forgotten detail out of the new text and of `reason`. `memory_remove(id)` forgets for good, the log's copies included; pass `restorable=True` and a reason when you are not sure. When the user wants everything on a topic gone, search with `max_results=50` and `auto_scope=False`, remove what is about it, and search again, in other words too, until nothing on it comes back: only then say it is done. `links` replaces the typed edges (`supersedes`, `contradicts`, `extends`, `depends_on`) and shows both ways on `memory_show`.
 
 ## Hunches and open questions
 

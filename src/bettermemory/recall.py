@@ -250,7 +250,16 @@ BRIEF_WORK = 8
 # at the first turn to -0.38 at the third. The owner dropped it there;
 # at a startup (+0.19 [-0.01, +0.38]) it stays. A clear starts an empty
 # conversation, as a startup does.
-_NO_BRIEF_SOURCES: frozenset[str] = frozenset({"resume", "compact"})
+_NO_BRIEF_SOURCES: frozenset[str] = frozenset({"resume"})
+# Decided on 2026-12-24, against part of the above and not on a new
+# measurement: a compaction shows the standing records in force again, and
+# nothing else of the brief. Stage 2 judged the whole brief, on replies to
+# prompts it was mostly not about; it did not ask whether a session still
+# keeps a rule once the text that held it is compacted away. Two testers
+# found that it does not: in one's runs, 0 of 9 prompts that a rule applied
+# to but shared no useful word with brought it back. A resume keeps its
+# text, so it still shows nothing.
+_RULES_ONLY_SOURCES: frozenset[str] = frozenset({"compact"})
 # The owner's words before the start the lists are ranked by: the
 # length Stage C ranked with (Stage B set 12,000 as the conversation
 # tail the agent and the judges saw).
@@ -690,11 +699,10 @@ def _attribute_compaction(
     The signal ends and the ids the compact's brief printed leave the
     session's segment and its settled set (`RecallState.
     attribute_compaction`): they were printed into the subagent, which
-    the session never saw. Only a signal held from a row before rs-v8
-    has such ids; a compact shows no brief since, so ``withdrawn`` is
-    empty for one held after. A `segment_opened` row records it under the
-    session's id, carrying the subagent (`Subagent.fields`, ``agent_from:
-    "transcript"``), the segment the compaction opened in the subagent's
+    the session never saw. ``withdrawn`` is empty when it printed none,
+    or only ones the segment had shown before it. A `segment_opened` row
+    records it under the session's id, carrying the subagent
+    (`Subagent.fields`, ``agent_from: "transcript"``), the segment the compaction opened in the subagent's
     own scope (the next one, or the one it is in when that segment
     opened on this marker), the ``marker``, the signal's ``opened_at``,
     the ``withdrawn`` ids and, when there are any, the brief's
@@ -756,7 +764,7 @@ def session_brief(
     project, return the brief.
 
     Nothing is shown without a session id (the show has no session to be
-    recorded under or to count against), at a ``resume`` or a ``compact``
+    recorded under or to count against), at a ``resume``
     (`_NO_BRIEF_SOURCES`, from rs-v8), with `session_brief` off,
     outside a project, for a caller nothing could be read
     for (its row says so, `_brief_in_segment`), on an empty store, or
@@ -770,7 +778,8 @@ def session_brief(
     segment has shown ids (a startup of a session the state has seen)
     omits them and records them as ``omitted``; when every candidate is
     omitted the row is still recorded, with no ids, and nothing is
-    printed.
+    printed. A ``compact`` shows the standing records alone
+    (`_RULES_ONLY_SOURCES`), the ones the segment has shown included.
 
     A ``compact`` opens a segment only when the transcript holds a
     compaction marker near it other than the one the session's segments
@@ -800,8 +809,8 @@ def session_brief(
     (`_subagent_transcript`), and every row it records carries the
     subagent (`Subagent.fields`); `state`, the session's, is neither read
     nor changed, so the session keeps its segment, holds no signal and
-    counts none of the brief's ids. A subagent's compaction shows no
-    brief, as the session's does.
+    counts none of the brief's ids. A subagent's compaction shows the
+    standing records, as the session's does.
 
     One line leads whatever is shown, or stands alone, while the store
     was created fresh after a daemon saved the one it lost
@@ -1027,8 +1036,9 @@ def _brief_in_segment(
     resolution: Resolution | None = None,
 ) -> HookResult:
     """The brief for the segment `session_brief` just opened, recorded
-    when shown; empty when nothing is, and always at a ``resume`` or a
-    ``compact`` (`_NO_BRIEF_SOURCES`, ENG-115 Stage 2).
+    when shown; empty when nothing is, and always at a ``resume``
+    (`_NO_BRIEF_SOURCES`, ENG-115 Stage 2). At a ``compact`` it is the
+    standing records alone (`_RULES_ONLY_SOURCES`), and empty without one.
 
     What the brief may show is the SESSION_BRIEF surface's admission for
     the caller's `resolution` (design 3.5): its own project's memories
@@ -1049,9 +1059,12 @@ def _brief_in_segment(
     neither show an id the brief is printing nor have the brief print one
     it has just delivered. The freed slots are not filled, so the
     selection stays the ranker's. The
-    rule reads the shown set on both sources that show a brief: on a
-    ``clear`` the set is empty by construction, and on a ``startup`` for
-    a session the state has not seen it is empty too. `compaction` (the
+    rule reads the shown set on a ``clear``, where it is empty by
+    construction, and on a ``startup``, where it is empty for a session
+    the state has not seen. It does not hold a standing record back at a
+    ``compact``, which took the text away: Claude Code writes the marker
+    that opens the next segment after this hook has run, so the segment
+    is mostly still the one that showed it. `compaction` (the
     subagent's fields when the brief is a subagent's) rides on the row.
     A brief with
     nothing left to print still records its row, with no ids and
@@ -1115,6 +1128,9 @@ def _brief_in_segment(
         else ""
     )
     selection = _select_brief(store, admission=admission, probe=probe, cfg=cfg, now=now)
+    rules_only = opened_by in _RULES_ONLY_SOURCES
+    if rules_only:
+        selection = replace(selection, work=[])
     if not selection.standing and not selection.work:
         _note_brief_suppressed(store, key[1], resolution, selection)
         return empty
@@ -1129,6 +1145,7 @@ def _brief_in_segment(
         caller=caller,
         record=record,
         empty=empty,
+        again=rules_only,
     )
 
 
@@ -1212,8 +1229,10 @@ def _print_brief(
     caller: Origin,
     record: partial[str],
     empty: HookResult,
+    again: bool = False,
 ) -> HookResult:
-    """Take the brief's selection; return it claimed, printed and recorded, or empty."""
+    """Take the brief's selection; return it claimed, printed and recorded, or
+    empty. With `again` the standing ids the segment has shown are printed too."""
     # The one store read before the print comes first, so that between
     # the claim and the row only pure functions and the recorder run: ids
     # the claim noted as shown are never left without their row by a read
@@ -1233,6 +1252,8 @@ def _print_brief(
         event_id=event_id,
     )
     kept = {*kept_standing, *kept_work}
+    if again:
+        kept.update(memory.id for memory in selection.standing)
     standing = [memory for memory in selection.standing if memory.id in kept]
     work = [memory for memory in selection.work if memory.id in kept]
     omitted = [
