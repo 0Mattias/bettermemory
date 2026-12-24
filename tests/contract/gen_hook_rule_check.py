@@ -12,7 +12,8 @@ of ``ledger``).
 Each row of the POSIX file is one ``case``: a store in a sandbox world
 (`_sandbox.world`: the checkout ``alpha``, a folder ``plain`` under no
 repository), ``seeds`` written in order with `Store.write` (``here``:
-with the caller's origin and home; ``links``: ``[type, seed index]``) a
+with the caller's origin and home; ``links``: ``[type, seed index]``;
+``provenance``: the label `Store.put_memory` then gives the row) a
 few milliseconds apart so their ids sort in that order, ``outside``
 label rows (``[seed index, kind, tools, owner lines typed]``, each line
 stored as its `line_sha`), and the temp directory's ledger folder as
@@ -84,6 +85,24 @@ _CASES: list[dict[str, Any]] = [
         ],
     },
     {"case": "fact_rule", "seeds": [_here(_RULE, category="fact")], "calls": [_PROSE]},
+    {
+        "case": "synced_rule",
+        "seeds": [_here(_RULE, category="ambient", provenance="synced")],
+        "calls": [_PROSE, _bash("echo hi > notes.md", session_id="s2")],
+    },
+    {
+        "case": "imported_rule",
+        "seeds": [_here(_RULE, category="ambient", provenance="imported")],
+        "calls": [_PROSE],
+    },
+    {
+        "case": "synced_beside_local",
+        "seeds": [
+            _here("Never keep docs in text files.", category="ambient"),
+            _here(_RULE, category="fact", provenance="synced"),
+        ],
+        "calls": [_PROSE],
+    },
     {
         "case": "no_home",
         "seeds": [{"content": _RULE, "scopes": ["global"], "category": "ambient"}],
@@ -227,14 +246,17 @@ _CASES: list[dict[str, Any]] = [
 
 
 def _seed(store: Store, cfg: Config, given: dict[str, Any], ids: list[str]) -> str:
-    more = {k: v for k, v in given.items() if k not in ("links", "here")}
+    more = {k: v for k, v in given.items() if k not in ("links", "here", "provenance")}
     if given.get("here"):
         more["origin"] = _handlers.capture_origin()
         more["home"] = caller_anchoring(store, cfg)[1].home()
     if "category" in more:
         more["category"] = Category(more["category"])
     links = [{"type": kind, "target_id": ids[n]} for kind, n in given.get("links", [])]
-    return store.write(**more, links=links or None).id
+    memory = store.write(**more, links=links or None)
+    if "provenance" in given:
+        store.put_memory(memory, provenance=given["provenance"])
+    return memory.id
 
 
 def _rooted(root: Path, text: str) -> str:

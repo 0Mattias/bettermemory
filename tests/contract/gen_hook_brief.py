@@ -22,9 +22,8 @@ uuid ``marker`` stamped at the call's clock, written ``"<now>"``), and
 what the body answered:
 
 - ``reply``: `HookResult.to_response()`, its ``event_id`` written
-  ``"<ulid>"`` where there is one;
-- ``past``: ``_select_brief`` where the body went on to the brief of a
-  caller in a project, which a later unit pins.
+  ``"<ulid>"`` where there is one (the brief of a caller in a project,
+  which `gen_hook_brief_project` pins further, included).
 
 ``rows``: the event rows the call recorded, in log order, each without
 its ``ts``, an ``opened_at`` written ``"<time>"``, a ULID written
@@ -44,7 +43,6 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from unittest import mock
 
 from bettermemory import identity, recall
 from bettermemory.config import Config, StorageConfig
@@ -134,10 +132,6 @@ def _rooted(root: Path, value: Any) -> Any:
     return json.loads(_ULID.sub("<ulid>", text))
 
 
-class _Past(Exception):
-    """The body went on past the step this fixture pins."""
-
-
 def _call(
     w: Any, store: Store, cfg: Config, state: RecallState, call: dict[str, Any]
 ) -> dict[str, Any]:
@@ -157,31 +151,24 @@ def _call(
         Path(transcript).write_text(json.dumps(row) + "\n")
     before = len(list(store.iter_events()))
 
-    def select(*args: Any, **kw: Any) -> Any:
-        raise _Past
-
     out: dict[str, Any] = {k: v for k, v in call.items()}
-    with mock.patch.object(recall, "_select_brief", select):
-        try:
-            result = recall.session_brief(
-                session_id=call["session_id"],
-                source=call.get("source"),
-                harness=call.get("harness"),
-                transcript_path=transcript,
-                agent_id=call.get("agent_id"),
-                agent_type=call.get("agent_type"),
-                cwd=path,
-                config=cfg,
-                store=store,
-                state=state,
-                posted={},
-            )
-            reply = result.to_response()
-            held = str(reply["stdout"]).count(str(root))
-            reply["chars"] -= held * (len(str(root)) - len("<root>"))
-            out["reply"] = _rooted(root, reply)
-        except _Past:
-            out["past"] = "_select_brief"
+    result = recall.session_brief(
+        session_id=call["session_id"],
+        source=call.get("source"),
+        harness=call.get("harness"),
+        transcript_path=transcript,
+        agent_id=call.get("agent_id"),
+        agent_type=call.get("agent_type"),
+        cwd=path,
+        config=cfg,
+        store=store,
+        state=state,
+        posted={},
+    )
+    reply = result.to_response()
+    held = str(reply["stdout"]).count(str(root))
+    reply["chars"] -= held * (len(str(root)) - len("<root>"))
+    out["reply"] = _rooted(root, reply)
     rows = []
     for event in list(store.iter_events())[before:]:
         event = dict(event)

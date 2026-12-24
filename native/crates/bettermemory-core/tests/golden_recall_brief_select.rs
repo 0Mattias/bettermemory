@@ -341,6 +341,7 @@ fn ranked_row(row: &Value, pool: &[Memory], now: &DateTime) {
         row["limit"].as_i64().expect("limit"),
         &mut admission,
         Some(&provider),
+        None,
         &settings,
         now,
         &NoPaths,
