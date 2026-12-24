@@ -30,7 +30,7 @@ from typing import NoReturn
 
 import pytest
 
-from bettermemory import migrate_v8, restore_lock
+from bettermemory import migrate_v8, migrate_v8_staging, restore_lock
 from bettermemory.log import MIGRATE_V8, KeyRing
 from bettermemory.migrate_v8 import migrate
 from bettermemory.migrate_v8_staging import MigrationRunningError, staging_dir
@@ -295,6 +295,18 @@ def test_a_store_an_earlier_build_left_unfinished_is_refused_and_finished(
     assert _finishes(left_behind, tmp_path / "keys", before)["memories"]
 
 
+def test_an_8x_file_is_known_by_its_name_when_nothing_in_it_can_be_read(
+    tmp_path: Path,
+) -> None:
+    """8.x spells the id in a file's name in lower case."""
+    root = tmp_path / "v8"
+    root.mkdir()
+    Store.create(root / STORE_FILENAME).close()
+    (root / "2026-01-01-odd-01m3dkqk58cthcc16kv6s5w7ag.md").write_bytes(b"\xff\xfe")
+    with pytest.raises(UnmigratedV8DirectoryError, match="its import did not finish"):
+        Store.open_or_create(root / STORE_FILENAME)
+
+
 def test_an_empty_store_that_took_its_import_is_served(tmp_path: Path) -> None:
     """8.x files the migration read and brought nothing from, such as a damaged
     one alone, are not waiting: the store is empty because they are."""
@@ -382,6 +394,21 @@ def test_two_runs_at_once_end_with_one_store(v8: Path, tmp_path: Path) -> None:
     for run in ended:
         assert run.returncode == 0 or "MigrationRunningError" in run.stderr
     _finishes(v8, keys, before)
+
+
+def test_a_run_that_waited_out_another_says_so(
+    v8: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other run takes its folder away between two of this one's steps,
+    every time it looks, past the wait."""
+
+    def vanished(*_args: object, **_kwargs: object) -> None:
+        raise FileNotFoundError("memory.sqlite.restore-lock")
+
+    monkeypatch.setattr(migrate_v8_staging, "_LOCK_WAIT_SECONDS", 0.05)
+    monkeypatch.setattr(restore_lock, "acquire", vanished)
+    with pytest.raises(MigrationRunningError, match="wait until"):
+        migrate(v8, v8 / STORE_FILENAME)
 
 
 def test_two_runs_into_a_store_already_there_import_once(

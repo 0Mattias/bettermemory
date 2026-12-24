@@ -44,8 +44,9 @@ def add_subparser(
         default=None,
         metavar="FILE",
         help=(
-            "The store file to create or open. Default: memory.sqlite inside "
-            "the v8 directory. A file inside a backup bundle, or one with "
+            "The store file to create or open. A store's file is always named "
+            "memory.sqlite: any other name is the folder it goes in. Default: "
+            "memory.sqlite inside the v8 directory. A file inside a backup bundle, or one with "
             "other names (hard links), is refused (exit 1)."
         ),
     )
