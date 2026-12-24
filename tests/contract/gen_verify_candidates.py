@@ -372,7 +372,7 @@ def _header() -> dict[str, Any]:
             "PLACEHOLDER_PREFIXES": list(vc._PLACEHOLDER_PREFIXES),
             "CHECKABLE_CITATION_EXTENSIONS": sorted(vc._CHECKABLE_CITATION_EXTENSIONS),
             "EXTENSIONLESS_FILES": sorted(vc._EXTENSIONLESS_FILES),
-            "CITED_FILE_PATTERN": vc._CITED_FILE_RE.pattern,
+            "CITED_FILE_PATTERN": _t(vc._CITED_FILE_RE.pattern),
         }
     }
 
