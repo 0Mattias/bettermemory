@@ -85,7 +85,7 @@ type. The library crate, `crates/bettermemory-core` (`#![forbid(unsafe_code)]`):
 | `response_rows` | `_response.py` unit resphit: `SIMILAR_HITS_SHOWN`, `ResponseBuilder.__init__`, `hit_to_dict`, `summary_to_dict`, `tombstone_summary_to_dict` | `response_hits.jsonl` |
 | `response_write` | `_response.py` unit respwrite: `ResponseBuilder.committed`, `review`, `roster`, `similar_to_dict`, `add_similar`, `transient_to_dict`, `credential_to_dict`, `origin_to_dict`, `actor_to_dict` (free functions) | `response_write.jsonl`, `response_write_posix.jsonl` |
 | `handler_write` | `handlers/write.py` unit h_write-1: `_corroborate_duplicate`, `_CaptureWrite`, `_CAPTURE_REFUSAL_HINTS`, `_END_CAPTURE`, `_CAPTURE_TOKEN_HINTS`, `_admit_capture`, `_check_write_policy`, `_write_payload`, `_commit_args`, `_capture_refusal_hint`, `_CommitArgs`, `_ACKNOWLEDGEABLE` (`capture.token_of` re-exported from `capture_batch`) | `handler_write.jsonl` |
-| `handler_write_review` | `handlers/write.py` unit h_write-2, built to the ENG-408 design: `_actor_fields`, `_record_review_issued`, the pre-answered `_decided_review_id`, `_standing_guard` (the checkout an argument), `_review_fields` without the capture-deferred branch, `_review_refusal`'s secret, unsafe and refused_standing rows, `_REVIEW_SECRET_HINT`, `_REVIEW_UNSAFE_HINT`; new: the refused_standing reply and the questions-only page | `handler_write_review.jsonl`, `handler_write_review_native.jsonl` |
+| `handler_write_review` | `handlers/write.py` unit h_write-2: `_actor_fields`, `_record_review_issued`, `_decided_review_id`, `_standing_guard` (the checkout an argument), `_review_fields`, `_review_refusal`'s secret, unsafe and refused_standing branches, `_REVIEW_SECRET_HINT`, `_REVIEW_UNSAFE_HINT`; from `handlers/write_settle.py`: `STANDING_CONFLICT_HINT`, `STANDING_WRITE_HINT`, `QUESTIONS_HINT`, `SCORES`, `questions_page` | `handler_write_review.jsonl`, `handler_write_review_native.jsonl` |
 | `capture_batch` | `capture.py` unit capture-1a: `CAPTURE_RULES`, `INSTRUCTION_MAX_CHARS`, `MAX_PROMPT_TIMES`, `_SETUP_NOTE`, `_scopes_line`, `in_session_instruction`, `SOURCE_PREFIX`, `TOKEN_BYTES`, `_TOKEN_RE`, `mint_token`, `token_of`, `body_hash`, `BATCH_TTL`, `MODE_*`, `OUTCOME_*`, `JOINED_BY_*`, the rule names, `CaptureError`, `BatchAlreadyOpenError`, `BatchClosedError`, `Batch`, `Close`, `Member`, `_payload`, `_stamp`, `_int`, `_str`, `_id_lists`, `_batch_of`, `_close_of`, `_member_of` | `capture_batch.jsonl`, `capture_batch_unicode.jsonl` |
 | `capture_batch::store` | `capture.py` units capture-1b and capture-2: `batches`, `closes`, `members`, `open_batches`, `open_batch_for_session`, `batch_for_token`, `open_batch`, `close_batch`, `record_member`, `deferred_review`, `relations_rows`, `relations_answered`, `relations_pending`, `record_relations`, `record_undo`, `undone_hashes`, `undone_ids`, `watermark`, `last_close`, `daily_count`, `joined_by` (the store through `CaptureRows` and `CaptureStore`, the clock, ULID and token bytes through `CaptureEffects`) | `capture_batch_store.jsonl`, `capture_batch_store_posix.jsonl` (POSIX only), `capture_batch_store_posix_python.jsonl` (POSIX only, Python gated) |
 | `handlers::search_request` | `handlers/search.py` request width and mode, `Hydrator` and `_TopExpansion`; unit searchfront: `front` (lines 405-466 but 427-428), `_prior_session_boundary`, `_candidate_pool`, `_rank_pool`, `_record_search` (`event`), `health_stats.find_prior_session_boundary` (`prior`), with `SearchPool::memories`, `SearchPool::priced` and `PoolReader::since_pool` in `store::pool` and `visit_events` in `store::event_reads`; `handlers::search_request::expand`, the top-hit expansion: `_expand_top_hit`, `_apply_expanded_drift`, `_expand_unread`, with `TopStore`, `TopVerdict` and `LegVerdict` (`memory_verdict` over `CommitLegs` and `Bound`); unit searchhits (`handlers::search_request::hits`): `memory_search` whole (lines 383-404 and 467-531, under `git_read_budget`'s call scope), `_attach_hit_signals`, `_attach_hit_relations`, with `ObjectionAdmission` for `AdmissionHandle` | `handler_search_request.jsonl`, `handler_search_front.jsonl`, `handler_search_front_platform.jsonl`, `handler_search_expand.jsonl`, `handler_search_expand_posix.jsonl`, `handler_search.jsonl` |
@@ -2164,13 +2164,13 @@ rows. The module is far over one unit, so it is cut:
 | `_CommitArgs` | 652-663 | nothing | built (h_write-1) |
 | `_REVIEW_SECRET_HINT`, `_REVIEW_UNSAFE_HINT` | 665-676 | nothing | built (h_write-2) |
 | `_RELATIONS_PENDING_HINT` | 678-682 | nothing | goes (ENG-408: a capture write leaves no relation pending) |
-| `_REVIEW_STANDING_HINT`, `_REVIEW_STANDING_WRITE_HINT` | 684-698 | nothing | rebuilt to ENG-408 (h_write-2): new hints with no review_id sentence |
+| `_REVIEW_STANDING_HINT`, `_REVIEW_STANDING_WRITE_HINT` | 684-698 | nothing | built (h_write-2) as `write_settle` has them now: hints with no review_id sentence |
 | `_REVIEW_RESTATES_HINT` | 700-704 | nothing | deferred: a restatement is the store's settlement (ENG-408 item 3), the memory_write rebuild's |
 | `_review_hint` | 707-744 | nothing | goes (ENG-408: no review page) |
 | `_actor_fields` | 747-756 | the actor (an argument) | built (h_write-2) |
 | `_roster_hint` | 759-774 | nothing | goes (ENG-408: no roster) |
 | `_record_review_issued` | 777-822 | the recorder | built (h_write-2), every optional field kept |
-| `_issue_review` | 825-866 | the store, the recorder | goes as a related page; its questions-only form is rebuilt (h_write-2, `questions_page`) |
+| `_issue_review` | 825-866 | the store, the recorder | gone; `write_settle.questions_page` asks the three questions (h_write-2) |
 | `_roster_lines`, `_issue_roster` | 869-941 | the store, the recorder | goes (ENG-408: no roster) |
 | `_review_chain`, `_with_named`, `_roster_due` | 944-1037 | the store | goes (ENG-408: no chain, no named roster) |
 | `_decided_review_id` | 1040-1067 | an id, the recorder | built (h_write-2), the pre-answered path only |
@@ -2179,7 +2179,7 @@ rows. The module is far over one unit, so it is cut:
 | `_review_refusal` | 1173-1270 | the recorder | built (h_write-2): secret, unsafe and refused_standing (1173-1237); the restates branch (1239-1270) deferred to the memory_write rebuild |
 | `_Coverage` | 1273-1283 | nothing | goes (ENG-408: no coverage) |
 | `_chain_related`, `_ReviewInput`, `_review_input`, `_first_page`, `_coverage` | 1286-1530 | the store, the engine | h_write-3a |
-| `_ACKNOWLEDGEABLE` | 1531-1533 | nothing | built (h_write-1) |
+| `_ACKNOWLEDGEABLE` | 1531-1533 | nothing | built (h_write-1); the reference has it no more |
 | `_REFUSAL_REVIEW_HINT` | 1535-1542 | nothing | goes with the refusal-carried review (ENG-408) |
 | `_refusal_review`, `_reviewed_write`, `_standing_rows`, `SupersessionOutcome`, `_match_row` | 1545-1839 | the store, the engine | h_write-3b |
 | `_validate_declared_supersedes`, `_persist`, `_file_conflicts`, `_file_review_pairs`, `_payload_caller`, `_caller_at`, `_commit_write` | 1842-2241 | the store, the location | h_write-4 |
@@ -2254,7 +2254,7 @@ Decisions:
   (3.14 prefixes "cannot use 'tuple' as a dict key").
 - `token_of` strips Python's whitespace (`unicode::py_strip`), which holds
   U+001C to U+001F that Rust's `trim` leaves.
-- `_ACKNOWLEDGEABLE` is a sorted array; nothing reads its order.
+- `_ACKNOWLEDGEABLE` is a sorted array the reference has no more; no row pins it.
 - No regular expression is involved.
 
 ### Stated differences
@@ -2287,19 +2287,22 @@ there; h_write-3a, h_write-3b and h_write-4 as the map says.
 
 ### Unit h_write-2: the review's rows and refusals (`handler_write_review.rs`)
 
-`handler_write_review.rs` builds `handlers/write.py` 665-1283 at d1a347dfa
-to the ENG-408 design (item 6): the review hints, pages, chain and roster
-go; the pre-answered review_issued row, the write row's review fields,
-the guard read and the secret, unsafe and refused_standing refusals are
-rebuilt with the reference's row formats. Each carried function is
-compared with the reference function called directly. Outputs and their
-tiers:
+`handler_write_review.rs` builds the rows and refusals of a decided
+`memory_write`: the review_issued row, the write row's review fields, the
+guard read, the secret, unsafe and refused_standing refusals, and the
+three questions a call without its scores is asked
+(`handlers/write.py`, `handlers/write_settle.py`). It was built to the
+ENG-408 design before the reference was; the reference now answers the
+same, so every row is compared with the reference function called
+directly and nothing here differs from it. Outputs and their tiers:
 
 - T1: the review_issued row (`record_review_issued`, kind
   `review_issued`: `review_id`, `related`, `client`, `model`,
   `pre_answered`, `parent_review_id`, then `roster`, `subject`, `door`
   with `record`, `deferred` (only when true), `response_chars` and
-  `sent_review_id`, each only when given, in that order), read by
+  `sent_review_id`, each only when given, in that order; the reference
+  writes `pre_answered` true, no parent and, past those, only `subject`
+  and `sent_review_id`), read by
   `review_counters` and the Stop settlement; the write rows of the secret
   (`credential_warning`, `credential_kinds: ["review"]`), unsafe
   (`instruction_warning`) and refused_standing (`standing`, and
@@ -2309,8 +2312,8 @@ tiers:
   `review_action`, `review_restated` on a commit that restates); the
   standing answer stored beside a committed record
   (`standing::answer_of(standing, "review", actor)`).
-- T2: the secret and unsafe replies, the reference's texts unchanged; the
-  refused_standing reply and the questions-only page, new (D1 to D3).
+- T2: the secret, unsafe and refused_standing replies and the questions
+  page.
 - T3: the guard read's lists (the standing ids, the ids resting on the
   user's words, the words), decisions that feed the T2 refusals and the
   T1 `standing_guard` row.
@@ -2326,37 +2329,29 @@ Decisions:
   too).
 - `actor_fields` writes `none` for a client or model that is missing or
   empty, as the reference's `or` does.
-- `decided_review_id`: ENG-408 opens no chain, so every decision is the
-  pre-answered pair. A fresh id is minted and recorded with the related
-  ids, `pre_answered` true, `parent_review_id` None, no `response_chars`,
-  `deferred` false, `subject` when given, and the review_id the call
-  carried, if any, as `sent_review_id` (the reference's stray id: a native
-  write reads no chain, so every carried id is stray).
+- `decided_review_id`: a fresh id is minted and recorded with the related
+  ids, `pre_answered` true, `parent_review_id` None, `subject` when given,
+  and the review_id the call carried, if any, as `sent_review_id`.
 - `standing_guard` asks `guarded_ids` of the candidates (the related ids,
   the declared ids and the cue targets, each once, in that order) even
   when the list is empty, as the reference does. A standing record
   answered conflict leaves the words unread. The potential ids are
-  `review::replaced_ids` and then the missing ids not already among them,
-  each tested against the list as it stood before, so a missing id given
-  twice is added twice, as the reference's comprehension adds it. A label
+  `review::replaced_ids` and then the ids of its `missing` argument, which
+  the reference has no more, not already among them, each tested against
+  the list as it stood before, so one given twice is added twice. A label
   given twice for one id reads its last, as `review::replaced_ids` reads
   the relation map. The words are `standing_guard::read_words` with
   `review.said`; its ValueError text is passed up. The relation map is
-  the `ReviewAnswers.relation` the caller passes: who fills it (the
-  store's settlement under ENG-408 item 4) is the orchestration's.
-- `review_fields` builds no capture-deferred branch (`relations_pending`,
-  `capture.deferred_review`): under ENG-408 relations are settled at
-  commit and a capture write leaves nothing pending (unit
-  h_capture_relations-1), so capture-1b is not called. The two fields
-  ENG-408 item 1 adds to the write row, `key` and `review_settled`,
-  record the store's settlement and are appended after these fields by
-  the memory_write rebuild.
+  the `ReviewAnswers.relation` the caller passes, which
+  `write_settle.settle` fills.
+- `review_fields` leaves out the two fields `_settled_write` appends after
+  these, `key` and `review_settled`.
 - `review_refusal` answers `Refusal::Reply` for the three refusals,
-  `Refusal::Restates` for `ACTION_RESTATES` (the store's settlement under
-  ENG-408 item 3, built with the memory_write rebuild; nothing is recorded
-  here) and `Refusal::Commit` otherwise. The refused_standing reply takes
-  its `lines` (`{text, said, last_said}`) as an argument; unit h_write-3
-  builds them from the settlement.
+  `Refusal::Restates` for `ACTION_RESTATES` (its reply and its recurrence
+  are the memory_write rebuild's; nothing is recorded here) and
+  `Refusal::Commit` otherwise. The refused_standing reply takes its
+  `lines` (`{text, said, last_said}`, `write_settle.rule_lines`) as an
+  argument.
 - `questions_page` reads the call's raw `review` argument: a page when it
   is absent or None, or a dict that lacks the `unsafe`, `secret` or
   `standing` key (a key holding null is given, and the answer reader
@@ -2370,99 +2365,34 @@ Decisions:
   `response_write::review` with an empty related set, no roster and the
   three score questions (`page_questions`: the `unsafe`, `secret` and
   `standing` entries of `review::questions_payload`, without the per-id
-  relation question) under a fresh id; no review_issued row is recorded,
-  so no chain is left open (the rollback rule); an id sent back is kept
-  as `sent_review_id` by `decided_review_id`.
+  relation question) under a fresh id; no review_issued row is recorded;
+  an id sent back is kept as `sent_review_id` by `decided_review_id`.
 - No regular expression is involved.
-
-### Stated differences
-
-Class ENG-408 (the design record, item 4). The rows are in
-`handler_write_review_native.jsonl`, each with the reference's answer to
-the same input under `reference`.
-
-**D1** (ENG-408). Input: a write refused because a standing record it
-conflicts with or replaces has no checked words. Reference: status
-refused_standing, `standing` the reference's standing rows (ids
-included), and the hint `_REVIEW_STANDING_HINT` ("Not written. Each
-memory under standing directs work in its scope until it is replaced, and
-your answers conflict with it or replace it. Rewrite the body to comply
-with it; or, if the user changed it in this conversation, answer update
-for it and add review.said, the user's words as they typed them.")
-followed by the sentence keeping the review_id ("Keep "review_id": "<id>"
-and every answer in review."). This build: status refused_standing,
-`standing` the lines `{text, said, last_said}` with no ids, and the hint
-`STANDING_CONFLICT_HINT`, one paragraph with no review_id (re-send this
-same call with review.said if the user changed the rule, otherwise
-rewrite to comply). Reason: ENG-408 item 4. The hint's said route takes
-effect with unit h_write-3, whose settlement applies a conflict with
-checked words as a change of the rule; `standing_guard` reads no words on
-a conflict, as the reference's does. Rows:
-handler_write_review_native.jsonl, difference D1 (3 rows). Test:
-golden_handler_write_review::handler_write_review_native_every_case.
-
-**D2** (ENG-408). Input: a standing write (rule S) that would take stored
-memories out of force without the user's words. Reference: the same
-reply with `standing_write: true` and the hint
-`_REVIEW_STANDING_WRITE_HINT` ("Not written. This write states a rule,
-and it would take each memory under standing out of force. A rule
-replaces stored memories only on the user's words: if the user gave it in
-this conversation, re-send this same call with review.said, the user's
-words as they typed them; otherwise leave it unwritten.") followed by the
-review_id sentence. This build: the lines, `standing_write: true` and
-`STANDING_WRITE_HINT`, with no review_id. Reason: ENG-408 item 4. Rows:
-handler_write_review_native.jsonl, difference D2 (1 row). Test:
-golden_handler_write_review::handler_write_review_native_every_case.
-
-**D3** (ENG-408). Input: a call whose review lacks unsafe, secret or
-standing and has no other fault. Reference: no review raises no error and
-returns the review page with the related set, the relation question and
-`_review_hint`, recording a review_issued row that opens a chain; a
-review that lacks a score raises the teaching error "review.<key> is
-missing: answer it with a number from 0 to 1. Format: ...", or, where a
-present score after the missing one is out of type or range, still the
-missing one. This build: the questions-only page, status review, written
-false, `review` holding the review_id, an empty `related` and the three
-score questions (unsafe, secret, standing), and the hint
-`QUESTIONS_HINT`; no roster and no row. A review with another fault gets
-the answer reader's teaching error for that fault, checked before the
-page with each missing score given as 0; where the reference names that
-same fault first (an unknown key, said, review_id, relation) the row is
-the reference's answer, and where it names a missing score before a
-present score out of type, this build names the present score. Reason:
-ENG-408 item 4, the scores asked alone so a write commits in one call
-once they are given, and a malformed review taught before it is paged.
-Rows: handler_write_review_native.jsonl, difference D3 (7 rows). Test:
-golden_handler_write_review::handler_write_review_native_every_case;
-handler_write_review_kills::every_eng_408_reply_differs_from_the_reference_s;
-handler_write_review_kills::another_fault_comes_before_the_questions_page.
 
 Fixtures: `tests/contract/gen_handler_write_review.py` writes two files,
 not gated, ASCII only. `handler_write_review.jsonl` calls the reference's
 `_actor_fields` (an actor present, absent, empty and half given),
-`_record_review_issued` (every optional field, a door with no record, an
-empty roster and subject, `deferred` false, `response_chars` 0),
-`_decided_review_id` (no chain, with and without a stray id and a
-subject), `_standing_guard` (no candidates, a conflict on a standing and
+`_record_review_issued` (with and without a sent id and a subject, one
+empty), `_decided_review_id` (the same), `_standing_guard` (no candidates, a conflict on a standing and
 on another record, checked, unheld, unseen and unchecked words, no
 checkout, no said, an empty said refused, folded whitespace, rule S,
-missing ids given twice or already replaced, declared ids and cue
-targets disputed or not),
+declared ids and cue targets disputed or not),
 `_review_fields` (a commit with and without a standing answer or
 restated ids, said and named carried, refusals) and `_review_refusal`
 (secret, unsafe, refused_standing with and without `standing_write`, a
 commit), with `generate_ulid`, `identity.current_actor`,
 `standing.guarded_ids` and `recall.WORDS` scripted; each row holds the
 answer, the rows recorded and the scripted calls in order.
-`handler_write_review_native.jsonl` holds the ENG-408 replies, computed
-by the generator's functions named for each difference, beside the
-reference's. Tests: `golden_handler_write_review`,
+`handler_write_review_native.jsonl` holds the refused_standing reply over
+no, one and two lines, for a conflict and for a standing write, and
+`questions_page` over 17 reviews: a score missing, all there, another
+fault beside a missing score, and no object. Tests:
+`golden_handler_write_review`,
 `handler_write_review_kills` (the optional fields' order, `deferred` only
-when true, words not read on a conflict, rests all on a standing write,
+when true, the `missing` ids given twice or already replaced, words not read on a conflict, rests all on a standing write,
 `caller()` never called, a label given twice, the questions page only
 when a score is missing and no other fault comes first, never with a
-related set, a roster, a row or a question beyond the three scores, and
-the port's own answer to each D row against the reference's)
+related set, a roster, a row or a question beyond the three scores)
 and `handler_write_review_robustness` (ten thousand ids of each kind
 through the guard and a hundred thousand related ids on a row, linear
 growth).
@@ -20721,7 +20651,7 @@ Outputs and their tiers:
 | --- | --- | --- |
 | the nine `DESC_*` texts | `tools/list` | T2 |
 | each tool's argument names, order and defaults | the served input schema, and what an omitted argument does | T2 |
-| the empty dict for an omitted `review`, `relations` or `standing` | the body's argument | T2 |
+| the empty dict for an omitted `review` or `standing` | the body's argument | T2 |
 | the refusal wrapping (handlers-2a's `refusals_as_tool_errors`) | the tool's error text | T2 |
 
 What it reproduces:
@@ -20751,8 +20681,8 @@ What it reproduces:
   unchanged: the served schema's validation belongs to the server (the
   builder unit), and a direct call passes what it is given, so a value
   the schema would refuse reaches the body as it is (rows pin it).
-- `review` (on `memory_write` and `memory_update`) and `relations` and
-  `standing` (on `memory_admin`) default to `Field(default_factory=dict)`: they are `Option<PyValue>`, None being
+- `review` (on `memory_write`) and `standing` (on `memory_admin`) default
+  to `Field(default_factory=dict)`: they are `Option<PyValue>`, None being
   the `FieldInfo` a call that omits them receives (or is given), which
   the forwarder replaces with the empty dict before the run. A `None`
   given is `Some(PyValue::None)` and passes as it is, as the

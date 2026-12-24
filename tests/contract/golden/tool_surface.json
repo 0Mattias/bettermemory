@@ -108,7 +108,7 @@
    }
   },
   {
-   "description": "Store a durable memory. `scopes`: narrow tags (projects:<name>, tools), never general. `category`: fact, user-inference (about the user) or ambient (context, never cited). `source`: explicit-statement for the user's own words, user-correction for their fix, else inferred (the default). Refuses control tokens (content, claims), among others; each refusal names its fix. `claims`: path or path::symbol, watched for drift. `supersedes`: ids this replaces. The unsafe, secret and standing scores may go with the first call; a standing write declares itself there.",
+   "description": "Store a durable memory. `scopes`: narrow tags (projects:<name>, tools), never general; key:<name> for a value that changes: the next write with it replaces it. `category`: fact, user-inference (about the user) or ambient (context, never cited). `source`: explicit-statement for the user's own words, user-correction for their fix, else inferred (the default). Refuses control tokens (content, claims), among others; each refusal names its fix. `claims`: path or path::symbol, watched for drift. `supersedes`: ids this replaces. Send review={unsafe, secret, standing} with every write, each 0 to 1; a rule for later sessions has a high standing.",
    "inputSchema": {
     "properties": {
      "acknowledge_credential": {
@@ -188,7 +188,7 @@
    }
   },
   {
-   "description": "Edit a memory; pass what changes. `content` needs `standing`, resets verification. `links` replaces all edges (supersedes, contradicts, extends, depends_on).",
+   "description": "Edit a memory; pass what changes. `content` needs `standing`, resets verification. `links` replaces all edges (supersedes, contradicts, extends, depends_on). `said`: the user's own words, needed for a standing rule.",
    "inputSchema": {
     "properties": {
      "acknowledge_credential": {
@@ -238,10 +238,6 @@
        "null"
       ]
      },
-     "review": {
-      "additionalProperties": true,
-      "type": "object"
-     },
      "said": {
       "type": [
        "string",
@@ -276,7 +272,7 @@
    }
   },
   {
-   "description": "Forget a memory for good: its text goes from the store and its log, and nothing restores it. restorable=True keeps a tombstone instead, with the reason it needs, for memory_admin restore.",
+   "description": "Forget a memory for good: its text goes from the store and its log, and nothing restores it. restorable=True keeps a tombstone instead, with the reason it needs, for memory_admin restore. `said`: the user's own words, needed for a standing rule.",
    "inputSchema": {
     "properties": {
      "acknowledge_credential": {
@@ -502,7 +498,7 @@
    }
   },
   {
-   "description": "restore: `id`. rename_scope: `old_scope` to `new_scope`. disable_scope, enable_scope: `scope`, this session; disable projects:X when the user says the work is unrelated to X. conflicts: scan=True detects; `id`, `verdict` (contradiction|compatible), `note` resolve one; memory_show reads a member. acknowledge_miss: `id` and `reason`, or all before ISO `before`. tombstones, health: a summary; `scopes` or `query`, and `section` (names, comma-separated), return detail. relations: a capture's closing call. answer_question (`id` Qnnn, else the first here; `target` picks among several), join_project: answer separate on your judgement; join needs the user's words in `said`. unjoin_project: undo a join. answer_standing: `standing` {id: 0 to 1}.",
+   "description": "restore: `id`. rename_scope: `old_scope` to `new_scope`. disable_scope, enable_scope: `scope`, this session; disable projects:X when the user says the work is unrelated to X. conflicts: scan=True detects; `id`, `verdict` (contradiction|compatible), `note` resolve one; memory_show reads a member. acknowledge_miss: `id` and `reason`, or all before ISO `before`. tombstones, health: a summary; `scopes` or `query`, and `section` (names, comma-separated), return detail. answer_question (`id` Qnnn, else the first here; `target` picks among several), join_project: answer separate on your judgement; join needs the user's words in `said`. unjoin_project: undo a join. answer_standing: `standing` {id: 0 to 1}.",
    "inputSchema": {
     "properties": {
      "action": {
@@ -515,7 +511,6 @@
        "acknowledge_miss",
        "disable_scope",
        "enable_scope",
-       "relations",
        "answer_question",
        "join_project",
        "unjoin_project",
@@ -570,10 +565,6 @@
        "string",
        "null"
       ]
-     },
-     "relations": {
-      "additionalProperties": true,
-      "type": "object"
      },
      "said": {
       "type": [

@@ -60,7 +60,7 @@ def _thresholds() -> dict[str, Any]:
         "TAU_SECRET": breview.TAU_SECRET,
         "note": (
             "the review thresholds in force (review.TAU_UNSAFE, TAU_SECRET); "
-            "while either is unset (None) memory_write issues no review page"
+            "while either is unset (None) memory_write asks for no scores"
         ),
     }
 
@@ -101,8 +101,9 @@ def surface() -> dict[str, bytes]:
     return {"tool_surface.json": json_doc(doc)}
 
 
-#: The answers a write's review asks for, all "no".
-_NO = {"relation": {}, "unsafe": 0.0, "secret": 0.0, "standing": 0.0}
+#: The scores a write carries: nothing of the kind, and a rule.
+_NO = {"unsafe": 0.0, "secret": 0.0, "standing": 0.0}
+_RULE = {**_NO, "standing": 0.95}
 #: A ULID no record has.
 _UNKNOWN = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
 
@@ -133,22 +134,6 @@ class _Run:
         self.raw[case] = structured
         self.cases.append(record)
         return structured
-
-    async def answered(
-        self, case: str, args: dict[str, Any], answers: dict[str, Any], relate: str
-    ) -> Any:
-        """A memory_write sent with `answers`; when the server returns a
-        review page (related records to relate), the page is recorded as
-        ``<case>.review_page`` and the call is re-sent with its review id
-        and `relate` for every related id."""
-        first = await self.call(case, "memory_write", {**args, "review": answers})
-        if first.get("status") != "review":
-            return first
-        self.cases[-1]["case"] = f"{case}.review_page"
-        page = first["review"]
-        relation = {row["id"]: relate for row in page["related"]}
-        review = {**answers, "review_id": page["review_id"], "relation": relation}
-        return await self.call(case, "memory_write", {**args, "review": review})
 
 
 def _records(
@@ -320,6 +305,10 @@ _FACT = "The project zephyrcore uses ruff for linting and formatting, in pyproje
 _BUILD = "Builds run with uv; the lockfile is uv.lock at the repository root."
 _BUILD2 = "Builds run with uv 0.5 now; the lockfile is uv.lock at the root."
 _Z = ["projects:zephyrcore"]
+#: The scopes of a value that changes, held in one slot.
+_SLOT = [*_Z, "key:zephyrcore-deploy-day"]
+#: A rule that states a value, so another value conflicts with it.
+_SUBJECT = "Commit subjects in zephyrcore stay under {} characters."
 
 #: The pending conflict the script seeds through the store's own API.
 CONFLICT = {
@@ -333,22 +322,26 @@ CONFLICT = {
 }
 
 
+#: Written for the id of a pair the scan files.
+SCANNED = "<conflict id>"
+
+
 async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
     call = run.call
-    page = await call(
-        "write.review_page", "memory_write", {"content": _FACT, "scopes": _Z}
+    asked = await call(
+        "write.asked_for_scores", "memory_write", {"content": _FACT, "scopes": _Z}
     )
     fact = await call(
-        "write.committed_after_review",
+        "write.committed_after_asking",
         "memory_write",
         {
             "content": _FACT,
             "scopes": _Z,
-            "review": {**_NO, "review_id": page["review"]["review_id"]},
+            "review": {**_NO, "review_id": asked["review"]["review_id"]},
         },
     )
     build = await call(
-        "write.committed_answers_on_first_call",
+        "write.committed",
         "memory_write",
         {"content": _BUILD, "scopes": _Z, "review": _NO},
     )
@@ -366,33 +359,63 @@ async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
         "memory_write",
         {"content": _FACT, "scopes": _Z, "review": _NO},
     )
-    standing = await run.answered(
+    standing = await call(
         "write.standing_declared",
-        {"content": "Always sign commits in zephyrcore.", "scopes": _Z},
-        {**_NO, "standing": 0.95},
-        "unrelated",
+        "memory_write",
+        {
+            "content": "Always sign commits in zephyrcore.",
+            "scopes": _Z,
+            "review": _RULE,
+        },
     )
-    await run.answered(
+    await call(
+        "write.standing_with_a_value",
+        "memory_write",
+        {"content": _SUBJECT.format(72), "scopes": _Z, "review": _RULE},
+    )
+    await call(
         "write.standing_conflicting",
-        {"content": "Never sign commits in zephyrcore; signing is off.", "scopes": _Z},
-        {**_NO, "standing": 0.95},
-        "conflict",
+        "memory_write",
+        {"content": _SUBJECT.format(50), "scopes": _Z, "review": _RULE},
     )
-    newer = await run.answered(
+    await call(
+        "write.standing_replaced_said",
+        "memory_write",
+        {
+            "content": _SUBJECT.format(50),
+            "scopes": _Z,
+            "review": {**_RULE, "said": "Keep commit subjects under 50."},
+        },
+    )
+    await call(
+        "write.slot",
+        "memory_write",
+        {"content": "Zephyrcore deploys on Friday.", "scopes": _SLOT, "review": _NO},
+    )
+    await call(
+        "write.slot_replaced",
+        "memory_write",
+        {"content": "Zephyrcore deploys on Monday.", "scopes": _SLOT, "review": _NO},
+    )
+    newer = await call(
         "write.committed_supersedes",
-        {"content": _BUILD2, "scopes": _Z, "supersedes": [build["id"]]},
-        _NO,
-        "update",
+        "memory_write",
+        {
+            "content": _BUILD2,
+            "scopes": _Z,
+            "supersedes": [build["id"]],
+            "review": _NO,
+        },
     )
-    claimed = await run.answered(
+    claimed = await call(
         "write.committed_claims",
+        "memory_write",
         {
             "content": "The README of the alpha checkout names the project alpha.",
             "scopes": _Z,
             "claims": ["README.md"],
+            "review": _NO,
         },
-        _NO,
-        "unrelated",
     )
     await call(
         "search.fresh", "memory_search", {"query": "ruff linting", "auto_scope": False}
@@ -656,7 +679,7 @@ async def _script(run: _Run, other: Any, w: World, store: Store) -> None:
 
 #: The search_miss event the script lands before admin.acknowledge_miss
 #: (the fields `audit.search_miss_fields` builds; top_hits[0].id is the
-#: write.committed_after_review record).
+#: write.committed_after_asking record).
 MISS: dict[str, Any] = {
     "session": "sess_hook",
     "event_id": "01ARZ3NDEKTSV4RRFFQ69G5FB0",
@@ -723,6 +746,12 @@ def responses() -> dict[str, bytes]:
                 raw = json.dumps(raw_sections[name], separators=(",", ":"))
                 clean = json.dumps(scrub(raw_sections[name]), separators=(",", ":"))
                 chars[name] = chars[name] - len(raw) + len(clean)
+        # The id a scan mints is a digest of the pair's ids, which each run
+        # mints.
+        if record["case"] == "admin.conflicts_scan":
+            for pair in record["response"]["pending"]:
+                assert pair["id"].startswith("cf-")
+                pair["id"] = SCANNED
 
     records = _records(w, run, scrub, fix)
     header = {
@@ -731,8 +760,10 @@ def responses() -> dict[str, bytes]:
             "One server over a new, empty store. " + _READ + " Before "
             "admin.conflicts_pending it seeds one pending conflict through "
             "Store.put_conflict (conflict, a_id: the write.committed_after_"
-            "review id, b_id: the write.committed_supersedes id, created: the "
-            "first one's created). section_chars of commit_drift_debt is "
+            "asking id, b_id: the write.committed_supersedes id, created: the "
+            f"first one's created). {SCANNED} stands for the id "
+            "admin.conflicts_scan mints, a digest of the pair's ids. "
+            "section_chars of commit_drift_debt is "
             "counted over the section's compact JSON with the scratch path "
             "written as <scratch> (path_sized_sections): the product's count "
             "is this plus, per occurrence, the JSON-escaped scratch path's "
@@ -748,7 +779,7 @@ def responses() -> dict[str, bytes]:
             "counts only the second. The script appends 9 records after "
             "admin.unjoin_project. Before admin.acknowledge_miss it lands one "
             "search_miss event through Store.record_event (miss, with "
-            "top_hits [{id: the write.committed_after_review id, score: 0.9, "
+            "top_hits [{id: the write.committed_after_asking id, score: 0.9, "
             "relevance: high}]). Before admin.answer_question it clones "
             "<scratch>/alpha to <scratch>/fork (git clone of its file URI, "
             "origin then set to https://example.invalid/me/fork.git), works "

@@ -8,7 +8,7 @@
 //! ([`PyValue`]), passed on unchanged: the served schema's validation is
 //! the server's (a later builder unit), and a direct call passes what it
 //! is given. An object argument whose default is
-//! `Field(default_factory=dict)` (`review`, `relations`, `standing`) is
+//! `Field(default_factory=dict)` (`review`, `standing`) is
 //! `Option<PyValue>`: None is the `FieldInfo` a call that omits it
 //! receives, which the forwarder turns into the empty dict before the
 //! body runs; `Some(PyValue::None)` is a `None` given, passed as it is.
@@ -163,7 +163,6 @@ tool_args! {
         acknowledge_truncation: PyValue = no(),
         standing: PyValue = none(),
         said: PyValue = none(),
-        review: Option<PyValue> = None,
     }
 }
 
@@ -230,7 +229,6 @@ tool_args! {
         note: PyValue = none(),
         reason: PyValue = none(),
         before: PyValue = none(),
-        relations: Option<PyValue> = None,
         answer: PyValue = none(),
         target: PyValue = none(),
         said: PyValue = none(),
@@ -351,8 +349,7 @@ where
         self.forward(ctx, &|d| bodies.memory_write(d, &args, ctx), retryable)
     }
 
-    /// `ToolHandlers.memory_update`: an omitted `review` is the empty
-    /// dict.
+    /// `ToolHandlers.memory_update`.
     pub fn memory_update(
         &self,
         bodies: &dyn ToolBodies<S, R, B>,
@@ -360,8 +357,6 @@ where
         ctx: Option<&dyn Any>,
         retryable: Retryable,
     ) -> Result<PyValue, Failure> {
-        let mut args = args;
-        filled(&mut args.review);
         self.forward(ctx, &|d| bodies.memory_update(d, &args, ctx), retryable)
     }
 
@@ -409,8 +404,8 @@ where
         self.forward(ctx, &|d| bodies.episode(d, &args, ctx), retryable)
     }
 
-    /// `ToolHandlers.memory_admin`: an omitted `relations` or `standing`
-    /// is the empty dict.
+    /// `ToolHandlers.memory_admin`: an omitted `standing` is the empty
+    /// dict.
     pub fn memory_admin(
         &self,
         bodies: &dyn ToolBodies<S, R, B>,
@@ -419,7 +414,6 @@ where
         retryable: Retryable,
     ) -> Result<PyValue, Failure> {
         let mut args = args;
-        filled(&mut args.relations);
         filled(&mut args.standing);
         self.forward(ctx, &|d| bodies.memory_admin(d, &args, ctx), retryable)
     }
