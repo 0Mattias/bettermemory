@@ -466,9 +466,14 @@ impl LedgerFs for StdLedger {
     }
 
     fn mkdir(&self, dir: &std::path::Path) -> bool {
-        let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        let builder = {
+            let mut builder = std::fs::DirBuilder::new();
+            std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+            builder
+        };
+        #[cfg(not(unix))]
+        let builder = std::fs::DirBuilder::new();
         let made = match builder.create(dir) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 dir.parent()
