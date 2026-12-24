@@ -17,8 +17,10 @@ and for `doctor`.
 
 from __future__ import annotations
 
+import contextlib
+import json
 import os
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -108,11 +110,22 @@ def _values(store: Store, table: str, column: str) -> set[str]:
     return {str(r[0]) for r in store.conn.execute(f"SELECT {column} FROM {table}")}
 
 
-def from_store(store: Store) -> list[Unfollowed]:
+def _joined(store: Store) -> Iterator[tuple[str, str]]:
+    """Every (checkout, project) a declaration or a commit ever joined."""
+    for (text,) in store.conn.execute(
+        "SELECT payload FROM log WHERE kind = 'resolution_joined'"
+    ):
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            row = json.loads(text)
+            yield str(row["checkout"]), str(row["project"])
+
+
+def from_store(store: Store, *, empty: bool = False) -> list[Unfollowed]:
     """The projects the upgrade left with active memories and no folder: every
     checkout of one is a folder 8.x wrote in and no session has opened since,
     and it has no remote, commit or project file of its own that another
-    checkout could be known by."""
+    checkout could be known by. With `empty`, the ones no active memory is
+    left in too."""
     conn = store.conn
     tables = {
         str(r[0])
@@ -133,8 +146,7 @@ def from_store(store: Store) -> list[Unfollowed]:
         return project
 
     # Under the project each was noted for: what one was joined with brought
-    # no way back with it, since the checkout known by it is a live one of the
-    # project below, or has left it again.
+    # no way back with it.
     known = {
         project
         for table in (
@@ -144,6 +156,17 @@ def from_store(store: Store) -> list[Unfollowed]:
             "declared_remotes",
         )
         for project in _values(store, table, "project")
+    }
+    # Nor does what a checkout left with a project that it has left since: it
+    # leads to the checkout, which is another project's now.
+    now_in = {
+        str(r[0]): standing(str(r[1]))
+        for r in conn.execute("SELECT id, project FROM checkouts")
+    }
+    known -= {
+        project
+        for checkout, project in _joined(store)
+        if now_in.get(checkout) not in (None, standing(project))
     }
     folders: dict[str, str] = {}
     taken: set[str] = set()
@@ -165,10 +188,10 @@ def from_store(store: Store) -> list[Unfollowed]:
         now = standing(str(project))
         memories[now] = memories.get(now, 0) + int(count)
     return _sorted(
-        Unfollowed(folder, memories[project], project)
+        Unfollowed(folder, memories.get(project, 0), project)
         for project, folder in folders.items()
         if project not in known
-        and memories.get(project)
+        and (empty or memories.get(project))
         # Its repository is back, and the next session in it says so.
         and (folder in taken or _no_repository(folder))
     )

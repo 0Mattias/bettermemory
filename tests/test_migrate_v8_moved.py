@@ -249,6 +249,47 @@ def test_joining_one_folder_leaves_the_next_one_named(v8: Upgrade) -> None:
     assert v8.left() == [one]
 
 
+@pytest.mark.parametrize("since", ["commit", "remote"])
+def test_what_a_checkout_left_behind_does_not_settle_a_folder(
+    v8: Upgrade, since: str
+) -> None:
+    """The first folder's project learned a commit or a remote while the
+    repository was in it, and both went on with the repository."""
+    make_repo(v8.work, commits=1, remote=None)
+    v8.wrote(at=v8.work.with_name("first"))
+    v8.wrote(at=v8.work.with_name("second"))
+    v8.migrate()
+    v8.open()
+    one, two = v8.left()
+    assert one.project is not None and two.project is not None
+    _join(v8, v8.work, one.project)
+    if since == "commit":
+        git(v8.work, "commit", "-q", "--allow-empty", "-m", "later")
+    else:
+        git(v8.work, "remote", "add", "origin", _REMOTE)
+    _seen_from(v8, v8.work)
+    assert v8.left() == [two]
+    _join(v8, v8.work, two.project)
+    _seen_from(v8, v8.work)
+    assert v8.left() == [one]
+
+
+def test_a_late_memory_is_named_when_its_folders_others_are_gone(
+    v8: Upgrade,
+) -> None:
+    make_repo(v8.work, commits=1, remote=None)
+    first = v8.wrote()
+    v8.work.rename(v8.moved)
+    v8.migrate()
+    v8.open()
+    with Store.open(v8.file) as store:
+        store.tombstone(first.id, reason="gone")
+    assert v8.migrate().unfollowed == []
+    v8.wrote()
+    [item] = v8.migrate().unfollowed
+    assert item.memories == 1 and item.project is not None
+
+
 def test_a_folder_counts_the_memories_that_are_active_here(v8: Upgrade) -> None:
     """What was removed or forgotten here leaves the count, what a run adds
     joins it, and a folder with none left is not named."""
@@ -450,10 +491,28 @@ def test_doctor_does_not_warn_for_ever_of_what_the_import_refused(
     assert check.details["left_out"] == [refused.name] and not check.details["waiting"]
     assert "`bettermemory migrate v8` says why" in check.summary
     late = v8.wrote()
+    later = _too_large(v8, v8.wrote())
+    os.chmod(refused, 0o600)
     check = v8.check()
     assert check.status == "warn"
     assert check.details["waiting"] == [memory_filename(late)]
-    assert check.details["left_out"] == [refused.name]
+    assert check.details["left_out"] == sorted([refused.name, later.name])
+    v8.migrate()
+    assert v8.check().status == "ok"
+
+
+def test_doctor_warns_of_every_file_when_there_is_no_room_to_try_one(
+    v8: Upgrade, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    v8.wrote()
+    v8.migrate()
+    late = v8.wrote()
+
+    def full(*_args: object, **_kwargs: object) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr("bettermemory.migrate_v8.refused", full)
+    assert v8.check().details["waiting"] == [memory_filename(late)]
 
 
 def test_doctor_warns_of_an_old_file_put_there_after_the_import(v8: Upgrade) -> None:

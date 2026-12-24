@@ -656,7 +656,7 @@ class MigrationReport:
             )
         listed(
             f"  no folder   {len(self.unfollowed)} where 8.x wrote memories and no "
-            "repository is now, with no remote to find it by:",
+            "repository is now, and nothing leads a session to them:",
             [item.line() for item in self.unfollowed],
         )
         if self.unfollowed:
@@ -974,7 +974,7 @@ def _unfollowed(
         placed = {str(r[0]) for r in rows("SELECT record_id FROM homes")}
         active = {str(r[0]) for r in rows("SELECT id FROM memories")}
         known = seen_at(store)
-        found = from_store(store)
+        found = from_store(store, empty=True)
     gone = placed | present.forgotten | set(left_out)
     records = [
         *(
@@ -996,11 +996,12 @@ def _unfollowed(
         item.folder: item.memories
         for item in from_records(r for r in records if r.id not in gone)
     }
+    counted = [
+        replace(item, memories=item.memories + fresh.pop(norm(item.folder), 0))
+        for item in found
+    ]
     return [
-        *(
-            replace(item, memories=item.memories + fresh.pop(norm(item.folder), 0))
-            for item in found
-        ),
+        *(item for item in counted if item.memories),
         *(Unfollowed(at, n) for at, n in fresh.items() if at not in known),
     ]
 
@@ -1239,6 +1240,28 @@ def _run(
     store.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
+def refused(memories: Iterable[Memory]) -> set[str]:
+    """The ids of the ones among `memories` no store can hold, by writing
+    each into a throwaway one, as a dry run does."""
+    out: set[str] = set()
+    with _throwaway() as trial, trial.batch():
+        for memory in memories:
+            try:
+                trial.put_memory(memory, provenance=IMPORTED)
+            except _REFUSALS:
+                out.add(memory.id)
+    return out
+
+
+@contextlib.contextmanager
+def _throwaway() -> Iterator[Store]:
+    with tempfile.TemporaryDirectory(prefix="bettermemory-dry-run-") as scratch:
+        with Store.create(
+            Path(scratch) / STORE_FILENAME, keys_dir=Path(scratch) / "keys"
+        ) as trial:
+            yield trial
+
+
 def _rehearse(
     inv: Inventory, store: Store | None, instant: datetime, report: MigrationReport
 ) -> None:
@@ -1249,12 +1272,8 @@ def _rehearse(
     if not any(plan.counts().values()):
         _tell(plan, store, report)
         return
-    with tempfile.TemporaryDirectory(prefix="bettermemory-dry-run-") as scratch:
-        with Store.create(
-            Path(scratch) / STORE_FILENAME, keys_dir=Path(scratch) / "keys"
-        ) as trial:
-            with trial.batch():
-                _write(trial, plan, report, None, beside=store)
+    with _throwaway() as trial, trial.batch():
+        _write(trial, plan, report, None, beside=store)
     _tell(plan, store, report)
 
 

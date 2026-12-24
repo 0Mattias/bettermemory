@@ -24,10 +24,9 @@ imports nothing from `doctor` and builds its verdict from `doctor_model`.
 
 from __future__ import annotations
 
-import json
+import contextlib
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 from .doctor_model import (
@@ -42,11 +41,15 @@ from .doctor_model import (
 
 if TYPE_CHECKING:
     from .migrate_v8_moved import Unfollowed
+    from .models import Memory
     from .store import Store
 
 #: How many files and folders the check names; its details count them all.
 _NAMED = 3
 _ID_LENGTH = 26
+#: How many files the check tries to store, each a write. More than that is no
+#: handful the import refused, and the warning is the same.
+_TRIED = 200
 
 
 @dataclass(frozen=True)
@@ -57,73 +60,63 @@ class Upgrade:
     imported: bool = False
     #: The memory files a migration would bring in.
     waiting: list[str] = field(default_factory=list)
-    #: The ones an import has read and left out, or that nobody can read.
+    #: The ones no store can hold, or that nobody can read.
     left_out: list[str] = field(default_factory=list)
     unfollowed: list[Unfollowed] = field(default_factory=list)
     #: Why nothing was read, when nothing was.
     failed: str | None = None
 
 
-def _last_import(store: Store) -> float | None:
-    """When the store last took records from the directory it is in."""
-    here = str(store.path.parent.resolve())
-    last: float | None = None
-    for ts, text in store.conn.execute(
-        "SELECT ts, payload FROM log WHERE kind = 'migrate_v8' ORDER BY seq"
-    ):
-        try:
-            if json.loads(text)["source"] != here:
-                continue
-            at = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
-        except (ValueError, KeyError, TypeError):
-            continue
-        last = (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp()
-    return last
-
-
-def _missing(store: Store, since: float | None) -> tuple[list[str], list[str]]:
+def _missing(store: Store, imported: bool) -> tuple[list[str], list[str]]:
     """The 8.x memory files beside `store` that hold a memory it has never
     had, active, removed or forgotten: the ones that wait for a migration, and
-    the ones it has left out. The id a file's name ends in answers for nearly
-    all of them; the others are read. One that is no memory to 8.x itself is
-    nobody's loss. A file no newer than the last import was there for it to
-    take, and was refused."""
+    the ones it can only leave out. The id a file's name ends in answers for
+    nearly all of them; the others are read. One that is no memory to 8.x
+    itself is nobody's loss. Beside a store that has not been `imported` they
+    all wait, and what cannot be stored is the migration's to say."""
     from .log import forgotten_ids
+    from .migrate_v8 import refused
     from .v8 import PARSE_SKIP_EXCEPTIONS, iter_active_memory_paths, parse_memory_file
 
     known = set(forgotten_ids(store.conn))
     for table in ("memories", "tombstones"):
         known |= {str(r[0]) for r in store.conn.execute(f"SELECT id FROM {table}")}
-    waiting: list[str] = []
+    waiting: dict[str, Memory] = {}
     left_out: list[str] = []
     for path in iter_active_memory_paths(store.path.parent):
         if path.stem[-_ID_LENGTH:].upper() in known:
             continue
         try:
-            stat = path.stat()
-            if parse_memory_file(path).id in known:
-                continue
+            memory = parse_memory_file(path)
         except OSError:
             left_out.append(path.name)
         except PARSE_SKIP_EXCEPTIONS:
             continue
         else:
-            # A file copied in keeps its old write time and gets a new
-            # change time (on Windows, a new creation time).
-            put = max(stat.st_mtime, stat.st_ctime)
-            taken = since is not None and put <= since
-            (left_out if taken else waiting).append(path.name)
+            if memory.id not in known:
+                waiting[path.name] = memory
+    if imported and waiting:
+        tried = dict(sorted(waiting.items())[:_TRIED])
+        # No room to try them in says nothing of the files.
+        with contextlib.suppress(OSError, sqlite3.Error):
+            never = refused(tried.values())
+            gone = [name for name, memory in tried.items() if memory.id in never]
+            left_out += gone
+            for name in gone:
+                del waiting[name]
     return sorted(waiting), sorted(left_out)
 
 
 def read_upgrade(store: Store) -> Upgrade:
     """What `check_upgrade` tells, from the store check's own open."""
     from .migrate_v8_moved import from_store
+    from .store_unfinished import imported_directories
 
     try:
-        since = _last_import(store)
-        waiting, left_out = _missing(store, since)
-        return Upgrade(since is not None, waiting, left_out, from_store(store))
+        here = str(store.path.parent.resolve())
+        imported = here in imported_directories(store.conn)
+        waiting, left_out = _missing(store, imported)
+        return Upgrade(imported, waiting, left_out, from_store(store))
     except (OSError, ValueError, sqlite3.Error) as exc:
         return Upgrade(failed=str(exc))
 
@@ -156,7 +149,7 @@ def check_upgrade(ctx: _Context) -> Check:
     count = len(found.waiting)
     if count:
         why = (
-            "a version 8 session wrote them after the import"
+            "a version 8 session went on writing after the import"
             if found.imported
             else "those files were never imported"
         )
@@ -179,8 +172,8 @@ def check_upgrade(ctx: _Context) -> Check:
         )
     if found.unfollowed:
         told.append(
-            "8.x wrote memories in a folder that is no longer that repository, with "
-            "nothing to find it by: "
+            "8.x wrote memories in a folder that is no longer that repository, and "
+            "nothing leads a session to them: "
             + _some([item.line() for item in found.unfollowed])
             + f"; {way_back(found.unfollowed)}"
         )

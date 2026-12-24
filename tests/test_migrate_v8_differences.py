@@ -612,6 +612,23 @@ def test_a_conflict_opened_again_here_is_no_answer_of_8x(v8: Path) -> None:
     assert not _dry_and_real(v8).changed
 
 
+def test_only_an_answer_8x_gave_after_the_last_one_here_is_news(v8: Path) -> None:
+    store_file = v8 / STORE_FILENAME
+    queue = v8 / ".conflicts.jsonl"
+    [row] = [json.loads(line) for line in queue.read_text("utf-8").splitlines()][:1]
+    queue.write_text(json.dumps({**row, "status": "pending"}) + "\n", "utf-8")
+    migrate(v8, store_file)
+    with Store.open(store_file) as store:
+        [here] = [c for c in store.list_conflicts() if c["id"] == row["id"]]
+        ours = {**here, "status": "dismissed", "verdict_ts": "2026-10-02T00:00:00Z"}
+        store.put_conflict(ours)
+        store.put_conflict({**here, "status": "pending"})
+    for day, news in (("2026-10-01", []), ("2026-10-03", [ANSWERED])):
+        theirs = {**row, "status": "dismissed", "verdict_ts": f"{day}T00:00:00Z"}
+        queue.write_text(json.dumps(theirs) + "\n", "utf-8")
+        assert [item.change for item in _dry_and_real(v8).changed] == news
+
+
 def test_a_conflict_whose_memory_is_gone_here_waits_for_no_answer(v8: Path) -> None:
     store_file = v8 / STORE_FILENAME
     queue = v8 / ".conflicts.jsonl"

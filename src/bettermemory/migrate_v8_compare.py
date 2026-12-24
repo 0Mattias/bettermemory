@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from .erasure import without_links
 from .models import Memory, TombstonedMemory, record_payload
+from .time_utils import parse_event_ts
 
 if TYPE_CHECKING:
     from .store import Store
@@ -424,9 +425,10 @@ def answered(
 ) -> list[Changed]:
     """The conflicts 8.x answered after their import that wait for an answer
     here. One answered here too is settled, whichever way, and so is one a
-    memory of which is gone here. An answer this store has had, and opened
-    again since a memory changed, is no news of 8.x."""
-    answers = {str(c["id"]): c["status"] for c in theirs if c["status"] != _PENDING}
+    memory of which is gone here. One this store opened again, since a memory
+    changed, waits here for its own reason: only an answer 8.x gave later than
+    the last one here is news of 8.x."""
+    answers = {str(c["id"]): c for c in theirs if c["status"] != _PENDING}
     if not answers:
         return []
     active = {str(r[0]) for r in store.conn.execute("SELECT id FROM memories")}
@@ -435,21 +437,35 @@ def answered(
         for c in store.list_conflicts()
         if c["status"] == _PENDING and {c["a_id"], c["b_id"]} <= active
     }
-    had: set[tuple[str, Any]] = set()
+    had: dict[str, list[Mapping[str, Any]]] = {}
     for (text,) in store.conn.execute(
         "SELECT payload FROM log WHERE kind = 'conflict_put'"
     ):
         try:
             row = json.loads(text)["conflict"]
-            had.add((str(row["id"]), row["status"]))
+            if row["status"] != _PENDING:
+                had.setdefault(str(row["id"]), []).append(row)
         except (ValueError, KeyError, TypeError, RecursionError):
             # A row a forget erased holds no pair any more.
             continue
     return [
         Changed(record, file, ANSWERED, ("status",), False, CONFLICT)
-        for record, status in answers.items()
-        if record in waiting and (record, status) not in had
+        for record, answer in answers.items()
+        if record in waiting
+        and not any(_as_late(ours, answer) for ours in had.get(record, ()))
     ]
+
+
+def _as_late(ours: Mapping[str, Any], theirs: Mapping[str, Any]) -> bool:
+    """Whether the answer `ours` is `theirs`, or was given after it. An answer
+    from a build that kept no time is the same when it says the same."""
+    at, then = (
+        parse_event_ts(ours.get("verdict_ts")),
+        parse_event_ts(theirs.get("verdict_ts")),
+    )
+    if at is None or then is None:
+        return bool(ours["status"] == theirs["status"])
+    return at >= then
 
 
 __all__ = [
