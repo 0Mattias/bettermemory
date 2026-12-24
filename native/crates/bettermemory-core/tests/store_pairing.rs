@@ -556,12 +556,13 @@ fn a_link_that_goes_is_no_yes() {
 }
 
 /// The yes is to memories as the log has them. One that was changed in the
-/// file is not among them, whichever key the log's row has, and neither is
-/// one that is changed between the question and the answer.
+/// file is not among them, whichever key the log's row has. Neither is one
+/// that points to no row of the log, nor one that is changed between the
+/// question and the answer.
 #[test]
 fn nothing_that_was_altered_is_vouched_for() {
     let mut p = unpaired("pair-altered");
-    for n in 1..=4 {
+    for n in [1, 2, 3, 4, 7] {
         p.write(n, &format!("kettle {n}"));
     }
     closed(&mut p, without_keys);
@@ -575,6 +576,8 @@ fn nothing_that_was_altered_is_vouched_for() {
     };
     alter(&p, 1);
     alter(&p, 5);
+    let unpoint = format!("UPDATE memories SET log_mac = NULL WHERE id = '{}'", m(7));
+    around(&p, &unpoint);
     // An earlier text of its own, in place of what the log says last.
     let told = p.store.unchecked(&mut provider()).expect("read");
     let ids: Vec<&str> = told.ids().collect();
