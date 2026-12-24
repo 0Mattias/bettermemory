@@ -60,7 +60,7 @@ It looks at the install, the store and your apps, changes nothing, and gives a
 fix for anything that's wrong. It exits 0 when all is well, 1 when something
 fails and 2 when there are only warnings.
 
-Then ask your agent *"What memory tools do you have?"* It should name nine,
+Then ask your agent *"What memory tools do you have?"* It should name five,
 `memory_search` among them. <!-- reread: five tools --> If it has none, run
 `bettermemory up --foreground`, which prints what stops the server.
 

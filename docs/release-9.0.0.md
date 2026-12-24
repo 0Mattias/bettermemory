@@ -12,7 +12,7 @@ Nothing was tagged, uploaded or announced.
 | Piece | Where | Why it can't follow later |
 |---|---|---|
 | Sync between devices | PR 52, then `claude/sync-restores`, which is built on it | It's Rust only so far. No command pairs two devices, and `release.yml` builds only the Python package, so nothing ships the Rust program yet. |
-| Five tools instead of nine | the Rust branch only, no pull request for Python | [The contract](../CONTRIBUTING.md#versioning-and-the-compatibility-contract) forbids removing a tool inside 9.x. After 9.0.0 the next chance is 10.0. |
+| Five tools instead of nine | PR 58, into PR 54's branch, for both Python and Rust | [The contract](../CONTRIBUTING.md#versioning-and-the-compatibility-contract) forbids removing a tool inside 9.x. After 9.0.0 the next chance is 10.0. |
 | One-call save, and unused facts that stop coming up | PR 54 | It changes answers of `memory_write` and an action of `memory_admin`, which 9.0.0 fixes in place. |
 | What's left of the upgrade fixes | PR 56 | People upgrade once. |
 | Folder changes in `bettermemory serve` | PR 55 | It could follow in 9.0.1. |
@@ -32,16 +32,16 @@ grep -rn "reread:" README.md CHANGELOG.md docs plugin
 | Note | Change it to |
 |---|---|
 | `sync` | README, "It's yours": add "Pair your other computers and they share it." Upgrade guide and release notes: replace "`bettermemory sync` is gone" with what takes its place, and drop the advice to stay on 8. |
-| `five tools` | The tool names and counts everywhere, and the table in the upgrade guide. README, "It says when a note is out of date": still true if a hit keeps its one line about a missing file. |
+| `five tools` | Nothing: these sentences already say five, and are true once PR 58 is in. Then delete the notes. |
 | `one-call save` | README, "It remembers": "each session opens with your rules, word for word, and a few recent memories". Release notes: add "**Saving takes one call,** and a fact nobody uses stops coming up after 90 days. Nothing is erased, a search still finds it, and your own words never expire." Upgrade guide: check whether the first session still tidies up. |
 | `crowd fixes` | Whether a preference said in one project now reaches the others. Today it doesn't, and neither does a version 8 memory with the scope `global`. |
 
 PR 54 also edits `README.md`, `docs/installation.md` and `plugin/README.md`, so
 expect a conflict there. For the README, keep this version and use the table.
 
-Other places that say "nine tools": `SECURITY.md`, `CONTRIBUTING.md`,
+The other places that say "nine tools" (`SECURITY.md`, `CONTRIBUTING.md`,
 `docs/api.md`, `docs/internals.md`, `docs/clients.md`, the plugin's `SKILL.md`
-and `.claude-plugin/marketplace.json`.
+and `.claude-plugin/marketplace.json`) change in PR 58.
 
 ## Before the day
 

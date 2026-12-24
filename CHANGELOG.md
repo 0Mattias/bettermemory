@@ -55,8 +55,9 @@ every step, and the way back.
   with every project.
 - **Saving takes two calls.** <!-- reread: one-call save --> `memory_write` first
   answers `status: "review"`, and saves once it's sent again with answers.
-- **Tools: nine instead of eighteen.** <!-- reread: five tools --> Twenty tool
-  names are gone, and ten of their jobs moved into `memory_admin` and `episode`.
+- **Tools: five instead of eighteen.** <!-- reread: five tools -->
+  `memory_search`, `memory_show`, `memory_write`, `memory_update` and
+  `memory_remove` stay. Upkeep, like restoring a memory, is now a command.
   [The table](https://github.com/0Mattias/bettermemory/blob/main/docs/upgrading.md#tools-that-moved) says
   where each one went.
 - **`bettermemory sync` is gone.** <!-- reread: sync --> If you share memories

@@ -79,9 +79,11 @@ If the report named a problem, look its word up under
 - **Removing is final.** "Forget that" now erases the text for good. If you
   may want it back, say so ("remove it, but keep it restorable").
   The old files still hold it: see [the last step](#4-put-the-old-files-away).
-- **There are nine tools instead of eighteen.** Your agent learns them by
-  itself. If you wrote tool names into a `CLAUDE.md`, a script or a
-  permission list, look them up in [the table](#tools-that-moved).
+- **There are five tools instead of eighteen.** Your agent learns them by
+  itself, and does upkeep, like restoring a memory, with commands. In an app
+  where it can't run commands, you run those yourself. If you wrote tool names
+  into a `CLAUDE.md`, a script or a permission list, look them up in
+  [the table](#tools-that-moved).
   <!-- reread: five tools -->
 - **Saving takes two calls.** The first answer to `memory_write` asks a few
   questions, and nothing is saved until the agent sends it again with answers.
@@ -109,14 +111,16 @@ If the report named a problem, look its word up under
 | Version 8 | Version 9 |
 |---|---|
 | `memory_list`, `memory_scope_overview` | `bettermemory export` in a terminal |
-| `memory_health` | `memory_admin`, action `health` |
-| `memory_conflicts` | `memory_admin`, action `conflicts` |
-| `memory_acknowledge_miss` | `memory_admin`, action `acknowledge_miss` |
-| `memory_rename_scope` | `memory_admin`, action `rename_scope` |
-| `memory_restore` | `memory_admin`, action `restore` |
-| `memory_list_tombstones` | `memory_admin`, action `tombstones` |
-| `memory_scope_disable`, `memory_scope_enable` | `memory_admin`, action `disable_scope` or `enable_scope` |
-| `episode_write`, `episode_handoff` | `episode`, action `write` or `handoff` |
+| `memory_verify` | `memory_update` with `verified=True`, or `bettermemory memory verify` |
+| `memory_health` | `bettermemory health` |
+| `memory_conflicts` | `bettermemory review conflicts` |
+| `memory_acknowledge_miss` | `bettermemory review misses` |
+| `memory_rename_scope` | `bettermemory rename-scope` |
+| `memory_restore` | `bettermemory tombstones restore` |
+| `memory_list_tombstones` | `bettermemory tombstones list` |
+| `memory_scope_disable`, `memory_scope_enable` | gone; `exclude_scopes` leaves a scope out of one search |
+| `memory_record_use` | gone; with the plugin, uses are counted by themselves |
+| `episode_write`, `episode_handoff` | `memory_write` with a `key:<name>` scope: one current note on where the work stands |
 | `memory_write_confirm`, `memory_write_cancel`, `memory_audit_turn`, `memory_curate`, `memory_proposals`, `episode_search`, `episode_promote`, `episode_patterns` | gone |
 
 ## 4. Put the old files away
