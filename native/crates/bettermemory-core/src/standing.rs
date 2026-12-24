@@ -32,9 +32,9 @@ pub const SOURCES: [&str; 3] = [SOURCE_REVIEW, SOURCE_UPDATE, SOURCE_ASKED];
 /// `BATCH`: the records one answer_standing response shows.
 pub const BATCH: usize = RELATED_CAP;
 /// `_CALL`.
-pub const CALL: &str = "memory_admin(action=\"answer_standing\")";
-/// `_ANSWER_FORMAT`.
-pub const ANSWER_FORMAT: &str = "standing={<id>: <0 to 1>, ...}";
+pub const CALL: &str = "`bettermemory review standing`";
+/// `_ANSWER_CALL`.
+pub const ANSWER_CALL: &str = "`bettermemory review standing --answer <id>=<0 to 1> ...`";
 
 /// The exception the reference raises: its class and message.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -266,7 +266,6 @@ pub fn batch_hint(remaining: i128) -> String {
     }
     format!(
         "Give each record the probability that the statement holds of its \
-text, in one call: {}, {ANSWER_FORMAT}). The next records come back with the reply.",
-        &CALL[..CALL.len() - 1]
+text, in one call: {ANSWER_CALL}. The next records come back with the reply."
     )
 }

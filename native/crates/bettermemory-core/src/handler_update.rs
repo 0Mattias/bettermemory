@@ -374,7 +374,7 @@ pub fn check_update_request(
     if metadata_only && request.standing.is_none() {
         return Err(UpdateError::value(cps(
             "memory_update needs at least one of content, scopes, confidence, category, \
-links, or standing",
+links, standing, or verified",
         )));
     }
     let answer = match request.standing {

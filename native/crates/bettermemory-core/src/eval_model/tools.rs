@@ -9,20 +9,21 @@
 //! `is_admin_recorded_event` are not built here: they read
 //! [`KNOWN_SIDE_EFFECT_KINDS`] and [`is_in_session_side_effect_kind`].
 
+use crate::events::truthy;
 use crate::health_model::{dict, int, opt_float};
 use crate::pyvalue::{PyStr, PyValue};
 use crate::unicode::cps;
 
 /// `_TOOL_EVENT_KIND_TO_TOOL`: each event kind a tool records and the
-/// tool, in the reference's insertion order (18 pairs: the seven memory
-/// tools, `episode` twice, `memory_admin` nine times).
+/// tool, in the reference's insertion order (18 pairs: the five served
+/// tools, a verify counted as an update, and the three [`RETIRED_TOOLS`]).
 pub const TOOL_EVENT_KIND_TO_TOOL: [(&str, &str); 18] = [
     ("search", "memory_search"),
     ("show", "memory_show"),
     ("write", "memory_write"),
     ("update", "memory_update"),
     ("remove", "memory_remove"),
-    ("verify", "memory_verify"),
+    ("verify", "memory_update"),
     ("use", "memory_record_use"),
     ("episode_write", "episode"),
     ("episode_handoff", "episode"),
@@ -46,7 +47,22 @@ pub fn tool_of_kind(kind: &[u32]) -> Option<&'static str> {
         .map(|&(_, tool)| tool)
 }
 
-/// `TOOLS_WITHOUT_TELEMETRY`: empty on the nine-tool surface.
+/// `RETIRED_TOOLS`: tools version 9 no longer serves, which have a row
+/// only where the log holds a call of one.
+pub const RETIRED_TOOLS: [&str; 3] = ["memory_record_use", "episode", "memory_admin"];
+
+/// `is_model_use(event)`: a `use` row a `memory_record_use` call wrote. The
+/// Stop hook writes `attribution="hook"` and the automatic settle `"auto"`;
+/// a row with no attribution is a call where it is not `auto`.
+pub fn is_model_use(event: &PyValue) -> bool {
+    match event.get("attribution") {
+        None | Some(PyValue::None) => !event.get("auto").is_some_and(truthy),
+        Some(PyValue::Str(a)) => spells(a, "model"),
+        Some(_) => false,
+    }
+}
+
+/// `TOOLS_WITHOUT_TELEMETRY`: empty on the five-tool surface.
 pub const TOOLS_WITHOUT_TELEMETRY: [&str; 0] = [];
 
 /// `_KNOWN_SIDE_EFFECT_KINDS`, sorted by code point: the kinds recorded

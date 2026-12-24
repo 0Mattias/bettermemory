@@ -1,5 +1,5 @@
 //! The served surface of `builder.build_server` as data: the server's
-//! name and `INSTRUCTIONS` (70-86), the nine tools `_register_tools`
+//! name and `INSTRUCTIONS` (70-86), the five tools `_register_tools`
 //! registers (238-291) in served order with their schemas as
 //! `_strip_schema_titles` (381-453) leaves them, the `initialize` result
 //! with mcp 2.3.0's protocol version negotiation, and the empty prompt,
@@ -16,9 +16,7 @@
 use crate::json;
 use crate::pyvalue::PyValue;
 use crate::tool_handlers::descriptions::{
-    DESC_EPISODE, DESC_MEMORY_ADMIN, DESC_MEMORY_RECORD_USE, DESC_MEMORY_REMOVE,
-    DESC_MEMORY_SEARCH, DESC_MEMORY_SHOW, DESC_MEMORY_UPDATE, DESC_MEMORY_VERIFY,
-    DESC_MEMORY_WRITE,
+    DESC_MEMORY_REMOVE, DESC_MEMORY_SEARCH, DESC_MEMORY_SHOW, DESC_MEMORY_UPDATE, DESC_MEMORY_WRITE,
 };
 use crate::unicode::cps;
 
@@ -33,10 +31,13 @@ pub const INSTRUCTIONS: &str = concat!(
     "Write unasked whenever something durable appears: a preference, a ",
     "decision, a tool or config fact, finished work and its reason.\n",
     "A staleness_verdict other than fresh means a check failed or a record ",
-    "objects; `reason` names it and its remedy. Act on it before relying ",
-    "on the memory.\n",
-    "Say briefly when a memory shaped your reply. In a loop, call ",
-    "episode(action='handoff') at each iteration's start."
+    "objects; `reason` names it. Check before relying on the memory: ",
+    "memory_update(id, verified=True) if it holds, its new `content` if it ",
+    "does not.\n",
+    "Say briefly when a memory shaped your reply. Keep work in progress in one ",
+    "memory with a key:<name> scope: the next write replaces it.\n",
+    "`bettermemory ...` in a reply is a shell command; where it is not ",
+    "installed, `uvx bettermemory@latest ...`."
 );
 
 /// `mcp_types.version.HANDSHAKE_PROTOCOL_VERSIONS` of mcp_types 2.3.0:
@@ -121,6 +122,7 @@ const UPDATE_INPUT: &str = concat!(
     r#""acknowledge_user_claim":{"default":false,"type":"boolean"},"#,
     r#""acknowledge_truncation":{"default":false,"type":"boolean"},"#,
     r#""standing":{"type":["number","null"]},"said":{"type":["string","null"]},"#,
+    r#""verified":{"default":false,"type":"boolean"},"#,
     r#""review":{"additionalProperties":true,"type":"object"}},"#,
     r#""required":["id"],"type":"object"}"#
 );
@@ -131,53 +133,6 @@ const REMOVE_INPUT: &str = concat!(
     r#""acknowledge_credential":{"default":false,"type":"boolean"},"#,
     r#""restorable":{"default":false,"type":"boolean"}},"#,
     r#""required":["id"],"type":"object"}"#
-);
-
-const VERIFY_INPUT: &str = concat!(
-    r#"{"properties":{"id":{"type":"string"},"note":{"type":["string","null"]},"#,
-    r#""verified_paths":{"items":{"type":"string"},"type":["array","null"]},"#,
-    r#""verified_commits":{"items":{"type":"string"},"type":["array","null"]},"#,
-    r#""verified_versions":{"items":{"type":"string"},"type":["array","null"]},"#,
-    r#""verified_absent_paths":{"items":{"type":"string"},"type":["array","null"]},"#,
-    r#""claims":{"items":{"type":"string"},"type":["array","null"]},"#,
-    r#""path_mode":{"default":"auto","enum":["auto","literal","reference"],"#,
-    r#""type":"string"}},"required":["id"],"type":"object"}"#
-);
-
-const RECORD_USE_INPUT: &str = concat!(
-    r#"{"properties":{"memory_ids":{"items":{"type":"string"},"type":"array"},"#,
-    r#""outcome":{"type":"string"},"note":{"type":["string","null"]},"#,
-    r#""claim_excerpts":{"items":{"type":["string","null"]},"type":["array","null"]}},"#,
-    r#""required":["memory_ids","outcome"],"type":"object"}"#
-);
-
-const EPISODE_INPUT: &str = concat!(
-    r#"{"properties":{"action":{"enum":["write","handoff"],"type":"string"},"#,
-    r#""body":{"type":["string","null"]},"takeaway":{"type":["string","null"]},"#,
-    r#""scopes":{"items":{"type":"string"},"type":["array","null"]},"#,
-    r#""swarm_id":{"type":["string","null"]},"#,
-    r#""prior_session_id":{"type":["string","null"]},"#,
-    r#""max_episodes":{"type":["integer","null"]},"#,
-    r#""include_bodies":{"default":false,"type":"boolean"}},"#,
-    r#""required":["action"],"type":"object"}"#
-);
-
-const ADMIN_INPUT: &str = concat!(
-    r#"{"properties":{"action":{"enum":["restore","tombstones","health","#,
-    r#""rename_scope","conflicts","acknowledge_miss","disable_scope","enable_scope","#,
-    r#""answer_question","join_project","unjoin_project","#,
-    r#""answer_standing"],"type":"string"},"#,
-    r#""id":{"type":["string","null"]},"scope":{"type":["string","null"]},"#,
-    r#""scopes":{"items":{"type":"string"},"type":["array","null"]},"#,
-    r#""old_scope":{"type":["string","null"]},"new_scope":{"type":["string","null"]},"#,
-    r#""scan":{"default":false,"type":"boolean"},"verdict":{"type":["string","null"]},"#,
-    r#""note":{"type":["string","null"]},"reason":{"type":["string","null"]},"#,
-    r#""before":{"type":["string","null"]},"#,
-    r#""answer":{"type":["string","null"]},"target":{"type":["string","null"]},"#,
-    r#""said":{"type":["string","null"]},"#,
-    r#""standing":{"additionalProperties":true,"type":"object"},"#,
-    r#""section":{"type":["string","null"]},"query":{"type":["string","null"]}},"#,
-    r#""required":["action"],"type":"object"}"#
 );
 
 const fn tool(
@@ -194,9 +149,9 @@ const fn tool(
     }
 }
 
-/// The nine tools in the order `_register_tools` registers them, which is
+/// The five tools in the order `_register_tools` registers them, which is
 /// the order `tools/list` serves.
-pub const TOOLS: [ServedTool; 9] = [
+pub const TOOLS: [ServedTool; 5] = [
     tool(
         "memory_search",
         DESC_MEMORY_SEARCH,
@@ -217,20 +172,6 @@ pub const TOOLS: [ServedTool; 9] = [
         REMOVE_INPUT,
         DICT_OUTPUT,
     ),
-    tool(
-        "memory_verify",
-        DESC_MEMORY_VERIFY,
-        VERIFY_INPUT,
-        DICT_OUTPUT,
-    ),
-    tool(
-        "memory_record_use",
-        DESC_MEMORY_RECORD_USE,
-        RECORD_USE_INPUT,
-        DICT_OUTPUT,
-    ),
-    tool("episode", DESC_EPISODE, EPISODE_INPUT, DICT_OUTPUT),
-    tool("memory_admin", DESC_MEMORY_ADMIN, ADMIN_INPUT, DICT_OUTPUT),
 ];
 
 fn dict(pairs: Vec<(&str, PyValue)>) -> PyValue {
@@ -242,7 +183,7 @@ fn dict(pairs: Vec<(&str, PyValue)>) -> PyValue {
     )
 }
 
-/// A schema constant as a tree. Private: only the nine tools' constants
+/// A schema constant as a tree. Private: only the five tools' constants
 /// reach it. It panics on text that is not JSON, which no constant is
 /// (the golden test parses each one and compares it with the reference's
 /// schema), so a panic here is a fault of this file, never of input.

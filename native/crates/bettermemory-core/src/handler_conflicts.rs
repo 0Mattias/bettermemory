@@ -50,7 +50,7 @@ through the same filter. A scan's `pending_rows_on_disk` is the counter that doe
 because it counts the queue rather than judgeable work.";
 /// `_COLLECT_BY_SCANNING`.
 pub const COLLECT_BY_SCANNING: &str = "The rows sit in the queue until a full scan collects \
-them: memory_admin(action=\"conflicts\", scan=True). A scan collects nothing and reports \
+them: `bettermemory review conflicts --scan`. A scan collects nothing and reports \
 `gc_deferred=1` instead whenever it cannot prove its snapshot accounted for every `.md` file \
 under the store root \u{2014} a file it could not read must not look like a dead conflict member \
 and take a settled verdict with it.";
@@ -67,15 +67,15 @@ reading, in the moment since. The next scan collects them or lists them again, d
 which it was.";
 /// `_NOTHING_PENDING`.
 pub const NOTHING_PENDING: &str = "No pending conflict candidates. Run \
-memory_admin(action=\"conflicts\", scan=True) after bulk writes.";
+`bettermemory review conflicts --scan` after bulk writes.";
 /// The compatible verdict's hint, when it cleared a link.
 pub const CLEARED_HINT: &str = "A stale `contradicts` link between the pair was removed, so \
 retrieval no longer annotates the two as disagreeing. If that was wrong, re-link explicitly via \
 memory_update.";
 /// The contradiction verdict's hint.
 pub const LINKED_HINT: &str = "The pair is now linked contradicts-wise and both sides surface \
-it at retrieval. Resolve the substance next: memory_verify the side that matches reality, then \
-memory_update or memory_remove the other.";
+it at retrieval. Resolve the substance next: memory_update(id, verified=True) the side that matches \
+reality, then memory_update or memory_remove the other.";
 
 /// What `Store.load_one` raised.
 #[derive(Clone, Debug, PartialEq)]
@@ -390,7 +390,7 @@ fn load_active_member<S: MemberReads + ?Sized>(
             text.extend(cps(" is no longer active ("));
             text.extend(said);
             text.extend(cps(
-                "); re-scan (memory_admin(action=\"conflicts\", scan=True)) to GC the candidate",
+                "); re-scan (`bettermemory review conflicts --scan`) to GC the candidate",
             ));
             Err(Failure::Value(text))
         }
@@ -533,8 +533,8 @@ where
         let mut text = cps("no pending conflict candidate with id ");
         text.extend(repr_str(candidate_id));
         text.extend(cps(
-            " (already resolved, or GC'd because a member was removed \u{2014} call \
-             memory_admin(action=\"conflicts\") to list what's live)",
+            " (already resolved, or GC'd because a member was removed \u{2014} \
+             `bettermemory review conflicts` lists what's live)",
         ));
         return Err(Failure::Value(text));
     };
