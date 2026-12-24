@@ -359,10 +359,12 @@ pub fn uncovered_hint(id: &[u32]) -> PyValue {
     ));
     hint.extend_from_slice(id);
     hint.extend(cps(
-        "\"). If the user says it holds again: memory_admin(action=\"restore\", id=\"",
+        "\"). If the user says it holds again: memory_update(id=\"",
     ));
     hint.extend_from_slice(id);
-    hint.extend(cps("\")."));
+    hint.extend(cps(
+        "\", content=<its text>, standing=<0 to 1>).",
+    ));
     PyValue::Str(hint)
 }
 
