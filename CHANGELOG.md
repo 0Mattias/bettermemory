@@ -299,6 +299,15 @@ default behaviour moves.
 
 #### Fixed
 
+- **"Keep this, but forget that part" now forgets it.** Asked to take one
+  private detail out of a memory and keep the rest, an agent reworded it
+  with `memory_update`, as the skill told it to, and said the detail was
+  gone. The earlier wording stayed in the store's log. An update still
+  keeps it there, which is what the log is for; the skill, the system
+  prompt and the API page now name the exception: when the user wants
+  something forgotten, remove the memory for good and write the rest anew.
+  (`prompts.py`, `docs/system_prompt.md`,
+  `plugin/skills/bettermemory/SKILL.md`; `tests/test_prompts.py`)
 - **A search says when it left matches out.** `memory_search` returns five
   hits unless asked for more and gave no sign of the rest, so an agent asked
   to "delete everything about my old job" removed the five it saw of eleven

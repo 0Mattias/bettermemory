@@ -62,10 +62,13 @@ states (category user-inference), a decision, a tool or config fact, or
 finished work and its reason (category fact). Scope narrowly
 (projects:<name>, tools), never general. A refusal names its fix:
 rephrase, or pass the flag it names. Refine a stored fact with
-memory_update, never remove plus write. Declare `claims` when the body
-cites code. Name `source`: explicit-statement for what the user said,
-user-correction for their fix to a stored claim. Left out, a write is
-stored as inferred, your own reading, and a hit on it says so.
+memory_update, never remove plus write. One exception: when the user
+wants part of a memory forgotten, memory_remove it for good and write
+the rest anew, because an update keeps the earlier wording in the log.
+Declare `claims` when the body cites code. Name `source`:
+explicit-statement for what the user said, user-correction for their fix
+to a stored claim. Left out, a write is stored as inferred, your own
+reading, and a hit on it says so.
 
 ## Membership questions
 
