@@ -15,7 +15,8 @@ edits, and keeps both. Read off the records, all devices that hold the same
 say the same, and a value that a device wrote while it was away is current
 when it is the later one.
 
-A rule is never replaced so: it goes out of force on the user's words only.
+A rule is never replaced so, also one that only reads as a rule and has no
+answer here: it goes out of force on the user's words only.
 And what outside input wrote replaces nothing until it is confirmed.
 It lives apart from `store_index.py` to keep each module under the package's
 2,000-line bound (ENG-96).
@@ -24,12 +25,11 @@ It lives apart from `store_index.py` to keep each module under the package's
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable
-from datetime import datetime
-from typing import TYPE_CHECKING
+from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING, Any
 
 from .models import Category
-from .store_rows import _dt, _load_json
+from .store_rows import _dt, _load_json, body_sha256
 from .store_schema import _PROVENANCE_BATCH
 
 if TYPE_CHECKING:
@@ -44,13 +44,16 @@ _KEY = "key:"
 
 _CARRIERS = (
     "SELECT m.id AS id, m.updated AS updated, m.category AS category, "
-    "m.scopes_json AS scopes_json, h.project AS project, "
-    "s.probability AS probability FROM memories m "
+    "m.source AS source, m.scopes_json AS scopes_json, h.project AS project, "
+    "s.probability AS probability, s.body_sha256 AS answered_sha FROM memories m "
     "JOIN homes h ON h.record_id = m.id AND h.kind = 'memory' "
     "LEFT JOIN standing s ON s.record_id = m.id "
     "WHERE instr(m.scopes_json, ?) > 0 AND NOT EXISTS (SELECT 1 "
     "FROM memory_links l WHERE l.target_id = m.id AND l.type = 'supersedes')"
 )
+
+#: What a slot is: its key, and the project it is in.
+_Slot = tuple[str, str]
 
 
 def _keys(scopes_json: str) -> list[str]:
@@ -66,57 +69,106 @@ def later_values(
     holds it now. A memory that another one replaces by a link of its own
     is history already and holds no slot, nor does a hunch, a rule, or a
     memory for every project."""
-    ids = list(dict.fromkeys(memory_ids))
-    keys: dict[str, set[str]] = {}
-    for start in range(0, len(ids), _PROVENANCE_BATCH):
-        batch = ids[start : start + _PROVENANCE_BATCH]
-        for row in self._conn.execute(
-            "SELECT id, scopes_json FROM memories WHERE instr(scopes_json, ?) > 0 "
-            f"AND id IN ({','.join('?' * len(batch))})",
-            (f'"{_KEY}', *batch),
-        ):
-            for key in _keys(row["scopes_json"]):
-                keys.setdefault(key, set()).add(str(row["id"]))
+    asked = set(memory_ids)
+    if not asked:
+        return {}
     out: dict[str, list[tuple[str, str]]] = {}
-    for key, asked in sorted(keys.items()):
-        for held in _holders(self, key):
-            newest = max(held)
-            for _at, memory_id, _updated in held:
-                if memory_id in asked and memory_id != newest[1]:
-                    found = out.setdefault(memory_id, [])
-                    if (newest[1], newest[2]) not in found:
-                        found.append((newest[1], newest[2]))
+    for _slot, held in sorted(_shared(self, asked).items()):
+        newest = max(held, key=lambda row: (_dt(row["updated"]), str(row["id"])))
+        later = (str(newest["id"]), str(newest["updated"]))
+        for memory_id in sorted({str(row["id"]) for row in held} & asked):
+            if memory_id != later[0]:
+                found = out.setdefault(memory_id, [])
+                if later not in found:
+                    found.append(later)
     return out
 
 
-def _holders(self: Store, key: str) -> list[list[tuple[datetime, str, str]]]:
-    """The memories that hold the slot `key`, a list to a project, each
-    ``(updated, id, updated as stored)``; those of a project with several."""
-    from .standing import is_standing
-
-    rows = [
-        row
-        for row in self._conn.execute(_CARRIERS, (json.dumps(key, ensure_ascii=False),))
-        if key in _keys(row["scopes_json"])
-        and row["category"] != Category.HUNCH.value
-        and not is_standing(row["category"], row["probability"])
-    ]
-    if len(rows) < 2:
-        return []
-    # One that came from outside input and nobody confirmed is withheld, so it
-    # hides no other. Without the store's key that cannot be told.
-    outside = self.outside_withheld([str(row["id"]) for row in rows])
-    rows = [r for r in rows if outside is not None and str(r["id"]) not in outside]
-    if len(rows) < 2:
-        return []
+def _shared(self: Store, asked: set[str]) -> dict[_Slot, list[Any]]:
+    """The slots that several memories hold, one of `asked` among them, and
+    the rows of those. The memories with a key are read once, whatever is
+    asked: a session start asks for all there are."""
+    key = _asked_key(self, asked)
+    if key is None:
+        return {}
+    rows = self._conn.execute(_CARRIERS, (key,)).fetchall()
+    if len(rows) < 2 or asked.isdisjoint(str(row["id"]) for row in rows):
+        return {}
     into = dict(self._conn.execute("SELECT id, merged_into FROM projects").fetchall())
-    held: dict[str, list[tuple[datetime, str, str]]] = {}
+    slots: dict[_Slot, list[Any]] = {}
     for row in rows:
         project, seen = str(row["project"]), set[str]()
         while into.get(project) is not None and project not in seen:
             seen.add(project)
             project = str(into[project])
         if project in into:
-            one = (_dt(row["updated"]), str(row["id"]), str(row["updated"]))
-            held.setdefault(project, []).append(one)
-    return [each for each in held.values() if len(each) > 1]
+            for key in _keys(row["scopes_json"]):
+                slots.setdefault((key, project), []).append(row)
+    slots = _several(slots, asked)
+    held = {str(row["id"]): row for each in slots.values() for row in each}
+    if not held:
+        return {}
+    apart = _rules(self, held)
+    # One that came from outside input and nobody confirmed is withheld, so it
+    # hides no other. Without the store's key that cannot be told.
+    outside = self.outside_withheld(list(held))
+    if outside is None:
+        return {}
+    apart |= set(outside)
+    return _several(
+        {
+            slot: [row for row in each if str(row["id"]) not in apart]
+            for slot, each in slots.items()
+        },
+        asked,
+    )
+
+
+def _asked_key(self: Store, asked: set[str]) -> str | None:
+    """What the memories to look at spell in their scopes: the one key that
+    `asked` have, or how each key begins. None where no slot can be shared:
+    they have no key, as nearly all a search finds."""
+    every = f'"{_KEY}'
+    if len(asked) > _PROVENANCE_BATCH:
+        return every
+    found = self._conn.execute(
+        "SELECT scopes_json FROM memories WHERE instr(scopes_json, ?) > 0 "
+        f"AND id IN ({','.join('?' * len(asked))})",
+        (every, *asked),
+    )
+    keys = {key for row in found for key in _keys(row["scopes_json"])}
+    if len(keys) > 1:
+        return every
+    return json.dumps(keys.pop(), ensure_ascii=False) if keys else None
+
+
+def _several(
+    slots: Mapping[_Slot, list[Any]], asked: set[str]
+) -> dict[_Slot, list[Any]]:
+    return {
+        slot: rows
+        for slot, rows in slots.items()
+        if len(rows) > 1 and any(str(row["id"]) in asked for row in rows)
+    }
+
+
+def _rules(self: Store, held: Mapping[str, Any]) -> set[str]:
+    """Those of `held` that hold no slot: hunches, and what a session is shown
+    as a rule (`rules.rule_ids`), by its answer or, where its text has none,
+    by its words. An answer stays on the device it was given on."""
+    from .rules import words_as_rule
+    from .standing import is_standing
+
+    bodies = {record_id: body for record_id, _, _, body in self.texts_of(list(held))}
+    out: set[str] = set()
+    for memory_id, row in held.items():
+        category = row["category"]
+        body = bodies.get(memory_id, "")
+        is_answered = row["answered_sha"] == body_sha256(body)
+        if (
+            category == Category.HUNCH.value
+            or is_standing(category, row["probability"])
+            or (not is_answered and words_as_rule(body, category, row["source"]))
+        ):
+            out.add(memory_id)
+    return out

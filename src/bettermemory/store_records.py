@@ -1321,14 +1321,22 @@ def rename_scope(
             return
         result["tombstoned"].append(dead.id)
 
-    self._in_chunks(
-        [
-            memory.id
-            for memory in self.iter_memories()
-            if _scopes_after_rename(memory.scopes, old, new) is not None
-        ],
-        rename_active,
+    renaming = [
+        memory
+        for memory in self.iter_memories()
+        if _scopes_after_rename(memory.scopes, old, new) is not None
+    ]
+    # Of two values of one key the one changed last is current
+    # (`store_slots`), and so it is once all of them were changed.
+    first = datetime.min.replace(tzinfo=timezone.utc)
+    renaming.sort(
+        key=lambda memory: (
+            memory.updated
+            if any(scope.startswith("key:") for scope in memory.scopes)
+            else first
+        )
     )
+    self._in_chunks([memory.id for memory in renaming], rename_active)
     if include_tombstones:
         self._in_chunks(
             [

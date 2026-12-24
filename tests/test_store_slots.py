@@ -13,7 +13,7 @@ from bettermemory import outside_input
 from bettermemory.admission import EVERY_RECORD
 from bettermemory.in_force import in_force
 from bettermemory.location import resolve_caller
-from bettermemory.models import Category, LinkType, MemoryLink
+from bettermemory.models import Category, LinkType, MemoryLink, Source
 from bettermemory.store import StandingAnswer
 from bettermemory.store_slots import LATER_VALUE
 
@@ -144,3 +144,34 @@ def test_projects_that_were_joined_share_their_slots(
     with h.store.batch():
         there.model._merge(theirs, h.home.project, evidence="test")
     assert _current(h) == {later}
+
+
+def test_a_rule_that_nobody_answered_here_is_not_hidden(h: Harness) -> None:
+    said = "Never boil the kettle dry."
+    rule, later = _came(h, said, 3, source=Source.EXPLICIT), _came(h, LID, 9)
+    assert _current(h) == {rule, later}
+    # Told that it is none, it is a value like any other.
+    no = StandingAnswer(0.0, "asked", "test/test")
+    told = _came(h, said, 4, source=Source.EXPLICIT, standing=no)
+    assert _current(h) == {rule, later}
+    assert set(h.store.links_for_many([told])[told][1]) == {
+        ("supersedes", later, LATER_VALUE)
+    }
+
+
+def test_the_later_value_stays_so_when_a_scope_is_renamed(h: Harness) -> None:
+    ids = [_came(h, f"{LID} {day}", day, scopes=[*KEY, "tea"]) for day in (4, 9, 2)]
+    h.store.rename_scope("tea", "coffee")
+    assert _current(h) == {ids[1]}
+    h.store.rename_scope(KEY[0], "key:kettle")
+    assert _current(h) == {ids[1]}
+
+
+def test_many_keys_are_read_once(h: Harness) -> None:
+    ids = [_came(h, f"{LID} {n}", n, scopes=[f"key:slot-{n % 4}"]) for n in range(8)]
+    asked: list[str] = []
+    h.store._conn.set_trace_callback(asked.append)
+    links = h.store.links_for_many(ids)
+    h.store._conn.set_trace_callback(None)
+    assert [bool(links[one][1]) for one in ids] == [True] * 4 + [False] * 4
+    assert sum("JOIN homes" in sql for sql in asked) == 1

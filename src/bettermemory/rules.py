@@ -176,6 +176,11 @@ def _is_rule(words: int, category: str | None, source: str | None) -> bool:
     return words == _NAMED or (words == _DIRECTING and source in _USER_VALUES)
 
 
+def words_as_rule(body: str, category: str | None, source: str | None) -> bool:
+    """`reads_as_rule` of a record by its fields."""
+    return _is_rule(_words(body), category, source)
+
+
 def reads_as_rule(memory: Memory) -> bool:
     """Whether the record's first paragraph reads as a rule: it names
     itself one, or it is the user's own words and directs later work. A
