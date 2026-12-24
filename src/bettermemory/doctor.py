@@ -104,6 +104,9 @@ from .doctor_store import (
     check_restore as check_restore,  # run_checks; tests/test_restore_lock.py
     check_store as check_store,  # run_checks; tests/test_key_state.py and others
 )
+from .doctor_upgrade import (
+    check_upgrade as check_upgrade,  # run_checks; tests/test_migrate_v8_moved.py
+)
 
 if TYPE_CHECKING:
     from .config import Config
@@ -118,6 +121,7 @@ CHECK_IDS: tuple[str, ...] = (
     "store",
     "key",
     "index",
+    "upgrade",
     "daemon",
     "claude_code",
     "clients",
@@ -1467,6 +1471,7 @@ def run_checks(
     checks += _guarded(("restore",), lambda: [check_restore(ctx)])
     checks += _guarded(("store", "key"), lambda: check_store(ctx))
     checks += _guarded(("index",), lambda: [check_index(ctx)])
+    checks += _guarded(("upgrade",), lambda: [check_upgrade(ctx)])
     checks += _guarded(("daemon",), lambda: [check_daemon(ctx)])
     checks += _guarded(("claude_code",), lambda: [check_claude_code(ctx)])
     checks += _guarded(("clients",), lambda: [check_clients(ctx)])
